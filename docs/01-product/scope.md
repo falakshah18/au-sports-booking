@@ -2,7 +2,7 @@
 
 ## In Scope
 - Google OAuth login restricted to `@ahduni.edu.in`
-- One-time annual digital verification workflow (Pending -> Approved -> Annual Expiry) with bulk-approve tools
+- One-time first-login digital verification workflow (Pending -> Approved) with bulk-approve tools; approval never expires
 - Same-day student venue booking (`08:00–20:00` IST) across multiple sports and courts
 - Automated enforcement of 1-hour/sport/day quota and 15-minute remaining mid-slot cutoff
 - Optional 30-minute pre-start student self-cancellation

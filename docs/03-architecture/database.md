@@ -1,7 +1,7 @@
 # Database Schema (PostgreSQL)
 
 ## Tables
-1. **`users`:** `id (UUID PK)`, `email (UNIQUE)`, `full_name`, `enrollment_no (UNIQUE)`, `role ('student'|'admin')`, `verification_status ('PENDING'|'APPROVED'|'EXPIRED'|'REVOKED')`, `approved_until (DATE)`, `approved_by (FK)`, `created_at`
+1. **`users`:** `id (UUID PK)`, `email (UNIQUE)`, `full_name`, `enrollment_no (UNIQUE)`, `role ('student'|'admin')`, `verification_status ('PENDING'|'APPROVED'|'REVOKED')`, `approved_by (FK)`, `created_at`
 2. **`sports`:** `id (SERIAL PK)`, `name (UNIQUE)`, `is_active (BOOLEAN)`
 3. **`venues`:** `id (SERIAL PK)`, `sport_id (FK)`, `name`, `is_active (BOOLEAN)`
 4. **`bookings`:** `id (UUID PK)`, `user_id (FK)`, `venue_id (FK)`, `sport_id (FK)`, `booking_date (DATE)`, `start_time (TIMESTAMPTZ)`, `end_time (TIMESTAMPTZ)`, `status ('CONFIRMED'|'CANCELLED_BY_USER'|'CANCELLED_BY_ADMIN'|'NO_SHOW')`, `cancellation_reason`, `created_at`

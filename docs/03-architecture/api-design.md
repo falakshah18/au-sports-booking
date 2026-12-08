@@ -3,7 +3,7 @@
 ## Auth & Profile
 - `POST /auth/google` — Verify Google ID token (`@ahduni.edu.in`), set `HttpOnly` JWT cookie
 - `POST /auth/logout` — Clear session cookie
-- `GET /me` — Current user profile, status, and `approved_until`
+- `GET /me` — Current user profile and verification status
 - `PATCH /me/onboarding` — Save initial `full_name` and `enrollment_no`
 
 ## Student Booking
@@ -16,7 +16,7 @@
 
 ## Admin Operations
 - `GET /admin/users?status=PENDING&q=...` — Searchable user list
-- `POST /admin/users/bulk-approve` — Batch approve selected users for the academic year
+- `POST /admin/users/bulk-approve` — Batch approve selected users (one-time verification)
 - `PATCH /admin/users/{id}/status` — Approve, revoke, or reject individual user
 - `POST /admin/blocks/preview` & `POST /admin/blocks` — Preview conflicts and create single/recurring blocks
 - `DELETE /admin/blocks/{id}` — Remove an admin block

@@ -14,12 +14,12 @@ Currently, students must visit the sports registration desk in person to reserve
 A web-based BookMyShow-style booking system where:
 - Students reserve sports venues (Badminton, Table Tennis, Basketball, Football, Hockey, etc.) for the same day within operating hours (**8:00 AM – 8:00 PM IST**).
 - Fair-usage limits (**1 hour per sport per student per day**) are enforced automatically.
-- First-time users are verified digitally by reception/admin staff once per academic year so only currently enrolled students can book.
+- First-time users are verified digitally by reception/admin staff once, at their very first login, so only currently enrolled students can book — no repeated annual verification.
 - Administrators have full control over slot blocking (for WSP sessions, Sonia ma'am's team training, and maintenance), no-show releases, booking history, and usage analytics.
 
 ## Target Users
 1. **Students** — Currently enrolled Ahmedabad University students (`@ahduni.edu.in`) booking sports facilities for same-day play.
-2. **Reception / Admin Staff** — Sports department staff who verify student eligibility once per academic year, manage training/maintenance blocks, and monitor facility utilization.
+2. **Reception / Admin Staff** — Sports department staff who verify new students once at first-time registration, manage training/maintenance blocks, and monitor facility utilization.
 
 ## Success Metrics
 - **Zero** paper-register entries for routine daily student bookings post-launch.

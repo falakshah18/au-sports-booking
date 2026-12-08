@@ -5,11 +5,11 @@ The **AU Sports Booking System (V1)** replaces manual reception desk registers w
 
 ## 2. Functional Requirements
 
-### 2.1 Authentication & Annual Gatekeeping
+### 2.1 Authentication & First-Time Gatekeeping
 - **FR-01:** Users authenticate exclusively via Google OAuth using `@ahduni.edu.in` accounts. Non-AU email domains are rejected at login.
 - **FR-02:** First-time student logins default to `PENDING` verification status. They can view live venue availability, but booking actions remain disabled until approved.
 - **FR-03:** Admin/reception staff review pending registrations on the Admin Verification tab (with search by Name, Email, or Enrollment Number and **Bulk Approve** checkboxes).
-- **FR-04:** Once approved, a student's eligibility remains valid until the configured academic year end date (`approved_until`), after which their status automatically transitions to `EXPIRED` and requires re-approval for the new academic year.
+- **FR-04:** Verification is one-time only. Once approved, a student's eligibility remains valid indefinitely — there is no annual expiry, no `EXPIRED` status, and no re-approval required in subsequent academic years.
 - **FR-05:** Admins can revoke an individual student's access at any time (`REVOKED`).
 
 ### 2.2 Student Booking Experience

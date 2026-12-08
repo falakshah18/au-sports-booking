@@ -7,7 +7,7 @@ Operating hours (`08:00–20:00` IST) consist of twelve 1-hour windows (`[W_star
 
 ## 2. Atomic Booking Transaction (`POST /api/v1/bookings`)
 1. Lock target `venues` row using `SELECT ... FOR UPDATE`.
-2. Confirm `user.verification_status == 'APPROVED'` and `today_ist <= user.approved_until`.
+2. Confirm `user.verification_status == 'APPROVED'`.
 3. Confirm `booking_date == today_ist`, within `08:00–20:00`, and `end_time - now_ist >= 15 minutes`.
 4. Confirm zero existing `CONFIRMED` or `NO_SHOW` bookings for `(user.id, sport_id, today_ist)`.
 5. Confirm zero overlapping `CONFIRMED` bookings or `admin_blocks` on `venue_id`.

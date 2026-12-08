@@ -19,10 +19,10 @@
 - Admins can block any `venue_id` for any date range and time interval (`start_time`, `end_time`) in **30-minute increments** (e.g., WSP `08:00–09:30`, `16:00–17:30`).
 - **Conflict Resolution:** Saving a block automatically transitions overlapping `CONFIRMED` bookings to `CANCELLED_BY_ADMIN`, frees those students' daily sport quotas, and sends an automated email notification.
 
-## Rule 5: Annual Eligibility Lifecycle
+## Rule 5: First-Time Eligibility Lifecycle
 - New student accounts start with `verification_status = PENDING`.
-- Admin approval sets `verification_status = APPROVED` and `approved_until = <ACADEMIC_YEAR_END_DATE>`.
-- A scheduled daily job at `00:05 IST` updates users where `approved_until < current_ist_date` to `verification_status = EXPIRED`.
+- Admin approval sets `verification_status = APPROVED`. Verification happens **once, at first-time registration** — approval never expires and no annual re-approval or expiry job is required.
+- Admins may still revoke access at any time (`verification_status = REVOKED`).
 
 ## Rule 6: Self-Cancellation Window (Optional Toggle)
 - Controlled via `ENABLE_SELF_CANCELLATION=true`. Students can cancel their own `CONFIRMED` booking if `start_time - current_ist_time >= 30 minutes`.
