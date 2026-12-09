@@ -12,8 +12,8 @@ Currently, students must visit the sports registration desk in person to reserve
 
 ## Solution
 A web-based BookMyShow-style booking system where:
-- Students reserve sports venues (Badminton, Table Tennis, Basketball, Football, Hockey, etc.) for the same day within operating hours (**8:00 AM – 8:00 PM IST**).
-- Fair-usage limits (**1 hour per sport per student per day**) are enforced automatically.
+- Students reserve sports venues (Badminton, Table Tennis, Basketball, Football, Hockey, etc.) within configurable operating hours (default **8:00 AM – 8:00 PM IST**).
+- Fair-usage limits (default **1 hour per sport per student per day**, configurable via `system_settings`) are enforced automatically.
 - First-time users are verified digitally by reception/admin staff once, at their very first login, so only currently enrolled students can book — no repeated annual verification.
 - Administrators have full control over slot blocking (for WSP sessions, Sonia ma'am's team training, and maintenance), no-show releases, booking history, and usage analytics.
 
@@ -24,5 +24,5 @@ A web-based BookMyShow-style booking system where:
 ## Success Metrics
 - **Zero** paper-register entries for routine daily student bookings post-launch.
 - **Under 30 seconds** to complete a repeat booking on desktop or mobile.
-- **100%** automated enforcement of daily student sport limits (max 1 hour/sport/day).
+- **100%** automated enforcement of configured daily student sport limits (default 1 hour/sport/day).
 - **100%** real-time visibility of admin training blocks and monthly utilization metrics.

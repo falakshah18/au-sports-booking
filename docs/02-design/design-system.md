@@ -18,7 +18,8 @@ Aligned with **Ahmedabad University institutional design language**—clean edit
 | `--slot-booked` | `#B91C1C` / `#FEF2F2` | Reserved by another student (muted red fill, non-clickable) |
 | `--slot-mine` | `#1D4ED8` / `#EFF6FF` | Current student's own confirmed booking (blue badge) |
 | `--slot-blocked` | `#475569` / `#F1F5F9` | Admin / WSP / Sonia ma'am team training block (slate grey) |
-| `--slot-past` | `#9CA3AF` / `#F9FAFB` | Elapsed slots (< 15 mins remaining, disabled) |
+| `--slot-quota-locked` | `#B45309` / `#FFFBEB` | Daily quota for this sport/court already reached per active `system_settings` (amber fill, `#FDE68A` border, disabled with tooltip) |
+| `--slot-past` | `#9CA3AF` / `#F9FAFB` | Elapsed slots (< `walk_in_cutoff_mins` remaining, disabled) |
 
 ## 3. Typography & Brand Header
 - **Header Bar:** Clean white or deep charcoal top bar with the **Ahmedabad University** wordmark on the left, *"Sports Facility Booking"* subtitle, and the student's `@ahduni.edu.in` profile pill on the right.

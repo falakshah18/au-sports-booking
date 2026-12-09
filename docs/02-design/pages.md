@@ -1,10 +1,14 @@
 # Application Pages & Routes (React SPA)
 
 1. **`/login` — University Sign-In Page:** Branded AU Sports Booking login card with **Continue with @ahduni.edu.in** Google OAuth button.
-2. **`/onboarding` — First-Time Profile Confirmation:** Captures **Full Name** and **Enrollment Number** on first login.
-3. **`/book` — Live Slot Booking Grid (Home):** Top status/quota banner, sport selector tabs, and color-coded `08:00–20:00` court slot matrix.
-4. **`/my-bookings` — Student Bookings & History:** Today's active bookings (with optional `>= 30 min` cancel button) and past history.
-5. **`/admin/live` — Today's Floor & No-Show Manager:** Real-time court view with **Cancel** and **Mark No-Show & Release** actions.
-6. **`/admin/verifications` — First-Time Student Approval Queue:** Searchable user table (`Pending`, `Approved`, `Revoked`) with checkboxes and **Bulk Approve Selected**.
-7. **`/admin/blocks` — Slot & Recurring Schedule Blocker:** Single/recurring date-time blocker (supports 30-min WSP intervals & Sonia ma'am's training) with conflict preview.
-8. **`/admin/analytics` — History Logs & Monthly Reports:** Filterable master log with CSV export and monthly utilization statistics.
+2. **`/onboarding` — First-Time ID Card Upload:** Captures **Front & Back AU ID card photos** on first student login with automatic client-side `HEIC` conversion and `JPEG` compression (no phone/enrollment input; admins skip this page; `REVOKED` students can re-upload clearer photos).
+3. **`/book` — Live Slot Booking Grid (Home):** Top status/quota banner, sport selector tabs, date selector (shown if `advance_booking_days > 0`), and color-coded court slot matrix.
+4. **`/my-bookings` — Student Bookings & History:** Active bookings (with cancel button when `enable_self_cancellation` is `true`) and past history.
+5. **`/admin` — Unified Admin Dashboard (Home):** Prominent **Pending Approvals** banner at the top (linking to `/admin/verifications`), monthly totals, breakdowns by court, hour, and day of week, peak & low-usage hours, court utilization %, active & new first-time users/month, date-range filters, and **CSV / Excel (`.xlsx`)** export.
+6. **`/admin/live` — Floor, Manual Booking & Override Manager:** Real-time court view (defaults to today, with a date picker for future-date bookings) showing student name & `@ahduni.edu.in` email, **Manual Book (any future date)**, **Modify/Reschedule**, **Cancel**, and **Mark No-Show & Release** actions.
+7. **`/admin/verifications` — First-Time Student Approval & Role Queue:** Searchable user table (`Pending`, `Approved`, `Revoked`) with **Front & Back ID card thumbnail previews + zoom modal**, checkboxes, **Bulk Approve Selected**, and **Admin Role** promotion/demotion.
+8. **`/admin/blocks` — Slot & Recurring Schedule Blocker:** Create, edit (single or entire recurring series, with conflict warning), or delete single/recurring date-time blocks (supports 15-min increments for WSP & team training) with conflict preview.
+9. **`/admin/venues` — Sports & Courts Manager:** Add, edit, set per-sport quota/duration overrides, or activate/deactivate sports and courts/venues.
+10. **`/admin/settings` — Dynamic System Settings:** Live editor for operating hours (any `HH:MM`), slot duration, `block_granularity_mins`, `quota_scope` (`per_sport` | `per_court`), `max_courts_per_day`, default daily quota, walk-in cutoff, self-cancellation toggle & cutoff, and advance booking days.
+11. **`/admin/analytics` — Paginated History Logs & Per-User Records:** Filterable, paginated master log (`user_id`, venue, date, status) with per-user summary counts (bookings, cancellations, no-shows) and **CSV / Excel (`.xlsx`)** export.
+12. **`/admin/audit-logs` — Admin Audit Log:** Searchable DB-backed log of who approved/revoked whom, created/edited/deleted blocks, modified bookings, or updated settings, and when.

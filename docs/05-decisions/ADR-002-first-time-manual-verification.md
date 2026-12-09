@@ -1,3 +1,3 @@
 # ADR-002: First-Time Manual Verification Without SIS Integration
 
-- **Decision:** Require `@ahduni.edu.in` OAuth + a single reception dashboard verification at a student's first login (with bulk approve). Approval never expires — no annual re-approval; admins can revoke access manually at any time.
+- **Decision:** Require `@ahduni.edu.in` OAuth + Front & Back AU ID card photo upload at first login (no typed phone or enrollment number) + a single admin dashboard verification (with photo zoom & bulk approve). Approval never expires; admins can revoke access manually at any time.

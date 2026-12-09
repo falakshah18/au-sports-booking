@@ -1,4 +1,5 @@
 # Authentication Flow
 1. Frontend obtains Google OAuth `id_token` via `@react-oauth/google`.
-2. `POST /api/v1/auth/google` verifies the token signature via `google-auth` and strictly rejects any email not ending in `@ahduni.edu.in`.
-3. FastAPI sets a signed JWT in an `HttpOnly; Secure; SameSite=Lax` cookie.
+2. `POST /api/v1/auth/google` verifies the token signature via `google-auth` and strictly rejects any email not ending in `@ahduni.edu.in` (`403 DOMAIN_RESTRICTED`).
+3. On **initial user creation**, if the email is listed in `ADMIN_EMAILS`, FastAPI creates the user with `role = 'admin'` and `verification_status = 'APPROVED'` (skipping `/onboarding`). Otherwise, new users default to `role = 'student'` and `verification_status = 'PENDING'` (with `full_name` populated from Google's `name` claim), and are routed to `/onboarding` until both `id_card_front_path` and `id_card_back_path` are uploaded. Existing users retain their DB `role` on subsequent logins so UI role promotions/demotions are preserved.
+4. FastAPI sets a signed JWT (with explicit `exp` claim controlled by `JWT_EXPIRE_MINUTES`, default `10080` / 7 days) in an `HttpOnly; SameSite=Lax` cookie, with `Secure` toggled via `COOKIE_SECURE` (`false` for local HTTP/LAN dev, `true` for HTTPS production). On any `401 UNAUTHENTICATED` response, the React API client clears local auth state and redirects cleanly to `/login`.

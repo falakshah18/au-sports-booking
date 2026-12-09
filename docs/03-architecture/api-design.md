@@ -1,24 +1,37 @@
 # REST API Specification (FastAPI — `/api/v1`)
 
-## Auth & Profile
-- `POST /auth/google` — Verify Google ID token (`@ahduni.edu.in`), set `HttpOnly` JWT cookie
+## Health & Auth
+- `GET /health` — Service & PostgreSQL readiness check (`SELECT 1`)
+- `POST /auth/google` — Verify Google ID token (`@ahduni.edu.in`), set `HttpOnly` JWT cookie; auto-promotes emails in `ADMIN_EMAILS`
 - `POST /auth/logout` — Clear session cookie
-- `GET /me` — Current user profile and verification status
-- `PATCH /me/onboarding` — Save initial `full_name` and `enrollment_no`
+- `GET /me` — Current user profile, `verification_status`, `onboarding_complete`, and active `settings` (`opening_time`, `closing_time`, `slot_duration_mins`, `block_granularity_mins`, `quota_scope`, `max_courts_per_day`, `enable_self_cancellation`, `self_cancel_cutoff_mins`, `advance_booking_days`)
+- `POST /me/onboarding` — Upload `multipart/form-data` (`front_image`, `back_image`; `JPEG`/`PNG`/`WebP`, max `5 MB` each) stored privately outside public web root; sets/resets `verification_status = 'PENDING'` (returns `400 INVALID_ID_CARD_FILE` on invalid type/size)
 
 ## Student Booking
-- `GET /sports` — Active sports and venues
-- `GET /slots/today?sport_id={id}` — Today's `08:00–20:00` availability grid
-- `GET /me/quota/today` — Used vs. available sport quotas today
-- `POST /bookings` — Atomic same-day slot reservation
+- `GET /sports` — Active sports (including any quota/duration overrides) and venues
+- `GET /slots?sport_id={id}&date=YYYY-MM-DD` — Availability grid for `date` (defaults to `today_ist`; rejects dates outside `advance_booking_days`; no other students' PII)
+- `GET /me/quota/today` — Used vs. available quotas for today (or `?date=YYYY-MM-DD`)
+- `POST /bookings` — Atomic slot reservation (`201 Created`; `booking_date` derived server-side in IST)
 - `GET /me/bookings` — Active and historical bookings
-- `POST /bookings/{id}/cancel` — Optional self-cancellation (`>= 30 mins` before start)
+- `POST /bookings/{id}/cancel` — Self-cancellation (`>= self_cancel_cutoff_mins` before start; optional `{ "reason" }`; returns `403 FEATURE_DISABLED` if disabled or `400 CANCELLATION_WINDOW_CLOSED` if past cutoff)
 
 ## Admin Operations
+- `GET /admin/settings` & `PATCH /admin/settings` — Read and live-update `system_settings` (allows any `opening_time < closing_time`, and warns if active future bookings exist today when changing hours or `slot_duration_mins`)
 - `GET /admin/users?status=PENDING&q=...` — Searchable user list
 - `POST /admin/users/bulk-approve` — Batch approve selected users (one-time verification)
-- `PATCH /admin/users/{id}/status` — Approve, revoke, or reject individual user
-- `POST /admin/blocks/preview` & `POST /admin/blocks` — Preview conflicts and create single/recurring blocks
-- `DELETE /admin/blocks/{id}` — Remove an admin block
-- `POST /admin/bookings/{id}/override` — Cancel booking or mark `NO_SHOW`
-- `GET /admin/analytics?month=YYYY-MM` & `GET /admin/bookings/history` — Monthly stats and CSV logs
+- `PATCH /admin/users/{id}/status` — Set `APPROVED` or `REVOKED`
+- `GET /admin/users/{id}/id-card/{side}` — Admin-only authenticated stream of student's `front` or `back` ID card image
+- `PATCH /admin/users/{id}/role` — Promote or demote user (`{ "role": "student" | "admin" }`, blocks self-demotion)
+- `GET /admin/bookings/today?date=YYYY-MM-DD` — Floor view for `date` (defaults to `today_ist`) with student `full_name` and `@ahduni.edu.in` `email`
+- `POST /admin/bookings/manual` — **Optional** admin endpoint to book on behalf of an approved `user_id` for **any future date** (bypasses `advance_booking_days`; enforces quota unless `bypass_quota: true`; checks slot/block conflicts; `201 Created`)
+- `PATCH /admin/bookings/{id}` — Modify/reschedule an existing `CONFIRMED` booking (`venue_id`, `start_time`, `end_time`) with conflict detection
+- `POST /admin/bookings/{id}/override` — Body `{ "action": "CANCEL" | "NO_SHOW", "reason": "..." }`; `CANCEL` restores quota & emails student, `NO_SHOW` releases slot without restoring quota
+- `GET /admin/blocks?venue_id=&from_date=&to_date=` — List existing admin blocks
+- `POST /admin/blocks/preview` & `POST /admin/blocks` — Preview conflicts and create single/recurring blocks (`venue_ids[]`, `dates[]`, `start_time`, `end_time`, `reason`; returns `201 Created`)
+- `PATCH /admin/blocks/{id}?scope=single|series` — Edit a single block or an entire `recurrence_group_id` series' time/reason (returns conflict warning/preemption preview and auto-cancels/emails overlapping future bookings on confirm)
+- `DELETE /admin/blocks/{id}?scope=single|series` — Remove a single block or an entire `recurrence_group_id` series
+- `POST /admin/sports` & `PATCH /admin/sports/{id}` — Create (`201`), rename, set `daily_quota_override` / `slot_duration_override`, or toggle `is_active`
+- `POST /admin/venues` & `PATCH /admin/venues/{id}` — Create (`201`), rename, or toggle `is_active` for courts/venues
+- `GET /admin/analytics?from_date=YYYY-MM-DD&to_date=YYYY-MM-DD` — Returns `pending_approvals_count`, monthly totals, breakdowns by court, hour, and day of week, peak & low-usage hours, minute-based court utilization % (`booked_mins / (operating_mins - blocked_mins)`), active users/month, and new first-time users/month
+- `GET /admin/bookings/history?user_id=&sport_id=&venue_id=&status=&from_date=&to_date=&q=&page=1&page_size=25&format=json|csv|xlsx` — Paginated historical log (`items`, `total`, `page`, `page_size`, plus `user_summary` when `user_id` is filtered) with JSON, CSV, and Excel (`.xlsx` via `openpyxl`) export
+- `GET /admin/audit-logs?actor_id=&action_type=&from_date=&to_date=&page=1&page_size=25` — Paginated, searchable admin audit log
