@@ -4,36 +4,40 @@ A zero-friction, same-day sports facility booking platform for Ahmedabad Univers
 
 ## Overview
 
-Students sign in with their `@ahduni.edu.in` Google account, complete a one-time ID verification, and book available sports facilities. Administrators verify users, manage venues and sports, block slots, cancel or preempt bookings, and review utilization.
+Students sign in with their `@ahduni.edu.in` Google account, get verified from their AU ID card (verification expires so graduates lose access), and book available sports facilities. Administrators verify users, manage venues and sports, block slots, cancel or preempt bookings, and review utilization.
 
 ## Core Features
 
 - Google OAuth restricted to Ahmedabad University accounts
-- One-time manual student verification with front and back AU ID card uploads
-- Real-time, BookMyShow-style availability grid
+- Manual student verification with front and back AU ID card uploads, program and admission year, and configurable expiry
+- Auto-refreshing (10–15 s polling), BookMyShow-style availability grid
 - Same-day booking with configurable advance-window and operating hours
 - Configurable daily quota per sport or court
 - PostgreSQL row locking to prevent double bookings
-- Admin slot blocking with automatic booking preemption
+- Admin single and recurring (weekday + date range) slot blocking with automatic booking preemption
+- Email notifications for approval, revocation, upcoming expiry, and admin cancellations
 - Optional student self-cancellation
 - Mobile-friendly student and reception/admin experiences
 - Monthly usage analytics and booking history
 
 ## Planned Architecture
 
-- **Frontend:** React, TypeScript, and Vite
-- **Backend:** Python 3.12, FastAPI, SQLAlchemy, Uvicorn, and Alembic
+- **Frontend:** React 19, TypeScript, Vite, Tailwind CSS v4, TanStack Query, React Router, Recharts (`pnpm`)
+- **Backend:** Python 3.13, FastAPI, SQLAlchemy 2 (async, `asyncpg`), Uvicorn, Alembic (`uv`)
 - **Database:** PostgreSQL 16
+- **Auth:** Google sign-in via a GCP OAuth client (no Firebase)
+- **Email:** AU Google Workspace SMTP through a PostgreSQL outbox + worker
 - **Proxy:** Nginx
-- **Deployment:** Docker Compose
+- **Deployment:** Docker Compose on Ahmedabad University's VM
+- **Testing & CI:** pytest, Vitest, Playwright, GitHub Actions
 - **Time zone:** `Asia/Kolkata` (IST)
 
 ```text
 Browser
   ├── Nginx ── React SPA
-  └── /api ── Nginx ── FastAPI ── PostgreSQL
-                                      │
-                                      └── ID card storage / SMTP
+  └── /api ── Nginx ── FastAPI ── PostgreSQL ── Worker ── SMTP (AU Workspace)
+                         │
+                         └── ID card storage (WebP)
 ```
 
 ## Repository Documentation
@@ -74,7 +78,16 @@ Browser
 
 - [ADR Index](docs/05-decisions/README.md)
 - [FastAPI, PostgreSQL, and React Stack](docs/05-decisions/ADR-001-fastapi-react-stack.md)
-- [First-Time Manual Verification](docs/05-decisions/ADR-002-first-time-manual-verification.md)
+- [Manual ID Card Verification](docs/05-decisions/ADR-002-first-time-manual-verification.md)
+- [Verification Expiry](docs/05-decisions/ADR-003-verification-expiry.md)
+- [Google Sign-In via GCP (No Firebase)](docs/05-decisions/ADR-004-google-oauth-gcp.md)
+- [Email Outbox](docs/05-decisions/ADR-005-email-outbox.md)
+- [ID Card Storage](docs/05-decisions/ADR-006-id-card-storage.md)
+- [Polling via TanStack Query](docs/05-decisions/ADR-007-polling-tanstack-query.md)
+
+### Open Items
+
+- [Pending Decisions](docs/06-open-items.md)
 
 ## Key Defaults
 
@@ -87,7 +100,9 @@ Browser
 | Quota scope | Per sport |
 | Walk-in cutoff | 15 minutes |
 | Self-cancellation | Enabled |
-| Verification | One-time approval; no annual re-verification |
+| Verification expiry | Earliest of periodic re-verification / course end — values not yet set (admin enters date until configured) |
+| Expiry reminder | 30 days before |
+| Recurring block span | Max 183 days |
 
 These values are intended to be configurable by administrators through system settings.
 

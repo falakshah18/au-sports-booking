@@ -1,6 +1,8 @@
 # Design System & Visual Guidelines (Ahmedabad University Theme)
 
 ## 1. Visual Philosophy
+> **Branding source of truth:** The UI follows the **official Ahmedabad University brand guidelines**. The official logo files (SVG/PNG) and brand guidelines PDF are still to be provided (see [Open Items](../06-open-items.md)); until then the header uses a text-only "Ahmedabad University" wordmark, and the color tokens below must be verified against the guidelines once received.
+
 Aligned with **Ahmedabad University institutional design language**—clean editorial surfaces, crisp hairline borders, authoritative AU Crimson accents, and high-contrast BookMyShow-style slot pills for instant scanning on mobile phones and reception terminals.
 
 ## 2. Color Tokens
@@ -22,11 +24,14 @@ Aligned with **Ahmedabad University institutional design language**—clean edit
 | `--slot-past` | `#9CA3AF` / `#F9FAFB` | Elapsed slots (< `walk_in_cutoff_mins` remaining, disabled) |
 
 ## 3. Typography & Brand Header
-- **Header Bar:** Clean white or deep charcoal top bar with the **Ahmedabad University** wordmark on the left, *"Sports Facility Booking"* subtitle, and the student's `@ahduni.edu.in` profile pill on the right.
+- **Header Bar:** Clean white or deep charcoal top bar with the official **Ahmedabad University** logo (text wordmark until assets arrive) on the left, *"Sports Facility Booking"* subtitle, and the student's `@ahduni.edu.in` profile pill on the right.
 - **Font Family:** `Inter`, `Plus Jakarta Sans`, system-ui, `-apple-system`, sans-serif.
 - **Slot Time Labels:** `14px` SemiBold with `font-variant-numeric: tabular-nums`.
 - **Card & Button Radius:** `8px` for court cards and modals; `6px` for slot pills and action buttons.
 
-## 4. Responsive Layout & Table Guidelines
+## 4. Styling Implementation
+- Tailwind CSS v4 with the tokens above defined as theme variables (`@theme`), so brand colors live in one place.
+
+## 5. Responsive Layout & Table Guidelines
 - **Mobile (< 768px):** Horizontally scrollable AU Crimson sport pill bar; stacked court cards with 3-column slot grids; horizontal scroll with sticky first column on admin tables.
 - **Desktop (>= 768px):** Matrix grid with Courts as columns and Time Slots as rows.

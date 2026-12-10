@@ -1,0 +1,5 @@
+# ADR-005: PostgreSQL Email Outbox + Worker Instead of `BackgroundTasks`
+- **Status:** Accepted (2026-12-11)
+- **Context:** Students are emailed on approval, revocation, upcoming expiry, and admin cancellation. FastAPI `BackgroundTasks` lose queued emails if the API restarts, cannot retry, and can't throttle bulk sends (a start-of-semester bulk approval could exceed Google Workspace's ~2,000 messages/day per mailbox). We also need daily expiry jobs and want no Redis/Celery.
+- **Decision:** Write each email to an `email_outbox` table in the **same transaction** as the change that triggers it. A single `worker` container (same image as the API) sends them via AU Google Workspace SMTP with `SELECT ... FOR UPDATE SKIP LOCKED`, exponential backoff, and per-minute/daily throttles, and also runs the daily IST expiry jobs under PostgreSQL advisory locks.
+- **Consequences:** No lost or duplicate emails on restart; bulk approvals queue instead of failing; one extra lightweight container; zero extra infrastructure.

@@ -1,13 +1,28 @@
 # System Architecture
 
 ## High-Level Flow
-- **Docker Compose:** Orchestrates `nginx` (React SPA), `api` (FastAPI + Uvicorn), and `db` (PostgreSQL 16) with one-command startup, `depends_on: db: condition: service_healthy` (`pg_isready`) so migrations never race DB startup, and `json-file` log rotation (`max-size: "10m"`, `max-file: "3"`) on all services.
-- **Nginx Reverse Proxy & HTTPS:** Serves compiled React SPA (`dist/`) on `/` and proxies `/api/*` to Uvicorn with `client_max_body_size 15M;` (required for `2 x 5 MB` ID card uploads) and `limit_req` rate limiting on API/upload endpoints. Production deployments terminate HTTPS (Nginx + Let's Encrypt, Caddy, or Cloudflare) as required by Google OAuth and `COOKIE_SECURE=true`.
-- **FastAPI Backend (Python 3.12 + Uvicorn + Alembic):** Stateless REST API enforcing `@ahduni.edu.in` OAuth, IST business rules from `system_settings`, and RBAC, with `ID_CARD_STORAGE_DIR` mounted on a persistent Docker volume so uploaded ID cards survive container rebuilds. The API container entrypoint runs `alembic upgrade head && python -m app.seed` idempotently before starting Uvicorn.
-- **PostgreSQL 16 & Backups:** Stores settings, users, sports, venues, bookings, and admin blocks with `SELECT FOR UPDATE` pessimistic locking and `btree_gist` exclusion constraints. Scheduled `pg_dump` backups (cron/volume snapshot) alongside `ID_CARD_STORAGE_DIR` volume backups protect student records and booking history.
-- **SMTP Service (Non-Blocking):** Sends automated preemption emails via FastAPI `BackgroundTasks` with safe error logging when admin blocks cancel existing student bookings.
+- **Hosting:** Ahmedabad University's own VM/server (details pending — see [Open Items](../06-open-items.md)). Everything is free, open-source software; there are no paid cloud services, Redis, or Celery.
+- **Docker Compose:** Orchestrates `nginx` (React SPA), `api` (FastAPI + Uvicorn), `worker` (email outbox sender + daily jobs), and `db` (PostgreSQL 16) with one-command startup, `depends_on: db: condition: service_healthy` (`pg_isready`) so migrations never race DB startup, and `json-file` log rotation (`max-size: "10m"`, `max-file: "3"`) on all services. Development adds a `mailpit` service so no real email is sent.
+- **Nginx Reverse Proxy & HTTPS:** Serves compiled React SPA (`dist/`) on `/` and proxies `/api/*` to Uvicorn with `client_max_body_size 15M;` (required for `2 x 5 MB` ID card uploads) and `limit_req` rate limiting on API/upload endpoints. Production terminates HTTPS (AU certificate or Let's Encrypt — to be confirmed) as required by Google sign-in and `COOKIE_SECURE=true`.
+- **FastAPI Backend (Python 3.13 + Uvicorn + Alembic):** Stateless REST API (scales by adding Uvicorn workers) enforcing `@ahduni.edu.in` sign-in, CSRF, IST business rules from `system_settings`, verification expiry, and RBAC. ID card uploads are re-encoded to WebP with Pillow and written to `ID_CARD_STORAGE_DIR` on a persistent Docker volume, kept permanently ([ADR-006](../05-decisions/ADR-006-id-card-storage.md)). The API container entrypoint runs `alembic upgrade head && python -m app.seed` idempotently before starting Uvicorn.
+- **Worker (same image, `python -m app.worker`):** A single process that sends queued emails from `email_outbox` with retries and throttling, and runs the daily IST expiry reminder & expiry sweep jobs ([booking-engine.md §6](./booking-engine.md)). Jobs use PostgreSQL advisory locks, so an accidental second worker is harmless.
+- **PostgreSQL 16 & Backups:** Stores settings, programs, users, sports, venues, bookings, admin blocks, audit logs, and the email outbox with `SELECT FOR UPDATE` pessimistic locking and `btree_gist` exclusion constraints. Scheduled `pg_dump` backups (cron/volume snapshot) alongside `ID_CARD_STORAGE_DIR` volume backups protect student records and booking history.
+- **Email (AU Google Workspace SMTP):** Sent from an official `@ahduni.edu.in` mailbox (via `smtp.gmail.com` with an app password or AU IT's SMTP relay — to be confirmed). Emails are written to `email_outbox` in the same transaction as the change that triggers them, so none are lost on a restart ([ADR-005](../05-decisions/ADR-005-email-outbox.md)).
+- **Frontend (React 19 SPA):** TanStack Query handles all API calls, caching, and 10–15 s polling of live views (no WebSockets — [ADR-007](../05-decisions/ADR-007-polling-tanstack-query.md)).
+
+## Repository Layout
+```text
+au-sports-booking/
+├── backend/            # FastAPI app (uv), Alembic migrations, pytest
+├── frontend/           # React + Vite app (pnpm), Vitest, Playwright
+├── deploy/             # nginx config, compose overrides, backup scripts
+├── docs/
+├── docker-compose.yml
+└── .github/workflows/  # CI
+```
 
 ## Architecture Diagrams
+> The diagrams below predate the verification-expiry, programs, and email-outbox changes; the Markdown docs are authoritative until they are redrawn.
 - [Entity-Relationship Diagram](./assets/er-diagram.svg)
 - [Sequence Diagram](./assets/sequence-diagram.svg)
 - [Class & Service Diagram](./assets/class-diagram.svg)

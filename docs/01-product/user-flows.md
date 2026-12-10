@@ -2,17 +2,24 @@
 
 ## Flow 1: First-Time Student Registration & Approval
 1. Student signs in with their `@ahduni.edu.in` Google account.
-2. FastAPI creates a `User` record (`status = PENDING`, `full_name` from Google OAuth; unless the email is in `ADMIN_EMAILS`, which auto-assigns `role = 'admin'` and `APPROVED` and skips onboarding) and prompts students to upload **Front & Back photos of their AU ID card** (no phone or enrollment number input).
-3. Student views live slot availability while booking remains disabled until first-time verification.
-4. Admin/reception opens **Admin -> Student Verification**, inspects the Front & Back ID card photos, selects verified students via checkboxes, and clicks **Bulk Approve**.
-5. Student status becomes `APPROVED`; booking unlocks immediately and stays unlocked permanently (no re-approval in later years).
+2. FastAPI creates a `User` record (`status = PENDING`, `full_name` from Google OAuth; unless the email is in `ADMIN_EMAILS`, which auto-assigns `role = 'admin'` and `APPROVED` and skips onboarding) and routes the student to `/onboarding`.
+3. On `/onboarding` the student selects their **program** and **admission year**, uploads **Front & Back photos of their AU ID card** (no phone or enrollment number input), and ticks the storage consent. The server converts the photos to compressed WebP.
+4. Student views live slot availability while booking remains disabled until verification.
+5. Admin/reception opens **Admin -> Student Verification**, inspects the ID card photos against the selected program & year (correcting them if needed), selects students via checkboxes, and clicks **Bulk Approve**.
+6. The system computes each student's `verified_until` from the configured expiry limits (or the admin enters it if none apply). Status becomes `APPROVED`, booking unlocks immediately, and an approval email is queued.
 
 ## Flow 2: Same-Day Student Booking
-1. Approved student opens `/book` (during configured operating hours, default `08:00–20:00` IST) and sees the top **Daily Quota Banner**.
+1. Approved student opens `/book` (during configured operating hours, default `08:00–20:00` IST) and sees the top **Daily Quota Banner**. The grid auto-refreshes every 10–15 seconds.
 2. Student picks a sport, taps a green slot, and confirms in the modal.
-3. FastAPI acquires a PostgreSQL row lock (`SELECT FOR UPDATE`), validates all rules, and confirms the booking in under 300ms.
+3. FastAPI acquires a PostgreSQL row lock (`SELECT FOR UPDATE`), validates all rules (including `booking_date <= verified_until`), and confirms the booking in under 300ms.
 
 ## Flow 3: Admin WSP / Team Training Block with Preemption
-1. Admin opens **Admin -> Slot Blocking**, selects courts, dates, and `16:00–17:30` for WSP / Sonia ma'am's training.
+1. Admin opens **Admin -> Slot Blocking**, selects courts, ticks weekdays (e.g., Mon/Wed/Fri) and a date range (or single dates), and sets `16:00–17:30` for WSP / Sonia ma'am's training.
 2. System previews any overlapping student bookings.
-3. Admin confirms; overlapping bookings are auto-cancelled, student quotas are restored, and email alerts are dispatched.
+3. Admin confirms; overlapping bookings are auto-cancelled, student quotas are restored, and cancellation emails are queued.
+
+## Flow 4: Verification Expiry & Renewal
+1. A daily job (≈00:05 IST) queues a reminder email for students whose `verified_until` is `expiry_reminder_days` away (default 30).
+2. When `verified_until` passes, the job sets `verification_status = EXPIRED` and cancels any remaining bookings dated after it. The student can still view the grid but cannot book.
+3. The student re-uploads their ID card (and updates program/year if needed) on `/onboarding` → `PENDING` → admin re-approves (new `verified_until`).
+4. Alternatively, an admin extends `verified_until` directly from **Admin -> Student Verification** (e.g., repeated or gap year), returning the student to `APPROVED`.
