@@ -1,7 +1,11 @@
 # Security Controls & Environment Variables
-- Strict `@ahduni.edu.in` domain validation on OAuth login.
-- `HttpOnly; SameSite=Lax` JWT session cookies (with `exp` set via `JWT_EXPIRE_MINUTES` and `Secure` controlled by `COOKIE_SECURE` so local HTTP/LAN testing works without dropping cookies) and restricted CORS origin.
-- Parameterized SQLAlchemy queries, database-backed `require_admin` dependency checks, Nginx/API rate limiting (`limit_req` / per-user throttling on `/bookings`, `/me/onboarding`, and `/auth/google` to prevent booking spam and upload flooding), and private ID card storage outside public web roots (served exclusively via admin-authenticated `/api/v1/admin/users/{id}/id-card/{side}`).
+- **Sign-in:** GCP OAuth client with the consent screen set to **Internal** (AU Workspace only), plus strict `@ahduni.edu.in` / `hd` validation on the backend.
+- **Sessions:** `HttpOnly; SameSite=Lax` JWT cookies (with `exp` set via `JWT_EXPIRE_MINUTES` and `Secure` controlled by `COOKIE_SECURE` so local HTTP/LAN testing works without dropping cookies), restricted CORS origin, and **double-submit CSRF tokens** (`csrf_token` cookie + `X-CSRF-Token` header) with an `Origin` check on all mutations.
+- **Authorization:** Database-backed `require_admin` / verification checks on every request (status and role are never trusted from the JWT).
+- **Input & queries:** Pydantic validation and parameterized SQLAlchemy queries only.
+- **Rate limiting:** Nginx `limit_req` plus per-user throttling on `/bookings`, `/me/onboarding`, and `/auth/google` to prevent booking spam and upload flooding.
+- **ID card photos:** Server-side MIME sniffing and re-encoding to WebP with Pillow (neutralizes malformed/malicious files and strips EXIF/GPS metadata), random file names, stored outside public web roots on a private volume, served exclusively via admin-authenticated `/api/v1/admin/users/{id}/id-card/{side}`. Kept permanently with recorded student consent (`id_card_consent_at`, DPDP Act); deletable by an admin on request.
+- **Audit:** Every admin mutation is written to the immutable `audit_logs` table.
 - Infrastructure secrets managed via `.env` (operational rules live in `system_settings` in PostgreSQL):
   - `DATABASE_URL`, `GOOGLE_CLIENT_ID`, `JWT_SECRET`, `JWT_EXPIRE_MINUTES` (default `10080`), `COOKIE_SECURE` (`false` in dev, `true` in HTTPS prod), `ADMIN_EMAILS` (initial bootstrap only), `CORS_ORIGINS`, `ID_CARD_STORAGE_DIR`
-  - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`
+  - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` (official AU Google Workspace mailbox), `EMAIL_MAX_PER_MINUTE`, `EMAIL_DAILY_LIMIT`, `EMAIL_MAX_ATTEMPTS`

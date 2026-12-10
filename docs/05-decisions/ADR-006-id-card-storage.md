@@ -1,0 +1,5 @@
+# ADR-006: Keep ID Card Photos Permanently as Server-Encoded WebP Files
+- **Status:** Accepted (2026-12-11). Replaces the earlier proposal to delete photos 30 days after approval.
+- **Context:** Staff want to be able to re-check a student's ID card at any time. Phone photos are 3–12 MB. Storing images as base64 in the database was considered; base64 is ~33% larger than the binary and would bloat the database and every backup.
+- **Decision:** The client converts HEIC and compresses; the server then re-encodes every upload with Pillow to **WebP** (max 1600 px long edge, ~80% quality, EXIF/GPS stripped) and stores it as a file on the private `ID_CARD_STORAGE_DIR` volume, with only the path in PostgreSQL. Re-uploads replace the previous photos. Photos are kept permanently, with student consent recorded on `/onboarding`; admins can delete a student's photos on request.
+- **Consequences:** ~100–250 KB per side (~4 GB for 10,000 students); small DB and backups; uniform format; permanent retention of personal data must stay covered by the consent notice (DPDP Act).

@@ -1,3 +1,5 @@
 # Coding Standards
-- **Backend:** Python 3.12+, strict type hints, Pydantic v2 schemas, `ruff` formatting/linting, timezone-aware `ZoneInfo("Asia/Kolkata")` timestamps everywhere, business logic isolated in `app/services/`.
-- **Frontend:** React 18 + TypeScript + Vite + Tailwind CSS using AU Crimson theme tokens.
+- **Backend:** Python 3.13, FastAPI, SQLAlchemy 2.x async (`asyncpg`), Alembic, Pydantic v2 schemas, strict type hints, `ruff` formatting/linting, dependencies managed with `uv`. Timezone-aware `ZoneInfo("Asia/Kolkata")` timestamps everywhere; business logic isolated in `app/services/`; scheduled jobs in `app/worker/`. Images processed with Pillow, Excel via `openpyxl`, Google tokens via `google-auth`.
+- **Frontend:** React 19 + TypeScript (strict) + Vite + Tailwind CSS v4 using AU brand tokens, packages managed with `pnpm`. **TanStack Query** for all server state (no hand-written `useEffect` fetching), **React Router** for routing, **Recharts** for charts, `@react-oauth/google` for sign-in, `heic2any` + `browser-image-compression` for ID card uploads. One shared API client adds the `X-CSRF-Token` header and handles `401`.
+- **Repository:** Single repo with `backend/` and `frontend/` ([system-architecture.md](../03-architecture/system-architecture.md#repository-layout)).
+- **Delivery:** Vertical slices, one PR each: (1) foundation — repo, Docker Compose, CI, DB schema; (2) sign-in & onboarding; (3) booking engine & slot grid; (4) admin pages. Docs and ADRs are updated in the same PR as the code they describe.
