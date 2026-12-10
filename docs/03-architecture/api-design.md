@@ -16,7 +16,7 @@
 - `GET /me/quota/today` — Used vs. available quotas for today (or `?date=YYYY-MM-DD`)
 - `POST /bookings` — Atomic slot reservation (`201 Created`; `booking_date` derived server-side in IST; rejected with `403 ACCOUNT_UNVERIFIED` if `booking_date > verified_until`)
 - `GET /me/bookings` — Active and historical bookings
-- `POST /bookings/{id}/cancel` — Self-cancellation (`>= self_cancel_cutoff_mins` before start or within 3-minute `created_at` grace window while `now_ist < start_time`; optional `{ "reason" }`; returns `403 FEATURE_DISABLED` if disabled or `400 CANCELLATION_WINDOW_CLOSED` if past cutoff)
+- `POST /bookings/{id}/cancel` — Self-cancellation (`>= self_cancel_cutoff_mins` before start or within 3-minute `created_at` grace window while `now_ist < end_time`; optional `{ "reason" }`; returns `403 FEATURE_DISABLED` if disabled or `400 CANCELLATION_WINDOW_CLOSED` if past cutoff)
 
 ## Admin Operations
 - `GET /admin/settings` & `PATCH /admin/settings` — Read and live-update `system_settings` (allows any `opening_time < closing_time`, warns if active future bookings exist today when changing hours or `slot_duration_mins`; expiry settings may be set back to `null`)
@@ -35,8 +35,8 @@
 - `POST /admin/blocks/preview` & `POST /admin/blocks` — Preview conflicts and create blocks. Body: `venue_ids[]`, `start_time`, `end_time` (`HH:MM`), `reason`, and **either** `dates[]` **or** `recurrence: { "weekdays": [0-6], "from_date", "to_date" }` (span `<= max_block_series_days`, else `400 INVALID_BLOCK_RANGE`). Recurring blocks share a `recurrence_group_id`. Returns `201 Created`.
 - `PATCH /admin/blocks/{id}?scope=single|series` — Edit a single block or an entire `recurrence_group_id` series' time/reason (returns conflict warning/preemption preview and auto-cancels/emails overlapping future bookings on confirm)
 - `DELETE /admin/blocks/{id}?scope=single|series` — Remove a single block or an entire `recurrence_group_id` series
-- `POST /admin/sports` & `PATCH /admin/sports/{id}` — Create (`201`), rename, set `daily_quota_override` / `slot_duration_override`, or toggle `is_active`
-- `POST /admin/venues` & `PATCH /admin/venues/{id}` — Create (`201`), rename, or toggle `is_active` for courts/venues
+- `POST /admin/sports` & `PATCH /admin/sports/{id}` — Create (`201`), rename, set `daily_quota_override` / `slot_duration_override`, or toggle `is_active` (deactivating auto-cancels future `CONFIRMED` bookings with `end_time > now_ist` as `CANCELLED_BY_ADMIN`, restores quotas, logs to `audit_logs`, and queues cancellation emails)
+- `POST /admin/venues` & `PATCH /admin/venues/{id}` — Create (`201`), rename, or toggle `is_active` for courts/venues (same future-booking auto-cancel, quota restore, and email behavior on deactivation)
 - `GET /admin/analytics?from_date=YYYY-MM-DD&to_date=YYYY-MM-DD` — Returns `pending_approvals_count`, monthly totals, breakdowns by court, hour, and day of week, peak & low-usage hours, minute-based court utilization % (`booked_mins / (operating_mins - blocked_mins)`), active users/month, and new first-time users/month
 - `GET /admin/bookings/history?user_id=&sport_id=&venue_id=&status=&from_date=&to_date=&q=&page=1&page_size=25&format=json|csv|xlsx` — Paginated historical log (`items`, `total`, `page`, `page_size`, plus `user_summary` when `user_id` is filtered) with JSON, CSV, and Excel (`.xlsx` via `openpyxl`) export
 - `GET /admin/audit-logs?actor_id=&action_type=&from_date=&to_date=&page=1&page_size=25` — Paginated, searchable admin audit log

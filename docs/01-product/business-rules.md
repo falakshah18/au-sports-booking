@@ -36,7 +36,7 @@
 - **ID Card Photo Retention:** Photos are kept **permanently** so staff can always re-check a student, stored as compressed WebP (see [ADR-006](../05-decisions/ADR-006-id-card-storage.md)). Students give consent on `/onboarding`; an admin can delete a student's photos on request.
 
 ## Rule 6: Self-Cancellation Window
-- **Optional Feature:** Controlled live via `system_settings.enable_self_cancellation` (default `true`; admins can disable it anytime). When enabled, students can cancel their own `CONFIRMED` booking if `start_time - current_ist_time >= self_cancel_cutoff_mins` (default `30` minutes; `0` allows anytime before start) **or** within a **3-minute grace period after `created_at`** (`current_ist_time - created_at <= 3 mins` and `current_ist_time < start_time`) for accidental misclicks. When disabled, `POST /bookings/{id}/cancel` returns `403 FEATURE_DISABLED` and the UI hides the Cancel button.
+- **Optional Feature:** Controlled live via `system_settings.enable_self_cancellation` (default `true`; admins can disable it anytime). When enabled, students can cancel their own `CONFIRMED` booking if `start_time - current_ist_time >= self_cancel_cutoff_mins` (default `30` minutes; `0` allows anytime before start) **or** within a **3-minute grace period after `created_at`** (`current_ist_time - created_at <= 3 mins` and `current_ist_time < end_time`, covering walk-in misclicks too) for accidental misclicks. When disabled, `POST /bookings/{id}/cancel` returns `403 FEATURE_DISABLED` and the UI hides the Cancel button.
 
 ## Rule 7: Email Notifications
 Emails are sent from the official AU Google Workspace mailbox through a database-backed outbox with retries ([ADR-005](../05-decisions/ADR-005-email-outbox.md)). Students are emailed **only** when:

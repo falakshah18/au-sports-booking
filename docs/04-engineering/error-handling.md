@@ -5,8 +5,10 @@ All API errors return `{ "error_code": "...", "message": "..." }`:
 - `403 ACCOUNT_UNVERIFIED` — Status is `PENDING`, `REVOKED`, or `EXPIRED`, student onboarding incomplete, or booking date after `verified_until`
 - `403 CSRF_FAILED` — Missing or mismatched `X-CSRF-Token` header, or disallowed `Origin`
 - `403 FEATURE_DISABLED` — Action disabled in `system_settings` (e.g., `enable_self_cancellation = false`)
+- `403 FORBIDDEN` — Insufficient permissions (e.g., student calling `/admin/*`, cancelling another user's booking, or admin self-demotion)
+- `404 NOT_FOUND` — Requested booking, user, sport, venue, block, or ID card image does not exist
 - `400 INVALID_WINDOW` — Outside configured operating hours, advance booking window, or `< walk_in_cutoff_mins` remaining
-- `400 CANCELLATION_WINDOW_CLOSED` — Self-cancellation attempted `< self_cancel_cutoff_mins` before `start_time` (outside the 3-minute grace window) or on a non-`CONFIRMED` booking
+- `400 CANCELLATION_WINDOW_CLOSED` — Self-cancellation attempted `< self_cancel_cutoff_mins` before `start_time` (outside the 3-minute grace window while `now_ist < end_time`) or on a non-`CONFIRMED` booking
 - `400 INVALID_OVERRIDE` — Invalid `NO_SHOW` or `CANCEL` transition for current booking status/time
 - `400 INVALID_SETTINGS` — Invalid `system_settings` payload (e.g., `opening_time >= closing_time` or negative cutoffs)
 - `400 INVALID_ONBOARDING` — Missing/inactive program, implausible admission year, or storage consent not given
@@ -15,3 +17,5 @@ All API errors return `{ "error_code": "...", "message": "..." }`:
 - `400 INVALID_ID_CARD_FILE` — Missing, unsupported MIME type (`JPEG`/`PNG`/`WebP` only), or oversized (`> 5 MB`) ID card photo
 - `409 QUOTA_EXCEEDED` — Daily sport booking quota already reached
 - `409 SLOT_UNAVAILABLE` — Slot already booked or blocked
+- `409 DUPLICATE_RESOURCE` — Duplicate unique resource name (e.g., `sports.name` or `programs.name`)
+- `429 RATE_LIMITED` — Rate limit exceeded on API or Nginx (`limit_req_status 429`)

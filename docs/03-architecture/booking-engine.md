@@ -12,7 +12,7 @@ Empty slots are **never pre-stored in PostgreSQL**—they are computed determini
   2. Subtract any overlapping `admin_blocks` (aligned to `block_granularity_mins`, default `15`). This yields `0`, `1`, or `2` remaining sub-intervals (e.g., a mid-slot block splits one window into two). Discard/mark `BLOCKED` any sub-interval shorter than `walk_in_cutoff_mins`.
   3. Check overlapping `CONFIRMED` bookings (`MY_BOOKING` or `BOOKED`; if operating hours or `slot_duration_mins` were changed mid-day, render existing bookings by their actual `[start_time, end_time)` without locking unbooked adjacent minutes), then `sub_end - now_ist < walk_in_cutoff_mins` (`PAST`), then user quota (`QUOTA_LOCKED`), else `AVAILABLE`.
 - **Analytics Utilization % Formula:** Computed by minutes rather than static slot counts so mid-month duration changes or partial blocks stay exact:
-  - `utilization_pct = (sum(CONFIRMED/NO_SHOW booked_minutes) / (total_operating_minutes - sum(admin_block_minutes))) * 100`
+  - `utilization_pct = (sum(CONFIRMED booked_minutes) / (total_operating_minutes - sum(merged_clipped_admin_block_minutes))) * 100` (merging overlapping `admin_blocks` per venue, clipping blocks to `[opening_time, closing_time)`, excluding `NO_SHOW` so rebooked slots never exceed 100%, and returning `0.0` if the denominator is `<= 0`)
 
 ## 2. Atomic Booking Transaction (`POST /api/v1/bookings`)
 1. Derive `booking_date = start_time.astimezone(ZoneInfo("Asia/Kolkata")).date()` server-side; validate `start_time < end_time`.
@@ -22,7 +22,7 @@ Empty slots are **never pre-stored in PostgreSQL**—they are computed determini
 5. Enforce daily quota using `settings.quota_scope`:
    - If `'per_sport'`: count of `CONFIRMED`/`NO_SHOW` bookings for `(user.id, sport_id, booking_date) < effective_daily_quota`.
    - If `'per_court'`: count of `CONFIRMED`/`NO_SHOW` bookings for `(user.id, venue_id, booking_date) < effective_daily_quota`.
-   - If `settings.max_courts_per_day` is non-null: count of distinct `venue_id` booked on `booking_date` (excluding current `venue_id` if already booked) `< max_courts_per_day`.
+   - If `settings.max_courts_per_day` is non-null: count of distinct `venue_id` with `status IN ('CONFIRMED', 'NO_SHOW')` on `booking_date` (excluding current `venue_id` if already booked) `< max_courts_per_day`.
 6. Confirm zero overlapping `CONFIRMED` bookings or `admin_blocks` on `venue_id` (backed by the DB `EXCLUDE USING gist` constraint).
 7. Commit `CONFIRMED` booking (`201 Created`).
 
