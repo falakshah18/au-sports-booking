@@ -9,11 +9,11 @@
 
 ## Student Booking
 - `GET /sports` — Active sports (including any quota/duration overrides) and venues
-- `GET /slots?sport_id={id}&date=YYYY-MM-DD` — Availability grid for `date` (defaults to `today_ist`; rejects dates outside `advance_booking_days`; no other students' PII)
+- `GET /slots?sport_id={id}&date=YYYY-MM-DD` — Availability grid for `date` computed using server-authoritative `now_ist` (defaults to `today_ist`; rejects dates outside `advance_booking_days`; no other students' PII)
 - `GET /me/quota/today` — Used vs. available quotas for today (or `?date=YYYY-MM-DD`)
 - `POST /bookings` — Atomic slot reservation (`201 Created`; `booking_date` derived server-side in IST)
 - `GET /me/bookings` — Active and historical bookings
-- `POST /bookings/{id}/cancel` — Self-cancellation (`>= self_cancel_cutoff_mins` before start; optional `{ "reason" }`; returns `403 FEATURE_DISABLED` if disabled or `400 CANCELLATION_WINDOW_CLOSED` if past cutoff)
+- `POST /bookings/{id}/cancel` — Self-cancellation (`>= self_cancel_cutoff_mins` before start or within 3-minute `created_at` grace window while `now_ist < start_time`; optional `{ "reason" }`; returns `403 FEATURE_DISABLED` if disabled or `400 CANCELLATION_WINDOW_CLOSED` if past cutoff)
 
 ## Admin Operations
 - `GET /admin/settings` & `PATCH /admin/settings` — Read and live-update `system_settings` (allows any `opening_time < closing_time`, and warns if active future bookings exist today when changing hours or `slot_duration_mins`)
@@ -24,7 +24,6 @@
 - `PATCH /admin/users/{id}/role` — Promote or demote user (`{ "role": "student" | "admin" }`, blocks self-demotion)
 - `GET /admin/bookings/today?date=YYYY-MM-DD` — Floor view for `date` (defaults to `today_ist`) with student `full_name` and `@ahduni.edu.in` `email`
 - `POST /admin/bookings/manual` — **Optional** admin endpoint to book on behalf of an approved `user_id` for **any future date** (bypasses `advance_booking_days`; enforces quota unless `bypass_quota: true`; checks slot/block conflicts; `201 Created`)
-- `PATCH /admin/bookings/{id}` — Modify/reschedule an existing `CONFIRMED` booking (`venue_id`, `start_time`, `end_time`) with conflict detection
 - `POST /admin/bookings/{id}/override` — Body `{ "action": "CANCEL" | "NO_SHOW", "reason": "..." }`; `CANCEL` restores quota & emails student, `NO_SHOW` releases slot without restoring quota
 - `GET /admin/blocks?venue_id=&from_date=&to_date=` — List existing admin blocks
 - `POST /admin/blocks/preview` & `POST /admin/blocks` — Preview conflicts and create single/recurring blocks (`venue_ids[]`, `dates[]`, `start_time`, `end_time`, `reason`; returns `201 Created`)

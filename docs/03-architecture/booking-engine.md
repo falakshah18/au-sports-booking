@@ -17,7 +17,7 @@ Empty slots are **never pre-stored in PostgreSQL**—they are computed determini
 1. Derive `booking_date = start_time.astimezone(ZoneInfo("Asia/Kolkata")).date()` server-side; validate `start_time < end_time`.
 2. Lock the student's `users` row (`SELECT ... FROM users WHERE id = :user_id FOR UPDATE`) and then the target `venues` row (`SELECT ... FROM venues WHERE id = :venue_id FOR UPDATE`) in consistent lock order (`users` -> `venues`) to prevent both cross-court quota races and booking-vs-block races.
 3. Confirm `user.verification_status == 'APPROVED'` and onboarding is complete (`id_card_front_path` and `id_card_back_path` present for students).
-4. Confirm `booking_date` is within `[today_ist, today_ist + settings.advance_booking_days]`, within `[opening_time, closing_time]`, and `end_time - now_ist >= settings.walk_in_cutoff_mins`.
+4. Confirm `booking_date` is within `[today_ist, today_ist + settings.advance_booking_days]`, `[start_time, end_time)` exactly matches a deterministically generated available slot/sub-slot for `venue_id` and `booking_date` (blocking arbitrary multi-hour requests), and `end_time - now_ist >= settings.walk_in_cutoff_mins`.
 5. Enforce daily quota using `settings.quota_scope`:
    - If `'per_sport'`: count of `CONFIRMED`/`NO_SHOW` bookings for `(user.id, sport_id, booking_date) < effective_daily_quota`.
    - If `'per_court'`: count of `CONFIRMED`/`NO_SHOW` bookings for `(user.id, venue_id, booking_date) < effective_daily_quota`.
@@ -25,8 +25,8 @@ Empty slots are **never pre-stored in PostgreSQL**—they are computed determini
 6. Confirm zero overlapping `CONFIRMED` bookings or `admin_blocks` on `venue_id` (backed by the DB `EXCLUDE USING gist` constraint).
 7. Commit `CONFIRMED` booking (`201 Created`).
 
-## 3. Admin Manual Booking, Reschedule & Block Preemption
-- **Manual Booking (`POST /api/v1/admin/bookings/manual`, optional) & Reschedule (`PATCH /api/v1/admin/bookings/{id}`):** Lock `users` row then target `venues` row, allow any future `booking_date >= today_ist` (bypassing `advance_booking_days`), enforce student quota on manual bookings unless `bypass_quota=true`, verify zero overlapping `CONFIRMED` bookings or `admin_blocks`, and record in `audit_logs`.
+## 3. Admin Manual Booking & Block Preemption
+- **Manual Booking (`POST /api/v1/admin/bookings/manual`, optional):** Lock `users` row then target `venues` row, allow any future `booking_date >= today_ist` (bypassing `advance_booking_days`), enforce student quota on manual bookings unless `bypass_quota=true`, verify zero overlapping `CONFIRMED` bookings or `admin_blocks`, and record in `audit_logs`.
 - **Admin Block Create/Edit (`POST /api/v1/admin/blocks`, `PATCH /api/v1/admin/blocks/{id}?scope=single|series`):** Acquire `SELECT ... FROM venues WHERE id = ANY(:venue_ids) ORDER BY id FOR UPDATE` before mutating `admin_blocks` (preventing concurrent student bookings from slipping in), transition overlapping `CONFIRMED` bookings where `end_time > now_ist` to `CANCELLED_BY_ADMIN` (auto-restoring quotas), log to `audit_logs`, and enqueue non-blocking SMTP emails via `BackgroundTasks`.
 
 ## 4. Admin Override (`POST /api/v1/admin/bookings/{id}/override`)
