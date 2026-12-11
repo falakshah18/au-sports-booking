@@ -4,7 +4,7 @@
 
 ## 1. Roles
 - **Student (`student`, `PENDING` / `REVOKED` / `EXPIRED`):** View the live slot grid (counts only), profile, their status page (`/pending`, `/rejected` or `/reverify`), and onboarding (`/onboarding/details`, `/onboarding/photos`: program, admission year, ID card upload/re-upload) only.
-- **Student (`student`, `APPROVED`):** View the grid, book **one spot per slot** within `advance_booking_days`, `system_settings` quotas/cutoffs, and up to their `verified_until` date; invite friends by link; self-cancel when `enable_self_cancellation` is enabled (`>= self_cancel_cutoff_mins` before start, or within the 3-minute `created_at` grace window while `now_ist < end_time`); and view personal booking history. Students only ever see counts for a slot, never other students' names.
+- **Student (`student`, `APPROVED`):** View the grid, book **one spot per slot** within `advance_booking_days`, `system_settings` quotas/cutoffs, and up to their `verified_until` date; invite friends by link; self-cancel when `enable_self_cancellation` is enabled (`now_ist < start_time` and `start_time - now_ist >= self_cancel_cutoff_mins`, or within the 3-minute `created_at` grace window while `now_ist < end_time`); and view personal booking history. Students only ever see counts for a slot, never other students' names.
 - **Super admin (`super_admin`):** The sports office manager. Everything in the staff matrix below.
 - **Reception admin (`reception_admin`):** Front desk / sports staff. Home, ID checks (while listed in `id_approver_roles`), managing bookings, and history & export.
 - **View only (`view_only`):** Coaches, wardens, finance. Sees Home, Today (including rosters) and history, and can download exports; makes no changes.

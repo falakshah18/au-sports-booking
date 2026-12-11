@@ -12,7 +12,7 @@
 - Staff manual booking, single-player cancellation with a reason, and **per-player no-show** (after `no_show_after_mins`, with undo) from the staff Today view and its roster
 - **Three staff roles** — Super admin, Reception admin, View only — with a Staff & roles page (Super admin only), the `id_approver_roles` setting, and a role-aware staff UI (hidden, not disabled, actions; task-first Home)
 - Email notifications: approval, revocation, expiry reminder, admin cancellation
-- Permanent, compressed (WebP) ID card photo storage for staff re-verification
+- Compressed (WebP) ID card photo storage for staff re-verification, retained until a Super admin deletes the photos on the student's request
 - Historical booking logs and monthly utilization statistics
 - Auto-refreshing (polling) slot grid and staff Today view
 

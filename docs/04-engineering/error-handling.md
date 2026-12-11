@@ -10,8 +10,8 @@ All API errors return `{ "error_code": "...", "message": "..." }`:
 - **`FORBIDDEN` vs `FORBIDDEN_ROLE`:** `FORBIDDEN_ROLE` is returned only to staff accounts (Super admin, Reception admin, View only) whose role lacks the permission, while `FORBIDDEN` is the generic 403 for any other caller refused by a permission check, such as a student calling a staff-only endpoint.
 - `404 NOT_FOUND` — The booking, user, staff member, sport, court, block, or ID card image does not exist or is not the caller's to see (a student cancelling another student's booking gets `404`, not `403`, so ids cannot be probed)
 - `400 INVALID_WINDOW` — Outside configured operating hours, advance booking window, or `< walk_in_cutoff_mins` remaining
-- `400 CANCELLATION_WINDOW_CLOSED` — Self-cancellation attempted on a non-`CONFIRMED` booking (including one already marked `NO_SHOW`), at/after `start_time` when outside the 3-minute `created_at` grace window (including after `end_time`), or `< self_cancel_cutoff_mins` before `start_time` outside that window
-- `400 INVALID_OVERRIDE` — Invalid `NO_SHOW`, `UNDO_NO_SHOW`, or `CANCEL` transition for current booking status/time (e.g., undo after the slot has ended, or a staff cancel without a reason)
+- `400 CANCELLATION_WINDOW_CLOSED` — Self-cancellation attempted on a non-`CONFIRMED` booking (including one already marked `NO_SHOW`), at/after `start_time` when outside the 3-minute `created_at` grace window (including when cutoff is `0`, and after `end_time`), `< self_cancel_cutoff_mins` before `start_time` outside that window, or when a concurrent staff `CANCEL`/`NO_SHOW` on the same booking won
+- `400 INVALID_OVERRIDE` — Invalid `NO_SHOW`, `UNDO_NO_SHOW`, or `CANCEL` transition for current booking status/time (e.g., undo after the slot has ended, a staff cancel with a missing or blank reason, or a concurrent self-cancel or staff action on the same booking won)
 - `400 NO_SHOW_TOO_EARLY` — No-show marked before `start_time + no_show_after_mins`
 - `400 INVALID_SETTINGS` — Invalid `system_settings` payload (e.g., `opening_time >= closing_time`, negative cutoffs, or `id_approver_roles` without `super_admin` or with a role other than `super_admin` / `reception_admin`)
 - `400 INVALID_ONBOARDING` — User is already `APPROVED`, missing/inactive program, implausible admission year, or storage consent not given
@@ -21,7 +21,7 @@ All API errors return `{ "error_code": "...", "message": "..." }`:
 - `409 QUOTA_EXCEEDED` — Daily booking quota (per sport or per court) or `max_courts_per_day` already reached
 - `409 ALREADY_BOOKED_THIS_SLOT` — The student already holds a spot in this slot (one spot per student per slot)
 - `409 SLOT_FULL` — Every spot in the slot is taken (the last spot went between viewing and confirming), or an undo no-show finds no free spot
-- `409 SLOT_UNAVAILABLE` — Slot is closed by an admin block, the court is inactive, or the time is no longer a bookable slot; also returned when a new or edited admin block overlaps an existing block on that court
+- `409 SLOT_UNAVAILABLE` — Slot is closed by an admin block, the court or its sport is inactive (rechecked under the booking locks), or the time is no longer a bookable slot; also returned when a new or edited admin block overlaps an existing block on that court
 - `409 DUPLICATE_RESOURCE` — Duplicate unique resource name (e.g., `sports.name` or `programs.name`)
 - `409 ALREADY_STAFF` — The email already belongs to a staff member
 - `409 LAST_SUPER_ADMIN` — The change would remove or demote the last Super admin (including demoting or removing yourself when you are the last one)

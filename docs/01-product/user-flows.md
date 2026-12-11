@@ -12,7 +12,7 @@
 1. Approved student opens `/book` (during configured operating hours, default `08:00–20:00` IST) and sees how many bookings they have left today, in words ("You can book 1 more today"). The grid auto-refreshes every 10–15 seconds.
 2. Student picks a sport chip. Each court shows its times with a word and an icon: "2 left" with a dot meter, "1 left" (only when true), Full, You're in, Closed (with the block reason), Limit reached, or Over. Whole-court venues show Available or Booked.
 3. Student taps an open time. A confirm sheet (mobile) or dialog (desktop) repeats the court, the time, and how full it is ("2 of 4 booked"), with pre-computed times (e.g. "Arrive by 2:10 PM", "Cancel free until 1:30 PM") and how much of today's quota it uses. The student confirms.
-4. FastAPI locks the student's row and the court's `venues` row (`SELECT FOR UPDATE`), validates all rules (including `booking_date <= verified_until`, no existing spot for this student in the slot, quota, and fewer `CONFIRMED` bookings than the court's `capacity`), assigns the lowest free spot number, and confirms the booking in under 300ms.
+4. FastAPI locks the student's `users` row, the sport's `sports` row and the court's `venues` row in that order (`SELECT FOR UPDATE`), validates all rules under those locks (including verification and `booking_date <= verified_until`, the sport and court still being active, no existing spot for this student in the slot, quota, and fewer `CONFIRMED` bookings than the court's `capacity`), assigns the lowest free spot number, and confirms the booking in under 300ms.
 5. The student sees **"You're in!"** with an **Invite friends** button and a 3-minute **Undo** toast (the self-cancel grace window).
 
 **If the last spot just went:** If another student takes the last spot between viewing and confirming, the API returns `409 SLOT_FULL`. The UI shows "Sorry, that spot just went", refreshes the grid straight away, and keeps the student on the same screen so they can pick another time — no restart.
@@ -30,7 +30,7 @@
 
 ## Flow 4: Verification Expiry & Renewal
 1. A daily job (≈00:05 IST) queues a reminder email for students whose `verified_until` is `expiry_reminder_days` away (default 30).
-2. When `verified_until` passes, the job sets `verification_status = EXPIRED` and cancels any remaining bookings dated after it. The student can still view the grid but cannot book; they see a "Time to re-check your ID" screen (`/reverify`) with the date and what happened to their bookings.
+2. When `verified_until` passes, the job sets `verification_status = EXPIRED` and transitions each remaining `CONFIRMED` booking dated after it to `CANCELLED_BY_ADMIN` with reason `VERIFICATION_EXPIRED`; quotas are restored and no cancellation email is sent on the expiry day. The student can still view the grid but cannot book; they see a "Time to re-check your ID" screen (`/reverify`) with the date and what happened to their bookings.
 3. The student re-checks their ID through a pre-filled re-verify flow (`/onboarding/details` → `/onboarding/photos`, updating program/year if needed) → `PENDING` → an ID approver re-approves (new `verified_until`).
 4. Alternatively, an ID approver extends `verified_until` directly from **ID checks** (e.g., repeated or gap year), returning the student to `APPROVED`.
 
@@ -49,7 +49,7 @@
 3. Once the slot has started and at least `no_show_after_mins` (default 10) have passed, they tap **No-show** next to the player who hasn't turned up.
 4. That booking becomes `NO_SHOW`. Its spot is freed for other students for the rest of the slot (subject to the walk-in cutoff), the player's quota is **not** restored, no email is sent, and the action is audit-logged. Other players keep their spots. An **Undo** toast appears.
 5. If they marked the wrong player, they tap **Undo** (any time while the slot is still running). The booking returns to `CONFIRMED`; if the freed spot has already been booked by someone else and the slot is now full, the undo is refused.
-6. To cancel a booking instead (e.g. the student asked the desk), they use the quieter **Cancel booking** action: a reason is required, the student is emailed, and their quota is restored.
+6. To cancel a booking instead (e.g. the student asked the desk), they use the quieter **Cancel booking** action: a non-empty reason is required and is stored on the booking, the student is emailed that same reason, and their quota is restored. If the slot is already running, the freed spot is re-offered only while `walk_in_cutoff_mins` remain.
 7. A View only user sees the same board and roster, with no buttons.
 
 ## Flow 7: Super Admin Adds a Staff Member
@@ -63,5 +63,5 @@
 
 ## Flow 8: Student Self-Cancellation
 1. Student opens **My bookings** (`/my-bookings`) and taps **Cancel** on a `CONFIRMED` booking (the button is hidden when `enable_self_cancellation` is `false`). The "Cancel your spot?" sheet says whether the booking goes back to today's limit, and the student taps **Yes, cancel my spot** (or **Keep my spot**). Straight after booking, the **Undo** toast on the "You're in!" screen does the same during the 3-minute grace window, without the sheet.
-2. The API accepts the cancel when `start_time - now_ist >= self_cancel_cutoff_mins` (default 30 minutes), or within the 3-minute `created_at` grace window while `now_ist < end_time` (covers a walk-in misclick made mid-slot).
-3. On success the booking becomes `CANCELLED_BY_USER`, the student's daily quota is restored, and the freed spot is re-offered only if `end_time - now_ist >= walk_in_cutoff_mins`. Other players in the slot keep their spots. Attempts outside both windows, or on a booking staff have already marked `NO_SHOW`, return `400 CANCELLATION_WINDOW_CLOSED`.
+2. The API accepts the cancel when `now_ist < start_time` and `start_time - now_ist >= self_cancel_cutoff_mins` (default 30 minutes), or within the 3-minute `created_at` grace window while `now_ist < end_time` (covers a walk-in misclick made mid-slot).
+3. On success the booking becomes `CANCELLED_BY_USER`, the student's daily quota is restored, and the freed spot is re-offered only if `end_time - now_ist >= walk_in_cutoff_mins`. Other players in the slot keep their spots. Attempts outside both windows, or on a booking staff have already marked `NO_SHOW` or cancelled (including at the same moment — only one change to a booking can win), return `400 CANCELLATION_WINDOW_CLOSED`.

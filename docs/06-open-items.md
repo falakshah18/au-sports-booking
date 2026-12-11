@@ -16,7 +16,7 @@ Decisions still pending from the team or AU. Anything here is deliberately **not
 | 10 | **Default for who approves IDs** (`id_approver_roles`; default Reception admin + Super admin, Super admin always included) | Permissions | Team | [#48](https://github.com/falakshah18/au-sports-booking/issues/48) |
 | 11 | **Confirm with AU's branding / communications office** that the vector logo extracted from the brand guidelines PDF may be used in the app | Launch | Team / AU | [#107](https://github.com/falakshah18/au-sports-booking/issues/107) |
 | 12 | **Redraw architecture diagrams** (`docs/03-architecture/assets/*.svg`) for programmes, verification expiry, email outbox, shared capacity (`spot_no`, partial unique indexes) and the three staff roles | Docs accuracy | Dev team | [#22](https://github.com/falakshah18/au-sports-booking/issues/22) |
-| 13 | **How long to keep ID photos and other personal data after a student's access ends?** ADR-006 keeps photos permanently; the DPDP Act expects erasure once the purpose is served. Needs a retention period or a documented justification. | Privacy compliance before launch | Team / AU legal | [#109](https://github.com/falakshah18/au-sports-booking/issues/109) |
+| 13 | **How long to keep ID photos and other personal data after a student's access ends?** ADR-006 retains photos until a Super admin deletes them on the student's request (no time limit); the DPDP Act expects erasure once the purpose is served. Needs a retention period or a documented justification. | Privacy compliance before launch | Team / AU legal | [#109](https://github.com/falakshah18/au-sports-booking/issues/109) |
 
 ## Resolved since the last version
 
