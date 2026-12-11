@@ -54,7 +54,7 @@ The older "v1 · …" pages (one booking = whole court, single admin role) are k
 | AD4 | Block courts (Super admin only) | Three questions (which courts, when, reason) and a clash check. | Shows exactly who is affected before saving: "Block & cancel 5 bookings". |
 | AD5 | Staff & roles | Staff list with role tags; change role, remove. | Last Super admin can't be removed or demoted. |
 | AD6 | Add staff member (role picker) | AU email + 3 role cards ("Best for…", "Can…", "Can't…"). | Least privilege: View only pre-selected; button repeats the choice; Super admin asks once more. |
-| AD7 | Courts & spots | Courts per sport; Whole court / Shared spots; capacity stepper; open / closed. | Says that changes apply to new bookings only. |
+| AD7 | Courts & spots | Courts per sport; Whole court / Shared spots; capacity stepper; open / closed. | Says that capacity changes apply to new bookings only. Not drawn yet: switching a court to Closed cancels its future bookings, so it must first warn how many bookings will be cancelled (like the block clash check — see [pages.md](./pages.md)). |
 | AD8 | Booking rules | Rules as sentences with value pills; amber "Not set yet"; sticky save bar. | Settings readable as plain rules; honest about undecided values. |
 | AD9 | History & export | Filters, booking history, Download spreadsheet. | Export in one click for month-end counts. |
 | AD10 | Home — Reception admin | AD1 without what the role can't do (no blocks). | Same layout for every role, minus hidden actions. |

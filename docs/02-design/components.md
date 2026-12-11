@@ -34,7 +34,7 @@
 | Component | Purpose | Key props / states | Used in |
 | :--- | :--- | :--- | :--- |
 | `<BottomSheet>` | Mobile modal sheet: title, close button (`x`, with `aria-label`), focus trap, Esc to close, returns focus. Desktop renders the same content as a dialog. | `open`, `title`, `onClose` | S6, S10, AM3, AM5 |
-| `<ConfirmDialog>` | Confirmation **only for impactful actions that affect students** (cancel a player's booking, block & cancel, reject an ID, grant Super admin). The destructive button names the outcome ("Block & cancel 5 bookings"); the safe button is equally easy to reach. | `title`, `body`, `confirmLabel`, `cancelLabel`, `tone` | AD4, AD6, AM9, S10 |
+| `<ConfirmDialog>` | Confirmation **only for impactful actions that affect students** (cancel a player's booking, block & cancel, close a court or sport, reject an ID, grant Super admin). The destructive button names the outcome ("Block & cancel 5 bookings", "Close court & cancel 3 bookings"); the safe button is equally easy to reach. | `title`, `body`, `confirmLabel`, `cancelLabel`, `tone` | AD4, AD6, AD7, AM9, AM11, S10 |
 | `<UndoToast>` | For frequent, reversible actions instead of a confirmation: marking a no-show, and the student's 3-minute self-cancel grace window after booking. Message + "Undo" (`undo-2`). Announced politely to screen readers. The same undo stays available in the roster row or My bookings. | `message`, `onUndo`, `expiresAt` | S7, AD2, AM3 |
 | `<Banner>` | Page-level message with icon + text. Tones: info, success, warning, danger. E.g. "Waiting for approval", "Your ID check runs out on 30 June". | `tone`, `title`, `children`, `action` | S4, S5, S11, S13, AD8 |
 | `<StatusBadge>` | Small tag with icon + word ("Approved", "Waiting", "Rejected", "Expired", "No-show", "Not set yet"). | `tone`, `label`, `icon` | Lists and rosters |
@@ -46,7 +46,7 @@
 | `<OnboardingStepper>` | Progress bar and "Step 1 of 2" / "Step 2 of 2". | `step` | S2, S3 |
 | `<DetailsForm>` | Step 1: programme and admission-year dropdowns; name and email pre-filled from Google (read-only). | `programs`, `defaults` | S2 |
 | `<PhotoTips>` | Shown before the upload tiles: all 4 corners visible, text readable, no glare. | — | S3, S11 |
-| `<IdPhotoTile>` | Front / back tile (`camera`). States: empty, uploading, done (`circle-check`), error (with reason). Client-side HEIC→JPEG (`heic2any`) and compression (`browser-image-compression`); JPEG / PNG / WebP up to 5 MB each. | `side`, `file`, `status` | S3, S11, S13 |
+| `<IdPhotoTile>` | Front / back tile (`camera`). States: empty, uploading, done (`circle-check`), error (with reason). Client-side HEIC→JPEG (`heic2any`) and compression (`browser-image-compression`); JPEG / PNG / WebP / HEIC / HEIF up to 5 MB each. If client-side conversion fails, the HEIC/HEIF photo is uploaded as it is and the server converts it (`pillow-heif` fallback), so iPhone users are never blocked. | `side`, `file`, `status` | S3, S11, S13 |
 | `<ConsentCheckbox>` | Required: "I agree that AU sports staff can keep these photos to confirm who I am. They are never shown to other students." | `checked` | S3 |
 | `<StatusTimeline>` | Waiting screen: Sent → Sports office checks (usually within 1 working day) → You can book, plus "We'll email you". | `status` | S4 |
 | `<RejectedNotice>` | Quotes the staff reason, gives fix tips, and one button back to the photos step. | `reason` | S11 |
@@ -76,7 +76,7 @@
 | :--- | :--- | :--- | :--- |
 | `<BlockWizard>` | Three plain questions: **which courts**, **when** (start/end time, first day, repeat on weekdays until a date — at most `max_block_series_days`, ~6 months), **reason students will see**. One form on desktop; 3 steps on mobile (courts → when → reason & check). | `step`, `draft` | AD4, AM7, AM8, AM9 |
 | `<WeekdayPicker>` | Mon–Sun toggle buttons for repeats. | `value` | AD4, AM8 |
-| `<ClashSummary>` | Clash check before saving: how many bookings and students will be cancelled and emailed. The save button repeats the impact ("Block & cancel 5 bookings"); with no clashes it just says "Block courts". | `affectedBookings`, `affectedStudents` | AD4, AM9 |
+| `<ClashSummary>` | Clash check before saving: how many bookings and students will be cancelled and emailed. The save button repeats the impact ("Block & cancel 5 bookings"); with no clashes it just says "Block courts". The same summary is shown before closing a court or sport on Courts & spots ("Close court & cancel 3 bookings"). | `affectedBookings`, `affectedStudents` | AD4, AM9, AD7, AM11 |
 
 ## 8. Staff: Settings & Management
 | Component | Purpose | Key props / states | Used in |
@@ -85,7 +85,7 @@
 | `<StickySaveBar>` | Appears only when something has changed: "2 changes" + "Save changes" / "Discard". | `dirtyCount`, `onSave`, `onDiscard` | AD8, AD7 |
 | `<Stepper>` | Number input with − / + buttons (48 px), min/max, unit ("4 players", "10 minutes"). | `value`, `min`, `max`, `unit` | AD7, AD8, AM11 |
 | `<SegmentedControl>` | 2–3 mutually exclusive options. E.g. "Whole court / Shared spots", "Upcoming / Past", "Now / Next / Later". | `options`, `value` | AD7, AM11, S9, AM2 |
-| `<CourtEditor>` | Court name, sport, type (Whole court or Shared spots + capacity `<Stepper>`), open/closed. Notes that capacity changes apply to new bookings only and closing a court never cancels existing bookings. | `venue` | AD7, AM11 |
+| `<CourtEditor>` | Court name, sport, type (Whole court or Shared spots + capacity `<Stepper>`), open/closed. Notes that capacity changes apply to new bookings only. Switching a court (or a whole sport) to Closed cancels its future bookings, so before saving it fetches the closure preview and shows a `<ConfirmDialog>` with a `<ClashSummary>`: how many bookings will be cancelled and students emailed, with the button naming the outcome ("Close court & cancel 3 bookings"; "Close court" when there are none). | `venue` | AD7, AM11 |
 | `<RolePickerCards>` | 3 radio cards (role name, "Best for …", "Can …", "Can't …"). **View only is pre-selected.** The button repeats the choice ("Add as View only"). Choosing Super admin asks once more, naming what they will be able to change. | `value` | AD6 |
 | `<StaffList>` | Staff members with role tag, change role, remove. The last Super admin can't be removed or demoted. | `staff`, `currentUserId` | AD5 |
 | `<HistoryTable>` + `<ExportButton>` | Filterable, paginated booking history with per-student summaries; "Download spreadsheet" (CSV / Excel). Monthly usage charts (Recharts) sit above the table. | `filters`, `page` | AD9 |

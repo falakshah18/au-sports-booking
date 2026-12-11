@@ -22,7 +22,7 @@
 - **Consequences:**
   - Least privilege by default: front desk staff can't change rules or block courts, and look-only staff can't change anything, even by accident.
   - Role changes and removals take effect on the user's next request, because roles are never trusted from the JWT.
-  - `ADMIN_EMAILS` becomes `SUPER_ADMIN_EMAILS`; the `require_admin` check becomes per-permission dependencies that answer `403 FORBIDDEN_ROLE`; the old `PATCH /admin/users/{id}/role` (`student` | `admin`) action is replaced by the `/admin/staff` endpoints (with `409 LAST_SUPER_ADMIN`); `id_approver_roles` is added to `system_settings`.
+  - `ADMIN_EMAILS` becomes `SUPER_ADMIN_EMAILS`; the `require_admin` check becomes per-permission dependencies that answer `403 FORBIDDEN_ROLE` to a staff role without the permission (students calling `/admin/*` get the generic `403 FORBIDDEN`); the old `PATCH /admin/users/{id}/role` (`student` | `admin`) action is replaced by the `/admin/staff` endpoints (with `409 LAST_SUPER_ADMIN`); `id_approver_roles` is added to `system_settings`.
   - Each staff role gets its own navigation and mobile tabs, and the staff Home shows the same task-first layout minus what the role can't do.
   - More tests: a permission-matrix test calls every staff endpoint as each role, plus tests for the last-Super-admin rule.
   - Whether Reception admins should also block courts is an open question (kept as the intern's table: no). Changing it later is a one-line change to the role → permission map.

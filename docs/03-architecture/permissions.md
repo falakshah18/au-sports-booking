@@ -4,7 +4,7 @@
 
 ## 1. Roles
 - **Student (`student`, `PENDING` / `REVOKED` / `EXPIRED`):** View the live slot grid (counts only), profile, their status page (`/pending`, `/rejected` or `/reverify`), and onboarding (`/onboarding/details`, `/onboarding/photos`: program, admission year, ID card upload/re-upload) only.
-- **Student (`student`, `APPROVED`):** View the grid, book **one spot per slot** within `advance_booking_days`, `system_settings` quotas/cutoffs, and up to their `verified_until` date; invite friends by link; self-cancel when `enable_self_cancellation` is enabled (`>= self_cancel_cutoff_mins` before start, or within the 3-minute grace window); and view personal booking history. Students only ever see counts for a slot, never other students' names.
+- **Student (`student`, `APPROVED`):** View the grid, book **one spot per slot** within `advance_booking_days`, `system_settings` quotas/cutoffs, and up to their `verified_until` date; invite friends by link; self-cancel when `enable_self_cancellation` is enabled (`>= self_cancel_cutoff_mins` before start, or within the 3-minute `created_at` grace window while `now_ist < end_time`); and view personal booking history. Students only ever see counts for a slot, never other students' names.
 - **Super admin (`super_admin`):** The sports office manager. Everything in the staff matrix below.
 - **Reception admin (`reception_admin`):** Front desk / sports staff. Home, ID checks (while listed in `id_approver_roles`), managing bookings, and history & export.
 - **View only (`view_only`):** Coaches, wardens, finance. Sees Home, Today (including rosters) and history, and can download exports; makes no changes.
@@ -26,7 +26,7 @@ Staff roles do **not** book courts, do **not** upload ID cards or need verificat
 How existing actions map onto the matrix:
 - **ID row** also covers revoking a student and viewing ID card photos. "No" means View only users can't see the ID checks page or ID photos at all. Deleting a student's stored photos on request is permanent, so it is kept to Super admins (`DELETE_ID_PHOTOS` below).
 - **Manage bookings row** also covers the optional staff manual booking on behalf of a student. "Can see only" means View only users can open Today and every roster, with no action buttons.
-- **Booking rules row** covers all `system_settings` (including `id_approver_roles`), sports, courts and their `capacity`, and programmes.
+- **Booking rules row** covers all `system_settings` (including `id_approver_roles`), sports, courts and their `capacity` and open/closed status (closing a sport or court cancels its future bookings — [booking-engine.md §3](./booking-engine.md)), and programmes.
 
 ## 3. Who Approves IDs (`id_approver_roles`)
 - A `system_settings` value (the intern's "Who approves first-time users"), listing the staff roles that hold the ID permission. Default: `reception_admin` + `super_admin`.
@@ -90,6 +90,8 @@ def permissions_for(user: User, settings: SystemSettings) -> frozenset[Permissio
 def require_permission(*needed: Permission):
     async def dependency(user: User = Depends(get_current_user),
                          settings: SystemSettings = Depends(get_settings)) -> User:
+        if user.role == Role.STUDENT:  # students are outside the staff matrix
+            raise ApiError(403, "FORBIDDEN", "You don't have access to this.")
         if not set(needed) <= permissions_for(user, settings):
             raise ApiError(403, "FORBIDDEN_ROLE", "You don't have permission to do this.")
         return user
@@ -104,9 +106,9 @@ async def create_block(body: BlockCreate,
 ```
 
 - **Student-only endpoints.** Booking, self-cancellation and onboarding (`POST /bookings`, `POST /bookings/{id}/cancel`, `POST /me/onboarding`) use `require_roles(Role.STUDENT)` plus, for booking, the existing verification check (`403 ACCOUNT_UNVERIFIED`), because staff never book courts or upload ID cards.
-- **Denied requests** return `403 FORBIDDEN_ROLE`, whatever the UI shows. Students get it on every `/admin/*` endpoint.
+- **Denied requests** return `403 FORBIDDEN_ROLE` when a staff role lacks the permission, and `403 FORBIDDEN` when a student calls any `/admin/*` endpoint, whatever the UI shows ([error-handling.md](../04-engineering/error-handling.md)).
 - **The UI asks, it doesn't guess.** `GET /me` returns the user's `role` and, for staff, their effective `permissions` (after applying `id_approver_roles`); the React app uses that list to decide what to show.
-- **Tests:** a permission-matrix test calls every `/admin/*` endpoint as each role and checks it gets either success or `403 FORBIDDEN_ROLE` exactly as the matrix says.
+- **Tests:** a permission-matrix test calls every `/admin/*` endpoint as each role and checks it gets success, `403 FORBIDDEN_ROLE` (staff) or `403 FORBIDDEN` (students) exactly as the matrix says.
 
 ## 5. Staff Accounts
 - **Bootstrap:** On **initial user creation**, an email listed in the `SUPER_ADMIN_EMAILS` environment variable (renamed from `ADMIN_EMAILS`) is created as `super_admin`, skipping `/onboarding`. After that, the database role wins: later sign-ins never re-apply the environment variable, so role changes made on Staff & roles stick.

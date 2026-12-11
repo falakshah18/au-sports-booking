@@ -60,3 +60,8 @@
 5. The staff record is created straight away. The first time the person signs in with Google they get that role — no onboarding, no ID upload, no expiry. (If the person already has an account, the new role applies from their next request.)
 6. Later, from the same page, the Super admin can change a staff member's role or remove them. The app refuses to remove or demote the last Super admin, including the Super admin removing or demoting themselves.
 7. Every add, role change, and removal is audit-logged with who, when, and the before/after role.
+
+## Flow 8: Student Self-Cancellation
+1. Student opens **My bookings** (`/my-bookings`) and taps **Cancel** on a `CONFIRMED` booking (the button is hidden when `enable_self_cancellation` is `false`). The "Cancel your spot?" sheet says whether the booking goes back to today's limit, and the student taps **Yes, cancel my spot** (or **Keep my spot**). Straight after booking, the **Undo** toast on the "You're in!" screen does the same during the 3-minute grace window, without the sheet.
+2. The API accepts the cancel when `start_time - now_ist >= self_cancel_cutoff_mins` (default 30 minutes), or within the 3-minute `created_at` grace window while `now_ist < end_time` (covers a walk-in misclick made mid-slot).
+3. On success the booking becomes `CANCELLED_BY_USER`, the student's daily quota is restored, and the freed spot is re-offered only if `end_time - now_ist >= walk_in_cutoff_mins`. Other players in the slot keep their spots. Attempts outside both windows, or on a booking staff have already marked `NO_SHOW`, return `400 CANCELLATION_WINDOW_CLOSED`.

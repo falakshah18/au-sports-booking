@@ -6,9 +6,9 @@
 - Same-day student venue booking (default `08:00–20:00` IST, dynamically configurable via `system_settings`) across multiple sports and courts, with a shorter final slot when hours don't divide evenly
 - **Per-player capacity (shared courts):** each court has a `capacity` (players per slot); capacity `1` = whole court, higher = shared spots. Each student books one spot per slot, sees only counts (never other students' names), and can **invite friends** with a link to the same slot so each friend books their own spot
 - Automated enforcement of configurable daily quota (default 1 hr/sport/day) and mid-slot walk-in cutoff (default 15 mins remaining)
-- Configurable pre-start student self-cancellation (default 30 mins before start)
+- Configurable student self-cancellation (default 30 mins before start, plus a 3-minute `created_at` grace window while `now_ist < end_time`)
 - Admin multi-day and recurring (weekday + date range) slot blocking with 15-minute granularity for WSP & team training
-- Automatic cancellation of every overlapping student booking (all spots), quota refund, and email alert on admin block conflicts
+- Automatic cancellation of every overlapping student booking (all spots), quota refund, and email alert on admin block conflicts, and when a sport or court is closed
 - Staff manual booking, single-player cancellation with a reason, and **per-player no-show** (after `no_show_after_mins`, with undo) from the staff Today view and its roster
 - **Three staff roles** — Super admin, Reception admin, View only — with a Staff & roles page (Super admin only), the `id_approver_roles` setting, and a role-aware staff UI (hidden, not disabled, actions; task-first Home)
 - Email notifications: approval, revocation, expiry reminder, admin cancellation

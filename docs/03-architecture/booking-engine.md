@@ -26,9 +26,12 @@ Empty slots are **never pre-stored in PostgreSQL**—they are computed determini
      | `open` | Otherwise | "N left" with a dot meter (whole court: Available) |
 
      "Selected" is a client-only state while the confirm sheet is open. `last` is shown only when it is literally true (no fake urgency). The response carries counts only, never who booked.
-- **Capacity Changes & Closing a Court:** A new `capacity` applies to new bookings only. Lowering it never cancels existing bookings: if `booked_count >= capacity` the slot simply shows `full` (`spots_left` is never negative). Raising it opens the extra spots at once. Setting `is_active = false` removes the court from `GET /slots` and new bookings; existing bookings stay valid. To cancel them with a reason, staff create a block (§3).
+- **Capacity Changes & Closing a Court:** A new `capacity` applies to new bookings only. Lowering it never cancels existing bookings: if `booked_count >= capacity` the slot simply shows `full` (`spots_left` is never negative). Raising it opens the extra spots at once. Setting `is_active = false` on a court (or on its sport) removes the court from `GET /slots` and new bookings **and cancels its future `CONFIRMED` bookings**, restoring quotas and emailing each affected student (§3).
 - **Analytics Utilization % Formula:** Computed by player-minutes rather than static slot counts, so mid-month duration changes, partial blocks, and shared courts stay exact:
-  - `utilization_pct = (sum(CONFIRMED/NO_SHOW booked_minutes) / sum over courts of (capacity * (total_operating_minutes - admin_block_minutes))) * 100` (uses each court's current `capacity`)
+  - `utilization_pct = (confirmed_booked_mins / sum over courts of (capacity * (operating_mins - merged_clipped_admin_block_mins))) * 100` (uses each court's current `capacity`)
+  - The numerator sums `CONFIRMED` booked minutes only. A no-show frees the spot and someone else may book it, so also counting `NO_SHOW` minutes could push utilization past 100%; no-shows are reported as their own count.
+  - Blocks are merged per court (a safeguard — the `admin_blocks` exclusion constraint already prevents overlapping blocks on one court) and clipped to `[opening_time, closing_time)` before their minutes are subtracted.
+  - If the denominator is `<= 0` (for example, a court blocked all day), `utilization_pct` is `0.0`.
 
 ## 2. Atomic Booking Transaction (`POST /api/v1/bookings`)
 1. Reject staff callers (`403 FORBIDDEN_ROLE`; staff do not book courts). Derive `booking_date = start_time.astimezone(ZoneInfo("Asia/Kolkata")).date()` server-side; validate `start_time < end_time`.
@@ -40,25 +43,33 @@ Empty slots are **never pre-stored in PostgreSQL**—they are computed determini
 7. **Quota** using `settings.quota_scope` (each spot counts 1; else `409 QUOTA_EXCEEDED`):
    - If `'per_sport'`: count of `CONFIRMED`/`NO_SHOW` bookings for `(user.id, sport_id, booking_date) < effective_daily_quota`.
    - If `'per_court'`: count of `CONFIRMED`/`NO_SHOW` bookings for `(user.id, venue_id, booking_date) < effective_daily_quota`.
-   - If `settings.max_courts_per_day` is non-null: count of distinct `venue_id` booked on `booking_date` (excluding current `venue_id` if already booked) `< max_courts_per_day`.
+   - If `settings.max_courts_per_day` is non-null: count of distinct `venue_id` with `status IN ('CONFIRMED', 'NO_SHOW')` on `booking_date` (excluding current `venue_id` if already booked) `< max_courts_per_day`.
 8. **Capacity:** `taken` = `CONFIRMED` bookings on this court overlapping `[start_time, end_time)`. If `taken >= venue.capacity` → `409 SLOT_FULL` (the last spot went).
 9. **Spot number:** `spot_no` = the lowest number in `1..venue.capacity` not used by those `taken` bookings.
 10. Insert the `CONFIRMED` booking with its `spot_no` and commit (`201 Created`).
 11. **Database backstop:** if the insert hits `uq_bookings_venue_start_user`, return `409 ALREADY_BOOKED_THIS_SLOT`; if it hits `uq_bookings_venue_start_spot`, return `409 SLOT_FULL` ([database.md](./database.md)). Under the venue lock these should never fire; they protect against any future code path that forgets the lock. They must never surface as a `500`.
 
-**Cancelling a spot (`POST /api/v1/bookings/{id}/cancel`):** Each spot is its own booking, so the self-cancel rules (`self_cancel_cutoff_mins` and the 3-minute grace window after `created_at`, while `now_ist < start_time`) apply to each booking on its own. Cancelling sets `CANCELLED_BY_USER`, restores the quota, and frees that spot at once: the partial unique indexes ignore non-`CONFIRMED` rows, so the `spot_no` can be reused. Freeing a spot can never exceed capacity, so no venue lock is needed; the booking row itself is locked (`FOR UPDATE`) so a student cancel and a staff action cannot both apply.
+**Cancelling a spot (`POST /api/v1/bookings/{id}/cancel`):** Each spot is its own booking, so the self-cancel rules (`self_cancel_cutoff_mins` and the 3-minute grace window after `created_at`, while `now_ist < end_time` so a walk-in booked mid-slot can still be undone) apply to each booking on its own. Only a `CONFIRMED` booking can be cancelled; one already marked `NO_SHOW` returns `400 CANCELLATION_WINDOW_CLOSED`. Cancelling sets `CANCELLED_BY_USER`, restores the quota, and frees that spot at once: the partial unique indexes ignore non-`CONFIRMED` rows, so the `spot_no` can be reused. After the slot has started, the freed spot is offered again only while `end_time - now_ist >= walk_in_cutoff_mins` (step 4). Freeing a spot can never exceed capacity, so no venue lock is needed; the booking row itself is locked (`FOR UPDATE`) so a student cancel and a staff action cannot both apply.
 
-## 3. Admin Manual Booking & Block Preemption
+## 3. Admin Manual Booking, Block Preemption & Sport/Court Deactivation
 - **Manual Booking (`POST /api/v1/admin/bookings/manual`, optional; Super admin or Reception admin):** Runs the same transaction as §2 (lock `users` row then target `venues` row, one spot per student, capacity count, lowest free `spot_no`, unique-index backstop), with these differences: the target `user_id` must be a student; any future `booking_date >= today_ist` up to the student's `verified_until` is allowed (bypassing `advance_booking_days`); quota is enforced unless `bypass_quota=true`. Recorded in `audit_logs`.
 - **Recurring Expansion:** A `recurrence` payload (`weekdays`, `from_date`, `to_date`) is expanded server-side into one `admin_blocks` row per matching IST date, all sharing a new `recurrence_group_id`; the span must be `<= max_block_series_days`.
 - **Admin Block Create/Edit (`POST /api/v1/admin/blocks`, `PATCH /api/v1/admin/blocks/{id}?scope=single|series`; Super admin only):** In one transaction:
   1. Acquire `SELECT ... FROM venues WHERE id = ANY(:venue_ids) ORDER BY id FOR UPDATE` before mutating `admin_blocks`, so no student booking can slip in while the block is saved.
-  2. Insert or update the block rows.
+  2. Insert or update the block rows. A block that overlaps another `admin_blocks` row on the same court is rejected with `409 SLOT_UNAVAILABLE` (backed by the `admin_blocks` exclusion constraint — [database.md](./database.md)). A `scope=series` edit moves every row of the `recurrence_group_id` in one statement, so the series never overlaps itself part-way through the update.
   3. Cancel **every** `CONFIRMED` booking that overlaps the block and has `end_time > now_ist` — all spots, for every student in those slots — setting `CANCELLED_BY_ADMIN`, `cancellation_reason` = the block reason, and auto-restoring quotas.
   4. Log to `audit_logs`.
   5. Insert **one `BOOKING_CANCELLED_BY_ADMIN` email per affected student** into `email_outbox` (listing each of that student's cancelled bookings — court and time — and the block reason). The worker sends them asynchronously ([ADR-005](../05-decisions/ADR-005-email-outbox.md)).
 
   `POST /api/v1/admin/blocks/preview` runs the same overlap query without writing and returns the affected bookings plus counts of bookings and students, so the UI can say "Block & cancel 5 bookings" before saving.
+- **Sport / Court Deactivation (`PATCH /api/v1/admin/sports/{id}`, `PATCH /api/v1/admin/venues/{id}` with `is_active = false`; Super admin only):** In one transaction, the same way as a block:
+  1. Acquire `SELECT ... FROM venues WHERE id = :venue_id FOR UPDATE` (one court) or `SELECT ... FROM venues WHERE sport_id = :sport_id ORDER BY id FOR UPDATE` (every court of the sport) before changing anything, so no student booking can slip in.
+  2. Set `is_active = false`.
+  3. Cancel **every** future `CONFIRMED` booking (`end_time > now_ist`) on the affected court(s) — all spots — setting `CANCELLED_BY_ADMIN` with a `cancellation_reason` saying the court (or sport) was closed, and auto-restoring daily quotas.
+  4. Log to `audit_logs`.
+  5. Insert one `BOOKING_CANCELLED_BY_ADMIN` email per affected student into `email_outbox` **in the same transaction**.
+
+  With `?preview=true` the same query runs without writing and returns `affected_bookings_count` and `affected_students_count`, so Courts & spots can say "Close court & cancel 3 bookings" before saving.
 
 ## 4. Admin Override (`POST /api/v1/admin/bookings/{id}/override`; Super admin or Reception admin)
 - `NO_SHOW` (**optional staff action**, one player at a time): Valid when `booking.status == 'CONFIRMED'`, `booking_date == today_ist`, and `now_ist >= start_time + settings.no_show_after_mins` (default `10`; earlier returns `400 NO_SHOW_TOO_EARLY`). It can be marked during the slot, or later the same day for record accuracy.
