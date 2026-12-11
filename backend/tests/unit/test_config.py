@@ -6,7 +6,7 @@ import pytest
 from pydantic import SecretStr, ValidationError
 
 from app.core.config import AppConfig
-from tests.conftest import make_prod_config, make_test_config
+from tests.conftest import TEST_MIGRATION_URL, make_prod_config, make_test_config
 
 
 def test_env_example_loads_cleanly_in_development(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -26,6 +26,28 @@ def test_env_example_loads_cleanly_in_development(monkeypatch: pytest.MonkeyPatc
     assert cfg.SMTP_SECURITY == "none"
     assert cfg.SMTP_USER is None
     assert cfg.SMTP_PASSWORD is None
+
+
+@pytest.mark.parametrize(
+    ("raw_level", "expected"),
+    [
+        ("debug", "DEBUG"),
+        (" Info ", "INFO"),
+        ("wArNiNg", "WARNING"),
+        ("error", "ERROR"),
+    ],
+)
+def test_log_level_is_case_insensitive(raw_level: str, expected: str) -> None:
+    cfg = make_test_config(LOG_LEVEL=raw_level)
+    assert expected == cfg.LOG_LEVEL
+
+
+@pytest.mark.parametrize("bad_level", ["critical", "trace", "", "   "])
+def test_log_level_rejects_unsupported_values(bad_level: str) -> None:
+    with pytest.raises(ValidationError) as exc_info:
+        make_test_config(LOG_LEVEL=bad_level)
+
+    assert "LOG_LEVEL" in str(exc_info.value)
 
 
 def test_production_requires_cookie_secure_true() -> None:
@@ -60,6 +82,77 @@ def test_production_requires_migration_database_url() -> None:
         make_prod_config(MIGRATION_DATABASE_URL=None)
 
     assert "MIGRATION_DATABASE_URL" in str(exc_info.value)
+
+
+@pytest.mark.parametrize(
+    ("db_url", "mig_url"),
+    [
+        (
+            "postgresql+asyncpg://au_sports_owner:secret1@db:5432/au_sports",
+            "postgresql+asyncpg://au_sports_owner:secret1@db:5432/au_sports",
+        ),
+        (
+            "postgresql+asyncpg://au_sports_owner:secret1@db:5432/au_sports",
+            "postgresql+asyncpg://au_sports_owner:secret2@db:5432/au_sports?ssl=require",
+        ),
+        (
+            "postgresql+asyncpg://au%5Fsports_owner:secret1@db:5432/au_sports",
+            "postgresql+asyncpg://au_sports_owner:secret1@db:5432/au_sports",
+        ),
+        (
+            "postgresql+asyncpg://db:5432/au_sports",
+            "postgresql+asyncpg://db/au_sports",
+        ),
+        (
+            "postgresql+asyncpg://@db:5432/au_sports",
+            "postgresql+asyncpg://db:5432/au_sports",
+        ),
+        (
+            "postgresql+asyncpg://db:5432/au_sports/",
+            "postgresql+asyncpg://db/au_sports",
+        ),
+    ],
+)
+def test_production_rejects_matching_database_and_migration_urls_or_roles(
+    db_url: str,
+    mig_url: str,
+) -> None:
+    with pytest.raises(ValidationError) as exc_info:
+        make_prod_config(
+            DATABASE_URL=SecretStr(db_url),
+            MIGRATION_DATABASE_URL=SecretStr(mig_url),
+        )
+
+    err = str(exc_info.value)
+    assert "DATABASE_URL" in err
+    assert "MIGRATION_DATABASE_URL" in err
+    assert "secret1" not in err
+    assert "secret2" not in err
+    assert "au_sports_owner" not in err
+
+
+def test_production_reports_same_db_role_alongside_other_violations() -> None:
+    shared_dsn = "postgresql+asyncpg://shared_owner:pw@db:5432/au_sports"
+    with pytest.raises(ValidationError) as exc_info:
+        make_prod_config(
+            DATABASE_URL=SecretStr(shared_dsn),
+            MIGRATION_DATABASE_URL=SecretStr(shared_dsn),
+            COOKIE_SECURE=False,
+        )
+
+    err = str(exc_info.value)
+    assert "DATABASE_URL" in err
+    assert "MIGRATION_DATABASE_URL" in err
+    assert "COOKIE_SECURE" in err
+
+
+def test_non_production_allows_equal_database_and_migration_urls() -> None:
+    cfg = make_test_config(
+        APP_ENV="development",
+        DATABASE_URL=SecretStr(TEST_MIGRATION_URL),
+        MIGRATION_DATABASE_URL=SecretStr(TEST_MIGRATION_URL),
+    )
+    assert cfg.DATABASE_URL.get_secret_value() == cfg.MIGRATION_DATABASE_URL.get_secret_value()  # type: ignore[union-attr]
 
 
 @pytest.mark.parametrize(
@@ -155,6 +248,7 @@ def test_values_are_parsed_from_real_environment_strings(monkeypatch: pytest.Mon
     monkeypatch.setenv("JWT_SECRET", "dev-secret")
     monkeypatch.setenv("COOKIE_SECURE", "true")
     monkeypatch.setenv("JWT_EXPIRE_MINUTES", "60")
+    monkeypatch.setenv("LOG_LEVEL", "debug")
     monkeypatch.setenv("SUPER_ADMIN_EMAILS", " Boss@AhdUni.edu.in , second@ahduni.edu.in ")
     monkeypatch.setenv("CORS_ORIGINS", "http://localhost:5173, https://sports.ahduni.edu.in")
     monkeypatch.setenv("SMTP_USER", "")
@@ -164,6 +258,7 @@ def test_values_are_parsed_from_real_environment_strings(monkeypatch: pytest.Mon
 
     assert cfg.COOKIE_SECURE is True
     assert cfg.JWT_EXPIRE_MINUTES == 60
+    assert cfg.LOG_LEVEL == "DEBUG"
     assert cfg.SUPER_ADMIN_EMAILS == ["boss@ahduni.edu.in", "second@ahduni.edu.in"]
     assert cfg.CORS_ORIGINS == ["http://localhost:5173", "https://sports.ahduni.edu.in"]
     assert cfg.SMTP_USER is None
@@ -264,6 +359,7 @@ def test_repr_model_dump_and_safe_summary_never_reveal_secrets() -> None:
     assert summary["APP_ENV"] == "production"
     assert summary["COOKIE_SECURE"] is True
     assert summary["SMTP_AUTH_CONFIGURED"] is True
+    assert summary["SMTP_FROM"] == cfg.SMTP_FROM
     assert "DATABASE_URL" not in summary
     assert "MIGRATION_DATABASE_URL" not in summary
     assert "JWT_SECRET" not in summary

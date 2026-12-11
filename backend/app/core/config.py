@@ -4,7 +4,7 @@ from email.utils import parseaddr
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -13,6 +13,7 @@ _AU_EMAIL_DOMAIN = "@ahduni.edu.in"
 _GOOGLE_CLIENT_ID_SUFFIX = ".apps.googleusercontent.com"
 _PLACEHOLDER_MARKERS = ("change_me", "change-me", "changeme", "replace_me")
 _MIN_PROD_JWT_SECRET_BYTES = 32
+_DEFAULT_POSTGRES_PORT = 5432
 
 
 def _parse_csv_list(value: object) -> list[str]:
@@ -34,6 +35,29 @@ def _validate_postgres_asyncpg_url(secret: SecretStr, var_name: str) -> SecretSt
     if not parsed.hostname or not parsed.path or parsed.path == "/":
         raise ValueError(f"{var_name} must include a host and database name.")
     return SecretStr(raw)
+
+
+def _urls_use_same_role_or_target(db_raw: str, mig_raw: str) -> bool:
+    """Return True if two PostgreSQL URLs are identical or connect as the same role."""
+    if db_raw == mig_raw:
+        return True
+    db_parsed = urlsplit(db_raw)
+    mig_parsed = urlsplit(mig_raw)
+    db_user = unquote(db_parsed.username) if db_parsed.username else None
+    mig_user = unquote(mig_parsed.username) if mig_parsed.username else None
+    if db_user is not None and mig_user is not None and db_user == mig_user:
+        return True
+    if db_user is None and mig_user is None:
+        return (
+            (db_parsed.hostname or "").lower(),
+            db_parsed.port or _DEFAULT_POSTGRES_PORT,
+            db_parsed.path.rstrip("/"),
+        ) == (
+            (mig_parsed.hostname or "").lower(),
+            mig_parsed.port or _DEFAULT_POSTGRES_PORT,
+            mig_parsed.path.rstrip("/"),
+        )
+    return False
 
 
 def _validate_origin(origin: str, *, require_https: bool) -> None:
@@ -118,6 +142,13 @@ class AppConfig(BaseSettings):
     EMAIL_MAX_PER_MINUTE: int = Field(default=20, ge=1)
     EMAIL_DAILY_LIMIT: int = Field(default=1800, ge=1)
     EMAIL_MAX_ATTEMPTS: int = Field(default=8, ge=1)
+
+    @field_validator("LOG_LEVEL", mode="before")
+    @classmethod
+    def _normalize_log_level(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip().upper()
+        return value
 
     @field_validator("MIGRATION_DATABASE_URL", "SMTP_PASSWORD", mode="before")
     @classmethod
@@ -222,6 +253,14 @@ class AppConfig(BaseSettings):
         problems: list[str] = []
         if self.MIGRATION_DATABASE_URL is None:
             problems.append("MIGRATION_DATABASE_URL is required in production.")
+        else:
+            db_raw = self.DATABASE_URL.get_secret_value()
+            mig_raw = self.MIGRATION_DATABASE_URL.get_secret_value()
+            if _urls_use_same_role_or_target(db_raw, mig_raw):
+                problems.append(
+                    "DATABASE_URL must not match MIGRATION_DATABASE_URL or use the same "
+                    "database role in production."
+                )
         client_id = self.GOOGLE_CLIENT_ID
         if (
             not client_id
@@ -255,7 +294,11 @@ class AppConfig(BaseSettings):
         return problems
 
     def safe_summary(self) -> dict[str, object]:
-        """Return non-secret configuration fields suitable for a single startup log line."""
+        """Return non-secret configuration fields suitable for a single startup log line.
+
+        `SMTP_FROM` is intentionally kept unmasked because it is the public service sender
+        address (not personal data or a credential), letting ops verify mail config on startup.
+        """
         return {
             "APP_ENV": self.APP_ENV,
             "LOG_LEVEL": self.LOG_LEVEL,

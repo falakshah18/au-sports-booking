@@ -1,18 +1,21 @@
 """Unit tests for the standardized error envelope, exception handlers, and doc sync."""
 
 import json
+import logging
 import re
+from collections.abc import AsyncIterator
 from http import HTTPStatus
 from pathlib import Path
 
 import httpx
 import pytest
-from fastapi import FastAPI
+from fastapi import BackgroundTasks, FastAPI
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.config import AppConfig
-from app.core.errors import ERROR_STATUS, ApiError, ErrorCode
+from app.core.errors import ERROR_STATUS, ApiError, ErrorCode, build_error_payload
 from app.main import create_app
 
 
@@ -41,11 +44,52 @@ def _build_test_app(test_config: AppConfig) -> FastAPI:
     async def _validate(payload: _SamplePayload) -> dict[str, object]:
         return {"ok": True, "spots": payload.spots}
 
+    @app.get("/api/v1/_test/api-503")
+    async def _api_503() -> None:
+        raise ApiError(503, ErrorCode.SERVICE_UNAVAILABLE, "Maintenance window.")
+
     @app.get("/api/v1/_test/boom")
     async def _boom() -> None:
         raise RuntimeError("secret-internal-db-failure")
 
+    @app.get("/api/v1/_test/boom-background")
+    async def _boom_background(background_tasks: BackgroundTasks) -> dict[str, bool]:
+        def _fail_in_bg() -> None:
+            raise RuntimeError("background-job-failure")
+
+        background_tasks.add_task(_fail_in_bg)
+        return {"ok": True}
+
+    @app.get("/api/v1/_test/boom-stream")
+    async def _boom_stream() -> StreamingResponse:
+        async def _chunks() -> AsyncIterator[bytes]:
+            yield b"partial-"
+            raise RuntimeError("mid-stream-failure")
+
+        return StreamingResponse(_chunks(), media_type="text/plain")
+
     return app
+
+
+def test_build_error_payload_preserves_envelope_keys() -> None:
+    payload = build_error_payload(
+        ErrorCode.SERVICE_UNAVAILABLE,
+        request_id="req-helper-1234",
+        extra={
+            "error_code": "SHOULD_NOT_OVERRIDE",
+            "message": "should not override",
+            "request_id": "should not override",
+            "status": "unavailable",
+            "checks": {"database": "error"},
+        },
+    )
+    assert payload == {
+        "error_code": "SERVICE_UNAVAILABLE",
+        "message": "The service is temporarily unavailable. Please try again.",
+        "request_id": "req-helper-1234",
+        "status": "unavailable",
+        "checks": {"database": "error"},
+    }
 
 
 async def test_api_error_returns_exact_envelope_without_details(test_config: AppConfig) -> None:
@@ -135,22 +179,28 @@ async def test_wrong_method_returns_405_method_not_allowed(test_config: AppConfi
     assert "X-Request-ID" in resp.headers
 
 
-async def test_unhandled_exception_returns_500_with_request_id_and_no_traceback(
+async def test_unhandled_exception_does_not_reraise_and_keeps_cors_headers(
     test_config: AppConfig,
 ) -> None:
     app = _build_test_app(test_config)
     incoming_rid = "req-500-check-12345"
+    # Default raise_app_exceptions=True verifies ServerErrorMiddleware/Uvicorn never receive
+    # a re-raised exception after the 500 response is sent.
     async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app, raise_app_exceptions=False),
+        transport=httpx.ASGITransport(app=app),
         base_url="http://testserver",
     ) as client:
         resp = await client.get(
             "/api/v1/_test/boom",
-            headers={"X-Request-ID": incoming_rid},
+            headers={
+                "X-Request-ID": incoming_rid,
+                "Origin": "http://localhost:5173",
+            },
         )
 
     assert resp.status_code == 500
     assert resp.headers.get("X-Request-ID") == incoming_rid
+    assert resp.headers.get("access-control-allow-origin") == "http://localhost:5173"
     body = resp.json()
     assert body == {
         "error_code": "SERVER_ERROR",
@@ -273,27 +323,128 @@ async def test_framework_5xx_http_exception_hides_detail_and_returns_request_id(
     assert "10.0.0.5" not in resp.text
 
 
-async def test_unhandled_exception_logs_traceback_with_request_id(
+async def test_unhandled_exception_logs_once_with_request_id_and_not_uvicorn(
     test_config: AppConfig,
     capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     app = _build_test_app(test_config)
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app, raise_app_exceptions=False),
-        base_url="http://testserver",
-    ) as client:
-        resp = await client.get("/api/v1/_test/boom")
+    with caplog.at_level(logging.ERROR, logger="uvicorn.error"):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://testserver",
+        ) as client:
+            resp = await client.get("/api/v1/_test/boom")
 
     generated_rid = resp.headers["X-Request-ID"]
     assert re.fullmatch(r"[0-9a-f]{32}", generated_rid)
     assert resp.json()["request_id"] == generated_rid
 
     entries = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.strip()]
-    error_entries = [e for e in entries if e.get("logger") == "app.core.errors"]
+    error_entries = [e for e in entries if e.get("level") == "ERROR"]
     assert len(error_entries) == 1
-    assert error_entries[0]["level"] == "ERROR"
+    assert error_entries[0]["logger"] == "app.core.errors"
     assert error_entries[0]["request_id"] == generated_rid
-    assert "secret-internal-db-failure" in error_entries[0]["exc"]
+    assert "secret-internal-db-failure" in str(error_entries[0]["exc"])
+    assert [r for r in caplog.records if r.name == "uvicorn.error"] == []
     access_entries = [e for e in entries if e.get("logger") == "app.access"]
+    assert len(access_entries) == 1
     assert access_entries[0]["status"] == 500
+    assert access_entries[0]["route"] == "/api/v1/_test/boom"
     assert access_entries[0]["request_id"] == generated_rid
+
+
+async def test_background_task_exception_logs_once_with_request_id(
+    test_config: AppConfig,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    app = _build_test_app(test_config)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://testserver",
+    ) as client:
+        resp = await client.get("/api/v1/_test/boom-background")
+
+    assert resp.status_code == 200
+    rid = resp.headers["X-Request-ID"]
+    entries = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.strip()]
+    error_entries = [e for e in entries if e.get("level") == "ERROR"]
+    assert len(error_entries) == 1
+    assert error_entries[0]["logger"] == "app.core.errors"
+    assert error_entries[0]["request_id"] == rid
+    assert "background-job-failure" in str(error_entries[0]["exc"])
+
+
+async def test_api_error_5xx_includes_request_id(test_config: AppConfig) -> None:
+    app = _build_test_app(test_config)
+    incoming_rid = "req-api-503-check-1"
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://testserver",
+    ) as client:
+        resp = await client.get(
+            "/api/v1/_test/api-503",
+            headers={"X-Request-ID": incoming_rid},
+        )
+
+    assert resp.status_code == 503
+    assert resp.headers.get("X-Request-ID") == incoming_rid
+    assert resp.json() == {
+        "error_code": "SERVICE_UNAVAILABLE",
+        "message": "Maintenance window.",
+        "request_id": incoming_rid,
+    }
+
+
+async def test_midstream_exception_logs_once_without_duplicate_fallback(
+    test_config: AppConfig,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    app = _build_test_app(test_config)
+    incoming_rid = "req-stream-500-1"
+
+    with pytest.raises(RuntimeError, match="mid-stream-failure"):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://testserver",
+        ) as client:
+            await client.get(
+                "/api/v1/_test/boom-stream",
+                headers={"X-Request-ID": incoming_rid},
+            )
+
+    entries = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.strip()]
+    error_entries = [e for e in entries if e.get("level") == "ERROR"]
+    assert len(error_entries) == 1
+    assert error_entries[0]["logger"] == "app.core.errors"
+    assert error_entries[0]["request_id"] == incoming_rid
+    assert "mid-stream-failure" in str(error_entries[0]["exc"])
+
+
+async def test_fallback_exception_handler_logs_and_returns_request_id() -> None:
+    from app.core.errors import register_exception_handlers
+    from app.core.logging import configure_logging
+
+    configure_logging("INFO")
+    plain_app = FastAPI()
+    register_exception_handlers(plain_app)
+
+    @plain_app.get("/plain-boom")
+    async def _plain_boom() -> None:
+        raise RuntimeError("plain-app-boom")
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=plain_app, raise_app_exceptions=False),
+        base_url="http://testserver",
+    ) as client:
+        resp = await client.get("/plain-boom")
+
+    assert resp.status_code == 500
+    body = resp.json()
+    header_rid = resp.headers["X-Request-ID"]
+    assert body == {
+        "error_code": "SERVER_ERROR",
+        "message": "Something went wrong. Please try again.",
+        "request_id": header_rid,
+    }
+    assert re.fullmatch(r"[0-9a-f]{32}", header_rid)

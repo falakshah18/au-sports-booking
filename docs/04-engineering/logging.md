@@ -27,9 +27,10 @@ One line per HTTP request, at `INFO` (`DEBUG` for the health checks `/api/v1/hea
 - `client_ip` — first `X-Forwarded-For` hop (set by Nginx) when it parses as an IP address, else the socket peer. Client IP is personal data under the DPDP Act, so it only goes to short-retention application logs
 - `user_id` — the signed-in user's UUID when auth has put one on `request.state`; never email or name
 
-Middleware order: request ID (outermost) → access log → CORS → routes.
+Middleware order: request ID (outermost) → access log → CORS → unhandled-exception catch → routes.
 
 ### No personal data or secrets
 - Never log request or response bodies, cookies, `Authorization` / `X-CSRF-Token` headers, Google ID tokens, JWTs, names, or email addresses. Log `user_id` (UUID) instead.
 - As a safety net, a redaction filter masks any `extra` key whose name contains `password`, `secret`, `token`, `authorization`, `cookie`, `csrf`, `id_token`, `jwt`, or `email` (also inside nested dicts), and masks JWT-looking strings (`eyJ...`) in messages, values, and tracebacks. The filter is not a licence to pass such data — it only limits the damage of a mistake.
+- The startup `safe_summary()` log line intentionally includes `SMTP_FROM` unmasked because it is the public service sender address (not personal data or a credential) and lets operators confirm the active sender mailbox on boot.
 - **Support:** error screens show the request ID. When someone reports a problem, support asks for that ID and searches the logs for it, so no personal data needs to be logged to trace a request.

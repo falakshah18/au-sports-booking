@@ -17,22 +17,12 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_session
+from app.core.errors import ERROR_STATUS, ErrorCode, build_error_payload, current_request_id
 
 logger = logging.getLogger(__name__)
 
 HEALTH_CHECK_TIMEOUT_SECONDS = 2.0
 NO_STORE_HEADERS = {"Cache-Control": "no-store"}
-
-# Same JSON shape as the shared error envelope (docs/04-engineering/error-handling.md),
-# built inline because the shared ErrorCode / ApiError helpers are not on this branch yet.
-# Switch to them (ErrorCode.SERVICE_UNAVAILABLE) once #6 lands. "status" and "checks"
-# stay so monitors can read the same keys as the 200 body.
-_UNAVAILABLE_BODY = {
-    "error_code": "SERVICE_UNAVAILABLE",
-    "message": "The service is temporarily unavailable. Please try again shortly.",
-    "status": "unavailable",
-    "checks": {"database": "error"},
-}
 
 # Timed-out probes still cancelling in the background; held so they are not
 # garbage-collected before their session cleanup finishes.
@@ -102,8 +92,12 @@ async def health_ready(request: Request) -> JSONResponse:
     except Exception as exc:
         logger.warning("health readiness check failed: %s", type(exc).__name__)
         return JSONResponse(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            content=_UNAVAILABLE_BODY,
+            status_code=ERROR_STATUS[ErrorCode.SERVICE_UNAVAILABLE],
+            content=build_error_payload(
+                ErrorCode.SERVICE_UNAVAILABLE,
+                request_id=current_request_id(request),
+                extra={"status": "unavailable", "checks": {"database": "error"}},
+            ),
             headers=NO_STORE_HEADERS,
         )
 
