@@ -1,14 +1,18 @@
 """Unit tests for the standardized error envelope, exception handlers, and doc sync."""
 
+import json
 import re
+from http import HTTPStatus
 from pathlib import Path
 
 import httpx
+import pytest
 from fastapi import FastAPI
 from pydantic import BaseModel
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.config import AppConfig
-from app.core.errors import ApiError, ErrorCode
+from app.core.errors import ERROR_STATUS, ApiError, ErrorCode
 from app.main import create_app
 
 
@@ -157,16 +161,139 @@ async def test_unhandled_exception_returns_500_with_request_id_and_no_traceback(
     assert "Traceback" not in resp.text
 
 
-def test_error_handling_doc_codes_match_enum() -> None:
+def _documented_status_codes() -> set[tuple[int, str]]:
     repo_root = Path(__file__).resolve().parents[3]
     doc_path = repo_root / "docs" / "04-engineering" / "error-handling.md"
     content = doc_path.read_text(encoding="utf-8")
+    return {
+        (int(status), code)
+        for status, code in re.findall(r"`(\d{3})\s+([A-Z][A-Z0-9_]+)`", content)
+    }
 
-    documented_codes = set(re.findall(r"`\d{3}\s+([A-Z0-9_]+)`", content))
+
+def test_error_handling_doc_codes_match_enum() -> None:
+    documented = _documented_status_codes()
+    documented_codes = {code for _, code in documented}
     enum_codes = {member.value for member in ErrorCode}
 
     assert documented_codes, "No `NNN CODE` entries found in error-handling.md"
     assert documented_codes <= enum_codes, f"Missing in ErrorCode: {documented_codes - enum_codes}"
-    assert enum_codes == documented_codes, (
+    assert enum_codes <= documented_codes, (
         f"Undocumented ErrorCode: {enum_codes - documented_codes}"
     )
+
+
+def test_error_handling_doc_statuses_match_error_status() -> None:
+    documented = _documented_status_codes()
+    expected = {(status, code.value) for code, status in ERROR_STATUS.items()}
+
+    assert set(ERROR_STATUS) == set(ErrorCode)
+    assert documented == expected, (
+        f"Doc-only: {documented - expected}; code-only: {expected - documented}"
+    )
+
+
+@pytest.mark.parametrize(
+    ("status_code", "error_code"),
+    [
+        (400, "VALIDATION_ERROR"),
+        (401, "UNAUTHENTICATED"),
+        (403, "FORBIDDEN"),
+        (404, "NOT_FOUND"),
+        (409, "VALIDATION_ERROR"),
+        (429, "RATE_LIMITED"),
+    ],
+)
+async def test_framework_4xx_http_exception_mapping(
+    status_code: int,
+    error_code: str,
+    test_config: AppConfig,
+) -> None:
+    app = create_app(test_config)
+
+    @app.get("/api/v1/_test/http-error")
+    async def _http_error() -> None:
+        raise StarletteHTTPException(status_code)
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://testserver",
+    ) as client:
+        resp = await client.get("/api/v1/_test/http-error")
+
+    assert resp.status_code == status_code
+    body = resp.json()
+    assert set(body) == {"error_code", "message"}
+    assert body["error_code"] == error_code
+    assert body["message"] and body["message"] != HTTPStatus(status_code).phrase
+    assert "X-Request-ID" in resp.headers
+
+
+async def test_http_exception_keeps_developer_detail_for_4xx(test_config: AppConfig) -> None:
+    app = create_app(test_config)
+
+    @app.get("/api/v1/_test/detail")
+    async def _detail() -> None:
+        raise StarletteHTTPException(400, detail="Pick a date first.")
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://testserver",
+    ) as client:
+        resp = await client.get("/api/v1/_test/detail")
+
+    assert resp.json() == {"error_code": "VALIDATION_ERROR", "message": "Pick a date first."}
+
+
+@pytest.mark.parametrize(
+    ("status_code", "error_code"),
+    [(500, "SERVER_ERROR"), (502, "SERVER_ERROR"), (503, "SERVICE_UNAVAILABLE")],
+)
+async def test_framework_5xx_http_exception_hides_detail_and_returns_request_id(
+    status_code: int,
+    error_code: str,
+    test_config: AppConfig,
+) -> None:
+    app = create_app(test_config)
+
+    @app.get("/api/v1/_test/http-5xx")
+    async def _http_5xx() -> None:
+        raise StarletteHTTPException(status_code, detail="db host 10.0.0.5 refused connection")
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://testserver",
+    ) as client:
+        resp = await client.get("/api/v1/_test/http-5xx")
+
+    assert resp.status_code == status_code
+    body = resp.json()
+    assert body["error_code"] == error_code
+    assert body["request_id"] == resp.headers["X-Request-ID"]
+    assert "10.0.0.5" not in resp.text
+
+
+async def test_unhandled_exception_logs_traceback_with_request_id(
+    test_config: AppConfig,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    app = _build_test_app(test_config)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app, raise_app_exceptions=False),
+        base_url="http://testserver",
+    ) as client:
+        resp = await client.get("/api/v1/_test/boom")
+
+    generated_rid = resp.headers["X-Request-ID"]
+    assert re.fullmatch(r"[0-9a-f]{32}", generated_rid)
+    assert resp.json()["request_id"] == generated_rid
+
+    entries = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.strip()]
+    error_entries = [e for e in entries if e.get("logger") == "app.core.errors"]
+    assert len(error_entries) == 1
+    assert error_entries[0]["level"] == "ERROR"
+    assert error_entries[0]["request_id"] == generated_rid
+    assert "secret-internal-db-failure" in error_entries[0]["exc"]
+    access_entries = [e for e in entries if e.get("logger") == "app.access"]
+    assert access_entries[0]["status"] == 500
+    assert access_entries[0]["request_id"] == generated_rid

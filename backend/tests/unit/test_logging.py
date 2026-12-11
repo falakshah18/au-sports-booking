@@ -2,6 +2,9 @@
 
 import json
 import logging
+import signal
+from collections.abc import Callable
+from types import FrameType
 
 import httpx
 import pytest
@@ -158,3 +161,64 @@ def test_configure_logging_preserves_pytest_caplog(
         logging.getLogger("tests.caplog_check").warning("Database check failed: OSError")
 
     assert any("OSError" in rec.getMessage() for rec in caplog.records)
+
+
+async def test_access_log_ignores_non_ip_forwarded_for(
+    test_config: AppConfig,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    app = create_app(test_config)
+
+    @app.get("/api/v1/_test/xff")
+    async def _xff() -> dict[str, bool]:
+        return {"ok": True}
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app, client=("198.51.100.7", 1234)),
+        base_url="http://testserver",
+    ) as client:
+        await client.get("/api/v1/_test/xff", headers={"X-Forwarded-For": "a@ahduni.edu.in"})
+
+    out = capsys.readouterr().out
+    assert "a@ahduni.edu.in" not in out
+    access_entries = [e for e in _parse_json_lines(out) if e.get("logger") == "app.access"]
+    assert access_entries[0]["client_ip"] == "198.51.100.7"
+
+
+def test_formatter_drops_uvicorn_color_message_and_uses_record_time(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure_logging("INFO")
+    logging.getLogger("uvicorn.error").info(
+        "Started server process", extra={"color_message": "\x1b[36mStarted\x1b[0m"}
+    )
+
+    entries = _parse_json_lines(capsys.readouterr().out)
+    assert len(entries) == 1
+    assert "color_message" not in entries[0]
+    assert entries[0]["logger"] == "uvicorn.error"
+    assert str(entries[0]["ts"]).endswith("+05:30")
+
+
+def test_worker_entrypoint_configures_json_logging(
+    test_config: AppConfig,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from app.worker import __main__ as worker
+
+    # Deliver the stop signal as soon as the handler is installed so main() returns at once.
+    def _fake_signal(signum: int, handler: Callable[[int, FrameType | None], None]) -> None:
+        handler(signum, None)
+
+    monkeypatch.setattr(signal, "signal", _fake_signal)
+    monkeypatch.setattr(worker, "get_config", lambda: test_config)
+
+    worker.main()
+
+    entries = _parse_json_lines(capsys.readouterr().out)
+    started = [e for e in entries if e.get("msg") == "worker started"]
+    assert len(started) == 1
+    assert started[0]["logger"] == "app.worker.__main__"
+    assert str(started[0]["ts"]).endswith("+05:30")
+    assert "request_id" not in started[0]

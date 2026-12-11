@@ -20,7 +20,7 @@ Run all commands from `backend/`:
 uv sync
 
 # Start the development API server (routes live under /api/v1)
-uv run uvicorn app.main:app --reload --port 8000
+uv run uvicorn app.main:app --reload --port 8000 --no-access-log
 
 # Run tests
 uv run pytest

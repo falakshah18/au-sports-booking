@@ -12,11 +12,11 @@ The API (`create_app()` in `app/main.py`) and the worker (`python -m app.worker`
 | `logger` | Logger name, e.g. `app.access`, `app.core.errors`, `uvicorn.error`, `app.worker.__main__` |
 | `msg` | The log message (JWT-looking strings masked) |
 | `request_id` | The request's ID (see below); present for every line written while handling an HTTP request |
-| `exc` | Formatted traceback, only when an exception is logged |
+| `exc` | Formatted traceback, only when an exception is logged (`stack` likewise for `stack_info=True`) |
 | other keys | Any `extra={...}` fields the caller passed, after redaction |
 
 ### Request IDs
-`RequestIdMiddleware` (`app/core/request_id.py`, pure ASGI, outermost middleware) reuses an incoming `X-Request-ID` when it matches `^[A-Za-z0-9._-]{8,64}$` (Nginx sends `$request_id`) and otherwise generates `uuid4().hex`. The ID is stored in a `ContextVar`, added to every log line, and returned in the `X-Request-ID` header on every response, errors included. `500 SERVER_ERROR` bodies also contain `"request_id"` ([error-handling.md](./error-handling.md)).
+`RequestIdMiddleware` (`app/core/request_id.py`, pure ASGI, outermost middleware) reuses an incoming `X-Request-ID` when it matches `^[A-Za-z0-9._-]{8,64}$` (Nginx sends `$request_id`) and otherwise generates `uuid4().hex`. The ID is stored in a `ContextVar`, added to every log line, and returned in the `X-Request-ID` header on every response, errors included. `5xx` error bodies (`SERVER_ERROR`, `SERVICE_UNAVAILABLE`) also contain `"request_id"` ([error-handling.md](./error-handling.md)).
 
 ### Access log (`logger="app.access"`)
 One line per HTTP request, at `INFO` (`DEBUG` for the health checks `/api/v1/health` and `/api/v1/health/live`), with:
@@ -24,7 +24,7 @@ One line per HTTP request, at `INFO` (`DEBUG` for the health checks `/api/v1/hea
 - `route` — the matched route template, e.g. `/api/v1/bookings/{booking_id}`, or `unmatched`; **never** the raw URL and never the query string, because `q=` searches contain names and emails
 - `status` — response status code
 - `duration_ms` — time spent handling the request
-- `client_ip` — first `X-Forwarded-For` hop (set by Nginx), else the socket peer. Client IP is personal data under the DPDP Act, so it only goes to short-retention application logs
+- `client_ip` — first `X-Forwarded-For` hop (set by Nginx) when it parses as an IP address, else the socket peer. Client IP is personal data under the DPDP Act, so it only goes to short-retention application logs
 - `user_id` — the signed-in user's UUID when auth has put one on `request.state`; never email or name
 
 Middleware order: request ID (outermost) → access log → CORS → routes.

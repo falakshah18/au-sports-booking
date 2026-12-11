@@ -1,5 +1,6 @@
 """Structured IST JSON logging, PII/secret redaction, and pure ASGI access-log middleware."""
 
+import ipaddress
 import json
 import logging
 import re
@@ -34,6 +35,7 @@ _STANDARD_RECORD_ATTRS = frozenset(
     {
         "args",
         "asctime",
+        "color_message",  # uvicorn passes an ANSI-coloured copy of msg as an extra
         "created",
         "exc_info",
         "exc_text",
@@ -102,7 +104,7 @@ class JsonFormatter(logging.Formatter):
 
     def format(self, record: logging.LogRecord) -> str:
         payload: dict[str, Any] = {
-            "ts": datetime.now(IST).isoformat(),
+            "ts": datetime.fromtimestamp(record.created, tz=IST).isoformat(),
             "level": record.levelname,
             "logger": record.name,
             "msg": _redact_string(record.getMessage()),
@@ -122,14 +124,15 @@ class JsonFormatter(logging.Formatter):
 
         if record.exc_info:
             payload["exc"] = _redact_string(self.formatException(record.exc_info))
+        if record.stack_info:
+            payload["stack"] = _redact_string(self.formatStack(record.stack_info))
 
         return json.dumps(payload, default=str, ensure_ascii=False)
 
 
 def configure_logging(level: str = "INFO") -> None:
     """Configure root, uvicorn, and uvicorn.error loggers for one-line IST JSON on stdout."""
-    candidate = getattr(logging, level.upper(), logging.INFO)
-    resolved_level = candidate if isinstance(candidate, int) else logging.INFO
+    resolved_level = logging.getLevelNamesMapping().get(level.strip().upper(), logging.INFO)
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(JsonFormatter())
     handler.addFilter(RedactionFilter())
@@ -155,12 +158,21 @@ def configure_logging(level: str = "INFO") -> None:
     uv_access.disabled = True
 
 
+def _is_ip_address(value: str) -> bool:
+    try:
+        ipaddress.ip_address(value)
+    except ValueError:
+        return False
+    return True
+
+
 def _extract_client_ip(scope: Scope) -> str | None:
     headers = Headers(scope=scope)
     forwarded_for = headers.get("x-forwarded-for")
     if forwarded_for:
         first_hop = forwarded_for.split(",", 1)[0].strip()
-        if first_hop:
+        # Only log a real IP: the header is client-influenced and must not smuggle text into logs.
+        if _is_ip_address(first_hop):
             return first_hop
     client = scope.get("client")
     if client and isinstance(client, (list, tuple)) and len(client) >= 1:
