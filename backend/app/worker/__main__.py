@@ -8,7 +8,8 @@ from types import FrameType
 from app.core.config import get_config
 from app.core.logging import configure_logging
 
-logger = logging.getLogger(__name__)
+# Fixed logger name so `python -m app.worker` (where __name__ == "__main__") matches logging.md.
+logger = logging.getLogger("app.worker.__main__")
 
 
 def main() -> None:

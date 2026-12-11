@@ -16,13 +16,16 @@ from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app.core.logging import mark_exception_logged
 from app.core.request_id import REQUEST_ID_HEADER, get_request_id, request_id_var
 
 logger = logging.getLogger(__name__)
 
 GENERIC_SERVER_ERROR_MESSAGE: Final = "Something went wrong. Please try again."
 VALIDATION_ERROR_MESSAGE: Final = "Some details are not valid."
+_UNHANDLED_LOGGED_SCOPE_KEY = "_unhandled_exception_logged"
 
 
 class ErrorCode(StrEnum):
@@ -143,24 +146,69 @@ class ApiError(Exception):
         self.details = details
 
 
-def _current_request_id(request: Request) -> str:
-    """Return the request ID even after RequestIdMiddleware has reset its ContextVar."""
-    rid = get_request_id()
-    if rid:
-        return rid
-    state_rid = getattr(request.state, "request_id", None)
-    if isinstance(state_rid, str) and state_rid:
-        return state_rid
+def current_request_id(request: Request) -> str:
+    """Return the active request ID from ContextVar or request.state, generating one if absent."""
+    request_id = get_request_id()
+    if request_id:
+        return request_id
+    state_request_id = getattr(request.state, "request_id", None)
+    if isinstance(state_request_id, str) and state_request_id:
+        return state_request_id
     return uuid4().hex
+
+
+def build_error_payload(
+    error_code: ErrorCode,
+    message: str | None = None,
+    *,
+    details: dict[str, Any] | None = None,
+    request_id: str | None = None,
+) -> dict[str, Any]:
+    """Build a JSON body conforming to docs/04-engineering/error-handling.md."""
+    resolved_message = (
+        message
+        if message is not None
+        else _DEFAULT_MESSAGES.get(error_code, GENERIC_SERVER_ERROR_MESSAGE)
+    )
+    payload: dict[str, Any] = {
+        "error_code": error_code.value,
+        "message": resolved_message,
+    }
+    if details is not None:
+        payload["details"] = details
+    if request_id is not None:
+        payload["request_id"] = request_id
+    return payload
+
+
+def _error_request_id(request: Request, status_code: int) -> str | None:
+    return current_request_id(request) if status_code >= 500 else None
+
+
+def _unexpected_error_response(request_id: str) -> JSONResponse:
+    return JSONResponse(
+        status_code=ERROR_STATUS[ErrorCode.SERVER_ERROR],
+        content=build_error_payload(
+            ErrorCode.SERVER_ERROR,
+            GENERIC_SERVER_ERROR_MESSAGE,
+            request_id=request_id,
+        ),
+        headers={REQUEST_ID_HEADER: request_id},
+    )
 
 
 async def _handle_api_error(request: Request, exc: Exception) -> JSONResponse:
     if not isinstance(exc, ApiError):
         return await _handle_unexpected_exception(request, exc)
-    payload: dict[str, Any] = {"error_code": exc.error_code.value, "message": exc.message}
-    if exc.details is not None:
-        payload["details"] = exc.details
-    return JSONResponse(status_code=exc.status_code, content=payload)
+    return JSONResponse(
+        status_code=exc.status_code,
+        content=build_error_payload(
+            exc.error_code,
+            exc.message,
+            details=exc.details,
+            request_id=_error_request_id(request, exc.status_code),
+        ),
+    )
 
 
 async def _handle_validation_error(request: Request, exc: Exception) -> JSONResponse:
@@ -177,11 +225,11 @@ async def _handle_validation_error(request: Request, exc: Exception) -> JSONResp
     ]
     return JSONResponse(
         status_code=ERROR_STATUS[ErrorCode.VALIDATION_ERROR],
-        content={
-            "error_code": ErrorCode.VALIDATION_ERROR.value,
-            "message": VALIDATION_ERROR_MESSAGE,
-            "details": {"errors": sanitized_errors},
-        },
+        content=build_error_payload(
+            ErrorCode.VALIDATION_ERROR,
+            VALIDATION_ERROR_MESSAGE,
+            details={"errors": sanitized_errors},
+        ),
     )
 
 
@@ -204,12 +252,13 @@ async def _handle_http_exception(request: Request, exc: Exception) -> JSONRespon
     ):
         message = exc.detail
 
-    content: dict[str, Any] = {"error_code": code.value, "message": message}
-    if is_server_error:
-        content["request_id"] = _current_request_id(request)
     return JSONResponse(
         status_code=exc.status_code,
-        content=content,
+        content=build_error_payload(
+            code,
+            message,
+            request_id=_error_request_id(request, exc.status_code),
+        ),
         headers=dict(exc.headers) if exc.headers else None,
     )
 
@@ -221,25 +270,73 @@ def _reason_phrase(status_code: int) -> str | None:
         return None
 
 
-async def _handle_unexpected_exception(request: Request, exc: Exception) -> JSONResponse:
-    # Runs in Starlette's ServerErrorMiddleware, outside RequestIdMiddleware: the ContextVar
-    # is already reset and the response bypasses its header hook, so restore both here.
-    rid = _current_request_id(request)
-    token = request_id_var.set(rid)
+def _log_unexpected_exception(request: Request, exc: Exception, request_id: str) -> None:
+    if request.scope.get(_UNHANDLED_LOGGED_SCOPE_KEY):
+        return
+    request.scope[_UNHANDLED_LOGGED_SCOPE_KEY] = True
+    mark_exception_logged(exc)
+    token = request_id_var.set(request_id)
     try:
         logger.error("Unhandled server exception", exc_info=exc)
     finally:
         request_id_var.reset(token)
 
-    return JSONResponse(
-        status_code=ERROR_STATUS[ErrorCode.SERVER_ERROR],
-        content={
-            "error_code": ErrorCode.SERVER_ERROR.value,
-            "message": GENERIC_SERVER_ERROR_MESSAGE,
-            "request_id": rid,
-        },
-        headers={REQUEST_ID_HEADER: rid},
-    )
+
+async def _handle_unexpected_exception(request: Request, exc: Exception) -> JSONResponse:
+    # Last-resort fallback for exceptions escaping middlewares outside UnhandledExceptionMiddleware.
+    request_id = current_request_id(request)
+    _log_unexpected_exception(request, exc, request_id)
+    return _unexpected_error_response(request_id)
+
+
+class UnhandledExceptionMiddleware:
+    """Catch unhandled HTTP exceptions inside Starlette's ServerErrorMiddleware.
+
+    Starlette always re-raises after running its 500 handler, which makes Uvicorn log a
+    second traceback outside RequestIdMiddleware (without `request_id`). Catching here
+    inside RequestIdMiddleware/AccessLogMiddleware/CORSMiddleware logs once with
+    `request_id`, sends the standard 500 envelope (preserving CORS and X-Request-ID
+    headers), and avoids duplicate Uvicorn tracebacks.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        response_started = False
+        response_complete = False
+
+        async def send_wrapper(message: Message) -> None:
+            nonlocal response_started, response_complete
+            if message["type"] == "http.response.start":
+                response_started = True
+            await send(message)
+            if message["type"] == "http.response.body" and not message.get("more_body", False):
+                response_complete = True
+
+        try:
+            await self.app(scope, receive, send_wrapper)
+        except Exception as exc:
+            request = Request(scope)
+            request_id = current_request_id(request)
+            _log_unexpected_exception(request, exc, request_id)
+            if not response_started:
+                response = _unexpected_error_response(request_id)
+                await response(scope, receive, send)
+                return
+            if response_complete:
+                # Intentional trade-off: the response (including BackgroundTasks completion)
+                # is already finished, so returning after logging prevents Uvicorn from emitting
+                # a duplicate traceback without `request_id` (outer ASGI wrappers will not see it).
+                return
+            # Mid-stream failure: re-raise so Uvicorn aborts/closes the partial HTTP stream
+            # instead of terminating cleanly; `_DuplicateUvicornErrorFilter` suppresses the
+            # duplicate `uvicorn.error` traceback since `exc` was already logged above.
+            raise
 
 
 def register_exception_handlers(app: FastAPI) -> None:

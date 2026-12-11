@@ -23,9 +23,9 @@ Infrastructure configuration and secrets are loaded from the repo-root `.env` (c
 | Variable | Type / Default | Validation & Production Rules |
 | --- | --- | --- |
 | `APP_ENV` | `development` \| `test` \| `production` (default `development`) | Must be one of the three environments. |
-| `LOG_LEVEL` | `DEBUG` \| `INFO` \| `WARNING` \| `ERROR` (default `INFO`) | Valid logging level. |
+| `LOG_LEVEL` | `DEBUG` \| `INFO` \| `WARNING` \| `ERROR` (default `INFO`) | Valid logging level (accepted case-insensitively). |
 | `DATABASE_URL` | `SecretStr`, required | Must use `postgresql+asyncpg://`; least-privilege app role. |
-| `MIGRATION_DATABASE_URL` | `SecretStr \| None` (default `None`) | Must use `postgresql+asyncpg://` when set; owner role for Alembic/seed; required in production. |
+| `MIGRATION_DATABASE_URL` | `SecretStr \| None` (default `None`) | Must use `postgresql+asyncpg://` when set; owner role for Alembic/seed; required in production, and both `DATABASE_URL` and `MIGRATION_DATABASE_URL` must specify different explicit roles. |
 | `GOOGLE_CLIENT_ID` | `str` (default `""`) | Public OAuth client ID; in production must be non-empty and end with `.apps.googleusercontent.com`. |
 | `JWT_SECRET` | `SecretStr`, required | Non-empty; in production must be at least 32 bytes and not a `CHANGE_ME` placeholder. |
 | `JWT_EXPIRE_MINUTES` | `int` (default `10080`) | Must be `> 0`. |

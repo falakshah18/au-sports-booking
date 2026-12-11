@@ -161,3 +161,41 @@ def test_module_level_app_is_built_lazily_once(
 
     with pytest.raises(AttributeError):
         _ = main_module.not_an_attribute
+
+
+async def test_create_app_applies_case_insensitive_debug_log_level(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    app = create_app(make_test_config(LOG_LEVEL="debug"))
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://testserver",
+    ) as client:
+        resp = await client.get("/api/v1/health/live")
+
+    assert resp.status_code == 200
+    out = capsys.readouterr().out
+    assert "health liveness check ok" in out
+
+
+async def test_lifespan_startup_log_includes_unmasked_smtp_from(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    class _FakeEngine:
+        async def dispose(self) -> None:
+            return None
+
+    monkeypatch.setattr("app.main.create_engine", lambda _url: _FakeEngine())
+    monkeypatch.setattr("app.main.create_session_factory", lambda _engine: object())
+
+    cfg = make_test_config(LOG_LEVEL="info")
+    app = create_app(cfg)
+
+    async with app.router.lifespan_context(app):
+        pass
+
+    out = capsys.readouterr().out
+    assert cfg.SMTP_FROM in out
+    assert cfg.DATABASE_URL.get_secret_value() not in out
