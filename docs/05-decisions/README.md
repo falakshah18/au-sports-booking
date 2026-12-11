@@ -7,5 +7,5 @@
 | [ADR-003](./ADR-003-verification-expiry.md) | Verification Expires (Configurable, Nothing Hardcoded) | Accepted |
 | [ADR-004](./ADR-004-google-oauth-gcp.md) | Google Sign-In via a Plain GCP OAuth Client (No Firebase) | Accepted |
 | [ADR-005](./ADR-005-email-outbox.md) | PostgreSQL Email Outbox + Worker Instead of `BackgroundTasks` | Accepted |
-| [ADR-006](./ADR-006-id-card-storage.md) | Keep ID Card Photos Permanently as Server-Encoded WebP Files | Accepted |
+| [ADR-006](./ADR-006-id-card-storage.md) | Retain ID Card Photos as Server-Encoded WebP Files | Accepted |
 | [ADR-007](./ADR-007-polling-tanstack-query.md) | Live Views Poll Every 10–15 s via TanStack Query | Accepted |
