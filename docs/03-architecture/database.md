@@ -15,6 +15,7 @@
 
 ## Constraints & Indexes
 - **DB-Level Double-Booking Prevention (`btree_gist`):** `EXCLUDE USING gist (venue_id WITH =, tstzrange(start_time, end_time) WITH &&) WHERE (status = 'CONFIRMED')` on `bookings`
+- **DB-Level Block Overlap Prevention (`btree_gist`):** `EXCLUDE USING gist (venue_id WITH =, tstzrange(start_time, end_time) WITH &&)` on `admin_blocks`
 - `CHECK (role = 'admin' OR verification_status <> 'APPROVED' OR verified_until IS NOT NULL)` on `users` — an approved student always has an expiry date
 - `CHECK (start_time < end_time)` on both `bookings` and `admin_blocks`
 - `CHECK` constraints on enum-like string columns (`users.role`, `users.verification_status`, `bookings.status`, `email_outbox.status`, `system_settings.quota_scope`)

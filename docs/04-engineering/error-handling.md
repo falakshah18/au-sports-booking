@@ -11,10 +11,10 @@ All API errors return `{ "error_code": "...", "message": "..." }`:
 - `400 CANCELLATION_WINDOW_CLOSED` — Self-cancellation attempted `< self_cancel_cutoff_mins` before `start_time` (outside the 3-minute grace window while `now_ist < end_time`) or on a non-`CONFIRMED` booking
 - `400 INVALID_OVERRIDE` — Invalid `NO_SHOW` or `CANCEL` transition for current booking status/time
 - `400 INVALID_SETTINGS` — Invalid `system_settings` payload (e.g., `opening_time >= closing_time` or negative cutoffs)
-- `400 INVALID_ONBOARDING` — Missing/inactive program, implausible admission year, or storage consent not given
+- `400 INVALID_ONBOARDING` — User is already `APPROVED`, missing/inactive program, implausible admission year, or storage consent not given
 - `400 VERIFICATION_EXPIRY_REQUIRED` — Approval attempted with no configured expiry limit and no `verified_until` provided
 - `400 INVALID_BLOCK_RANGE` — Recurring block span exceeds `max_block_series_days` or matches no dates
-- `400 INVALID_ID_CARD_FILE` — Missing, unsupported MIME type (`JPEG`/`PNG`/`WebP` only), or oversized (`> 5 MB`) ID card photo
+- `400 INVALID_ID_CARD_FILE` — Missing, unsupported MIME type (`JPEG`/`PNG`/`WebP`/`HEIC`/`HEIF` only), or oversized (`> 5 MB`) ID card photo
 - `409 QUOTA_EXCEEDED` — Daily sport booking quota already reached
 - `409 SLOT_UNAVAILABLE` — Slot already booked or blocked
 - `409 DUPLICATE_RESOURCE` — Duplicate unique resource name (e.g., `sports.name` or `programs.name`)
