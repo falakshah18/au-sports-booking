@@ -35,12 +35,11 @@ COPY --from=builder --chown=app:app /app/.venv /app/.venv
 COPY --chown=app:app app ./app
 COPY --chown=app:app alembic ./alembic
 COPY --chown=app:app alembic.ini ./
-COPY --chown=app:app docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
-RUN chmod 755 /usr/local/bin/docker-entrypoint.sh
 
+# No entrypoint: migrations and the seed run in the one-shot `migrate` service
+# (docker-compose.yml) as the owner role, before `api` and `worker` start.
 USER app
 EXPOSE 8000
-ENTRYPOINT ["docker-entrypoint.sh"]
 # --forwarded-allow-ips "*" is acceptable only because the api port is never
 # published in the base compose file: only nginx can reach it.
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*", "--no-access-log"]

@@ -219,9 +219,9 @@ class AppConfig(BaseSettings):
         return self
 
     def _production_problems(self) -> list[str]:
+        # MIGRATION_DATABASE_URL is not required here: the API and worker never receive the owner
+        # role's URL (#11). Alembic refuses to run without it in production (alembic/env.py).
         problems: list[str] = []
-        if self.MIGRATION_DATABASE_URL is None:
-            problems.append("MIGRATION_DATABASE_URL is required in production.")
         client_id = self.GOOGLE_CLIENT_ID
         if (
             not client_id

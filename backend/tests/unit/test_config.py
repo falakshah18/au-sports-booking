@@ -55,11 +55,12 @@ def test_production_rejects_placeholder_jwt_secret() -> None:
     assert placeholder not in err
 
 
-def test_production_requires_migration_database_url() -> None:
-    with pytest.raises(ValidationError) as exc_info:
-        make_prod_config(MIGRATION_DATABASE_URL=None)
+def test_production_api_and_worker_run_without_the_owner_url() -> None:
+    # Compose never gives api/worker MIGRATION_DATABASE_URL (#11); Alembic requires it instead.
+    cfg = make_prod_config(MIGRATION_DATABASE_URL=None)
 
-    assert "MIGRATION_DATABASE_URL" in str(exc_info.value)
+    assert cfg.MIGRATION_DATABASE_URL is None
+    assert cfg.safe_summary()["MIGRATION_DATABASE_URL_SET"] is False
 
 
 @pytest.mark.parametrize(
@@ -126,7 +127,6 @@ def test_production_reports_every_violation_at_once() -> None:
     weak_secret = "short"  # noqa: S105
     with pytest.raises(ValidationError) as exc_info:
         make_prod_config(
-            MIGRATION_DATABASE_URL=None,
             GOOGLE_CLIENT_ID="",
             JWT_SECRET=SecretStr(weak_secret),
             COOKIE_SECURE=False,
@@ -136,7 +136,6 @@ def test_production_reports_every_violation_at_once() -> None:
 
     err = str(exc_info.value)
     for name in (
-        "MIGRATION_DATABASE_URL",
         "GOOGLE_CLIENT_ID",
         "JWT_SECRET",
         "COOKIE_SECURE",
