@@ -3,7 +3,8 @@
 > All mutating requests (`POST`/`PATCH`/`DELETE`, except `POST /auth/google`) must send the `X-CSRF-Token` header matching the `csrf_token` cookie (see [auth.md](./auth.md)); otherwise `403 CSRF_FAILED`.
 
 ## Health & Auth
-- `GET /health` — Service & PostgreSQL readiness check (`SELECT 1`)
+- `GET /health` — Service & PostgreSQL readiness check (`SELECT 1`, 2 s timeout; `200` `{"status": "ok", "checks": {"database": "ok"}}` or `503` `{"status": "unavailable", "checks": {"database": "error"}}`; `Cache-Control: no-store`; health responses use this fixed status payload rather than the standard error envelope)
+- `GET /health/live` — Process liveness check (no database access; always `200` `{"status": "ok"}`; `Cache-Control: no-store`; not an error envelope)
 - `POST /auth/google` — Verify Google ID token (`@ahduni.edu.in`), set `HttpOnly` JWT cookie and `csrf_token` cookie; auto-promotes emails in `ADMIN_EMAILS`
 - `POST /auth/logout` — Clear session and CSRF cookies
 - `GET /me` — Current user profile, `verification_status`, `verified_until`, `program`, `admission_year`, `onboarding_complete`, and active `settings` (`opening_time`, `closing_time`, `slot_duration_mins`, `block_granularity_mins`, `quota_scope`, `max_courts_per_day`, `enable_self_cancellation`, `self_cancel_cutoff_mins`, `advance_booking_days`)
