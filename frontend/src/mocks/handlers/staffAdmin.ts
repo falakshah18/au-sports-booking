@@ -671,7 +671,7 @@ export const staffAdminHandlers = [
       return apiError(
         409,
         'SPORT_INACTIVE',
-        'This sport is inactive. Reactivate it before adding courts.',
+        'This sport is closed. Open the sport first, then add or reopen its courts.',
       );
     }
     const name = input.name?.trim() ?? '';

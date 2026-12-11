@@ -80,7 +80,7 @@ describe('VenuesPage — Courts & spots', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Add court' }));
     expect(
       await within(dialog).findByText(
-        'This sport is inactive. Reactivate it before adding courts.',
+        'This sport is closed. Open the sport first, then add or reopen its courts.',
       ),
     ).toBeInTheDocument();
     expect(db.venues.some((v) => v.sport_id === 3 && v.name === 'Court 2')).toBe(false);

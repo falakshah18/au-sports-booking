@@ -33,7 +33,7 @@ const MESSAGES: Partial<Record<KnownApiErrorCode, string>> = {
   ALREADY_BOOKED_THIS_SLOT: 'You already have a spot at this time.',
   SLOT_FULL: 'Sorry, that spot just went.',
   SLOT_UNAVAILABLE: 'This time is closed now.',
-  SPORT_INACTIVE: 'This sport is inactive. Reactivate it before adding courts.',
+  SPORT_INACTIVE: 'This sport is closed. Open the sport first, then add or reopen its courts.',
   ALREADY_STAFF: 'This person is already on the staff list.',
   LAST_SUPER_ADMIN: "You can't remove the last Super admin. Make someone else a Super admin first.",
   DUPLICATE_RESOURCE: 'That name is already used. Pick a different name.',
