@@ -1,0 +1,224 @@
+"""Unit tests for structured IST JSON logging, redaction, and access-log middleware."""
+
+import json
+import logging
+import signal
+from collections.abc import Callable
+from types import FrameType
+
+import httpx
+import pytest
+from fastapi import Request
+
+from app.core.config import AppConfig
+from app.core.logging import JsonFormatter, configure_logging
+from app.main import create_app
+
+
+def _parse_json_lines(raw: str) -> list[dict[str, object]]:
+    lines = [line for line in raw.splitlines() if line.strip()]
+    return [json.loads(line) for line in lines]
+
+
+def test_json_logging_outputs_ist_and_redacts_pii_and_tokens(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure_logging("INFO")
+    log = logging.getLogger("tests.redaction")
+
+    fake_jwt = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTYifQ.signature_part"
+    log.info(
+        "auth check with %s",
+        fake_jwt,
+        extra={
+            "email": "a@ahduni.edu.in",
+            "token": "abc-secret-token",
+            "password": "my-db-password",
+            "csrf_token": "csrf-val",
+            "nested": {"authorization": "Bearer secret", "safe": "ok"},
+            "safe_count": 3,
+        },
+    )
+
+    out = capsys.readouterr().out
+    assert "a@ahduni.edu.in" not in out
+    assert "abc-secret-token" not in out
+    assert "my-db-password" not in out
+    assert "csrf-val" not in out
+    assert "Bearer secret" not in out
+    assert fake_jwt not in out
+
+    entries = _parse_json_lines(out)
+    assert len(entries) == 1
+    entry = entries[0]
+    assert isinstance(entry["ts"], str) and entry["ts"].endswith("+05:30")
+    assert entry["level"] == "INFO"
+    assert entry["logger"] == "tests.redaction"
+    assert "[REDACTED_JWT]" in str(entry["msg"])
+    assert entry["email"] == "[REDACTED]"
+    assert entry["token"] == "[REDACTED]"  # noqa: S105
+    assert entry["safe_count"] == 3
+
+
+def test_uvicorn_loggers_configured_and_access_disabled() -> None:
+    configure_logging("INFO")
+
+    for name in ("uvicorn", "uvicorn.error"):
+        uv_logger = logging.getLogger(name)
+        assert uv_logger.handlers
+        assert isinstance(uv_logger.handlers[0].formatter, JsonFormatter)
+        assert uv_logger.propagate is False
+
+    uv_access = logging.getLogger("uvicorn.access")
+    assert uv_access.disabled is True
+    assert uv_access.handlers == []
+
+
+async def test_access_log_records_route_template_client_ip_user_id_and_no_query(
+    test_config: AppConfig,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    app = create_app(test_config)
+
+    @app.get("/api/v1/bookings/{booking_id}")
+    async def _get_booking(booking_id: str, request: Request) -> dict[str, str]:
+        request.state.user_id = "user-uuid-1234"
+        return {"id": booking_id}
+
+    rid = "req-access-log-0001"
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://testserver",
+    ) as client:
+        resp = await client.get(
+            "/api/v1/bookings/999?q=student@ahduni.edu.in",
+            headers={
+                "X-Request-ID": rid,
+                "X-Forwarded-For": "203.0.113.10, 10.0.0.1",
+            },
+        )
+
+    assert resp.status_code == 200
+    out = capsys.readouterr().out
+    entries = _parse_json_lines(out)
+    access_entries = [e for e in entries if e.get("logger") == "app.access"]
+    assert len(access_entries) == 1
+    entry = access_entries[0]
+    serialized = json.dumps(entry)
+    assert "student@ahduni.edu.in" not in serialized
+    assert "/api/v1/bookings/999" not in serialized
+    assert isinstance(entry["ts"], str) and entry["ts"].endswith("+05:30")
+    assert entry["request_id"] == rid
+    assert entry["method"] == "GET"
+    assert entry["route"] == "/api/v1/bookings/{booking_id}"
+    assert entry["status"] == 200
+    assert isinstance(entry["duration_ms"], (int, float))
+    assert entry["client_ip"] == "203.0.113.10"
+    assert entry["user_id"] == "user-uuid-1234"
+
+
+async def test_health_endpoints_log_at_debug_level(
+    test_config: AppConfig,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    app = create_app(test_config)
+
+    @app.get("/api/v1/health/live")
+    async def _live() -> dict[str, str]:
+        return {"status": "ok"}
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://testserver",
+    ) as client:
+        resp = await client.get("/api/v1/health/live")
+
+    assert resp.status_code == 200
+    out = capsys.readouterr().out
+    access_entries = [e for e in _parse_json_lines(out) if e.get("logger") == "app.access"]
+    assert access_entries == []
+
+    with caplog.at_level(logging.DEBUG, logger="app.access"):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://testserver",
+        ) as client:
+            debug_resp = await client.get("/api/v1/health/live")
+
+    assert debug_resp.status_code == 200
+    assert any(rec.name == "app.access" and rec.levelno == logging.DEBUG for rec in caplog.records)
+
+
+def test_configure_logging_preserves_pytest_caplog(
+    test_config: AppConfig,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    app = create_app(test_config)
+    assert app is not None
+
+    with caplog.at_level(logging.WARNING, logger="tests.caplog_check"):
+        logging.getLogger("tests.caplog_check").warning("Database check failed: OSError")
+
+    assert any("OSError" in rec.getMessage() for rec in caplog.records)
+
+
+async def test_access_log_ignores_non_ip_forwarded_for(
+    test_config: AppConfig,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    app = create_app(test_config)
+
+    @app.get("/api/v1/_test/xff")
+    async def _xff() -> dict[str, bool]:
+        return {"ok": True}
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app, client=("198.51.100.7", 1234)),
+        base_url="http://testserver",
+    ) as client:
+        await client.get("/api/v1/_test/xff", headers={"X-Forwarded-For": "a@ahduni.edu.in"})
+
+    out = capsys.readouterr().out
+    assert "a@ahduni.edu.in" not in out
+    access_entries = [e for e in _parse_json_lines(out) if e.get("logger") == "app.access"]
+    assert access_entries[0]["client_ip"] == "198.51.100.7"
+
+
+def test_formatter_drops_uvicorn_color_message_and_uses_record_time(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure_logging("INFO")
+    logging.getLogger("uvicorn.error").info(
+        "Started server process", extra={"color_message": "\x1b[36mStarted\x1b[0m"}
+    )
+
+    entries = _parse_json_lines(capsys.readouterr().out)
+    assert len(entries) == 1
+    assert "color_message" not in entries[0]
+    assert entries[0]["logger"] == "uvicorn.error"
+    assert str(entries[0]["ts"]).endswith("+05:30")
+
+
+def test_worker_entrypoint_configures_json_logging(
+    test_config: AppConfig,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from app.worker import __main__ as worker
+
+    # Deliver the stop signal as soon as the handler is installed so main() returns at once.
+    def _fake_signal(signum: int, handler: Callable[[int, FrameType | None], None]) -> None:
+        handler(signum, None)
+
+    monkeypatch.setattr(signal, "signal", _fake_signal)
+    monkeypatch.setattr(worker, "get_config", lambda: test_config)
+
+    worker.main()
+
+    entries = _parse_json_lines(capsys.readouterr().out)
+    started = [e for e in entries if e.get("msg") == "worker started"]
+    assert len(started) == 1
+    assert started[0]["logger"] == "app.worker.__main__"
+    assert str(started[0]["ts"]).endswith("+05:30")
+    assert "request_id" not in started[0]
