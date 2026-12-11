@@ -1,5 +1,138 @@
 # Role-Based Access Control (RBAC)
 
-- **Student (`PENDING` / `REVOKED` / `EXPIRED`):** View live slot grid, profile, and `/onboarding` (program, admission year, ID card upload/re-upload) only.
-- **Student (`APPROVED`):** View grid, book slots within `advance_booking_days`, `system_settings` quotas/cutoffs, and up to their `verified_until` date, self-cancel when `enable_self_cancellation` is enabled (`now_ist < start_time` and `start_time - now_ist >= self_cancel_cutoff_mins`, or within the 3-minute `created_at` grace window while `now_ist < end_time`), and view personal booking history.
-- **Admin (`admin`):** Full student privileges (admins never expire) plus user verification/revocation, `verified_until` extension and program/year correction, ID photo deletion on request, role promotion/demotion, optional manual future-date bookings, booking overrides/no-show releases, single/recurring slot blocking, sports/venues/programs CRUD, live `system_settings` updates, analytics/CSV/Excel exports, and `audit_logs` inspection.
+> Every user has exactly one `users.role`: `student`, `super_admin`, `reception_admin`, or `view_only`. The three staff roles and their permissions come from the intern's wireframe matrix and are kept exactly ([ADR-009](../05-decisions/ADR-009-staff-roles.md)). The API enforces every permission on every request; the UI only hides what a role can't use.
+
+## 1. Roles
+- **Student (`student`, `PENDING` / `REVOKED` / `EXPIRED`):** View the live slot grid (counts only), profile, their status page (`/pending`, `/rejected` or `/reverify`), and onboarding (`/onboarding/details`, `/onboarding/photos`: program, admission year, ID card upload/re-upload) only.
+- **Student (`student`, `APPROVED`):** View the grid, book **one spot per slot** within `advance_booking_days`, `system_settings` quotas/cutoffs, and up to their `verified_until` date; invite friends by link; self-cancel when `enable_self_cancellation` is enabled (`now_ist < start_time` and `start_time - now_ist >= self_cancel_cutoff_mins`, or within the 3-minute `created_at` grace window while `now_ist < end_time`); and view personal booking history. Students only ever see counts for a slot, never other students' names.
+- **Super admin (`super_admin`):** The sports office manager. Everything in the staff matrix below.
+- **Reception admin (`reception_admin`):** Front desk / sports staff. Home, ID checks (while listed in `id_approver_roles`), managing bookings, and history & export.
+- **View only (`view_only`):** Coaches, wardens, finance. Sees Home, Today (including rosters) and history, and can download exports; makes no changes.
+
+Staff roles do **not** book courts, do **not** upload ID cards or need verification, and **never expire**. Staff accounts are stored with `verification_status = 'APPROVED'` and no `verified_until`.
+
+## 2. Staff Permission Matrix
+
+| Capability | Super admin | Reception admin | View only |
+|---|---|---|---|
+| See Home and today's numbers (dashboard, stats) | Can do | Can see | Can see |
+| Approve / reject student IDs (incl. bulk approve, correcting programme/year, extending expiry) | Can do | Can do | No |
+| Manage bookings (mark no-show, undo no-show, cancel a player's booking with reason) | Can do | Can do | Can see only |
+| Block courts (create / edit / remove blocks, recurring) | Can do | No | No |
+| Change booking rules, courts & spots, programmes, staff & roles | Can do | No | No |
+| History & export (download spreadsheet) | Can do | Can do | Can do (view + download) |
+| Activity log (audit log) | Can do | No | No |
+
+How existing actions map onto the matrix:
+- **ID row** also covers revoking a student and viewing ID card photos. "No" means View only users can't see the ID checks page or ID photos at all. Deleting a student's stored photos on request is permanent, so it is kept to Super admins (`DELETE_ID_PHOTOS` below).
+- **Manage bookings row** also covers the optional staff manual booking on behalf of a student. "Can see only" means View only users can open Today and every roster, with no action buttons.
+- **Booking rules row** covers all `system_settings` (including `id_approver_roles`), sports, courts and their `capacity` and open/closed status (closing a sport or court cancels its future bookings — [booking-engine.md §3](./booking-engine.md)), and programmes.
+
+## 3. Who Approves IDs (`id_approver_roles`)
+- A `system_settings` value (the intern's "Who approves first-time users"), listing the staff roles that hold the ID permission. Default: `reception_admin` + `super_admin`.
+- Only Super admins can change it (it is a booking rule). `super_admin` always stays in the list, so the matrix's "Can do" for Super admins always holds and ID checks can never be left without an approver; `view_only` and `student` can never be added. An invalid value is rejected with `400 INVALID_SETTINGS`.
+- Removing `reception_admin` takes the ID permission (and the ID checks page) away from every Reception admin on their next request.
+
+## 4. Server-Side Enforcement (FastAPI)
+- **Read from the database on every request.** The existing `get_current_user` dependency loads the user (role and `verification_status`) from PostgreSQL on every request — never from the JWT ([auth.md](./auth.md)) — so role changes and removals take effect immediately. `id_approver_roles` is read from `system_settings` in the same way.
+- **Permission constants.** Endpoints declare *what* they need, not *which roles*; one map turns roles into permissions. This replaces the old single `require_admin` check.
+
+| Permission | Roles | Covers (see [api-design.md](./api-design.md) for the full endpoint list) |
+|---|---|---|
+| `VIEW_DASHBOARD` | all staff | Home and today's numbers (`GET /admin/home`), analytics (`GET /admin/analytics`) |
+| `VIEW_BOOKINGS` | all staff | Today board and per-slot rosters (`GET /admin/bookings/today`, `GET /admin/bookings/roster`) |
+| `MANAGE_BOOKINGS` | `super_admin`, `reception_admin` | Mark no-show, undo no-show, cancel a player's booking with reason (`POST /admin/bookings/{id}/override` with `NO_SHOW`, `UNDO_NO_SHOW`, `CANCEL`), optional manual booking (`POST /admin/bookings/manual`) |
+| `REVIEW_IDS` | roles in `id_approver_roles` | Approve, bulk approve, reject/revoke, correct programme/year, set or extend `verified_until`, view ID photos (`GET /admin/users`, `POST /admin/users/bulk-approve`, `PATCH /admin/users/{id}/status`, `PATCH /admin/users/{id}/verification`, `GET /admin/users/{id}/id-card/{side}`) |
+| `DELETE_ID_PHOTOS` | `super_admin` | Delete a student's stored ID photos on request (`DELETE /admin/users/{id}/id-card`) |
+| `BLOCK_COURTS` | `super_admin` | `/admin/blocks*` (list, preview, create, edit, delete, single or series) |
+| `MANAGE_SETUP` | `super_admin` | `/admin/settings`, `/admin/sports*`, `/admin/venues*` (including `capacity`), `/admin/programs*` |
+| `MANAGE_STAFF` | `super_admin` | `/admin/staff*` (list, add by email, change role, remove) |
+| `VIEW_HISTORY` | all staff | `GET /admin/bookings/history` (JSON, CSV, `.xlsx`) |
+| `VIEW_AUDIT_LOG` | `super_admin` | `GET /admin/audit-logs` |
+
+```python
+# app/auth/permissions.py (sketch)
+class Role(StrEnum):
+    STUDENT = "student"
+    SUPER_ADMIN = "super_admin"
+    RECEPTION_ADMIN = "reception_admin"
+    VIEW_ONLY = "view_only"
+
+class Permission(StrEnum):
+    VIEW_DASHBOARD = "view_dashboard"
+    VIEW_BOOKINGS = "view_bookings"
+    MANAGE_BOOKINGS = "manage_bookings"
+    REVIEW_IDS = "review_ids"
+    DELETE_ID_PHOTOS = "delete_id_photos"
+    BLOCK_COURTS = "block_courts"
+    MANAGE_SETUP = "manage_setup"
+    MANAGE_STAFF = "manage_staff"
+    VIEW_HISTORY = "view_history"
+    VIEW_AUDIT_LOG = "view_audit_log"
+
+ALL_STAFF = {Permission.VIEW_DASHBOARD, Permission.VIEW_BOOKINGS, Permission.VIEW_HISTORY}
+ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
+    Role.STUDENT: frozenset(),
+    Role.VIEW_ONLY: frozenset(ALL_STAFF),
+    Role.RECEPTION_ADMIN: frozenset(ALL_STAFF | {Permission.MANAGE_BOOKINGS}),
+    Role.SUPER_ADMIN: frozenset(ALL_STAFF | {
+        Permission.MANAGE_BOOKINGS, Permission.DELETE_ID_PHOTOS, Permission.BLOCK_COURTS,
+        Permission.MANAGE_SETUP, Permission.MANAGE_STAFF, Permission.VIEW_AUDIT_LOG,
+    }),
+}
+
+def permissions_for(user: User, settings: SystemSettings) -> frozenset[Permission]:
+    perms = set(ROLE_PERMISSIONS[user.role])
+    if user.role in settings.id_approver_roles:  # REVIEW_IDS comes from the setting
+        perms.add(Permission.REVIEW_IDS)
+    return frozenset(perms)
+
+def require_permission(*needed: Permission):
+    async def dependency(user: User = Depends(get_current_user),
+                         settings: SystemSettings = Depends(get_settings)) -> User:
+        if user.role == Role.STUDENT:  # students are outside the staff matrix
+            raise ApiError(403, "FORBIDDEN", "You don't have access to this.")
+        if not set(needed) <= permissions_for(user, settings):
+            raise ApiError(403, "FORBIDDEN_ROLE", "You don't have permission to do this.")
+        return user
+    return dependency
+
+def require_roles(*roles: Role): ...  # same pattern, for role-only checks such as "students only"
+
+# Usage
+@router.post("/admin/blocks", status_code=201)
+async def create_block(body: BlockCreate,
+                       user: User = Depends(require_permission(Permission.BLOCK_COURTS))): ...
+```
+
+- **Student-only endpoints.** Booking, self-cancellation and onboarding (`POST /bookings`, `POST /bookings/{id}/cancel`, `POST /me/onboarding`) use `require_roles(Role.STUDENT)` plus, for booking, the existing verification check (`403 ACCOUNT_UNVERIFIED`), because staff never book courts or upload ID cards.
+- **Denied requests** return `403 FORBIDDEN_ROLE` when a staff role lacks the permission, and `403 FORBIDDEN` when a student calls any `/admin/*` endpoint, whatever the UI shows ([error-handling.md](../04-engineering/error-handling.md)).
+- **The UI asks, it doesn't guess.** `GET /me` returns the user's `role` and, for staff, their effective `permissions` (after applying `id_approver_roles`); the React app uses that list to decide what to show.
+- **Tests:** a permission-matrix test calls every `/admin/*` endpoint as each role and checks it gets success, `403 FORBIDDEN_ROLE` (staff) or `403 FORBIDDEN` (students) exactly as the matrix says.
+
+## 5. Staff Accounts
+- **Bootstrap:** On **initial user creation**, an email listed in the `SUPER_ADMIN_EMAILS` environment variable (renamed from `ADMIN_EMAILS`) is created as `super_admin`, skipping `/onboarding`. After that, the database role wins: later sign-ins never re-apply the environment variable, so role changes made on Staff & roles stick.
+- **Pre-created by email:** When a Super admin adds a staff member on **Staff & roles** (`/admin/staff`, `POST /admin/staff`), a `users` row is created straight away with the lowercase `@ahduni.edu.in` email, the chosen role (View only if none is given) and `verification_status = 'APPROVED'` ([database.md](./database.md)). On that person's first Google sign-in they get the role — no onboarding, no ID upload, no expiry — and `full_name` is filled in from Google. If the email already belongs to a student account, that account switches to the staff role from its next request.
+- **Change role / remove:** Super admins can change any staff member's role or remove them. Removing a staff member takes the staff role away: the account goes back to `role = 'student'` with `verification_status = 'PENDING'` and `verified_until` cleared in one `UPDATE`, so the approved-student `CHECK` is never violated ([database.md](./database.md)); it would need ID verification before it could book, or an unused pre-created row is deleted. Staff access ends on the person's next request.
+- **Last Super admin protection:** The API refuses (`409 LAST_SUPER_ADMIN`) any role change or removal that would leave no Super admin who has signed in at least once — including a Super admin demoting or removing themselves when they are the last one. The check runs inside the same transaction as the change and locks the Super admin rows (`SELECT ... FROM users WHERE role = 'super_admin' ORDER BY id FOR NO KEY UPDATE` — `users` rows are never locked `FOR UPDATE`; see [booking-engine.md §3](./booking-engine.md)), so two Super admins demoting each other at the same moment cannot leave the system with none.
+- **Audit:** Every staff mutation — adding, re-roling, and removing staff, and every other change a staff member makes — writes an `audit_logs` row with the actor (`actor_id`), the action, the target, the time, and the before/after values in `details`.
+
+## 6. UI Rule: Hide, Don't Disable
+- Navigation items and actions a role can **never** use are **hidden**, not shown greyed out. (Hiding is only about tidiness and clarity — the API checks above are what actually protect each action.)
+- Staff navigation visible per role (page routes from [pages.md](../02-design/pages.md)):
+
+| Item | Route | Super admin | Reception admin | View only |
+|---|---|---|---|---|
+| Home | `/admin` | Yes | Yes | Yes |
+| Today | `/admin/today` | Yes (with actions) | Yes (with actions) | Yes (no buttons) |
+| ID checks | `/admin/verifications` | Yes | Yes, while in `id_approver_roles` | — |
+| Block courts | `/admin/blocks` | Yes | — | — |
+| More → History & export | `/admin/history` | Yes | Yes | Yes |
+| More → Courts & spots, Programmes, Staff & roles, Booking rules, Activity log | `/admin/venues`, `/admin/programs`, `/admin/staff`, `/admin/settings`, `/admin/audit` | Yes | — | — |
+| More → Help & how-to, Sign out | `/admin/help` | Yes | Yes | Yes |
+
+- Opening a hidden page by URL shows "You don't have access to this page" with a link to Home, and the API refuses the request. Students who open any `/admin/*` URL are sent to `/book`.
+
+- **Mobile bottom tabs:** Super admin — Home, Today, IDs, Block, More. Reception admin — Home, Today, IDs, More (IDs hidden if Reception admins are removed from `id_approver_roles`). View only — Home, Today, History, More.
+- **View only users** see a permanent gold "View only" tag in the header and one plain sentence: "You can view bookings and reports but can't make changes. Ask a Super admin if something needs fixing." No action buttons are rendered for them anywhere.
+- **Home** shows the same task-first layout to every staff role, minus the cards and buttons the role can't use.
