@@ -1,0 +1,45 @@
+name: Bug
+description: Something is broken or behaves differently from the docs.
+title: '[bug] <short title>'
+labels: ['bug']
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What should happen instead?
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: What happens now, steps to reproduce, environment, relevant docs. Do not paste secrets or personal data.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      placeholder: '- [ ] ...'
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Include a regression test.
+      placeholder: '- [ ] ...'
+    validations:
+      required: true
+  - type: textarea
+    id: security
+    attributes:
+      label: Security & privacy
+      description: Does this expose data or bypass a permission? If so, do not post details publicly; contact the maintainers.
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: Out of scope
+  - type: textarea
+    id: dependencies
+    attributes:
+      label: Dependencies
