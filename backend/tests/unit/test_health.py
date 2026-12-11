@@ -15,6 +15,12 @@ from app.api.v1 import health
 from app.core.config import AppConfig
 from app.main import create_app
 
+
+def _health_records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
+    """Only this module's log records (the HTTP test client and app-wide logging also log)."""
+    return [rec for rec in caplog.records if rec.name == "app.api.v1.health"]
+
+
 READY_OK = {"status": "ok", "checks": {"database": "ok"}}
 READY_UNAVAILABLE = {
     "error_code": "SERVICE_UNAVAILABLE",
@@ -106,7 +112,7 @@ async def test_health_ready_returns_200_when_db_ok(
     assert resp.json() == READY_OK
     assert resp.headers.get("cache-control") == "no-store"
     assert tracker.closed
-    assert [rec.levelno for rec in caplog.records] == [logging.DEBUG]
+    assert [rec.levelno for rec in _health_records(caplog)] == [logging.DEBUG]
 
 
 async def test_health_ready_returns_503_when_session_factory_missing(
@@ -125,7 +131,7 @@ async def test_health_ready_returns_503_when_session_factory_missing(
     assert ready_resp.headers.get("cache-control") == "no-store"
     assert live_resp.status_code == 200
     assert live_resp.json() == {"status": "ok"}
-    assert [rec.getMessage() for rec in caplog.records] == [
+    assert [rec.getMessage() for rec in _health_records(caplog)] == [
         "health readiness check failed: RuntimeError"
     ]
 
@@ -149,9 +155,9 @@ async def test_health_ready_returns_503_on_oserror_without_leaking_dsn(
     assert live_resp.json() == {"status": "ok"}
     assert tracker.closed
 
-    warnings = [rec for rec in caplog.records if rec.levelno == logging.WARNING]
+    warnings = [rec for rec in _health_records(caplog) if rec.levelno == logging.WARNING]
     assert [rec.getMessage() for rec in warnings] == ["health readiness check failed: OSError"]
-    for rec in caplog.records:
+    for rec in _health_records(caplog):
         _assert_no_leaks(rec.getMessage())
         assert rec.exc_info is None
 
@@ -174,7 +180,7 @@ async def test_health_ready_returns_503_when_dependency_raises_oserror_before_yi
     assert ready_resp.json() == READY_UNAVAILABLE
     _assert_no_leaks(ready_resp.text)
     assert live_resp.status_code == 200
-    assert [rec.getMessage() for rec in caplog.records] == [
+    assert [rec.getMessage() for rec in _health_records(caplog)] == [
         "health readiness check failed: OSError"
     ]
 
@@ -198,7 +204,7 @@ async def test_health_ready_times_out_within_two_seconds(
     assert 1.8 <= elapsed < 3.0
     assert live_resp.status_code == 200
     assert live_resp.json() == {"status": "ok"}
-    assert [rec.getMessage() for rec in caplog.records] == [
+    assert [rec.getMessage() for rec in _health_records(caplog)] == [
         "health readiness check failed: TimeoutError"
     ]
 
