@@ -99,25 +99,39 @@ def test_production_requires_migration_database_url() -> None:
             "postgresql+asyncpg://au%5Fsports_owner:secret1@db:5432/au_sports",
             "postgresql+asyncpg://au_sports_owner:secret1@db:5432/au_sports",
         ),
+        # Mixed omitted-username cases must fail: omitted users fall back to OS/PGUSER defaults.
         (
             "postgresql+asyncpg://db:5432/au_sports",
-            "postgresql+asyncpg://db/au_sports",
+            "postgresql+asyncpg://au_sports_owner:secret1@db:5432/au_sports",
+        ),
+        (
+            "postgresql+asyncpg://au_sports_app:secret1@db:5432/au_sports",
+            "postgresql+asyncpg://db:5432/au_sports",
+        ),
+        (
+            "postgresql+asyncpg://db-a:5432/au_sports",
+            "postgresql+asyncpg://db-b:5432/other_db",
         ),
         (
             "postgresql+asyncpg://@db:5432/au_sports",
-            "postgresql+asyncpg://db:5432/au_sports",
+            "postgresql+asyncpg://au_sports_owner:secret1@db:5432/au_sports",
+        ),
+        # `?user=` overrides netloc username in SQLAlchemy's asyncpg dialect.
+        (
+            "postgresql+asyncpg://au_sports_app:secret1@db:5432/au_sports?user=au_sports_owner",
+            "postgresql+asyncpg://au_sports_owner:secret2@db:5432/au_sports",
         ),
         (
-            "postgresql+asyncpg://db:5432/au_sports/",
-            "postgresql+asyncpg://db/au_sports",
+            "postgresql+asyncpg://db:5432/au_sports?user=au_sports_owner",
+            "postgresql+asyncpg://au_sports_owner:secret2@db:5432/au_sports",
         ),
         (
-            "postgresql+asyncpg://db:5432/%61u_sports",
-            "postgresql+asyncpg://db/au_sports",
+            "postgresql+asyncpg://au_sports_app:secret1@db:5432/au_sports?user=",
+            "postgresql+asyncpg://au_sports_owner:secret2@db:5432/au_sports",
         ),
     ],
 )
-def test_production_rejects_matching_database_and_migration_urls_or_roles(
+def test_production_rejects_matching_or_ambiguous_db_roles(
     db_url: str,
     mig_url: str,
 ) -> None:
@@ -133,6 +147,16 @@ def test_production_rejects_matching_database_and_migration_urls_or_roles(
     assert "secret1" not in err
     assert "secret2" not in err
     assert "au_sports_owner" not in err
+
+
+def test_production_allows_distinct_explicit_query_user_roles() -> None:
+    cfg = make_prod_config(
+        DATABASE_URL=SecretStr("postgresql+asyncpg://db:5432/au_sports?user=au_sports_app"),
+        MIGRATION_DATABASE_URL=SecretStr(
+            "postgresql+asyncpg://au_sports_owner:secret2@db:5432/au_sports"
+        ),
+    )
+    assert cfg.APP_ENV == "production"
 
 
 def test_production_reports_same_db_role_alongside_other_violations() -> None:

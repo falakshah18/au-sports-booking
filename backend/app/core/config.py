@@ -4,7 +4,7 @@ from email.utils import parseaddr
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal
-from urllib.parse import unquote, urlsplit
+from urllib.parse import SplitResult, parse_qsl, unquote, urlsplit
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -13,7 +13,6 @@ _AU_EMAIL_DOMAIN = "@ahduni.edu.in"
 _GOOGLE_CLIENT_ID_SUFFIX = ".apps.googleusercontent.com"
 _PLACEHOLDER_MARKERS = ("change_me", "change-me", "changeme", "replace_me")
 _MIN_PROD_JWT_SECRET_BYTES = 32
-_DEFAULT_POSTGRES_PORT = 5432
 
 
 def _parse_csv_list(value: object) -> list[str]:
@@ -27,6 +26,15 @@ def _parse_csv_list(value: object) -> list[str]:
     raise ValueError("Expected a comma-separated string or list of strings.")
 
 
+def _validate_url_port(parsed: SplitResult, error_message: str) -> None:
+    try:
+        port = parsed.port
+        if port == 0:
+            raise ValueError(error_message)
+    except ValueError as exc:
+        raise ValueError(error_message) from exc
+
+
 def _validate_postgres_asyncpg_url(secret: SecretStr, var_name: str) -> SecretStr:
     raw = secret.get_secret_value().strip()
     if not raw.startswith("postgresql+asyncpg://"):
@@ -34,36 +42,29 @@ def _validate_postgres_asyncpg_url(secret: SecretStr, var_name: str) -> SecretSt
     parsed = urlsplit(raw)
     if not parsed.hostname or not parsed.path or parsed.path == "/":
         raise ValueError(f"{var_name} must include a host and database name.")
-    try:
-        port = parsed.port
-    except ValueError as exc:
-        raise ValueError(f"{var_name} must include a valid port number.") from exc
-    if port == 0:
-        raise ValueError(f"{var_name} must include a valid port number.")
+    _validate_url_port(parsed, f"{var_name} must include a valid port number.")
     return SecretStr(raw)
 
 
-def _urls_use_same_role_or_target(db_raw: str, mig_raw: str) -> bool:
-    """Return True if two PostgreSQL URLs are identical or connect as the same role."""
+def _extract_pg_role(raw_url: str) -> str | None:
+    """Return the effective PostgreSQL role (`?user=` overrides netloc userinfo in asyncpg)."""
+    parsed = urlsplit(raw_url)
+    query_params = dict(parse_qsl(parsed.query, keep_blank_values=True))
+    if "user" in query_params:
+        query_user = query_params["user"].strip()
+        return query_user or None
+    return unquote(parsed.username) if parsed.username else None
+
+
+def _has_shared_or_missing_db_role(db_raw: str, mig_raw: str) -> bool:
+    """Return True if either DSN lacks an explicit role or both resolve to the same role."""
     if db_raw == mig_raw:
         return True
-    db_parsed = urlsplit(db_raw)
-    mig_parsed = urlsplit(mig_raw)
-    db_user = unquote(db_parsed.username) if db_parsed.username else None
-    mig_user = unquote(mig_parsed.username) if mig_parsed.username else None
-    if db_user is not None and mig_user is not None and db_user == mig_user:
+    db_role = _extract_pg_role(db_raw)
+    mig_role = _extract_pg_role(mig_raw)
+    if db_role is None or mig_role is None:
         return True
-    if db_user is None and mig_user is None:
-        return (
-            (db_parsed.hostname or "").lower(),
-            db_parsed.port or _DEFAULT_POSTGRES_PORT,
-            unquote(db_parsed.path).rstrip("/"),
-        ) == (
-            (mig_parsed.hostname or "").lower(),
-            mig_parsed.port or _DEFAULT_POSTGRES_PORT,
-            unquote(mig_parsed.path).rstrip("/"),
-        )
-    return False
+    return db_role == mig_role
 
 
 def _validate_origin(origin: str, *, require_https: bool) -> None:
@@ -85,12 +86,7 @@ def _validate_origin(origin: str, *, require_https: bool) -> None:
     ):
         raise ValueError("CORS_ORIGINS entries must be exact scheme://host[:port] values.")
     # Accessing parsed.port validates the port is numeric and in 0..65535; 0 is not usable.
-    try:
-        port = parsed.port
-    except ValueError as exc:
-        raise ValueError("CORS_ORIGINS entries must have a valid port number.") from exc
-    if port == 0:
-        raise ValueError("CORS_ORIGINS entries must have a valid port number.")
+    _validate_url_port(parsed, "CORS_ORIGINS entries must have a valid port number.")
     if origin != f"{parsed.scheme}://{parsed.netloc}":
         raise ValueError("CORS_ORIGINS entries must be exact scheme://host[:port] values.")
     # Browsers always send a lowercase Origin, so a mixed-case entry would silently never match.
@@ -262,10 +258,10 @@ class AppConfig(BaseSettings):
         else:
             db_raw = self.DATABASE_URL.get_secret_value()
             mig_raw = self.MIGRATION_DATABASE_URL.get_secret_value()
-            if _urls_use_same_role_or_target(db_raw, mig_raw):
+            if _has_shared_or_missing_db_role(db_raw, mig_raw):
                 problems.append(
-                    "DATABASE_URL must not match MIGRATION_DATABASE_URL or use the same "
-                    "database role in production."
+                    "DATABASE_URL and MIGRATION_DATABASE_URL must specify different explicit "
+                    "database roles in production."
                 )
         client_id = self.GOOGLE_CLIENT_ID
         if (

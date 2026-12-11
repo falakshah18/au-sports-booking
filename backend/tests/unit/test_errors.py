@@ -1,18 +1,22 @@
 """Unit tests for the standardized error envelope, exception handlers, and doc sync."""
 
+import asyncio
 import json
 import logging
 import re
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from http import HTTPStatus
 from pathlib import Path
 
 import httpx
 import pytest
+import uvicorn
 from fastapi import BackgroundTasks, FastAPI
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.core.config import AppConfig
 from app.core.errors import ERROR_STATUS, ApiError, ErrorCode, build_error_payload
@@ -24,8 +28,55 @@ class _SamplePayload(BaseModel):
     spots: int
 
 
+class _RecordSpyHandler(logging.Handler):
+    def __init__(self) -> None:
+        super().__init__(level=logging.NOTSET)
+        self.records: list[logging.LogRecord] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.records.append(record)
+
+
+@asynccontextmanager
+async def _attach_uvicorn_error_spy() -> AsyncIterator[_RecordSpyHandler]:
+    spy = _RecordSpyHandler()
+    uv_error_logger = logging.getLogger("uvicorn.error")
+    uv_error_logger.addHandler(spy)
+    try:
+        yield spy
+    finally:
+        uv_error_logger.removeHandler(spy)
+
+
+@asynccontextmanager
+async def _run_uvicorn_server(app: ASGIApp) -> AsyncIterator[str]:
+    config = uvicorn.Config(
+        app,
+        host="127.0.0.1",
+        port=0,
+        log_config=None,
+        access_log=False,
+    )
+    server = uvicorn.Server(config)
+    serve_task = asyncio.create_task(server.serve())
+    try:
+        while not server.started:
+            if serve_task.done():
+                await serve_task
+            await asyncio.sleep(0.01)
+        port = int(server.servers[0].sockets[0].getsockname()[1])
+        yield f"http://127.0.0.1:{port}"
+    finally:
+        server.should_exit = True
+        await serve_task
+
+
 def _build_test_app(test_config: AppConfig) -> FastAPI:
     app = create_app(test_config)
+
+    @app.get("/api/v1/_test/ok")
+    async def _ok() -> dict[str, bool]:
+        return {"ok": True}
 
     @app.get("/api/v1/_test/slot-full")
     async def _slot_full() -> None:
@@ -71,24 +122,34 @@ def _build_test_app(test_config: AppConfig) -> FastAPI:
     return app
 
 
-def test_build_error_payload_preserves_envelope_keys() -> None:
-    payload = build_error_payload(
-        ErrorCode.SERVICE_UNAVAILABLE,
+def _uvicorn_error_logs(
+    entries: list[dict[str, object]],
+    uv_spy: _RecordSpyHandler,
+) -> tuple[list[dict[str, object]], list[logging.LogRecord]]:
+    json_errors = [
+        entry
+        for entry in entries
+        if entry.get("logger") == "uvicorn.error" and entry.get("level") == "ERROR"
+    ]
+    spy_errors = [rec for rec in uv_spy.records if rec.levelno >= logging.ERROR]
+    return json_errors, spy_errors
+
+
+def test_build_error_payload_formats_optional_fields() -> None:
+    assert build_error_payload(ErrorCode.NOT_FOUND) == {
+        "error_code": "NOT_FOUND",
+        "message": "We couldn't find that.",
+    }
+    assert build_error_payload(
+        ErrorCode.VALIDATION_ERROR,
+        "Invalid fields.",
+        details={"errors": [{"loc": ["body"], "msg": "bad", "type": "value_error"}]},
         request_id="req-helper-1234",
-        extra={
-            "error_code": "SHOULD_NOT_OVERRIDE",
-            "message": "should not override",
-            "request_id": "should not override",
-            "status": "unavailable",
-            "checks": {"database": "error"},
-        },
-    )
-    assert payload == {
-        "error_code": "SERVICE_UNAVAILABLE",
-        "message": "The service is temporarily unavailable. Please try again.",
+    ) == {
+        "error_code": "VALIDATION_ERROR",
+        "message": "Invalid fields.",
+        "details": {"errors": [{"loc": ["body"], "msg": "bad", "type": "value_error"}]},
         "request_id": "req-helper-1234",
-        "status": "unavailable",
-        "checks": {"database": "error"},
     }
 
 
@@ -323,58 +384,6 @@ async def test_framework_5xx_http_exception_hides_detail_and_returns_request_id(
     assert "10.0.0.5" not in resp.text
 
 
-async def test_unhandled_exception_logs_once_with_request_id_and_not_uvicorn(
-    test_config: AppConfig,
-    capsys: pytest.CaptureFixture[str],
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    app = _build_test_app(test_config)
-    with caplog.at_level(logging.ERROR, logger="uvicorn.error"):
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app),
-            base_url="http://testserver",
-        ) as client:
-            resp = await client.get("/api/v1/_test/boom")
-
-    generated_rid = resp.headers["X-Request-ID"]
-    assert re.fullmatch(r"[0-9a-f]{32}", generated_rid)
-    assert resp.json()["request_id"] == generated_rid
-
-    entries = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.strip()]
-    error_entries = [e for e in entries if e.get("level") == "ERROR"]
-    assert len(error_entries) == 1
-    assert error_entries[0]["logger"] == "app.core.errors"
-    assert error_entries[0]["request_id"] == generated_rid
-    assert "secret-internal-db-failure" in str(error_entries[0]["exc"])
-    assert [r for r in caplog.records if r.name == "uvicorn.error"] == []
-    access_entries = [e for e in entries if e.get("logger") == "app.access"]
-    assert len(access_entries) == 1
-    assert access_entries[0]["status"] == 500
-    assert access_entries[0]["route"] == "/api/v1/_test/boom"
-    assert access_entries[0]["request_id"] == generated_rid
-
-
-async def test_background_task_exception_logs_once_with_request_id(
-    test_config: AppConfig,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    app = _build_test_app(test_config)
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app),
-        base_url="http://testserver",
-    ) as client:
-        resp = await client.get("/api/v1/_test/boom-background")
-
-    assert resp.status_code == 200
-    rid = resp.headers["X-Request-ID"]
-    entries = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.strip()]
-    error_entries = [e for e in entries if e.get("level") == "ERROR"]
-    assert len(error_entries) == 1
-    assert error_entries[0]["logger"] == "app.core.errors"
-    assert error_entries[0]["request_id"] == rid
-    assert "background-job-failure" in str(error_entries[0]["exc"])
-
-
 async def test_api_error_5xx_includes_request_id(test_config: AppConfig) -> None:
     app = _build_test_app(test_config)
     incoming_rid = "req-api-503-check-1"
@@ -396,55 +405,151 @@ async def test_api_error_5xx_includes_request_id(test_config: AppConfig) -> None
     }
 
 
-async def test_midstream_exception_logs_once_without_duplicate_fallback(
+async def test_uvicorn_unhandled_exception_logs_once_with_request_id(
+    test_config: AppConfig,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    app = _build_test_app(test_config)
+    async with (
+        _attach_uvicorn_error_spy() as uv_spy,
+        _run_uvicorn_server(app) as base_url,
+        httpx.AsyncClient(base_url=base_url) as client,
+    ):
+        resp = await client.get(
+            "/api/v1/_test/boom",
+            headers={"Origin": "http://localhost:5173"},
+        )
+        follow_up = await client.get("/api/v1/_test/ok")
+
+    generated_rid = resp.headers["X-Request-ID"]
+    follow_up_rid = follow_up.headers["X-Request-ID"]
+    assert resp.status_code == 500
+    assert follow_up.status_code == 200
+    assert follow_up_rid != generated_rid
+    assert re.fullmatch(r"[0-9a-f]{32}", generated_rid)
+    assert resp.headers.get("access-control-allow-origin") == "http://localhost:5173"
+    assert resp.json() == {
+        "error_code": "SERVER_ERROR",
+        "message": "Something went wrong. Please try again.",
+        "request_id": generated_rid,
+    }
+
+    entries = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.strip()]
+    error_entries = [e for e in entries if e.get("level") == "ERROR"]
+    assert len(error_entries) == 1
+    assert error_entries[0]["logger"] == "app.core.errors"
+    assert error_entries[0]["request_id"] == generated_rid
+    assert "secret-internal-db-failure" in str(error_entries[0]["exc"])
+    assert _uvicorn_error_logs(entries, uv_spy) == ([], [])
+    access_entries = [e for e in entries if e.get("logger") == "app.access"]
+    assert len(access_entries) == 2
+    assert access_entries[0]["status"] == 500
+    assert access_entries[0]["route"] == "/api/v1/_test/boom"
+    assert access_entries[0]["request_id"] == generated_rid
+    assert access_entries[1]["status"] == 200
+    assert access_entries[1]["route"] == "/api/v1/_test/ok"
+    assert access_entries[1]["request_id"] == follow_up_rid
+
+
+async def test_uvicorn_background_task_exception_logs_once_with_request_id(
+    test_config: AppConfig,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    app = _build_test_app(test_config)
+    async with (
+        _attach_uvicorn_error_spy() as uv_spy,
+        _run_uvicorn_server(app) as base_url,
+        httpx.AsyncClient(base_url=base_url) as client,
+    ):
+        resp = await client.get("/api/v1/_test/boom-background")
+
+    assert resp.status_code == 200
+    rid = resp.headers["X-Request-ID"]
+    entries = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.strip()]
+    error_entries = [e for e in entries if e.get("level") == "ERROR"]
+    assert len(error_entries) == 1
+    assert error_entries[0]["logger"] == "app.core.errors"
+    assert error_entries[0]["request_id"] == rid
+    assert "background-job-failure" in str(error_entries[0]["exc"])
+    assert _uvicorn_error_logs(entries, uv_spy) == ([], [])
+
+
+async def test_uvicorn_midstream_exception_logs_once_without_uvicorn_duplicate(
     test_config: AppConfig,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     app = _build_test_app(test_config)
     incoming_rid = "req-stream-500-1"
 
-    with pytest.raises(RuntimeError, match="mid-stream-failure"):
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app),
-            base_url="http://testserver",
-        ) as client:
+    async with (
+        _attach_uvicorn_error_spy() as uv_spy,
+        _run_uvicorn_server(app) as base_url,
+        httpx.AsyncClient(base_url=base_url) as client,
+    ):
+        with pytest.raises((httpx.RemoteProtocolError, httpx.ReadError)):
             await client.get(
                 "/api/v1/_test/boom-stream",
                 headers={"X-Request-ID": incoming_rid},
             )
+        follow_up = await client.get("/api/v1/_test/ok")
 
+    assert follow_up.status_code == 200
+    assert follow_up.headers["X-Request-ID"] != incoming_rid
     entries = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.strip()]
     error_entries = [e for e in entries if e.get("level") == "ERROR"]
     assert len(error_entries) == 1
     assert error_entries[0]["logger"] == "app.core.errors"
     assert error_entries[0]["request_id"] == incoming_rid
     assert "mid-stream-failure" in str(error_entries[0]["exc"])
+    assert _uvicorn_error_logs(entries, uv_spy) == ([], [])
+    access_entries = [e for e in entries if e.get("logger") == "app.access"]
+    assert len(access_entries) == 2
+    assert access_entries[0]["route"] == "/api/v1/_test/boom-stream"
+    assert access_entries[0]["request_id"] == incoming_rid
+    assert access_entries[1]["route"] == "/api/v1/_test/ok"
+    assert access_entries[1]["request_id"] == follow_up.headers["X-Request-ID"]
 
 
-async def test_fallback_exception_handler_logs_and_returns_request_id() -> None:
-    from app.core.errors import register_exception_handlers
-    from app.core.logging import configure_logging
+async def test_uvicorn_outer_middleware_exception_hits_fallback_handler_once(
+    test_config: AppConfig,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    app = _build_test_app(test_config)
 
-    configure_logging("INFO")
-    plain_app = FastAPI()
-    register_exception_handlers(plain_app)
+    class _OuterExplodingMiddleware:
+        def __init__(self, asgi_app: ASGIApp) -> None:
+            self.asgi_app = asgi_app
 
-    @plain_app.get("/plain-boom")
-    async def _plain_boom() -> None:
-        raise RuntimeError("plain-app-boom")
+        async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+            if scope["type"] == "http" and scope.get("path") == "/api/v1/_test/outer-boom":
+                raise RuntimeError("outer-middleware-failure")
+            await self.asgi_app(scope, receive, send)
 
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=plain_app, raise_app_exceptions=False),
-        base_url="http://testserver",
-    ) as client:
-        resp = await client.get("/plain-boom")
+    # Added after create_app(), so LIFO ordering puts it outside RequestIdMiddleware
+    # and directly under Starlette's ServerErrorMiddleware -> _handle_unexpected_exception.
+    app.add_middleware(_OuterExplodingMiddleware)
+
+    async with (
+        _attach_uvicorn_error_spy() as uv_spy,
+        _run_uvicorn_server(app) as base_url,
+        httpx.AsyncClient(base_url=base_url) as client,
+    ):
+        resp = await client.get("/api/v1/_test/outer-boom")
 
     assert resp.status_code == 500
-    body = resp.json()
     header_rid = resp.headers["X-Request-ID"]
-    assert body == {
+    assert re.fullmatch(r"[0-9a-f]{32}", header_rid)
+    assert resp.json() == {
         "error_code": "SERVER_ERROR",
         "message": "Something went wrong. Please try again.",
         "request_id": header_rid,
     }
-    assert re.fullmatch(r"[0-9a-f]{32}", header_rid)
+    assert "outer-middleware-failure" not in resp.text
+
+    entries = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.strip()]
+    error_entries = [e for e in entries if e.get("level") == "ERROR"]
+    assert len(error_entries) == 1
+    assert error_entries[0]["logger"] == "app.core.errors"
+    assert error_entries[0]["request_id"] == header_rid
+    assert "outer-middleware-failure" in str(error_entries[0]["exc"])
+    assert _uvicorn_error_logs(entries, uv_spy) == ([], [])

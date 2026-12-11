@@ -18,6 +18,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app.core.logging import mark_exception_logged
 from app.core.request_id import REQUEST_ID_HEADER, get_request_id, request_id_var
 
 logger = logging.getLogger(__name__)
@@ -147,12 +148,12 @@ class ApiError(Exception):
 
 def current_request_id(request: Request) -> str:
     """Return the active request ID from ContextVar or request.state, generating one if absent."""
-    rid = get_request_id()
-    if rid:
-        return rid
-    state_rid = getattr(request.state, "request_id", None)
-    if isinstance(state_rid, str) and state_rid:
-        return state_rid
+    request_id = get_request_id()
+    if request_id:
+        return request_id
+    state_request_id = getattr(request.state, "request_id", None)
+    if isinstance(state_request_id, str) and state_request_id:
+        return state_request_id
     return uuid4().hex
 
 
@@ -162,7 +163,6 @@ def build_error_payload(
     *,
     details: dict[str, Any] | None = None,
     request_id: str | None = None,
-    extra: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build a JSON body conforming to docs/04-engineering/error-handling.md."""
     resolved_message = (
@@ -178,11 +178,23 @@ def build_error_payload(
         payload["details"] = details
     if request_id is not None:
         payload["request_id"] = request_id
-    if extra is not None:
-        for key, value in extra.items():
-            if key not in payload:
-                payload[key] = value
     return payload
+
+
+def _error_request_id(request: Request, status_code: int) -> str | None:
+    return current_request_id(request) if status_code >= 500 else None
+
+
+def _unexpected_error_response(request_id: str) -> JSONResponse:
+    return JSONResponse(
+        status_code=ERROR_STATUS[ErrorCode.SERVER_ERROR],
+        content=build_error_payload(
+            ErrorCode.SERVER_ERROR,
+            GENERIC_SERVER_ERROR_MESSAGE,
+            request_id=request_id,
+        ),
+        headers={REQUEST_ID_HEADER: request_id},
+    )
 
 
 async def _handle_api_error(request: Request, exc: Exception) -> JSONResponse:
@@ -194,7 +206,7 @@ async def _handle_api_error(request: Request, exc: Exception) -> JSONResponse:
             exc.error_code,
             exc.message,
             details=exc.details,
-            request_id=current_request_id(request) if exc.status_code >= 500 else None,
+            request_id=_error_request_id(request, exc.status_code),
         ),
     )
 
@@ -245,7 +257,7 @@ async def _handle_http_exception(request: Request, exc: Exception) -> JSONRespon
         content=build_error_payload(
             code,
             message,
-            request_id=current_request_id(request) if is_server_error else None,
+            request_id=_error_request_id(request, exc.status_code),
         ),
         headers=dict(exc.headers) if exc.headers else None,
     )
@@ -258,11 +270,12 @@ def _reason_phrase(status_code: int) -> str | None:
         return None
 
 
-def _log_unexpected_exception(request: Request, exc: Exception, rid: str) -> None:
+def _log_unexpected_exception(request: Request, exc: Exception, request_id: str) -> None:
     if request.scope.get(_UNHANDLED_LOGGED_SCOPE_KEY):
         return
     request.scope[_UNHANDLED_LOGGED_SCOPE_KEY] = True
-    token = request_id_var.set(rid)
+    mark_exception_logged(exc)
+    token = request_id_var.set(request_id)
     try:
         logger.error("Unhandled server exception", exc_info=exc)
     finally:
@@ -270,19 +283,10 @@ def _log_unexpected_exception(request: Request, exc: Exception, rid: str) -> Non
 
 
 async def _handle_unexpected_exception(request: Request, exc: Exception) -> JSONResponse:
-    # Last-resort fallback for exceptions escaping outside UnhandledExceptionMiddleware.
-    rid = current_request_id(request)
-    _log_unexpected_exception(request, exc, rid)
-
-    return JSONResponse(
-        status_code=ERROR_STATUS[ErrorCode.SERVER_ERROR],
-        content=build_error_payload(
-            ErrorCode.SERVER_ERROR,
-            GENERIC_SERVER_ERROR_MESSAGE,
-            request_id=rid,
-        ),
-        headers={REQUEST_ID_HEADER: rid},
-    )
+    # Last-resort fallback for exceptions escaping middlewares outside UnhandledExceptionMiddleware.
+    request_id = current_request_id(request)
+    _log_unexpected_exception(request, exc, request_id)
+    return _unexpected_error_response(request_id)
 
 
 class UnhandledExceptionMiddleware:
@@ -318,24 +322,20 @@ class UnhandledExceptionMiddleware:
             await self.app(scope, receive, send_wrapper)
         except Exception as exc:
             request = Request(scope)
-            rid = current_request_id(request)
-            _log_unexpected_exception(request, exc, rid)
+            request_id = current_request_id(request)
+            _log_unexpected_exception(request, exc, request_id)
             if not response_started:
-                response = JSONResponse(
-                    status_code=ERROR_STATUS[ErrorCode.SERVER_ERROR],
-                    content=build_error_payload(
-                        ErrorCode.SERVER_ERROR,
-                        GENERIC_SERVER_ERROR_MESSAGE,
-                        request_id=rid,
-                    ),
-                    headers={REQUEST_ID_HEADER: rid},
-                )
+                response = _unexpected_error_response(request_id)
                 await response(scope, receive, send)
                 return
             if response_complete:
-                # Response (e.g. BackgroundTasks) already finished; do not trigger a second
-                # Uvicorn traceback outside RequestIdMiddleware.
+                # Intentional trade-off: the response (including BackgroundTasks completion)
+                # is already finished, so returning after logging prevents Uvicorn from emitting
+                # a duplicate traceback without `request_id` (outer ASGI wrappers will not see it).
                 return
+            # Mid-stream failure: re-raise so Uvicorn aborts/closes the partial HTTP stream
+            # instead of terminating cleanly; `_DuplicateUvicornErrorFilter` suppresses the
+            # duplicate `uvicorn.error` traceback since `exc` was already logged above.
             raise
 
 

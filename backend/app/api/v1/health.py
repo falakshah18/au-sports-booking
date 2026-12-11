@@ -93,11 +93,14 @@ async def health_ready(request: Request) -> JSONResponse:
         logger.warning("health readiness check failed: %s", type(exc).__name__)
         return JSONResponse(
             status_code=ERROR_STATUS[ErrorCode.SERVICE_UNAVAILABLE],
-            content=build_error_payload(
-                ErrorCode.SERVICE_UNAVAILABLE,
-                request_id=current_request_id(request),
-                extra={"status": "unavailable", "checks": {"database": "error"}},
-            ),
+            content={
+                "status": "unavailable",
+                "checks": {"database": "error"},
+                **build_error_payload(
+                    ErrorCode.SERVICE_UNAVAILABLE,
+                    request_id=current_request_id(request),
+                ),
+            },
             headers=NO_STORE_HEADERS,
         )
 

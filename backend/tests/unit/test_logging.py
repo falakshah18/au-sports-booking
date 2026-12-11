@@ -76,6 +76,22 @@ def test_uvicorn_loggers_configured_and_access_disabled() -> None:
     assert uv_access.handlers == []
 
 
+def test_uvicorn_error_still_logs_untracked_exceptions(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure_logging("INFO")
+    try:
+        raise RuntimeError("uvicorn-startup-failure")
+    except RuntimeError as exc:
+        logging.getLogger("uvicorn.error").error("Exception in ASGI application", exc_info=exc)
+
+    entries = _parse_json_lines(capsys.readouterr().out)
+    assert len(entries) == 1
+    assert entries[0]["logger"] == "uvicorn.error"
+    assert entries[0]["level"] == "ERROR"
+    assert "uvicorn-startup-failure" in str(entries[0]["exc"])
+
+
 async def test_access_log_records_route_template_client_ip_user_id_and_no_query(
     test_config: AppConfig,
     capsys: pytest.CaptureFixture[str],
