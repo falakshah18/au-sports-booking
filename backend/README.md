@@ -1,5 +1,7 @@
 # AU Sports Booking — Backend
 
+[![backend](https://github.com/falakshah18/au-sports-booking/actions/workflows/backend.yml/badge.svg)](https://github.com/falakshah18/au-sports-booking/actions/workflows/backend.yml)
+
 FastAPI + SQLAlchemy 2 (async, `asyncpg`) + Alembic backend for the Ahmedabad University Sports Booking system.
 
 ## Prerequisites
