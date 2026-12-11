@@ -308,7 +308,9 @@ function RevokeSheet({
         userId: student.id,
         input: { status: 'REVOKED', reason: reason.trim() },
       });
-      toast.show({ message: `${student.full_name}'s access was revoked. We've told them why.` });
+      toast.show({
+        message: `${student.full_name}'s access was revoked. Their bookings were cancelled and we've emailed them why.`,
+      });
       onClose();
     } catch (e) {
       setError(getErrorMessage(e));
@@ -321,7 +323,7 @@ function RevokeSheet({
       onClose={onClose}
       role="alertdialog"
       title={`Revoke ${first}'s access?`}
-      description={`${first} won't be able to book, and their upcoming bookings are cancelled. They can send new ID photos to ask for access again.`}
+      description={`${first} won't be able to book. They can send new ID photos to ask for access again.`}
       footer={
         <>
           <Button variant="danger" loading={update.isPending} onClick={() => void submit()}>
@@ -334,6 +336,18 @@ function RevokeSheet({
       }
     >
       <div className="flex flex-col gap-4 pt-2">
+        {/* TODO(contract): no endpoint gives the number of bookings this would cancel, so the
+            consequence is described without a count. */}
+        <ul className="list-disc space-y-1.5 pl-5 text-ink">
+          <li>
+            Every booking of theirs that hasn&apos;t ended yet is cancelled, including a game in
+            progress, and goes back to their daily limit.
+          </li>
+          <li>
+            {first} gets an email that their access was revoked, with your reason, and an email
+            about the cancelled bookings.
+          </li>
+        </ul>
         <Textarea
           label={`Reason ${first} will see`}
           hint="It is shown in the app and sent by email."
@@ -379,7 +393,9 @@ function DeletePhotosSheet({
   async function submit() {
     try {
       await remove.mutateAsync(student.id);
-      toast.show({ message: `${student.full_name}'s ID photos were deleted.` });
+      toast.show({
+        message: `${student.full_name}'s ID photos were deleted. Their bookings were cancelled and we've emailed them.`,
+      });
       onClose();
     } catch (e) {
       setError(getErrorMessage(e));
@@ -392,7 +408,7 @@ function DeletePhotosSheet({
       onClose={onClose}
       role="alertdialog"
       title={`Delete ${first}'s ID photos?`}
-      description="Only do this when the student asks for it."
+      description="Only do this when the student asks for it. Until then, photos are kept so staff can re-check the student."
       footer={
         <>
           <Button variant="danger" loading={remove.isPending} onClick={() => void submit()}>
@@ -408,8 +424,14 @@ function DeletePhotosSheet({
         {error && <Banner tone="danger" text={error} />}
         <ul className="list-disc space-y-1.5 pl-5 text-ink">
           <li>Both photos are deleted for good. This can&apos;t be undone.</li>
-          <li>{first} loses access and has to send new ID photos before booking again.</li>
-          <li>Their upcoming bookings are cancelled.</li>
+          <li>
+            {first} goes back to waiting: their access end date and photo consent are cleared, and
+            they have to send new ID photos before booking again.
+          </li>
+          <li>
+            Every booking of theirs that hasn&apos;t ended yet is cancelled and goes back to their
+            daily limit. {first} gets an email about it.
+          </li>
         </ul>
       </div>
     </Sheet>

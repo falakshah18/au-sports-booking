@@ -17,8 +17,12 @@ const MESSAGES: Partial<Record<KnownApiErrorCode, string>> = {
   FORBIDDEN_ROLE: "You don't have access to this. Ask a Super admin if something needs fixing.",
   NOT_FOUND: "We couldn't find that. It may have been cancelled or removed.",
   INVALID_WINDOW: 'That time can no longer be booked.',
-  CANCELLATION_WINDOW_CLOSED: "It's too late to cancel this booking yourself.",
-  INVALID_OVERRIDE: "That change isn't possible for this booking any more.",
+  // Also returned when staff cancelled or marked a no-show at the same moment (that change won).
+  CANCELLATION_WINDOW_CLOSED:
+    "You can't cancel this booking yourself any more. It may have started, or the sports office has already changed it.",
+  // Also returned when a student's cancel or another staff member's change won the race.
+  INVALID_OVERRIDE:
+    'This booking has already changed — the student or another staff member may have just acted. Refresh to see the latest.',
   NO_SHOW_TOO_EARLY: "It's too early to mark a no-show for this game.",
   INVALID_SETTINGS: 'Some of these values are not valid. Check them and try again.',
   INVALID_ONBOARDING: 'Some of your details are missing or not valid.',
@@ -29,6 +33,7 @@ const MESSAGES: Partial<Record<KnownApiErrorCode, string>> = {
   ALREADY_BOOKED_THIS_SLOT: 'You already have a spot at this time.',
   SLOT_FULL: 'Sorry, that spot just went.',
   SLOT_UNAVAILABLE: 'This time is closed now.',
+  SPORT_INACTIVE: 'This sport is inactive. Reactivate it before adding courts.',
   ALREADY_STAFF: 'This person is already on the staff list.',
   LAST_SUPER_ADMIN: "You can't remove the last Super admin. Make someone else a Super admin first.",
   DUPLICATE_RESOURCE: 'That name is already used. Pick a different name.',

@@ -93,7 +93,7 @@ export function NewBlockForm({ sports, rules, venueName, onClose }: NewBlockForm
         </Button>
         <Button
           type="submit"
-          variant={block.affectedCount > 0 ? 'danger' : 'primary'}
+          variant={block.affectedCount > 0 && !block.refused ? 'danger' : 'primary'}
           leadingIcon={Ban}
           loading={block.saving}
           aria-disabled={block.checking || undefined}

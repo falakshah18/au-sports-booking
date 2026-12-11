@@ -44,7 +44,7 @@ describe('VenuesPage — Courts & spots', () => {
     const dialog = await screen.findByRole('alertdialog', { name: 'Close Badminton Court 3?' });
     expect(
       await within(dialog).findByText(
-        `Closing Badminton Court 3 cancels ${count} bookings and emails those students.`,
+        `Closing Badminton Court 3 cancels ${count} bookings (including any game still on) and emails those students that the court was closed.`,
       ),
     ).toBeInTheDocument();
     // The preview saved nothing.
@@ -60,6 +60,30 @@ describe('VenuesPage — Courts & spots', () => {
       maintenance_note: 'Net repair',
     });
     expect(upcomingOn(3)).toHaveLength(0);
+    // Each cancelled booking carries a reason naming the closure (it is also what is emailed).
+    const reasons = new Set(
+      db.bookings
+        .filter((b) => b.venue_id === 3 && b.status === 'CANCELLED_BY_ADMIN')
+        .map((b) => b.cancellation_reason),
+    );
+    expect(reasons).toContain('The sports office closed Badminton Court 3.');
+  });
+
+  it('refuses a new court under an inactive sport with the plain SPORT_INACTIVE copy', async () => {
+    const user = userEvent.setup();
+    db.sports.find((s) => s.id === 3)!.is_active = false;
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Add a court' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add a court' });
+    await user.selectOptions(within(dialog).getByLabelText('Sport'), 'Tennis (inactive)');
+    await user.type(within(dialog).getByRole('textbox', { name: 'Court name' }), 'Court 2');
+    await user.click(within(dialog).getByRole('button', { name: 'Add court' }));
+    expect(
+      await within(dialog).findByText(
+        'This sport is inactive. Reactivate it before adding courts.',
+      ),
+    ).toBeInTheDocument();
+    expect(db.venues.some((v) => v.sport_id === 3 && v.name === 'Court 2')).toBe(false);
   });
 
   it('says "Close court" when nobody is booked', async () => {

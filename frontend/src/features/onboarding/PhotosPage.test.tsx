@@ -9,7 +9,7 @@ import type { Me } from '@/lib/api/types';
 import { createTestQueryClient, makeMe, makeSession, renderRoutes } from '@/test/utils';
 import { clearOnboardingDraft, saveDetailsDraft } from './draft';
 import type * as PrepareIdPhoto from './prepareIdPhoto';
-import PhotosPage, { CONSENT_TEXT } from './PhotosPage';
+import PhotosPage, { CONSENT_TEXT, RETENTION_TEXT } from './PhotosPage';
 
 // Canvas/HEIC work can't run in jsdom: hand the picked file straight back.
 vi.mock('./prepareIdPhoto', async (importOriginal) => ({
@@ -73,7 +73,11 @@ describe('PhotosPage (S03)', () => {
     expect(screen.getByText('All 4 corners')).toBeInTheDocument();
     await user.upload(screen.getByLabelText('Front photo of your ID card'), jpeg('front.jpg'));
     expect(await screen.findByText('Front added')).toBeInTheDocument();
-    await user.click(screen.getByRole('checkbox', { name: CONSENT_TEXT }));
+    const consent = screen.getByRole('checkbox', { name: CONSENT_TEXT });
+    // Retention in plain words: kept until deleted on request (never "permanently").
+    expect(consent).toHaveAccessibleDescription(RETENTION_TEXT);
+    expect(RETENTION_TEXT).toMatch(/until you ask the sports office to delete them/);
+    await user.click(consent);
 
     const send = screen.getByRole('button', { name: 'Send for approval' });
     expect(send).toBeEnabled();

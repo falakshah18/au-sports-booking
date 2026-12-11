@@ -37,12 +37,14 @@ import { db, idCardSvg, logAudit, type DbBooking, type DbUser } from '../db';
 import {
   blockFor,
   buildStaffHomeSummary,
+  cancelByOffice,
   confirmedInSlot,
   findProgram,
   findSport,
   findUser,
   findVenue,
   nextSpotNo,
+  OFFICE_CANCEL_REASON,
   slotWindows,
   toAdminUser,
   toBooking,
@@ -183,15 +185,10 @@ function cancelStudentBookings(
   when: (b: DbBooking) => boolean,
   reason: string,
 ): number {
-  let count = 0;
-  for (const b of db.bookings) {
-    if (b.user_id === userId && b.status === 'CONFIRMED' && when(b)) {
-      b.status = 'CANCELLED_BY_ADMIN';
-      b.cancellation_reason = reason;
-      count += 1;
-    }
-  }
-  return count;
+  return cancelByOffice(
+    db.bookings.filter((b) => b.user_id === userId && b.status === 'CONFIRMED' && when(b)),
+    reason,
+  ).bookings;
 }
 
 function approveStudent(student: DbUser, until: string, actor: DbUser): void {
@@ -289,15 +286,18 @@ export const staffOpsHandlers = [
     const where = `${sport.name} ${venue.name} (${formatTime(booking.start_time)})`;
     const actor = actorName(user);
 
+    // Each action rechecks the booking's status (the real API locks the row): if a student's
+    // self-cancel or another staff action got there first, the loser gets 400 INVALID_OVERRIDE.
     switch (body.action) {
       case 'NO_SHOW': {
         if (booking.status !== 'CONFIRMED' || booking.booking_date !== mockToday()) {
           return apiError(
             400,
             'INVALID_OVERRIDE',
-            "Only today's confirmed bookings can be marked as no-show.",
+            "Only today's confirmed bookings can be marked as no-show. Refresh to see the latest.",
           );
         }
+        const note = typeof body.reason === 'string' ? body.reason.trim() : '';
         const allowedFrom = addMinutes(booking.start_time, db.settings.no_show_after_mins);
         if (now < allowedFrom) {
           return apiError(
@@ -317,7 +317,11 @@ export const staffOpsHandlers = [
           target_type: 'booking',
           target_id: booking.id,
           summary: `${actor} marked ${studentName} as no-show on ${where}.`,
-          details: { before: { status: 'CONFIRMED' }, after: { status: 'NO_SHOW' } },
+          details: {
+            ...(note ? { reason: note } : {}),
+            before: { status: 'CONFIRMED' },
+            after: { status: 'NO_SHOW' },
+          },
         });
         break;
       }
@@ -362,12 +366,16 @@ export const staffOpsHandlers = [
         break;
       }
       case 'CANCEL': {
-        const reason = body.reason?.trim();
+        const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
         if (!reason) {
           return apiError(400, 'INVALID_OVERRIDE', 'A reason is required to cancel a booking.');
         }
         if (booking.status !== 'CONFIRMED' || new Date(booking.end_time) <= now) {
-          return apiError(400, 'INVALID_OVERRIDE', 'This booking can no longer be cancelled.');
+          return apiError(
+            400,
+            'INVALID_OVERRIDE',
+            'This booking can no longer be cancelled. Refresh to see the latest.',
+          );
         }
         booking.status = 'CANCELLED_BY_ADMIN';
         booking.cancellation_reason = reason;
@@ -514,7 +522,13 @@ export const staffOpsHandlers = [
       student.rejected_at = toIstIso(mockNow());
       student.rejected_by_name = actorName(user);
       const now = mockNow().getTime();
-      const cancelled = cancelStudentBookings(student.id, (b) => ts(b.end_time) > now, reason);
+      // Bookings that haven't ended (incl. one in progress) are cancelled with a reason naming the
+      // revocation; the real API queues the revocation email and the cancellation emails.
+      const cancelled = cancelStudentBookings(
+        student.id,
+        (b) => ts(b.end_time) > now,
+        OFFICE_CANCEL_REASON.accessRevoked,
+      );
       logAudit({
         actor_id: user.id,
         actor_name: actorName(user),
@@ -592,7 +606,11 @@ export const staffOpsHandlers = [
         student.verification_status = 'EXPIRED';
       }
       // Shortening verified_until cancels bookings dated after it (booking-engine.md §5).
-      cancelStudentBookings(student.id, (b) => b.booking_date > newUntil, 'VERIFICATION_EXPIRED');
+      cancelStudentBookings(
+        student.id,
+        (b) => b.booking_date > newUntil,
+        OFFICE_CANCEL_REASON.verificationExpired,
+      );
     }
 
     logAudit({
@@ -631,12 +649,14 @@ export const staffOpsHandlers = [
     student.onboarding_complete = false;
     student.verification_status = 'PENDING';
     student.verified_until = null;
+    student.id_card_consent_at = null;
+    delete student.id_card_photos;
     student.is_resubmission = false;
     const now = mockNow().getTime();
     const cancelled = cancelStudentBookings(
       student.id,
       (b) => ts(b.end_time) > now,
-      'Your ID photos were deleted at your request.',
+      OFFICE_CANCEL_REASON.idPhotosDeleted,
     );
     logAudit({
       actor_id: user.id,

@@ -4,13 +4,18 @@ import {
   addStaff,
   createBlock,
   createProgram,
+  createVenue,
   getHistory,
   listAdminSports,
   listBlocks,
   listStaff,
   previewBlock,
+  previewBlockUpdate,
   previewVenueDeactivation,
   removeStaff,
+  updateAdminSettings,
+  updateBlock,
+  updateSport,
   updateStaffRole,
   updateVenue,
 } from '@/lib/api/endpoints';
@@ -74,9 +79,16 @@ describe('blocks', () => {
       reason: 'Team training',
       dates: [date],
     };
+    const blocksBefore = db.blocks.length;
     const preview = await previewBlock(input);
     expect(preview.affected_bookings_count).toBe(3);
     expect(preview.affected_students_count).toBe(3);
+    expect(preview).toMatchObject({ can_create: true, block_conflicts: [] });
+    // The preview is read-only.
+    expect(db.blocks).toHaveLength(blocksBefore);
+    expect(
+      db.bookings.filter((b) => b.booking_date === date && b.status === 'CONFIRMED'),
+    ).toHaveLength(3);
 
     const rows = await createBlock(input);
     expect(rows).toHaveLength(1);
@@ -99,6 +111,74 @@ describe('blocks', () => {
           dates: [tomorrow],
         }),
       ),
+    ).resolves.toEqual({ status: 409, code: 'SLOT_UNAVAILABLE' });
+  });
+
+  it('reports overlapping blocks in the create preview (can_create false)', async () => {
+    const tomorrow = addDays(mockToday(), 1);
+    const preview = await previewBlock({
+      venue_ids: [7],
+      start_time: '11:00',
+      end_time: '13:00',
+      reason: '',
+      dates: [tomorrow],
+    });
+    expect(preview.can_create).toBe(false);
+    expect(preview.block_conflicts).toHaveLength(1);
+    expect(preview.block_conflicts[0]).toMatchObject({
+      venue_id: 7,
+      block_date: tomorrow,
+      reason: 'Inter-college tournament',
+    });
+  });
+
+  it('previews an edit with confirm=false (nothing saved), then saves with confirm=true', async () => {
+    const date = seedFutureBookings();
+    const blockOnCourt3 = await createBlock({
+      venue_ids: [3],
+      start_time: '07:00',
+      end_time: '08:00',
+      reason: 'Early drills',
+      dates: [date],
+    });
+    const id = blockOnCourt3[0].id;
+    const preview = await previewBlockUpdate(id, { start_time: '08:00', end_time: '10:30' });
+    expect(preview).toMatchObject({
+      can_update: true,
+      block_conflicts: [],
+      affected_bookings_count: 3,
+      affected_students_count: 3,
+    });
+    // Nothing changed yet.
+    expect(db.blocks.find((b) => b.id === id)?.end_time).toBe(istDateTime(date, '08:00'));
+    expect(
+      db.bookings.filter((b) => b.booking_date === date && b.status === 'CONFIRMED'),
+    ).toHaveLength(3);
+
+    await updateBlock(id, { start_time: '08:00', end_time: '10:30' });
+    expect(db.blocks.find((b) => b.id === id)?.end_time).toBe(istDateTime(date, '10:30'));
+    const cancelled = db.bookings.filter((b) => b.booking_date === date && b.venue_id === 3);
+    expect(cancelled.every((b) => b.status === 'CANCELLED_BY_ADMIN')).toBe(true);
+    expect(cancelled[0].cancellation_reason).toBe('Early drills');
+  });
+
+  it('reports block_conflicts and can_update=false when an edit would overlap another block', async () => {
+    const tomorrow = addDays(mockToday(), 1);
+    const [mine] = await createBlock({
+      venue_ids: [7],
+      start_time: '13:00',
+      end_time: '14:00',
+      reason: 'Coaching',
+      dates: [tomorrow],
+    });
+    const preview = await previewBlockUpdate(mine.id, { start_time: '11:00', end_time: '14:00' });
+    expect(preview.can_update).toBe(false);
+    expect(preview.block_conflicts.map((c) => c.reason)).toEqual(['Inter-college tournament']);
+    expect(db.blocks.find((b) => b.id === mine.id)?.start_time).toBe(
+      istDateTime(tomorrow, '13:00'),
+    );
+    await expect(
+      errorOf(updateBlock(mine.id, { start_time: '11:00', end_time: '14:00' })),
     ).resolves.toEqual({ status: 409, code: 'SLOT_UNAVAILABLE' });
   });
 
@@ -141,6 +221,30 @@ describe('courts & spots', () => {
     expect(mine.every((b) => b.status === 'CANCELLED_BY_ADMIN')).toBe(true);
     expect((await previewVenueDeactivation(3)).affected_bookings_count).toBe(0);
     expect(db.audit[0].action_type).toBe('VENUE_UPDATED');
+  });
+
+  it('closing a sport cancels its bookings with a reason naming the closure', async () => {
+    const date = seedFutureBookings();
+    await updateSport(1, { is_active: false });
+    const cancelled = db.bookings.filter((b) => b.booking_date === date && b.venue_id === 3);
+    expect(cancelled.every((b) => b.status === 'CANCELLED_BY_ADMIN')).toBe(true);
+    expect(cancelled[0].cancellation_reason).toBe('The sports office closed Badminton.');
+  });
+
+  it('refuses a court under an inactive sport with 409 SPORT_INACTIVE', async () => {
+    await updateSport(3, { is_active: false });
+    await expect(
+      errorOf(createVenue({ sport_id: 3, name: 'Court 2', capacity: 1 })),
+    ).resolves.toEqual({ status: 409, code: 'SPORT_INACTIVE' });
+  });
+
+  it('records the full operating hours and effective_at when hours change', async () => {
+    await updateAdminSettings({ closing_time: '21:00' });
+    const entry = db.audit[0];
+    expect(entry.action_type).toBe('SETTINGS_UPDATED');
+    expect(entry.details.before).toMatchObject({ opening_time: '08:00', closing_time: '20:00' });
+    expect(entry.details.after).toMatchObject({ opening_time: '08:00', closing_time: '21:00' });
+    expect(typeof entry.details.effective_at).toBe('string');
   });
 
   it('refuses duplicate programme names', async () => {

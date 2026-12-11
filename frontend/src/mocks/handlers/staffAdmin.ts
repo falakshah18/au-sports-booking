@@ -8,7 +8,10 @@
  *
  * Decisions from the docs being merged (api-design.md "theirs"):
  * - Closing a court or a sport (is_active=false) auto-cancels its future CONFIRMED bookings
- *   (CANCELLED_BY_ADMIN) and emails those students.
+ *   (CANCELLED_BY_ADMIN with a reason naming the closure) and emails those students.
+ * - Adding a court under an inactive sport is refused (409 SPORT_INACTIVE).
+ * - Block previews (POST /admin/blocks/preview, PATCH /admin/blocks/{id} with confirm=false)
+ *   write nothing and report overlapping blocks (`can_create` / `can_update`, `block_conflicts`).
  * - A block that overlaps another block on the same court is refused (409 SLOT_UNAVAILABLE —
  *   the real DB has an exclusion constraint).
  * - Duplicate sport / court / programme names → 409 DUPLICATE_RESOURCE.
@@ -19,9 +22,11 @@ import type {
   AffectedBooking,
   AuditEntry,
   Block,
+  BlockConflict,
   BlockInput,
   BlockPreview,
   BlockUpdateInput,
+  BlockUpdatePreview,
   DeactivationPreview,
   Program,
   Settings,
@@ -57,7 +62,14 @@ import {
   type DbSport,
   type DbUser,
 } from '../db';
-import { findProgram, findSport, findUser, findVenue } from '../rules';
+import {
+  cancelByOffice,
+  findProgram,
+  findSport,
+  findUser,
+  findVenue,
+  OFFICE_CANCEL_REASON,
+} from '../rules';
 import { api, apiError, checkCsrf, paginate, readJson } from '../utils';
 import { requireAdmin as requireStaff } from './adminGuard';
 
@@ -111,15 +123,6 @@ function upcomingBookings(venueId: number): DbBooking[] {
   return db.bookings.filter(
     (b) => b.venue_id === venueId && b.status === 'CONFIRMED' && ts(b.end_time) > now,
   );
-}
-
-/** Cancel bookings as the office would (CANCELLED_BY_ADMIN + reason; the real API emails each). */
-function cancelByOffice(bookings: DbBooking[], reason: string) {
-  for (const booking of bookings) {
-    booking.status = 'CANCELLED_BY_ADMIN';
-    booking.cancellation_reason = reason;
-  }
-  return { bookings: bookings.length, students: new Set(bookings.map((b) => b.user_id)).size };
 }
 
 function toAdminVenue(venue: Venue): Venue {
@@ -276,6 +279,32 @@ function overlappingBlock(
   );
 }
 
+function toConflict(row: DbBlock): BlockConflict {
+  return {
+    block_id: row.id,
+    venue_id: row.venue_id,
+    block_date: row.block_date,
+    start_time: row.start_time,
+    end_time: row.end_time,
+    reason: row.reason,
+  };
+}
+
+/** Existing blocks that would overlap these court/day rows (one entry per clashing block). */
+function blockConflicts(
+  targets: Array<{ venueId: number; date: string }>,
+  start: string,
+  end: string,
+  excludeIds: ReadonlySet<string> = new Set(),
+): BlockConflict[] {
+  const found = new Map<string, DbBlock>();
+  for (const { venueId, date } of targets) {
+    const clash = overlappingBlock(venueId, date, start, end, excludeIds);
+    if (clash) found.set(clash.id, clash);
+  }
+  return [...found.values()].sort((a, b) => ts(a.start_time) - ts(b.start_time)).map(toConflict);
+}
+
 function overlapError(venue: Venue, clash: DbBlock) {
   return apiError(
     409,
@@ -319,7 +348,9 @@ function toAffected(b: DbBooking): AffectedBooking {
   };
 }
 
-function toPreview(bookings: DbBooking[]): BlockPreview {
+function toPreview(
+  bookings: DbBooking[],
+): Pick<BlockPreview, 'affected_bookings_count' | 'affected_students_count' | 'bookings'> {
   return {
     affected_bookings_count: bookings.length,
     affected_students_count: new Set(bookings.map((b) => b.user_id)).size,
@@ -497,8 +528,22 @@ export const staffAdminHandlers = [
     }
     if (changedKeys.length === 0) return HttpResponse.json({ ...db.settings, warnings });
 
-    const before = Object.fromEntries(changedKeys.map((k) => [k, db.settings[k]]));
-    const after = Object.fromEntries(changedKeys.map((k) => [k, next[k]]));
+    const before: Record<string, unknown> = Object.fromEntries(
+      changedKeys.map((k) => [k, db.settings[k]]),
+    );
+    const after: Record<string, unknown> = Object.fromEntries(changedKeys.map((k) => [k, next[k]]));
+    // Schedule changes keep the complete before/after operating hours and when they take effect,
+    // so historical utilisation can rebuild each day's windows (database.md audit_logs).
+    const scheduleKeys = ['opening_time', 'closing_time', 'slot_duration_mins'] as const;
+    const scheduleChanged = changedKeys.some((k) =>
+      (scheduleKeys as readonly string[]).includes(k),
+    );
+    if (scheduleChanged) {
+      for (const k of scheduleKeys) {
+        before[k] = db.settings[k];
+        after[k] = next[k];
+      }
+    }
     db.settings = { ...next, updated_by_name: user.full_name, updated_at: mockNow().toISOString() };
     audit(
       user,
@@ -508,7 +553,7 @@ export const staffAdminHandlers = [
       `${nameOf(user)} changed ${plural(changedKeys.length, 'booking rule')}: ${changedKeys
         .map((k) => SETTING_LABELS[k] ?? k)
         .join(', ')}.`,
-      { before, after },
+      { before, after, ...(scheduleChanged ? { effective_at: mockNow().toISOString() } : {}) },
     );
     return HttpResponse.json({ ...db.settings, warnings });
   }),
@@ -595,7 +640,7 @@ export const staffAdminHandlers = [
     }
     let cancelled = { bookings: 0, students: 0 };
     if (sport.is_active && input.is_active === false) {
-      cancelled = cancelByOffice(sportBookings(), `${sport.name} is closed for now.`);
+      cancelled = cancelByOffice(sportBookings(), OFFICE_CANCEL_REASON.sportClosed(sport.name));
     }
     Object.assign(sport, after);
     if (Object.keys(after).length) {
@@ -622,6 +667,13 @@ export const staffAdminHandlers = [
     const input = await readJson<Partial<VenueInput>>(request);
     const sport = findSport(Number(input.sport_id));
     if (!sport) return validation('Pick the sport this court is for.');
+    if (!sport.is_active) {
+      return apiError(
+        409,
+        'SPORT_INACTIVE',
+        'This sport is inactive. Reactivate it before adding courts.',
+      );
+    }
     const name = input.name?.trim() ?? '';
     if (!name) return validation('Give the court a name.');
     if (db.venues.some((v) => v.sport_id === sport.id && sameName(v.name, name))) {
@@ -710,7 +762,10 @@ export const staffAdminHandlers = [
     const label = venueLabel(venue);
     let cancelled = { bookings: 0, students: 0 };
     if (venue.is_active && next.is_active === false) {
-      cancelled = cancelByOffice(upcomingBookings(venue.id), `${label} is closed for now.`);
+      cancelled = cancelByOffice(
+        upcomingBookings(venue.id),
+        OFFICE_CANCEL_REASON.courtClosed(label),
+      );
     }
     Object.assign(venue, next);
 
@@ -882,7 +937,17 @@ export const staffAdminHandlers = [
       input.start_time!,
       input.end_time!,
     );
-    return HttpResponse.json(toPreview(bookings));
+    const conflicts = blockConflicts(
+      venues.flatMap((v) => dates.map((date) => ({ venueId: v.id, date }))),
+      input.start_time!,
+      input.end_time!,
+    );
+    const preview: BlockPreview = {
+      ...toPreview(bookings),
+      can_create: conflicts.length === 0,
+      block_conflicts: conflicts,
+    };
+    return HttpResponse.json(preview);
   }),
 
   /** [SA] Create blocks: cancels every overlapping spot (+ email); overlapping blocks → 409. */
@@ -958,7 +1023,11 @@ export const staffAdminHandlers = [
     return HttpResponse.json(rows.map(toBlock), { status: 201 });
   }),
 
-  /** [SA] Change time/reason of one block or its whole series (cancels newly overlapped spots). */
+  /**
+   * [SA] Change time/reason of one block or its whole series. `confirm` false (default) = preview
+   * only (`can_update`, `block_conflicts`, affected bookings); `confirm: true` saves and cancels
+   * the newly overlapped spots.
+   */
   http.patch(api('/admin/blocks/:id'), async ({ request, params }) => {
     const csrf = checkCsrf(request);
     if (csrf) return csrf;
@@ -979,6 +1048,23 @@ export const staffAdminHandlers = [
 
     const targets = scopedRows(row, scope);
     const targetIds = new Set(targets.map((t) => t.id));
+    if (input.confirm !== true) {
+      const bookings = targets.flatMap((t) =>
+        affectedBookings([t.venue_id], [t.block_date], start, end),
+      );
+      const conflicts = blockConflicts(
+        targets.map((t) => ({ venueId: t.venue_id, date: t.block_date })),
+        start,
+        end,
+        targetIds,
+      );
+      const preview: BlockUpdatePreview = {
+        ...toPreview(bookings),
+        can_update: conflicts.length === 0,
+        block_conflicts: conflicts,
+      };
+      return HttpResponse.json(preview);
+    }
     for (const target of targets) {
       const clash = overlappingBlock(target.venue_id, target.block_date, start, end, targetIds);
       if (clash) return overlapError(findVenue(target.venue_id)!, clash);
