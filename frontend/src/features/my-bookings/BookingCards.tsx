@@ -14,6 +14,7 @@ import {
 import { Link } from 'react-router';
 import { Button, Card, Tag, type TagTone } from '@/components/ui';
 import type { Booking, BookingStatus, IsoDate } from '@/lib/api/types';
+import { officeReasonForStudent } from '@/lib/cancellationReason';
 import { cn } from '@/lib/cn';
 import { formatTime, toIstDateString } from '@/lib/time';
 import {
@@ -54,12 +55,14 @@ export function UpcomingBookingCard({
     if (!info.enabled) {
       cancelLine = "Cancelling yourself is turned off. If you can't come, tell the sports office.";
     } else if (info.canCancel && !info.graceOnly && info.cancelUntil !== null) {
-      cancelLine = `Free cancellation until ${formatTime(info.cancelUntil)}`;
+      cancelLine = info.untilStart
+        ? `Free cancellation any time before it starts at ${formatTime(info.cancelUntil)}`
+        : `Free cancellation until ${formatTime(info.cancelUntil)}`;
     } else if (info.graceOnly) {
       cancelLine = `Booked by mistake? You can still undo it until ${formatTime(info.undoUntil)}`;
     } else if (started) {
       cancelLine = 'Your game has started.';
-    } else if (info.cancelUntil !== null) {
+    } else if (info.cancelUntil !== null && !info.untilStart) {
       cancelLine = `Free cancellation ended at ${formatTime(info.cancelUntil)}. If you can't come, tell the sports office.`;
     }
   }
@@ -116,7 +119,9 @@ export function UpcomingBookingCard({
 
 /* ───────────────────────────── Cancelled by the office ───────────────────────────── */
 
+/** The office's reason in plain words (codes such as VERIFICATION_EXPIRED become a sentence). */
 function OfficeReason({ reason }: { reason: string | null }) {
+  const { text, quoted } = officeReasonForStudent(reason);
   return (
     <p className="mt-3 flex items-start gap-2.5 rounded-lg bg-danger-tint p-3 text-[0.9375rem] text-ink md:text-base">
       <MessageCircle
@@ -125,12 +130,12 @@ function OfficeReason({ reason }: { reason: string | null }) {
         strokeWidth={2}
         className="mt-0.5 shrink-0 text-danger"
       />
-      {reason ? (
+      {quoted ? (
         <span>
-          “{reason}” <span className="whitespace-nowrap">— Sports office</span>
+          “{text}” <span className="whitespace-nowrap">— Sports office</span>
         </span>
       ) : (
-        <span>The sports office cancelled this booking.</span>
+        <span>{text}</span>
       )}
     </p>
   );

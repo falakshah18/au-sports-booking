@@ -86,6 +86,10 @@ function Section({
  * AD08 — Booking rules (Super admin). Every rule is a sentence with its value in a pill; unset
  * values show an amber "Not set yet"; the sticky save bar appears only when something changed.
  */
+/** Under the opening-hours sentence (schedule changes are recorded with when they take effect). */
+export const HOURS_HELP =
+  'New hours count from the moment you save. Usage numbers on History keep the hours that applied on each day.';
+
 export default function SettingsPage() {
   const settings = useSettings();
   const toast = useToast();
@@ -221,7 +225,9 @@ export default function SettingsPage() {
 
       <div className="flex flex-col gap-5">
         <Section icon={CalendarCheck} title="Booking">
-          <RuleSentence error={hoursError}>
+          {/* api-design.md: each schedule change is audit-logged with before/after hours and
+              `effective_at`, so historical usage numbers use the hours in force at the time. */}
+          <RuleSentence error={hoursError} help={HOURS_HELP}>
             <span>Courts are open from</span>
             <PillTime
               label="Courts are open from"

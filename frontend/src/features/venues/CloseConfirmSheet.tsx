@@ -57,7 +57,7 @@ export function CloseConfirmSheet({
   let impact: string;
   if (count === undefined) impact = '';
   else if (count > 0) {
-    impact = `Closing ${target.name} cancels ${bookingsWord(count)} and emails those students.`;
+    impact = `Closing ${target.name} cancels ${bookingsWord(count)} (including any game still on) and emails those students that the ${thing} was closed.`;
   } else {
     impact = `No one has booked ${target.name} from now on, so no bookings are cancelled.`;
   }

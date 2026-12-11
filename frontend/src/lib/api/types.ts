@@ -315,6 +315,12 @@ export interface Booking {
   start_time: IsoDateTime;
   end_time: IsoDateTime;
   status: BookingStatus;
+  /**
+   * Set for every `CANCELLED_BY_ADMIN` booking (database.md): the staff reason, the block's
+   * reason, a human-readable cause (access revoked, ID photos deleted, sport/court closed) or the
+   * code `VERIFICATION_EXPIRED`. For `CANCELLED_BY_USER` the optional student reason, else null.
+   * Show it through `officeReasonForStudent()` (lib/cancellationReason.ts).
+   */
   cancellation_reason: string | null;
   no_show_at: IsoDateTime | null;
   created_at: IsoDateTime;
@@ -322,9 +328,12 @@ export interface Booking {
   capacity: number;
   venue_name: string; // TODO(contract): not in api-design.md (UI needs the court name)
   sport_name: string; // TODO(contract): not in api-design.md
-  /** Free self-cancel until start − self_cancel_cutoff_mins; null if self-cancel is off. */
+  /**
+   * Free self-cancel until start − self_cancel_cutoff_mins (allowed only while now < start, so a
+   * cutoff of 0 means "any time strictly before the start"); null if self-cancel is off.
+   */
   cancel_until: IsoDateTime | null; // TODO(contract): not in api-design.md
-  /** End of the 3-minute "Undo" grace window (created_at + 3 min, capped at start). */
+  /** End of the 3-minute "Undo" grace window (created_at + 3 min, capped at end_time). */
   undo_until: IsoDateTime | null; // TODO(contract): not in api-design.md
 }
 
@@ -427,7 +436,12 @@ export interface TodayBoard {
 
 export type BookingOverrideAction = 'CANCEL' | 'NO_SHOW' | 'UNDO_NO_SHOW';
 
-/** `POST /admin/bookings/{id}/override` body. `reason` is required for CANCEL. */
+/**
+ * `POST /admin/bookings/{id}/override` body. `reason` must be non-blank for CANCEL (else
+ * 400 INVALID_OVERRIDE; it becomes the booking's `cancellation_reason` and is emailed), is
+ * optional for NO_SHOW and unused for UNDO_NO_SHOW. If a student's self-cancel or another staff
+ * action changed the booking first, the override returns 400 INVALID_OVERRIDE.
+ */
 export interface BookingOverrideInput {
   action: BookingOverrideAction;
   reason?: string;
@@ -519,11 +533,17 @@ export type BlockInput = {
   reason: string;
 } & ({ dates: IsoDate[]; recurrence?: never } | { recurrence: BlockRecurrence; dates?: never });
 
-/** `PATCH /admin/blocks/{id}?scope=single|series` — time/reason. */
+/**
+ * `PATCH /admin/blocks/{id}?scope=single|series` — time/reason plus `confirm`.
+ * `confirm: false` (the server default) only previews (`BlockUpdatePreview`, nothing saved);
+ * `confirm: true` saves and cancels the affected bookings. Use `previewBlockUpdate()` /
+ * `updateBlock()` rather than setting it by hand.
+ */
 export interface BlockUpdateInput {
   start_time?: HhMm;
   end_time?: HhMm;
   reason?: string;
+  confirm?: boolean;
 }
 
 export type BlockScope = 'single' | 'series';
@@ -544,11 +564,42 @@ export interface AffectedBooking {
   end_time: IsoDateTime;
 }
 
-/** `POST /admin/blocks/preview` — the clash check ("Block & cancel 5 bookings"). */
+/**
+ * An existing block the proposed block would overlap (blocks on one court can't overlap).
+ * TODO(contract): api-design.md names `block_conflicts` but not its item fields.
+ */
+export interface BlockConflict {
+  block_id: string;
+  venue_id: number;
+  block_date: IsoDate;
+  start_time: IsoDateTime;
+  end_time: IsoDateTime;
+  reason: string;
+}
+
+/**
+ * `POST /admin/blocks/preview` — read-only clash check (200, writes nothing): who would be
+ * cancelled ("Block & cancel 5 bookings"), whether the block can be created, and any existing
+ * blocks it overlaps.
+ */
 export interface BlockPreview {
   affected_bookings_count: number;
   affected_students_count: number;
   bookings: AffectedBooking[]; // TODO(contract): key name not in api-design.md ("the affected bookings")
+  /** False whenever `block_conflicts` is non-empty (saving would return 409 SLOT_UNAVAILABLE). */
+  can_create: boolean;
+  /** Existing blocks the new block would overlap. */
+  block_conflicts: BlockConflict[];
+}
+
+/** `PATCH /admin/blocks/{id}` with `confirm: false` — read-only edit preview (200, writes nothing). */
+export interface BlockUpdatePreview {
+  affected_bookings_count: number;
+  affected_students_count: number;
+  bookings: AffectedBooking[]; // TODO(contract): key name not in api-design.md
+  /** False whenever `block_conflicts` is non-empty (the edit overlaps another block on that court). */
+  can_update: boolean;
+  block_conflicts: BlockConflict[];
 }
 
 /* ───────────────────────────── Staff: staff & roles ───────────────────────────── */
@@ -704,6 +755,7 @@ export type KnownApiErrorCode =
   | 'ALREADY_BOOKED_THIS_SLOT'
   | 'SLOT_FULL'
   | 'SLOT_UNAVAILABLE'
+  | 'SPORT_INACTIVE'
   | 'ALREADY_STAFF'
   | 'LAST_SUPER_ADMIN'
   | 'DUPLICATE_RESOURCE'

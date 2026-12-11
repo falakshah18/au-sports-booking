@@ -118,8 +118,15 @@ export function CourtSheet({
           <Select
             label="Sport"
             value={sportId}
-            onChange={(e) => setSportId(e.target.value)}
-            options={sports.map((s) => ({ value: String(s.id), label: s.name }))}
+            onChange={(e) => {
+              create.reset();
+              setSportId(e.target.value);
+            }}
+            // A court can't be added under an inactive sport (409 SPORT_INACTIVE).
+            options={sports.map((s) => ({
+              value: String(s.id),
+              label: s.is_active ? s.name : `${s.name} (inactive)`,
+            }))}
           />
         )}
         <Input

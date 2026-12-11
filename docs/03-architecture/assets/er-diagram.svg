@@ -93,8 +93,8 @@
 <text x="972" y="252" font-size="12" fill="#1F2937">status : &#x27;CONFIRMED&#x27;|&#x27;CANCELLED_*&#x27;|&#x27;NO_SHOW&#x27;</text>
 <text x="972" y="274" font-size="12" fill="#1F2937">cancellation_reason : text</text>
 <text x="972" y="296" font-size="12" fill="#1F2937">created_at : timestamptz</text>
-<text x="972" y="318" font-size="12" fill="#1F2937">CONSTRAINT: btree_gist EXCLUDE overlap</text>
-<rect x="960" y="430" width="470" height="218" rx="8" fill="#FFFBEB" stroke="#D97706" stroke-width="1.6"/>
+<text x="972" y="318" font-size="12" fill="#1F2937">spot_no : smallint · partial UNIQUE (venue, start, spot|user)</text>
+<rect x="960" y="430" width="470" height="240" rx="8" fill="#FFFBEB" stroke="#D97706" stroke-width="1.6"/>
 <path d="M 960 438 Q 960 430 968 430 L 1422 430 Q 1430 430 1430 438 L 1430 462 L 960 462 Z" fill="#B45309"/>
 <text x="972" y="451" font-size="13" font-weight="700" fill="#FFFFFF">ADMIN_BLOCKS</text>
 <text x="972" y="480" font-size="12" fill="#1F2937">id : uuid [PK]</text>
@@ -105,4 +105,5 @@
 <text x="972" y="590" font-size="12" fill="#1F2937">reason : varchar (WSP, Training...)</text>
 <text x="972" y="612" font-size="12" fill="#1F2937">created_by : uuid [FK -&gt; users.id]</text>
 <text x="972" y="634" font-size="12" fill="#1F2937">created_at : timestamptz</text>
+<text x="972" y="656" font-size="12" fill="#1F2937">CONSTRAINT: btree_gist EXCLUDE overlap (per venue)</text>
 </svg>
