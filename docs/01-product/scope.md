@@ -10,7 +10,7 @@
 - Automatic student booking cancellation, quota refund, and email alert on admin block conflicts
 - Admin manual override / no-show release
 - Email notifications: approval, revocation, expiry reminder, admin cancellation
-- Permanent, compressed (WebP) ID card photo storage for staff re-verification
+- Compressed (WebP) ID card photo storage for staff re-verification, retained until an admin deletes the photos on the student's request
 - Historical booking logs and monthly utilization statistics
 - Auto-refreshing (polling) slot grid and admin floor view
 

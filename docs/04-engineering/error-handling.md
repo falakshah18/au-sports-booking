@@ -8,7 +8,7 @@ All API errors return `{ "error_code": "...", "message": "..." }`:
 - `403 FORBIDDEN` — Insufficient permissions (e.g., student calling `/admin/*`, cancelling another user's booking, or admin self-demotion)
 - `404 NOT_FOUND` — Requested booking, user, sport, venue, block, or ID card image does not exist
 - `400 INVALID_WINDOW` — Outside configured operating hours, advance booking window, or `< walk_in_cutoff_mins` remaining
-- `400 CANCELLATION_WINDOW_CLOSED` — Self-cancellation attempted on a non-`CONFIRMED` booking, at/after `start_time` when outside the 3-minute `created_at` grace window (including after `end_time`), or `< self_cancel_cutoff_mins` before `start_time` outside that window
+- `400 CANCELLATION_WINDOW_CLOSED` — Self-cancellation attempted on a non-`CONFIRMED` booking, at/after `start_time` when outside the 3-minute `created_at` grace window (including when cutoff is `0`), or `< self_cancel_cutoff_mins` before `start_time` outside that window
 - `400 INVALID_OVERRIDE` — Invalid `NO_SHOW` or `CANCEL` transition for current booking status/time
 - `400 INVALID_SETTINGS` — Invalid `system_settings` payload (e.g., `opening_time >= closing_time` or negative cutoffs)
 - `400 INVALID_ONBOARDING` — User is already `APPROVED`, missing/inactive program, implausible admission year, or storage consent not given
