@@ -88,7 +88,7 @@ def _assert_unavailable_envelope(resp: httpx.Response, *, expected_rid: str | No
         assert re.fullmatch(r"[0-9a-f]{32}", header_rid)
     assert resp.json() == {
         "error_code": "SERVICE_UNAVAILABLE",
-        "message": "The service is temporarily unavailable. Please try again.",
+        "message": "The service is temporarily unavailable. Please try again shortly.",
         "request_id": header_rid,
         "status": "unavailable",
         "checks": {"database": "error"},

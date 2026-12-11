@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 
 HEALTH_CHECK_TIMEOUT_SECONDS = 2.0
 NO_STORE_HEADERS = {"Cache-Control": "no-store"}
+_UNAVAILABLE_MESSAGE = "The service is temporarily unavailable. Please try again shortly."
 
 # Timed-out probes still cancelling in the background; held so they are not
 # garbage-collected before their session cleanup finishes.
@@ -98,6 +99,7 @@ async def health_ready(request: Request) -> JSONResponse:
                 "checks": {"database": "error"},
                 **build_error_payload(
                     ErrorCode.SERVICE_UNAVAILABLE,
+                    _UNAVAILABLE_MESSAGE,
                     request_id=current_request_id(request),
                 ),
             },

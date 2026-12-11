@@ -13,7 +13,7 @@ import pytest
 from fastapi import Request
 
 from app.core.config import AppConfig
-from app.core.logging import JsonFormatter, configure_logging
+from app.core.logging import JsonFormatter, _DuplicateUvicornErrorFilter, configure_logging
 from app.main import create_app
 
 
@@ -74,6 +74,16 @@ def test_uvicorn_loggers_configured_and_access_disabled() -> None:
     uv_access = logging.getLogger("uvicorn.access")
     assert uv_access.disabled is True
     assert uv_access.handlers == []
+
+
+def test_configure_logging_is_idempotent_for_duplicate_uvicorn_filter() -> None:
+    configure_logging("INFO")
+    configure_logging("DEBUG")
+
+    uv_error = logging.getLogger("uvicorn.error")
+    dedupe_filters = [f for f in uv_error.filters if isinstance(f, _DuplicateUvicornErrorFilter)]
+    assert len(dedupe_filters) == 1
+    assert len(uv_error.handlers) == 1
 
 
 def test_uvicorn_error_still_logs_untracked_exceptions(
