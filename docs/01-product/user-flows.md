@@ -23,3 +23,8 @@
 2. When `verified_until` passes, the job sets `verification_status = EXPIRED` and cancels any remaining bookings dated after it. The student can still view the grid but cannot book.
 3. The student re-uploads their ID card (and updates program/year if needed) on `/onboarding` → `PENDING` → admin re-approves (new `verified_until`).
 4. Alternatively, an admin extends `verified_until` directly from **Admin -> Student Verification** (e.g., repeated or gap year), returning the student to `APPROVED`.
+
+## Flow 5: Student Self-Cancellation
+1. Student opens `/my-bookings` and taps **Cancel** on a `CONFIRMED` booking (the button is hidden when `enable_self_cancellation` is `false`).
+2. The API accepts the cancel when `start_time - now_ist >= self_cancel_cutoff_mins` (default 30 minutes), or within the 3-minute `created_at` grace window while `now_ist < end_time` (covers a walk-in misclick made mid-slot).
+3. On success the booking becomes `CANCELLED_BY_USER`, the student's daily quota is restored, and the freed time is re-offered only if `end_time - now_ist >= walk_in_cutoff_mins`. Attempts outside both windows return `400 CANCELLATION_WINDOW_CLOSED`.

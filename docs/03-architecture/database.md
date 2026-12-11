@@ -15,10 +15,10 @@
 
 ## Constraints & Indexes
 - **DB-Level Double-Booking Prevention (`btree_gist`):** `EXCLUDE USING gist (venue_id WITH =, tstzrange(start_time, end_time) WITH &&) WHERE (status = 'CONFIRMED')` on `bookings`
-- **DB-Level Block Overlap Prevention (`btree_gist`):** `EXCLUDE USING gist (venue_id WITH =, tstzrange(start_time, end_time) WITH &&)` on `admin_blocks`
+- **DB-Level Block Overlap Prevention (`btree_gist`):** `EXCLUDE USING gist (venue_id WITH =, tstzrange(start_time, end_time) WITH &&)` on `admin_blocks`. Exclusion constraints are checked per row and cannot be deferred, so a `scope=series` edit must move every row of the `recurrence_group_id` in one `UPDATE` (or delete + reinsert inside a single transaction).
 - `CHECK (role = 'admin' OR verification_status <> 'APPROVED' OR verified_until IS NOT NULL)` on `users` — an approved student always has an expiry date
 - `CHECK (start_time < end_time)` on both `bookings` and `admin_blocks`
-- `CHECK` constraints on enum-like string columns (`users.role`, `users.verification_status`, `bookings.status`, `email_outbox.status`, `system_settings.quota_scope`)
+- `CHECK` constraints on enum-like string columns: `users.role IN ('student', 'admin')`, `users.verification_status IN ('PENDING', 'APPROVED', 'REVOKED', 'EXPIRED')`, `bookings.status IN ('CONFIRMED', 'CANCELLED_BY_USER', 'CANCELLED_BY_ADMIN', 'NO_SHOW')`, `email_outbox.status IN ('PENDING', 'SENT', 'FAILED')`, `system_settings.quota_scope IN ('per_sport', 'per_court')`
 - `idx_bookings_user_date_sport` on `(user_id, booking_date, sport_id)` where `status IN ('CONFIRMED', 'NO_SHOW')`
 - `idx_bookings_venue_date` on `(venue_id, booking_date, status)`
 - `idx_users_status_verified_until` on `(verification_status, verified_until)` — for the daily expiry jobs

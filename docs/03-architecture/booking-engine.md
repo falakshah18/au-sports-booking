@@ -12,7 +12,7 @@ Empty slots are **never pre-stored in PostgreSQL**—they are computed determini
   2. Subtract any overlapping `admin_blocks` (aligned to `block_granularity_mins`, default `15`). This yields `0`, `1`, or `2` remaining sub-intervals (e.g., a mid-slot block splits one window into two). Discard/mark `BLOCKED` any sub-interval shorter than `walk_in_cutoff_mins`.
   3. Check overlapping `CONFIRMED` bookings (`MY_BOOKING` or `BOOKED`; if operating hours or `slot_duration_mins` were changed mid-day, render existing bookings by their actual `[start_time, end_time)` without locking unbooked adjacent minutes), then `sub_end - now_ist < walk_in_cutoff_mins` (`PAST`), then user quota (`QUOTA_LOCKED`), else `AVAILABLE`.
 - **Analytics Utilization % Formula:** Computed by minutes rather than static slot counts so mid-month duration changes or partial blocks stay exact:
-  - `utilization_pct = (sum(CONFIRMED booked_minutes) / (total_operating_minutes - sum(merged_clipped_admin_block_minutes))) * 100` (merging overlapping `admin_blocks` per venue, clipping blocks to `[opening_time, closing_time)`, excluding `NO_SHOW` so rebooked slots never exceed 100%, and returning `0.0` if the denominator is `<= 0`)
+  - `utilization_pct = (confirmed_booked_mins / (operating_mins - merged_clipped_admin_block_mins)) * 100` (summing `CONFIRMED` booked minutes only, merging overlapping `admin_blocks` per venue, clipping blocks to `[opening_time, closing_time)`, so rebooked `NO_SHOW` slots never exceed 100%, and returning `0.0` if the denominator is `<= 0`)
 
 ## 2. Atomic Booking Transaction (`POST /api/v1/bookings`)
 1. Derive `booking_date = start_time.astimezone(ZoneInfo("Asia/Kolkata")).date()` server-side; validate `start_time < end_time`.
@@ -26,10 +26,11 @@ Empty slots are **never pre-stored in PostgreSQL**—they are computed determini
 6. Confirm zero overlapping `CONFIRMED` bookings or `admin_blocks` on `venue_id` (backed by the DB `EXCLUDE USING gist` constraint).
 7. Commit `CONFIRMED` booking (`201 Created`).
 
-## 3. Admin Manual Booking & Block Preemption
+## 3. Admin Manual Booking, Block Preemption & Asset Deactivation
 - **Manual Booking (`POST /api/v1/admin/bookings/manual`, optional):** Lock `users` row then target `venues` row, allow any future `booking_date >= today_ist` up to the student's `verified_until` (bypassing `advance_booking_days`), enforce student quota on manual bookings unless `bypass_quota=true`, verify zero overlapping `CONFIRMED` bookings or `admin_blocks`, and record in `audit_logs`.
 - **Recurring Expansion:** A `recurrence` payload (`weekdays`, `from_date`, `to_date`) is expanded server-side into one `admin_blocks` row per matching IST date, all sharing a new `recurrence_group_id`; the span must be `<= max_block_series_days`.
 - **Admin Block Create/Edit (`POST /api/v1/admin/blocks`, `PATCH /api/v1/admin/blocks/{id}?scope=single|series`):** Acquire `SELECT ... FROM venues WHERE id = ANY(:venue_ids) ORDER BY id FOR UPDATE` before mutating `admin_blocks` (preventing concurrent student bookings from slipping in), transition overlapping `CONFIRMED` bookings where `end_time > now_ist` to `CANCELLED_BY_ADMIN` (auto-restoring quotas), log to `audit_logs`, and insert cancellation emails into `email_outbox` **in the same transaction** (sent asynchronously by the worker — see [ADR-005](../05-decisions/ADR-005-email-outbox.md)).
+- **Sport / Venue Deactivation (`PATCH /api/v1/admin/sports/{id}`, `PATCH /api/v1/admin/venues/{id}`):** When setting `is_active = false`, acquire `SELECT ... FROM venues WHERE ... ORDER BY id FOR UPDATE`, transition all future `CONFIRMED` bookings (`end_time > now_ist`) on the affected venue(s) to `CANCELLED_BY_ADMIN` (auto-restoring daily quotas), log to `audit_logs`, and insert cancellation emails into `email_outbox` **in the same transaction**.
 
 ## 4. Admin Override (`POST /api/v1/admin/bookings/{id}/override`)
 - `NO_SHOW` (**Optional Admin Action**): Valid when `booking.status == 'CONFIRMED'`, `booking_date == today_ist`, and `start_time <= now_ist` (can be marked during the slot to release the court immediately, or later the same day for record accuracy); does not restore the student's daily quota; records in `audit_logs`.
