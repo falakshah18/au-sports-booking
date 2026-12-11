@@ -132,13 +132,19 @@ docker compose up --build
 | API docs | http://localhost:8000/api/v1/docs |
 | Mailpit (caught emails) | http://localhost:8025 |
 
-`docker-compose.yml` is the production-like base (only nginx publishes a port); `docker-compose.override.yml` is loaded automatically in development and adds Mailpit, backend hot reload (`backend/app` is bind-mounted; restart the worker manually after changes), and host ports for the API (`8000`) and database (`5432`), all bound to `127.0.0.1`. To run the base file alone: `docker compose -f docker-compose.yml up --build`.
+`docker-compose.yml` is the production-like base (only nginx publishes a port); `docker-compose.override.yml` is loaded automatically in development and adds Mailpit, backend hot reload (`backend/app` is bind-mounted; restart the worker manually after changes), the development seed, and host ports for the API (`8000`) and database (`5432`), all bound to `127.0.0.1`. To run the base file alone: `docker compose -f docker-compose.yml up --build`.
+
+Start-up order: `db` becomes healthy → the one-shot `migrate` service runs `alembic upgrade head` and the seed as the database **owner role**, then exits → `api` and `worker` start and connect as the least-privilege **app role** (rows only, no schema changes) → `nginx`. On a fresh volume, `db` first runs `deploy/postgres/init/01-roles.sh` to create those roles (plus an `au_sports_test` database for pytest from the host). Each service gets only the `.env` variables it needs (a variable exported in your shell wins over `.env`); see [Database roles](docs/04-engineering/security.md#database-roles).
+
+> **Existing dev volume from before the database roles?** `migrate` will fail because the roles do not exist. Run `docker compose down -v` once to re-create them — **this deletes local data** (the database and uploaded ID photos). The same applies after changing `POSTGRES_*`, `DB_OWNER_*` or `DB_APP_*` in `.env`: the init script only runs on an empty volume.
 
 Useful commands:
 
 ```bash
 docker compose logs -f api            # follow API logs
-docker compose exec api alembic current
+docker compose logs migrate           # migration and seed output of the last start
+docker compose run --rm migrate alembic current
+docker compose exec db psql -U postgres -c '\du'   # list the database roles
 docker compose down                   # stop; keeps the database and ID photos
 docker compose down -v                # stop and DELETE the database AND uploaded ID photos
 ```

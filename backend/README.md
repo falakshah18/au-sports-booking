@@ -43,8 +43,27 @@ uv run ruff format .
 # Strict static type checking
 uv run mypy
 
-# Run Alembic database migrations (requires MIGRATION_DATABASE_URL or DATABASE_URL)
+# Run Alembic database migrations as the owner role (MIGRATION_DATABASE_URL; outside
+# production Alembic falls back to DATABASE_URL)
 uv run alembic upgrade head
+```
+
+## Database Roles
+
+In Docker Compose, migrations and the seed run in the one-shot `migrate` service as the owner role;
+the API and worker connect as the least-privilege app role, which cannot change the schema
+([security.md → Database roles](../docs/04-engineering/security.md#database-roles)). The image has
+no entrypoint script: nothing migrates when `api` or `worker` start.
+
+`tests/integration/test_db_privileges.py` (marker `db`) checks those privileges. It needs a database
+prepared like production (roles from `deploy/postgres/init/01-roles.sh`, then `alembic upgrade head`
+as the owner role) and two URLs; locally it is skipped when they are unset. Against the dev Compose
+database (port 5432 is published on `127.0.0.1`):
+
+```bash
+TEST_OWNER_DATABASE_URL=postgresql+asyncpg://au_sports_owner:<DB_OWNER_PASSWORD>@localhost:5432/au_sports \
+TEST_APP_DATABASE_URL=postgresql+asyncpg://au_sports_app:<DB_APP_PASSWORD>@localhost:5432/au_sports \
+uv run pytest tests/integration/test_db_privileges.py
 ```
 
 ## Worker & Seed Entrypoints
