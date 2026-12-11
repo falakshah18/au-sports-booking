@@ -29,10 +29,10 @@ def _parse_csv_list(value: object) -> list[str]:
 def _validate_url_port(parsed: SplitResult, error_message: str) -> None:
     try:
         port = parsed.port
-        if port == 0:
-            raise ValueError(error_message)
     except ValueError as exc:
         raise ValueError(error_message) from exc
+    if port == 0:
+        raise ValueError(error_message)
 
 
 def _validate_postgres_asyncpg_url(secret: SecretStr, var_name: str) -> SecretStr:
