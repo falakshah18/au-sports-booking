@@ -76,7 +76,7 @@
 | :--- | :--- | :--- | :--- |
 | `<BlockWizard>` | Three plain questions: **which courts**, **when** (start/end time, first day, repeat on weekdays until a date — at most `max_block_series_days`, ~6 months), **reason students will see**. One form on desktop; 3 steps on mobile (courts → when → reason & check). | `step`, `draft` | AD4, AM7, AM8, AM9 |
 | `<WeekdayPicker>` | Mon–Sun toggle buttons for repeats. | `value` | AD4, AM8 |
-| `<ClashSummary>` | Clash check before saving: how many bookings and students will be cancelled and emailed. The save button repeats the impact ("Block & cancel 5 bookings"); with no clashes it just says "Block courts". The same summary is shown before closing a court or sport on Courts & spots ("Close court & cancel 3 bookings"). | `affectedBookings`, `affectedStudents` | AD4, AM9, AD7, AM11 |
+| `<ClashSummary>` | Clash check before saving: how many bookings and students will be cancelled and emailed. The save button repeats the impact ("Block & cancel 5 bookings"); with no clashes it just says "Block courts". If the block overlaps another block on the same court (`block_conflicts` in the preview), the summary names that block — "This overlaps another block on the same court. Change the time or edit that block." — and the save button is disabled (`can_create` / `can_update` is `false`). The same summary is shown before closing a court or sport on Courts & spots ("Close court & cancel 3 bookings"). | `affectedBookings`, `affectedStudents`, `blockConflicts`, `canSave` | AD4, AM9, AD7, AM11 |
 
 ## 8. Staff: Settings & Management
 | Component | Purpose | Key props / states | Used in |
