@@ -6,6 +6,7 @@ import threading
 from types import FrameType
 
 from app.core.config import get_config
+from app.core.logging import configure_logging
 
 logger = logging.getLogger(__name__)
 
@@ -13,10 +14,7 @@ logger = logging.getLogger(__name__)
 def main() -> None:
     """Start the worker loop and exit cleanly on SIGTERM or SIGINT."""
     config = get_config()
-    logging.basicConfig(
-        level=getattr(logging, config.LOG_LEVEL.upper(), logging.INFO),
-        format="%(asctime)s %(levelname)s %(name)s %(message)s",
-    )
+    configure_logging(config.LOG_LEVEL)
 
     stop_event = threading.Event()
 
