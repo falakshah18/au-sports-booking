@@ -1,0 +1,29 @@
+# Environment & secret files
+.env
+.env.*
+!.env.example
+# frontend/ commits safe Vite defaults for `pnpm dev` (no secrets; see frontend/.gitignore)
+!frontend/.env.development
+*.pem
+*.key
+*.p12
+
+# Python & backend tooling
+backend/.venv/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# Local data & uploaded ID cards
+/data/
+id-cards/
+
+# OS metadata
+.DS_Store
+Thumbs.db

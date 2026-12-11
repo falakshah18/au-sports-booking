@@ -1,4 +1,5 @@
 # Security Controls & Environment Variables
+
 - **Sign-in:** GCP OAuth client with the consent screen set to **Internal** (AU Workspace only), plus strict `@ahduni.edu.in` / `hd` validation on the backend.
 - **Sessions:** `HttpOnly; SameSite=Lax` JWT cookies (with `exp` set via `JWT_EXPIRE_MINUTES` and `Secure` controlled by `COOKIE_SECURE` so local HTTP/LAN testing works without dropping cookies), restricted CORS origin, and **double-submit CSRF tokens** (`csrf_token` cookie + `X-CSRF-Token` header) with an `Origin` check on all mutations.
 - **Authorization (RBAC):** Four roles — `student`, `super_admin`, `reception_admin`, `view_only` — with the capability matrix in [permissions.md](../03-architecture/permissions.md) and the allowed roles listed on every endpoint in [api-design.md](../03-architecture/api-design.md).
@@ -14,6 +15,33 @@
 - **ID card photos:** Server-side MIME sniffing (Pillow's detected format, never the client `Content-Type`), `HEIC`/`HEIF` decoding via `pillow-heif` (fallback when client-side conversion fails), decompression-bomb guards (below), and re-encoding to WebP with Pillow (neutralizes malformed/malicious files and strips EXIF/GPS metadata), random file names, stored outside public web roots on a private volume, served exclusively via `/api/v1/admin/users/{id}/id-card/{side}` to roles in `id_approver_roles`. A re-upload replaces the existing photos only after the DB path/status update commits; if that update fails after new photo files were written, the newly written files are deleted and the existing photos are retained. Retained for staff re-verification with recorded student consent (`id_card_consent_at`, DPDP Act); deletable by a Super admin on the student's request.
 - **Decompression-bomb guards:** Register `pillow-heif` (`register_heif_opener()`) so `HEIC`/`HEIF` goes through the same `Image.open` path; set `Image.MAX_IMAGE_PIXELS` explicitly (e.g., `50_000_000`, enough for 48 MP phone photos) and treat `DecompressionBombWarning` as an error, since Pillow only raises `DecompressionBombError` above twice the limit; check the header `size` before `load()`; apply `ImageOps.exif_transpose()` before stripping metadata so photos are not stored sideways; and decode in a bounded thread pool so concurrent uploads cannot exhaust VM memory. Any failure (undecodable file, pixel limit exceeded) returns `400 INVALID_ID_CARD_FILE`. Files left behind by a failed post-commit delete (re-upload or staff deletion) are removed by the worker's daily orphan sweep ([booking-engine.md §6](../03-architecture/booking-engine.md)).
 - **Audit:** Every staff mutation — including staff added, role changed, or removed, no-show and undo no-show, a staff cancellation, court capacity changes, closing a sport or court, and settings changes such as `id_approver_roles` — is written to the immutable `audit_logs` table with who, what, when, and the before/after values. Only Super admins can read the Activity log.
-- Infrastructure secrets managed via `.env` (operational rules live in `system_settings` in PostgreSQL):
-  - `DATABASE_URL`, `GOOGLE_CLIENT_ID`, `JWT_SECRET`, `JWT_EXPIRE_MINUTES` (default `10080`), `COOKIE_SECURE` (`false` in dev, `true` in HTTPS prod), `SUPER_ADMIN_EMAILS` (initial bootstrap only; renamed from `ADMIN_EMAILS`), `CORS_ORIGINS`, `ID_CARD_STORAGE_DIR`
-  - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` (official AU Google Workspace mailbox), `EMAIL_MAX_PER_MINUTE`, `EMAIL_DAILY_LIMIT`, `EMAIL_MAX_ATTEMPTS`
+
+## Environment Variables
+
+Infrastructure configuration and secrets are loaded from the repo-root `.env` (copied from [`.env.example`](../../.env.example), which also lists the Docker Compose–only variables) and validated at start-up by `AppConfig` (`backend/app/core/config.py`); the API and worker refuse to start on any violation, and the error names every offending variable but never its value. Operational rules (booking hours, quotas, cutoffs) live in `system_settings` in PostgreSQL, not in environment variables.
+
+| Variable | Type / Default | Validation & Production Rules |
+| --- | --- | --- |
+| `APP_ENV` | `development` \| `test` \| `production` (default `development`) | Must be one of the three environments. |
+| `LOG_LEVEL` | `DEBUG` \| `INFO` \| `WARNING` \| `ERROR` (default `INFO`) | Valid logging level. |
+| `DATABASE_URL` | `SecretStr`, required | Must use `postgresql+asyncpg://`; least-privilege app role. |
+| `MIGRATION_DATABASE_URL` | `SecretStr \| None` (default `None`) | Must use `postgresql+asyncpg://` when set; owner role for Alembic/seed; required in production. |
+| `GOOGLE_CLIENT_ID` | `str` (default `""`) | Public OAuth client ID; in production must be non-empty and end with `.apps.googleusercontent.com`. |
+| `JWT_SECRET` | `SecretStr`, required | Non-empty; in production must be at least 32 bytes and not a `CHANGE_ME` placeholder. |
+| `JWT_EXPIRE_MINUTES` | `int` (default `10080`) | Must be `> 0`. |
+| `COOKIE_SECURE` | `bool` (default `false`) | Must be `true` in production. |
+| `SUPER_ADMIN_EMAILS` | comma-separated → `list[str]` (default empty) | Trimmed, lowercased; every entry must be a valid `@ahduni.edu.in` address (read only when a new user row is created). |
+| `CORS_ORIGINS` | comma-separated → `list[str]` (default `http://localhost:5173,http://localhost:8080`) | Exact, lowercase `scheme://host[:port]` (no path or trailing slash); `*` rejected. Production: at least one entry, all `https://`. Also used for the `Origin` check on mutations ([auth.md](../03-architecture/auth.md)). |
+| `ID_CARD_STORAGE_DIR` | `Path` (default `/data/id-cards`) | Must be an absolute path outside the public web root. |
+| `SMTP_HOST` | `str` (default `mailpit`) | SMTP server hostname. |
+| `SMTP_PORT` | `int` (default `1025`) | Must be between `1` and `65535`. |
+| `SMTP_USER` / `SMTP_PASSWORD` | `str \| None` / `SecretStr \| None` (default `None`) | Must provide both or neither. |
+| `SMTP_FROM` | `str` (default `AU Sports <sports-noreply@ahduni.edu.in>`) | Must contain a valid email address with no newline characters. Placeholder until the official AU Google Workspace mailbox is decided ([#82](https://github.com/falakshah18/au-sports-booking/issues/82)). |
+| `SMTP_SECURITY` | `starttls` \| `ssl` \| `none` (default `none`) | `none` (Mailpit in development) is forbidden in production; use `starttls` (port `587`) or `ssl` (port `465`). |
+| `EMAIL_MAX_PER_MINUTE` | `int` (default `20`) | Must be `>= 1`. |
+| `EMAIL_DAILY_LIMIT` | `int` (default `1800`) | Must be `>= 1` (headroom under Gmail's ~2,000/day limit). |
+| `EMAIL_MAX_ATTEMPTS` | `int` (default `8`) | Must be `>= 1`. |
+
+## Secrets Handling
+
+The `.env` file exists only on the deployment VM with permissions `600` (`chmod 600 .env`) and owned by the deploy user. Secrets must never be committed to git or pasted into issues, pull requests, screenshots, or application logs (`SecretStr` redacts values in `repr()` and `model_dump()`, and startup validation errors report variable names only). If any secret is ever exposed, rotate it immediately: rotating `JWT_SECRET` invalidates all active sessions (signing everyone out), and exposed SMTP or database passwords must be rotated in Google Workspace / PostgreSQL and updated in `.env` followed by a service restart.

@@ -1,13 +1,18 @@
 """FastAPI application factory and module-level ASGI entrypoint."""
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from functools import cache
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.router import api_router
 from app.core.config import AppConfig, get_config
 from app.db.session import create_engine, create_session_factory
+
+logger = logging.getLogger(__name__)
 
 
 def create_app(config: AppConfig | None = None) -> FastAPI:
@@ -18,22 +23,20 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         application.state.config = resolved_config
-        engine = None
-        application.state.engine = None
-        application.state.session_factory = None
+        logger.info(
+            "Starting AU Sports Booking API with config: %s",
+            resolved_config.safe_summary(),
+        )
 
-        if resolved_config.DATABASE_URL is not None:
-            db_url = resolved_config.DATABASE_URL.get_secret_value()
-            if db_url:
-                engine = create_engine(db_url)
-                application.state.engine = engine
-                application.state.session_factory = create_session_factory(engine)
+        db_url = resolved_config.DATABASE_URL.get_secret_value()
+        engine = create_engine(db_url)
+        application.state.engine = engine
+        application.state.session_factory = create_session_factory(engine)
 
         try:
             yield
         finally:
-            if engine is not None:
-                await engine.dispose()
+            await engine.dispose()
 
     application = FastAPI(
         title="AU Sports Booking API",
@@ -42,9 +45,31 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         redoc_url=None,
         lifespan=lifespan,
     )
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=resolved_config.CORS_ORIGINS,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PATCH", "DELETE"],
+        allow_headers=["Content-Type", "X-CSRF-Token", "X-Request-ID"],
+        expose_headers=["X-Request-ID"],
+    )
     application.state.config = resolved_config
     application.include_router(api_router, prefix="/api/v1")
     return application
 
 
-app = create_app()
+@cache
+def _default_app() -> FastAPI:
+    """Build the process-wide app once, from environment configuration."""
+    return create_app()
+
+
+def __getattr__(name: str) -> FastAPI:
+    """Lazily create the ASGI app for `uvicorn app.main:app` without breaking test imports.
+
+    Importing `create_app` must not require a valid environment, so `app` is built on first
+    access (PEP 562) and cached, so every access returns the same instance.
+    """
+    if name == "app":
+        return _default_app()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
