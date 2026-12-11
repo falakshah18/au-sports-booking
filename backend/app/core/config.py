@@ -34,6 +34,12 @@ def _validate_postgres_asyncpg_url(secret: SecretStr, var_name: str) -> SecretSt
     parsed = urlsplit(raw)
     if not parsed.hostname or not parsed.path or parsed.path == "/":
         raise ValueError(f"{var_name} must include a host and database name.")
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError(f"{var_name} must include a valid port number.") from exc
+    if port == 0:
+        raise ValueError(f"{var_name} must include a valid port number.")
     return SecretStr(raw)
 
 
@@ -51,11 +57,11 @@ def _urls_use_same_role_or_target(db_raw: str, mig_raw: str) -> bool:
         return (
             (db_parsed.hostname or "").lower(),
             db_parsed.port or _DEFAULT_POSTGRES_PORT,
-            db_parsed.path.rstrip("/"),
+            unquote(db_parsed.path).rstrip("/"),
         ) == (
             (mig_parsed.hostname or "").lower(),
             mig_parsed.port or _DEFAULT_POSTGRES_PORT,
-            mig_parsed.path.rstrip("/"),
+            unquote(mig_parsed.path).rstrip("/"),
         )
     return False
 

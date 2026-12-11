@@ -245,3 +245,4 @@ def test_worker_module_execution_logs_fixed_logger_name(
     assert len(started) == 1
     assert started[0]["logger"] == "app.worker.__main__"
     assert str(started[0]["ts"]).endswith("+05:30")
+    assert "request_id" not in started[0]

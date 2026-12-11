@@ -310,9 +310,9 @@ class UnhandledExceptionMiddleware:
             nonlocal response_started, response_complete
             if message["type"] == "http.response.start":
                 response_started = True
-            elif message["type"] == "http.response.body" and not message.get("more_body", False):
-                response_complete = True
             await send(message)
+            if message["type"] == "http.response.body" and not message.get("more_body", False):
+                response_complete = True
 
         try:
             await self.app(scope, receive, send_wrapper)

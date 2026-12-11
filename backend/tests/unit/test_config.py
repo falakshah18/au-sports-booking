@@ -111,6 +111,10 @@ def test_production_requires_migration_database_url() -> None:
             "postgresql+asyncpg://db:5432/au_sports/",
             "postgresql+asyncpg://db/au_sports",
         ),
+        (
+            "postgresql+asyncpg://db:5432/%61u_sports",
+            "postgresql+asyncpg://db/au_sports",
+        ),
     ],
 )
 def test_production_rejects_matching_database_and_migration_urls_or_roles(
@@ -295,6 +299,22 @@ def test_database_url_requires_asyncpg_scheme_without_leaking_secret() -> None:
     bad_dsn = "postgresql://user:super_secret_db_pw@localhost:5432/au_sports"
     with pytest.raises(ValidationError) as exc_info:
         make_test_config(DATABASE_URL=SecretStr(bad_dsn))
+
+    err = str(exc_info.value)
+    assert "DATABASE_URL" in err
+    assert "super_secret_db_pw" not in err
+
+
+@pytest.mark.parametrize(
+    "bad_port_dsn",
+    [
+        "postgresql+asyncpg://user:super_secret_db_pw@localhost:notaport/au_sports",
+        "postgresql+asyncpg://user:super_secret_db_pw@localhost:0/au_sports",
+    ],
+)
+def test_database_url_rejects_invalid_port_without_leaking_secret(bad_port_dsn: str) -> None:
+    with pytest.raises(ValidationError) as exc_info:
+        make_test_config(DATABASE_URL=SecretStr(bad_port_dsn))
 
     err = str(exc_info.value)
     assert "DATABASE_URL" in err
