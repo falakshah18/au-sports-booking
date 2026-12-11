@@ -1,0 +1,99 @@
+import { useState } from 'react';
+import { Banner, Button, Radio, RadioGroup, Sheet, Textarea } from '@/components/ui';
+import { getErrorMessage } from '@/lib/api/errors';
+import type { RosterCourt, RosterPlayer, RosterSlot } from '@/lib/api/types';
+import { formatTimeRange } from '@/lib/time';
+import { courtLabel, firstName, playerMeta } from './boardModel';
+
+export interface CancelBookingSheetProps {
+  court: RosterCourt;
+  slot: RosterSlot;
+  /** CONFIRMED players who can still be cancelled. */
+  players: RosterPlayer[];
+  onCancel: (player: RosterPlayer, reason: string) => Promise<void>;
+  onClose: () => void;
+}
+
+const MAX_REASON = 200;
+
+/**
+ * "Cancel a booking…" (quieter action on the roster). Needs a reason, which the student reads in
+ * the cancellation email; the spot goes back to their limit for today (booking-engine.md §4).
+ */
+export function CancelBookingSheet({
+  court,
+  slot,
+  players,
+  onCancel,
+  onClose,
+}: CancelBookingSheetProps) {
+  const [playerId, setPlayerId] = useState(players.length === 1 ? players[0].booking_id : '');
+  const [reason, setReason] = useState('');
+  const [errors, setErrors] = useState<{ player?: string; reason?: string; submit?: string }>({});
+  const [submitting, setSubmitting] = useState(false);
+  const player = players.find((p) => p.booking_id === playerId);
+
+  async function submit() {
+    const next: typeof errors = {};
+    if (!player) next.player = 'Pick whose booking to cancel.';
+    if (!reason.trim()) next.reason = 'Write the reason the student will see.';
+    setErrors(next);
+    if (!player || next.reason) return;
+    setSubmitting(true);
+    try {
+      await onCancel(player, reason.trim());
+      onClose();
+    } catch (error) {
+      setErrors({ submit: getErrorMessage(error) });
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      role="alertdialog"
+      title="Cancel a booking"
+      description={`${courtLabel(court)}, ${formatTimeRange(slot.start, slot.end)}. The student gets an email with your reason, and the booking goes back to their limit for today.`}
+      footer={
+        <>
+          <Button variant="danger" loading={submitting} onClick={() => void submit()}>
+            {player ? `Cancel ${firstName(player.full_name)}'s booking` : 'Cancel booking'}
+          </Button>
+          <Button variant="secondary" onClick={onClose}>
+            Keep booking
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-5 pt-2">
+        {errors.submit && <Banner tone="danger" text={errors.submit} />}
+        <RadioGroup legend="Whose booking?" error={errors.player}>
+          {players.map((p) => (
+            <Radio
+              key={p.booking_id}
+              name="cancel-player"
+              value={p.booking_id}
+              checked={playerId === p.booking_id}
+              onChange={() => setPlayerId(p.booking_id)}
+              label={p.full_name}
+              description={playerMeta(p)}
+              className="rounded-xl border border-line px-4 has-[:checked]:border-au-red has-[:checked]:bg-au-red-tint/60"
+            />
+          ))}
+        </RadioGroup>
+        <Textarea
+          label="Reason the student will see"
+          hint="For example: the court needs repair. Keep it short and polite."
+          value={reason}
+          maxLength={MAX_REASON}
+          onChange={(event) => setReason(event.target.value)}
+          error={errors.reason}
+          required
+        />
+      </div>
+    </Sheet>
+  );
+}

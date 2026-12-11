@@ -1,0 +1,151 @@
+import { ChevronDown, CircleAlert, CircleCheck, TriangleAlert } from 'lucide-react';
+import { useId, useState } from 'react';
+import { Spinner } from '@/components/ui';
+import type { BlockPreview } from '@/lib/api/types';
+import { cn } from '@/lib/cn';
+import { formatDate, formatTimeRange, toIstDateString } from '@/lib/time';
+import { blockErrorText, listShortDates, namesPhrase } from './blockModel';
+
+export interface ClashSummaryProps {
+  preview: BlockPreview | undefined;
+  /** First load for the current courts/times (no data to show yet). */
+  loading: boolean;
+  error: unknown;
+  /** Form not complete yet — nothing to check. */
+  idle: boolean;
+  /** 'panel' shows a "See who" list; 'wizard' shows a short line of names (AM09). */
+  variant: 'panel' | 'wizard';
+  venueName: (venueId: number) => string;
+}
+
+/** The clash check (`<ClashSummary>`): who is affected before saving the block. */
+export function ClashSummary({
+  preview,
+  loading,
+  error,
+  idle,
+  variant,
+  venueName,
+}: ClashSummaryProps) {
+  const [open, setOpen] = useState(false);
+  const listId = useId();
+
+  if (idle) {
+    return (
+      <p className="rounded-xl border border-dashed border-line-strong bg-white p-4 text-[0.9375rem] text-slate">
+        Pick the courts and times to see if anyone has booked them.
+      </p>
+    );
+  }
+  if (error) {
+    return (
+      <div
+        role="alert"
+        className="flex gap-2 rounded-xl border border-danger/30 bg-danger-tint p-4"
+      >
+        <CircleAlert
+          aria-hidden="true"
+          size={20}
+          strokeWidth={2}
+          className="mt-0.5 shrink-0 text-danger"
+        />
+        <p className="text-ink">{blockErrorText(error)}</p>
+      </div>
+    );
+  }
+  if (loading || !preview) {
+    return (
+      <div className="flex items-center gap-2 rounded-xl border border-line bg-white p-4 text-slate">
+        <Spinner size={20} label={null} />
+        <span role="status">Checking who has booked these times…</span>
+      </div>
+    );
+  }
+
+  const bookings = preview.affected_bookings_count;
+  const students = preview.affected_students_count;
+  if (bookings === 0) {
+    return (
+      <div
+        role="status"
+        className="flex gap-2 rounded-xl border border-green-line bg-green-tint p-4"
+      >
+        <CircleCheck
+          aria-hidden="true"
+          size={20}
+          strokeWidth={2}
+          className="mt-0.5 shrink-0 text-green"
+        />
+        <div>
+          <p className="font-semibold text-green">No one has booked these times</p>
+          <p className="mt-0.5 text-[0.9375rem] text-charcoal">No bookings will be cancelled.</p>
+        </div>
+      </div>
+    );
+  }
+
+  const dates = listShortDates(preview.bookings.map((b) => toIstDateString(b.start_time)));
+  const title =
+    students === 1
+      ? '1 student has booked these times'
+      : `${students} students have booked these times`;
+  const what =
+    bookings === 1
+      ? `Their booking on ${dates} will be cancelled`
+      : `Their ${bookings === students ? '' : `${bookings} `}bookings on ${dates} will be cancelled`;
+  const who = students === 1 ? 'they get' : 'each gets';
+
+  return (
+    <div role="status" className="rounded-xl border border-amber-line bg-amber-tint p-4">
+      <p className="flex items-start gap-2 font-semibold text-amber">
+        <TriangleAlert aria-hidden="true" size={20} strokeWidth={2} className="mt-0.5 shrink-0" />
+        {title}
+      </p>
+      <p className="mt-1 text-[0.9375rem] text-ink">
+        {what}
+        {variant === 'wizard'
+          ? `. ${who === 'they get' ? 'They get' : 'Each gets'} an email with your reason.`
+          : ` and ${who} an email with your reason.`}
+      </p>
+      {variant === 'wizard' ? (
+        <p className="mt-2 text-sm text-slate">
+          {namesPhrase(preview.bookings.map((b) => b.full_name))}
+        </p>
+      ) : (
+        <>
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls={listId}
+            onClick={() => setOpen((v) => !v)}
+            className="mt-2 inline-flex min-h-11 items-center gap-1 rounded-md font-semibold text-amber hover:underline"
+          >
+            See who
+            <ChevronDown
+              aria-hidden="true"
+              size={18}
+              strokeWidth={2}
+              className={cn('transition-transform', open && 'rotate-180')}
+            />
+          </button>
+          {open && (
+            <ul
+              id={listId}
+              className="mt-1 flex max-h-56 flex-col gap-1 overflow-y-auto text-[0.9375rem]"
+            >
+              {preview.bookings.map((b) => (
+                <li key={b.booking_id} className="flex flex-wrap gap-x-2">
+                  <span className="font-semibold text-ink">{b.full_name}</span>
+                  <span className="text-slate">
+                    {venueName(b.venue_id)} · {formatDate(b.start_time)},{' '}
+                    {formatTimeRange(b.start_time, b.end_time)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

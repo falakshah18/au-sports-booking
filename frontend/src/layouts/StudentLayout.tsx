@@ -1,0 +1,70 @@
+import { Link, NavLink, Outlet } from 'react-router';
+import { useSession } from '@/auth/useSession';
+import { Logo } from '@/components/brand/Logo';
+import { Avatar } from '@/components/ui';
+import { cn } from '@/lib/cn';
+import { BottomTabs } from './components/BottomTabs';
+import { UserMenu } from './components/UserMenu';
+import { STUDENT_DESKTOP_LINKS, STUDENT_TABS } from './studentNav';
+
+/**
+ * Approved-student shell.
+ * Mobile: AU-red app bar (white logo + avatar) and bottom tabs Book / My bookings / Profile.
+ * Desktop (>=1024px): red top bar with logo, nav links and the user menu; centred content.
+ */
+export function StudentLayout() {
+  const { me } = useSession();
+  return (
+    <div className="flex min-h-dvh flex-col">
+      <header className="on-dark sticky top-0 z-30 bg-au-red text-white">
+        <div className="mx-auto flex h-appbar max-w-6xl items-center gap-5 px-4 lg:h-[72px] lg:px-6">
+          <Link to="/book" className="shrink-0 rounded-md">
+            <Logo variant="horizontal" tone="white" height={41} />
+          </Link>
+          <span aria-hidden="true" className="hidden h-8 w-px bg-white/30 lg:block" />
+          <nav aria-label="Main" className="hidden lg:block">
+            <ul className="flex items-center gap-2">
+              {STUDENT_DESKTOP_LINKS.map(({ to, label, icon: Icon }) => (
+                <li key={to}>
+                  <NavLink
+                    to={to}
+                    className={({ isActive }) =>
+                      cn(
+                        'flex min-h-11 items-center gap-2 rounded-lg px-3.5 font-semibold transition-colors',
+                        isActive
+                          ? 'bg-white/15 text-white'
+                          : 'text-white/85 hover:bg-white/10 hover:text-white',
+                      )
+                    }
+                  >
+                    <Icon aria-hidden="true" size={20} strokeWidth={2} />
+                    {label}
+                  </NavLink>
+                </li>
+              ))}
+            </ul>
+          </nav>
+          <div className="ml-auto flex items-center">
+            {me && (
+              <Link to="/profile" aria-label="Profile" className="rounded-full lg:hidden">
+                <Avatar name={me.full_name} tone="onDark" />
+              </Link>
+            )}
+            <div className="hidden lg:block">
+              <UserMenu profileTo="/profile" />
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main
+        id="main"
+        className="mx-auto w-full max-w-6xl flex-1 px-4 pt-5 pb-[calc(var(--spacing-tabbar)+2rem)] lg:px-6 lg:pt-8 lg:pb-12"
+      >
+        <Outlet />
+      </main>
+
+      <BottomTabs tabs={STUDENT_TABS} className="lg:hidden" />
+    </div>
+  );
+}

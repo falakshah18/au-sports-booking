@@ -1,0 +1,249 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { isApiError } from '@/lib/api/client';
+import {
+  bulkApproveUsers,
+  cancelPlayerBooking,
+  deleteIdCardPhotos,
+  getSlotRoster,
+  getTodayBoard,
+  listUsers,
+  markNoShow,
+  undoNoShow,
+  updateUserStatus,
+  updateUserVerification,
+} from '@/lib/api/endpoints';
+import { addDays, istDateTime } from '@/lib/time';
+import { mockToday } from '../clock';
+import { db, newId, resetDb } from '../db';
+import { server } from '../node';
+import { setPersonaId, type PersonaId } from '../personas';
+import { ensureMockCsrfCookie } from '../utils';
+
+/*
+ * Today / roster / override and ID-check endpoints, incl. the role matrix (403 FORBIDDEN_ROLE).
+ * Mock clock: 2:20 PM IST, so the 2 PM slot started 20 minutes ago (no-show allowed after 10).
+ */
+beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+afterEach(() => server.resetHandlers());
+afterAll(() => server.close());
+beforeEach(() => {
+  resetDb();
+  ensureMockCsrfCookie();
+});
+
+const as = (persona: PersonaId) => setPersonaId(persona);
+const at = (hhmm: string) => istDateTime(mockToday(), hhmm);
+
+async function errorOf(promise: Promise<unknown>) {
+  try {
+    await promise;
+  } catch (error) {
+    if (isApiError(error)) return { status: error.status, code: error.code };
+    throw error;
+  }
+  throw new Error('expected the request to fail');
+}
+
+function court1Players(hhmm: string) {
+  const start = Date.parse(at(hhmm));
+  return db.bookings.filter(
+    (b) => b.venue_id === 1 && Date.parse(b.start_time) === start && b.status === 'CONFIRMED',
+  );
+}
+
+describe('Today board and roster', () => {
+  it('lists every active court with slots, players and no_show_allowed_from (all staff)', async () => {
+    as('view_only');
+    const board = await getTodayBoard();
+    expect(board.venues.map((v) => `${v.sport_name} ${v.name}`)).toContain('Badminton Court 1');
+    expect(board.venues.some((v) => v.name === 'Court 5')).toBe(false); // closed, no bookings
+    const court1 = board.venues.find((v) => v.venue_id === 1)!;
+    const twoPm = court1.slots.find((s) => Date.parse(s.start) === Date.parse(at('14:00')))!;
+    expect(twoPm).toMatchObject({ capacity: 4, booked_count: 3, spots_left: 1 });
+    expect(twoPm.players).toHaveLength(3);
+    expect(Date.parse(twoPm.no_show_allowed_from)).toBe(Date.parse(at('14:10')));
+    const sixPm = court1.slots.find((s) => Date.parse(s.start) === Date.parse(at('18:00')))!;
+    expect(sixPm.block_reason).toBe('Practice');
+  });
+
+  it('returns one roster, and 404 for an unknown court', async () => {
+    as('reception_admin');
+    const roster = await getSlotRoster({ venue_id: 1, start: at('14:00') });
+    expect(roster).toMatchObject({ name: 'Court 1', sport_name: 'Badminton', booked_count: 3 });
+    await expect(errorOf(getSlotRoster({ venue_id: 999, start: at('14:00') }))).resolves.toEqual({
+      status: 404,
+      code: 'NOT_FOUND',
+    });
+  });
+});
+
+describe('POST /admin/bookings/{id}/override', () => {
+  it('marks a no-show only after start + no_show_after_mins', async () => {
+    as('reception_admin');
+    const [player] = court1Players('14:00');
+    const updated = await markNoShow(player.id);
+    expect(updated.status).toBe('NO_SHOW');
+    expect(court1Players('14:00')).toHaveLength(2); // the spot is free again
+
+    const [later] = court1Players('15:00');
+    await expect(errorOf(markNoShow(later.id))).resolves.toEqual({
+      status: 400,
+      code: 'NO_SHOW_TOO_EARLY',
+    });
+  });
+
+  it('undoes a no-show, but refuses with 409 SLOT_FULL once the freed spot is re-booked', async () => {
+    as('super_admin');
+    const [player] = court1Players('14:00');
+    await markNoShow(player.id);
+    expect((await undoNoShow(player.id)).status).toBe('CONFIRMED');
+
+    await markNoShow(player.id);
+    // Two walk-ins take the free spots (the slot was 3/4, the no-show freed a second spot).
+    for (const userId of ['u-p100', 'u-p101']) {
+      const taken = new Set(court1Players('14:00').map((b) => b.spot_no));
+      db.bookings.push({
+        ...player,
+        id: newId('b'),
+        user_id: userId,
+        status: 'CONFIRMED',
+        spot_no: [1, 2, 3, 4].find((n) => !taken.has(n))!,
+        no_show_at: null,
+        no_show_by_name: null,
+      });
+    }
+    expect(court1Players('14:00')).toHaveLength(4);
+    await expect(errorOf(undoNoShow(player.id))).resolves.toEqual({
+      status: 409,
+      code: 'SLOT_FULL',
+    });
+  });
+
+  it('cancels one player only with a reason', async () => {
+    as('reception_admin');
+    const [player] = court1Players('16:00');
+    await expect(errorOf(cancelPlayerBooking(player.id, '  '))).resolves.toEqual({
+      status: 400,
+      code: 'INVALID_OVERRIDE',
+    });
+    const cancelled = await cancelPlayerBooking(player.id, 'Court needs repair');
+    expect(cancelled).toMatchObject({
+      status: 'CANCELLED_BY_ADMIN',
+      cancellation_reason: 'Court needs repair',
+    });
+    expect(db.audit[0].action_type).toBe('BOOKING_CANCELLED_BY_STAFF');
+  });
+
+  it('is refused for View only (403 FORBIDDEN_ROLE)', async () => {
+    as('view_only');
+    const [player] = court1Players('14:00');
+    await expect(errorOf(markNoShow(player.id))).resolves.toEqual({
+      status: 403,
+      code: 'FORBIDDEN_ROLE',
+    });
+  });
+});
+
+describe('ID checks', () => {
+  it('lists the waiting queue oldest first, for ID approvers only', async () => {
+    as('reception_admin');
+    const waiting = await listUsers({ status: 'PENDING' });
+    expect(waiting.map((s) => s.full_name)).toEqual([
+      'Riya Shah',
+      'Meera Vora',
+      'Diya Joshi',
+      'Ishaan Rao',
+      'Kabir Mehta',
+      'Neha Sharma',
+      'Aarav Patel',
+    ]);
+    expect(waiting[0].suggested_verified_until).toBeNull(); // expiry rules are "Not set yet"
+    const expiring = await listUsers({ status: 'APPROVED', expiring_within_days: 30 });
+    expect(expiring.map((s) => s.full_name)).toEqual(['Farhan Qureshi', 'Lavanya Pillai']);
+
+    as('view_only');
+    await expect(errorOf(listUsers({ status: 'PENDING' }))).resolves.toEqual({
+      status: 403,
+      code: 'FORBIDDEN_ROLE',
+    });
+    as('super_admin');
+    db.settings.id_approver_roles = ['super_admin'];
+    as('reception_admin');
+    await expect(errorOf(listUsers({ status: 'PENDING' }))).resolves.toEqual({
+      status: 403,
+      code: 'FORBIDDEN_ROLE',
+    });
+  });
+
+  it('needs an end date to approve while no expiry rule is set, then approves', async () => {
+    as('reception_admin');
+    await expect(errorOf(updateUserStatus('u-aarav', { status: 'APPROVED' }))).resolves.toEqual({
+      status: 400,
+      code: 'VERIFICATION_EXPIRY_REQUIRED',
+    });
+    const until = addDays(mockToday(), 200);
+    const approved = await updateUserStatus('u-aarav', {
+      status: 'APPROVED',
+      verified_until: until,
+    });
+    expect(approved).toMatchObject({ verification_status: 'APPROVED', verified_until: until });
+
+    // With "course end" configured the server works the date out and says where it came from.
+    db.settings.academic_year_end_month = 6;
+    db.settings.academic_year_end_day = 30;
+    const [neha] = (await listUsers({ status: 'PENDING', q: 'neha' })).slice(0, 1);
+    expect(neha).toMatchObject({
+      suggested_verified_until: '2028-06-30',
+      suggested_verified_until_source: 'course_end',
+    });
+  });
+
+  it('rejects with the reason the student reads', async () => {
+    as('reception_admin');
+    const rejected = await updateUserStatus('u-kabir', {
+      status: 'REVOKED',
+      reason: 'Your photo is blurry or too dark.',
+    });
+    expect(rejected).toMatchObject({
+      verification_status: 'REVOKED',
+      rejection_reason: 'Your photo is blurry or too dark.',
+    });
+    expect(db.audit[0].action_type).toBe('ID_REJECTED');
+  });
+
+  it('bulk-approves, leaving students without a computable date in needs_verified_until', async () => {
+    as('super_admin');
+    const none = await bulkApproveUsers({ user_ids: ['u-riya', 'u-meera'], verified_until: null });
+    expect(none).toEqual({ approved: [], needs_verified_until: ['u-riya', 'u-meera'] });
+    const until = addDays(mockToday(), 100);
+    const all = await bulkApproveUsers({ user_ids: ['u-riya', 'u-meera'], verified_until: until });
+    expect(all.approved).toEqual(['u-riya', 'u-meera']);
+  });
+
+  it('extends an expired student back to APPROVED', async () => {
+    as('reception_admin');
+    const until = addDays(mockToday(), 60);
+    const extended = await updateUserVerification('u-student-expired', { verified_until: until });
+    expect(extended).toMatchObject({ verification_status: 'APPROVED', verified_until: until });
+  });
+
+  it('lets only Super admins delete ID photos', async () => {
+    as('reception_admin');
+    await expect(errorOf(deleteIdCardPhotos('u-student-approved'))).resolves.toEqual({
+      status: 403,
+      code: 'FORBIDDEN_ROLE',
+    });
+    as('super_admin');
+    await deleteIdCardPhotos('u-student-approved');
+    const ananya = db.users.find((u) => u.id === 'u-student-approved')!;
+    expect(ananya).toMatchObject({
+      verification_status: 'PENDING',
+      onboarding_complete: false,
+      id_card_uploaded_at: null,
+    });
+    // Her 5 PM booking today was cancelled.
+    expect(
+      db.bookings.find((b) => b.user_id === ananya.id && b.booking_date === mockToday())?.status,
+    ).toBe('CANCELLED_BY_ADMIN');
+  });
+});
