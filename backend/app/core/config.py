@@ -1,24 +1,260 @@
 """Typed application configuration loaded from environment variables."""
 
+from email.utils import parseaddr
 from functools import lru_cache
-from typing import Literal
+from pathlib import Path
+from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
-from pydantic import SecretStr
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+_AU_EMAIL_DOMAIN = "@ahduni.edu.in"
+_GOOGLE_CLIENT_ID_SUFFIX = ".apps.googleusercontent.com"
+_PLACEHOLDER_MARKERS = ("change_me", "change-me", "changeme", "replace_me")
+_MIN_PROD_JWT_SECRET_BYTES = 32
+
+
+def _parse_csv_list(value: object) -> list[str]:
+    """Split a comma-separated string (or pass through a list) into trimmed items."""
+    if value is None:
+        return []
+    if isinstance(value, str):
+        return [item.strip() for item in value.split(",") if item.strip()]
+    if isinstance(value, list):
+        return [str(item).strip() for item in value if str(item).strip()]
+    raise ValueError("Expected a comma-separated string or list of strings.")
+
+
+def _validate_postgres_asyncpg_url(secret: SecretStr, var_name: str) -> SecretStr:
+    raw = secret.get_secret_value().strip()
+    if not raw.startswith("postgresql+asyncpg://"):
+        raise ValueError(f"{var_name} must use the postgresql+asyncpg:// scheme.")
+    parsed = urlsplit(raw)
+    if not parsed.hostname or not parsed.path or parsed.path == "/":
+        raise ValueError(f"{var_name} must include a host and database name.")
+    return SecretStr(raw)
+
+
+def _validate_origin(origin: str, *, require_https: bool) -> None:
+    if origin == "*" or "*" in origin:
+        raise ValueError("CORS_ORIGINS must not contain wildcards ('*').")
+    parsed = urlsplit(origin)
+    allowed_schemes = ("https",) if require_https else ("http", "https")
+    if parsed.scheme not in allowed_schemes:
+        if require_https:
+            raise ValueError("CORS_ORIGINS entries must use https:// in production.")
+        raise ValueError("CORS_ORIGINS entries must use http:// or https://.")
+    if (
+        not parsed.hostname
+        or parsed.path
+        or parsed.query
+        or parsed.fragment
+        or parsed.username is not None
+        or parsed.password is not None
+    ):
+        raise ValueError("CORS_ORIGINS entries must be exact scheme://host[:port] values.")
+    # Accessing parsed.port validates the port is numeric and in 1..65535.
+    try:
+        _ = parsed.port
+    except ValueError as exc:
+        raise ValueError("CORS_ORIGINS entries must have a valid port number.") from exc
+    if origin != f"{parsed.scheme}://{parsed.netloc}":
+        raise ValueError("CORS_ORIGINS entries must be exact scheme://host[:port] values.")
+
+
+def _is_valid_email_address(address: str) -> bool:
+    if not address or any(ch.isspace() for ch in address):
+        return False
+    parts = address.split("@")
+    if len(parts) != 2:
+        return False
+    local, domain = parts
+    if not local or not domain or "." not in domain:
+        return False
+    return not (domain.startswith(".") or domain.endswith(".") or ".." in domain)
 
 
 class AppConfig(BaseSettings):
-    """Minimal application configuration for platform bootstrap (#3; full list in #10)."""
+    """Typed, fail-fast application configuration loaded from environment variables."""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=("../.env", ".env"),
         env_file_encoding="utf-8",
         extra="ignore",
+        case_sensitive=True,
+        hide_input_in_errors=True,
     )
 
     APP_ENV: Literal["development", "test", "production"] = "development"
-    LOG_LEVEL: str = "INFO"
-    DATABASE_URL: SecretStr | None = None
+    LOG_LEVEL: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+
+    DATABASE_URL: SecretStr
+    MIGRATION_DATABASE_URL: SecretStr | None = None
+
+    GOOGLE_CLIENT_ID: str = ""
+    JWT_SECRET: SecretStr
+    JWT_EXPIRE_MINUTES: int = Field(default=10080, gt=0)
+    COOKIE_SECURE: bool = False
+
+    SUPER_ADMIN_EMAILS: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    CORS_ORIGINS: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: ["http://localhost:5173", "http://localhost:8080"]
+    )
+    ID_CARD_STORAGE_DIR: Path = Path("/data/id-cards")
+
+    SMTP_HOST: str = "mailpit"
+    SMTP_PORT: int = Field(default=1025, ge=1, le=65535)
+    SMTP_USER: str | None = None
+    SMTP_PASSWORD: SecretStr | None = None
+    SMTP_FROM: str = "AU Sports <sports-noreply@ahduni.edu.in>"
+    SMTP_SECURITY: Literal["starttls", "ssl", "none"] = "none"
+
+    EMAIL_MAX_PER_MINUTE: int = Field(default=20, ge=1)
+    EMAIL_DAILY_LIMIT: int = Field(default=1800, ge=1)
+    EMAIL_MAX_ATTEMPTS: int = Field(default=8, ge=1)
+
+    @field_validator("MIGRATION_DATABASE_URL", "SMTP_PASSWORD", mode="before")
+    @classmethod
+    def _empty_secret_to_none(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        if isinstance(value, SecretStr) and not value.get_secret_value().strip():
+            return None
+        return value
+
+    @field_validator("SMTP_USER", mode="before")
+    @classmethod
+    def _empty_str_to_none(cls, value: object) -> object:
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped or None
+        return value
+
+    @field_validator("GOOGLE_CLIENT_ID")
+    @classmethod
+    def _strip_google_client_id(cls, value: str) -> str:
+        return value.strip()
+
+    @field_validator("DATABASE_URL")
+    @classmethod
+    def _validate_database_url(cls, value: SecretStr) -> SecretStr:
+        return _validate_postgres_asyncpg_url(value, "DATABASE_URL")
+
+    @field_validator("MIGRATION_DATABASE_URL")
+    @classmethod
+    def _validate_migration_database_url(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is None:
+            return None
+        return _validate_postgres_asyncpg_url(value, "MIGRATION_DATABASE_URL")
+
+    @field_validator("JWT_SECRET")
+    @classmethod
+    def _validate_jwt_secret_non_empty(cls, value: SecretStr) -> SecretStr:
+        if not value.get_secret_value().strip():
+            raise ValueError("JWT_SECRET must not be empty.")
+        return value
+
+    @field_validator("SUPER_ADMIN_EMAILS", mode="before")
+    @classmethod
+    def _parse_super_admin_emails(cls, value: object) -> list[str]:
+        items = _parse_csv_list(value)
+        normalized: list[str] = []
+        for item in items:
+            email = item.lower()
+            if not _is_valid_email_address(email) or not email.endswith(_AU_EMAIL_DOMAIN):
+                raise ValueError(
+                    "SUPER_ADMIN_EMAILS entries must be valid @ahduni.edu.in addresses."
+                )
+            if email not in normalized:
+                normalized.append(email)
+        return normalized
+
+    @field_validator("CORS_ORIGINS", mode="before")
+    @classmethod
+    def _parse_cors_origins(cls, value: object) -> list[str]:
+        items = _parse_csv_list(value)
+        for origin in items:
+            _validate_origin(origin, require_https=False)
+        return items
+
+    @field_validator("ID_CARD_STORAGE_DIR")
+    @classmethod
+    def _validate_storage_dir_absolute(cls, value: Path) -> Path:
+        # Support POSIX absolute paths (e.g. /data/id-cards) on both Linux and Windows dev hosts.
+        if not (value.is_absolute() or value.as_posix().startswith("/")):
+            raise ValueError("ID_CARD_STORAGE_DIR must be an absolute path.")
+        return value
+
+    @field_validator("SMTP_FROM")
+    @classmethod
+    def _validate_smtp_from(cls, value: str) -> str:
+        if "\r" in value or "\n" in value:
+            raise ValueError("SMTP_FROM must not contain newline characters.")
+        _, addr = parseaddr(value)
+        if not _is_valid_email_address(addr):
+            raise ValueError("SMTP_FROM must contain a valid email address.")
+        return value.strip()
+
+    @model_validator(mode="after")
+    def _validate_cross_field_rules(self) -> "AppConfig":
+        has_smtp_user = self.SMTP_USER is not None
+        has_smtp_password = self.SMTP_PASSWORD is not None
+        if has_smtp_user != has_smtp_password:
+            raise ValueError("SMTP_USER and SMTP_PASSWORD must both be set or both be omitted.")
+
+        if self.APP_ENV == "production":
+            if self.MIGRATION_DATABASE_URL is None:
+                raise ValueError("MIGRATION_DATABASE_URL is required in production.")
+            client_id = self.GOOGLE_CLIENT_ID
+            if (
+                not client_id
+                or any(ch.isspace() for ch in client_id)
+                or client_id.startswith(".")
+                or not client_id.endswith(_GOOGLE_CLIENT_ID_SUFFIX)
+                or len(client_id) <= len(_GOOGLE_CLIENT_ID_SUFFIX)
+            ):
+                raise ValueError(
+                    "GOOGLE_CLIENT_ID must be non-empty and end with "
+                    ".apps.googleusercontent.com in production."
+                )
+            raw_jwt = self.JWT_SECRET.get_secret_value()
+            if len(raw_jwt.encode("utf-8")) < _MIN_PROD_JWT_SECRET_BYTES:
+                raise ValueError("JWT_SECRET must be at least 32 bytes in production.")
+            lowered_jwt = raw_jwt.lower()
+            if any(marker in lowered_jwt for marker in _PLACEHOLDER_MARKERS):
+                raise ValueError("JWT_SECRET must not use a placeholder value in production.")
+            if not self.COOKIE_SECURE:
+                raise ValueError("COOKIE_SECURE must be true in production.")
+            for origin in self.CORS_ORIGINS:
+                _validate_origin(origin, require_https=True)
+            if self.SMTP_SECURITY == "none":
+                raise ValueError("SMTP_SECURITY must not be 'none' in production.")
+
+        return self
+
+    def safe_summary(self) -> dict[str, object]:
+        """Return non-secret configuration fields suitable for a single startup log line."""
+        return {
+            "APP_ENV": self.APP_ENV,
+            "LOG_LEVEL": self.LOG_LEVEL,
+            "DATABASE_URL_SET": True,
+            "MIGRATION_DATABASE_URL_SET": self.MIGRATION_DATABASE_URL is not None,
+            "GOOGLE_CLIENT_ID": self.GOOGLE_CLIENT_ID,
+            "JWT_EXPIRE_MINUTES": self.JWT_EXPIRE_MINUTES,
+            "COOKIE_SECURE": self.COOKIE_SECURE,
+            "SUPER_ADMIN_EMAILS_COUNT": len(self.SUPER_ADMIN_EMAILS),
+            "CORS_ORIGINS": list(self.CORS_ORIGINS),
+            "ID_CARD_STORAGE_DIR": self.ID_CARD_STORAGE_DIR.as_posix(),
+            "SMTP_HOST": self.SMTP_HOST,
+            "SMTP_PORT": self.SMTP_PORT,
+            "SMTP_AUTH_CONFIGURED": self.SMTP_USER is not None,
+            "SMTP_FROM": self.SMTP_FROM,
+            "SMTP_SECURITY": self.SMTP_SECURITY,
+            "EMAIL_MAX_PER_MINUTE": self.EMAIL_MAX_PER_MINUTE,
+            "EMAIL_DAILY_LIMIT": self.EMAIL_DAILY_LIMIT,
+            "EMAIL_MAX_ATTEMPTS": self.EMAIL_MAX_ATTEMPTS,
+        }
 
 
 @lru_cache

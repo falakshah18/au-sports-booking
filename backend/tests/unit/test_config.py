@@ -1,0 +1,200 @@
+"""Unit tests for typed AppConfig validation, production guardrails, and secret redaction."""
+
+from pathlib import Path
+
+import pytest
+from pydantic import SecretStr, ValidationError
+
+from app.core.config import AppConfig
+from tests.conftest import make_prod_config, make_test_config
+
+
+def test_env_example_loads_cleanly_in_development(monkeypatch: pytest.MonkeyPatch) -> None:
+    for field_name in AppConfig.model_fields:
+        monkeypatch.delenv(field_name, raising=False)
+
+    repo_root = Path(__file__).resolve().parents[3]
+    env_example = repo_root / ".env.example"
+    assert env_example.is_file()
+
+    cfg = AppConfig(_env_file=env_example)
+    assert cfg.APP_ENV == "development"
+    assert cfg.COOKIE_SECURE is False
+    assert cfg.CORS_ORIGINS == ["http://localhost:5173", "http://localhost:8080"]
+    assert cfg.SMTP_HOST == "mailpit"
+    assert cfg.SMTP_PORT == 1025
+    assert cfg.SMTP_SECURITY == "none"
+    assert cfg.SMTP_USER is None
+    assert cfg.SMTP_PASSWORD is None
+
+
+def test_production_requires_cookie_secure_true() -> None:
+    with pytest.raises(ValidationError) as exc_info:
+        make_prod_config(COOKIE_SECURE=False)
+
+    assert "COOKIE_SECURE" in str(exc_info.value)
+
+
+def test_production_rejects_short_jwt_secret() -> None:
+    short_secret = "16-byte-secret!!"  # noqa: S105
+    with pytest.raises(ValidationError) as exc_info:
+        make_prod_config(JWT_SECRET=SecretStr(short_secret))
+
+    err = str(exc_info.value)
+    assert "JWT_SECRET" in err
+    assert short_secret not in err
+
+
+def test_production_rejects_placeholder_jwt_secret() -> None:
+    placeholder = "CHANGE_ME_super_long_placeholder_value_over_32_bytes"
+    with pytest.raises(ValidationError) as exc_info:
+        make_prod_config(JWT_SECRET=SecretStr(placeholder))
+
+    err = str(exc_info.value)
+    assert "JWT_SECRET" in err
+    assert placeholder not in err
+
+
+def test_production_requires_migration_database_url() -> None:
+    with pytest.raises(ValidationError) as exc_info:
+        make_prod_config(MIGRATION_DATABASE_URL=None)
+
+    assert "MIGRATION_DATABASE_URL" in str(exc_info.value)
+
+
+@pytest.mark.parametrize(
+    "bad_client_id",
+    [
+        "",
+        "   ",
+        ".apps.googleusercontent.com",
+        "  .apps.googleusercontent.com  ",
+        "not-a-google-id.example.com",
+        "bad id.apps.googleusercontent.com",
+    ],
+)
+def test_production_requires_google_client_id(bad_client_id: str) -> None:
+    with pytest.raises(ValidationError) as exc_info:
+        make_prod_config(GOOGLE_CLIENT_ID=bad_client_id)
+
+    assert "GOOGLE_CLIENT_ID" in str(exc_info.value)
+
+
+def test_production_rejects_smtp_security_none() -> None:
+    with pytest.raises(ValidationError) as exc_info:
+        make_prod_config(SMTP_SECURITY="none")
+
+    assert "SMTP_SECURITY" in str(exc_info.value)
+
+
+def test_production_requires_https_cors_origins() -> None:
+    with pytest.raises(ValidationError) as exc_info:
+        make_prod_config(CORS_ORIGINS="http://sports.ahduni.edu.in")
+
+    assert "CORS_ORIGINS" in str(exc_info.value)
+
+
+@pytest.mark.parametrize(
+    "bad_origins",
+    [
+        "*",
+        "http://localhost:5173,*",
+        "http://localhost:5173/",
+        "http://localhost:5173/api",
+        "ftp://localhost:5173",
+        "localhost:5173",
+    ],
+)
+def test_cors_origins_rejects_wildcard_and_malformed_values(bad_origins: str) -> None:
+    with pytest.raises(ValidationError) as exc_info:
+        make_test_config(CORS_ORIGINS=bad_origins)
+
+    assert "CORS_ORIGINS" in str(exc_info.value)
+
+
+def test_super_admin_emails_normalizes_valid_au_address() -> None:
+    cfg = make_test_config(SUPER_ADMIN_EMAILS=" Boss@AhdUni.edu.in ")
+    assert cfg.SUPER_ADMIN_EMAILS == ["boss@ahduni.edu.in"]
+
+
+def test_super_admin_emails_rejects_non_au_domain_and_names_variable() -> None:
+    with pytest.raises(ValidationError) as exc_info:
+        make_test_config(SUPER_ADMIN_EMAILS=" Boss@AhdUni.edu.in ,x@gmail.com")
+
+    err = str(exc_info.value)
+    assert "SUPER_ADMIN_EMAILS" in err
+    assert "x@gmail.com" not in err
+
+
+def test_database_url_requires_asyncpg_scheme_without_leaking_secret() -> None:
+    bad_dsn = "postgresql://user:super_secret_db_pw@localhost:5432/au_sports"
+    with pytest.raises(ValidationError) as exc_info:
+        make_test_config(DATABASE_URL=SecretStr(bad_dsn))
+
+    err = str(exc_info.value)
+    assert "DATABASE_URL" in err
+    assert "super_secret_db_pw" not in err
+
+
+def test_id_card_storage_dir_requires_absolute_path() -> None:
+    with pytest.raises(ValidationError) as exc_info:
+        make_test_config(ID_CARD_STORAGE_DIR=Path("relative/id-cards"))
+
+    assert "ID_CARD_STORAGE_DIR" in str(exc_info.value)
+
+
+def test_smtp_credentials_must_be_both_or_neither() -> None:
+    with pytest.raises(ValidationError) as exc_info:
+        make_test_config(SMTP_USER="mailer@ahduni.edu.in", SMTP_PASSWORD=None)
+    assert "SMTP_USER" in str(exc_info.value)
+
+    with pytest.raises(ValidationError) as exc_info:
+        make_test_config(SMTP_USER=None, SMTP_PASSWORD=SecretStr("smtp-secret"))
+    assert "SMTP_PASSWORD" in str(exc_info.value)
+
+
+def test_smtp_from_rejects_invalid_address_and_header_injection() -> None:
+    with pytest.raises(ValidationError):
+        make_test_config(SMTP_FROM="not-an-email")
+
+    with pytest.raises(ValidationError):
+        make_test_config(SMTP_FROM="AU Sports <sports@ahduni.edu.in>\r\nBcc: evil@example.com")
+
+
+def test_repr_model_dump_and_safe_summary_never_reveal_secrets() -> None:
+    db_secret = "ultra-secret-db-password-9876"  # noqa: S105
+    mig_secret = "ultra-secret-mig-password-5432"  # noqa: S105
+    jwt_secret = "ultra-secret-jwt-key-1234567890-abcdef123456"  # noqa: S105
+    smtp_secret = "ultra-secret-smtp-password-1111"  # noqa: S105
+
+    cfg = make_prod_config(
+        DATABASE_URL=SecretStr(f"postgresql+asyncpg://app:{db_secret}@db:5432/au_sports"),
+        MIGRATION_DATABASE_URL=SecretStr(
+            f"postgresql+asyncpg://owner:{mig_secret}@db:5432/au_sports"
+        ),
+        JWT_SECRET=SecretStr(jwt_secret),
+        SMTP_USER="sports-noreply@ahduni.edu.in",
+        SMTP_PASSWORD=SecretStr(smtp_secret),
+    )
+
+    rendered = " ".join(
+        [
+            repr(cfg),
+            str(cfg),
+            repr(cfg.model_dump()),
+            cfg.model_dump_json(),
+            repr(cfg.safe_summary()),
+        ]
+    )
+
+    for secret in (db_secret, mig_secret, jwt_secret, smtp_secret):
+        assert secret not in rendered
+
+    summary = cfg.safe_summary()
+    assert summary["APP_ENV"] == "production"
+    assert summary["COOKIE_SECURE"] is True
+    assert summary["SMTP_AUTH_CONFIGURED"] is True
+    assert "DATABASE_URL" not in summary
+    assert "MIGRATION_DATABASE_URL" not in summary
+    assert "JWT_SECRET" not in summary
+    assert "SMTP_PASSWORD" not in summary
