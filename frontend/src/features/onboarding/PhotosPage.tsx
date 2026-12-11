@@ -28,6 +28,13 @@ const SIDES: readonly IdCardSide[] = ['front', 'back'];
 export const CONSENT_TEXT =
   'I agree that AU sports staff can keep these photos to confirm who I am. They are never shown to other students.';
 
+/**
+ * Retention in plain words (business-rules.md Rule 5 / ADR-006): photos are kept for staff
+ * re-checks until a Super admin deletes them at the student's request — not for a fixed period.
+ */
+export const RETENTION_TEXT =
+  'We keep the photos so staff can re-check your ID, until you ask the sports office to delete them.';
+
 /** S03 — ID card photos (step 2 of 2). Needs step 1 (draft or the details the server has). */
 export default function PhotosPage() {
   const { me } = useSession();
@@ -171,6 +178,7 @@ function PhotosForm({ me, details }: { me: Me; details: OnboardingDetails }) {
         ref={consentRef}
         className="mt-5"
         label={CONSENT_TEXT}
+        aria-describedby="consent-retention"
         checked={consent}
         error={consentError}
         onChange={(event) => {
@@ -178,6 +186,9 @@ function PhotosForm({ me, details }: { me: Me; details: OnboardingDetails }) {
           if (event.target.checked) setConsentError(undefined);
         }}
       />
+      <p id="consent-retention" className="pl-8 text-[0.9375rem] text-slate">
+        {RETENTION_TEXT}
+      </p>
 
       {submit.isError && (
         <div ref={submitErrorRef} tabIndex={-1} className="mt-5 rounded-xl">

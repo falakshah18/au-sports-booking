@@ -95,6 +95,36 @@ describe('MyBookingsPage — Upcoming (S09)', () => {
     expect(screen.queryByRole('button', { name: 'Cancel spot' })).not.toBeInTheDocument();
   });
 
+  it('with a cutoff of 0 says "any time before it starts"', async () => {
+    const me = makeMe();
+    renderPage({ ...me, settings: { ...me.settings, self_cancel_cutoff_mins: 0 } });
+    expect(
+      await screen.findByText('Free cancellation any time before it starts at 5:00 PM'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel spot' })).toBeInTheDocument();
+  });
+
+  it('explains plainly when the sports office changed the booking first', async () => {
+    const { user } = renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Cancel spot' }));
+    const sheet = await screen.findByRole('alertdialog');
+    server.use(
+      http.post(api('/bookings/:id/cancel'), () =>
+        HttpResponse.json(
+          { error_code: 'CANCELLATION_WINDOW_CLOSED', message: 'Too late.' },
+          { status: 400 },
+        ),
+      ),
+    );
+    await user.click(within(sheet).getByRole('button', { name: 'Yes, cancel my spot' }));
+    expect(
+      await screen.findByText(
+        "You can't cancel this booking yourself any more. It may have started, or the sports office has already changed it.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
   it('hides Cancel when self-cancellation is turned off', async () => {
     const me = makeMe();
     renderPage({ ...me, settings: { ...me.settings, enable_self_cancellation: false } });
@@ -152,6 +182,8 @@ describe('MyBookingsPage — Past', () => {
             past('p2', 'NO_SHOW'),
             past('p3', 'CANCELLED_BY_USER'),
             past('p4', 'CANCELLED_BY_ADMIN', 'Court maintenance'),
+            past('p5', 'CANCELLED_BY_ADMIN', 'VERIFICATION_EXPIRED'),
+            past('p6', 'CANCELLED_BY_ADMIN', 'The sports office closed Badminton Court 5.'),
           ],
           server_time: mockNow().toISOString(),
         }),
@@ -162,9 +194,20 @@ describe('MyBookingsPage — Past', () => {
     await user.click(screen.getByRole('radio', { name: 'Past' }));
 
     const list = screen.getByRole('list', { name: 'Past bookings' });
-    for (const tag of ['Played', 'No-show', 'Cancelled', 'Cancelled by office']) {
+    for (const tag of ['Played', 'No-show', 'Cancelled']) {
       expect(within(list).getByText(tag)).toBeInTheDocument();
     }
+    expect(within(list).getAllByText('Cancelled by office')).toHaveLength(3);
     expect(within(list).getByText(/“Court maintenance”/)).toBeInTheDocument();
+    // Every office cancellation shows its reason; the expiry code becomes a plain sentence.
+    expect(
+      within(list).getByText(
+        'Your ID check runs out before this date, so this booking was cancelled.',
+      ),
+    ).toBeInTheDocument();
+    expect(within(list).queryByText(/VERIFICATION_EXPIRED/)).not.toBeInTheDocument();
+    expect(
+      within(list).getByText(/“The sports office closed Badminton Court 5.”/),
+    ).toBeInTheDocument();
   });
 });

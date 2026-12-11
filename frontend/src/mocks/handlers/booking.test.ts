@@ -2,8 +2,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { isApiError } from '@/lib/api/client';
 import { cancelBooking, createBooking, getMyBookings, getSlots } from '@/lib/api/endpoints';
 import { addDays, addMinutes } from '@/lib/time';
-import { mockToday } from '../clock';
+import { mockNow, mockToday } from '../clock';
 import { db, resetDb } from '../db';
+import { cancelWindow } from '../rules';
 import { server } from '../node';
 import { ensureMockCsrfCookie } from '../utils';
 
@@ -49,6 +50,27 @@ describe('self-cancel grace window (Rule 6: 3 minutes while now < end_time)', ()
       booking.created_at,
       -10,
     ).toISOString();
+    await expect(errorCode(cancelBooking(booking.id))).resolves.toBe('CANCELLATION_WINDOW_CLOSED');
+  });
+
+  it('with cutoff 0 allows cancelling strictly before the start, not once it has started', async () => {
+    db.settings.self_cancel_cutoff_mins = 0;
+    const booking = db.bookings.find(
+      (b) => b.user_id === 'u-student-approved' && b.booking_date === mockToday(),
+    )!;
+    // Grace long over (booked at 10:05). One minute before the start: allowed.
+    booking.start_time = addMinutes(mockNow(), 1).toISOString();
+    booking.end_time = addMinutes(mockNow(), 61).toISOString();
+    expect(cancelWindow(booking).canCancel).toBe(true);
+    // Just started (cutoff 0 does not stretch past the start): refused.
+    booking.start_time = addMinutes(mockNow(), -1).toISOString();
+    expect(cancelWindow(booking).canCancel).toBe(false);
+    await expect(errorCode(cancelBooking(booking.id))).resolves.toBe('CANCELLATION_WINDOW_CLOSED');
+  });
+
+  it('refuses with CANCELLATION_WINDOW_CLOSED when staff already changed the booking', async () => {
+    const booking = await bookWalkIn();
+    db.bookings.find((b) => b.id === booking.id)!.status = 'NO_SHOW';
     await expect(errorCode(cancelBooking(booking.id))).resolves.toBe('CANCELLATION_WINDOW_CLOSED');
   });
 

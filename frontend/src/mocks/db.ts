@@ -17,6 +17,7 @@ import type {
   VerificationStatus,
   Weekday,
 } from '@/lib/api/types';
+import { VERIFICATION_EXPIRED } from '@/lib/cancellationReason';
 import { addDays, addMinutes, istDateTime, istWeekday } from '@/lib/time';
 import { mockToday } from './clock';
 
@@ -560,6 +561,19 @@ function createSeed(): MockDb {
     cancellation_reason: 'Court closed for inter-college practice. Sorry!',
     spot_no: 4,
     created_at: at(yesterday, '09:40'),
+  });
+
+  // The expired persona: tonight's booking was cancelled by the expiry sweep (no email that day).
+  addBooking({
+    user_id: 'u-student-expired',
+    venue_id: 7,
+    booking_date: today,
+    start_time: at(today, '19:00'),
+    end_time: at(today, '20:00'),
+    status: 'CANCELLED_BY_ADMIN',
+    cancellation_reason: VERIFICATION_EXPIRED,
+    spot_no: 1,
+    created_at: at(addDays(today, -2), '18:30'),
   });
 
   // Previous 7 days for History & export

@@ -2,6 +2,8 @@ import { configure, fireEvent, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { VIEW_ONLY_SENTENCE } from '@/auth/roles';
+import { istDateTime } from '@/lib/time';
+import { mockToday } from '@/mocks/clock';
 import { db, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { PERSONAS, setPersonaId, type PersonaId } from '@/mocks/personas';
@@ -125,6 +127,35 @@ describe('Today — desktop board (AD02)', () => {
       (b) => b.status === 'CANCELLED_BY_ADMIN' && b.cancellation_reason === 'Court needs repair',
     );
     expect(cancelled).toHaveLength(1);
+  });
+
+  it('tells staff to refresh when the student cancelled first (INVALID_OVERRIDE)', async () => {
+    setViewport(1440);
+    const user = renderToday('super_admin');
+    await user.click(
+      await screen.findByRole('button', {
+        name: /^Badminton Court 1, 4 PM: 1 of 4 players booked/,
+      }),
+    );
+    await user.click(within(rosterPanel()).getByRole('button', { name: 'Cancel a booking…' }));
+    const sheet = screen.getByRole('alertdialog', { name: 'Cancel a booking' });
+    fireEvent.change(within(sheet).getByLabelText(/Reason the student will see/), {
+      target: { value: 'Court needs repair' },
+    });
+    // The student's self-cancel wins the race just before staff submit.
+    const start = Date.parse(istDateTime(mockToday(), '16:00'));
+    for (const b of db.bookings) {
+      if (b.venue_id === 1 && Date.parse(b.start_time) === start && b.status === 'CONFIRMED') {
+        b.status = 'CANCELLED_BY_USER';
+      }
+    }
+    await user.click(within(sheet).getByRole('button', { name: /^Cancel .+'s booking$/ }));
+    expect(
+      await within(sheet).findByText(
+        'This booking has already changed — the student or another staff member may have just acted. Refresh to see the latest.',
+      ),
+    ).toBeInTheDocument();
+    expect(db.bookings.some((b) => b.cancellation_reason === 'Court needs repair')).toBe(false);
   });
 });
 

@@ -230,7 +230,10 @@ describe('BookPage — desktop (SD01)', () => {
     expect(within(rail).getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
     expect(within(rail).getByText('What the times mean')).toBeInTheDocument();
     expect(within(rail).getByText('Up to 1 booking a day')).toBeInTheDocument();
-    expect(within(rail).getByText('Cancel free up to 30 min before')).toBeInTheDocument();
+    expect(within(rail).getByText('Cancel free up to 30 min before the start')).toBeInTheDocument();
+    expect(
+      within(rail).getByText("Booked by mistake? Undo within 3 min, even once it's started"),
+    ).toBeInTheDocument();
     expect(within(rail).getByText('Arrive within 10 min of the start')).toBeInTheDocument();
   });
 });

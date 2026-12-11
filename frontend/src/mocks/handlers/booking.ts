@@ -161,8 +161,9 @@ export const bookingHandlers = [
   }),
 
   /**
-   * Self-cancel: allowed until (start − cutoff), or within 3 minutes of created_at while the slot
-   * is still running (now < end_time), so walk-in misclicks can be undone (rules.cancelWindow).
+   * Self-cancel (rules.cancelWindow): while now < start and start − now >= cutoff (cutoff 0 = any
+   * time strictly before the start), or within 3 minutes of created_at while now < end_time.
+   * A booking staff already cancelled / marked no-show → 400 CANCELLATION_WINDOW_CLOSED.
    */
   http.post(api('/bookings/:id/cancel'), async ({ request, params }) => {
     const csrf = checkCsrf(request);
@@ -182,7 +183,7 @@ export const bookingHandlers = [
       return apiError(
         400,
         'CANCELLATION_WINDOW_CLOSED',
-        "It's too late to cancel this booking yourself.",
+        "This booking can't be cancelled any more.",
       );
     }
     const { reason } = await readJson<CancelBookingInput>(request);
