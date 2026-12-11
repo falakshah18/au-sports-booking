@@ -1,0 +1,290 @@
+/**
+ * History & export + monthly numbers (api-design.md "History & Activity Log", "Home & Numbers").
+ * Owner: history page (AD09).
+ *
+ *   GET /admin/bookings/history?user_id=&sport_id=&venue_id=&status=&from_date=&to_date=&q=
+ *       &page=&page_size=&format=json|csv|xlsx                                     (view_history)
+ *   GET /admin/analytics?from_date=&to_date=                                      (view_dashboard)
+ */
+import { http, HttpResponse } from 'msw';
+import type {
+  Analytics,
+  BookingStatus,
+  HistoryPage,
+  HistoryRow,
+  HistoryUserSummary,
+  Weekday,
+} from '@/lib/api/types';
+import { addDays, hhmmToMinutes, istWeekday, toIstDateString, toIstTimeString } from '@/lib/time';
+import { mockNow, mockToday } from '../clock';
+import { db, type DbBooking } from '../db';
+import { findProgram, findSport, findUser, findVenue } from '../rules';
+import { api, apiError, paginate } from '../utils';
+import { requireAdmin as requireStaff } from './adminGuard';
+
+const ts = (iso: string) => Date.parse(iso);
+const BOOKING_STATUSES: readonly BookingStatus[] = [
+  'CONFIRMED',
+  'CANCELLED_BY_USER',
+  'CANCELLED_BY_ADMIN',
+  'NO_SHOW',
+];
+
+function toHistoryRow(booking: DbBooking): HistoryRow {
+  const user = findUser(booking.user_id);
+  const venue = findVenue(booking.venue_id);
+  const sport = findSport(booking.sport_id);
+  return {
+    booking_id: booking.id,
+    booking_date: booking.booking_date,
+    start_time: booking.start_time,
+    end_time: booking.end_time,
+    sport_id: booking.sport_id,
+    sport_name: sport?.name ?? 'Unknown sport',
+    venue_id: booking.venue_id,
+    venue_name: venue?.name ?? 'Unknown court',
+    user_id: booking.user_id,
+    full_name: user?.full_name ?? user?.email ?? 'Unknown student',
+    email: user?.email ?? '',
+    program: findProgram(user?.program_id ?? null),
+    admission_year: user?.admission_year ?? null,
+    status: booking.status,
+    cancellation_reason: booking.cancellation_reason,
+    no_show_at: booking.no_show_at,
+    no_show_by_name: booking.no_show_by_name,
+    created_at: booking.created_at,
+  };
+}
+
+function filteredBookings(url: URL): DbBooking[] {
+  const p = url.searchParams;
+  const userId = p.get('user_id');
+  const sportId = p.get('sport_id') ? Number(p.get('sport_id')) : null;
+  const venueId = p.get('venue_id') ? Number(p.get('venue_id')) : null;
+  const statuses = p
+    .getAll('status')
+    .filter((s): s is BookingStatus => BOOKING_STATUSES.includes(s as BookingStatus));
+  const from = p.get('from_date');
+  const to = p.get('to_date');
+  const q = p.get('q')?.trim().toLowerCase();
+  return db.bookings
+    .filter((b) => {
+      if (userId && b.user_id !== userId) return false;
+      if (sportId !== null && b.sport_id !== sportId) return false;
+      if (venueId !== null && b.venue_id !== venueId) return false;
+      if (statuses.length && !statuses.includes(b.status)) return false;
+      if (from && b.booking_date < from) return false;
+      if (to && b.booking_date > to) return false;
+      if (q) {
+        const user = findUser(b.user_id);
+        const haystack = `${user?.full_name ?? ''} ${user?.email ?? ''}`.toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    })
+    .sort(
+      (a, b) =>
+        ts(b.start_time) - ts(a.start_time) ||
+        (findUser(a.user_id)?.full_name ?? '').localeCompare(findUser(b.user_id)?.full_name ?? ''),
+    );
+}
+
+/** Plain words for the spreadsheet ("Played", "No-show", …). */
+function whatHappened(row: HistoryRow): string {
+  switch (row.status) {
+    case 'CONFIRMED':
+      return ts(row.end_time) <= mockNow().getTime() ? 'Played' : 'Booked';
+    case 'NO_SHOW':
+      return 'No-show';
+    case 'CANCELLED_BY_USER':
+      return 'Cancelled by student';
+    case 'CANCELLED_BY_ADMIN':
+      return 'Cancelled by office';
+  }
+}
+
+function csvCell(value: string | number | null | undefined): string {
+  const text = value === null || value === undefined ? '' : String(value);
+  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+function toCsv(rows: HistoryRow[]): string {
+  const header = [
+    'Date',
+    'Start',
+    'End',
+    'Sport',
+    'Court',
+    'Student',
+    'Email',
+    'Programme',
+    'Admission year',
+    'What happened',
+    'Status',
+    'Cancellation reason',
+    'No-show marked at',
+    'No-show marked by',
+    'Booked at',
+  ];
+  const lines = rows.map((r) =>
+    [
+      r.booking_date,
+      toIstTimeString(r.start_time),
+      toIstTimeString(r.end_time),
+      r.sport_name,
+      r.venue_name,
+      r.full_name,
+      r.email,
+      r.program?.name ?? '',
+      r.admission_year,
+      whatHappened(r),
+      r.status,
+      r.cancellation_reason,
+      r.no_show_at ? `${toIstDateString(r.no_show_at)} ${toIstTimeString(r.no_show_at)}` : '',
+      r.no_show_by_name,
+      `${toIstDateString(r.created_at)} ${toIstTimeString(r.created_at)}`,
+    ]
+      .map(csvCell)
+      .join(','),
+  );
+  // BOM so Excel opens UTF-8 names correctly.
+  return `${String.fromCharCode(0xfeff)}${[header.join(','), ...lines].join('\r\n')}\r\n`;
+}
+
+function userSummary(bookings: DbBooking[]): HistoryUserSummary {
+  return {
+    bookings: bookings.filter((b) => b.status === 'CONFIRMED' || b.status === 'NO_SHOW').length,
+    cancellations: bookings.filter(
+      (b) => b.status === 'CANCELLED_BY_USER' || b.status === 'CANCELLED_BY_ADMIN',
+    ).length,
+    no_shows: bookings.filter((b) => b.status === 'NO_SHOW').length,
+  };
+}
+
+function datesBetween(from: string, to: string): string[] {
+  const dates: string[] = [];
+  for (let d = from; d <= to && dates.length < 400; d = addDays(d, 1)) dates.push(d);
+  return dates;
+}
+
+function buildAnalytics(from: string, to: string): Analytics {
+  const now = mockNow().getTime();
+  const counted = db.bookings.filter(
+    (b) =>
+      b.booking_date >= from &&
+      b.booking_date <= to &&
+      (b.status === 'CONFIRMED' || b.status === 'NO_SHOW'),
+  );
+  const month = (date: string) => date.slice(0, 7);
+  const months = [...new Set(datesBetween(from, to).map(month))];
+
+  const monthly_totals = months.map((m) => {
+    const inMonth = counted.filter((b) => month(b.booking_date) === m);
+    return {
+      month: m,
+      bookings: inMonth.length,
+      no_shows: inMonth.filter((b) => b.status === 'NO_SHOW').length,
+    };
+  });
+
+  const { opening_time, closing_time } = db.settings;
+  const operatingMins = hhmmToMinutes(closing_time) - hhmmToMinutes(opening_time);
+  const pastDays = datesBetween(from, to < mockToday() ? to : mockToday());
+  const by_court = db.venues
+    .filter((v) => v.is_active)
+    .map((venue) => {
+      const mine = counted.filter((b) => b.venue_id === venue.id);
+      const bookedMins = mine
+        .filter((b) => b.status === 'CONFIRMED' && ts(b.start_time) < now)
+        .reduce((sum, b) => sum + (ts(b.end_time) - ts(b.start_time)) / 60_000, 0);
+      const blockedMins = db.blocks
+        .filter((bl) => bl.venue_id === venue.id && pastDays.includes(bl.block_date))
+        .reduce((sum, bl) => sum + (ts(bl.end_time) - ts(bl.start_time)) / 60_000, 0);
+      const available = venue.capacity * (operatingMins * pastDays.length - blockedMins);
+      const sport = findSport(venue.sport_id);
+      return {
+        venue_id: venue.id,
+        name: `${sport?.name ?? ''} · ${venue.name}`,
+        bookings: mine.length,
+        utilization_pct: available > 0 ? Math.round((bookedMins / available) * 1000) / 10 : 0,
+      };
+    });
+
+  const hours = new Map<number, number>();
+  const weekdays = new Map<Weekday, number>();
+  for (const b of counted) {
+    const hour = Number(toIstTimeString(b.start_time).slice(0, 2));
+    hours.set(hour, (hours.get(hour) ?? 0) + 1);
+    const wd = istWeekday(b.start_time) as Weekday;
+    weekdays.set(wd, (weekdays.get(wd) ?? 0) + 1);
+  }
+
+  return {
+    pending_approvals_count: db.users.filter(
+      (u) => u.role === 'student' && u.onboarding_complete && u.verification_status === 'PENDING',
+    ).length,
+    monthly_totals,
+    by_court,
+    by_hour: [...hours.entries()]
+      .sort(([a], [b]) => a - b)
+      .map(([hour, bookings]) => ({ hour, bookings })),
+    by_weekday: ([0, 1, 2, 3, 4, 5, 6] as Weekday[]).map((weekday) => ({
+      weekday,
+      bookings: weekdays.get(weekday) ?? 0,
+    })),
+    active_users_per_month: months.map((m) => ({
+      month: m,
+      users: new Set(counted.filter((b) => month(b.booking_date) === m).map((b) => b.user_id)).size,
+    })),
+    new_users_per_month: months.map((m) => ({
+      month: m,
+      users: db.users.filter(
+        (u) => u.role === 'student' && month(toIstDateString(u.created_at)) === m,
+      ).length,
+    })),
+  };
+}
+
+export const staffHistoryHandlers = [
+  /** [All staff] Paginated history (json) or a spreadsheet download (csv). */
+  http.get(api('/admin/bookings/history'), ({ request }) => {
+    const user = requireStaff('view_history');
+    if (user instanceof Response) return user;
+    const url = new URL(request.url);
+    const format = url.searchParams.get('format') ?? 'json';
+    const bookings = filteredBookings(url);
+
+    if (format === 'csv') {
+      const from = url.searchParams.get('from_date') ?? 'all';
+      const to = url.searchParams.get('to_date') ?? mockToday();
+      return new HttpResponse(toCsv(bookings.map(toHistoryRow)), {
+        headers: {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': `attachment; filename="au-sports-bookings-${from}-to-${to}.csv"`,
+        },
+      });
+    }
+    if (format === 'xlsx') {
+      return apiError(501, 'NOT_IMPLEMENTED', 'The mock backend only makes CSV spreadsheets.');
+    }
+
+    const page = Math.max(1, Number(url.searchParams.get('page') ?? 1) || 1);
+    const pageSize = Math.min(100, Math.max(1, Number(url.searchParams.get('page_size') ?? 25)));
+    const result: HistoryPage = paginate(bookings.map(toHistoryRow), page, pageSize);
+    if (url.searchParams.get('user_id')) result.user_summary = userSummary(bookings);
+    return HttpResponse.json(result);
+  }),
+
+  /** [All staff] Monthly numbers for History & export. */
+  http.get(api('/admin/analytics'), ({ request }) => {
+    const user = requireStaff('view_dashboard');
+    if (user instanceof Response) return user;
+    const url = new URL(request.url);
+    const today = mockToday();
+    const from = url.searchParams.get('from_date') ?? `${today.slice(0, 7)}-01`;
+    const to = url.searchParams.get('to_date') ?? today;
+    if (from > to)
+      return apiError(422, 'VALIDATION_ERROR', 'The start date is after the end date.');
+    return HttpResponse.json(buildAnalytics(from, to));
+  }),
+];

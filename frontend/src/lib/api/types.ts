@@ -1,0 +1,724 @@
+/**
+ * API DTOs for the FastAPI backend (`/api/v1`).
+ *
+ * Contract: docs/03-architecture/api-design.md (+ database.md, error-handling.md, permissions.md).
+ * Field names match the docs exactly. Where the docs are silent the choice is marked
+ * `// TODO(contract): not in api-design.md` so the backend and frontend can settle it.
+ * Conventions: snake_case fields, ISO 8601 timestamps with offset, dates `YYYY-MM-DD`,
+ * wall-clock times `HH:MM` (IST).
+ */
+
+/* ───────────────────────────── Shared primitives ───────────────────────────── */
+
+/** ISO 8601 timestamp with offset, e.g. `2026-12-11T14:00:00+05:30`. */
+export type IsoDateTime = string;
+/** Calendar date `YYYY-MM-DD` (IST). */
+export type IsoDate = string;
+/** Wall-clock time `HH:MM` (IST). */
+export type HhMm = string;
+/** 0 = Monday … 6 = Sunday (`weekdays: [0-6]`, Python `date.weekday()` convention). */
+export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+
+/** Paginated list: `items`, `total`, `page`, `page_size` (history, audit logs). */
+export interface Page<T> {
+  items: T[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+/* ───────────────────────────── Users, roles & auth ───────────────────────────── */
+
+export type StaffRole = 'super_admin' | 'reception_admin' | 'view_only';
+export type Role = 'student' | StaffRole;
+
+export const STAFF_ROLES: readonly StaffRole[] = ['super_admin', 'reception_admin', 'view_only'];
+
+export function isStaffRole(role: Role | null | undefined): role is StaffRole {
+  return role === 'super_admin' || role === 'reception_admin' || role === 'view_only';
+}
+
+/** Staff rows are always `APPROVED` with `verified_until = null` (staff never expire). */
+export type VerificationStatus = 'PENDING' | 'APPROVED' | 'REVOKED' | 'EXPIRED';
+
+/** `GET /programs` returns `id`, `name`, `duration_years`; `/admin/programs` adds `is_active`. */
+export interface Program {
+  id: number;
+  name: string;
+  duration_years: number;
+  is_active?: boolean;
+}
+
+/** `settings` embedded in `GET /me` — exactly the api-design.md list. */
+export type PublicSettings = Pick<
+  Settings,
+  | 'opening_time'
+  | 'closing_time'
+  | 'slot_duration_mins'
+  | 'block_granularity_mins'
+  | 'quota_scope'
+  | 'max_courts_per_day'
+  | 'enable_self_cancellation'
+  | 'self_cancel_cutoff_mins'
+  | 'advance_booking_days'
+  | 'no_show_after_mins'
+>;
+
+/** `GET /me` — the signed-in user. */
+export interface Me {
+  id: string;
+  email: string;
+  full_name: string;
+  role: Role;
+  verification_status: VerificationStatus;
+  verified_until: IsoDate | null;
+  program: Program | null;
+  admission_year: number | null;
+  onboarding_complete: boolean;
+  settings: PublicSettings;
+  /**
+   * Staff only: effective permissions computed by the server from the role matrix and
+   * `id_approver_roles`, as lowercase values ("view_dashboard", "block_courts", …) — see
+   * `Permission` in auth/permissions.ts. Read through `can()` / `useCan()`.
+   */
+  permissions?: string[];
+  /** The reason staff gave when rejecting the ID photos (status REVOKED); shown on S11. */
+  rejection_reason?: string | null; // TODO(contract): not in api-design.md
+  id_card_uploaded_at?: IsoDateTime | null; // TODO(contract): not in api-design.md
+}
+
+/** A student row as seen by ID approvers (`GET /admin/users`). */
+export interface AdminUser {
+  id: string;
+  email: string;
+  full_name: string;
+  verification_status: VerificationStatus;
+  program: Program | null;
+  admission_year: number | null;
+  verified_until: IsoDate | null;
+  created_at: IsoDateTime; // TODO(contract): not in api-design.md
+  rejection_reason?: string | null; // TODO(contract): not in api-design.md
+}
+
+/**
+ * One row of the ID checks queue (`GET /admin/users?status=PENDING`).
+ * TODO(contract): api-design.md only lists program, admission year and `verified_until`;
+ * everything below is what the ID checks screens (AD03, AM04–AM06) need.
+ */
+export interface VerificationQueueItem extends AdminUser {
+  id_card_uploaded_at: IsoDateTime | null;
+  /** Re-upload after a rejection or expiry. */
+  is_resubmission: boolean;
+  /** Expiry the server would set on approval; null = staff must enter one. */
+  suggested_verified_until: IsoDate | null;
+  /**
+   * Which booking rule produced `suggested_verified_until` ("from programme length" on AD03):
+   * `validity_months` = re-check period, `course_end` = admission year + programme length.
+   */
+  suggested_verified_until_source?: 'validity_months' | 'course_end' | null; // TODO(contract): not in api-design.md
+}
+
+export type IdCardSide = 'front' | 'back';
+
+/** `POST /me/onboarding` multipart fields. */
+export interface OnboardingInput {
+  program_id: number;
+  admission_year: number;
+  consent: true;
+  front_image: Blob;
+  back_image: Blob;
+}
+
+/** `PATCH /admin/users/{id}/status` — approve (optional `verified_until`) … */
+export interface ApproveUserInput {
+  status: 'APPROVED';
+  verified_until?: IsoDate | null;
+}
+
+/** … or reject/revoke with the `reason` the student will read. */
+export interface RejectUserInput {
+  status: 'REVOKED';
+  reason: string;
+}
+
+export type UpdateUserStatusInput = ApproveUserInput | RejectUserInput;
+
+/** `POST /admin/users/bulk-approve` */
+export interface BulkApproveInput {
+  user_ids: string[];
+  verified_until: IsoDate | null;
+}
+
+export interface BulkApproveResult {
+  approved: string[]; // TODO(contract): not in api-design.md (only needs_verified_until is named)
+  needs_verified_until: string[];
+}
+
+/** `PATCH /admin/users/{id}/verification` */
+export interface UpdateVerificationInput {
+  program_id?: number;
+  admission_year?: number;
+  verified_until?: IsoDate | null;
+}
+
+/** `GET /admin/users?status=&expiring_within_days=&q=` */
+export interface UserListParams {
+  status?: VerificationStatus;
+  expiring_within_days?: number;
+  q?: string;
+}
+
+/* ───────────────────────────── Settings ───────────────────────────── */
+
+export type QuotaScope = 'per_sport' | 'per_court';
+
+/** `system_settings` (database.md). `null` = "Not set yet" (shown in amber). */
+export interface Settings {
+  opening_time: HhMm;
+  closing_time: HhMm;
+  slot_duration_mins: number;
+  block_granularity_mins: number;
+  max_block_series_days: number;
+  quota_scope: QuotaScope;
+  default_daily_quota: number;
+  max_courts_per_day: number | null;
+  walk_in_cutoff_mins: number;
+  enable_self_cancellation: boolean;
+  self_cancel_cutoff_mins: number;
+  advance_booking_days: number;
+  /** Staff can mark a no-show only this many minutes after the slot starts (>= 0). */
+  no_show_after_mins: number;
+  /** Staff roles that may use ID checks. Must contain 'super_admin'; may add 'reception_admin'. */
+  id_approver_roles: Array<'super_admin' | 'reception_admin'>;
+  verification_validity_months: number | null;
+  academic_year_end_month: number | null;
+  academic_year_end_day: number | null;
+  expiry_reminder_days: number;
+  updated_at: IsoDateTime | null;
+  updated_by_name?: string | null; // TODO(contract): DB stores updated_by (UUID); name not in api-design.md
+}
+
+export type SettingsPatch = Partial<Omit<Settings, 'updated_at' | 'updated_by_name'>>;
+
+/**
+ * `PATCH /admin/settings` response.
+ * TODO(contract): api-design.md says the server "warns if active future bookings exist today";
+ * the response shape is not defined. Assumed: the updated settings plus optional `warnings`.
+ */
+export type SettingsPatchResult = Settings & { warnings?: string[] };
+
+/* ───────────────────────────── Sports, courts & slots ───────────────────────────── */
+
+/** A court or table ("court" in the UI; `venues` in the API). */
+export interface Venue {
+  id: number;
+  sport_id: number;
+  name: string;
+  /** Players per time slot. 1 = whole court, >1 = shared spots. */
+  capacity: number;
+  is_active: boolean;
+  /** Short staff note shown next to a closed court ("Net repair"). */
+  maintenance_note?: string | null; // TODO(contract): not in api-design.md / database.md
+}
+
+/**
+ * `PATCH /admin/venues/{id}?preview=true` (and `/admin/sports/{id}?preview=true`) with
+ * `{ "is_active": false }`: what closing it would auto-cancel, without saving.
+ */
+export interface DeactivationPreview {
+  affected_bookings_count: number;
+  affected_students_count: number;
+}
+
+export interface Sport {
+  id: number;
+  name: string;
+  is_active: boolean;
+  daily_quota_override: number | null;
+  slot_duration_override: number | null;
+  /** Active courts (`GET /sports`) or all courts (`GET /admin/sports`). */
+  venues: Venue[]; // TODO(contract): key name not in api-design.md ("their active courts")
+}
+
+export interface SportInput {
+  name: string;
+  daily_quota_override?: number | null;
+  slot_duration_override?: number | null;
+  is_active?: boolean;
+}
+
+export interface VenueInput {
+  sport_id: number;
+  name: string;
+  /** Integer >= 1; 1 = whole court. Applies to new bookings only. */
+  capacity: number;
+  is_active?: boolean;
+  maintenance_note?: string | null; // TODO(contract): not in api-design.md
+}
+
+/**
+ * Per-user slot state computed by the server (booking-engine.md §1):
+ * open · last (capacity > 1 and exactly 1 left) · full · mine · blocked · limit · past.
+ */
+export type SlotState = 'open' | 'last' | 'full' | 'mine' | 'blocked' | 'limit' | 'past';
+
+/** One slot in `GET /slots` (field-for-field from api-design.md). Counts only, never names. */
+export interface Slot {
+  start: IsoDateTime;
+  end: IsoDateTime;
+  capacity: number;
+  /** CONFIRMED bookings only. */
+  booked_count: number;
+  spots_left: number;
+  state: SlotState;
+  is_mine: boolean;
+  my_booking_id: string | null;
+  /** The block's reason when `state = blocked`, else null. */
+  block_reason: string | null;
+}
+
+/** Each active court with its slots: `venue_id`, `name`, `capacity`, `slots[]`. */
+export interface CourtSlots {
+  venue_id: number;
+  name: string;
+  capacity: number;
+  slots: Slot[];
+}
+
+/**
+ * `GET /slots?sport_id=&date=`
+ * TODO(contract): api-design.md defines the per-court and per-slot fields but not the wrapper.
+ * Assumed wrapper: `{ date, server_time, sport_id, venues: CourtSlots[] }` — `server_time` lets
+ * the UI use the server's clock (never the device clock).
+ */
+export interface SlotGrid {
+  date: IsoDate;
+  server_time: IsoDateTime;
+  sport_id: number;
+  venues: CourtSlots[];
+}
+
+/* ───────────────────────────── Bookings & quota ───────────────────────────── */
+
+export type BookingStatus = 'CONFIRMED' | 'CANCELLED_BY_USER' | 'CANCELLED_BY_ADMIN' | 'NO_SHOW';
+
+/**
+ * A booking (one player's spot) as returned by `POST /bookings` and `GET /me/bookings`
+ * ("the booking plus the slot's `booked_count` and `capacity`"). `spot_no` stays server-side.
+ */
+export interface Booking {
+  id: string;
+  user_id: string;
+  venue_id: number;
+  sport_id: number;
+  booking_date: IsoDate;
+  start_time: IsoDateTime;
+  end_time: IsoDateTime;
+  status: BookingStatus;
+  cancellation_reason: string | null;
+  no_show_at: IsoDateTime | null;
+  created_at: IsoDateTime;
+  booked_count: number;
+  capacity: number;
+  venue_name: string; // TODO(contract): not in api-design.md (UI needs the court name)
+  sport_name: string; // TODO(contract): not in api-design.md
+  /** Free self-cancel until start − self_cancel_cutoff_mins; null if self-cancel is off. */
+  cancel_until: IsoDateTime | null; // TODO(contract): not in api-design.md
+  /** End of the 3-minute "Undo" grace window (created_at + 3 min, capped at start). */
+  undo_until: IsoDateTime | null; // TODO(contract): not in api-design.md
+}
+
+/** `POST /bookings` body — the client never sends `spot_no`. */
+export interface CreateBookingInput {
+  venue_id: number;
+  start_time: IsoDateTime;
+  end_time: IsoDateTime;
+}
+
+/** `POST /bookings/{id}/cancel` body. */
+export interface CancelBookingInput {
+  reason?: string;
+}
+
+/**
+ * `GET /me/bookings` — active and historical bookings.
+ * TODO(contract): wrapper not in api-design.md; assumed `{ upcoming, past }`.
+ */
+export interface MyBookings {
+  upcoming: Booking[];
+  past: Booking[];
+  /** Server clock, so "Free cancellation until …" never trusts the device clock. */
+  server_time?: IsoDateTime; // TODO(contract): not in api-design.md
+}
+
+/**
+ * `GET /me/quota/today?date=` — "used vs. available quotas".
+ * TODO(contract): shape not in api-design.md; assumed below.
+ */
+export interface Quota {
+  date: IsoDate;
+  quota_scope: QuotaScope;
+  sports: Array<{
+    sport_id: number;
+    sport_name: string;
+    used: number;
+    limit: number;
+    remaining: number;
+  }>;
+  /** Filled when quota_scope is per_court. */
+  venues: Array<{ venue_id: number; name: string; used: number; limit: number; remaining: number }>;
+  max_courts_per_day: number | null;
+  courts_used: number;
+}
+
+/* ───────────────────────────── Staff: Today / roster ───────────────────────────── */
+
+/** A player in a slot (staff only). Cancelled bookings are not listed. */
+export interface RosterPlayer {
+  booking_id: string;
+  user_id: string;
+  full_name: string;
+  email: string;
+  program: Program | null;
+  admission_year: number | null;
+  status: 'CONFIRMED' | 'NO_SHOW';
+  no_show_at: IsoDateTime | null;
+  created_at: IsoDateTime;
+}
+
+/** Slot fields shared by the Today board and the roster (api-design.md). */
+export interface RosterSlot {
+  start: IsoDateTime;
+  end: IsoDateTime;
+  capacity: number;
+  booked_count: number;
+  spots_left: number;
+  block_reason: string | null;
+  /** start + no_show_after_mins — show the No-show button only from this time. */
+  no_show_allowed_from: IsoDateTime;
+  players: RosterPlayer[];
+}
+
+/** `GET /admin/bookings/roster?venue_id=&start=` — one court and slot. */
+export interface SlotRoster extends RosterSlot {
+  venue_id: number; // TODO(contract): court identification fields not in api-design.md
+  name: string; // TODO(contract)
+  sport_name: string; // TODO(contract)
+}
+
+export interface RosterCourt {
+  venue_id: number;
+  name: string;
+  sport_id: number; // TODO(contract): not in api-design.md
+  sport_name: string; // TODO(contract): not in api-design.md
+  capacity: number;
+  slots: RosterSlot[];
+}
+
+/**
+ * `GET /admin/bookings/today?date=&sport_id=` — Today board, polled every ~10 s.
+ * TODO(contract): wrapper not in api-design.md; assumed `{ date, server_time, venues }`.
+ */
+export interface TodayBoard {
+  date: IsoDate;
+  server_time: IsoDateTime;
+  venues: RosterCourt[];
+}
+
+export type BookingOverrideAction = 'CANCEL' | 'NO_SHOW' | 'UNDO_NO_SHOW';
+
+/** `POST /admin/bookings/{id}/override` body. `reason` is required for CANCEL. */
+export interface BookingOverrideInput {
+  action: BookingOverrideAction;
+  reason?: string;
+}
+
+/** `POST /admin/bookings/manual` body (optional endpoint). */
+export interface ManualBookingInput {
+  user_id: string;
+  venue_id: number;
+  start_time: IsoDateTime;
+  end_time: IsoDateTime;
+  bypass_quota?: boolean;
+}
+
+/* ───────────────────────────── Staff: Home ───────────────────────────── */
+
+/** A game in the next slot ("court, start, booked_count / capacity"). */
+export interface StartingSoonGame {
+  venue_id: number; // TODO(contract): court field names not in api-design.md
+  name: string; // TODO(contract)
+  sport_name: string; // TODO(contract)
+  start: IsoDateTime;
+  end: IsoDateTime; // TODO(contract)
+  booked_count: number;
+  capacity: number;
+}
+
+/** One of "the next few blocks" ("courts, time, reason"). */
+export interface UpcomingBlock {
+  id: string; // TODO(contract): field names not in api-design.md
+  venue_names: string[]; // TODO(contract)
+  start_time: IsoDateTime;
+  end_time: IsoDateTime;
+  reason: string;
+}
+
+/**
+ * `GET /admin/home` — "Needs you now" cards + `today` numbers. Cards the caller's role can't act
+ * on are left out: `ids_waiting` only for ID approvers, `upcoming_blocks` only for Super admins.
+ */
+export interface StaffHomeSummary {
+  ids_waiting?: number;
+  starting_soon: StartingSoonGame[];
+  upcoming_blocks?: UpcomingBlock[];
+  /** TODO(contract): api-design.md gives these as examples, not exact keys. */
+  today: {
+    bookings_today: number;
+    players_on_court_now: number;
+    no_shows_today: number;
+    spots_free_today: number;
+  };
+  server_time: IsoDateTime; // TODO(contract): not in api-design.md
+  /** When the longest-waiting student submitted ("Oldest has waited 5 hours"). ID approvers only. */
+  oldest_id_waiting_since?: IsoDateTime | null; // TODO(contract): not in api-design.md
+}
+
+/* ───────────────────────────── Staff: blocks ───────────────────────────── */
+
+export interface BlockRecurrence {
+  weekdays: Weekday[];
+  from_date: IsoDate;
+  /** Inclusive; span <= max_block_series_days (else 400 INVALID_BLOCK_RANGE). */
+  to_date: IsoDate;
+}
+
+/** An `admin_blocks` row (`GET /admin/blocks`). */
+export interface Block {
+  id: string;
+  venue_id: number;
+  recurrence_group_id: string | null;
+  block_date: IsoDate;
+  start_time: IsoDateTime;
+  end_time: IsoDateTime;
+  /** Shown to students on the slot and in the cancellation email. */
+  reason: string;
+  created_at: IsoDateTime;
+  venue_name: string; // TODO(contract): not in api-design.md (DB has venue_id only)
+  sport_name: string; // TODO(contract): not in api-design.md
+  created_by_name: string; // TODO(contract): DB stores created_by (UUID)
+  /** Students whose bookings this block cancelled (and who were emailed) — "3 students told by email". */
+  cancelled_students_count?: number; // TODO(contract): not in api-design.md
+}
+
+/** `POST /admin/blocks` and `/admin/blocks/preview` body: **either** `dates` **or** `recurrence`. */
+export type BlockInput = {
+  venue_ids: number[];
+  start_time: HhMm;
+  end_time: HhMm;
+  reason: string;
+} & ({ dates: IsoDate[]; recurrence?: never } | { recurrence: BlockRecurrence; dates?: never });
+
+/** `PATCH /admin/blocks/{id}?scope=single|series` — time/reason. */
+export interface BlockUpdateInput {
+  start_time?: HhMm;
+  end_time?: HhMm;
+  reason?: string;
+}
+
+export type BlockScope = 'single' | 'series';
+
+export interface BlockListParams {
+  venue_id?: number;
+  from_date?: IsoDate;
+  to_date?: IsoDate;
+}
+
+/** TODO(contract): the affected-booking item fields are not in api-design.md. */
+export interface AffectedBooking {
+  booking_id: string;
+  user_id: string;
+  full_name: string;
+  venue_id: number;
+  start_time: IsoDateTime;
+  end_time: IsoDateTime;
+}
+
+/** `POST /admin/blocks/preview` — the clash check ("Block & cancel 5 bookings"). */
+export interface BlockPreview {
+  affected_bookings_count: number;
+  affected_students_count: number;
+  bookings: AffectedBooking[]; // TODO(contract): key name not in api-design.md ("the affected bookings")
+}
+
+/* ───────────────────────────── Staff: staff & roles ───────────────────────────── */
+
+/** `GET /admin/staff` row. "Not signed in yet" = `last_sign_in_at === null`. */
+export interface StaffMember {
+  id: string;
+  email: string;
+  /** Null until their first Google sign-in. */
+  full_name: string | null;
+  role: StaffRole;
+  last_sign_in_at: IsoDateTime | null;
+  created_at: IsoDateTime;
+}
+
+/** `POST /admin/staff` — role defaults to view_only (least privilege). */
+export interface AddStaffInput {
+  email: string;
+  role?: StaffRole;
+}
+
+/** `PATCH /admin/staff/{id}` */
+export interface UpdateStaffInput {
+  role: StaffRole;
+}
+
+/* ───────────────────────────── Staff: history & audit ───────────────────────────── */
+
+/**
+ * A row of `GET /admin/bookings/history`. api-design.md names `status`, `cancellation_reason`
+ * and "when and by whom a no-show was marked"; the other column names are
+ * TODO(contract): not in api-design.md.
+ */
+export interface HistoryRow {
+  booking_id: string;
+  booking_date: IsoDate;
+  start_time: IsoDateTime;
+  end_time: IsoDateTime;
+  sport_id: number;
+  sport_name: string;
+  venue_id: number;
+  venue_name: string;
+  user_id: string;
+  full_name: string;
+  email: string;
+  program: Program | null;
+  admission_year: number | null;
+  status: BookingStatus;
+  cancellation_reason: string | null;
+  no_show_at: IsoDateTime | null;
+  no_show_by_name: string | null;
+  created_at: IsoDateTime;
+}
+
+/** `GET /admin/bookings/history` query (format is added by the endpoint helpers). */
+export interface HistoryParams {
+  user_id?: string;
+  sport_id?: number;
+  venue_id?: number;
+  /** A list is sent as repeated `status=` params ("Cancelled" = both cancelled statuses). */
+  status?: BookingStatus | BookingStatus[]; // TODO(contract): api-design.md shows a single status
+  from_date?: IsoDate;
+  to_date?: IsoDate;
+  q?: string;
+  page?: number;
+  page_size?: number;
+}
+
+/** TODO(contract): `user_summary` fields not in api-design.md. */
+export interface HistoryUserSummary {
+  bookings: number;
+  cancellations: number;
+  no_shows: number;
+}
+
+export interface HistoryPage extends Page<HistoryRow> {
+  /** Present when filtered by `user_id`. */
+  user_summary?: HistoryUserSummary;
+}
+
+export type ExportFormat = 'csv' | 'xlsx';
+
+/** An `audit_logs` row (`GET /admin/audit-logs`). */
+export interface AuditEntry {
+  id: string;
+  actor_id: string;
+  /** TODO(contract): action_type values are not enumerated in the docs. */
+  action_type: string;
+  target_type: string;
+  target_id: string;
+  /** Before/after values and extra context. */
+  details: {
+    before?: Record<string, unknown>;
+    after?: Record<string, unknown>;
+    reason?: string;
+    [key: string]: unknown;
+  };
+  created_at: IsoDateTime;
+  actor_name: string; // TODO(contract): not in api-design.md (DB has actor_id)
+  /** One plain-English line ("Ravi Kumar approved Aarav Patel's ID"). */
+  summary: string; // TODO(contract): not in api-design.md
+}
+
+/** `GET /admin/audit-logs` query. */
+export interface AuditParams {
+  actor_id?: string;
+  action_type?: string;
+  from_date?: IsoDate;
+  to_date?: IsoDate;
+  page?: number;
+  page_size?: number;
+}
+
+/**
+ * `GET /admin/analytics?from_date=&to_date=` (charts on History & export).
+ * TODO(contract): api-design.md lists the contents in prose; exact keys assumed.
+ */
+export interface Analytics {
+  pending_approvals_count: number;
+  monthly_totals: Array<{ month: string; bookings: number; no_shows: number }>;
+  by_court: Array<{ venue_id: number; name: string; bookings: number; utilization_pct: number }>;
+  by_hour: Array<{ hour: number; bookings: number }>;
+  by_weekday: Array<{ weekday: Weekday; bookings: number }>;
+  active_users_per_month: Array<{ month: string; users: number }>;
+  new_users_per_month: Array<{ month: string; users: number }>;
+}
+
+/* ───────────────────────────── Errors ───────────────────────────── */
+
+/**
+ * Error codes from docs/04-engineering/error-handling.md. The client also produces
+ * NETWORK_ERROR / UNKNOWN_ERROR / VALIDATION_ERROR / SERVER_ERROR itself.
+ */
+export type KnownApiErrorCode =
+  | 'UNAUTHENTICATED'
+  | 'DOMAIN_RESTRICTED'
+  | 'ACCOUNT_UNVERIFIED'
+  | 'CSRF_FAILED'
+  | 'FEATURE_DISABLED'
+  | 'FORBIDDEN'
+  | 'FORBIDDEN_ROLE'
+  | 'NOT_FOUND'
+  | 'INVALID_WINDOW'
+  | 'CANCELLATION_WINDOW_CLOSED'
+  | 'INVALID_OVERRIDE'
+  | 'NO_SHOW_TOO_EARLY'
+  | 'INVALID_SETTINGS'
+  | 'INVALID_ONBOARDING'
+  | 'VERIFICATION_EXPIRY_REQUIRED'
+  | 'INVALID_BLOCK_RANGE'
+  | 'INVALID_ID_CARD_FILE'
+  | 'QUOTA_EXCEEDED'
+  | 'ALREADY_BOOKED_THIS_SLOT'
+  | 'SLOT_FULL'
+  | 'SLOT_UNAVAILABLE'
+  | 'ALREADY_STAFF'
+  | 'LAST_SUPER_ADMIN'
+  | 'DUPLICATE_RESOURCE'
+  | 'RATE_LIMITED'
+  /* produced by the client (not sent by the API) */
+  | 'VALIDATION_ERROR'
+  | 'SERVER_ERROR'
+  | 'NETWORK_ERROR'
+  | 'UNKNOWN_ERROR';
+
+/** Unknown server codes still type-check (forward compatible). */
+export type ApiErrorCode = KnownApiErrorCode | (string & {});
+
+/** Error envelope sent by the API: `{ "error_code": "...", "message": "..." }`. */
+export interface ApiErrorBody {
+  error_code: ApiErrorCode;
+  message: string;
+}

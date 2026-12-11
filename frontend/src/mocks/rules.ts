@@ -1,0 +1,461 @@
+/**
+ * Mock versions of the server's business rules (docs/03-architecture/booking-engine.md + v2
+ * brief) and DB-row → DTO mappers. Shared by all handler files.
+ */
+import { SELF_CANCEL_GRACE_MINS } from '@/lib/constants';
+import type {
+  AdminUser,
+  Booking,
+  Me,
+  Quota,
+  Slot,
+  SlotGrid,
+  SlotState,
+  Sport,
+  StaffHomeSummary,
+  VerificationQueueItem,
+} from '@/lib/api/types';
+import { isStaffRole } from '@/lib/api/types';
+import { rolePermissions } from '@/auth/permissions';
+import { initialsOf } from '@/lib/initials';
+import {
+  addDays,
+  addMinutes,
+  hhmmToMinutes,
+  istDateTime,
+  minutesBetween,
+  minutesToHhmm,
+} from '@/lib/time';
+import { mockNow, mockToday } from './clock';
+import { db, type DbBlock, type DbBooking, type DbSport, type DbUser } from './db';
+
+const ts = (iso: string) => Date.parse(iso);
+
+/* ───────────────────────────── Lookups ───────────────────────────── */
+
+export const findUser = (id: string) => db.users.find((u) => u.id === id);
+export const findVenue = (id: number) => db.venues.find((v) => v.id === id);
+export const findSport = (id: number) => db.sports.find((s) => s.id === id);
+export const findProgram = (id: number | null) =>
+  id === null ? null : (db.programs.find((p) => p.id === id) ?? null);
+
+export function sportWithVenues(sport: DbSport, includeInactive = false): Sport {
+  return {
+    ...sport,
+    venues: db.venues.filter((v) => v.sport_id === sport.id && (includeInactive || v.is_active)),
+  };
+}
+
+/* ───────────────────────────── Slot generation ───────────────────────────── */
+
+export function effectiveSlotMins(sport: DbSport): number {
+  return sport.slot_duration_override ?? db.settings.slot_duration_mins;
+}
+
+export function effectiveQuota(sport: DbSport): number {
+  return sport.daily_quota_override ?? db.settings.default_daily_quota;
+}
+
+/** Deterministic windows [start, end) for a date, incl. a shorter final slot if long enough. */
+export function slotWindows(date: string, sport: DbSport): Array<{ start: string; end: string }> {
+  const { opening_time, closing_time, walk_in_cutoff_mins } = db.settings;
+  const duration = effectiveSlotMins(sport);
+  const open = hhmmToMinutes(opening_time);
+  const close = hhmmToMinutes(closing_time);
+  const windows: Array<{ start: string; end: string }> = [];
+  let cursor = open;
+  while (cursor + duration <= close) {
+    windows.push({
+      start: istDateTime(date, minutesToHhmm(cursor)),
+      end: istDateTime(date, minutesToHhmm(cursor + duration)),
+    });
+    cursor += duration;
+  }
+  if (close - cursor >= walk_in_cutoff_mins && close > cursor) {
+    windows.push({
+      start: istDateTime(date, minutesToHhmm(cursor)),
+      end: istDateTime(date, minutesToHhmm(close)),
+    });
+  }
+  return windows;
+}
+
+/** CONFIRMED bookings occupying a venue slot (no-shows and cancellations free the spot). */
+export function confirmedInSlot(venueId: number, start: string): DbBooking[] {
+  const t = ts(start);
+  return db.bookings.filter(
+    (b) => b.venue_id === venueId && b.status === 'CONFIRMED' && ts(b.start_time) === t,
+  );
+}
+
+/** First admin block overlapping [start, end) on the venue. (Mock: the whole slot is closed.) */
+export function blockFor(venueId: number, start: string, end: string): DbBlock | undefined {
+  const s = ts(start);
+  const e = ts(end);
+  return db.blocks.find(
+    (b) => b.venue_id === venueId && ts(b.start_time) < e && ts(b.end_time) > s,
+  );
+}
+
+/** Lowest free spot number 1..capacity, or null when full. */
+export function nextSpotNo(venueId: number, start: string, capacity: number): number | null {
+  const taken = new Set(confirmedInSlot(venueId, start).map((b) => b.spot_no));
+  for (let spot = 1; spot <= capacity; spot += 1) if (!taken.has(spot)) return spot;
+  return null;
+}
+
+/* ───────────────────────────── Quota ───────────────────────────── */
+
+/** Bookings that count toward quota: CONFIRMED and NO_SHOW (business rule 2). */
+function countingBookings(userId: string, date: string): DbBooking[] {
+  return db.bookings.filter(
+    (b) =>
+      b.user_id === userId &&
+      b.booking_date === date &&
+      (b.status === 'CONFIRMED' || b.status === 'NO_SHOW'),
+  );
+}
+
+export function buildQuota(user: DbUser, date: string): Quota {
+  const mine = countingBookings(user.id, date);
+  const sports = db.sports
+    .filter((s) => s.is_active)
+    .map((sport) => {
+      const limit = effectiveQuota(sport);
+      const used = mine.filter((b) => b.sport_id === sport.id).length;
+      return {
+        sport_id: sport.id,
+        sport_name: sport.name,
+        used,
+        limit,
+        remaining: Math.max(0, limit - used),
+      };
+    });
+  const venues =
+    db.settings.quota_scope === 'per_court'
+      ? db.venues
+          .filter((v) => v.is_active)
+          .map((venue) => {
+            const sport = findSport(venue.sport_id)!;
+            const limit = effectiveQuota(sport);
+            const used = mine.filter((b) => b.venue_id === venue.id).length;
+            return {
+              venue_id: venue.id,
+              name: venue.name,
+              used,
+              limit,
+              remaining: Math.max(0, limit - used),
+            };
+          })
+      : [];
+  return {
+    date,
+    quota_scope: db.settings.quota_scope,
+    sports,
+    venues,
+    max_courts_per_day: db.settings.max_courts_per_day,
+    courts_used: new Set(mine.map((b) => b.venue_id)).size,
+  };
+}
+
+/** Has the student used their limit for this venue/sport on this date? */
+export function isLimitReached(user: DbUser, venueId: number, date: string): boolean {
+  const venue = findVenue(venueId);
+  if (!venue) return true;
+  const sport = findSport(venue.sport_id)!;
+  const mine = countingBookings(user.id, date);
+  const limit = effectiveQuota(sport);
+  const used =
+    db.settings.quota_scope === 'per_court'
+      ? mine.filter((b) => b.venue_id === venueId).length
+      : mine.filter((b) => b.sport_id === sport.id).length;
+  if (used >= limit) return true;
+  const maxCourts = db.settings.max_courts_per_day;
+  if (maxCourts !== null) {
+    const courts = new Set(mine.map((b) => b.venue_id));
+    if (!courts.has(venueId) && courts.size >= maxCourts) return true;
+  }
+  return false;
+}
+
+/* ───────────────────────────── Slot grid (per-user state) ───────────────────────────── */
+
+/**
+ * Server-side state derivation (brief §1): mine → past → blocked → full → limit → last → open.
+ * A slot is "past" once fewer than walk_in_cutoff_mins remain (business rule 3).
+ */
+export function buildSlotGrid(user: DbUser | null, sportId: number, date: string): SlotGrid | null {
+  const sport = findSport(sportId);
+  if (!sport || !sport.is_active) return null;
+  const now = mockNow();
+  const isStudent = user?.role === 'student';
+  const venues = db.venues.filter((v) => v.sport_id === sportId && v.is_active);
+
+  return {
+    date,
+    server_time: now.toISOString(),
+    sport_id: sportId,
+    venues: venues.map((venue) => ({
+      venue_id: venue.id,
+      name: venue.name,
+      capacity: venue.capacity,
+      slots: slotWindows(date, sport).map(({ start, end }): Slot => {
+        const confirmed = confirmedInSlot(venue.id, start);
+        const myBooking = user ? confirmed.find((b) => b.user_id === user.id) : undefined;
+        const block = blockFor(venue.id, start, end);
+        const bookedCount = confirmed.length;
+        const spotsLeft = Math.max(0, venue.capacity - bookedCount);
+        const minutesLeft = minutesBetween(now, end);
+
+        let state: SlotState;
+        if (myBooking && minutesLeft > 0) state = 'mine';
+        else if (minutesLeft < db.settings.walk_in_cutoff_mins) state = 'past';
+        else if (block) state = 'blocked';
+        else if (spotsLeft === 0) state = 'full';
+        else if (isStudent && isLimitReached(user, venue.id, date)) state = 'limit';
+        else if (spotsLeft === 1 && venue.capacity > 1) state = 'last';
+        else state = 'open';
+
+        return {
+          start,
+          end,
+          capacity: venue.capacity,
+          booked_count: bookedCount,
+          spots_left: spotsLeft,
+          state,
+          is_mine: Boolean(myBooking),
+          my_booking_id: myBooking?.id ?? null,
+          block_reason: block?.reason ?? null,
+        };
+      }),
+    })),
+  };
+}
+
+/* ───────────────────────────── Self-cancel rules ───────────────────────────── */
+
+/**
+ * Rule 6 (team decision): cancel while `start − now >= cutoff` (before start), or within the
+ * 3-minute grace after `created_at` while `now < end_time` — so a walk-in booking made mid-slot
+ * can still be undone. `undoUntil` = created_at + 3 min, capped at end_time.
+ */
+export function cancelWindow(booking: DbBooking) {
+  const { enable_self_cancellation, self_cancel_cutoff_mins } = db.settings;
+  const start = new Date(booking.start_time);
+  const end = new Date(booking.end_time);
+  const undoEnd = addMinutes(booking.created_at, SELF_CANCEL_GRACE_MINS);
+  const undoUntil = undoEnd < end ? undoEnd : end;
+  const cancelUntil = enable_self_cancellation ? addMinutes(start, -self_cancel_cutoff_mins) : null;
+  const now = mockNow();
+  const byCutoff = cancelUntil !== null && now <= cancelUntil && now < start;
+  const byGrace = now <= undoUntil && now < end;
+  const canCancel =
+    enable_self_cancellation && booking.status === 'CONFIRMED' && (byCutoff || byGrace);
+  return { cancelUntil, undoUntil, canCancel };
+}
+
+/* ───────────────────────────── DTO mappers ───────────────────────────── */
+
+/** Effective permissions as the server computes them (`permissions_for`), lowercase wire values. */
+export function permissionsFor(user: DbUser): string[] {
+  if (!isStaffRole(user.role)) return [];
+  return [...rolePermissions(user.role, db.settings.id_approver_roles)];
+}
+
+export function toMe(user: DbUser): Me {
+  const s = db.settings;
+  const staff = isStaffRole(user.role);
+  return {
+    id: user.id,
+    email: user.email,
+    full_name: user.full_name ?? user.email,
+    role: user.role,
+    verification_status: user.verification_status,
+    verified_until: staff ? null : user.verified_until,
+    program: findProgram(user.program_id),
+    admission_year: user.admission_year,
+    onboarding_complete: staff ? true : user.onboarding_complete,
+    settings: {
+      opening_time: s.opening_time,
+      closing_time: s.closing_time,
+      slot_duration_mins: s.slot_duration_mins,
+      block_granularity_mins: s.block_granularity_mins,
+      quota_scope: s.quota_scope,
+      max_courts_per_day: s.max_courts_per_day,
+      enable_self_cancellation: s.enable_self_cancellation,
+      self_cancel_cutoff_mins: s.self_cancel_cutoff_mins,
+      advance_booking_days: s.advance_booking_days,
+      no_show_after_mins: s.no_show_after_mins,
+    },
+    ...(staff ? { permissions: permissionsFor(user) } : {}),
+    rejection_reason: user.rejection_reason,
+    id_card_uploaded_at: user.id_card_uploaded_at,
+  };
+}
+
+export function toBooking(booking: DbBooking): Booking {
+  const venue = findVenue(booking.venue_id)!;
+  const sport = findSport(booking.sport_id)!;
+  const { cancelUntil, undoUntil } = cancelWindow(booking);
+  return {
+    id: booking.id,
+    user_id: booking.user_id,
+    venue_id: venue.id,
+    sport_id: sport.id,
+    booking_date: booking.booking_date,
+    start_time: booking.start_time,
+    end_time: booking.end_time,
+    status: booking.status,
+    cancellation_reason: booking.cancellation_reason,
+    no_show_at: booking.no_show_at,
+    created_at: booking.created_at,
+    booked_count: confirmedInSlot(venue.id, booking.start_time).length,
+    capacity: venue.capacity,
+    venue_name: venue.name,
+    sport_name: sport.name,
+    cancel_until: cancelUntil?.toISOString() ?? null,
+    undo_until: undoUntil.toISOString(),
+  };
+}
+
+export function toAdminUser(user: DbUser): AdminUser {
+  return {
+    id: user.id,
+    email: user.email,
+    full_name: user.full_name ?? user.email,
+    verification_status: user.verification_status,
+    program: findProgram(user.program_id),
+    admission_year: user.admission_year,
+    verified_until: user.verified_until,
+    created_at: user.created_at,
+    rejection_reason: user.rejection_reason,
+  };
+}
+
+/** Expiry the server would set on approval: earliest configured limit, or null (staff must pick). */
+export function suggestedVerifiedUntil(user: DbUser): string | null {
+  const s = db.settings;
+  const candidates: string[] = [];
+  if (s.verification_validity_months !== null) {
+    const d = new Date(`${mockToday()}T00:00:00Z`);
+    d.setUTCMonth(d.getUTCMonth() + s.verification_validity_months);
+    candidates.push(d.toISOString().slice(0, 10));
+  }
+  const program = findProgram(user.program_id);
+  if (s.academic_year_end_month && s.academic_year_end_day && program && user.admission_year) {
+    const year = user.admission_year + program.duration_years;
+    candidates.push(
+      `${year}-${String(s.academic_year_end_month).padStart(2, '0')}-${String(s.academic_year_end_day).padStart(2, '0')}`,
+    );
+  }
+  return candidates.length ? candidates.sort()[0] : null;
+}
+
+export function toQueueItem(user: DbUser): VerificationQueueItem {
+  return {
+    ...toAdminUser(user),
+    id_card_uploaded_at: user.id_card_uploaded_at,
+    is_resubmission: user.is_resubmission,
+    suggested_verified_until: suggestedVerifiedUntil(user),
+  };
+}
+
+export { initialsOf };
+
+/* ───────────────────────────── Staff Home summary ───────────────────────────── */
+
+/** `GET /admin/home` for `user`: cards the role can't act on are left out (api-design.md). */
+export function buildStaffHomeSummary(user: DbUser): StaffHomeSummary {
+  const now = mockNow();
+  const today = mockToday();
+  const activeVenues = db.venues.filter((v) => v.is_active);
+  const perms = isStaffRole(user.role)
+    ? rolePermissions(user.role, db.settings.id_approver_roles)
+    : new Set();
+
+  let spotsTotal = 0;
+  let spotsBooked = 0;
+  let playingNow = 0;
+  for (const venue of activeVenues) {
+    const sport = findSport(venue.sport_id)!;
+    for (const { start, end } of slotWindows(today, sport)) {
+      if (blockFor(venue.id, start, end)) continue;
+      const booked = confirmedInSlot(venue.id, start).length;
+      if (ts(end) > now.getTime()) {
+        spotsTotal += venue.capacity;
+        spotsBooked += booked;
+      }
+      if (ts(start) <= now.getTime() && now.getTime() < ts(end)) playingNow += booked;
+    }
+  }
+
+  // "starting_soon" = games in the next slot (first slot start after now), across all courts.
+  const upcoming = activeVenues
+    .flatMap((venue) =>
+      slotWindows(today, findSport(venue.sport_id)!).map((w) => ({ venue, ...w })),
+    )
+    .filter((w) => ts(w.start) > now.getTime() && !blockFor(w.venue.id, w.start, w.end));
+  const nextStart = upcoming.map((w) => w.start).sort((a, b) => ts(a) - ts(b))[0];
+  const startingSoon = nextStart
+    ? upcoming
+        .filter((w) => ts(w.start) === ts(nextStart))
+        .map((w) => ({
+          venue_id: w.venue.id,
+          name: w.venue.name,
+          sport_name: findSport(w.venue.sport_id)!.name,
+          start: w.start,
+          end: w.end,
+          booked_count: confirmedInSlot(w.venue.id, w.start).length,
+          capacity: w.venue.capacity,
+        }))
+        .filter((g) => g.booked_count > 0)
+    : [];
+
+  const todays = db.bookings.filter((b) => b.booking_date === today);
+  const summary: StaffHomeSummary = {
+    starting_soon: startingSoon,
+    today: {
+      bookings_today: todays.filter((b) => b.status === 'CONFIRMED' || b.status === 'NO_SHOW')
+        .length,
+      players_on_court_now: playingNow,
+      no_shows_today: todays.filter((b) => b.status === 'NO_SHOW').length,
+      spots_free_today: Math.max(0, spotsTotal - spotsBooked),
+    },
+    server_time: now.toISOString(),
+  };
+
+  if (perms.has('review_ids')) {
+    const waiting = db.users.filter(
+      (u) => u.role === 'student' && u.onboarding_complete && u.verification_status === 'PENDING',
+    );
+    summary.ids_waiting = waiting.length;
+    summary.oldest_id_waiting_since =
+      waiting.map((u) => u.id_card_uploaded_at ?? u.created_at).sort()[0] ?? null;
+  }
+
+  if (perms.has('block_courts')) {
+    // Group block rows that share a series/date/time into one "block" for the card.
+    const groups = new Map<string, DbBlock[]>();
+    for (const b of db.blocks.filter(
+      (b) => ts(b.end_time) > now.getTime() && b.block_date <= addDays(today, 7),
+    )) {
+      const key = `${b.recurrence_group_id ?? b.id}|${b.start_time}`;
+      groups.set(key, [...(groups.get(key) ?? []), b]);
+    }
+    summary.upcoming_blocks = [...groups.values()]
+      .sort((a, b) => ts(a[0].start_time) - ts(b[0].start_time))
+      .slice(0, 3)
+      .map((rows) => ({
+        id: rows[0].id,
+        venue_names: rows.map((r) => {
+          const v = findVenue(r.venue_id)!;
+          return `${findSport(v.sport_id)!.name} ${v.name}`;
+        }),
+        start_time: rows[0].start_time,
+        end_time: rows[0].end_time,
+        reason: rows[0].reason,
+      }));
+  }
+
+  return summary;
+}

@@ -1,0 +1,132 @@
+import { UserPlus } from 'lucide-react';
+import { useState } from 'react';
+import { ROLE_META } from '@/auth/roles';
+import { Banner, Button, Input, Sheet, useToast } from '@/components/ui';
+import { isApiError } from '@/lib/api/client';
+import { getErrorMessage, messageForCode } from '@/lib/api/errors';
+import type { StaffRole } from '@/lib/api/types';
+import { AU_EMAIL_DOMAIN } from '@/lib/constants';
+import { useAddStaff } from './queries';
+import { RoleCards } from './RoleCards';
+import { SuperAdminConfirm } from './SuperAdminConfirm';
+
+/**
+ * AD06 — Add staff member: AU email + one of 3 role cards. View only is pre-selected (least
+ * privilege), the button repeats the choice, and Super admin asks once more.
+ */
+export function AddStaffSheet({
+  onClose,
+  receptionApprovesIds,
+}: {
+  onClose: () => void;
+  receptionApprovesIds: boolean;
+}) {
+  const toast = useToast();
+  const [email, setEmail] = useState('');
+  const [role, setRole] = useState<StaffRole>('view_only');
+  const [tried, setTried] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const add = useAddStaff();
+  const label = ROLE_META[role].label;
+  const clean = email.trim().toLowerCase();
+
+  let emailError: string | undefined;
+  if (tried && !clean) emailError = 'Enter their AU email.';
+  else if (tried && !clean.endsWith(`@${AU_EMAIL_DOMAIN}`)) {
+    emailError = `Use their @${AU_EMAIL_DOMAIN} email. Other Google accounts can't sign in.`;
+  } else if (isApiError(add.error, 'ALREADY_STAFF')) emailError = messageForCode('ALREADY_STAFF');
+  else if (isApiError(add.error, 'DOMAIN_RESTRICTED')) emailError = getErrorMessage(add.error);
+  const otherError =
+    add.error &&
+    !isApiError(add.error, 'ALREADY_STAFF') &&
+    !isApiError(add.error, 'DOMAIN_RESTRICTED')
+      ? add.error
+      : null;
+
+  function submit() {
+    setTried(true);
+    if (!clean || !clean.endsWith(`@${AU_EMAIL_DOMAIN}`)) return;
+    if (role === 'super_admin' && !confirming) {
+      setConfirming(true);
+      return;
+    }
+    add.mutate(
+      { email: clean, role },
+      {
+        onSuccess: () => {
+          toast.show({
+            tone: 'success',
+            icon: UserPlus,
+            message: `Added ${clean} as ${label}. They get access the first time they sign in with Google.`,
+          });
+          onClose();
+        },
+        onSettled: () => setConfirming(false),
+      },
+    );
+  }
+
+  return (
+    <>
+      <Sheet
+        open
+        onClose={onClose}
+        title="Add staff member"
+        size="lg"
+        footer={
+          <>
+            <Button leadingIcon={UserPlus} loading={add.isPending && !confirming} onClick={submit}>
+              Add as {label}
+            </Button>
+            <Button variant="secondary" onClick={onClose}>
+              Cancel
+            </Button>
+          </>
+        }
+      >
+        <form
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit();
+          }}
+          className="flex flex-col gap-6"
+        >
+          <Input
+            label="Their AU email"
+            type="email"
+            inputMode="email"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder={`name@${AU_EMAIL_DOMAIN}`}
+            hint="They sign in with this Google account. No password to share."
+            value={email}
+            onChange={(e) => {
+              add.reset();
+              setEmail(e.target.value);
+            }}
+            error={emailError}
+            required
+          />
+          <RoleCards
+            name="new-staff-role"
+            legend="What should they be able to do?"
+            value={role}
+            onChange={setRole}
+            receptionApprovesIds={receptionApprovesIds}
+          />
+          {otherError ? <Banner tone="danger" text={getErrorMessage(otherError)} /> : null}
+        </form>
+      </Sheet>
+      {confirming && (
+        <SuperAdminConfirm
+          who={clean}
+          confirmLabel="Yes, add as Super admin"
+          loading={add.isPending}
+          onConfirm={submit}
+          onCancel={() => setConfirming(false)}
+        />
+      )}
+    </>
+  );
+}

@@ -1,0 +1,280 @@
+import { ChevronLeft, ChevronRight, Radio, RotateCw } from 'lucide-react';
+import { useState } from 'react';
+import { Permission } from '@/auth/permissions';
+import { useCan } from '@/auth/useSession';
+import {
+  Banner,
+  Button,
+  Chip,
+  PageHeader,
+  Segmented,
+  Sheet,
+  Skeleton,
+  type SegmentedOption,
+} from '@/components/ui';
+import { POLL_STAFF_LIVE_MS } from '@/lib/constants';
+import { formatDayHeading, formatTimeShort } from '@/lib/time';
+import { DESKTOP_QUERY, useMediaQuery, WIDE_QUERY } from '@/lib/useMediaQuery';
+import {
+  boardColumns,
+  courtLabel,
+  currentColumnIndex,
+  firstOpenColumnIndex,
+  sameSlot,
+  type SelectedSlot,
+} from './boardModel';
+import { BoardKey, CourtsHoursBoard } from './CourtsHoursBoard';
+import { GameList } from './GameList';
+import { PlayerSearch } from './PlayerSearch';
+import { useTodayBoard } from './queries';
+import { RosterPanel, RosterTimeLine, RosterView } from './RosterView';
+import { useRosterActions } from './useRosterActions';
+
+type HourTab = 'now' | 'next' | 'later';
+type SportFilter = number | 'all';
+
+/** Hours before "Now" shown on the desktop board until "Show earlier times" is pressed. */
+const EARLIER_HOURS_SHOWN = 2;
+
+/**
+ * AD02 / AD11 (desktop) and AM02 / AM03 / AM12 (mobile) — Today, the live view of today's games.
+ * Desktop: courts × hours board with a roster panel. Mobile: Now / Next / Later game cards with a
+ * bottom-sheet roster. View only sees the same data with no buttons. Polls every 10 s.
+ */
+export default function TodayPage() {
+  const canManage = useCan(Permission.MANAGE_BOOKINGS);
+  const isDesktop = useMediaQuery(DESKTOP_QUERY);
+  const isWide = useMediaQuery(WIDE_QUERY);
+  const { data: board, isPending, isError, refetch, isRefetching } = useTodayBoard();
+  const actions = useRosterActions();
+  const [sport, setSport] = useState<SportFilter>('all');
+  const [selected, setSelected] = useState<SelectedSlot | null>(null);
+  const [hourTab, setHourTab] = useState<HourTab>('now');
+  const [showEarlier, setShowEarlier] = useState(false);
+
+  if (isPending) return <TodaySkeleton />;
+  if (isError) {
+    return (
+      <>
+        <PageHeader title="Today" />
+        <Banner
+          tone="danger"
+          title="We couldn't load today's games."
+          text="Check your connection and try again."
+          action={
+            <Button
+              variant="secondary"
+              size="sm"
+              leadingIcon={RotateCw}
+              loading={isRefetching}
+              onClick={() => void refetch()}
+            >
+              Try again
+            </Button>
+          }
+        />
+      </>
+    );
+  }
+
+  const nowMs = Date.parse(board.server_time);
+  const sports = [...new Map(board.venues.map((v) => [v.sport_id, v.sport_name])).entries()];
+  const courts = sport === 'all' ? board.venues : board.venues.filter((v) => v.sport_id === sport);
+  const columns = boardColumns(courts);
+  const currentIdx = currentColumnIndex(columns, nowMs);
+
+  const selectedCourt = selected
+    ? board.venues.find((v) => v.venue_id === selected.venueId)
+    : undefined;
+  const selectedSlot = selectedCourt?.slots.find((s) =>
+    sameSlot(selected, selectedCourt.venue_id, s.start),
+  );
+  const roster =
+    selectedCourt && selectedSlot
+      ? { court: selectedCourt, slot: selectedSlot, nowMs, canManage, actions }
+      : null;
+  const closeRoster = () => setSelected(null);
+
+  function pickFromSearch(slot: SelectedSlot) {
+    const court = board!.venues.find((v) => v.venue_id === slot.venueId);
+    if (court && sport !== 'all' && court.sport_id !== sport) setSport('all');
+    setShowEarlier(true);
+    setSelected(slot);
+  }
+
+  const sportChips = (
+    <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] lg:mx-0 lg:flex-wrap lg:px-0">
+      <Chip selected={sport === 'all'} onClick={() => setSport('all')}>
+        {isDesktop ? 'All courts' : 'All'}
+      </Chip>
+      {sports.map(([id, name]) => (
+        <Chip key={id} selected={sport === id} onClick={() => setSport(id)}>
+          {name}
+        </Chip>
+      ))}
+    </div>
+  );
+
+  const header = (
+    <PageHeader
+      title="Today"
+      subtitle={`${formatDayHeading(board.date)} · updates every ${POLL_STAFF_LIVE_MS / 1000} seconds`}
+      actions={
+        isDesktop ? <PlayerSearch courts={board.venues} onPick={pickFromSearch} /> : undefined
+      }
+      className={isDesktop ? undefined : 'sr-only'}
+    />
+  );
+
+  /* ── Desktop: courts × hours board + roster panel (or dialog when narrow) ── */
+  if (isDesktop) {
+    const firstOpen = firstOpenColumnIndex(columns, nowMs);
+    const from = showEarlier
+      ? 0
+      : Math.max(0, Math.min(firstOpen, columns.length - 1) - EARLIER_HOURS_SHOWN);
+    const visible = columns.slice(from);
+    const canFold = showEarlier || from > 0;
+
+    return (
+      <>
+        {header}
+        <div
+          className={
+            roster && isWide ? 'grid grid-cols-[minmax(0,1fr)_21rem] items-start gap-5' : undefined
+          }
+        >
+          <div className="min-w-0">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              {sportChips}
+              {canFold && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  leadingIcon={showEarlier ? ChevronRight : ChevronLeft}
+                  onClick={() => setShowEarlier((v) => !v)}
+                >
+                  {showEarlier ? 'Hide earlier times' : 'Show earlier times'}
+                </Button>
+              )}
+            </div>
+            {courts.length === 0 ? (
+              <Banner tone="info" text="No courts are open for this sport today." />
+            ) : (
+              <CourtsHoursBoard
+                courts={courts}
+                columns={visible}
+                nowStart={currentIdx >= 0 ? columns[currentIdx].start : null}
+                nowMs={nowMs}
+                selected={selected}
+                onSelect={setSelected}
+              />
+            )}
+            <BoardKey />
+          </div>
+          {roster && isWide && (
+            <aside className="sticky top-24">
+              <RosterPanel {...roster} onClose={closeRoster} />
+            </aside>
+          )}
+        </div>
+        {roster && !isWide && (
+          <Sheet
+            open
+            onClose={closeRoster}
+            title={courtLabel(roster.court)}
+            description={<RosterTimeLine slot={roster.slot} nowMs={nowMs} />}
+            closeLabel="Close roster"
+          >
+            <RosterView {...roster} />
+          </Sheet>
+        )}
+      </>
+    );
+  }
+
+  /* ── Mobile: Now / Next / Later game cards + bottom-sheet roster ── */
+  const nextIdx = currentIdx >= 0 ? currentIdx + 1 : firstOpenColumnIndex(columns, nowMs);
+  const hourOptions: SegmentedOption<HourTab>[] = [
+    {
+      value: 'now',
+      label: currentIdx >= 0 ? `Now · ${formatTimeShort(columns[currentIdx].start)}` : 'Now',
+      icon: Radio,
+    },
+    {
+      value: 'next',
+      label: columns[nextIdx] ? `Next · ${formatTimeShort(columns[nextIdx].start)}` : 'Next',
+    },
+    { value: 'later', label: 'Later' },
+  ];
+  const tabColumns =
+    hourTab === 'now'
+      ? currentIdx >= 0
+        ? [columns[currentIdx]]
+        : []
+      : hourTab === 'next'
+        ? columns.slice(nextIdx, nextIdx + 1)
+        : columns.slice(nextIdx + 1);
+  const emptyText = emptyHourText(
+    hourTab,
+    columns.length > 0 && nowMs < Date.parse(columns[0].start),
+  );
+
+  return (
+    <>
+      {header}
+      <div className="flex flex-col gap-4">
+        <Segmented
+          options={hourOptions}
+          value={hourTab}
+          onChange={setHourTab}
+          label="Show games for"
+          fullWidth
+        />
+        {sportChips}
+        <GameList
+          courts={courts}
+          columns={tabColumns}
+          showHourHeadings={hourTab === 'later'}
+          emptyText={emptyText}
+          onSelect={setSelected}
+        />
+      </div>
+      {roster && (
+        <Sheet
+          open
+          onClose={closeRoster}
+          title={courtLabel(roster.court)}
+          description={<RosterTimeLine slot={roster.slot} nowMs={nowMs} />}
+          closeLabel="Close roster"
+        >
+          <RosterView {...roster} />
+        </Sheet>
+      )}
+    </>
+  );
+}
+
+function emptyHourText(tab: HourTab, beforeOpening: boolean): string {
+  if (tab === 'now')
+    return beforeOpening ? 'No games yet — the courts open soon' : 'No games right now';
+  if (tab === 'next') return 'No more games today';
+  return 'Nothing later today';
+}
+
+function TodaySkeleton() {
+  return (
+    <div aria-busy="true">
+      <span className="sr-only" role="status">
+        Loading today&apos;s games
+      </span>
+      <Skeleton className="h-9 w-40" />
+      <Skeleton className="mt-3 w-72 max-w-full" />
+      <div className="mt-6 flex gap-2">
+        {[0, 1, 2, 3].map((i) => (
+          <Skeleton key={i} className="h-11 w-28 rounded-full" />
+        ))}
+      </div>
+      <Skeleton className="mt-4 h-80 rounded-xl" />
+    </div>
+  );
+}
