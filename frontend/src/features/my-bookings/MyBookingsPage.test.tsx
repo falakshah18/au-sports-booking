@@ -1,0 +1,170 @@
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { Booking, Me, MyBookings } from '@/lib/api/types';
+import { addMinutes } from '@/lib/time';
+import { mockNow } from '@/mocks/clock';
+import { resetDb } from '@/mocks/db';
+import { server } from '@/mocks/node';
+import { api, ensureMockCsrfCookie } from '@/mocks/utils';
+import { createTestQueryClient, makeMe, makeSession, renderRoutes } from '@/test/utils';
+import MyBookingsPage from './MyBookingsPage';
+
+/* Real mock backend: Ananya has Table tennis · Table 1 at 5 PM today (clock 2:20 PM). */
+beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+afterEach(() => server.resetHandlers());
+afterAll(() => server.close());
+beforeEach(() => {
+  resetDb();
+  ensureMockCsrfCookie();
+});
+
+function renderPage(me: Me = makeMe()) {
+  const user = userEvent.setup();
+  renderRoutes(
+    [
+      { path: '/my-bookings', element: <MyBookingsPage /> },
+      { path: '/book', element: <p>Book page</p> },
+    ],
+    { initialPath: '/my-bookings', session: makeSession(me), queryClient: createTestQueryClient() },
+  );
+  return { user };
+}
+
+function fakeBooking(overrides: Partial<Booking>): Booking {
+  const start = addMinutes(mockNow(), 20).toISOString();
+  return {
+    id: 'b-x',
+    user_id: 'u-student-approved',
+    venue_id: 1,
+    sport_id: 1,
+    booking_date: '2026-12-11',
+    start_time: start,
+    end_time: addMinutes(start, 60).toISOString(),
+    status: 'CONFIRMED',
+    cancellation_reason: null,
+    no_show_at: null,
+    created_at: addMinutes(mockNow(), -120).toISOString(),
+    booked_count: 2,
+    capacity: 4,
+    venue_name: 'Court 1',
+    sport_name: 'Badminton',
+    cancel_until: null,
+    undo_until: null,
+    ...overrides,
+  };
+}
+
+describe('MyBookingsPage — Upcoming (S09)', () => {
+  it('lists the booking with counts only, the free-cancel time and the office cancellation', async () => {
+    renderPage();
+    const list = await screen.findByRole('list', { name: 'Upcoming bookings' });
+    expect(screen.getByText('Upcoming (1)')).toBeInTheDocument();
+    expect(within(list).getByText('Today, 5:00 – 6:00 PM')).toBeInTheDocument();
+    expect(within(list).getByText('Booked')).toBeInTheDocument();
+    expect(within(list).getByText('Table tennis · Table 1')).toBeInTheDocument();
+    expect(within(list).getByText('Just you so far')).toBeInTheDocument();
+    expect(within(list).getByText('Free cancellation until 4:30 PM')).toBeInTheDocument();
+    expect(within(list).getByRole('button', { name: 'Invite friends' })).toBeInTheDocument();
+    expect(within(list).getByRole('button', { name: 'Cancel spot' })).toBeInTheDocument();
+
+    // Yesterday's game cancelled by the office, with the reason quoted.
+    expect(within(list).getByText('Cancelled by office')).toBeInTheDocument();
+    expect(
+      within(list).getByText(/“Court closed for inter-college practice. Sorry!”/),
+    ).toBeInTheDocument();
+    expect(within(list).getByRole('link', { name: 'Book another time' })).toHaveAttribute(
+      'href',
+      '/book?sport=1',
+    );
+  });
+
+  it('hides Cancel and explains once the cancellation cutoff has passed', async () => {
+    server.use(
+      http.get(api('/me/bookings'), () =>
+        HttpResponse.json<MyBookings>({
+          upcoming: [fakeBooking({})],
+          past: [],
+          server_time: mockNow().toISOString(),
+        }),
+      ),
+    );
+    renderPage();
+    expect(await screen.findByText(/^Free cancellation ended at/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel spot' })).not.toBeInTheDocument();
+  });
+
+  it('hides Cancel when self-cancellation is turned off', async () => {
+    const me = makeMe();
+    renderPage({ ...me, settings: { ...me.settings, enable_self_cancellation: false } });
+    expect(await screen.findByText(/Cancelling yourself is turned off/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel spot' })).not.toBeInTheDocument();
+  });
+});
+
+describe('MyBookingsPage — cancel your spot (S10)', () => {
+  it('asks first, cancels, confirms with a toast and updates the list', async () => {
+    const { user } = renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Cancel spot' }));
+
+    const sheet = await screen.findByRole('alertdialog', { name: 'Cancel your 5:00 PM spot?' });
+    expect(within(sheet).getByText('Your spot goes back to other students.')).toBeInTheDocument();
+    expect(
+      await within(sheet).findByText('You get the booking back — 1 left today.'),
+    ).toBeInTheDocument();
+    // The safe choice has focus first.
+    expect(within(sheet).getByRole('button', { name: 'Keep my spot' })).toHaveFocus();
+
+    await user.click(within(sheet).getByRole('button', { name: 'Yes, cancel my spot' }));
+    expect(await screen.findByText('Your 5:00 PM spot is cancelled.')).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(await screen.findByText('Upcoming (0)')).toBeInTheDocument();
+  });
+
+  it('"Keep my spot" closes without cancelling', async () => {
+    const { user } = renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Cancel spot' }));
+    const sheet = await screen.findByRole('alertdialog');
+    await user.click(within(sheet).getByRole('button', { name: 'Keep my spot' }));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(screen.getByText('Upcoming (1)')).toBeInTheDocument();
+  });
+});
+
+describe('MyBookingsPage — Past', () => {
+  it('tags past bookings Played / No-show / Cancelled / Cancelled by office', async () => {
+    const past = (id: string, status: Booking['status'], reason: string | null = null) =>
+      fakeBooking({
+        id,
+        status,
+        cancellation_reason: reason,
+        start_time: '2026-12-08T18:00:00+05:30',
+        end_time: '2026-12-08T19:00:00+05:30',
+        booking_date: '2026-12-08',
+      });
+    server.use(
+      http.get(api('/me/bookings'), () =>
+        HttpResponse.json<MyBookings>({
+          upcoming: [],
+          past: [
+            past('p1', 'CONFIRMED'),
+            past('p2', 'NO_SHOW'),
+            past('p3', 'CANCELLED_BY_USER'),
+            past('p4', 'CANCELLED_BY_ADMIN', 'Court maintenance'),
+          ],
+          server_time: mockNow().toISOString(),
+        }),
+      ),
+    );
+    const { user } = renderPage();
+    expect(await screen.findByText('No upcoming bookings')).toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: 'Past' }));
+
+    const list = screen.getByRole('list', { name: 'Past bookings' });
+    for (const tag of ['Played', 'No-show', 'Cancelled', 'Cancelled by office']) {
+      expect(within(list).getByText(tag)).toBeInTheDocument();
+    }
+    expect(within(list).getByText(/“Court maintenance”/)).toBeInTheDocument();
+  });
+});

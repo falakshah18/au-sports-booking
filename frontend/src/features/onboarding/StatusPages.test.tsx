@@ -1,0 +1,113 @@
+import { screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { queryKeys } from '@/lib/api/queryKeys';
+import type { Me } from '@/lib/api/types';
+import { createTestQueryClient, makeMe, makeSession, renderRoutes } from '@/test/utils';
+import PendingPage from './PendingPage';
+import RejectedPage from './RejectedPage';
+import ReverifyPage from './ReverifyPage';
+import { formatSentAt } from './sentAt';
+
+function renderAt(path: string, element: React.ReactNode, me: Me) {
+  const queryClient = createTestQueryClient();
+  queryClient.setQueryData(queryKeys.me, me);
+  return renderRoutes([{ path, element }], {
+    initialPath: path,
+    session: makeSession(me),
+    queryClient,
+  });
+}
+
+describe('RejectedPage (S11)', () => {
+  it("quotes the sports office's reason and leads back to the photos step", () => {
+    renderAt(
+      '/rejected',
+      <RejectedPage />,
+      makeMe({
+        verification_status: 'REVOKED',
+        rejection_reason:
+          "The back photo is blurry — we can't read your batch year. Please retake it in good light.",
+      }),
+    );
+
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Please send your ID photos again' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'Message from the sports office' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "“The back photo is blurry — we can't read your batch year. Please retake it in good light.”",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Fit all 4 corners in the frame')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Send new photos' })).toHaveAttribute(
+      'href',
+      '/onboarding/photos',
+    );
+  });
+
+  it('still explains what to do when no reason was given', () => {
+    renderAt(
+      '/rejected',
+      <RejectedPage />,
+      makeMe({ verification_status: 'REVOKED', rejection_reason: null }),
+    );
+    expect(
+      screen.getByText("We couldn't accept your ID card photos. Please take them again."),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('ReverifyPage (S13)', () => {
+  it('shows when access ended and starts the pre-filled re-check', () => {
+    renderAt(
+      '/reverify',
+      <ReverifyPage />,
+      makeMe({ verification_status: 'EXPIRED', verified_until: '2027-06-30' }),
+    );
+    expect(screen.getByText('30 June 2027')).toBeInTheDocument();
+    expect(screen.getByText(/Any bookings after 30 June were cancelled\./)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Re-check my ID' })).toHaveAttribute(
+      'href',
+      '/onboarding/details',
+    );
+  });
+});
+
+describe('PendingPage (S04)', () => {
+  it('shows the timeline and who we will email', () => {
+    renderAt(
+      '/pending',
+      <PendingPage />,
+      makeMe({
+        email: 'aarav.patel@ahduni.edu.in',
+        verification_status: 'PENDING',
+        id_card_uploaded_at: '2026-12-11T10:42:00+05:30',
+      }),
+    );
+    expect(screen.getByRole('heading', { level: 1, name: "We're checking your ID" })).toBeVisible();
+    const steps = screen.getAllByRole('listitem');
+    expect(steps.map((step) => step.textContent)).toEqual([
+      expect.stringContaining('Sent (Done)'),
+      expect.stringContaining(
+        'Sports office checks your ID (In progress)Usually within 1 working day',
+      ),
+      expect.stringContaining("You can book courts (Not yet)We'll email you"),
+    ]);
+    expect(steps[1]).toHaveAttribute('aria-current', 'step');
+    expect(screen.getByText('aarav.patel@ahduni.edu.in')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Change my details or photos' })).toHaveAttribute(
+      'href',
+      '/onboarding/details',
+    );
+  });
+
+  it('formats when the photos were sent', () => {
+    const now = new Date('2026-12-11T15:00:00+05:30');
+    expect(formatSentAt('2026-12-11T10:42:00+05:30', now)).toBe('Today, 10:42 AM');
+    expect(formatSentAt('2026-12-10T16:10:00+05:30', now)).toBe('Yesterday, 4:10 PM');
+    expect(formatSentAt('2026-12-08T09:00:00+05:30', now)).toBe('Tue 8 Dec, 9:00 AM');
+  });
+});

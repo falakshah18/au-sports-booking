@@ -1,0 +1,139 @@
+@import 'tailwindcss';
+
+/*
+ * AU Sports Booking design tokens (source: docs v2 brief §5 "Brand").
+ * The default Tailwind palette is switched off on purpose: only brand tokens exist,
+ * so `bg-au-red`, `text-slate`, `border-line` etc. are the whole vocabulary.
+ * Status colours are always paired with an icon + word (colour is never the only cue).
+ */
+@theme {
+  --color-*: initial;
+
+  --color-white: #ffffff;
+  --color-black: #000000;
+
+  /* Brand */
+  --color-au-red: #801214;
+  --color-au-red-dark: #650e10; /* hover/pressed for AU red surfaces */
+  --color-au-red-tint: #f8ecec;
+  --color-charcoal: #434747;
+  --color-gold: #ae9562;
+  --color-gold-dark: #7d6a43;
+  --color-gold-tint: #f6f1e7;
+  --color-grey: #939598;
+  --color-offwhite: #f2efec;
+
+  /* Neutrals */
+  --color-ink: #1e2222;
+  --color-slate: #5f6566;
+  --color-canvas: #f7f5f2;
+  --color-line: #e4e0db;
+  --color-line-strong: #ccc6bf;
+
+  /* Status: green (success / approved / open) */
+  --color-green: #166534;
+  --color-green-tint: #eef9f1;
+  --color-green-line: #93d3a8;
+
+  /* Status: amber (warning / last spot / "Not set yet") */
+  --color-amber: #8a5300;
+  --color-amber-tint: #fff5dc;
+  --color-amber-line: #edc872;
+
+  /* Status: danger (errors, destructive) */
+  --color-danger: #b42318;
+  --color-danger-tint: #fef1f0;
+
+  /* Status: blue (info / "You're in") */
+  --color-blue: #1d4ed8;
+  --color-blue-tint: #eef3ff;
+
+  /* Slot fills */
+  --color-booked: #e9e6e2; /* booked / full */
+  --color-blocked: #eef0f2; /* admin block (pair with a dashed blocked-line border) */
+  --color-blocked-line: #9aa1a8;
+
+  /* Typography: Playfair Display stands in for Zarah (page titles & greetings only),
+     Source Sans 3 stands in for Bliss 2 (everything else). Self-hosted via @fontsource. */
+  --font-display: 'Playfair Display', Georgia, 'Times New Roman', serif;
+  --font-sans:
+    'Source Sans 3', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
+    sans-serif;
+
+  /* Layout */
+  --spacing-sidebar: 248px;
+  --spacing-appbar: 56px;
+  --spacing-tabbar: 64px;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  body {
+    min-height: 100dvh;
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 1rem; /* 16px base body text */
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  /* Visible focus ring everywhere (keyboard users). Blue reads on canvas, white and tints. */
+  :focus-visible {
+    outline: 3px solid var(--color-blue);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  /* On AU-red bars the ring turns white so it stays visible. */
+  .on-dark :focus-visible {
+    outline-color: var(--color-white);
+  }
+
+  /* Tabular figures for times and counts. */
+  time,
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@keyframes sheet-up {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@theme {
+  --animate-sheet-up: sheet-up 180ms ease-out;
+  --animate-fade-in: fade-in 150ms ease-out;
+}

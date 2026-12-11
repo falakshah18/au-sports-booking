@@ -1,0 +1,12 @@
+/// <reference types="vite/client" />
+
+interface ImportMetaEnv {
+  /** Base of the versioned API, e.g. `/api/v1` (default). The client calls `${VITE_API_BASE_URL}/me`. */
+  readonly VITE_API_BASE_URL?: string;
+  /** `'true'` starts the MSW mock backend in the browser. */
+  readonly VITE_USE_MOCKS?: string;
+}
+
+interface ImportMeta {
+  readonly env: ImportMetaEnv;
+}

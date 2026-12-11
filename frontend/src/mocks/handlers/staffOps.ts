@@ -1,0 +1,662 @@
+/**
+ * Staff day-to-day operations (api-design.md "Home & Numbers", "Today & Bookings", "ID Checks",
+ * "History"). Implemented here: GET /admin/home (it also feeds the ID checks badge), the Today
+ * board + rosters + booking overrides, and the ID checks endpoints (`/admin/users*`).
+ * History & analytics are left to the History page agent (see the TODO section at the end).
+ *
+ * Guards: requireStaff('<PERMISSION>') (src/auth/permissions.ts) → 403 FORBIDDEN_ROLE;
+ * checkCsrf(request) on mutations; logAudit({...}) after every staff mutation.
+ * Time: mockNow() / mockToday(). Error envelope: apiError(status, code, message).
+ */
+import { http, HttpResponse } from 'msw';
+import type {
+  BookingOverrideInput,
+  BulkApproveInput,
+  BulkApproveResult,
+  RosterCourt,
+  RosterPlayer,
+  RosterSlot,
+  SlotRoster,
+  TodayBoard,
+  UpdateVerificationInput,
+  Venue,
+  VerificationQueueItem,
+  VerificationStatus,
+} from '@/lib/api/types';
+import {
+  addDays,
+  addMinutes,
+  formatLongDate,
+  formatTime,
+  istDateTime,
+  toIstDateString,
+  toIstTimeString,
+} from '@/lib/time';
+import { mockNow, mockToday } from '../clock';
+import { db, idCardSvg, logAudit, type DbBooking, type DbUser } from '../db';
+import {
+  blockFor,
+  buildStaffHomeSummary,
+  confirmedInSlot,
+  findProgram,
+  findSport,
+  findUser,
+  findVenue,
+  nextSpotNo,
+  slotWindows,
+  toAdminUser,
+  toBooking,
+  toQueueItem,
+} from '../rules';
+import { api, apiError, checkCsrf, readJson, requireStaff } from '../utils';
+
+const ts = (iso: string) => Date.parse(iso);
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** ISO timestamp with the IST offset (same style as the seed: `2026-12-11T14:10:00+05:30`). */
+function toIstIso(value: Date | string): string {
+  return istDateTime(toIstDateString(value), toIstTimeString(value));
+}
+
+function actorName(user: DbUser): string {
+  return user.full_name ?? user.email;
+}
+
+/* ───────────────────────────── Today board helpers ───────────────────────────── */
+
+/** CONFIRMED + NO_SHOW bookings in a slot, in booking order (cancelled ones are not listed). */
+function playersInSlot(venueId: number, start: string): DbBooking[] {
+  const t = ts(start);
+  return db.bookings
+    .filter(
+      (b) =>
+        b.venue_id === venueId &&
+        ts(b.start_time) === t &&
+        (b.status === 'CONFIRMED' || b.status === 'NO_SHOW'),
+    )
+    .sort((a, b) => ts(a.created_at) - ts(b.created_at));
+}
+
+function toRosterPlayer(booking: DbBooking): RosterPlayer {
+  const student = findUser(booking.user_id);
+  return {
+    booking_id: booking.id,
+    user_id: booking.user_id,
+    full_name: student?.full_name ?? student?.email ?? 'Unknown student',
+    email: student?.email ?? '',
+    program: findProgram(student?.program_id ?? null),
+    admission_year: student?.admission_year ?? null,
+    status: booking.status === 'NO_SHOW' ? 'NO_SHOW' : 'CONFIRMED',
+    no_show_at: booking.no_show_at,
+    created_at: booking.created_at,
+  };
+}
+
+function rosterSlot(venue: Venue, start: string, end: string): RosterSlot {
+  const booked = confirmedInSlot(venue.id, start).length;
+  const block = blockFor(venue.id, start, end);
+  return {
+    start,
+    end,
+    capacity: venue.capacity,
+    booked_count: booked,
+    spots_left: Math.max(0, venue.capacity - booked),
+    block_reason: block?.reason ?? null,
+    no_show_allowed_from: toIstIso(addMinutes(start, db.settings.no_show_after_mins)),
+    players: playersInSlot(venue.id, start).map(toRosterPlayer),
+  };
+}
+
+/** Active courts, plus closed courts that still hold bookings on `date` (closing never cancels). */
+function boardVenues(date: string, sportId: number | null): Venue[] {
+  return db.venues
+    .filter((v) => sportId === null || v.sport_id === sportId)
+    .filter((v) => {
+      if (!findSport(v.sport_id)?.is_active) return false;
+      if (v.is_active) return true;
+      return db.bookings.some(
+        (b) =>
+          b.venue_id === v.id &&
+          b.booking_date === date &&
+          (b.status === 'CONFIRMED' || b.status === 'NO_SHOW'),
+      );
+    })
+    .sort((a, b) => a.sport_id - b.sport_id || a.name.localeCompare(b.name) || a.id - b.id);
+}
+
+function rosterCourt(venue: Venue, date: string): RosterCourt {
+  const sport = findSport(venue.sport_id)!;
+  return {
+    venue_id: venue.id,
+    name: venue.name,
+    sport_id: sport.id,
+    sport_name: sport.name,
+    capacity: venue.capacity,
+    slots: slotWindows(date, sport).map(({ start, end }) => rosterSlot(venue, start, end)),
+  };
+}
+
+/* ───────────────────────────── ID check helpers ───────────────────────────── */
+
+type ExpirySource = 'validity_months' | 'course_end';
+
+/**
+ * booking-engine.md §5: the earliest configured limit wins. Same rule as rules.ts
+ * `suggestedVerifiedUntil`, but it also says which setting produced the date.
+ */
+function suggestedExpiry(user: DbUser): { date: string | null; source: ExpirySource | null } {
+  const s = db.settings;
+  const candidates: Array<{ date: string; source: ExpirySource }> = [];
+  if (s.verification_validity_months !== null) {
+    const d = new Date(`${mockToday()}T00:00:00Z`);
+    d.setUTCMonth(d.getUTCMonth() + s.verification_validity_months);
+    candidates.push({ date: d.toISOString().slice(0, 10), source: 'validity_months' });
+  }
+  const program = findProgram(user.program_id);
+  if (s.academic_year_end_month && s.academic_year_end_day && program && user.admission_year) {
+    const year = user.admission_year + program.duration_years;
+    const mm = String(s.academic_year_end_month).padStart(2, '0');
+    const dd = String(s.academic_year_end_day).padStart(2, '0');
+    candidates.push({ date: `${year}-${mm}-${dd}`, source: 'course_end' });
+  }
+  candidates.sort((a, b) => a.date.localeCompare(b.date));
+  return candidates[0] ?? { date: null, source: null };
+}
+
+function toQueueRow(user: DbUser): VerificationQueueItem {
+  const { date, source } = suggestedExpiry(user);
+  return {
+    ...toQueueItem(user),
+    suggested_verified_until: date,
+    suggested_verified_until_source: source,
+  };
+}
+
+function findStudent(id: unknown): DbUser | undefined {
+  const user = findUser(String(id));
+  return user?.role === 'student' ? user : undefined;
+}
+
+/** Cancel a student's CONFIRMED bookings that match `when` (admin cancellation with a reason). */
+function cancelStudentBookings(
+  userId: string,
+  when: (b: DbBooking) => boolean,
+  reason: string,
+): number {
+  let count = 0;
+  for (const b of db.bookings) {
+    if (b.user_id === userId && b.status === 'CONFIRMED' && when(b)) {
+      b.status = 'CANCELLED_BY_ADMIN';
+      b.cancellation_reason = reason;
+      count += 1;
+    }
+  }
+  return count;
+}
+
+function approveStudent(student: DbUser, until: string, actor: DbUser): void {
+  const before = {
+    verification_status: student.verification_status,
+    verified_until: student.verified_until,
+  };
+  student.verification_status = 'APPROVED';
+  student.verified_until = until;
+  student.approved_by_name = actorName(actor);
+  student.approved_at = toIstIso(mockNow());
+  student.rejection_reason = null;
+  student.rejected_at = null;
+  student.rejected_by_name = null;
+  student.is_resubmission = false;
+  logAudit({
+    actor_id: actor.id,
+    actor_name: actorName(actor),
+    action_type: 'ID_APPROVED',
+    target_type: 'user',
+    target_id: student.id,
+    summary: `${actorName(actor)} approved ${student.full_name}'s ID (access until ${formatLongDate(until)}).`,
+    details: { before, after: { verification_status: 'APPROVED', verified_until: until } },
+  });
+  // The real API also queues the approval email here (business rule 7).
+}
+
+const notAStudent = () => apiError(404, 'NOT_FOUND', 'Student not found.');
+const invalid = (message: string) => apiError(422, 'VALIDATION_ERROR', message);
+
+/* ───────────────────────────── Handlers ───────────────────────────── */
+
+export const staffOpsHandlers = [
+  /* ── Home (owner: staff-home page · AD01, AD10, AM01) ─────────────────────────────────── */
+  /** [All staff] — ids_waiting only for ID approvers, upcoming_blocks only for Super admins. */
+  http.get(api('/admin/home'), () => {
+    const user = requireStaff('view_dashboard');
+    if (user instanceof Response) return user;
+    return HttpResponse.json(buildStaffHomeSummary(user));
+  }),
+
+  /* ── Today & bookings (owner: today page · AD02, AD11, AM02, AM03, AM12) ───────────────── */
+  /** [All staff] Today board: every court and slot with its players. */
+  http.get(api('/admin/bookings/today'), ({ request }) => {
+    const user = requireStaff('view_bookings');
+    if (user instanceof Response) return user;
+    const url = new URL(request.url);
+    const date = url.searchParams.get('date') || mockToday();
+    const sportParam = url.searchParams.get('sport_id');
+    const sportId = sportParam ? Number(sportParam) : null;
+    const board: TodayBoard = {
+      date,
+      server_time: mockNow().toISOString(),
+      venues: boardVenues(date, sportId).map((v) => rosterCourt(v, date)),
+    };
+    return HttpResponse.json(board);
+  }),
+
+  /** [All staff] Roster for one court and slot. */
+  http.get(api('/admin/bookings/roster'), ({ request }) => {
+    const user = requireStaff('view_bookings');
+    if (user instanceof Response) return user;
+    const url = new URL(request.url);
+    const venue = findVenue(Number(url.searchParams.get('venue_id')));
+    const start = url.searchParams.get('start') ?? '';
+    if (!venue) return apiError(404, 'NOT_FOUND', 'Court not found.');
+    const sport = findSport(venue.sport_id)!;
+    const window = Number.isNaN(ts(start))
+      ? undefined
+      : slotWindows(toIstDateString(start), sport).find((w) => ts(w.start) === ts(start));
+    if (!window) return apiError(404, 'NOT_FOUND', 'There is no slot at that time.');
+    const roster: SlotRoster = {
+      ...rosterSlot(venue, window.start, window.end),
+      venue_id: venue.id,
+      name: venue.name,
+      sport_name: sport.name,
+    };
+    return HttpResponse.json(roster);
+  }),
+
+  /** [SA, RA] NO_SHOW | UNDO_NO_SHOW | CANCEL (booking-engine.md §4). */
+  http.post(api('/admin/bookings/:id/override'), async ({ request, params }) => {
+    const csrf = checkCsrf(request);
+    if (csrf) return csrf;
+    const user = requireStaff('manage_bookings');
+    if (user instanceof Response) return user;
+    const body = await readJson<Partial<BookingOverrideInput>>(request);
+    const booking = db.bookings.find((b) => b.id === String(params.id));
+    if (!booking) return apiError(404, 'NOT_FOUND', 'Booking not found.');
+
+    const now = mockNow();
+    const venue = findVenue(booking.venue_id)!;
+    const sport = findSport(booking.sport_id)!;
+    const studentName = findUser(booking.user_id)?.full_name ?? 'a player';
+    const where = `${sport.name} ${venue.name} (${formatTime(booking.start_time)})`;
+    const actor = actorName(user);
+
+    switch (body.action) {
+      case 'NO_SHOW': {
+        if (booking.status !== 'CONFIRMED' || booking.booking_date !== mockToday()) {
+          return apiError(
+            400,
+            'INVALID_OVERRIDE',
+            "Only today's confirmed bookings can be marked as no-show.",
+          );
+        }
+        const allowedFrom = addMinutes(booking.start_time, db.settings.no_show_after_mins);
+        if (now < allowedFrom) {
+          return apiError(
+            400,
+            'NO_SHOW_TOO_EARLY',
+            `A no-show can be marked from ${formatTime(allowedFrom)}.`,
+            { no_show_allowed_from: toIstIso(allowedFrom) },
+          );
+        }
+        booking.status = 'NO_SHOW';
+        booking.no_show_at = toIstIso(now);
+        booking.no_show_by_name = actor;
+        logAudit({
+          actor_id: user.id,
+          actor_name: actor,
+          action_type: 'BOOKING_NO_SHOW',
+          target_type: 'booking',
+          target_id: booking.id,
+          summary: `${actor} marked ${studentName} as no-show on ${where}.`,
+          details: { before: { status: 'CONFIRMED' }, after: { status: 'NO_SHOW' } },
+        });
+        break;
+      }
+      case 'UNDO_NO_SHOW': {
+        if (booking.status !== 'NO_SHOW' || now >= new Date(booking.end_time)) {
+          return apiError(
+            400,
+            'INVALID_OVERRIDE',
+            'A no-show can only be undone while the game is still running.',
+          );
+        }
+        if (
+          confirmedInSlot(venue.id, booking.start_time).some((b) => b.user_id === booking.user_id)
+        ) {
+          return apiError(
+            409,
+            'ALREADY_BOOKED_THIS_SLOT',
+            'This player already has another spot at this time.',
+          );
+        }
+        const spot = nextSpotNo(venue.id, booking.start_time, venue.capacity);
+        if (spot === null) {
+          return apiError(
+            409,
+            'SLOT_FULL',
+            "That spot has been taken, so the no-show can't be undone.",
+          );
+        }
+        booking.status = 'CONFIRMED';
+        booking.spot_no = spot;
+        booking.no_show_at = null;
+        booking.no_show_by_name = null;
+        logAudit({
+          actor_id: user.id,
+          actor_name: actor,
+          action_type: 'BOOKING_NO_SHOW_UNDONE',
+          target_type: 'booking',
+          target_id: booking.id,
+          summary: `${actor} undid the no-show for ${studentName} on ${where}.`,
+          details: { before: { status: 'NO_SHOW' }, after: { status: 'CONFIRMED' } },
+        });
+        break;
+      }
+      case 'CANCEL': {
+        const reason = body.reason?.trim();
+        if (!reason) {
+          return apiError(400, 'INVALID_OVERRIDE', 'A reason is required to cancel a booking.');
+        }
+        if (booking.status !== 'CONFIRMED' || new Date(booking.end_time) <= now) {
+          return apiError(400, 'INVALID_OVERRIDE', 'This booking can no longer be cancelled.');
+        }
+        booking.status = 'CANCELLED_BY_ADMIN';
+        booking.cancellation_reason = reason;
+        logAudit({
+          actor_id: user.id,
+          actor_name: actor,
+          action_type: 'BOOKING_CANCELLED_BY_STAFF',
+          target_type: 'booking',
+          target_id: booking.id,
+          summary: `${actor} cancelled ${studentName}'s booking on ${where}: ${reason}`,
+          details: {
+            reason,
+            before: { status: 'CONFIRMED' },
+            after: { status: 'CANCELLED_BY_ADMIN' },
+          },
+        });
+        // The real API also restores the quota and queues the admin-cancellation email.
+        break;
+      }
+      default:
+        return apiError(400, 'INVALID_OVERRIDE', 'Unknown override action.');
+    }
+    return HttpResponse.json(toBooking(booking));
+  }),
+
+  /* ── ID checks (owner: verifications page · AD03, AM04, AM05, AM06) ───────────────────── */
+  /** [ID approvers] Students by status / search / expiring soon. PENDING = waiting queue, oldest first. */
+  http.get(api('/admin/users'), ({ request }) => {
+    const user = requireStaff('review_ids');
+    if (user instanceof Response) return user;
+    const url = new URL(request.url);
+    const status = url.searchParams.get('status') as VerificationStatus | null;
+    const q = url.searchParams.get('q')?.trim().toLowerCase();
+    const within = url.searchParams.get('expiring_within_days');
+    const today = mockToday();
+
+    let rows = db.users.filter((u) => u.role === 'student');
+    if (status) {
+      rows = rows.filter(
+        (u) => u.verification_status === status && (status !== 'PENDING' || u.onboarding_complete),
+      );
+    }
+    if (within) {
+      const limit = addDays(today, Number(within));
+      rows = rows.filter(
+        (u) => u.verified_until !== null && u.verified_until >= today && u.verified_until <= limit,
+      );
+    }
+    if (q) {
+      rows = rows.filter(
+        (u) => (u.full_name ?? '').toLowerCase().includes(q) || u.email.toLowerCase().includes(q),
+      );
+    }
+    const sentAt = (u: DbUser) => u.id_card_uploaded_at ?? u.created_at;
+    rows.sort((a, b) =>
+      status === 'PENDING'
+        ? ts(sentAt(a)) - ts(sentAt(b))
+        : within
+          ? (a.verified_until ?? '').localeCompare(b.verified_until ?? '')
+          : (a.full_name ?? a.email).localeCompare(b.full_name ?? b.email),
+    );
+    return HttpResponse.json(rows.map(toQueueRow));
+  }),
+
+  /** [ID approvers] Front/back ID card image (an SVG placeholder in the mock). */
+  http.get(api('/admin/users/:id/id-card/:side'), ({ params }) => {
+    const user = requireStaff('review_ids');
+    if (user instanceof Response) return user;
+    const student = findStudent(params.id);
+    const side = String(params.side);
+    if (!student?.id_card_uploaded_at || (side !== 'front' && side !== 'back')) {
+      return apiError(404, 'NOT_FOUND', 'No ID card photo for this student.');
+    }
+    return new HttpResponse(idCardSvg(student, side), {
+      headers: { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'no-store' },
+    });
+  }),
+
+  /** [ID approvers] Approve several students at once. */
+  http.post(api('/admin/users/bulk-approve'), async ({ request }) => {
+    const csrf = checkCsrf(request);
+    if (csrf) return csrf;
+    const user = requireStaff('review_ids');
+    if (user instanceof Response) return user;
+    const body = await readJson<Partial<BulkApproveInput>>(request);
+    if (!Array.isArray(body.user_ids)) return invalid('Pick at least one student.');
+    const override = body.verified_until ?? null;
+    if (override !== null && (!DATE_RE.test(override) || override < mockToday())) {
+      return invalid('The end date must be today or later.');
+    }
+    const result: BulkApproveResult = { approved: [], needs_verified_until: [] };
+    for (const id of body.user_ids) {
+      const student = findStudent(id);
+      if (!student?.onboarding_complete || student.verification_status === 'APPROVED') continue;
+      const until = override ?? suggestedExpiry(student).date;
+      if (!until) {
+        result.needs_verified_until.push(student.id);
+        continue;
+      }
+      approveStudent(student, until, user);
+      result.approved.push(student.id);
+    }
+    return HttpResponse.json(result);
+  }),
+
+  /** [ID approvers] APPROVED (optional verified_until) or REVOKED with the reason the student reads. */
+  http.patch(api('/admin/users/:id/status'), async ({ request, params }) => {
+    const csrf = checkCsrf(request);
+    if (csrf) return csrf;
+    const user = requireStaff('review_ids');
+    if (user instanceof Response) return user;
+    const student = findStudent(params.id);
+    if (!student) return notAStudent();
+    const body = await readJson<{
+      status?: string;
+      verified_until?: string | null;
+      reason?: string;
+    }>(request);
+
+    if (body.status === 'APPROVED') {
+      if (!student.onboarding_complete) return invalid("This student hasn't sent ID photos yet.");
+      const until = body.verified_until ?? suggestedExpiry(student).date;
+      if (!until) {
+        return apiError(
+          400,
+          'VERIFICATION_EXPIRY_REQUIRED',
+          'Pick the date until which this student can book.',
+        );
+      }
+      if (!DATE_RE.test(until) || until < mockToday()) {
+        return invalid('The end date must be today or later.');
+      }
+      approveStudent(student, until, user);
+      return HttpResponse.json(toAdminUser(student));
+    }
+
+    if (body.status === 'REVOKED') {
+      const reason = body.reason?.trim();
+      if (!reason) return invalid('Write the reason the student will see.');
+      const wasPending = student.verification_status === 'PENDING';
+      const before = { verification_status: student.verification_status };
+      student.verification_status = 'REVOKED';
+      student.rejection_reason = reason;
+      student.rejected_at = toIstIso(mockNow());
+      student.rejected_by_name = actorName(user);
+      const now = mockNow().getTime();
+      const cancelled = cancelStudentBookings(student.id, (b) => ts(b.end_time) > now, reason);
+      logAudit({
+        actor_id: user.id,
+        actor_name: actorName(user),
+        action_type: wasPending ? 'ID_REJECTED' : 'ACCESS_REVOKED',
+        target_type: 'user',
+        target_id: student.id,
+        summary: wasPending
+          ? `${actorName(user)} rejected ${student.full_name}'s ID photos.`
+          : `${actorName(user)} revoked ${student.full_name}'s access.`,
+        details: {
+          reason,
+          before,
+          after: { verification_status: 'REVOKED' },
+          cancelled_bookings: cancelled,
+        },
+      });
+      // The real API also queues the revocation email with the reason (business rule 7).
+      return HttpResponse.json(toAdminUser(student));
+    }
+
+    return invalid('Status must be APPROVED or REVOKED.');
+  }),
+
+  /** [ID approvers] Correct programme / year and/or set or extend verified_until. */
+  http.patch(api('/admin/users/:id/verification'), async ({ request, params }) => {
+    const csrf = checkCsrf(request);
+    if (csrf) return csrf;
+    const user = requireStaff('review_ids');
+    if (user instanceof Response) return user;
+    const student = findStudent(params.id);
+    if (!student) return notAStudent();
+    const body = await readJson<UpdateVerificationInput>(request);
+    const today = mockToday();
+    const before = {
+      program_id: student.program_id,
+      admission_year: student.admission_year,
+      verified_until: student.verified_until,
+      verification_status: student.verification_status,
+    };
+
+    if (body.program_id !== undefined) {
+      const program = db.programs.find((p) => p.id === body.program_id && p.is_active !== false);
+      if (!program) return invalid('Pick an active programme.');
+    }
+    if (body.admission_year !== undefined) {
+      const year = Number(body.admission_year);
+      const thisYear = Number(today.slice(0, 4));
+      if (!Number.isInteger(year) || year < thisYear - 10 || year > thisYear + 1) {
+        return invalid('Pick a real admission year.');
+      }
+    }
+    if (body.verified_until !== undefined) {
+      if (body.verified_until === null || !DATE_RE.test(body.verified_until)) {
+        return invalid('Pick the date until which this student can book.');
+      }
+    }
+
+    const detailsChanged =
+      (body.program_id !== undefined && body.program_id !== student.program_id) ||
+      (body.admission_year !== undefined && body.admission_year !== student.admission_year);
+    if (body.program_id !== undefined) student.program_id = body.program_id;
+    if (body.admission_year !== undefined) student.admission_year = Number(body.admission_year);
+
+    let until = body.verified_until ?? undefined;
+    if (until === undefined && detailsChanged && student.verification_status === 'APPROVED') {
+      // Re-computed when programme/year is corrected (booking-engine.md §5), if a rule applies.
+      until = suggestedExpiry(student).date ?? undefined;
+    }
+    if (until !== undefined) {
+      const newUntil = until;
+      student.verified_until = newUntil;
+      if (student.verification_status === 'EXPIRED' && newUntil >= today) {
+        student.verification_status = 'APPROVED';
+      } else if (student.verification_status === 'APPROVED' && newUntil < today) {
+        student.verification_status = 'EXPIRED';
+      }
+      // Shortening verified_until cancels bookings dated after it (booking-engine.md §5).
+      cancelStudentBookings(student.id, (b) => b.booking_date > newUntil, 'VERIFICATION_EXPIRED');
+    }
+
+    logAudit({
+      actor_id: user.id,
+      actor_name: actorName(user),
+      action_type: 'VERIFICATION_UPDATED',
+      target_type: 'user',
+      target_id: student.id,
+      summary: `${actorName(user)} updated ${student.full_name}'s ID check details.`,
+      details: {
+        before,
+        after: {
+          program_id: student.program_id,
+          admission_year: student.admission_year,
+          verified_until: student.verified_until,
+          verification_status: student.verification_status,
+        },
+      },
+    });
+    return HttpResponse.json(toAdminUser(student));
+  }),
+
+  /** [SA] Delete a student's ID photos on request: they must send new photos before booking. */
+  http.delete(api('/admin/users/:id/id-card'), ({ request, params }) => {
+    const csrf = checkCsrf(request);
+    if (csrf) return csrf;
+    const user = requireStaff('delete_id_photos');
+    if (user instanceof Response) return user;
+    const student = findStudent(params.id);
+    if (!student?.id_card_uploaded_at) return apiError(404, 'NOT_FOUND', 'No ID photos stored.');
+    const before = {
+      verification_status: student.verification_status,
+      verified_until: student.verified_until,
+    };
+    student.id_card_uploaded_at = null;
+    student.onboarding_complete = false;
+    student.verification_status = 'PENDING';
+    student.verified_until = null;
+    student.is_resubmission = false;
+    const now = mockNow().getTime();
+    const cancelled = cancelStudentBookings(
+      student.id,
+      (b) => ts(b.end_time) > now,
+      'Your ID photos were deleted at your request.',
+    );
+    logAudit({
+      actor_id: user.id,
+      actor_name: actorName(user),
+      action_type: 'ID_PHOTOS_DELETED',
+      target_type: 'user',
+      target_id: student.id,
+      summary: `${actorName(user)} deleted ${student.full_name}'s ID photos on request.`,
+      details: {
+        before,
+        after: { verification_status: 'PENDING', verified_until: null },
+        cancelled_bookings: cancelled,
+      },
+    });
+    return new HttpResponse(null, { status: 204 });
+  }),
+
+  /* ── History & export (owner: history page · AD09) ──────────────────────────────────────
+   * TODO GET /admin/bookings/history?...&format=json|csv|xlsx                      (view_history)
+   *        json → HistoryPage via paginate(); csv → text/csv + Content-Disposition: attachment.
+   * TODO GET /admin/analytics?from_date=&to_date=                                (view_dashboard)
+   */
+];
