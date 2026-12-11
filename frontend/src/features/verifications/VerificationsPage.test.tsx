@@ -183,6 +183,30 @@ describe('ID checks — other statuses', () => {
     expect(findUser('u-student-expired')).toMatchObject({ verification_status: 'APPROVED' });
   });
 
+  it('revoking says bookings are cancelled and emailed, then revokes', async () => {
+    setViewport(1440);
+    const user = renderIdChecks('reception_admin');
+    await reviewHeading('Riya Shah');
+    await user.click(screen.getByRole('button', { name: /^Expiring soon/ }));
+    expect(await reviewHeading('Farhan Qureshi')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Revoke access…' }));
+    const sheet = screen.getByRole('alertdialog', { name: "Revoke Farhan's access?" });
+    expect(
+      within(sheet).getByText(/Every booking of theirs that hasn't ended yet is cancelled/),
+    ).toBeInTheDocument();
+    expect(within(sheet).getByText(/an email about the cancelled bookings/)).toBeInTheDocument();
+    fireEvent.change(within(sheet).getByLabelText(/Reason Farhan will see/), {
+      target: { value: 'You have graduated.' },
+    });
+    await user.click(within(sheet).getByRole('button', { name: 'Revoke access and tell Farhan' }));
+    expect(
+      await screen.findByText(
+        "Farhan Qureshi's access was revoked. Their bookings were cancelled and we've emailed them why.",
+      ),
+    ).toBeInTheDocument();
+    expect(findUser('u-expiring-1')).toMatchObject({ verification_status: 'REVOKED' });
+  });
+
   it('Super admin can delete ID photos after a confirm that names the consequence', async () => {
     setViewport(1440);
     const user = renderIdChecks('super_admin');
@@ -191,14 +215,24 @@ describe('ID checks — other statuses', () => {
     expect(await reviewHeading('Farhan Qureshi')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Delete ID photos…' }));
     const sheet = screen.getByRole('alertdialog', { name: "Delete Farhan's ID photos?" });
-    expect(
-      within(sheet).getByText(/has to send new ID photos before booking again/),
-    ).toBeInTheDocument();
+    expect(within(sheet).getByText(/goes back to waiting/)).toHaveTextContent(
+      'Farhan goes back to waiting: their access end date and photo consent are cleared, and they have to send new ID photos before booking again.',
+    );
+    expect(within(sheet).getByText(/hasn't ended yet is cancelled/)).toHaveTextContent(
+      /Farhan gets an email about it\./,
+    );
     await user.click(within(sheet).getByRole('button', { name: 'Delete photos and end access' }));
-    expect(await screen.findByText("Farhan Qureshi's ID photos were deleted.")).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        "Farhan Qureshi's ID photos were deleted. Their bookings were cancelled and we've emailed them.",
+      ),
+    ).toBeInTheDocument();
     expect(findUser('u-expiring-1')).toMatchObject({
       id_card_uploaded_at: null,
       onboarding_complete: false,
+      verification_status: 'PENDING',
+      verified_until: null,
+      id_card_consent_at: null,
     });
   });
 

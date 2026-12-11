@@ -12,14 +12,14 @@ Currently, students must visit the sports registration desk in person to reserve
 
 ## Solution
 A web-based BookMyShow-style booking system where:
-- Students reserve sports venues (Badminton, Table Tennis, Basketball, Football, Hockey, etc.) within configurable operating hours (default **8:00 AM – 8:00 PM IST**).
+- Students reserve sports venues (Badminton, Table Tennis, Basketball, Football, Hockey, etc.) within configurable operating hours (default **8:00 AM – 8:00 PM IST**). Shared courts (e.g., a badminton court) have a set number of spots per slot and each student books their own spot, inviting friends with a link; other courts are booked as a whole.
 - Fair-usage limits (default **1 hour per sport per student per day**, configurable via `system_settings`) are enforced automatically.
 - Users are verified digitally by reception/admin staff from their AU ID card, and verification expires (periodic re-verification and/or course end) so only currently enrolled students can book — never graduates.
-- Administrators have full control over slot blocking (for WSP sessions, Sonia ma'am's team training, and maintenance), no-show releases, booking history, and usage analytics.
+- Sports staff work in three roles — **Super admin** (full control: slot blocking for WSP sessions, Sonia ma'am's team training and maintenance, booking rules, courts and staff), **Reception admin** (ID checks, no-shows and day-to-day bookings), and **View only** (see everything, change nothing) — with booking history and usage analytics available to all of them.
 
 ## Target Users
 1. **Students** — Currently enrolled Ahmedabad University students (`@ahduni.edu.in`) booking sports facilities for same-day play.
-2. **Reception / Admin Staff** — Sports department staff who verify students from their AU ID card (and re-verify when verification expires), manage training/maintenance blocks, and monitor facility utilization.
+2. **Sports Staff** — Sports department staff in one of three roles: the sports office manager (**Super admin**), front desk / sports staff who verify students from their AU ID card and handle the day's bookings (**Reception admin**), and coaches, wardens, and finance staff who only need to look (**View only**).
 
 ## Success Metrics
 - **Zero** paper-register entries for routine daily student bookings post-launch.

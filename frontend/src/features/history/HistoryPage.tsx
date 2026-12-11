@@ -28,6 +28,7 @@ import { useDebouncedValue } from '@/features/blocks/hooks';
 import { getErrorMessage } from '@/lib/api/errors';
 import { useSports, useStaffHomeSummary } from '@/lib/api/queries';
 import type { BookingStatus, HistoryParams, HistoryRow } from '@/lib/api/types';
+import { officeReasonForStaff } from '@/lib/cancellationReason';
 import { addDays } from '@/lib/time';
 import { monthStart, serverToday, weekStart, whenLabel } from './dates';
 import { MonthNumbers } from './MonthNumbers';
@@ -106,7 +107,12 @@ function outcome(
       extra: row.cancellation_reason,
     };
   }
-  return { label: 'Cancelled by office', tone: 'gold', icon: Ban, extra: row.cancellation_reason };
+  return {
+    label: 'Cancelled by office',
+    tone: 'gold',
+    icon: Ban,
+    extra: officeReasonForStaff(row.cancellation_reason),
+  };
 }
 
 /**

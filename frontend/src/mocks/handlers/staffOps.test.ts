@@ -12,9 +12,11 @@ import {
   updateUserStatus,
   updateUserVerification,
 } from '@/lib/api/endpoints';
+import { VERIFICATION_EXPIRED } from '@/lib/cancellationReason';
 import { addDays, istDateTime } from '@/lib/time';
 import { mockToday } from '../clock';
 import { db, newId, resetDb } from '../db';
+import { OFFICE_CANCEL_REASON, runExpirySweep } from '../rules';
 import { server } from '../node';
 import { setPersonaId, type PersonaId } from '../personas';
 import { ensureMockCsrfCookie } from '../utils';
@@ -134,6 +136,23 @@ describe('POST /admin/bookings/{id}/override', () => {
     expect(db.audit[0].action_type).toBe('BOOKING_CANCELLED_BY_STAFF');
   });
 
+  it('accepts an optional no-show note, and refuses the loser of a race with INVALID_OVERRIDE', async () => {
+    as('reception_admin');
+    const [first, second] = court1Players('14:00');
+    await markNoShow(first.id, 'Did not turn up');
+    expect(db.audit[0].details.reason).toBe('Did not turn up');
+    // The student self-cancelled a moment earlier: the staff action loses.
+    db.bookings.find((b) => b.id === second.id)!.status = 'CANCELLED_BY_USER';
+    await expect(errorOf(cancelPlayerBooking(second.id, 'Court repair'))).resolves.toEqual({
+      status: 400,
+      code: 'INVALID_OVERRIDE',
+    });
+    await expect(errorOf(markNoShow(second.id))).resolves.toEqual({
+      status: 400,
+      code: 'INVALID_OVERRIDE',
+    });
+  });
+
   it('is refused for View only (403 FORBIDDEN_ROLE)', async () => {
     as('view_only');
     const [player] = court1Players('14:00');
@@ -211,6 +230,42 @@ describe('ID checks', () => {
     expect(db.audit[0].action_type).toBe('ID_REJECTED');
   });
 
+  it('revoking access cancels bookings that have not ended, with a reason naming the revocation', async () => {
+    as('reception_admin');
+    await updateUserStatus('u-student-approved', { status: 'REVOKED', reason: 'Not a student' });
+    const today = db.bookings.find(
+      (b) => b.user_id === 'u-student-approved' && b.booking_date === mockToday(),
+    )!;
+    expect(today).toMatchObject({
+      status: 'CANCELLED_BY_ADMIN',
+      cancellation_reason: OFFICE_CANCEL_REASON.accessRevoked,
+    });
+  });
+
+  it('shortening verified_until cancels later bookings as VERIFICATION_EXPIRED', async () => {
+    as('reception_admin');
+    const yesterday = addDays(mockToday(), -1);
+    await updateUserVerification('u-student-approved', { verified_until: yesterday });
+    const today = db.bookings.find(
+      (b) => b.user_id === 'u-student-approved' && b.booking_date === mockToday(),
+    )!;
+    expect(today).toMatchObject({
+      status: 'CANCELLED_BY_ADMIN',
+      cancellation_reason: VERIFICATION_EXPIRED,
+    });
+  });
+
+  it('the expiry sweep expires students and cancels later bookings as VERIFICATION_EXPIRED', () => {
+    const ananya = db.users.find((u) => u.id === 'u-student-approved')!;
+    ananya.verified_until = addDays(mockToday(), -1);
+    expect(runExpirySweep()).toBe(1);
+    expect(ananya.verification_status).toBe('EXPIRED');
+    expect(
+      db.bookings.find((b) => b.user_id === ananya.id && b.booking_date === mockToday()),
+    ).toMatchObject({ status: 'CANCELLED_BY_ADMIN', cancellation_reason: VERIFICATION_EXPIRED });
+    expect(runExpirySweep()).toBe(0);
+  });
+
   it('bulk-approves, leaving students without a computable date in needs_verified_until', async () => {
     as('super_admin');
     const none = await bulkApproveUsers({ user_ids: ['u-riya', 'u-meera'], verified_until: null });
@@ -241,9 +296,14 @@ describe('ID checks', () => {
       onboarding_complete: false,
       id_card_uploaded_at: null,
     });
-    // Her 5 PM booking today was cancelled.
+    expect(ananya.verified_until).toBeNull();
+    expect(ananya.id_card_consent_at).toBeNull();
+    // Her 5 PM booking today was cancelled, with a reason naming the ID-photo deletion.
     expect(
-      db.bookings.find((b) => b.user_id === ananya.id && b.booking_date === mockToday())?.status,
-    ).toBe('CANCELLED_BY_ADMIN');
+      db.bookings.find((b) => b.user_id === ananya.id && b.booking_date === mockToday()),
+    ).toMatchObject({
+      status: 'CANCELLED_BY_ADMIN',
+      cancellation_reason: OFFICE_CANCEL_REASON.idPhotosDeleted,
+    });
   });
 });
