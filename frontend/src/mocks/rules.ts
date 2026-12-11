@@ -2,6 +2,7 @@
  * Mock versions of the server's business rules (docs/03-architecture/booking-engine.md + v2
  * brief) and DB-row → DTO mappers. Shared by all handler files.
  */
+import { VERIFICATION_EXPIRED } from '@/lib/cancellationReason';
 import { SELF_CANCEL_GRACE_MINS } from '@/lib/constants';
 import type {
   AdminUser,
@@ -235,9 +236,13 @@ export function buildSlotGrid(user: DbUser | null, sportId: number, date: string
 /* ───────────────────────────── Self-cancel rules ───────────────────────────── */
 
 /**
- * Rule 6 (team decision): cancel while `start − now >= cutoff` (before start), or within the
- * 3-minute grace after `created_at` while `now < end_time` — so a walk-in booking made mid-slot
- * can still be undone. `undoUntil` = created_at + 3 min, capped at end_time.
+ * Rule 6: a student may cancel their own CONFIRMED booking when
+ *   - `now < start_time` AND `start_time − now >= self_cancel_cutoff_mins` (a cutoff of 0 means
+ *     "any time strictly before the start" — exactly at the start is too late), OR
+ *   - within the 3-minute grace after `created_at` (`now − created_at <= 3 min`) while
+ *     `now < end_time`, so a walk-in booking made mid-slot can still be undone.
+ * `undoUntil` = created_at + 3 min, capped at end_time. A NO_SHOW (or any non-CONFIRMED) booking
+ * can't be cancelled — the server answers 400 CANCELLATION_WINDOW_CLOSED.
  */
 export function cancelWindow(booking: DbBooking) {
   const { enable_self_cancellation, self_cancel_cutoff_mins } = db.settings;
@@ -247,11 +252,59 @@ export function cancelWindow(booking: DbBooking) {
   const undoUntil = undoEnd < end ? undoEnd : end;
   const cancelUntil = enable_self_cancellation ? addMinutes(start, -self_cancel_cutoff_mins) : null;
   const now = mockNow();
-  const byCutoff = cancelUntil !== null && now <= cancelUntil && now < start;
+  const byCutoff = cancelUntil !== null && now < start && now <= cancelUntil;
   const byGrace = now <= undoUntil && now < end;
   const canCancel =
     enable_self_cancellation && booking.status === 'CONFIRMED' && (byCutoff || byGrace);
   return { cancelUntil, undoUntil, canCancel };
+}
+
+/* ───────────────────────────── Office cancellations ───────────────────────────── */
+
+/**
+ * `cancellation_reason` for every CANCELLED_BY_ADMIN booking (database.md): staff override and
+ * blocks store the staff's own words; the other causes store a human-readable sentence (the real
+ * API emails the same text), and verification expiry stores the code `VERIFICATION_EXPIRED`.
+ */
+export const OFFICE_CANCEL_REASON = {
+  accessRevoked: 'Your access to book courts was removed by the sports office.',
+  idPhotosDeleted: 'Your ID photos were deleted at your request. Send new photos to book again.',
+  sportClosed: (sportName: string) => `The sports office closed ${sportName}.`,
+  courtClosed: (courtLabel: string) => `The sports office closed ${courtLabel}.`,
+  verificationExpired: VERIFICATION_EXPIRED,
+} as const;
+
+/** CANCELLED_BY_ADMIN + reason for these bookings (quota is restored by the status change). */
+export function cancelByOffice(bookings: DbBooking[], reason: string) {
+  for (const booking of bookings) {
+    booking.status = 'CANCELLED_BY_ADMIN';
+    booking.cancellation_reason = reason;
+  }
+  return { bookings: bookings.length, students: new Set(bookings.map((b) => b.user_id)).size };
+}
+
+/**
+ * The daily expiry sweep (booking-engine.md §6): APPROVED students whose `verified_until` is
+ * before today become EXPIRED and each CONFIRMED booking dated after `verified_until` is
+ * cancelled with reason VERIFICATION_EXPIRED. No email on the expiry day. Idempotent.
+ */
+export function runExpirySweep(): number {
+  const today = mockToday();
+  let cancelled = 0;
+  for (const user of db.users) {
+    if (user.role !== 'student' || user.verified_until === null) continue;
+    if (user.verified_until >= today) continue;
+    if (user.verification_status === 'APPROVED') user.verification_status = 'EXPIRED';
+    if (user.verification_status !== 'EXPIRED') continue;
+    const until = user.verified_until;
+    cancelled += cancelByOffice(
+      db.bookings.filter(
+        (b) => b.user_id === user.id && b.status === 'CONFIRMED' && b.booking_date > until,
+      ),
+      OFFICE_CANCEL_REASON.verificationExpired,
+    ).bookings;
+  }
+  return cancelled;
 }
 
 /* ───────────────────────────── DTO mappers ───────────────────────────── */

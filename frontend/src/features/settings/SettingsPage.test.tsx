@@ -6,7 +6,7 @@ import { server } from '@/mocks/node';
 import { setPersonaId } from '@/mocks/personas';
 import { ensureMockCsrfCookie } from '@/mocks/utils';
 import { makeMe, makeSession, renderWithProviders } from '@/test/utils';
-import SettingsPage from './SettingsPage';
+import SettingsPage, { HOURS_HELP } from './SettingsPage';
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 afterEach(() => server.resetHandlers());
@@ -25,6 +25,12 @@ function renderPage() {
 const saveBar = () => screen.queryByRole('region', { name: 'Unsaved changes' });
 
 describe('SettingsPage — Booking rules', () => {
+  it('says under the opening hours that a change counts from when it is saved', async () => {
+    renderPage();
+    expect(await screen.findByText(HOURS_HELP)).toBeInTheDocument();
+    expect(HOURS_HELP).toMatch(/from the moment you save/);
+  });
+
   it('shows the save bar only when something changed', async () => {
     const user = userEvent.setup();
     renderPage();

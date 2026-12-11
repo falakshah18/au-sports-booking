@@ -16,6 +16,7 @@ import type {
   BlockPreview,
   BlockScope,
   BlockUpdateInput,
+  BlockUpdatePreview,
   Booking,
   BookingOverrideInput,
   BulkApproveInput,
@@ -151,14 +152,21 @@ export const overrideBooking = (bookingId: string, input: BookingOverrideInput) 
   // TODO(contract): response body not in api-design.md; assumed the updated booking.
   apiFetch<Booking>(`/admin/bookings/${bookingId}/override`, { method: 'POST', body: input });
 
-/** Mark one player as no-show (from `no_show_allowed_from`, else 400 NO_SHOW_TOO_EARLY). */
-export const markNoShow = (bookingId: string) => overrideBooking(bookingId, { action: 'NO_SHOW' });
+/**
+ * Mark one player as no-show (from `no_show_allowed_from`, else 400 NO_SHOW_TOO_EARLY). The
+ * `reason` is optional for NO_SHOW and is only sent when it has text.
+ */
+export const markNoShow = (bookingId: string, reason?: string) =>
+  overrideBooking(bookingId, {
+    action: 'NO_SHOW',
+    ...(reason?.trim() ? { reason: reason.trim() } : {}),
+  });
 
 /** Undo a no-show while the slot is running (409 SLOT_FULL if the spot was re-booked). */
 export const undoNoShow = (bookingId: string) =>
   overrideBooking(bookingId, { action: 'UNDO_NO_SHOW' });
 
-/** Cancel one player's booking; the reason is shown to the student and emailed. */
+/** Cancel one player's booking; the (non-blank) reason is stored, shown to the student and emailed. */
 export const cancelPlayerBooking = (bookingId: string, reason: string) =>
   overrideBooking(bookingId, { action: 'CANCEL', reason });
 
@@ -199,7 +207,7 @@ export const deleteIdCardPhotos = (userId: string) =>
 export const listBlocks = (params: BlockListParams = {}, opts?: RequestOpts) =>
   apiFetch<Block[]>('/admin/blocks', { ...opts, query: { ...params } });
 
-/** [SA] `POST /admin/blocks/preview` — affected bookings + counts. */
+/** [SA] `POST /admin/blocks/preview` — read-only: affected bookings + counts, `can_create`, overlaps. */
 export const previewBlock = (input: BlockInput) =>
   apiFetch<BlockPreview>('/admin/blocks/preview', { method: 'POST', body: input });
 
@@ -208,13 +216,36 @@ export const createBlock = (input: BlockInput) =>
   // TODO(contract): response body not in api-design.md; assumed the created block rows.
   apiFetch<Block[]>('/admin/blocks', { method: 'POST', body: input });
 
-/** [SA] `PATCH /admin/blocks/{id}?scope=single|series` */
-export const updateBlock = (
+/**
+ * [SA] `PATCH /admin/blocks/{id}?scope=single|series` with `confirm: false` — read-only preview of
+ * an edit (affected bookings, `can_update`, `block_conflicts`); nothing is saved.
+ */
+export const previewBlockUpdate = (
   blockId: string,
-  input: BlockUpdateInput,
+  input: Omit<BlockUpdateInput, 'confirm'>,
   scope: BlockScope = 'single',
 ) =>
-  apiFetch<Block[]>(`/admin/blocks/${blockId}`, { method: 'PATCH', body: input, query: { scope } });
+  apiFetch<BlockUpdatePreview>(`/admin/blocks/${blockId}`, {
+    method: 'PATCH',
+    body: { ...input, confirm: false },
+    query: { scope },
+  });
+
+/**
+ * [SA] `PATCH /admin/blocks/{id}?scope=single|series` with `confirm: true` — saves the edit and
+ * cancels (and emails) the affected bookings. 409 SLOT_UNAVAILABLE if it overlaps another block.
+ */
+export const updateBlock = (
+  blockId: string,
+  input: Omit<BlockUpdateInput, 'confirm'>,
+  scope: BlockScope = 'single',
+) =>
+  // TODO(contract): success body not in api-design.md ("returns success"); assumed the updated rows.
+  apiFetch<Block[]>(`/admin/blocks/${blockId}`, {
+    method: 'PATCH',
+    body: { ...input, confirm: true },
+    query: { scope },
+  });
 
 /** [SA] `DELETE /admin/blocks/{id}?scope=single|series` */
 export const deleteBlock = (blockId: string, scope: BlockScope = 'single') =>
@@ -240,7 +271,7 @@ export const createSport = (input: SportInput) =>
 export const updateSport = (sportId: number, input: Partial<SportInput>) =>
   apiFetch<Sport>(`/admin/sports/${sportId}`, { method: 'PATCH', body: input });
 
-/** [SA] `POST /admin/venues` */
+/** [SA] `POST /admin/venues` — 409 SPORT_INACTIVE when the parent sport is inactive. */
 export const createVenue = (input: VenueInput) =>
   apiFetch<Venue>('/admin/venues', { method: 'POST', body: input });
 

@@ -2,6 +2,7 @@ import { CalendarCheck, Check, MapPin, Timer, Undo2, X, type LucideIcon } from '
 import { useState } from 'react';
 import { Button, Card, Skeleton, SlotButton } from '@/components/ui';
 import type { Booking, PublicSettings, SlotState } from '@/lib/api/types';
+import { SELF_CANCEL_GRACE_MINS } from '@/lib/constants';
 import { CancelSpotSheet } from '@/features/my-bookings/CancelSpotSheet';
 import {
   cancelInfo,
@@ -185,8 +186,14 @@ function GoodToKnow({ settings, quota }: { settings: PublicSettings; quota: Quot
       ? 'Cancelling yourself is turned off right now'
       : settings.self_cancel_cutoff_mins === 0
         ? 'Cancel free any time before the start'
-        : `Cancel free up to ${settings.self_cancel_cutoff_mins} min before`,
+        : `Cancel free up to ${settings.self_cancel_cutoff_mins} min before the start`,
   });
+  if (settings.enable_self_cancellation) {
+    rules.push({
+      icon: Undo2,
+      text: `Booked by mistake? Undo within ${SELF_CANCEL_GRACE_MINS} min, even once it's started`,
+    });
+  }
   rules.push({
     icon: Timer,
     text: `Arrive within ${settings.no_show_after_mins} min of the start`,

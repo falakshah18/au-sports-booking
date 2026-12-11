@@ -264,8 +264,13 @@ export interface CancelInfo {
   canCancel: boolean;
   /** Self-cancellation is switched on in settings. */
   enabled: boolean;
-  /** Free cancellation ends (start − cutoff) in ms; null when self-cancel is off. */
+  /**
+   * Free cancellation ends (start − cutoff) in ms; null when self-cancel is off. With a cutoff of
+   * 0 this equals the start, and cancelling is allowed only strictly before it.
+   */
   cancelUntil: number | null;
+  /** The cutoff is 0: "any time before the start" (exactly at the start is too late). */
+  untilStart: boolean;
   /** End of the 3-minute grace window in ms (created_at + 3 min, capped at end_time). */
   undoUntil: number;
   /** Only the grace window is still open (the normal cutoff has passed). */
@@ -273,8 +278,10 @@ export interface CancelInfo {
 }
 
 /**
- * Rule 6 with the team's grace decision: cancel while `start − now >= cutoff` (before start), or
- * within 3 minutes of `created_at` while `now < end_time` (covers walk-in misclicks too).
+ * Rule 6: cancel while `now < start` AND `start − now >= cutoff` (cutoff 0 = any time strictly
+ * before the start), or within 3 minutes of `created_at` while `now < end_time` (covers walk-in
+ * misclicks too). Mirrors the server; the server still has the last word
+ * (400 CANCELLATION_WINDOW_CLOSED, e.g. when staff changed the booking first).
  */
 export function cancelInfo(
   booking: Booking,
@@ -286,10 +293,17 @@ export function cancelInfo(
   const enabled = settings.enable_self_cancellation;
   const cancelUntil = enabled ? start - settings.self_cancel_cutoff_mins * MINUTE_MS : null;
   const undoUntil = Math.min(ts(booking.created_at) + SELF_CANCEL_GRACE_MINS * MINUTE_MS, end);
-  const byCutoff = cancelUntil !== null && serverNow <= cancelUntil && serverNow < start;
+  const byCutoff = cancelUntil !== null && serverNow < start && serverNow <= cancelUntil;
   const byGrace = serverNow <= undoUntil && serverNow < end;
   const canCancel = enabled && booking.status === 'CONFIRMED' && (byCutoff || byGrace);
-  return { canCancel, enabled, cancelUntil, undoUntil, graceOnly: canCancel && !byCutoff };
+  return {
+    canCancel,
+    enabled,
+    cancelUntil,
+    untilStart: enabled && settings.self_cancel_cutoff_mins === 0,
+    undoUntil,
+    graceOnly: canCancel && !byCutoff,
+  };
 }
 
 /** Milliseconds of Undo right after booking (server timestamps only, so no clock skew). */

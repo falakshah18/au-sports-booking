@@ -4,10 +4,16 @@ import { Spinner } from '@/components/ui';
 import type { BlockPreview } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
 import { formatDate, formatTimeRange, toIstDateString } from '@/lib/time';
-import { blockErrorText, listShortDates, namesPhrase } from './blockModel';
+import { blockErrorText, listShortDates, namesPhrase, previewRefuses } from './blockModel';
+
+/** The create preview (`can_create`) or the edit preview (`can_update`) — same clash fields. */
+export type ClashPreview = Pick<
+  BlockPreview,
+  'affected_bookings_count' | 'affected_students_count' | 'bookings' | 'block_conflicts'
+> & { can_create?: boolean; can_update?: boolean };
 
 export interface ClashSummaryProps {
-  preview: BlockPreview | undefined;
+  preview: ClashPreview | undefined;
   /** First load for the current courts/times (no data to show yet). */
   loading: boolean;
   error: unknown;
@@ -58,6 +64,39 @@ export function ClashSummary({
       <div className="flex items-center gap-2 rounded-xl border border-line bg-white p-4 text-slate">
         <Spinner size={20} label={null} />
         <span role="status">Checking who has booked these times…</span>
+      </div>
+    );
+  }
+
+  if (previewRefuses(preview)) {
+    const conflicts = preview.block_conflicts;
+    return (
+      <div
+        role="alert"
+        className="flex gap-2 rounded-xl border border-danger/30 bg-danger-tint p-4"
+      >
+        <CircleAlert
+          aria-hidden="true"
+          size={20}
+          strokeWidth={2}
+          className="mt-0.5 shrink-0 text-danger"
+        />
+        <div>
+          <p className="font-semibold text-ink">
+            This overlaps another block on the same court. Change the time or edit that block.
+          </p>
+          {conflicts.length > 0 && (
+            <ul className="mt-1 flex flex-col gap-1 text-[0.9375rem] text-charcoal">
+              {conflicts.slice(0, 5).map((c) => (
+                <li key={c.block_id}>
+                  {venueName(c.venue_id)} · {formatDate(c.start_time)},{' '}
+                  {formatTimeRange(c.start_time, c.end_time)} — “{c.reason}”
+                </li>
+              ))}
+              {conflicts.length > 5 && <li>and {conflicts.length - 5} more</li>}
+            </ul>
+          )}
+        </div>
       </div>
     );
   }

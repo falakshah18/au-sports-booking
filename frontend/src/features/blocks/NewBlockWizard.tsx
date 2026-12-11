@@ -196,7 +196,7 @@ function Wizard({ sports, rules, venueName, venueShortName, onClose }: NewBlockW
           <div className="flex flex-col gap-1">
             <Button
               fullWidth
-              variant={block.affectedCount > 0 ? 'danger' : 'primary'}
+              variant={block.affectedCount > 0 && !block.refused ? 'danger' : 'primary'}
               leadingIcon={Ban}
               loading={block.saving}
               aria-disabled={block.checking || undefined}

@@ -1,7 +1,7 @@
 import { fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { resetDb } from '@/mocks/db';
+import { db, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { setPersonaId } from '@/mocks/personas';
 import { ensureMockCsrfCookie } from '@/mocks/utils';
@@ -57,7 +57,7 @@ describe('BlocksPage — New block (desktop panel)', () => {
     ).toBeInTheDocument();
   });
 
-  it('shows an overlapping block refusal plainly', async () => {
+  it('shows an overlapping block from the clash check, on the button too, and the refusal', async () => {
     const user = userEvent.setup();
     renderPage();
     const panel = await screen.findByRole('region', { name: 'New block' });
@@ -69,14 +69,67 @@ describe('BlocksPage — New block (desktop panel)', () => {
       within(panel).getByRole('textbox', { name: 'Reason students will see' }),
       'Coaching',
     );
-    await user.click(
-      await within(panel).findByRole(
-        'button',
-        { name: /^Block (court|& cancel)/ },
+    // The preview (can_create false + block_conflicts) explains it before saving…
+    expect(
+      await within(panel).findByText(
+        'This overlaps another block on the same court. Change the time or edit that block.',
+        {},
         { timeout: 3000 },
       ),
-    );
+    ).toBeInTheDocument();
+    expect(within(panel).getByText(/“Practice”$/)).toBeInTheDocument();
+    // …and the button names the reason instead of "Block court" (nothing is disabled).
+    const button = within(panel).getByRole('button', { name: 'Overlaps the “Practice” block' });
+    const blocksBefore = db.blocks.length;
+    await user.click(button);
     expect(await within(panel).findByText(/already has a block/)).toBeInTheDocument();
     expect(within(panel).getByText("The block wasn't saved")).toBeInTheDocument();
+    expect(db.blocks).toHaveLength(blocksBefore);
+  });
+});
+
+describe('BlocksPage — Edit block', () => {
+  it('previews the edit with confirm=false, shows overlaps, then saves with confirm=true', async () => {
+    const user = userEvent.setup();
+    const bodies: unknown[] = [];
+    server.events.on('request:start', ({ request }) => {
+      if (request.method === 'PATCH')
+        void request
+          .clone()
+          .json()
+          .then((b) => bodies.push(b));
+    });
+    renderPage();
+    // "Inter-college practice" on Badminton Court 2, 4–6 PM in two days (a Practice day 6–7 PM).
+    await user.click(
+      await screen.findByRole('button', { name: /^Edit block: .*Inter-college practice$/ }),
+    );
+    const panel = await screen.findByRole('region', { name: 'Edit block' });
+    const row = db.blocks.find((b) => b.reason === 'Inter-college practice')!;
+    const originalEnd = row.end_time;
+
+    fireEvent.change(within(panel).getByLabelText('Ends'), { target: { value: '18:30' } });
+    expect(
+      await within(panel).findByRole(
+        'button',
+        { name: 'Overlaps the “Practice” block' },
+        { timeout: 3000 },
+      ),
+    ).toBeInTheDocument();
+    // The preview saved nothing.
+    expect(row.end_time).toBe(originalEnd);
+
+    fireEvent.change(within(panel).getByLabelText('Ends'), { target: { value: '17:30' } });
+    const save = await within(panel).findByRole(
+      'button',
+      { name: 'Save changes' },
+      { timeout: 3000 },
+    );
+    await user.click(save);
+    expect(await screen.findByText('Block changed.')).toBeInTheDocument();
+    expect(row.end_time).toMatch(/T17:30/);
+    expect(bodies).toContainEqual(expect.objectContaining({ confirm: false }));
+    expect(bodies).toContainEqual(expect.objectContaining({ end_time: '17:30', confirm: true }));
+    server.events.removeAllListeners();
   });
 });

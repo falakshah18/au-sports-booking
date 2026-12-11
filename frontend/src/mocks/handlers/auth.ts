@@ -1,7 +1,7 @@
 /** Auth & session: /health, /auth/google, /auth/logout, /me. Owner: foundation (auth page may extend). */
 import { http, HttpResponse } from 'msw';
 import { getLastSignedInPersonaId, setPersonaId } from '../personas';
-import { toMe } from '../rules';
+import { runExpirySweep, toMe } from '../rules';
 import { api, apiError, currentUser, ensureMockCsrfCookie } from '../utils';
 
 export const authHandlers = [
@@ -22,6 +22,8 @@ export const authHandlers = [
   }),
 
   http.get(api('/me'), () => {
+    // Stand-in for the worker's daily expiry sweep (idempotent; the mock day never rolls over).
+    runExpirySweep();
     const user = currentUser();
     if (!user) return apiError(401, 'UNAUTHENTICATED', 'Please sign in.');
     return HttpResponse.json(toMe(user));

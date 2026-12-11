@@ -5,6 +5,7 @@ import {
   blockButtonLabel,
   canPreview,
   initialDraft,
+  previewRefuses,
   toBlockInput,
   validateDraft,
   type BlockDraft,
@@ -68,6 +69,8 @@ export function useNewBlock(rules: BlockRules, onDone: () => void) {
     checking,
     buttonLabel: blockButtonLabel(previewData, draft.venueIds.length),
     affectedCount: previewData?.affected_bookings_count ?? 0,
+    /** The clash check says this block would be refused (overlaps another block). */
+    refused: previewRefuses(previewData),
     submit,
     saving: create.isPending,
     saveError: create.error,

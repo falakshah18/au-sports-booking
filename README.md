@@ -4,7 +4,7 @@ A zero-friction, same-day sports facility booking platform for Ahmedabad Univers
 
 ## Overview
 
-Students sign in with their `@ahduni.edu.in` Google account, get verified from their AU ID card (verification expires so graduates lose access), and book available sports facilities. Administrators verify users, manage venues and sports, block slots, cancel or preempt bookings, and review utilization.
+Students sign in with their `@ahduni.edu.in` Google account, get verified from their AU ID card (verification expires so graduates lose access), and book a spot on a court. Many courts are shared (e.g. 4 players per badminton slot), so each student books their own spot and can invite friends with a link. Sports-office staff work in three roles — **Super admin**, **Reception admin** and **View only** — to check IDs, run today's games (no-shows), block courts, manage courts and rules, and review history.
 
 ## Core Features
 
@@ -13,11 +13,14 @@ Students sign in with their `@ahduni.edu.in` Google account, get verified from t
 - Auto-refreshing (10–15 s polling), BookMyShow-style availability grid
 - Same-day booking with configurable advance-window and operating hours
 - Configurable daily quota per sport or court
-- PostgreSQL row locking to prevent double bookings
-- Admin single and recurring (weekday + date range) slot blocking with automatic booking preemption
+- Shared-capacity courts: players per slot per court, one spot per student, live "N left" counts, invite friends by link
+- PostgreSQL venue row lock + partial unique indexes so a slot can never be over-booked
+- Three staff roles (Super admin, Reception admin, View only) with a role-aware staff panel
+- Per-player no-show marking with undo, and staff cancellation with a reason
+- Super admin single and recurring (weekday + date range) court blocking with a clash preview and automatic booking preemption
 - Email notifications for approval, revocation, upcoming expiry, and admin cancellations
 - Optional student self-cancellation
-- Mobile-friendly student and reception/admin experiences
+- Mobile-first student app and a staff panel that works fully on phones and desktops
 - Monthly usage analytics and booking history
 
 ## Planned Architecture
@@ -56,6 +59,8 @@ Browser
 - [Design System](docs/02-design/design-system.md)
 - [Pages](docs/02-design/pages.md)
 - [Components](docs/02-design/components.md)
+- [Wireframes](docs/02-design/wireframes.md) — Penpot file, screen inventory and PNG exports (`docs/02-design/wireframes/`, native file in `design/penpot/`)
+- [Brand assets](docs/02-design/assets/brand/README.md) — official AU logo as SVG
 
 ### Architecture
 
@@ -84,6 +89,9 @@ Browser
 - [Email Outbox](docs/05-decisions/ADR-005-email-outbox.md)
 - [ID Card Storage](docs/05-decisions/ADR-006-id-card-storage.md)
 - [Polling via TanStack Query](docs/05-decisions/ADR-007-polling-tanstack-query.md)
+- [Shared-Capacity Courts](docs/05-decisions/ADR-008-shared-capacity-courts.md)
+- [Three Staff Roles](docs/05-decisions/ADR-009-staff-roles.md)
+- [Brand Assets, Fonts and Icons](docs/05-decisions/ADR-010-brand-assets-fonts-icons.md)
 
 ### Open Items
 
@@ -103,12 +111,15 @@ Browser
 | Verification expiry | Earliest of periodic re-verification / course end — values not yet set (admin enters date until configured) |
 | Expiry reminder | 30 days before |
 | Recurring block span | Max 183 days |
+| Court capacity | Per court (placeholders: badminton 4, table tennis 2, tennis 1) |
+| No-show allowed after | 10 minutes past the start (`no_show_after_mins`) |
+| Who approves IDs | Reception admin and Super admin (`id_approver_roles`) |
 
-These values are intended to be configurable by administrators through system settings.
+These values are configurable by Super admins on the Booking rules and Courts & spots pages.
 
 ## Project Status
 
-The repository currently contains the product, design, architecture, engineering, and decision documentation. Application source code and the Docker Compose setup are planned but not yet present in this repository.
+The repository contains the product, design, architecture, engineering and decision documentation, the Penpot wireframes, and the frontend in `frontend/` (every wireframe screen, running against a built-in mock backend). The backend, Docker Compose setup and deployment are planned as GitHub milestones M0–M8 — pick issues from the milestone you are working on.
 
 ## Contributing
 

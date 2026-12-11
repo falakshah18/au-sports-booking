@@ -4,7 +4,14 @@
  */
 import { isApiError } from '@/lib/api/client';
 import { getErrorMessage } from '@/lib/api/errors';
-import type { Block, BlockInput, BlockPreview, BlockScope, Weekday } from '@/lib/api/types';
+import type {
+  Block,
+  BlockConflict,
+  BlockInput,
+  BlockPreview,
+  BlockScope,
+  Weekday,
+} from '@/lib/api/types';
 import {
   addDays,
   formatTime,
@@ -111,8 +118,33 @@ export function compactHhmmRange(start: string, end: string): string {
   return compactRange(istDateTime(day, start), istDateTime(day, end));
 }
 
+/**
+ * When the clash check says the block can't be saved (it overlaps another block), the button says
+ * why instead: 'Overlaps the "Practice" block' / "Overlaps 3 other blocks".
+ */
+export function conflictButtonLabel(conflicts: readonly BlockConflict[]): string {
+  if (conflicts.length === 0) return "These times can't be blocked";
+  const reasons = [...new Set(conflicts.map((c) => c.reason))];
+  if (reasons.length === 1) return `Overlaps the “${reasons[0]}” block`;
+  return `Overlaps ${conflicts.length} other blocks`;
+}
+
+/** The preview says saving would be refused (`can_create` / `can_update` false, or overlaps). */
+export function previewRefuses(
+  preview:
+    { can_create?: boolean; can_update?: boolean; block_conflicts: BlockConflict[] } | undefined,
+): boolean {
+  if (!preview) return false;
+  return (
+    preview.can_create === false ||
+    preview.can_update === false ||
+    preview.block_conflicts.length > 0
+  );
+}
+
 /** The outcome-named button: "Block & cancel 5 bookings" or "Block court(s)" when nobody booked. */
 export function blockButtonLabel(preview: BlockPreview | undefined, courtCount: number): string {
+  if (preview && previewRefuses(preview)) return conflictButtonLabel(preview.block_conflicts);
   const count = preview?.affected_bookings_count ?? 0;
   if (count > 0) return `Block & cancel ${count} ${count === 1 ? 'booking' : 'bookings'}`;
   return courtCount > 1 ? 'Block courts' : 'Block court';
