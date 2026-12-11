@@ -1,17 +1,42 @@
 # API Error Handling Standard
 All API errors return `{ "error_code": "...", "message": "..." }`:
 - `401 UNAUTHENTICATED` — Missing/expired session
-- `403 DOMAIN_RESTRICTED` — Non-`@ahduni.edu.in` account
+- `403 DOMAIN_RESTRICTED` — Non-`@ahduni.edu.in` account (also returned when a Super admin tries to add a non-AU email as staff)
 - `403 ACCOUNT_UNVERIFIED` — Status is `PENDING`, `REVOKED`, or `EXPIRED`, student onboarding incomplete, or booking date after `verified_until`
 - `403 CSRF_FAILED` — Missing or mismatched `X-CSRF-Token` header, or disallowed `Origin`
 - `403 FEATURE_DISABLED` — Action disabled in `system_settings` (e.g., `enable_self_cancellation = false`)
+- `403 FORBIDDEN_ROLE` — The signed-in user's role may not use this endpoint ([permissions.md](../03-architecture/permissions.md)): a student calling `/admin/*`, a staff member trying to book or upload an ID card, a View only user calling any change, a Reception admin creating blocks or changing rules, courts, programmes, or staff, or a role not in `id_approver_roles` using ID checks
+- `404 NOT_FOUND` — The booking, user, staff member, or court does not exist or is not the caller's to see (a student cancelling another student's booking gets `404`, not `403`, so ids cannot be probed)
 - `400 INVALID_WINDOW` — Outside configured operating hours, advance booking window, or `< walk_in_cutoff_mins` remaining
 - `400 CANCELLATION_WINDOW_CLOSED` — Self-cancellation attempted `< self_cancel_cutoff_mins` before `start_time` (outside the 3-minute grace window) or on a non-`CONFIRMED` booking
-- `400 INVALID_OVERRIDE` — Invalid `NO_SHOW` or `CANCEL` transition for current booking status/time
-- `400 INVALID_SETTINGS` — Invalid `system_settings` payload (e.g., `opening_time >= closing_time` or negative cutoffs)
+- `400 INVALID_OVERRIDE` — Invalid `NO_SHOW`, `UNDO_NO_SHOW`, or `CANCEL` transition for current booking status/time (e.g., undo after the slot has ended, or a staff cancel without a reason)
+- `400 NO_SHOW_TOO_EARLY` — No-show marked before `start_time + no_show_after_mins`
+- `400 INVALID_SETTINGS` — Invalid `system_settings` payload (e.g., `opening_time >= closing_time`, negative cutoffs, or `id_approver_roles` without `super_admin` or with a role other than `super_admin` / `reception_admin`)
 - `400 INVALID_ONBOARDING` — Missing/inactive program, implausible admission year, or storage consent not given
 - `400 VERIFICATION_EXPIRY_REQUIRED` — Approval attempted with no configured expiry limit and no `verified_until` provided
 - `400 INVALID_BLOCK_RANGE` — Recurring block span exceeds `max_block_series_days` or matches no dates
 - `400 INVALID_ID_CARD_FILE` — Missing, unsupported MIME type (`JPEG`/`PNG`/`WebP` only), or oversized (`> 5 MB`) ID card photo
-- `409 QUOTA_EXCEEDED` — Daily sport booking quota already reached
-- `409 SLOT_UNAVAILABLE` — Slot already booked or blocked
+- `409 QUOTA_EXCEEDED` — Daily booking quota (per sport or per court) or `max_courts_per_day` already reached
+- `409 ALREADY_BOOKED_THIS_SLOT` — The student already holds a spot in this slot (one spot per student per slot)
+- `409 SLOT_FULL` — Every spot in the slot is taken (the last spot went between viewing and confirming), or an undo no-show finds no free spot
+- `409 SLOT_UNAVAILABLE` — Slot is closed by an admin block, the court is inactive, or the time is no longer a bookable slot
+- `409 ALREADY_STAFF` — The email already belongs to a staff member
+- `409 LAST_SUPER_ADMIN` — The change would remove or demote the last Super admin (including demoting or removing yourself when you are the last one)
+- `429 RATE_LIMITED` — Too many requests in a short time (booking, cancellation, no-show, sign-in, or upload throttles)
+
+## UI Copy for Errors
+The UI never shows the raw `error_code`. It shows one plain sentence that says what happened and what to do next, and keeps the person on the same screen when they can fix it there.
+
+| Code | What the UI says | What the UI does |
+| :--- | :--- | :--- |
+| `SLOT_FULL` (booking) | "Sorry, that spot just went." | Closes the confirm sheet, refetches `GET /slots`, and keeps the student on the same screen (same sport and date) with the grid updated, so they can pick another time. No restart. |
+| `SLOT_FULL` (undo no-show) | "That spot has been taken, so the no-show can't be undone." | Refetches the roster. |
+| `ALREADY_BOOKED_THIS_SLOT` | "You already have a spot at this time." | Refetches `GET /slots` (the slot now shows "You're in") and offers My bookings. |
+| `QUOTA_EXCEEDED` | "You've used all your bookings for today." | Refetches quota and slots; the slots show "Limit reached". |
+| `SLOT_UNAVAILABLE` | "This time is closed now." (adds the block reason when there is one) | Refetches `GET /slots`. |
+| `NO_SHOW_TOO_EARLY` | "You can mark a no-show from 5:10 PM, 10 minutes after the start." (real time and `no_show_after_mins`) | Normally avoided: the No-show button only appears from `no_show_allowed_from`. |
+| `FORBIDDEN_ROLE` | "You don't have access to this. Ask a Super admin if something needs fixing." | Normally never seen, because the UI hides what a role can't use. If it appears, refetch `GET /me` (the role may have just changed) and leave the page. |
+| `LAST_SUPER_ADMIN` | "You can't remove the last Super admin. Make someone else a Super admin first." | Keeps the Staff & roles page as it was. |
+| `ALREADY_STAFF` | "This person is already on the staff list." | Keeps the form open. |
+| `NOT_FOUND` | "We couldn't find that. It may have been cancelled or removed." | Refetches the list the person came from. |
+| `RATE_LIMITED` | "Too many tries. Please wait a few seconds and try again." | Re-enables the button after a short pause. |

@@ -1,48 +1,95 @@
 # Core Business Rules Specification
 
-> **Dynamic Configuration:** Every numeric threshold, time window, and toggle below is stored in `system_settings` (and optional per-sport overrides on `sports`) and can be updated live by admins on `/admin/settings` without code changes or server restarts. The values listed are the **seeded V1 defaults**. Settings marked **"no default"** are deliberately left unset (`NULL`) until the sports department decides them — see [Open Items](../06-open-items.md).
+> **Dynamic Configuration:** Every numeric threshold, time window, and toggle below is stored in `system_settings` (and optional per-sport overrides on `sports`) and can be updated live by Super admins on **Booking rules** (`/admin/settings`) without code changes or server restarts. Each court's `capacity` lives on the court itself (`venues`) and is changed on **Courts & spots**, not in system settings. The values listed are the **seeded V1 defaults**. Settings marked **"no default"** are deliberately left unset (`NULL`, shown to staff as "Not set yet") until the sports department decides them — see [Open Items](../06-open-items.md).
 
 ## Rule 1: Operating Hours & Booking Window
 - **Timezone:** `Asia/Kolkata` (IST).
 - **Operating Hours:** `opening_time` to `closing_time` (default `08:00`–`20:00`), configurable to **any `HH:MM` time** (e.g., `08:10–20:00` or `08:30–20:00` shifts every slot accordingly). Existing `CONFIRMED` bookings remain valid for their booked `[start_time, end_time)` interval if hours or slot durations are edited mid-day.
 - **Short Final Slot:** If operating hours do not divide evenly by `slot_duration_mins`, the leftover time at the end of the day is offered as a **shorter final slot** (e.g., `08:10–20:00` with 60-min slots → last slot `19:10–20:00`, 50 mins), provided it is at least `walk_in_cutoff_mins` long. It counts as 1 booking toward the daily quota, like any partial sub-slot.
-- **Advance Window:** `advance_booking_days` (default `0` = same-day only) for student bookings; requests outside `[today_ist, today_ist + advance_booking_days]` or outside operating hours are rejected (`400 INVALID_WINDOW`). Admins can **optionally** create manual bookings on behalf of an approved student for **any future date** when needed.
-- **Capacity:** In V1 one booking reserves the **whole court** for the booking student. Per-player capacity is an open item (schema to be shared later).
+- **Advance Window:** `advance_booking_days` (default `0` = same-day only) for student bookings; requests outside `[today_ist, today_ist + advance_booking_days]` or outside operating hours are rejected (`400 INVALID_WINDOW`). Staff who can manage bookings (Super admin, Reception admin — Rule 10) can **optionally** create manual bookings on behalf of an approved student for **any future date** when needed.
+- **Capacity:** Each court has its own `capacity` — how many players can book the same time slot. A court with capacity `1` is booked as a whole; a court with a higher capacity has shared spots (Rule 8).
 
 ## Rule 2: Daily Sport Quota
 - Quota scope is controlled by `system_settings.quota_scope` (`'per_sport'` | `'per_court'`, default `'per_sport'`): a student may hold **at most `daily_quota` bookings** (default `1`, configurable globally via `default_daily_quota` or per sport via `sports.daily_quota_override`) of `CONFIRMED` or `NO_SHOW` status per sport (or per court) per calendar day, plus an optional `max_courts_per_day` cap (`NULL` = unlimited across different sports).
 - Each standard slot spans `slot_duration_mins` (default `60`, configurable globally or per sport). Booking a partial sub-slot (left by an admin block or the short final slot) still counts as 1 booking toward that sport's daily quota.
-- **Quota Refund Conditions:** Restored if cancelled by an admin (block preemption or manual override) or self-cancelled within the allowed window. Markings of `NO_SHOW` do **not** restore quota.
-- **Admin Manual Bookings:** Count toward the student's daily quota and enforce quota limits by default, with an optional `bypass_quota` override for special cases.
+- **One spot = one booking:** On a shared court, each spot a student books is one booking and counts as 1 toward these limits, exactly like a whole-court booking (Rule 8).
+- **Quota Refund Conditions:** Restored if cancelled by staff (block preemption or cancelling a single player's booking) or self-cancelled within the allowed window. Markings of `NO_SHOW` do **not** restore quota.
+- **Staff Manual Bookings:** Count toward the student's daily quota and enforce quota limits by default, with an optional `bypass_quota` override for special cases. A manual booking takes one spot, like any other booking.
 
 ## Rule 3: Mid-Slot Walk-In Cutoff
-- If a slot's `start_time` has already passed, it remains bookable **if and only if** `end_time - current_ist_time >= walk_in_cutoff_mins` (default `15` minutes).
+- If a slot's `start_time` has already passed, it remains bookable **if and only if** `end_time - current_ist_time >= walk_in_cutoff_mins` (default `15` minutes). This also applies to a spot freed by a no-show (Rule 9).
 
 ## Rule 4: Admin Slot Blocking & Automatic Preemption
-- Admins can create or edit blocks on any `venue_id` for any date range and time interval (`start_time`, `end_time`) in `block_granularity_mins` increments (default `15` minutes, supporting 15- and 30-min WSP blocks such as `08:00–09:30`, `16:00–17:30`).
-- **Recurring Blocks:** Admins tick weekdays (e.g., Mon/Wed/Fri) and pick a start and end date; the system creates one block per matching date, sharing a `recurrence_group_id` so the whole series can be edited or deleted together. A series may span at most `max_block_series_days` (default `183`, ~6 months) to stop typos from blocking courts for years.
-- **Conflict Resolution:** Saving a block automatically transitions overlapping `CONFIRMED` bookings whose `end_time > current_ist_time` to `CANCELLED_BY_ADMIN`, frees those students' daily sport quotas, and emails the affected students (Rule 7). Past/completed slots from earlier today are not retroactively cancelled.
+- Super admins can create or edit blocks on any `venue_id` for any date range and time interval (`start_time`, `end_time`) in `block_granularity_mins` increments (default `15` minutes, supporting 15- and 30-min WSP blocks such as `08:00–09:30`, `16:00–17:30`). Reception admins and View only users cannot block courts (Rule 10).
+- **Recurring Blocks:** Super admins tick weekdays (e.g., Mon/Wed/Fri) and pick a start and end date; the system creates one block per matching date, sharing a `recurrence_group_id` so the whole series can be edited or deleted together. A series may span at most `max_block_series_days` (default `183`, ~6 months) to stop typos from blocking courts for years.
+- **Conflict Resolution:** A block takes the **whole court**, whatever its capacity. Saving a block automatically transitions **every** overlapping `CONFIRMED` booking whose `end_time > current_ist_time` — all spots in the slot, not just one — to `CANCELLED_BY_ADMIN`, frees each affected student's daily sport quota, and emails every affected student with the block reason (Rule 7). Before saving, staff see how many students and bookings will be affected. Past/completed slots from earlier today are not retroactively cancelled.
 
-## Rule 5: Student Verification, Expiry & Admin Roles
+## Rule 5: Student Verification & Expiry
 - New student accounts start with `verification_status = PENDING` (`full_name` comes from Google OAuth). During `/onboarding` the student selects their **program** and **admission year** and uploads **Front & Back AU ID card photos** before booking (no typed phone or enrollment number).
-- Admins check the program and admission year against the ID card (correcting them if needed) and approve, setting `verification_status = APPROVED` and a **`verified_until` date**.
+- Staff who approve IDs (roles listed in `id_approver_roles`, default Reception admin + Super admin — Rule 10) check the program and admission year against the ID card (correcting them if needed) and approve, setting `verification_status = APPROVED` and a **`verified_until` date**.
 - **Verification expires** — it must never outlive the student's time at AU (see [ADR-003](../05-decisions/ADR-003-verification-expiry.md)). `verified_until` is the **earliest** of the configured limits that apply:
   - **Periodic re-verification:** `approval date + verification_validity_months` (**no default**; 6 months has been proposed).
-  - **Course end:** `academic_year_end` (day & month, **no default**) of year `admission_year + program.duration_years`. Programs and their durations are admin-managed — none are hardcoded.
-  - If no limit is configured or computable, the admin **must enter `verified_until` manually** when approving. Admins can always set or extend `verified_until` by hand (e.g., repeated or gap year).
+  - **Course end:** `academic_year_end` (day & month, **no default**) of year `admission_year + program.duration_years`. Programs and their durations are managed by Super admins — none are hardcoded.
+  - If no limit is configured or computable, the approver **must enter `verified_until` manually** when approving. ID approvers can always set or extend `verified_until` by hand (e.g., repeated or gap year).
 - Students cannot book any date after `verified_until`. A daily job emails a reminder `expiry_reminder_days` before expiry (default `30`) and, once the date passes, sets `verification_status = EXPIRED` and cancels any remaining bookings dated after `verified_until`.
-- **Renewal:** An `EXPIRED` student either re-uploads their ID card (and updates program/year) on `/onboarding`, returning to `PENDING` for re-review, or an admin extends `verified_until`, returning them straight to `APPROVED`.
-- Admins may revoke access (or reject a blurry/invalid ID card) at any time by setting `verification_status = REVOKED`. Students can re-upload clearer Front & Back ID card photos on `/onboarding` (replacing the previous files and returning `verification_status` to `PENDING`). Admins can also promote/demote other `@ahduni.edu.in` users between `student` and `admin` directly from the Admin UI (`ADMIN_EMAILS` only bootstraps the initial admin).
-- **ID Card Photo Retention:** Photos are kept **permanently** so staff can always re-check a student, stored as compressed WebP (see [ADR-006](../05-decisions/ADR-006-id-card-storage.md)). Students give consent on `/onboarding`; an admin can delete a student's photos on request.
+- **Renewal:** An `EXPIRED` student either re-uploads their ID card (and updates program/year) on `/onboarding`, returning to `PENDING` for re-review, or an ID approver extends `verified_until`, returning them straight to `APPROVED`.
+- ID approvers may revoke access (or reject a blurry/invalid ID card) at any time by setting `verification_status = REVOKED`. Rejecting needs a reason — blurry or dark photo; not an AU ID card; name doesn't match; programme/year doesn't match; or other, with a short message — which the student sees and is emailed (Rule 7). Students can re-upload clearer Front & Back ID card photos on `/onboarding` (replacing the previous files and returning `verification_status` to `PENDING`).
+- **Staff accounts** (Super admin, Reception admin, View only) never upload an ID card, never need verification, and never expire. They are managed on **Staff & roles** (Rule 10).
+- **ID Card Photo Retention:** Photos are kept **permanently** so staff can always re-check a student, stored as compressed WebP (see [ADR-006](../05-decisions/ADR-006-id-card-storage.md)). Students give consent on `/onboarding`; a Super admin can delete a student's photos on request.
 
 ## Rule 6: Self-Cancellation Window
-- **Optional Feature:** Controlled live via `system_settings.enable_self_cancellation` (default `true`; admins can disable it anytime). When enabled, students can cancel their own `CONFIRMED` booking if `start_time - current_ist_time >= self_cancel_cutoff_mins` (default `30` minutes; `0` allows anytime before start) **or** within a **3-minute grace period after `created_at`** (`current_ist_time - created_at <= 3 mins` and `current_ist_time < start_time`) for accidental misclicks. When disabled, `POST /bookings/{id}/cancel` returns `403 FEATURE_DISABLED` and the UI hides the Cancel button.
+- **Optional Feature:** Controlled live via `system_settings.enable_self_cancellation` (default `true`; Super admins can disable it anytime). When enabled, students can cancel their own `CONFIRMED` booking if `start_time - current_ist_time >= self_cancel_cutoff_mins` (default `30` minutes; `0` allows anytime before start) **or** within a **3-minute grace period after `created_at`** (`current_ist_time - created_at <= 3 mins` and `current_ist_time < start_time`) for accidental misclicks. Cancelling frees the spot for other students. When disabled, `POST /bookings/{id}/cancel` returns `403 FEATURE_DISABLED` and the UI hides the Cancel button.
 
 ## Rule 7: Email Notifications
 Emails are sent from the official AU Google Workspace mailbox through a database-backed outbox with retries ([ADR-005](../05-decisions/ADR-005-email-outbox.md)). Students are emailed **only** when:
 1. Their verification is **approved**.
 2. Their access is **revoked** (including ID card rejection), with the reason and a link to re-upload.
 3. Their verification **expires in `expiry_reminder_days`** days.
-4. An admin **cancels their booking** — manual override or block preemption — with court, time, and reason.
+4. Staff **cancel their booking** — a single player's booking cancelled by staff (a reason is required) or block preemption (every affected player is emailed) — with court, time, and reason.
 
-No emails are sent for booking confirmations, self-cancellations, or on the expiry day itself.
+No emails are sent for booking confirmations, self-cancellations, no-show markings, or on the expiry day itself.
+
+## Rule 8: Court Capacity & Shared Spots
+- **Capacity per court:** Every court/table (`venues` row; the UI calls them "courts") has a `capacity`: the number of players per time slot, an integer `>= 1`, set by Super admins on **Courts & spots**.
+  - `capacity = 1` → **Whole court:** one booking takes the court. The grid shows Available / Booked.
+  - `capacity > 1` → **Shared spots:** up to `capacity` students can each book one spot in the same slot. The grid shows how many spots are left.
+  - Placeholder seed values (real numbers are an open item): Badminton courts `4`, Table tennis tables `2`, Tennis court `1` (whole court).
+- **One spot per student per slot:** A student can book only **one** spot in a given slot on a court — never two (a second attempt is rejected with `409 ALREADY_BOOKED_THIS_SLOT`). Each spot is its own booking and counts as 1 toward the daily quota and court limits (Rule 2).
+- **Booking a spot:** A spot can be booked only if the court is active, no block overlaps the slot, the slot is open under Rules 1 and 3, the student is approved and not expired (Rule 5), the student has no `CONFIRMED` booking in that slot, the student is within their limits (Rule 2), and the number of `CONFIRMED` bookings in the slot is below `capacity`. How this is enforced under simultaneous requests is described in [ADR-008](../05-decisions/ADR-008-shared-capacity-courts.md).
+- **The last spot just went:** If someone else takes the last spot between the student viewing the grid and confirming, the booking is rejected with `409 SLOT_FULL`; the UI says "Sorry, that spot just went", refreshes the grid and keeps the student on the same screen.
+- **Playing with friends:** There is no group or party booking. After booking, the student can **Invite friends**, which shares a link to that exact slot (`/book?sport=<id>&venue=<id>&start=<iso>`) using the phone's share sheet (Web Share API), or copies the link where sharing isn't available. Each friend signs in and books their own spot, so quotas and ID verification apply to everyone.
+- **Privacy:** Students see only counts ("2 of 4 booked", "You + 2 others"), never other students' names. Staff see the full roster for each slot (name, programme, admission year, initials, status).
+- **Honest urgency:** "Last spot" / "1 left" is shown only when it is literally true — no fake scarcity (India's 2023 guidelines on dark patterns).
+- **No waitlist** in V1. A freed spot simply shows up on the grid at the next refresh.
+- **Changing capacity** applies to new bookings only. Lowering a court's capacity never cancels existing bookings; the slot just shows Full until enough players cancel.
+- **Closing a court** (`is_active = false`) hides it from new bookings. It does **not** silently cancel existing bookings; to cancel them, staff create a block, which cancels them with a reason and emails each student (Rule 4).
+- **Staff cancelling one player:** Staff who can manage bookings can cancel a single player's booking. A reason is required; the student's quota is restored and they are emailed (Rule 7). Other players in the slot keep their spots.
+
+## Rule 9: No-Shows (Per Player)
+- Marking no-shows is **optional** (there is no mandatory attendance check). Staff who can manage bookings (Super admin, Reception admin) mark **one player at a time**, never a whole slot.
+- A player can be marked `NO_SHOW` only on the day of the booking, once the slot has started **and** at least `no_show_after_mins` (new setting, default `10`) have passed since `start_time` (earlier attempts are rejected with `400 NO_SHOW_TOO_EARLY`). It can also be marked later the same day for record accuracy.
+- Marking a no-show **frees that player's spot** for other students for the rest of the slot, subject to the walk-in cutoff (Rule 3). Other players in the slot are not affected.
+- A no-show does **not** restore the student's quota (Rule 2), sends no email, and is written to the audit log.
+- **Undo:** A no-show can be undone while the slot is still running (`current_ist_time < end_time`), returning the booking to `CONFIRMED`. If the freed spot has been booked by someone else in the meantime and the slot is now full, the undo is refused (`409 SLOT_FULL`). Every undo is audit-logged.
+
+## Rule 10: Staff Roles & Permissions
+- **Roles:** `student`, `super_admin`, `reception_admin`, `view_only`. Staff roles (the last three) do not book courts, do not need ID verification, and never expire.
+- **What each staff role can do:**
+
+| Capability | Super admin | Reception admin | View only |
+|---|---|---|---|
+| See Home and today's numbers (dashboard, stats) | Can do | Can see | Can see |
+| Approve / reject student IDs (incl. bulk approve, correcting programme/year, extending expiry) | Can do | Can do | No |
+| Manage bookings (mark no-show, undo no-show, cancel a player's booking with reason) | Can do | Can do | Can see only |
+| Block courts (create / edit / remove blocks, recurring) | Can do | No | No |
+| Change booking rules, courts & spots, programmes, staff & roles | Can do | No | No |
+| History & export (download spreadsheet) | Can do | Can do | Can do (view + download) |
+| Activity log (audit log) | Can do | No | No |
+
+- **Who approves IDs:** The setting `id_approver_roles` ("Who approves first-time users") decides which staff roles can approve and reject IDs. Default: Reception admin + Super admin. Super admins always keep this permission, and View only can never be added.
+- **Hide, don't disable:** Navigation items and actions a role can never use are hidden, not shown greyed out. View only users see a permanent "View only" tag in the header and one plain sentence: "You can view bookings and reports but can't make changes. Ask a Super admin if something needs fixing." They see no action buttons.
+- **Staff management (Super admin only):** On **Staff & roles** a Super admin adds a staff member by `@ahduni.edu.in` email and role, changes a staff member's role, or removes them. View only is pre-selected when adding someone (least privilege), and granting Super admin asks for confirmation once more. Staff added by email get their role the first time they sign in with Google, with no ID upload.
+- **Last Super admin:** The last remaining Super admin (counting only those who have signed in at least once) cannot be removed or demoted — including by themselves.
+- **Bootstrap:** Emails listed in the `SUPER_ADMIN_EMAILS` environment variable (renamed from `ADMIN_EMAILS`) become `super_admin` the first time they sign in.
+- **Audit:** Every change made by staff — including adding, re-roling, or removing staff — is written to the audit log with who, what, when, and the before/after values.
+- Enforcement details are in [Permissions](../03-architecture/permissions.md) and [ADR-009](../05-decisions/ADR-009-staff-roles.md).
