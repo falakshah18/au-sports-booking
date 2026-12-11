@@ -9,7 +9,9 @@
 #   DB_APP_USER / _PASSWORD        API and worker: reads and writes rows, never changes the schema
 #   APP_ENV=development            also creates au_sports_test, owned by the owner role
 # Passwords reach psql through \getenv, so they never appear in argv, SQL text or output.
-# Safe to re-run by hand.
+# Safe to re-run by hand (e.g. to rotate passwords), but a re-run grants the app role
+# SELECT/INSERT/UPDATE/DELETE on every existing table in public again: it undoes any per-table
+# REVOKE a migration made, so re-apply such a REVOKE afterwards.
 set -euo pipefail
 
 readonly TEST_DATABASE=au_sports_test
@@ -56,8 +58,12 @@ run_psql() {
 
 # Roles are cluster-wide: create them once, then (re)apply attributes, passwords and settings.
 run_psql "$POSTGRES_DB" <<'SQL'
--- Keep statements that carry passwords out of the server log, even when one fails.
+-- Keep statements that carry passwords out of the server log: not logged as statements, by
+-- duration (or duration/transaction sampling), or when one fails.
 SET log_statement = 'none';
+SET log_min_duration_statement = -1;
+SET log_min_duration_sample = -1;
+SET log_transaction_sample_rate = 0;
 SET log_min_error_statement = 'panic';
 \getenv owner_password DB_OWNER_PASSWORD
 \getenv app_password DB_APP_PASSWORD
@@ -97,7 +103,8 @@ ALTER DEFAULT PRIVILEGES FOR ROLE :"owner_user" IN SCHEMA public
 ALTER DEFAULT PRIVILEGES FOR ROLE :"owner_user" IN SCHEMA public
   GRANT USAGE, SELECT ON SEQUENCES TO :"app_user";
 
--- A re-run also covers tables that migrations have already created.
+-- A re-run also covers tables that migrations have already created (and so undoes any per-table
+-- REVOKE a migration made; see the header).
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO :"app_user";
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO :"app_user";
 SQL

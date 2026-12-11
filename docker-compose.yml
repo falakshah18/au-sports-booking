@@ -60,6 +60,8 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+      # First boot (initdb plus the init script) can be slow; failures here don't use up retries.
+      start_period: 30s
 
   # One-shot: migrations and the idempotent seed, as the owner role, before api and worker start.
   migrate:
