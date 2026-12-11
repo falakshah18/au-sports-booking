@@ -136,3 +136,28 @@ async def test_lifespan_creates_and_disposes_engine(monkeypatch: pytest.MonkeyPa
         assert not disposed
 
     assert disposed
+
+
+def test_module_level_app_is_built_lazily_once(
+    monkeypatch: pytest.MonkeyPatch, test_config: AppConfig
+) -> None:
+    import app.main as main_module
+
+    calls: list[AppConfig] = []
+
+    def _fake_get_config() -> AppConfig:
+        calls.append(test_config)
+        return test_config
+
+    monkeypatch.setattr(main_module, "get_config", _fake_get_config)
+    main_module._default_app.cache_clear()
+    try:
+        first = main_module.app
+        assert first is main_module.app
+        assert first.state.config is test_config
+        assert len(calls) == 1
+    finally:
+        main_module._default_app.cache_clear()
+
+    with pytest.raises(AttributeError):
+        _ = main_module.not_an_attribute

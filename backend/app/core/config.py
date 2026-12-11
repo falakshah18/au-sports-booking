@@ -54,13 +54,18 @@ def _validate_origin(origin: str, *, require_https: bool) -> None:
         or parsed.password is not None
     ):
         raise ValueError("CORS_ORIGINS entries must be exact scheme://host[:port] values.")
-    # Accessing parsed.port validates the port is numeric and in 1..65535.
+    # Accessing parsed.port validates the port is numeric and in 0..65535; 0 is not usable.
     try:
-        _ = parsed.port
+        port = parsed.port
     except ValueError as exc:
         raise ValueError("CORS_ORIGINS entries must have a valid port number.") from exc
+    if port == 0:
+        raise ValueError("CORS_ORIGINS entries must have a valid port number.")
     if origin != f"{parsed.scheme}://{parsed.netloc}":
         raise ValueError("CORS_ORIGINS entries must be exact scheme://host[:port] values.")
+    # Browsers always send a lowercase Origin, so a mixed-case entry would silently never match.
+    if origin != origin.lower():
+        raise ValueError("CORS_ORIGINS entries must be lowercase.")
 
 
 def _is_valid_email_address(address: str) -> bool:
@@ -198,40 +203,56 @@ class AppConfig(BaseSettings):
 
     @model_validator(mode="after")
     def _validate_cross_field_rules(self) -> "AppConfig":
+        # Collect every violation so one failed start-up names all variables to fix.
+        # Messages name variables only, never their values.
+        problems: list[str] = []
         has_smtp_user = self.SMTP_USER is not None
         has_smtp_password = self.SMTP_PASSWORD is not None
         if has_smtp_user != has_smtp_password:
-            raise ValueError("SMTP_USER and SMTP_PASSWORD must both be set or both be omitted.")
+            problems.append("SMTP_USER and SMTP_PASSWORD must both be set or both be omitted.")
 
         if self.APP_ENV == "production":
-            if self.MIGRATION_DATABASE_URL is None:
-                raise ValueError("MIGRATION_DATABASE_URL is required in production.")
-            client_id = self.GOOGLE_CLIENT_ID
-            if (
-                not client_id
-                or any(ch.isspace() for ch in client_id)
-                or client_id.startswith(".")
-                or not client_id.endswith(_GOOGLE_CLIENT_ID_SUFFIX)
-                or len(client_id) <= len(_GOOGLE_CLIENT_ID_SUFFIX)
-            ):
-                raise ValueError(
-                    "GOOGLE_CLIENT_ID must be non-empty and end with "
-                    ".apps.googleusercontent.com in production."
-                )
-            raw_jwt = self.JWT_SECRET.get_secret_value()
-            if len(raw_jwt.encode("utf-8")) < _MIN_PROD_JWT_SECRET_BYTES:
-                raise ValueError("JWT_SECRET must be at least 32 bytes in production.")
-            lowered_jwt = raw_jwt.lower()
-            if any(marker in lowered_jwt for marker in _PLACEHOLDER_MARKERS):
-                raise ValueError("JWT_SECRET must not use a placeholder value in production.")
-            if not self.COOKIE_SECURE:
-                raise ValueError("COOKIE_SECURE must be true in production.")
-            for origin in self.CORS_ORIGINS:
-                _validate_origin(origin, require_https=True)
-            if self.SMTP_SECURITY == "none":
-                raise ValueError("SMTP_SECURITY must not be 'none' in production.")
+            problems.extend(self._production_problems())
 
+        if problems:
+            raise ValueError(" ".join(problems))
         return self
+
+    def _production_problems(self) -> list[str]:
+        problems: list[str] = []
+        if self.MIGRATION_DATABASE_URL is None:
+            problems.append("MIGRATION_DATABASE_URL is required in production.")
+        client_id = self.GOOGLE_CLIENT_ID
+        if (
+            not client_id
+            or any(ch.isspace() for ch in client_id)
+            or client_id.startswith(".")
+            or not client_id.endswith(_GOOGLE_CLIENT_ID_SUFFIX)
+            or len(client_id) <= len(_GOOGLE_CLIENT_ID_SUFFIX)
+        ):
+            problems.append(
+                "GOOGLE_CLIENT_ID must be non-empty and end with "
+                ".apps.googleusercontent.com in production."
+            )
+        raw_jwt = self.JWT_SECRET.get_secret_value()
+        if len(raw_jwt.encode("utf-8")) < _MIN_PROD_JWT_SECRET_BYTES:
+            problems.append("JWT_SECRET must be at least 32 bytes in production.")
+        if any(marker in raw_jwt.lower() for marker in _PLACEHOLDER_MARKERS):
+            problems.append("JWT_SECRET must not use a placeholder value in production.")
+        if not self.COOKIE_SECURE:
+            problems.append("COOKIE_SECURE must be true in production.")
+        if not self.CORS_ORIGINS:
+            # The API's Origin check on mutations uses this list, so empty would refuse every write.
+            problems.append("CORS_ORIGINS must list at least one origin in production.")
+        for origin in self.CORS_ORIGINS:
+            try:
+                _validate_origin(origin, require_https=True)
+            except ValueError as exc:
+                problems.append(str(exc))
+                break
+        if self.SMTP_SECURITY == "none":
+            problems.append("SMTP_SECURITY must not be 'none' in production.")
+        return problems
 
     def safe_summary(self) -> dict[str, object]:
         """Return non-secret configuration fields suitable for a single startup log line."""

@@ -18,7 +18,7 @@
 
 ## Environment Variables
 
-Infrastructure configuration and secrets are loaded via `.env` and validated at startup by `AppConfig` (`backend/app/core/config.py`). Operational rules (booking hours, quotas, cutoffs) live in `system_settings` in PostgreSQL, not in environment variables.
+Infrastructure configuration and secrets are loaded from the repo-root `.env` (copied from [`.env.example`](../../.env.example), which also lists the Docker Compose–only variables) and validated at start-up by `AppConfig` (`backend/app/core/config.py`); the API and worker refuse to start on any violation, and the error names every offending variable but never its value. Operational rules (booking hours, quotas, cutoffs) live in `system_settings` in PostgreSQL, not in environment variables.
 
 | Variable | Type / Default | Validation & Production Rules |
 | --- | --- | --- |
@@ -31,13 +31,13 @@ Infrastructure configuration and secrets are loaded via `.env` and validated at 
 | `JWT_EXPIRE_MINUTES` | `int` (default `10080`) | Must be `> 0`. |
 | `COOKIE_SECURE` | `bool` (default `false`) | Must be `true` in production. |
 | `SUPER_ADMIN_EMAILS` | comma-separated → `list[str]` (default empty) | Trimmed, lowercased; every entry must be a valid `@ahduni.edu.in` address (read only when a new user row is created). |
-| `CORS_ORIGINS` | comma-separated → `list[str]` (default `http://localhost:5173,http://localhost:8080`) | Exact `scheme://host[:port]`; `*` rejected; all entries must use `https://` in production. |
+| `CORS_ORIGINS` | comma-separated → `list[str]` (default `http://localhost:5173,http://localhost:8080`) | Exact, lowercase `scheme://host[:port]` (no path or trailing slash); `*` rejected. Production: at least one entry, all `https://`. Also used for the `Origin` check on mutations ([auth.md](../03-architecture/auth.md)). |
 | `ID_CARD_STORAGE_DIR` | `Path` (default `/data/id-cards`) | Must be an absolute path outside the public web root. |
 | `SMTP_HOST` | `str` (default `mailpit`) | SMTP server hostname. |
 | `SMTP_PORT` | `int` (default `1025`) | Must be between `1` and `65535`. |
 | `SMTP_USER` / `SMTP_PASSWORD` | `str \| None` / `SecretStr \| None` (default `None`) | Must provide both or neither. |
-| `SMTP_FROM` | `str` (default `AU Sports <sports-noreply@ahduni.edu.in>`) | Must contain a valid email address with no newline characters. |
-| `SMTP_SECURITY` | `starttls` \| `ssl` \| `none` (default `none`) | `none` is forbidden in production. |
+| `SMTP_FROM` | `str` (default `AU Sports <sports-noreply@ahduni.edu.in>`) | Must contain a valid email address with no newline characters. Placeholder until the official AU Google Workspace mailbox is decided ([#82](https://github.com/falakshah18/au-sports-booking/issues/82)). |
+| `SMTP_SECURITY` | `starttls` \| `ssl` \| `none` (default `none`) | `none` (Mailpit in development) is forbidden in production; use `starttls` (port `587`) or `ssl` (port `465`). |
 | `EMAIL_MAX_PER_MINUTE` | `int` (default `20`) | Must be `>= 1`. |
 | `EMAIL_DAILY_LIMIT` | `int` (default `1800`) | Must be `>= 1` (headroom under Gmail's ~2,000/day limit). |
 | `EMAIL_MAX_ATTEMPTS` | `int` (default `8`) | Must be `>= 1`. |

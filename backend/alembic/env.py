@@ -22,7 +22,8 @@ target_metadata = None
 
 class _MigrationEnv(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=(".env", ".env.local"),
+        # Same files as AppConfig: the repo-root .env (copied from .env.example), then backend/.env.
+        env_file=("../.env", ".env"),
         env_file_encoding="utf-8",
         extra="ignore",
     )

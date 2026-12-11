@@ -103,6 +103,9 @@ def test_production_requires_https_cors_origins() -> None:
         "http://localhost:5173/api",
         "ftp://localhost:5173",
         "localhost:5173",
+        "http://LOCALHOST:5173",
+        "http://localhost:0",
+        "http://localhost:99999",
     ],
 )
 def test_cors_origins_rejects_wildcard_and_malformed_values(bad_origins: str) -> None:
@@ -110,6 +113,73 @@ def test_cors_origins_rejects_wildcard_and_malformed_values(bad_origins: str) ->
         make_test_config(CORS_ORIGINS=bad_origins)
 
     assert "CORS_ORIGINS" in str(exc_info.value)
+
+
+def test_production_rejects_empty_cors_origins() -> None:
+    with pytest.raises(ValidationError) as exc_info:
+        make_prod_config(CORS_ORIGINS="")
+
+    assert "CORS_ORIGINS" in str(exc_info.value)
+
+
+def test_production_reports_every_violation_at_once() -> None:
+    weak_secret = "short"  # noqa: S105
+    with pytest.raises(ValidationError) as exc_info:
+        make_prod_config(
+            MIGRATION_DATABASE_URL=None,
+            GOOGLE_CLIENT_ID="",
+            JWT_SECRET=SecretStr(weak_secret),
+            COOKIE_SECURE=False,
+            CORS_ORIGINS="http://sports.ahduni.edu.in",
+            SMTP_SECURITY="none",
+        )
+
+    err = str(exc_info.value)
+    for name in (
+        "MIGRATION_DATABASE_URL",
+        "GOOGLE_CLIENT_ID",
+        "JWT_SECRET",
+        "COOKIE_SECURE",
+        "CORS_ORIGINS",
+        "SMTP_SECURITY",
+    ):
+        assert name in err
+    assert weak_secret not in err
+    assert "sports.ahduni.edu.in" not in err
+
+
+def test_values_are_parsed_from_real_environment_strings(monkeypatch: pytest.MonkeyPatch) -> None:
+    for field_name in AppConfig.model_fields:
+        monkeypatch.delenv(field_name, raising=False)
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://app:pw@db:5432/au_sports")
+    monkeypatch.setenv("JWT_SECRET", "dev-secret")
+    monkeypatch.setenv("COOKIE_SECURE", "true")
+    monkeypatch.setenv("JWT_EXPIRE_MINUTES", "60")
+    monkeypatch.setenv("SUPER_ADMIN_EMAILS", " Boss@AhdUni.edu.in , second@ahduni.edu.in ")
+    monkeypatch.setenv("CORS_ORIGINS", "http://localhost:5173, https://sports.ahduni.edu.in")
+    monkeypatch.setenv("SMTP_USER", "")
+    monkeypatch.setenv("SMTP_PASSWORD", "")
+
+    cfg = AppConfig(_env_file=None)
+
+    assert cfg.COOKIE_SECURE is True
+    assert cfg.JWT_EXPIRE_MINUTES == 60
+    assert cfg.SUPER_ADMIN_EMAILS == ["boss@ahduni.edu.in", "second@ahduni.edu.in"]
+    assert cfg.CORS_ORIGINS == ["http://localhost:5173", "https://sports.ahduni.edu.in"]
+    assert cfg.SMTP_USER is None
+    assert cfg.SMTP_PASSWORD is None
+
+
+def test_missing_required_variables_are_named(monkeypatch: pytest.MonkeyPatch) -> None:
+    for field_name in AppConfig.model_fields:
+        monkeypatch.delenv(field_name, raising=False)
+
+    with pytest.raises(ValidationError) as exc_info:
+        AppConfig(_env_file=None)
+
+    err = str(exc_info.value)
+    assert "DATABASE_URL" in err
+    assert "JWT_SECRET" in err
 
 
 def test_super_admin_emails_normalizes_valid_au_address() -> None:

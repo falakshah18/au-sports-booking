@@ -3,6 +3,7 @@
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from functools import cache
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -57,8 +58,18 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
     return application
 
 
+@cache
+def _default_app() -> FastAPI:
+    """Build the process-wide app once, from environment configuration."""
+    return create_app()
+
+
 def __getattr__(name: str) -> FastAPI:
-    """Lazily create the ASGI app for `uvicorn app.main:app` without breaking test imports."""
+    """Lazily create the ASGI app for `uvicorn app.main:app` without breaking test imports.
+
+    Importing `create_app` must not require a valid environment, so `app` is built on first
+    access (PEP 562) and cached, so every access returns the same instance.
+    """
     if name == "app":
-        return create_app()
+        return _default_app()
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
