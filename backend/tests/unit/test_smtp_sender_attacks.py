@@ -406,7 +406,7 @@ def test_the_worker_start_up_line_names_the_server_never_the_account_or_password
                 SMTP_HOST="smtp.gmail.com",
                 SMTP_PORT=587,
                 SMTP_SECURITY="starttls",
-                SMTP_USERNAME="team.mailbox@gmail.com",
+                SMTP_USERNAME="team.mailbox@example.test",
                 SMTP_PASSWORD=SecretStr("abcd efgh ijkl mnop"),
             )
         )
