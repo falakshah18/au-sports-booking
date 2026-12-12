@@ -8,23 +8,50 @@ locking and changing it) into the same response. Reads only; nothing here commit
 import uuid
 from datetime import date
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ApiError, ErrorCode
-from app.core.time import to_ist, today_ist
-from app.models.enums import RejectionCode, VerificationStatus
+from app.core.time import now_utc, to_ist, today_ist
+from app.db.errors import map_integrity_error
+from app.models.enums import (
+    AuditAction,
+    AuditTarget,
+    EmailTemplate,
+    RejectionCode,
+    VerificationStatus,
+)
+from app.models.system_settings import SystemSettings
 from app.models.user import User
 from app.repositories import users as users_repo
+from app.repositories.email_outbox import enqueue_email
+from app.repositories.system_settings import get_system_settings
 from app.repositories.users import StudentListStatus
 from app.schemas.admin_users import AdminStudent, AdminStudentList, StaffRef, StudentRejection
 from app.schemas.me import MeProgram
-from app.services.verification import effective_status, rejection_message
+from app.services.audit import record_audit
+from app.services.verification import (
+    INVALID_STATUS_TRANSITION_MESSAGE,
+    VerifiedUntilProposal,
+    assert_transition,
+    compute_verified_until,
+    effective_status,
+    rejection_message,
+    resolve_verified_until,
+)
 
-__all__ = ["build_student_item", "get_student_detail", "list_students"]
+__all__ = [
+    "approve_locked_student",
+    "approve_student",
+    "build_student_item",
+    "get_student_detail",
+    "list_students",
+]
 
 NOT_FOUND_MESSAGE = "We couldn't find that student."
 EXPIRING_ONLY_WITH_APPROVED = "expiring_within_days can only be used with status=APPROVED."
 SEARCH_TOO_SHORT = "Search needs at least 2 characters."
+ONBOARDING_INCOMPLETE_MESSAGE = "This student hasn't sent their details and photos yet."
 
 
 def _staff_ref(user: User | None) -> StaffRef | None:
@@ -35,11 +62,14 @@ def _photo_url(user: User, side: str, present: bool) -> str | None:
     return f"/api/v1/admin/users/{user.id}/id-card/{side}" if present else None
 
 
-def build_student_item(student: User, today: date | None = None) -> AdminStudent:
+def build_student_item(
+    student: User, today: date | None = None, proposal: VerifiedUntilProposal | None = None
+) -> AdminStudent:
     """The response item for ``student``, whose programme, approver and rejecter must be loaded.
 
     Uses the effective status, so an approval past ``verified_until`` reads ``EXPIRED``.
-    ``proposed_verified_until`` is ``None`` until #39 computes it.
+    ``proposal`` (from ``compute_verified_until``) fills ``proposed_verified_until`` and its
+    source; without one they are ``None``.
     """
     status = effective_status(student, today)
     program = student.program
@@ -75,8 +105,8 @@ def build_student_item(student: User, today: date | None = None) -> AdminStudent
         approved_at=to_ist(student.approved_at) if student.approved_at else None,
         approved_by=_staff_ref(student.approver),
         rejection=rejection,
-        proposed_verified_until=None,
-        proposed_verified_until_source=None,
+        proposed_verified_until=proposal.verified_until if proposal else None,
+        proposed_verified_until_source=proposal.source if proposal else None,
     )
 
 
@@ -102,6 +132,7 @@ async def list_students(
     if term is not None and len(term) < 2:
         raise ApiError(422, ErrorCode.VALIDATION_ERROR, SEARCH_TOO_SHORT)
     today = today_ist()
+    proposal = compute_verified_until(await get_system_settings(session), today)
     result = await users_repo.list_students(
         session,
         status=status,
@@ -113,7 +144,7 @@ async def list_students(
     )
     queue = await users_repo.pending_queue(session)
     return AdminStudentList(
-        items=[build_student_item(student, today) for student in result.students],
+        items=[build_student_item(student, today, proposal) for student in result.students],
         total=result.total,
         page=page,
         page_size=page_size,
@@ -129,4 +160,104 @@ async def get_student_detail(session: AsyncSession, user_id: uuid.UUID) -> Admin
     student = await users_repo.get_student(session, user_id)
     if student is None:
         raise ApiError(404, ErrorCode.NOT_FOUND, NOT_FOUND_MESSAGE)
-    return build_student_item(student)
+    today = today_ist()
+    proposal = compute_verified_until(await get_system_settings(session), today)
+    return build_student_item(student, today, proposal)
+
+
+async def approve_locked_student(
+    session: AsyncSession,
+    *,
+    actor: User,
+    student: User,
+    settings: SystemSettings,
+    today: date,
+    requested_until: date | None = None,
+) -> None:
+    """Approve ``student``, who must already be locked ``FOR NO KEY UPDATE`` (and re-read).
+
+    Checks the transition (``409 INVALID_STATUS_TRANSITION``; already ``APPROVED`` is refused
+    too, a lapsed approval counts as ``EXPIRED``), complete onboarding including both ID photos
+    (``400 INVALID_ONBOARDING``) and the date (``400 VERIFICATION_EXPIRY_REQUIRED``), then sets
+    the approval columns, clears the rejection and the reminder stamp, and adds the
+    ``ID_APPROVED`` audit row and the ``VERIFICATION_APPROVED`` email to ``session``. Does not
+    commit; the caller commits (or rolls everything back). ``#41`` calls it per student.
+    """
+    current = effective_status(student, today)
+    if current == VerificationStatus.APPROVED:
+        raise ApiError(409, ErrorCode.INVALID_STATUS_TRANSITION, INVALID_STATUS_TRANSITION_MESSAGE)
+    assert_transition(current, VerificationStatus.APPROVED)
+    if not student.onboarding_complete:
+        raise ApiError(400, ErrorCode.INVALID_ONBOARDING, ONBOARDING_INCOMPLETE_MESSAGE)
+    resolved = resolve_verified_until(
+        requested_until, compute_verified_until(settings, today), today
+    )
+    before = {"verification_status": current, "verified_until": student.verified_until}
+    student.verification_status = VerificationStatus.APPROVED
+    student.verified_until = resolved.verified_until
+    student.approved_by = actor.id
+    student.approved_at = now_utc()
+    student.rejection_code = None
+    student.rejection_message = None
+    student.rejected_at = None
+    student.rejected_by = None
+    student.expiry_reminder_sent_at = None
+    await session.flush()
+    await record_audit(
+        session,
+        actor=actor,
+        action=AuditAction.ID_APPROVED,
+        target_type=AuditTarget.USER,
+        target_id=student.id,
+        before=before,
+        after={
+            "verification_status": VerificationStatus.APPROVED,
+            "verified_until": resolved.verified_until,
+        },
+        extra={"source": resolved.source},
+    )
+    await enqueue_email(
+        session,
+        to_email=student.email,
+        template=EmailTemplate.VERIFICATION_APPROVED,
+        payload={"full_name": student.full_name, "verified_until": resolved.verified_until},
+    )
+
+
+async def approve_student(
+    session: AsyncSession,
+    *,
+    actor: User,
+    user_id: uuid.UUID,
+    verified_until: date | None = None,
+    expected_status: VerificationStatus | None = None,
+) -> AdminStudent:
+    """Approve one student in one transaction and return the updated item (#39).
+
+    Locks the student ``FOR NO KEY UPDATE`` (``404 NOT_FOUND`` for staff and unknown ids), refuses
+    a stale ``expected_status`` (compared with the effective status) with
+    ``409 INVALID_STATUS_TRANSITION``, then ``approve_locked_student``. Commits at the end; any
+    error rolls the status change, audit row and email back together.
+    """
+    student = await users_repo.get_student_for_no_key_update(session, user_id)
+    if student is None:
+        raise ApiError(404, ErrorCode.NOT_FOUND, NOT_FOUND_MESSAGE)
+    today = today_ist()
+    if expected_status is not None and expected_status != effective_status(student, today):
+        raise ApiError(409, ErrorCode.INVALID_STATUS_TRANSITION, INVALID_STATUS_TRANSITION_MESSAGE)
+    settings = await get_system_settings(session)
+    await approve_locked_student(
+        session,
+        actor=actor,
+        student=student,
+        settings=settings,
+        today=today,
+        requested_until=verified_until,
+    )
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        if (mapped := map_integrity_error(exc)) is None:
+            raise
+        raise mapped from exc
+    return await get_student_detail(session, user_id)

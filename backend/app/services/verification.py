@@ -18,28 +18,39 @@ expiry sweep (#79); they call ``assert_transition`` and then set the columns.
 Dates are calendar dates in IST (``app.core.time.today_ist``).
 """
 
+import calendar
 from collections.abc import Mapping
 from datetime import date
 from types import MappingProxyType
-from typing import Final
+from typing import Final, NamedTuple
 
 from app.core.errors import ApiError, ErrorCode
 from app.core.time import today_ist
 from app.models.enums import RejectionCode, VerificationStatus
+from app.models.system_settings import SystemSettings
 from app.models.user import User
+from app.schemas.admin_users import ProposedUntilSource
 
 __all__ = [
     "ACCOUNT_UNVERIFIED_MESSAGE",
     "DEFAULT_REJECTION_MESSAGES",
     "INVALID_STATUS_TRANSITION_MESSAGE",
+    "MANUAL_SOURCE",
+    "MAX_VERIFIED_UNTIL_YEARS",
+    "NO_LIMIT_CONFIGURED",
     "TRANSITIONS",
+    "ResolvedVerifiedUntil",
+    "VerifiedUntilProposal",
+    "add_months",
     "assert_can_book",
     "assert_transition",
     "assert_verified_student",
+    "compute_verified_until",
     "effective_status",
     "is_allowed_transition",
     "onboarding_complete",
     "rejection_message",
+    "resolve_verified_until",
 ]
 
 S = VerificationStatus
@@ -202,3 +213,69 @@ def assert_can_book(user: User, booking_date: date, today: date | None = None) -
             ErrorCode.ACCOUNT_UNVERIFIED,
             f"Your access ends{until}, so you can't book after that.",
         )
+
+
+NO_LIMIT_CONFIGURED: Final = "NO_LIMIT_CONFIGURED"
+MANUAL_SOURCE: Final = "manual"
+MAX_VERIFIED_UNTIL_YEARS: Final = 10
+NO_LIMIT_MESSAGE: Final = "No expiry rule is set yet — enter an expiry date."
+EXPIRY_OUT_OF_RANGE_MESSAGE: Final = "Pick an expiry date from today onwards."
+
+
+class VerifiedUntilProposal(NamedTuple):
+    """What ``compute_verified_until`` found: ``verified_until`` and its source, or a reason."""
+
+    verified_until: date | None
+    source: ProposedUntilSource | None
+    reason: str | None
+
+
+class ResolvedVerifiedUntil(NamedTuple):
+    """The date an approval stores and where it came from (``validity_months`` | ``manual``)."""
+
+    verified_until: date
+    source: str
+
+
+def add_months(start: date, months: int) -> date:
+    """``start`` plus ``months`` calendar months, clamped to the month's last day.
+
+    31 Jan + 1 month is 28 (or 29) Feb; no external date library is needed.
+    """
+    year, month_index = divmod(start.month - 1 + months, 12)
+    year += start.year
+    month = month_index + 1
+    return date(year, month, min(start.day, calendar.monthrange(year, month)[1]))
+
+
+def compute_verified_until(settings: SystemSettings, today: date) -> VerifiedUntilProposal:
+    """The ``verified_until`` an approval on ``today`` (IST) gets by default (ADR-012; #46).
+
+    Pure: no database access. It is ``today`` plus ``settings.verification_validity_months``
+    calendar months (end-of-month clamp). Programme length and the academic year end are no
+    longer used (team decision on #46). While the setting is ``NULL`` it returns
+    ``(None, None, "NO_LIMIT_CONFIGURED")`` and the approver must type a date.
+    """
+    months = settings.verification_validity_months
+    if months is None:
+        return VerifiedUntilProposal(None, None, NO_LIMIT_CONFIGURED)
+    return VerifiedUntilProposal(
+        add_months(today, months), ProposedUntilSource.VALIDITY_MONTHS, None
+    )
+
+
+def resolve_verified_until(
+    requested: date | None, proposal: VerifiedUntilProposal, today: date
+) -> ResolvedVerifiedUntil:
+    """The date to store: the approver's ``requested`` date, else the computed ``proposal``.
+
+    A requested date must be from ``today`` to ten years ahead; anything else, or no date at all
+    while no rule is configured, raises ``400 VERIFICATION_EXPIRY_REQUIRED``.
+    """
+    if requested is not None:
+        if requested < today or requested > add_months(today, 12 * MAX_VERIFIED_UNTIL_YEARS):
+            raise ApiError(400, ErrorCode.VERIFICATION_EXPIRY_REQUIRED, EXPIRY_OUT_OF_RANGE_MESSAGE)
+        return ResolvedVerifiedUntil(requested, MANUAL_SOURCE)
+    if proposal.verified_until is None or proposal.source is None:
+        raise ApiError(400, ErrorCode.VERIFICATION_EXPIRY_REQUIRED, NO_LIMIT_MESSAGE)
+    return ResolvedVerifiedUntil(proposal.verified_until, proposal.source.value)

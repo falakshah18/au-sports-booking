@@ -31,6 +31,7 @@ __all__ = [
     "escape_like",
     "get_for_update",
     "get_student",
+    "get_student_for_no_key_update",
     "get_user_by_email",
     "insert_user_if_absent",
     "list_students",
@@ -280,6 +281,27 @@ async def get_student(session: AsyncSession, user_id: uuid.UUID) -> User | None:
             selectinload(User.approver),
             selectinload(User.rejecter),
         )
+        .execution_options(populate_existing=True)
+    )
+    return (await session.execute(stmt)).scalar_one_or_none()
+
+
+async def get_student_for_no_key_update(session: AsyncSession, user_id: uuid.UUID) -> User | None:
+    """Like ``get_student``, but locks the row ``FOR NO KEY UPDATE`` until the transaction ends.
+
+    The first lock of every verification change (booking-engine.md §3 "Lock order": ``users``
+    comes first); never ``FOR UPDATE``, which would block the foreign-key checks of audit rows.
+    The row is re-read under the lock, so the status seen is current.
+    """
+    stmt = (
+        select(User)
+        .where(User.id == user_id, _is_student())
+        .options(
+            selectinload(User.program),
+            selectinload(User.approver),
+            selectinload(User.rejecter),
+        )
+        .with_for_update(key_share=True)
         .execution_options(populate_existing=True)
     )
     return (await session.execute(stmt)).scalar_one_or_none()

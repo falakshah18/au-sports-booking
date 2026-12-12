@@ -9,6 +9,7 @@ status (an ``APPROVED`` student past ``verified_until`` reads ``EXPIRED``). Buil
 import uuid
 from datetime import date, datetime
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
@@ -18,6 +19,7 @@ from app.schemas.me import MeProgram, MeRejection
 __all__ = [
     "AdminStudent",
     "AdminStudentList",
+    "ApproveStudentRequest",
     "ProposedUntilSource",
     "StaffRef",
     "StudentRejection",
@@ -33,6 +35,18 @@ class ProposedUntilSource(StrEnum):
 
     VALIDITY_MONTHS = "validity_months"
     PROGRAMME_END = "programme_end"
+
+
+class ApproveStudentRequest(_ResponseModel):
+    """Body of ``PATCH /admin/users/{id}/status`` to approve (api-design.md "ID Checks").
+
+    ``verified_until`` overrides the computed date (``null`` = use the computed one);
+    ``expected_status`` makes a stale click a ``409`` (the queue always sends ``"PENDING"``).
+    """
+
+    status: Literal[VerificationStatus.APPROVED]
+    verified_until: date | None = None
+    expected_status: VerificationStatus | None = None
 
 
 class StaffRef(_ResponseModel):
@@ -69,7 +83,7 @@ class AdminStudent(_ResponseModel):
     approved_by: StaffRef | None
     # Set only while the student is REVOKED.
     rejection: StudentRejection | None
-    # Filled in by #39 (it owns the calculation); null until then.
+    # What approving now would store (``compute_verified_until``); null while no rule is set.
     proposed_verified_until: date | None
     proposed_verified_until_source: ProposedUntilSource | None
 
