@@ -80,7 +80,10 @@ async def test_unique_indexes_map_to_409_when_the_locks_are_gone(
 ) -> None:
     """Without any lock only the indexes decide; they must give 409, never 500."""
     async with committed_db.session() as setup:
-        await make_settings(setup)
+        # A quota of 1 would let a request that passed the one-spot check (step 6) before the
+        # winner committed be refused by the quota check (step 7) after it: a QUOTA_EXCEEDED
+        # that says nothing about the indexes. With room in the quota only they decide.
+        await make_settings(setup, default_daily_quota=5)
         court = await make_venue(setup, capacity=4)
         students = [await make_student(setup) for _ in range(10)]
         same_student = await make_student(setup)
