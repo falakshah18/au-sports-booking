@@ -61,7 +61,9 @@ and `.env.mocks`. The Mock persona button only shows while `auth` is mocked.
 `http://localhost:8080` (compose nginx) in development, or mutations fail with `CSRF_FAILED`.
 
 Production builds never start MSW (dev-only dynamic `import()`), and the build removes
-`public/mockServiceWorker.js` from `dist/`; CI runs `pnpm check:dist` to verify both.
+`public/mockServiceWorker.js` from `dist/`; CI runs `pnpm check:dist` to verify both. A
+`VITE_USE_MOCKS=true` left in `.env` or `.env.local` (which `vite build` also reads) is ignored
+outside the dev server, so a production build always talks to the real API.
 
 ### API client behaviour
 
