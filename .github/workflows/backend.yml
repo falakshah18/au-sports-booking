@@ -129,7 +129,7 @@ jobs:
             uv run alembic upgrade head
             uv run python -m app.seed
           done
-      - name: Re-run 01-roles.sh on the migrated database (it must keep migration 0010's REVOKE)
+      - name: Re-run 01-roles.sh on the migrated database (it must keep migration 0011's REVOKE)
         env:
           PGHOST: localhost
           PGPORT: "5432"

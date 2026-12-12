@@ -1,7 +1,7 @@
 """alembic_version read-only for every role but its owner
 
-Revision ID: 0010
-Revises: 0009
+Revision ID: 0011
+Revises: 0010
 Create Date: 2026-12-12 21:00:00.000000
 
 The default privileges from deploy/postgres/init/01-roles.sh give the app role SELECT, INSERT,
@@ -17,8 +17,8 @@ from collections.abc import Sequence
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "0010"
-down_revision: str | Sequence[str] | None = "0009"
+revision: str = "0011"
+down_revision: str | Sequence[str] | None = "0010"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -54,6 +54,6 @@ def upgrade() -> None:
 def downgrade() -> None:
     """Privileges are not restored: re-run 01-roles.sh to grant the app role row access again.
 
-    Downgrading past 0010 and re-running 01-roles.sh is the only way to give the app role write
+    Downgrading past 0011 and re-running 01-roles.sh is the only way to give the app role write
     access to alembic_version back; nothing in the app needs it.
     """

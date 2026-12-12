@@ -328,7 +328,7 @@ async def test_app_role_cannot_hand_its_row_access_to_anyone(app_url: str) -> No
 
 
 async def test_app_role_cannot_rewrite_the_migration_version(app_url: str) -> None:
-    """Migration 0010 revokes writes on alembic_version, and a re-run of 01-roles.sh (CI runs it
+    """Migration 0011 revokes writes on alembic_version, and a re-run of 01-roles.sh (CI runs it
     again after migrating) keeps them revoked: a compromised API cannot make the next
     `alembic upgrade` skip or repeat migrations."""
     async with _engine(app_url) as app:
