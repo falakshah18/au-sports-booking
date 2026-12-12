@@ -283,6 +283,23 @@ async def test_slots_requires_sign_in(client: httpx.AsyncClient) -> None:
     assert resp.json()["error_code"] == "UNAUTHENTICATED"
 
 
+@pytest.mark.parametrize(
+    "status",
+    [VerificationStatus.PENDING, VerificationStatus.REVOKED, VerificationStatus.EXPIRED],
+)
+async def test_students_who_cannot_book_can_still_view_both_reads(
+    db_session: AsyncSession, client_as: ClientAs, status: VerificationStatus
+) -> None:
+    await make_settings(db_session)
+    venue = await court(db_session)
+    client = client_as(await make_student(db_session, status=status))
+
+    assert (await client.get(SPORTS)).status_code == 200
+    resp = await client.get(SLOTS, params={"sport_id": venue.sport_id})
+    assert resp.status_code == 200
+    assert {s["state"] for s in resp.json()["venues"][0]["slots"]} == {"open"}
+
+
 async def test_staff_can_read_the_grid_and_never_see_limit(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
@@ -767,6 +784,7 @@ async def test_malformed_sport_id_is_422(
 
     assert resp.status_code == 422
     assert resp.json()["error_code"] == "VALIDATION_ERROR"
+    assert len(sport_id) < 2 or sport_id not in resp.text  # the input is never echoed
 
 
 @pytest.mark.parametrize(
@@ -794,6 +812,7 @@ async def test_malformed_date_is_422(
 
     assert resp.status_code == 422
     assert resp.json()["error_code"] == "VALIDATION_ERROR"
+    assert len(value) < 2 or value not in resp.text  # the input is never echoed
 
 
 @pytest.mark.parametrize("value", ["0001-01-01", "1970-01-01", "2026-12-13", "9999-12-31"])
