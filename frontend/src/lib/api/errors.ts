@@ -13,7 +13,7 @@ const MESSAGES: Partial<Record<KnownApiErrorCode, string>> = {
   ACCOUNT_UNVERIFIED: 'Your ID needs to be approved before you can book.',
   CSRF_FAILED: 'Your session needs a refresh. Reload the page and try again.',
   FEATURE_DISABLED: 'This option is turned off by the sports office right now.',
-  FORBIDDEN: 'This page is for sports office staff only.',
+  FORBIDDEN: "You don't have access to this page.",
   FORBIDDEN_ROLE: "You don't have access to this. Ask a Super admin if something needs fixing.",
   NOT_FOUND: "We couldn't find that. It may have been cancelled or removed.",
   INVALID_WINDOW: 'That time can no longer be booked.',

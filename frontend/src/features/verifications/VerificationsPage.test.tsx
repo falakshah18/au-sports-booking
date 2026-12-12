@@ -1,4 +1,4 @@
-import { configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addDays } from '@/lib/time';
@@ -15,9 +15,6 @@ import VerificationsPage from './VerificationsPage';
  * Mock backend: 7 students waiting, oldest first (Riya Shah 49 h, Meera Vora 30 h, Diya Joshi …).
  * Expiry rules are "Not set yet", so approving needs a date.
  */
-// Multi-step flows against the mock backend; give them room when the whole suite runs in parallel.
-vi.setConfig({ testTimeout: 20_000 });
-configure({ asyncUtilTimeout: 4_000 });
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());

@@ -700,7 +700,7 @@ export type ExportFormat = 'csv' | 'xlsx';
 /** An `audit_logs` row (`GET /admin/audit-logs`). */
 export interface AuditEntry {
   id: string;
-  actor_id: string;
+  actor_id: string | null;
   /** TODO(contract): action_type values are not enumerated in the docs. */
   action_type: string;
   target_type: string;
@@ -713,7 +713,8 @@ export interface AuditEntry {
     [key: string]: unknown;
   };
   created_at: IsoDateTime;
-  actor_name: string; // TODO(contract): not in api-design.md (DB has actor_id)
+  /** Null for a system action (CLI, worker sweeps): `audit_logs.actor_id` is nullable. */
+  actor_name: string | null; // TODO(contract): not in api-design.md (DB has actor_id)
   /** One plain-English line ("Ravi Kumar approved Aarav Patel's ID"). */
   summary: string; // TODO(contract): not in api-design.md
 }
