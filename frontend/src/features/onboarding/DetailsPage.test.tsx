@@ -203,6 +203,25 @@ describe('DetailsPage (S02)', () => {
     }
   });
 
+  it("shows the API's message from step 2 once, as one alert", () => {
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(queryKeys.programs, PROGRAMS);
+    const router = createMemoryRouter([{ path: '/onboarding/details', element: <DetailsPage /> }], {
+      initialEntries: [
+        { pathname: '/onboarding/details', state: { notice: 'Choose the year you joined AU.' } },
+      ],
+    });
+    renderWithProviders(<RouterProvider router={router} />, {
+      session: makeSession(NEW_STUDENT),
+      queryClient,
+    });
+
+    const alerts = screen.getAllByRole('alert');
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toHaveTextContent('Check your details');
+    expect(alerts[0]).toHaveTextContent('Choose the year you joined AU.');
+  });
+
   it('shows no notice for anything but a message string in the history state', () => {
     for (const notice of [undefined, '', 42, { html: '<b>x</b>' }]) {
       const router = createMemoryRouter(

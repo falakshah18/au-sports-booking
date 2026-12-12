@@ -71,9 +71,8 @@ function DetailsForm({ me }: { me: Me }) {
       />
 
       {typeof notice === 'string' && notice && (
-        <div role="alert" className="mb-4">
-          <Banner tone="danger" title="Check your details" text={notice} />
-        </div>
+        // A danger Banner is already role="alert"; a second one would announce it twice.
+        <Banner tone="danger" className="mb-4" title="Check your details" text={notice} />
       )}
 
       <div className="flex items-center gap-4 rounded-xl bg-offwhite p-4">
