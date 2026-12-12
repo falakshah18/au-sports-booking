@@ -79,13 +79,20 @@ class SignInError(ApiError):
 def is_au_account(email: str, hosted_domain: str | None) -> bool:
     """True only for ``<local>@ahduni.edu.in`` (any case) with ``hd`` exactly ``ahduni.edu.in``.
 
-    The email needs exactly one ``@``, a non-empty local part, no whitespace and only printable
-    characters anywhere, and the domain ``ahduni.edu.in`` once lowercased.
+    The email needs exactly one ``@``, a non-empty local part, only printable ASCII and no
+    whitespace anywhere, and the domain ``ahduni.edu.in`` once lowercased. AU Workspace usernames
+    are ASCII; anything else (for example the Kelvin sign, which lowercases to ``k``, so it would
+    sign in to another person's row) is refused.
     ``x@ahduni.edu.in.evil.com``, ``x@sub.ahduni.edu.in``, ``x@evil.com@ahduni.edu.in``,
     ``" x@ahduni.edu.in"``, a NUL, control, zero-width or lone-surrogate character (PostgreSQL
     cannot store some of them), a missing or different ``hd`` and an empty local part all fail.
     """
-    if email.count("@") != 1 or not email.isprintable() or any(char.isspace() for char in email):
+    if (
+        email.count("@") != 1
+        or not email.isascii()
+        or not email.isprintable()
+        or any(char.isspace() for char in email)
+    ):
         return False
     local, _, domain = email.partition("@")
     return bool(local) and domain.lower() == AU_EMAIL_DOMAIN and hosted_domain == AU_EMAIL_DOMAIN

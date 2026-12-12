@@ -145,12 +145,6 @@ async def test_html_in_a_google_name_is_stored_and_returned_as_plain_text(
     assert resp.headers["content-type"] == "application/json"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Product question: should non-ASCII email local parts be refused? The Kelvin sign "
-    "(U+212A) lowercases to 'k', so such an address would sign in to k...@ahduni.edu.in's row. "
-    "Google Workspace usernames are ASCII today, so it is not reachable with a real token.",
-)
 async def test_a_non_ascii_email_never_lands_in_another_users_row(
     browser: httpx.AsyncClient,
     verifier: FakeGoogleVerifier,
@@ -162,6 +156,7 @@ async def test_a_non_ascii_email_never_lands_in_another_users_row(
     resp = await browser.post(GOOGLE_PATH, json={"id_token": TOKEN})
 
     assert resp.status_code == 403
+    assert resp.json()["error_code"] == "DOMAIN_RESTRICTED"
     assert resp.json().get("id") != str(victim.id)
 
 

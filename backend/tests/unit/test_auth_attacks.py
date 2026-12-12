@@ -92,6 +92,23 @@ def test_look_alike_au_addresses_fail(email: str) -> None:
 
 
 @pytest.mark.parametrize(
+    "email",
+    [
+        pytest.param("\u212airan@ahduni.edu.in", id="kelvin-sign-lowercases-to-k"),
+        pytest.param("kiran\u0131@ahduni.edu.in", id="dotless-i"),
+        pytest.param("ren\u00e9e@ahduni.edu.in", id="latin-accent"),
+        pytest.param("\u0430arav@ahduni.edu.in", id="cyrillic-a-in-local-part"),
+        pytest.param("\uff41arav@ahduni.edu.in", id="fullwidth-letter"),
+        pytest.param("\u0906\u0930\u0935@ahduni.edu.in", id="devanagari"),
+    ],
+)
+def test_a_non_ascii_local_part_is_not_an_au_account(email: str) -> None:
+    """Decided 12 Dec 2026: AU Workspace usernames are ASCII, so anything else is refused (a
+    Kelvin sign would otherwise lowercase onto another person's row)."""
+    assert is_au_account(email, AU_HD) is False
+
+
+@pytest.mark.parametrize(
     "hd",
     [
         pytest.param("ahdun\u0456.edu.in", id="cyrillic-hd"),
