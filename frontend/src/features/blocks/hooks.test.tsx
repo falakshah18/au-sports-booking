@@ -58,4 +58,21 @@ describe('useBlockRules: the longest repeating block', () => {
     const { result } = rulesFor('super_admin', { max_block_series_days: 183 });
     await waitFor(() => expect(result.current.maxSeriesDays).toBe(60));
   });
+
+  it('ignores a limit that is not a whole number of days of at least 1 (0 would refuse every series)', async () => {
+    for (const bad of [0, -7, 1.5, Number.NaN, null, '90']) {
+      const { result, unmount } = rulesFor('reception_admin', { max_block_series_days: bad });
+      await waitFor(() => expect(result.current.serverTime).toBeDefined());
+      expect(result.current.maxSeriesDays).toBe(183);
+      unmount();
+    }
+  });
+
+  it('ignores a zero limit from Booking rules too', async () => {
+    db.settings.max_block_series_days = 0;
+    const { result } = rulesFor('super_admin', { max_block_series_days: 0 });
+    await waitFor(() => expect(result.current.serverTime).toBeDefined());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(result.current.maxSeriesDays).toBe(183);
+  });
 });
