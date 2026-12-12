@@ -10,3 +10,8 @@ async def list_active(session: AsyncSession) -> list[Program]:
     """Active programmes, ordered by name."""
     stmt = select(Program).where(Program.is_active.is_(True)).order_by(Program.name)
     return list((await session.scalars(stmt)).all())
+
+
+async def get(session: AsyncSession, program_id: int) -> Program | None:
+    """One programme by id (active or not), or ``None``."""
+    return await session.get(Program, program_id)

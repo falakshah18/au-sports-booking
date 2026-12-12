@@ -1,0 +1,113 @@
+"""``validate_onboarding_details`` (#34): shared by onboarding (#35) and ID-check corrections."""
+
+from datetime import UTC, datetime
+
+import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.errors import ApiError, ErrorCode
+from app.services.onboarding import (
+    ADMISSION_YEAR_MAX_AGE_YEARS,
+    CONSENT_REQUIRED_MESSAGE,
+    INVALID_ADMISSION_YEAR_MESSAGE,
+    INVALID_PROGRAM_MESSAGE,
+    InvalidOnboardingError,
+    admission_year_range,
+    validate_onboarding_details,
+)
+from tests.conftest import FreezeTime
+from tests.factories import make_program
+
+pytestmark = pytest.mark.db
+
+YEAR = 2026
+
+
+@pytest.fixture(autouse=True)
+def _frozen_year(frozen_time: FreezeTime) -> None:
+    frozen_time(datetime(YEAR, 6, 15, 12, 0, tzinfo=UTC))
+
+
+async def _validate(
+    session: AsyncSession,
+    *,
+    program_id: int | None,
+    admission_year: int | None = YEAR,
+    consent: bool | None = True,
+    require_consent: bool = True,
+) -> object:
+    return await validate_onboarding_details(
+        session,
+        program_id=program_id,
+        admission_year=admission_year,
+        consent=consent,
+        require_consent=require_consent,
+    )
+
+
+def test_year_range_is_this_year_down_ten() -> None:
+    assert ADMISSION_YEAR_MAX_AGE_YEARS == 10
+    assert admission_year_range() == (YEAR - 10, YEAR)
+
+
+@pytest.mark.parametrize("year", [YEAR, YEAR - 10])
+async def test_accepts_boundary_years(db_session: AsyncSession, year: int) -> None:
+    program = await make_program(db_session)
+
+    result = await _validate(db_session, program_id=program.id, admission_year=year)
+
+    assert result is program
+
+
+@pytest.mark.parametrize("year", [YEAR + 1, YEAR - 11, None])
+async def test_rejects_years_outside_the_range(db_session: AsyncSession, year: int | None) -> None:
+    program = await make_program(db_session)
+
+    with pytest.raises(InvalidOnboardingError) as excinfo:
+        await _validate(db_session, program_id=program.id, admission_year=year)
+
+    assert excinfo.value.message == INVALID_ADMISSION_YEAR_MESSAGE
+
+
+async def test_rejects_unknown_and_missing_programme(db_session: AsyncSession) -> None:
+    for program_id in (999_999, None):
+        with pytest.raises(InvalidOnboardingError) as excinfo:
+            await _validate(db_session, program_id=program_id)
+        assert excinfo.value.message == INVALID_PROGRAM_MESSAGE
+
+
+async def test_rejects_inactive_programme(db_session: AsyncSession) -> None:
+    program = await make_program(db_session, is_active=False)
+
+    with pytest.raises(InvalidOnboardingError) as excinfo:
+        await _validate(db_session, program_id=program.id)
+
+    assert excinfo.value.message == INVALID_PROGRAM_MESSAGE
+
+
+@pytest.mark.parametrize("consent", [False, None])
+async def test_rejects_missing_consent_when_required(
+    db_session: AsyncSession, consent: bool | None
+) -> None:
+    program = await make_program(db_session)
+
+    with pytest.raises(InvalidOnboardingError) as excinfo:
+        await _validate(db_session, program_id=program.id, consent=consent)
+
+    assert excinfo.value.message == CONSENT_REQUIRED_MESSAGE
+
+
+async def test_consent_is_ignored_when_not_required(db_session: AsyncSession) -> None:
+    program = await make_program(db_session)
+
+    result = await _validate(db_session, program_id=program.id, consent=None, require_consent=False)
+
+    assert result is program
+
+
+async def test_error_is_the_400_invalid_onboarding_envelope(db_session: AsyncSession) -> None:
+    with pytest.raises(ApiError) as excinfo:
+        await _validate(db_session, program_id=None)
+
+    assert excinfo.value.status_code == 400
+    assert excinfo.value.error_code is ErrorCode.INVALID_ONBOARDING
