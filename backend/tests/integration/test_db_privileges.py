@@ -327,19 +327,27 @@ async def test_app_role_cannot_hand_its_row_access_to_anyone(app_url: str) -> No
     assert granted == 0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Product/security question: the default privileges give the app role UPDATE and DELETE "
-        "on every table, alembic_version included, so a compromised API could make the next "
-        "`alembic upgrade` skip or repeat migrations. Revoking it needs a migration REVOKE, which "
-        "a re-run of 01-roles.sh undoes (see its header)."
-    ),
-)
 async def test_app_role_cannot_rewrite_the_migration_version(app_url: str) -> None:
+    """Migration 0010 revokes writes on alembic_version, and a re-run of 01-roles.sh (CI runs it
+    again after migrating) keeps them revoked: a compromised API cannot make the next
+    `alembic upgrade` skip or repeat migrations."""
     async with _engine(app_url) as app:
         for sql in (
             "UPDATE alembic_version SET version_num = '0001'",
             "DELETE FROM alembic_version",
+            "INSERT INTO alembic_version (version_num) VALUES ('9999')",
+            "TRUNCATE alembic_version",
         ):
             assert await _failure_sqlstate(app, sql) == INSUFFICIENT_PRIVILEGE, sql
+
+
+async def test_app_role_can_still_read_the_migration_version(app_url: str) -> None:
+    async with _engine(app_url) as app, app.connect() as conn:
+        version = (await conn.execute(text("SELECT version_num FROM alembic_version"))).scalar()
+    assert version
+
+
+async def test_owner_role_can_still_move_the_migration_version(owner_url: str) -> None:
+    async with _engine(owner_url) as owner, owner.connect() as conn:
+        await conn.execute(text("UPDATE alembic_version SET version_num = version_num"))
+        await conn.rollback()
