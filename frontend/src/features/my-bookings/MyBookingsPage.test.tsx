@@ -43,6 +43,7 @@ function fakeBooking(overrides: Partial<Booking>): Booking {
     start_time: start,
     end_time: addMinutes(start, 60).toISOString(),
     status: 'CONFIRMED',
+    spot_no: 1,
     cancellation_reason: null,
     no_show_at: null,
     created_at: addMinutes(mockNow(), -120).toISOString(),

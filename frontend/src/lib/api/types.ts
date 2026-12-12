@@ -365,7 +365,7 @@ export type BookingStatus = 'CONFIRMED' | 'CANCELLED_BY_USER' | 'CANCELLED_BY_AD
 
 /**
  * A booking (one player's spot) as returned by `POST /bookings` and `GET /me/bookings`
- * ("the booking plus the slot's `booked_count` and `capacity`"). `spot_no` stays server-side.
+ * (`BookingOut`, #169: the booking plus the slot's `booked_count` and `capacity`). Times are IST.
  */
 export interface Booking {
   id: string;
@@ -376,6 +376,8 @@ export interface Booking {
   start_time: IsoDateTime;
   end_time: IsoDateTime;
   status: BookingStatus;
+  /** The caller's own spot in the slot (1..capacity), chosen by the server; never sent by the client. */
+  spot_no: number;
   /**
    * Set for every `CANCELLED_BY_ADMIN` booking (database.md): the staff reason, the block's
    * reason, a human-readable cause (access revoked, ID photos deleted, sport/court closed) or the

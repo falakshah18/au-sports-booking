@@ -405,22 +405,24 @@ export function toMe(user: DbUser): Me {
 export function toBooking(booking: DbBooking): Booking {
   const venue = findVenue(booking.venue_id)!;
   const sport = findSport(booking.sport_id)!;
-  // Same fields as the real `BookingOut` (#51): no `cancel_until` / `undo_until` / `no_show_at`.
+  // Exactly the fields of the real `BookingOut` (#169), times in IST: no `cancel_until` /
+  // `undo_until` / `no_show_at`.
   return {
     id: booking.id,
     user_id: booking.user_id,
     venue_id: venue.id,
+    venue_name: venue.name,
     sport_id: sport.id,
+    sport_name: sport.name,
     booking_date: booking.booking_date,
-    start_time: booking.start_time,
-    end_time: booking.end_time,
+    start_time: toIstIso(booking.start_time),
+    end_time: toIstIso(booking.end_time),
     status: booking.status,
+    spot_no: booking.spot_no,
     cancellation_reason: booking.cancellation_reason,
-    created_at: booking.created_at,
+    created_at: toIstIso(booking.created_at),
     booked_count: confirmedInSlot(venue.id, booking.start_time).length,
     capacity: venue.capacity,
-    venue_name: venue.name,
-    sport_name: sport.name,
   };
 }
 
