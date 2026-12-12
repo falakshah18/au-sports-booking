@@ -355,6 +355,65 @@ describe('ID checks — a long waiting queue (more than one page)', () => {
   });
 });
 
+describe('ID checks — attacks that must hold', () => {
+  it('a real stale click (approved elsewhere, list not refreshed yet) says so once and opens the next', async () => {
+    setViewport(1440);
+    db.settings.verification_validity_months = 6;
+    const user = renderIdChecks();
+    expect(await reviewHeading('Riya Shah')).toBeInTheDocument();
+    // Another approver approves Riya; this page still shows her.
+    Object.assign(findUser('u-riya')!, {
+      verification_status: 'APPROVED',
+      verified_until: addDays(mockToday(), 30),
+    });
+    await user.click(screen.getByRole('button', { name: 'Approve ID' }));
+
+    expect(
+      await screen.findByText('Someone else already checked this student.'),
+    ).toBeInTheDocument();
+    expect(await reviewHeading('Meera Vora')).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(screen.getAllByText('Someone else already checked this student.')).toHaveLength(1);
+    // Our approval was not applied on top of theirs.
+    expect(findUser('u-riya')!.verified_until).toBe(addDays(mockToday(), 30));
+  });
+
+  it('a past end date comes back as the date-field error, not a generic toast', async () => {
+    setViewport(1440);
+    const user = renderIdChecks();
+    expect(await reviewHeading('Riya Shah')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Access lasts until/), {
+      target: { value: addDays(mockToday(), -1) },
+    });
+    await user.click(screen.getByRole('button', { name: 'Approve ID' }));
+    expect(
+      await screen.findByText('Pick the date until which this student can book.'),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText(/Access lasts until/)).toHaveFocus();
+    expect(findUser('u-riya')!.verification_status).toBe('PENDING');
+  });
+
+  it('shows a rejection message with markup as plain text', async () => {
+    setViewport(1440);
+    findUser('u-student-rejected')!.rejection_reason = '<img src=x onerror=alert(1)> Retake it.';
+    const user = renderIdChecks();
+    await reviewHeading('Riya Shah');
+    await user.click(screen.getByRole('button', { name: /^Rejected/ }));
+    expect(await reviewHeading('Rohan Gupta')).toBeInTheDocument();
+    expect(
+      screen.getByText(/Rohan was told: “<img src=x onerror=alert\(1\)> Retake it\.”/),
+    ).toBeInTheDocument();
+    expect(document.querySelector('img[src="x"]')).toBeNull();
+  });
+
+  it('names a student with no Google name yet by their AU email', async () => {
+    setViewport(1440);
+    Object.assign(findUser('u-riya')!, { full_name: null });
+    renderIdChecks();
+    expect(await reviewHeading(findUser('u-riya')!.email)).toBeInTheDocument();
+  });
+});
+
 describe('ID checks — approve several at once (AM06)', () => {
   it('puts the exact count on the button and approves only the ticked students', async () => {
     setViewport(1440);

@@ -323,6 +323,34 @@ describe('ID checks', () => {
     expect(rejected.rejection?.message).toMatch(/^This doesn't look like an Ahmedabad University/);
   });
 
+  it('cleans a reject reason like the API: control characters out, then 5-300 characters', async () => {
+    as('reception_admin');
+    // Only control characters and spaces: nothing left after cleaning.
+    await expect(
+      errorOf(
+        updateUserStatus('u-kabir', {
+          status: 'REVOKED',
+          reason_code: 'OTHER',
+          reason: '\u0001\u0002 \u0003\u0004\u0005\u0006',
+        }),
+      ),
+    ).resolves.toEqual({ status: 422, code: 'VALIDATION_ERROR' });
+    await expect(
+      errorOf(updateUserStatus('u-kabir', { status: 'REVOKED', reason: 'x'.repeat(301) })),
+    ).resolves.toEqual({ status: 422, code: 'VALIDATION_ERROR' });
+    expect(db.users.find((u) => u.id === 'u-kabir')!.verification_status).toBe('PENDING');
+
+    const rejected = await updateUserStatus('u-kabir', {
+      status: 'REVOKED',
+      reason: '  Send\u0000 both sides.\u0007  ',
+    });
+    expect(rejected.rejection).toMatchObject({ reason_code: 'OTHER', message: 'Send both sides.' });
+    // Rejecting again is a stale click.
+    await expect(
+      errorOf(updateUserStatus('u-kabir', { status: 'REVOKED', reason_code: 'NOT_AU_ID' })),
+    ).resolves.toEqual({ status: 409, code: 'INVALID_STATUS_TRANSITION' });
+  });
+
   it('answers 409 INVALID_STATUS_TRANSITION when expected_status is stale', async () => {
     as('reception_admin');
     await updateUserStatus('u-kabir', {

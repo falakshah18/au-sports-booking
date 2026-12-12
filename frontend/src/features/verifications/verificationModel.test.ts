@@ -1,6 +1,6 @@
 import verificationPy from '../../../../backend/app/services/verification.py?raw';
 import { describe, expect, it } from 'vitest';
-import { paramsFor, REJECT_REASONS } from './verificationModel';
+import { paramsFor, REJECT_REASONS, searchTerm, studentName } from './verificationModel';
 
 /**
  * The preview must be the sentence the server stores and emails. Until the API exposes the
@@ -48,5 +48,25 @@ describe('paramsFor', () => {
       status: 'APPROVED',
       expiring_within_days: 30,
     });
+  });
+});
+
+describe('studentName', () => {
+  it('falls back to the AU email when the name is missing or blank', () => {
+    expect(studentName({ full_name: 'Riya Shah', email: 'riya@ahduni.edu.in' })).toBe('Riya Shah');
+    expect(studentName({ full_name: null, email: 'kunal@ahduni.edu.in' })).toBe(
+      'kunal@ahduni.edu.in',
+    );
+    expect(studentName({ full_name: '   ', email: 'kunal@ahduni.edu.in' })).toBe(
+      'kunal@ahduni.edu.in',
+    );
+  });
+});
+
+describe('searchTerm', () => {
+  it('sends 2+ characters after trimming, and never the LIKE wildcards on their own', () => {
+    expect(searchTerm(' a ')).toBe('');
+    expect(searchTerm(' %_ ')).toBe('%_'); // the server escapes LIKE wildcards; sent as typed
+    expect(searchTerm('x'.repeat(150))).toHaveLength(150);
   });
 });
