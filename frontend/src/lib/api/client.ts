@@ -59,7 +59,14 @@ export function readCookie(name: string): string | null {
   const prefix = `${name}=`;
   for (const part of document.cookie.split(';')) {
     const trimmed = part.trim();
-    if (trimmed.startsWith(prefix)) return decodeURIComponent(trimmed.slice(prefix.length));
+    if (!trimmed.startsWith(prefix)) continue;
+    const value = trimmed.slice(prefix.length);
+    try {
+      return decodeURIComponent(value);
+    } catch {
+      // Malformed %-encoding: use the raw value rather than failing every mutation.
+      return value;
+    }
   }
   return null;
 }
