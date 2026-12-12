@@ -74,9 +74,11 @@ def classify_smtp_reply(code: int, message: str) -> EmailSendError:
         return SmtpAuthError(message, smtp_code=code)
     if _QUOTA_REPLIES.get(code) in _ENHANCED_STATUS.findall(message):
         return QuotaExceededError(message, smtp_code=code)
-    if 400 <= code < 500:
-        return TemporaryEmailError(message, smtp_code=code)
-    return PermanentEmailError(message, smtp_code=code)
+    if 500 <= code < 600:
+        return PermanentEmailError(message, smtp_code=code)
+    # 4xx, and anything that is not a valid failure code (smtplib reports a garbled reply as -1):
+    # retried, so an odd reply never fails a row at once; EMAIL_MAX_ATTEMPTS still ends it.
+    return TemporaryEmailError(message, smtp_code=code)
 
 
 class ConsoleEmailSender:

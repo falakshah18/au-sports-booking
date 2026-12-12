@@ -95,3 +95,30 @@ def test_quota_is_read_from_the_replys_enhanced_status_code_only(
     error = classify_smtp_reply(code, text)
     assert type(error) is (expected or QuotaExceededError)
     assert error.smtp_code == code
+
+
+# --- classify_smtp_reply: only 5xx is permanent ----------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        -1,  # smtplib's code for a reply line without a valid 3-digit code (garbled, a proxy)
+        0,
+        220,  # a well-formed but unexpected success code
+        354,
+        600,
+        999,
+    ],
+)
+def test_a_malformed_or_unexpected_reply_code_is_temporary_not_permanent(code: int) -> None:
+    # Only SMTP 5xx is permanent (booking-engine.md section 6). Anything else must not fail the
+    # row at once: it is retried and still ends at EMAIL_MAX_ATTEMPTS.
+    error = classify_smtp_reply(code, "garbled reply")
+    assert type(error) is TemporaryEmailError
+    assert error.smtp_code == code
+
+
+@pytest.mark.parametrize("code", [500, 550, 552, 553, 554, 599])
+def test_every_5xx_without_a_quota_or_auth_status_is_permanent(code: int) -> None:
+    assert type(classify_smtp_reply(code, "5.0.0 rejected")) is PermanentEmailError
