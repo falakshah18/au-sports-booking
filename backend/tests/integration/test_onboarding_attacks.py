@@ -14,9 +14,11 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import AppConfig
+from app.core.errors import ApiError, ErrorCode
 from app.core.time import now_utc, today_ist
 from app.models.enums import VerificationStatus
 from app.models.program import Program
+from app.services import onboarding as onboarding_service
 from app.services.id_card_images import MAX_FILE_BYTES
 from app.storage.id_cards import write_id_card
 from tests import imaging
@@ -393,4 +395,99 @@ async def test_a_deleted_account_cannot_upload(
     resp = await client.post(PATH, data=fields(program), files=photos())
 
     assert resp.status_code == 401
+    assert stored_files(storage) == []
+
+
+# --- Failures inside the service --------------------------------------------------------------
+
+
+async def test_a_failed_second_write_removes_the_first_file(
+    db_session: AsyncSession,
+    make_user: MakeUser,
+    program: Program,
+    storage: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    student = await make_user()
+    calls = 0
+    real_write = onboarding_service.write_id_card
+
+    def flaky(data: bytes, root: Path) -> str:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise OSError("disk full")
+        return real_write(data, root)
+
+    monkeypatch.setattr(onboarding_service, "write_id_card", flaky)
+
+    with pytest.raises(OSError, match="disk full"):
+        await onboarding_service.submit_onboarding(
+            db_session,
+            student,
+            storage_root=storage,
+            program_id=program.id,
+            admission_year=today_ist().year,
+            consent=True,
+            front=imaging.encode((32, 32), "JPEG"),
+            back=imaging.encode((32, 32), "PNG"),
+        )
+
+    assert calls == 2
+    assert stored_files(storage) == []
+
+
+async def test_a_student_promoted_to_staff_meanwhile_is_refused_without_a_constraint_error(
+    db_session: AsyncSession, make_user: MakeUser, program: Program, storage: Path
+) -> None:
+    student = await make_user()  # the in-memory copy stays a PENDING student
+    await db_session.execute(
+        text(
+            "UPDATE users SET role = 'reception_admin', verification_status = 'APPROVED', "
+            "verified_until = NULL WHERE id = :id"
+        ),
+        {"id": student.id},
+    )
+
+    with pytest.raises(ApiError) as excinfo:
+        await onboarding_service.submit_onboarding(
+            db_session,
+            student,
+            storage_root=storage,
+            program_id=program.id,
+            admission_year=today_ist().year,
+            consent=True,
+            front=imaging.encode((32, 32), "JPEG"),
+            back=imaging.encode((32, 32), "PNG"),
+        )
+
+    assert (excinfo.value.status_code, excinfo.value.error_code) == (
+        400,
+        ErrorCode.INVALID_ONBOARDING,
+    )
+    assert stored_files(storage) == []
+
+
+async def test_an_account_deleted_during_the_upload_is_401_and_leaves_no_files(
+    db_session: AsyncSession, make_user: MakeUser, program: Program, storage: Path
+) -> None:
+    student = await make_user()  # the caller's copy, loaded before the row went away
+    await db_session.execute(text("DELETE FROM users WHERE id = :id"), {"id": student.id})
+
+    with pytest.raises(ApiError) as excinfo:
+        await onboarding_service.submit_onboarding(
+            db_session,
+            student,
+            storage_root=storage,
+            program_id=program.id,
+            admission_year=today_ist().year,
+            consent=True,
+            front=imaging.encode((32, 32), "JPEG"),
+            back=imaging.encode((32, 32), "PNG"),
+        )
+
+    assert (excinfo.value.status_code, excinfo.value.error_code) == (
+        401,
+        ErrorCode.UNAUTHENTICATED,
+    )
     assert stored_files(storage) == []

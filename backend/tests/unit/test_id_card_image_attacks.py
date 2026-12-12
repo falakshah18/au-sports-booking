@@ -450,3 +450,19 @@ def test_random_corruption_never_escapes_as_anything_but_a_400(kind: str) -> Non
         else:
             assert result.webp[:4] == b"RIFF"
             assert bytes(data) != result.webp
+
+
+# --- Startup check ------------------------------------------------------------------------------
+
+
+def test_startup_refuses_pillow_without_webp(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(id_card_images.features, "check", lambda name: False)
+    with pytest.raises(RuntimeError, match="WebP"):
+        id_card_images.check_image_support()
+
+
+def test_startup_refuses_a_missing_heif_opener(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(id_card_images, "configure_pillow", lambda: None)
+    monkeypatch.setattr(Image, "OPEN", {k: v for k, v in Image.OPEN.items() if k != "HEIF"})
+    with pytest.raises(RuntimeError, match="HEIC"):
+        id_card_images.check_image_support()
