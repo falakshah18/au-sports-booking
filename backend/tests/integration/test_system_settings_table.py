@@ -17,7 +17,11 @@ from app.core.settings_defaults import SETTINGS_DEFAULTS, settings_defaults
 from app.models import SystemSettings, User
 from app.models.enums import QuotaScope, Role, VerificationStatus
 from app.models.system_settings import SETTINGS_ID
-from app.repositories.system_settings import MISSING_ROW_MESSAGE, get_system_settings
+from app.repositories.system_settings import (
+    MISSING_ROW_MESSAGE,
+    get_system_settings,
+    get_system_settings_for_update,
+)
 from tests.conftest import make_alembic_config
 from tests.integration.helpers import expect_violation
 
@@ -378,9 +382,9 @@ async def test_reading_again_in_the_same_session_returns_current_values(
     # A change the identity map does not know about, e.g. from another process.
     await db_session.execute(text("UPDATE system_settings SET no_show_after_mins = 20"))
 
-    for_update = await get_system_settings(db_session, for_update=True)
-    assert for_update is settings
-    assert for_update.no_show_after_mins == 20
+    locked = await get_system_settings_for_update(db_session)
+    assert locked is settings
+    assert locked.no_show_after_mins == 20
 
 
 # --- Migration ----------------------------------------------------------------------------

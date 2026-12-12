@@ -12,7 +12,7 @@ The API (`create_app()` in `app/main.py`) and the worker (`python -m app.worker`
 | `logger` | Logger name, e.g. `app.access`, `app.core.errors`, `uvicorn.error`, `app.worker.__main__` |
 | `msg` | The log message (JWT-looking strings masked) |
 | `request_id` | The request's ID (see below); present for every line written while handling an HTTP request |
-| `exc` | Formatted traceback, only when an exception is logged (`stack` likewise for `stack_info=True`) |
+| `exc` | Formatted traceback, only when an exception is logged (`stack` likewise for `stack_info=True`); without messages when a database error is involved (see below) |
 | other keys | Any `extra={...}` fields the caller passed, after redaction |
 
 ### Request IDs
@@ -33,4 +33,7 @@ Middleware order: request ID (outermost) → access log → security headers ([#
 - Never log request or response bodies, cookies, `Authorization` / `X-CSRF-Token` headers, Google ID tokens, JWTs, names, or personal email addresses — log `user_id` (UUID) instead. The sole intentional exception is the public service sender `SMTP_FROM` in the startup `safe_summary()` log line (not personal data or a credential), which lets operators confirm the active sender mailbox on boot.
 - Never log an ID card storage path (`users.id_card_front_path` / `id_card_back_path`) together with a user id or name: the random path is what keeps a photo file from being linked to a person ([security.md](./security.md)).
 - As a safety net, a redaction filter masks any `extra` key whose name contains `password`, `secret`, `token`, `authorization`, `cookie`, `csrf`, `id_token`, `jwt`, or `email` (also inside nested dicts), and masks JWT-looking strings (`eyJ...`) in messages, values, and tracebacks. The filter is not a licence to pass such data — it only limits the damage of a mistake.
+- **Database errors are logged without their text.** The text of a database error can quote row values: PostgreSQL's `DETAIL:  Key (email)=(...) already exists.` and SQLAlchemy's `[SQL: ...]` / `[parameters: ...]` sections. Two layers keep them out of the logs when such an error ends up as a logged `500`:
+  - the app engine (`create_engine()` in `app/db/session.py`, and the Alembic engine) sets `hide_parameters=True`, so bound values are never put into the error text; and
+  - `JsonFormatter` checks the logged exception and its `__cause__` / `__context__` chain. If any of them is a SQLAlchemy `DBAPIError` or an asyncpg `PostgresError`, it keeps the traceback frames (file, line, function and source line) and replaces **every** message in the chain with `module.Type: [message hidden] sqlstate=23505 constraint=uq_users_email` (SQLSTATE and constraint name from `app.db.errors.sqlstate()` / `constraint_name()`, when known). Other exceptions keep their message.
 - **Support:** error screens show the request ID. When someone reports a problem, support asks for that ID and searches the logs for it, so no personal data needs to be logged to trace a request.

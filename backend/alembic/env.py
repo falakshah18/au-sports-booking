@@ -110,6 +110,8 @@ async def run_async_migrations() -> None:
         section,
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        # Keep bound values out of error text, as the app engine does (logging.md).
+        hide_parameters=True,
     )
 
     async with connectable.connect() as connection:

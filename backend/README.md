@@ -40,6 +40,9 @@ uv run uvicorn app.main:app --reload --port 8000 --no-access-log
 # postgresql+asyncpg://postgres:postgres@localhost:5432/au_sports_test; skipped locally without it)
 uv run pytest
 
+# Skip the concurrency tests (marked `slow`), which commit real rows and truncate every table
+uv run pytest -m "not slow"
+
 # Lint & format checks
 uv run ruff check .
 uv run ruff format .
@@ -57,6 +60,7 @@ uv run alembic heads
 ```
 
 How migrations are written and numbered: [docs/04-engineering/coding-standards.md](../docs/04-engineering/coding-standards.md#database-migrations).
+How code is layered (router → service → repository, locks, error mapping): [Backend layering](../docs/04-engineering/coding-standards.md#backend-layering).
 
 ## Database Roles
 

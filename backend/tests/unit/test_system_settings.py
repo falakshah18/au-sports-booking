@@ -23,7 +23,11 @@ from app.db.base import Base
 from app.models import SystemSettings
 from app.models.enums import QuotaScope, Role
 from app.models.system_settings import SETTINGS_ID
-from app.repositories.system_settings import MISSING_ROW_MESSAGE, get_system_settings
+from app.repositories.system_settings import (
+    MISSING_ROW_MESSAGE,
+    get_system_settings,
+    get_system_settings_for_update,
+)
 
 TABLE = Base.metadata.tables["system_settings"]
 _PG = postgresql.dialect()  # type: ignore[no-untyped-call]
@@ -255,13 +259,22 @@ async def test_get_system_settings_reads_the_singleton_row() -> None:
     assert statement.get_execution_options()["populate_existing"] is True
 
 
-async def test_get_system_settings_can_lock_the_row() -> None:
-    fake = _FakeSession(SystemSettings(id=SETTINGS_ID))
+async def test_get_system_settings_for_update_locks_the_row() -> None:
+    row = SystemSettings(id=SETTINGS_ID)
+    fake = _FakeSession(row)
 
-    await get_system_settings(_as_session(fake), for_update=True)
+    assert await get_system_settings_for_update(_as_session(fake)) is row
 
     (statement,) = fake.statements
-    assert str(statement.compile(dialect=_PG)).endswith("FOR UPDATE")
+    sql = str(statement.compile(dialect=_PG))
+    assert "WHERE system_settings.id = " in sql
+    assert sql.endswith("FOR UPDATE")
+    assert statement.get_execution_options()["populate_existing"] is True
+
+
+async def test_get_system_settings_for_update_without_a_row_names_the_seed() -> None:
+    with pytest.raises(RuntimeError, match=re.escape(MISSING_ROW_MESSAGE)):
+        await get_system_settings_for_update(_as_session(_FakeSession(None)))
 
 
 async def test_get_system_settings_without_a_row_names_the_seed() -> None:

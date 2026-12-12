@@ -21,7 +21,7 @@ async def get_settings(session: Annotated[AsyncSession, Depends(get_session)]) -
 
     Never cached across requests, so a Super admin's change applies from the next request
     (permissions.md §4). It uses the request's session, so a handler that later needs the row
-    locked can call ``get_system_settings(session, for_update=True)`` on the same session.
+    locked can call ``get_system_settings_for_update(session)`` on the same session.
     """
     return await get_system_settings(session)
 
