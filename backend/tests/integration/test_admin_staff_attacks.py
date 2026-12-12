@@ -337,6 +337,8 @@ async def test_replayed_changes_are_idempotent_or_refused(
     assert (first_add.status_code, second_add.status_code) == (201, 409)
     assert second_add.json()["error_code"] == "ALREADY_STAFF"
     assert (first_patch.status_code, second_patch.status_code) == (200, 200)
+    for resp in (first_add, first_patch, *first_delete):
+        assert resp.headers["Cache-Control"] == "no-store"
     assert [r.status_code for r in first_delete] == [204, 204]
     assert [(r.status_code, r.json()["error_code"]) for r in second_delete] == [
         (404, "NOT_FOUND"),
