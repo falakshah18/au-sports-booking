@@ -10,6 +10,9 @@ on:
       # The audit-action drift test (#18) parses these two frontend files.
       - "frontend/src/features/audit/auditCopy.ts"
       - "frontend/src/mocks/handlers/staffOps.ts"
+      # The role-permission parity test (#28) reads the matrix JSON and the frontend constants.
+      - "docs/03-architecture/role-permissions.json"
+      - "frontend/src/auth/permissions.ts"
   push:
     branches: [main]
     paths:
@@ -20,6 +23,9 @@ on:
       # The audit-action drift test (#18) parses these two frontend files.
       - "frontend/src/features/audit/auditCopy.ts"
       - "frontend/src/mocks/handlers/staffOps.ts"
+      # The role-permission parity test (#28) reads the matrix JSON and the frontend constants.
+      - "docs/03-architecture/role-permissions.json"
+      - "frontend/src/auth/permissions.ts"
 
 permissions:
   contents: read

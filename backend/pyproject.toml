@@ -7,7 +7,7 @@ requires-python = ">=3.13,<3.14"
 dependencies = [
     "alembic",
     "asyncpg",
-    "fastapi",
+    "fastapi>=0.167",
     "pydantic>=2",
     "pydantic-settings>=2",
     "pyjwt>=2.15.1",

@@ -130,7 +130,12 @@ class SystemSettings(Base):
 
     @property
     def approver_roles(self) -> frozenset[Role]:
-        """``id_approver_roles`` as ``Role`` members, e.g. for ``permissions_for()``."""
+        """``id_approver_roles`` as ``Role`` members; raises ``ValueError`` on an unknown value.
+
+        Permission checks must not use this: they use
+        ``app.auth.permissions.effective_id_approver_roles``, which always counts ``super_admin``
+        and ignores unknown values.
+        """
         return frozenset(Role(role) for role in self.id_approver_roles)
 
     @property

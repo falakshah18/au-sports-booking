@@ -139,7 +139,7 @@ dev = [
 requires-dist = [
     { name = "alembic" },
     { name = "asyncpg" },
-    { name = "fastapi" },
+    { name = "fastapi", specifier = ">=0.167" },
     { name = "pydantic", specifier = ">=2" },
     { name = "pydantic-settings", specifier = ">=2" },
     { name = "pyjwt", specifier = ">=2.15.1" },

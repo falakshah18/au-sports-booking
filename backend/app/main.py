@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.router import api_router
+from app.auth.permissions import assert_admin_routes_protected
 from app.core.config import AppConfig, get_config
 from app.core.errors import UnhandledExceptionMiddleware, register_exception_handlers
 from app.core.logging import AccessLogMiddleware, configure_logging
@@ -27,6 +28,8 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+        # Again at startup, for routes added after create_app() returned.
+        assert_admin_routes_protected(application.routes)
         application.state.config = resolved_config
         logger.info(
             "Starting AU Sports Booking API with config: %s",
@@ -77,6 +80,9 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
     application.add_middleware(RequestIdMiddleware)
 
     application.include_router(api_router, prefix="/api/v1")
+    # Deny by default: refuse to build an app with an /api/v1/admin route that declares no
+    # require_permission(...) dependency (permissions.md §4).
+    assert_admin_routes_protected(application.routes)
     return application
 
 
