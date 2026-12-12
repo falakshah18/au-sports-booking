@@ -32,6 +32,7 @@ describe('Help & how-to: only guides the role can use', () => {
       [
         'Check a student’s ID',
         'See who is playing and mark no-shows',
+        'Close courts for practice, events or repairs',
         'Download the booking history',
       ],
     ],

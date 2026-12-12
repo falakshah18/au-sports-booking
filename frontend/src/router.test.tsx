@@ -105,7 +105,8 @@ const STAFF_PAGES: Array<
   [
     '/admin/blocks',
     'Block courts',
-    { super_admin: true, reception_admin: false, view_only: false },
+    // Decided (#72): Reception admins block courts too (#146, #147).
+    { super_admin: true, reception_admin: true, view_only: false },
   ],
   [
     '/admin/venues',
