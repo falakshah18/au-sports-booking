@@ -36,7 +36,8 @@ uv sync
 # Start the development API server (routes live under /api/v1)
 uv run uvicorn app.main:app --reload --port 8000 --no-access-log
 
-# Run tests
+# Run tests (tests marked `db` need PostgreSQL 16 at TEST_DATABASE_URL, default
+# postgresql+asyncpg://postgres:postgres@localhost:5432/au_sports_test; skipped locally without it)
 uv run pytest
 
 # Lint & format checks
@@ -49,7 +50,13 @@ uv run mypy
 # Run Alembic database migrations as the owner role (MIGRATION_DATABASE_URL; outside
 # production Alembic falls back to DATABASE_URL)
 uv run alembic upgrade head
+
+# Check that the models match the migrations, and that there is a single head
+uv run alembic check
+uv run alembic heads
 ```
+
+How migrations are written and numbered: [docs/04-engineering/coding-standards.md](../docs/04-engineering/coding-standards.md#database-migrations).
 
 ## Database Roles
 

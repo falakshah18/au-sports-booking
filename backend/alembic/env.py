@@ -1,24 +1,30 @@
-"""Async Alembic environment skeleton (#3; metadata & naming conventions wired in #12)."""
+"""Async Alembic environment: targets ``Base.metadata`` with every model from ``app.models``."""
 
 import asyncio
 from logging.config import fileConfig
-from typing import Literal
+from typing import Any, Literal
 
+from alembic import context
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
-from alembic import context
+import app.models  # noqa: F401  (registers every table on Base.metadata)
+from app.db.base import COMPARE_OPTIONS, Base
 
 config = context.config
 
-if config.config_file_name is not None:
+# Programmatic runs (the test fixtures) set configure_logger=False so alembic.ini's logging
+# setup does not replace the app's.
+if config.config_file_name is not None and config.attributes.get("configure_logger", True):
     fileConfig(config.config_file_name)
 
-# Wired to Base.metadata in #12.
-target_metadata = None
+target_metadata = Base.metadata
+
+# Used by offline and online runs; COMPARE_OPTIONS is shared with the migration tests.
+_CONFIGURE_OPTS: dict[str, Any] = {**COMPARE_OPTIONS, "transaction_per_migration": True}
 
 
 class _MigrationEnv(BaseSettings):
@@ -67,13 +73,20 @@ def _get_database_url() -> str:
     return _normalize_async_url(app_url)
 
 
+def _resolve_database_url() -> str:
+    """Return ``-x url=...`` when given (the test fixtures), else the URL from the environment."""
+    x_url = context.get_x_argument(as_dictionary=True).get("url", "").strip()
+    return _normalize_async_url(x_url) if x_url else _get_database_url()
+
+
 def run_migrations_offline() -> None:
     """Run migrations in offline mode."""
     context.configure(
-        url=_get_database_url(),
+        url=_resolve_database_url(),
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
+        **_CONFIGURE_OPTS,
     )
 
     with context.begin_transaction():
@@ -82,16 +95,16 @@ def run_migrations_offline() -> None:
 
 def do_run_migrations(connection: Connection) -> None:
     """Run migrations against an active synchronous connection wrapper."""
-    context.configure(connection=connection, target_metadata=target_metadata)
+    context.configure(connection=connection, target_metadata=target_metadata, **_CONFIGURE_OPTS)
 
     with context.begin_transaction():
         context.run_migrations()
 
 
 async def run_async_migrations() -> None:
-    """Create an async engine from the environment URL and run migrations."""
+    """Create an async engine from the resolved URL and run migrations."""
     section = config.get_section(config.config_ini_section, {})
-    section["sqlalchemy.url"] = _get_database_url()
+    section["sqlalchemy.url"] = _resolve_database_url()
 
     connectable = async_engine_from_config(
         section,
