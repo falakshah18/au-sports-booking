@@ -152,10 +152,13 @@ _CAUSE_SEPARATOR = "\nThe above exception was the direct cause of the following 
 _CONTEXT_SEPARATOR = "\nDuring handling of the above exception, another exception occurred:\n\n"
 
 
-def _exception_chain(exc: BaseException) -> list[BaseException]:
-    """``exc`` and the causes / contexts Python would print with it, outermost first."""
+def _exception_chain(exc: BaseException, seen: set[int] | None = None) -> list[BaseException]:
+    """``exc`` and the causes / contexts Python would print with it, outermost first.
+
+    ``seen`` (ids already printed) is shared across exception-group members to stop cycles.
+    """
     chain: list[BaseException] = []
-    seen: set[int] = set()
+    seen = set() if seen is None else seen
     current: BaseException | None = exc
     while current is not None and id(current) not in seen:
         seen.add(id(current))
@@ -190,11 +193,24 @@ def _safe_database_summary(exc: BaseException) -> str:
     return " ".join(parts)
 
 
-def _format_without_messages(chain: list[BaseException]) -> str:
+def _exception_tree(exc: BaseException, seen: set[int]) -> list[BaseException]:
+    """Every exception Python would print with ``exc``: its chain and, for an exception group,
+    each member with its own chain (recursively)."""
+    found: list[BaseException] = []
+    for link in _exception_chain(exc, seen):
+        found.append(link)
+        if isinstance(link, BaseExceptionGroup):
+            for member in link.exceptions:
+                found.extend(_exception_tree(member, seen))
+    return found
+
+
+def _format_without_messages(chain: list[BaseException], seen: set[int]) -> str:
     """Traceback frames for every exception in ``chain``, with each message replaced.
 
     Frames show file, line, function and source code, never values. Once a database error is in
-    the chain, every message is dropped, because wrappers often repeat the database text.
+    the chain, every message is dropped, because wrappers often repeat the database text. The
+    members of an exception group follow the group, each formatted the same way.
     """
     parts: list[str] = []
     for exc in reversed(chain):  # root cause first, as Python prints it
@@ -204,6 +220,13 @@ def _format_without_messages(chain: list[BaseException]) -> str:
             parts.append("Traceback (most recent call last):\n")
             parts.extend(traceback.format_tb(exc.__traceback__))
         parts.append(_safe_database_summary(exc) + "\n")
+        if isinstance(exc, BaseExceptionGroup):
+            members = exc.exceptions
+            for index, member in enumerate(members, start=1):
+                member_chain = _exception_chain(member, seen)
+                if member_chain:
+                    parts.append(f"\n+ sub-exception {index} of {len(members)}:\n")
+                    parts.append(_format_without_messages(member_chain, seen) + "\n")
     return "".join(parts).rstrip("\n")
 
 
@@ -215,17 +238,19 @@ class JsonFormatter(logging.Formatter):
         ei: tuple[type[BaseException], BaseException, TracebackType | None]
         | tuple[None, None, None],
     ) -> str:
-        """Format a logged exception; if a database error is in its chain, drop every message.
+        """Format a logged exception; if a database error is in its chain or in any member of an
+        exception group (Python prints those too), drop every message.
 
         A database error's text can quote row values (``DETAIL: Key (email)=(...)``, bound
         ``[parameters: ...]``), so only its type, SQLSTATE and constraint name are kept, plus the
         traceback frames (logging.md "No PII").
         """
         exc = ei[1]
-        if exc is not None:
-            chain = _exception_chain(exc)
-            if any(isinstance(link, _DATABASE_ERRORS) for link in chain):
-                return _format_without_messages(chain)
+        if exc is not None and any(
+            isinstance(found, _DATABASE_ERRORS) for found in _exception_tree(exc, set())
+        ):
+            seen: set[int] = set()
+            return _format_without_messages(_exception_chain(exc, seen), seen)
         return super().formatException(ei)
 
     def format(self, record: logging.LogRecord) -> str:

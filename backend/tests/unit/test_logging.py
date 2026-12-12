@@ -380,3 +380,76 @@ def test_other_exceptions_keep_their_message() -> None:
     text = _logged_exception_text(raise_it)
 
     assert "ValueError: slot length must be positive" in text
+
+
+# --- Exception groups: the members are printed too, so they are searched too ---------------
+
+
+def test_a_database_error_inside_an_exception_group_is_hidden() -> None:
+    def raise_it() -> None:
+        try:
+            raise _duplicate_email_error()
+        except IntegrityError as exc:
+            # A TaskGroup / anyio task group re-raises its children's errors as a group.
+            raise ExceptionGroup("unhandled errors in a TaskGroup", [exc]) from None
+
+    text = _logged_exception_text(raise_it)
+
+    _assert_no_row_values(text)
+    assert "builtins.ExceptionGroup: [message hidden]" in text
+    assert "sub-exception 1 of 1" in text
+    assert (
+        "sqlalchemy.exc.IntegrityError: [message hidden] sqlstate=23505 constraint=uq_users_email"
+    ) in text
+    assert "in raise_it" in text  # frames of the member are kept
+
+
+_UNRELATED = "an unrelated failure"
+
+
+def test_a_database_error_in_a_nested_group_and_in_a_members_cause_is_hidden() -> None:
+    def failing_member() -> RuntimeError:
+        try:
+            raise _duplicate_email_error()
+        except IntegrityError as exc:
+            try:
+                raise RuntimeError(f"could not save {_NAME}") from exc
+            except RuntimeError as wrapper:
+                return wrapper
+
+    def raise_it() -> None:
+        inner = ExceptionGroup("inner", [failing_member()])
+        raise ExceptionGroup("outer", [ValueError(_UNRELATED), inner])
+
+    text = _logged_exception_text(raise_it)
+
+    _assert_no_row_values(text)
+    assert _UNRELATED not in text  # every message in the tree is dropped, as for chains
+    assert "builtins.RuntimeError: [message hidden]" in text
+    assert "asyncpg.exceptions.UniqueViolationError: [message hidden] sqlstate=23505" in text
+
+
+def test_a_group_without_a_database_error_keeps_its_messages() -> None:
+    def raise_it() -> None:
+        raise ExceptionGroup("two failures", [ValueError("first"), KeyError("second")])
+
+    text = _logged_exception_text(raise_it)
+
+    assert "two failures" in text
+    assert "first" in text
+
+
+def test_a_self_referencing_group_does_not_loop_forever() -> None:
+    member = ValueError("member")
+    group = ExceptionGroup("loop", [member])
+    member.__context__ = group  # a cycle through the group
+    error = _duplicate_email_error()
+    group.__context__ = error
+
+    def raise_it() -> None:
+        raise group
+
+    text = _logged_exception_text(raise_it)
+
+    _assert_no_row_values(text)
+    assert "builtins.ValueError: [message hidden]" in text
