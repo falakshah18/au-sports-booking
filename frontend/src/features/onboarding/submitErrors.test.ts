@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ApiError } from '@/lib/api/client';
+import { ApiError, parseErrorResponse } from '@/lib/api/client';
+import { TOO_BIG_MESSAGE } from './imagePipeline';
 import { CONNECTION_MESSAGE, mapSubmitError } from './submitErrors';
 
 describe('mapSubmitError', () => {
@@ -40,6 +41,20 @@ describe('mapSubmitError', () => {
     expect(mapSubmitError(new ApiError(429, 'RATE_LIMITED', 'x'))).toEqual({
       kind: 'other',
       message: 'Too many tries. Please wait a few seconds and try again.',
+    });
+  });
+
+  it("puts nginx's 413 (an HTML body, so no error code) on both tiles", async () => {
+    const error = await parseErrorResponse(
+      new Response('<html><body>413 Request Entity Too Large</body></html>', {
+        status: 413,
+        headers: { 'Content-Type': 'text/html' },
+      }),
+    );
+    expect(mapSubmitError(error)).toEqual({
+      kind: 'photos',
+      sides: ['front', 'back'],
+      message: TOO_BIG_MESSAGE,
     });
   });
 });

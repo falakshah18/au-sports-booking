@@ -29,7 +29,9 @@ export function mapSubmitError(error: unknown): SubmitFailure {
   if (isApiError(error, 'INVALID_ID_CARD_FILE')) {
     return { kind: 'photos', sides: sidesFrom(error.message), message: getErrorMessage(error) };
   }
-  if (isApiError(error, 'PAYLOAD_TOO_LARGE')) {
+  // nginx answers 413 with an HTML page, so there may be no error code (#84 maps it to
+  // PAYLOAD_TOO_LARGE); the status alone is enough.
+  if (isApiError(error, 'PAYLOAD_TOO_LARGE') || (isApiError(error) && error.status === 413)) {
     return { kind: 'photos', sides: ['front', 'back'], message: TOO_BIG_MESSAGE };
   }
   if (isApiError(error, 'INVALID_ONBOARDING')) {
