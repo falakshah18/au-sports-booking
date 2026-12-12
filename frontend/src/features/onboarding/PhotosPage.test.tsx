@@ -8,6 +8,7 @@ import { queryKeys } from '@/lib/api/queryKeys';
 import type { Me } from '@/lib/api/types';
 import { createTestQueryClient, makeMe, makeSession, renderRoutes } from '@/test/utils';
 import { clearOnboardingDraft, saveDetailsDraft } from './draft';
+import { prepareIdPhoto } from './imagePipeline';
 import type * as ImagePipeline from './imagePipeline';
 import PhotosPage, { CONSENT_TEXT, RETENTION_TEXT } from './PhotosPage';
 
@@ -196,4 +197,38 @@ describe('PhotosPage (S03)', () => {
     await fillAndSend(user);
     expect(await screen.findByText('Details step')).toBeInTheDocument();
   });
+
+  it('does not send the old photo while its retake is still getting ready', async () => {
+    const user = userEvent.setup();
+    saveDetailsDraft({ program_id: 1, admission_year: 2024 });
+    vi.mocked(submitOnboarding).mockResolvedValue({ ...NEW_STUDENT, onboarding_complete: true });
+    renderPhotos();
+    await user.upload(screen.getByLabelText('Front photo of your ID card'), jpeg('blurry.jpg'));
+    await user.upload(screen.getByLabelText('Back photo of your ID card'), jpeg('back.jpg'));
+    await screen.findByText('Back added');
+    await user.click(screen.getByRole('checkbox', { name: CONSENT_TEXT }));
+
+    // Retake the front; the new photo takes a while to get ready.
+    let finish!: (file: File) => void;
+    vi.mocked(prepareIdPhoto).mockImplementationOnce(
+      () => new Promise<File>((resolve) => (finish = resolve)),
+    );
+    await user.upload(screen.getByLabelText('Front photo of your ID card'), jpeg('sharp.jpg'));
+    expect(await screen.findByText('Getting your photo ready…')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Send for approval' }));
+
+    expect(submitOnboarding).not.toHaveBeenCalled();
+    const wait = 'This photo is still getting ready. Wait a moment, then try again.';
+    expect(screen.getByText(wait)).toBeInTheDocument();
+
+    finish(jpeg('sharp.jpg'));
+    expect(await screen.findByText('Front added')).toBeInTheDocument();
+    expect(screen.queryByText(wait)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Send for approval' }));
+    expect(await screen.findByText('Waiting page')).toBeInTheDocument();
+    expect((vi.mocked(submitOnboarding).mock.calls[0][0].front_image as File).name).toBe(
+      'sharp.jpg',
+    );
+  });
+
 });

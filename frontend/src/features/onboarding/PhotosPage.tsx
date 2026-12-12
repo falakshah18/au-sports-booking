@@ -77,6 +77,8 @@ function PhotosForm({ me, details }: { me: Me; details: OnboardingDetails }) {
         const next: PhotoSet = { ...loadPhotoDraft(me.id), [side]: prepared };
         savePhotoDraft(me.id, next);
         setPhotos(next);
+        // Drops a "still getting ready" message from a Send tapped meanwhile.
+        setPhotoErrors((current) => ({ ...current, [side]: undefined }));
       } catch (error) {
         if (!isLatest()) return;
         setPhotoErrors((current) => ({
@@ -92,7 +94,8 @@ function PhotosForm({ me, details }: { me: Me; details: OnboardingDetails }) {
   function handleSubmit() {
     const missing: SideErrors = {};
     for (const side of SIDES) {
-      if (photos[side]) continue;
+      // A retake still getting ready must not send the photo it replaces.
+      if (photos[side] && !processing[side]) continue;
       missing[side] = processing[side]
         ? 'This photo is still getting ready. Wait a moment, then try again.'
         : `Add a photo of the ${side} of your ID card.`;

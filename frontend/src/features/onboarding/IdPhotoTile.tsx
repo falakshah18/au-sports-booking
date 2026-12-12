@@ -80,12 +80,15 @@ export function IdPhotoTile({
 
   if (processing) {
     return (
-      <div className="flex min-h-36 items-center justify-center gap-3 rounded-xl border-2 border-line bg-white p-5 text-charcoal">
+      <div className="flex min-h-36 flex-col items-center justify-center rounded-xl border-2 border-line bg-white p-5 text-charcoal">
         {input}
-        <Spinner size={24} label={null} className="text-au-red" />
-        <p role="status" className="font-semibold">
-          Getting your photo ready…
-        </p>
+        <div className="flex items-center gap-3">
+          <Spinner size={24} label={null} className="text-au-red" />
+          <p role="status" className="font-semibold">
+            Getting your photo ready…
+          </p>
+        </div>
+        {errorLine}
       </div>
     );
   }
