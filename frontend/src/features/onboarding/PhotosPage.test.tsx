@@ -143,7 +143,7 @@ describe('PhotosPage (S03)', () => {
         rejection: {
           reason_code: 'PHOTO_UNCLEAR',
           message: 'The photo is blurry.',
-          rejected_at: null,
+          rejected_at: '2026-12-10T16:40:00+05:30',
         },
       }),
     );

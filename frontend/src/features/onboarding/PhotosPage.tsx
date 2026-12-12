@@ -156,7 +156,9 @@ function PhotosForm({ me, details }: { me: Me; details: OnboardingDetails }) {
   }
 
   const rejectionReason =
-    me.verification_status === 'REVOKED' && me.rejection ? me.rejection.message : null;
+    me.verification_status === 'REVOKED' && me.rejection?.message.trim()
+      ? me.rejection.message
+      : null;
 
   return (
     <div>

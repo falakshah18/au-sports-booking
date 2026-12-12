@@ -29,7 +29,7 @@ describe('RejectedPage (S11)', () => {
           reason_code: 'PHOTO_UNCLEAR',
           message:
             "The back photo is blurry — we can't read your batch year. Please retake it in good light.",
-          rejected_at: null,
+          rejected_at: '2026-12-10T16:40:00+05:30',
         },
       }),
     );
@@ -56,7 +56,10 @@ describe('RejectedPage (S11)', () => {
     renderAt(
       '/rejected',
       <RejectedPage />,
-      makeMe({ verification_status: 'REVOKED', rejection: null }),
+      makeMe({
+        verification_status: 'REVOKED',
+        rejection: { reason_code: 'OTHER', message: '', rejected_at: null },
+      }),
     );
     expect(
       screen.getByText("We couldn't accept your ID card photos. Please take them again."),
