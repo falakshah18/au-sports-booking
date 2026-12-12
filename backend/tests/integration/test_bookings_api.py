@@ -406,6 +406,7 @@ async def test_capacity_cut_keeps_old_spots_and_reuses_low_numbers(
 async def test_unique_index_backstop_maps_to_409_never_500(
     db_session: AsyncSession, client_as: ClientAs, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    await make_settings(db_session, default_daily_quota=5)
     venue = await court(db_session, capacity=4)
     holder = await make_student(db_session)
     await make_booking(db_session, holder, venue, at(9))  # spot 1
