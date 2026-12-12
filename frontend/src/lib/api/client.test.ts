@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, apiFetch, apiUrl, isApiError, SESSION_EXPIRED_EVENT } from './client';
+import {
+  ACCESS_DENIED_EVENT,
+  ApiError,
+  apiFetch,
+  apiUrl,
+  isApiError,
+  SESSION_EXPIRED_EVENT,
+} from './client';
 
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -116,5 +123,141 @@ describe('apiFetch', () => {
   it('returns undefined for 204 No Content', async () => {
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
     await expect(apiFetch('/auth/logout', { method: 'POST' })).resolves.toBeUndefined();
+  });
+
+  it('sends the CSRF header on POST, PATCH and DELETE but not on GET', async () => {
+    for (const method of ['GET', 'POST', 'PATCH', 'DELETE'] as const) {
+      fetchMock.mockResolvedValueOnce(jsonResponse({}));
+      await apiFetch('/x', { method });
+    }
+    const sent = fetchMock.mock.calls.map(([, init]) =>
+      new Headers(init?.headers).get('X-CSRF-Token'),
+    );
+    expect(sent).toEqual([null, 'abc123', 'abc123', 'abc123']);
+  });
+
+  describe('CSRF_FAILED', () => {
+    const csrfFailed = () =>
+      jsonResponse({ error_code: 'CSRF_FAILED', message: 'Please refresh.' }, 403);
+
+    it('refetches /me once and retries the request once', async () => {
+      fetchMock
+        .mockResolvedValueOnce(csrfFailed())
+        .mockImplementationOnce(() => {
+          document.cookie = 'csrf_token=fresh; path=/';
+          return Promise.resolve(jsonResponse({ id: 'u' }));
+        })
+        .mockResolvedValueOnce(jsonResponse({ id: 'b-1' }, 201));
+      await expect(apiFetch('/bookings', { method: 'POST', body: {} })).resolves.toEqual({
+        id: 'b-1',
+      });
+      expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+        '/api/v1/bookings',
+        '/api/v1/me',
+        '/api/v1/bookings',
+      ]);
+      expect(new Headers(fetchMock.mock.calls[2][1]?.headers).get('X-CSRF-Token')).toBe('fresh');
+    });
+
+    it('gives up after one retry and surfaces CSRF_FAILED', async () => {
+      fetchMock
+        .mockResolvedValueOnce(csrfFailed())
+        .mockResolvedValueOnce(jsonResponse({}))
+        .mockResolvedValueOnce(csrfFailed());
+      await expect(apiFetch('/bookings', { method: 'POST', body: {} })).rejects.toMatchObject({
+        code: 'CSRF_FAILED',
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    });
+
+    it('does not retry GET requests', async () => {
+      fetchMock.mockResolvedValueOnce(csrfFailed());
+      await expect(apiFetch('/me/bookings')).rejects.toMatchObject({ code: 'CSRF_FAILED' });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('fires one session-expired event per 401 and none for /auth/*', async () => {
+    const listener = vi.fn();
+    window.addEventListener(SESSION_EXPIRED_EVENT, listener);
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(jsonResponse({ error_code: 'UNAUTHENTICATED', message: 'x' }, 401)),
+    );
+    await Promise.allSettled([apiFetch('/a'), apiFetch('/b'), apiFetch('/c')]);
+    expect(listener).toHaveBeenCalledTimes(3); // the session hook debounces these into one toast
+    listener.mockClear();
+    await expect(apiFetch('/auth/google', { method: 'POST' })).rejects.toBeInstanceOf(ApiError);
+    expect(listener).not.toHaveBeenCalled();
+    window.removeEventListener(SESSION_EXPIRED_EVENT, listener);
+  });
+
+  it.each(['FORBIDDEN', 'FORBIDDEN_ROLE', 'ACCOUNT_UNVERIFIED'])(
+    'fires the access-denied event for 403 %s but not for other 403s',
+    async (code) => {
+      const listener = vi.fn();
+      window.addEventListener(ACCESS_DENIED_EVENT, listener);
+      fetchMock.mockResolvedValueOnce(jsonResponse({ error_code: code, message: 'no' }, 403));
+      await expect(apiFetch('/admin/staff')).rejects.toMatchObject({ code });
+      expect(listener).toHaveBeenCalledTimes(1);
+      fetchMock.mockResolvedValueOnce(
+        jsonResponse({ error_code: 'FEATURE_DISABLED', message: 'x' }, 403),
+      );
+      await expect(apiFetch('/me')).rejects.toBeInstanceOf(ApiError);
+      expect(listener).toHaveBeenCalledTimes(1);
+      window.removeEventListener(ACCESS_DENIED_EVENT, listener);
+    },
+  );
+
+  it('reads Retry-After on 429 (default 5 s)', async () => {
+    const limited = (headers: Record<string, string>) =>
+      new Response(JSON.stringify({ error_code: 'RATE_LIMITED', message: 'slow' }), {
+        status: 429,
+        headers: { 'Content-Type': 'application/json', ...headers },
+      });
+    fetchMock.mockResolvedValueOnce(limited({ 'Retry-After': '12' }));
+    await expect(apiFetch('/bookings', { method: 'POST', body: {} })).rejects.toMatchObject({
+      retryAfterSeconds: 12,
+    });
+    fetchMock.mockResolvedValueOnce(limited({}));
+    await expect(apiFetch('/bookings', { method: 'POST', body: {} })).rejects.toMatchObject({
+      retryAfterSeconds: 5,
+    });
+  });
+
+  it('reads X-Request-ID into ApiError.requestId', async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error_code: 'SERVER_ERROR', message: 'x' }), {
+        status: 500,
+        headers: { 'X-Request-ID': '1234567890abcdef' },
+      }),
+    );
+    await expect(apiFetch('/me')).rejects.toMatchObject({ requestId: '1234567890abcdef' });
+  });
+
+  it('maps nginx 413 HTML to PAYLOAD_TOO_LARGE', async () => {
+    fetchMock.mockResolvedValueOnce(new Response('<html>413</html>', { status: 413 }));
+    await expect(
+      apiFetch('/me/onboarding', { method: 'POST', body: new FormData() }),
+    ).rejects.toMatchObject({
+      code: 'PAYLOAD_TOO_LARGE',
+    });
+  });
+
+  describe('timeouts', () => {
+    it('uses 20 s for JSON and 60 s for uploads and maps expiry to TIMEOUT', async () => {
+      const spy = vi.spyOn(AbortSignal, 'timeout');
+      fetchMock.mockImplementation(() => Promise.resolve(jsonResponse({})));
+      await apiFetch('/me');
+      await apiFetch('/me/onboarding', { method: 'POST', body: new FormData() });
+      expect(spy.mock.calls.map(([ms]) => ms)).toEqual([20_000, 60_000]);
+
+      spy.mockImplementation(() =>
+        AbortSignal.abort(new DOMException('timed out', 'TimeoutError')),
+      );
+      fetchMock.mockImplementationOnce((_url, init) =>
+        Promise.reject(new Error(String((init?.signal?.reason as Error).name))),
+      );
+      await expect(apiFetch('/slots')).rejects.toMatchObject({ code: 'TIMEOUT', status: 0 });
+    });
   });
 });
