@@ -144,6 +144,21 @@ function rosterCourt(venue: Venue, date: string): RosterCourt {
 
 /* ───────────────────────────── ID check helpers ───────────────────────────── */
 
+/*
+ * ID checks: which endpoints the real API has (the mock serves all of them, in the API's shapes,
+ * so the page needs no change when the `idChecks` mock area is switched off under #84):
+ *
+ * | Endpoint                                      | Real API                          |
+ * | GET /admin/users, GET /admin/users/{id}       | on main (#159, #180)              |
+ * | GET /admin/users/{id}/id-card/{side}          | on main (#161)                    |
+ * | PATCH /admin/users/{id}/status APPROVED       | on main (#162)                    |
+ * | PATCH /admin/users/{id}/status REVOKED reject | PR #163 (waiting students only)   |
+ * | PATCH .../status REVOKED, stop access         | not built (#42): mock only        |
+ * | POST /admin/users/bulk-approve                | not built (#41): mock only        |
+ * | PATCH /admin/users/{id}/verification          | not built (#42): mock only        |
+ * | DELETE /admin/users/{id}/id-card              | not built (#44): mock only        |
+ */
+
 const LIST_STATUSES: readonly StudentListStatus[] = [
   'PENDING',
   'APPROVED',
