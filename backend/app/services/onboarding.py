@@ -26,6 +26,9 @@ from app.storage.id_cards import delete_id_card, write_id_card
 ADMISSION_YEAR_MAX_AGE_YEARS: Final = 10
 """Largest allowed ``programs.duration_years``; the oldest admission year still plausible."""
 
+PROGRAM_ID_MAX: Final = 2**31 - 1
+"""Largest ``programs.id`` (PostgreSQL ``INTEGER``); a larger id cannot exist, so it is not sent."""
+
 INVALID_PROGRAM_MESSAGE: Final = "Choose your programme from the list."
 INVALID_ADMISSION_YEAR_MESSAGE: Final = "Choose the year you joined AU."
 CONSENT_REQUIRED_MESSAGE: Final = "Please tick the box to agree to us keeping your photos."
@@ -58,7 +61,11 @@ async def validate_onboarding_details(
     unknown or inactive, the year is outside ``admission_year_range()``, or ``require_consent``
     is set and ``consent`` is not exactly ``True``. A read only: nothing is written or committed.
     """
-    program = None if program_id is None else await programs_repo.get(session, program_id)
+    program = (
+        await programs_repo.get(session, program_id)
+        if program_id is not None and 1 <= program_id <= PROGRAM_ID_MAX
+        else None
+    )
     if program is None or not program.is_active:
         raise InvalidOnboardingError(INVALID_PROGRAM_MESSAGE)
 
