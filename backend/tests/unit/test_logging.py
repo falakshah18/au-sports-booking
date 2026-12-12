@@ -12,6 +12,8 @@ import asyncpg  # type: ignore[import-untyped]
 import httpx
 import pytest
 from fastapi import Request
+from fastapi.exceptions import ResponseValidationError
+from pydantic import BaseModel, ValidationError
 from sqlalchemy.dialects.postgresql.asyncpg import (
     AsyncAdapt_asyncpg_connection,
     AsyncAdapt_asyncpg_dbapi,
@@ -429,7 +431,7 @@ def test_a_database_error_in_a_nested_group_and_in_a_members_cause_is_hidden() -
     assert "asyncpg.exceptions.UniqueViolationError: [message hidden] sqlstate=23505" in text
 
 
-def test_a_group_without_a_database_error_keeps_its_messages() -> None:
+def test_a_group_without_a_database_or_validation_error_keeps_its_messages() -> None:
     def raise_it() -> None:
         raise ExceptionGroup("two failures", [ValueError("first"), KeyError("second")])
 
@@ -453,3 +455,124 @@ def test_a_self_referencing_group_does_not_loop_forever() -> None:
 
     _assert_no_row_values(text)
     assert "builtins.ValueError: [message hidden]" in text
+
+
+# --- Validation errors quote their input, which may be a request or response body -----------
+
+
+class _Payload(BaseModel):
+    phone: int
+    seats: int
+
+
+def _validation_error() -> ValidationError:
+    try:
+        _Payload.model_validate({"phone": _EMAIL, "seats": _NAME})
+    except ValidationError as exc:
+        return exc
+    raise AssertionError("validation passed")
+
+
+def test_a_pydantic_validation_error_is_logged_without_its_input() -> None:
+    error = _validation_error()
+    assert _NAME in str(error)  # what would leak without the formatter
+
+    def raise_it() -> None:
+        raise error
+
+    text = _logged_exception_text(raise_it)
+
+    assert _NAME not in text
+    assert _EMAIL not in text
+    assert "input_value" not in text
+    assert "pydantic_core._pydantic_core.ValidationError: [message hidden]" in text
+    assert "errors=2" in text
+    assert "phone (int_parsing), seats (int_parsing)" in text  # loc and type are kept
+    assert "in raise_it" in text
+
+
+def test_a_response_validation_error_is_logged_without_the_response_body() -> None:
+    # FastAPI raises this (logged as a 500) when an endpoint returns data its model rejects.
+    error = ResponseValidationError(
+        [
+            {
+                "type": "missing",
+                "loc": ("response", "full_name"),
+                "msg": "Field required",
+                "input": {"email": _EMAIL, "id_card_front_path": "ab/cd.webp"},
+            }
+        ]
+    )
+    assert _EMAIL in str(error)
+
+    def raise_it() -> None:
+        raise error
+
+    text = _logged_exception_text(raise_it)
+
+    assert _EMAIL not in text
+    assert "ab/cd.webp" not in text
+    assert "fastapi.exceptions.ResponseValidationError: [message hidden] errors=1" in text
+    assert "response.full_name (missing)" in text
+
+
+def test_a_wrapper_of_a_validation_error_loses_its_message_too() -> None:
+    def raise_it() -> None:
+        try:
+            raise _validation_error()
+        except ValidationError as exc:
+            raise RuntimeError(f"bad payload for {_NAME}") from exc
+
+    text = _logged_exception_text(raise_it)
+
+    assert _NAME not in text
+    assert "builtins.RuntimeError: [message hidden]" in text
+
+
+def test_validation_error_locations_drop_keys_that_are_not_plain_names() -> None:
+    # An unexpected key is part of the location, and it is client input (here an email).
+    error = ResponseValidationError(
+        [
+            {"type": "extra_forbidden", "loc": ("body", _EMAIL), "msg": "Extra inputs"},
+            {"type": "int_parsing", "loc": ("body", "items", 3, "seats"), "msg": "Not int"},
+        ]
+    )
+
+    def raise_it() -> None:
+        raise error
+
+    text = _logged_exception_text(raise_it)
+
+    assert _EMAIL not in text
+    assert "body.? (extra_forbidden)" in text
+    assert "body.items.3.seats (int_parsing)" in text
+
+
+def test_only_the_first_ten_validation_errors_are_described() -> None:
+    error = ResponseValidationError(
+        [{"type": "missing", "loc": ("response", f"f{i}"), "msg": "x"} for i in range(12)]
+    )
+
+    def raise_it() -> None:
+        raise error
+
+    text = _logged_exception_text(raise_it)
+
+    assert "errors=12" in text
+    assert "response.f9 (missing), ..." in text
+    assert "f10" not in text
+
+
+class _BrokenValidationError(ResponseValidationError):
+    def errors(self) -> list[object]:
+        raise RuntimeError(_EMAIL)
+
+
+def test_a_validation_error_that_cannot_list_its_errors_still_hides_its_message() -> None:
+    def raise_it() -> None:
+        raise _BrokenValidationError([{"input": _EMAIL}])
+
+    text = _logged_exception_text(raise_it)
+
+    assert _EMAIL not in text
+    assert "_BrokenValidationError: [message hidden] errors=0" in text
