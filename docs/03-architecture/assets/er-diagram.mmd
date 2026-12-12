@@ -28,9 +28,7 @@ erDiagram
         int advance_booking_days "default 0 = same day"
         int no_show_after_mins "default 10"
         text[] id_approver_roles "default {super_admin,reception_admin}"
-        int verification_validity_months "NULL, no default"
-        smallint academic_year_end_month "NULL, no default"
-        smallint academic_year_end_day "NULL, no default"
+        int verification_validity_months "default 6, everyone renews every 6 months"
         int expiry_reminder_days "default 30"
         uuid updated_by FK "NULL, users.id, last Super admin to save"
         timestamptz updated_at "default now()"
@@ -40,7 +38,6 @@ erDiagram
     programs {
         serial id PK
         varchar(100) name UK "uq_programs_name"
-        smallint duration_years "CHECK 1..10"
         boolean is_active "default true"
     }
 
@@ -49,7 +46,9 @@ erDiagram
         varchar(320) email UK "uq_users_email, stored lowercase"
         varchar(200) full_name "NULL until first sign-in"
         int program_id FK "NULL, programs.id"
-        smallint admission_year "NULL"
+        smallint admission_year "NULL, informational, never drives expiry"
+        smallint expected_graduation_year "NULL, optional, informational only"
+        timestamptz terms_accepted_at "NULL, set again at every renewal"
         text id_card_front_path "NULL, relative random .webp path"
         text id_card_back_path "NULL, set and cleared with the front path"
         timestamptz id_card_uploaded_at "NULL"
@@ -84,7 +83,7 @@ erDiagram
         serial id PK "a court in the UI"
         int sport_id FK "sports.id"
         varchar(100) name
-        smallint capacity "players per slot, default 1, CHECK >= 1"
+        smallint capacity "players per slot, always 1 for now, CHECK >= 1"
         boolean is_active "default true"
         UNIQUE uq_venues_sport_id_name "(sport_id, name)"
     }

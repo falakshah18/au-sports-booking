@@ -6,7 +6,7 @@
 - **Student (`student`, `PENDING` / `REVOKED` / `EXPIRED`):** View the live slot grid (counts only), profile, their status page (`/pending`, `/rejected` or `/reverify`), and onboarding (`/onboarding/details`, `/onboarding/photos`: program, admission year, ID card upload/re-upload) only.
 - **Student (`student`, `APPROVED`):** View the grid, book **one spot per slot** within `advance_booking_days`, `system_settings` quotas/cutoffs, and up to their `verified_until` date; invite friends by link; self-cancel when `enable_self_cancellation` is enabled (`now_ist < start_time` and `start_time - now_ist >= self_cancel_cutoff_mins`, or within the 3-minute `created_at` grace window while `now_ist < end_time`); and view personal booking history. Students only ever see counts for a slot, never other students' names.
 - **Super admin (`super_admin`):** The sports office manager. Everything in the staff matrix below.
-- **Reception admin (`reception_admin`):** Front desk / sports staff. Home, ID checks (while listed in `id_approver_roles`), managing bookings, and history & export.
+- **Reception admin (`reception_admin`):** Front desk / sports staff. Home, ID checks (while listed in `id_approver_roles`; new IDs and renewals), managing bookings, **blocking courts** (decided 2026-12-12, #72), and history & export.
 - **View only (`view_only`):** Coaches, wardens, finance. Sees Home, Today (including rosters) and history, and can download exports; makes no changes.
 
 Staff roles do **not** book courts, do **not** upload ID cards or need verification, and **never expire**. Staff accounts are stored with `verification_status = 'APPROVED'` and no `verified_until`.
@@ -18,7 +18,7 @@ Staff roles do **not** book courts, do **not** upload ID cards or need verificat
 | See Home and today's numbers (dashboard, stats) | Can do | Can see | Can see |
 | Approve / reject student IDs (incl. bulk approve, correcting programme/year, extending expiry) | Can do | Can do | No |
 | Manage bookings (mark no-show, undo no-show, cancel a player's booking with reason) | Can do | Can do | Can see only |
-| Block courts (create / edit / remove blocks, recurring) | Can do | No | No |
+| Block courts (create / edit / remove blocks, recurring) | Can do | Can do | No |
 | Change booking rules, courts & spots, programmes, staff & roles | Can do | No | No |
 | History & export (download spreadsheet) | Can do | Can do | Can do (view + download) |
 | Activity log (audit log) | Can do | No | No |
@@ -29,7 +29,7 @@ How existing actions map onto the matrix:
 - **Booking rules row** covers all `system_settings` (including `id_approver_roles`), sports, courts and their `capacity` and open/closed status (closing a sport or court cancels its future bookings — [booking-engine.md §3](./booking-engine.md)), and programmes.
 
 ## 3. Who Approves IDs (`id_approver_roles`)
-- A `system_settings` value (the intern's "Who approves first-time users"), listing the staff roles that hold the ID permission. Default: `reception_admin` + `super_admin`.
+- A `system_settings` value (the intern's "Who approves first-time users"), listing the staff roles that hold the ID permission, for approving **new IDs and renewing old IDs**. Default (decided #48, 2026-12-12): `reception_admin` + `super_admin`.
 - Only Super admins can change it (it is a booking rule). `super_admin` always stays in the list, so the matrix's "Can do" for Super admins always holds and ID checks can never be left without an approver; `view_only` and `student` can never be added. An invalid value is rejected with `400 INVALID_SETTINGS`. Reading it is defensive as well: permission checks use `effective_id_approver_roles()` (`app/auth/permissions.py`), which always counts `super_admin`, counts `reception_admin` while it is listed, and ignores any other value instead of failing the request (`ck_system_settings_id_approver_roles_valid` already keeps such values out of the row). They never use `SystemSettings.approver_roles`, which raises on an unknown value.
 - Removing `reception_admin` takes the ID permission (and the ID checks page) away from every Reception admin on their next request.
 
@@ -44,7 +44,7 @@ How existing actions map onto the matrix:
 | `MANAGE_BOOKINGS` | `super_admin`, `reception_admin` | Mark no-show, undo no-show, cancel a player's booking with reason (`POST /admin/bookings/{id}/override` with `NO_SHOW`, `UNDO_NO_SHOW`, `CANCEL`), optional manual booking (`POST /admin/bookings/manual`) |
 | `REVIEW_IDS` | roles in `id_approver_roles` | Approve, bulk approve, reject/revoke, correct programme/year, set or extend `verified_until`, view ID photos (`GET /admin/users`, `POST /admin/users/bulk-approve`, `PATCH /admin/users/{id}/status`, `PATCH /admin/users/{id}/verification`, `GET /admin/users/{id}/id-card/{side}`) |
 | `DELETE_ID_PHOTOS` | `super_admin` | Delete a student's stored ID photos on request (`DELETE /admin/users/{id}/id-card`) |
-| `BLOCK_COURTS` | `super_admin` | `/admin/blocks*` (list, preview, create, edit, delete, single or series) |
+| `BLOCK_COURTS` | `super_admin`, `reception_admin` | `/admin/blocks*` (list, preview, create, edit, delete, single or series) |
 | `MANAGE_SETUP` | `super_admin` | `/admin/settings`, `/admin/sports*`, `/admin/venues*` (including `capacity`), `/admin/programs*` |
 | `MANAGE_STAFF` | `super_admin` | `/admin/staff*` (list, add by email, change role, remove) |
 | `VIEW_HISTORY` | all staff | `GET /admin/bookings/history` (JSON, CSV, `.xlsx`) |
@@ -59,7 +59,7 @@ Wire values: each constant's lowercase value (`view_dashboard`, `view_bookings`,
 | `manage_bookings` | – | ✓ | ✓ | – |
 | `review_ids` | – | ✓ (always) | ✓ while in `id_approver_roles` | – |
 | `delete_id_photos` | – | ✓ | – | – |
-| `block_courts` | – | ✓ | – | – |
+| `block_courts` | – | ✓ | ✓ decided (#72); code pending #146 | – |
 | `manage_setup` | – | ✓ | – | – |
 | `manage_staff` | – | ✓ | – | – |
 | `view_history` | – | ✓ | ✓ | ✓ |
@@ -82,6 +82,7 @@ ALL_STAFF = frozenset({Permission.VIEW_DASHBOARD, Permission.VIEW_BOOKINGS, Perm
 ROLE_PERMISSIONS: Mapping[Role, frozenset[Permission]] = MappingProxyType({  # read-only
     Role.STUDENT: frozenset(),
     Role.VIEW_ONLY: ALL_STAFF,
+    # BLOCK_COURTS for RECEPTION_ADMIN: decided 2026-12-12 (#72); code change pending: #146
     Role.RECEPTION_ADMIN: ALL_STAFF | {Permission.MANAGE_BOOKINGS},
     Role.SUPER_ADMIN: ALL_STAFF | {
         Permission.MANAGE_BOOKINGS, Permission.DELETE_ID_PHOTOS, Permission.BLOCK_COURTS,
@@ -161,13 +162,13 @@ async def create_block(
 | Home | `/admin` | Yes | Yes | Yes |
 | Today | `/admin/today` | Yes (with actions) | Yes (with actions) | Yes (no buttons) |
 | ID checks | `/admin/verifications` | Yes | Yes, while in `id_approver_roles` | — |
-| Block courts | `/admin/blocks` | Yes | — | — |
+| Block courts | `/admin/blocks` | Yes | Yes | — |
 | More → History & export | `/admin/history` | Yes | Yes | Yes |
 | More → Courts & spots, Programmes, Staff & roles, Booking rules, Activity log | `/admin/venues`, `/admin/programs`, `/admin/staff`, `/admin/settings`, `/admin/audit` | Yes | — | — |
 | More → Help & how-to, Sign out | `/admin/help` | Yes | Yes | Yes |
 
 - Opening a hidden page by URL shows "You don't have access to this page" with a link to Home, and the API refuses the request. Students who open any `/admin/*` URL are sent to `/book`.
 
-- **Mobile bottom tabs:** Super admin — Home, Today, IDs, Block, More. Reception admin — Home, Today, IDs, More (IDs hidden if Reception admins are removed from `id_approver_roles`). View only — Home, Today, History, More.
+- **Mobile bottom tabs:** Super admin — Home, Today, IDs, Block, More. Reception admin — Home, Today, IDs, Block, More (IDs hidden if Reception admins are removed from `id_approver_roles`). View only — Home, Today, History, More.
 - **View only users** see a permanent gold "View only" tag in the header and one plain sentence: "You can view bookings and reports but can't make changes. Ask a Super admin if something needs fixing." No action buttons are rendered for them anywhere.
 - **Home** shows the same task-first layout to every staff role, minus the cards and buttons the role can't use.

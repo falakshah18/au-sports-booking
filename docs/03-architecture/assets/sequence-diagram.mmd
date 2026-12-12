@@ -48,7 +48,7 @@ sequenceDiagram
 
     %% ---------------------------------------------------------------- Flow 2
     rect rgb(254, 243, 226)
-    Note over SA,SMTP: Flow 2 - a Super admin blocks courts, cancelling every overlapping spot (booking-engine.md section 3, ADR-005)
+    Note over SA,SMTP: Flow 2 - a Super admin or Reception admin blocks courts, cancelling every overlapping spot (booking-engine.md section 3, ADR-005)
     SA->>API: POST /api/v1/admin/blocks {venue_ids, dates or recurrence, start_time, end_time, reason}
     API->>API: require_permission(BLOCK_COURTS), CSRF + Origin, expand recurrence (one row per court per date)
     API->>DB: BEGIN

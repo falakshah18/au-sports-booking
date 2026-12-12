@@ -77,9 +77,9 @@ classDiagram
             ALL_STAFF = VIEW_DASHBOARD, VIEW_BOOKINGS, VIEW_HISTORY
             student = none
             view_only = ALL_STAFF
-            reception_admin = ALL_STAFF + MANAGE_BOOKINGS
+            reception_admin = ALL_STAFF + MANAGE_BOOKINGS, BLOCK_COURTS
             super_admin = ALL_STAFF + MANAGE_BOOKINGS, DELETE_ID_PHOTOS
-            super_admin also = BLOCK_COURTS, MANAGE_SETUP, MANAGE_STAFF, VIEW_AUDIT_LOG
+            super_admin also = MANAGE_SETUP, MANAGE_STAFF, VIEW_AUDIT_LOG
             REVIEW_IDS = added by permissions_for for each role in id_approver_roles
         }
         class Role["Role (app/models/enums.py)"] {
@@ -135,7 +135,7 @@ classDiagram
         }
         class VerificationService["services/verification.py"] {
             <<service>>
-            +compute_verified_until(user, program, settings, today_ist)
+            +compute_verified_until(approval_date_ist, settings) approval date + 6 months
             +approve, bulk approve, reject or revoke, correct, extend
             revoke and shortened expiry cancel future bookings
         }

@@ -1,0 +1,12 @@
+# ADR-011: Delete Personal Data 6 Months After a Student Stops Using the System
+- **Status:** Accepted (2026-12-12). Amends [ADR-006](./ADR-006-id-card-storage.md) (photo retention). Resolves open item 13 / #109.
+- **Context:** ADR-006 kept ID card photos until a Super admin deleted them on the student's request, with no time limit. The DPDP Act expects personal data to be erased once its purpose is served; after a student leaves AU their photos no longer serve the purpose in the consent text ("to confirm who I am").
+- **Decision:**
+  - **All personal data is deleted 6 months after a student stops using the system.**
+  - **Default interpretation (not yet confirmed by the team):** "stops using the system" = the student's access ended — `verification_status` is `EXPIRED` or `REVOKED` and they have not renewed. The 6 months count from that date. A renewal before then cancels the deletion.
+  - **What is deleted:** the ID card photo files and their paths, `full_name`, email, programme, admission year / expected graduation year and other profile fields, and the student's `email_outbox` rows.
+  - **What is not deleted:** `bookings` and `audit_logs` are **not deleted**: no document set a retention period for them before, so this ADR states it — they are kept for the life of the system, as the team's brief says. Whether they should be anonymised instead is an open question ([Open Items](../06-open-items.md)).
+  - A daily worker job does the deletion (IST, advisory lock, counts only in logs — no PII). Deletion on a student's request by a Super admin (ADR-006) stays.
+  - Backups: deleted data can survive in backups until they rotate; the privacy notice (#103) must say how long.
+- **Consequences:** Photos and profile data no longer live forever; the privacy notice can state a plain period; a new daily job and tests are needed (#151). A student who returns after deletion registers again from scratch.
+- **Alternatives considered:** Delete photos 30 days after approval (rejected in ADR-006: staff want to re-check IDs). Keep until deletion on request (the old rule — rejected by the team's decision #109).

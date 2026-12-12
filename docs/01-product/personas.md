@@ -8,7 +8,7 @@
 
 ## 2. Sports Reception Coordinator — Reception Staff (Reception admin)
 - **Profile:** Front desk / sports staff member managing the sports facility desk and daily registers.
-- **Goals:** Eliminate paper sign-up sheets, quickly verify newly registered students at the start of the semester in bulk, see who is playing on each court right now, mark individual players who don't show up so their spots can be used, and pull monthly usage counts at month-end.
+- **Goals:** Eliminate paper sign-up sheets, quickly verify newly registered students at the start of the semester in bulk, see who is playing on each court right now, mark individual players who don't show up so their spots can be used, and block courts when needed, and pull monthly usage counts at month-end.
 
 ## 3. Sports Office Manager — Sports Admin (Super admin)
 - **Profile:** Sports department manager who runs the facility: sets the booking rules, courts and spots, and decides who on the staff can do what.

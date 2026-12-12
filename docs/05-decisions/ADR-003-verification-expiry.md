@@ -1,5 +1,5 @@
 # ADR-003: Verification Expires (Configurable, Nothing Hardcoded)
-- **Status:** Accepted (2026-12-11). Supersedes "approval never expires" in ADR-002 / FR-04.
+- **Status:** Accepted (2026-12-11). Supersedes "approval never expires" in ADR-002 / FR-04. **The `verified_until` computation below (programme duration, `academic_year_end`, configurable validity) is replaced by [ADR-012](./ADR-012-six-month-renewal.md) (2026-12-12): everyone renews every 6 months.** The `EXPIRED` status, reminder and sweep still apply.
 - **Context:** With one-time verification, students would keep booking access after they graduate. Courses last 4 years for most programs and 5 for IMBA, IMBTech, Life Sciences, etc. The team also proposed periodic re-verification (e.g., every 6 months) but asked that **no duration be hardcoded, not even as a default**. Whether the admission year can be derived from the AU ID / enrollment number format is still being checked.
 - **Decision:**
   - Students select **program** and **admission year** on `/onboarding/details`; admins verify them against the ID card and can correct them.
