@@ -10,10 +10,12 @@ export function safeNextPath(raw: string | null | undefined): string | null {
   if (!raw.startsWith('/') || raw.startsWith('//') || raw.startsWith('/\\')) return null;
   // eslint-disable-next-line no-control-regex
   if (/[\u0000-\u0020\u007f\\]/.test(raw)) return null;
-  // Belt and braces: resolving against a throwaway origin must stay on that origin.
+  // Belt and braces: resolving against a throwaway origin must stay on that origin, and the
+  // browser's dot-segment normalisation must not turn it into "//host" ("/.//evil.example").
   try {
     const base = 'https://app.invalid';
-    if (new URL(raw, base).origin !== base) return null;
+    const url = new URL(raw, base);
+    if (url.origin !== base || url.pathname.startsWith('//')) return null;
   } catch {
     return null;
   }
