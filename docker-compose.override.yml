@@ -14,12 +14,16 @@ services:
       - "127.0.0.1:8025:8025"
 
   # Dev seed (#20) on top of the base seed; the mounts run the current code and migrations
-  # without rebuilding the image.
+  # without rebuilding the image. The dev seed writes placeholder ID photos, so only here does
+  # migrate get the id_cards volume (the base seed writes no files).
   migrate:
     command: ["sh", "-c", "alembic upgrade head && python -m app.seed --dev"]
+    environment:
+      - ID_CARD_STORAGE_DIR
     volumes:
       - ./backend/app:/app/app
       - ./backend/alembic:/app/alembic
+      - id_cards:/data/id-cards
 
   api:
     command:

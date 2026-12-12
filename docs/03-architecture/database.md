@@ -73,7 +73,28 @@ Writes go through two repository functions that **flush but never commit**, so t
 - `email_outbox` CHECKs: `ck_email_outbox_template` (the four templates), `ck_email_outbox_status` (`PENDING` / `SENT` / `FAILED`), `ck_email_outbox_attempts_non_negative` (`attempts >= 0`) and `ck_email_outbox_to_email_lowercase` (`to_email = lower(to_email)`). `audit_logs` has no `CHECK` on `action_type` / `target_type` (see above).
 
 ## Seed Data
-- `python -m app.seed` (idempotent) creates the `system_settings` row with the defaults above (including `no_show_after_mins = 10` and `id_approver_roles = {super_admin, reception_admin}`).
-- **Placeholder sports & courts** (editable by Super admins on Courts & spots; the real list and capacities are pending — see [Open Items](../06-open-items.md)): Badminton ×3 courts (capacity 4 each), Table Tennis ×2 tables (capacity 2 each), Tennis ×1 court (capacity 1, whole court), Basketball ×1, Football ×1, Hockey ×1 (capacity 1, whole court).
-- No user rows are seeded. The first Super admin is created from `SUPER_ADMIN_EMAILS` at their first sign-in ([auth.md](./auth.md)).
-- Sample programs are seeded **only** in the development seed, never in production.
+`python -m app.seed` (`backend/app/seed/`) runs in the one-shot `migrate` service after `alembic upgrade head`, on every start ([system-architecture.md](./system-architecture.md)). It connects like Alembic, as the owner role (`MIGRATION_DATABASE_URL`; `DATABASE_URL` only outside production, `app/db/migration_url.py`), runs in one transaction under an advisory lock, logs counts only (never emails or names) and exits `0` when there is nothing to do.
+
+**Base seed (every environment, idempotent):**
+- `system_settings`: `INSERT INTO system_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING`, so the row gets the server defaults above (including `no_show_after_mins = 10` and `id_approver_roles = {super_admin, reception_admin}`) and values a Super admin changed are never overwritten.
+- **Placeholder sports & courts**, inserted only while `sports` is empty, so courts a Super admin renamed, closed or re-sized are never re-created (editable on Courts & spots; the real list and capacities are pending, [open item 6](../06-open-items.md), #61). All open, no overrides:
+
+| Sport | Courts (capacity) |
+| --- | --- |
+| Badminton | Badminton Court 1 (4), Badminton Court 2 (4), Badminton Court 3 (4) |
+| Table Tennis | Table 1 (2), Table 2 (2) |
+| Tennis | Tennis Court (1, whole court) |
+| Basketball | Basketball Court (1, whole court) |
+| Football | Football Ground (1, whole court) |
+| Hockey | Hockey Ground (1, whole court) |
+
+- No user rows and no programmes. The first Super admin is created from `SUPER_ADMIN_EMAILS` at their first sign-in ([auth.md](./auth.md)).
+
+**Development seed (`python -m app.seed --dev`: the base seed, then sample data; the Compose dev override runs it):**
+- Refused before connecting, with exit code `2` and nothing written, when `APP_ENV=production`.
+- Create-if-missing, keyed by programme name and user email; existing rows are never changed. Sample programmes (the real list is pending, [open item 4](../06-open-items.md), #46): BTech, BSc, BA, BBA (4 years), IMBA, IMBTech, Integrated MSc Life Sciences (5 years) and an inactive "Old Programme (inactive)" (3 years).
+- `devseed.…@ahduni.edu.in` accounts with made-up names: two Super admins (one pre-created: no name, never signed in), a Reception admin and a View only user; 15 students — 5 waiting for an ID check (one a re-upload after a rejection), 7 approved (one expiring in 20 days), 1 rejected (`PHOTO_UNCLEAR`), 1 expired, 1 who has not started onboarding. They are data only: nobody can sign in as them with Google.
+- Placeholder ID photos: grey WebP cards saying "SAMPLE – NOT A REAL ID", generated with Pillow at seed time and written under `ID_CARD_STORAGE_DIR` at `new_relative_path()` paths (files `0600`, folders `0700`). A missing file at a stored path is rewritten on the next run.
+- Bookings around now (IST) on the current settings' slots — or tomorrow's when fewer than two slots are left today: Badminton Court 1 with 3 of 4 and 4 of 4 spots taken, Table 1 with 1 of 2, a no-show and a played booking in the latest slot that started at least `no_show_after_mins` ago, a self-cancel and a staff cancel in the latest ended slot, and three bookings on each of the previous 7 days. Lowest free `spot_no`, one spot per student per slot, never two bookings at once for one student, at most one `CONFIRMED`/`NO_SHOW` booking per student per sport per day (the default quota), never inside a block; dates that already have dev-student bookings are skipped.
+- Blocks: "WSP" on Badminton Court 3 today 16:00–17:30, and a "Team practice" series on Table 2 every Monday, Wednesday and Friday 08:00–09:30 for 4 weeks (one `recurrence_group_id`), skipped where a block already overlaps or the series is still running.
+- `audit_logs` rows for the approvals, the blocks and the no-show, written only together with the rows they describe (the table is append-only, so a re-run never rewrites them). No `email_outbox` rows.

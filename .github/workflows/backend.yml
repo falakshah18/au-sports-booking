@@ -129,6 +129,21 @@ jobs:
             uv run alembic upgrade head
             uv run python -m app.seed
           done
+      - name: Run the development seed twice as the owner role (#20)
+        env:
+          MIGRATION_DATABASE_URL: postgresql+asyncpg://au_sports_owner:ci-owner-not-a-secret@localhost:5432/au_sports
+          ID_CARD_STORAGE_DIR: ${{ runner.temp }}/id-cards
+          PGHOST: localhost
+          PGPORT: "5432"
+          PGPASSWORD: postgres
+        run: |
+          uv run python -m app.seed --dev
+          uv run python -m app.seed --dev
+          counts="$(psql --no-psqlrc -tA -v ON_ERROR_STOP=1 -U postgres -d au_sports -c \
+            "SELECT (SELECT count(*) FROM users WHERE email LIKE 'devseed.%'), (SELECT count(*) FROM venues)")"
+          echo "dev users|courts: $counts"
+          test "$counts" = "19|9"
+          test "$(find "$ID_CARD_STORAGE_DIR" -type f -name '*.webp' | wc -l)" -eq 28
       - run: uv run pytest -q --cov=app --cov-report=term-missing --cov-report=xml
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
