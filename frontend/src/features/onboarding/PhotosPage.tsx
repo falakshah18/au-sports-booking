@@ -48,7 +48,7 @@ type SideErrors = Partial<Record<IdCardSide, string>>;
 function PhotosForm({ me, details }: { me: Me; details: OnboardingDetails }) {
   const navigate = useNavigate();
   const submit = useSubmitOnboarding();
-  const [photos, setPhotos] = useState<PhotoSet>(() => loadPhotoDraft());
+  const [photos, setPhotos] = useState<PhotoSet>(() => loadPhotoDraft(me.id));
   const [processing, setProcessing] = useState<SideFlags>({ front: false, back: false });
   const [photoErrors, setPhotoErrors] = useState<SideErrors>({});
   const [consent, setConsent] = useState(false);
@@ -74,8 +74,8 @@ function PhotosForm({ me, details }: { me: Me; details: OnboardingDetails }) {
         if (!isLatest()) return;
         const prepared = await prepareIdPhoto(file);
         if (!isLatest()) return;
-        const next: PhotoSet = { ...loadPhotoDraft(), [side]: prepared };
-        savePhotoDraft(next);
+        const next: PhotoSet = { ...loadPhotoDraft(me.id), [side]: prepared };
+        savePhotoDraft(me.id, next);
         setPhotos(next);
       } catch (error) {
         if (!isLatest()) return;

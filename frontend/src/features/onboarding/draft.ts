@@ -2,7 +2,8 @@
  * What the student has entered so far, kept between the two onboarding routes:
  * - step 1 (programme id + admission year only) in sessionStorage under `onboarding-draft`, so a
  *   reload on step 2 keeps it; cleared after a successful submit;
- * - step 2 photos in memory only (large files; never written to storage).
+ * - step 2 photos in memory only (large files; never written to storage), for one user id.
+ * Both are cleared after a successful submit, on sign-out and when the session ends.
  */
 import type { IdCardSide, Me } from '@/lib/api/types';
 
@@ -78,18 +79,23 @@ export function admissionYears(currentYear: number): number[] {
   return Array.from({ length: ADMISSION_YEAR_MAX_AGE_YEARS + 1 }, (_, i) => currentYear - i);
 }
 
-let photoDraft: PhotoSet = {};
+/** Kept per user id, so on a shared device one student's ID photos never show for the next. */
+let photoDraft: { userId: string; photos: PhotoSet } | null = null;
 
-export function loadPhotoDraft(): PhotoSet {
-  return { ...photoDraft };
+export function loadPhotoDraft(userId: string): PhotoSet {
+  return photoDraft?.userId === userId ? { ...photoDraft.photos } : {};
 }
 
-export function savePhotoDraft(photos: PhotoSet): void {
-  photoDraft = { ...photos };
+export function savePhotoDraft(userId: string, photos: PhotoSet): void {
+  photoDraft = { userId, photos: { ...photos } };
 }
 
-/** After a successful submit: forget everything. */
+/** After a successful submit, a sign-out or the end of the session: forget everything. */
 export function clearOnboardingDraft(): void {
-  session()?.removeItem(DETAILS_KEY);
-  photoDraft = {};
+  try {
+    session()?.removeItem(DETAILS_KEY);
+  } catch {
+    // Storage unavailable: nothing was saved there either.
+  }
+  photoDraft = null;
 }
