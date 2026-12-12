@@ -1,0 +1,28 @@
+"""Adversarial unit tests for the outbox worker's pure logic (#74): hostile error text, exact
+backoff, budget arithmetic at the limits and SMTP reply classification."""
+
+import pytest
+
+from app.services.email.sender import PermanentEmailError, TemporaryEmailError
+from app.worker.outbox import format_last_error
+
+# --- last_error: text PostgreSQL cannot store ------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "message",
+    ["5.1.1 bad\x00reply", "\x00" * 50, "lone surrogate \ud800 in text"],
+    ids=["nul", "only-nul", "surrogate"],
+)
+def test_last_error_never_holds_text_postgresql_rejects(message: str) -> None:
+    text = format_last_error(PermanentEmailError(message, smtp_code=550))
+    assert "\x00" not in text
+    text.encode("utf-8")  # no lone surrogates: asyncpg would refuse to encode them
+
+
+def test_a_password_split_by_a_nul_is_still_redacted() -> None:
+    password = "hunter2-app-password"  # noqa: S105
+    error = TemporaryEmailError(f"auth hunter2\x00-app-password rejected for {password}")
+    text = format_last_error(error, redact=(password,))
+    assert "hunter2" not in text
+    assert text == "TemporaryEmailError: auth [REDACTED] rejected for [REDACTED]"

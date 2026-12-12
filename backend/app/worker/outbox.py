@@ -119,6 +119,10 @@ def format_last_error(exc: BaseException, *, redact: tuple[str, ...] = ()) -> st
 
 
 def _clean(message: str, redact: tuple[str, ...]) -> str:
+    # PostgreSQL text cannot hold NUL, and asyncpg cannot encode lone surrogates: either would
+    # make the row update fail, leaving the row due to be sent again with no attempt counted.
+    # Removed first, so a NUL inside a secret cannot hide it from the redaction below.
+    message = message.replace("\x00", "").encode("utf-8", "replace").decode("utf-8")
     # Redact before truncating, so a secret cut in half by the limit cannot survive.
     for secret in redact:
         if secret:
