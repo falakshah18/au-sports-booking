@@ -31,6 +31,7 @@ import {
   minutesToHhmm,
   toIstDateString,
   toIstTimeString,
+  IST_OFFSET_MINUTES,
 } from '@/lib/time';
 import { mockNow, mockToday } from './clock';
 import { db, type DbBlock, type DbBooking, type DbSport, type DbUser } from './db';
@@ -204,16 +205,30 @@ export function isLimitReached(user: DbUser, venueId: number, date: string): boo
  * Server-side state derivation (brief §1): mine → past → blocked → full → limit → last → open.
  * A slot is "past" once fewer than walk_in_cutoff_mins remain (business rule 3).
  */
+/**
+ * An instant as the API (Pydantic) writes it: ISO 8601 in IST with the `+05:30` offset, with
+ * microseconds only when there are any ("2026-12-12T16:00:00+05:30", "…T14:20:05.123000+05:30").
+ */
+export function toIstIso(value: string | Date): string {
+  const ms = typeof value === 'string' ? Date.parse(value) : value.getTime();
+  const shifted = new Date(ms + IST_OFFSET_MINUTES * 60_000).toISOString(); // …T14:20:05.123Z
+  const fraction = shifted.slice(20, 23) === '000' ? '' : `.${shifted.slice(20, 23)}000`;
+  return `${shifted.slice(0, 19)}${fraction}+05:30`;
+}
+
 export function buildSlotGrid(user: DbUser | null, sportId: number, date: string): SlotGrid | null {
   const sport = findSport(sportId);
   if (!sport || !sport.is_active) return null;
   const now = mockNow();
   const isStudent = user?.role === 'student';
-  const venues = db.venues.filter((v) => v.sport_id === sportId && v.is_active);
+  // Courts by name, then id, like the API (#165).
+  const venues = db.venues
+    .filter((v) => v.sport_id === sportId && v.is_active)
+    .sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id);
 
   return {
     date,
-    server_time: now.toISOString(),
+    server_time: toIstIso(now),
     sport_id: sportId,
     venues: venues.map((venue) => ({
       venue_id: venue.id,
@@ -227,10 +242,12 @@ export function buildSlotGrid(user: DbUser | null, sportId: number, date: string
         const spotsLeft = Math.max(0, venue.capacity - bookedCount);
         const minutesLeft = minutesBetween(now, end);
 
+        // The API's order (booking-engine.md §1, #165): blocked > mine > past > full > limit >
+        // last > open.
         let state: SlotState;
-        if (myBooking && minutesLeft > 0) state = 'mine';
+        if (block) state = 'blocked';
+        else if (myBooking) state = 'mine';
         else if (minutesLeft < db.settings.walk_in_cutoff_mins) state = 'past';
-        else if (block) state = 'blocked';
         else if (spotsLeft === 0) state = 'full';
         else if (isStudent && isLimitReached(user, venue.id, date)) state = 'limit';
         else if (spotsLeft === 1 && venue.capacity > 1) state = 'last';

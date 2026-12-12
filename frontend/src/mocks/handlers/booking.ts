@@ -28,6 +28,8 @@ import {
   apiError,
   checkCsrf,
   currentUser,
+  validationError,
+  type ValidationIssue,
   readJson,
   requireStudent,
   requireUser,
@@ -51,13 +53,36 @@ export const bookingHandlers = [
     const user = requireUser();
     if (user instanceof Response) return user;
     const url = new URL(request.url);
-    const sportId = Number(url.searchParams.get('sport_id'));
-    const date = url.searchParams.get('date') ?? mockToday();
-    if (!inBookingWindow(date)) {
-      return apiError(400, 'INVALID_WINDOW', 'That day is outside the booking window.');
+    // FastAPI validates the query first (422), then the sport (404), then the window (400).
+    const rawSport = url.searchParams.get('sport_id');
+    const rawDate = url.searchParams.get('date');
+    const issues: ValidationIssue[] = [];
+    const sportId = rawSport === null ? null : int32(rawSport);
+    if (sportId === null) {
+      issues.push({
+        loc: ['query', 'sport_id'],
+        msg: rawSport === null ? 'Field required' : 'Input should be a valid integer',
+        type: rawSport === null ? 'missing' : 'int_parsing',
+      });
     }
+    if (rawDate !== null && !isIsoDate(rawDate)) {
+      issues.push({
+        loc: ['query', 'date'],
+        msg: 'Input should be a valid date',
+        type: 'date_from_datetime_parsing',
+      });
+    }
+    if (issues.length || sportId === null) return validationError(issues);
+    const date = rawDate ?? mockToday();
     const grid = buildSlotGrid(currentUser(), sportId, date);
-    if (!grid) return apiError(404, 'NOT_FOUND', 'That sport was not found.');
+    if (!grid) return apiError(404, 'NOT_FOUND', "We couldn't find that sport.");
+    if (!inBookingWindow(date)) {
+      return apiError(
+        400,
+        'INVALID_WINDOW',
+        `You can only view slots from today up to ${db.settings.advance_booking_days} day(s) ahead.`,
+      );
+    }
     return HttpResponse.json(grid);
   }),
 
@@ -235,4 +260,17 @@ function newBooking(
     no_show_at: null,
     no_show_by_name: null,
   };
+}
+
+/** A PostgreSQL INTEGER written as plain digits (FastAPI's `int` query parameter), else null. */
+function int32(raw: string): number | null {
+  if (!/^[+-]?\d+$/.test(raw.trim())) return null;
+  const value = Number(raw);
+  return Number.isSafeInteger(value) && value >= -(2 ** 31) && value <= 2 ** 31 - 1 ? value : null;
+}
+
+/** `YYYY-MM-DD` that is a real calendar day. */
+function isIsoDate(raw: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return false;
+  return new Date(`${raw}T00:00:00Z`).toISOString().startsWith(raw);
 }
