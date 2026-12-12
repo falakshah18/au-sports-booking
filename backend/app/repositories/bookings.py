@@ -6,7 +6,10 @@ Capacity is counted over ``CONFIRMED`` bookings that overlap the requested ``[st
 slot length (ADR-008). Callers hold the venue row lock while they count and pick a spot.
 """
 
-from datetime import datetime
+import uuid
+from collections.abc import Collection
+from datetime import date, datetime
+from typing import NamedTuple
 
 from sqlalchemy import ColumnElement, and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -48,9 +51,120 @@ async def taken_spot_numbers(
     return set((await session.scalars(stmt)).all())
 
 
+async def user_has_confirmed_overlapping(
+    session: AsyncSession, user_id: uuid.UUID, venue_id: int, start: datetime, end: datetime
+) -> bool:
+    """Whether the user has a ``CONFIRMED`` spot on the court overlapping ``[start, end)``."""
+    stmt = select(
+        select(Booking.id)
+        .where(_confirmed_overlapping(venue_id, start, end), Booking.user_id == user_id)
+        .exists()
+    )
+    return bool((await session.execute(stmt)).scalar_one())
+
+
+async def add_booking(
+    session: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    venue_id: int,
+    sport_id: int,
+    booking_date: date,
+    start: datetime,
+    end: datetime,
+    spot_no: int,
+    created_at: datetime,
+) -> Booking:
+    """Insert a ``CONFIRMED`` booking and flush; never commits.
+
+    A flush that hits ``uq_bookings_venue_start_user`` or ``uq_bookings_venue_start_spot`` raises
+    ``IntegrityError`` for the service to map (``app.db.errors.map_integrity_error``).
+    """
+    booking = Booking(
+        user_id=user_id,
+        venue_id=venue_id,
+        sport_id=sport_id,
+        booking_date=booking_date,
+        start_time=start,
+        end_time=end,
+        spot_no=spot_no,
+        status=BookingStatus.CONFIRMED,
+        created_at=created_at,
+    )
+    session.add(booking)
+    await session.flush()
+    return booking
+
+
 def lowest_free_spot(taken: set[int], capacity: int) -> int | None:
     """Lowest spot number in ``1..capacity`` not in ``taken``; ``None`` when every spot is taken.
 
     Numbers above ``capacity`` (kept after a capacity cut) are ignored.
     """
     return next((spot for spot in range(1, capacity + 1) if spot not in taken), None)
+
+
+class DayBooking(NamedTuple):
+    """The few columns the slot grid reads from a booking; never a user's profile."""
+
+    id: uuid.UUID
+    user_id: uuid.UUID
+    venue_id: int
+    sport_id: int
+    start_time: datetime
+    end_time: datetime
+    status: BookingStatus
+
+
+async def list_confirmed_for_venues_on_day(
+    session: AsyncSession, venue_ids: Collection[int], booking_date: date
+) -> list[DayBooking]:
+    """``CONFIRMED`` bookings on the courts for one IST date (``idx_bookings_venue_date``).
+
+    Ordered by start time, then id. For counting spots and finding the caller's own booking.
+    """
+    stmt = (
+        select(
+            Booking.id,
+            Booking.user_id,
+            Booking.venue_id,
+            Booking.sport_id,
+            Booking.start_time,
+            Booking.end_time,
+            Booking.status,
+        )
+        .where(
+            Booking.venue_id.in_(list(venue_ids)),
+            Booking.booking_date == booking_date,
+            Booking.status == BookingStatus.CONFIRMED,
+        )
+        .order_by(Booking.start_time, Booking.id)
+    )
+    return [DayBooking(*row) for row in (await session.execute(stmt)).tuples()]
+
+
+async def list_quota_bookings_for_user_on_day(
+    session: AsyncSession, user_id: uuid.UUID, booking_date: date
+) -> list[DayBooking]:
+    """The user's ``CONFIRMED`` and ``NO_SHOW`` bookings (the ones that use quota) on one date.
+
+    Uses ``idx_bookings_user_date_sport``. Cancelled bookings are not returned.
+    """
+    stmt = (
+        select(
+            Booking.id,
+            Booking.user_id,
+            Booking.venue_id,
+            Booking.sport_id,
+            Booking.start_time,
+            Booking.end_time,
+            Booking.status,
+        )
+        .where(
+            Booking.user_id == user_id,
+            Booking.booking_date == booking_date,
+            Booking.status.in_((BookingStatus.CONFIRMED, BookingStatus.NO_SHOW)),
+        )
+        .order_by(Booking.start_time, Booking.id)
+    )
+    return [DayBooking(*row) for row in (await session.execute(stmt)).tuples()]
