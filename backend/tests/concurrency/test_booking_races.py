@@ -4,6 +4,13 @@ Run locally with ``uv run pytest -m concurrency`` (PostgreSQL 16 and ``TEST_DATA
 tests/conftest.py). Each request needs its own connection and transaction: a shared session
 would run the statements one after another and prove nothing (see ``harness.py``). Every
 scenario runs five times, each on freshly truncated tables.
+
+Each scenario also asserts that ``book_spot``'s unique-index backstop never fired
+(``backstop_hits``): the indexes alone turn a race into one 201 and the rest 409s too, so
+without that check scenarios 1 and 2 still pass with the venue lock removed. Checked with scratch
+edits in the #170 review: without the venue lock, scenarios 1, 2 and 3 fail (1 and 2 only through
+this check); with the sport row locked ``FOR UPDATE``, scenario 4 (``test_lock_interplay.py``)
+fails.
 """
 
 import pytest
@@ -29,7 +36,11 @@ SLOT_FULL = (409, ErrorCode.SLOT_FULL)
 
 @pytest.mark.parametrize("attempt", ATTEMPTS)
 async def test_whole_court_has_one_winner(
-    race: Race, committed_db: CommittedDb, migrated_engine: AsyncEngine, attempt: int
+    race: Race,
+    committed_db: CommittedDb,
+    migrated_engine: AsyncEngine,
+    backstop_hits: list[str],
+    attempt: int,
 ) -> None:
     async with committed_db.session() as setup:
         await make_settings(setup)
@@ -42,11 +53,16 @@ async def test_whole_court_has_one_winner(
     assert tally(responses) == {(201, None): 1, SLOT_FULL: 9}
     assert await confirmed_spots(migrated_engine, court.id, at(10)) == [1]
     await assert_invariants(migrated_engine, now=now_ist())
+    assert backstop_hits == []  # the locks decided, not the unique indexes
 
 
 @pytest.mark.parametrize("attempt", ATTEMPTS)
 async def test_last_spot_has_one_winner(
-    race: Race, committed_db: CommittedDb, migrated_engine: AsyncEngine, attempt: int
+    race: Race,
+    committed_db: CommittedDb,
+    migrated_engine: AsyncEngine,
+    backstop_hits: list[str],
+    attempt: int,
 ) -> None:
     async with committed_db.session() as setup:
         await make_settings(setup)
@@ -61,11 +77,16 @@ async def test_last_spot_has_one_winner(
     assert tally(responses) == {(201, None): 1, SLOT_FULL: 7}
     assert await confirmed_spots(migrated_engine, court.id, at(10)) == [1, 2, 3, 4]
     await assert_invariants(migrated_engine, now=now_ist())
+    assert backstop_hits == []  # the locks decided, not the unique indexes
 
 
 @pytest.mark.parametrize("attempt", ATTEMPTS)
 async def test_filling_from_empty_gives_distinct_spots(
-    race: Race, committed_db: CommittedDb, migrated_engine: AsyncEngine, attempt: int
+    race: Race,
+    committed_db: CommittedDb,
+    migrated_engine: AsyncEngine,
+    backstop_hits: list[str],
+    attempt: int,
 ) -> None:
     async with committed_db.session() as setup:
         await make_settings(setup)
@@ -80,11 +101,16 @@ async def test_filling_from_empty_gives_distinct_spots(
     assert won == [1, 2, 3, 4]
     assert await confirmed_spots(migrated_engine, court.id, at(10)) == [1, 2, 3, 4]
     await assert_invariants(migrated_engine, now=now_ist())
+    assert backstop_hits == []  # the locks decided, not the unique indexes
 
 
 @pytest.mark.parametrize("attempt", ATTEMPTS)
 async def test_same_student_gets_one_spot_per_slot(
-    race: Race, committed_db: CommittedDb, migrated_engine: AsyncEngine, attempt: int
+    race: Race,
+    committed_db: CommittedDb,
+    migrated_engine: AsyncEngine,
+    backstop_hits: list[str],
+    attempt: int,
 ) -> None:
     async with committed_db.session() as setup:
         await make_settings(setup)
@@ -100,11 +126,16 @@ async def test_same_student_gets_one_spot_per_slot(
     }
     assert await confirmed_spots(migrated_engine, court.id, at(10)) == [1]
     await assert_invariants(migrated_engine, now=now_ist())
+    assert backstop_hits == []  # the locks decided, not the unique indexes
 
 
 @pytest.mark.parametrize("attempt", ATTEMPTS)
 async def test_per_sport_quota_race_on_two_courts(
-    race: Race, committed_db: CommittedDb, migrated_engine: AsyncEngine, attempt: int
+    race: Race,
+    committed_db: CommittedDb,
+    migrated_engine: AsyncEngine,
+    backstop_hits: list[str],
+    attempt: int,
 ) -> None:
     """Quota 1 per sport: two courts of one sport at different times, one student."""
     async with committed_db.session() as setup:
@@ -119,11 +150,16 @@ async def test_per_sport_quota_race_on_two_courts(
 
     assert tally(responses) == {(201, None): 1, (409, ErrorCode.QUOTA_EXCEEDED): 1}
     await assert_invariants(migrated_engine, now=now_ist())
+    assert backstop_hits == []  # the locks decided, not the unique indexes
 
 
 @pytest.mark.parametrize("attempt", ATTEMPTS)
 async def test_max_courts_per_day_race_across_two_sports(
-    race: Race, committed_db: CommittedDb, migrated_engine: AsyncEngine, attempt: int
+    race: Race,
+    committed_db: CommittedDb,
+    migrated_engine: AsyncEngine,
+    backstop_hits: list[str],
+    attempt: int,
 ) -> None:
     async with committed_db.session() as setup:
         await make_settings(setup, default_daily_quota=1, max_courts_per_day=1)
@@ -136,3 +172,4 @@ async def test_max_courts_per_day_race_across_two_sports(
 
     assert tally(responses) == {(201, None): 1, (409, ErrorCode.QUOTA_EXCEEDED): 1}
     await assert_invariants(migrated_engine, now=now_ist())
+    assert backstop_hits == []  # the locks decided, not the unique indexes

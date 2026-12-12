@@ -115,6 +115,7 @@ async def test_soak_has_no_deadlock_and_keeps_the_invariants(
     race: Race,
     committed_db: CommittedDb,
     migrated_engine: AsyncEngine,
+    backstop_hits: list[str],
     attempt: int,
 ) -> None:
     rng = random.Random(59 + attempt)  # noqa: S311 - seeded: the same operations on every run
@@ -137,6 +138,7 @@ async def test_soak_has_no_deadlock_and_keeps_the_invariants(
         await assert_invariants(migrated_engine, now=now_ist())
 
     assert created > 0
+    assert backstop_hits == []  # every conflict was settled under the locks
     async with committed_db.session() as check:
         total = (await check.execute(select(func.count()).select_from(Booking))).scalar_one()
     assert total == created
