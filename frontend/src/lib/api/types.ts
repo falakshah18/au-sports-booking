@@ -102,35 +102,61 @@ export interface MeRejection {
   rejected_at: IsoDateTime | null;
 }
 
-/** A student row as seen by ID approvers (`GET /admin/users`). */
-export interface AdminUser {
+/** Why an ID was rejected (`reason_code`); the server stores a default message per code. */
+export type RejectionCode = MeRejection['reason_code'];
+
+/** Who approved or rejected (staff see it; students never do). */
+export interface StaffRef {
   id: string;
-  email: string;
-  full_name: string;
-  verification_status: VerificationStatus;
-  program: Program | null;
-  admission_year: number | null;
-  verified_until: IsoDate | null;
-  created_at: IsoDateTime; // TODO(contract): not in api-design.md
-  rejection_reason?: string | null; // TODO(contract): not in api-design.md
+  full_name: string | null;
+}
+
+/** `rejection` on an ID checks item: `/me`'s rejection plus who rejected. Plain text. */
+export interface StudentRejection extends MeRejection {
+  rejected_by: StaffRef | null;
 }
 
 /**
- * One row of the ID checks queue (`GET /admin/users?status=PENDING`).
- * TODO(contract): api-design.md only lists program, admission year and `verified_until`;
- * everything below is what the ID checks screens (AD03, AM04–AM06) need.
+ * One student on the ID checks pages: an item of `GET /admin/users` and the body returned by
+ * `GET /admin/users/{id}`, `PATCH .../status` and `PATCH .../verification`
+ * (backend `AdminStudent`, api-design.md "ID Checks").
  */
-export interface VerificationQueueItem extends AdminUser {
+export interface AdminStudent {
+  id: string;
+  email: string;
+  full_name: string | null;
+  program: Program | null;
+  admission_year: number | null;
+  /** The effective status: an APPROVED student past `verified_until` reads EXPIRED. */
+  verification_status: VerificationStatus;
+  verified_until: IsoDate | null;
+  /** When both photos were last sent; null until the student sent both. */
   id_card_uploaded_at: IsoDateTime | null;
-  /** Re-upload after a rejection or expiry. */
-  is_resubmission: boolean;
-  /** Expiry the server would set on approval; null = staff must enter one. */
-  suggested_verified_until: IsoDate | null;
-  /**
-   * Which booking rule produced `suggested_verified_until` ("from programme length" on AD03):
-   * `validity_months` = re-check period, `course_end` = admission year + programme length.
-   */
-  suggested_verified_until_source?: 'validity_months' | 'course_end' | null; // TODO(contract): not in api-design.md
+  has_front_photo: boolean;
+  has_back_photo: boolean;
+  /** Authenticated image URLs; null when that photo is not on file. The UI uses `idCardImageUrl`. */
+  front_photo_url: string | null;
+  back_photo_url: string | null;
+  approved_at: IsoDateTime | null;
+  approved_by: StaffRef | null;
+  /** Set only while REVOKED. */
+  rejection: StudentRejection | null;
+  /** What approving now would store; null = no rule is set, so the approver must enter a date. */
+  proposed_verified_until: IsoDate | null;
+  /** `programme_end` goes away with ADR-012 (backend #148). */
+  proposed_verified_until_source: 'validity_months' | 'programme_end' | null;
+}
+
+/** `GET /admin/users` — a page of students plus the waiting-queue header numbers. */
+export interface AdminStudentList {
+  items: AdminStudent[];
+  total: number;
+  page: number;
+  page_size: number;
+  /** Always the PENDING queue, whatever the filter. */
+  waiting_count: number;
+  /** IST; null when nobody waits. */
+  oldest_waiting_since: IsoDateTime | null;
 }
 
 export type IdCardSide = 'front' | 'back';
@@ -144,16 +170,25 @@ export interface OnboardingInput {
   back_image: Blob;
 }
 
-/** `PATCH /admin/users/{id}/status` — approve (optional `verified_until`) … */
+/**
+ * `PATCH /admin/users/{id}/status` — approve. `expected_status` makes a stale click a
+ * `409 INVALID_STATUS_TRANSITION` (the queue always sends 'PENDING').
+ */
 export interface ApproveUserInput {
   status: 'APPROVED';
   verified_until?: IsoDate | null;
+  expected_status?: VerificationStatus | null;
 }
 
-/** … or reject/revoke with the `reason` the student will read. */
+/**
+ * … or reject a waiting student's ID (#40) / stop access. `reason` is the exact text the student
+ * reads (5-300 characters); it may be left out for any `reason_code` except OTHER.
+ */
 export interface RejectUserInput {
   status: 'REVOKED';
-  reason: string;
+  reason_code?: RejectionCode | null;
+  reason?: string | null;
+  expected_status?: VerificationStatus | null;
 }
 
 export type UpdateUserStatusInput = ApproveUserInput | RejectUserInput;
@@ -176,11 +211,15 @@ export interface UpdateVerificationInput {
   verified_until?: IsoDate | null;
 }
 
-/** `GET /admin/users?status=&expiring_within_days=&q=` */
+/** `GET /admin/users?status=&expiring_within_days=&q=&page=&page_size=` */
 export interface UserListParams {
-  status?: VerificationStatus;
+  status?: VerificationStatus | 'ALL';
   expiring_within_days?: number;
+  /** 2-100 characters; the server rejects shorter. */
   q?: string;
+  page?: number;
+  /** Server maximum is 100. */
+  page_size?: number;
 }
 
 /* ───────────────────────────── Settings ───────────────────────────── */

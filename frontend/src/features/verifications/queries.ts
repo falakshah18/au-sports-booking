@@ -14,14 +14,15 @@ import type {
   UserListParams,
 } from '@/lib/api/types';
 import { POLL_STAFF_SUMMARY_MS } from '@/lib/constants';
-import { FILTERS } from './verificationModel';
+import { FILTERS, paramsFor } from './verificationModel';
 
 function userListOptions(params: UserListParams) {
   return {
     queryKey: queryKeys.admin.users(params),
     queryFn: ({ signal }: { signal: AbortSignal }) => listUsers(params, { signal }),
     staleTime: 10_000,
-    // The waiting queue polls so new students show up without a reload.
+    // The waiting queue refetches every 30 s so new students show up without a reload
+    // (it is also refetched after every decision, see `useInvalidateUsers`).
     refetchInterval: params.status === 'PENDING' ? POLL_STAFF_SUMMARY_MS : undefined,
   };
 }
@@ -32,14 +33,14 @@ export function useUserList(params: UserListParams) {
 
 /**
  * Counts for the filter chips: one list request per chip (same cache entries the list uses).
- * TODO(contract): a counts endpoint (or `total` on a paginated list) would avoid 5 list requests.
+ * The API's `total` is the count; there is no counts endpoint, so this is 5 small list requests.
  */
 export function useFilterCounts(q: string) {
   const query = q.trim();
   return useQueries({
-    queries: FILTERS.map((f) => userListOptions(query ? { ...f.params, q: query } : f.params)),
+    queries: FILTERS.map((f) => userListOptions(paramsFor(f.id, query))),
     combine: (results) =>
-      Object.fromEntries(FILTERS.map((f, i) => [f.id, results[i].data?.length])) as Record<
+      Object.fromEntries(FILTERS.map((f, i) => [f.id, results[i].data?.total])) as Record<
         (typeof FILTERS)[number]['id'],
         number | undefined
       >,

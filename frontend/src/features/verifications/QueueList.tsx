@@ -1,11 +1,17 @@
 import { Clock, Search } from 'lucide-react';
 import { type ReactNode } from 'react';
 import { Avatar, Chip, controlClasses, Spinner } from '@/components/ui';
-import type { VerificationQueueItem } from '@/lib/api/types';
+import type { AdminStudent } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
 import { formatShortDate } from '@/lib/time';
 import { StatusTag } from './ManagePanel';
-import { FILTERS, programmeYear, waitedShort, type FilterId } from './verificationModel';
+import {
+  displayName,
+  FILTERS,
+  programmeYear,
+  waitedShort,
+  type FilterId,
+} from './verificationModel';
 
 export interface QueueListProps {
   filter: FilterId;
@@ -13,7 +19,7 @@ export interface QueueListProps {
   counts: Record<FilterId, number | undefined>;
   query: string;
   onQuery: (query: string) => void;
-  students: VerificationQueueItem[] | undefined;
+  students: AdminStudent[] | undefined;
   loading: boolean;
   selectedId: string | null;
   onSelect: (id: string) => void;
@@ -92,10 +98,10 @@ export function QueueList({
                     selected ? 'bg-au-red-tint' : 'hover:bg-offwhite',
                   )}
                 >
-                  <Avatar name={student.full_name} tone="gold" />
+                  <Avatar name={displayName(student)} tone="gold" />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-semibold text-ink">
-                      {student.full_name}
+                      {displayName(student)}
                     </span>
                     <span className="block truncate text-sm text-slate">
                       {programmeYear(student)}
@@ -117,7 +123,7 @@ function RowTrailing({
   filter,
   nowMs,
 }: {
-  student: VerificationQueueItem;
+  student: AdminStudent;
   filter: FilterId;
   nowMs: number | null;
 }) {

@@ -5,16 +5,16 @@
 import { VERIFICATION_EXPIRED } from '@/lib/cancellationReason';
 import { SELF_CANCEL_GRACE_MINS } from '@/lib/constants';
 import type {
-  AdminUser,
+  AdminStudent,
   Booking,
   Me,
   Quota,
   Slot,
   SlotGrid,
   SlotState,
+  StaffRef,
   Sport,
   StaffHomeSummary,
-  VerificationQueueItem,
 } from '@/lib/api/types';
 import { isStaffRole } from '@/lib/api/types';
 import { rolePermissions } from '@/auth/permissions';
@@ -381,45 +381,70 @@ export function toBooking(booking: DbBooking): Booking {
   };
 }
 
-export function toAdminUser(user: DbUser): AdminUser {
-  return {
-    id: user.id,
-    email: user.email,
-    full_name: user.full_name ?? user.email,
-    verification_status: user.verification_status,
-    program: findProgram(user.program_id),
-    admission_year: user.admission_year,
-    verified_until: user.verified_until,
-    created_at: user.created_at,
-    rejection_reason: user.rejection_reason,
-  };
-}
+type ExpirySource = NonNullable<AdminStudent['proposed_verified_until_source']>;
 
-/** Expiry the server would set on approval: earliest configured limit, or null (staff must pick). */
-export function suggestedVerifiedUntil(user: DbUser): string | null {
+/**
+ * What approving would store (booking-engine.md §5): the earliest configured limit, or null
+ * (the approver must pick a date). ADR-012 replaces this with "approval date + 6 months"
+ * (backend #148); the mock keeps today's backend behaviour so the date-required path stays testable.
+ */
+export function proposedExpiry(user: DbUser): { date: string | null; source: ExpirySource | null } {
   const s = db.settings;
-  const candidates: string[] = [];
+  const candidates: Array<{ date: string; source: ExpirySource }> = [];
   if (s.verification_validity_months !== null) {
     const d = new Date(`${mockToday()}T00:00:00Z`);
     d.setUTCMonth(d.getUTCMonth() + s.verification_validity_months);
-    candidates.push(d.toISOString().slice(0, 10));
+    candidates.push({ date: d.toISOString().slice(0, 10), source: 'validity_months' });
   }
   const program = findProgram(user.program_id);
   if (s.academic_year_end_month && s.academic_year_end_day && program && user.admission_year) {
     const year = user.admission_year + program.duration_years;
-    candidates.push(
-      `${year}-${String(s.academic_year_end_month).padStart(2, '0')}-${String(s.academic_year_end_day).padStart(2, '0')}`,
-    );
+    const mm = String(s.academic_year_end_month).padStart(2, '0');
+    const dd = String(s.academic_year_end_day).padStart(2, '0');
+    candidates.push({ date: `${year}-${mm}-${dd}`, source: 'programme_end' });
   }
-  return candidates.length ? candidates.sort()[0] : null;
+  candidates.sort((a, b) => a.date.localeCompare(b.date));
+  return candidates[0] ?? { date: null, source: null };
 }
 
-export function toQueueItem(user: DbUser): VerificationQueueItem {
+function staffRef(name: string | null): StaffRef | null {
+  if (!name) return null;
+  const staff = db.users.find((u) => u.full_name === name && isStaffRole(u.role));
+  return { id: staff?.id ?? `u-staff-${name.toLowerCase().replace(/\W+/g, '-')}`, full_name: name };
+}
+
+/** `AdminStudent` — the item shape of `GET /admin/users` and the body of its PATCH calls. */
+export function toAdminStudent(user: DbUser): AdminStudent {
+  const hasPhotos = user.id_card_uploaded_at !== null;
+  const { date, source } = proposedExpiry(user);
+  const photoUrl = (side: 'front' | 'back') =>
+    hasPhotos ? `/api/v1/admin/users/${user.id}/id-card/${side}` : null;
   return {
-    ...toAdminUser(user),
+    id: user.id,
+    email: user.email,
+    full_name: user.full_name,
+    program: findProgram(user.program_id),
+    admission_year: user.admission_year,
+    verification_status: user.verification_status,
+    verified_until: user.verified_until,
     id_card_uploaded_at: user.id_card_uploaded_at,
-    is_resubmission: user.is_resubmission,
-    suggested_verified_until: suggestedVerifiedUntil(user),
+    has_front_photo: hasPhotos,
+    has_back_photo: hasPhotos,
+    front_photo_url: photoUrl('front'),
+    back_photo_url: photoUrl('back'),
+    approved_at: user.approved_at,
+    approved_by: staffRef(user.approved_by_name),
+    rejection:
+      user.verification_status === 'REVOKED' && user.rejection_reason
+        ? {
+            reason_code: user.rejection_code ?? 'OTHER',
+            message: user.rejection_reason,
+            rejected_at: user.rejected_at,
+            rejected_by: staffRef(user.rejected_by_name),
+          }
+        : null,
+    proposed_verified_until: date,
+    proposed_verified_until_source: source,
   };
 }
 
