@@ -104,6 +104,12 @@ export default function BookPage() {
     }
     if (gridDate) shownDate.current = gridDate;
   }, [gridDate, queryClient]);
+  // 404 from GET /slots: the sport was closed since GET /sports was cached. Fetch the sports again
+  // so its chip goes and another sport is shown, instead of a stale grid that can't refresh.
+  const sportGone = isApiError(slotsQuery.error, 'NOT_FOUND');
+  useEffect(() => {
+    if (sportGone) void queryClient.invalidateQueries({ queryKey: queryKeys.sports });
+  }, [sportGone, queryClient]);
   const when = whenPhrase(gridDate, today);
   const quota = quotaFor(
     quotaQuery.data,

@@ -214,3 +214,19 @@ describe('IST midnight', () => {
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
   });
 });
+
+describe('the sport is closed while the page is open', () => {
+  it('the next poll (404) drops it and shows another sport instead of a stale grid', async () => {
+    const { queryClient } = renderBook();
+    await screen.findByRole('button', { name: FOUR_PM });
+    db.sports.find((s) => s.id === 1)!.is_active = false; // a Super admin closes Badminton
+    await act(() => queryClient.refetchQueries({ queryKey: queryKeys.slots.all }));
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Badminton' })).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByText(/Couldn't refresh/)).not.toBeInTheDocument();
+    expect((await screen.findAllByRole('button', { name: /, Table 1, / })).length).toBeGreaterThan(
+      0,
+    );
+  });
+});
