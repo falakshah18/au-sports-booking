@@ -96,3 +96,22 @@ async def test_a_rendered_subject_with_a_line_break_fails_the_row_at_once(
     assert row.last_error.startswith("PermanentEmailError")
     assert "attacker" not in row.last_error
     assert smtp_server.messages == []
+
+
+# --- recipient injection ---------------------------------------------------------------------
+
+
+async def test_a_row_addressed_to_a_list_fails_and_reaches_nobody(
+    committed_db: CommittedDb,
+    smtp_server: FakeSmtpServer,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # enqueue_email only lowercases the address, so a row can hold anything up to 320 chars.
+    _render_with(monkeypatch, RenderedEmail("Approved", "body"))
+    await _queue(committed_db, to_email="victim@ahduni.edu.in, attacker@evil.test")
+
+    await _worker(committed_db, smtp_server, FakeClock(T0)).tick()
+
+    row = await _row(committed_db)
+    assert (row.status, row.attempts) == (EmailStatus.FAILED, 1)
+    assert smtp_server.envelopes == []

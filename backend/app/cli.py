@@ -13,7 +13,6 @@ import argparse
 import asyncio
 import sys
 from collections.abc import Sequence
-from email.utils import parseaddr
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,7 +21,7 @@ from app.db.session import create_engine, create_session_factory
 from app.services.bootstrap import GrantOutcome, InvalidAuEmailError, grant_super_admin
 from app.services.email.render import RenderedEmail
 from app.services.email.sender import EmailSender, EmailSendError
-from app.services.email.smtp import build_smtp_sender
+from app.services.email.smtp import build_smtp_sender, is_plain_address
 
 EXIT_OK = 0
 EXIT_REFUSED = 2
@@ -69,8 +68,7 @@ async def _grant_super_admin_command(email: str) -> int:
 
 async def run_send_test_email(sender: EmailSender, address: str) -> int:
     """Send the test message to ``address`` and return the exit code (never prints secrets)."""
-    _, parsed = parseaddr(address)
-    if parsed != address or address.count("@") != 1 or any(ch.isspace() for ch in address):
+    if not is_plain_address(address):
         sys.stderr.write("Refused: give one plain email address.\n")
         return EXIT_REFUSED
     try:

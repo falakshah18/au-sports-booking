@@ -52,3 +52,43 @@ async def test_a_subject_with_a_line_break_is_a_permanent_failure_and_sends_noth
     assert "attacker" not in str(caught.value)  # the value is not echoed into last_error
     assert smtp_server.messages == []
     assert smtp_server.logins == []  # refused before connecting
+
+
+# --- recipient injection ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "to_email",
+    [
+        "victim@example.test, attacker@evil.test",  # a list: both would get the email
+        "victim@example.test,attacker@evil.test",
+        "Victim <attacker@evil.test>",  # a display name hiding another address
+        "victim@example.test\r\nBcc: attacker@evil.test",
+        "victim@example.test attacker@evil.test",
+        "victim@example.test\x00attacker@evil.test",
+        "victim@example.test\u2028",
+        "",
+        "no-at-sign",
+        "two@at@signs.test",
+        "@example.test",
+        "victim@",
+    ],
+)
+async def test_anything_but_one_plain_recipient_is_refused_before_connecting(
+    smtp_server: FakeSmtpServer,  # noqa: F811
+    to_email: str,
+) -> None:
+    with pytest.raises(PermanentEmailError) as caught:
+        await _sender(smtp_server).send(to_email, MESSAGE)
+
+    assert "attacker" not in str(caught.value)
+    assert smtp_server.envelopes == []
+    assert smtp_server.logins == []
+
+
+async def test_the_envelope_goes_to_exactly_the_row_recipient(
+    smtp_server: FakeSmtpServer,  # noqa: F811
+) -> None:
+    await _sender(smtp_server).send("student@example.test", MESSAGE)
+
+    assert smtp_server.envelopes == [("sender@example.test", ["student@example.test"])]

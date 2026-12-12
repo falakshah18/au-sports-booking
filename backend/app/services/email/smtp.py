@@ -11,6 +11,7 @@ import smtplib
 import ssl
 from dataclasses import dataclass, field
 from email.message import EmailMessage
+from email.utils import parseaddr
 from typing import Literal
 
 from app.core.config import AppConfig
@@ -57,6 +58,20 @@ class SmtpSettings:
         )
 
 
+def is_plain_address(address: str) -> bool:
+    """Whether ``address`` is exactly one bare ``local@domain`` address.
+
+    No display name, no list, no whitespace or control characters: the recipient of an outbox
+    row (or of the test command) must never expand into other or additional recipients.
+    """
+    local, at, domain = address.partition("@")
+    if not (local and at and domain) or "@" in domain:
+        return False
+    if any(ch.isspace() or not ch.isprintable() for ch in address):
+        return False
+    return parseaddr(address)[1] == address
+
+
 def build_message(settings: SmtpSettings, to_email: str, rendered: RenderedEmail) -> EmailMessage:
     """Assemble the MIME message (``EmailMessage`` refuses header values with line breaks)."""
     message = EmailMessage()
@@ -86,6 +101,9 @@ class SmtpEmailSender:
 
     async def send(self, to_email: str, message: RenderedEmail) -> None:
         """Send ``message`` to ``to_email`` or raise an ``EmailSendError`` subclass."""
+        if not is_plain_address(to_email):
+            # Retrying cannot fix the address; it is not quoted (personal data, last_error).
+            raise PermanentEmailError("The recipient is not one plain email address.")
         try:
             mime = build_message(self._settings, to_email, message)
         except (ValueError, TypeError) as exc:
@@ -96,9 +114,9 @@ class SmtpEmailSender:
                 f"The message could not be built ({type(exc).__name__}): a header value has a "
                 "line break or a part is invalid."
             ) from None
-        await asyncio.to_thread(self._send_blocking, mime)
+        await asyncio.to_thread(self._send_blocking, mime, to_email)
 
-    def _send_blocking(self, mime: EmailMessage) -> None:
+    def _send_blocking(self, mime: EmailMessage, to_email: str) -> None:
         settings = self._settings
         try:
             with self._connect() as client:
@@ -107,7 +125,8 @@ class SmtpEmailSender:
                     client.ehlo()
                 if settings.username is not None and settings.password is not None:
                     client.login(settings.username, settings.password)
-                client.send_message(mime)
+                # The envelope recipient is given explicitly, never derived from the headers.
+                client.send_message(mime, to_addrs=[to_email])
         except smtplib.SMTPAuthenticationError as exc:
             # The server's text is left out on purpose: only the code is kept.
             raise SmtpAuthError(AUTH_FAILED_MESSAGE, smtp_code=exc.smtp_code) from None
