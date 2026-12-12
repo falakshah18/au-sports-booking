@@ -31,7 +31,7 @@ async function errorOf(promise: Promise<unknown>) {
 }
 
 describe('GET /me', () => {
-  it('returns the persona, with lowercase permissions (empty for students)', async () => {
+  it('returns the persona, with lowercase permissions for staff and [] for students', async () => {
     as('student_approved');
     const student = (await getMe()) as Me;
     expect(student.role).toBe('student');
