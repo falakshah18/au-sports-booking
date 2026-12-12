@@ -6,22 +6,27 @@ status (an ``APPROVED`` student past ``verified_until`` reads ``EXPIRED``). Buil
 ``app.services.admin_users``.
 """
 
+import unicodedata
 import uuid
 from datetime import date, datetime
 from enum import StrEnum
-from typing import Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.models.enums import VerificationStatus
+from app.models.enums import RejectionCode, VerificationStatus
 from app.schemas.me import MeProgram, MeRejection
 
 __all__ = [
+    "REASON_MAX_LENGTH",
+    "REASON_MIN_LENGTH",
     "AdminStudent",
     "AdminStudentList",
     "ApproveStudentRequest",
     "ProposedUntilSource",
+    "RejectStudentRequest",
     "StaffRef",
+    "StatusChangeRequest",
     "StudentRejection",
 ]
 
@@ -49,11 +54,58 @@ class ApproveStudentRequest(_ResponseModel):
     expected_status: VerificationStatus | None = None
 
 
+REASON_MIN_LENGTH = 5
+REASON_MAX_LENGTH = 300
+
+
+def clean_reason(value: str) -> str:
+    """Plain text for the student: control characters removed, then trimmed."""
+    return "".join(ch for ch in value if unicodedata.category(ch) != "Cc").strip()
+
+
+class RejectStudentRequest(_ResponseModel):
+    """Body of ``PATCH /admin/users/{id}/status`` to reject an ID (api-design.md "ID Checks").
+
+    ``reason`` is the exact text the student reads (5..300 characters after control characters
+    are removed and the text is trimmed). ``reason_code`` defaults to ``OTHER``. ``reason`` may be
+    left out for any code but ``OTHER``; the server then stores that code's default message.
+    """
+
+    status: Literal[VerificationStatus.REVOKED]
+    reason_code: RejectionCode | None = None
+    reason: str | None = None
+    expected_status: VerificationStatus | None = None
+
+    @field_validator("reason")
+    @classmethod
+    def _clean_reason(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = clean_reason(value)
+        if not REASON_MIN_LENGTH <= len(cleaned) <= REASON_MAX_LENGTH:
+            raise ValueError(
+                f"Write a message of {REASON_MIN_LENGTH} to {REASON_MAX_LENGTH} characters."
+            )
+        return cleaned
+
+    @model_validator(mode="after")
+    def _other_needs_a_message(self) -> Self:
+        if self.reason is None and self.reason_code in (None, RejectionCode.OTHER):
+            raise ValueError("Write the message the student will see.")
+        return self
+
+
 class StaffRef(_ResponseModel):
     """A staff member named on a student: who approved or rejected."""
 
     id: uuid.UUID
     full_name: str | None
+
+
+StatusChangeRequest = Annotated[
+    ApproveStudentRequest | RejectStudentRequest, Field(discriminator="status")
+]
+"""The body of ``PATCH /admin/users/{id}/status``, chosen by ``status``."""
 
 
 class StudentRejection(MeRejection):
