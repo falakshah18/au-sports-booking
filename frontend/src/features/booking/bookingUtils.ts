@@ -343,6 +343,23 @@ function positiveInt(raw: string | null): number | undefined {
 /** ISO 8601 date-time with a UTC offset, e.g. `2026-12-11T17:00:00+05:30`. */
 const ISO_WITH_OFFSET = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/;
 
+/**
+ * The written calendar day and clock time exist (no 30 February, no 25:00). `Date.parse` rolls
+ * such values over to another day instead of refusing them.
+ */
+function isRealDateTime(value: string): boolean {
+  const [y, mo, d, h, mi, s = 0] = value.match(/\d+/g)!.slice(0, 6).map(Number);
+  const day = new Date(Date.UTC(y, mo - 1, d));
+  return (
+    day.getUTCFullYear() === y &&
+    day.getUTCMonth() === mo - 1 &&
+    day.getUTCDate() === d &&
+    h <= 23 &&
+    mi <= 59 &&
+    s <= 59
+  );
+}
+
 /** `/book?sport=<id>&venue=<id>&start=<iso>` → DeepLink (null when incomplete or invalid). */
 export function parseDeepLink(params: URLSearchParams): DeepLink | null {
   const sportId = parseSportParam(params);
@@ -354,6 +371,7 @@ export function parseDeepLink(params: URLSearchParams): DeepLink | null {
     .replace(/ (\d{2}:?\d{2})$/, '+$1');
   if (sportId === undefined || venueId === undefined) return null;
   if (!start || !ISO_WITH_OFFSET.test(start) || Number.isNaN(ts(start))) return null;
+  if (!isRealDateTime(start)) return null;
   return {
     sportId,
     venueId,

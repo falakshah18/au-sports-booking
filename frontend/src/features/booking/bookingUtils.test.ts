@@ -294,3 +294,117 @@ describe('booking error table (error-handling.md)', () => {
     );
   });
 });
+
+describe('cancel and undo boundaries, to the millisecond (Rule 6)', () => {
+  const ms = (hhmm: string, delta = 0) => at(hhmm) + delta;
+  const old = { created_at: iso('09:00') }; // long past the 3-minute grace
+
+  it('free cancel is allowed exactly at start − cutoff and not 1 ms later', () => {
+    const b = booking({ ...old, start_time: iso('17:00'), end_time: iso('18:00') });
+    expect(cancelInfo(b, SETTINGS, ms('16:30')).canCancel).toBe(true);
+    expect(cancelInfo(b, SETTINGS, ms('16:30', 1)).canCancel).toBe(false);
+  });
+
+  it('cutoff 0 allows any time strictly before the start, not at the start', () => {
+    const settings = { ...SETTINGS, self_cancel_cutoff_mins: 0 };
+    const b = booking({ ...old, start_time: iso('17:00'), end_time: iso('18:00') });
+    expect(cancelInfo(b, settings, ms('17:00', -1))).toMatchObject({
+      canCancel: true,
+      untilStart: true,
+    });
+    expect(cancelInfo(b, settings, ms('17:00')).canCancel).toBe(false);
+  });
+
+  it('the grace window includes created_at + 3 min exactly and ends 1 ms later', () => {
+    const b = booking({
+      created_at: iso('14:20'),
+      start_time: iso('14:00'),
+      end_time: iso('15:00'),
+    });
+    expect(cancelInfo(b, SETTINGS, ms('14:23')).canCancel).toBe(true);
+    expect(cancelInfo(b, SETTINGS, ms('14:23', 1)).canCancel).toBe(false);
+  });
+
+  it('the grace window stops at end_time even inside the 3 minutes', () => {
+    const b = booking({
+      created_at: iso('14:58'),
+      start_time: iso('14:00'),
+      end_time: iso('15:00'),
+    });
+    expect(cancelInfo(b, SETTINGS, ms('15:00', -1)).canCancel).toBe(true);
+    expect(cancelInfo(b, SETTINGS, ms('15:00')).canCancel).toBe(false);
+    expect(undoWindowMs(b)).toBe(2 * 60_000);
+  });
+
+  it.each(['NO_SHOW', 'CANCELLED_BY_ADMIN', 'CANCELLED_BY_USER'] as const)(
+    'a %s booking can never be cancelled, even in the grace window',
+    (status) => {
+      const b = booking({ status, created_at: iso('14:19') });
+      expect(cancelInfo(b, SETTINGS, ms('14:20')).canCancel).toBe(false);
+    },
+  );
+
+  it('a booking created "in the future" by a skewed server clock never gives a negative window', () => {
+    const b = booking({ created_at: iso('15:30'), end_time: iso('15:00') });
+    expect(undoWindowMs(b)).toBe(0);
+  });
+});
+
+describe('deep links around IST midnight and other junk', () => {
+  const parse = (query: string) => parseDeepLink(new URLSearchParams(query));
+  const start = (value: string) => parse(`sport=1&venue=4&start=${encodeURIComponent(value)}`);
+
+  it.each([
+    ['2026-12-11T23:59:59+05:30', '2026-12-11'],
+    ['2026-12-12T00:00:00+05:30', '2026-12-12'],
+    ['2026-12-11T18:29:59Z', '2026-12-11'], // 23:59:59 IST
+    ['2026-12-11T18:30:00Z', '2026-12-12'], // 00:00 IST
+    ['2026-12-11T13:00:00-05:00', '2026-12-11'], // 23:30 IST
+    ['2026-12-11T14:00:00-05:00', '2026-12-12'], // 00:30 IST
+  ])('%s is on the IST day %s', (value, date) => {
+    expect(start(value)?.date).toBe(date);
+  });
+
+  it('the same instant in two offsets is the same link', () => {
+    expect(start('2026-12-11T17:00:00+05:30')?.key).toBe(start('2026-12-11T11:30:00Z')?.key);
+  });
+
+  it.each([
+    'sport=1234567890&venue=4&start=2026-12-11T17:00:00Z', // more than 9 digits
+    'sport=１&venue=4&start=2026-12-11T17:00:00Z', // full-width digit
+    'sport= 1&venue=4&start=2026-12-11T17:00:00Z',
+    'sport=1&venue=4&start=2026-12-11T17:00:00',
+    'sport=1&venue=4&start=2026-02-30T17:00:00Z',
+    'sport=1&venue=4&start=javascript:alert(1)',
+    'sport=1&venue=4&start=',
+    'sport=1&venue=4&start=2026-12-11T17:00:00Z%00',
+    `sport=1&venue=4&start=${'9'.repeat(5000)}`,
+  ])('rejects %s', (query) => {
+    expect(parse(query)).toBeNull();
+  });
+
+  it('with repeated parameters only the first counts', () => {
+    expect(parse('sport=1&sport=2&venue=4&venue=5&start=2026-12-11T11:30:00Z')).toMatchObject({
+      sportId: 1,
+      venueId: 4,
+    });
+  });
+});
+
+describe('deep links with impossible dates and times', () => {
+  it.each([
+    '2026-02-30T17:00:00Z',
+    '2026-02-29T17:00:00+05:30', // 2026 is not a leap year
+    '2026-04-31T10:00:00+05:30',
+    '2026-12-11T24:00:00+05:30',
+    '2026-12-11T23:60:00+05:30',
+  ])('rejects %s instead of rolling it over to another day', (value) => {
+    expect(parseDeepLink(new URLSearchParams({ sport: '1', venue: '4', start: value }))).toBeNull();
+  });
+
+  it('accepts 29 February in a leap year', () => {
+    expect(
+      parseDeepLink(new URLSearchParams({ sport: '1', venue: '4', start: '2028-02-29T17:00:00Z' })),
+    ).not.toBeNull();
+  });
+});
