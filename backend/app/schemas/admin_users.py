@@ -6,6 +6,7 @@ status (an ``APPROVED`` student past ``verified_until`` reads ``EXPIRED``). Buil
 ``app.services.admin_users``.
 """
 
+import re
 import unicodedata
 import uuid
 from datetime import date, datetime
@@ -58,9 +59,15 @@ REASON_MIN_LENGTH = 5
 REASON_MAX_LENGTH = 300
 
 
+# Control characters that separate words: each run becomes one space, as the preview shows it.
+_LINE_BREAKS_AND_TABS = re.compile(r"[\t\n\x0b\x0c\r\x1c-\x1f\x85]+")
+
+
 def clean_reason(value: str) -> str:
-    """Plain text for the student: control characters removed, then trimmed."""
-    return "".join(ch for ch in value if unicodedata.category(ch) != "Cc").strip()
+    """Plain text for the student: each run of line breaks or tabs becomes one space, other
+    control characters are removed, then the text is trimmed."""
+    spaced = _LINE_BREAKS_AND_TABS.sub(" ", value)
+    return "".join(ch for ch in spaced if unicodedata.category(ch) != "Cc").strip()
 
 
 class RejectStudentRequest(_ResponseModel):

@@ -314,3 +314,26 @@ async def test_a_lone_surrogate_in_the_reason_is_a_validation_error(
     assert resp.json()["error_code"] == "VALIDATION_ERROR"
     await _unchanged(db_session, student, S.PENDING)
 
+
+@pytest.mark.parametrize(
+    ("raw", "stored"),
+    [
+        ("Your photo is blurry.\nPlease retake it.", "Your photo is blurry. Please retake it."),
+        ("Line one.\r\nLine two.", "Line one. Line two."),
+        ("Tab\tseparated words", "Tab separated words"),
+        ("Front\u0085back", "Front back"),
+    ],
+)
+async def test_line_breaks_and_tabs_keep_the_words_apart(
+    db_session: AsyncSession, client_as: ClientAs, raw: str, stored: str
+) -> None:
+    """The preview renders a line break as a space, so the stored text must not glue words."""
+    admin = await make_staff(db_session)
+    student = await make_student(db_session, status=S.PENDING)
+
+    resp = await client_as(admin).patch(_url(student), json=_body(reason=raw))
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["rejection"]["message"] == stored
+    await db_session.refresh(student)
+    assert student.rejection_message == stored

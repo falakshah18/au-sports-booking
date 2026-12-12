@@ -75,3 +75,18 @@ def test_clean_reason_keeps_html_as_text() -> None:
 def test_a_lone_surrogate_is_refused(reason: str) -> None:
     with pytest.raises(ValidationError):
         RejectStudentRequest.model_validate({"status": "REVOKED", "reason": reason})
+
+
+@pytest.mark.parametrize(
+    ("raw", "cleaned"),
+    [
+        ("blurry.\nRetake", "blurry. Retake"),
+        ("one\r\n\r\ntwo", "one two"),
+        ("a\tb\x0bc\x0cd\x1ce\x85f", "a b c d e f"),
+        ("keep \n spaces", "keep   spaces"),
+        ("nul\x00gone\x07", "nulgone"),
+        ("\n\t padded \r\n", "padded"),
+    ],
+)
+def test_clean_reason_turns_line_breaks_and_tabs_into_one_space(raw: str, cleaned: str) -> None:
+    assert clean_reason(raw) == cleaned
