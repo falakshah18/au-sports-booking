@@ -118,8 +118,7 @@ ENDPOINTS: Final[tuple[Endpoint, ...]] = (
     _row("GET", "/admin/bookings/roster", "view_bookings"),
     _row("POST", "/admin/bookings/{id}/override", "manage_bookings", id=_UUID),
     _row("POST", "/admin/bookings/manual", "manage_bookings"),
-    # ID checks [ID approvers]. GET /admin/users/{id} comes from issue #28's table; it is not in
-    # api-design.md yet.
+    # ID checks [ID approvers].
     _row("GET", "/admin/users", "review_ids"),
     _row("GET", "/admin/users/{id}", "review_ids", id=_UUID),
     _row("POST", "/admin/users/bulk-approve", "review_ids"),

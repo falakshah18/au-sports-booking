@@ -1,14 +1,40 @@
-"""``users`` queries: queries only, no business rules, no commits."""
+"""Queries on ``users``: reads and inserts only, no business rules, no commits.
+
+Sign-in and staff bootstrap use ``insert_user_if_absent``, ``get_user_by_email``,
+``super_admin_exists`` and ``add_staff_user``. The ID checks pages use the student queries below:
+they only ever return ``role = 'student'`` rows (staff live on Staff & roles), and their status
+filters use the *effective* status of ``app.services.verification.effective_status`` in SQL: an
+``APPROVED`` student whose ``verified_until`` is before ``today`` counts as ``EXPIRED``.
+"""
 
 import uuid
-from datetime import datetime
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from enum import StrEnum
+from typing import Any, Final
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.models.enums import Role, VerificationStatus
 from app.models.user import User, normalize_email
+
+__all__ = [
+    "LIKE_ESCAPE",
+    "PendingQueue",
+    "StudentListStatus",
+    "StudentPage",
+    "add_staff_user",
+    "escape_like",
+    "get_student",
+    "get_user_by_email",
+    "insert_user_if_absent",
+    "list_students",
+    "pending_queue",
+    "super_admin_exists",
+]
 
 
 async def insert_user_if_absent(
@@ -82,3 +108,182 @@ async def add_staff_user(session: AsyncSession, *, email: str, role: Role) -> Us
     session.add(user)
     await session.flush()
     return user
+
+
+LIKE_ESCAPE: Final = "\\"
+
+
+class StudentListStatus(StrEnum):
+    """The ``status`` filter of ``GET /admin/users``."""
+
+    PENDING = "PENDING"
+    APPROVED = "APPROVED"
+    REVOKED = "REVOKED"
+    EXPIRED = "EXPIRED"
+    ALL = "ALL"
+
+
+@dataclass(frozen=True, slots=True)
+class StudentPage:
+    """One page of students and the total number matching the filters."""
+
+    students: list[User]
+    total: int
+
+
+@dataclass(frozen=True, slots=True)
+class PendingQueue:
+    """The ID check waiting queue: how many students wait and since when the oldest does."""
+
+    waiting_count: int
+    oldest_waiting_since: datetime | None
+
+
+def escape_like(term: str) -> str:
+    """``term`` with ``\\``, ``%`` and ``_`` escaped, so ``LIKE ... ESCAPE '\\'`` matches it
+    literally."""
+    return (
+        term.replace(LIKE_ESCAPE, LIKE_ESCAPE * 2)
+        .replace("%", f"{LIKE_ESCAPE}%")
+        .replace("_", f"{LIKE_ESCAPE}_")
+    )
+
+
+def _is_student() -> ColumnElement[bool]:
+    return User.role == Role.STUDENT
+
+
+def _onboarded() -> ColumnElement[bool]:
+    """SQL twin of ``User.onboarding_complete`` for a student."""
+    return and_(
+        User.program_id.is_not(None),
+        User.admission_year.is_not(None),
+        User.id_card_consent_at.is_not(None),
+        User.id_card_front_path.is_not(None),
+        User.id_card_back_path.is_not(None),
+    )
+
+
+def _pending() -> ColumnElement[bool]:
+    """In the waiting queue: ``PENDING`` and onboarding complete."""
+    return and_(_is_student(), User.verification_status == VerificationStatus.PENDING, _onboarded())
+
+
+def _effectively_approved(today: date) -> ColumnElement[bool]:
+    return and_(
+        User.verification_status == VerificationStatus.APPROVED,
+        User.verified_until.is_not(None),
+        User.verified_until >= today,
+    )
+
+
+def _effectively_expired(today: date) -> ColumnElement[bool]:
+    return or_(
+        User.verification_status == VerificationStatus.EXPIRED,
+        and_(
+            User.verification_status == VerificationStatus.APPROVED,
+            User.verified_until.is_not(None),
+            User.verified_until < today,
+        ),
+    )
+
+
+def _status_condition(status: StudentListStatus, today: date) -> ColumnElement[bool]:
+    match status:
+        case StudentListStatus.PENDING:
+            return _pending()
+        case StudentListStatus.APPROVED:
+            return _effectively_approved(today)
+        case StudentListStatus.EXPIRED:
+            return _effectively_expired(today)
+        case StudentListStatus.REVOKED:
+            return User.verification_status == VerificationStatus.REVOKED
+        case StudentListStatus.ALL:
+            return _is_student()
+
+
+def _order_by(status: StudentListStatus) -> list[Any]:
+    match status:
+        case StudentListStatus.PENDING:
+            order: list[Any] = [User.id_card_uploaded_at.asc().nulls_last()]
+        case StudentListStatus.APPROVED | StudentListStatus.EXPIRED:
+            order = [User.verified_until.asc().nulls_last()]
+        case StudentListStatus.REVOKED:
+            order = [User.rejected_at.desc().nulls_last()]
+        case StudentListStatus.ALL:
+            order = [User.full_name.asc().nulls_last()]
+    return [*order, User.id]
+
+
+async def list_students(
+    session: AsyncSession,
+    *,
+    status: StudentListStatus,
+    today: date,
+    expiring_within_days: int | None = None,
+    q: str | None = None,
+    page: int = 1,
+    page_size: int = 25,
+) -> StudentPage:
+    """Students matching the filters, in the order of ``status``, one page at a time.
+
+    ``today`` is today in IST. ``expiring_within_days`` keeps students whose ``verified_until`` is
+    between ``today`` and ``today + N`` (inclusive) and applies to ``APPROVED`` only (the service
+    refuses it for other statuses). ``q`` is a case-insensitive substring of the name or email,
+    matched literally (``%`` and ``_`` are escaped); a bound parameter, never part of the SQL text.
+    Programme, approver and rejecter are loaded with the rows. The caller bounds ``page_size``.
+    """
+    conditions = [_status_condition(status, today)]
+    if expiring_within_days is not None:
+        conditions.append(User.verified_until >= today)
+        conditions.append(User.verified_until <= today + timedelta(days=expiring_within_days))
+    if q:
+        pattern = f"%{escape_like(q)}%"
+        conditions.append(
+            or_(
+                User.full_name.ilike(pattern, escape=LIKE_ESCAPE),
+                User.email.ilike(pattern, escape=LIKE_ESCAPE),
+            )
+        )
+    total = (
+        await session.execute(select(func.count()).select_from(User).where(*conditions))
+    ).scalar_one()
+    stmt = (
+        select(User)
+        .where(*conditions)
+        .options(
+            selectinload(User.program),
+            selectinload(User.approver),
+            selectinload(User.rejecter),
+        )
+        .order_by(*_order_by(status))
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .execution_options(populate_existing=True)
+    )
+    return StudentPage(students=list((await session.scalars(stmt)).all()), total=total)
+
+
+async def get_student(session: AsyncSession, user_id: uuid.UUID) -> User | None:
+    """The student with ``user_id`` (programme, approver and rejecter loaded), else ``None``.
+
+    ``None`` for staff and unknown ids alike. Re-reads the row even if the session holds it.
+    """
+    stmt = (
+        select(User)
+        .where(User.id == user_id, _is_student())
+        .options(
+            selectinload(User.program),
+            selectinload(User.approver),
+            selectinload(User.rejecter),
+        )
+        .execution_options(populate_existing=True)
+    )
+    return (await session.execute(stmt)).scalar_one_or_none()
+
+
+async def pending_queue(session: AsyncSession) -> PendingQueue:
+    """Size of the ID check waiting queue and the upload time of its oldest entry."""
+    stmt = select(func.count(), func.min(User.id_card_uploaded_at)).where(_pending())
+    count, oldest = (await session.execute(stmt)).one()
+    return PendingQueue(waiting_count=count, oldest_waiting_since=oldest)

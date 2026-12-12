@@ -1,0 +1,90 @@
+"""ID checks responses: ``GET /admin/users`` and ``GET /admin/users/{id}`` (api-design.md).
+
+Staff-only student PII. No ID card file paths, ever: photos are reached through the
+``front_photo_url`` / ``back_photo_url`` links (#36). ``verification_status`` is the *effective*
+status (an ``APPROVED`` student past ``verified_until`` reads ``EXPIRED``). Built by
+``app.services.admin_users``.
+"""
+
+import uuid
+from datetime import date, datetime
+from enum import StrEnum
+
+from pydantic import BaseModel, ConfigDict
+
+from app.models.enums import VerificationStatus
+from app.schemas.me import MeProgram, MeRejection
+
+__all__ = [
+    "AdminStudent",
+    "AdminStudentList",
+    "ProposedUntilSource",
+    "StaffRef",
+    "StudentRejection",
+]
+
+
+class _ResponseModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class ProposedUntilSource(StrEnum):
+    """Where ``proposed_verified_until`` comes from (booking-engine.md §5)."""
+
+    VALIDITY_MONTHS = "validity_months"
+    PROGRAMME_END = "programme_end"
+
+
+class StaffRef(_ResponseModel):
+    """A staff member named on a student: who approved or rejected."""
+
+    id: uuid.UUID
+    full_name: str | None
+
+
+class StudentRejection(MeRejection):
+    """The ``/me`` rejection plus who rejected (staff may see it; students never do)."""
+
+    rejected_by: StaffRef | None
+
+
+class AdminStudent(_ResponseModel):
+    """One student on the ID checks pages."""
+
+    id: uuid.UUID
+    email: str
+    full_name: str | None
+    program: MeProgram | None
+    admission_year: int | None
+    verification_status: VerificationStatus
+    verified_until: date | None
+    # ISO 8601 in IST; null until the student sent both photos.
+    id_card_uploaded_at: datetime | None
+    has_front_photo: bool
+    has_back_photo: bool
+    # Authenticated image endpoints (#36); null when that photo is not on file.
+    front_photo_url: str | None
+    back_photo_url: str | None
+    approved_at: datetime | None
+    approved_by: StaffRef | None
+    # Set only while the student is REVOKED.
+    rejection: StudentRejection | None
+    # Filled in by #39 (it owns the calculation); null until then.
+    proposed_verified_until: date | None
+    proposed_verified_until_source: ProposedUntilSource | None
+
+
+class AdminStudentList(_ResponseModel):
+    """A page of students plus the waiting-queue header numbers.
+
+    ``waiting_count`` and ``oldest_waiting_since`` always describe the ``PENDING`` queue, whatever
+    the filter.
+    """
+
+    items: list[AdminStudent]
+    total: int
+    page: int
+    page_size: int
+    waiting_count: int
+    # ISO 8601 in IST; null when nobody waits.
+    oldest_waiting_since: datetime | None
