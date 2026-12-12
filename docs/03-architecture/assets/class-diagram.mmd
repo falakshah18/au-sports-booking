@@ -3,7 +3,7 @@ title: "AU Sports Booking - backend layers and RBAC: routers, services and worke
 config:
   theme: default
   htmlLabels: false
-  # Fixed seed so re-exporting gives byte-identical SVGs (shapes are drawn with random control points otherwise).
+  # Fixed seed: shapes are otherwise drawn with random control points, so every export would differ.
   handDrawnSeed: 1
   class:
     hideEmptyMembersBox: true
@@ -14,46 +14,52 @@ config:
 %% Planned modules. Folders and the RBAC names come from coding-standards.md, permissions.md section 4
 %% and database.md; file and function names inside app/services and app/worker follow the
 %% implementation issues. Arrow = "calls / depends on" (solid, because Mermaid drops the dash pattern on long dashed edges).
-%% Re-export after editing (from this folder):
-%%   npx -p @mermaid-js/mermaid-cli mmdc -i class-diagram.mmd -o class-diagram.svg -b white
+%% Router rows read "endpoint: dependency" (endpoints and tags from api-design.md); :id stands for {id}.
+%% Re-export after editing (from this folder), with the pinned versions:
+%%   npx -p @mermaid-js/mermaid-cli@12.2.0 -p mermaid@12.4.1 mmdc -i class-diagram.mmd -o class-diagram.svg -b white
 classDiagram
     direction TB
 
     namespace app_api_v1_routers {
-        class BookingsRouter["router /bookings, /slots"] {
+        class BookingsRouter["router: student pages"] {
             <<router>>
-            +POST /bookings
-            +POST /bookings/:id/cancel
-            +GET /slots
-            +require_roles(Role.STUDENT)
+            +GET /slots: get_current_user()
+            +POST /bookings: require_roles(Role.STUDENT)
+            +POST /bookings/:id/cancel: require_roles(Role.STUDENT)
+            +POST /me/onboarding: require_roles(Role.STUDENT)
         }
         class AdminBookingsRouter["router /admin/bookings"] {
             <<router>>
-            +POST /admin/bookings/:id/override
-            +POST /admin/bookings/manual
-            +require_permission(MANAGE_BOOKINGS)
+            +GET /admin/bookings/today: require_permission(VIEW_BOOKINGS)
+            +GET /admin/bookings/roster: require_permission(VIEW_BOOKINGS)
+            +GET /admin/bookings/history: require_permission(VIEW_HISTORY)
+            +POST /admin/bookings/:id/override: require_permission(MANAGE_BOOKINGS)
+            +POST /admin/bookings/manual: require_permission(MANAGE_BOOKINGS)
         }
         class AdminBlocksRouter["router /admin/blocks"] {
             <<router>>
-            +POST /admin/blocks/preview
-            +POST, PATCH, DELETE /admin/blocks
-            +require_permission(BLOCK_COURTS)
+            +GET /admin/blocks: require_permission(BLOCK_COURTS)
+            +POST /admin/blocks/preview: require_permission(BLOCK_COURTS)
+            +POST /admin/blocks: require_permission(BLOCK_COURTS)
+            +PATCH, DELETE /admin/blocks/:id: require_permission(BLOCK_COURTS)
         }
         class AdminUsersRouter["router /admin/users"] {
             <<router>>
-            +approve, bulk-approve, status, verification
-            +require_permission(REVIEW_IDS)
-            +DELETE id-card needs DELETE_ID_PHOTOS
+            +GET /admin/users: require_permission(REVIEW_IDS)
+            +POST /admin/users/bulk-approve: require_permission(REVIEW_IDS)
+            +PATCH /admin/users/:id/status: require_permission(REVIEW_IDS)
+            +PATCH /admin/users/:id/verification: require_permission(REVIEW_IDS)
+            +GET /admin/users/:id/id-card/:side: require_permission(REVIEW_IDS)
+            +DELETE /admin/users/:id/id-card: require_permission(DELETE_ID_PHOTOS)
         }
         class AdminStaffRouter["router /admin/staff"] {
             <<router>>
-            +GET, POST, PATCH, DELETE /admin/staff
-            +require_permission(MANAGE_STAFF)
+            +GET, POST /admin/staff: require_permission(MANAGE_STAFF)
+            +PATCH, DELETE /admin/staff/:id: require_permission(MANAGE_STAFF)
         }
         class AdminSettingsRouter["router /admin/settings"] {
             <<router>>
-            +GET, PATCH /admin/settings
-            +require_permission(MANAGE_SETUP)
+            +GET, PATCH /admin/settings: require_permission(MANAGE_SETUP)
         }
     }
 
@@ -139,10 +145,11 @@ classDiagram
             locks super_admin rows ORDER BY id FOR NO KEY UPDATE
             409 LAST_SUPER_ADMIN
         }
-        class SettingsService["services/settings_rules.py"] {
+        class SettingsService["settings service (/admin/settings)"] {
             <<service>>
+            PATCH locks the system_settings row FOR UPDATE, validates, audits
+            id_approver_roles validator lives in services/settings_rules.py
             +validate_id_approver_roles(value) list~str~
-            PATCH locks system_settings row FOR UPDATE, then audits
         }
         class Notifications["services/notifications.py"] {
             <<service>>
@@ -231,6 +238,7 @@ classDiagram
     BlocksService --> AuditRepo
     BlocksPreemption --> Notifications
     VerificationService --> LockRepos
+    VerificationService --> BookingsRepo : cancel bookings
     VerificationService --> OutboxRepo
     VerificationService --> AuditRepo
     VerificationService --> Notifications
@@ -242,4 +250,5 @@ classDiagram
 
     OutboxWorker --> OutboxRepo
     DailyJobs --> LockRepos
+    DailyJobs --> BookingsRepo : expiry sweep
     DailyJobs --> OutboxRepo

@@ -27,13 +27,13 @@ au-sports-booking/
 - [Class & Service Diagram](./assets/class-diagram.svg) — routers, services and worker jobs, repositories, and the role → permission map ([permissions.md §4](./permissions.md))
 
 ### How to update the diagrams
-The SVGs are generated from the Mermaid sources next to them in `docs/03-architecture/assets/` (`er-diagram.mmd`, `sequence-diagram.mmd`, `class-diagram.mmd`). Edit the `.mmd` file, never the `.svg`, then re-export from that folder (the first run downloads a headless Chromium):
+The SVGs are generated from the Mermaid sources next to them in `docs/03-architecture/assets/` (`er-diagram.mmd`, `sequence-diagram.mmd`, `class-diagram.mmd`). Edit the `.mmd` file, never the `.svg`, then re-export from that folder with mermaid-cli and Mermaid pinned to the versions the current files were made with (the first run downloads a headless Chromium):
 
 ```bash
 cd docs/03-architecture/assets
-npx -p @mermaid-js/mermaid-cli mmdc -i er-diagram.mmd -o er-diagram.svg -b white
-npx -p @mermaid-js/mermaid-cli mmdc -i sequence-diagram.mmd -o sequence-diagram.svg -b white
-npx -p @mermaid-js/mermaid-cli mmdc -i class-diagram.mmd -o class-diagram.svg -b white
+npx -p @mermaid-js/mermaid-cli@12.2.0 -p mermaid@12.4.1 mmdc -i er-diagram.mmd -o er-diagram.svg -b white
+npx -p @mermaid-js/mermaid-cli@12.2.0 -p mermaid@12.4.1 mmdc -i sequence-diagram.mmd -o sequence-diagram.svg -b white
+npx -p @mermaid-js/mermaid-cli@12.2.0 -p mermaid@12.4.1 mmdc -i class-diagram.mmd -o class-diagram.svg -b white
 ```
 
-Commit each `.mmd` together with its `.svg`, in the same PR as the doc change it reflects. Every source sets `htmlLabels: false` (plain SVG text, which GitHub displays reliably) and a fixed `handDrawnSeed`, so the same mermaid-cli version reproduces the SVGs byte for byte; the current files were exported with mermaid-cli 12.2.0. The Markdown docs stay the source of truth: when a diagram and a doc disagree, the doc wins and the diagram is redrawn.
+When you upgrade either version, update it in all four places (this section and the comment at the top of each `.mmd`) and re-export all three diagrams. Commit each `.mmd` together with its `.svg`, in the same PR as the doc change it reflects. Every source sets `htmlLabels: false` (plain SVG text, which GitHub displays reliably) and a fixed `handDrawnSeed`, so on the same machine a re-export with these versions gives the same file. Another OS or other installed fonts can shift the layout slightly, so always open the new SVG and check it by eye before committing. The Markdown docs stay the source of truth: when a diagram and a doc disagree, the doc wins and the diagram is redrawn.
