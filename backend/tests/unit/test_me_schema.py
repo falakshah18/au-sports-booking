@@ -46,6 +46,7 @@ SETTINGS_KEYS = [
     "closing_time",
     "slot_duration_mins",
     "block_granularity_mins",
+    "max_block_series_days",
     "quota_scope",
     "max_courts_per_day",
     "enable_self_cancellation",
@@ -60,6 +61,7 @@ DEFAULT_SETTINGS_JSON = {
     "closing_time": "20:00",
     "slot_duration_mins": 60,
     "block_granularity_mins": 15,
+    "max_block_series_days": 183,
     "quota_scope": "per_sport",
     "max_courts_per_day": None,
     "enable_self_cancellation": True,
@@ -225,6 +227,8 @@ async def test_reception_admin_me_response_includes_block_courts() -> None:
     with_default = await build_me_response(user, default_settings, session)
     without_review_ids = await build_me_response(user, no_reception_approver, session)
 
+    assert with_default.settings.max_block_series_days == 183
+    assert without_review_ids.settings.max_block_series_days == 183
     assert "block_courts" in with_default.permissions
     assert with_default.permissions == [
         "block_courts",
@@ -241,3 +245,11 @@ async def test_reception_admin_me_response_includes_block_courts() -> None:
         "view_dashboard",
         "view_history",
     ]
+
+
+def test_build_me_settings_carries_custom_max_block_series_days() -> None:
+    settings = SystemSettings(
+        id=SETTINGS_ID, **{**settings_defaults(), "max_block_series_days": 90}
+    )
+
+    assert build_me_settings(settings).max_block_series_days == 90
