@@ -133,6 +133,11 @@ def _redact_value(value: Any) -> Any:
     return value
 
 
+def _redacted_str(value: object) -> str:
+    """JSON fallback for values ``_redact_value`` does not walk (sets, bytes, objects)."""
+    return _redact_string(str(value))
+
+
 class RedactionFilter(logging.Filter):
     """Mask sensitive extra keys and JWT-like tokens before formatting."""
 
@@ -329,7 +334,7 @@ class JsonFormatter(logging.Formatter):
         if record.stack_info:
             payload["stack"] = _redact_string(self.formatStack(record.stack_info))
 
-        return json.dumps(payload, default=str, ensure_ascii=False)
+        return json.dumps(payload, default=_redacted_str, ensure_ascii=False)
 
 
 def configure_logging(level: str = "INFO") -> None:

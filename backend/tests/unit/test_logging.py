@@ -576,3 +576,38 @@ def test_a_validation_error_that_cannot_list_its_errors_still_hides_its_message(
 
     assert _EMAIL not in text
     assert "_BrokenValidationError: [message hidden] errors=0" in text
+
+
+# --- JWTs inside values the redactor does not walk ----------------------------------------
+
+_FAKE_JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTYifQ.c2lnbmF0dXJlX3BhcnQ"
+
+
+class _Holder:
+    """A value json.dumps cannot encode, whose str() quotes a JWT."""
+
+    def __str__(self) -> str:
+        return f"holder({_FAKE_JWT})"
+
+
+def test_a_jwt_inside_a_value_the_redactor_cannot_walk_is_still_masked(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure_logging("INFO")
+
+    logging.getLogger("tests.redaction").warning(
+        "odd values",
+        extra={
+            "seen": {_FAKE_JWT},
+            "frozen": frozenset({_FAKE_JWT}),
+            "raw": _FAKE_JWT.encode(),
+            "obj": _Holder(),
+            "nested": {"items": [{"deep": (_Holder(),)}]},
+        },
+    )
+
+    out = capsys.readouterr().out
+    assert _FAKE_JWT not in out
+    [entry] = _parse_json_lines(out)
+    assert "[REDACTED_JWT]" in str(entry["seen"])
+    assert "[REDACTED_JWT]" in str(entry["obj"])
