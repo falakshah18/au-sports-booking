@@ -7,6 +7,7 @@ from functools import cache
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.v1.router import api_router
 from app.auth.google import GoogleIdTokenVerifier
@@ -18,8 +19,26 @@ from app.core.request_id import RequestIdMiddleware
 from app.db.errors import register_database_error_handlers
 from app.db.session import create_engine, create_session_factory
 from app.middleware.csrf import CsrfMiddleware
+from app.services.bootstrap import warn_if_no_super_admin
 
 logger = logging.getLogger(__name__)
+
+
+async def _warn_if_no_super_admin(
+    session_factory: async_sessionmaker[AsyncSession], config: AppConfig
+) -> None:
+    """Startup WARNING when there is no Super admin and ``SUPER_ADMIN_EMAILS`` is empty (#29).
+
+    Best effort: the database may not be ready yet, and that must never stop the API starting.
+    """
+    if config.SUPER_ADMIN_EMAILS:
+        return
+    try:
+        async with session_factory() as session:
+            await warn_if_no_super_admin(session, config.SUPER_ADMIN_EMAILS)
+    except Exception as exc:
+        # The class name only: an error message could carry connection details.
+        logger.warning("Could not check for a super_admin at startup (%s)", type(exc).__name__)
 
 
 def create_app(config: AppConfig | None = None) -> FastAPI:
@@ -42,6 +61,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         engine = create_engine(db_url)
         application.state.engine = engine
         application.state.session_factory = create_session_factory(engine)
+        await _warn_if_no_super_admin(application.state.session_factory, resolved_config)
 
         try:
             yield

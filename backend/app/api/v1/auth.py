@@ -96,7 +96,7 @@ async def google_sign_in(
     cookie or writes a row. No ``X-CSRF-Token`` is needed (no session exists yet), but the
     ``Origin`` check applies.
     """
-    user = await sign_in_with_google(session, verifier, body.id_token)
+    user = await sign_in_with_google(session, verifier, body.id_token, config.SUPER_ADMIN_EMAILS)
     # Read after the sign-in commit, so a refused attempt never touches the database.
     settings = await get_system_settings(session)
     me = await build_me_response(user, settings, session)

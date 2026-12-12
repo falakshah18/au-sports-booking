@@ -5,6 +5,7 @@ session and returns the ``GET /me`` body.
 """
 
 import logging
+from collections.abc import Collection
 from enum import StrEnum
 from typing import Final
 
@@ -23,6 +24,7 @@ from app.core.time import now_utc
 from app.models.enums import Role, VerificationStatus
 from app.models.user import User, normalize_email
 from app.repositories import users as users_repo
+from app.services.audit import AuditAction, AuditTarget, record_audit
 
 __all__ = [
     "AU_EMAIL_DOMAIN",
@@ -30,6 +32,7 @@ __all__ = [
     "FULL_NAME_MAX_LENGTH",
     "SIGN_IN_FAILED_MESSAGE",
     "SIGN_IN_UNAVAILABLE_MESSAGE",
+    "SUPER_ADMIN_EMAILS_SOURCE",
     "SignInOutcome",
     "full_name_from_identity",
     "is_au_account",
@@ -41,6 +44,7 @@ logger = logging.getLogger(__name__)
 
 AU_EMAIL_DOMAIN: Final = "ahduni.edu.in"
 FULL_NAME_MAX_LENGTH: Final = 200  # users.full_name is VARCHAR(200)
+SUPER_ADMIN_EMAILS_SOURCE: Final = "SUPER_ADMIN_EMAILS"  # audit details.source of a bootstrap
 
 SIGN_IN_FAILED_MESSAGE: Final = "Your Google sign-in didn't work. Please try again."
 DOMAIN_RESTRICTED_MESSAGE: Final = "Please sign in with your @ahduni.edu.in account."
@@ -103,13 +107,14 @@ def full_name_from_identity(identity: GoogleIdentity) -> str:
     return local_part[:FULL_NAME_MAX_LENGTH]
 
 
-def resolve_new_user_role(email: str) -> Role:
+def resolve_new_user_role(email: str, super_admin_emails: Collection[str] = ()) -> Role:
     """The role a first sign-in creates for ``email`` (lowercase).
 
-    Hook for #29, which returns ``super_admin`` for addresses in ``SUPER_ADMIN_EMAILS``. It is
-    called only when no row exists, so a role set on Staff & roles is never overwritten.
+    ``super_admin`` for an address in ``super_admin_emails`` (``SUPER_ADMIN_EMAILS``, already
+    lowercase), otherwise ``student``. It is called only when no row exists, so the list never
+    re-applies to an existing row and a role set on Staff & roles is never overwritten.
     """
-    return Role.STUDENT
+    return Role.SUPER_ADMIN if normalize_email(email) in super_admin_emails else Role.STUDENT
 
 
 def _initial_verification_status(role: Role) -> VerificationStatus:
@@ -148,11 +153,14 @@ async def _verify(verifier: GoogleTokenVerifier, id_token: str) -> GoogleIdentit
 
 
 async def _find_or_create_user(
-    session: AsyncSession, email: str, identity: GoogleIdentity
+    session: AsyncSession,
+    email: str,
+    identity: GoogleIdentity,
+    super_admin_emails: Collection[str] = (),
 ) -> tuple[User, bool]:
     """Return ``(user, created)`` for ``email`` (lowercase), inside the caller's transaction."""
     now = now_utc()
-    role = resolve_new_user_role(email)
+    role = resolve_new_user_role(email, super_admin_emails)
     new_id = await users_repo.insert_user_if_absent(
         session,
         email=email,
@@ -171,11 +179,27 @@ async def _find_or_create_user(
         if not (user.full_name or "").strip():
             user.full_name = full_name_from_identity(identity)
         user.last_sign_in_at = now
+    elif user.role == Role.SUPER_ADMIN:
+        # Only a brand-new row can be bootstrapped (the list is never re-checked afterwards), so
+        # a new super_admin row here came from SUPER_ADMIN_EMAILS. The audit row commits or rolls
+        # back with the user row.
+        await record_audit(
+            session,
+            actor=user,
+            action=AuditAction.STAFF_BOOTSTRAPPED,
+            target_type=AuditTarget.USER,
+            target_id=user.id,
+            after={"role": Role.SUPER_ADMIN},
+            extra={"source": SUPER_ADMIN_EMAILS_SOURCE},
+        )
     return user, new_id is not None
 
 
 async def sign_in_with_google(
-    session: AsyncSession, verifier: GoogleTokenVerifier, id_token: str
+    session: AsyncSession,
+    verifier: GoogleTokenVerifier,
+    id_token: str,
+    super_admin_emails: Collection[str] = (),
 ) -> User:
     """Verify ``id_token``, check it is an AU account, and find or create its ``users`` row.
 
@@ -183,6 +207,9 @@ async def sign_in_with_google(
     token that is not valid or an unverified email, ``403 DOMAIN_RESTRICTED`` for any account
     that is not ``@ahduni.edu.in`` with ``hd = ahduni.edu.in``, and ``503 SERVICE_UNAVAILABLE``
     when Google's certificates cannot be fetched. Nothing is written for a refused attempt.
+
+    ``super_admin_emails`` is ``SUPER_ADMIN_EMAILS``: an email in it becomes a ``super_admin`` only
+    when no row exists yet (with a ``STAFF_BOOTSTRAPPED`` audit row); existing rows are untouched.
     """
     identity = await _verify(verifier, id_token)
     if not identity.email_verified:
@@ -192,7 +219,9 @@ async def sign_in_with_google(
         _log_refused(SignInOutcome.DOMAIN_RESTRICTED)
         raise SignInError(ErrorCode.DOMAIN_RESTRICTED, DOMAIN_RESTRICTED_MESSAGE)
 
-    user, created = await _find_or_create_user(session, normalize_email(identity.email), identity)
+    user, created = await _find_or_create_user(
+        session, normalize_email(identity.email), identity, super_admin_emails
+    )
     await session.commit()
     logger.info(
         _LOG_MESSAGE,

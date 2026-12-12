@@ -59,3 +59,26 @@ async def get_user_by_email(
     if for_no_key_update:
         statement = statement.with_for_update(key_share=True)
     return (await session.execute(statement)).scalar_one_or_none()
+
+
+async def super_admin_exists(session: AsyncSession) -> bool:
+    """True when at least one ``super_admin`` row exists."""
+    statement = select(select(User.id).where(User.role == Role.SUPER_ADMIN).exists())
+    return bool((await session.execute(statement)).scalar_one())
+
+
+async def add_staff_user(session: AsyncSession, *, email: str, role: Role) -> User:
+    """Insert a pre-created staff row (no name, never signed in) and flush it.
+
+    The row is ``APPROVED`` with no ``verified_until``, as ``ck_users_staff_always_approved``
+    requires. Raises ``IntegrityError`` if the email already exists; callers look it up first.
+    """
+    user = User(
+        email=email,
+        role=role,
+        verification_status=VerificationStatus.APPROVED,
+        verified_until=None,
+    )
+    session.add(user)
+    await session.flush()
+    return user

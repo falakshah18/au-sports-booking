@@ -129,8 +129,15 @@ def test_full_name_from_identity(overrides: dict[str, Any], expected: str) -> No
     assert full_name_from_identity(au_identity(**overrides)) == expected
 
 
-def test_new_users_are_students_until_29_adds_super_admin_emails() -> None:
+def test_new_users_are_students_without_a_super_admin_list() -> None:
     assert resolve_new_user_role("aarav.p@ahduni.edu.in") is Role.STUDENT
+    assert resolve_new_user_role("aarav.p@ahduni.edu.in", ["boss@ahduni.edu.in"]) is Role.STUDENT
+
+
+def test_an_email_in_the_super_admin_list_resolves_to_super_admin() -> None:
+    emails = ["boss@ahduni.edu.in", "aarav.p@ahduni.edu.in"]
+    assert resolve_new_user_role("aarav.p@ahduni.edu.in", emails) is Role.SUPER_ADMIN
+    assert resolve_new_user_role("  Aarav.P@AhDuni.edu.in ", emails) is Role.SUPER_ADMIN
 
 
 # --- HTTP: refused attempts ------------------------------------------------------------------
