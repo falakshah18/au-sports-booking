@@ -707,16 +707,6 @@ async def test_access_log_client_ip_is_always_an_ip_or_the_socket_peer(
 _NGINX_CONF = Path(__file__).resolve().parents[3] / "deploy" / "nginx" / "conf.d" / "default.conf"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Product/deploy question: nginx forwards `$proxy_add_x_forwarded_for`, which appends the "
-        "real peer to whatever X-Forwarded-For the client sent, and AccessLogMiddleware logs the "
-        "FIRST hop, so any client can choose the client_ip in the access log. Fix either nginx "
-        "(`proxy_set_header X-Forwarded-For $remote_addr;`) or log the last hop; which one "
-        "depends on whether another proxy will ever sit in front of nginx."
-    ),
-)
 async def test_a_client_cannot_choose_the_logged_client_ip_through_nginx(
     test_config: AppConfig, capsys: pytest.CaptureFixture[str]
 ) -> None:

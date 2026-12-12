@@ -56,7 +56,7 @@ One line per HTTP request, at `INFO` (`DEBUG` for the health checks `/api/v1/hea
 - `route` — the matched route template, e.g. `/api/v1/bookings/{booking_id}`, or `unmatched`; **never** the raw URL and never the query string, because `q=` searches contain names and emails
 - `status` — response status code
 - `duration_ms` — time spent handling the request
-- `client_ip` — first `X-Forwarded-For` hop (set by Nginx) when it parses as an IP address, else the socket peer. Client IP is personal data under the DPDP Act, so it only goes to short-retention application logs
+- `client_ip` — first `X-Forwarded-For` hop when it parses as an IP address, else the socket peer. Nginx sets `X-Forwarded-For` to `$remote_addr` only (never appending to a client-sent value), so a client cannot choose the logged IP; if another proxy is ever put in front of Nginx, configure `set_real_ip_from` there (decided 12 Dec 2026). Client IP is personal data under the DPDP Act, so it only goes to short-retention application logs
 - `user_id` — the signed-in user's UUID when auth (`get_current_user`) has put one on `request.state.user_id`; never email or name
 
 Middleware order: request ID (outermost) → access log → security headers ([#31](https://github.com/falakshah18/au-sports-booking/issues/31), not built yet) → CORS → unhandled-exception catch → CSRF → routes. A request refused by the CSRF check never reaches routing, so its access line has `route` `unmatched` and `status` `403`; the CSRF middleware also logs a `WARNING` "CSRF check failed" with `method`, `reason` and, for a refused origin only, the shape-checked `origin` (at most 100 characters) ([auth.md](../03-architecture/auth.md#csrf-and-origin-checks)).
