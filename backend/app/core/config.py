@@ -12,7 +12,10 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 _AU_EMAIL_DOMAIN = "@ahduni.edu.in"
 _GOOGLE_CLIENT_ID_SUFFIX = ".apps.googleusercontent.com"
 _PLACEHOLDER_MARKERS = ("change_me", "change-me", "changeme", "replace_me")
-_MIN_PROD_JWT_SECRET_BYTES = 32
+_MIN_JWT_SECRET_CHARS = 32
+# Session lifetime bounds: at least 5 minutes, at most 30 days (no sliding refresh in V1).
+_MIN_JWT_EXPIRE_MINUTES = 5
+_MAX_JWT_EXPIRE_MINUTES = 43200
 
 
 def _parse_csv_list(value: object) -> list[str]:
@@ -125,7 +128,9 @@ class AppConfig(BaseSettings):
 
     GOOGLE_CLIENT_ID: str = ""
     JWT_SECRET: SecretStr
-    JWT_EXPIRE_MINUTES: int = Field(default=10080, gt=0)
+    JWT_EXPIRE_MINUTES: int = Field(
+        default=10080, ge=_MIN_JWT_EXPIRE_MINUTES, le=_MAX_JWT_EXPIRE_MINUTES
+    )
     COOKIE_SECURE: bool = False
 
     SUPER_ADMIN_EMAILS: Annotated[list[str], NoDecode] = Field(default_factory=list)
@@ -244,6 +249,13 @@ class AppConfig(BaseSettings):
         if has_smtp_user != has_smtp_password:
             problems.append("SMTP_USER and SMTP_PASSWORD must both be set or both be omitted.")
 
+        # Tests may use short throwaway secrets; every real environment needs a strong one.
+        if (
+            self.APP_ENV != "test"
+            and len(self.JWT_SECRET.get_secret_value().strip()) < _MIN_JWT_SECRET_CHARS
+        ):
+            problems.append("JWT_SECRET must be at least 32 characters.")
+
         if self.APP_ENV == "production":
             problems.extend(self._production_problems())
 
@@ -280,9 +292,8 @@ class AppConfig(BaseSettings):
                 "GOOGLE_CLIENT_ID must be non-empty and end with "
                 ".apps.googleusercontent.com in production."
             )
+        # The .env.example placeholder is long enough for local development, never for production.
         raw_jwt = self.JWT_SECRET.get_secret_value()
-        if len(raw_jwt.encode("utf-8")) < _MIN_PROD_JWT_SECRET_BYTES:
-            problems.append("JWT_SECRET must be at least 32 bytes in production.")
         if any(marker in raw_jwt.lower() for marker in _PLACEHOLDER_MARKERS):
             problems.append("JWT_SECRET must not use a placeholder value in production.")
         if not self.COOKIE_SECURE:

@@ -25,7 +25,7 @@ One line per HTTP request, at `INFO` (`DEBUG` for the health checks `/api/v1/hea
 - `status` — response status code
 - `duration_ms` — time spent handling the request
 - `client_ip` — first `X-Forwarded-For` hop (set by Nginx) when it parses as an IP address, else the socket peer. Client IP is personal data under the DPDP Act, so it only goes to short-retention application logs
-- `user_id` — the signed-in user's UUID when auth has put one on `request.state`; never email or name
+- `user_id` — the signed-in user's UUID when auth (`get_current_user`) has put one on `request.state.user_id`; never email or name
 
 Middleware order: request ID (outermost) → access log → CORS → unhandled-exception catch → routes.
 

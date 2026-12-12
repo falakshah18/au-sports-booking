@@ -77,6 +77,63 @@ def test_production_rejects_placeholder_jwt_secret() -> None:
     assert placeholder not in err
 
 
+@pytest.mark.parametrize("app_env", ["development", "production"])
+def test_short_jwt_secret_is_refused_outside_test(app_env: str) -> None:
+    short_secret = "x" * 31
+    build = make_prod_config if app_env == "production" else make_test_config
+    with pytest.raises(ValidationError) as exc_info:
+        build(APP_ENV=app_env, JWT_SECRET=SecretStr(short_secret))
+
+    err = str(exc_info.value)
+    assert "JWT_SECRET must be at least 32 characters." in err
+    assert short_secret not in err
+
+
+def test_whitespace_padding_does_not_count_towards_jwt_secret_length() -> None:
+    with pytest.raises(ValidationError) as exc_info:
+        make_test_config(APP_ENV="development", JWT_SECRET=SecretStr(f"  {'x' * 30}  "))
+
+    assert "JWT_SECRET" in str(exc_info.value)
+
+
+def test_jwt_secret_of_32_characters_is_accepted_in_development() -> None:
+    cfg = make_test_config(APP_ENV="development", JWT_SECRET=SecretStr("x" * 32))
+
+    assert cfg.JWT_SECRET.get_secret_value() == "x" * 32
+
+
+def test_short_jwt_secret_is_allowed_in_test_env() -> None:
+    cfg = make_test_config(APP_ENV="test", JWT_SECRET=SecretStr("short"))
+
+    assert cfg.APP_ENV == "test"
+
+
+def test_placeholder_jwt_secret_is_allowed_in_development() -> None:
+    placeholder = "CHANGE_ME_dev_jwt_secret_replace_in_production"
+    cfg = make_test_config(APP_ENV="development", JWT_SECRET=SecretStr(placeholder))
+
+    assert cfg.JWT_SECRET.get_secret_value() == placeholder
+
+
+@pytest.mark.parametrize("minutes", [5, 10080, 43200])
+def test_jwt_expire_minutes_accepts_values_in_range(minutes: int) -> None:
+    cfg = make_test_config(JWT_EXPIRE_MINUTES=minutes)
+
+    assert minutes == cfg.JWT_EXPIRE_MINUTES
+
+
+@pytest.mark.parametrize("minutes", [-1, 0, 4, 43201])
+def test_jwt_expire_minutes_rejects_values_out_of_range(minutes: int) -> None:
+    with pytest.raises(ValidationError) as exc_info:
+        make_test_config(JWT_EXPIRE_MINUTES=minutes)
+
+    assert "JWT_EXPIRE_MINUTES" in str(exc_info.value)
+
+
+def test_jwt_expire_minutes_defaults_to_seven_days() -> None:
+    assert make_test_config().JWT_EXPIRE_MINUTES == 10080
+
+
 def test_production_api_and_worker_run_without_the_owner_url() -> None:
     # Compose never gives api/worker MIGRATION_DATABASE_URL (#11); Alembic requires it instead.
     cfg = make_prod_config(MIGRATION_DATABASE_URL=None)
@@ -294,7 +351,7 @@ def test_values_are_parsed_from_real_environment_strings(monkeypatch: pytest.Mon
     for field_name in AppConfig.model_fields:
         monkeypatch.delenv(field_name, raising=False)
     monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://app:pw@db:5432/au_sports")
-    monkeypatch.setenv("JWT_SECRET", "dev-secret")
+    monkeypatch.setenv("JWT_SECRET", "dev-secret-that-is-at-least-32-characters")
     monkeypatch.setenv("COOKIE_SECURE", "true")
     monkeypatch.setenv("JWT_EXPIRE_MINUTES", "60")
     monkeypatch.setenv("LOG_LEVEL", "debug")

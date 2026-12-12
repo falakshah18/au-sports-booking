@@ -13,7 +13,7 @@ import httpx
 import pytest
 import uvicorn
 from fastapi import BackgroundTasks, FastAPI
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Receive, Scope, Send
@@ -270,6 +270,35 @@ async def test_unhandled_exception_does_not_reraise_and_keeps_cors_headers(
     }
     assert "secret-internal-db-failure" not in resp.text
     assert "Traceback" not in resp.text
+
+
+class _ErrorWithHeaders(ApiError):
+    def apply_to_response(self, response: Response) -> None:
+        response.headers["Cache-Control"] = "no-store"
+        response.set_cookie("first", "", max_age=0)
+        response.set_cookie("second", "", max_age=0)
+
+
+async def test_api_error_subclass_can_add_headers_but_keeps_the_envelope(
+    test_config: AppConfig,
+) -> None:
+    app = create_app(test_config)
+
+    @app.get("/api/v1/_test/with-headers")
+    async def _with_headers() -> None:
+        raise _ErrorWithHeaders(401, ErrorCode.UNAUTHENTICATED, "Please sign in again.")
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://testserver",
+    ) as client:
+        resp = await client.get("/api/v1/_test/with-headers")
+
+    assert resp.status_code == 401
+    assert resp.json() == {"error_code": "UNAUTHENTICATED", "message": "Please sign in again."}
+    assert resp.headers["cache-control"] == "no-store"
+    assert len(resp.headers.get_list("set-cookie")) == 2
+    assert "X-Request-ID" in resp.headers
 
 
 def _documented_status_codes() -> set[tuple[int, str]]:

@@ -10,6 +10,7 @@ dependencies = [
     "fastapi",
     "pydantic>=2",
     "pydantic-settings>=2",
+    "pyjwt>=2.15.1",
     "sqlalchemy[asyncio]>=2.0",
     "tzdata",
     "uvicorn[standard]",

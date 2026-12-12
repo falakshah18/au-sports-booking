@@ -1,7 +1,7 @@
 # API Error Handling Standard
 All API errors return `{ "error_code": "...", "message": "..." }`. Two standard optional keys may be added: `"details"` (an object, only when the error carries structured data — e.g. `422 VALIDATION_ERROR` field errors) and `"request_id"` (on all `5xx` errors, e.g. `SERVER_ERROR` and `SERVICE_UNAVAILABLE`, so the person can quote it to support; see [logging.md](./logging.md)). The readiness probe `GET /api/v1/health` is the one documented extension: on `503 SERVICE_UNAVAILABLE` it adds top-level `"status": "unavailable"` and `"checks": {"database": "error"}` alongside `{error_code, message, request_id}` so its shape matches the `200` probe payload ([api-design.md](../03-architecture/api-design.md#health--auth)). Every response, success or error, also carries the `X-Request-ID` header. The backend `ErrorCode` enum (`app/core/errors.py`) holds exactly the codes listed below; a unit test parses this list so the two cannot drift.
 
-- `401 UNAUTHENTICATED` — Missing/expired session
+- `401 UNAUTHENTICATED` — Missing, invalid, or expired session cookie, more than one session cookie in the request, or the session's user no longer exists ("Your session has ended. Please sign in again."); the response also clears the `au_session` and `csrf_token` cookies ([auth.md](../03-architecture/auth.md#sessions))
 - `403 DOMAIN_RESTRICTED` — Non-`@ahduni.edu.in` account (also returned when a Super admin tries to add a non-AU email as staff)
 - `403 ACCOUNT_UNVERIFIED` — Status is `PENDING`, `REVOKED`, or `EXPIRED`, student onboarding incomplete, or booking date after `verified_until`
 - `403 CSRF_FAILED` — Missing or mismatched `X-CSRF-Token` header, or disallowed `Origin`

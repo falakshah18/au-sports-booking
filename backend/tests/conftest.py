@@ -4,26 +4,44 @@ Database tests: mark them ``@pytest.mark.db`` (or ``pytestmark = pytest.mark.db`
 ``db_session``. They run against ``TEST_DATABASE_URL`` (default below), migrated with the real
 Alembic migrations once per session. Locally they are skipped when PostgreSQL is unreachable; in
 CI (``CI=true``) they fail instead.
+
+Acting as a user (``db`` tests)::
+
+    async def test_something(make_user: MakeUser, client_as: ClientAs) -> None:
+        user = await make_user(role=Role.SUPER_ADMIN)
+        resp = await client_as(user).get("/api/v1/me")
 """
 
 import asyncio
 import functools
+import itertools
 import os
 from argparse import Namespace
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from pathlib import Path
+from typing import Any, Protocol
+from uuid import uuid4
 
+import httpx
 import pytest
 from alembic import command
 from alembic.config import Config
+from fastapi import FastAPI
 from pydantic import SecretStr
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
+from app.auth.session import CSRF_COOKIE, SESSION_COOKIE, create_session_token, new_csrf_token
 from app.core.config import AppConfig, get_config
+from app.core.time import today_ist
+from app.db.session import get_session
+from app.main import create_app
+from app.models.enums import STAFF_ROLES, Role, VerificationStatus
+from app.models.user import User
 
 # Fake URLs for AppConfig unit tests; nothing connects to them.
 TEST_DATABASE_URL = "postgresql+asyncpg://au_sports_app:test-pass@localhost:5432/au_sports_test"
@@ -195,3 +213,123 @@ async def db_session(migrated_engine: AsyncEngine) -> AsyncIterator[AsyncSession
         finally:
             await session.close()
             await outer.rollback()
+
+
+# --- Acting as a user ------------------------------------------------------------------------
+
+TEST_BASE_URL = "http://testserver"
+# http.cookiejar keys host-only cookies for a dotless host as "<host>.local". Using the same key
+# lets the app's Set-Cookie headers replace or clear the helper's cookies, as in a browser.
+TEST_COOKIE_DOMAIN = "testserver.local"
+
+
+def parse_set_cookies(headers: Iterable[str]) -> dict[str, tuple[str, set[str]]]:
+    """Map cookie name -> (value, attributes) for raw ``Set-Cookie`` header values.
+
+    Attributes are lowercased (names and the ``SameSite`` value are case-insensitive), e.g.
+    ``{"httponly", "max-age=0", "path=/", "samesite=lax"}``. A repeated cookie name fails.
+    """
+    cookies: dict[str, tuple[str, set[str]]] = {}
+    for raw in headers:
+        first, *attributes = [part.strip() for part in raw.split(";")]
+        name, _, value = first.partition("=")
+        assert name not in cookies, f"duplicate Set-Cookie for {name}"
+        cookies[name] = (value, {attribute.lower() for attribute in attributes})
+    return cookies
+
+
+class MakeUser(Protocol):
+    """Signature of the ``make_user`` fixture."""
+
+    async def __call__(
+        self,
+        *,
+        role: Role = ...,
+        verification_status: VerificationStatus | None = ...,
+        **fields: Any,
+    ) -> User: ...
+
+
+ClientAs = Callable[[User], httpx.AsyncClient]
+"""Signature of the ``client_as`` fixture."""
+
+
+@pytest.fixture
+def make_user(db_session: AsyncSession) -> MakeUser:
+    """Insert a ``users`` row (flushed, rolled back after the test) and return it.
+
+    Defaults: a unique ``@ahduni.edu.in`` email and a name; staff are ``APPROVED``, students
+    ``PENDING``; an ``APPROVED`` student gets ``verified_until`` 180 days ahead. Any other column
+    can be passed as a keyword (``program_id=...``, ``verified_until=None``, ...).
+    """
+    counter = itertools.count(1)
+
+    async def _make_user(
+        *,
+        role: Role = Role.STUDENT,
+        verification_status: VerificationStatus | None = None,
+        **fields: Any,
+    ) -> User:
+        n = next(counter)
+        if verification_status is None:
+            verification_status = (
+                VerificationStatus.APPROVED if role in STAFF_ROLES else VerificationStatus.PENDING
+            )
+        values: dict[str, Any] = {
+            "email": f"test.user{n}.{uuid4().hex[:8]}@ahduni.edu.in",
+            "full_name": f"Test User {n}",
+        }
+        if role == Role.STUDENT and verification_status == VerificationStatus.APPROVED:
+            values["verified_until"] = today_ist() + timedelta(days=180)
+        values.update(fields)
+        user = User(role=role, verification_status=verification_status, **values)
+        db_session.add(user)
+        await db_session.flush()
+        return user
+
+    return _make_user
+
+
+@pytest.fixture
+def test_app(test_config: AppConfig, db_session: AsyncSession) -> FastAPI:
+    """App under test whose ``get_session`` dependency yields the test ``db_session``.
+
+    Tests may add their own routes to it before making requests.
+    """
+    app = create_app(test_config)
+
+    async def _test_session() -> AsyncIterator[AsyncSession]:
+        yield db_session
+
+    app.dependency_overrides[get_session] = _test_session
+    return app
+
+
+@pytest.fixture
+async def client_as(test_app: FastAPI, test_config: AppConfig) -> AsyncIterator[ClientAs]:
+    """Return a factory: ``client_as(user)`` is an ``httpx.AsyncClient`` signed in as ``user``.
+
+    The client sends a valid ``au_session`` cookie, the matching ``csrf_token`` cookie, the same
+    token in ``X-CSRF-Token`` and an ``Origin`` from ``CORS_ORIGINS``. Clients close after the
+    test.
+    """
+    clients: list[httpx.AsyncClient] = []
+
+    def _client_as(user: User) -> httpx.AsyncClient:
+        token, jti = create_session_token(user.id, test_config)
+        csrf_token = new_csrf_token(jti, test_config)
+        client = httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=test_app),
+            base_url=TEST_BASE_URL,
+            headers={"X-CSRF-Token": csrf_token, "Origin": test_config.CORS_ORIGINS[0]},
+        )
+        client.cookies.set(SESSION_COOKIE, token, domain=TEST_COOKIE_DOMAIN)
+        client.cookies.set(CSRF_COOKIE, csrf_token, domain=TEST_COOKIE_DOMAIN)
+        clients.append(client)
+        return client
+
+    try:
+        yield _client_as
+    finally:
+        for client in clients:
+            await client.aclose()
