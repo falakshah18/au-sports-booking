@@ -4,7 +4,12 @@ backoff, budget arithmetic at the limits and SMTP reply classification."""
 import pytest
 
 from app.services.email.sender import PermanentEmailError, TemporaryEmailError
-from app.worker.outbox import format_last_error
+from app.worker.outbox import SEND_TIMEOUT_SECONDS, format_last_error
+from app.worker.runner import SHUTDOWN_TIMEOUT_SECONDS
+
+# The app role's idle_in_transaction_session_timeout (security.md; checked against the real role
+# in tests/integration/test_db_privileges.py).
+APP_ROLE_IDLE_IN_TRANSACTION_TIMEOUT_SECONDS = 30
 
 # --- last_error: text PostgreSQL cannot store ------------------------------------------------
 
@@ -26,3 +31,12 @@ def test_a_password_split_by_a_nul_is_still_redacted() -> None:
     text = format_last_error(error, redact=(password,))
     assert "hunter2" not in text
     assert text == "TemporaryEmailError: auth [REDACTED] rejected for [REDACTED]"
+
+
+# --- the send bound --------------------------------------------------------------------------
+
+
+def test_one_send_ends_well_inside_the_idle_transaction_timeout_and_the_shutdown_window() -> None:
+    # Room is left for the claim before the send and the row update after it.
+    assert SEND_TIMEOUT_SECONDS + 5 <= APP_ROLE_IDLE_IN_TRANSACTION_TIMEOUT_SECONDS
+    assert SEND_TIMEOUT_SECONDS + 5 <= SHUTDOWN_TIMEOUT_SECONDS

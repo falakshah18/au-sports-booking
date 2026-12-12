@@ -8,7 +8,8 @@ from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 
 from app.models import EmailOutbox
 from app.models.enums import EmailStatus, EmailTemplate
@@ -18,6 +19,7 @@ from app.services.email.sender import (
     QuotaExceededError,
     TemporaryEmailError,
 )
+from app.worker import outbox as outbox_module
 from app.worker.outbox import OutboxWorker
 from tests.conftest import CommittedDb
 from tests.fake_email import FakeClock, FakeEmailSender, make_settings, stub_renderers  # noqa: F401
@@ -86,3 +88,40 @@ async def test_a_nul_in_the_server_reply_is_recorded_not_a_poison_row(
     assert (row.status, row.attempts) == (status, attempts)
     assert row.last_error is not None
     assert "\x00" not in row.last_error
+
+
+# --- a send that outlasts the claim transaction ----------------------------------------------
+
+
+async def test_a_send_slower_than_the_idle_transaction_timeout_is_a_counted_temporary_failure(
+    committed_db: CommittedDb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The worker connects as the app role, whose idle_in_transaction_session_timeout is 30 s
+    # (security.md), and the claim transaction sits idle while the email is sent. A send that
+    # outlasted it would lose the row update: no attempt counted, and the email sent again on
+    # every tick. Scaled down here: the database gives up after 1.5 s, the send needs 3 s.
+    monkeypatch.setattr(outbox_module, "SEND_TIMEOUT_SECONDS", 0.5)
+    await _queue(committed_db)
+    engine = create_async_engine(
+        committed_db.engine.url,
+        poolclass=NullPool,
+        connect_args={"server_settings": {"idle_in_transaction_session_timeout": "1500"}},
+    )
+    sender = FakeEmailSender(delay=3)
+    worker = OutboxWorker(
+        async_sessionmaker(engine, expire_on_commit=False),
+        sender,
+        make_settings(),
+        clock=FakeClock(T0),
+    )
+    try:
+        result = await worker.tick()
+    finally:
+        await engine.dispose()
+
+    assert result.processed == 1
+    (row,) = await _rows(committed_db)
+    assert (row.status, row.attempts) == (EmailStatus.PENDING, 1)
+    assert row.last_error == "TemporaryEmailError: The send did not finish within 0.5 seconds."
+    assert row.next_attempt_at > T0  # backoff applies like any temporary failure
+    assert sender.sent == []  # the fake was cut off before it finished
