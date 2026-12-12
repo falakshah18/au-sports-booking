@@ -18,6 +18,9 @@ export function useDebouncedValue<T>(value: T, delay = DEBOUNCE_MS): T {
   return JSON.parse(debounced) as T;
 }
 
+/** `max_block_series_days` default (business-rules.md), while the real value isn't known. */
+const DEFAULT_SERIES_DAYS = 183;
+
 /** The server's "today" (from the polled Home summary), else the device's IST date. */
 function serverToday(serverTime: string | undefined): string {
   return toIstDateString(serverTime ?? Date.now());
@@ -35,7 +38,8 @@ export function useBlockRules(): BlockRules & { serverTime: string | undefined }
   return {
     today: serverToday(summary?.server_time),
     serverTime: summary?.server_time,
-    maxSeriesDays: settings?.max_block_series_days ?? 183,
+    maxSeriesDays:
+      settings?.max_block_series_days ?? me?.settings.max_block_series_days ?? DEFAULT_SERIES_DAYS,
     granularity: settings?.block_granularity_mins ?? me?.settings.block_granularity_mins ?? 15,
     opening: settings?.opening_time ?? me?.settings.opening_time ?? '08:00',
     closing: settings?.closing_time ?? me?.settings.closing_time ?? '20:00',

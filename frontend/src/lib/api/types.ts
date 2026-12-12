@@ -49,22 +49,27 @@ export interface Program {
   is_active?: boolean;
 }
 
-/** `settings` embedded in `GET /me` — exactly the api-design.md list. */
-export type PublicSettings = Pick<
-  Settings,
-  | 'opening_time'
-  | 'closing_time'
-  | 'slot_duration_mins'
-  | 'block_granularity_mins'
-  | 'quota_scope'
-  | 'max_courts_per_day'
-  | 'enable_self_cancellation'
-  | 'self_cancel_cutoff_mins'
-  | 'advance_booking_days'
-  | 'no_show_after_mins'
-  | 'default_daily_quota'
-  | 'walk_in_cutoff_mins'
->;
+/**
+ * `settings` embedded in `GET /me` — exactly the api-design.md list. `max_block_series_days` is
+ * added by #174 (Block courts for Reception admins, who can't read `GET /admin/settings`); it is
+ * optional until that lands, and the block form falls back to the documented default.
+ */
+export type PublicSettings = Partial<Pick<Settings, 'max_block_series_days'>> &
+  Pick<
+    Settings,
+    | 'opening_time'
+    | 'closing_time'
+    | 'slot_duration_mins'
+    | 'block_granularity_mins'
+    | 'quota_scope'
+    | 'max_courts_per_day'
+    | 'enable_self_cancellation'
+    | 'self_cancel_cutoff_mins'
+    | 'advance_booking_days'
+    | 'no_show_after_mins'
+    | 'default_daily_quota'
+    | 'walk_in_cutoff_mins'
+  >;
 
 /** `GET /me` — the signed-in user. */
 export interface Me {
