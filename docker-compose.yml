@@ -27,13 +27,19 @@ x-app-environment: &app-environment
   - ID_CARD_STORAGE_DIR
   - SMTP_HOST
   - SMTP_PORT
-  - SMTP_USER
+  - SMTP_USERNAME
+  - SMTP_REPLY_TO
   - SMTP_PASSWORD
   - SMTP_FROM
   - SMTP_SECURITY
   - EMAIL_MAX_PER_MINUTE
   - EMAIL_DAILY_LIMIT
   - EMAIL_MAX_ATTEMPTS
+  - EMAIL_POLL_INTERVAL_SECONDS
+  - EMAIL_BATCH_SIZE
+  - EMAIL_BACKOFF_BASE_SECONDS
+  - EMAIL_BACKOFF_MAX_SECONDS
+  - EMAIL_QUOTA_PAUSE_SECONDS
 
 services:
   db:
@@ -108,12 +114,16 @@ services:
     restart: unless-stopped
     logging: *default-logging
     command: ["python", "-m", "app.worker"]
+    # SIGTERM lets the email in flight finish (the worker exits within 15 s).
+    stop_grace_period: 20s
     environment: *app-environment
     depends_on:
       db:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
+      api:
+        condition: service_healthy
 
   nginx:
     build:

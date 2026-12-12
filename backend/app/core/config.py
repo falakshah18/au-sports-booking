@@ -141,14 +141,21 @@ class AppConfig(BaseSettings):
 
     SMTP_HOST: str = "mailpit"
     SMTP_PORT: int = Field(default=1025, ge=1, le=65535)
-    SMTP_USER: str | None = None
+    SMTP_USERNAME: str | None = None
     SMTP_PASSWORD: SecretStr | None = None
     SMTP_FROM: str = "AU Sports <sports-noreply@ahduni.edu.in>"
+    SMTP_REPLY_TO: str | None = None
     SMTP_SECURITY: Literal["starttls", "ssl", "none"] = "none"
 
     EMAIL_MAX_PER_MINUTE: int = Field(default=20, ge=1)
-    EMAIL_DAILY_LIMIT: int = Field(default=1800, ge=1)
+    # Default 400: the temporary team mailbox is a consumer Gmail account (~500/day, #145).
+    EMAIL_DAILY_LIMIT: int = Field(default=400, ge=1)
     EMAIL_MAX_ATTEMPTS: int = Field(default=8, ge=1)
+    EMAIL_POLL_INTERVAL_SECONDS: int = Field(default=5, ge=1)
+    EMAIL_BATCH_SIZE: int = Field(default=10, ge=1)
+    EMAIL_BACKOFF_BASE_SECONDS: int = Field(default=30, ge=1)
+    EMAIL_BACKOFF_MAX_SECONDS: int = Field(default=3600, ge=1)
+    EMAIL_QUOTA_PAUSE_SECONDS: int = Field(default=3600, ge=1)
 
     @field_validator("LOG_LEVEL", mode="before")
     @classmethod
@@ -166,7 +173,7 @@ class AppConfig(BaseSettings):
             return None
         return value
 
-    @field_validator("SMTP_USER", mode="before")
+    @field_validator("SMTP_USERNAME", "SMTP_REPLY_TO", mode="before")
     @classmethod
     def _empty_str_to_none(cls, value: object) -> object:
         if isinstance(value, str):
@@ -242,15 +249,33 @@ class AppConfig(BaseSettings):
             raise ValueError("SMTP_FROM must contain a valid email address.")
         return value.strip()
 
+    @field_validator("SMTP_REPLY_TO")
+    @classmethod
+    def _validate_smtp_reply_to(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if "\r" in value or "\n" in value:
+            raise ValueError("SMTP_REPLY_TO must not contain newline characters.")
+        _, addr = parseaddr(value)
+        if not _is_valid_email_address(addr):
+            raise ValueError("SMTP_REPLY_TO must contain a valid email address.")
+        return value.strip()
+
     @model_validator(mode="after")
     def _validate_cross_field_rules(self) -> "AppConfig":
         # Collect every violation so one failed start-up names all variables to fix.
         # Messages name variables only, never their values.
         problems: list[str] = []
-        has_smtp_user = self.SMTP_USER is not None
+        has_smtp_user = self.SMTP_USERNAME is not None
         has_smtp_password = self.SMTP_PASSWORD is not None
         if has_smtp_user != has_smtp_password:
-            problems.append("SMTP_USER and SMTP_PASSWORD must both be set or both be omitted.")
+            problems.append("SMTP_USERNAME and SMTP_PASSWORD must both be set or both be omitted.")
+        if has_smtp_user and self.SMTP_SECURITY == "none":
+            problems.append("SMTP_SECURITY must be starttls or ssl when SMTP_USERNAME is set.")
+        if self.EMAIL_BACKOFF_MAX_SECONDS < self.EMAIL_BACKOFF_BASE_SECONDS:
+            problems.append(
+                "EMAIL_BACKOFF_MAX_SECONDS must be at least EMAIL_BACKOFF_BASE_SECONDS."
+            )
 
         # Tests may use short throwaway secrets; every real environment needs a strong one.
         if (
@@ -330,12 +355,18 @@ class AppConfig(BaseSettings):
             "ID_CARD_STORAGE_DIR": self.ID_CARD_STORAGE_DIR.as_posix(),
             "SMTP_HOST": self.SMTP_HOST,
             "SMTP_PORT": self.SMTP_PORT,
-            "SMTP_AUTH_CONFIGURED": self.SMTP_USER is not None,
+            "SMTP_AUTH_CONFIGURED": self.SMTP_USERNAME is not None,
+            "SMTP_REPLY_TO_SET": self.SMTP_REPLY_TO is not None,
             "SMTP_FROM": self.SMTP_FROM,
             "SMTP_SECURITY": self.SMTP_SECURITY,
             "EMAIL_MAX_PER_MINUTE": self.EMAIL_MAX_PER_MINUTE,
             "EMAIL_DAILY_LIMIT": self.EMAIL_DAILY_LIMIT,
             "EMAIL_MAX_ATTEMPTS": self.EMAIL_MAX_ATTEMPTS,
+            "EMAIL_POLL_INTERVAL_SECONDS": self.EMAIL_POLL_INTERVAL_SECONDS,
+            "EMAIL_BATCH_SIZE": self.EMAIL_BATCH_SIZE,
+            "EMAIL_BACKOFF_BASE_SECONDS": self.EMAIL_BACKOFF_BASE_SECONDS,
+            "EMAIL_BACKOFF_MAX_SECONDS": self.EMAIL_BACKOFF_MAX_SECONDS,
+            "EMAIL_QUOTA_PAUSE_SECONDS": self.EMAIL_QUOTA_PAUSE_SECONDS,
         }
 
 
