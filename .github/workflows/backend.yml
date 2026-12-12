@@ -7,6 +7,9 @@ on:
       - "deploy/**"
       - "docker-compose*.yml"
       - ".github/workflows/backend.yml"
+      # The audit-action drift test (#18) parses these two frontend files.
+      - "frontend/src/features/audit/auditCopy.ts"
+      - "frontend/src/mocks/handlers/staffOps.ts"
   push:
     branches: [main]
     paths:
@@ -14,6 +17,9 @@ on:
       - "deploy/**"
       - "docker-compose*.yml"
       - ".github/workflows/backend.yml"
+      # The audit-action drift test (#18) parses these two frontend files.
+      - "frontend/src/features/audit/auditCopy.ts"
+      - "frontend/src/mocks/handlers/staffOps.ts"
 
 permissions:
   contents: read
