@@ -38,3 +38,12 @@ class RejectionCode(StrEnum):
     NAME_MISMATCH = "NAME_MISMATCH"
     PROGRAM_YEAR_MISMATCH = "PROGRAM_YEAR_MISMATCH"
     OTHER = "OTHER"
+
+
+class BookingStatus(StrEnum):
+    """``bookings.status``: a player's spot is confirmed, cancelled, or marked as a no-show."""
+
+    CONFIRMED = "CONFIRMED"
+    CANCELLED_BY_USER = "CANCELLED_BY_USER"
+    CANCELLED_BY_ADMIN = "CANCELLED_BY_ADMIN"
+    NO_SHOW = "NO_SHOW"
