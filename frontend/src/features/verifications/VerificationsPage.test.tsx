@@ -126,6 +126,28 @@ describe('ID checks — desktop review (AD03)', () => {
     await user.keyboard('{ArrowRight}');
     expect(await reviewHeading('Diya Joshi')).toBeInTheDocument();
   });
+
+  it('refuses to approve photos the student replaced after they were opened, and stays on them', async () => {
+    setViewport(1440);
+    const user = renderIdChecks();
+    expect(await reviewHeading('Riya Shah')).toBeInTheDocument();
+    // Riya re-uploads while the approver is looking at the old photos.
+    findUser('u-riya')!.id_card_uploaded_at = new Date().toISOString();
+
+    fireEvent.change(screen.getByLabelText(/Access lasts until/), {
+      target: { value: addDays(mockToday(), 180) },
+    });
+    (document.activeElement as HTMLElement).blur();
+    await user.keyboard('a');
+
+    expect(
+      await screen.findByText(
+        'This student has sent new photos since you opened them. Please look again.',
+      ),
+    ).toBeInTheDocument();
+    expect(findUser('u-riya')!.verification_status).toBe('PENDING');
+    expect(screen.getByRole('heading', { level: 2, name: 'Riya Shah' })).toBeInTheDocument();
+  });
 });
 
 describe('ID checks — approve several at once (AM06)', () => {
@@ -158,6 +180,38 @@ describe('ID checks — approve several at once (AM06)', () => {
     );
     expect(approved.map((u) => u.id).sort()).toEqual(['u-aarav', 'u-meera', 'u-riya']);
     await waitFor(() => expect(screen.getByText('1 of 4')).toBeInTheDocument());
+  });
+
+  it('skips only a student whose photos changed after they were looked at; the rest are approved', async () => {
+    setViewport(1440);
+    const user = renderIdChecks();
+    await user.click(await screen.findByRole('button', { name: 'Approve several at once' }));
+    await user.click(screen.getByRole('button', { name: 'Select all' }));
+    const total = Number(
+      /Approve (\d+) students/.exec(
+        screen.getByRole('button', { name: /Approve \d+ students/ }).textContent ?? '',
+      )?.[1],
+    );
+    expect(total).toBeGreaterThan(2);
+    // Meera re-uploads after the approver ticked her.
+    findUser('u-meera')!.id_card_uploaded_at = new Date().toISOString();
+
+    fireEvent.change(screen.getByLabelText(/Access lasts until/), {
+      target: { value: addDays(mockToday(), 120) },
+    });
+    await user.click(screen.getByRole('button', { name: `Approve ${total} students` }));
+
+    expect(
+      await screen.findByText(`${total - 1} students approved. We've emailed them.`),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Meera Vora sent new photos after you looked, so they were not approved. Tap the name to check the new photos.',
+      ),
+    ).toBeInTheDocument();
+    expect(findUser('u-meera')!.verification_status).toBe('PENDING');
+    expect(findUser('u-riya')!.verification_status).toBe('APPROVED');
+    expect(screen.getByRole('checkbox', { name: 'Select Meera Vora' })).toBeChecked();
   });
 });
 

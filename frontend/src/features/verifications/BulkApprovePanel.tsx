@@ -56,7 +56,10 @@ export function BulkApprovePanel({ students, today, layout, onClose }: BulkAppro
     }
     try {
       const result = await bulk.mutateAsync({
-        user_ids: chosen.map((s) => s.id),
+        students: chosen.map((s) => ({
+          user_id: s.id,
+          expected_id_card_uploaded_at: s.id_card_uploaded_at,
+        })),
         verified_until: needsDate ? date : null,
       });
       if (result.approved.length > 0) {
@@ -66,14 +69,26 @@ export function BulkApprovePanel({ students, today, layout, onClose }: BulkAppro
           tone: 'success',
         });
       }
+      const namesOf = (ids: readonly string[]) =>
+        students.filter((s) => ids.includes(s.id)).map((s) => studentName(s));
+      const changed = result.skipped.filter((s) => s.reason === 'PHOTOS_CHANGED').map((s) => s.id);
+      const problems: string[] = [];
       if (result.needs_verified_until.length > 0) {
-        const names = students
-          .filter((s) => result.needs_verified_until.includes(s.id))
-          .map((s) => studentName(s));
-        setSelected(new Set(result.needs_verified_until));
-        setProblem(
+        const names = namesOf(result.needs_verified_until);
+        problems.push(
           `${names.join(', ')} ${names.length === 1 ? 'was' : 'were'} not approved because no end date could be worked out. Pick a date and try again.`,
         );
+      }
+      if (changed.length > 0) {
+        const names = namesOf(changed);
+        problems.push(
+          `${names.join(', ')} sent new photos after you looked, so they were not approved. Tap the name to check the new photos.`,
+        );
+      }
+      if (problems.length > 0) {
+        // Keep only the students that still need attention ticked; everyone else was approved.
+        setSelected(new Set([...result.needs_verified_until, ...changed]));
+        setProblem(problems.join(' '));
       } else {
         onClose();
       }

@@ -157,6 +157,7 @@ export default function VerificationsPage() {
         onPrevious={() => step(-1)}
         onNext={() => step(1, !isDesktop)}
         onDecided={openNextAfterDecision}
+        onKeep={() => setSelectedId(selected.id)}
       />
     ) : (
       <ManagePanel key={selected.id} student={selected} today={today} layout={layout} />

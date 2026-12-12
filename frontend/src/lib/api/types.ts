@@ -170,6 +170,9 @@ export interface ApproveUserInput {
   verified_until?: IsoDate | null;
   /** The status the approver saw; a stale click is `409 INVALID_STATUS_TRANSITION`. */
   expected_status?: VerificationStatus | null;
+  /** `id_card_uploaded_at` of the photos the approver looked at; new photos since are
+   *  `409 ID_PHOTOS_CHANGED`. The ID checks page always sends it. */
+  expected_id_card_uploaded_at?: IsoDateTime | null;
 }
 
 /** … or reject/revoke with the `reason` the student will read. */
@@ -182,13 +185,19 @@ export type UpdateUserStatusInput = ApproveUserInput | RejectUserInput;
 
 /** `POST /admin/users/bulk-approve` */
 export interface BulkApproveInput {
-  user_ids: string[];
+  /** Each student with the `id_card_uploaded_at` of the photos the approver looked at. */
+  students: { user_id: string; expected_id_card_uploaded_at: IsoDateTime | null }[];
   verified_until: IsoDate | null;
 }
 
+/** Why a student in a bulk approval was left out (#41). Only that student is skipped. */
+export type BulkSkipReason = 'NOT_FOUND' | 'NOT_PENDING' | 'INCOMPLETE' | 'PHOTOS_CHANGED';
+
 export interface BulkApproveResult {
-  approved: string[]; // TODO(contract): not in api-design.md (only needs_verified_until is named)
+  // TODO(contract): #41 returns objects ({ id, full_name, ... }) in approved and needs_verified_until.
+  approved: string[];
   needs_verified_until: string[];
+  skipped: { id: string; reason: BulkSkipReason }[];
 }
 
 /** `PATCH /admin/users/{id}/verification` */
