@@ -40,7 +40,11 @@ function isBlobLike(value: unknown): value is Blob {
 /** `_read_photo` in me.py: the part must be a file. */
 function checkIdCardPresent(value: FormDataEntryValue | null, side: IdCardSide): Blob | Response {
   if (!isBlobLike(value)) {
-    return apiError(400, 'INVALID_ID_CARD_FILE', `The ${side} photo is missing. Please choose one.`);
+    return apiError(
+      400,
+      'INVALID_ID_CARD_FILE',
+      `The ${side} photo is missing. Please choose one.`,
+    );
   }
   return value;
 }
@@ -48,7 +52,11 @@ function checkIdCardPresent(value: FormDataEntryValue | null, side: IdCardSide):
 /** `process_id_card`: empty, over 5 MB, then the type (the mock trusts the declared type). */
 function checkIdCardFile(value: Blob, side: IdCardSide): Response | null {
   if (value.size === 0) {
-    return apiError(400, 'INVALID_ID_CARD_FILE', `The ${side} photo is empty. Please choose a photo.`);
+    return apiError(
+      400,
+      'INVALID_ID_CARD_FILE',
+      `The ${side} photo is empty. Please choose a photo.`,
+    );
   }
   if (value.size > ID_CARD_MAX_BYTES) {
     return apiError(

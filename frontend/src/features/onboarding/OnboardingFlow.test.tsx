@@ -17,6 +17,7 @@ import { setPersonaId, type PersonaId } from '@/mocks/personas';
 import { API_BASE, ensureMockCsrfCookie } from '@/mocks/utils';
 import { createTestQueryClient } from '@/test/utils';
 import DetailsPage from './DetailsPage';
+import type * as ImagePipeline from './imagePipeline';
 import { clearOnboardingDraft } from './draft';
 import PendingPage from './PendingPage';
 import PhotosPage, { CONSENT_TEXT } from './PhotosPage';
@@ -26,18 +27,17 @@ import { PENDING_RECHECK_MS } from './queries';
  * jsdom's FormData/File don't work with Node's fetch (which MSW intercepts), so the upload uses
  * Node's classes, as in mocks/handlers/student.test.ts. The picker still gets jsdom Files.
  */
-const nodeBuffer = vi.hoisted(
-  () =>
-    (
-      globalThis as unknown as {
-        process: { getBuiltinModule(id: 'node:buffer'): { File: typeof File } };
-      }
-    ).process.getBuiltinModule('node:buffer'),
+const nodeBuffer = vi.hoisted(() =>
+  (
+    globalThis as unknown as {
+      process: { getBuiltinModule(id: 'node:buffer'): { File: typeof File } };
+    }
+  ).process.getBuiltinModule('node:buffer'),
 );
 const JsdomFile = File;
 
 vi.mock('./imagePipeline', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('./imagePipeline')>()),
+  ...(await importOriginal<typeof ImagePipeline>()),
   prepareIdPhoto: vi.fn((file: File) =>
     Promise.resolve(
       new nodeBuffer.File([new Uint8Array(file.size)], file.name, { type: file.type }),
@@ -82,7 +82,9 @@ function renderApp(persona: PersonaId, path: string) {
         ),
         children: [
           {
-            element: <RequireStudent allow={['needs_onboarding', 'rejected', 'expired', 'pending']} />,
+            element: (
+              <RequireStudent allow={['needs_onboarding', 'rejected', 'expired', 'pending']} />
+            ),
             children: [
               { path: '/onboarding/details', element: <DetailsPage /> },
               { path: '/onboarding/photos', element: <PhotosPage /> },
@@ -156,7 +158,10 @@ describe('onboarding against the mock API', () => {
 
   it('marks both tiles when the API refuses a file without naming a side', async () => {
     const user = userEvent.setup();
-    sessionStorage.setItem('onboarding-draft', JSON.stringify({ program_id: 1, admission_year: 2024 }));
+    sessionStorage.setItem(
+      'onboarding-draft',
+      JSON.stringify({ program_id: 1, admission_year: 2024 }),
+    );
     renderApp('student_new', '/onboarding/photos');
     await screen.findByRole('heading', { name: 'Photograph your AU ID card' });
 

@@ -211,7 +211,9 @@ describe('POST /me/onboarding', () => {
     );
     await submitOnboarding(input({ front_image: photo('image/heic'), back_image: photo('') }));
     expect(names).toEqual({ front_image: 'front.heic', back_image: 'back.jpg' });
-    await submitOnboarding(input({ front_image: photo('image/png'), back_image: photo('image/webp') }));
+    await submitOnboarding(
+      input({ front_image: photo('image/png'), back_image: photo('image/webp') }),
+    );
     expect(names).toEqual({ front_image: 'front.png', back_image: 'back.webp' });
   });
 });
