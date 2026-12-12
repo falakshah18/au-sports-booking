@@ -18,7 +18,37 @@ Each tag is backed by a permission constant from [permissions.md §4](./permissi
 - `POST /auth/google` — Verify Google ID token (`@ahduni.edu.in`), set the `HttpOnly` `au_session` JWT cookie and the `csrf_token` cookie, replacing any previous ones (a new session on every sign-in; see [auth.md § Sessions](./auth.md#sessions)). A first-time sign-in listed in `SUPER_ADMIN_EMAILS` becomes `super_admin`; a staff member added on Staff & roles gets the role they were given ([auth.md](./auth.md))
 - `POST /auth/logout` — `204 No Content`, no body. Clears the `au_session` and `csrf_token` cookies (empty value, `Max-Age=0`, same `Path`, `SameSite` and `Secure` as when set) and sends `Cache-Control: no-store`. Idempotent: with no session or an invalid one it still returns `204`. The `Origin` check applies as for any mutation; the CSRF token check applies only when a valid session is present.
 - Any endpoint that needs a signed-in user returns `401 UNAUTHENTICATED` ("Your session has ended. Please sign in again.") when the `au_session` cookie is missing, invalid, or expired, is sent more than once, or its user no longer exists; that response also clears both cookies.
-- `GET /me` — Current user profile, `role`, `verification_status`, `verified_until`, `program`, `admission_year`, `onboarding_complete`, and active `settings` (`opening_time`, `closing_time`, `slot_duration_mins`, `block_granularity_mins`, `quota_scope`, `max_courts_per_day`, `enable_self_cancellation`, `self_cancel_cutoff_mins`, `advance_booking_days`, `no_show_after_mins`). For staff it also returns `permissions`: the actions this person may use, computed by the server from the role matrix and `id_approver_roles`. The UI uses `permissions` only to hide navigation and actions; the server still checks every request.
+- `GET /me` — The signed-in user, where to route them and what to show; the one call the app makes on load. Any signed-in user (`401 UNAUTHENTICATED` otherwise); sends `Cache-Control: no-store`. The user and `system_settings` are read from PostgreSQL on every request, so a role, status or settings change shows on the next call. `POST /auth/google` returns the same body. Every key is always present, `null` when it does not apply:
+  ```json
+  {
+    "id": "2b6f0c1e-7f1a-4c1e-9a43-1d2f3e4a5b6c",
+    "email": "aarav.p@ahduni.edu.in",
+    "full_name": "Aarav Patel",
+    "role": "student",
+    "verification_status": "PENDING",
+    "verified_until": null,
+    "program": { "id": 3, "name": "B.Tech", "duration_years": 4 },
+    "admission_year": 2024,
+    "onboarding_complete": false,
+    "permissions": [],
+    "settings": {
+      "opening_time": "08:00", "closing_time": "20:00",
+      "slot_duration_mins": 60, "block_granularity_mins": 15,
+      "quota_scope": "per_sport", "max_courts_per_day": null,
+      "enable_self_cancellation": true, "self_cancel_cutoff_mins": 30,
+      "advance_booking_days": 0, "no_show_after_mins": 10,
+      "default_daily_quota": 1, "walk_in_cutoff_mins": 15
+    }
+  }
+  ```
+  - `full_name` — from Google; `null` only if Google sent no name.
+  - `role` — `student` | `super_admin` | `reception_admin` | `view_only`. `verification_status` — `PENDING` | `APPROVED` | `REVOKED` | `EXPIRED` (staff: always `APPROVED`).
+  - `verified_until` — a date (`YYYY-MM-DD`, IST) or `null`; always `null` for staff, who never expire.
+  - `program` — the programme stored on the user (`id`, `name`, `duration_years`), even if a Super admin has since deactivated it; else `null`. `admission_year` — as stored, or `null`.
+  - `onboarding_complete` — `true` once `program_id`, `admission_year`, `id_card_consent_at` and both ID card photo paths are set; always `true` for staff (they never onboard). The response never contains the ID card paths themselves.
+  - `permissions` — for staff, the effective permissions as sorted lowercase wire values ([permissions.md §4](./permissions.md)), after applying `id_approver_roles`, e.g. View only → `["view_bookings", "view_dashboard", "view_history"]`; students get `[]`. The UI uses `permissions` only to hide navigation and actions; the server still checks every request.
+  - `settings` — the live `system_settings` values the screens need: `opening_time`, `closing_time` (`"HH:MM"`, IST), `slot_duration_mins`, `block_granularity_mins`, `quota_scope`, `max_courts_per_day` (`null` = unlimited), `enable_self_cancellation`, `self_cancel_cutoff_mins`, `advance_booking_days`, `no_show_after_mins`, plus `default_daily_quota` (Profile & rules, S12) and `walk_in_cutoff_mins` (Profile & rules and the confirm sheet). Per-sport overrides come from `GET /sports`.
+  - Student verification extras (when the ID photos were uploaded, the rejection reason, an effective `EXPIRED`) are added by #37. The response model is `MeResponse` (`backend/app/schemas/me.py`). `backend/tests/unit/test_me_schema.py` reads the JSON example above and checks it against the model (the same keys at the top level, in `program` and in `settings`, and the example must validate), so adding or removing a key on one side only fails the test. The frontend `Me` type (`frontend/src/lib/api/types.ts`) is not checked automatically; change it in the same PR.
 - `GET /programs` — Active academic programs (`id`, `name`, `duration_years`) for the onboarding dropdown and for correcting a student's programme on ID checks
 - `POST /me/onboarding` — **Students only.** Upload `multipart/form-data` (`program_id`, `admission_year`, `consent=true`, `front_image`, `back_image`; `JPEG`/`PNG`/`WebP`, plus `HEIC`/`HEIF` as a backend fallback via `pillow-heif`, max `5 MB` each). Lock the `users` row (`FOR NO KEY UPDATE`) during the DB update and reject already-`APPROVED` students (`400 INVALID_ONBOARDING`). The server re-encodes each image to WebP (with the decompression-bomb guards in [security.md](../04-engineering/security.md)), strips metadata, and writes new files under new random names privately outside the public web root, then sets/resets `verification_status = 'PENDING'` with the new paths. If the DB path/status update fails, delete the newly written files and retain the existing photos; delete the previous files (the paths read under the row lock) only after the update commits — a failed post-commit delete is logged and left to the worker's orphan sweep ([booking-engine.md §6](./booking-engine.md)). Returns `400 INVALID_ID_CARD_FILE` on invalid type/size, undecodable files, or images over the pixel limit, and `400 INVALID_ONBOARDING` for an already-approved user, missing/inactive program, implausible admission year, or missing consent
 
