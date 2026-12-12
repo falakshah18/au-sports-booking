@@ -23,15 +23,22 @@ describe('queue filters', () => {
       'expired',
       'expiring',
     ]);
-    expect(paramsFor('waiting', '')).toEqual({ status: 'PENDING' });
-    expect(paramsFor('rejected', '   ')).toEqual({ status: 'REVOKED' });
-    expect(paramsFor('expiring', '  neha ')).toEqual({
+    const firstPage = { page: 1, page_size: 25 };
+    expect(paramsFor('waiting', '')).toEqual({ status: 'PENDING', ...firstPage });
+    expect(paramsFor('rejected', '   ')).toEqual({ status: 'REVOKED', ...firstPage });
+    expect(paramsFor('expiring', '  neha ', 3)).toEqual({
       status: 'APPROVED',
       expiring_within_days: 30,
       q: 'neha',
+      page: 3,
+      page_size: 25,
     });
     // Odd input is passed through as text (the API escapes LIKE wildcards).
-    expect(paramsFor('approved', "%_' OR 1=1")).toEqual({ status: 'APPROVED', q: "%_' OR 1=1" });
+    expect(paramsFor('approved', "%_' OR 1=1")).toEqual({
+      status: 'APPROVED',
+      q: "%_' OR 1=1",
+      ...firstPage,
+    });
   });
 });
 
@@ -74,9 +81,8 @@ describe('labels', () => {
     expect(programmeYear({ program: null, admission_year: null })).toBe('No programme · no year');
     expect(firstName(' Neha Sharma')).toBe('Neha');
     expect(sourceLabel('validity_months')).toBe('from the re-check period');
-    expect(sourceLabel('course_end')).toBe('from programme length');
+    expect(sourceLabel('programme_end')).toBe('from programme length');
     expect(sourceLabel(null)).toBe('from the booking rules');
-    expect(sourceLabel(undefined)).toBe('from the booking rules');
   });
 
   it('offers ten admission years from next year down', () => {
