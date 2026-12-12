@@ -6,7 +6,6 @@ import runpy
 import sys
 from collections.abc import Callable
 from pathlib import Path
-from types import FrameType
 
 import asyncpg  # type: ignore[import-untyped]
 import httpx
