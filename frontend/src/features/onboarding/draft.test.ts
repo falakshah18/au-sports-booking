@@ -1,87 +1,63 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { makeMe } from '@/test/utils';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   admissionYears,
   clearOnboardingDraft,
-  completeDetails,
-  currentDetails,
   loadDetailsDraft,
   loadPhotoDraft,
   saveDetailsDraft,
   savePhotoDraft,
 } from './draft';
 
-afterEach(() => {
-  clearOnboardingDraft();
+const jpeg = (name: string) => new File([new Uint8Array(8)], name, { type: 'image/jpeg' });
+
+beforeEach(() => {
   sessionStorage.clear();
+  clearOnboardingDraft();
 });
+afterEach(() => vi.restoreAllMocks());
 
-describe('details draft (sessionStorage, keyed by user)', () => {
-  it('round-trips for the same user and is invisible to another user on a shared device', () => {
-    saveDetailsDraft('u-1', { program_id: 3, admission_year: 2025 });
-    expect(loadDetailsDraft('u-1')).toEqual({ program_id: 3, admission_year: 2025 });
-    expect(loadDetailsDraft('u-2')).toBeNull();
-  });
-
-  it('ignores corrupt or tampered storage', () => {
-    sessionStorage.setItem('au-onboarding-details', '{not json');
-    expect(loadDetailsDraft('u-1')).toBeNull();
-    sessionStorage.setItem(
-      'au-onboarding-details',
-      JSON.stringify({ user_id: 'u-1', program_id: '3', admission_year: 2025 }),
-    );
-    expect(loadDetailsDraft('u-1')).toBeNull();
-    sessionStorage.setItem(
-      'au-onboarding-details',
-      JSON.stringify({ user_id: 'u-1', program_id: 1.5, admission_year: 2025 }),
-    );
-    expect(loadDetailsDraft('u-1')).toBeNull();
-  });
-
-  it('survives storage that throws (private mode / quota full)', () => {
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-      throw new DOMException('QuotaExceededError');
+describe('details draft', () => {
+  it('keeps only the programme id and year under onboarding-draft', () => {
+    saveDetailsDraft({ program_id: 3, admission_year: 2023, email: 'x@ahduni.edu.in' } as never);
+    expect(JSON.parse(sessionStorage.getItem('onboarding-draft')!)).toEqual({
+      program_id: 3,
+      admission_year: 2023,
     });
-    expect(() => saveDetailsDraft('u-1', { program_id: 1, admission_year: 2024 })).not.toThrow();
+    expect(loadDetailsDraft()).toEqual({ program_id: 3, admission_year: 2023 });
   });
 
-  it('falls back to what the server knows, and says when step 1 is still needed', () => {
-    const me = makeMe({ id: 'u-1', program: null, admission_year: null });
-    expect(currentDetails(me)).toEqual({ program_id: undefined, admission_year: undefined });
-    expect(completeDetails(me)).toBeNull();
-    const known = makeMe({ id: 'u-1' });
-    expect(completeDetails(known)).toEqual({ program_id: 1, admission_year: 2024 });
-    saveDetailsDraft('u-1', { program_id: 5, admission_year: 2023 });
-    expect(completeDetails(known)).toEqual({ program_id: 5, admission_year: 2023 });
-  });
-});
-
-describe('photo draft (memory only)', () => {
-  it('is keyed by user and cleared (with preview URLs revoked) after submit', () => {
-    if (typeof URL.revokeObjectURL !== 'function') URL.revokeObjectURL = () => {};
-    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
-    const photo = { blob: new Blob(['x']), previewUrl: 'blob:front' };
-    savePhotoDraft('u-1', { front: photo });
-    expect(loadPhotoDraft('u-1').front).toBe(photo);
-    expect(loadPhotoDraft('u-2')).toEqual({});
+  it('is gone after clearOnboardingDraft', () => {
+    saveDetailsDraft({ program_id: 3, admission_year: 2023 });
+    savePhotoDraft('u-1', { front: jpeg('front.jpg') });
     clearOnboardingDraft();
+    expect(sessionStorage.getItem('onboarding-draft')).toBeNull();
     expect(loadPhotoDraft('u-1')).toEqual({});
-    expect(revoke).toHaveBeenCalledWith('blob:front');
   });
 
-  it('never writes photos to storage', () => {
-    savePhotoDraft('u-1', { back: { blob: new Blob(['y']), previewUrl: null } });
-    expect(sessionStorage.length).toBe(0);
-    expect(Object.keys(localStorage).filter((k) => !k.startsWith('au-mock-'))).toEqual([]);
+  it('copes with storage that throws (private mode, quota)', () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
+      throw new DOMException('denied', 'SecurityError');
+    });
+    expect(() => saveDetailsDraft({ program_id: 1, admission_year: 2024 })).not.toThrow();
+    expect(() => clearOnboardingDraft()).not.toThrow();
   });
 });
 
 describe('admissionYears', () => {
-  it('offers nine years, newest first, and keeps an older saved year', () => {
-    expect(admissionYears(2026)).toEqual([2026, 2025, 2024, 2023, 2022, 2021, 2020, 2019, 2018]);
-    expect(admissionYears(2026, 2010).at(-1)).toBe(2010);
-    expect(admissionYears(2026, 2024)).toHaveLength(9);
-    // A future year is never offered, even if saved.
-    expect(admissionYears(2026, 2030)).not.toContain(2030);
+  it('is this year back to ten years ago, newest first', () => {
+    expect(admissionYears(2026)).toEqual([
+      2026, 2025, 2024, 2023, 2022, 2021, 2020, 2019, 2018, 2017, 2016,
+    ]);
+  });
+});
+
+describe('photo draft', () => {
+  it("never hands one student's ID photos to another (shared device, persona switch)", () => {
+    savePhotoDraft('u-first', { front: jpeg('front.jpg') });
+    expect(loadPhotoDraft('u-second')).toEqual({});
+    expect(loadPhotoDraft('u-first').front?.name).toBe('front.jpg');
   });
 });

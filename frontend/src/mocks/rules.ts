@@ -346,6 +346,7 @@ export function toMe(user: DbUser): Me {
       closing_time: s.closing_time,
       slot_duration_mins: s.slot_duration_mins,
       block_granularity_mins: s.block_granularity_mins,
+      max_block_series_days: s.max_block_series_days,
       quota_scope: s.quota_scope,
       max_courts_per_day: s.max_courts_per_day,
       enable_self_cancellation: s.enable_self_cancellation,
@@ -361,8 +362,8 @@ export function toMe(user: DbUser): Me {
     rejection:
       !staff && user.verification_status === 'REVOKED'
         ? {
-            // The mock keeps only the message; the API falls back to OTHER the same way.
-            reason_code: 'OTHER',
+            // Seeded rejections keep only the message; the API falls back to OTHER the same way.
+            reason_code: user.rejection_code ?? 'OTHER',
             message: user.rejection_reason ?? '',
             rejected_at: toIst(user.rejected_at),
           }
@@ -455,8 +456,8 @@ export function toAdminStudent(user: DbUser): AdminStudent {
     rejection:
       status === 'REVOKED'
         ? {
-            // The mock keeps only the message; the API falls back to OTHER the same way.
-            reason_code: 'OTHER',
+            // Seeded rejections keep only the message; the API falls back to OTHER the same way.
+            reason_code: user.rejection_code ?? 'OTHER',
             message: user.rejection_reason ?? '',
             rejected_at: toIst(user.rejected_at),
             rejected_by: staffRef(user.rejected_by_name),

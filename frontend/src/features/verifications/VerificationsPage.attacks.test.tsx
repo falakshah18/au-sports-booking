@@ -64,9 +64,7 @@ describe('ID checks under attack', () => {
     const { user } = await openFirst();
     const before = lists.length;
     await user.keyboard('a');
-    expect(
-      await screen.findByText("This student's status has just changed. Refreshing the list."),
-    ).toBeVisible();
+    expect(await screen.findByText('Someone else already checked this student.')).toBeVisible();
     await waitFor(() => expect(lists.length).toBeGreaterThan(before));
     expect(screen.queryByText(/PENDING->APPROVED/)).not.toBeInTheDocument();
   });
@@ -75,7 +73,7 @@ describe('ID checks under attack', () => {
     const { patches } = track();
     const { user } = await openFirst();
     await user.keyboard('aa');
-    expect(await screen.findByText("Riya Shah approved. We've emailed them.")).toBeVisible();
+    expect(await screen.findByText('Approved. Riya will get an email.')).toBeVisible();
     await screen.findByRole('heading', { level: 2, name: 'Meera Vora' });
     expect(patches).toHaveLength(1);
     expect(new URL(patches[0].url).pathname).toBe('/api/v1/admin/users/u-riya/status');

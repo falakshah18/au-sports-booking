@@ -6,7 +6,7 @@ import type { AdminStudent } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
 import { IdThumb, IdZoomSheet } from './IdPhoto';
 import { useBulkApprove } from './queries';
-import { programmeYear, studentName } from './verificationModel';
+import { studentName, programmeYear } from './verificationModel';
 
 export interface BulkApprovePanelProps {
   students: AdminStudent[];
@@ -32,11 +32,14 @@ export function BulkApprovePanel({ students, today, layout, onClose }: BulkAppro
   const [problem, setProblem] = useState<string | null>(null);
   const [preview, setPreview] = useState<AdminStudent | null>(null);
 
-  const chosen = students.filter((s) => selected.has(s.id));
+  // Students the server could not give an end date to (`needs_verified_until`): the panel then
+  // asks for one date and approves just these with a second call.
+  const [needDate, setNeedDate] = useState<readonly string[]>([]);
+  const askingForDate = needDate.length > 0;
+  const rows = askingForDate ? students.filter((s) => needDate.includes(s.id)) : students;
+  const chosen = rows.filter((s) => selected.has(s.id));
   const count = chosen.length;
-  // When no booking rule gives an end date, one date is needed (and is used for everyone picked).
-  const needsDate = chosen.some((s) => s.proposed_verified_until === null);
-  const allSelected = students.length > 0 && count === students.length;
+  const allSelected = rows.length > 0 && count === rows.length;
 
   function toggle(id: string, on: boolean) {
     setSelected((current) => {
@@ -50,7 +53,7 @@ export function BulkApprovePanel({ students, today, layout, onClose }: BulkAppro
   async function approve() {
     setProblem(null);
     if (count === 0) return;
-    if (needsDate && !date) {
+    if (askingForDate && !date) {
       setDateError('Pick the last day these students can book.');
       return;
     }
@@ -60,35 +63,30 @@ export function BulkApprovePanel({ students, today, layout, onClose }: BulkAppro
           user_id: s.id,
           expected_id_card_uploaded_at: s.id_card_uploaded_at,
         })),
-        verified_until: needsDate ? date : null,
+        verified_until: askingForDate ? date : null,
       });
       if (result.approved.length > 0) {
         toast.show({
-          message: `${plural(result.approved.length)} approved. We've emailed them.`,
+          message: `Approved ${plural(result.approved.length)}`,
           icon: Check,
           tone: 'success',
         });
       }
-      const namesOf = (ids: readonly string[]) =>
-        students.filter((s) => ids.includes(s.id)).map((s) => studentName(s));
+      // Only a student whose photos changed after they were looked at is left out (#41).
       const changed = result.skipped.filter((s) => s.reason === 'PHOTOS_CHANGED').map((s) => s.id);
-      const problems: string[] = [];
-      if (result.needs_verified_until.length > 0) {
-        const names = namesOf(result.needs_verified_until);
-        problems.push(
-          `${names.join(', ')} ${names.length === 1 ? 'was' : 'were'} not approved because no end date could be worked out. Pick a date and try again.`,
-        );
-      }
       if (changed.length > 0) {
-        const names = namesOf(changed);
-        problems.push(
+        const names = students.filter((s) => changed.includes(s.id)).map((s) => studentName(s));
+        setProblem(
           `${names.join(', ')} sent new photos after you looked, so they were not approved. Tap the name to check the new photos.`,
         );
       }
-      if (problems.length > 0) {
-        // Keep only the students that still need attention ticked; everyone else was approved.
-        setSelected(new Set([...result.needs_verified_until, ...changed]));
-        setProblem(problems.join(' '));
+      if (result.needs_verified_until.length > 0) {
+        setNeedDate(result.needs_verified_until);
+        setSelected(new Set(result.needs_verified_until));
+        setDateError(null);
+      } else if (changed.length > 0) {
+        setNeedDate([]);
+        setSelected(new Set(changed));
       } else {
         onClose();
       }
@@ -107,7 +105,7 @@ export function BulkApprovePanel({ students, today, layout, onClose }: BulkAppro
         <Button
           variant="ghost"
           size="sm"
-          onClick={() => setSelected(allSelected ? new Set() : new Set(students.map((s) => s.id)))}
+          onClick={() => setSelected(allSelected ? new Set() : new Set(rows.map((s) => s.id)))}
         >
           {allSelected ? 'Clear all' : 'Select all'}
         </Button>
@@ -119,9 +117,15 @@ export function BulkApprovePanel({ students, today, layout, onClose }: BulkAppro
         text="Only tick students whose photos you have looked at. Tap a name to see their photos."
       />
       {problem && <Banner tone="warn" text={problem} />}
+      {askingForDate && (
+        <Banner
+          tone="warn"
+          text={`${plural(needDate.length)} need${needDate.length === 1 ? 's' : ''} an end date before they can be approved`}
+        />
+      )}
 
       <ul className="flex flex-col gap-3">
-        {students.map((student) => {
+        {rows.map((student) => {
           const checked = selected.has(student.id);
           return (
             <li
@@ -167,11 +171,11 @@ export function BulkApprovePanel({ students, today, layout, onClose }: BulkAppro
         })}
       </ul>
 
-      {needsDate && (
+      {askingForDate && (
         <Input
           type="date"
           label="Access lasts until"
-          hint="No end-date rule is set in Booking rules yet. This date is used for every student you approve now."
+          hint="No end date could be worked out for these students. This date is used for all of them."
           value={date}
           min={today}
           error={dateError ?? undefined}
@@ -201,7 +205,7 @@ export function BulkApprovePanel({ students, today, layout, onClose }: BulkAppro
           loading={bulk.isPending}
           onClick={() => void approve()}
         >
-          Approve {plural(count)}
+          {askingForDate ? `Approve these ${count}` : `Approve ${plural(count)}`}
         </Button>
       </div>
 
