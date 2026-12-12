@@ -1,5 +1,6 @@
 import { CalendarDays, CalendarX2, CircleAlert, CircleCheck, Undo2, Users } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { STAGE_HOME, studentStage } from '@/auth/stage';
 import { useSession } from '@/auth/useSession';
@@ -15,6 +16,7 @@ import {
 import {
   couldntRefresh,
   getErrorMessage,
+  queryKeys,
   isApiError,
   useCancelBooking,
   useCreateBooking,
@@ -91,6 +93,17 @@ export default function BookPage() {
   const serverNow = useServerNow(grid?.server_time, slotsQuery.dataUpdatedAt);
   const today = grid ? toIstDateString(grid.server_time) : undefined;
   const gridDate = grid?.date;
+  const queryClient = useQueryClient();
+  const shownDate = useRef(gridDate);
+  useEffect(() => {
+    // The grid moved to another day (a poll after IST midnight): quota and My bookings are not
+    // polled, so fetch them again for the new day instead of showing yesterday's counts.
+    if (gridDate && shownDate.current && shownDate.current !== gridDate) {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.quota.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.myBookings });
+    }
+    if (gridDate) shownDate.current = gridDate;
+  }, [gridDate, queryClient]);
   const when = whenPhrase(gridDate, today);
   const quota = quotaFor(
     quotaQuery.data,

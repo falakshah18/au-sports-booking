@@ -3,16 +3,22 @@ import { act, configure, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { queryKeys } from '@/lib/api';
+import type { Quota, SlotGrid } from '@/lib/api/types';
+import { addDays } from '@/lib/time';
+import { mockToday } from '@/mocks/clock';
 import { db, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
-import { api, ensureMockCsrfCookie } from '@/mocks/utils';
+import { buildQuota, buildSlotGrid } from '@/mocks/rules';
+import { api, apiError, ensureMockCsrfCookie } from '@/mocks/utils';
 import { createTestQueryClient, makeMe, makeSession, renderRoutes } from '@/test/utils';
 import BookPage from './BookPage';
+import { formatLongDay } from './bookingUtils';
 
 /*
  * Attacks on Book a court with the MSW mock backend (persona "Student – approved", mock clock
  * 2:20 PM IST; Badminton Court 1 at 4 PM has 3 spots left): double submit, rate limits, error
- * bodies that are not JSON and polling in a hidden tab.
+ * bodies that are not JSON, polling in a hidden tab and the grid rolling over at IST midnight.
  */
 vi.setConfig({ testTimeout: 20_000 });
 configure({ asyncUtilTimeout: 4_000 });
@@ -165,5 +171,46 @@ describe('polling (GET /slots every 15 s)', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('IST midnight', () => {
+  it('when a poll brings the next day, the quota card is refreshed for that day too', async () => {
+    const today = mockToday();
+    const tomorrow = addDays(today, 1);
+    let day = today;
+    const ananya = () => db.users.find((u) => u.id === 'u-student-approved')!;
+    server.use(
+      http.get(api('/slots'), ({ request }) => {
+        const sportId = Number(new URL(request.url).searchParams.get('sport_id'));
+        const grid = buildSlotGrid(ananya(), sportId, day) as SlotGrid;
+        return HttpResponse.json({
+          ...grid,
+          server_time: day === today ? `${today}T23:59:50+05:30` : `${tomorrow}T00:00:05+05:30`,
+        });
+      }),
+      http.get(api('/me/quota/today'), () => {
+        const quota: Quota = buildQuota(ananya(), day);
+        // Yesterday's badminton booking was used up; the new day starts fresh.
+        if (day === today)
+          quota.sports = quota.sports.map((s) => ({ ...s, used: s.limit, remaining: 0 }));
+        return HttpResponse.json(quota);
+      }),
+    );
+    const { queryClient } = renderBook();
+    await screen.findByText(`Today · ${formatLongDay(today)}`);
+    expect(await screen.findByText("You've used your 1 booking today")).toBeInTheDocument();
+
+    day = tomorrow; // midnight passes; the next poll returns the new day
+    await act(() => queryClient.refetchQueries({ queryKey: queryKeys.slots.all }));
+    expect(await screen.findByText(`Today · ${formatLongDay(tomorrow)}`)).toBeInTheDocument();
+    expect(await screen.findByText('You can book 1 more today')).toBeInTheDocument();
+  });
+
+  it('a grid that cannot load at all (a day now outside the window) offers Try again', async () => {
+    server.use(http.get(api('/slots'), () => apiError(400, 'INVALID_WINDOW', 'x')));
+    renderBook();
+    expect(await screen.findByText("We couldn't load the times.")).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
   });
 });
