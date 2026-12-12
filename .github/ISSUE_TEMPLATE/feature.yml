@@ -1,0 +1,49 @@
+name: Feature
+description: A slice of work, written in the backlog format.
+title: '[P1] [area] <short title>'
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: One or two sentences on the outcome.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: Relevant docs (path and section), related issues, wireframes.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      description: Checklist of what to build.
+      placeholder: '- [ ] ...'
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      placeholder: '- [ ] ...'
+    validations:
+      required: true
+  - type: textarea
+    id: security
+    attributes:
+      label: Security & privacy
+      description: Permissions, personal data, logging. Write "None" if not applicable.
+    validations:
+      required: true
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: Out of scope
+  - type: textarea
+    id: dependencies
+    attributes:
+      label: Dependencies
+      description: Issues that must land first, for example "#3".

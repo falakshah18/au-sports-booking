@@ -1,0 +1,38 @@
+name: Decision
+description: A question that needs an answer before work can proceed.
+title: '[decision] <question>'
+labels: ['decision-needed']
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+    validations:
+      required: true
+  - type: textarea
+    id: options
+    attributes:
+      label: Options
+      description: Each option with its trade-offs.
+    validations:
+      required: true
+  - type: textarea
+    id: recommended
+    attributes:
+      label: Recommended default
+      description: What happens if nobody objects.
+    validations:
+      required: true
+  - type: textarea
+    id: blocks
+    attributes:
+      label: What it blocks
+      description: Issues or milestones waiting on this.
+    validations:
+      required: true
+  - type: input
+    id: decider
+    attributes:
+      label: Who decides
+    validations:
+      required: true

@@ -1,0 +1,21 @@
+# CODEOWNERS - the LAST matching pattern wins, so specific paths come last.
+#
+# PLACEHOLDERS: the owners below (<backend-lead>, <backend-owners>, ...) are NOT
+# real GitHub usernames. The repo owner must replace each with real
+# `@username` or `@org/team` entries BEFORE this PR is merged. Until then GitHub
+# ignores these lines (invalid owners are skipped), so no review is requested.
+# Placeholders are written without a leading "@" on purpose so they cannot
+# accidentally notify or match an unrelated GitHub account.
+#
+# Docs: https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
+
+/backend/                          <backend-owners>
+/frontend/                         <frontend-owners>
+/deploy/                           <devops-owners>
+/docker-compose*.yml               <devops-owners>
+/.github/                          <devops-owners>
+/docs/                             <docs-owners>
+
+# Risky areas: reviewed by the backend lead.
+/backend/alembic/                  <backend-lead>
+/docs/03-architecture/database.md  <backend-lead>
