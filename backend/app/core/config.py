@@ -4,7 +4,7 @@ from email.utils import parseaddr
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal
-from urllib.parse import urlsplit
+from urllib.parse import SplitResult, parse_qsl, unquote, urlsplit
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -26,6 +26,15 @@ def _parse_csv_list(value: object) -> list[str]:
     raise ValueError("Expected a comma-separated string or list of strings.")
 
 
+def _validate_url_port(parsed: SplitResult, error_message: str) -> None:
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError(error_message) from exc
+    if port == 0:
+        raise ValueError(error_message)
+
+
 def _validate_postgres_asyncpg_url(secret: SecretStr, var_name: str) -> SecretStr:
     raw = secret.get_secret_value().strip()
     if not raw.startswith("postgresql+asyncpg://"):
@@ -33,7 +42,29 @@ def _validate_postgres_asyncpg_url(secret: SecretStr, var_name: str) -> SecretSt
     parsed = urlsplit(raw)
     if not parsed.hostname or not parsed.path or parsed.path == "/":
         raise ValueError(f"{var_name} must include a host and database name.")
+    _validate_url_port(parsed, f"{var_name} must include a valid port number.")
     return SecretStr(raw)
+
+
+def _extract_pg_role(raw_url: str) -> str | None:
+    """Return the effective PostgreSQL role (`?user=` overrides netloc userinfo in asyncpg)."""
+    parsed = urlsplit(raw_url)
+    query_params = dict(parse_qsl(parsed.query, keep_blank_values=True))
+    if "user" in query_params:
+        query_user = query_params["user"].strip()
+        return query_user or None
+    return unquote(parsed.username) if parsed.username else None
+
+
+def _has_shared_or_missing_db_role(db_raw: str, mig_raw: str) -> bool:
+    """Return True if either DSN lacks an explicit role or both resolve to the same role."""
+    if db_raw == mig_raw:
+        return True
+    db_role = _extract_pg_role(db_raw)
+    mig_role = _extract_pg_role(mig_raw)
+    if db_role is None or mig_role is None:
+        return True
+    return db_role == mig_role
 
 
 def _validate_origin(origin: str, *, require_https: bool) -> None:
@@ -55,12 +86,7 @@ def _validate_origin(origin: str, *, require_https: bool) -> None:
     ):
         raise ValueError("CORS_ORIGINS entries must be exact scheme://host[:port] values.")
     # Accessing parsed.port validates the port is numeric and in 0..65535; 0 is not usable.
-    try:
-        port = parsed.port
-    except ValueError as exc:
-        raise ValueError("CORS_ORIGINS entries must have a valid port number.") from exc
-    if port == 0:
-        raise ValueError("CORS_ORIGINS entries must have a valid port number.")
+    _validate_url_port(parsed, "CORS_ORIGINS entries must have a valid port number.")
     if origin != f"{parsed.scheme}://{parsed.netloc}":
         raise ValueError("CORS_ORIGINS entries must be exact scheme://host[:port] values.")
     # Browsers always send a lowercase Origin, so a mixed-case entry would silently never match.
@@ -118,6 +144,13 @@ class AppConfig(BaseSettings):
     EMAIL_MAX_PER_MINUTE: int = Field(default=20, ge=1)
     EMAIL_DAILY_LIMIT: int = Field(default=1800, ge=1)
     EMAIL_MAX_ATTEMPTS: int = Field(default=8, ge=1)
+
+    @field_validator("LOG_LEVEL", mode="before")
+    @classmethod
+    def _normalize_log_level(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip().upper()
+        return value
 
     @field_validator("MIGRATION_DATABASE_URL", "SMTP_PASSWORD", mode="before")
     @classmethod
@@ -221,7 +254,20 @@ class AppConfig(BaseSettings):
     def _production_problems(self) -> list[str]:
         # MIGRATION_DATABASE_URL is not required here: the API and worker never receive the owner
         # role's URL (#11). Alembic refuses to run without it in production (alembic/env.py).
+        # DATABASE_URL must still name its role (no PGUSER/.pgpass fallback), and when the owner
+        # URL is set as well, the two must name different roles.
         problems: list[str] = []
+        db_raw = self.DATABASE_URL.get_secret_value()
+        if self.MIGRATION_DATABASE_URL is None:
+            if _extract_pg_role(db_raw) is None:
+                problems.append(
+                    "DATABASE_URL must specify an explicit database role in production."
+                )
+        elif _has_shared_or_missing_db_role(db_raw, self.MIGRATION_DATABASE_URL.get_secret_value()):
+            problems.append(
+                "DATABASE_URL and MIGRATION_DATABASE_URL must specify different explicit "
+                "database roles in production."
+            )
         client_id = self.GOOGLE_CLIENT_ID
         if (
             not client_id
@@ -255,7 +301,11 @@ class AppConfig(BaseSettings):
         return problems
 
     def safe_summary(self) -> dict[str, object]:
-        """Return non-secret configuration fields suitable for a single startup log line."""
+        """Return non-secret configuration fields suitable for a single startup log line.
+
+        `SMTP_FROM` is intentionally kept unmasked because it is the public service sender
+        address (not personal data or a credential), letting ops verify mail config on startup.
+        """
         return {
             "APP_ENV": self.APP_ENV,
             "LOG_LEVEL": self.LOG_LEVEL,

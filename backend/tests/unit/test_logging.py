@@ -2,7 +2,9 @@
 
 import json
 import logging
+import runpy
 import signal
+import sys
 from collections.abc import Callable
 from types import FrameType
 
@@ -11,7 +13,7 @@ import pytest
 from fastapi import Request
 
 from app.core.config import AppConfig
-from app.core.logging import JsonFormatter, configure_logging
+from app.core.logging import JsonFormatter, _DuplicateUvicornErrorFilter, configure_logging
 from app.main import create_app
 
 
@@ -72,6 +74,32 @@ def test_uvicorn_loggers_configured_and_access_disabled() -> None:
     uv_access = logging.getLogger("uvicorn.access")
     assert uv_access.disabled is True
     assert uv_access.handlers == []
+
+
+def test_configure_logging_is_idempotent_for_duplicate_uvicorn_filter() -> None:
+    configure_logging("INFO")
+    configure_logging("DEBUG")
+
+    uv_error = logging.getLogger("uvicorn.error")
+    dedupe_filters = [f for f in uv_error.filters if isinstance(f, _DuplicateUvicornErrorFilter)]
+    assert len(dedupe_filters) == 1
+    assert len(uv_error.handlers) == 1
+
+
+def test_uvicorn_error_still_logs_untracked_exceptions(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure_logging("INFO")
+    try:
+        raise RuntimeError("uvicorn-startup-failure")
+    except RuntimeError as exc:
+        logging.getLogger("uvicorn.error").error("Exception in ASGI application", exc_info=exc)
+
+    entries = _parse_json_lines(capsys.readouterr().out)
+    assert len(entries) == 1
+    assert entries[0]["logger"] == "uvicorn.error"
+    assert entries[0]["level"] == "ERROR"
+    assert "uvicorn-startup-failure" in str(entries[0]["exc"])
 
 
 async def test_access_log_records_route_template_client_ip_user_id_and_no_query(
@@ -215,6 +243,28 @@ def test_worker_entrypoint_configures_json_logging(
     monkeypatch.setattr(worker, "get_config", lambda: test_config)
 
     worker.main()
+
+    entries = _parse_json_lines(capsys.readouterr().out)
+    started = [e for e in entries if e.get("msg") == "worker started"]
+    assert len(started) == 1
+    assert started[0]["logger"] == "app.worker.__main__"
+    assert str(started[0]["ts"]).endswith("+05:30")
+    assert "request_id" not in started[0]
+
+
+def test_worker_module_execution_logs_fixed_logger_name(
+    test_config: AppConfig,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def _fake_signal(signum: int, handler: Callable[[int, FrameType | None], None]) -> None:
+        handler(signum, None)
+
+    monkeypatch.delitem(sys.modules, "app.worker.__main__", raising=False)
+    monkeypatch.setattr(signal, "signal", _fake_signal)
+    monkeypatch.setattr("app.core.config.get_config", lambda: test_config)
+
+    runpy.run_module("app.worker", run_name="__main__")
 
     entries = _parse_json_lines(capsys.readouterr().out)
     started = [e for e in entries if e.get("msg") == "worker started"]

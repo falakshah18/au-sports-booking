@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import re
 import time
 from collections.abc import AsyncIterator, Callable
 from typing import Any
@@ -22,12 +23,6 @@ def _health_records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]
 
 
 READY_OK = {"status": "ok", "checks": {"database": "ok"}}
-READY_UNAVAILABLE = {
-    "error_code": "SERVICE_UNAVAILABLE",
-    "message": "The service is temporarily unavailable. Please try again shortly.",
-    "status": "unavailable",
-    "checks": {"database": "error"},
-}
 LEAKY_DSN = "postgresql+asyncpg://secret_user:secret_pass@db.internal:5432/sports"
 LEAK_MARKERS = ("secret_user", "secret_pass", "db.internal", "5432", "postgresql")
 
@@ -83,6 +78,24 @@ def _assert_no_leaks(text: str) -> None:
         assert marker not in text
 
 
+def _assert_unavailable_envelope(resp: httpx.Response, *, expected_rid: str | None = None) -> None:
+    assert resp.status_code == 503
+    assert resp.headers.get("cache-control") == "no-store"
+    header_rid = resp.headers["X-Request-ID"]
+    if expected_rid is not None:
+        assert header_rid == expected_rid
+    else:
+        assert re.fullmatch(r"[0-9a-f]{32}", header_rid)
+    assert resp.json() == {
+        "error_code": "SERVICE_UNAVAILABLE",
+        "message": "The service is temporarily unavailable. Please try again shortly.",
+        "request_id": header_rid,
+        "status": "unavailable",
+        "checks": {"database": "error"},
+    }
+    _assert_no_leaks(resp.text)
+
+
 async def test_health_live_returns_200_without_db(test_config: AppConfig) -> None:
     app = _app(test_config)
 
@@ -120,15 +133,18 @@ async def test_health_ready_returns_503_when_session_factory_missing(
 ) -> None:
     # No lifespan has run, so app.state has no session factory and get_session raises.
     app = _app(test_config)
+    incoming_rid = "req-health-missing-db-1"
 
     with caplog.at_level(logging.WARNING, logger="app.api.v1.health"):
         async with _client(app) as client:
-            ready_resp = await client.get("/api/v1/health")
+            ready_resp = await client.get(
+                "/api/v1/health",
+                headers={"X-Request-ID": incoming_rid, "Origin": "http://localhost:5173"},
+            )
             live_resp = await client.get("/api/v1/health/live")
 
-    assert ready_resp.status_code == 503
-    assert ready_resp.json() == READY_UNAVAILABLE
-    assert ready_resp.headers.get("cache-control") == "no-store"
+    _assert_unavailable_envelope(ready_resp, expected_rid=incoming_rid)
+    assert ready_resp.headers.get("access-control-allow-origin") == "http://localhost:5173"
     assert live_resp.status_code == 200
     assert live_resp.json() == {"status": "ok"}
     assert [rec.getMessage() for rec in _health_records(caplog)] == [
@@ -147,10 +163,7 @@ async def test_health_ready_returns_503_on_oserror_without_leaking_dsn(
             ready_resp = await client.get("/api/v1/health")
             live_resp = await client.get("/api/v1/health/live")
 
-    assert ready_resp.status_code == 503
-    assert ready_resp.json() == READY_UNAVAILABLE
-    assert ready_resp.headers.get("cache-control") == "no-store"
-    _assert_no_leaks(ready_resp.text)
+    _assert_unavailable_envelope(ready_resp)
     assert live_resp.status_code == 200
     assert live_resp.json() == {"status": "ok"}
     assert tracker.closed
@@ -176,9 +189,7 @@ async def test_health_ready_returns_503_when_dependency_raises_oserror_before_yi
             ready_resp = await client.get("/api/v1/health")
             live_resp = await client.get("/api/v1/health/live")
 
-    assert ready_resp.status_code == 503
-    assert ready_resp.json() == READY_UNAVAILABLE
-    _assert_no_leaks(ready_resp.text)
+    _assert_unavailable_envelope(ready_resp)
     assert live_resp.status_code == 200
     assert [rec.getMessage() for rec in _health_records(caplog)] == [
         "health readiness check failed: OSError"
@@ -198,9 +209,7 @@ async def test_health_ready_times_out_within_two_seconds(
             elapsed = time.monotonic() - started
             live_resp = await client.get("/api/v1/health/live")
 
-    assert ready_resp.status_code == 503
-    assert ready_resp.json() == READY_UNAVAILABLE
-    assert ready_resp.headers.get("cache-control") == "no-store"
+    _assert_unavailable_envelope(ready_resp)
     assert 1.8 <= elapsed < 3.0
     assert live_resp.status_code == 200
     assert live_resp.json() == {"status": "ok"}
@@ -224,7 +233,7 @@ async def test_health_ready_deadline_does_not_wait_for_slow_session_cleanup(
         resp = await client.get("/api/v1/health")
         elapsed = time.monotonic() - started
 
-    assert resp.status_code == 503
+    _assert_unavailable_envelope(resp)
     assert elapsed < 0.8
     assert not tracker.closed
     assert len(health._abandoned_probes) == 1

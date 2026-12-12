@@ -1,5 +1,6 @@
 """Structured IST JSON logging, PII/secret redaction, and pure ASGI access-log middleware."""
 
+import asyncio
 import ipaddress
 import json
 import logging
@@ -8,6 +9,7 @@ import sys
 import time
 from datetime import datetime
 from typing import Any
+from weakref import WeakKeyDictionary
 
 from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -30,6 +32,10 @@ _JWT_RE = re.compile(r"eyJ[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){1,2}")
 _REDACTED = "[REDACTED]"
 _REDACTED_JWT = "[REDACTED_JWT]"
 _HEALTH_PATHS = frozenset({"/api/v1/health", "/api/v1/health/live"})
+
+# Exceptions already logged by `app.core.errors` (with `request_id`) in the active
+# request task, so Uvicorn does not emit a duplicate traceback without `request_id`.
+_LOGGED_TASK_EXCEPTIONS: WeakKeyDictionary[asyncio.Task[Any], BaseException] = WeakKeyDictionary()
 
 _STANDARD_RECORD_ATTRS = frozenset(
     {
@@ -59,6 +65,41 @@ _STANDARD_RECORD_ATTRS = frozenset(
         "threadName",
     }
 )
+
+
+def mark_exception_logged(exc: BaseException) -> None:
+    """Remember that `exc` was already logged with `request_id` in the current asyncio task."""
+    try:
+        task = asyncio.current_task()
+    except RuntimeError:
+        return
+    if task is not None:
+        _LOGGED_TASK_EXCEPTIONS[task] = exc
+
+
+def _consume_logged_exception(exc: BaseException | None) -> bool:
+    """Return True and clear tracking if `exc` was already logged in this asyncio task."""
+    if exc is None:
+        return False
+    try:
+        task = asyncio.current_task()
+    except RuntimeError:
+        return False
+    if task is None:
+        return False
+    if _LOGGED_TASK_EXCEPTIONS.get(task) is exc:
+        _LOGGED_TASK_EXCEPTIONS.pop(task, None)
+        return True
+    return False
+
+
+class _DuplicateUvicornErrorFilter(logging.Filter):
+    """Drop `uvicorn.error` records for exceptions already logged with a `request_id`."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if record.exc_info and isinstance(record.exc_info, tuple):
+            return not _consume_logged_exception(record.exc_info[1])
+        return True
 
 
 def _is_sensitive_key(key: str) -> bool:
@@ -151,6 +192,11 @@ def configure_logging(level: str = "INFO") -> None:
         uv_logger.handlers = [handler]
         uv_logger.setLevel(resolved_level)
         uv_logger.propagate = False
+        if logger_name == "uvicorn.error":
+            uv_logger.filters = [
+                f for f in uv_logger.filters if not isinstance(f, _DuplicateUvicornErrorFilter)
+            ]
+            uv_logger.addFilter(_DuplicateUvicornErrorFilter())
 
     uv_access = logging.getLogger("uvicorn.access")
     uv_access.handlers = []

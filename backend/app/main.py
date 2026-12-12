@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.router import api_router
 from app.core.config import AppConfig, get_config
-from app.core.errors import register_exception_handlers
+from app.core.errors import UnhandledExceptionMiddleware, register_exception_handlers
 from app.core.logging import AccessLogMiddleware, configure_logging
 from app.core.request_id import RequestIdMiddleware
 from app.db.session import create_engine, create_session_factory
@@ -49,6 +49,13 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         redoc_url=None,
         lifespan=lifespan,
     )
+    application.state.config = resolved_config
+    register_exception_handlers(application)
+
+    # Starlette runs middleware LIFO (last added = outermost):
+    # RequestIdMiddleware (outermost) -> AccessLogMiddleware -> CORSMiddleware
+    # -> UnhandledExceptionMiddleware -> routes
+    application.add_middleware(UnhandledExceptionMiddleware)
     application.add_middleware(
         CORSMiddleware,
         allow_origins=resolved_config.CORS_ORIGINS,
@@ -57,11 +64,6 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         allow_headers=["Content-Type", "X-CSRF-Token", "X-Request-ID"],
         expose_headers=["X-Request-ID"],
     )
-    application.state.config = resolved_config
-    register_exception_handlers(application)
-
-    # Starlette runs middleware LIFO (last added = outermost):
-    # RequestIdMiddleware (outermost) -> AccessLogMiddleware -> [CORSMiddleware in #10] -> routes
     application.add_middleware(AccessLogMiddleware)
     application.add_middleware(RequestIdMiddleware)
 

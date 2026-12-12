@@ -45,9 +45,9 @@ Infrastructure configuration and secrets are loaded from the repo-root `.env` (c
 | Variable | Type / Default | Validation & Production Rules |
 | --- | --- | --- |
 | `APP_ENV` | `development` \| `test` \| `production` (default `development`) | Must be one of the three environments. |
-| `LOG_LEVEL` | `DEBUG` \| `INFO` \| `WARNING` \| `ERROR` (default `INFO`) | Valid logging level. |
-| `DATABASE_URL` | `SecretStr`, required | Must use `postgresql+asyncpg://`; least-privilege app role ([Database roles](#database-roles)). |
-| `MIGRATION_DATABASE_URL` | `SecretStr \| None` (default `None`) | Must use `postgresql+asyncpg://` when set; owner role, given only to the `migrate` service (Alembic and the seed), never to `api` or `worker`, so `AppConfig` does not require it. Alembic requires it when `APP_ENV=production` and falls back to `DATABASE_URL` only outside production. |
+| `LOG_LEVEL` | `DEBUG` \| `INFO` \| `WARNING` \| `ERROR` (default `INFO`) | Valid logging level (accepted case-insensitively). |
+| `DATABASE_URL` | `SecretStr`, required | Must use `postgresql+asyncpg://`; least-privilege app role ([Database roles](#database-roles)). In production it must specify an explicit role (no `PGUSER`/`.pgpass` fallback). |
+| `MIGRATION_DATABASE_URL` | `SecretStr \| None` (default `None`) | Must use `postgresql+asyncpg://` when set; owner role, given only to the `migrate` service (Alembic and the seed), never to `api` or `worker`, so `AppConfig` does not require it. Alembic requires it when `APP_ENV=production` and falls back to `DATABASE_URL` only outside production. In production, whenever `AppConfig` sees both URLs, `DATABASE_URL` and `MIGRATION_DATABASE_URL` must specify different explicit roles. |
 | `GOOGLE_CLIENT_ID` | `str` (default `""`) | Public OAuth client ID; in production must be non-empty and end with `.apps.googleusercontent.com`. |
 | `JWT_SECRET` | `SecretStr`, required | Non-empty; in production must be at least 32 bytes and not a `CHANGE_ME` placeholder. |
 | `JWT_EXPIRE_MINUTES` | `int` (default `10080`) | Must be `> 0`. |
