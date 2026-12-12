@@ -126,3 +126,34 @@ def test_staff_never_have_a_blocker(role: Role) -> None:
     settings = make_settings(max_courts=1)
 
     assert blocker_for_usage(settings, user(role), court(2), sport(), [used(1)]) is None
+
+
+def test_per_court_scope_uses_the_sport_override_and_counts_no_shows() -> None:
+    settings = make_settings(scope=QuotaScope.PER_COURT, default=1)
+    usage = [used(1), used(1, status=BookingStatus.NO_SHOW, hour=2)]
+
+    assert blocker_for_usage(settings, user(), court(1), sport(override=3), usage) is None
+    assert blocker_for_usage(settings, user(), court(1), sport(override=2), usage) == "per_court"
+    assert blocker_for_usage(settings, user(), court(2), sport(override=2), usage) is None
+
+
+def test_usage_above_a_lowered_quota_still_blocks() -> None:
+    usage = [used(1, hour=h) for h in range(3)]
+
+    assert blocker_for_usage(make_settings(default=2), user(), court(1), sport(), usage) == "daily"
+
+
+def test_max_courts_counts_no_show_courts() -> None:
+    settings = make_settings(default=5, max_courts=1)
+    usage = [used(1, status=BookingStatus.NO_SHOW)]
+
+    assert blocker_for_usage(settings, user(), court(2), sport(), usage) == "max_courts"
+
+
+def test_max_courts_lowered_below_courts_already_used_blocks_even_a_used_court() -> None:
+    # Two courts used, then the cap dropped to 1: the other used court alone reaches the cap.
+    settings = make_settings(default=5, max_courts=1)
+    usage = [used(1), used(2, hour=1)]
+
+    assert blocker_for_usage(settings, user(), court(1), sport(), usage) == "max_courts"
+    assert blocker_for_usage(settings, user(), court(3), sport(), usage) == "max_courts"
