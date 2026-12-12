@@ -3,6 +3,7 @@ import { LogIn, ShieldAlert } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { useToast } from '@/components/ui/toast/useToast';
+import { clearOnboardingDraft } from '@/features/onboarding/draft';
 import { ACCESS_DENIED_EVENT, SESSION_EXPIRED_EVENT, type ApiError } from '@/lib/api/client';
 import { messageForCode } from '@/lib/api/errors';
 import { getMe } from '@/lib/api/endpoints';
@@ -41,6 +42,9 @@ export function useSessionEvents(): void {
     }
 
     function onSessionExpired() {
+      // A shared device: the next person to sign in must not get this student's ID photos (#171).
+      // Before the early returns, so every 401 clears it.
+      clearOnboardingDraft();
       if (debounced('expired')) return;
       if (queryClient.getQueryData(queryKeys.me) === null) return; // already signed out
       queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== queryKeys.me[0] });

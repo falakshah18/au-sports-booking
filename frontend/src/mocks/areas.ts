@@ -10,7 +10,10 @@ const AREA_PATHS: Record<MockArea, RegExp> = {
   onboarding: /^\/(programs|me\/onboarding)$/,
   booking: /^\/(sports|slots|bookings(\/[^?]*)?|me\/bookings|me\/quota\/[^?]*)$/,
   staffToday: /^\/admin\/(home|bookings\/(today|roster|[^/]+\/override))$/,
-  idChecks: /^\/admin\/users(\/[^?]*)?$/,
+  // Built (#172): the list, one student, the photos and approve / reject.
+  idChecks: /^\/admin\/users(\/(?!bulk-approve$)[^/?]+(\/status|\/id-card\/[^/?]+)?)?$/,
+  // Not built yet: bulk approve (#41), corrections (#42), photo deletion (#44).
+  idCheckTools: /^\/admin\/users\/(bulk-approve|[^/?]+\/verification|[^/?]+\/id-card)$/,
   staffSetup: /^\/admin\/((blocks|sports|venues|programs|staff)(\/[^?]*)?|settings)$/,
   staffReports: /^\/admin\/(bookings\/history|analytics|audit-logs|email-outbox(\/[^?]*)?)$/,
 };

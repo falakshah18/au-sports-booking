@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
+import { clearOnboardingDraft } from '@/features/onboarding/draft';
 import { logout } from '@/lib/api/endpoints';
 import { useMe } from '@/lib/api/queries';
 import { queryKeys } from '@/lib/api/queryKeys';
@@ -27,6 +28,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
     queryClient.clear();
     queryClient.setQueryData(queryKeys.me, null);
+    clearOnboardingDraft();
     await navigate('/login', { replace: true });
   }, [navigate, queryClient]);
 

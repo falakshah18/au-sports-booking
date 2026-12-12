@@ -22,8 +22,13 @@ describe('areaForPath', () => {
     ['/admin/bookings/roster', 'staffToday'],
     ['/admin/bookings/:id/override', 'staffToday'],
     ['/admin/users', 'idChecks'],
-    ['/admin/users/bulk-approve', 'idChecks'],
+    ['/admin/users/:id', 'idChecks'],
+    ['/admin/users/:id/status', 'idChecks'],
     ['/admin/users/:id/id-card/:side', 'idChecks'],
+    // Not built yet (#41, #42, #44): their own area, so idChecks can use the real API.
+    ['/admin/users/bulk-approve', 'idCheckTools'],
+    ['/admin/users/:id/verification', 'idCheckTools'],
+    ['/admin/users/:id/id-card', 'idCheckTools'],
     ['/admin/blocks/preview', 'staffSetup'],
     ['/admin/sports/:id', 'staffSetup'],
     ['/admin/venues', 'staffSetup'],
@@ -117,6 +122,19 @@ describe('filterHandlersByAreas', () => {
     expect(kept.some((p) => p.endsWith('/admin/blocks'))).toBe(true);
     expect(kept.some((p) => p.endsWith('/slots'))).toBe(false);
     expect(kept.some((p) => p.endsWith('/*'))).toBe(false);
+  });
+
+  it('idChecks keeps the built ID-check handlers; the unbuilt ones are only in idCheckTools', () => {
+    const checks = paths(filterHandlersByAreas(handlers, ['idChecks']));
+    const tools = paths(filterHandlersByAreas(handlers, ['idCheckTools']));
+    expect(checks.some((p) => p.startsWith('GET ') && p.endsWith('/admin/users'))).toBe(true);
+    expect(checks.some((p) => p.endsWith('/admin/users/:id/status'))).toBe(true);
+    expect(checks.some((p) => /bulk-approve|verification|DELETE/.test(p))).toBe(false);
+    expect(tools.map((p) => p.replace(/^.*\/api\/v1/, '')).sort()).toEqual([
+      '/admin/users/:id/id-card',
+      '/admin/users/:id/verification',
+      '/admin/users/bulk-approve',
+    ]);
   });
 
   it('serves every area handler when all areas are listed, and nothing for an empty list', () => {

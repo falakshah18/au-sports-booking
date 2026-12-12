@@ -49,22 +49,27 @@ export interface Program {
   is_active?: boolean;
 }
 
-/** `settings` embedded in `GET /me` — exactly the api-design.md list. */
-export type PublicSettings = Pick<
-  Settings,
-  | 'opening_time'
-  | 'closing_time'
-  | 'slot_duration_mins'
-  | 'block_granularity_mins'
-  | 'quota_scope'
-  | 'max_courts_per_day'
-  | 'enable_self_cancellation'
-  | 'self_cancel_cutoff_mins'
-  | 'advance_booking_days'
-  | 'no_show_after_mins'
-  | 'default_daily_quota'
-  | 'walk_in_cutoff_mins'
->;
+/**
+ * `settings` embedded in `GET /me` — exactly the api-design.md list. `max_block_series_days` is
+ * added by #174 (Block courts for Reception admins, who can't read `GET /admin/settings`); it is
+ * optional until that lands, and the block form falls back to the documented default.
+ */
+export type PublicSettings = Partial<Pick<Settings, 'max_block_series_days'>> &
+  Pick<
+    Settings,
+    | 'opening_time'
+    | 'closing_time'
+    | 'slot_duration_mins'
+    | 'block_granularity_mins'
+    | 'quota_scope'
+    | 'max_courts_per_day'
+    | 'enable_self_cancellation'
+    | 'self_cancel_cutoff_mins'
+    | 'advance_booking_days'
+    | 'no_show_after_mins'
+    | 'default_daily_quota'
+    | 'walk_in_cutoff_mins'
+  >;
 
 /** `GET /me` — the signed-in user. */
 export interface Me {
@@ -89,6 +94,12 @@ export interface Me {
   id_card_uploaded_at: IsoDateTime | null;
   /** Set only while REVOKED (S11); plain text, never HTML; no staff name. Null otherwise. */
   rejection: MeRejection | null;
+  /**
+   * Re-verify page (S13). TODO(contract): added to `GET /me` by #43; not on `main` yet, so both
+   * may be absent. Until then the page falls back to `verified_until` and hides the cancelled count.
+   */
+  expired_on?: IsoDate | null;
+  cancelled_after_expiry_count?: number | null;
 }
 
 export interface MeRejection {
@@ -96,6 +107,9 @@ export interface MeRejection {
   message: string;
   rejected_at: IsoDateTime | null;
 }
+
+/** Why an ID was rejected (`reason_code`); the server stores a default message per code. */
+export type RejectionCode = MeRejection['reason_code'];
 
 /** A staff member named on a student: who approved (`approved_by`) or rejected. */
 export interface StaffRef {
@@ -165,7 +179,10 @@ export interface OnboardingInput {
   back_image: Blob;
 }
 
-/** `PATCH /admin/users/{id}/status` — approve (optional `verified_until`) … */
+/**
+ * `PATCH /admin/users/{id}/status` — approve. `expected_status` makes a stale click a
+ * `409 INVALID_STATUS_TRANSITION` (the queue always sends 'PENDING').
+ */
 export interface ApproveUserInput {
   status: 'APPROVED';
   verified_until?: IsoDate | null;
@@ -173,10 +190,15 @@ export interface ApproveUserInput {
   expected_status?: VerificationStatus | null;
 }
 
-/** … or reject/revoke with the `reason` the student will read. */
+/**
+ * … or reject a waiting student's ID (#40) / stop access. `reason` is the exact text the student
+ * reads (5-300 characters); it may be left out for any `reason_code` except OTHER.
+ */
 export interface RejectUserInput {
   status: 'REVOKED';
-  reason: string;
+  reason_code?: RejectionCode | null;
+  reason?: string | null;
+  expected_status?: VerificationStatus | null;
 }
 
 export type UpdateUserStatusInput = ApproveUserInput | RejectUserInput;
@@ -527,7 +549,7 @@ export interface UpcomingBlock {
 
 /**
  * `GET /admin/home` — "Needs you now" cards + `today` numbers. Cards the caller's role can't act
- * on are left out: `ids_waiting` only for ID approvers, `upcoming_blocks` only for Super admins.
+ * on are left out: `ids_waiting` only for ID approvers, `upcoming_blocks` only for roles with `block_courts`.
  */
 export interface StaffHomeSummary {
   ids_waiting?: number;
