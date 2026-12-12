@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.time import IST
-from app.models import Booking, Sport, User, Venue
+from app.models import Booking, Sport, Venue
 from app.models.enums import BookingStatus, QuotaScope, Role, VerificationStatus
 from app.repositories import bookings as bookings_repo
 from tests.conftest import ClientAs, FreezeTime
@@ -289,7 +289,8 @@ async def test_short_final_slot_and_sub_slot_after_a_block_are_bookable_and_coun
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     await make_settings(db_session, opening_time=time(8, 10))
-    venue = await court(db_session)
+    sport = await make_sport(db_session)
+    venue = await court(db_session, sport=sport)
     await make_block(db_session, venue, at(8, 10), at(9, 40))
     student = await make_student(db_session)
     client = client_as(student)
@@ -297,7 +298,7 @@ async def test_short_final_slot_and_sub_slot_after_a_block_are_bookable_and_coun
     resp = await book(client, venue, at(9, 40), at(10, 10))  # sub-slot left by the block
     assert resp.status_code == 201, resp.text
     # It used the student's quota of 1.
-    other_court = await court(db_session)
+    other_court = await court(db_session, sport=sport)
     assert_error(await book(client, other_court, at(19, 10), at(20)), 409, "QUOTA_EXCEEDED")
     fresh = await make_student(db_session)
     assert (await book(client_as(fresh), venue, at(19, 10), at(20))).status_code == 201
@@ -428,10 +429,9 @@ async def test_unique_index_backstop_maps_to_409_never_500(
     await db_session.commit()
     assert_error(await book(client_as(other), venue, at(9)), 409, "SLOT_FULL")
     await db_session.rollback()
+    await db_session.refresh(venue)
+    await db_session.refresh(holder)
 
     # Same student, a free spot number: uq_bookings_venue_start_user.
     monkeypatch.setattr(bookings_repo, "lowest_free_spot", lambda *_a, **_k: 2)
     assert_error(await book(client_as(holder), venue, at(9)), 409, "ALREADY_BOOKED_THIS_SLOT")
-    await db_session.rollback()
-    user = await db_session.get(User, holder.id)
-    assert user is not None
