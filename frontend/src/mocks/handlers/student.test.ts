@@ -1,3 +1,4 @@
+import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiFetch, isApiError } from '@/lib/api/client';
 import { getMe, submitOnboarding } from '@/lib/api/endpoints';
@@ -5,7 +6,8 @@ import type { Me, OnboardingInput } from '@/lib/api/types';
 import { db, resetDb } from '../db';
 import { server } from '../node';
 import { setPersonaId, type PersonaId } from '../personas';
-import { ensureMockCsrfCookie } from '../utils';
+import { toMe } from '../rules';
+import { api, ensureMockCsrfCookie } from '../utils';
 
 /**
  * jsdom's FormData/File/Blob don't work with Node's fetch (which MSW intercepts in tests), so this
@@ -185,5 +187,31 @@ describe('POST /me/onboarding', () => {
     await expect(rawForm(['front_image'])).resolves.toBe(
       'INVALID_ID_CARD_FILE: The front photo is missing. Please choose one.',
     );
+  });
+
+  it('gets each photo with a file name that matches its type', async () => {
+    as('student_new');
+    const names: Record<string, string> = {};
+    server.use(
+      http.post(api('/me/onboarding'), async ({ request }) => {
+        const form = await request.formData();
+        for (const key of ['front_image', 'back_image']) {
+          names[key] = (form.get(key) as File).name;
+        }
+        expect([...form.keys()].sort()).toEqual([
+          'admission_year',
+          'back_image',
+          'consent',
+          'front_image',
+          'program_id',
+        ]);
+        expect(form.get('consent')).toBe('true');
+        return HttpResponse.json(toMe(db.users.find((u) => u.id === 'u-student-new')!));
+      }),
+    );
+    await submitOnboarding(input({ front_image: photo('image/heic'), back_image: photo('') }));
+    expect(names).toEqual({ front_image: 'front.heic', back_image: 'back.jpg' });
+    await submitOnboarding(input({ front_image: photo('image/png'), back_image: photo('image/webp') }));
+    expect(names).toEqual({ front_image: 'front.png', back_image: 'back.webp' });
   });
 });

@@ -125,4 +125,67 @@ describe('prepareIdPhoto', () => {
     );
     await expect(prepareIdPhoto(file('a.gif', 'image/gif'))).rejects.toThrow(UNREADABLE_MESSAGE);
   });
+
+  it('accepts an input of exactly 25 MB (only bigger is refused)', async () => {
+    const edge = file('edge.jpg', 'image/jpeg', 10);
+    Object.defineProperty(edge, 'size', { value: MAX_INPUT_BYTES });
+    await expect(prepareIdPhoto(edge)).resolves.toMatchObject({ type: 'image/jpeg' });
+    expect(imageCompression).toHaveBeenCalledOnce();
+  });
+
+  it('never loads heic2any for a JPEG, PNG or WebP', async () => {
+    await prepareIdPhoto(file('a.jpg', 'image/jpeg'));
+    await prepareIdPhoto(file('a.png', 'image/png'));
+    await prepareIdPhoto(file('a.webp', 'image/webp'));
+    expect(heic2any).not.toHaveBeenCalled();
+  });
+
+  it('keeps a HEIF fallback typed image/heif, by MIME type or by name', async () => {
+    heic2any.mockRejectedValue(new Error('ERR_LIBHEIF'));
+    await expect(prepareIdPhoto(file('scan.bin', 'image/heif'))).resolves.toMatchObject({
+      type: 'image/heif',
+    });
+    await expect(prepareIdPhoto(file('IMG_4.HEIF', ''))).resolves.toMatchObject({
+      type: 'image/heif',
+      name: 'IMG_4.HEIF',
+    });
+    await expect(prepareIdPhoto(file('IMG_5.HEIC', ''))).resolves.toMatchObject({
+      type: 'image/heic',
+    });
+  });
+
+  it('uses the first image when heic2any returns several', async () => {
+    const first = new Blob([new Uint8Array(10)], { type: 'image/jpeg' });
+    const second = new Blob([new Uint8Array(20)], { type: 'image/jpeg' });
+    heic2any.mockResolvedValue([first, second]);
+    readImageSize.mockResolvedValue({ width: 800, height: 600 });
+    const out = await prepareIdPhoto(file('burst.heic', 'image/heic', 2 * MB));
+    expect(out.size).toBe(10);
+    expect(out.name).toBe('burst.jpg');
+  });
+
+  it('only falls back to the name when the browser gives no type at all', () => {
+    expect(isHeic(file('IMG_1.heic', 'application/octet-stream'))).toBe(false);
+    expect(isHeic(file('IMG_1.heic.jpg', ''))).toBe(false);
+    expect(isHeic(file('heic', ''))).toBe(false);
+  });
+
+  it('accepts a final photo of exactly 5 MB', async () => {
+    const edge = new File([new Uint8Array(1)], 'x.jpg', { type: 'image/jpeg' });
+    Object.defineProperty(edge, 'size', { value: MAX_UPLOAD_BYTES });
+    imageCompression.mockResolvedValueOnce(edge);
+    await expect(prepareIdPhoto(file('a.png', 'image/png'))).resolves.toBe(edge);
+  });
+
+  it('refuses a file that is not an image at all (picker bypassed)', async () => {
+    imageCompression.mockRejectedValue(new Error('not an image'));
+    readImageSize.mockResolvedValue(null);
+    for (const picked of [
+      file('id.pdf', 'application/pdf'),
+      file('id.svg', 'image/svg+xml'),
+      file('empty.jpg', 'image/jpeg', 0),
+    ]) {
+      await expect(prepareIdPhoto(picked)).rejects.toThrow(new PhotoError(UNREADABLE_MESSAGE));
+    }
+  });
 });

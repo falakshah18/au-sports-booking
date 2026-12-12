@@ -57,4 +57,46 @@ describe('mapSubmitError', () => {
       message: TOO_BIG_MESSAGE,
     });
   });
+
+  it("finds the side in the API's own messages", () => {
+    const sidesOf = (message: string) => {
+      const failure = mapSubmitError(new ApiError(400, 'INVALID_ID_CARD_FILE', message));
+      return failure.kind === 'photos' ? failure.sides : failure.kind;
+    };
+    expect(sidesOf('The front photo is too big. Please use a photo under 5 MB.')).toEqual([
+      'front',
+    ]);
+    expect(sidesOf('The back photo could not be read. Please send another photo.')).toEqual([
+      'back',
+    ]);
+    expect(sidesOf('The back photo is missing. Please choose one.')).toEqual(['back']);
+    // These name no side: both tiles.
+    expect(sidesOf('Please send a JPEG, PNG, WebP or HEIC photo.')).toEqual(['front', 'back']);
+    expect(sidesOf('Your photos are too big. Please use photos under 5 MB each.')).toEqual([
+      'front',
+      'back',
+    ]);
+  });
+
+  it('uses the generic copy for anything that is not an API error', () => {
+    expect(mapSubmitError(new TypeError('boom'))).toEqual({
+      kind: 'other',
+      message: 'Something went wrong. Please try again.',
+    });
+    expect(mapSubmitError(undefined)).toMatchObject({ kind: 'other' });
+  });
+
+  it("falls back to the code's copy when INVALID_ONBOARDING has no message", () => {
+    expect(mapSubmitError(new ApiError(400, 'INVALID_ONBOARDING', ''))).toEqual({
+      kind: 'details',
+      message: 'Some of your details are missing or not valid.',
+    });
+  });
+
+  it('keeps a 500 on the page with the shared copy', () => {
+    expect(mapSubmitError(new ApiError(500, 'SERVER_ERROR', 'x'))).toEqual({
+      kind: 'other',
+      message: 'Something went wrong on our side. Please try again.',
+    });
+  });
 });
