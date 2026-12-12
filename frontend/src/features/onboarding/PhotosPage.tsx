@@ -228,7 +228,7 @@ function PhotosForm({ me, details }: { me: Me; details: OnboardingDetails }) {
         }
       >
         <Button fullWidth leadingIcon={Send} loading={submit.isPending} onClick={handleSubmit}>
-          Send for approval
+          {submit.isPending ? 'Sending…' : 'Send for approval'}
         </Button>
       </ActionBar>
     </div>

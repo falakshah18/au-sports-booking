@@ -264,4 +264,16 @@ describe('PhotosPage (S03)', () => {
     expect(await screen.findByText('Waiting page')).toBeInTheDocument();
     expect(submitOnboarding).toHaveBeenCalledTimes(2);
   });
+
+  it('says "Sending…" on the button while the photos are on their way', async () => {
+    const user = userEvent.setup();
+    saveDetailsDraft({ program_id: 1, admission_year: 2024 });
+    vi.mocked(submitOnboarding).mockReturnValue(new Promise<Me>(() => {}));
+    renderPhotos();
+    await fillAndSend(user);
+
+    const button = await screen.findByRole('button', { name: 'Sending…' });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute('aria-busy', 'true');
+  });
 });
