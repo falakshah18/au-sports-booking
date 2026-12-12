@@ -22,7 +22,7 @@ no email trigger (business-rules.md Rule 7).
 """
 
 import logging
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -214,8 +214,10 @@ def _check_time(
 ) -> None:
     """``booking_date`` in ``[today_ist, today_ist + advance_booking_days]`` (step 5, part 1)."""
     today = now.date()
-    last_day = today + timedelta(days=settings.advance_booking_days)
-    if booking_date < today or (enforce_window and booking_date > last_day):
+    # Compare day counts: today + advance_booking_days can leave the date range (the column is
+    # only checked >= 0), which would raise OverflowError on every booking.
+    too_far = (booking_date - today).days > settings.advance_booking_days
+    if booking_date < today or (enforce_window and too_far):
         raise ApiError(
             400,
             ErrorCode.INVALID_WINDOW,

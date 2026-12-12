@@ -478,3 +478,15 @@ async def test_timestamps_that_overflow_in_ist_are_invalid_windows(
     student = await make_student(db_session)
     body = {"venue_id": venue.id, "start_time": start, "end_time": end}
     assert_error(await client_as(student).post(URL, json=body), 400, "INVALID_WINDOW")
+
+
+@pytest.mark.parametrize("days", [3_000_000, 999_999_999, 2**31 - 1])
+async def test_a_huge_advance_window_setting_does_not_break_booking(
+    db_session: AsyncSession, client_as: ClientAs, days: int
+) -> None:
+    """``advance_booking_days`` is only checked ``>= 0``; today + days may leave the date range."""
+    await make_settings(db_session, advance_booking_days=days)
+    venue = await court(db_session)
+    client = client_as(await make_student(db_session))
+    assert (await book(client, venue, at(9))).status_code == 201
+    assert_error(await book(client, venue, at(9, day=13)), 400, "INVALID_WINDOW")  # yesterday
