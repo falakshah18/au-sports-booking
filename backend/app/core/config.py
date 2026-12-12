@@ -109,6 +109,10 @@ def _is_valid_email_address(address: str) -> bool:
     return not (domain.startswith(".") or domain.endswith(".") or ".." in domain)
 
 
+_SMTP_IMPLICIT_TLS_PORT = 465
+_SMTP_PLAIN_GREETING_PORTS = frozenset({25, 587})
+
+
 class AppConfig(BaseSettings):
     """Typed, fail-fast application configuration loaded from environment variables."""
 
@@ -272,6 +276,12 @@ class AppConfig(BaseSettings):
             problems.append("SMTP_USERNAME and SMTP_PASSWORD must both be set or both be omitted.")
         if has_smtp_user and self.SMTP_SECURITY == "none":
             problems.append("SMTP_SECURITY must be starttls or ssl when SMTP_USERNAME is set.")
+        # Combinations that fail on every email: port 465 is implicit TLS (a plain or STARTTLS
+        # client waits for a greeting that never comes); 587 and 25 greet in plain text.
+        if self.SMTP_PORT == _SMTP_IMPLICIT_TLS_PORT and self.SMTP_SECURITY != "ssl":
+            problems.append("SMTP_SECURITY must be ssl when SMTP_PORT is 465.")
+        if self.SMTP_SECURITY == "ssl" and self.SMTP_PORT in _SMTP_PLAIN_GREETING_PORTS:
+            problems.append("SMTP_SECURITY must be starttls, not ssl, when SMTP_PORT is 587 or 25.")
         if self.EMAIL_BACKOFF_MAX_SECONDS < self.EMAIL_BACKOFF_BASE_SECONDS:
             problems.append(
                 "EMAIL_BACKOFF_MAX_SECONDS must be at least EMAIL_BACKOFF_BASE_SECONDS."
