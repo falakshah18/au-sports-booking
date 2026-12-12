@@ -6,7 +6,7 @@ import type { AdminStudent } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
 import { IdThumb, IdZoomSheet } from './IdPhoto';
 import { useBulkApprove } from './queries';
-import { displayName, programmeYear } from './verificationModel';
+import { studentName, programmeYear } from './verificationModel';
 
 export interface BulkApprovePanelProps {
   students: AdminStudent[];
@@ -128,7 +128,7 @@ export function BulkApprovePanel({ students, today, layout, onClose }: BulkAppro
                   onChange={(event) => toggle(student.id, event.target.checked)}
                   className="size-6 cursor-pointer accent-au-red"
                 />
-                <span className="sr-only">Select {displayName(student)}</span>
+                <span className="sr-only">Select {studentName(student)}</span>
               </label>
               <IdThumb userId={student.id} />
               <button
@@ -138,7 +138,7 @@ export function BulkApprovePanel({ students, today, layout, onClose }: BulkAppro
               >
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-semibold text-ink">
-                    {displayName(student)}
+                    {studentName(student)}
                   </span>
                   <span className="block truncate text-sm text-slate">
                     {programmeYear(student)}
@@ -198,7 +198,7 @@ export function BulkApprovePanel({ students, today, layout, onClose }: BulkAppro
       {preview && (
         <IdZoomSheet
           userId={preview.id}
-          name={displayName(preview)}
+          name={studentName(preview)}
           detail={programmeYear(preview)}
           initialSide="front"
           onClose={() => setPreview(null)}

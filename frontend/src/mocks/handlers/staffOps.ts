@@ -18,6 +18,8 @@ import type {
   RosterSlot,
   SlotRoster,
   TodayBoard,
+  AdminStudentList,
+  StudentListStatus,
   UpdateVerificationInput,
   RejectionCode,
   Venue,
@@ -40,18 +42,19 @@ import {
   buildStaffHomeSummary,
   cancelByOffice,
   confirmedInSlot,
+  effectiveStatus,
   findProgram,
   findSport,
   findUser,
   findVenue,
   nextSpotNo,
-  proposedExpiry,
   OFFICE_CANCEL_REASON,
+  proposedVerifiedUntil,
   slotWindows,
   toAdminStudent,
   toBooking,
 } from '../rules';
-import { api, apiError, checkCsrf, readJson, requireStaff } from '../utils';
+import { api, apiError, checkCsrf, paginate, readJson, requireStaff } from '../utils';
 
 const ts = (iso: string) => Date.parse(iso);
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -140,6 +143,18 @@ function rosterCourt(venue: Venue, date: string): RosterCourt {
 }
 
 /* ───────────────────────────── ID check helpers ───────────────────────────── */
+
+const LIST_STATUSES: readonly StudentListStatus[] = [
+  'PENDING',
+  'APPROVED',
+  'REVOKED',
+  'EXPIRED',
+  'ALL',
+];
+
+/** The ID check waiting queue: PENDING students who finished onboarding (both photos on file). */
+const isWaiting = (u: DbUser) =>
+  u.role === 'student' && u.verification_status === 'PENDING' && u.onboarding_complete;
 
 function findStudent(id: unknown): DbUser | undefined {
   const user = findUser(String(id));
@@ -379,39 +394,38 @@ export const staffOpsHandlers = [
     const user = requireStaff('review_ids');
     if (user instanceof Response) return user;
     const url = new URL(request.url);
-    const status = (url.searchParams.get('status') ?? 'PENDING') as VerificationStatus | 'ALL';
+    const status = (url.searchParams.get('status') ?? 'PENDING') as StudentListStatus;
     const rawQ = url.searchParams.get('q');
     const q = rawQ?.trim().toLowerCase();
-    const within = url.searchParams.get('expiring_within_days');
+    const withinRaw = url.searchParams.get('expiring_within_days');
+    const within = withinRaw === null ? null : Number(withinRaw);
     const page = Number(url.searchParams.get('page') ?? 1);
     const pageSize = Number(url.searchParams.get('page_size') ?? 25);
     const today = mockToday();
 
-    if (!['PENDING', 'APPROVED', 'REVOKED', 'EXPIRED', 'ALL'].includes(status)) {
-      return invalid('Status is not valid.');
+    // Same 422s as the real API (api-design.md "ID Checks").
+    if (!LIST_STATUSES.includes(status)) return invalid('Unknown status.');
+    if (within !== null) {
+      if (!Number.isInteger(within) || within < 1 || within > 365) {
+        return invalid('expiring_within_days must be 1-365.');
+      }
+      if (status !== 'APPROVED') {
+        return invalid('expiring_within_days only works with status=APPROVED.');
+      }
     }
-    if (rawQ !== null && (q!.length < 2 || q!.length > 100)) {
+    if (q !== undefined && (q.length < 2 || q.length > 100)) {
       return invalid('Search needs 2 to 100 characters.');
     }
-    if (within !== null && (status !== 'APPROVED' || !(Number(within) >= 1 && Number(within) <= 365))) {
-      return invalid('expiring_within_days is only valid with status APPROVED (1 to 365).');
+    if (!Number.isInteger(page) || page < 1) return invalid('page must be 1 or more.');
+    if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) {
+      return invalid('page_size must be 1-100.');
     }
-    if (!(page >= 1) || !(pageSize >= 1 && pageSize <= 100)) return invalid('Bad page or page_size.');
 
-    const students = db.users.filter((u) => u.role === 'student');
-    const sentAt = (u: DbUser) => u.id_card_uploaded_at ?? u.created_at;
-    const waiting = students
-      .filter((u) => u.verification_status === 'PENDING' && u.onboarding_complete)
-      .sort((a, b) => ts(sentAt(a)) - ts(sentAt(b)));
-
-    let rows = students;
-    if (status !== 'ALL') {
-      rows = rows.filter(
-        (u) => u.verification_status === status && (status !== 'PENDING' || u.onboarding_complete),
-      );
-    }
+    let rows = db.users.filter((u) => u.role === 'student');
+    if (status === 'PENDING') rows = rows.filter(isWaiting);
+    else if (status !== 'ALL') rows = rows.filter((u) => effectiveStatus(u, today) === status);
     if (within !== null) {
-      const limit = addDays(today, Number(within));
+      const limit = addDays(today, within);
       rows = rows.filter(
         (u) => u.verified_until !== null && u.verified_until >= today && u.verified_until <= limit,
       );
@@ -421,22 +435,38 @@ export const staffOpsHandlers = [
         (u) => (u.full_name ?? '').toLowerCase().includes(q) || u.email.toLowerCase().includes(q),
       );
     }
-    rows = [...rows].sort((a, b) => {
-      if (status === 'PENDING') return ts(sentAt(a)) - ts(sentAt(b));
-      if (status === 'APPROVED' || status === 'EXPIRED')
-        return (a.verified_until ?? '').localeCompare(b.verified_until ?? '');
-      if (status === 'REVOKED') return ts(b.rejected_at ?? b.created_at) - ts(a.rejected_at ?? a.created_at);
-      return (a.full_name ?? a.email).localeCompare(b.full_name ?? b.email);
+    const byName = (a: DbUser, b: DbUser) => (a.full_name ?? '').localeCompare(b.full_name ?? '');
+    rows.sort((a, b) => {
+      switch (status) {
+        case 'PENDING':
+          return ts(a.id_card_uploaded_at!) - ts(b.id_card_uploaded_at!);
+        case 'APPROVED':
+        case 'EXPIRED':
+          return (a.verified_until ?? '').localeCompare(b.verified_until ?? '') || byName(a, b);
+        case 'REVOKED':
+          return ts(b.rejected_at ?? '1970-01-01') - ts(a.rejected_at ?? '1970-01-01');
+        default:
+          return byName(a, b);
+      }
     });
-    const items = rows.slice((page - 1) * pageSize, page * pageSize).map(toAdminStudent);
-    return HttpResponse.json({
-      items,
-      total: rows.length,
-      page,
-      page_size: pageSize,
+
+    const waiting = db.users.filter(isWaiting);
+    const oldest = waiting.map((u) => u.id_card_uploaded_at!).sort((a, b) => ts(a) - ts(b))[0];
+    const body: AdminStudentList = {
+      ...paginate(rows.map(toAdminStudent), page, pageSize),
       waiting_count: waiting.length,
-      oldest_waiting_since: waiting[0]?.id_card_uploaded_at ?? null,
-    });
+      oldest_waiting_since: oldest ? toIstIso(oldest) : null,
+    };
+    return HttpResponse.json(body, { headers: { 'Cache-Control': 'no-store' } });
+  }),
+
+  /** [ID approvers] One student's ID check record (deep links, refresh after an action). */
+  http.get(api('/admin/users/:id'), ({ params }) => {
+    const user = requireStaff('review_ids');
+    if (user instanceof Response) return user;
+    const student = findStudent(params.id);
+    if (!student) return notAStudent();
+    return HttpResponse.json(toAdminStudent(student), { headers: { 'Cache-Control': 'no-store' } });
   }),
 
   /** [ID approvers] Front/back ID card image (an SVG placeholder in the mock). */
@@ -469,7 +499,7 @@ export const staffOpsHandlers = [
     for (const id of body.user_ids) {
       const student = findStudent(id);
       if (!student?.onboarding_complete || student.verification_status === 'APPROVED') continue;
-      const until = override ?? proposedExpiry(student).date;
+      const until = override ?? proposedVerifiedUntil().date;
       if (!until) {
         result.needs_verified_until.push(student.id);
         continue;
@@ -501,16 +531,23 @@ export const staffOpsHandlers = [
       expected_status?: VerificationStatus | null;
     }>(request);
 
+    // A stale click is 409, always against the effective status (an approval past
+    // verified_until reads EXPIRED).
+    const current = effectiveStatus(student);
     const stale = () =>
-      apiError(409, 'INVALID_STATUS_TRANSITION', "This student's status has just changed.");
-    if (body.expected_status && body.expected_status !== student.verification_status) {
-      return stale();
-    }
+      apiError(
+        409,
+        'INVALID_STATUS_TRANSITION',
+        'Someone else already decided on this student. The list has been refreshed.',
+      );
+    if (body.expected_status && body.expected_status !== current) return stale();
 
     if (body.status === 'APPROVED') {
-      if (student.verification_status === 'APPROVED') return stale();
-      if (!student.onboarding_complete) return invalid("This student hasn't sent ID photos yet.");
-      const until = body.verified_until ?? proposedExpiry(student).date;
+      if (current === 'APPROVED') return stale();
+      if (!student.onboarding_complete) {
+        return apiError(400, 'INVALID_ONBOARDING', "This student hasn't sent ID photos yet.");
+      }
+      const until = body.verified_until ?? proposedVerifiedUntil().date;
       if (!until) {
         return apiError(
           400,
@@ -526,16 +563,22 @@ export const staffOpsHandlers = [
     }
 
     if (body.status === 'REVOKED') {
-      if (student.verification_status === 'REVOKED') return stale();
-      const wasPending = student.verification_status === 'PENDING';
+      // #163: `reason` is cleaned (control characters out, trimmed) and must be 5-300 characters;
+      // left out, the code's default message is stored, except for OTHER. Rejecting a waiting student is #163; stopping an approved one's access is #42
+      // (not built: mock only).
       const code: RejectionCode = body.reason_code ?? 'OTHER';
-      const cleaned = body.reason?.replace(/\p{Cc}/gu, '').trim();
-      const reason =
-        cleaned ?? (code === 'OTHER' ? undefined : REJECT_REASONS.find((r) => r.code === code)?.message);
-      if (!reason || reason.length < 5 || reason.length > 300) {
+      const cleaned =
+        typeof body.reason === 'string' ? body.reason.replace(/\p{Cc}/gu, '').trim() : null;
+      if (cleaned === null && code === 'OTHER') {
+        return invalid('Write the message the student will see.');
+      }
+      if (cleaned !== null && (cleaned.length < 5 || cleaned.length > 300)) {
         return invalid('Write a message of 5 to 300 characters.');
       }
-      const before = { verification_status: student.verification_status };
+      if (current === 'REVOKED') return stale();
+      const reason = cleaned ?? REJECT_REASONS.find((r) => r.code === code)!.message!;
+      const wasPending = current === 'PENDING';
+      const before = { verification_status: current };
       student.verification_status = 'REVOKED';
       student.rejection_reason = reason;
       student.rejection_code = code;
@@ -609,17 +652,11 @@ export const staffOpsHandlers = [
       }
     }
 
-    const detailsChanged =
-      (body.program_id !== undefined && body.program_id !== student.program_id) ||
-      (body.admission_year !== undefined && body.admission_year !== student.admission_year);
     if (body.program_id !== undefined) student.program_id = body.program_id;
     if (body.admission_year !== undefined) student.admission_year = Number(body.admission_year);
 
-    let until = body.verified_until ?? undefined;
-    if (until === undefined && detailsChanged && student.verification_status === 'APPROVED') {
-      // Re-computed when programme/year is corrected (booking-engine.md §5), if a rule applies.
-      until = proposedExpiry(student).date ?? undefined;
-    }
+    // ADR-012: correcting the programme or year no longer changes verified_until.
+    const until = body.verified_until ?? undefined;
     if (until !== undefined) {
       const newUntil = until;
       student.verified_until = newUntil;
@@ -664,23 +701,34 @@ export const staffOpsHandlers = [
     if (user instanceof Response) return user;
     const student = findStudent(params.id);
     if (!student?.id_card_uploaded_at) return apiError(404, 'NOT_FOUND', 'No ID photos stored.');
+    const status = effectiveStatus(student);
     const before = {
-      verification_status: student.verification_status,
+      verification_status: status,
       verified_until: student.verified_until,
     };
+    // Both cases: the photos, the upload time and the consent go; without photos the student is
+    // back on /onboarding (never in the waiting queue).
     student.id_card_uploaded_at = null;
-    student.onboarding_complete = false;
-    student.verification_status = 'PENDING';
-    student.verified_until = null;
     student.id_card_consent_at = null;
+    student.onboarding_complete = false;
     delete student.id_card_photos;
     student.is_resubmission = false;
-    const now = mockNow().getTime();
-    const cancelled = cancelStudentBookings(
-      student.id,
-      (b) => ts(b.end_time) > now,
-      OFFICE_CANCEL_REASON.idPhotosDeleted,
-    );
+    let cancelled = 0;
+    if (status === 'APPROVED' || status === 'PENDING') {
+      // api-design.md: reset to PENDING and clear the end date; an APPROVED student loses access
+      // at once, so their bookings that haven't ended are cancelled (and emailed, in the real API).
+      student.verification_status = 'PENDING';
+      student.verified_until = null;
+      const now = mockNow().getTime();
+      cancelled = cancelStudentBookings(
+        student.id,
+        (b) => ts(b.end_time) > now,
+        OFFICE_CANCEL_REASON.idPhotosDeleted,
+      );
+    } else {
+      // REVOKED / EXPIRED: keep the status and verified_until; they already cannot book.
+      student.verification_status = status;
+    }
     logAudit({
       actor_id: user.id,
       actor_name: actorName(user),
@@ -690,7 +738,10 @@ export const staffOpsHandlers = [
       summary: `${actorName(user)} deleted ${student.full_name}'s ID photos on request.`,
       details: {
         before,
-        after: { verification_status: 'PENDING', verified_until: null },
+        after: {
+          verification_status: student.verification_status,
+          verified_until: student.verified_until,
+        },
         cancelled_bookings: cancelled,
       },
     });

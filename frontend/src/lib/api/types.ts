@@ -79,21 +79,15 @@ export interface Me {
   onboarding_complete: boolean;
   settings: PublicSettings;
   /**
-   * Staff only: effective permissions computed by the server from the role matrix and
-   * `id_approver_roles`, as lowercase values ("view_dashboard", "block_courts", …) — see
-   * `Permission` in auth/permissions.ts. Read through `can()` / `useCan()`.
+   * Effective permissions computed by the server from the role matrix and `id_approver_roles`,
+   * as sorted lowercase values ("view_dashboard", "block_courts", …) — see `Permission` in
+   * auth/permissions.ts. Students get `[]`. Read through `can()` / `useCan()`.
    */
-  permissions?: string[];
-  /**
-   * The reason staff gave when rejecting the ID photos (status REVOKED); shown on S11.
-   * @deprecated The API sends `rejection.message` instead (api-design.md `GET /me`); pages still
-   * reading this field move to `rejection` in the frontend follow-up.
-   */
-  rejection_reason?: string | null;
-  /** When both ID photos were last sent (ISO 8601, IST; S04 "Sent"); null for staff. */
-  id_card_uploaded_at?: IsoDateTime | null;
+  permissions: string[];
+  /** When both ID photos were last sent (ISO 8601, IST; S04 "Sent"); null until then and for staff. */
+  id_card_uploaded_at: IsoDateTime | null;
   /** Set only while REVOKED (S11); plain text, never HTML; no staff name. Null otherwise. */
-  rejection?: MeRejection | null;
+  rejection: MeRejection | null;
 }
 
 export interface MeRejection {
@@ -105,21 +99,27 @@ export interface MeRejection {
 /** Why an ID was rejected (`reason_code`); the server stores a default message per code. */
 export type RejectionCode = MeRejection['reason_code'];
 
-/** Who approved or rejected (staff see it; students never do). */
+/** A staff member named on a student: who approved (`approved_by`) or rejected. */
 export interface StaffRef {
   id: string;
+  /** Null for staff added by email who have not signed in yet. */
   full_name: string | null;
 }
 
-/** `rejection` on an ID checks item: `/me`'s rejection plus who rejected. Plain text. */
+/** The `/me` rejection plus who rejected (staff may see it; students never do). */
 export interface StudentRejection extends MeRejection {
   rejected_by: StaffRef | null;
 }
 
 /**
- * One student on the ID checks pages: an item of `GET /admin/users` and the body returned by
- * `GET /admin/users/{id}`, `PATCH .../status` and `PATCH .../verification`
- * (backend `AdminStudent`, api-design.md "ID Checks").
+ * Which rule produced `proposed_verified_until`: `validity_months` = approval date + the re-check
+ * period (ADR-012, 6 months). `programme_end` goes away with ADR-012 (#148).
+ */
+export type ProposedUntilSource = 'validity_months' | 'programme_end';
+
+/**
+ * One student on the ID checks pages: an item of `GET /admin/users`, `GET /admin/users/{id}`,
+ * and what approve / reject / correct return (api-design.md "ID Checks", `AdminStudent`).
  */
 export interface AdminStudent {
   id: string;
@@ -127,33 +127,30 @@ export interface AdminStudent {
   full_name: string | null;
   program: Program | null;
   admission_year: number | null;
-  /** The effective status: an APPROVED student past `verified_until` reads EXPIRED. */
+  /** Effective status: an approval past `verified_until` reads `EXPIRED`. */
   verification_status: VerificationStatus;
   verified_until: IsoDate | null;
-  /** When both photos were last sent; null until the student sent both. */
+  /** When both ID photos were sent (IST); null until then. */
   id_card_uploaded_at: IsoDateTime | null;
   has_front_photo: boolean;
   has_back_photo: boolean;
-  /** Authenticated image URLs; null when that photo is not on file. The UI uses `idCardImageUrl`. */
+  /** `GET /admin/users/{id}/id-card/{side}` (with the `/api/v1` prefix); null when missing. */
   front_photo_url: string | null;
   back_photo_url: string | null;
   approved_at: IsoDateTime | null;
   approved_by: StaffRef | null;
-  /** Set only while REVOKED. */
+  /** Set only while `REVOKED`. */
   rejection: StudentRejection | null;
-  /** What approving now would store; null = no rule is set, so the approver must enter a date. */
+  /** The end date approving now would store; null while no rule is set (staff must pick one). */
   proposed_verified_until: IsoDate | null;
-  /** `programme_end` goes away with ADR-012 (backend #148). */
-  proposed_verified_until_source: 'validity_months' | 'programme_end' | null;
+  proposed_verified_until_source: ProposedUntilSource | null;
 }
 
-/** `GET /admin/users` — a page of students plus the waiting-queue header numbers. */
-export interface AdminStudentList {
-  items: AdminStudent[];
-  total: number;
-  page: number;
-  page_size: number;
-  /** Always the PENDING queue, whatever the filter. */
+/**
+ * `GET /admin/users` — a page of students plus the waiting-queue header. `waiting_count` and
+ * `oldest_waiting_since` always describe the `PENDING` queue, whatever the filter.
+ */
+export interface AdminStudentList extends Page<AdminStudent> {
   waiting_count: number;
   /** IST; null when nobody waits. */
   oldest_waiting_since: IsoDateTime | null;
@@ -177,6 +174,7 @@ export interface OnboardingInput {
 export interface ApproveUserInput {
   status: 'APPROVED';
   verified_until?: IsoDate | null;
+  /** The status the approver saw; a stale click is `409 INVALID_STATUS_TRANSITION`. */
   expected_status?: VerificationStatus | null;
 }
 
@@ -211,14 +209,19 @@ export interface UpdateVerificationInput {
   verified_until?: IsoDate | null;
 }
 
+/** `status` of `GET /admin/users`; `ALL` also lists students still on `/onboarding`. */
+export type StudentListStatus = VerificationStatus | 'ALL';
+
 /** `GET /admin/users?status=&expiring_within_days=&q=&page=&page_size=` */
 export interface UserListParams {
-  status?: VerificationStatus | 'ALL';
+  /** Defaults to `PENDING` (the waiting queue). */
+  status?: StudentListStatus;
+  /** 1-365; only valid with `APPROVED` (else `422`). */
   expiring_within_days?: number;
-  /** 2-100 characters; the server rejects shorter. */
+  /** 2-100 characters after trimming (else `422`). */
   q?: string;
   page?: number;
-  /** Server maximum is 100. */
+  /** At most 100; defaults to 25. */
   page_size?: number;
 }
 

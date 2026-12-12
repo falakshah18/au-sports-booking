@@ -4,7 +4,7 @@ import { getErrorMessage } from '@/lib/api/errors';
 import { usePrograms } from '@/lib/api/queries';
 import type { AdminStudent } from '@/lib/api/types';
 import { useUpdateVerification } from './queries';
-import { admissionYears, displayName } from './verificationModel';
+import { admissionYears, studentName } from './verificationModel';
 
 export interface CorrectDetailsFormProps {
   student: AdminStudent;
@@ -33,7 +33,7 @@ export function CorrectDetailsForm({ student, thisYear, onDone }: CorrectDetails
         userId: student.id,
         input: { program_id: Number(programId), admission_year: Number(year) },
       });
-      toast.show({ message: `${displayName(student)}'s details were updated.`, tone: 'success' });
+      toast.show({ message: `${studentName(student)}'s details were updated.`, tone: 'success' });
       onDone();
     } catch (e) {
       setError(getErrorMessage(e));

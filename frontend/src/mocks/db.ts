@@ -10,6 +10,7 @@ import type {
   BlockRecurrence,
   BookingStatus,
   Program,
+  RejectionCode,
   Role,
   Settings,
   Sport,
@@ -37,7 +38,7 @@ export interface DbUser {
   /** Reason the student reads after a rejection (status REVOKED). */
   rejection_reason: string | null;
   /** `reason_code` of the rejection; seeded rejections without one read as OTHER. */
-  rejection_code?: 'PHOTO_UNCLEAR' | 'NOT_AU_ID' | 'NAME_MISMATCH' | 'PROGRAM_YEAR_MISMATCH' | 'OTHER' | null;
+  rejection_code?: RejectionCode | null;
   rejected_at: string | null;
   rejected_by_name: string | null;
   id_card_uploaded_at: string | null;

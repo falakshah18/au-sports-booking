@@ -12,9 +12,11 @@ import type {
   Slot,
   SlotGrid,
   SlotState,
-  StaffRef,
+  ProposedUntilSource,
   Sport,
   StaffHomeSummary,
+  StaffRef,
+  VerificationStatus,
 } from '@/lib/api/types';
 import { isStaffRole } from '@/lib/api/types';
 import { rolePermissions } from '@/auth/permissions';
@@ -26,6 +28,8 @@ import {
   istDateTime,
   minutesBetween,
   minutesToHhmm,
+  toIstDateString,
+  toIstTimeString,
 } from '@/lib/time';
 import { mockNow, mockToday } from './clock';
 import { db, type DbBlock, type DbBooking, type DbSport, type DbUser } from './db';
@@ -328,7 +332,8 @@ export function toMe(user: DbUser): Me {
     email: user.email,
     full_name: user.full_name ?? user.email,
     role: user.role,
-    verification_status: user.verification_status,
+    // The effective status: an approval past verified_until reads EXPIRED before the sweep runs.
+    verification_status: staff ? user.verification_status : effectiveStatus(user),
     verified_until: staff ? null : user.verified_until,
     // Only these three keys: GET /me does not send `is_active`.
     program: program
@@ -350,9 +355,18 @@ export function toMe(user: DbUser): Me {
       default_daily_quota: s.default_daily_quota,
       walk_in_cutoff_mins: s.walk_in_cutoff_mins,
     },
-    ...(staff ? { permissions: permissionsFor(user) } : {}),
-    rejection_reason: user.rejection_reason,
-    id_card_uploaded_at: user.id_card_uploaded_at,
+    // Every key is always present (MeResponse); students get [] and null for staff-only values.
+    permissions: permissionsFor(user),
+    id_card_uploaded_at: staff ? null : toIst(user.id_card_uploaded_at),
+    rejection:
+      !staff && user.verification_status === 'REVOKED'
+        ? {
+            // Seeded rejections keep only the message; the API falls back to OTHER the same way.
+            reason_code: user.rejection_code ?? 'OTHER',
+            message: user.rejection_reason ?? '',
+            rejected_at: toIst(user.rejected_at),
+          }
+        : null,
   };
 }
 
@@ -381,70 +395,75 @@ export function toBooking(booking: DbBooking): Booking {
   };
 }
 
-type ExpirySource = NonNullable<AdminStudent['proposed_verified_until_source']>;
-
-/**
- * What approving would store (booking-engine.md §5): the earliest configured limit, or null
- * (the approver must pick a date). ADR-012 replaces this with "approval date + 6 months"
- * (backend #148); the mock keeps today's backend behaviour so the date-required path stays testable.
- */
-export function proposedExpiry(user: DbUser): { date: string | null; source: ExpirySource | null } {
-  const s = db.settings;
-  const candidates: Array<{ date: string; source: ExpirySource }> = [];
-  if (s.verification_validity_months !== null) {
-    const d = new Date(`${mockToday()}T00:00:00Z`);
-    d.setUTCMonth(d.getUTCMonth() + s.verification_validity_months);
-    candidates.push({ date: d.toISOString().slice(0, 10), source: 'validity_months' });
-  }
-  const program = findProgram(user.program_id);
-  if (s.academic_year_end_month && s.academic_year_end_day && program && user.admission_year) {
-    const year = user.admission_year + program.duration_years;
-    const mm = String(s.academic_year_end_month).padStart(2, '0');
-    const dd = String(s.academic_year_end_day).padStart(2, '0');
-    candidates.push({ date: `${year}-${mm}-${dd}`, source: 'programme_end' });
-  }
-  candidates.sort((a, b) => a.date.localeCompare(b.date));
-  return candidates[0] ?? { date: null, source: null };
+/** What approving today would store (ADR-012): today + `verification_validity_months`, or null. */
+export function proposedVerifiedUntil(): {
+  date: string | null;
+  source: ProposedUntilSource | null;
+} {
+  const months = db.settings.verification_validity_months;
+  if (months === null) return { date: null, source: null };
+  const d = new Date(`${mockToday()}T00:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() + months);
+  return { date: d.toISOString().slice(0, 10), source: 'validity_months' };
 }
 
+/** The effective status: an approval past `verified_until` reads `EXPIRED` (api-design.md). */
+export function effectiveStatus(user: DbUser, today = mockToday()): VerificationStatus {
+  return user.verification_status === 'APPROVED' &&
+    user.verified_until !== null &&
+    user.verified_until < today
+    ? 'EXPIRED'
+    : user.verification_status;
+}
+
+/** A staff member named on a student. The seed only keeps the name, so look the id up by it. */
 function staffRef(name: string | null): StaffRef | null {
   if (!name) return null;
-  const staff = db.users.find((u) => u.full_name === name && isStaffRole(u.role));
-  return { id: staff?.id ?? `u-staff-${name.toLowerCase().replace(/\W+/g, '-')}`, full_name: name };
+  const staff = db.users.find((u) => isStaffRole(u.role) && u.full_name === name);
+  return { id: staff?.id ?? `staff-${name.toLowerCase().replace(/\W+/g, '-')}`, full_name: name };
 }
 
-/** `AdminStudent` — the item shape of `GET /admin/users` and the body of its PATCH calls. */
+/** The API sends timestamps in IST (`2026-12-11T14:10:00+05:30`); the seed mixes in UTC ones. */
+const toIst = (iso: string | null) =>
+  iso === null ? null : istDateTime(toIstDateString(iso), toIstTimeString(iso));
+
+/** One student as `GET /admin/users` lists them (`AdminStudent`; never a stored file path). */
 export function toAdminStudent(user: DbUser): AdminStudent {
+  const status = effectiveStatus(user);
   const hasPhotos = user.id_card_uploaded_at !== null;
-  const { date, source } = proposedExpiry(user);
   const photoUrl = (side: 'front' | 'back') =>
     hasPhotos ? `/api/v1/admin/users/${user.id}/id-card/${side}` : null;
+  const program = findProgram(user.program_id);
+  const proposal = proposedVerifiedUntil();
   return {
     id: user.id,
     email: user.email,
     full_name: user.full_name,
-    program: findProgram(user.program_id),
+    program: program
+      ? { id: program.id, name: program.name, duration_years: program.duration_years }
+      : null,
     admission_year: user.admission_year,
-    verification_status: user.verification_status,
+    verification_status: status,
     verified_until: user.verified_until,
-    id_card_uploaded_at: user.id_card_uploaded_at,
+    id_card_uploaded_at: toIst(user.id_card_uploaded_at),
     has_front_photo: hasPhotos,
     has_back_photo: hasPhotos,
     front_photo_url: photoUrl('front'),
     back_photo_url: photoUrl('back'),
-    approved_at: user.approved_at,
+    approved_at: toIst(user.approved_at),
     approved_by: staffRef(user.approved_by_name),
     rejection:
-      user.verification_status === 'REVOKED' && user.rejection_reason
+      status === 'REVOKED'
         ? {
+            // Seeded rejections keep only the message; the API falls back to OTHER the same way.
             reason_code: user.rejection_code ?? 'OTHER',
-            message: user.rejection_reason,
-            rejected_at: user.rejected_at,
+            message: user.rejection_reason ?? '',
+            rejected_at: toIst(user.rejected_at),
             rejected_by: staffRef(user.rejected_by_name),
           }
         : null,
-    proposed_verified_until: date,
-    proposed_verified_until_source: source,
+    proposed_verified_until: proposal.date,
+    proposed_verified_until_source: proposal.source,
   };
 }
 

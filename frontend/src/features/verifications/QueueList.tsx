@@ -1,14 +1,15 @@
-import { Clock, Search } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Clock, Search } from 'lucide-react';
 import { type ReactNode } from 'react';
-import { Avatar, Chip, controlClasses, Spinner } from '@/components/ui';
+import { Avatar, Button, Chip, controlClasses, Spinner } from '@/components/ui';
 import type { AdminStudent } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
 import { formatShortDate } from '@/lib/time';
 import { StatusTag } from './ManagePanel';
 import {
-  displayName,
   FILTERS,
+  MIN_SEARCH_LENGTH,
   programmeYear,
+  studentName,
   waitedShort,
   type FilterId,
 } from './verificationModel';
@@ -20,6 +21,11 @@ export interface QueueListProps {
   query: string;
   onQuery: (query: string) => void;
   students: AdminStudent[] | undefined;
+  /** Paging: `total` students match; this is page `page` of `pageSize`. */
+  page: number;
+  pageSize: number;
+  total: number;
+  onPage: (page: number) => void;
   loading: boolean;
   selectedId: string | null;
   onSelect: (id: string) => void;
@@ -36,12 +42,20 @@ export function QueueList({
   query,
   onQuery,
   students,
+  page,
+  pageSize,
+  total,
+  onPage,
   loading,
   selectedId,
   onSelect,
   nowMs,
   empty,
 }: QueueListProps) {
+  const queryTooShort = query.trim().length > 0 && query.trim().length < MIN_SEARCH_LENGTH;
+  const lastPage = Math.max(1, Math.ceil(total / pageSize));
+  const first = (page - 1) * pageSize + 1;
+  const last = Math.min(total, page * pageSize);
   return (
     <section
       aria-label="Students"
@@ -64,6 +78,11 @@ export function QueueList({
             className={cn(controlClasses, 'min-h-12 pl-11')}
           />
         </div>
+        {queryTooShort && (
+          <p className="text-sm text-slate" aria-live="polite">
+            Type at least {MIN_SEARCH_LENGTH} letters to search.
+          </p>
+        )}
         <div className="flex flex-wrap gap-2" role="group" aria-label="Show students who are">
           {FILTERS.map((f) => (
             <Chip
@@ -98,10 +117,10 @@ export function QueueList({
                     selected ? 'bg-au-red-tint' : 'hover:bg-offwhite',
                   )}
                 >
-                  <Avatar name={displayName(student)} tone="gold" />
+                  <Avatar name={studentName(student)} tone="gold" />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-semibold text-ink">
-                      {displayName(student)}
+                      {studentName(student)}
                     </span>
                     <span className="block truncate text-sm text-slate">
                       {programmeYear(student)}
@@ -113,6 +132,34 @@ export function QueueList({
             );
           })}
         </ul>
+      )}
+      {!loading && total > pageSize && (
+        <nav
+          aria-label="Pages of students"
+          className="flex items-center justify-between gap-2 border-t border-line px-3 py-2"
+        >
+          <Button
+            variant="ghost"
+            size="sm"
+            leadingIcon={ChevronLeft}
+            disabled={page <= 1}
+            onClick={() => onPage(page - 1)}
+          >
+            Previous
+          </Button>
+          <span className="text-sm text-slate tabular-nums">
+            {first}–{last} of {total}
+          </span>
+          <Button
+            variant="ghost"
+            size="sm"
+            trailingIcon={ChevronRight}
+            disabled={page >= lastPage}
+            onClick={() => onPage(page + 1)}
+          >
+            Next
+          </Button>
+        </nav>
       )}
     </section>
   );

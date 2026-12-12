@@ -37,8 +37,13 @@ describe('reject reasons', () => {
 
 describe('paramsFor', () => {
   it('only sends a search the server accepts (2+ characters)', () => {
-    expect(paramsFor('waiting', 'a')).toEqual({ status: 'PENDING', page_size: 100 });
-    expect(paramsFor('waiting', ' ri ')).toEqual({ status: 'PENDING', q: 'ri', page_size: 100 });
+    expect(paramsFor('waiting', 'a')).toEqual({ status: 'PENDING', page: 1, page_size: 25 });
+    expect(paramsFor('waiting', ' ri ', 2)).toEqual({
+      status: 'PENDING',
+      q: 'ri',
+      page: 2,
+      page_size: 25,
+    });
     expect(paramsFor('expiring', '')).toMatchObject({
       status: 'APPROVED',
       expiring_within_days: 30,

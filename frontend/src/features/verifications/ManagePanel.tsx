@@ -27,13 +27,13 @@ import {
   type TagTone,
 } from '@/components/ui';
 import { getErrorMessage } from '@/lib/api/errors';
-import type { IdCardSide, AdminStudent, VerificationStatus } from '@/lib/api/types';
+import type { AdminStudent, IdCardSide, VerificationStatus } from '@/lib/api/types';
 import { formatShortDate, minutesBetween } from '@/lib/time';
 import { CorrectDetailsForm } from './CorrectDetailsForm';
 import { IdPhoto, IdZoomSheet } from './IdPhoto';
 import { useDeleteIdPhotos, useUpdateUserStatus, useUpdateVerification } from './queries';
 import {
-  displayName,
+  studentName,
   firstName,
   programmeYear,
   REASON_MAX_LENGTH,
@@ -82,7 +82,7 @@ export function ManagePanel({ student, today, layout }: ManagePanelProps) {
   const [zoomSide, setZoomSide] = useState<IdCardSide | null>(null);
   const status = student.verification_status;
   const hasPhotos = student.has_front_photo || student.has_back_photo;
-  const name = displayName(student);
+  const name = studentName(student);
   const thisYear = Number((today ?? '2026').slice(0, 4));
   const daysLeft =
     status === 'APPROVED' && student.verified_until && today
@@ -162,7 +162,7 @@ export function ManagePanel({ student, today, layout }: ManagePanelProps) {
         </div>
       </dl>
 
-      {status === 'REVOKED' && student.rejection && (
+      {status === 'REVOKED' && student.rejection?.message && (
         <p className="flex items-start gap-3 rounded-xl bg-offwhite px-4 py-3 text-[0.9375rem] text-ink">
           <Eye
             aria-hidden="true"
@@ -298,7 +298,7 @@ function RevokeSheet({ student, onClose }: { student: AdminStudent; onClose: () 
   const update = useUpdateUserStatus();
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const name = displayName(student);
+  const name = studentName(student);
   const first = firstName(name);
 
   async function submit() {
@@ -387,14 +387,22 @@ function DeletePhotosSheet({ student, onClose }: { student: AdminStudent; onClos
   const toast = useToast();
   const remove = useDeleteIdPhotos();
   const [error, setError] = useState<string | null>(null);
-  const name = displayName(student);
+  const name = studentName(student);
   const first = firstName(name);
+
+  // api-design.md: APPROVED / PENDING students go back to /onboarding (an APPROVED one loses
+  // access and their bookings); REVOKED / EXPIRED students keep their status and only lose photos.
+  const status = student.verification_status;
+  const endsAccess = status === 'APPROVED' || status === 'PENDING';
 
   async function submit() {
     try {
       await remove.mutateAsync(student.id);
       toast.show({
-        message: `${name}'s ID photos were deleted. Their bookings were cancelled and we've emailed them.`,
+        message:
+          status === 'APPROVED'
+            ? `${name}'s ID photos were deleted. Their bookings were cancelled and we've emailed them.`
+            : `${name}'s ID photos were deleted.`,
       });
       onClose();
     } catch (e) {
@@ -406,7 +414,7 @@ function DeletePhotosSheet({ student, onClose }: { student: AdminStudent; onClos
     <ConfirmDialog
       open
       title={`Delete ${first}'s ID photos?`}
-      confirmLabel="Delete photos and end access"
+      confirmLabel={endsAccess ? 'Delete photos and end access' : 'Delete photos'}
       cancelLabel="Keep photos"
       loading={remove.isPending}
       onConfirm={() => void submit()}
@@ -420,14 +428,24 @@ function DeletePhotosSheet({ student, onClose }: { student: AdminStudent; onClos
           {error && <Banner tone="danger" text={error} />}
           <ul className="list-disc space-y-1.5 pl-5 text-ink">
             <li>Both photos are deleted for good. This can&apos;t be undone.</li>
-            <li>
-              {first} goes back to waiting: their access end date and photo consent are cleared, and
-              they have to send new ID photos before booking again.
-            </li>
-            <li>
-              Every booking of theirs that hasn&apos;t ended yet is cancelled and goes back to their
-              daily limit. {first} gets an email about it.
-            </li>
+            {endsAccess ? (
+              <li>
+                {first} goes back to waiting: their access end date and photo consent are cleared,
+                and they have to send new ID photos before booking again.
+              </li>
+            ) : (
+              <li>
+                {first} stays {status === 'EXPIRED' ? 'expired' : 'rejected'} and still can&apos;t
+                book. Their photo consent is cleared, and they have to send new ID photos to be
+                checked again.
+              </li>
+            )}
+            {status === 'APPROVED' && (
+              <li>
+                Every booking of theirs that hasn&apos;t ended yet is cancelled and goes back to
+                their daily limit. {first} gets an email about it.
+              </li>
+            )}
           </ul>
         </>
       }

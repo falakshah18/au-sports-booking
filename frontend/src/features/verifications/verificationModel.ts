@@ -1,4 +1,9 @@
-import type { AdminStudent, RejectionCode, UserListParams } from '@/lib/api/types';
+import type {
+  AdminStudent,
+  ProposedUntilSource,
+  RejectionCode,
+  UserListParams,
+} from '@/lib/api/types';
 import { formatDate, formatTime, minutesBetween, toIstDateString } from '@/lib/time';
 
 /** "Expiring soon" window. TODO(contract): could default to the expiry_reminder_days setting. */
@@ -18,21 +23,24 @@ export const FILTERS: ReadonlyArray<{ id: FilterId; label: string; params: UserL
   },
 ];
 
-/** The server only filters on 2-100 characters; anything shorter lists everyone. */
+/** Students per page of the list (the API default; at most 100). */
+export const PAGE_SIZE = 25;
+
+/** The API refuses a shorter search with `422`, so shorter text searches nothing yet. */
 export const MIN_SEARCH_LENGTH = 2;
+/** The search is sent once typing pauses this long (issue #88). */
 export const SEARCH_DEBOUNCE_MS = 300;
 
-/** The waiting queue is read in one page (the API maximum); see the PR notes on pagination. */
-export const LIST_PAGE_SIZE = 100;
-
-export function paramsFor(filter: FilterId, q: string): UserListParams {
-  const base = FILTERS.find((f) => f.id === filter)!.params;
+/** The trimmed search text the API gets, or '' while it is too short to send. */
+export function searchTerm(q: string): string {
   const query = q.trim();
-  return {
-    ...base,
-    ...(query.length >= MIN_SEARCH_LENGTH ? { q: query } : {}),
-    page_size: LIST_PAGE_SIZE,
-  };
+  return query.length >= MIN_SEARCH_LENGTH ? query : '';
+}
+
+export function paramsFor(filter: FilterId, q: string, page = 1): UserListParams {
+  const base = FILTERS.find((f) => f.id === filter)!.params;
+  const query = searchTerm(q);
+  return { ...base, ...(query ? { q: query } : {}), page, page_size: PAGE_SIZE };
 }
 
 /** `reason` the server accepts (backend `REASON_MIN_LENGTH` / `REASON_MAX_LENGTH`). */
@@ -79,7 +87,8 @@ export const REJECT_REASONS: ReadonlyArray<{
 /** Shown when an approve/reject loses to another approver (`409`) or the student left the queue. */
 export const SOMEONE_ELSE_MESSAGE = 'Someone else already checked this student.';
 
-export function displayName(student: Pick<AdminStudent, 'full_name' | 'email'>): string {
+/** The name to show: `full_name` can be null (or blank), so fall back to the AU email. */
+export function studentName(student: Pick<AdminStudent, 'full_name' | 'email'>): string {
   return student.full_name?.trim() || student.email;
 }
 
@@ -118,7 +127,7 @@ export function sentLine(iso: string | null, nowMs: number | null): string {
   return `sent ${day} ${formatTime(iso)}`;
 }
 
-export function sourceLabel(source: AdminStudent['proposed_verified_until_source']) {
+export function sourceLabel(source: ProposedUntilSource | null) {
   if (source === 'validity_months') return 'from the re-check period';
   if (source === 'programme_end') return 'from programme length';
   return 'from the booking rules';

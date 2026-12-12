@@ -32,13 +32,12 @@ export function useUserList(params: UserListParams) {
 }
 
 /**
- * Counts for the filter chips: one list request per chip (same cache entries the list uses).
- * The API's `total` is the count; there is no counts endpoint, so this is 5 small list requests.
+ * Counts for the filter chips: each chip's `total`, from the first page of its list (the same
+ * cache entry the list uses when that chip is open on page 1).
  */
 export function useFilterCounts(q: string) {
-  const query = q.trim();
   return useQueries({
-    queries: FILTERS.map((f) => userListOptions(paramsFor(f.id, query))),
+    queries: FILTERS.map((f) => userListOptions(paramsFor(f.id, q))),
     combine: (results) =>
       Object.fromEntries(FILTERS.map((f, i) => [f.id, results[i].data?.total])) as Record<
         (typeof FILTERS)[number]['id'],

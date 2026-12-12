@@ -11,7 +11,7 @@ import { IdPhoto, IdZoomSheet } from './IdPhoto';
 import { useUpdateUserStatus } from './queries';
 import { RejectSheet } from './RejectSheet';
 import {
-  displayName,
+  studentName,
   firstName,
   programmeYear,
   sentLine,
@@ -79,7 +79,7 @@ export function ReviewPanel({
     if (focusExpiry > 0) expiryRef.current?.focus();
   }, [focusExpiry]);
   const desktop = layout === 'desktop';
-  const name = displayName(student);
+  const name = studentName(student);
   const first = firstName(name);
   const details = programmeYear(student);
   const thisYear = Number((today ?? '2026').slice(0, 4));

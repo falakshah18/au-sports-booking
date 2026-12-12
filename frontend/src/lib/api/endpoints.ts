@@ -179,9 +179,16 @@ export const createManualBooking = (input: ManualBookingInput) =>
 
 /* ───────────────────────────── Admin: ID Checks ───────────────────────────── */
 
-/** [ID approvers] `GET /admin/users?status=&expiring_within_days=&q=&page=&page_size=` — students only. */
+/**
+ * [ID approvers] `GET /admin/users?status=&expiring_within_days=&q=&page=&page_size=` — a page of
+ * students plus the waiting-queue header (`waiting_count`, `oldest_waiting_since`).
+ */
 export const listUsers = (params: UserListParams = {}, opts?: RequestOpts) =>
   apiFetch<AdminStudentList>('/admin/users', { ...opts, query: { ...params } });
+
+/** [ID approvers] `GET /admin/users/{id}` — one student (deep links, refresh after an action). */
+export const getAdminStudent = (userId: string, opts?: RequestOpts) =>
+  apiFetch<AdminStudent>(`/admin/users/${userId}`, opts);
 
 /** [ID approvers] `POST /admin/users/bulk-approve` */
 export const bulkApproveUsers = (input: BulkApproveInput) =>

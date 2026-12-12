@@ -18,7 +18,7 @@ export interface ExpiryLineProps {
 }
 
 /**
- * "If approved, access lasts until 30 Jun 2027 (from programme length)" + Change (AD03).
+ * "If approved, access lasts until 30 Jun 2027 (from the re-check period)" + Change (AD03).
  * When no booking rule gives a date ("Not set yet"), the approver must pick one.
  */
 export function ExpiryLine({

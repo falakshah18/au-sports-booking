@@ -166,11 +166,10 @@ describe('POST /admin/bookings/{id}/override', () => {
 describe('ID checks', () => {
   it('lists the waiting queue oldest first, for ID approvers only', async () => {
     as('reception_admin');
-    const page = await listUsers({ status: 'PENDING' });
-    const waiting = page.items;
-    expect(page).toMatchObject({ total: 7, waiting_count: 7 });
-    expect(page.oldest_waiting_since).toBe(waiting[0].id_card_uploaded_at);
-    expect(waiting.map((s) => s.full_name)).toEqual([
+    const waiting = await listUsers({ status: 'PENDING' });
+    expect(waiting).toMatchObject({ total: 7, page: 1, page_size: 25, waiting_count: 7 });
+    expect(waiting.oldest_waiting_since).toBe(waiting.items[0].id_card_uploaded_at);
+    expect(waiting.items.map((s) => s.full_name)).toEqual([
       'Riya Shah',
       'Meera Vora',
       'Diya Joshi',
@@ -179,9 +178,19 @@ describe('ID checks', () => {
       'Neha Sharma',
       'Aarav Patel',
     ]);
-    expect(waiting[0].proposed_verified_until).toBeNull(); // expiry rules are "Not set yet"
+    expect(waiting.items[0]).toMatchObject({
+      // expiry rules are "Not set yet"
+      proposed_verified_until: null,
+      proposed_verified_until_source: null,
+      has_front_photo: true,
+      has_back_photo: true,
+      front_photo_url: '/api/v1/admin/users/u-riya/id-card/front',
+      rejection: null,
+    });
     const expiring = await listUsers({ status: 'APPROVED', expiring_within_days: 30 });
     expect(expiring.items.map((s) => s.full_name)).toEqual(['Farhan Qureshi', 'Lavanya Pillai']);
+    // The header always describes the waiting queue, whatever the filter.
+    expect(expiring).toMatchObject({ total: 2, waiting_count: 7 });
 
     as('view_only');
     await expect(errorOf(listUsers({ status: 'PENDING' }))).resolves.toEqual({
@@ -210,14 +219,60 @@ describe('ID checks', () => {
     });
     expect(approved).toMatchObject({ verification_status: 'APPROVED', verified_until: until });
 
-    // With "course end" configured the server works the date out and says where it came from.
-    db.settings.academic_year_end_month = 6;
-    db.settings.academic_year_end_day = 30;
+    // With a re-check period set the server works the date out (ADR-012: approval date + N months).
+    db.settings.verification_validity_months = 6;
     const [neha] = (await listUsers({ status: 'PENDING', q: 'neha' })).items;
+    const sixMonths = new Date(`${mockToday()}T00:00:00Z`);
+    sixMonths.setUTCMonth(sixMonths.getUTCMonth() + 6);
     expect(neha).toMatchObject({
-      proposed_verified_until: '2028-06-30',
-      proposed_verified_until_source: 'programme_end',
+      proposed_verified_until: sixMonths.toISOString().slice(0, 10),
+      proposed_verified_until_source: 'validity_months',
     });
+  });
+
+  it('a stale approve (someone already decided) is 409 INVALID_STATUS_TRANSITION', async () => {
+    as('reception_admin');
+    const until = addDays(mockToday(), 200);
+    await updateUserStatus('u-aarav', { status: 'APPROVED', verified_until: until });
+    await expect(
+      errorOf(
+        updateUserStatus('u-aarav', {
+          status: 'APPROVED',
+          verified_until: until,
+          expected_status: 'PENDING',
+        }),
+      ),
+    ).resolves.toEqual({ status: 409, code: 'INVALID_STATUS_TRANSITION' });
+  });
+
+  it('pages the list and refuses what the API refuses (422)', async () => {
+    as('reception_admin');
+    const first = await listUsers({ status: 'APPROVED', page: 1, page_size: 10 });
+    const second = await listUsers({ status: 'APPROVED', page: 2, page_size: 10 });
+    expect(first.items).toHaveLength(10);
+    expect(first.total).toBeGreaterThan(20);
+    expect(second).toMatchObject({ page: 2, page_size: 10, total: first.total });
+    expect(second.items[0].id).not.toBe(first.items[0].id);
+
+    for (const params of [
+      { status: 'PENDING' as const, q: 'a' },
+      { status: 'PENDING' as const, expiring_within_days: 30 },
+      { status: 'APPROVED' as const, page_size: 101 },
+    ]) {
+      await expect(errorOf(listUsers(params))).resolves.toEqual({
+        status: 422,
+        code: 'VALIDATION_ERROR',
+      });
+    }
+  });
+
+  it('lists an approval past its end date as EXPIRED (effective status)', async () => {
+    as('reception_admin');
+    db.users.find((u) => u.id === 'u-expiring-1')!.verified_until = addDays(mockToday(), -1);
+    const expired = await listUsers({ status: 'EXPIRED' });
+    expect(expired.items.map((s) => s.id)).toContain('u-expiring-1');
+    const approved = await listUsers({ status: 'APPROVED', q: 'farhan' });
+    expect(approved.total).toBe(0);
   });
 
   it('rejects with a reason code and the reason the student reads', async () => {
@@ -232,6 +287,7 @@ describe('ID checks', () => {
       verification_status: 'REVOKED',
       rejection: { reason_code: 'PHOTO_UNCLEAR', message: 'Your photo is blurry or too dark.' },
     });
+    expect(rejected.rejection?.rejected_by?.full_name).toBeTruthy();
     expect(db.audit[0].action_type).toBe('ID_REJECTED');
   });
 
@@ -353,6 +409,27 @@ describe('ID checks', () => {
     ).toMatchObject({
       status: 'CANCELLED_BY_ADMIN',
       cancellation_reason: OFFICE_CANCEL_REASON.idPhotosDeleted,
+    });
+  });
+
+  it('keeps a REVOKED or EXPIRED student in their status and only removes the photos', async () => {
+    as('super_admin');
+    await deleteIdCardPhotos('u-student-expired');
+    await deleteIdCardPhotos('u-student-rejected');
+    const vikram = db.users.find((u) => u.id === 'u-student-expired')!;
+    const rohan = db.users.find((u) => u.id === 'u-student-rejected')!;
+    expect(vikram).toMatchObject({
+      verification_status: 'EXPIRED',
+      verified_until: addDays(mockToday(), -1),
+      id_card_uploaded_at: null,
+      id_card_consent_at: null,
+      onboarding_complete: false,
+    });
+    expect(rohan).toMatchObject({ verification_status: 'REVOKED', id_card_uploaded_at: null });
+    // No photos left: a second delete is 404.
+    await expect(errorOf(deleteIdCardPhotos('u-student-rejected'))).resolves.toEqual({
+      status: 404,
+      code: 'NOT_FOUND',
     });
   });
 });
