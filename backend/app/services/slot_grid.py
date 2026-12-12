@@ -11,7 +11,7 @@ identifier is ever copied into the response.
 
 import uuid
 from collections.abc import Sequence
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -139,7 +139,9 @@ async def list_sports(session: AsyncSession) -> list[SportOut]:
 
 
 def _check_window(day: date, today: date, advance_days: int) -> None:
-    if not today <= day <= today + timedelta(days=advance_days):
+    # Compare day counts rather than computing today + advance_days, which overflows past
+    # 9999-12-31 for a large setting (the column only checks >= 0).
+    if not 0 <= (day - today).days <= advance_days:
         raise ApiError(400, ErrorCode.INVALID_WINDOW, WINDOW_MESSAGE.format(days=advance_days))
 
 

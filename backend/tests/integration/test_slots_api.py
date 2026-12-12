@@ -220,6 +220,24 @@ async def test_tomorrow_is_400_when_booking_is_same_day_only(
     assert resp.status_code == 400
 
 
+@pytest.mark.parametrize("days", [1_000_000_000, 2**31 - 1])
+async def test_huge_advance_booking_days_does_not_crash_the_window_check(
+    db_session: AsyncSession, client_as: ClientAs, days: int
+) -> None:
+    # The column only checks >= 0; the settings API (#69) is not built yet.
+    await make_settings(db_session, advance_booking_days=days)
+    venue = await court(db_session)
+    client = client_as(await make_student(db_session))
+
+    for good in (TODAY, "9999-12-31"):
+        resp = await client.get(SLOTS, params={"sport_id": venue.sport_id, "date": good})
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["date"] == good
+    resp = await client.get(SLOTS, params={"sport_id": venue.sport_id, "date": "2026-12-13"})
+    assert resp.status_code == 400
+    assert resp.json()["error_code"] == "INVALID_WINDOW"
+
+
 async def test_bad_parameters_are_rejected(db_session: AsyncSession, client_as: ClientAs) -> None:
     await make_settings(db_session)
     client = client_as(await make_student(db_session))
