@@ -547,16 +547,26 @@ export const staffOpsHandlers = [
       if (!student.onboarding_complete) {
         return apiError(400, 'INVALID_ONBOARDING', "This student hasn't sent ID photos yet.");
       }
-      const until = body.verified_until ?? proposedVerifiedUntil().date;
+      // backend resolve_verified_until: a picked date must be today .. today + 10 years; with no
+      // date and no rule (verification_validity_months unset) there is nothing to store.
+      const picked = body.verified_until ?? null;
+      if (picked !== null && !DATE_RE.test(picked)) return invalid('Use a YYYY-MM-DD date.');
+      const today = mockToday();
+      const tenYears = `${Number(today.slice(0, 4)) + 10}${today.slice(4)}`;
+      if (picked !== null && (picked < today || picked > tenYears)) {
+        return apiError(
+          400,
+          'VERIFICATION_EXPIRY_REQUIRED',
+          'Pick an expiry date from today onwards.',
+        );
+      }
+      const until = picked ?? proposedVerifiedUntil().date;
       if (!until) {
         return apiError(
           400,
           'VERIFICATION_EXPIRY_REQUIRED',
-          'Pick the date until which this student can book.',
+          'No expiry rule is set yet — enter an expiry date.',
         );
-      }
-      if (!DATE_RE.test(until) || until < mockToday()) {
-        return invalid('The end date must be today or later.');
       }
       approveStudent(student, until, user);
       return HttpResponse.json(toAdminStudent(student));

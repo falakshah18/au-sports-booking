@@ -275,6 +275,26 @@ describe('ID checks', () => {
     expect(approved.total).toBe(0);
   });
 
+  // backend resolve_verified_until: a picked date must be today .. today + 10 years, else
+  // 400 VERIFICATION_EXPIRY_REQUIRED (the page then shows the date field), never a 422.
+  it('refuses an approval date before today or over 10 years ahead with VERIFICATION_EXPIRY_REQUIRED', async () => {
+    as('reception_admin');
+    for (const verified_until of [addDays(mockToday(), -1), addDays(mockToday(), 3700)]) {
+      await expect(
+        errorOf(updateUserStatus('u-aarav', { status: 'APPROVED', verified_until })),
+      ).resolves.toEqual({ status: 400, code: 'VERIFICATION_EXPIRY_REQUIRED' });
+    }
+    // The edges are allowed: today, and exactly ten years from today.
+    const today = mockToday();
+    await expect(
+      updateUserStatus('u-aarav', { status: 'APPROVED', verified_until: today }),
+    ).resolves.toMatchObject({ verification_status: 'APPROVED', verified_until: today });
+    const tenYears = `${Number(today.slice(0, 4)) + 10}${today.slice(4)}`;
+    await expect(
+      updateUserStatus('u-neha', { status: 'APPROVED', verified_until: tenYears }),
+    ).resolves.toMatchObject({ verified_until: tenYears });
+  });
+
   it('rejects with a reason code and the reason the student reads', async () => {
     as('reception_admin');
     const rejected = await updateUserStatus('u-kabir', {
