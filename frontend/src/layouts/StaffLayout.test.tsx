@@ -65,11 +65,17 @@ describe('StaffLayout navigation by role (hidden, not disabled)', () => {
     expect(screen.getAllByText('Super admin').length).toBeGreaterThan(0);
   });
 
-  it('Reception admin has no blocks, settings, staff or activity log', () => {
+  it('Reception admin has Block courts but no settings, staff or activity log', () => {
     renderAs('reception_admin');
-    expect(sidebarLabels()).toEqual(['Home', 'Today', 'ID checks', 'History & export']);
-    expect(tabLabels()).toEqual(['Home', 'Today', 'IDs', 'More']);
-    expect(screen.queryByRole('link', { name: /Block courts/ })).not.toBeInTheDocument();
+    expect(sidebarLabels()).toEqual([
+      'Home',
+      'Today',
+      'ID checks',
+      'Block courts',
+      'History & export',
+    ]);
+    expect(tabLabels()).toEqual(['Home', 'Today', 'IDs', 'Block', 'More']);
+    expect(screen.getByRole('link', { name: /Block courts/ })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Booking rules/ })).not.toBeInTheDocument();
   });
 

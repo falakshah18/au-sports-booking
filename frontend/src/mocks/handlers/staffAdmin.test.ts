@@ -197,8 +197,8 @@ describe('blocks', () => {
     ).resolves.toEqual({ status: 400, code: 'INVALID_BLOCK_RANGE' });
   });
 
-  it('is Super admin only (403 FORBIDDEN_ROLE for staff, 403 FORBIDDEN for students)', async () => {
-    setPersonaId('reception_admin');
+  it('needs Block courts (403 FORBIDDEN_ROLE for view only, 403 FORBIDDEN for students)', async () => {
+    setPersonaId('view_only');
     await expect(errorOf(listBlocks())).resolves.toEqual({ status: 403, code: 'FORBIDDEN_ROLE' });
     setPersonaId('student_approved');
     await expect(errorOf(listBlocks())).resolves.toEqual({ status: 403, code: 'FORBIDDEN' });
