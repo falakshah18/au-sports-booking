@@ -297,7 +297,9 @@ export async function apiFetch<T>(path: string, options: ApiFetchOptions = {}): 
 
   if (!response.ok) {
     apiError = await parseErrorResponse(response);
-    if (apiError.code === 'CSRF_FAILED' && !SAFE_METHODS.has(method)) {
+    // Only a 403: the CSRF check refuses a request before any route runs, so resending it can't
+    // apply it twice. Any other status may come after the server has already acted.
+    if (apiError.status === 403 && apiError.code === 'CSRF_FAILED' && !SAFE_METHODS.has(method)) {
       await refreshCsrfCookie();
       response = await send(); // once; nothing else is retried automatically
       apiError = response.ok ? null : await parseErrorResponse(response);

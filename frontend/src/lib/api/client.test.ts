@@ -208,6 +208,130 @@ describe('apiFetch', () => {
       await expect(apiFetch('/me/bookings')).rejects.toMatchObject({ code: 'CSRF_FAILED' });
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
+
+    it('retries once even when the /me refresh fails, then stops', async () => {
+      fetchMock
+        .mockResolvedValueOnce(csrfFailed())
+        .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+        .mockResolvedValueOnce(csrfFailed());
+      await expect(apiFetch('/bookings', { method: 'POST', body: {} })).rejects.toMatchObject({
+        code: 'CSRF_FAILED',
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    });
+
+    it('does not resend again when the retry fails some other way (the server may have applied it)', async () => {
+      for (const second of [
+        () => Promise.resolve(jsonResponse({ error_code: 'SERVER_ERROR', message: 'x' }, 500)),
+        () => Promise.reject(new TypeError('Failed to fetch')),
+        () => Promise.resolve(jsonResponse({ error_code: 'SLOT_FULL', message: 'x' }, 409)),
+      ]) {
+        fetchMock.mockReset();
+        fetchMock
+          .mockResolvedValueOnce(csrfFailed())
+          .mockResolvedValueOnce(jsonResponse({}))
+          .mockImplementationOnce(second)
+          .mockResolvedValue(jsonResponse({ id: 'never' }, 201));
+        await expect(apiFetch('/bookings', { method: 'POST', body: {} })).rejects.toBeInstanceOf(
+          ApiError,
+        );
+        expect(fetchMock).toHaveBeenCalledTimes(3);
+      }
+    });
+
+    it('a retry that gets 401 fires the session-expired event once', async () => {
+      const listener = vi.fn();
+      window.addEventListener(SESSION_EXPIRED_EVENT, listener);
+      fetchMock
+        .mockResolvedValueOnce(csrfFailed())
+        .mockResolvedValueOnce(jsonResponse({ error_code: 'UNAUTHENTICATED', message: 'x' }, 401))
+        .mockResolvedValueOnce(
+          jsonResponse({ error_code: 'UNAUTHENTICATED', message: 'x' }, 401),
+        );
+      await expect(apiFetch('/bookings', { method: 'POST', body: {} })).rejects.toMatchObject({
+        code: 'UNAUTHENTICATED',
+      });
+      expect(listener).toHaveBeenCalledTimes(1);
+      window.removeEventListener(SESSION_EXPIRED_EVENT, listener);
+    });
+
+    it('parallel CSRF failures share one GET /me and each request is retried once', async () => {
+      let calls = 0;
+      fetchMock.mockImplementation((url) => {
+        if (url === '/api/v1/me') return Promise.resolve(jsonResponse({ id: 'u' }));
+        calls += 1;
+        return Promise.resolve(calls <= 3 ? csrfFailed() : jsonResponse({ ok: calls }, 201));
+      });
+      await Promise.all([
+        apiFetch('/bookings', { method: 'POST', body: { n: 1 } }),
+        apiFetch('/bookings', { method: 'POST', body: { n: 2 } }),
+        apiFetch('/bookings', { method: 'POST', body: { n: 3 } }),
+      ]);
+      const urls = fetchMock.mock.calls.map(([url]) => url);
+      expect(urls.filter((u) => u === '/api/v1/me')).toHaveLength(1);
+      expect(urls.filter((u) => u === '/api/v1/bookings')).toHaveLength(6);
+    });
+
+    it('does not resend when the caller aborts during the /me refresh', async () => {
+      const controller = new AbortController();
+      fetchMock.mockResolvedValueOnce(csrfFailed()).mockImplementationOnce(() => {
+        controller.abort();
+        return Promise.resolve(jsonResponse({}));
+      });
+      fetchMock.mockImplementation((_url, init) =>
+        init?.signal?.aborted
+          ? Promise.reject(new DOMException('aborted', 'AbortError'))
+          : Promise.resolve(jsonResponse({ id: 'b' }, 201)),
+      );
+      await expect(
+        apiFetch('/bookings', { method: 'POST', body: {}, signal: controller.signal }),
+      ).rejects.toMatchObject({ name: 'AbortError' });
+    });
+
+    it.each([500, 409, 401])(
+      'a %i that carries error_code CSRF_FAILED is not resent (only a 403 is refused before the route runs)',
+      async (status) => {
+        fetchMock.mockResolvedValue(
+          jsonResponse({ error_code: 'CSRF_FAILED', message: 'x' }, status),
+        );
+        await expect(apiFetch('/bookings', { method: 'POST', body: {} })).rejects.toBeInstanceOf(
+          ApiError,
+        );
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+      },
+    );
+  });
+
+  describe('a mutation is sent exactly once when it fails any other way', () => {
+    it.each([
+      ['500', () => Promise.resolve(jsonResponse({ error_code: 'SERVER_ERROR', message: 'x' }, 500))],
+      ['502 HTML', () => Promise.resolve(new Response('<html>502</html>', { status: 502 }))],
+      ['503', () => Promise.resolve(new Response('', { status: 503 }))],
+      ['409', () => Promise.resolve(jsonResponse({ error_code: 'SLOT_FULL', message: 'x' }, 409))],
+      ['429', () => Promise.resolve(jsonResponse({ error_code: 'RATE_LIMITED', message: 'x' }, 429))],
+      ['network', () => Promise.reject(new TypeError('Failed to fetch'))],
+      [
+        'FORBIDDEN_ROLE',
+        () => Promise.resolve(jsonResponse({ error_code: 'FORBIDDEN_ROLE', message: 'x' }, 403)),
+      ],
+    ])('%s', async (_name, respond) => {
+      fetchMock.mockImplementationOnce(respond).mockResolvedValue(jsonResponse({}, 201));
+      await expect(apiFetch('/bookings', { method: 'POST', body: {} })).rejects.toBeInstanceOf(
+        ApiError,
+      );
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('timeout', async () => {
+      vi.spyOn(AbortSignal, 'timeout').mockImplementation(() =>
+        AbortSignal.abort(new DOMException('timed out', 'TimeoutError')),
+      );
+      fetchMock.mockImplementation(() => Promise.reject(new DOMException('x', 'AbortError')));
+      await expect(apiFetch('/bookings', { method: 'POST', body: {} })).rejects.toMatchObject({
+        code: 'TIMEOUT',
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('fires one session-expired event per 401 and none for /auth/*', async () => {
