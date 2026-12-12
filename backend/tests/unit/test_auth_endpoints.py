@@ -1,4 +1,8 @@
-"""Unit tests for POST /auth/logout and get_current_user's 401 path, without a database (#25)."""
+"""Unit tests for POST /auth/logout and get_current_user's 401 path, without a database (#25).
+
+Mutations send an allowed ``Origin`` (and, with a valid session, the CSRF token), as the SPA does;
+the CSRF and Origin rules themselves are tested in ``test_csrf.py`` (#27).
+"""
 
 from collections.abc import AsyncIterator
 from typing import Any
@@ -9,7 +13,7 @@ import pytest
 from fastapi import FastAPI
 
 from app.auth.dependencies import CurrentUser
-from app.auth.session import CSRF_COOKIE, SESSION_COOKIE, create_session_token
+from app.auth.session import CSRF_COOKIE, SESSION_COOKIE, create_session_token, new_csrf_token
 from app.core.config import AppConfig
 from app.db.session import get_session
 from app.main import create_app
@@ -31,18 +35,23 @@ def _cleared(cookie_secure: bool) -> dict[str, tuple[str, set[str]]]:
 
 
 def _client(app: FastAPI, cookies: dict[str, str] | None = None) -> httpx.AsyncClient:
+    config: AppConfig = app.state.config
     return httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url=TEST_BASE_URL, cookies=cookies
+        transport=httpx.ASGITransport(app=app),
+        base_url=TEST_BASE_URL,
+        cookies=cookies,
+        headers={"Origin": config.CORS_ORIGINS[0]},
     )
 
 
 @pytest.mark.parametrize("cookie_secure", [False, True])
 async def test_logout_returns_204_and_clears_both_cookies(cookie_secure: bool) -> None:
     config = make_test_config(COOKIE_SECURE=cookie_secure)
-    token, _ = create_session_token(uuid4(), config)
+    token, jti = create_session_token(uuid4(), config)
+    csrf = new_csrf_token(jti, config)
 
-    async with _client(create_app(config), {SESSION_COOKIE: token}) as client:
-        resp = await client.post(LOGOUT_PATH)
+    async with _client(create_app(config), {SESSION_COOKIE: token, CSRF_COOKIE: csrf}) as client:
+        resp = await client.post(LOGOUT_PATH, headers={"X-CSRF-Token": csrf})
 
     assert resp.status_code == 204
     assert resp.content == b""

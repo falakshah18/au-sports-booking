@@ -8,7 +8,7 @@ The readable ``csrf_token`` cookie is ``"{nonce}.{sig}"`` where ``sig`` is an HM
 session's ``jti`` and the nonce, so a ``csrf_token`` planted on its own by a sibling
 ``*.ahduni.edu.in`` site does not work with the user's real session. A sibling planting a whole
 session of its own is handled by refusing duplicate ``au_session`` cookies (auth.md, "Cookies
-planted by sibling sites"). Checking the CSRF token on requests is #27's job
+planted by sibling sites"). ``app.middleware.csrf`` checks the token on every mutation
 (``verify_csrf_token``).
 """
 

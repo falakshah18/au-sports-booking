@@ -316,11 +316,15 @@ def test_cors_origins_rejects_wildcard_and_malformed_values(bad_origins: str) ->
     assert "CORS_ORIGINS" in str(exc_info.value)
 
 
-def test_production_rejects_empty_cors_origins() -> None:
+@pytest.mark.parametrize("app_env", ["development", "test", "production"])
+@pytest.mark.parametrize("empty", ["", " , ", []], ids=["empty", "only-commas", "empty-list"])
+def test_cors_origins_must_not_be_empty_in_any_environment(app_env: str, empty: object) -> None:
+    # The Origin check on mutations uses this list: empty would refuse every write.
+    make_config = make_prod_config if app_env == "production" else make_test_config
     with pytest.raises(ValidationError) as exc_info:
-        make_prod_config(CORS_ORIGINS="")
+        make_config(APP_ENV=app_env, CORS_ORIGINS=empty)
 
-    assert "CORS_ORIGINS" in str(exc_info.value)
+    assert "CORS_ORIGINS must list at least one origin." in str(exc_info.value)
 
 
 def test_production_reports_every_violation_at_once() -> None:

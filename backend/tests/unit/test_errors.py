@@ -194,6 +194,7 @@ async def test_validation_error_drops_input_and_ctx(test_config: AppConfig) -> N
         resp = await client.post(
             "/api/v1/_test/validate",
             json={"email": "student@ahduni.edu.in", "spots": "not-a-number"},
+            headers={"Origin": test_config.CORS_ORIGINS[0]},
         )
 
     assert resp.status_code == 422
@@ -231,7 +232,9 @@ async def test_wrong_method_returns_405_method_not_allowed(test_config: AppConfi
         transport=httpx.ASGITransport(app=app),
         base_url="http://testserver",
     ) as client:
-        resp = await client.delete("/api/v1/_test/validate")
+        resp = await client.delete(
+            "/api/v1/_test/validate", headers={"Origin": test_config.CORS_ORIGINS[0]}
+        )
 
     assert resp.status_code == 405
     body = resp.json()

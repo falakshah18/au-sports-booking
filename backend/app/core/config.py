@@ -217,6 +217,9 @@ class AppConfig(BaseSettings):
     @classmethod
     def _parse_cors_origins(cls, value: object) -> list[str]:
         items = _parse_csv_list(value)
+        if not items:
+            # The Origin check on mutations uses this list, so empty would refuse every write.
+            raise ValueError("CORS_ORIGINS must list at least one origin.")
         for origin in items:
             _validate_origin(origin, require_https=False)
         return items
@@ -298,9 +301,6 @@ class AppConfig(BaseSettings):
             problems.append("JWT_SECRET must not use a placeholder value in production.")
         if not self.COOKIE_SECURE:
             problems.append("COOKIE_SECURE must be true in production.")
-        if not self.CORS_ORIGINS:
-            # The API's Origin check on mutations uses this list, so empty would refuse every write.
-            problems.append("CORS_ORIGINS must list at least one origin in production.")
         for origin in self.CORS_ORIGINS:
             try:
                 _validate_origin(origin, require_https=True)

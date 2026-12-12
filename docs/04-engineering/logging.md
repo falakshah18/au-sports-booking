@@ -27,7 +27,7 @@ One line per HTTP request, at `INFO` (`DEBUG` for the health checks `/api/v1/hea
 - `client_ip` — first `X-Forwarded-For` hop (set by Nginx) when it parses as an IP address, else the socket peer. Client IP is personal data under the DPDP Act, so it only goes to short-retention application logs
 - `user_id` — the signed-in user's UUID when auth (`get_current_user`) has put one on `request.state.user_id`; never email or name
 
-Middleware order: request ID (outermost) → access log → CORS → unhandled-exception catch → routes.
+Middleware order: request ID (outermost) → access log → security headers ([#31](https://github.com/falakshah18/au-sports-booking/issues/31), not built yet) → CORS → unhandled-exception catch → CSRF → routes. A request refused by the CSRF check never reaches routing, so its access line has `route` `unmatched` and `status` `403`; the CSRF middleware also logs a `WARNING` "CSRF check failed" with `method`, `reason` and, for a refused origin only, the shape-checked `origin` (at most 100 characters) ([auth.md](../03-architecture/auth.md#csrf-and-origin-checks)).
 
 ### No personal data or secrets
 - Never log request or response bodies, cookies, `Authorization` / `X-CSRF-Token` headers, Google ID tokens, JWTs, names, or personal email addresses — log `user_id` (UUID) instead. The sole intentional exception is the public service sender `SMTP_FROM` in the startup `safe_summary()` log line (not personal data or a credential), which lets operators confirm the active sender mailbox on boot.

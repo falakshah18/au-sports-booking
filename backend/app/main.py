@@ -14,6 +14,7 @@ from app.core.errors import UnhandledExceptionMiddleware, register_exception_han
 from app.core.logging import AccessLogMiddleware, configure_logging
 from app.core.request_id import RequestIdMiddleware
 from app.db.session import create_engine, create_session_factory
+from app.middleware.csrf import CsrfMiddleware
 
 logger = logging.getLogger(__name__)
 
@@ -52,9 +53,15 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
     application.state.config = resolved_config
     register_exception_handlers(application)
 
-    # Starlette runs middleware LIFO (last added = outermost):
-    # RequestIdMiddleware (outermost) -> AccessLogMiddleware -> CORSMiddleware
-    # -> UnhandledExceptionMiddleware -> routes
+    # Starlette runs middleware LIFO (last added = outermost), so add them innermost first.
+    # Request order, outermost first:
+    #   RequestIdMiddleware -> AccessLogMiddleware -> [security headers, #31] -> CORSMiddleware
+    #   -> UnhandledExceptionMiddleware -> CsrfMiddleware -> routes
+    # CORS stays outside CSRF: preflights never reach the CSRF check, and a CSRF 403 still gets
+    # CORS headers for an allowed origin (so the SPA can read the error envelope).
+    # UnhandledExceptionMiddleware sits inside CORS (so a 500 envelope gets CORS headers too) and
+    # outside CSRF (so even a failure in the CSRF check becomes the generic 500 envelope).
+    application.add_middleware(CsrfMiddleware, config=resolved_config)
     application.add_middleware(UnhandledExceptionMiddleware)
     application.add_middleware(
         CORSMiddleware,
@@ -63,7 +70,9 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         allow_methods=["GET", "POST", "PATCH", "DELETE"],
         allow_headers=["Content-Type", "X-CSRF-Token", "X-Request-ID"],
         expose_headers=["X-Request-ID"],
+        max_age=600,
     )
+    # The security headers middleware (#31) is added here: inside the access log, outside CORS.
     application.add_middleware(AccessLogMiddleware)
     application.add_middleware(RequestIdMiddleware)
 
