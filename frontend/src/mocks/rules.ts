@@ -350,7 +350,7 @@ export function toMe(user: DbUser): Me {
       default_daily_quota: s.default_daily_quota,
       walk_in_cutoff_mins: s.walk_in_cutoff_mins,
     },
-    ...(staff ? { permissions: permissionsFor(user) } : {}),
+    permissions: staff ? permissionsFor(user) : [],
     rejection_reason: user.rejection_reason,
     id_card_uploaded_at: user.id_card_uploaded_at,
   };
