@@ -61,12 +61,14 @@ describe('safeNextPath', () => {
     expect(safeNextPath(value)).toBeNull();
   });
 
-  it.each(['/.//evil.example', '/./\u002f/evil.example', '/x/..//evil.example', '/%2e//evil.example'])(
-    'ignores %j: dot segments normalise to the protocol-relative //evil.example',
-    (value) => {
-      expect(safeNextPath(value)).toBeNull();
-    },
-  );
+  it.each([
+    '/.//evil.example',
+    '/./\u002f/evil.example',
+    '/x/..//evil.example',
+    '/%2e//evil.example',
+  ])('ignores %j: dot segments normalise to the protocol-relative //evil.example', (value) => {
+    expect(safeNextPath(value)).toBeNull();
+  });
 
   it.each([
     '/%2F%2Fevil.example', // still encoded inside one path segment: stays on this origin
