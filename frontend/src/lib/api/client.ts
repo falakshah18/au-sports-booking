@@ -187,12 +187,13 @@ export async function parseErrorResponse(response: Response): Promise<ApiError> 
   return new ApiError(status, fallbackCode(status), FALLBACK_MESSAGE, undefined, extras);
 }
 
-/** `Retry-After` in seconds (the HTTP-date form is not used by our API); default 5 s. */
+/**
+ * `Retry-After` in whole seconds (delta-seconds digits only; the HTTP-date form is not used by our
+ * API). A missing, blank or otherwise unusable value (hex, exponent, negative) means 5 s.
+ */
 function parseRetryAfter(value: string | null): number {
-  const seconds = value === null ? Number.NaN : Number(value.trim());
-  return Number.isFinite(seconds) && seconds >= 0
-    ? Math.ceil(seconds)
-    : DEFAULT_RETRY_AFTER_SECONDS;
+  const trimmed = value?.trim() ?? '';
+  return /^\d+$/.test(trimmed) ? Number(trimmed) : DEFAULT_RETRY_AFTER_SECONDS;
 }
 
 /** One in-flight `GET /me` shared by every request that needs a fresh CSRF cookie. */

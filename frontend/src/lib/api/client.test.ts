@@ -257,6 +257,28 @@ describe('apiFetch', () => {
     });
   });
 
+  it.each([
+    ['', 5],
+    ['   ', 5],
+    ['0x1E', 5],
+    ['1e3', 5],
+    ['-3', 5],
+    ['Wed, 21 Oct 2015 07:28:00 GMT', 5],
+    ['Infinity', 5],
+    [' 7 ', 7],
+    ['0', 0],
+  ])('treats Retry-After %j as %i seconds (only delta-seconds digits count)', async (value, s) => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error_code: 'RATE_LIMITED', message: 'slow' }), {
+        status: 429,
+        headers: { 'Content-Type': 'application/json', 'Retry-After': value },
+      }),
+    );
+    await expect(apiFetch('/bookings', { method: 'POST', body: {} })).rejects.toMatchObject({
+      retryAfterSeconds: s,
+    });
+  });
+
   it('reads X-Request-ID into ApiError.requestId', async () => {
     fetchMock.mockResolvedValueOnce(
       new Response(JSON.stringify({ error_code: 'SERVER_ERROR', message: 'x' }), {
