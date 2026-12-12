@@ -460,3 +460,21 @@ async def test_venue_id_in_range_that_names_no_court_is_404(
     body = {"venue_id": venue_id, "start_time": at(9).isoformat(), "end_time": at(10).isoformat()}
     resp = await client_as(student).post(URL, json=body)
     assert_error(resp, 404, "NOT_FOUND")
+
+
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [
+        ("0001-01-01T00:00:00+14:00", "0001-01-01T01:00:00+14:00"),  # before year 1 in IST
+        ("9999-12-31T23:00:00-12:00", "9999-12-31T23:30:00-12:00"),  # after year 9999 in IST
+        ("2026-12-14T09:00:00+05:30", "9999-12-31T23:30:00-12:00"),  # only the end overflows
+    ],
+)
+async def test_timestamps_that_overflow_in_ist_are_invalid_windows(
+    db_session: AsyncSession, client_as: ClientAs, start: str, end: str
+) -> None:
+    """Valid ISO timestamps whose IST equivalent is outside year 1..9999: a 400, never a 500."""
+    venue = await court(db_session)
+    student = await make_student(db_session)
+    body = {"venue_id": venue.id, "start_time": start, "end_time": end}
+    assert_error(await client_as(student).post(URL, json=body), 400, "INVALID_WINDOW")

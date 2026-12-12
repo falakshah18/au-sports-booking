@@ -93,7 +93,11 @@ async def book_spot(
     Raises ``ApiError`` with the documented code for each failed step; see the module docstring.
     """
     now = to_ist(now)
-    start_ist, end_ist = to_ist(start), to_ist(end)
+    try:
+        start_ist, end_ist = to_ist(start), to_ist(end)
+    except OverflowError:
+        # A valid ISO timestamp near year 1 or 9999 whose IST time leaves the datetime range.
+        raise ApiError(400, ErrorCode.INVALID_WINDOW, NOT_A_SLOT_MESSAGE) from None
     # Step 1. booking_date is always derived here, never taken from the client.
     if start_ist >= end_ist:
         raise ApiError(400, ErrorCode.INVALID_WINDOW, NOT_A_SLOT_MESSAGE)
