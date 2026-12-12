@@ -101,6 +101,29 @@ describe('LoginPage (S01)', () => {
     ).toBeInTheDocument();
   });
 
+  it('a 401 from POST /auth/google says the Google sign-in failed, not that a session ended', async () => {
+    const user = userEvent.setup();
+    vi.mocked(signInWithGoogle).mockRejectedValue(
+      new ApiError(401, 'UNAUTHENTICATED', 'server words'),
+    );
+    renderRoutes(loginRoute, { initialPath: '/login' });
+    await user.click(await screen.findByRole('button', { name: 'Google OK' }));
+    expect(
+      await screen.findByText("Your Google sign-in didn't work. Please try again."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Your session has ended/)).not.toBeInTheDocument();
+  });
+
+  it('a 503 (Google certificates unreachable) ends with the request reference', async () => {
+    const user = userEvent.setup();
+    vi.mocked(signInWithGoogle).mockRejectedValue(
+      new ApiError(503, 'SERVICE_UNAVAILABLE', 'x', undefined, { requestId: 'abcdef0123' }),
+    );
+    renderRoutes(loginRoute, { initialPath: '/login' });
+    await user.click(await screen.findByRole('button', { name: 'Google OK' }));
+    expect(await screen.findByText(/Reference: abcdef01/)).toBeInTheDocument();
+  });
+
   it('uses the shared copy for rate limits and network errors', async () => {
     const user = userEvent.setup();
     vi.mocked(signInWithGoogle)
