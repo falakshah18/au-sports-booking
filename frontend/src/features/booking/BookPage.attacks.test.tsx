@@ -230,3 +230,17 @@ describe('the sport is closed while the page is open', () => {
     );
   });
 });
+
+describe('double Undo', () => {
+  it('a double click on Undo cancels once and never says it is too late', async () => {
+    const cancels = countRequests('POST', '/cancel');
+    const { user } = renderBook();
+    const { book } = await openFourPm(user);
+    await user.click(book);
+    await screen.findByRole('heading', { name: "You're in!" });
+    await user.dblClick(screen.getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText('Booking undone. Your spot is free again.')).toBeInTheDocument();
+    expect(cancels.count).toBe(1);
+    expect(screen.queryByText("It's too late to cancel this booking yourself.")).toBeNull();
+  });
+});
