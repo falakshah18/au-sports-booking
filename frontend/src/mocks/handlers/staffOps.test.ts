@@ -351,6 +351,26 @@ describe('ID checks', () => {
     ).resolves.toEqual({ status: 409, code: 'INVALID_STATUS_TRANSITION' });
   });
 
+  it('refuses nonsense paging with 422 and answers a page past the end with no items', async () => {
+    as('reception_admin');
+    for (const params of [
+      { page: 0 },
+      { page: -1 },
+      { page: 1.5 },
+      { page_size: 0 },
+      { page: Number.NaN },
+    ]) {
+      await expect(errorOf(listUsers({ status: 'APPROVED', ...params }))).resolves.toEqual({
+        status: 422,
+        code: 'VALIDATION_ERROR',
+      });
+    }
+    const far = await listUsers({ status: 'APPROVED', page: 1_000_000 });
+    expect(far.items).toEqual([]);
+    expect(far.total).toBeGreaterThan(0);
+    expect(far).toMatchObject({ page: 1_000_000, waiting_count: 7 });
+  });
+
   it('answers 409 INVALID_STATUS_TRANSITION when expected_status is stale', async () => {
     as('reception_admin');
     await updateUserStatus('u-kabir', {

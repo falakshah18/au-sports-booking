@@ -299,6 +299,30 @@ describe('ID checks — a long waiting queue (more than one page)', () => {
     expect(screen.getByText('Student 26 of 27')).toBeInTheDocument();
   });
 
+  it('opens the last page that still has students once page 2 is emptied', async () => {
+    setViewport(1440);
+    seedLongQueue();
+    db.settings.verification_validity_months = 6;
+    renderIdChecks();
+    expect(await reviewHeading('Riya Shah')).toBeInTheDocument();
+    fireEvent.click(
+      within(screen.getByRole('navigation', { name: 'Pages of students' })).getByRole('button', {
+        name: 'Next',
+      }),
+    );
+    expect(await reviewHeading('Extra Student 19')).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'a' });
+    expect(await reviewHeading('Extra Student 20')).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'a' });
+
+    // Page 2 is empty now: page 1 (25 students) opens instead of an empty page.
+    expect(await reviewHeading('Riya Shah')).toBeInTheDocument();
+    expect(await screen.findByText('Student 1 of 25')).toBeInTheDocument();
+    expect(
+      screen.queryByText('Someone else already checked this student.'),
+    ).not.toBeInTheDocument();
+  });
+
   it('does not say "someone else" when the student only moved to the previous page', async () => {
     setViewport(1440);
     seedLongQueue();
