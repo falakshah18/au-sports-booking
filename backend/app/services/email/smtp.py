@@ -16,6 +16,7 @@ from typing import Literal
 from app.core.config import AppConfig
 from app.services.email.render import RenderedEmail
 from app.services.email.sender import (
+    PermanentEmailError,
     SmtpAuthError,
     TemporaryEmailError,
     classify_smtp_reply,
@@ -85,7 +86,16 @@ class SmtpEmailSender:
 
     async def send(self, to_email: str, message: RenderedEmail) -> None:
         """Send ``message`` to ``to_email`` or raise an ``EmailSendError`` subclass."""
-        mime = build_message(self._settings, to_email, message)
+        try:
+            mime = build_message(self._settings, to_email, message)
+        except (ValueError, TypeError) as exc:
+            # A header value with a line break (header injection) or a malformed part. The same
+            # rendered email fails the same way every time, so it is permanent. The value itself
+            # is not quoted: it may hold personal data and would end up in last_error.
+            raise PermanentEmailError(
+                f"The message could not be built ({type(exc).__name__}): a header value has a "
+                "line break or a part is invalid."
+            ) from None
         await asyncio.to_thread(self._send_blocking, mime)
 
     def _send_blocking(self, mime: EmailMessage) -> None:
