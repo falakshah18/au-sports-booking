@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter
 
-from app.api.v1 import admin_id_photos, admin_users, auth, health, me, programs
+from app.api.v1 import admin_id_photos, admin_staff, admin_users, auth, health, me, programs
 
 api_router = APIRouter()
 api_router.include_router(health.router)
@@ -11,3 +11,4 @@ api_router.include_router(me.router)
 api_router.include_router(programs.router)
 api_router.include_router(admin_users.router)
 api_router.include_router(admin_id_photos.router)
+api_router.include_router(admin_staff.router)
