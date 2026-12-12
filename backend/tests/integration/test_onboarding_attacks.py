@@ -4,6 +4,7 @@ Every attack that the endpoint already withstands is pinned here as a regression
 happy paths and documented refusals live in ``test_onboarding_upload.py``.
 """
 
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -13,10 +14,13 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import AppConfig
-from app.core.time import today_ist
+from app.core.time import now_utc, today_ist
+from app.models.enums import VerificationStatus
 from app.models.program import Program
+from app.services.id_card_images import MAX_FILE_BYTES
+from app.storage.id_cards import write_id_card
 from tests import imaging
-from tests.conftest import ClientAs, MakeUser, make_test_config
+from tests.conftest import ClientAs, FreezeTime, MakeUser, make_test_config
 
 pytestmark = pytest.mark.db
 
@@ -107,4 +111,286 @@ async def test_an_out_of_range_admission_year_is_invalid_onboarding_not_a_500(
     resp = await client.post(PATH, data=fields(program, admission_year=value), files=photos())
     body = assert_error(resp, 400, "INVALID_ONBOARDING")
     assert body["message"] == "Choose the year you joined AU."
+    assert stored_files(storage) == []
+
+
+@pytest.mark.parametrize(
+    "value", ["1e3", "+1", "١", "１", "1.0", "", "   ", "1 1", "0x1", "true", "1\x00"]
+)
+async def test_a_program_id_that_is_not_plain_digits_is_refused(
+    make_user: MakeUser, client_as: ClientAs, program: Program, storage: Path, value: str
+) -> None:
+    client = client_as(await make_user())
+    resp = await client.post(PATH, data=fields(program, program_id=value), files=photos())
+    assert_error(resp, 400, "INVALID_ONBOARDING")
+    assert stored_files(storage) == []
+
+
+async def test_whitespace_around_the_numbers_is_accepted(
+    make_user: MakeUser, client_as: ClientAs, program: Program
+) -> None:
+    client = client_as(await make_user())
+    data = fields(
+        program, program_id=f"  {program.id}\t", admission_year=f" {today_ist().year} "
+    )
+    resp = await client.post(PATH, data=data, files=photos())
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["program"]["id"] == program.id
+
+
+@pytest.mark.parametrize("value", ["TRUE", "True", "1", "yes", "on", " true", "true ", "tru"])
+async def test_consent_must_be_exactly_lowercase_true(
+    make_user: MakeUser, client_as: ClientAs, program: Program, storage: Path, value: str
+) -> None:
+    client = client_as(await make_user())
+    resp = await client.post(PATH, data=fields(program, consent=value), files=photos())
+    body = assert_error(resp, 400, "INVALID_ONBOARDING")
+    assert body["message"] == "Please tick the box to agree to us keeping your photos."
+    assert stored_files(storage) == []
+
+
+# --- Form shape ---------------------------------------------------------------------------------
+
+
+async def test_a_repeated_field_uses_the_last_value(
+    make_user: MakeUser, client_as: ClientAs, program: Program, storage: Path
+) -> None:
+    client = client_as(await make_user())
+    data = {
+        "program_id": str(program.id),
+        "admission_year": str(today_ist().year),
+        "consent": ["true", "false"],
+    }
+    resp = await client.post(PATH, data=data, files=photos())
+    assert_error(resp, 400, "INVALID_ONBOARDING")
+    assert stored_files(storage) == []
+
+
+async def test_three_files_are_refused_even_with_a_duplicate_name(
+    make_user: MakeUser, client_as: ClientAs, program: Program, storage: Path
+) -> None:
+    client = client_as(await make_user())
+    files = list(photos().items())
+    files.append(("front_image", ("again.jpg", imaging.encode((8, 8), "JPEG"), "image/jpeg")))
+    resp = await client.post(PATH, data=fields(program), files=files)
+    assert_error(resp, 400, "INVALID_ONBOARDING")
+    assert stored_files(storage) == []
+
+
+async def test_two_fronts_and_no_back_is_a_missing_back(
+    make_user: MakeUser, client_as: ClientAs, program: Program, storage: Path
+) -> None:
+    client = client_as(await make_user())
+    front = photos()["front_image"]
+    resp = await client.post(
+        PATH, data=fields(program), files=[("front_image", front), ("front_image", front)]
+    )
+    body = assert_error(resp, 400, "INVALID_ID_CARD_FILE")
+    assert body["message"] == "The back photo is missing. Please choose one."
+    assert stored_files(storage) == []
+
+
+async def test_a_number_sent_as_a_file_is_refused(
+    make_user: MakeUser, client_as: ClientAs, program: Program, storage: Path
+) -> None:
+    client = client_as(await make_user())
+    data = fields(program)
+    del data["program_id"]
+    files = {"program_id": ("id.txt", str(program.id).encode(), "text/plain"), **photos()}
+    resp = await client.post(PATH, data=data, files=files)
+    assert resp.status_code == 400  # a third file, or an unreadable programme
+    assert stored_files(storage) == []
+
+
+async def test_a_field_over_the_part_limit_is_an_unreadable_form(
+    make_user: MakeUser, client_as: ClientAs, program: Program, storage: Path
+) -> None:
+    client = client_as(await make_user())
+    data = fields(program, consent="true" + " " * (1024 * 1024))
+    resp = await client.post(PATH, data=data, files=photos())
+    body = assert_error(resp, 400, "INVALID_ONBOARDING")
+    assert body["message"] == "We couldn't read that form. Please try again."
+    assert stored_files(storage) == []
+
+
+@pytest.mark.parametrize(
+    ("content_type", "content"),
+    [
+        ("application/json", b'{"program_id": 1, "consent": true}'),
+        ("application/x-www-form-urlencoded", b"program_id=1&consent=true"),
+        ("text/plain", b"hello"),
+    ],
+)
+async def test_a_body_that_is_not_multipart_has_no_photos(
+    make_user: MakeUser,
+    client_as: ClientAs,
+    storage: Path,
+    content_type: str,
+    content: bytes,
+) -> None:
+    client = client_as(await make_user())
+    resp = await client.post(PATH, content=content, headers={"Content-Type": content_type})
+    body = assert_error(resp, 400, "INVALID_ID_CARD_FILE")
+    assert body["message"] == "The front photo is missing. Please choose one."
+    assert stored_files(storage) == []
+
+
+@pytest.mark.parametrize(
+    ("content_type", "content"),
+    [
+        ("multipart/form-data", b"--x\r\n"),  # no boundary parameter
+        ("multipart/form-data; boundary=abc", b"--abc\r\nContent-Disposition: nonsense\r\n\r\n"),
+        ("multipart/form-data; boundary=abc", b"\xff\xfe\x00garbage"),
+    ],
+)
+async def test_a_broken_multipart_body_is_an_unreadable_form(
+    make_user: MakeUser,
+    client_as: ClientAs,
+    storage: Path,
+    content_type: str,
+    content: bytes,
+) -> None:
+    client = client_as(await make_user())
+    resp = await client.post(PATH, content=content, headers={"Content-Type": content_type})
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["error_code"] in ("INVALID_ONBOARDING", "INVALID_ID_CARD_FILE")
+    assert stored_files(storage) == []
+
+
+@pytest.mark.parametrize("name", ["\x00.jpg", "名前.jpg", "a" * 900, "..\\..\\x.jpg", "x\r\ny"])
+async def test_odd_file_names_are_ignored(
+    make_user: MakeUser, client_as: ClientAs, program: Program, storage: Path, name: str
+) -> None:
+    client = client_as(await make_user())
+    files = photos()
+    files["front_image"] = (name, files["front_image"][1], "application/octet-stream")
+    resp = await client.post(PATH, data=fields(program), files=files)
+    assert resp.status_code == 200, resp.text
+    assert len(stored_files(storage)) == 2
+
+
+async def test_an_empty_file_name_is_a_missing_photo(
+    make_user: MakeUser, client_as: ClientAs, program: Program, storage: Path
+) -> None:
+    # Browsers send filename="" for a file input left empty; it arrives as a text field.
+    client = client_as(await make_user())
+    files = photos()
+    files["front_image"] = ("", files["front_image"][1], "image/jpeg")
+    resp = await client.post(PATH, data=fields(program), files=files)
+    body = assert_error(resp, 400, "INVALID_ID_CARD_FILE")
+    assert body["message"] == "The front photo is missing. Please choose one."
+    assert stored_files(storage) == []
+
+
+async def test_a_huge_part_header_is_an_unreadable_form(
+    make_user: MakeUser, client_as: ClientAs, program: Program, storage: Path
+) -> None:
+    client = client_as(await make_user())
+    files = photos()
+    files["front_image"] = ("a" * 20_000, files["front_image"][1], "image/jpeg")
+    resp = await client.post(PATH, data=fields(program), files=files)
+    assert resp.status_code == 400, resp.text
+    assert stored_files(storage) == []
+
+
+async def test_two_photos_of_exactly_5_mib_are_accepted(
+    make_user: MakeUser, client_as: ClientAs, program: Program, storage: Path
+) -> None:
+    def padded(fmt: str) -> bytes:
+        small = imaging.encode((16, 16), fmt)
+        return small + b"\x00" * (MAX_FILE_BYTES - len(small))
+
+    client = client_as(await make_user())
+    files = {
+        "front_image": ("f.png", padded("PNG"), "image/png"),
+        "back_image": ("b.jpg", padded("JPEG"), "image/jpeg"),
+    }
+    resp = await client.post(PATH, data=fields(program), files=files)
+    assert resp.status_code == 200, resp.text
+    assert all(p.stat().st_size < MAX_FILE_BYTES for p in stored_files(storage))
+
+
+@pytest.mark.parametrize("method", ["GET", "PUT", "PATCH", "DELETE"])
+async def test_other_methods_are_not_allowed(
+    make_user: MakeUser, client_as: ClientAs, method: str
+) -> None:
+    resp = await client_as(await make_user()).request(method, PATH)
+    assert resp.status_code == 405
+
+
+# --- Caller state -------------------------------------------------------------------------------
+
+
+async def test_an_expired_student_with_photos_replaces_them_and_keeps_the_old_date(
+    db_session: AsyncSession, make_user: MakeUser, client_as: ClientAs, program: Program,
+    storage: Path,
+) -> None:
+    old = [write_id_card(b"old", storage) for _ in range(2)]
+    lapsed = today_ist() - timedelta(days=40)
+    student = await make_user(
+        verification_status=VerificationStatus.EXPIRED,
+        verified_until=lapsed,
+        program_id=program.id,
+        admission_year=today_ist().year - 2,
+        id_card_front_path=old[0],
+        id_card_back_path=old[1],
+        id_card_uploaded_at=now_utc() - timedelta(days=200),
+        id_card_consent_at=now_utc() - timedelta(days=200),
+    )
+
+    resp = await client_as(student).post(PATH, data=fields(program), files=photos())
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["verification_status"] == "PENDING"
+    await db_session.refresh(student)
+    assert student.verified_until == lapsed
+    assert not any((storage / rel).exists() for rel in old)
+    assert sorted(p.relative_to(storage).as_posix() for p in stored_files(storage)) == sorted(
+        [student.id_card_front_path, student.id_card_back_path]
+    )
+
+
+@pytest.mark.parametrize(
+    ("instant", "allowed"),
+    [
+        ("2026-12-11T23:59:59+05:30", False),  # verified_until is still today in IST
+        ("2026-12-12T00:00:00+05:30", True),  # IST midnight: the approval has lapsed
+        ("2026-12-11T18:30:00+00:00", True),  # the same instant written in UTC
+    ],
+)
+async def test_an_approval_lapses_for_upload_at_ist_midnight(
+    make_user: MakeUser,
+    client_as: ClientAs,
+    program: Program,
+    storage: Path,
+    frozen_time: FreezeTime,
+    instant: str,
+    allowed: bool,
+) -> None:
+    frozen_time(instant)
+    student = await make_user(
+        verification_status=VerificationStatus.APPROVED, verified_until=date(2026, 12, 11)
+    )
+
+    resp = await client_as(student).post(PATH, data=fields(program), files=photos())
+
+    if allowed:
+        assert resp.status_code == 200, resp.text
+    else:
+        assert_error(resp, 400, "INVALID_ONBOARDING")
+        assert stored_files(storage) == []
+
+
+async def test_a_deleted_account_cannot_upload(
+    db_session: AsyncSession, make_user: MakeUser, client_as: ClientAs, program: Program,
+    storage: Path,
+) -> None:
+    student = await make_user()
+    client = client_as(student)
+    await db_session.delete(student)
+    await db_session.flush()
+
+    resp = await client.post(PATH, data=fields(program), files=photos())
+
+    assert resp.status_code == 401
     assert stored_files(storage) == []
