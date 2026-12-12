@@ -90,7 +90,7 @@ describe('History & export', () => {
     const nameButton = within(bodyRows(table)[0]).getByRole('button', {
       name: /: show only their bookings$/,
     });
-    const name = nameButton.textContent!.replace(': show only their bookings', '');
+    const name = nameButton.textContent.replace(': show only their bookings', '');
     await user.click(nameButton);
     expect(await screen.findByText(new RegExp(`booking.* cancelled · \\d+ no-show`))).toBeVisible();
     expect(screen.getAllByText(name).length).toBeGreaterThan(0);
