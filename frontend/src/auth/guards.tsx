@@ -20,8 +20,11 @@ function useSessionGate() {
     };
   }
   if (!session.me) {
+    // Same URL as the session-expired redirect (useSessionEvents): when a 401 clears `me`, both
+    // navigate at once, and whichever lands last must keep `next`.
+    const from = location.pathname + location.search;
     return {
-      element: <Navigate to={loginPathFor(location.pathname + location.search)} replace />,
+      element: <Navigate to={loginPathFor(from)} replace />,
     };
   }
   return { me: session.me };
