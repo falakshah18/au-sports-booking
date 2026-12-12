@@ -51,6 +51,7 @@ __all__ = [
 NOT_FOUND_MESSAGE = "We couldn't find that student."
 EXPIRING_ONLY_WITH_APPROVED = "expiring_within_days can only be used with status=APPROVED."
 SEARCH_TOO_SHORT = "Search needs at least 2 characters."
+SEARCH_BAD_CHARACTER = "Search can't contain that character."
 ONBOARDING_INCOMPLETE_MESSAGE = "This student hasn't sent their details and photos yet."
 
 
@@ -122,15 +123,18 @@ async def list_students(
     """One page of the ID checks list plus the waiting-queue header (api-design.md "ID Checks").
 
     ``expiring_within_days`` is only valid with ``APPROVED`` (``422 VALIDATION_ERROR`` otherwise);
-    ``q`` is trimmed and needs 2 characters. ``waiting_count`` and ``oldest_waiting_since``
-    describe the ``PENDING`` queue whatever the filter. The router bounds ``page`` and
-    ``page_size``.
+    ``q`` is trimmed, needs 2 characters and may not contain a NUL byte (also ``422``).
+    ``waiting_count`` and ``oldest_waiting_since`` describe the ``PENDING`` queue whatever the
+    filter. The router bounds ``page`` and ``page_size``.
     """
     if expiring_within_days is not None and status != StudentListStatus.APPROVED:
         raise ApiError(422, ErrorCode.VALIDATION_ERROR, EXPIRING_ONLY_WITH_APPROVED)
     term = q.strip() if q is not None else None
     if term is not None and len(term) < 2:
         raise ApiError(422, ErrorCode.VALIDATION_ERROR, SEARCH_TOO_SHORT)
+    if term is not None and "\x00" in term:
+        # PostgreSQL text cannot hold NUL; the query would fail with a 500.
+        raise ApiError(422, ErrorCode.VALIDATION_ERROR, SEARCH_BAD_CHARACTER)
     today = today_ist()
     proposal = compute_verified_until(await get_system_settings(session), today)
     result = await users_repo.list_students(
