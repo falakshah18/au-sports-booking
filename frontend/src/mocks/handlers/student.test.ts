@@ -218,6 +218,16 @@ describe('POST /me/onboarding', () => {
   });
 });
 
+describe('POST /me/onboarding with the effective status', () => {
+  it('lets a student whose approval has lapsed (before the sweep) send new photos', async () => {
+    as('student_approved');
+    // Still APPROVED in the row, but verified_until has passed: the API reads it as EXPIRED.
+    db.users.find((u) => u.id === 'u-student-approved')!.verified_until = '2020-01-01';
+    const me = await submitOnboarding(input());
+    expect(me.verification_status).toBe('PENDING');
+  });
+});
+
 describe('GET /me', () => {
   it('sends every MeResponse key: rejection while REVOKED, [] permissions for students', async () => {
     as('student_rejected');

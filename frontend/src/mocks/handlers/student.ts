@@ -6,7 +6,7 @@ import { http, HttpResponse } from 'msw';
 import type { IdCardSide } from '@/lib/api/types';
 import { mockNow, mockToday } from '../clock';
 import { db } from '../db';
-import { toMe } from '../rules';
+import { effectiveStatus, toMe } from '../rules';
 import { api, apiError, checkCsrf, requireStudent } from '../utils';
 
 /** api-design.md: JPEG / PNG / WebP, plus HEIC / HEIF as a server-side fallback; max 5 MB each. */
@@ -100,7 +100,8 @@ export const studentHandlers = [
     const back = checkIdCardPresent(form.get('back_image'), 'back');
     if (back instanceof Response) return back;
 
-    if (user.onboarding_complete && user.verification_status === 'APPROVED') {
+    // Like `_assert_can_upload`: an approval past verified_until already reads EXPIRED.
+    if (effectiveStatus(user) === 'APPROVED') {
       return apiError(400, 'INVALID_ONBOARDING', ALREADY_APPROVED_MESSAGE);
     }
 
