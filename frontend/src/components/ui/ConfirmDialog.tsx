@@ -39,7 +39,11 @@ export function ConfirmDialog({
       title={title}
       footer={
         <>
-          <Button variant={tone === 'danger' ? 'danger' : 'primary'} loading={loading} onClick={onConfirm}>
+          <Button
+            variant={tone === 'danger' ? 'danger' : 'primary'}
+            loading={loading}
+            onClick={onConfirm}
+          >
             {confirmLabel}
           </Button>
           <Button variant="secondary" onClick={onCancel}>
