@@ -176,7 +176,7 @@ async def test_add_staff_defaults_to_view_only_and_normalizes_email(
     assert audits[0].action_type == AuditAction.STAFF_ADDED.value
     assert audits[0].target_type == AuditTarget.USER.value
     assert audits[0].actor_id == actor.id
-    assert audits[0].details.get("before") is None
+    assert audits[0].details["before"] is None
     assert audits[0].details["after"] == {
         "email": "ravi.k@ahduni.edu.in",
         "role": "view_only",

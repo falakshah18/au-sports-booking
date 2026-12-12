@@ -58,17 +58,17 @@ async def insert_user_if_absent(
     session: AsyncSession,
     *,
     email: str,
-    full_name: str,
+    full_name: str | None,
     role: Role,
     verification_status: VerificationStatus,
-    last_sign_in_at: datetime,
+    last_sign_in_at: datetime | None,
 ) -> uuid.UUID | None:
     """``INSERT ... ON CONFLICT (email) DO NOTHING``; return the new id, or ``None`` if it exists.
 
     ``email`` is stored stripped and lowercase (``normalize_email``): this Core insert skips the
     model's ``@validates``. A concurrent insert of the same email waits for the other transaction
-    and then does nothing, so two sign-ins racing for a new account create one row and never
-    raise a unique violation.
+    and then does nothing. Invitations pass a null name and sign-in time. Avoiding a unique
+    violation also keeps the conflicting email out of PostgreSQL's error log.
     """
     statement = (
         pg_insert(User)

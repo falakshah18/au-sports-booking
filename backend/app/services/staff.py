@@ -1,7 +1,7 @@
 """Staff & roles management: list, add by AU email, change role, remove (#68)."""
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import Final
 
 from sqlalchemy.exc import IntegrityError
@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.permissions import FORBIDDEN_MESSAGE, FORBIDDEN_ROLE_MESSAGE
 from app.core.errors import ApiError, ErrorCode
 from app.core.time import to_ist
-from app.db.errors import constraint_name, map_integrity_error
+from app.db.errors import map_integrity_error
 from app.models.enums import AuditAction, AuditTarget, Role, VerificationStatus
 from app.models.user import User, normalize_email
 from app.repositories import users as users_repo
@@ -77,12 +77,26 @@ def build_staff_member(
     )
 
 
-async def _assert_still_super_admin(session: AsyncSession, actor_id: uuid.UUID) -> User:
-    """Re-read the caller inside the transaction after acquiring locks."""
-    current = await users_repo.get_user_by_id(session, actor_id)
+async def _assert_still_super_admin(
+    session: AsyncSession,
+    actor_id: uuid.UUID,
+    *,
+    lock_actor: bool = False,
+    last_admin_conflict: bool = False,
+) -> User:
+    """Re-read the caller; PATCH and DELETE already hold the Super admin locks."""
+    current = (
+        await users_repo.get_staff_by_id_for_no_key_update(session, actor_id)
+        if lock_actor
+        else await users_repo.get_user_by_id(session, actor_id)
+    )
     if current is None or not current.is_staff:
         raise ApiError(403, ErrorCode.FORBIDDEN, FORBIDDEN_MESSAGE)
     if current.role != Role.SUPER_ADMIN:
+        # Both mutual demotions passed the route guard. The loser must not write;
+        # report the more specific conflict when its target is now the last admin.
+        if last_admin_conflict:
+            raise ApiError(409, ErrorCode.LAST_SUPER_ADMIN, LAST_SUPER_ADMIN_MESSAGE)
         raise ApiError(403, ErrorCode.FORBIDDEN_ROLE, FORBIDDEN_ROLE_MESSAGE)
     return current
 
@@ -127,34 +141,41 @@ async def add_staff(session: AsyncSession, *, actor: User, email: str, role: Rol
     if not is_au_account(normalized, AU_EMAIL_DOMAIN):
         raise ApiError(403, ErrorCode.DOMAIN_RESTRICTED, DOMAIN_RESTRICTED_STAFF_MESSAGE)
 
-    existing = await users_repo.get_user_by_email(session, normalized, for_no_key_update=True)
-    current_actor = await _assert_still_super_admin(session, actor.id)
+    # Reject a stale caller before attempting an insert. This is not the final
+    # authorization check: the email upsert can wait on another transaction.
+    await _assert_still_super_admin(session, actor.id)
+    new_id = await users_repo.insert_user_if_absent(
+        session,
+        email=normalized,
+        full_name=None,
+        role=role,
+        verification_status=VerificationStatus.APPROVED,
+        last_sign_in_at=None,
+    )
+    # Classify conflicts without taking a lock on another admin: two admins
+    # adding each other must never acquire their user locks in opposite order.
+    staff_user = await users_repo.get_user_by_email(session, normalized)
 
+    # A conflicting invite can be withdrawn before our locking read. Honor that
+    # removal rather than silently recreating it; the caller can refresh and retry.
+    if staff_user is None or (new_id is None and staff_user.is_staff):
+        raise ApiError(409, ErrorCode.ALREADY_STAFF, ALREADY_STAFF_MESSAGE)
+    # Serialize the grant with revocation. A new row is private until commit;
+    # for promotions, lock the actor first and then recheck the student under
+    # lock. Never acquire a second admin lock here (including after a race).
+    current_actor = await _assert_still_super_admin(session, actor.id, lock_actor=True)
     before: dict[str, object] | None = None
-    if existing is None:
-        try:
-            async with session.begin_nested():
-                staff_user = await users_repo.add_staff_user(session, email=normalized, role=role)
-        except IntegrityError as exc:
-            if constraint_name(exc) != "uq_users_email":
-                raise
-            # A concurrent insert (either another add-staff or a student's first Google sign-in)
-            # committed first; reload and handle according to the committed role.
-            existing = await users_repo.get_user_by_email(
-                session, normalized, for_no_key_update=True
-            )
-            if existing is None:  # pragma: no cover - email unique constraint just fired on it
-                raise
-    if existing is not None:
-        if existing.is_staff:
+    if new_id is None:
+        student = await users_repo.get_student_for_no_key_update(session, staff_user.id)
+        if student is None:
             raise ApiError(409, ErrorCode.ALREADY_STAFF, ALREADY_STAFF_MESSAGE)
+        staff_user = student
         before = {"role": Role.STUDENT}
-        existing.role = role
-        existing.verification_status = VerificationStatus.APPROVED
-        existing.verified_until = None
-        existing.expiry_reminder_sent_at = None
+        staff_user.role = role
+        staff_user.verification_status = VerificationStatus.APPROVED
+        staff_user.verified_until = None
+        staff_user.expiry_reminder_sent_at = None
         await session.flush()
-        staff_user = existing
 
     await record_audit(
         session,
@@ -177,8 +198,16 @@ async def change_staff_role(
 ) -> StaffMember:
     """Change a staff member's role; no-op without audit if already at ``role``."""
     _as_staff_role(role)
+    authorized_at_entry = actor.role == Role.SUPER_ADMIN
     super_admins = await users_repo.lock_super_admins_for_no_key_update(session)
-    current_actor = await _assert_still_super_admin(session, actor.id)
+    signed_in_ids = {admin.id for admin in super_admins if admin.last_sign_in_at is not None}
+    current_actor = await _assert_still_super_admin(
+        session,
+        actor.id,
+        last_admin_conflict=(
+            authorized_at_entry and role != Role.SUPER_ADMIN and signed_in_ids == {user_id}
+        ),
+    )
     target = await users_repo.get_staff_by_id_for_no_key_update(session, user_id)
     if target is None:
         raise ApiError(404, ErrorCode.NOT_FOUND, NOT_FOUND_MESSAGE)
@@ -211,7 +240,9 @@ async def change_staff_role(
     )
 
 
-async def remove_staff(session: AsyncSession, *, actor: User, user_id: uuid.UUID) -> None:
+async def remove_staff(
+    session: AsyncSession, *, actor: User, user_id: uuid.UUID, super_admin_emails: Collection[str]
+) -> None:
     """Remove staff access: delete an unused unreferenced invite, else demote to pending student."""
     super_admins = await users_repo.lock_super_admins_for_no_key_update(session)
     current_actor = await _assert_still_super_admin(session, actor.id)
@@ -226,6 +257,8 @@ async def remove_staff(session: AsyncSession, *, actor: User, user_id: uuid.UUID
     should_delete = (
         target.last_sign_in_at is None
         and target.id != current_actor.id
+        # Keep a student row so first sign-in cannot bootstrap a revoked invite.
+        and target.email not in super_admin_emails
         and not await users_repo.has_user_references(session, target.id)
     )
     if should_delete:

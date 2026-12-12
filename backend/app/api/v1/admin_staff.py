@@ -7,9 +7,10 @@ from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.audit import audit_actions
-from app.api.deps import get_session
+from app.api.deps import get_app_config, get_session
 from app.auth.dependencies import NO_STORE, get_current_user
 from app.auth.permissions import Permission, require_permission
+from app.core.config import AppConfig
 from app.models.enums import AuditAction, Role
 from app.models.user import User
 from app.schemas.staff import AddStaffRequest, StaffList, StaffMember, UpdateStaffRequest
@@ -91,10 +92,13 @@ async def change_staff_role(
 )
 async def remove_staff(
     user_id: uuid.UUID,
+    config: Annotated[AppConfig, Depends(get_app_config)],
     session: Annotated[AsyncSession, Depends(get_session)],
     actor: Annotated[User, Depends(get_current_user)],
     response: Response,
 ) -> None:
     """Delete an unused pre-created row or revert a used account to ``student`` / ``PENDING``."""
     response.headers["Cache-Control"] = NO_STORE
-    await staff_service.remove_staff(session, actor=actor, user_id=user_id)
+    await staff_service.remove_staff(
+        session, actor=actor, user_id=user_id, super_admin_emails=config.SUPER_ADMIN_EMAILS
+    )

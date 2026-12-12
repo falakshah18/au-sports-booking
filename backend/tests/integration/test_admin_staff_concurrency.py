@@ -9,13 +9,15 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.session import CSRF_COOKIE, SESSION_COOKIE, create_session_token, new_csrf_token
 from app.core.config import AppConfig
 from app.db.session import get_session
 from app.main import create_app
-from app.models import User
+from app.models import AuditLog, User
 from app.models.enums import Role
+from app.repositories import users as users_repo
 from tests.conftest import (
     TEST_BASE_URL,
     TEST_COOKIE_DOMAIN,
@@ -99,7 +101,7 @@ async def test_parallel_self_demotions_leave_one_super_admin(
 
 @pytest.mark.slow
 async def test_parallel_mutual_demotions_leave_one_super_admin(
-    committed_db: CommittedDb, test_config: AppConfig
+    committed_db: CommittedDb, test_config: AppConfig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async with committed_db.session() as setup:
         await make_settings(setup)
@@ -110,21 +112,36 @@ async def test_parallel_mutual_demotions_leave_one_super_admin(
     app = _app_on_committed_db(committed_db, test_config)
     barrier = asyncio.Barrier(2)
 
+    # Synchronize after authorization, not before the request: an already
+    # demoted caller making a fresh request should receive 403 instead.
+    lock = users_repo.lock_super_admins_for_no_key_update
+
+    async def synchronized_lock(session: AsyncSession) -> list[User]:
+        await asyncio.wait_for(barrier.wait(), timeout=5)
+        return await lock(session)
+
+    monkeypatch.setattr(users_repo, "lock_super_admins_for_no_key_update", synchronized_lock)
+
     async def demote(caller: User, target: User) -> httpx.Response:
         async with _http_client_for(caller, app) as client:
-            await barrier.wait()
             return await client.patch(_staff_url(target), json={"role": "view_only"})
 
     resps = _unwrap_responses(await run_concurrently(demote(sa1, sa2), demote(sa2, sa1)))
     statuses = sorted(r.status_code for r in resps)
-    assert statuses == [200, 403]
-    loser = next(r for r in resps if r.status_code == 403)
-    assert loser.json()["error_code"] == "FORBIDDEN_ROLE"
+    assert statuses == [200, 409]
+    loser = next(r for r in resps if r.status_code == 409)
+    assert loser.json()["error_code"] == "LAST_SUPER_ADMIN"
+    demoted = sa1 if resps[0] is loser else sa2
+    async with _http_client_for(demoted, app) as client:
+        denied = await client.get(STAFF_PATH)
+        assert denied.status_code == 403
+        assert denied.json()["error_code"] == "FORBIDDEN_ROLE"
 
     async with committed_db.session() as check:
         remaining = await check.scalar(
             select(func.count()).select_from(User).where(User.role == Role.SUPER_ADMIN)
         )
+        assert await check.scalar(select(func.count()).select_from(AuditLog)) == 1
     assert remaining == 1
 
 
