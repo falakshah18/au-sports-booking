@@ -495,7 +495,7 @@ export interface UpcomingBlock {
 
 /**
  * `GET /admin/home` — "Needs you now" cards + `today` numbers. Cards the caller's role can't act
- * on are left out: `ids_waiting` only for ID approvers, `upcoming_blocks` only for Super admins.
+ * on are left out: `ids_waiting` only for ID approvers, `upcoming_blocks` only for roles with `block_courts`.
  */
 export interface StaffHomeSummary {
   ids_waiting?: number;

@@ -103,13 +103,13 @@ describe('StaffLayout navigation by role (hidden, not disabled)', () => {
 });
 
 describe('StaffLayout with server permissions from GET /me', () => {
-  it('hides ID checks when the server says the Reception admin is not an ID approver', () => {
+  function renderWithPermissions(permissions: string[]) {
     const queryClient = createTestQueryClient();
     queryClient.setQueryData(queryKeys.admin.home, SUMMARY);
     const me = makeMe({
       role: 'reception_admin',
       verified_until: null,
-      permissions: ['view_dashboard', 'view_bookings', 'manage_bookings', 'view_history'],
+      permissions,
     });
     renderRoutes(
       [
@@ -121,7 +121,43 @@ describe('StaffLayout with server permissions from GET /me', () => {
       ],
       { initialPath: '/admin', session: makeSession(me), queryClient },
     );
+  }
+
+  it('shows Block courts and the Block tab when server permissions include block_courts', () => {
+    renderWithPermissions([
+      'view_dashboard',
+      'view_bookings',
+      'manage_bookings',
+      'review_ids',
+      'block_courts',
+      'view_history',
+    ]);
+    expect(sidebarLabels()).toEqual([
+      'Home',
+      'Today',
+      'ID checks',
+      'Block courts',
+      'History & export',
+    ]);
+    expect(tabLabels()).toEqual(['Home', 'Today', 'IDs', 'Block', 'More']);
+    expect(screen.getByRole('link', { name: /Block courts/ })).toBeInTheDocument();
+  });
+
+  it('hides ID checks when the server says the Reception admin is not an ID approver', () => {
+    renderWithPermissions(['view_dashboard', 'view_bookings', 'manage_bookings', 'view_history']);
     expect(sidebarLabels()).toEqual(['Home', 'Today', 'History & export']);
     expect(tabLabels()).toEqual(['Home', 'Today', 'More']);
+  });
+
+  it('keeps Block courts visible when ID checks are removed but block_courts is granted', () => {
+    renderWithPermissions([
+      'view_dashboard',
+      'view_bookings',
+      'manage_bookings',
+      'block_courts',
+      'view_history',
+    ]);
+    expect(sidebarLabels()).toEqual(['Home', 'Today', 'Block courts', 'History & export']);
+    expect(tabLabels()).toEqual(['Home', 'Today', 'Block', 'More']);
   });
 });
