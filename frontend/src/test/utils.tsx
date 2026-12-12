@@ -19,7 +19,7 @@ export function makeMe(overrides: Partial<Me> = {}): Me {
     program: { id: 1, name: 'BTech', duration_years: 4, is_active: true },
     admission_year: 2024,
     verified_until: '2027-05-31',
-    rejection_reason: null,
+    rejection: null,
     id_card_uploaded_at: '2026-08-01T10:00:00+05:30',
     settings: {
       opening_time: '08:00',

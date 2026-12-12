@@ -84,16 +84,16 @@ export interface Me {
    * `Permission` in auth/permissions.ts. Read through `can()` / `useCan()`.
    */
   permissions?: string[];
-  /**
-   * The reason staff gave when rejecting the ID photos (status REVOKED); shown on S11.
-   * @deprecated The API sends `rejection.message` instead (api-design.md `GET /me`); pages still
-   * reading this field move to `rejection` in the frontend follow-up.
-   */
-  rejection_reason?: string | null;
   /** When both ID photos were last sent (ISO 8601, IST; S04 "Sent"); null for staff. */
   id_card_uploaded_at?: IsoDateTime | null;
   /** Set only while REVOKED (S11); plain text, never HTML; no staff name. Null otherwise. */
   rejection?: MeRejection | null;
+  /**
+   * Re-verify page (S13). TODO(contract): added to `GET /me` by #43; not on `main` yet, so both
+   * may be absent. Until then the page falls back to `verified_until` and hides the cancelled count.
+   */
+  expired_on?: IsoDate | null;
+  cancelled_after_expiry_count?: number | null;
 }
 
 export interface MeRejection {
