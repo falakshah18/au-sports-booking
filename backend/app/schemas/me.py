@@ -54,14 +54,16 @@ class MeRejection(_ResponseModel):
 class MeSettings(_ResponseModel):
     """The ``system_settings`` values the student and staff screens need, read on every request.
 
-    The ten api-design.md fields plus ``default_daily_quota`` (Profile & rules, S12) and
-    ``walk_in_cutoff_mins`` (Profile & rules and the confirm sheet).
+    The ten api-design.md fields plus ``max_block_series_days`` (Block courts),
+    ``default_daily_quota`` (Profile & rules, S12) and ``walk_in_cutoff_mins`` (Profile & rules
+    and the confirm sheet).
     """
 
     opening_time: HhMm
     closing_time: HhMm
     slot_duration_mins: int
     block_granularity_mins: int
+    max_block_series_days: int
     quota_scope: QuotaScope
     # null = unlimited.
     max_courts_per_day: int | None
