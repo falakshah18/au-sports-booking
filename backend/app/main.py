@@ -20,6 +20,8 @@ from app.db.errors import register_database_error_handlers
 from app.db.session import create_engine, create_session_factory
 from app.middleware.csrf import CsrfMiddleware
 from app.services.bootstrap import warn_if_no_super_admin
+from app.services.id_card_images import check_image_support
+from app.storage.id_cards import ensure_storage_dir
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +54,9 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         # Again at startup, for routes added after create_app() returned.
         assert_admin_routes_protected(application.routes)
         application.state.config = resolved_config
+        # Refuse to start without writable private photo storage or a working image stack.
+        ensure_storage_dir(resolved_config.ID_CARD_STORAGE_DIR)
+        check_image_support()
         logger.info(
             "Starting AU Sports Booking API with config: %s",
             resolved_config.safe_summary(),

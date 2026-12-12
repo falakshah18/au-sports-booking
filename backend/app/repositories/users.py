@@ -1,10 +1,11 @@
-"""Queries on ``users``: reads and inserts only, no business rules, no commits.
+"""Queries on ``users``: reads, locks and writes only, no business rules, no commits.
 
-Sign-in and staff bootstrap use ``insert_user_if_absent``, ``get_user_by_email``,
-``super_admin_exists`` and ``add_staff_user``. The ID checks pages use the student queries below:
-they only ever return ``role = 'student'`` rows (staff live on Staff & roles), and their status
-filters use the *effective* status of ``app.services.verification.effective_status`` in SQL: an
-``APPROVED`` student whose ``verified_until`` is before ``today`` counts as ``EXPIRED``.
+Onboarding uses ``get_for_update`` and ``replace_id_card``. Sign-in and staff bootstrap use
+``insert_user_if_absent``, ``get_user_by_email``, ``super_admin_exists`` and ``add_staff_user``.
+The ID checks pages use the student queries below: they only ever return ``role = 'student'``
+rows (staff live on Staff & roles), and their status filters use the *effective* status of
+``app.services.verification.effective_status`` in SQL: an ``APPROVED`` student whose
+``verified_until`` is before ``today`` counts as ``EXPIRED``.
 """
 
 import uuid
@@ -28,11 +29,13 @@ __all__ = [
     "StudentPage",
     "add_staff_user",
     "escape_like",
+    "get_for_update",
     "get_student",
     "get_user_by_email",
     "insert_user_if_absent",
     "list_students",
     "pending_queue",
+    "replace_id_card",
     "super_admin_exists",
 ]
 
@@ -287,3 +290,48 @@ async def pending_queue(session: AsyncSession) -> PendingQueue:
     stmt = select(func.count(), func.min(User.id_card_uploaded_at)).where(_pending())
     count, oldest = (await session.execute(stmt)).one()
     return PendingQueue(waiting_count=count, oldest_waiting_since=oldest)
+
+
+async def get_for_update(session: AsyncSession, user_id: uuid.UUID) -> User | None:
+    """Lock and re-read one user ``FOR NO KEY UPDATE``, or ``None``.
+
+    Never ``FOR UPDATE`` on ``users`` (booking-engine.md §2): foreign-key checks take
+    ``FOR KEY SHARE`` on the referenced user row. ``populate_existing`` replaces any stale
+    copy the session already holds with the locked row.
+    """
+    stmt = (
+        select(User)
+        .where(User.id == user_id)
+        .with_for_update(key_share=True)
+        .execution_options(populate_existing=True)
+    )
+    return await session.scalar(stmt)
+
+
+async def replace_id_card(
+    session: AsyncSession,
+    user: User,
+    *,
+    program_id: int,
+    admission_year: int,
+    front_path: str,
+    back_path: str,
+    now: datetime,
+) -> None:
+    """Store new onboarding details and photo paths and put the student in the ID queue.
+
+    Sets ``PENDING`` and clears the last rejection; ``verified_until`` is left as it was. Flushes
+    so a constraint violation surfaces here; the caller commits.
+    """
+    user.program_id = program_id
+    user.admission_year = admission_year
+    user.id_card_front_path = front_path
+    user.id_card_back_path = back_path
+    user.id_card_uploaded_at = now
+    user.id_card_consent_at = now
+    user.verification_status = VerificationStatus.PENDING
+    user.rejection_code = None
+    user.rejection_message = None
+    user.rejected_at = None
+    user.rejected_by = None
+    await session.flush()

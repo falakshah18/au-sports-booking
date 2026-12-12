@@ -20,6 +20,7 @@ really commit; run them together with ``run_concurrently(...)``.
 import asyncio
 import functools
 import os
+import tempfile
 from argparse import Namespace
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -58,6 +59,8 @@ TEST_DATABASE_URL = "postgresql+asyncpg://au_sports_app:test-pass@localhost:5432
 TEST_MIGRATION_URL = "postgresql+asyncpg://au_sports_owner:test-pass@localhost:5432/au_sports_test"
 TEST_JWT_SECRET = "test-jwt-secret-that-is-longer-than-32-bytes-0123456789"  # noqa: S105
 
+TEST_ID_CARD_DIR = Path(tempfile.gettempdir()).resolve() / "au-sports-test-id-cards"
+
 # Real database for `db` tests, overridable with the TEST_DATABASE_URL environment variable.
 DEFAULT_DB_TEST_URL = "postgresql+asyncpg://postgres:postgres@localhost:5432/au_sports_test"
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -70,6 +73,8 @@ def make_test_config(**overrides: object) -> AppConfig:
         "LOG_LEVEL": "INFO",
         "DATABASE_URL": SecretStr(TEST_DATABASE_URL),
         "JWT_SECRET": SecretStr(TEST_JWT_SECRET),
+        # The lifespan checks that this directory is writable (the default /data/id-cards is not).
+        "ID_CARD_STORAGE_DIR": TEST_ID_CARD_DIR,
     }
     defaults.update(overrides)
     return AppConfig(_env_file=None, **defaults)  # type: ignore[arg-type]

@@ -4,14 +4,24 @@ Used by ``POST /me/onboarding`` (#35) and the staff correction of programme/year
 (#42), so both reject the same inputs with the same ``400 INVALID_ONBOARDING``.
 """
 
+import logging
+import time
+from pathlib import Path
 from typing import Final
 
+import anyio.to_thread
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ApiError, ErrorCode
-from app.core.time import today_ist
+from app.core.time import now_utc, today_ist
+from app.models.enums import VerificationStatus
 from app.models.program import Program
+from app.models.user import User
 from app.repositories import programs as programs_repo
+from app.repositories import users as users_repo
+from app.services.id_card_images import process_id_card_async
+from app.services.verification import assert_transition, effective_status
+from app.storage.id_cards import delete_id_card, write_id_card
 
 ADMISSION_YEAR_MAX_AGE_YEARS: Final = 10
 """Largest allowed ``programs.duration_years``; the oldest admission year still plausible."""
@@ -63,3 +73,90 @@ async def validate_onboarding_details(
     if require_consent and consent is not True:
         raise InvalidOnboardingError(CONSENT_REQUIRED_MESSAGE)
     return program
+
+
+SESSION_ENDED_MESSAGE: Final = "Your session has ended. Please sign in again."
+ALREADY_APPROVED_MESSAGE: Final = "Your ID is already approved."
+logger = logging.getLogger(__name__)
+
+
+async def submit_onboarding(
+    session: AsyncSession,
+    user: User,
+    *,
+    storage_root: Path,
+    program_id: int | None,
+    admission_year: int | None,
+    consent: bool,
+    front: bytes,
+    back: bytes,
+) -> User:
+    """``POST /me/onboarding``: check, re-encode and store both photos, queue the ID check.
+
+    Order: details and caller state (cheap) -> both images re-encoded in memory (nothing written
+    if either fails) -> new files written under new random names -> lock the user row
+    ``FOR NO KEY UPDATE``, re-check the state, update the row, commit -> delete the previous files
+    (best effort; the orphan sweep catches a failure). If the database step fails the new files
+    are deleted and the old ones kept. Returns the updated user.
+    """
+    started = time.monotonic()
+    user_id = user.id
+    _assert_can_upload(user)
+    await validate_onboarding_details(
+        session,
+        program_id=program_id,
+        admission_year=admission_year,
+        consent=consent,
+        require_consent=True,
+    )
+    # validate_onboarding_details raised unless both are set; narrow the types for mypy.
+    if program_id is None or admission_year is None:
+        raise InvalidOnboardingError(INVALID_PROGRAM_MESSAGE)
+    front_image = await process_id_card_async(front, "front")
+    back_image = await process_id_card_async(back, "back")
+
+    new_paths: list[str] = []
+    try:
+        for image in (front_image, back_image):
+            path = await anyio.to_thread.run_sync(write_id_card, image.webp, storage_root)
+            new_paths.append(path)
+        locked = await users_repo.get_for_update(session, user_id)
+        if locked is None:
+            raise ApiError(401, ErrorCode.UNAUTHENTICATED, SESSION_ENDED_MESSAGE)
+        _assert_can_upload(locked)
+        assert_transition(locked.verification_status, VerificationStatus.PENDING)
+        old_paths = [p for p in (locked.id_card_front_path, locked.id_card_back_path) if p]
+        await users_repo.replace_id_card(
+            session,
+            locked,
+            program_id=program_id,
+            admission_year=admission_year,
+            front_path=new_paths[0],
+            back_path=new_paths[1],
+            now=now_utc(),
+        )
+        await session.commit()
+    except Exception:
+        await session.rollback()
+        for path in new_paths:
+            await anyio.to_thread.run_sync(delete_id_card, path, storage_root)
+        raise
+
+    for path in old_paths:
+        await anyio.to_thread.run_sync(delete_id_card, path, storage_root)
+    logger.info(
+        "ID card photos uploaded",
+        extra={
+            "user_id": str(user_id),
+            "bytes_in": front_image.input_bytes + back_image.input_bytes,
+            "bytes_out": len(front_image.webp) + len(back_image.webp),
+            "duration_ms": round((time.monotonic() - started) * 1000),
+        },
+    )
+    return locked
+
+
+def _assert_can_upload(user: User) -> None:
+    """``PENDING``, ``REVOKED`` and (effectively) ``EXPIRED`` may upload; ``APPROVED`` may not."""
+    if effective_status(user) == VerificationStatus.APPROVED:
+        raise InvalidOnboardingError(ALREADY_APPROVED_MESSAGE)
