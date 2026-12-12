@@ -10,15 +10,15 @@ No ID card paths, ever: the client only learns ``onboarding_complete``.
 """
 
 import uuid
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.auth.permissions import Permission
-from app.models.enums import QuotaScope, Role, VerificationStatus
+from app.models.enums import QuotaScope, RejectionCode, Role, VerificationStatus
 
-__all__ = ["HHMM_PATTERN", "HhMm", "MeProgram", "MeResponse", "MeSettings"]
+__all__ = ["HHMM_PATTERN", "HhMm", "MeProgram", "MeRejection", "MeResponse", "MeSettings"]
 
 HHMM_PATTERN = r"^([01][0-9]|2[0-3]):[0-5][0-9]$"
 HhMm = Annotated[str, Field(pattern=HHMM_PATTERN, examples=["08:00"])]
@@ -37,6 +37,18 @@ class MeProgram(_ResponseModel):
     id: int
     name: str
     duration_years: int
+
+
+class MeRejection(_ResponseModel):
+    """Why the student's ID photos were not accepted ("Photos not accepted", S11).
+
+    Plain text written by staff: render it as text, never HTML. Never says who rejected.
+    """
+
+    reason_code: RejectionCode
+    message: str
+    # ISO 8601 in IST, e.g. "2026-12-11T15:02:00+05:30".
+    rejected_at: datetime | None
 
 
 class MeSettings(_ResponseModel):
@@ -66,8 +78,9 @@ class MeSettings(_ResponseModel):
 class MeResponse(_ResponseModel):
     """The signed-in user: who they are, where the app routes them and what it may show.
 
-    Student verification extras (``id_card_uploaded_at``, the rejection, an effective
-    ``EXPIRED``) are added by #37 as new fields here and in ``build_me_response``.
+    ``verification_status`` is the *effective* status (``app.services.verification``): an
+    ``APPROVED`` student past ``verified_until`` reads ``EXPIRED`` before the nightly sweep runs.
+    ``id_card_uploaded_at`` and ``rejection`` are student fields, always ``null`` for staff.
     """
 
     id: uuid.UUID
@@ -83,6 +96,10 @@ class MeResponse(_ResponseModel):
     admission_year: int | None
     # Always true for staff (they never onboard).
     onboarding_complete: bool
+    # When both ID photos were last sent (ISO 8601, IST; S04 "Sent"); null until then and for staff.
+    id_card_uploaded_at: datetime | None
+    # Set only while the student is REVOKED (S11); null otherwise and for staff.
+    rejection: MeRejection | None
     # Staff: the effective permissions, sorted. Students: []. A UI hint only; every endpoint
     # still checks on the server.
     permissions: list[Permission]

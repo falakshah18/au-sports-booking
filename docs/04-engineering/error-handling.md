@@ -27,6 +27,7 @@ All API errors return `{ "error_code": "...", "message": "..." }`. Two standard 
 - `409 DUPLICATE_RESOURCE` — Duplicate unique resource name (e.g., `sports.name`, `programs.name`, or a court name within one sport)
 - `409 ALREADY_STAFF` — The email already belongs to a staff member
 - `409 LAST_SUPER_ADMIN` — The change would remove or demote the last Super admin (including demoting or removing yourself when you are the last one)
+- `409 INVALID_STATUS_TRANSITION` — The student's `verification_status` is not one the requested change can start from, usually because another staff member just changed it (two people acting on the same student at once, or a stale list), or a student re-sending details while already `APPROVED`; the transition table is in `app/services/verification.py` ("This student's status has just changed. Please refresh.")
 - `429 RATE_LIMITED` — Too many requests in a short time (booking, cancellation, no-show, sign-in, or upload throttles), whether from the API or from Nginx (`limit_req_status 429`, returned as the same JSON body — see [security.md](./security.md))
 
 **Framework-level codes** (raised by the exception handlers rather than by business rules):
@@ -52,6 +53,7 @@ The UI never shows the raw `error_code`. It shows one plain sentence that says w
 | `FORBIDDEN_ROLE` | "You don't have access to this. Ask a Super admin if something needs fixing." | Normally never seen, because the UI hides what a role can't use. If it appears, refetch `GET /me` (the role may have just changed) and leave the page. |
 | `FORBIDDEN` | "You don't have access to this page." | Sends the person back to their home screen (`/book` for students). |
 | `LAST_SUPER_ADMIN` | "You can't remove the last Super admin. Make someone else a Super admin first." | Keeps the Staff & roles page as it was. |
+| `INVALID_STATUS_TRANSITION` | "This student's status has just changed. Refreshing the list." | Refetches the ID checks list and opens the next student. |
 | `ALREADY_STAFF` | "This person is already on the staff list." | Keeps the form open. |
 | `DUPLICATE_RESOURCE` | "That name is already used. Pick a different name." | Keeps the form open. |
 | `SPORT_INACTIVE` | "This sport is closed. Open the sport first, then add or reopen its courts." | Keeps Courts & spots as it was (the court stays closed or is not added). |

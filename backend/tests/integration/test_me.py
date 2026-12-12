@@ -4,7 +4,7 @@ Expected permissions are written by hand from the permissions.md §4 matrix (def
 ``id_approver_roles`` = super_admin + reception_admin), never imported from app code.
 """
 
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -13,7 +13,8 @@ from fastapi import FastAPI
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.enums import Role, VerificationStatus
+from app.core.time import today_ist
+from app.models.enums import RejectionCode, Role, VerificationStatus
 from app.models.program import Program
 from app.storage.id_cards import new_relative_path
 from tests.conftest import TEST_BASE_URL, ClientAs, MakeUser
@@ -62,6 +63,7 @@ STAFF_PERMISSIONS = {
 }
 
 CONSENTED_AT = datetime(2026, 8, 1, 4, 30, tzinfo=UTC)
+VERIFIED_UNTIL = today_ist() + timedelta(days=90)
 
 
 @pytest.fixture(autouse=True)
@@ -115,6 +117,8 @@ async def test_new_student_is_pending_and_not_onboarded(
         "program": None,
         "admission_year": None,
         "onboarding_complete": False,
+        "id_card_uploaded_at": None,
+        "rejection": None,
         "permissions": [],
         "settings": DEFAULT_SETTINGS,
     }
@@ -138,7 +142,7 @@ async def test_pending_student_who_finished_onboarding(
 async def test_approved_student(make_user: MakeUser, client_as: ClientAs, program: Program) -> None:
     user = await make_user(
         verification_status=VerificationStatus.APPROVED,
-        verified_until=date(2027, 5, 31),
+        verified_until=VERIFIED_UNTIL,
         full_name="Aarav Patel",
         **_onboarded(program),
     )
@@ -151,10 +155,13 @@ async def test_approved_student(make_user: MakeUser, client_as: ClientAs, progra
         "full_name": "Aarav Patel",
         "role": "student",
         "verification_status": "APPROVED",
-        "verified_until": "2027-05-31",
+        "verified_until": VERIFIED_UNTIL.isoformat(),
         "program": {"id": program.id, "name": "BTech", "duration_years": 4},
         "admission_year": 2024,
         "onboarding_complete": True,
+        # 04:30 UTC is 10:00 in IST.
+        "id_card_uploaded_at": "2026-08-01T10:00:00+05:30",
+        "rejection": None,
         "permissions": [],
         "settings": DEFAULT_SETTINGS,
     }
@@ -247,6 +254,8 @@ async def test_staff_get_their_permissions_and_never_onboard(
         "program": None,
         "admission_year": None,
         "onboarding_complete": True,
+        "id_card_uploaded_at": None,
+        "rejection": None,
         "permissions": STAFF_PERMISSIONS[role],
         "settings": DEFAULT_SETTINGS,
     }
@@ -269,6 +278,9 @@ async def test_a_promoted_student_keeps_programme_and_year_as_stored(
     assert body["admission_year"] == 2024
     assert body["verified_until"] is None
     assert body["onboarding_complete"] is True
+    # Student fields are null for staff, even on a row that was a student.
+    assert body["id_card_uploaded_at"] is None
+    assert body["rejection"] is None
     assert body["permissions"] == STAFF_PERMISSIONS[Role.RECEPTION_ADMIN]
     for path in (columns["id_card_front_path"], columns["id_card_back_path"]):
         assert path.split("/")[1] not in resp.text
@@ -358,3 +370,105 @@ async def test_without_a_session_it_is_unauthenticated(test_app: FastAPI) -> Non
         "message": "Your session has ended. Please sign in again.",
     }
     assert resp.headers["cache-control"] == "no-store"
+
+
+# --- Verification state (#37) -----------------------------------------------------------------
+
+
+async def test_a_revoked_student_sees_the_rejection_and_nobody_else_does(
+    make_user: MakeUser, client_as: ClientAs, program: Program
+) -> None:
+    approver = await make_user(role=Role.RECEPTION_ADMIN, full_name="Sonia Mehta")
+    student = await make_user(
+        verification_status=VerificationStatus.REVOKED,
+        rejection_code=RejectionCode.OTHER,
+        rejection_message="<b>Please</b> send both sides.",
+        rejected_at=datetime(2026, 12, 11, 9, 32, tzinfo=UTC),
+        rejected_by=approver.id,
+        **_onboarded(program),
+    )
+
+    body = await _get_me(client_as(student))
+
+    # 09:32 UTC is 15:02 in IST; the message is returned exactly as stored, as plain text.
+    assert body["verification_status"] == "REVOKED"
+    assert body["rejection"] == {
+        "reason_code": "OTHER",
+        "message": "<b>Please</b> send both sides.",
+        "rejected_at": "2026-12-11T15:02:00+05:30",
+    }
+    assert "Sonia" not in str(body) and str(approver.id) not in str(body)
+    assert (await _get_me(client_as(approver)))["rejection"] is None
+
+
+async def test_a_revoked_student_without_a_stored_message_gets_the_default_for_the_reason(
+    make_user: MakeUser, client_as: ClientAs, program: Program
+) -> None:
+    student = await make_user(
+        verification_status=VerificationStatus.REVOKED,
+        rejection_code=RejectionCode.PHOTO_UNCLEAR,
+        rejected_at=CONSENTED_AT,
+        **_onboarded(program),
+    )
+
+    body = await _get_me(client_as(student))
+
+    assert body["rejection"]["reason_code"] == "PHOTO_UNCLEAR"
+    assert body["rejection"]["message"] == (
+        "Your photo is blurry or too dark. Please retake it in good light."
+    )
+
+
+@pytest.mark.parametrize(
+    "status",
+    [VerificationStatus.PENDING, VerificationStatus.APPROVED, VerificationStatus.EXPIRED],
+)
+async def test_the_rejection_is_null_unless_the_student_is_revoked(
+    make_user: MakeUser, client_as: ClientAs, program: Program, status: VerificationStatus
+) -> None:
+    # An older rejection still on the row (a re-upload returns to PENDING) is not shown.
+    student = await make_user(
+        verification_status=status,
+        rejection_code=RejectionCode.NAME_MISMATCH,
+        rejection_message="Name does not match.",
+        rejected_at=CONSENTED_AT,
+        **_onboarded(program),
+    )
+
+    body = await _get_me(client_as(student))
+
+    assert body["verification_status"] == status.value
+    assert body["rejection"] is None
+
+
+async def test_an_approved_student_past_verified_until_reads_expired_before_the_sweep(
+    db_session: AsyncSession, make_user: MakeUser, client_as: ClientAs, program: Program
+) -> None:
+    yesterday = today_ist() - timedelta(days=1)
+    student = await make_user(
+        verification_status=VerificationStatus.APPROVED,
+        verified_until=yesterday,
+        **_onboarded(program),
+    )
+
+    body = await _get_me(client_as(student))
+
+    assert body["verification_status"] == "EXPIRED"
+    assert body["verified_until"] == yesterday.isoformat()
+    # The stored status is untouched: only the nightly job writes EXPIRED.
+    stored = await db_session.scalar(
+        text("SELECT verification_status FROM users WHERE id = :id"), {"id": student.id}
+    )
+    assert stored == "APPROVED"
+
+
+async def test_verified_until_today_is_still_approved(
+    make_user: MakeUser, client_as: ClientAs, program: Program
+) -> None:
+    student = await make_user(
+        verification_status=VerificationStatus.APPROVED,
+        verified_until=today_ist(),
+        **_onboarded(program),
+    )
+
+    assert (await _get_me(client_as(student)))["verification_status"] == "APPROVED"

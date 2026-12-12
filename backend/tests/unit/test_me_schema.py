@@ -17,7 +17,7 @@ from pydantic import BaseModel, ValidationError
 
 from app.core.settings_defaults import settings_defaults
 from app.models.system_settings import SETTINGS_ID, SystemSettings
-from app.schemas.me import MeProgram, MeResponse, MeSettings
+from app.schemas.me import MeProgram, MeRejection, MeResponse, MeSettings
 from app.services.me import build_me_settings
 
 ME_KEYS = [
@@ -30,10 +30,13 @@ ME_KEYS = [
     "program",
     "admission_year",
     "onboarding_complete",
+    "id_card_uploaded_at",
+    "rejection",
     "permissions",
     "settings",
 ]
 PROGRAM_KEYS = ["id", "name", "duration_years"]
+REJECTION_KEYS = ["reason_code", "message", "rejected_at"]
 SETTINGS_KEYS = [
     "opening_time",
     "closing_time",
@@ -66,6 +69,7 @@ DEFAULT_SETTINGS_JSON = {
 MODELS = [
     pytest.param(MeResponse, ME_KEYS, id="MeResponse"),
     pytest.param(MeProgram, PROGRAM_KEYS, id="MeProgram"),
+    pytest.param(MeRejection, REJECTION_KEYS, id="MeRejection"),
     pytest.param(MeSettings, SETTINGS_KEYS, id="MeSettings"),
 ]
 
@@ -124,6 +128,12 @@ def test_a_full_body_round_trips_unchanged() -> None:
         "program": {"id": 3, "name": "B.Tech", "duration_years": 4},
         "admission_year": 2024,
         "onboarding_complete": False,
+        "id_card_uploaded_at": "2026-12-11T10:42:00+05:30",
+        "rejection": {
+            "reason_code": "PHOTO_UNCLEAR",
+            "message": "Your photo is blurry.",
+            "rejected_at": "2026-12-11T15:02:00+05:30",
+        },
         "permissions": [],
         "settings": DEFAULT_SETTINGS_JSON,
     }
@@ -131,7 +141,7 @@ def test_a_full_body_round_trips_unchanged() -> None:
     assert MeResponse.model_validate(example).model_dump(mode="json") == example
 
 
-@pytest.mark.parametrize("nested", ["program", "settings"])
+@pytest.mark.parametrize("nested", ["program", "settings", "rejection"])
 def test_nested_objects_refuse_extra_keys(nested: str) -> None:
     example: dict[str, Any] = {
         "id": "2b6f0c1e-7f1a-4c1e-9a43-1d2f3e4a5b6c",
@@ -143,8 +153,15 @@ def test_nested_objects_refuse_extra_keys(nested: str) -> None:
         "program": {"id": 3, "name": "B.Tech", "duration_years": 4},
         "admission_year": None,
         "onboarding_complete": True,
+        "id_card_uploaded_at": None,
+        "rejection": None,
         "permissions": ["view_bookings", "view_dashboard", "view_history"],
         "settings": {**DEFAULT_SETTINGS_JSON},
+    }
+    example["rejection"] = {
+        "reason_code": "OTHER",
+        "message": "Please resend.",
+        "rejected_at": None,
     }
     example[nested] = {**example[nested], "extra": 1}
 
@@ -153,8 +170,9 @@ def test_nested_objects_refuse_extra_keys(nested: str) -> None:
 
 
 def test_the_response_never_carries_id_card_paths() -> None:
-    every_key = ME_KEYS + PROGRAM_KEYS + SETTINGS_KEYS
-    assert [key for key in every_key if "path" in key or "id_card" in key] == []
+    every_key = ME_KEYS + PROGRAM_KEYS + REJECTION_KEYS + SETTINGS_KEYS
+    # id_card_uploaded_at is a timestamp, not a path.
+    assert [key for key in every_key if "path" in key] == []
 
 
 def test_settings_are_the_documented_values_with_hh_mm_times() -> None:

@@ -5,10 +5,13 @@ from datetime import time
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.permissions import permissions_for
+from app.core.time import to_ist
+from app.models.enums import RejectionCode, VerificationStatus
 from app.models.program import Program
 from app.models.system_settings import SystemSettings
 from app.models.user import User
-from app.schemas.me import MeProgram, MeResponse, MeSettings
+from app.schemas.me import MeProgram, MeRejection, MeResponse, MeSettings
+from app.services.verification import effective_status, rejection_message
 
 __all__ = ["build_me_response", "build_me_settings"]
 
@@ -48,6 +51,17 @@ async def _program(user: User, session: AsyncSession) -> MeProgram | None:
     return MeProgram(id=program.id, name=program.name, duration_years=program.duration_years)
 
 
+def _rejection(user: User, status: VerificationStatus) -> MeRejection | None:
+    """The rejection the student sees, only while ``REVOKED`` (a re-upload clears it)."""
+    if not user.is_student or status != VerificationStatus.REVOKED:
+        return None
+    return MeRejection(
+        reason_code=user.rejection_code or RejectionCode.OTHER,
+        message=rejection_message(user),
+        rejected_at=to_ist(user.rejected_at) if user.rejected_at else None,
+    )
+
+
 async def build_me_response(
     user: User, settings: SystemSettings, session: AsyncSession
 ) -> MeResponse:
@@ -55,20 +69,28 @@ async def build_me_response(
 
     ``user`` and ``settings`` must be the rows loaded for this request (``get_current_user``,
     ``get_settings``), so a role, status or settings change shows on the next call. Staff always
-    get ``verified_until = null`` and ``onboarding_complete = true``; students get
-    ``permissions = []``. Reads only; never commits.
+    get ``verified_until = null``, ``onboarding_complete = true`` and no student fields
+    (``id_card_uploaded_at``, ``rejection``); students get ``permissions = []`` and the effective
+    ``verification_status`` (``effective_status``, so a lapsed approval reads ``EXPIRED``).
+    Reads only; never commits.
     """
     staff = user.is_staff
+    status = effective_status(user)
+    uploaded_at = None if staff or user.id_card_uploaded_at is None else user.id_card_uploaded_at
+    if uploaded_at is not None:
+        uploaded_at = to_ist(uploaded_at)
     return MeResponse(
         id=user.id,
         email=user.email,
         full_name=user.full_name,
         role=user.role,
-        verification_status=user.verification_status,
+        verification_status=status,
         verified_until=None if staff else user.verified_until,
         program=await _program(user, session),
         admission_year=user.admission_year,
         onboarding_complete=user.onboarding_complete,
+        id_card_uploaded_at=uploaded_at,
+        rejection=_rejection(user, status),
         permissions=sorted(permissions_for(user, settings)) if staff else [],
         settings=build_me_settings(settings),
     )
