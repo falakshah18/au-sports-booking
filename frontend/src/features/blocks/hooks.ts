@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useSettings, useStaffHomeSummary, useSports } from '@/lib/api/queries';
+import type { Sport } from '@/lib/api/types';
 import { toIstDateString } from '@/lib/time';
 import type { BlockRules } from './blockModel';
 
@@ -38,7 +39,17 @@ export function useBlockRules(): BlockRules & { serverTime: string | undefined }
 /** Active sports with their active courts, plus a venue-id → "Badminton · Court 1" lookup. */
 export function useCourts() {
   const sports = useSports();
-  const list = sports.data ?? [];
+  // GET /sports lists active sports and courts only, so mark them active for the staff form.
+  // TODO(#89): read GET /admin/sports instead.
+  const list = useMemo<Sport[]>(
+    () =>
+      (sports.data ?? []).map((sport) => ({
+        ...sport,
+        is_active: true,
+        venues: sport.venues.map((venue) => ({ ...venue, sport_id: sport.id, is_active: true })),
+      })),
+    [sports.data],
+  );
   const names = new Map<number, string>();
   for (const sport of list) {
     for (const venue of sport.venues) names.set(venue.id, `${sport.name} · ${venue.name}`);

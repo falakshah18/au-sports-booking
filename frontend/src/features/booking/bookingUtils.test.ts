@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import type { Booking, PublicSettings, Slot } from '@/lib/api/types';
+import { ApiError } from '@/lib/api/client';
+import type { Booking, CourtSlots, PublicSettings, Slot } from '@/lib/api/types';
 import { makeMe } from '@/test/utils';
 import {
+  bookingErrorNotice,
+  cancelErrorMessage,
   cancelInfo,
+  closedText,
   confirmLines,
   formatSlotRange,
   invitePath,
+  inviteText,
   parseDeepLink,
   playersText,
   quotaLine,
@@ -171,6 +176,120 @@ describe('deep link and wording helpers', () => {
     );
     expect(quotaLine({ limit: 2, remaining: 0, scope: 'per_sport', usedUp: true }, 'today')).toBe(
       "You've used your 2 bookings today",
+    );
+  });
+});
+
+describe('deep link parsing (#54 params)', () => {
+  const parse = (query: string) => parseDeepLink(new URLSearchParams(query));
+
+  it('accepts only integer ids and an ISO time with an offset', () => {
+    expect(parse('sport=1&venue=4&start=2026-12-11T17:00:00%2B05:30')).not.toBeNull();
+    expect(parse('sport=1&venue=4&start=2026-12-11T11:30:00Z')).not.toBeNull();
+    expect(parse('sport=x&venue=4&start=2026-12-11T17:00:00%2B05:30')).toBeNull();
+    expect(parse('sport=1&venue=4.5&start=2026-12-11T17:00:00%2B05:30')).toBeNull();
+    expect(parse('sport=1&venue=1e2&start=2026-12-11T17:00:00%2B05:30')).toBeNull();
+    expect(parse('sport=0&venue=4&start=2026-12-11T17:00:00%2B05:30')).toBeNull();
+    expect(parse('sport=1&venue=-4&start=2026-12-11T17:00:00%2B05:30')).toBeNull();
+    expect(parse('sport=1&venue=4&start=tomorrow')).toBeNull();
+    expect(parse('sport=1&venue=4&start=2026-12-11')).toBeNull();
+    expect(parse('sport=1&venue=4&start=2026-13-45T25:00:00%2B05:30')).toBeNull();
+  });
+
+  it('writes the share text the issue asks for', () => {
+    expect(inviteText('Court 2', iso('17:00'))).toBe(
+      'I booked Court 2 at 5:00 PM. Book your own spot:',
+    );
+  });
+});
+
+describe('undo countdown (undo_until)', () => {
+  it('is 3 minutes from created_at when the server sends no undo_until', () => {
+    expect(undoWindowMs(booking({ created_at: iso('14:19') }))).toBe(3 * 60_000);
+  });
+
+  it('is capped at the end of the slot', () => {
+    expect(undoWindowMs(booking({ created_at: iso('14:59'), end_time: iso('15:00') }))).toBe(
+      60_000,
+    );
+  });
+
+  it('follows a server undo_until when there is one, and is never negative', () => {
+    expect(undoWindowMs(booking({ created_at: iso('14:19'), undo_until: iso('14:20') }))).toBe(
+      60_000,
+    );
+    expect(undoWindowMs(booking({ created_at: iso('14:19'), undo_until: iso('14:00') }))).toBe(0);
+  });
+});
+
+describe('booking error table (error-handling.md)', () => {
+  const court: CourtSlots = { venue_id: 1, name: 'Court 2', capacity: 2, slots: [] };
+  const target = slot({ start: iso('17:00'), end: iso('18:00') });
+  const fail = (code: string, status = 409, details?: unknown) =>
+    new ApiError(status, code, 'server words', details);
+
+  it('SLOT_FULL: "Sorry, that spot just went." and nothing else changes', () => {
+    expect(bookingErrorNotice(fail('SLOT_FULL'), court, target)).toMatchObject({
+      tone: 'warn',
+      title: 'Sorry, that spot just went.',
+    });
+  });
+
+  it('ALREADY_BOOKED_THIS_SLOT links to My bookings', () => {
+    expect(bookingErrorNotice(fail('ALREADY_BOOKED_THIS_SLOT'), court, target)).toMatchObject({
+      title: 'You already have a spot at this time.',
+      myBookingsLink: true,
+    });
+  });
+
+  it('QUOTA_EXCEEDED, INVALID_WINDOW and ACCOUNT_UNVERIFIED use the shared sentences', () => {
+    expect(bookingErrorNotice(fail('QUOTA_EXCEEDED'), court, target)?.title).toBe(
+      "You've used all your bookings for today.",
+    );
+    expect(bookingErrorNotice(fail('INVALID_WINDOW', 400), court, target)?.title).toBe(
+      'That time can no longer be booked.',
+    );
+    expect(bookingErrorNotice(fail('ACCOUNT_UNVERIFIED', 403), court, target)?.title).toBe(
+      'Your ID needs to be approved before you can book.',
+    );
+  });
+
+  it('SLOT_UNAVAILABLE adds the block reason from details, or from the refreshed grid', () => {
+    const withReason = bookingErrorNotice(
+      new ApiError(409, 'SLOT_UNAVAILABLE', 'x', { block_reason: 'Practice' }),
+      court,
+      target,
+    );
+    expect(withReason?.title).toBe('This time is closed now.');
+    expect(withReason?.text).toContain('“Practice”');
+
+    const without = bookingErrorNotice(fail('SLOT_UNAVAILABLE'), court, target)!;
+    expect(without.text).not.toContain('“');
+    const grid = {
+      date: '2026-12-11',
+      server_time: iso('14:20'),
+      sport_id: 1,
+      venues: [
+        { ...court, slots: [{ ...target, state: 'blocked' as const, block_reason: 'Net repair' }] },
+      ],
+    };
+    expect(closedText(without, grid)).toContain('“Net repair”');
+  });
+
+  it('leaves network and server errors inside the sheet (no notice)', () => {
+    expect(bookingErrorNotice(fail('SERVER_ERROR', 500), court, target)).toBeNull();
+    expect(bookingErrorNotice(new Error('boom'), court, target)).toBeNull();
+  });
+
+  it('cancel: CANCELLATION_WINDOW_CLOSED says it is too late; others use the shared copy', () => {
+    expect(cancelErrorMessage(fail('CANCELLATION_WINDOW_CLOSED', 400))).toBe(
+      "It's too late to cancel this booking yourself.",
+    );
+    expect(cancelErrorMessage(fail('NOT_FOUND', 404))).toBe(
+      "We couldn't find that. It may have been cancelled or removed.",
+    );
+    expect(cancelErrorMessage(fail('FEATURE_DISABLED', 403))).toBe(
+      'This option is turned off by the sports office right now.',
     );
   });
 });
