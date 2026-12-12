@@ -228,3 +228,18 @@ async def test_the_detail_is_not_cacheable(
 
     assert resp.status_code == 200
     assert resp.headers["cache-control"] == "no-store"
+
+
+async def test_the_100_character_limit_applies_after_trimming(
+    db_session: AsyncSession, client_as: ClientAs, admin: User, tag: str
+) -> None:
+    # api-design.md: "q (2-100 characters after trimming)".
+    name = (tag * 10)[:100]
+    await make_student(db_session, status=S.PENDING, full_name=name)
+
+    padded = await client_as(admin).get(LIST_URL, params={"q": f"  {name}  ", "status": "ALL"})
+    too_long = await client_as(admin).get(LIST_URL, params={"q": f" {name}x ", "status": "ALL"})
+
+    assert padded.status_code == 200, padded.text
+    assert [i["full_name"] for i in padded.json()["items"]] == [name]
+    _assert_validation_error(too_long)
