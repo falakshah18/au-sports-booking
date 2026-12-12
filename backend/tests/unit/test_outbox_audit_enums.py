@@ -23,6 +23,7 @@ AUDIT_ACTIONS = {
     "ID_REJECTED",
     "ID_BULK_APPROVED",
     "VERIFICATION_UPDATED",
+    "ACCESS_REVOKED",
     "ID_PHOTOS_DELETED",
     "BOOKING_NO_SHOW",
     "BOOKING_NO_SHOW_UNDONE",
@@ -41,6 +42,8 @@ AUDIT_ACTIONS = {
     "STAFF_ADDED",
     "STAFF_ROLE_CHANGED",
     "STAFF_REMOVED",
+    "STAFF_BOOTSTRAPPED",
+    "SUPER_ADMIN_GRANTED_CLI",
 }
 AUDIT_TARGETS = {
     "user",
@@ -68,11 +71,17 @@ STAFF_OPS_MOCKS = FRONTEND_SRC / "mocks" / "handlers" / "staffOps.ts"
 # BLOCK_REMOVED (backend: BLOCK_DELETED).
 LABEL_ONLY_ACTIONS = {"BLOCK_REMOVED"}
 # AuditAction values with no ACTION_LABELS entry yet.
-UNLABELLED_ACTIONS = {"BLOCK_DELETED", "ID_BULK_APPROVED", "BOOKING_MANUAL_CREATED"}
-# Written by mocks/handlers/staffOps.ts but neither labelled nor an AuditAction: the mock writes
-# ACCESS_REVOKED when an approved student is revoked; the backend folds that into ID_REJECTED
-# (any change to REVOKED). The actions in mocks/handlers/staffAdmin.ts are all labelled.
-MOCK_ONLY_ACTIONS = {"ACCESS_REVOKED"}
+UNLABELLED_ACTIONS = {
+    "ACCESS_REVOKED",
+    "BLOCK_DELETED",
+    "BOOKING_MANUAL_CREATED",
+    "ID_BULK_APPROVED",
+    "STAFF_BOOTSTRAPPED",
+    "SUPER_ADMIN_GRANTED_CLI",
+}
+# Written by the mocks but neither labelled nor an AuditAction: none now (ACCESS_REVOKED became an
+# AuditAction in #32). The actions in mocks/handlers/staffAdmin.ts are all labelled.
+MOCK_ONLY_ACTIONS: set[str] = set()
 # Targets have no typed frontend list to parse, so they are only noted here: the mocks write
 # `block`, `staff` and `settings` where AuditTarget has `admin_block` / `block_series`, `user` and
 # `system_settings`.

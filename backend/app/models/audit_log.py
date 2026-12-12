@@ -30,9 +30,11 @@ class AuditLog(UUIDPrimaryKey, CreatedAt, Base):
         Index("idx_audit_logs_actor_action", "actor_id", "action_type"),
     )
 
-    # ON DELETE RESTRICT: a staff member referenced here is never deleted (database.md).
-    actor_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("users.id", ondelete="RESTRICT", name="fk_audit_logs_actor_id_users")
+    # ON DELETE RESTRICT: a staff member referenced here is never deleted (database.md). NULL
+    # means a system action (CLI, worker).
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT", name="fk_audit_logs_actor_id_users"),
+        nullable=True,
     )
     action_type: Mapped[str] = mapped_column(String(64))
     target_type: Mapped[str] = mapped_column(String(32))
@@ -45,7 +47,7 @@ class AuditLog(UUIDPrimaryKey, CreatedAt, Base):
         server_default=text("'{}'"),
     )
 
-    actor: Mapped[User] = relationship()
+    actor: Mapped[User | None] = relationship()
 
 
 # Activity log, newest first. Declared here because it needs the mixin's created_at column.

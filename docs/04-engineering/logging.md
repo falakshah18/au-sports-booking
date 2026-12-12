@@ -2,6 +2,38 @@
 - **Application Logs:** Structured JSON logs in IST (`Asia/Kolkata`) written to stdout for Uvicorn/FastAPI requests, worker jobs (expiry sweep counts, reminders queued, orphaned ID card files removed), failed post-commit ID photo deletes, and email send failures (`email_outbox.last_error` is also kept in the DB). Format and rules are below.
 - **Database Audit Trail (`audit_logs`):** Every staff mutation (user approval/revocation, `verified_until` extension, program/year correction, ID photo deletion, staff added / role changed / removed, block create/edit/delete, manual booking, no-show and undo no-show, staff cancellation of a player's booking, sport/venue/program CRUD including court capacity changes, and `system_settings` updates including `no_show_after_mins` and `id_approver_roles`) writes an immutable row to `audit_logs` (`actor_id`, `action_type`, `target_type`, `target_id`, `details`, `created_at`) in the same transaction as the change, via `add_audit_log()`. The `trg_audit_logs_append_only` trigger rejects every `UPDATE` and `DELETE` on the table, for every role ([database.md](../03-architecture/database.md#append-only-audit-log), which also lists the action and target values). For these changes `details` records the before and after values, and only what is needed (never ID photo paths, tokens, cookies or whole user rows); operating-schedule changes record the complete before/after operating hours and `effective_at`, so historical utilization can reconstruct each day's operating windows. Viewable by Super admins only, on the Activity log page via `GET /api/v1/admin/audit-logs`.
 
+### Writing audit rows (`app/services/audit.py`)
+Every service that makes a staff mutation calls `record_audit()` in the same session and transaction as the change, after the change and before the commit. It flushes but never commits, so the change and its row commit or roll back together.
+
+```python
+from app.services.audit import AuditAction, AuditTarget, changed_fields, record_audit
+
+old, new = changed_fields(
+    {"capacity": venue.capacity}, {"capacity": payload.capacity}
+)
+venue.capacity = payload.capacity
+await record_audit(
+    session,
+    actor=staff,                      # None for a system action (CLI, worker)
+    action=AuditAction.VENUE_UPDATED,
+    target_type=AuditTarget.VENUE,
+    target_id=venue.id,
+    before=old,
+    after=new,
+    extra={"reason": "court resurfaced"},
+)
+await session.commit()
+```
+
+- `details` is `{"before": ..., "after": ..., **extra, "request_id": ...}`. `request_id` comes from the request context (`X-Request-ID`) and is left out outside a request; `extra` may not use `before`, `after` or `request_id`.
+- `before` / `after` hold only the fields that changed (`changed_fields(before, after)` returns that pair). The exception is an operating-schedule change in `system_settings`: pass the complete before/after operating hours and `effective_at` (in `extra`).
+- Values are converted to JSON: dates and times as ISO 8601, datetimes in IST, UUIDs as strings, enums as their value.
+- Redaction: never pass tokens, cookies, file contents or ID card file paths. Keys that name a secret or an ID photo path make `record_audit()` raise `ValueError` before anything is written. Record the state instead: `{"photos": "present"}` / `{"photos": "deleted"}`.
+- Bulk operations call `record_audit_batch(session, actor=..., action=..., target_type=..., entries=[AuditEntry(target_id, before, after), ...])`: one row per affected target, all with the same `details.batch_id` (a UUID).
+- `actor=None` writes `actor_id = NULL` (a system action such as `STAFF_BOOTSTRAPPED` or `SUPER_ADMIN_GRANTED_CLI`).
+- Actions (`AuditAction`, `app/models/enums.py`; add new ones there): `ID_APPROVED`, `ID_BULK_APPROVED`, `ID_REJECTED`, `ACCESS_REVOKED`, `VERIFICATION_UPDATED`, `ID_PHOTOS_DELETED`, `STAFF_BOOTSTRAPPED`, `SUPER_ADMIN_GRANTED_CLI`, `STAFF_ADDED`, `STAFF_ROLE_CHANGED`, `STAFF_REMOVED`, `BLOCK_CREATED`, `BLOCK_UPDATED`, `BLOCK_DELETED`, `BOOKING_MANUAL_CREATED`, `BOOKING_NO_SHOW`, `BOOKING_NO_SHOW_UNDONE`, `BOOKING_CANCELLED_BY_STAFF`, `SPORT_CREATED`, `SPORT_UPDATED`, `VENUE_CREATED`, `VENUE_UPDATED`, `PROGRAM_CREATED`, `PROGRAM_UPDATED`, `SETTINGS_UPDATED`. Targets (`AuditTarget`): `user`, `booking`, `admin_block`, `block_series`, `system_settings`, `sport`, `venue`, `program`.
+- Every `POST` / `PUT` / `PATCH` / `DELETE` route under `/api/v1/admin` declares the actions it writes with `openapi_extra=audit_actions(AuditAction.X, ...)` (`app/api/audit.py`, checked against the OpenAPI document; it shows up in OpenAPI as `x-audit-actions`). `tests/unit/test_audit_route_metadata.py` fails if one is missing.
+
 ## Application log format
 The API (`create_app()` in `app/main.py`) and the worker (`python -m app.worker`) both call `configure_logging(level)` from `app/core/logging.py`: stdlib `logging`, one JSON object per line on stdout, no extra dependency. The `uvicorn` and `uvicorn.error` loggers use the same formatter; Uvicorn's own access log is turned off (run it with `--no-access-log`; the `uvicorn.access` logger is also disabled in code) in favour of `app.access` below.
 

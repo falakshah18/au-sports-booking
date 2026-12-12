@@ -58,7 +58,7 @@ def build_audit_details(
 async def add_audit_log(
     session: AsyncSession,
     *,
-    actor_id: uuid.UUID,
+    actor_id: uuid.UUID | None,
     action: AuditAction,
     target_type: AuditTarget,
     target_id: str | int | uuid.UUID,
@@ -67,6 +67,8 @@ async def add_audit_log(
     **extra: object,
 ) -> AuditLog:
     """Add an audit row for a staff mutation to the caller's transaction and flush it.
+
+    ``actor_id=None`` records a system action (CLI, worker).
 
     Call it in the same transaction as the change, so both commit or neither does. ``before`` and
     ``after`` hold only the changed fields; ``extra`` adds context such as ``reason`` or

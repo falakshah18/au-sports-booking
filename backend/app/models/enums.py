@@ -90,6 +90,8 @@ class AuditAction(StrEnum):
     ID_REJECTED = "ID_REJECTED"
     # Programme / admission year correction, or verified_until set or extended.
     VERIFICATION_UPDATED = "VERIFICATION_UPDATED"
+    # Revoking an approved student's access; rejecting a PENDING one is ID_REJECTED.
+    ACCESS_REVOKED = "ACCESS_REVOKED"
     ID_PHOTOS_DELETED = "ID_PHOTOS_DELETED"
     BOOKING_NO_SHOW = "BOOKING_NO_SHOW"
     BOOKING_NO_SHOW_UNDONE = "BOOKING_NO_SHOW_UNDONE"
@@ -109,6 +111,10 @@ class AuditAction(StrEnum):
     STAFF_ADDED = "STAFF_ADDED"
     STAFF_ROLE_CHANGED = "STAFF_ROLE_CHANGED"
     STAFF_REMOVED = "STAFF_REMOVED"
+    # System actions (audit_logs.actor_id is NULL): the first staff row seeded at startup, and a
+    # Super admin granted from the command line.
+    STAFF_BOOTSTRAPPED = "STAFF_BOOTSTRAPPED"
+    SUPER_ADMIN_GRANTED_CLI = "SUPER_ADMIN_GRANTED_CLI"
 
 
 class AuditTarget(StrEnum):

@@ -272,6 +272,7 @@ async def test_actor_relationship(db_session: AsyncSession) -> None:
     entry = (
         await db_session.execute(select(AuditLog).options(selectinload(AuditLog.actor)))
     ).scalar_one()
+    assert entry.actor is not None
     assert entry.actor.email == "sonia.mehta@ahduni.edu.in"
     assert entry.target_type == AuditTarget.VENUE
     assert entry.target_id == "3"
