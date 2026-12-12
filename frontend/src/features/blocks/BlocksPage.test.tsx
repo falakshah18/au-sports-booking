@@ -149,7 +149,7 @@ describe('BlocksPage — Reception admin (#147)', () => {
     await user.click(within(panel).getByRole('switch', { name: 'Repeat every week on' }));
     expect(within(panel).getByText(/max 30 days/)).toBeInTheDocument();
     const until = within(panel).getByLabelText(/^Until/);
-    const firstDay = (within(panel).getByLabelText(/^First day/) as HTMLInputElement).value;
+    const firstDay = within(panel).getByLabelText<HTMLInputElement>(/^First day/).value;
     const tooFar = new Date(`${firstDay}T00:00:00Z`);
     tooFar.setUTCDate(tooFar.getUTCDate() + 40);
     fireEvent.change(until, { target: { value: tooFar.toISOString().slice(0, 10) } });

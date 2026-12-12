@@ -6,7 +6,7 @@ import { SessionContext } from '@/auth/sessionContext';
 import type { Me } from '@/lib/api/types';
 import { db, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
-import { setPersonaId, type PersonaId } from '@/mocks/personas';
+import { setPersonaId } from '@/mocks/personas';
 import { findUser, toMe } from '@/mocks/rules';
 import { createTestQueryClient, makeSession } from '@/test/utils';
 import { useBlockRules } from './hooks';
@@ -26,9 +26,10 @@ function rulesFor(
   persona: 'super_admin' | 'reception_admin',
   settings: Partial<Record<string, unknown>> = {},
 ) {
-  setPersonaId(persona as PersonaId);
+  setPersonaId(persona);
   const base = toMe(findUser(USER_ID[persona])!);
-  const me = { ...base, settings: { ...base.settings, ...settings } } as Me;
+  // Bad values on purpose (0, a string, …): the API's type is not enforced here.
+  const me: Me = { ...base, settings: { ...base.settings, ...settings } };
   const queryClient = createTestQueryClient();
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>

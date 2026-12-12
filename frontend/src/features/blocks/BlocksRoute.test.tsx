@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { configure, screen } from '@testing-library/react';
 import { Outlet } from 'react-router';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FullPageSpinner } from '@/components/ui';
@@ -8,7 +8,9 @@ import { setPersonaId } from '@/mocks/personas';
 import { routes } from '@/router';
 import { createTestQueryClient, makeMe, makeSession, renderRoutes } from '@/test/utils';
 
+// The route lazy-loads the page; give findBy room when the whole suite runs in parallel.
 vi.setConfig({ testTimeout: 20_000 });
+configure({ asyncUtilTimeout: 4_000 });
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 afterEach(() => {
   server.events.removeAllListeners();
