@@ -133,3 +133,31 @@ describe('BlocksPage — Edit block', () => {
     server.events.removeAllListeners();
   });
 });
+
+describe('BlocksPage — Reception admin (#147)', () => {
+  it("uses the Super admin's series limit from /me and never asks for Booking rules", async () => {
+    setPersonaId('reception_admin');
+    db.settings.max_block_series_days = 30;
+    const paths: string[] = [];
+    server.events.on('request:start', ({ request }) => paths.push(new URL(request.url).pathname));
+    const base = makeMe({ id: 'u-ravi', role: 'reception_admin', full_name: 'Ravi Kumar' });
+    const me = { ...base, settings: { ...base.settings, max_block_series_days: 30 } };
+    renderWithProviders(<BlocksPage />, { session: makeSession(me) });
+    const user = userEvent.setup();
+    const panel = await screen.findByRole('region', { name: 'New block' });
+
+    await user.click(within(panel).getByRole('switch', { name: 'Repeat every week on' }));
+    expect(within(panel).getByText(/max 30 days/)).toBeInTheDocument();
+    const until = within(panel).getByLabelText(/^Until/);
+    const firstDay = (within(panel).getByLabelText(/^First day/) as HTMLInputElement).value;
+    const tooFar = new Date(`${firstDay}T00:00:00Z`);
+    tooFar.setUTCDate(tooFar.getUTCDate() + 40);
+    fireEvent.change(until, { target: { value: tooFar.toISOString().slice(0, 10) } });
+    await user.click(await within(panel).findByRole('button', { name: 'Tennis Court 1' }));
+    expect(
+      await within(panel).findByText('Up to 30 days ahead. Pick an earlier day.'),
+    ).toBeInTheDocument();
+    expect(paths).not.toContain('/api/v1/admin/settings');
+    server.events.removeAllListeners();
+  });
+});
