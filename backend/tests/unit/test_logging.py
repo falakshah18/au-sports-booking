@@ -6,6 +6,7 @@ import runpy
 import signal
 import sys
 from collections.abc import Callable
+from pathlib import Path
 from types import FrameType
 
 import asyncpg  # type: ignore[import-untyped]
@@ -578,7 +579,7 @@ def test_a_validation_error_that_cannot_list_its_errors_still_hides_its_message(
     assert "_BrokenValidationError: [message hidden] errors=0" in text
 
 
-# --- JWTs inside values the redactor does not walk ----------------------------------------
+# --- Attacks: log injection, values the redactor cannot walk, spoofed client IPs --------------
 
 _FAKE_JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTYifQ.c2lnbmF0dXJlX3BhcnQ"
 
@@ -611,3 +612,133 @@ def test_a_jwt_inside_a_value_the_redactor_cannot_walk_is_still_masked(
     [entry] = _parse_json_lines(out)
     assert "[REDACTED_JWT]" in str(entry["seen"])
     assert "[REDACTED_JWT]" in str(entry["obj"])
+
+
+@pytest.mark.parametrize(
+    "injected",
+    [
+        'x\n{"level": "CRITICAL", "msg": "forged"}',
+        "x\r\nINFO forged line",
+        "x\u2028forged",
+        "x\x1b[31mred",
+        "x\x00null",
+    ],
+)
+def test_newlines_and_control_characters_never_split_a_log_line(
+    capsys: pytest.CaptureFixture[str], injected: str
+) -> None:
+    configure_logging("INFO")
+
+    logging.getLogger("tests.injection").warning(
+        "value %s", injected, extra={"reason": injected, "nested": {"why": injected}}
+    )
+
+    out = capsys.readouterr().out
+    lines = [line for line in out.split("\n") if line.strip()]
+    assert len(lines) == 1
+    entry = json.loads(lines[0])
+    assert entry["level"] == "WARNING"
+    assert entry["reason"] == injected  # kept, but escaped inside one JSON string
+
+
+@pytest.mark.parametrize(
+    "key", ["Email", "USER_EMAIL", "x_csrf", "refresh_Token", "jwtClaims", "db_PASSWORD"]
+)
+def test_sensitive_extra_keys_are_masked_whatever_their_case(
+    capsys: pytest.CaptureFixture[str], key: str
+) -> None:
+    configure_logging("INFO")
+
+    logging.getLogger("tests.redaction").info("keys", extra={key: "visible-value-123"})
+
+    out = capsys.readouterr().out
+    assert "visible-value-123" not in out
+    assert _parse_json_lines(out)[0][key] == "[REDACTED]"
+
+
+async def test_access_log_survives_odd_methods_and_paths(
+    test_config: AppConfig, capsys: pytest.CaptureFixture[str]
+) -> None:
+    app = create_app(test_config)
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+    ) as client:
+        resp = await client.request("PROPFIND", "/api/v1/%0a%22forged%22/../x?q=a@ahduni.edu.in")
+
+    assert resp.status_code in {403, 404, 405}
+    out = capsys.readouterr().out
+    [access] = [e for e in _parse_json_lines(out) if e.get("logger") == "app.access"]
+    assert access["method"] == "PROPFIND"
+    assert access["route"] == "unmatched"
+    # The app's own lines only (httpx, the test client, logs the URL it requested).
+    app_lines = json.dumps(
+        [e for e in _parse_json_lines(out) if str(e["logger"]).startswith("app.")]
+    )
+    assert "a@ahduni.edu.in" not in app_lines
+    assert "forged" not in app_lines
+
+
+@pytest.mark.parametrize(
+    "forwarded_for",
+    ["2001:db8::1, 10.0.0.1", "  203.0.113.10  ", "203.0.113.10:4444, 10.0.0.1", "", ","],
+)
+async def test_access_log_client_ip_is_always_an_ip_or_the_socket_peer(
+    test_config: AppConfig, capsys: pytest.CaptureFixture[str], forwarded_for: str
+) -> None:
+    app = create_app(test_config)
+
+    @app.get("/api/v1/_test/ip")
+    async def _ip() -> dict[str, bool]:
+        return {"ok": True}
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app, client=("198.51.100.7", 1234)),
+        base_url="http://testserver",
+    ) as client:
+        await client.get("/api/v1/_test/ip", headers={"X-Forwarded-For": forwarded_for})
+
+    out = capsys.readouterr().out
+    [access] = [e for e in _parse_json_lines(out) if e.get("logger") == "app.access"]
+    expected = {"2001:db8::1, 10.0.0.1": "2001:db8::1", "  203.0.113.10  ": "203.0.113.10"}
+    assert access["client_ip"] == expected.get(forwarded_for, "198.51.100.7")
+
+
+_NGINX_CONF = Path(__file__).resolve().parents[3] / "deploy" / "nginx" / "conf.d" / "default.conf"
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "Product/deploy question: nginx forwards `$proxy_add_x_forwarded_for`, which appends the "
+        "real peer to whatever X-Forwarded-For the client sent, and AccessLogMiddleware logs the "
+        "FIRST hop, so any client can choose the client_ip in the access log. Fix either nginx "
+        "(`proxy_set_header X-Forwarded-For $remote_addr;`) or log the last hop; which one "
+        "depends on whether another proxy will ever sit in front of nginx."
+    ),
+)
+async def test_a_client_cannot_choose_the_logged_client_ip_through_nginx(
+    test_config: AppConfig, capsys: pytest.CaptureFixture[str]
+) -> None:
+    conf = _NGINX_CONF.read_text(encoding="utf-8")
+    real_client, nginx_peer = "192.0.2.44", "172.18.0.5"
+    # What nginx forwards for a client that sent "X-Forwarded-For: 203.0.113.99".
+    if "$proxy_add_x_forwarded_for" in conf:
+        forwarded = f"203.0.113.99, {real_client}"
+    else:
+        forwarded = real_client
+    app = create_app(test_config)
+
+    @app.get("/api/v1/_test/spoof")
+    async def _spoof() -> dict[str, bool]:
+        return {"ok": True}
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app, client=(nginx_peer, 1234)),
+        base_url="http://testserver",
+    ) as client:
+        await client.get("/api/v1/_test/spoof", headers={"X-Forwarded-For": forwarded})
+
+    out = capsys.readouterr().out
+    [access] = [e for e in _parse_json_lines(out) if e.get("logger") == "app.access"]
+    assert access["client_ip"] == real_client
