@@ -57,13 +57,13 @@ describe('Staff Home — "Needs you now" cards by role', () => {
     expect(screen.getByRole('heading', { name: 'Next hour' })).toBeInTheDocument();
   });
 
-  it('Reception admin: the same layout without the blocks card', async () => {
+  it('Reception admin: the same layout, including the blocks card', async () => {
     renderHome('reception_admin');
     expect(await screen.findByText('Good afternoon, Ravi')).toBeInTheDocument();
     expect(link('Start checking')).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: 'Open Today' }).length).toBeGreaterThan(0);
-    expect(link('See blocks')).not.toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: /closed for/ })).not.toBeInTheDocument();
+    expect(link('See blocks')).toHaveAttribute('href', '/admin/blocks');
+    expect(screen.getByRole('heading', { name: /closed for practice$/ })).toBeInTheDocument();
   });
 
   it('View only: no ID or block cards, no "mark" sentence, and the View only notice', async () => {

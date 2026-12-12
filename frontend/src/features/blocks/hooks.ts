@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { Permission } from '@/auth/permissions';
+import { useCan, useSession } from '@/auth/useSession';
 import { useSettings, useStaffHomeSummary, useSports } from '@/lib/api/queries';
 import { toIstDateString } from '@/lib/time';
 import type { BlockRules } from './blockModel';
@@ -21,17 +23,22 @@ function serverToday(serverTime: string | undefined): string {
   return toIstDateString(serverTime ?? Date.now());
 }
 
-/** Rules the block form needs, from Booking rules (with the docs' defaults as a fallback). */
+/**
+ * Rules the block form needs, from Booking rules (Super admins) or `me.settings` (Reception
+ * admins, who can't call `GET /admin/settings`), with the docs' defaults as a fallback.
+ */
 export function useBlockRules(): BlockRules & { serverTime: string | undefined } {
-  const { data: settings } = useSettings();
+  const { me } = useSession();
+  const canManageSetup = useCan(Permission.MANAGE_SETUP);
+  const { data: settings } = useSettings({ enabled: canManageSetup });
   const { data: summary } = useStaffHomeSummary();
   return {
     today: serverToday(summary?.server_time),
     serverTime: summary?.server_time,
     maxSeriesDays: settings?.max_block_series_days ?? 183,
-    granularity: settings?.block_granularity_mins ?? 15,
-    opening: settings?.opening_time ?? '08:00',
-    closing: settings?.closing_time ?? '20:00',
+    granularity: settings?.block_granularity_mins ?? me?.settings.block_granularity_mins ?? 15,
+    opening: settings?.opening_time ?? me?.settings.opening_time ?? '08:00',
+    closing: settings?.closing_time ?? me?.settings.closing_time ?? '20:00',
   };
 }
 
