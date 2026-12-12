@@ -173,10 +173,12 @@ async def assert_invariants(
             "SELECT a.id FROM admin_blocks a JOIN admin_blocks b ON a.venue_id = b.venue_id "
             "AND a.id < b.id AND a.start_time < b.end_time AND a.end_time > b.start_time"
         ),
+        # Closing cancels every booking with end_time > now (booking-engine.md section 3), so an
+        # in-progress booking counts as future too.
         "a future CONFIRMED booking on an inactive court or sport": (
             "SELECT b.id FROM bookings b JOIN venues v ON v.id = b.venue_id "
             "JOIN sports s ON s.id = v.sport_id WHERE b.status = 'CONFIRMED' "
-            "AND b.start_time > :now AND (NOT v.is_active OR NOT s.is_active)"
+            "AND b.end_time > :now AND (NOT v.is_active OR NOT s.is_active)"
         ),
     }
     if check_capacity:

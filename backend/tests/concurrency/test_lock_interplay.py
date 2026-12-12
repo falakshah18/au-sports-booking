@@ -20,6 +20,7 @@ from app.core.errors import ErrorCode
 from app.core.time import now_ist
 from app.models.user import User
 from tests.concurrency.harness import (
+    LOCK_WAIT_TIMEOUT_SECONDS,
     Race,
     assert_invariants,
     at,
@@ -85,6 +86,55 @@ async def test_courts_of_one_sport_do_not_wait_for_each_other(
     async with committed_db.session() as probe:
         await probe.execute(text(LOCK_SPORT_UPDATE), {"id": sport.id})
         await probe.rollback()
+    await assert_invariants(migrated_engine, now=now_ist())
+
+
+async def _lock_sport_for_update(committed_db: CommittedDb, sport_id: int) -> None:
+    """Stand-in for ``PATCH /admin/sports/{id}`` (not built yet): take the sport ``FOR UPDATE``."""
+    async with committed_db.session() as writer:
+        await writer.execute(
+            text("SELECT id FROM sports WHERE id = :id FOR UPDATE"), {"id": sport_id}
+        )
+        await writer.rollback()
+
+
+@pytest.mark.parametrize("attempt", ATTEMPTS)
+async def test_sport_writer_waits_until_both_courts_bookings_commit(
+    race: Race, committed_db: CommittedDb, migrated_engine: AsyncEngine, attempt: int
+) -> None:
+    """Scenario 4, second half: a sport ``FOR UPDATE`` started meanwhile waits for both bookings.
+
+    Bookings on two courts of one sport are in flight (each holds the sport ``FOR SHARE`` and
+    waits on its own court, held by another transaction). A sport writer started now must wait
+    until the second of them has committed, not just the first.
+    """
+    async with committed_db.session() as setup:
+        await make_settings(setup)
+        sport = await make_sport(setup)
+        court_a = await make_venue(setup, sport, capacity=4)
+        court_b = await make_venue(setup, sport, capacity=4)
+        student_a = await make_student(setup)
+        student_b = await make_student(setup)
+        await setup.commit()
+
+    hold_venue = text("SELECT id FROM venues WHERE id = :id FOR UPDATE")
+    async with committed_db.session() as hold_a, committed_db.session() as hold_b:
+        await hold_a.execute(hold_venue, {"id": court_a.id})
+        await hold_b.execute(hold_venue, {"id": court_b.id})
+        booking_a = race.start_booking((student_a, court_a.id, at(10)))
+        booking_b = race.start_booking((student_b, court_b.id, at(10)))
+        await wait_until_lock_waiters(migrated_engine, 2)  # both bookings wait on their court
+        sport_writer = asyncio.create_task(_lock_sport_for_update(committed_db, sport.id))
+        await wait_until_lock_waiters(migrated_engine, 3)  # ...and the writer on the sport
+
+        await hold_a.rollback()
+        assert outcome(await asyncio.wait_for(booking_a, LOCK_WAIT_TIMEOUT_SECONDS)) == (201, None)
+        assert not sport_writer.done()  # booking B still holds the sport FOR SHARE
+
+        await hold_b.rollback()
+        assert outcome(await asyncio.wait_for(booking_b, LOCK_WAIT_TIMEOUT_SECONDS)) == (201, None)
+
+    await asyncio.wait_for(sport_writer, LOCK_WAIT_TIMEOUT_SECONDS)
     await assert_invariants(migrated_engine, now=now_ist())
 
 
