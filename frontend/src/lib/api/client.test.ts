@@ -120,7 +120,11 @@ describe('apiFetch', () => {
         (e: unknown) => e,
       );
       expect(error).toBeInstanceOf(ApiError);
-      expect(error).toMatchObject({ status, code, message: 'Something went wrong. Please try again.' });
+      expect(error).toMatchObject({
+        status,
+        code,
+        message: 'Something went wrong. Please try again.',
+      });
     });
 
     it('keeps a prototype-looking error_code as an unknown code and the server message', async () => {
@@ -135,7 +139,10 @@ describe('apiFetch', () => {
 
     it('reads request_id from the body when the header is missing', async () => {
       fetchMock.mockResolvedValueOnce(
-        jsonResponse({ error_code: 'SERVICE_UNAVAILABLE', message: 'x', request_id: 'r-1234567' }, 503),
+        jsonResponse(
+          { error_code: 'SERVICE_UNAVAILABLE', message: 'x', request_id: 'r-1234567' },
+          503,
+        ),
       );
       await expect(apiFetch('/auth/google', { method: 'POST' })).rejects.toMatchObject({
         requestId: 'r-1234567',
@@ -311,9 +318,7 @@ describe('apiFetch', () => {
       fetchMock
         .mockResolvedValueOnce(csrfFailed())
         .mockResolvedValueOnce(jsonResponse({ error_code: 'UNAUTHENTICATED', message: 'x' }, 401))
-        .mockResolvedValueOnce(
-          jsonResponse({ error_code: 'UNAUTHENTICATED', message: 'x' }, 401),
-        );
+        .mockResolvedValueOnce(jsonResponse({ error_code: 'UNAUTHENTICATED', message: 'x' }, 401));
       await expect(apiFetch('/bookings', { method: 'POST', body: {} })).rejects.toMatchObject({
         code: 'UNAUTHENTICATED',
       });
@@ -370,11 +375,17 @@ describe('apiFetch', () => {
 
   describe('a mutation is sent exactly once when it fails any other way', () => {
     it.each([
-      ['500', () => Promise.resolve(jsonResponse({ error_code: 'SERVER_ERROR', message: 'x' }, 500))],
+      [
+        '500',
+        () => Promise.resolve(jsonResponse({ error_code: 'SERVER_ERROR', message: 'x' }, 500)),
+      ],
       ['502 HTML', () => Promise.resolve(new Response('<html>502</html>', { status: 502 }))],
       ['503', () => Promise.resolve(new Response('', { status: 503 }))],
       ['409', () => Promise.resolve(jsonResponse({ error_code: 'SLOT_FULL', message: 'x' }, 409))],
-      ['429', () => Promise.resolve(jsonResponse({ error_code: 'RATE_LIMITED', message: 'x' }, 429))],
+      [
+        '429',
+        () => Promise.resolve(jsonResponse({ error_code: 'RATE_LIMITED', message: 'x' }, 429)),
+      ],
       ['network', () => Promise.reject(new TypeError('Failed to fetch'))],
       [
         'FORBIDDEN_ROLE',

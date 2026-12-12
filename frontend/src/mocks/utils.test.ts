@@ -29,7 +29,7 @@ describe('checkCsrf (mock double-submit check)', () => {
     }
   });
 
-  it('answers 403 CSRF_FAILED for a malformed cookie instead of throwing', async () => {
+  it('answers 403 CSRF_FAILED for a malformed cookie instead of throwing', () => {
     document.cookie = 'csrf_token=%E0%A4%A; path=/';
     const response = checkCsrf(post('something-else'));
     expect(response?.status).toBe(403);

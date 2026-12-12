@@ -60,7 +60,10 @@ describe('session ends while a page is open (401 mid-flow)', () => {
     expect(queryClient.getQueryData(queryKeys.me)).toBeNull();
     // Nothing of the old session stays cached.
     expect(
-      queryClient.getQueryCache().getAll().filter((q) => q.queryKey[0] !== queryKeys.me[0]),
+      queryClient
+        .getQueryCache()
+        .getAll()
+        .filter((q) => q.queryKey[0] !== queryKeys.me[0]),
     ).toEqual([]);
   });
 });
