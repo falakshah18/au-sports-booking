@@ -6,5 +6,6 @@ test fixtures rely on. Add one import per model module here when you create it.
 
 from app.models.program import Program
 from app.models.sport import Sport, Venue
+from app.models.user import User
 
-__all__ = ["Program", "Sport", "Venue"]
+__all__ = ["Program", "Sport", "User", "Venue"]

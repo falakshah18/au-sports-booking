@@ -11,13 +11,16 @@ Adding a model:
   ``CheckConstraint("capacity >= 1", name="capacity_min")`` becomes ``ck_venues_capacity_min``.
 - Every ``Mapped[datetime]`` is ``TIMESTAMPTZ`` through ``type_annotation_map``; never store naive
   datetimes.
+- Enum-like columns are ``VARCHAR`` + a named ``CHECK``: map them with ``enum_column()`` and the
+  ``StrEnum`` from ``app/models/enums.py``.
 """
 
 import uuid
 from datetime import datetime
+from enum import StrEnum
 from typing import Any, ClassVar
 
-from sqlalchemy import DateTime, MetaData, func, text
+from sqlalchemy import DateTime, Enum, MetaData, func, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from app.core.time import now_utc
@@ -53,6 +56,7 @@ class UUIDPrimaryKey:
         primary_key=True,
         default=uuid.uuid4,
         server_default=text("gen_random_uuid()"),
+        sort_order=-1,  # first column in CREATE TABLE, although mixin columns come last
     )
 
 
@@ -66,4 +70,19 @@ class CreatedAt:
     created_at: Mapped[datetime] = mapped_column(
         default=now_utc,
         server_default=func.now(),
+    )
+
+
+def enum_column(enum_cls: type[StrEnum], length: int) -> Enum:
+    """``VARCHAR(length)`` column type that stores ``enum_cls`` values and adds no CHECK itself.
+
+    Declare the named ``CHECK`` explicitly in ``__table_args__`` and in the migration (coding
+    standards, "Database migrations" rule 7), e.g. ``mapped_column(enum_column(Role, 20))``.
+    """
+    return Enum(
+        enum_cls,
+        native_enum=False,
+        create_constraint=False,
+        length=length,
+        values_callable=lambda members: [member.value for member in members],
     )

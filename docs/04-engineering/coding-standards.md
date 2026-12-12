@@ -13,7 +13,7 @@ Alembic lives in `backend/alembic/` and targets `Base.metadata` from `app/db/bas
 4. **Every migration has a working `downgrade()`.** `tests/integration/test_migrations.py` steps every revision up, down and up again.
 5. **Never edit a migration that is already on `main`;** add a new one.
 6. **No ORM model imports inside migrations** (use `op.*` and `sa.table()`); data changes get their own migration.
-7. **Enums are `VARCHAR` + a named `CHECK`** (no native PostgreSQL `ENUM` types — easier to change later). In a model, map the column with `sa.Enum(<StrEnum>, native_enum=False, create_constraint=False, length=N, values_callable=...)` and declare the `CHECK` explicitly in `__table_args__`.
+7. **Enums are `VARCHAR` + a named `CHECK`** (no native PostgreSQL `ENUM` types — easier to change later). Shared enums live in `app/models/enums.py`; in a model, map the column with `enum_column(<StrEnum>, length)` from `app/db/base.py` (a non-native `sa.Enum` that creates no constraint itself) and declare the named `CHECK` explicitly in `__table_args__`.
 8. **Never cast `TIMESTAMPTZ` to `date` in SQL** (`start_time::date` depends on the session time zone); use the stored IST `booking_date` / `block_date` columns or `AT TIME ZONE 'Asia/Kolkata'`.
 
 Models and migrations must match: CI runs `alembic upgrade head`, `alembic check` and the single-head check before `pytest`, and `test_migrations.py` compares the migrated schema with the models. Write each `server_default` the same way in the model and the migration (for example `sa.text("true")`, `sa.text("gen_random_uuid()")`), because `compare_server_default` compares the rendered SQL.
