@@ -16,6 +16,11 @@ from app.services.slot_grid import get_slot_grid, list_sports
 
 router = APIRouter(tags=["booking"])
 
+# ``sports.id`` is a PostgreSQL INTEGER. A value it cannot hold is a validation error (422), not a
+# driver overflow (500); any other unknown id is 404 NOT_FOUND.
+PG_INT_MIN = -(2**31)
+PG_INT_MAX = 2**31 - 1
+
 
 @router.get(
     "/sports",
@@ -49,7 +54,7 @@ async def read_slots(
     session: Annotated[AsyncSession, Depends(get_session)],
     now: Annotated[datetime, Depends(get_now)],
     response: Response,
-    sport_id: Annotated[int, Query()],
+    sport_id: Annotated[int, Query(ge=PG_INT_MIN, le=PG_INT_MAX)],
     date: Annotated[date | None, Query(description="IST date; defaults to today.")] = None,
 ) -> SlotGridOut:
     """Any signed-in user, including students not yet approved. Never says who booked."""

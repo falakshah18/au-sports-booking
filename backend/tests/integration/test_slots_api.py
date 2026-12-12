@@ -229,6 +229,32 @@ async def test_bad_parameters_are_rejected(db_session: AsyncSession, client_as: 
     assert (await client.get(SLOTS, params={"sport_id": 1, "date": "tomorrow"})).status_code == 422
 
 
+@pytest.mark.parametrize("sport_id", [2**31, -(2**31) - 1, 10**40])
+async def test_sport_id_outside_the_integer_column_is_422_not_500(
+    db_session: AsyncSession, client_as: ClientAs, sport_id: int
+) -> None:
+    await make_settings(db_session)
+    client = client_as(await make_student(db_session))
+
+    resp = await client.get(SLOTS, params={"sport_id": sport_id})
+
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["error_code"] == "VALIDATION_ERROR"
+
+
+@pytest.mark.parametrize("sport_id", [2**31 - 1, -(2**31), 0, -1])
+async def test_sport_id_inside_the_integer_column_is_still_404(
+    db_session: AsyncSession, client_as: ClientAs, sport_id: int
+) -> None:
+    await make_settings(db_session)
+    client = client_as(await make_student(db_session))
+
+    resp = await client.get(SLOTS, params={"sport_id": sport_id})
+
+    assert resp.status_code == 404, resp.text
+    assert resp.json()["error_code"] == "NOT_FOUND"
+
+
 async def test_slots_requires_sign_in(client: httpx.AsyncClient) -> None:
     resp = await client.get(SLOTS, params={"sport_id": 1})
 
