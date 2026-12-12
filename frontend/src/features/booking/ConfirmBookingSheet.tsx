@@ -20,6 +20,8 @@ export interface ConfirmBookingSheetProps {
   error: unknown;
   /** The slot stopped being bookable while the sheet was open (e.g. the last spot went). */
   unavailableText?: string;
+  /** A 429 is cooling down: "Book my spot" waits for Retry-After (default 5 s). */
+  coolingDown?: boolean;
   onConfirm: () => void;
   onClose: () => void;
 }
@@ -40,6 +42,7 @@ export function ConfirmBookingSheet({
   submitting,
   error,
   unavailableText,
+  coolingDown = false,
   onConfirm,
   onClose,
 }: ConfirmBookingSheetProps) {
@@ -57,7 +60,7 @@ export function ConfirmBookingSheet({
           <Button
             leadingIcon={Check}
             loading={submitting}
-            disabled={Boolean(unavailableText)}
+            disabled={Boolean(unavailableText) || coolingDown}
             onClick={onConfirm}
           >
             Book my spot

@@ -21,6 +21,7 @@ import {
   useMyBookings,
   useQuota,
   useSlots,
+  useRetryAfter,
   useSports,
 } from '@/lib/api';
 import type { BookableSport, Booking, CourtSlots, IsoDate, Slot } from '@/lib/api/types';
@@ -99,6 +100,8 @@ export default function BookPage() {
 
   const createBooking = useCreateBooking();
   const cancelBooking = useCancelBooking();
+  // 429: "Book my spot" comes back after Retry-After seconds (default 5).
+  const bookingCoolingDown = useRetryAfter(createBooking.error);
   const [selection, setSelection] = useState<{ venueId: number; start: string } | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [highlightKey, setHighlightKey] = useState<string | null>(null);
@@ -457,6 +460,7 @@ export default function BookPage() {
             submitting={createBooking.isPending}
             error={createBooking.error}
             unavailableText={unavailableText}
+            coolingDown={bookingCoolingDown}
             onConfirm={confirmBooking}
             onClose={closeSheet}
           />
