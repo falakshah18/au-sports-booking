@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, configure, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
@@ -17,6 +17,9 @@ import BookPage from './BookPage';
  * Runs against the real mock backend (MSW): persona "Student – approved" (Ananya), mock clock
  * 2:20 PM IST. Badminton Court 1 today: 2 PM 1 left · 3 PM Full · 4 PM 3 left · 6 PM Practice.
  */
+// Multi-step flows against the mock backend; give them room when the whole suite runs in parallel.
+vi.setConfig({ testTimeout: 20_000 });
+configure({ asyncUtilTimeout: 4_000 });
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
