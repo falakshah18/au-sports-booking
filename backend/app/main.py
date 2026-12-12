@@ -15,6 +15,7 @@ from app.core.config import AppConfig, get_config
 from app.core.errors import UnhandledExceptionMiddleware, register_exception_handlers
 from app.core.logging import AccessLogMiddleware, configure_logging
 from app.core.request_id import RequestIdMiddleware
+from app.db.errors import register_database_error_handlers
 from app.db.session import create_engine, create_session_factory
 from app.middleware.csrf import CsrfMiddleware
 
@@ -61,6 +62,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
     google_verifier = GoogleIdTokenVerifier(resolved_config.GOOGLE_CLIENT_ID)
     application.state.google_verifier = google_verifier
     register_exception_handlers(application)
+    register_database_error_handlers(application)
 
     # Starlette runs middleware LIFO (last added = outermost), so add them innermost first.
     # Request order, outermost first:

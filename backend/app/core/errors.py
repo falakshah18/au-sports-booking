@@ -357,6 +357,19 @@ class UnhandledExceptionMiddleware:
             raise
 
 
+async def handle_api_error(request: Request, exc: ApiError) -> JSONResponse:
+    """Build the standard error envelope for ``exc`` (for handlers registered elsewhere).
+
+    Unlike ``api_error_response()``, it takes the request, so a 5xx body carries its request ID.
+    """
+    return await _handle_api_error(request, exc)
+
+
+async def unexpected_error_response(request: Request, exc: Exception) -> JSONResponse:
+    """Log ``exc`` at ERROR and build the generic ``500 SERVER_ERROR`` envelope."""
+    return await _handle_unexpected_exception(request, exc)
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     """Attach standardized JSON error handlers to the FastAPI application."""
     app.add_exception_handler(ApiError, _handle_api_error)

@@ -13,14 +13,24 @@ around the ``flush()`` / ``commit()`` that can hit a constraint::
         raise mapped from exc
 """
 
+import logging
 from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Final
 
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError
 
-from app.core.errors import ApiError, ErrorCode
+from app.core.errors import (
+    ApiError,
+    ErrorCode,
+    handle_api_error,
+    unexpected_error_response,
+)
 from app.db.error_info import constraint_name, sqlstate
+
+logger = logging.getLogger(__name__)
 
 UNIQUE_VIOLATION: Final = "23505"
 EXCLUSION_VIOLATION: Final = "23P01"
@@ -53,6 +63,20 @@ CALLER_HANDLED_CONSTRAINTS: Final[frozenset[str]] = frozenset(
     }
 )
 """Unique constraints whose callers decide the answer, so they are never mapped here."""
+
+DUPLICATE_RESOURCE_CONSTRAINTS: Final[frozenset[str]] = frozenset(
+    {
+        "uq_programs_name",
+        "uq_sports_name",
+        "uq_venues_sport_id_name",
+    }
+)
+"""Unique constraints that deliberately answer ``409 DUPLICATE_RESOURCE`` through the fallback.
+
+``test_db_error_coverage`` requires every unique or exclusion constraint in the migrated schema to
+be here, in ``CONSTRAINT_ERRORS``, in ``CALLER_HANDLED_CONSTRAINTS`` or a primary key, so adding a
+constraint without deciding its answer fails the suite instead of becoming a wrong code or a 500.
+"""
 
 PRIMARY_KEY_PREFIX: Final = "pk_"
 """Primary keys (``pk_<table>``, also ``23505``) are never a duplicate name: a clash is a bug."""
@@ -88,10 +112,42 @@ def map_integrity_error(exc: IntegrityError) -> ApiError | None:
     return ApiError(status_code, error_code, message)
 
 
+async def handle_integrity_error(request: Request, exc: Exception) -> JSONResponse:
+    """App-wide handler: no database error text ever reaches a client.
+
+    A violation with a documented meaning becomes its 409 envelope. Everything else (CHECK,
+    foreign key, NOT NULL, unmapped primary keys and caller-handled constraints that escaped)
+    is a programming error: it is logged at ERROR, with the traceback but never row values
+    (``app.core.logging``), and answered with the generic ``500 SERVER_ERROR`` envelope.
+    Service-level checks still run first; this is the safety net for races and missed checks.
+    """
+    if not isinstance(exc, IntegrityError):
+        return await unexpected_error_response(request, exc)
+    mapped = map_integrity_error(exc)
+    if mapped is None:
+        return await unexpected_error_response(request, exc)
+    logger.warning(
+        "Database constraint mapped to %s %s (sqlstate=%s, constraint=%s)",
+        mapped.status_code,
+        mapped.error_code.value,
+        sqlstate(exc),
+        constraint_name(exc),
+    )
+    return await handle_api_error(request, mapped)
+
+
+def register_database_error_handlers(app: FastAPI) -> None:
+    """Attach ``handle_integrity_error`` to the application (called from ``create_app()``)."""
+    app.add_exception_handler(IntegrityError, handle_integrity_error)
+
+
 __all__ = [
     "CALLER_HANDLED_CONSTRAINTS",
     "CONSTRAINT_ERRORS",
+    "DUPLICATE_RESOURCE_CONSTRAINTS",
     "constraint_name",
+    "handle_integrity_error",
     "map_integrity_error",
+    "register_database_error_handlers",
     "sqlstate",
 ]
