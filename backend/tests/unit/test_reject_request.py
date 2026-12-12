@@ -69,3 +69,9 @@ def test_unknown_codes_and_extra_keys_are_refused() -> None:
 
 def test_clean_reason_keeps_html_as_text() -> None:
     assert clean_reason(" <b>hi</b> ") == "<b>hi</b>"
+
+
+@pytest.mark.parametrize("reason", ["Retake \ud800 it.", "\udfffRetake it.", "Retake it.\udc00"])
+def test_a_lone_surrogate_is_refused(reason: str) -> None:
+    with pytest.raises(ValidationError):
+        RejectStudentRequest.model_validate({"status": "REVOKED", "reason": reason})

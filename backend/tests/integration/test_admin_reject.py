@@ -295,3 +295,22 @@ async def test_a_rejected_student_can_be_approved_later_and_the_rejection_clears
 
     assert resp.status_code == 200, resp.text
     assert resp.json()["rejection"] is None
+
+
+@pytest.mark.parametrize("escape", ["\\ud800", "\\udfff", "\\udc00\\ud800"])
+async def test_a_lone_surrogate_in_the_reason_is_a_validation_error(
+    db_session: AsyncSession, client_as: ClientAs, escape: str
+) -> None:
+    """JSON may carry an unpaired surrogate escape; it cannot be stored as UTF-8 text."""
+    admin = await make_staff(db_session)
+    student = await make_student(db_session, status=S.PENDING)
+    raw = '{"status": "REVOKED", "reason": "Retake ' + escape + ' the photo."}'
+
+    resp = await client_as(admin).patch(
+        _url(student), content=raw, headers={"Content-Type": "application/json"}
+    )
+
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["error_code"] == "VALIDATION_ERROR"
+    await _unchanged(db_session, student, S.PENDING)
+

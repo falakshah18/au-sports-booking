@@ -81,6 +81,9 @@ class RejectStudentRequest(_ResponseModel):
     def _clean_reason(cls, value: str | None) -> str | None:
         if value is None:
             return None
+        if any(unicodedata.category(ch) == "Cs" for ch in value):
+            # A lone surrogate (a JSON "\ud800" escape) cannot be stored as UTF-8 text.
+            raise ValueError("Write the message as plain text.")
         cleaned = clean_reason(value)
         if not REASON_MIN_LENGTH <= len(cleaned) <= REASON_MAX_LENGTH:
             raise ValueError(
