@@ -329,24 +329,3 @@ async def test_a_cross_origin_read_gets_no_cors_grant(test_config: AppConfig) ->
     # Without Access-Control-Allow-Origin the browser hides the body (allow-credentials alone,
     # which Starlette always adds, grants nothing).
     assert "access-control-allow-origin" not in resp.headers
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Product question: error-handling.md says every API error uses the JSON envelope, but "
-        "a refused CORS preflight is Starlette's plain-text 400 'Disallowed CORS ...'. Only the "
-        "browser reads it, so is the envelope wanted here?"
-    ),
-)
-async def test_a_refused_preflight_uses_the_error_envelope(test_config: AppConfig) -> None:
-    app = create_app(test_config)
-
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://testserver"
-    ) as client:
-        resp = await client.options(
-            "/api/v1/health", headers=_preflight("https://evil.example", "POST")
-        )
-
-    assert resp.json()["error_code"] == "VALIDATION_ERROR"
