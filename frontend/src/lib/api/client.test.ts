@@ -136,6 +136,39 @@ describe('apiFetch', () => {
     expect(sent).toEqual([null, 'abc123', 'abc123', 'abc123']);
   });
 
+  describe('malformed csrf_token cookie', () => {
+    const sentToken = () => new Headers(fetchMock.mock.calls[0][1]?.headers).get('X-CSRF-Token');
+
+    it('sends a value with broken percent-encoding as-is instead of throwing a URIError', async () => {
+      document.cookie = 'csrf_token=%E0%A4%A; path=/';
+      fetchMock.mockResolvedValueOnce(jsonResponse({ id: 'b-1' }, 201));
+      await expect(apiFetch('/bookings', { method: 'POST', body: {} })).resolves.toEqual({
+        id: 'b-1',
+      });
+      expect(sentToken()).toBe('%E0%A4%A');
+    });
+
+    it('leaves out a value that cannot be a header (non-ASCII) and lets the API answer', async () => {
+      document.cookie = 'csrf_token=%E2%82%AC; path=/';
+      fetchMock.mockResolvedValueOnce(jsonResponse({ id: 'b-1' }, 201));
+      await expect(apiFetch('/bookings', { method: 'POST', body: {} })).resolves.toEqual({
+        id: 'b-1',
+      });
+      expect(sentToken()).toBeNull();
+    });
+
+    it('surfaces CSRF_FAILED (an ApiError) when the API refuses the malformed token', async () => {
+      document.cookie = 'csrf_token=%zz; path=/';
+      fetchMock.mockImplementation(() =>
+        Promise.resolve(jsonResponse({ error_code: 'CSRF_FAILED', message: 'x' }, 403)),
+      );
+      await expect(apiFetch('/bookings', { method: 'POST', body: {} })).rejects.toMatchObject({
+        code: 'CSRF_FAILED',
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(3); // request, GET /me, one retry
+    });
+  });
+
   describe('CSRF_FAILED', () => {
     const csrfFailed = () =>
       jsonResponse({ error_code: 'CSRF_FAILED', message: 'Please refresh.' }, 403);

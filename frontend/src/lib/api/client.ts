@@ -82,16 +82,28 @@ export function apiUrl(path: string, query?: QueryParams): string {
   return qs ? `${url}?${qs}` : url;
 }
 
-/** Read a cookie value (the CSRF token cookie is deliberately not HttpOnly). */
+/**
+ * Read a cookie value (the CSRF token cookie is deliberately not HttpOnly). A value with broken
+ * percent-encoding is returned as-is rather than throwing.
+ */
 export function readCookie(name: string): string | null {
   if (typeof document === 'undefined') return null;
   const prefix = `${name}=`;
   for (const part of document.cookie.split(';')) {
     const trimmed = part.trim();
-    if (trimmed.startsWith(prefix)) return decodeURIComponent(trimmed.slice(prefix.length));
+    if (!trimmed.startsWith(prefix)) continue;
+    const raw = trimmed.slice(prefix.length);
+    try {
+      return decodeURIComponent(raw);
+    } catch {
+      return raw;
+    }
   }
   return null;
 }
+
+/** Visible ASCII only: anything else cannot go in a header (and is never a token we issued). */
+const HEADER_SAFE = /^[\x21-\x7e]+$/;
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
@@ -249,7 +261,8 @@ export async function apiFetch<T>(path: string, options: ApiFetchOptions = {}): 
     const finalHeaders = new Headers(baseHeaders);
     if (!SAFE_METHODS.has(method)) {
       const csrf = readCookie('csrf_token');
-      if (csrf) finalHeaders.set('X-CSRF-Token', csrf);
+      // A malformed cookie is left out; the API then answers 403 CSRF_FAILED (handled below).
+      if (csrf && HEADER_SAFE.test(csrf)) finalHeaders.set('X-CSRF-Token', csrf);
     }
     const timeout = AbortSignal.timeout(limit);
     try {
