@@ -53,6 +53,7 @@ STAFF_PERMISSIONS = {
         "view_history",
     ],
     Role.RECEPTION_ADMIN: [
+        "block_courts",
         "manage_bookings",
         "review_ids",
         "view_bookings",
@@ -298,6 +299,7 @@ async def test_reception_admin_loses_review_ids_on_the_next_request(
     )
 
     assert (await _get_me(reception))["permissions"] == [
+        "block_courts",
         "manage_bookings",
         "view_bookings",
         "view_dashboard",

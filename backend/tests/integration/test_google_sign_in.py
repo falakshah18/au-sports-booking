@@ -77,6 +77,7 @@ STAFF_PERMISSIONS = {
         "view_history",
     ],
     Role.RECEPTION_ADMIN: [
+        "block_courts",
         "manage_bookings",
         "review_ids",
         "view_bookings",

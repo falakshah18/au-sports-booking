@@ -10,15 +10,19 @@ import json
 import re
 from datetime import time
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
+from uuid import uuid4
 
 import pytest
 from pydantic import BaseModel, ValidationError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.settings_defaults import settings_defaults
+from app.models.enums import Role, VerificationStatus
 from app.models.system_settings import SETTINGS_ID, SystemSettings
+from app.models.user import User
 from app.schemas.me import MeProgram, MeRejection, MeResponse, MeSettings
-from app.services.me import build_me_settings
+from app.services.me import build_me_response, build_me_settings
 
 ME_KEYS = [
     "id",
@@ -202,3 +206,38 @@ def test_settings_refuse_a_time_that_is_not_hh_mm(value: str) -> None:
 def test_unknown_fields_are_refused() -> None:
     with pytest.raises(ValidationError):
         MeProgram.model_validate({"id": 1, "name": "BTech", "duration_years": 4, "is_active": True})
+
+
+async def test_reception_admin_me_response_includes_block_courts() -> None:
+    user = User(
+        id=uuid4(),
+        email="reception@ahduni.edu.in",
+        full_name="Ravi Shah",
+        role=Role.RECEPTION_ADMIN,
+        verification_status=VerificationStatus.APPROVED,
+    )
+    default_settings = SystemSettings(id=SETTINGS_ID, **settings_defaults())
+    no_reception_approver = SystemSettings(
+        id=SETTINGS_ID, **{**settings_defaults(), "id_approver_roles": ["super_admin"]}
+    )
+    session = cast(AsyncSession, object())
+
+    with_default = await build_me_response(user, default_settings, session)
+    without_review_ids = await build_me_response(user, no_reception_approver, session)
+
+    assert "block_courts" in with_default.permissions
+    assert with_default.permissions == [
+        "block_courts",
+        "manage_bookings",
+        "review_ids",
+        "view_bookings",
+        "view_dashboard",
+        "view_history",
+    ]
+    assert without_review_ids.permissions == [
+        "block_courts",
+        "manage_bookings",
+        "view_bookings",
+        "view_dashboard",
+        "view_history",
+    ]
