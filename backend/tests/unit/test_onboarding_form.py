@@ -13,7 +13,7 @@ from app.api.v1.me import _int_field
         ("0007", 7),
         (" 2025 ", 2025),
         ("\t2025\n", 2025),
-        ("2147483648", 2147483648),  # range is the validator's job, not the parser's
+        ("999999999", 999_999_999),  # the longest accepted: 9 digits (MAX_INT_FIELD_DIGITS)
     ],
 )
 def test_plain_ascii_digits_are_read(raw: str, expected: int) -> None:
@@ -37,6 +37,7 @@ def test_plain_ascii_digits_are_read(raw: str, expected: int) -> None:
         "2025\x00",
         "1 2",
         "true",
+        "1000000000",  # 10 digits: past MAX_INT_FIELD_DIGITS, never a valid id or year
         "9" * 5000,  # past Python's int-from-str digit limit: no ValueError
         "9" * 20,
     ],
