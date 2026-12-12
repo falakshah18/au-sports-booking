@@ -52,7 +52,8 @@ nginx is `http://localhost:8080`). Example, student pages real and Block courts 
 | `staffSetup`   | `/admin/blocks*`, `/admin/sports*`, `/admin/venues*`, `/admin/programs*`, `/admin/staff*`, `/admin/settings` | #89             |
 | `staffReports` | `/admin/bookings/history`, `/admin/analytics`, `/admin/audit-logs`, `/admin/email-outbox*`                   | #90             |
 
-When a feature moves to the real API, remove its area from `VITE_MOCK_AREAS` in `.env.development`
+Area names are case-sensitive and unknown names are ignored, so a typo can leave an area (or, if
+nothing valid is left, MSW itself) off. When a feature moves to the real API, remove its area from `VITE_MOCK_AREAS` in `.env.development`
 and `.env.mocks`. The Mock persona button only shows while `auth` is mocked.
 
 **Running against the Docker stack:** `docker compose up`, then
@@ -65,8 +66,9 @@ Production builds never start MSW (dev-only dynamic `import()`), and the build r
 
 ### API client behaviour
 
-`apiFetch` copies the `csrf_token` cookie into `X-CSRF-Token` on mutations; on `403 CSRF_FAILED` it
-refetches `GET /me` and retries once. A 401 clears the cache and goes to `/login?next=<path>` with
+`apiFetch` copies the `csrf_token` cookie into `X-CSRF-Token` on mutations (a value that can't be a
+header is left out); on `403 CSRF_FAILED` it refetches `GET /me` and retries once. No other failure is
+retried, so a mutation the server may already have applied is never sent twice. A 401 clears the cache and goes to `/login?next=<path>` with
 one toast; 403 `FORBIDDEN` / `FORBIDDEN_ROLE` / `ACCOUNT_UNVERIFIED` refetch `/me` and send the user
 home (guards handle unverified students). 429 errors carry `retryAfterSeconds` (see
 `useRetryAfter`); requests time out after 20 s (60 s uploads) as `TIMEOUT`; `ApiError.requestId`

@@ -1,7 +1,7 @@
 import type { RequestHandler } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { MOCK_AREAS, parseMockAreas } from '@/lib/env';
-import { areaForPath, filterHandlersByAreas } from './areas';
+import { areaForPath, filterHandlersByAreas, relativeApiPath } from './areas';
 import { handlers, handlersForAreas } from './handlers';
 
 describe('areaForPath', () => {
@@ -48,6 +48,58 @@ describe('parseMockAreas', () => {
     expect(parseMockAreas(undefined)).toEqual(MOCK_AREAS);
     expect(parseMockAreas('')).toEqual([]);
     expect(parseMockAreas(' staffSetup , bogus ')).toEqual(['staffSetup']);
+  });
+
+  it.each([
+    ['whitespace only', '   ', []],
+    ['commas only', ',,, ,', []],
+    ['duplicates collapse', 'auth,auth, auth', ['auth']],
+    ['order follows MOCK_AREAS', 'staffReports,auth', ['auth', 'staffReports']],
+    ['names are case-sensitive', 'Auth,BOOKING,staffsetup', []],
+    ['other separators are not split', 'auth;booking auth|booking', []],
+    ['newlines and tabs inside a name', 'auth\nbooking,\tbooking\t', ['booking']],
+    ['wildcards are not areas', '*,all,true', []],
+    ['prototype keys', '__proto__,constructor,toString,hasOwnProperty', []],
+    ['quotes are not stripped here', '"auth",\'booking\'', []],
+    ['unicode look-alikes', 'аuth,bookіng', []], // Cyrillic а and і
+    ['a very long junk value', 'x'.repeat(100_000) + ',auth', ['auth']],
+  ])('%s', (_name, raw, expected) => {
+    expect(parseMockAreas(raw)).toEqual(expected);
+  });
+});
+
+describe('areaForPath with near-miss paths', () => {
+  it.each([
+    '/me/',
+    '/meeting',
+    '/sportsX',
+    '/slots/../admin/settings',
+    '/admin/users-export',
+    '/admin/settings/extra',
+    '/admin/bookings/history/extra',
+    '/admin',
+    '',
+    '/',
+    '/AUTH/google',
+  ])('%j belongs to no area', (path) => {
+    expect(areaForPath(path)).toBeNull();
+  });
+
+  it('a query string is not part of the path the handlers are matched on', () => {
+    expect(areaForPath('/slots?sport_id=1')).toBeNull();
+    expect(areaForPath('/slots')).toBe('booking');
+  });
+});
+
+describe('relativeApiPath', () => {
+  it.each([
+    ['*/api/v1/slots', '/slots'],
+    ['/api/v1/admin/users/:id', '/admin/users/:id'],
+    ['/api/v1', '/'],
+    ['/assets/app.js', null],
+    ['/api/v10/slots', '0/slots'],
+  ])('%s → %s', (full, relative) => {
+    expect(relativeApiPath(full)).toBe(relative);
   });
 });
 

@@ -82,16 +82,28 @@ export function apiUrl(path: string, query?: QueryParams): string {
   return qs ? `${url}?${qs}` : url;
 }
 
-/** Read a cookie value (the CSRF token cookie is deliberately not HttpOnly). */
+/**
+ * Read a cookie value (the CSRF token cookie is deliberately not HttpOnly). A value with broken
+ * percent-encoding is returned as-is rather than throwing.
+ */
 export function readCookie(name: string): string | null {
   if (typeof document === 'undefined') return null;
   const prefix = `${name}=`;
   for (const part of document.cookie.split(';')) {
     const trimmed = part.trim();
-    if (trimmed.startsWith(prefix)) return decodeURIComponent(trimmed.slice(prefix.length));
+    if (!trimmed.startsWith(prefix)) continue;
+    const raw = trimmed.slice(prefix.length);
+    try {
+      return decodeURIComponent(raw);
+    } catch {
+      return raw;
+    }
   }
   return null;
 }
+
+/** Visible ASCII only: anything else cannot go in a header (and is never a token we issued). */
+const HEADER_SAFE = /^[\x21-\x7e]+$/;
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
@@ -175,12 +187,13 @@ export async function parseErrorResponse(response: Response): Promise<ApiError> 
   return new ApiError(status, fallbackCode(status), FALLBACK_MESSAGE, undefined, extras);
 }
 
-/** `Retry-After` in seconds (the HTTP-date form is not used by our API); default 5 s. */
+/**
+ * `Retry-After` in whole seconds (delta-seconds digits only; the HTTP-date form is not used by our
+ * API). A missing, blank or otherwise unusable value (hex, exponent, negative) means 5 s.
+ */
 function parseRetryAfter(value: string | null): number {
-  const seconds = value === null ? Number.NaN : Number(value.trim());
-  return Number.isFinite(seconds) && seconds >= 0
-    ? Math.ceil(seconds)
-    : DEFAULT_RETRY_AFTER_SECONDS;
+  const trimmed = value?.trim() ?? '';
+  return /^\d+$/.test(trimmed) ? Number(trimmed) : DEFAULT_RETRY_AFTER_SECONDS;
 }
 
 /** One in-flight `GET /me` shared by every request that needs a fresh CSRF cookie. */
@@ -249,7 +262,8 @@ export async function apiFetch<T>(path: string, options: ApiFetchOptions = {}): 
     const finalHeaders = new Headers(baseHeaders);
     if (!SAFE_METHODS.has(method)) {
       const csrf = readCookie('csrf_token');
-      if (csrf) finalHeaders.set('X-CSRF-Token', csrf);
+      // A malformed cookie is left out; the API then answers 403 CSRF_FAILED (handled below).
+      if (csrf && HEADER_SAFE.test(csrf)) finalHeaders.set('X-CSRF-Token', csrf);
     }
     const timeout = AbortSignal.timeout(limit);
     try {
@@ -283,7 +297,9 @@ export async function apiFetch<T>(path: string, options: ApiFetchOptions = {}): 
 
   if (!response.ok) {
     apiError = await parseErrorResponse(response);
-    if (apiError.code === 'CSRF_FAILED' && !SAFE_METHODS.has(method)) {
+    // Only a 403: the CSRF check refuses a request before any route runs, so resending it can't
+    // apply it twice. Any other status may come after the server has already acted.
+    if (apiError.status === 403 && apiError.code === 'CSRF_FAILED' && !SAFE_METHODS.has(method)) {
       await refreshCsrfCookie();
       response = await send(); // once; nothing else is retried automatically
       apiError = response.ok ? null : await parseErrorResponse(response);

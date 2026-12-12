@@ -77,9 +77,10 @@ export function checkCsrf(request: Request): Response | null {
     : apiError(403, 'CSRF_FAILED', 'Missing or invalid CSRF token.');
 }
 
+/** The raw cookie value, as the real API compares it (no percent-decoding, so nothing throws). */
 function readCsrfCookie(): string | null {
   const match = /(?:^|;\s*)csrf_token=([^;]*)/.exec(document.cookie);
-  return match ? decodeURIComponent(match[1]) : null;
+  return match ? match[1] : null;
 }
 
 /** Make sure the (non-HttpOnly) csrf_token cookie exists, as the real login would set it. */
