@@ -91,18 +91,24 @@ def is_au_account(email: str, hosted_domain: str | None) -> bool:
     return bool(local) and domain.lower() == AU_EMAIL_DOMAIN and hosted_domain == AU_EMAIL_DOMAIN
 
 
+def _storable(text: str) -> str:
+    """``text`` without NUL and lone surrogates, which a PostgreSQL ``text`` value cannot hold."""
+    return "".join(char for char in text if char != "\x00" and not "\ud800" <= char <= "\udfff")
+
+
 def full_name_from_identity(identity: GoogleIdentity) -> str:
     """The name stored for a new user (or a pre-created staff row that has none).
 
     Google's ``name``, else ``given_name + " " + family_name``, else the email's local part;
-    trimmed and cut to 200 characters.
+    without the characters PostgreSQL text cannot hold (NUL, lone surrogates), trimmed and cut
+    to 200 characters.
     """
     given_and_family = " ".join(
         part.strip() for part in (identity.given_name, identity.family_name) if part
     )
     local_part = normalize_email(identity.email).partition("@")[0]
     for candidate in (identity.name or "", given_and_family, local_part):
-        name = candidate.strip()
+        name = _storable(candidate).strip()
         if name:
             return name[:FULL_NAME_MAX_LENGTH].rstrip()
     return local_part[:FULL_NAME_MAX_LENGTH]

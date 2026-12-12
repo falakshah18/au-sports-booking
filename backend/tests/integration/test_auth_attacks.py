@@ -105,6 +105,33 @@ async def test_an_email_with_unprintable_characters_is_refused_not_a_500(
     assert await _user_count(db_session) == 0
 
 
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        pytest.param("Aarav\x00 Patel", "Aarav Patel", id="nul"),
+        pytest.param("Aarav \ud800Patel", "Aarav Patel", id="lone-surrogate"),
+        pytest.param("\x00\x00", "aarav.p", id="only-nul-falls-back-to-local-part"),
+    ],
+)
+async def test_a_google_name_with_characters_postgres_cannot_store_is_cleaned_not_a_500(
+    browser: httpx.AsyncClient,
+    verifier: FakeGoogleVerifier,
+    db_session: AsyncSession,
+    name: str,
+    expected: str,
+) -> None:
+    verifier.result = au_identity(name=name, given_name=None, family_name=None)
+
+    resp = await browser.post(GOOGLE_PATH, json={"id_token": TOKEN})
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["full_name"] == expected
+    stored = await db_session.scalar(
+        select(User.full_name).where(User.email == "aarav.p@ahduni.edu.in")
+    )
+    assert stored == expected
+
+
 async def test_html_in_a_google_name_is_stored_and_returned_as_plain_text(
     browser: httpx.AsyncClient, verifier: FakeGoogleVerifier
 ) -> None:
