@@ -98,6 +98,72 @@ describe('apiFetch', () => {
     await expect(apiFetch('/me')).rejects.toMatchObject({ status: 502, code: 'SERVER_ERROR' });
   });
 
+  describe('error bodies that are not the JSON envelope', () => {
+    const raw = (body: string, status: number, type = 'application/json') =>
+      new Response(body, { status, headers: { 'Content-Type': type } });
+
+    it.each([
+      ['HTML 500', raw('<html>oops</html>', 500, 'text/html'), 500, 'SERVER_ERROR'],
+      ['empty 503', raw('', 503, 'text/plain'), 503, 'SERVICE_UNAVAILABLE'],
+      ['truncated JSON', raw('{"error_code": "SLOT_', 409), 409, 'UNKNOWN_ERROR'],
+      ['JSON null', raw('null', 400), 400, 'UNKNOWN_ERROR'],
+      ['JSON string', raw('"SLOT_FULL"', 409), 409, 'UNKNOWN_ERROR'],
+      ['JSON array', raw('[{"error_code":"SLOT_FULL"}]', 409), 409, 'UNKNOWN_ERROR'],
+      ['numeric code', raw('{"error_code": 409, "message": "x"}', 409), 409, 'UNKNOWN_ERROR'],
+      ['object detail', raw('{"detail": {"a": 1}}', 400), 400, 'UNKNOWN_ERROR'],
+      ['nginx 429 HTML', raw('<html>429</html>', 429, 'text/html'), 429, 'RATE_LIMITED'],
+      ['plain 404', raw('Not Found', 404, 'text/plain'), 404, 'NOT_FOUND'],
+      ['plain 405', raw('Method Not Allowed', 405, 'text/plain'), 405, 'METHOD_NOT_ALLOWED'],
+    ])('%s gives an ApiError with a status-based code', async (_name, response, status, code) => {
+      fetchMock.mockResolvedValueOnce(response);
+      const error = await apiFetch('/bookings', { method: 'POST', body: {} }).catch(
+        (e: unknown) => e,
+      );
+      expect(error).toBeInstanceOf(ApiError);
+      expect(error).toMatchObject({ status, code, message: 'Something went wrong. Please try again.' });
+    });
+
+    it('keeps a prototype-looking error_code as an unknown code and the server message', async () => {
+      fetchMock.mockResolvedValueOnce(
+        jsonResponse({ error_code: '__proto__', message: 'server words' }, 400),
+      );
+      await expect(apiFetch('/x')).rejects.toMatchObject({
+        code: '__proto__',
+        message: 'server words',
+      });
+    });
+
+    it('reads request_id from the body when the header is missing', async () => {
+      fetchMock.mockResolvedValueOnce(
+        jsonResponse({ error_code: 'SERVICE_UNAVAILABLE', message: 'x', request_id: 'r-1234567' }, 503),
+      );
+      await expect(apiFetch('/auth/google', { method: 'POST' })).rejects.toMatchObject({
+        requestId: 'r-1234567',
+      });
+    });
+
+    it('a 401 with an HTML body still ends the session; a 403 HTML body is FORBIDDEN', async () => {
+      const expired = vi.fn();
+      const denied = vi.fn();
+      window.addEventListener(SESSION_EXPIRED_EVENT, expired);
+      window.addEventListener(ACCESS_DENIED_EVENT, denied);
+      fetchMock
+        .mockResolvedValueOnce(raw('<html>401</html>', 401, 'text/html'))
+        .mockResolvedValueOnce(raw('<html>403</html>', 403, 'text/html'));
+      await expect(apiFetch('/me/bookings')).rejects.toMatchObject({ code: 'UNAUTHENTICATED' });
+      await expect(apiFetch('/me/bookings')).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      expect(expired).toHaveBeenCalledTimes(1);
+      expect(denied).toHaveBeenCalledTimes(1);
+      window.removeEventListener(SESSION_EXPIRED_EVENT, expired);
+      window.removeEventListener(ACCESS_DENIED_EVENT, denied);
+    });
+
+    it('a 2xx whose JSON is broken rejects instead of resolving with garbage', async () => {
+      fetchMock.mockResolvedValueOnce(raw('{"venues": [', 200));
+      await expect(apiFetch('/slots')).rejects.toBeInstanceOf(SyntaxError);
+    });
+  });
+
   it('turns network failures into NETWORK_ERROR', async () => {
     fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
     await expect(apiFetch('/me')).rejects.toMatchObject({ status: 0, code: 'NETWORK_ERROR' });
