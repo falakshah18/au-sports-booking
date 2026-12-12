@@ -32,11 +32,16 @@ from app.services.email.sender import (
     PermanentEmailError,
     QuotaExceededError,
     SmtpAuthError,
+    TemporaryEmailError,
 )
 
 logger = logging.getLogger(__name__)
 
 SMTP_AUTH_PAUSE_SECONDS = 15 * 60
+# Longest one send may take. The claim transaction sits idle while the email is sent, and the app
+# role ends a transaction idle for 30 s (security.md, idle_in_transaction_session_timeout): a send
+# that outlasted it would lose the row update. It also keeps a stop within the 15 s shutdown window.
+SEND_TIMEOUT_SECONDS = 10.0
 THROTTLE_LOG_INTERVAL = timedelta(minutes=10)
 LAST_ERROR_MAX_CHARS = 1000
 JITTER_FRACTION = 0.2
@@ -119,6 +124,10 @@ def format_last_error(exc: BaseException, *, redact: tuple[str, ...] = ()) -> st
 
 
 def _clean(message: str, redact: tuple[str, ...]) -> str:
+    # PostgreSQL text cannot hold NUL, and asyncpg cannot encode lone surrogates: either would
+    # make the row update fail, leaving the row due to be sent again with no attempt counted.
+    # Removed first, so a NUL inside a secret cannot hide it from the redaction below.
+    message = message.replace("\x00", "").encode("utf-8", "replace").decode("utf-8")
     # Redact before truncating, so a secret cut in half by the limit cannot survive.
     for secret in redact:
         if secret:
@@ -223,8 +232,10 @@ class OutboxWorker:
         except Exception as exc:
             # Render errors are permanent: retrying the same payload cannot succeed.
             return self._fail(email, exc)
+        deadline = asyncio.timeout(SEND_TIMEOUT_SECONDS)
         try:
-            await self._sender.send(email.to_email, message)
+            async with deadline:
+                await self._sender.send(email.to_email, message)
         except QuotaExceededError as exc:
             return self._pause(email, exc, "quota", self._settings.quota_pause_seconds)
         except SmtpAuthError as exc:
@@ -232,8 +243,10 @@ class OutboxWorker:
         except PermanentEmailError as exc:
             return self._fail(email, exc)
         except Exception as exc:
-            # Typed temporary errors and anything unexpected (connection reset, bug): retry.
-            return self._retry_or_fail(email, exc)
+            # Typed temporary errors and anything unexpected (connection reset, bug): retry. A send
+            # cut off by the deadline is temporary too (it may still have gone out: at-least-once).
+            error: Exception = _send_timed_out() if deadline.expired() else exc
+            return self._retry_or_fail(email, error)
         outbox_repo.mark_sent(email, now=self._clock())
         return _Processed(_Event("email.sent", logging.INFO, _fields(email)))
 
@@ -284,6 +297,10 @@ class OutboxWorker:
         """Sleep, waking early when the stop event is set."""
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(self._stop.wait(), timeout=seconds)
+
+
+def _send_timed_out() -> TemporaryEmailError:
+    return TemporaryEmailError(f"The send did not finish within {SEND_TIMEOUT_SECONDS:g} seconds.")
 
 
 def _fields(email: EmailOutbox, exc: Exception | None = None) -> dict[str, object]:
