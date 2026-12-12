@@ -436,3 +436,27 @@ async def test_unique_index_backstop_maps_to_409_never_500(
     # Same student, a free spot number: uq_bookings_venue_start_user.
     monkeypatch.setattr(bookings_repo, "lowest_free_spot", lambda *_a, **_k: 2)
     assert_error(await book(client_as(holder), venue, at(9)), 409, "ALREADY_BOOKED_THIS_SLOT")
+
+
+# --- Attacks: malformed input never reaches the database as a 500 ---------------------------
+
+
+@pytest.mark.parametrize("venue_id", [2**31, -(2**31) - 1, 10**30])
+async def test_venue_id_outside_the_integer_column_is_a_validation_error(
+    db_session: AsyncSession, client_as: ClientAs, venue_id: int
+) -> None:
+    """``venues.id`` is a 32-bit integer: a larger id is a 422, never a database error (500)."""
+    student = await make_student(db_session)
+    body = {"venue_id": venue_id, "start_time": at(9).isoformat(), "end_time": at(10).isoformat()}
+    resp = await client_as(student).post(URL, json=body)
+    assert_error(resp, 422, "VALIDATION_ERROR")
+
+
+@pytest.mark.parametrize("venue_id", [0, -1, -(2**31), 2**31 - 1])
+async def test_venue_id_in_range_that_names_no_court_is_404(
+    db_session: AsyncSession, client_as: ClientAs, venue_id: int
+) -> None:
+    student = await make_student(db_session)
+    body = {"venue_id": venue_id, "start_time": at(9).isoformat(), "end_time": at(10).isoformat()}
+    resp = await client_as(student).post(URL, json=body)
+    assert_error(resp, 404, "NOT_FOUND")

@@ -7,13 +7,17 @@ id can leak into a student-facing response (security.md "Privacy between student
 
 import uuid
 from datetime import date, datetime
-from typing import Literal
+from typing import Annotated, Final, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from app.models.enums import BookingStatus
 
 SlotState = Literal["open", "last", "full", "mine", "blocked", "limit", "past"]
+
+INT4_MIN: Final = -(2**31)
+INT4_MAX: Final = 2**31 - 1
+"""The range of a PostgreSQL ``integer`` (``venues.id``): an id outside it names no court."""
 
 
 class VenueOut(BaseModel):
@@ -70,12 +74,14 @@ class BookingCreate(BaseModel):
     """``POST /bookings`` body. The client never sends ``spot_no``, ``user_id`` or ``booking_date``.
 
     Unknown fields are rejected (``422 VALIDATION_ERROR``) and both timestamps must carry a UTC
-    offset; a naive one is rejected rather than guessed.
+    offset; a naive one is rejected rather than guessed. ``venue_id`` must fit the ``integer``
+    column, so an out-of-range id is a ``422`` instead of a database error; an id in range that
+    names no court is still ``404 NOT_FOUND`` (the same bounds as ``GET /slots``' ``sport_id``).
     """
 
     model_config = ConfigDict(extra="forbid")
 
-    venue_id: int
+    venue_id: Annotated[int, Field(ge=INT4_MIN, le=INT4_MAX)]
     start_time: AwareDatetime
     end_time: AwareDatetime
 
