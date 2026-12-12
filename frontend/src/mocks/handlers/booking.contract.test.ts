@@ -243,6 +243,8 @@ describe('POST /bookings (#169)', () => {
       () => ({ venue_id: 1, start_time: `${today()}T16:00:00`, end_time: `${today()}T17:00:00` }),
     ],
     ['an extra field (spot_no)', () => ({ ...fourPm(), spot_no: 1 })],
+    ['a venue_id past INTEGER range', () => ({ ...fourPm(), venue_id: 2 ** 31 })],
+    ['a negative venue_id past INTEGER range', () => ({ ...fourPm(), venue_id: -(2 ** 31) - 1 })],
     ['not an object', () => [fourPm()]],
   ])('%s is 422 VALIDATION_ERROR', async (_name, body) => {
     const before = db.bookings.length;

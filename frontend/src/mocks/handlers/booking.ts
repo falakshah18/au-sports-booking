@@ -318,17 +318,24 @@ function parseBookingBody(raw: unknown): CreateBookingInput | Response {
     }
   }
   const venue = body.venue_id;
+  // An integer that fits venues.id (a PostgreSQL INTEGER), as #169's BookingCreate requires.
   const venueId =
     typeof venue === 'number' && Number.isInteger(venue)
       ? venue
-      : typeof venue === 'string' && /^\d+$/.test(venue)
-        ? Number(venue)
+      : typeof venue === 'string'
+        ? int32(venue)
         : null;
   if (venueId === null) {
     issues.push({
       loc: ['body', 'venue_id'],
       msg: venue === undefined ? 'Field required' : 'Input should be a valid integer',
       type: venue === undefined ? 'missing' : 'int_parsing',
+    });
+  } else if (venueId < -(2 ** 31) || venueId > 2 ** 31 - 1) {
+    issues.push({
+      loc: ['body', 'venue_id'],
+      msg: 'Input should be within the integer range',
+      type: venueId < 0 ? 'greater_than_equal' : 'less_than_equal',
     });
   }
   for (const key of ['start_time', 'end_time'] as const) {
