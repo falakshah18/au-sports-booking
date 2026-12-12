@@ -103,7 +103,9 @@ async def test_a_duplicate_key_in_the_json_uses_the_last_value(
 
     resp = await client_as(admin).patch(
         _url(student.id),
-        content=b'{"status": "APPROVED", "expected_status": "PENDING", "expected_status": "REVOKED"}',
+        content=(
+            b'{"status": "APPROVED", "expected_status": "PENDING", "expected_status": "REVOKED"}'
+        ),
         headers={"Content-Type": "application/json"},
     )
 

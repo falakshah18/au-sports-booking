@@ -134,9 +134,7 @@ async def test_repository_get_finds_inactive_programmes_and_none_for_unknown(
     assert await programs_repo.get(db_session, 2_000_000_000) is None
 
 
-async def test_names_with_unicode_round_trip(
-    db_session: AsyncSession, client_as: ClientAs
-) -> None:
+async def test_names_with_unicode_round_trip(db_session: AsyncSession, client_as: ClientAs) -> None:
     program = await make_program(db_session, name="M.Des — डिज़ाइन")
 
     resp = await client_as(await make_staff(db_session)).get(PATH)

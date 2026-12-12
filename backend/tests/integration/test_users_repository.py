@@ -50,15 +50,19 @@ async def test_insert_user_if_absent_normalizes_and_is_idempotent(
     db_session: AsyncSession,
 ) -> None:
     email = _email("Mixed")
-    fields = {
-        "full_name": "Mixed Case",
-        "role": Role.STUDENT,
-        "verification_status": S.PENDING,
-        "last_sign_in_at": now_utc(),
-    }
 
-    first = await users_repo.insert_user_if_absent(db_session, email=f"  {email.upper()} ", **fields)
-    again = await users_repo.insert_user_if_absent(db_session, email=email, **fields)
+    async def insert(address: str) -> uuid.UUID | None:
+        return await users_repo.insert_user_if_absent(
+            db_session,
+            email=address,
+            full_name="Mixed Case",
+            role=Role.STUDENT,
+            verification_status=S.PENDING,
+            last_sign_in_at=now_utc(),
+        )
+
+    first = await insert(f"  {email.upper()} ")
+    again = await insert(email)
 
     assert first is not None
     assert again is None
@@ -73,9 +77,7 @@ async def test_get_user_by_email_with_a_lock_and_for_unknown_emails(
 ) -> None:
     student = await make_student(db_session, email=_email())
 
-    locked = await users_repo.get_user_by_email(
-        db_session, student.email, for_no_key_update=True
-    )
+    locked = await users_repo.get_user_by_email(db_session, student.email, for_no_key_update=True)
 
     assert locked is student
     assert await users_repo.get_user_by_email(db_session, _email("nobody")) is None
@@ -136,9 +138,7 @@ async def test_status_filters_never_return_staff(db_session: AsyncSession) -> No
     await make_staff(db_session, role=Role.VIEW_ONLY, full_name=f"Viewer {tag}")
 
     for status in StudentListStatus:
-        page = await users_repo.list_students(
-            db_session, status=status, today=today_ist(), q=tag
-        )
+        page = await users_repo.list_students(db_session, status=status, today=today_ist(), q=tag)
         assert page.students == []
         assert page.total == 0
 
@@ -146,12 +146,20 @@ async def test_status_filters_never_return_staff(db_session: AsyncSession) -> No
 async def test_list_students_pages_with_offset_and_total(db_session: AsyncSession) -> None:
     tag = uuid.uuid4().hex[:10]
     for index in range(3):
-        await make_student(db_session, status=S.REVOKED, full_name=f"R{index} {tag}",
-                           rejected_at=now_utc() - timedelta(hours=index))
+        await make_student(
+            db_session,
+            status=S.REVOKED,
+            full_name=f"R{index} {tag}",
+            rejected_at=now_utc() - timedelta(hours=index),
+        )
 
     page = await users_repo.list_students(
-        db_session, status=StudentListStatus.REVOKED, today=today_ist(), q=tag,
-        page=2, page_size=2,
+        db_session,
+        status=StudentListStatus.REVOKED,
+        today=today_ist(),
+        q=tag,
+        page=2,
+        page_size=2,
     )
 
     assert page.total == 3

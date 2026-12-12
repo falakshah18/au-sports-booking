@@ -242,4 +242,3 @@ async def test_an_approval_is_refused_when_the_photos_changed_after_they_were_vi
     row = await _row(committed_db.engine, student_id)
     assert row.id_card_front_path != seen.id_card_front_path
     assert row.verification_status == S.PENDING
-

@@ -66,13 +66,11 @@ async def test_backslashes_are_matched_literally(
     await make_student(db_session, status=S.PENDING, full_name=f"Backxslash {tag}")
     await make_student(db_session, status=S.PENDING, full_name=f"Trailing {tag}\\")
 
-    one = await _get(client_as, admin, q=f"k\\s", status="ALL")
+    one = await _get(client_as, admin, q="k\\s", status="ALL")
     escaped_percent = await _get(client_as, admin, q=f"\\% {tag}", status="ALL")
     trailing = await _get(client_as, admin, q=f"{tag}\\", status="ALL")
 
-    assert [i["full_name"] for i in one["items"] if tag in i["full_name"]] == [
-        f"Back\\slash {tag}"
-    ]
+    assert [i["full_name"] for i in one["items"] if tag in i["full_name"]] == [f"Back\\slash {tag}"]
     assert escaped_percent["items"] == []
     assert [i["full_name"] for i in trailing["items"]] == [f"Trailing {tag}\\"]
 
@@ -90,7 +88,7 @@ async def test_like_wildcards_never_match_everything(
 
 
 @pytest.mark.parametrize(
-    "q", ["' OR '1'='1", "'; DROP TABLE users; --", "\" OR 1=1 --", ") OR (1=1"]
+    "q", ["' OR '1'='1", "'; DROP TABLE users; --", '" OR 1=1 --', ") OR (1=1"]
 )
 async def test_sql_in_the_search_is_plain_text(
     db_session: AsyncSession, client_as: ClientAs, admin: User, tag: str, q: str
@@ -132,9 +130,7 @@ async def test_a_repeated_parameter_uses_one_value_and_never_fails(
 ) -> None:
     await make_student(db_session, status=S.PENDING, full_name=f"Twice {tag}")
 
-    resp = await client_as(admin).get(
-        f"{LIST_URL}?status=ALL&q=nomatchzz&q={tag}&page=1&page=1"
-    )
+    resp = await client_as(admin).get(f"{LIST_URL}?status=ALL&q=nomatchzz&q={tag}&page=1&page=1")
 
     assert resp.status_code == 200, resp.text
     assert [i["full_name"] for i in resp.json()["items"]] == [f"Twice {tag}"]
@@ -147,7 +143,7 @@ async def test_a_repeated_parameter_uses_one_value_and_never_fails(
         {"page": -1},
         {"page": 100_001},
         {"page": "1e3"},
-        {"page": "١"},
+        {"page": "\u0661"},  # ARABIC-INDIC DIGIT ONE
         {"page": 2**63},
         {"page_size": 0},
         {"page_size": 101},

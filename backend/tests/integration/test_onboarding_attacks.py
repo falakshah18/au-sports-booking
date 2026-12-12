@@ -4,6 +4,7 @@ Every attack that the endpoint already withstands is pinned here as a regression
 happy paths and documented refusals live in ``test_onboarding_upload.py``.
 """
 
+from collections.abc import AsyncIterator
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
@@ -13,6 +14,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.v1 import me as me_api
 from app.core.config import AppConfig
 from app.core.errors import ApiError, ErrorCode
 from app.core.time import now_utc, today_ist
@@ -117,7 +119,7 @@ async def test_an_out_of_range_admission_year_is_invalid_onboarding_not_a_500(
 
 
 @pytest.mark.parametrize(
-    "value", ["1e3", "+1", "١", "１", "1.0", "", "   ", "1 1", "0x1", "true", "1\x00"]
+    "value", ["1e3", "+1", "\u0661", "\uff11", "1.0", "", "   ", "1 1", "0x1", "true", "1\x00"]
 )
 async def test_a_program_id_that_is_not_plain_digits_is_refused(
     make_user: MakeUser, client_as: ClientAs, program: Program, storage: Path, value: str
@@ -132,9 +134,7 @@ async def test_whitespace_around_the_numbers_is_accepted(
     make_user: MakeUser, client_as: ClientAs, program: Program
 ) -> None:
     client = client_as(await make_user())
-    data = fields(
-        program, program_id=f"  {program.id}\t", admission_year=f" {today_ist().year} "
-    )
+    data = fields(program, program_id=f"  {program.id}\t", admission_year=f" {today_ist().year} ")
     resp = await client.post(PATH, data=data, files=photos())
     assert resp.status_code == 200, resp.text
     assert resp.json()["program"]["id"] == program.id
@@ -324,7 +324,10 @@ async def test_other_methods_are_not_allowed(
 
 
 async def test_an_expired_student_with_photos_replaces_them_and_keeps_the_old_date(
-    db_session: AsyncSession, make_user: MakeUser, client_as: ClientAs, program: Program,
+    db_session: AsyncSession,
+    make_user: MakeUser,
+    client_as: ClientAs,
+    program: Program,
     storage: Path,
 ) -> None:
     old = [write_id_card(b"old", storage) for _ in range(2)]
@@ -347,9 +350,10 @@ async def test_an_expired_student_with_photos_replaces_them_and_keeps_the_old_da
     await db_session.refresh(student)
     assert student.verified_until == lapsed
     assert not any((storage / rel).exists() for rel in old)
-    assert sorted(p.relative_to(storage).as_posix() for p in stored_files(storage)) == sorted(
-        [student.id_card_front_path, student.id_card_back_path]
-    )
+    assert {p.relative_to(storage).as_posix() for p in stored_files(storage)} == {
+        student.id_card_front_path,
+        student.id_card_back_path,
+    }
 
 
 @pytest.mark.parametrize(
@@ -384,7 +388,10 @@ async def test_an_approval_lapses_for_upload_at_ist_midnight(
 
 
 async def test_a_deleted_account_cannot_upload(
-    db_session: AsyncSession, make_user: MakeUser, client_as: ClientAs, program: Program,
+    db_session: AsyncSession,
+    make_user: MakeUser,
+    client_as: ClientAs,
+    program: Program,
     storage: Path,
 ) -> None:
     student = await make_user()
@@ -410,7 +417,7 @@ async def test_a_failed_second_write_removes_the_first_file(
 ) -> None:
     student = await make_user()
     calls = 0
-    real_write = onboarding_service.write_id_card
+    real_write = write_id_card
 
     def flaky(data: bytes, root: Path) -> str:
         nonlocal calls
@@ -419,7 +426,7 @@ async def test_a_failed_second_write_removes_the_first_file(
             raise OSError("disk full")
         return real_write(data, root)
 
-    monkeypatch.setattr(onboarding_service, "write_id_card", flaky)
+    monkeypatch.setattr("app.services.onboarding.write_id_card", flaky)
 
     with pytest.raises(OSError, match="disk full"):
         await onboarding_service.submit_onboarding(
@@ -490,4 +497,52 @@ async def test_an_account_deleted_during_the_upload_is_401_and_leaves_no_files(
         401,
         ErrorCode.UNAUTHENTICATED,
     )
+    assert stored_files(storage) == []
+
+
+# --- Body size ----------------------------------------------------------------------------------
+
+
+def _multipart(program: Program, front: bytes) -> tuple[bytes, str]:
+    request = httpx.Request(
+        "POST",
+        "http://testserver" + PATH,
+        data=fields(program),
+        files={
+            "front_image": ("f.png", front, "image/png"),
+            "back_image": ("b.png", imaging.encode((8, 8), "PNG"), "image/png"),
+        },
+    )
+    return request.read(), request.headers["content-type"]
+
+
+async def test_a_declared_length_one_byte_over_the_limit_is_refused_before_parsing(
+    make_user: MakeUser, client_as: ClientAs, program: Program, storage: Path
+) -> None:
+    body, content_type = _multipart(program, imaging.encode((8, 8), "PNG"))
+    over = str(me_api.MAX_BODY_BYTES + 1)
+    resp = await client_as(await make_user()).post(
+        PATH, content=body, headers={"Content-Type": content_type, "Content-Length": over}
+    )
+    body_json = assert_error(resp, 400, "INVALID_ID_CARD_FILE")
+    assert body_json["message"] == "Your photos are too big. Please use photos under 5 MB each."
+    assert stored_files(storage) == []
+
+
+async def test_a_chunked_body_without_a_length_still_hits_the_per_photo_limit(
+    make_user: MakeUser, client_as: ClientAs, program: Program, storage: Path
+) -> None:
+    oversized = imaging.encode((8, 8), "PNG").ljust(MAX_FILE_BYTES + 512 * 1024, b"\x00")
+    body, content_type = _multipart(program, oversized)
+
+    async def chunks() -> AsyncIterator[bytes]:
+        for start in range(0, len(body), 256 * 1024):
+            yield body[start : start + 256 * 1024]
+
+    resp = await client_as(await make_user()).post(
+        PATH, content=chunks(), headers={"Content-Type": content_type}
+    )
+
+    body_json = assert_error(resp, 400, "INVALID_ID_CARD_FILE")
+    assert body_json["message"] == "The front photo is too big. Please use a photo under 5 MB."
     assert stored_files(storage) == []

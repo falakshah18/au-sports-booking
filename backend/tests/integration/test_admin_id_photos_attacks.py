@@ -2,6 +2,7 @@
 
 import uuid
 from pathlib import Path
+from typing import Any
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -40,7 +41,7 @@ def url(user_id: uuid.UUID | str, side: str = "front") -> str:
     return f"/api/v1/admin/users/{user_id}/id-card/{side}"
 
 
-async def student_with_photos(db: AsyncSession, storage: Path, **fields: object) -> User:
+async def student_with_photos(db: AsyncSession, storage: Path, **fields: Any) -> User:
     return await make_student(
         db,
         id_card_front_path=write_id_card(imaging.encode((32, 24), "WEBP"), storage),

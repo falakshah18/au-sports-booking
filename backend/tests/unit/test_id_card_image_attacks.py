@@ -10,7 +10,7 @@ import struct
 import zlib
 
 import pytest
-from PIL import Image, ImageCms, ImageOps
+from PIL import Image, ImageCms, ImageOps, features
 
 from app.core.errors import ApiError, ErrorCode
 from app.services import id_card_images
@@ -232,7 +232,7 @@ def test_one_pixel_past_the_longest_side_is_refused(size: tuple[int, int]) -> No
 def test_exactly_the_pixel_limit_passes_the_header_check() -> None:
     # 10000 x 5000 = MAX_IMAGE_PIXELS exactly: not "too many pixels"; it fails later only because
     # this PNG has no real pixel data.
-    assert 10_000 * 5_000 == MAX_IMAGE_PIXELS
+    assert MAX_IMAGE_PIXELS == 10_000 * 5_000
     error = refused(imaging.png_declaring(10_000, 5_000))
     assert "too many pixels" not in error.message
     assert "could not be read" in error.message
@@ -395,7 +395,8 @@ def test_an_output_over_the_limit_at_every_quality_is_refused(
 
 
 def test_a_lower_quality_retry_fits_the_limit(monkeypatch: pytest.MonkeyPatch) -> None:
-    noise = Image.frombytes("RGB", (300, 300), random.Random(7).randbytes(300 * 300 * 3))
+    rng = random.Random(7)  # noqa: S311 - seeded test data, not cryptography
+    noise = Image.frombytes("RGB", (300, 300), rng.randbytes(300 * 300 * 3))
     source = save(noise, "PNG")
     sizes = {}
     for quality in id_card_images.WEBP_QUALITIES:
@@ -432,7 +433,7 @@ def _seeds() -> dict[str, bytes]:
 
 @pytest.mark.parametrize("kind", ["jpeg", "png", "webp", "heic", "exif-jpeg"])
 def test_random_corruption_never_escapes_as_anything_but_a_400(kind: str) -> None:
-    rng = random.Random(f"id-card-fuzz-{kind}")
+    rng = random.Random(f"id-card-fuzz-{kind}")  # noqa: S311 - seeded, reproducible fuzzing
     seed = _seeds()[kind]
     for _ in range(60):
         data = bytearray(seed)
@@ -456,7 +457,7 @@ def test_random_corruption_never_escapes_as_anything_but_a_400(kind: str) -> Non
 
 
 def test_startup_refuses_pillow_without_webp(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(id_card_images.features, "check", lambda name: False)
+    monkeypatch.setattr(features, "check", lambda name: False)
     with pytest.raises(RuntimeError, match="WebP"):
         id_card_images.check_image_support()
 

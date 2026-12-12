@@ -31,8 +31,8 @@ def test_plain_ascii_digits_are_read(raw: str, expected: int) -> None:
         "1.0",
         "1_000",
         "0x10",
-        "١",  # ARABIC-INDIC DIGIT ONE: isdecimal() but not ASCII
-        "２０２５",  # full-width digits
+        "\u0661",  # ARABIC-INDIC DIGIT ONE: isdecimal() but not ASCII
+        "\uff12\uff10\uff12\uff15",  # full-width digits
         "²",  # superscript two: isdigit() but not isdecimal()
         "2025\x00",
         "1 2",
