@@ -14,7 +14,6 @@ import {
   formatSlotRange,
   formatWhen,
   fullnessText,
-  inviteText,
   linkNotice,
   parseDeepLink,
   parseSportParam,
@@ -60,6 +59,7 @@ const booking = (over: Partial<Booking> = {}): Booking => ({
   start_time: iso('16:00'),
   end_time: iso('17:00'),
   status: 'CONFIRMED',
+  spot_no: 1,
   cancellation_reason: null,
   no_show_at: null,
   created_at: iso('09:00'),
@@ -253,12 +253,6 @@ describe('Invite friends deep link (hostile input)', () => {
     expect(parseSportParam(new URLSearchParams('sport='))).toBeUndefined();
     expect(parseSportParam(new URLSearchParams(''))).toBeUndefined();
   });
-
-  it('writes an absolute date in the invite text', () => {
-    expect(inviteText('Badminton', 'Court 4', iso('17:00'), iso('18:00'))).toBe(
-      'Join me for Badminton on Court 4, Fri 11 Dec, 5:00 – 6:00 PM. Book your own spot with your AU account:',
-    );
-  });
 });
 
 describe('slot lookups and wording', () => {
@@ -308,14 +302,16 @@ describe('slot lookups and wording', () => {
         usedUp: true,
       })?.text,
     ).toBe("So you can't book Court 1 at 4:00 PM. Try another court, or book again tomorrow.");
-    expect(linkNotice(c, slot({ state: 'past' }), null)?.title).toBe('That game is over');
+    expect(linkNotice(c, slot({ state: 'past' }), null)?.title).toBe(
+      "That time isn't available any more — here are today's times.",
+    );
   });
 
   it('turns booking errors into banners, and leaves network/server errors to the sheet', () => {
     const c = court();
     const s = slot();
     const notice = (code: string) => bookingErrorNotice(new ApiError(409, code, 'x'), c, s);
-    expect(notice('SLOT_FULL')?.title).toBe('Sorry, that spot just went');
+    expect(notice('SLOT_FULL')?.title).toBe('Sorry, that spot just went.');
     expect(
       bookingErrorNotice(new ApiError(409, 'SLOT_FULL', 'x'), court({ capacity: 1 }), s)?.text,
     ).toBe(

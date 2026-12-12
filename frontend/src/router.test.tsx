@@ -46,7 +46,7 @@ describe('landing pages per user', () => {
   it('sends a signed-out visitor of a deep link to sign in, remembering where they were going', async () => {
     const { router } = renderApp('/book?sport=2', { persona: 'signed_out' });
     await expectPage(router, '/login', 'Sign in');
-    expect(router.state.location.state).toEqual({ from: '/book?sport=2' });
+    expect(router.state.location.search).toBe(`?next=${encodeURIComponent('/book?sport=2')}`);
   });
 
   it('keeps students out of every staff page (sent to their own home, not a 403 page)', async () => {
@@ -55,9 +55,9 @@ describe('landing pages per user', () => {
     expect(screen.queryByText("You don't have access to this page")).not.toBeInTheDocument();
   });
 
-  it('keeps a waiting student off /book and an approved one off the onboarding steps', async () => {
+  it('lets a waiting student look at /book (read-only, pages.md) and keeps an approved one off the onboarding steps', async () => {
     const pending = renderApp('/book', { persona: 'student_pending' });
-    await expectPage(pending.router, '/pending', 'Waiting for approval');
+    await expectPage(pending.router, '/book', 'Book a court');
     pending.unmount();
     const approved = renderApp('/onboarding/photos', { persona: 'student_approved' });
     await expectPage(approved.router, '/book', 'Book a court');
@@ -81,13 +81,10 @@ describe('/login after signing in (open-redirect attempts)', () => {
     ['https://evil.example/', '/book'],
     ['javascript:alert(1)', '/book'],
     ['/my-bookings', '/my-bookings'],
-  ])('state.from = %s → %s', async (from, landing) => {
-    const { router } = renderApp(
-      { pathname: '/login', state: { from } },
-      {
-        persona: 'student_approved',
-      },
-    );
+  ])('?next=%s → %s', async (next, landing) => {
+    const { router } = renderApp(`/login?next=${encodeURIComponent(next)}`, {
+      persona: 'student_approved',
+    });
     await waitFor(() => expect(router.state.location.pathname).toBe(landing));
   });
 });
@@ -192,9 +189,10 @@ describe('session and network failures', () => {
       ),
     );
     const { router, user } = renderApp('/book', { persona: 'student_approved' });
+    // The plain sentence plus the request id to quote, never the server's own text.
     expect(
-      await screen.findByText('Something went wrong on our side. Please try again.'),
-    ).toBeVisible();
+      await screen.findByText(/^Something went wrong on our side\. Please try again\./),
+    ).toHaveTextContent('Reference: r1');
     expect(screen.queryByText(/Traceback/)).not.toBeInTheDocument();
     fail = false;
     await user.click(screen.getByRole('button', { name: 'Try again' }));

@@ -63,12 +63,12 @@ describe('booking under attack', () => {
     expect(screen.queryByText(/CSRF/)).not.toBeInTheDocument();
   });
 
-  it('says "too many tries" on 429 and lets the student try again', async () => {
+  it('says "too many tries" on 429, waits out Retry-After, then lets the student try again', async () => {
     server.use(
       http.post(api('/bookings'), () =>
         HttpResponse.json(
           { error_code: 'RATE_LIMITED', message: 'Too many requests' },
-          { status: 429 },
+          { status: 429, headers: { 'Retry-After': '1' } },
         ),
       ),
     );
@@ -77,7 +77,10 @@ describe('booking under attack', () => {
     expect(
       await within(dialog).findByText('Too many tries. Please wait a few seconds and try again.'),
     ).toBeVisible();
-    expect(within(dialog).getByRole('button', { name: 'Book my spot' })).toBeEnabled();
+    expect(within(dialog).getByRole('button', { name: 'Book my spot' })).toBeDisabled();
+    await waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: 'Book my spot' })).toBeEnabled(),
+    );
   });
 
   it('keeps the sheet and says the server could not be reached when the network drops', async () => {
@@ -136,7 +139,7 @@ describe('booking under attack', () => {
   it('says plainly when no sport is open', async () => {
     for (const sport of db.sports) sport.is_active = false;
     renderApp('/book');
-    expect(await screen.findByText('No sports are open for booking right now')).toBeVisible();
+    expect(await screen.findByText('No courts are open for booking today.')).toBeVisible();
   });
 
   it('shows very long, RTL and emoji court names as text', async () => {

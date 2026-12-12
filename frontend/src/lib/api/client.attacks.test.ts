@@ -129,7 +129,7 @@ describe('responses the client must survive', () => {
     );
     await expect(apiFetch('/x')).rejects.toMatchObject({
       code: 'SERVER_ERROR',
-      details: { request_id: 'req-9' },
+      requestId: 'req-9',
     });
     fetchMock.mockResolvedValueOnce(json({ error_code: 'BRAND_NEW', message: 'New thing.' }, 409));
     await expect(apiFetch('/x')).rejects.toMatchObject({
@@ -140,8 +140,8 @@ describe('responses the client must survive', () => {
 
   it.each([
     [429, '<html>429 Too Many Requests</html>', 'RATE_LIMITED'],
-    [413, '<html>413 Request Entity Too Large</html>', 'UNKNOWN_ERROR'],
-    [503, '', 'SERVER_ERROR'],
+    [413, '<html>413 Request Entity Too Large</html>', 'PAYLOAD_TOO_LARGE'],
+    [503, '', 'SERVICE_UNAVAILABLE'],
     [404, 'null', 'NOT_FOUND'],
     [403, '[]', 'FORBIDDEN'],
     [401, '{"error_code": 42}', 'UNAUTHENTICATED'],
