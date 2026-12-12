@@ -37,6 +37,7 @@ const MESSAGES: Partial<Record<KnownApiErrorCode, string>> = {
   ALREADY_STAFF: 'This person is already on the staff list.',
   LAST_SUPER_ADMIN: "You can't remove the last Super admin. Make someone else a Super admin first.",
   INVALID_STATUS_TRANSITION: "This student's status has just changed. Refreshing the list.",
+  ID_PHOTOS_CHANGED: 'This student has sent new photos since you opened them. Please look again.',
   DUPLICATE_RESOURCE: 'That name is already used. Pick a different name.',
   RATE_LIMITED: 'Too many tries. Please wait a few seconds and try again.',
   VALIDATION_ERROR: 'Some details are not valid. Check them and try again.',

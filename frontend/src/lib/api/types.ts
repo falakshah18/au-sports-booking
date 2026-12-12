@@ -775,6 +775,7 @@ export type KnownApiErrorCode =
   | 'ALREADY_STAFF'
   | 'LAST_SUPER_ADMIN'
   | 'INVALID_STATUS_TRANSITION'
+  | 'ID_PHOTOS_CHANGED'
   | 'DUPLICATE_RESOURCE'
   | 'RATE_LIMITED'
   /* produced by the client (not sent by the API) */

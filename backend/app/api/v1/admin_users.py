@@ -88,7 +88,8 @@ async def approve_student(
     """Approve a ``PENDING``, ``REVOKED`` or ``EXPIRED`` student.
 
     ``404 NOT_FOUND`` (staff, unknown id), ``409 INVALID_STATUS_TRANSITION`` (already approved or
-    ``expected_status`` is stale), ``400 INVALID_ONBOARDING`` (details or photos missing),
+    ``expected_status`` is stale), ``409 ID_PHOTOS_CHANGED`` (new photos since
+    ``expected_id_card_uploaded_at``), ``400 INVALID_ONBOARDING`` (details or photos missing),
     ``400 VERIFICATION_EXPIRY_REQUIRED`` (no rule configured and no valid date given).
     """
     response.headers["Cache-Control"] = NO_STORE
@@ -98,4 +99,5 @@ async def approve_student(
         user_id=user_id,
         verified_until=body.verified_until,
         expected_status=body.expected_status,
+        expected_id_card_uploaded_at=body.expected_id_card_uploaded_at,
     )

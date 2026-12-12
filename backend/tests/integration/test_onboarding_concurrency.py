@@ -7,6 +7,7 @@ directly; the HTTP layer adds nothing to the locking.
 import asyncio
 import uuid
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -75,13 +76,21 @@ async def _upload(
 
 
 async def _approve(
-    committed_db: CommittedDb, approver_id: uuid.UUID, student_id: uuid.UUID
+    committed_db: CommittedDb,
+    approver_id: uuid.UUID,
+    student_id: uuid.UUID,
+    *,
+    seen_uploaded_at: datetime | None = None,
 ) -> object:
     async with committed_db.session() as session:
         actor = await session.get(User, approver_id)
         assert actor is not None
         return await admin_users_service.approve_student(
-            session, actor=actor, user_id=student_id, expected_status=S.PENDING
+            session,
+            actor=actor,
+            user_id=student_id,
+            expected_status=S.PENDING,
+            expected_id_card_uploaded_at=seen_uploaded_at,
         )
 
 
@@ -220,14 +229,6 @@ async def test_two_approvers_at_once_approve_exactly_once(
     assert await _count(committed_db.engine, EmailOutbox, to_email=row.email) == 1
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Product question: an approver who opened the old photos can still approve after the "
-        "student replaced them (expected_status stays PENDING). Should the approval carry the "
-        "upload time it was based on and be refused with 409 when the photos changed?"
-    ),
-)
 async def test_an_approval_is_refused_when_the_photos_changed_after_they_were_viewed(
     committed_db: CommittedDb, storage: Path
 ) -> None:
@@ -236,9 +237,14 @@ async def test_an_approval_is_refused_when_the_photos_changed_after_they_were_vi
     await _upload(committed_db, storage, student_id, program_id)  # replaced after viewing
 
     with pytest.raises(ApiError) as excinfo:
-        await _approve(committed_db, approver_id, student_id)
+        await _approve(
+            committed_db, approver_id, student_id, seen_uploaded_at=seen.id_card_uploaded_at
+        )
 
-    assert excinfo.value.status_code == 409
+    assert (excinfo.value.status_code, excinfo.value.error_code) == (
+        409,
+        ErrorCode.ID_PHOTOS_CHANGED,
+    )
     row = await _row(committed_db.engine, student_id)
     assert row.id_card_front_path != seen.id_card_front_path
     assert row.verification_status == S.PENDING
