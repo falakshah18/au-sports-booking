@@ -91,14 +91,22 @@ export function ReviewPanel({
     onDecided();
   }
 
+  /**
+   * Set from the first A / Approve / Reject until the request settles. `status.isPending` only
+   * arrives with a later render, so a quick second press would send a second PATCH, get a 409 and
+   * be taken for someone else's decision (and skip a student).
+   */
+  const deciding = useRef(false);
+
   async function approve() {
-    if (status.isPending) return;
+    if (deciding.current) return;
     const until = expiry ?? student.proposed_verified_until;
     if (!until) {
       setExpiryError('Pick the date until which this student can book.');
       setFocusExpiry((n) => n + 1);
       return;
     }
+    deciding.current = true;
     onDeciding(student.id);
     try {
       await status.mutateAsync({
@@ -125,10 +133,14 @@ export function ReviewPanel({
       } else {
         toast.show({ message: getErrorMessage(error), tone: 'danger' });
       }
+    } finally {
+      deciding.current = false;
     }
   }
 
   async function reject(reasonCode: RejectionCode, message: string) {
+    if (deciding.current) return;
+    deciding.current = true;
     onDeciding(student.id);
     try {
       await status.mutateAsync({
@@ -149,6 +161,8 @@ export function ReviewPanel({
       } else {
         toast.show({ message: getErrorMessage(error), tone: 'danger' });
       }
+    } finally {
+      deciding.current = false;
     }
   }
 

@@ -217,6 +217,60 @@ describe('ID checks — approve with and without a date', () => {
   });
 });
 
+describe('ID checks — a quick double approve or reject', () => {
+  function countStatusPatches() {
+    const calls: string[] = [];
+    server.events.on('request:start', ({ request }) => {
+      if (request.method === 'PATCH' && /\/admin\/users\/[^/]+\/status$/.test(request.url)) {
+        calls.push(request.url);
+      }
+    });
+    return calls;
+  }
+  afterEach(() => server.events.removeAllListeners());
+
+  it('A pressed twice before the page updates approves once and opens the very next student', async () => {
+    setViewport(1440);
+    db.settings.verification_validity_months = 6;
+    const calls = countStatusPatches();
+    renderIdChecks();
+    expect(await reviewHeading('Riya Shah')).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: 'a' });
+    fireEvent.keyDown(window, { key: 'a' });
+
+    expect(await screen.findByText('Approved. Riya will get an email.')).toBeInTheDocument();
+    expect(await reviewHeading('Meera Vora')).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(calls).toHaveLength(1);
+    expect(
+      screen.queryByText('Someone else already checked this student.'),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Meera Vora' })).toBeInTheDocument();
+  });
+
+  it('Reject tapped twice before the page updates rejects once', async () => {
+    setViewport(1440);
+    const calls = countStatusPatches();
+    const user = renderIdChecks();
+    expect(await reviewHeading('Riya Shah')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Reject…' }));
+    const sheet = screen.getByRole('alertdialog', { name: 'Why are you rejecting it?' });
+    const button = within(sheet).getByRole('button', { name: 'Reject and tell Riya' });
+
+    fireEvent.click(button);
+    fireEvent.click(button);
+
+    expect(await screen.findByText('Rejected. Riya will get an email.')).toBeInTheDocument();
+    expect(await reviewHeading('Meera Vora')).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(calls).toHaveLength(1);
+    expect(
+      screen.queryByText('Someone else already checked this student.'),
+    ).not.toBeInTheDocument();
+  });
+});
+
 describe('ID checks — approve several at once (AM06)', () => {
   it('puts the exact count on the button and approves only the ticked students', async () => {
     setViewport(1440);
