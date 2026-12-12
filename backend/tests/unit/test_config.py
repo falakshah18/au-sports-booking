@@ -585,14 +585,6 @@ def test_cors_origins_are_trimmed_and_accept_ipv6_hosts() -> None:
     assert cfg.CORS_ORIGINS == ["http://[::1]:5173", "https://sports.ahduni.edu.in"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Product question: browsers never put a default port in Origin, so an entry such as "
-        "https://sports.ahduni.edu.in:443 silently never matches (like a mixed-case entry, which "
-        "is refused). Should AppConfig refuse :443 for https and :80 for http?"
-    ),
-)
 @pytest.mark.parametrize("origin", ["https://sports.ahduni.edu.in:443", "http://localhost:80"])
 def test_cors_origin_with_a_default_port_is_refused(origin: str) -> None:
     with pytest.raises(ValidationError):
