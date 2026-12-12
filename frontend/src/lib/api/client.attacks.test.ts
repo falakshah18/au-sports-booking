@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, apiFetch, apiUrl, parseErrorResponse, readCookie } from './client';
 
-const sources = import.meta.glob('/src/**/*.{ts,tsx}', {
+const sources = import.meta.glob<string>('/src/**/*.{ts,tsx}', {
   query: '?raw',
   import: 'default',
   eager: true,
-}) as Record<string, string>;
+});
 
 function setCookie(raw: string) {
   document.cookie = raw;
@@ -27,7 +27,7 @@ describe('CSRF header on every mutation', () => {
   const fetchMock = vi.fn<typeof fetch>();
   beforeEach(() => {
     vi.stubGlobal('fetch', fetchMock);
-    fetchMock.mockImplementation(async () => new Response(null, { status: 204 }));
+    fetchMock.mockImplementation(() => Promise.resolve(new Response(null, { status: 204 })));
     setCookie('csrf_token=tok-123; path=/');
   });
   afterEach(() => {
@@ -62,7 +62,7 @@ describe('CSRF header on every mutation', () => {
     expect(header()).toBe('tok-123');
   });
 
-  it('reads the right cookie when names share a suffix or the cookie is repeated', async () => {
+  it('reads the right cookie when names share a suffix or the cookie is repeated', () => {
     clearCookies();
     setCookie('xcsrf_token=evil; path=/');
     setCookie('csrf_token=good; path=/');
