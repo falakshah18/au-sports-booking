@@ -6,6 +6,7 @@ export const MOCK_AREAS = [
   'myBookings',
   'staffToday',
   'idChecks',
+  'idCheckTools',
   'staffSetup',
   'staffReports',
 ] as const;

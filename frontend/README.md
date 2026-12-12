@@ -27,11 +27,11 @@ pnpm dev          # http://localhost:5173 with the mock backend (VITE_USE_MOCKS=
 
 Environment (see `.env.example`; put overrides in `.env.local` / `.env.development.local`):
 
-| Variable            | Default           | Meaning                                                                                                                          |
-| ------------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `VITE_API_BASE_URL` | `/api/v1`         | Base of the versioned API. The client calls `${VITE_API_BASE_URL}/me` etc.                                                       |
-| `VITE_USE_MOCKS`    | `true` in dev     | `'true'` starts MSW. Anything else uses the real API (`/api` is proxied to `API_PROXY_TARGET`, default `http://localhost:8000`). |
-| `VITE_MOCK_AREAS`   | all but `booking` | Comma-separated areas MSW serves when `VITE_USE_MOCKS=true` (table below). Empty = MSW does not start.                           |
+| Variable            | Default       | Meaning                                                                                                                          |
+| ------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `VITE_API_BASE_URL` | `/api/v1`     | Base of the versioned API. The client calls `${VITE_API_BASE_URL}/me` etc.                                                       |
+| `VITE_USE_MOCKS`    | `true` in dev | `'true'` starts MSW. Anything else uses the real API (`/api` is proxied to `API_PROXY_TARGET`, default `http://localhost:8000`). |
+| `VITE_MOCK_AREAS`   | see below     | Comma-separated areas MSW serves when `VITE_USE_MOCKS=true` (table below). Empty = MSW does not start.                           |
 
 ### Per-area mocks and the real API
 
@@ -44,13 +44,18 @@ nginx is `http://localhost:8080`). Example, student pages real and Block courts 
 | Area           | Endpoints                                                                                                    | Switched off by |
 | -------------- | ------------------------------------------------------------------------------------------------------------ | --------------- |
 | `auth`         | `/auth/*`, `GET /me`                                                                                         | #83             |
-| `onboarding`   | `/programs`, `/me/onboarding`                                                                                | #85             |
+| `onboarding`   | `/programs`, `/me/onboarding`                                                                                | #85 (done)      |
 | `booking`      | `/sports`, `/slots`, `POST /bookings`                                                                        | #86 (done)      |
 | `myBookings`   | `POST /bookings/{id}/cancel`, `/me/bookings`, `/me/quota/*`                                                  | #52, #53        |
 | `staffToday`   | `/admin/home`, `/admin/bookings/today`, `/admin/bookings/roster`, `/admin/bookings/*/override`               | #87             |
-| `idChecks`     | `/admin/users*`                                                                                              | #88             |
+| `idChecks`     | `/admin/users`, `/admin/users/{id}`, `/admin/users/{id}/status`, `/admin/users/{id}/id-card/{side}`          | #88 (done)      |
+| `idCheckTools` | `POST /admin/users/bulk-approve`, `PATCH /admin/users/{id}/verification`, `DELETE /admin/users/{id}/id-card` | #41, #42, #44   |
 | `staffSetup`   | `/admin/blocks*`, `/admin/sports*`, `/admin/venues*`, `/admin/programs*`, `/admin/staff*`, `/admin/settings` | #89             |
 | `staffReports` | `/admin/bookings/history`, `/admin/analytics`, `/admin/audit-logs`, `/admin/email-outbox*`                   | #90             |
+
+"Stop access" for an approved student (#42) uses the built `PATCH /admin/users/{id}/status`, so with
+`idChecks` on the real API it gets the API's `409 INVALID_STATUS_TRANSITION` until #42 lands; use
+`pnpm dev:mocks` to demo it.
 
 Area names are case-sensitive and unknown names are ignored, so a typo can leave an area (or, if
 nothing valid is left, MSW itself) off. When a feature moves to the real API, remove its area from `VITE_MOCK_AREAS` in `.env.development`
