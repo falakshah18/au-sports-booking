@@ -290,3 +290,58 @@ async def test_removing_reception_admin_from_id_approvers_refuses_id_checks_at_o
         text("UPDATE system_settings SET id_approver_roles = '{super_admin,reception_admin}'")
     )
     assert await _check_role(reception, rows, RECEPTION_ADMIN) == []
+
+
+async def test_a_multidimensional_id_approver_roles_array_fails_closed(
+    default_settings_row: None,
+    test_app: FastAPI,
+    db_session: AsyncSession,
+    make_user: MakeUser,
+    client_as: ClientAs,
+) -> None:
+    """Junk the CHECK lets through (a 2-D array passes ``= ANY`` and ``<@``): no crash, and a
+    Reception admin is refused instead of being let in by a misread list."""
+    rows = [row for row in _registered(test_app) if row.needs == "review_ids"]
+    reception = client_as(await make_user(role=Role.RECEPTION_ADMIN))
+    admin = client_as(await make_user(role=Role.SUPER_ADMIN))
+    await db_session.execute(
+        text("UPDATE system_settings SET id_approver_roles = '{{super_admin,reception_admin}}'")
+    )
+
+    me = await reception.get("/api/v1/me")
+    assert me.status_code == 200
+    assert "review_ids" not in me.json()["permissions"]
+    assert "review_ids" in (await admin.get("/api/v1/me")).json()["permissions"]
+    for endpoint in rows:
+        resp = await call(reception, endpoint)
+        assert (resp.status_code, resp.json()) == (403, FORBIDDEN_ROLE), endpoint
+        assert (await call(admin, endpoint)).status_code not in (401, 403), endpoint
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/v1/admin/users/",
+        "/api/v1//admin/users",
+        "/api/v1/admin//users",
+        "/api/v1/admin/./users",
+        "/api/v1/admin/x/../users",
+        "/api/v1/admin/users;x=1",
+        "/api/v1/admin/users%2F",
+        "/api/v1/admin/%75sers",
+        "/API/V1/ADMIN/USERS",
+        "/api/v1/admin/users/00000000-0000-4000-8000-000000000001/id-card/..%2F..%2Fetc",
+    ],
+)
+async def test_path_variants_of_admin_routes_never_answer_without_a_session(
+    default_settings_row: None, raw_client: Callable[..., httpx.AsyncClient], path: str
+) -> None:
+    resp = await raw_client().get(path, follow_redirects=False)
+
+    assert resp.status_code in (307, 401, 404), (path, resp.status_code)
+    if resp.status_code == 307:
+        # A trailing-slash redirect only points at the canonical path, which then needs a session.
+        assert resp.headers["location"].endswith("/api/v1/admin/users")
+        assert (await raw_client().get(resp.headers["location"])).status_code == 401
+    else:
+        assert "application/json" in resp.headers["content-type"]
