@@ -51,6 +51,11 @@ async def _unchanged(db: AsyncSession, student: User, status: VerificationStatus
     assert await _emails(db, student) == []
 
 
+@pytest.fixture(autouse=True)
+async def _settings(db_session: AsyncSession) -> None:
+    await make_settings(db_session, verification_validity_months=6)
+
+
 @pytest.mark.parametrize("code", list(RejectionCode))
 async def test_each_reason_code_is_stored_with_the_exact_message(
     db_session: AsyncSession, client_as: ClientAs, code: RejectionCode
@@ -279,7 +284,6 @@ async def test_view_only_and_students_are_forbidden(
 async def test_a_rejected_student_can_be_approved_later_and_the_rejection_clears(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
-    await make_settings(db_session, verification_validity_months=6)
     admin = await make_staff(db_session)
     student = await make_student(db_session, status=S.PENDING)
     client = client_as(admin)
