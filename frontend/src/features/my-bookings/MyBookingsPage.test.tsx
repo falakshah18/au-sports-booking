@@ -118,9 +118,7 @@ describe('MyBookingsPage — Upcoming (S09)', () => {
     );
     await user.click(within(sheet).getByRole('button', { name: 'Yes, cancel my spot' }));
     expect(
-      await screen.findByText(
-        "You can't cancel this booking yourself any more. It may have started, or the sports office has already changed it.",
-      ),
+      await screen.findByText("It's too late to cancel this booking yourself."),
     ).toBeInTheDocument();
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });

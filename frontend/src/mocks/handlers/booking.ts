@@ -11,6 +11,7 @@ import { db, newId, type DbBooking } from '../db';
 import { getSimulateRace, setSimulateRace } from '../personas';
 import {
   blockFor,
+  bookableSport,
   buildQuota,
   buildSlotGrid,
   cancelWindow,
@@ -20,7 +21,6 @@ import {
   isLimitReached,
   nextSpotNo,
   slotWindows,
-  sportWithVenues,
   toBooking,
 } from '../rules';
 import {
@@ -38,7 +38,12 @@ export const bookingHandlers = [
   http.get(api('/sports'), () => {
     const user = requireUser();
     if (user instanceof Response) return user;
-    return HttpResponse.json(db.sports.filter((s) => s.is_active).map((s) => sportWithVenues(s)));
+    return HttpResponse.json(
+      db.sports
+        .filter((s) => s.is_active)
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map(bookableSport),
+    );
   }),
 
   /** Slot grid with capacity, spots left and the state for the current user. */
@@ -102,8 +107,12 @@ export const bookingHandlers = [
     if (minutesBetween(mockNow(), window.end) < db.settings.walk_in_cutoff_mins) {
       return apiError(400, 'INVALID_WINDOW', 'That time can no longer be booked.');
     }
-    if (blockFor(venue.id, window.start, window.end)) {
-      return apiError(409, 'SLOT_UNAVAILABLE', 'This time is closed now.');
+    const block = blockFor(venue.id, window.start, window.end);
+    if (block) {
+      // #51 adds `details.block_reason` when an admin block closes the slot.
+      return apiError(409, 'SLOT_UNAVAILABLE', 'This time is closed now.', {
+        block_reason: block.reason,
+      });
     }
     const confirmed = confirmedInSlot(venue.id, window.start);
     if (confirmed.some((b) => b.user_id === user.id)) {

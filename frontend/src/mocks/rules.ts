@@ -12,6 +12,7 @@ import type {
   Slot,
   SlotGrid,
   SlotState,
+  BookableSport,
   Sport,
   StaffHomeSummary,
   VerificationQueueItem,
@@ -39,6 +40,20 @@ export const findVenue = (id: number) => db.venues.find((v) => v.id === id);
 export const findSport = (id: number) => db.sports.find((s) => s.id === id);
 export const findProgram = (id: number | null) =>
   id === null ? null : (db.programs.find((p) => p.id === id) ?? null);
+
+/** `GET /sports` item exactly as #50 sends it: active sports with active `{ id, name, capacity }` courts. */
+export function bookableSport(sport: DbSport): BookableSport {
+  return {
+    id: sport.id,
+    name: sport.name,
+    daily_quota_override: sport.daily_quota_override,
+    slot_duration_override: sport.slot_duration_override,
+    venues: db.venues
+      .filter((v) => v.sport_id === sport.id && v.is_active)
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((v) => ({ id: v.id, name: v.name, capacity: v.capacity })),
+  };
+}
 
 export function sportWithVenues(sport: DbSport, includeInactive = false): Sport {
   return {
@@ -359,7 +374,7 @@ export function toMe(user: DbUser): Me {
 export function toBooking(booking: DbBooking): Booking {
   const venue = findVenue(booking.venue_id)!;
   const sport = findSport(booking.sport_id)!;
-  const { cancelUntil, undoUntil } = cancelWindow(booking);
+  // Same fields as the real `BookingOut` (#51): no `cancel_until` / `undo_until` / `no_show_at`.
   return {
     id: booking.id,
     user_id: booking.user_id,
@@ -370,14 +385,11 @@ export function toBooking(booking: DbBooking): Booking {
     end_time: booking.end_time,
     status: booking.status,
     cancellation_reason: booking.cancellation_reason,
-    no_show_at: booking.no_show_at,
     created_at: booking.created_at,
     booked_count: confirmedInSlot(venue.id, booking.start_time).length,
     capacity: venue.capacity,
     venue_name: venue.name,
     sport_name: sport.name,
-    cancel_until: cancelUntil?.toISOString() ?? null,
-    undo_until: undoUntil.toISOString(),
   };
 }
 
