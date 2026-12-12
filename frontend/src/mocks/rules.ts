@@ -351,8 +351,15 @@ export function toMe(user: DbUser): Me {
       walk_in_cutoff_mins: s.walk_in_cutoff_mins,
     },
     ...(staff ? { permissions: permissionsFor(user) } : {}),
-    rejection_reason: user.rejection_reason,
     id_card_uploaded_at: user.id_card_uploaded_at,
+    rejection:
+      user.verification_status === 'REVOKED' && user.rejection_reason
+        ? {
+            reason_code: 'OTHER',
+            message: user.rejection_reason,
+            rejected_at: user.rejected_at,
+          }
+        : null,
   };
 }
 

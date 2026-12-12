@@ -78,7 +78,7 @@ describe('DetailsPage (S02)', () => {
     await user.click(screen.getByRole('button', { name: 'Next: ID card photos' }));
 
     expect(await screen.findByText('Photos step')).toBeInTheDocument();
-    expect(loadDetailsDraft('u-new')).toEqual({ program_id: 1, admission_year: 2024 });
+    expect(loadDetailsDraft()).toEqual({ program_id: 1, admission_year: 2024 });
   });
 
   it('pre-fills what the server knows when re-checking an ID', () => {

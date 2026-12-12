@@ -77,7 +77,7 @@ describe('POST /me/onboarding', () => {
     as('student_rejected');
     const me = await submitOnboarding(input({ program_id: 7 }));
     expect(me.verification_status).toBe('PENDING');
-    expect(me.rejection_reason).toBeNull();
+    expect(me.rejection).toBeNull();
     expect(db.users.find((u) => u.id === 'u-student-rejected')!.is_resubmission).toBe(true);
   });
 
