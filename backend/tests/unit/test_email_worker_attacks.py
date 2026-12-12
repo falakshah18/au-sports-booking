@@ -1,16 +1,31 @@
 """Adversarial unit tests for the outbox worker's pure logic (#74): hostile error text, exact
 backoff, budget arithmetic at the limits and SMTP reply classification."""
 
+import logging
+import random
+
 import pytest
 
+from app.models.enums import EmailTemplate
+from app.repositories.email_outbox import SentCounts
+from app.services.email import render as render_module
+from app.services.email.render import RenderedEmail, is_registered
 from app.services.email.sender import (
+    ConsoleEmailSender,
     PermanentEmailError,
     QuotaExceededError,
     SmtpAuthError,
     TemporaryEmailError,
     classify_smtp_reply,
 )
-from app.worker.outbox import SEND_TIMEOUT_SECONDS, format_last_error
+from app.worker.outbox import (
+    LAST_ERROR_MAX_CHARS,
+    SEND_TIMEOUT_SECONDS,
+    OutboxSettings,
+    backoff_seconds,
+    format_last_error,
+    send_budget,
+)
 from app.worker.runner import SHUTDOWN_TIMEOUT_SECONDS
 
 # The app role's idle_in_transaction_session_timeout (security.md; checked against the real role
@@ -122,3 +137,107 @@ def test_a_malformed_or_unexpected_reply_code_is_temporary_not_permanent(code: i
 @pytest.mark.parametrize("code", [500, 550, 552, 553, 554, 599])
 def test_every_5xx_without_a_quota_or_auth_status_is_permanent(code: int) -> None:
     assert type(classify_smtp_reply(code, "5.0.0 rejected")) is PermanentEmailError
+
+
+# --- backoff: exact values -------------------------------------------------------------------
+
+
+class FixedJitter(random.Random):
+    """``uniform`` always returns ``value``: the jitter drawn is known exactly."""
+
+    def __init__(self, value: float) -> None:
+        super().__init__(0)
+        self.value = value
+
+    def uniform(self, a: float, b: float) -> float:
+        assert (a, b) == (-0.2, 0.2)  # the documented +/-20 %
+        return self.value
+
+
+@pytest.mark.parametrize(
+    ("jitter", "expected"),
+    [
+        (0.0, [30, 60, 120, 240, 480, 960, 1920, 3600, 3600]),
+        (-0.2, [24, 48, 96, 192, 384, 768, 1536, 2880, 2880]),
+        # Jitter is applied after the cap (booking-engine.md), so the longest wait is 4320 s.
+        (0.2, [36, 72, 144, 288, 576, 1152, 2304, 4320, 4320]),
+    ],
+)
+def test_backoff_is_exact_at_the_jitter_bounds(jitter: float, expected: list[int]) -> None:
+    rng = FixedJitter(jitter)
+    delays = [backoff_seconds(n, base=30, maximum=3600, rng=rng) for n in range(1, 10)]
+    assert delays == pytest.approx(expected, abs=1e-9)
+
+
+@pytest.mark.parametrize("attempts", [-5, 0, 1])
+def test_backoff_never_goes_below_the_base(attempts: int) -> None:
+    assert backoff_seconds(attempts, base=30, maximum=3600, rng=FixedJitter(0)) == 30
+
+
+def test_backoff_for_absurd_attempt_counts_is_the_cap_not_an_overflow() -> None:
+    delay = backoff_seconds(10**9, base=30, maximum=3600, rng=FixedJitter(0))
+    assert delay == 3600
+
+
+# --- budget: never negative, never above any limit ------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("minute", "day", "expected"),
+    [
+        (0, 0, 10),  # the batch size is the cap when nothing was sent
+        (19, 0, 1),
+        (20, 0, 0),
+        (10**6, 0, 0),  # far over: still 0, never negative
+        (0, 399, 1),
+        (0, 10**6, 0),
+        (19, 399, 1),
+        (10**6, 10**6, 0),
+    ],
+)
+def test_budget_at_and_beyond_the_limits(minute: int, day: int, expected: int) -> None:
+    settings = OutboxSettings(batch_size=10, max_per_minute=20, daily_limit=400)
+    assert send_budget(settings, SentCounts(last_minute=minute, last_24h=day)) == expected
+
+
+# --- last_error: the cut counts characters ---------------------------------------------------
+
+
+def test_the_1000_character_cut_counts_characters_not_bytes() -> None:
+    text = format_last_error(PermanentEmailError("é" * 3000, smtp_code=550))
+    assert text == "PermanentEmailError smtp_code=550: " + "é" * LAST_ERROR_MAX_CHARS
+
+
+
+def test_an_empty_secret_redacts_nothing() -> None:
+    error = TemporaryEmailError("4.3.0 busy")
+    assert format_last_error(error, redact=("",)) == "TemporaryEmailError: 4.3.0 busy"
+
+
+# --- registry and console sender -------------------------------------------------------------
+
+
+def test_is_registered_follows_the_registry(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(render_module, "_RENDERERS", {})
+    assert not is_registered(EmailTemplate.VERIFICATION_APPROVED)
+    monkeypatch.setattr(
+        render_module,
+        "_RENDERERS",
+        {EmailTemplate.VERIFICATION_APPROVED: lambda _p: RenderedEmail(subject="s", text="t")},
+    )
+    assert is_registered(EmailTemplate.VERIFICATION_APPROVED)
+    assert not is_registered(EmailTemplate.VERIFICATION_REVOKED)
+
+
+async def test_the_console_sender_logs_a_size_never_the_recipient_or_content(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    message = RenderedEmail(subject="Secret subject Aarav", text="Hello Aarav Patel")
+
+    await ConsoleEmailSender().send("aarav.patel@ahduni.edu.in", message)
+
+    (record,) = [r for r in caplog.records if r.getMessage() == "email.console_sent"]
+    assert record.__dict__["body_chars"] == len(message.text)
+    dumped = str(record.__dict__)
+    assert "aarav" not in dumped.lower()
