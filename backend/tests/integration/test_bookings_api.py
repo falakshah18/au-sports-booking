@@ -55,8 +55,9 @@ def at(h: int, m: int = 0, day: int = 14) -> datetime:
 
 
 @pytest.fixture(autouse=True)
-def _clock(frozen_time: FreezeTime) -> None:
+async def _clock_and_settings(frozen_time: FreezeTime, db_session: AsyncSession) -> None:
     frozen_time(NOW)
+    await make_settings(db_session)  # the documented defaults; tests override per case
 
 
 async def court(session: AsyncSession, capacity: int = 1, sport: Sport | None = None) -> Venue:
