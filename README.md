@@ -117,9 +117,43 @@ Browser
 
 These values are configurable by Super admins on the Booking rules and Courts & spots pages.
 
+## Local development
+
+Requires Docker (Docker Desktop with WSL2 on Windows) with Compose v2.
+
+```bash
+cp .env.example .env
+docker compose up --build
+```
+
+| What | URL |
+|---|---|
+| App (nginx + built SPA) | http://localhost:8080 |
+| API docs | http://localhost:8000/api/v1/docs |
+| Mailpit (caught emails) | http://localhost:8025 |
+
+`docker-compose.yml` is the production-like base (only nginx publishes a port); `docker-compose.override.yml` is loaded automatically in development and adds Mailpit, backend hot reload (`backend/app` is bind-mounted; restart the worker manually after changes), and host ports for the API (`8000`) and database (`5432`), all bound to `127.0.0.1`. To run the base file alone: `docker compose -f docker-compose.yml up --build`.
+
+Useful commands:
+
+```bash
+docker compose logs -f api            # follow API logs
+docker compose exec api alembic current
+docker compose down                   # stop; keeps the database and ID photos
+docker compose down -v                # stop and DELETE the database AND uploaded ID photos
+```
+
+On first start the `db` container creates the `au_sports_owner` and `au_sports_app` roles from `.env` (see `deploy/db/init/01-roles.sh`); because initialisation only runs on an empty volume, run `docker compose down -v` after changing role names or passwords.
+
+Frontend-only work against the dockerised API (Vite proxies `/api` to `localhost:8000`):
+
+```bash
+cd frontend && VITE_USE_MOCKS=false pnpm dev
+```
+
 ## Project Status
 
-The repository contains the product, design, architecture, engineering and decision documentation, the Penpot wireframes, and the frontend in `frontend/` (every wireframe screen, running against a built-in mock backend). The backend, Docker Compose setup and deployment are planned as GitHub milestones M0–M8 — pick issues from the milestone you are working on.
+The repository contains the product, design, architecture, engineering and decision documentation, the Penpot wireframes, and the frontend in `frontend/` (every wireframe screen, running against a built-in mock backend). The Docker Compose development stack is in place; the rest of the backend and deployment are planned as GitHub milestones M0–M8 — pick issues from the milestone you are working on.
 
 ## Contributing
 
