@@ -63,6 +63,11 @@ function PhotosForm({ me, details }: { me: Me; details: OnboardingDetails }) {
   const picks = useRef<Record<IdCardSide, number>>({ front: 0, back: 0 });
   /** One photo at a time (memory on low-end phones): picks wait for the one before. */
   const queue = useRef<Promise<void>>(Promise.resolve());
+  /**
+   * Set from the first tap until the request settles: `submit.isPending` (and the disabled
+   * button) only arrive with the next render, too late for a quick second tap.
+   */
+  const sending = useRef(false);
 
   function handleFile(side: IdCardSide, file: File) {
     const pick = ++picks.current[side];
@@ -92,6 +97,7 @@ function PhotosForm({ me, details }: { me: Me; details: OnboardingDetails }) {
   }
 
   function handleSubmit() {
+    if (sending.current) return;
     const missing: SideErrors = {};
     for (const side of SIDES) {
       // A retake still getting ready must not send the photo it replaces.
@@ -114,6 +120,7 @@ function PhotosForm({ me, details }: { me: Me; details: OnboardingDetails }) {
       return;
     }
 
+    sending.current = true;
     submit.mutate(
       {
         program_id: details.program_id,
@@ -140,6 +147,9 @@ function PhotosForm({ me, details }: { me: Me; details: OnboardingDetails }) {
           } else {
             requestAnimationFrame(() => submitErrorRef.current?.focus());
           }
+        },
+        onSettled: () => {
+          sending.current = false;
         },
       },
     );

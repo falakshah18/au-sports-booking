@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { submitOnboarding } from '@/lib/api/endpoints';
@@ -231,4 +231,37 @@ describe('PhotosPage (S03)', () => {
     );
   });
 
+  it('sends the photos once when Send is tapped twice before the page updates', async () => {
+    const user = userEvent.setup();
+    saveDetailsDraft({ program_id: 1, admission_year: 2024 });
+    vi.mocked(submitOnboarding).mockReturnValue(new Promise<Me>(() => {}));
+    renderPhotos();
+    await user.upload(screen.getByLabelText('Front photo of your ID card'), jpeg('front.jpg'));
+    await user.upload(screen.getByLabelText('Back photo of your ID card'), jpeg('back.jpg'));
+    await screen.findByText('Back added');
+    await user.click(screen.getByRole('checkbox', { name: CONSENT_TEXT }));
+
+    const send = screen.getByRole('button', { name: 'Send for approval' });
+    fireEvent.click(send);
+    fireEvent.click(send);
+
+    await waitFor(() => expect(submitOnboarding).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(submitOnboarding).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets the student send again after a failed attempt', async () => {
+    const user = userEvent.setup();
+    saveDetailsDraft({ program_id: 1, admission_year: 2024 });
+    vi.mocked(submitOnboarding)
+      .mockRejectedValueOnce(new ApiError(0, 'NETWORK_ERROR', 'offline'))
+      .mockResolvedValueOnce({ ...NEW_STUDENT, onboarding_complete: true });
+    renderPhotos();
+    await fillAndSend(user);
+    expect(await screen.findByText("Your photos weren't sent")).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Send for approval' }));
+    expect(await screen.findByText('Waiting page')).toBeInTheDocument();
+    expect(submitOnboarding).toHaveBeenCalledTimes(2);
+  });
 });
