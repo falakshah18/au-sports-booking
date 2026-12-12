@@ -27,6 +27,8 @@ router = APIRouter(
 )
 
 MAX_PAGE_SIZE = 100
+# The service enforces 2-100 characters after trimming; this only bounds what is read at all.
+MAX_RAW_QUERY_LENGTH = 200
 
 
 @router.get(
@@ -39,7 +41,7 @@ async def list_students(
     response: Response,
     status: Annotated[StudentListStatus, Query()] = StudentListStatus.PENDING,
     expiring_within_days: Annotated[int | None, Query(ge=1, le=365)] = None,
-    q: Annotated[str | None, Query(min_length=2, max_length=100)] = None,
+    q: Annotated[str | None, Query(max_length=MAX_RAW_QUERY_LENGTH)] = None,
     page: Annotated[int, Query(ge=1, le=100_000)] = 1,
     page_size: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = 25,
 ) -> AdminStudentList:
