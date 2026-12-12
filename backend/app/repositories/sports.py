@@ -40,7 +40,7 @@ async def list_active_sports_with_venues(
         .order_by(Sport.name, Sport.id, Venue.name, Venue.id)
     )
     grouped: dict[int, tuple[Sport, list[Venue]]] = {}
-    for sport, venue in (await session.execute(stmt)).tuples():
+    for sport, venue in await session.execute(stmt):
         entry = grouped.setdefault(sport.id, (sport, []))
         if venue is not None:
             entry[1].append(venue)

@@ -95,7 +95,7 @@ async def list_confirmed_for_venues_on_day(
         )
         .order_by(Booking.start_time, Booking.id)
     )
-    return [DayBooking(*row) for row in (await session.execute(stmt)).tuples()]
+    return [DayBooking(*row) for row in await session.execute(stmt)]
 
 
 async def list_quota_bookings_for_user_on_day(
@@ -122,4 +122,4 @@ async def list_quota_bookings_for_user_on_day(
         )
         .order_by(Booking.start_time, Booking.id)
     )
-    return [DayBooking(*row) for row in (await session.execute(stmt)).tuples()]
+    return [DayBooking(*row) for row in await session.execute(stmt)]
