@@ -17,8 +17,13 @@ services:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_OWNER_USER: ${DB_OWNER_USER:-au_sports_owner}
+      DB_OWNER_PASSWORD: ${DB_OWNER_PASSWORD:-CHANGE_ME_dev_owner_password}
+      DB_APP_USER: ${DB_APP_USER:-au_sports_app}
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD:-CHANGE_ME_dev_app_password}
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ./deploy/db/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
       interval: 5s

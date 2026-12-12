@@ -143,6 +143,8 @@ docker compose down                   # stop; keeps the database and ID photos
 docker compose down -v                # stop and DELETE the database AND uploaded ID photos
 ```
 
+On first start the `db` container creates the `au_sports_owner` and `au_sports_app` roles from `.env` (see `deploy/db/init/01-roles.sh`); because initialisation only runs on an empty volume, run `docker compose down -v` after changing role names or passwords.
+
 Frontend-only work against the dockerised API (Vite proxies `/api` to `localhost:8000`):
 
 ```bash
