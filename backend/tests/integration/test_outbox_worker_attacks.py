@@ -361,7 +361,8 @@ async def test_a_worker_killed_mid_send_releases_the_row_to_another_worker(
                 )
             )
         ).scalars()
-        assert (await admin.execute(text("SELECT pg_terminate_backend(:p, 5000)"), {"p": pid}))
+        terminated = await admin.execute(text("SELECT pg_terminate_backend(:p, 5000)"), {"p": pid})
+        assert terminated.scalar_one() is True  # waited until the session was really gone
         await admin.commit()
 
     survivor = FakeEmailSender()
@@ -488,9 +489,7 @@ async def test_no_worker_log_line_carries_a_recipient_payload_or_password(
         monkeypatch.setattr(outbox_repo, "mark_sent", corrupt)
         clock.advance(hours=2)
         stop = asyncio.Event()
-        run = asyncio.create_task(
-            _worker(committed_db, FakeEmailSender(), clock, stop=stop).run()
-        )
+        run = asyncio.create_task(_worker(committed_db, FakeEmailSender(), clock, stop=stop).run())
         for _ in range(100):
             if "email.tick_failed" in stream.getvalue():
                 break

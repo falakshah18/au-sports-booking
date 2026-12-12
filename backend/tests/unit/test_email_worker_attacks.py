@@ -208,7 +208,6 @@ def test_the_1000_character_cut_counts_characters_not_bytes() -> None:
     assert text == "PermanentEmailError smtp_code=550: " + "é" * LAST_ERROR_MAX_CHARS
 
 
-
 def test_an_empty_secret_redacts_nothing() -> None:
     error = TemporaryEmailError("4.3.0 busy")
     assert format_last_error(error, redact=("",)) == "TemporaryEmailError: 4.3.0 busy"
