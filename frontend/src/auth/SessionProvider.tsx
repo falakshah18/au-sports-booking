@@ -3,7 +3,7 @@ import { LogIn } from 'lucide-react';
 import { useCallback, useEffect, useMemo, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { useToast } from '@/components/ui/toast/useToast';
-import { SESSION_EXPIRED_EVENT } from '@/lib/api/client';
+import { isApiError, SESSION_EXPIRED_EVENT } from '@/lib/api/client';
 import { logout } from '@/lib/api/endpoints';
 import { useMe } from '@/lib/api/queries';
 import { queryKeys } from '@/lib/api/queryKeys';
@@ -29,6 +29,26 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     window.addEventListener(SESSION_EXPIRED_EVENT, onSessionExpired);
     return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onSessionExpired);
   }, [queryClient, toast]);
+
+  // error-handling.md: on 403 FORBIDDEN_ROLE refetch GET /me (the role may have just changed),
+  // so the guards and navigation follow the new role and the page the role lost is left.
+  useEffect(() => {
+    function onError(error: unknown) {
+      if (isApiError(error, 'FORBIDDEN_ROLE')) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.me });
+      }
+    }
+    const unsubscribeQueries = queryClient.getQueryCache().subscribe((event) => {
+      if (event.type === 'updated' && event.action.type === 'error') onError(event.action.error);
+    });
+    const unsubscribeMutations = queryClient.getMutationCache().subscribe((event) => {
+      if (event.type === 'updated' && event.action.type === 'error') onError(event.action.error);
+    });
+    return () => {
+      unsubscribeQueries();
+      unsubscribeMutations();
+    };
+  }, [queryClient]);
 
   const signOut = useCallback(async () => {
     try {
