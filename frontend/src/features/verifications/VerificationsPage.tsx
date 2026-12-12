@@ -1,15 +1,17 @@
 import { ChevronLeft, CircleCheck, ListChecks, SearchX } from 'lucide-react';
-import { useDeferredValue, useState } from 'react';
-import { Button, EmptyState, PageHeader } from '@/components/ui';
+import { useEffect, useRef, useState } from 'react';
+import { Button, EmptyState, PageHeader, useToast } from '@/components/ui';
 import { useStaffHomeSummary } from '@/lib/api/queries';
 import { toIstDateString } from '@/lib/time';
 import { DESKTOP_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
 import { BulkApprovePanel } from './BulkApprovePanel';
+import { usePreloadPhotos } from './photos';
 import { ManagePanel } from './ManagePanel';
 import { useFilterCounts, useUserList } from './queries';
 import { QueueList } from './QueueList';
 import { ReviewPanel } from './ReviewPanel';
-import { paramsFor, waitedLong, type FilterId } from './verificationModel';
+import { useDebouncedValue } from './useDebouncedValue';
+import { paramsFor, SOMEONE_ELSE_MESSAGE, waitedLong, type FilterId } from './verificationModel';
 
 /**
  * AD03 (desktop), AM04–AM06 (mobile) — ID checks.
@@ -22,7 +24,7 @@ export default function VerificationsPage() {
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
   const [filter, setFilter] = useState<FilterId>('waiting');
   const [query, setQuery] = useState('');
-  const deferredQuery = useDeferredValue(query);
+  const deferredQuery = useDebouncedValue(query);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selecting, setSelecting] = useState(false);
   const [mobileList, setMobileList] = useState(false);
@@ -35,12 +37,29 @@ export default function VerificationsPage() {
   const counts = useFilterCounts(deferredQuery);
   const waitingQuery = useUserList(paramsFor('waiting', ''));
   const listQuery = useUserList(paramsFor(filter, deferredQuery));
-  const students = listQuery.data;
-  const waiting = waitingQuery.data ?? [];
+  const students = listQuery.data?.items;
+  const waiting = waitingQuery.data?.items ?? [];
+  const waitingCount = waitingQuery.data?.waiting_count ?? waiting.length;
 
   const selected = students?.find((s) => s.id === selectedId) ?? students?.[0] ?? null;
   const selectedIndex = selected && students ? students.indexOf(selected) : -1;
   const isWaitingView = filter === 'waiting';
+
+  // Only the next student's photos are fetched ahead of time, never the whole queue.
+  usePreloadPhotos(isWaitingView ? students?.[selectedIndex + 1]?.id : null);
+
+  // The student being reviewed left the queue without us deciding (someone else approved or
+  // rejected them, seen on a refetch): say so once. The panel already moves to the next student.
+  const toast = useToast();
+  const ownDecisions = useRef(new Set<string>());
+  const notified = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isWaitingView || !selectedId || !students) return;
+    if (students.some((s) => s.id === selectedId)) return;
+    if (ownDecisions.current.has(selectedId) || notified.current === selectedId) return;
+    notified.current = selectedId;
+    toast.show({ message: SOMEONE_ELSE_MESSAGE, tone: 'danger' });
+  }, [isWaitingView, selectedId, students, toast]);
 
   function select(id: string) {
     setSelectedId(id);
@@ -62,11 +81,11 @@ export default function VerificationsPage() {
     setSelectedId(next?.id ?? null);
   }
 
-  const oldest = waiting[0]?.id_card_uploaded_at;
+  const oldest = waitingQuery.data?.oldest_waiting_since;
   const subtitle =
-    waiting.length === 0
+    waitingCount === 0
       ? 'No one is waiting right now'
-      : `${waiting.length} student${waiting.length === 1 ? '' : 's'} waiting${
+      : `${waitingCount} student${waitingCount === 1 ? '' : 's'} waiting${
           oldest && nowMs !== null ? ` · oldest sent ${waitedLong(oldest, nowMs)} ago` : ''
         }`;
 
@@ -128,12 +147,13 @@ export default function VerificationsPage() {
         key={selected.id}
         student={selected}
         index={selectedIndex}
-        total={students?.length ?? 0}
+        total={listQuery.data?.total ?? students?.length ?? 0}
         layout={layout}
         nowMs={nowMs}
         today={today}
         onPrevious={() => step(-1)}
         onNext={() => step(1, !isDesktop)}
+        onDeciding={(id) => ownDecisions.current.add(id)}
         onDecided={openNextAfterDecision}
       />
     ) : (

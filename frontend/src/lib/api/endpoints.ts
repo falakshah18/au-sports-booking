@@ -6,7 +6,8 @@
 import { apiFetch, apiUrl, isApiError } from './client';
 import type {
   AddStaffInput,
-  AdminUser,
+  AdminStudent,
+  AdminStudentList,
   Analytics,
   AuditEntry,
   AuditParams,
@@ -53,7 +54,6 @@ import type {
   UserListParams,
   Venue,
   VenueInput,
-  VerificationQueueItem,
 } from './types';
 
 export interface RequestOpts {
@@ -179,22 +179,21 @@ export const createManualBooking = (input: ManualBookingInput) =>
 
 /* ───────────────────────────── Admin: ID Checks ───────────────────────────── */
 
-/** [ID approvers] `GET /admin/users?status=&expiring_within_days=&q=` — students only. */
+/** [ID approvers] `GET /admin/users?status=&expiring_within_days=&q=&page=&page_size=` — students only. */
 export const listUsers = (params: UserListParams = {}, opts?: RequestOpts) =>
-  // TODO(contract): wrapper not in api-design.md; assumed a plain array.
-  apiFetch<VerificationQueueItem[]>('/admin/users', { ...opts, query: { ...params } });
+  apiFetch<AdminStudentList>('/admin/users', { ...opts, query: { ...params } });
 
 /** [ID approvers] `POST /admin/users/bulk-approve` */
 export const bulkApproveUsers = (input: BulkApproveInput) =>
   apiFetch<BulkApproveResult>('/admin/users/bulk-approve', { method: 'POST', body: input });
 
-/** [ID approvers] `PATCH /admin/users/{id}/status` — APPROVED (optional verified_until) or REVOKED + reason. */
+/** [ID approvers] `PATCH /admin/users/{id}/status` — APPROVED (optional verified_until) or REVOKED (reject: reason_code + reason; stop access: reason). */
 export const updateUserStatus = (userId: string, input: UpdateUserStatusInput) =>
-  apiFetch<AdminUser>(`/admin/users/${userId}/status`, { method: 'PATCH', body: input });
+  apiFetch<AdminStudent>(`/admin/users/${userId}/status`, { method: 'PATCH', body: input });
 
 /** [ID approvers] `PATCH /admin/users/{id}/verification` */
 export const updateUserVerification = (userId: string, input: UpdateVerificationInput) =>
-  apiFetch<AdminUser>(`/admin/users/${userId}/verification`, { method: 'PATCH', body: input });
+  apiFetch<AdminStudent>(`/admin/users/${userId}/verification`, { method: 'PATCH', body: input });
 
 /** [ID approvers] URL for `<img src>`: `GET /admin/users/{id}/id-card/{side}` (cookie-authenticated). */
 export const idCardImageUrl = (userId: string, side: IdCardSide) =>

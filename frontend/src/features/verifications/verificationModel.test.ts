@@ -1,0 +1,47 @@
+import verificationPy from '../../../../backend/app/services/verification.py?raw';
+import { describe, expect, it } from 'vitest';
+import { paramsFor, REJECT_REASONS } from './verificationModel';
+
+/**
+ * The preview must be the sentence the server stores and emails. Until the API exposes the
+ * defaults, the copy lives in both places and this test keeps them identical.
+ */
+function serverDefaults(): Record<string, string> {
+  const block = verificationPy.slice(verificationPy.indexOf('DEFAULT_REJECTION_MESSAGES: Final'));
+  const end = block.indexOf('\n)\n');
+  const entries: Record<string, string> = {};
+  for (const match of block
+    .slice(0, end)
+    .matchAll(/RejectionCode\.(\w+): \(?((?:\s*"[^"]*")+)\s*\)?,/g)) {
+    entries[match[1]] = [...match[2].matchAll(/"([^"]*)"/g)].map((m) => m[1]).join('');
+  }
+  return entries;
+}
+
+describe('reject reasons', () => {
+  it('offers the five codes with the same default messages as the server', () => {
+    const defaults = serverDefaults();
+    expect(Object.keys(defaults).sort()).toEqual([
+      'NAME_MISMATCH',
+      'NOT_AU_ID',
+      'OTHER',
+      'PHOTO_UNCLEAR',
+      'PROGRAM_YEAR_MISMATCH',
+    ]);
+    expect(REJECT_REASONS.map((r) => r.code).sort()).toEqual(Object.keys(defaults).sort());
+    for (const reason of REJECT_REASONS) {
+      if (reason.code !== 'OTHER') expect(reason.message).toBe(defaults[reason.code]);
+    }
+  });
+});
+
+describe('paramsFor', () => {
+  it('only sends a search the server accepts (2+ characters)', () => {
+    expect(paramsFor('waiting', 'a')).toEqual({ status: 'PENDING', page_size: 100 });
+    expect(paramsFor('waiting', ' ri ')).toEqual({ status: 'PENDING', q: 'ri', page_size: 100 });
+    expect(paramsFor('expiring', '')).toMatchObject({
+      status: 'APPROVED',
+      expiring_within_days: 30,
+    });
+  });
+});

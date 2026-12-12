@@ -1,4 +1,4 @@
-import type { UserListParams, VerificationQueueItem } from '@/lib/api/types';
+import type { AdminStudent, RejectionCode, UserListParams } from '@/lib/api/types';
 import { formatDate, formatTime, minutesBetween, toIstDateString } from '@/lib/time';
 
 /** "Expiring soon" window. TODO(contract): could default to the expiry_reminder_days setting. */
@@ -18,49 +18,77 @@ export const FILTERS: ReadonlyArray<{ id: FilterId; label: string; params: UserL
   },
 ];
 
+/** The server only filters on 2-100 characters; anything shorter lists everyone. */
+export const MIN_SEARCH_LENGTH = 2;
+export const SEARCH_DEBOUNCE_MS = 300;
+
+/** The waiting queue is read in one page (the API maximum); see the PR notes on pagination. */
+export const LIST_PAGE_SIZE = 100;
+
 export function paramsFor(filter: FilterId, q: string): UserListParams {
   const base = FILTERS.find((f) => f.id === filter)!.params;
   const query = q.trim();
-  return query ? { ...base, q: query } : base;
+  return {
+    ...base,
+    ...(query.length >= MIN_SEARCH_LENGTH ? { q: query } : {}),
+    page_size: LIST_PAGE_SIZE,
+  };
 }
 
-/** The five one-tap reasons (AM05) and exactly what the student reads for each. */
-export const REJECT_REASONS = [
+/** `reason` the server accepts (backend `REASON_MIN_LENGTH` / `REASON_MAX_LENGTH`). */
+export const REASON_MIN_LENGTH = 5;
+export const REASON_MAX_LENGTH = 300;
+
+/**
+ * The five one-tap reasons (AM05), their `reason_code`, and exactly what the student reads for
+ * each. `message` mirrors `DEFAULT_REJECTION_MESSAGES` in backend/app/services/verification.py
+ * word for word (a test compares them); the preview shows it and it is sent as `reason`, so the
+ * stored and emailed text is what the approver saw.
+ */
+export const REJECT_REASONS: ReadonlyArray<{
+  code: RejectionCode;
+  label: string;
+  message: string | null;
+}> = [
   {
-    id: 'blurry',
+    code: 'PHOTO_UNCLEAR',
     label: 'Photo is blurry or too dark',
-    message:
-      'Your photo is blurry or too dark. Please retake it in good light with all 4 corners showing.',
+    message: 'Your photo is blurry or too dark. Please retake it in good light.',
   },
   {
-    id: 'not_au',
+    code: 'NOT_AU_ID',
     label: 'Not an AU ID card',
     message:
-      "This isn't an Ahmedabad University ID card. Please send photos of the front and back of your AU ID card.",
+      "This doesn't look like an Ahmedabad University ID card. Please send photos of the front and back of your AU ID card.",
   },
   {
-    id: 'name',
+    code: 'NAME_MISMATCH',
     label: "Name doesn't match",
     message:
-      "The name on the card doesn't match the name on your account. Please send photos of your own AU ID card.",
+      "The name on the ID card doesn't match your AU account. Please send photos of your own AU ID card.",
   },
   {
-    id: 'programme',
+    code: 'PROGRAM_YEAR_MISMATCH',
     label: "Programme or year doesn't match",
     message:
-      "The programme or admission year you picked doesn't match your ID card. Please check your details and send the photos again.",
+      "Your programme or admission year doesn't match your ID card. Please check your details and send your photos again.",
   },
-  { id: 'other', label: 'Other — write a short message', message: null },
-] as const;
+  { code: 'OTHER', label: 'Other — write a short message', message: null },
+];
 
-export type RejectReasonId = (typeof REJECT_REASONS)[number]['id'];
+/** Shown when an approve/reject loses to another approver (`409`) or the student left the queue. */
+export const SOMEONE_ELSE_MESSAGE = 'Someone else already checked this student.';
+
+export function displayName(student: Pick<AdminStudent, 'full_name' | 'email'>): string {
+  return student.full_name?.trim() || student.email;
+}
 
 export function firstName(fullName: string): string {
   return fullName.trim().split(/\s+/)[0] || fullName;
 }
 
 /** "BTech · 2024" */
-export function programmeYear(student: Pick<VerificationQueueItem, 'program' | 'admission_year'>) {
+export function programmeYear(student: Pick<AdminStudent, 'program' | 'admission_year'>) {
   return `${student.program?.name ?? 'No programme'} · ${student.admission_year ?? 'no year'}`;
 }
 
@@ -90,9 +118,9 @@ export function sentLine(iso: string | null, nowMs: number | null): string {
   return `sent ${day} ${formatTime(iso)}`;
 }
 
-export function sourceLabel(source: VerificationQueueItem['suggested_verified_until_source']) {
+export function sourceLabel(source: AdminStudent['proposed_verified_until_source']) {
   if (source === 'validity_months') return 'from the re-check period';
-  if (source === 'course_end') return 'from programme length';
+  if (source === 'programme_end') return 'from programme length';
   return 'from the booking rules';
 }
 
