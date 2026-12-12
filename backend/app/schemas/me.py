@@ -54,9 +54,9 @@ class MeRejection(_ResponseModel):
 class MeSettings(_ResponseModel):
     """The ``system_settings`` values the student and staff screens need, read on every request.
 
-    The ten api-design.md fields plus ``max_block_series_days`` (Block courts),
-    ``default_daily_quota`` (Profile & rules, S12) and ``walk_in_cutoff_mins`` (Profile & rules
-    and the confirm sheet).
+    The api-design.md fields, including ``max_block_series_days`` (Block courts, for Reception
+    admins who cannot read ``GET /admin/settings``), plus ``default_daily_quota`` (Profile &
+    rules, S12) and ``walk_in_cutoff_mins`` (Profile & rules and the confirm sheet).
     """
 
     opening_time: HhMm

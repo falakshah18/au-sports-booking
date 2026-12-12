@@ -338,6 +338,40 @@ async def test_a_role_change_applies_on_the_next_request(
     assert (await client.post(blocks.url)).json() == OK
 
 
+@pytest.mark.db
+async def test_block_courts_follows_the_reception_admin_role_on_every_request(
+    test_app: FastAPI,
+    users_by_role: dict[str, User],
+    client_as: ClientAs,
+    db_session: AsyncSession,
+) -> None:
+    """#146: a Reception admin may block courts whatever ``id_approver_roles`` says, and loses
+    it on the next request once demoted to View only."""
+    blocks = [_endpoint(method, "/admin/blocks") for method in ("GET", "POST")]
+    for endpoint in blocks:
+        _add_route(
+            test_app,
+            endpoint.method,
+            endpoint.template,
+            require_permission(Permission.BLOCK_COURTS),
+        )
+    user = users_by_role[RECEPTION_ADMIN]
+    client = client_as(user)
+
+    await db_session.execute(text("UPDATE system_settings SET id_approver_roles = '{super_admin}'"))
+    for endpoint in blocks:
+        assert (await client.request(endpoint.method, endpoint.url)).json() == OK
+
+    await _set_role(db_session, user.id, "view_only", "APPROVED")
+    for endpoint in blocks:
+        resp = await client.request(endpoint.method, endpoint.url)
+        assert (resp.status_code, resp.json()) == (403, FORBIDDEN_ROLE)
+
+    await _set_role(db_session, user.id, "reception_admin", "APPROVED")
+    for endpoint in blocks:
+        assert (await client.request(endpoint.method, endpoint.url)).json() == OK
+
+
 # --- Dependency behaviour on real requests --------------------------------------------------
 
 
