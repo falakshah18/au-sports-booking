@@ -1,6 +1,7 @@
 import { ChevronLeft, CircleCheck, ListChecks, SearchX } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Button, EmptyState, PageHeader, useToast } from '@/components/ui';
+import { getAdminStudent } from '@/lib/api/endpoints';
 import { useStaffHomeSummary } from '@/lib/api/queries';
 import { toIstDateString } from '@/lib/time';
 import { DESKTOP_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
@@ -66,18 +67,38 @@ export default function VerificationsPage() {
   // Only the next student's photos are fetched ahead of time, never the whole queue.
   usePreloadPhotos(isWaitingView ? students?.[selectedIndex + 1]?.id : null);
 
-  // The student being reviewed left the queue without us deciding (someone else approved or
-  // rejected them, seen on a refetch): say so once. The panel already moves to the next student.
+  // The student on screen left this page of the queue without us deciding: if someone else
+  // approved or rejected them (seen on a refetch), say so once; the panel already shows the next
+  // student. The one on screen may be the default first student, not only a clicked one. Leaving
+  // the page does not prove a decision (they may just have moved to the previous page, or sent
+  // new photos), so their status is checked first.
   const toast = useToast();
   const ownDecisions = useRef(new Set<string>());
   const notified = useRef<string | null>(null);
+  const view = `${filter}:${page}`;
+  const onScreen = useRef<{ id: string; view: string } | null>(null);
+  const selectedStudentId = selected?.id ?? null;
   useEffect(() => {
-    if (!isWaitingView || !selectedId || !students) return;
-    if (students.some((s) => s.id === selectedId)) return;
-    if (ownDecisions.current.has(selectedId) || notified.current === selectedId) return;
-    notified.current = selectedId;
-    toast.show({ message: SOMEONE_ELSE_MESSAGE, tone: 'danger' });
-  }, [isWaitingView, selectedId, students, toast]);
+    const previous = onScreen.current;
+    if (students) {
+      onScreen.current = selectedStudentId ? { id: selectedStudentId, view } : null;
+    }
+    if (!isWaitingView || !students || !previous || previous.view !== view) return;
+    const { id } = previous;
+    if (students.some((s) => s.id === id)) return;
+    if (ownDecisions.current.has(id) || notified.current === id) return;
+    notified.current = id;
+    getAdminStudent(id).then(
+      (student) => {
+        if (student.verification_status !== 'PENDING') {
+          toast.show({ message: SOMEONE_ELSE_MESSAGE, tone: 'danger' });
+        }
+      },
+      () => {
+        // Gone altogether (404) or unreachable: nothing to tell.
+      },
+    );
+  }, [isWaitingView, students, selectedStudentId, view, toast]);
 
   function select(id: string) {
     setSelectedId(id);

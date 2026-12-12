@@ -271,6 +271,90 @@ describe('ID checks — a quick double approve or reject', () => {
   });
 });
 
+describe('ID checks — a long waiting queue (more than one page)', () => {
+  /** 20 more waiting students, all sent after the seeded 7: 27 in all, so page 2 has 2. */
+  function seedLongQueue() {
+    const aarav = findUser('u-aarav')!;
+    const sent = Date.parse(aarav.id_card_uploaded_at!);
+    for (let i = 1; i <= 20; i += 1) {
+      db.users.push({
+        ...aarav,
+        id: `u-extra-${i}`,
+        full_name: `Extra Student ${String(i).padStart(2, '0')}`,
+        email: `extra.${i}@ahduni.edu.in`,
+        id_card_uploaded_at: new Date(sent + i * 60_000).toISOString(),
+      });
+    }
+  }
+
+  it('numbers students across pages ("Student 26 of 27")', async () => {
+    setViewport(1440);
+    seedLongQueue();
+    const user = renderIdChecks();
+    expect(await reviewHeading('Riya Shah')).toBeInTheDocument();
+    expect(screen.getByText('Student 1 of 27')).toBeInTheDocument();
+    const pager = screen.getByRole('navigation', { name: 'Pages of students' });
+    await user.click(within(pager).getByRole('button', { name: 'Next' }));
+    expect(await reviewHeading('Extra Student 19')).toBeInTheDocument();
+    expect(screen.getByText('Student 26 of 27')).toBeInTheDocument();
+  });
+
+  it('does not say "someone else" when the student only moved to the previous page', async () => {
+    setViewport(1440);
+    seedLongQueue();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderIdChecks();
+      expect(await reviewHeading('Riya Shah')).toBeInTheDocument();
+      fireEvent.click(
+        within(screen.getByRole('navigation', { name: 'Pages of students' })).getByRole('button', {
+          name: 'Next',
+        }),
+      );
+      expect(await reviewHeading('Extra Student 19')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /^Extra Student 19/ }));
+
+      // Another approver decides the oldest student: everyone moves up one place, so Extra
+      // Student 19 is now the last one on page 1. Nobody decided about them.
+      Object.assign(findUser('u-riya')!, {
+        verification_status: 'APPROVED',
+        verified_until: addDays(mockToday(), 180),
+      });
+      await vi.advanceTimersByTimeAsync(31_000); // the waiting queue refetches every 30 s
+
+      expect(await reviewHeading('Extra Student 20')).toBeInTheDocument();
+      await vi.advanceTimersByTimeAsync(500);
+      expect(
+        screen.queryByText('Someone else already checked this student.'),
+      ).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('still says "someone else" when the student was decided elsewhere', async () => {
+    setViewport(1440);
+    seedLongQueue();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderIdChecks();
+      expect(await reviewHeading('Riya Shah')).toBeInTheDocument();
+      Object.assign(findUser('u-riya')!, {
+        verification_status: 'APPROVED',
+        verified_until: addDays(mockToday(), 180),
+      });
+      await vi.advanceTimersByTimeAsync(31_000);
+
+      expect(
+        await screen.findByText('Someone else already checked this student.'),
+      ).toBeInTheDocument();
+      expect(await reviewHeading('Meera Vora')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('ID checks — approve several at once (AM06)', () => {
   it('puts the exact count on the button and approves only the ticked students', async () => {
     setViewport(1440);
