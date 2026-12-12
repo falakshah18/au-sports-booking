@@ -84,6 +84,7 @@ def assert_error(resp: httpx.Response, status: int, code: str) -> dict[str, Any]
     [
         "2147483648",  # one past PostgreSQL INTEGER
         "99999999999999999999",  # past BIGINT
+        "9" * 5000,  # past Python's int-from-str digit limit
         "-1",
         "0",
     ],
@@ -98,7 +99,7 @@ async def test_an_out_of_range_program_id_is_invalid_onboarding_not_a_500(
     assert stored_files(storage) == []
 
 
-@pytest.mark.parametrize("value", ["99999999999999999999"])
+@pytest.mark.parametrize("value", ["9" * 5000, "99999999999999999999"])
 async def test_an_out_of_range_admission_year_is_invalid_onboarding_not_a_500(
     make_user: MakeUser, client_as: ClientAs, program: Program, storage: Path, value: str
 ) -> None:

@@ -79,10 +79,18 @@ MAX_BODY_BYTES: Final = 2 * MAX_FILE_BYTES + 1024 * 1024
 UNREADABLE_FORM_MESSAGE: Final = "We couldn't read that form. Please try again."
 
 
+# Enough for any PostgreSQL INTEGER id or a year; longer digit strings are never valid, and past
+# 4300 digits int() itself raises ValueError.
+MAX_INT_FIELD_DIGITS: Final = 10
+
+
 def _int_field(value: object) -> int | None:
-    """A form field as an int; ``None`` when absent or not plain digits."""
-    if isinstance(value, str) and value.strip().isascii() and value.strip().isdecimal():
-        return int(value.strip())
+    """A form field as an int; ``None`` when absent, not plain ASCII digits or over 10 digits."""
+    if not isinstance(value, str):
+        return None
+    digits = value.strip()
+    if digits.isascii() and digits.isdecimal() and len(digits) <= MAX_INT_FIELD_DIGITS:
+        return int(digits)
     return None
 
 
