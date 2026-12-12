@@ -15,6 +15,7 @@ raising the errors below:
 """
 
 import logging
+import re
 from typing import Protocol
 
 from app.services.email.render import RenderedEmail
@@ -55,7 +56,12 @@ class EmailSender(Protocol):
         ...
 
 
-_QUOTA_MARKERS = ("5.4.5", "4.7.0")
+# The mailbox-limit replies (booking-engine.md section 6): reply code -> enhanced status code. The
+# enhanced code is read where RFC 3463 puts it, at the start of a reply line, never searched for
+# anywhere in the text: a reply that merely quotes "5.4.5" (an echoed address, a reference) is not
+# a quota reply, and misreading a permanent failure as one would pause the worker indefinitely.
+_QUOTA_REPLIES = {550: "5.4.5", 421: "4.7.0", 454: "4.7.0"}
+_ENHANCED_STATUS = re.compile(r"^\s*(\d\.\d{1,3}\.\d{1,3})(?![\d.])", re.MULTILINE)
 # RFC 4954: 530 authentication (or STARTTLS) required, 534 mechanism too weak (Gmail: "5.7.9
 # Application-specific password required"), 535 credentials invalid. All are configuration
 # problems that a later try with fixed settings can pass, so they must never fail the row.
@@ -66,7 +72,7 @@ def classify_smtp_reply(code: int, message: str) -> EmailSendError:
     """Map an SMTP reply to the typed error the worker understands (for SMTP implementations)."""
     if code in _AUTH_CODES:
         return SmtpAuthError(message, smtp_code=code)
-    if code in (421, 454, 550) and any(marker in message for marker in _QUOTA_MARKERS):
+    if _QUOTA_REPLIES.get(code) in _ENHANCED_STATUS.findall(message):
         return QuotaExceededError(message, smtp_code=code)
     if 400 <= code < 500:
         return TemporaryEmailError(message, smtp_code=code)
