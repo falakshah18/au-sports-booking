@@ -275,6 +275,28 @@ async def test_unhandled_exception_does_not_reraise_and_keeps_cors_headers(
     assert "Traceback" not in resp.text
 
 
+async def test_5xx_api_error_carries_the_request_id(test_config: AppConfig) -> None:
+    app = create_app(test_config)
+
+    @app.get("/api/v1/_test/unavailable")
+    async def _unavailable() -> None:
+        raise ApiError(503, ErrorCode.SERVICE_UNAVAILABLE, "Try again later.")
+
+    incoming_rid = "req-503-check-12345"
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+    ) as client:
+        resp = await client.get("/api/v1/_test/unavailable", headers={"X-Request-ID": incoming_rid})
+
+    assert resp.status_code == 503
+    assert resp.headers["X-Request-ID"] == incoming_rid
+    assert resp.json() == {
+        "error_code": "SERVICE_UNAVAILABLE",
+        "message": "Try again later.",
+        "request_id": incoming_rid,
+    }
+
+
 class _ErrorWithHeaders(ApiError):
     def apply_to_response(self, response: Response) -> None:
         response.headers["Cache-Control"] = "no-store"

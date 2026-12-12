@@ -87,6 +87,7 @@ Empty slots are **never pre-stored in PostgreSQL**—they are computed determini
   | Block create / edit | — | — | the courts `FOR UPDATE` | affected rows `FOR UPDATE` |
   | Revoke, ID-photo deletion, `verified_until` change | student `FOR NO KEY UPDATE` | — | — | affected rows `FOR UPDATE` |
   | Onboarding upload | student `FOR NO KEY UPDATE` | — | — | — |
+  | Google sign-in (find-or-create, `POST /auth/google`) | the user's row `FOR NO KEY UPDATE` (after `INSERT … ON CONFLICT (email) DO NOTHING`) | — | — | — |
   | Expiry sweep | each expiring student `FOR NO KEY UPDATE` (ascending `id`) | — | — | affected rows `FOR UPDATE` |
   | Staff role change / removal | Super admin rows `FOR NO KEY UPDATE` (ascending `id`) | — | — | — |
   | Self-cancel, staff `CANCEL` / `NO_SHOW` | — | — | — | the booking row `FOR UPDATE` |

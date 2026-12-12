@@ -72,7 +72,8 @@ class MeResponse(_ResponseModel):
 
     id: uuid.UUID
     email: str
-    # From Google; null only if Google sent no name.
+    # From Google at first sign-in (name, given + family name, or the email's local part); null
+    # only for a staff row added on Staff & roles that has not signed in yet.
     full_name: str | None
     role: Role
     verification_status: VerificationStatus

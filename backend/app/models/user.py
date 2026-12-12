@@ -21,6 +21,15 @@ from app.models.program import Program
 from app.storage.id_cards import ID_CARD_PATH_PATTERN
 
 
+def normalize_email(email: str) -> str:
+    """An email as ``users.email`` stores it: stripped and lowercase (``ck_users_email_lowercase``).
+
+    The ORM applies it through ``User._normalize_email``; Core statements, which skip
+    ``@validates``, call it themselves (``app/repositories/users.py``).
+    """
+    return email.strip().lower()
+
+
 class User(UUIDPrimaryKey, CreatedAt, Base):
     """A student or a staff member, identified by lowercase AU email.
 
@@ -165,4 +174,4 @@ class User(UUIDPrimaryKey, CreatedAt, Base):
     @validates("email")
     def _normalize_email(self, _key: str, value: str) -> str:
         """Store emails stripped and lowercase, matching ``ck_users_email_lowercase``."""
-        return value.strip().lower()
+        return normalize_email(value)

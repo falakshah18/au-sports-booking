@@ -17,6 +17,7 @@ from pydantic import SecretStr
 from starlette.datastructures import Headers
 
 from app.auth.dependencies import CurrentUser
+from app.auth.google import GoogleIdentity, InvalidGoogleTokenError, get_google_verifier
 from app.auth.session import (
     CSRF_COOKIE,
     SESSION_COOKIE,
@@ -47,6 +48,7 @@ UPLOAD_PATH = "/api/v1/_test/upload"
 NEEDS_USER_PATH = "/api/v1/_test/needs-user"
 GOOGLE_PATH = "/api/v1/auth/google"
 LOGOUT_PATH = "/api/v1/auth/logout"
+GOOGLE_BODY = {"id_token": "header.payload.signature"}
 
 CSRF_FAILED = {"error_code": "CSRF_FAILED", "message": "Please refresh the page and try again."}
 SESSION_ENDED = {
@@ -61,6 +63,17 @@ class _UnusedSession:
 
     async def get(self, *args: Any, **kwargs: Any) -> None:
         raise AssertionError("these tests must not reach the database")
+
+
+class _RefusingVerifier:
+    """Google verifier that appends ``"google"`` to ``calls`` and rejects the token."""
+
+    def __init__(self, calls: list[str]) -> None:
+        self._calls = calls
+
+    async def verify(self, token: str) -> GoogleIdentity:
+        self._calls.append("google")
+        raise InvalidGoogleTokenError("refused by the test verifier")
 
 
 def _make_app(config: AppConfig, calls: list[str] | None = None) -> FastAPI:
@@ -89,11 +102,9 @@ def _make_app(config: AppConfig, calls: list[str] | None = None) -> FastAPI:
         seen.append("needs-user")
         return {"id": str(user.id)}
 
-    # Sign-in itself is #24; a dummy at the exact path exercises the token exemption.
-    @app.post(GOOGLE_PATH)
-    async def _google() -> dict[str, bool]:
-        seen.append("google")
-        return {"signed_in": True}
+    # The real sign-in route with a verifier that records the call and refuses every token, so
+    # the database is never reached. Sign-in itself is tested in test_google_sign_in*.py (#24).
+    app.dependency_overrides[get_google_verifier] = lambda: _RefusingVerifier(seen)
 
     return app
 
@@ -501,13 +512,16 @@ async def test_google_sign_in_needs_no_token(
     test_config: AppConfig, with_stale_session: bool
 ) -> None:
     # A signed-in user may sign in again (account switch) without sending the token.
+    calls: list[str] = []
     cookies = _session_cookies(test_config)[0] if with_stale_session else None
 
-    async with _client(_make_app(test_config), cookies) as client:
-        resp = await client.post(GOOGLE_PATH, headers={"Origin": ALLOWED_ORIGIN})
+    async with _client(_make_app(test_config, calls), cookies) as client:
+        resp = await client.post(GOOGLE_PATH, headers={"Origin": ALLOWED_ORIGIN}, json=GOOGLE_BODY)
 
-    assert resp.status_code == 200
-    assert resp.json() == {"signed_in": True}
+    # Past the CSRF check: the sign-in endpoint itself refused the (fake) Google token.
+    assert calls == ["google"]
+    assert resp.status_code == 401
+    assert resp.json()["error_code"] == "UNAUTHENTICATED"
 
 
 @pytest.mark.parametrize(
@@ -521,7 +535,7 @@ async def test_google_sign_in_is_refused_from_a_bad_origin(
     calls: list[str] = []
 
     async with _client(_make_app(test_config, calls)) as client:
-        resp = await client.post(GOOGLE_PATH, headers=headers)
+        resp = await client.post(GOOGLE_PATH, headers=headers, json=GOOGLE_BODY)
 
     _assert_csrf_failed(resp)
     assert calls == []

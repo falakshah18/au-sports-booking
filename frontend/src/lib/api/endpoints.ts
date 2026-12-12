@@ -65,10 +65,13 @@ export interface RequestOpts {
 /** `GET /health` */
 export const getHealth = (opts?: RequestOpts) => apiFetch<unknown>('/health', opts);
 
-/** `POST /auth/google` — exchange a Google ID token for the session + CSRF cookies. */
+/**
+ * `POST /auth/google` — exchange a Google ID token (GIS `credential`) for the session + CSRF
+ * cookies. Body `{ id_token }`; returns the `GET /me` body. 401 UNAUTHENTICATED (token not valid),
+ * 403 DOMAIN_RESTRICTED (not an @ahduni.edu.in account), 503 if Google can't be reached.
+ */
 export const signInWithGoogle = (idToken: string) =>
-  // TODO(contract): request body field name not in api-design.md; assumed `id_token`.
-  apiFetch<Me>('/auth/google', { method: 'POST', body: { id_token: idToken } });
+  apiFetch<Me>('/auth/google', { method: 'POST', body: { id_token: idToken }, silent401: true });
 
 /** `POST /auth/logout` */
 export const logout = () => apiFetch<void>('/auth/logout', { method: 'POST' });
