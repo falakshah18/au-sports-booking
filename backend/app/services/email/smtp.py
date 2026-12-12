@@ -23,7 +23,10 @@ from app.services.email.sender import (
     classify_smtp_reply,
 )
 
-SMTP_TIMEOUT_SECONDS = 30
+# Socket timeout of each SMTP operation. Not longer than the worker's bound on one send
+# (SEND_TIMEOUT_SECONDS, 10 s): once the worker has given up and recorded a retry, a stalled
+# connection must not linger (and maybe still deliver), and a stopping worker waits for it.
+SMTP_TIMEOUT_SECONDS = 10
 AUTH_FAILED_MESSAGE = (
     "SMTP login was rejected by the server; check SMTP_USERNAME and SMTP_PASSWORD "
     "(Gmail needs an App password, not the account password)."

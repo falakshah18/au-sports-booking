@@ -1,11 +1,15 @@
 """Attacks on ``SmtpEmailSender`` (#145) against an in-process SMTP server (aiosmtpd): header and
 recipient injection, hostile replies, TLS downgrades, huge bodies, and secrets."""
 
+import socket
+import time
+
 import pytest
 
 from app.services.email.render import RenderedEmail
-from app.services.email.sender import PermanentEmailError
-from app.services.email.smtp import SmtpEmailSender, SmtpSettings
+from app.services.email.sender import PermanentEmailError, TemporaryEmailError
+from app.services.email.smtp import SMTP_TIMEOUT_SECONDS, SmtpEmailSender, SmtpSettings
+from app.worker.outbox import SEND_TIMEOUT_SECONDS
 from tests.fake_smtp import GOOD_PASSWORD, GOOD_USERNAME, FakeSmtpServer, smtp_server  # noqa: F401
 
 pytestmark = pytest.mark.filterwarnings("ignore:Requiring AUTH:UserWarning")
@@ -92,3 +96,33 @@ async def test_the_envelope_goes_to_exactly_the_row_recipient(
     await _sender(smtp_server).send("student@example.test", MESSAGE)
 
     assert smtp_server.envelopes == [("sender@example.test", ["student@example.test"])]
+
+
+# --- timeouts --------------------------------------------------------------------------------
+
+
+def test_a_stalled_smtp_operation_gives_up_within_the_workers_send_bound() -> None:
+    # The worker stops waiting after SEND_TIMEOUT_SECONDS and records a retry, but the blocking
+    # smtplib thread keeps its connection until its own socket timeout: a longer timeout could
+    # still deliver the email after the retry was scheduled, and a stopping worker waits for
+    # that thread before the process exits.
+    assert SMTP_TIMEOUT_SECONDS <= SEND_TIMEOUT_SECONDS
+    settings = SmtpSettings(host="h", port=1, security="none", from_address="a@example.test")
+    assert settings.timeout == SMTP_TIMEOUT_SECONDS
+
+
+async def test_a_server_that_accepts_but_never_greets_is_a_quick_temporary_failure() -> None:
+    with socket.socket() as silent:
+        silent.bind(("127.0.0.1", 0))
+        silent.listen(1)  # the kernel completes the handshake; nobody ever answers
+        settings = SmtpSettings(
+            host="127.0.0.1",
+            port=silent.getsockname()[1],
+            security="none",
+            from_address="a@example.test",
+            timeout=0.5,
+        )
+        started = time.monotonic()
+        with pytest.raises(TemporaryEmailError, match="connection problem"):
+            await SmtpEmailSender(settings).send("student@example.test", MESSAGE)
+    assert time.monotonic() - started < 5
