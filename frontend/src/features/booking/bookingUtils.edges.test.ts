@@ -145,8 +145,13 @@ describe('confirmLines at the edges', () => {
   it('never promises the last spot on a whole court', () => {
     const whole = slot({ capacity: 1, spots_left: 1, booked_count: 0, state: 'last' });
     expect(
-      confirmLines({ slot: whole, settings: SETTINGS, serverNow: at('14:00'), quota: null, when: 'today' })
-        .lastSpot,
+      confirmLines({
+        slot: whole,
+        settings: SETTINGS,
+        serverNow: at('14:00'),
+        quota: null,
+        when: 'today',
+      }).lastSpot,
     ).toBe(false);
   });
 });
@@ -233,9 +238,7 @@ describe('Invite friends deep link (hostile input)', () => {
   });
 
   it('keeps the first value of a repeated parameter and ignores extra ones', () => {
-    const link = parse(
-      'sport=1&sport=2&venue=4&venue=5&start=2026-12-11T17:00:00%2B05:30&evil=1',
-    );
+    const link = parse('sport=1&sport=2&venue=4&venue=5&start=2026-12-11T17:00:00%2B05:30&evil=1');
     expect(link).toMatchObject({ sportId: 1, venueId: 4 });
   });
 
@@ -313,7 +316,9 @@ describe('slot lookups and wording', () => {
     const s = slot();
     const notice = (code: string) => bookingErrorNotice(new ApiError(409, code, 'x'), c, s);
     expect(notice('SLOT_FULL')?.title).toBe('Sorry, that spot just went');
-    expect(bookingErrorNotice(new ApiError(409, 'SLOT_FULL', 'x'), court({ capacity: 1 }), s)?.text).toBe(
+    expect(
+      bookingErrorNotice(new ApiError(409, 'SLOT_FULL', 'x'), court({ capacity: 1 }), s)?.text,
+    ).toBe(
       'Someone booked Court 1 at 4:00 PM a moment ago. The times below are up to date — pick another one.',
     );
     expect(notice('ALREADY_BOOKED_THIS_SLOT')).toMatchObject({

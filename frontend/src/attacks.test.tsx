@@ -55,7 +55,9 @@ describe('booking under attack', () => {
     clearCsrfCookie();
     await user.click(within(dialog).getByRole('button', { name: 'Book my spot' }));
     expect(
-      await within(dialog).findByText('Your session needs a refresh. Reload the page and try again.'),
+      await within(dialog).findByText(
+        'Your session needs a refresh. Reload the page and try again.',
+      ),
     ).toBeVisible();
     expect(db.bookings.length).toBe(before);
     expect(screen.queryByText(/CSRF/)).not.toBeInTheDocument();
@@ -126,7 +128,9 @@ describe('booking under attack', () => {
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     // Focus returns to the slot that opened the sheet.
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: FOUR_PM })));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: FOUR_PM })),
+    );
   });
 
   it('says plainly when no sport is open', async () => {

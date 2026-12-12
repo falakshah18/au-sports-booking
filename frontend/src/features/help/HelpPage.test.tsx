@@ -10,7 +10,9 @@ afterAll(() => server.close());
 beforeEach(() => resetDb());
 
 const guideTitles = () =>
-  Array.from(document.querySelectorAll('summary')).map((s) => s.textContent?.replace('2 min', '').trim());
+  Array.from(document.querySelectorAll('summary')).map((s) =>
+    s.textContent?.replace('2 min', '').trim(),
+  );
 
 describe('Help & how-to: only guides the role can use', () => {
   it.each([
@@ -27,7 +29,11 @@ describe('Help & how-to: only guides the role can use', () => {
     ],
     [
       'reception_admin',
-      ['Check a student’s ID', 'See who is playing and mark no-shows', 'Download the booking history'],
+      [
+        'Check a student’s ID',
+        'See who is playing and mark no-shows',
+        'Download the booking history',
+      ],
     ],
     ['view_only', ['See who is playing and mark no-shows', 'Download the booking history']],
   ] as const)('%s', async (persona, titles) => {

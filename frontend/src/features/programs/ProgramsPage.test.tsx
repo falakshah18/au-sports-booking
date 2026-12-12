@@ -61,7 +61,9 @@ describe('Programmes', () => {
     await user.click(within(bar).getByRole('button', { name: 'Save changes' }));
     expect(await screen.findByText('Programme lengths saved.')).toBeVisible();
     expect(db.programs.find((p) => p.id === 1)!.duration_years).toBe(5);
-    expect(seen).toEqual([{ method: 'PATCH', path: '/api/v1/admin/programs/1', csrf: 'mock-csrf-token' }]);
+    expect(seen).toEqual([
+      { method: 'PATCH', path: '/api/v1/admin/programs/1', csrf: 'mock-csrf-token' },
+    ]);
     expect(screen.queryByRole('region', { name: 'Unsaved changes' })).not.toBeInTheDocument();
   });
 
@@ -78,7 +80,9 @@ describe('Programmes', () => {
     const { user } = await open();
     await user.click(screen.getByRole('switch', { name: 'IMBA shown at sign-up' }));
     expect(
-      await screen.findByText('IMBA is hidden from sign-up. Students already on it are not affected.'),
+      await screen.findByText(
+        'IMBA is hidden from sign-up. Students already on it are not affected.',
+      ),
     ).toBeVisible();
     expect(db.programs.find((p) => p.name === 'IMBA')!.is_active).toBe(false);
   });
@@ -104,7 +108,9 @@ describe('Programmes', () => {
     const sheet = await screen.findByRole('dialog', { name: 'Add a programme' });
     await user.type(within(sheet).getByLabelText(/Programme name/), 'دراسات 🏸 Studies');
     await user.dblClick(within(sheet).getByRole('button', { name: 'Add programme' }));
-    expect(await screen.findByText('دراسات 🏸 Studies added. Students can pick it now.')).toBeVisible();
+    expect(
+      await screen.findByText('دراسات 🏸 Studies added. Students can pick it now.'),
+    ).toBeVisible();
     expect(seen.filter((r) => r.method === 'POST')).toHaveLength(1);
     expect(db.programs.filter((p) => p.name === 'دراسات 🏸 Studies')).toHaveLength(1);
     await waitFor(() => expect(screen.getByText('دراسات 🏸 Studies')).toBeInTheDocument());

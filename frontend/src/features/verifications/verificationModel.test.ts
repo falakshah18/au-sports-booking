@@ -68,9 +68,9 @@ describe('waiting times', () => {
 
 describe('labels', () => {
   it('copes with missing details', () => {
-    expect(programmeYear({ program: { id: 1, name: 'BTech', duration_years: 4 }, admission_year: 2024 })).toBe(
-      'BTech · 2024',
-    );
+    expect(
+      programmeYear({ program: { id: 1, name: 'BTech', duration_years: 4 }, admission_year: 2024 }),
+    ).toBe('BTech · 2024');
     expect(programmeYear({ program: null, admission_year: null })).toBe('No programme · no year');
     expect(firstName(' Neha Sharma')).toBe('Neha');
     expect(sourceLabel('validity_months')).toBe('from the re-check period');

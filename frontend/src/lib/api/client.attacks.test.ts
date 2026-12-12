@@ -89,7 +89,9 @@ describe('CSRF header on every mutation', () => {
     const offenders = Object.entries(sources)
       .filter(([path]) => !path.endsWith('/lib/api/client.ts') && !/\.test\.tsx?$/.test(path))
       .filter(([path]) => !path.includes('/mocks/'))
-      .filter(([, code]) => /\bfetch\(/.test(code) && /method:\s*['"](POST|PATCH|PUT|DELETE)/.test(code))
+      .filter(
+        ([, code]) => /\bfetch\(/.test(code) && /method:\s*['"](POST|PATCH|PUT|DELETE)/.test(code),
+      )
       .map(([path]) => path);
     expect(offenders).toEqual([]);
   });
@@ -120,14 +122,20 @@ describe('responses the client must survive', () => {
 
   it('keeps request_id from a 500 and an unknown future code with its message', async () => {
     fetchMock.mockResolvedValueOnce(
-      json({ error_code: 'SERVER_ERROR', message: 'Something went wrong.', request_id: 'req-9' }, 500),
+      json(
+        { error_code: 'SERVER_ERROR', message: 'Something went wrong.', request_id: 'req-9' },
+        500,
+      ),
     );
     await expect(apiFetch('/x')).rejects.toMatchObject({
       code: 'SERVER_ERROR',
       details: { request_id: 'req-9' },
     });
     fetchMock.mockResolvedValueOnce(json({ error_code: 'BRAND_NEW', message: 'New thing.' }, 409));
-    await expect(apiFetch('/x')).rejects.toMatchObject({ code: 'BRAND_NEW', message: 'New thing.' });
+    await expect(apiFetch('/x')).rejects.toMatchObject({
+      code: 'BRAND_NEW',
+      message: 'New thing.',
+    });
   });
 
   it.each([

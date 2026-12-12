@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { courtList, dayLabel, firstName, greetingFor, lowerFirst, startsIn, waitedLong } from './homeCopy';
+import {
+  courtList,
+  dayLabel,
+  firstName,
+  greetingFor,
+  lowerFirst,
+  startsIn,
+  waitedLong,
+} from './homeCopy';
 
 describe('homeCopy', () => {
   it('greets by the server IST hour (not the device zone)', () => {

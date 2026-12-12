@@ -18,7 +18,11 @@ afterAll(() => server.close());
 beforeEach(() => resetDb());
 
 const titleOf = (page: string) => `${page} · AU Sports Booking`;
-async function expectPage(router: { state: { location: { pathname: string } } }, path: string, title: string) {
+async function expectPage(
+  router: { state: { location: { pathname: string } } },
+  path: string,
+  title: string,
+) {
   await waitFor(() => expect(router.state.location.pathname).toBe(path));
   await waitFor(() => expect(document.title).toBe(titleOf(title)));
 }
@@ -78,47 +82,83 @@ describe('/login after signing in (open-redirect attempts)', () => {
     ['javascript:alert(1)', '/book'],
     ['/my-bookings', '/my-bookings'],
   ])('state.from = %s → %s', async (from, landing) => {
-    const { router } = renderApp({ pathname: '/login', state: { from } }, {
-      persona: 'student_approved',
-    });
+    const { router } = renderApp(
+      { pathname: '/login', state: { from } },
+      {
+        persona: 'student_approved',
+      },
+    );
     await waitFor(() => expect(router.state.location.pathname).toBe(landing));
   });
 });
 
 /** Staff pages a role may open (permissions.md §4/§6). Others show "no access" and are hidden. */
-const STAFF_PAGES: Array<[string, string, Record<'super_admin' | 'reception_admin' | 'view_only', boolean>]> = [
+const STAFF_PAGES: Array<
+  [string, string, Record<'super_admin' | 'reception_admin' | 'view_only', boolean>]
+> = [
   ['/admin/today', 'Today', { super_admin: true, reception_admin: true, view_only: true }],
-  ['/admin/verifications', 'ID checks', { super_admin: true, reception_admin: true, view_only: false }],
-  ['/admin/blocks', 'Block courts', { super_admin: true, reception_admin: false, view_only: false }],
-  ['/admin/venues', 'Courts & spots', { super_admin: true, reception_admin: false, view_only: false }],
-  ['/admin/programs', 'Programmes', { super_admin: true, reception_admin: false, view_only: false }],
-  ['/admin/staff', 'Staff & roles', { super_admin: true, reception_admin: false, view_only: false }],
-  ['/admin/settings', 'Booking rules', { super_admin: true, reception_admin: false, view_only: false }],
-  ['/admin/history', 'History & export', { super_admin: true, reception_admin: true, view_only: true }],
+  [
+    '/admin/verifications',
+    'ID checks',
+    { super_admin: true, reception_admin: true, view_only: false },
+  ],
+  [
+    '/admin/blocks',
+    'Block courts',
+    { super_admin: true, reception_admin: false, view_only: false },
+  ],
+  [
+    '/admin/venues',
+    'Courts & spots',
+    { super_admin: true, reception_admin: false, view_only: false },
+  ],
+  [
+    '/admin/programs',
+    'Programmes',
+    { super_admin: true, reception_admin: false, view_only: false },
+  ],
+  [
+    '/admin/staff',
+    'Staff & roles',
+    { super_admin: true, reception_admin: false, view_only: false },
+  ],
+  [
+    '/admin/settings',
+    'Booking rules',
+    { super_admin: true, reception_admin: false, view_only: false },
+  ],
+  [
+    '/admin/history',
+    'History & export',
+    { super_admin: true, reception_admin: true, view_only: true },
+  ],
   ['/admin/audit', 'Activity log', { super_admin: true, reception_admin: false, view_only: false }],
   ['/admin/more', 'More', { super_admin: true, reception_admin: true, view_only: true }],
   ['/admin/help', 'Help & how-to', { super_admin: true, reception_admin: true, view_only: true }],
 ];
 
-describe.each(['super_admin', 'reception_admin', 'view_only'] as const)('%s on every staff page', (role) => {
-  it.each(STAFF_PAGES)('%s (%s)', async (path, title, allowed) => {
-    const { router } = renderApp(path, { persona: role });
-    await expectPage(router, path, title);
-    const noAccess = 'You don\'t have access to this page';
-    if (allowed[role]) {
-      // The page itself rendered (its heading; no error boundary, no refusal).
-      expect(await screen.findByRole('heading', { level: 1, name: title })).toBeInTheDocument();
-      expect(screen.queryByText(noAccess)).not.toBeInTheDocument();
-      expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument();
-    } else {
-      expect(await screen.findByText(noAccess)).toBeInTheDocument();
-      expect(screen.getByRole('link', { name: 'Go to Home' })).toHaveAttribute('href', '/admin');
-      // …and the page is hidden from the staff navigation (not shown disabled).
-      const nav = screen.getByRole('navigation', { name: 'Staff' });
-      expect(within(nav).queryByRole('link', { name: new RegExp(`^${title}`) })).toBeNull();
-    }
-  });
-});
+describe.each(['super_admin', 'reception_admin', 'view_only'] as const)(
+  '%s on every staff page',
+  (role) => {
+    it.each(STAFF_PAGES)('%s (%s)', async (path, title, allowed) => {
+      const { router } = renderApp(path, { persona: role });
+      await expectPage(router, path, title);
+      const noAccess = "You don't have access to this page";
+      if (allowed[role]) {
+        // The page itself rendered (its heading; no error boundary, no refusal).
+        expect(await screen.findByRole('heading', { level: 1, name: title })).toBeInTheDocument();
+        expect(screen.queryByText(noAccess)).not.toBeInTheDocument();
+        expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument();
+      } else {
+        expect(await screen.findByText(noAccess)).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'Go to Home' })).toHaveAttribute('href', '/admin');
+        // …and the page is hidden from the staff navigation (not shown disabled).
+        const nav = screen.getByRole('navigation', { name: 'Staff' });
+        expect(within(nav).queryByRole('link', { name: new RegExp(`^${title}`) })).toBeNull();
+      }
+    });
+  },
+);
 
 describe('session and network failures', () => {
   it('a 401 mid-session clears the session and lands on sign-in with a plain message', async () => {
@@ -140,14 +180,20 @@ describe('session and network failures', () => {
       http.get(api('/me'), () =>
         fail
           ? HttpResponse.json(
-              { error_code: 'SERVER_ERROR', message: 'Traceback (most recent call last)…', request_id: 'r1' },
+              {
+                error_code: 'SERVER_ERROR',
+                message: 'Traceback (most recent call last)…',
+                request_id: 'r1',
+              },
               { status: 500 },
             )
           : undefined,
       ),
     );
     const { router, user } = renderApp('/book', { persona: 'student_approved' });
-    expect(await screen.findByText('Something went wrong on our side. Please try again.')).toBeVisible();
+    expect(
+      await screen.findByText('Something went wrong on our side. Please try again.'),
+    ).toBeVisible();
     expect(screen.queryByText(/Traceback/)).not.toBeInTheDocument();
     fail = false;
     await user.click(screen.getByRole('button', { name: 'Try again' }));

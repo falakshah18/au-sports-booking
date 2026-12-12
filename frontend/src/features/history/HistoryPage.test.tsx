@@ -35,7 +35,9 @@ describe('History & export', () => {
   it('lists this week by default with counts only from the server, and View only can use it', async () => {
     const urls = historyRequests();
     const { table } = await open('view_only');
-    expect(within(table).getByText('Bookings this week', { selector: 'caption' })).toBeInTheDocument();
+    expect(
+      within(table).getByText('Bookings this week', { selector: 'caption' }),
+    ).toBeInTheDocument();
     expect(bodyRows(table).length).toBeGreaterThan(0);
     const first = urls[0];
     expect(first.searchParams.get('from_date')).toBe('2026-12-07');
@@ -64,7 +66,9 @@ describe('History & export', () => {
   });
 
   it('writes who marked a no-show as "First L.", whatever spaces or characters the name has', async () => {
-    const noShows = db.bookings.filter((b) => b.status === 'NO_SHOW' && b.booking_date >= '2026-12-07');
+    const noShows = db.bookings.filter(
+      (b) => b.status === 'NO_SHOW' && b.booking_date >= '2026-12-07',
+    );
     expect(noShows.length).toBeGreaterThanOrEqual(2);
     noShows[0].no_show_by_name = '  Ravi   Kumar ';
     noShows[1].no_show_by_name = 'Ravi 😀Kumar';
@@ -139,7 +143,10 @@ describe('History & export', () => {
   it('keeps the page and says so plainly when the history or the download fails', async () => {
     server.use(
       http.get(api('/admin/bookings/history'), () =>
-        HttpResponse.json({ error_code: 'SERVER_ERROR', message: 'psycopg OperationalError' }, { status: 500 }),
+        HttpResponse.json(
+          { error_code: 'SERVER_ERROR', message: 'psycopg OperationalError' },
+          { status: 500 },
+        ),
       ),
     );
     renderApp('/admin/history', { persona: 'view_only' });

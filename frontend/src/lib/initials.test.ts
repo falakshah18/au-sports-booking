@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { initialsOf } from './initials';
 
-const isWellFormed = (s: string) => !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(s);
+const isWellFormed = (s: string) =>
+  !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(s);
 
 describe('initialsOf', () => {
   it('takes the first and last initials, upper-cased', () => {

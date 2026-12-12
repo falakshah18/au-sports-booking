@@ -80,9 +80,7 @@ describe('istDateTime', () => {
   it('builds an ISO timestamp with the +05:30 offset', () => {
     expect(istDateTime('2026-12-11', '14:00')).toBe('2026-12-11T14:00:00+05:30');
     expect(istDateTime('2026-12-11', '14:00:30')).toBe('2026-12-11T14:00:30+05:30');
-    expect(Date.parse(istDateTime('2026-12-12', '00:00'))).toBe(
-      Date.parse('2026-12-11T18:30:00Z'),
-    );
+    expect(Date.parse(istDateTime('2026-12-12', '00:00'))).toBe(Date.parse('2026-12-11T18:30:00Z'));
   });
 });
 

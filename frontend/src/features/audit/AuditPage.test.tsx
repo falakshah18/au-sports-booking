@@ -43,7 +43,9 @@ const open = () => renderApp('/admin/audit', { persona: 'super_admin' });
 
 describe('Activity log', () => {
   it('shows who did what and when, with before → after in words', async () => {
-    db.audit = [row({ details: { before: { capacity: 2 }, after: { capacity: 4 }, reason: 'More players' } })];
+    db.audit = [
+      row({ details: { before: { capacity: 2 }, after: { capacity: 4 }, reason: 'More players' } }),
+    ];
     open();
     const list = await screen.findByRole('list', { name: 'Changes, newest first' });
     expect(within(list).getByText('Sonia Mehta changed Court 1.')).toBeVisible();
@@ -95,7 +97,11 @@ describe('Activity log', () => {
 
   it('pages through a long log 25 at a time', async () => {
     db.audit = Array.from({ length: 60 }, (_, i) =>
-      row({ id: `a-${i}`, summary: `Change number ${i}`, created_at: `2026-12-11T${String(10 + (i % 4)).padStart(2, '0')}:00:00+05:30` }),
+      row({
+        id: `a-${i}`,
+        summary: `Change number ${i}`,
+        created_at: `2026-12-11T${String(10 + (i % 4)).padStart(2, '0')}:00:00+05:30`,
+      }),
     );
     const { user } = open();
     expect(await screen.findByText('Showing 25 of 60')).toBeInTheDocument();

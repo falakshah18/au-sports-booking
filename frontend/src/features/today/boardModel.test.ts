@@ -118,9 +118,9 @@ describe('cells', () => {
       'Badminton Court 1, 2 PM: 3 of 4 players booked, 1 no-show',
     );
     expect(noShowCount(busy)).toBe(1);
-    expect(
-      cellAccessibleName(c, slot('18:00', '19:00', { block_reason: 'Practice' }), false),
-    ).toBe('Badminton Court 1, 6 PM: closed, Practice');
+    expect(cellAccessibleName(c, slot('18:00', '19:00', { block_reason: 'Practice' }), false)).toBe(
+      'Badminton Court 1, 6 PM: closed, Practice',
+    );
     const whole = slot('14:30', '15:30', { capacity: 1, booked_count: 1, players: [player()] });
     expect(cellAccessibleName(c, whole, false)).toBe(
       'Badminton Court 1, 2:30 PM: 1 of 1 player booked',

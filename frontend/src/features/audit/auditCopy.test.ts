@@ -40,11 +40,7 @@ describe('auditCopy', () => {
         before: { capacity: 2, maintenance_note: 'Net' },
         after: { capacity: 4, is_active: true },
       }),
-    ).toEqual([
-      'Players per time slot: 2 spots → 4 spots',
-      'Staff note was Net',
-      'Open: Open',
-    ]);
+    ).toEqual(['Players per time slot: 2 spots → 4 spots', 'Staff note was Net', 'Open: Open']);
     expect(changeLines({})).toEqual([]);
   });
 });

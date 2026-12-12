@@ -49,8 +49,7 @@ const DOCS_TABLE: Partial<Record<KnownApiErrorCode, string>> = {
   SLOT_UNAVAILABLE: 'This time is closed now.',
   FORBIDDEN: "You don't have access to this page.",
   FORBIDDEN_ROLE: "You don't have access to this. Ask a Super admin if something needs fixing.",
-  LAST_SUPER_ADMIN:
-    "You can't remove the last Super admin. Make someone else a Super admin first.",
+  LAST_SUPER_ADMIN: "You can't remove the last Super admin. Make someone else a Super admin first.",
   INVALID_STATUS_TRANSITION: "This student's status has just changed. Refreshing the list.",
   ALREADY_STAFF: 'This person is already on the staff list.',
   DUPLICATE_RESOURCE: 'That name is already used. Pick a different name.',
@@ -97,9 +96,9 @@ describe('getErrorMessage', () => {
   });
 
   it('never leaks a thrown non-API error (stack, TypeError text) to the screen', () => {
-    expect(getErrorMessage(new TypeError("Cannot read properties of undefined (reading 'x')"))).toBe(
-      'Something went wrong. Please try again.',
-    );
+    expect(
+      getErrorMessage(new TypeError("Cannot read properties of undefined (reading 'x')")),
+    ).toBe('Something went wrong. Please try again.');
     expect(getErrorMessage('boom')).toBe('Something went wrong. Please try again.');
     expect(getErrorMessage(null)).toBe('Something went wrong. Please try again.');
     expect(getErrorMessage(undefined)).toBe('Something went wrong. Please try again.');

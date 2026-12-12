@@ -60,7 +60,10 @@ describe('weekdays and dates', () => {
     expect(listShortDates(['2027-01-02', '2026-12-30'])).toBe('30 Dec and 2 Jan');
     expect(listShortDates(['2026-12-15'])).toBe('15 Dec');
     expect(listShortDates([])).toBe('');
-    const many = Array.from({ length: 8 }, (_, i) => `2026-12-${String(15 + i * 2).padStart(2, '0')}`);
+    const many = Array.from(
+      { length: 8 },
+      (_, i) => `2026-12-${String(15 + i * 2).padStart(2, '0')}`,
+    );
     expect(listShortDates(many)).toBe('8 days between 15 Dec and 29 Dec');
   });
 
@@ -188,12 +191,34 @@ const row = (over: Partial<Block>): Block => ({
 
 describe('grouping blocks into cards', () => {
   const series = [
-    row({ id: 's1', recurrence_group_id: 'g', block_date: '2026-12-14', start_time: '2026-12-14T18:00:00+05:30', end_time: '2026-12-14T19:00:00+05:30', cancelled_students_count: 2 }),
+    row({
+      id: 's1',
+      recurrence_group_id: 'g',
+      block_date: '2026-12-14',
+      start_time: '2026-12-14T18:00:00+05:30',
+      end_time: '2026-12-14T19:00:00+05:30',
+      cancelled_students_count: 2,
+    }),
     row({ id: 's2', recurrence_group_id: 'g', venue_id: 2, venue_name: 'Court 2' }),
     row({ id: 's3', recurrence_group_id: 'g', cancelled_students_count: 1 }),
     // One day of the series moved to another time: its own card.
-    row({ id: 's4', recurrence_group_id: 'g', block_date: '2026-12-16', start_time: '2026-12-16T17:00:00+05:30', end_time: '2026-12-16T18:00:00+05:30' }),
-    row({ id: 'one', venue_id: 7, venue_name: 'Table 1', sport_name: 'Table tennis', block_date: '2026-12-12', start_time: '2026-12-12T09:00:00+05:30', end_time: '2026-12-12T10:00:00+05:30', reason: 'Repair' }),
+    row({
+      id: 's4',
+      recurrence_group_id: 'g',
+      block_date: '2026-12-16',
+      start_time: '2026-12-16T17:00:00+05:30',
+      end_time: '2026-12-16T18:00:00+05:30',
+    }),
+    row({
+      id: 'one',
+      venue_id: 7,
+      venue_name: 'Table 1',
+      sport_name: 'Table tennis',
+      block_date: '2026-12-12',
+      start_time: '2026-12-12T09:00:00+05:30',
+      end_time: '2026-12-12T10:00:00+05:30',
+      reason: 'Repair',
+    }),
   ];
 
   it('groups by series + time + reason and sorts cards by their first row', () => {
@@ -232,7 +257,11 @@ describe('grouping blocks into cards', () => {
 
 describe('blockErrorText', () => {
   it("keeps the server's plain detail for overlaps, ranges and validation", () => {
-    const overlap = new ApiError(409, 'SLOT_UNAVAILABLE', 'This overlaps another block on the same court.');
+    const overlap = new ApiError(
+      409,
+      'SLOT_UNAVAILABLE',
+      'This overlaps another block on the same court.',
+    );
     expect(blockErrorText(overlap)).toBe('This overlaps another block on the same court.');
     expect(blockErrorText(new ApiError(400, 'INVALID_BLOCK_RANGE', 'Up to 183 days.'))).toBe(
       'Up to 183 days.',

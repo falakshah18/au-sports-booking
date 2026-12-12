@@ -44,7 +44,9 @@ describe('Add staff member — hostile emails', () => {
     await user.type(email, value);
     await user.click(within(dialog).getByRole('button', { name: 'Add as View only' }));
     expect(
-      within(dialog).getByText("Use their @ahduni.edu.in email. Other Google accounts can't sign in."),
+      within(dialog).getByText(
+        "Use their @ahduni.edu.in email. Other Google accounts can't sign in.",
+      ),
     ).toBeVisible();
     expect(seen).toEqual([]);
   });

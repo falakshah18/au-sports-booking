@@ -22,7 +22,12 @@ function quota(limits: Array<[string, number]>, scope: Quota['quota_scope'] = 'p
   };
 }
 
-function sport(id: number, name: string, capacities: number[], duration: number | null = null): Sport {
+function sport(
+  id: number,
+  name: string,
+  capacities: number[],
+  duration: number | null = null,
+): Sport {
   return {
     id,
     name,
@@ -39,7 +44,8 @@ function sport(id: number, name: string, capacities: number[], duration: number 
   };
 }
 
-const texts = (...args: Parameters<typeof bookingRules>) => bookingRules(...args).map((r) => r.text);
+const texts = (...args: Parameters<typeof bookingRules>) =>
+  bookingRules(...args).map((r) => r.text);
 
 describe('bookingRules (S12, built from live settings)', () => {
   it('writes the default rules in plain words', () => {
@@ -72,7 +78,13 @@ describe('bookingRules (S12, built from live settings)', () => {
         opening_time: '06:30',
         closing_time: '22:15',
       },
-      quota: quota([['Badminton', 2], ['Squash', 2]], 'per_court'),
+      quota: quota(
+        [
+          ['Badminton', 2],
+          ['Squash', 2],
+        ],
+        'per_court',
+      ),
       sports: [sport(1, 'Badminton', [4, 2], 90), sport(2, 'Squash', [])],
     });
     expect(rules).toEqual([
@@ -89,13 +101,22 @@ describe('bookingRules (S12, built from live settings)', () => {
   it('lists different limits per sport, and says "any time before" for a 0 cutoff', () => {
     const rules = texts({
       settings: { ...SETTINGS, self_cancel_cutoff_mins: 0, advance_booking_days: 7 },
-      quota: quota([['Badminton', 1], ['Table tennis', 3]]),
+      quota: quota([
+        ['Badminton', 1],
+        ['Table tennis', 3],
+      ]),
     });
     expect(rules).toContain('Bookings a day: Badminton 1, Table tennis 3');
     expect(rules).toContain('Cancel free any time before the start');
     expect(rules).toContain('Open 8:00 AM – 8:00 PM, book up to 7 days ahead');
     expect(
-      texts({ settings: SETTINGS, quota: quota([['Badminton', 2], ['Squash', 2]]) })[0],
+      texts({
+        settings: SETTINGS,
+        quota: quota([
+          ['Badminton', 2],
+          ['Squash', 2],
+        ]),
+      })[0],
     ).toBe('Up to 2 bookings a day for each sport');
   });
 
