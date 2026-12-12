@@ -22,8 +22,10 @@ freezeClock();
 beforeEach(freezeClock);
 
 // findBy*/waitFor default to 1 s; MSW round trips plus React re-renders take longer than that when
-// the whole suite runs in parallel, so allow 4 s (a real hang still fails well inside testTimeout).
-configure({ asyncUtilTimeout: 4_000 });
+// the whole suite runs in parallel. The first test of a file that renders the whole app also pays
+// for importing its lazy page, which took over 4 s on an 8-core runner with every worker busy, so
+// allow 10 s (a real hang still fails inside the 20 s testTimeout).
+configure({ asyncUtilTimeout: 10_000 });
 
 afterEach(() => {
   cleanup();
