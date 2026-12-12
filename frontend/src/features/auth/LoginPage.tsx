@@ -57,10 +57,10 @@ export default function LoginPage() {
               onClick={() => signIn.mutate('mock-google-id-token')}
               className="min-h-14 rounded-xl border-2 px-3 text-[1.0625rem] sm:text-lg"
             >
-              {signIn.isPending ? 'Signing you in�' : 'Continue with AU Google account (mock)'}
+              {signIn.isPending ? 'Signing you in…' : 'Continue with AU Google account (mock)'}
             </Button>
           ) : env.googleClientId ? (
-            <Suspense fallback={<p className="text-center text-slate">Loading Google sign-in�</p>}>
+            <Suspense fallback={<p className="text-center text-slate">Loading Google sign-in…</p>}>
               <GoogleSignInButton
                 clientId={env.googleClientId}
                 disabled={signIn.isPending}
@@ -81,7 +81,7 @@ export default function LoginPage() {
           )}
 
           <div role="status" aria-live="polite" className="mt-3 text-center">
-            {signIn.isPending && <p className="text-slate">Signing you in�</p>}
+            {signIn.isPending && <p className="text-slate">Signing you in…</p>}
             {message && !signIn.isPending && (
               <p className="flex items-start justify-center gap-2 text-left font-semibold text-danger">
                 <TriangleAlert aria-hidden="true" size={20} className="mt-0.5 shrink-0" />

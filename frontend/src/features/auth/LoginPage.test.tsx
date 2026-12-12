@@ -158,6 +158,22 @@ describe('LoginPage (S01)', () => {
     await user.click(screen.getByRole('button', { name: /Continue with AU Google account/ }));
     expect(signInWithGoogle).toHaveBeenCalledWith('mock-google-id-token');
   });
+
+  it.each([
+    ['Google', false, 'Google OK'],
+    ['mock', true, /Continue with AU Google account/],
+  ])(
+    'says "Signing you in…" (a real ellipsis) while the %s sign-in is in flight',
+    async (_name, mocked, button) => {
+      const user = userEvent.setup();
+      envMock.authMocked = mocked;
+      vi.mocked(signInWithGoogle).mockReturnValue(new Promise(() => {}));
+      renderRoutes(loginRoute, { initialPath: '/login' });
+      await user.click(await screen.findByRole('button', { name: button }));
+      expect(await screen.findByRole('status')).toHaveTextContent('Signing you in…');
+      expect(document.body.textContent).not.toContain('�');
+    },
+  );
 });
 
 describe('RedirectIfSignedIn', () => {
