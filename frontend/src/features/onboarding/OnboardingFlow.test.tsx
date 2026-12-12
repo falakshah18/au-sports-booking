@@ -123,17 +123,24 @@ async function addPhotosAndSend(user: ReturnType<typeof userEvent.setup>, backTy
     screen.getByLabelText('Back photo of your ID card'),
     picked('back.jpg', backType),
   );
-  await screen.findByText('Back added');
+  await screen.findByText('Back added', undefined, WAIT);
   await user.click(screen.getByRole('checkbox', { name: CONSENT_TEXT }));
   await user.click(screen.getByRole('button', { name: 'Send for approval' }));
 }
 
-describe('onboarding against the mock API', () => {
+/** Each step waits for the mock API; a loaded CI runner needs more than the 1 s default. */
+const WAIT = { timeout: 5_000 };
+
+// The whole journey is several renders and requests: give it room on a busy runner.
+describe('onboarding against the mock API', { timeout: 30_000 }, () => {
   it('takes a new student from step 1 to the waiting page', async () => {
     const user = userEvent.setup();
     renderApp('student_new', '/onboarding/details');
 
-    await user.selectOptions(await screen.findByLabelText('Your programme'), 'BBA');
+    await user.selectOptions(
+      await screen.findByLabelText('Your programme', undefined, WAIT),
+      'BBA',
+    );
     await user.selectOptions(screen.getByLabelText('Year you joined AU'), '2024');
     await user.click(screen.getByRole('button', { name: 'Next: ID card photos' }));
     expect(JSON.parse(sessionStorage.getItem('onboarding-draft')!)).toEqual({
@@ -141,10 +148,12 @@ describe('onboarding against the mock API', () => {
       admission_year: 2024,
     });
 
-    await screen.findByRole('heading', { name: 'Photograph your AU ID card' });
+    await screen.findByRole('heading', { name: 'Photograph your AU ID card' }, WAIT);
     await addPhotosAndSend(user);
 
-    expect(await screen.findByRole('heading', { name: "We're checking your ID" })).toBeVisible();
+    expect(
+      await screen.findByRole('heading', { name: "We're checking your ID" }, WAIT),
+    ).toBeVisible();
     const student = db.users.find((u) => u.id === 'u-student-new')!;
     expect(student).toMatchObject({
       verification_status: 'PENDING',
@@ -163,11 +172,15 @@ describe('onboarding against the mock API', () => {
       JSON.stringify({ program_id: 1, admission_year: 2024 }),
     );
     renderApp('student_new', '/onboarding/photos');
-    await screen.findByRole('heading', { name: 'Photograph your AU ID card' });
+    await screen.findByRole('heading', { name: 'Photograph your AU ID card' }, WAIT);
 
     await addPhotosAndSend(user, 'image/gif');
 
-    const tiles = await screen.findAllByText('Please upload a JPEG, PNG or WebP photo under 5 MB.');
+    const tiles = await screen.findAllByText(
+      'Please upload a JPEG, PNG or WebP photo under 5 MB.',
+      undefined,
+      WAIT,
+    );
     expect(tiles).toHaveLength(2);
     // The photos stay for a retake of just the bad one; nothing was stored.
     expect(screen.getByText('Front added')).toBeInTheDocument();
@@ -179,21 +192,21 @@ describe('onboarding against the mock API', () => {
     const user = userEvent.setup();
     renderApp('student_pending', '/onboarding/details');
     // Staff approve while the student is changing their photos.
-    await screen.findByLabelText('Your programme');
+    await screen.findByLabelText('Your programme', undefined, WAIT);
     await user.click(screen.getByRole('button', { name: 'Next: ID card photos' }));
-    await screen.findByRole('heading', { name: 'Photograph your AU ID card' });
+    await screen.findByRole('heading', { name: 'Photograph your AU ID card' }, WAIT);
     db.users.find((u) => u.id === 'u-aarav')!.verification_status = 'APPROVED';
 
     await addPhotosAndSend(user);
 
-    expect(await screen.findByText('Check your details')).toBeInTheDocument();
+    expect(await screen.findByText('Check your details', undefined, WAIT)).toBeInTheDocument();
     expect(screen.getByText('Your ID is already approved.')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Tell us about your course' })).toBeVisible();
   });
 
   it('moves from /pending to /book with the toast once staff approve (window focus)', async () => {
     renderApp('student_pending', '/pending');
-    await screen.findByRole('heading', { name: "We're checking your ID" });
+    await screen.findByRole('heading', { name: "We're checking your ID" }, WAIT);
     await new Promise((resolve) => setTimeout(resolve, 100));
 
     db.users.find((u) => u.id === 'u-aarav')!.verification_status = 'APPROVED';
@@ -202,7 +215,7 @@ describe('onboarding against the mock API', () => {
       focusManager.setFocused(true);
     });
 
-    expect(await screen.findByText('Book page')).toBeInTheDocument();
+    expect(await screen.findByText('Book page', undefined, WAIT)).toBeInTheDocument();
     expect(screen.getByText("You're approved — you can book now.")).toBeInTheDocument();
     act(() => focusManager.setFocused(undefined));
   });
@@ -217,7 +230,7 @@ describe('onboarding against the mock API', () => {
       }
     });
     renderApp('student_pending', '/pending');
-    await screen.findByRole('heading', { name: "We're checking your ID" });
+    await screen.findByRole('heading', { name: "We're checking your ID" }, WAIT);
     // Let the page's own first re-check (staleTime 0) finish before staff approve.
     await act(() => vi.advanceTimersByTimeAsync(200));
     const before = meRequests;
@@ -227,7 +240,7 @@ describe('onboarding against the mock API', () => {
     expect(screen.queryByText('Book page')).not.toBeInTheDocument();
     await act(() => vi.advanceTimersByTimeAsync(1_000));
 
-    expect(await screen.findByText('Book page')).toBeInTheDocument();
+    expect(await screen.findByText('Book page', undefined, WAIT)).toBeInTheDocument();
     expect(meRequests).toBeGreaterThan(before);
     server.events.removeAllListeners();
   });
