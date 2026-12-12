@@ -47,3 +47,10 @@ class BookingStatus(StrEnum):
     CANCELLED_BY_USER = "CANCELLED_BY_USER"
     CANCELLED_BY_ADMIN = "CANCELLED_BY_ADMIN"
     NO_SHOW = "NO_SHOW"
+
+
+class QuotaScope(StrEnum):
+    """``system_settings.quota_scope``: whether the daily quota counts per sport or per court."""
+
+    PER_SPORT = "per_sport"
+    PER_COURT = "per_court"

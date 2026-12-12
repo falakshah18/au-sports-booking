@@ -34,7 +34,7 @@ How existing actions map onto the matrix:
 - Removing `reception_admin` takes the ID permission (and the ID checks page) away from every Reception admin on their next request.
 
 ## 4. Server-Side Enforcement (FastAPI)
-- **Read from the database on every request.** The existing `get_current_user` dependency loads the user (role and `verification_status`) from PostgreSQL on every request — never from the JWT ([auth.md](./auth.md)) — so role changes and removals take effect immediately. `id_approver_roles` is read from `system_settings` in the same way.
+- **Read from the database on every request.** The existing `get_current_user` dependency loads the user (role and `verification_status`) from PostgreSQL on every request — never from the JWT ([auth.md](./auth.md)) — so role changes and removals take effect immediately. `id_approver_roles` is read from `system_settings` in the same way: the `get_settings` dependency (`app/api/deps.py`) loads the row on every request and never caches it.
 - **Permission constants.** Endpoints declare *what* they need, not *which roles*; one map turns roles into permissions. This replaces the old single `require_admin` check.
 
 | Permission | Roles | Covers (see [api-design.md](./api-design.md) for the full endpoint list) |
@@ -81,7 +81,7 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
 
 def permissions_for(user: User, settings: SystemSettings) -> frozenset[Permission]:
     perms = set(ROLE_PERMISSIONS[user.role])
-    if user.role in settings.id_approver_roles:  # REVIEW_IDS comes from the setting
+    if user.role in settings.approver_roles:  # REVIEW_IDS comes from id_approver_roles
         perms.add(Permission.REVIEW_IDS)
     return frozenset(perms)
 

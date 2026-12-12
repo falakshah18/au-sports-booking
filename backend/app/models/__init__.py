@@ -8,6 +8,7 @@ from app.models.admin_block import AdminBlock
 from app.models.booking import Booking
 from app.models.program import Program
 from app.models.sport import Sport, Venue
+from app.models.system_settings import SystemSettings
 from app.models.user import User
 
-__all__ = ["AdminBlock", "Booking", "Program", "Sport", "User", "Venue"]
+__all__ = ["AdminBlock", "Booking", "Program", "Sport", "SystemSettings", "User", "Venue"]
