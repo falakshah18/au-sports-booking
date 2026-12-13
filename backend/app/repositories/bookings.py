@@ -13,16 +13,23 @@ from typing import NamedTuple
 
 from sqlalchemy import ColumnElement, and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.models.booking import Booking
 from app.models.enums import BookingStatus
 
 
 def _confirmed_overlapping(venue_id: int, start: datetime, end: datetime) -> ColumnElement[bool]:
-    """``CONFIRMED`` bookings on ``venue_id`` overlapping ``[start, end)``; aware datetimes only."""
+    """``CONFIRMED`` bookings on ``venue_id`` overlapping ``[start, end)``.
+
+    Aware datetimes and ``start < end`` only: an empty range overlaps nothing, but the plain
+    comparison would match every booking around that instant.
+    """
     for value in (start, end):
         if value.tzinfo is None or value.utcoffset() is None:
             raise ValueError("start and end must be timezone-aware datetimes.")
+    if start >= end:
+        raise ValueError("start must be before end.")
     return and_(
         Booking.venue_id == venue_id,
         Booking.status == BookingStatus.CONFIRMED,
@@ -49,6 +56,51 @@ async def taken_spot_numbers(
     """``spot_no`` of each ``CONFIRMED`` booking on the court overlapping ``[start, end)``."""
     stmt = select(Booking.spot_no).where(_confirmed_overlapping(venue_id, start, end))
     return set((await session.scalars(stmt)).all())
+
+
+async def user_has_confirmed_overlapping(
+    session: AsyncSession, user_id: uuid.UUID, venue_id: int, start: datetime, end: datetime
+) -> bool:
+    """Whether the user has a ``CONFIRMED`` spot on the court overlapping ``[start, end)``."""
+    stmt = select(
+        select(Booking.id)
+        .where(_confirmed_overlapping(venue_id, start, end), Booking.user_id == user_id)
+        .exists()
+    )
+    return bool((await session.execute(stmt)).scalar_one())
+
+
+async def add_booking(
+    session: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    venue_id: int,
+    sport_id: int,
+    booking_date: date,
+    start: datetime,
+    end: datetime,
+    spot_no: int,
+    created_at: datetime,
+) -> Booking:
+    """Insert a ``CONFIRMED`` booking and flush; never commits.
+
+    A flush that hits ``uq_bookings_venue_start_user`` or ``uq_bookings_venue_start_spot`` raises
+    ``IntegrityError`` for the service to map (``app.db.errors.map_integrity_error``).
+    """
+    booking = Booking(
+        user_id=user_id,
+        venue_id=venue_id,
+        sport_id=sport_id,
+        booking_date=booking_date,
+        start_time=start,
+        end_time=end,
+        spot_no=spot_no,
+        status=BookingStatus.CONFIRMED,
+        created_at=created_at,
+    )
+    session.add(booking)
+    await session.flush()
+    return booking
 
 
 def lowest_free_spot(taken: set[int], capacity: int) -> int | None:
@@ -123,3 +175,27 @@ async def list_quota_bookings_for_user_on_day(
         .order_by(Booking.start_time, Booking.id)
     )
     return [DayBooking(*row) for row in await session.execute(stmt)]
+
+
+async def lock_confirmed_for_user_ending_after(
+    session: AsyncSession, user_id: uuid.UUID, after: datetime
+) -> list[Booking]:
+    """The user's ``CONFIRMED`` bookings with ``end_time > after``, locked ``FOR UPDATE``.
+
+    In ascending ``id`` order (booking-engine.md §4 lock order), with the court and sport loaded
+    for the cancellation email. The status is re-read under the lock (``populate_existing``), so a
+    booking a concurrent self-cancel or staff action just changed is not returned.
+    """
+    stmt = (
+        select(Booking)
+        .where(
+            Booking.user_id == user_id,
+            Booking.status == BookingStatus.CONFIRMED,
+            Booking.end_time > after,
+        )
+        .order_by(Booking.id)
+        .with_for_update()
+        .options(selectinload(Booking.venue), selectinload(Booking.sport))
+        .execution_options(populate_existing=True)
+    )
+    return list((await session.scalars(stmt)).all())

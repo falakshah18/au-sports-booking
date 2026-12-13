@@ -13,7 +13,7 @@ from datetime import date, datetime
 from enum import StrEnum
 from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models.enums import RejectionCode, VerificationStatus
 from app.schemas.me import MeProgram, MeRejection
@@ -37,10 +37,12 @@ class _ResponseModel(BaseModel):
 
 
 class ProposedUntilSource(StrEnum):
-    """Where ``proposed_verified_until`` comes from (booking-engine.md §5)."""
+    """Where ``proposed_verified_until`` comes from (booking-engine.md §5).
+
+    Only the renewal period since ADR-012 (#148): programme length is never used.
+    """
 
     VALIDITY_MONTHS = "validity_months"
-    PROGRAMME_END = "programme_end"
 
 
 class ApproveStudentRequest(_ResponseModel):
@@ -48,11 +50,15 @@ class ApproveStudentRequest(_ResponseModel):
 
     ``verified_until`` overrides the computed date (``null`` = use the computed one);
     ``expected_status`` makes a stale click a ``409`` (the queue always sends ``"PENDING"``).
+    ``expected_id_card_uploaded_at`` is the ``id_card_uploaded_at`` of the photos the approver
+    looked at: if the student has sent new photos since, the approval is ``409 ID_PHOTOS_CHANGED``
+    (the ID checks page always sends it; it must carry a UTC offset).
     """
 
     status: Literal[VerificationStatus.APPROVED]
     verified_until: date | None = None
     expected_status: VerificationStatus | None = None
+    expected_id_card_uploaded_at: AwareDatetime | None = None
 
 
 REASON_MIN_LENGTH = 5
@@ -62,20 +68,51 @@ REASON_MAX_LENGTH = 300
 # Control characters that separate words: each run becomes one space, as the preview shows it.
 _LINE_BREAKS_AND_TABS = re.compile(r"[\t\n\x0b\x0c\r\x1c-\x1f\x85]+")
 
+# Direction controls (embeddings, overrides, isolates) can make part of the text display
+# backwards. A short plain-text message never needs them, so they are removed.
+_DIRECTION_CONTROLS = re.compile(r"[\u202a-\u202e\u2066-\u2069]")
+
+# Letters and marks that draw nothing: Hangul fillers, the braille blank and the combining
+# grapheme joiner. With the format characters (category Cf: zero-width spaces and joiners, the
+# BOM, soft hyphen ...) they are invisible. The frontend mirrors this set (verificationModel.ts).
+BLANK_CHARACTERS = frozenset("\u034f\u115f\u1160\u2800\u3164\uffa0")
+
+
+def _is_invisible(ch: str) -> bool:
+    return unicodedata.category(ch) == "Cf" or ch in BLANK_CHARACTERS
+
+
+def visible_length(value: str) -> int:
+    """How many characters of ``value`` the student can see (spaces count, invisible ones don't).
+
+    The 5-character minimum counts these, so a reason made only of zero-width characters is
+    refused (decision of 13 Dec 2026).
+    """
+    return sum(1 for ch in value if not _is_invisible(ch))
+
 
 def clean_reason(value: str) -> str:
-    """Plain text for the student: each run of line breaks or tabs becomes one space, other
-    control characters are removed, then the text is trimmed."""
-    spaced = _LINE_BREAKS_AND_TABS.sub(" ", value)
-    return "".join(ch for ch in spaced if unicodedata.category(ch) != "Cc").strip()
+    """Plain text for the student: each run of line breaks or tabs becomes one space, direction
+    controls and other control characters are removed, then spaces and invisible characters are
+    trimmed from both ends. Joiners inside the text are kept: Gujarati, Hindi and emoji need them.
+    """
+    spaced = _DIRECTION_CONTROLS.sub("", _LINE_BREAKS_AND_TABS.sub(" ", value))
+    text = "".join(ch for ch in spaced if unicodedata.category(ch) != "Cc")
+    start, end = 0, len(text)
+    while start < end and (text[start].isspace() or _is_invisible(text[start])):
+        start += 1
+    while end > start and (text[end - 1].isspace() or _is_invisible(text[end - 1])):
+        end -= 1
+    return text[start:end]
 
 
 class RejectStudentRequest(_ResponseModel):
     """Body of ``PATCH /admin/users/{id}/status`` to reject an ID (api-design.md "ID Checks").
 
-    ``reason`` is the exact text the student reads (5..300 characters after control characters
-    are removed and the text is trimmed). ``reason_code`` defaults to ``OTHER``. ``reason`` may be
-    left out for any code but ``OTHER``; the server then stores that code's default message.
+    ``reason`` is the exact text the student reads, as ``clean_reason`` leaves it: at least 5
+    characters the student can see (``visible_length``) and at most 300 in all. ``reason_code``
+    defaults to ``OTHER``. ``reason`` may be left out for any code but ``OTHER``; the server then
+    stores that code's default message.
     """
 
     status: Literal[VerificationStatus.REVOKED]
@@ -92,7 +129,7 @@ class RejectStudentRequest(_ResponseModel):
             # A lone surrogate (a JSON "\ud800" escape) cannot be stored as UTF-8 text.
             raise ValueError("Write the message as plain text.")
         cleaned = clean_reason(value)
-        if not REASON_MIN_LENGTH <= len(cleaned) <= REASON_MAX_LENGTH:
+        if visible_length(cleaned) < REASON_MIN_LENGTH or len(cleaned) > REASON_MAX_LENGTH:
             raise ValueError(
                 f"Write a message of {REASON_MIN_LENGTH} to {REASON_MAX_LENGTH} characters."
             )
@@ -145,9 +182,10 @@ class AdminStudent(_ResponseModel):
     approved_by: StaffRef | None
     # Set only while the student is REVOKED.
     rejection: StudentRejection | None
-    # What approving now would store (``compute_verified_until``); null while no rule is set.
-    proposed_verified_until: date | None
-    proposed_verified_until_source: ProposedUntilSource | None
+    # What approving now with no date would store: today (IST) + verification_validity_months
+    # (``compute_verified_until``). Never null: the period always has a value (ADR-012).
+    proposed_verified_until: date
+    proposed_verified_until_source: ProposedUntilSource
 
 
 class AdminStudentList(_ResponseModel):

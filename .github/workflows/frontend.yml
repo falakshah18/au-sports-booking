@@ -27,16 +27,16 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7.0.1
 
       - name: Set up pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
         with:
           # Uses the version pinned in frontend/package.json ("packageManager").
           package_json_file: frontend/package.json
 
       - name: Set up Node 24
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
@@ -47,3 +47,9 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+        env:
+          VITE_USE_MOCKS: 'false'
+          # Not a secret (it is public in the bundle); the real value is set at deploy time.
+          VITE_GOOGLE_CLIENT_ID: ''
+      - name: Check the production bundle has no mock backend
+        run: pnpm check:dist

@@ -54,6 +54,7 @@ DEFAULT_SETTINGS = {
     "closing_time": "20:00",
     "slot_duration_mins": 60,
     "block_granularity_mins": 15,
+    "max_block_series_days": 183,
     "quota_scope": "per_sport",
     "max_courts_per_day": None,
     "enable_self_cancellation": True,
@@ -62,6 +63,7 @@ DEFAULT_SETTINGS = {
     "no_show_after_mins": 10,
     "default_daily_quota": 1,
     "walk_in_cutoff_mins": 15,
+    "verification_validity_months": 6,
 }
 STAFF_PERMISSIONS = {
     Role.SUPER_ADMIN: [
@@ -77,6 +79,7 @@ STAFF_PERMISSIONS = {
         "view_history",
     ],
     Role.RECEPTION_ADMIN: [
+        "block_courts",
         "manage_bookings",
         "review_ids",
         "view_bookings",

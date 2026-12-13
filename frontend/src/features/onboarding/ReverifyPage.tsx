@@ -1,6 +1,7 @@
 import { CalendarClock, IdCard, TriangleAlert } from 'lucide-react';
 import { useSession } from '@/auth/useSession';
 import { ButtonLink, Card } from '@/components/ui';
+import { renewalEvery } from '@/lib/renewal';
 import { formatLongDate, istDateTime } from '@/lib/time';
 import { ActionBar } from './ActionBar';
 import { StatusHero } from './StatusHero';
@@ -24,7 +25,9 @@ const dayMonth = new Intl.DateTimeFormat('en-GB', {
 export default function ReverifyPage() {
   const { me } = useSession();
   if (!me) return null;
-  const endedOn = me.verified_until;
+  // `expired_on` comes with #43; until it is on /me, `verified_until` is the same date.
+  const endedOn = me.expired_on ?? me.verified_until;
+  const cancelledCount = me.cancelled_after_expiry_count ?? 0;
 
   return (
     <div>
@@ -40,25 +43,24 @@ export default function ReverifyPage() {
         ) : (
           'Your booking access has ended.'
         )}{' '}
-        Courts are kept for current students, so we check ID cards again from time to time.
+        Everyone renews their ID check {renewalEvery(me.settings.verification_validity_months)}, so
+        courts stay for current AU students.
       </StatusHero>
 
-      {/* TODO(contract): GET /me has no count of the bookings the expiry job cancelled
-          (components.md `<ReverifyNotice cancelledCount>`), so this stays general. */}
-      <p className="mt-6 flex gap-3 rounded-xl bg-amber-tint p-4 text-ink">
-        <TriangleAlert
-          aria-hidden="true"
-          size={22}
-          strokeWidth={2}
-          className="mt-0.5 shrink-0 text-amber"
-        />
-        <span>
-          {endedOn
-            ? `Any bookings after ${dayMonth.format(new Date(istDateTime(endedOn, '12:00')))} were cancelled.`
-            : 'Any later bookings were cancelled.'}{' '}
-          You can book again as soon as staff approve your new photos.
-        </span>
-      </p>
+      {cancelledCount > 0 && endedOn && (
+        <p className="mt-6 flex gap-3 rounded-xl bg-amber-tint p-4 text-ink">
+          <TriangleAlert
+            aria-hidden="true"
+            size={22}
+            strokeWidth={2}
+            className="mt-0.5 shrink-0 text-amber"
+          />
+          <span>
+            Bookings after {dayMonth.format(new Date(istDateTime(endedOn, '12:00')))} were
+            cancelled. You can book again as soon as staff approve your new photos.
+          </span>
+        </p>
+      )}
 
       <Card as="section" padding="lg" className="mt-5" aria-labelledby="reverify-steps-title">
         <h2 id="reverify-steps-title" className="text-lg font-bold text-ink">

@@ -27,6 +27,7 @@ def build_me_settings(settings: SystemSettings) -> MeSettings:
         closing_time=_hhmm(settings.closing_time),
         slot_duration_mins=settings.slot_duration_mins,
         block_granularity_mins=settings.block_granularity_mins,
+        max_block_series_days=settings.max_block_series_days,
         quota_scope=settings.quota_scope,
         max_courts_per_day=settings.max_courts_per_day,
         enable_self_cancellation=settings.enable_self_cancellation,
@@ -35,6 +36,7 @@ def build_me_settings(settings: SystemSettings) -> MeSettings:
         no_show_after_mins=settings.no_show_after_mins,
         default_daily_quota=settings.default_daily_quota,
         walk_in_cutoff_mins=settings.walk_in_cutoff_mins,
+        verification_validity_months=settings.verification_validity_months,
     )
 
 
@@ -48,7 +50,7 @@ async def _program(user: User, session: AsyncSession) -> MeProgram | None:
     program = await session.get(Program, user.program_id, populate_existing=True)
     if program is None:
         return None
-    return MeProgram(id=program.id, name=program.name, duration_years=program.duration_years)
+    return MeProgram(id=program.id, name=program.name)
 
 
 def _rejection(user: User, status: VerificationStatus) -> MeRejection | None:

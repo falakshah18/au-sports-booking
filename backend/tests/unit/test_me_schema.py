@@ -10,15 +10,19 @@ import json
 import re
 from datetime import time
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
+from uuid import uuid4
 
 import pytest
 from pydantic import BaseModel, ValidationError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.settings_defaults import settings_defaults
+from app.models.enums import Role, VerificationStatus
 from app.models.system_settings import SETTINGS_ID, SystemSettings
+from app.models.user import User
 from app.schemas.me import MeProgram, MeRejection, MeResponse, MeSettings
-from app.services.me import build_me_settings
+from app.services.me import build_me_response, build_me_settings
 
 ME_KEYS = [
     "id",
@@ -35,13 +39,14 @@ ME_KEYS = [
     "permissions",
     "settings",
 ]
-PROGRAM_KEYS = ["id", "name", "duration_years"]
+PROGRAM_KEYS = ["id", "name"]
 REJECTION_KEYS = ["reason_code", "message", "rejected_at"]
 SETTINGS_KEYS = [
     "opening_time",
     "closing_time",
     "slot_duration_mins",
     "block_granularity_mins",
+    "max_block_series_days",
     "quota_scope",
     "max_courts_per_day",
     "enable_self_cancellation",
@@ -50,12 +55,14 @@ SETTINGS_KEYS = [
     "no_show_after_mins",
     "default_daily_quota",
     "walk_in_cutoff_mins",
+    "verification_validity_months",
 ]
 DEFAULT_SETTINGS_JSON = {
     "opening_time": "08:00",
     "closing_time": "20:00",
     "slot_duration_mins": 60,
     "block_granularity_mins": 15,
+    "max_block_series_days": 183,
     "quota_scope": "per_sport",
     "max_courts_per_day": None,
     "enable_self_cancellation": True,
@@ -64,6 +71,7 @@ DEFAULT_SETTINGS_JSON = {
     "no_show_after_mins": 10,
     "default_daily_quota": 1,
     "walk_in_cutoff_mins": 15,
+    "verification_validity_months": 6,
 }
 
 MODELS = [
@@ -125,7 +133,7 @@ def test_a_full_body_round_trips_unchanged() -> None:
         "role": "student",
         "verification_status": "PENDING",
         "verified_until": None,
-        "program": {"id": 3, "name": "B.Tech", "duration_years": 4},
+        "program": {"id": 3, "name": "B.Tech"},
         "admission_year": 2024,
         "onboarding_complete": False,
         "id_card_uploaded_at": "2026-12-11T10:42:00+05:30",
@@ -150,7 +158,7 @@ def test_nested_objects_refuse_extra_keys(nested: str) -> None:
         "role": "view_only",
         "verification_status": "APPROVED",
         "verified_until": None,
-        "program": {"id": 3, "name": "B.Tech", "duration_years": 4},
+        "program": {"id": 3, "name": "B.Tech"},
         "admission_year": None,
         "onboarding_complete": True,
         "id_card_uploaded_at": None,
@@ -201,4 +209,66 @@ def test_settings_refuse_a_time_that_is_not_hh_mm(value: str) -> None:
 
 def test_unknown_fields_are_refused() -> None:
     with pytest.raises(ValidationError):
-        MeProgram.model_validate({"id": 1, "name": "BTech", "duration_years": 4, "is_active": True})
+        MeProgram.model_validate({"id": 1, "name": "BTech", "is_active": True})
+
+
+async def test_reception_admin_me_response_includes_block_courts() -> None:
+    user = User(
+        id=uuid4(),
+        email="reception@ahduni.edu.in",
+        full_name="Ravi Shah",
+        role=Role.RECEPTION_ADMIN,
+        verification_status=VerificationStatus.APPROVED,
+    )
+    default_settings = SystemSettings(id=SETTINGS_ID, **settings_defaults())
+    no_reception_approver = SystemSettings(
+        id=SETTINGS_ID, **{**settings_defaults(), "id_approver_roles": ["super_admin"]}
+    )
+    session = cast(AsyncSession, object())
+
+    with_default = await build_me_response(user, default_settings, session)
+    without_review_ids = await build_me_response(user, no_reception_approver, session)
+
+    assert with_default.settings.max_block_series_days == 183
+    assert without_review_ids.settings.max_block_series_days == 183
+    assert "block_courts" in with_default.permissions
+    assert with_default.permissions == [
+        "block_courts",
+        "manage_bookings",
+        "review_ids",
+        "view_bookings",
+        "view_dashboard",
+        "view_history",
+    ]
+    assert without_review_ids.permissions == [
+        "block_courts",
+        "manage_bookings",
+        "view_bookings",
+        "view_dashboard",
+        "view_history",
+    ]
+
+
+def test_build_me_settings_carries_custom_max_block_series_days() -> None:
+    settings = SystemSettings(
+        id=SETTINGS_ID, **{**settings_defaults(), "max_block_series_days": 90}
+    )
+
+    assert build_me_settings(settings).max_block_series_days == 90
+
+
+@pytest.mark.parametrize("months", [1, 6, 12, 60])
+def test_build_me_settings_carries_the_configured_renewal_period(months: int) -> None:
+    """Student copy ("renew every N months") follows Booking rules (#148, PR #185 decision 1)."""
+    settings = SystemSettings(
+        id=SETTINGS_ID, **{**settings_defaults(), "verification_validity_months": months}
+    )
+
+    assert build_me_settings(settings).verification_validity_months == months
+
+
+def test_the_renewal_period_is_a_non_null_integer() -> None:
+    schema = MeSettings.model_json_schema(mode="serialization")
+    assert schema["properties"]["verification_validity_months"]["type"] == "integer"
+    with pytest.raises(ValidationError):
+        MeSettings.model_validate({**DEFAULT_SETTINGS_JSON, "verification_validity_months": None})

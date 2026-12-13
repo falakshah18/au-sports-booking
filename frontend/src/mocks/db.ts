@@ -10,6 +10,7 @@ import type {
   BlockRecurrence,
   BookingStatus,
   Program,
+  RejectionCode,
   Role,
   Settings,
   Sport,
@@ -36,6 +37,8 @@ export interface DbUser {
   verified_until: string | null;
   /** Reason the student reads after a rejection (status REVOKED). */
   rejection_reason: string | null;
+  /** `reason_code` of the rejection; seeded rejections without one read as OTHER. */
+  rejection_code?: RejectionCode | null;
   rejected_at: string | null;
   rejected_by_name: string | null;
   id_card_uploaded_at: string | null;
@@ -163,9 +166,8 @@ const SETTINGS_DEFAULTS: Settings = {
   enable_self_cancellation: true,
   self_cancel_cutoff_mins: 30,
   advance_booking_days: 0,
-  verification_validity_months: null,
-  academic_year_end_month: null,
-  academic_year_end_day: null,
+  // ADR-012: everyone renews every 6 months (the seed writes 6, editable on Booking rules).
+  verification_validity_months: 6,
   expiry_reminder_days: 30,
   no_show_after_mins: 10,
   id_approver_roles: ['super_admin', 'reception_admin'],
@@ -174,14 +176,14 @@ const SETTINGS_DEFAULTS: Settings = {
 };
 
 const PROGRAMS: Program[] = [
-  { id: 1, name: 'BTech', duration_years: 4, is_active: true },
-  { id: 2, name: 'BSc', duration_years: 4, is_active: true },
-  { id: 3, name: 'BA', duration_years: 4, is_active: true },
-  { id: 4, name: 'BBA', duration_years: 4, is_active: true },
-  { id: 5, name: 'BCom', duration_years: 4, is_active: true },
-  { id: 6, name: 'IMBA', duration_years: 5, is_active: true },
-  { id: 7, name: 'IMBTech', duration_years: 5, is_active: true },
-  { id: 8, name: 'Life Sciences', duration_years: 5, is_active: true },
+  { id: 1, name: 'BTech', is_active: true },
+  { id: 2, name: 'BSc', is_active: true },
+  { id: 3, name: 'BA', is_active: true },
+  { id: 4, name: 'BBA', is_active: true },
+  { id: 5, name: 'BCom', is_active: true },
+  { id: 6, name: 'IMBA', is_active: true },
+  { id: 7, name: 'IMBTech', is_active: true },
+  { id: 8, name: 'Life Sciences', is_active: true },
 ];
 
 const SPORTS: DbSport[] = [

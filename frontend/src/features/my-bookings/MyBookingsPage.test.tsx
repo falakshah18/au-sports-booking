@@ -1,7 +1,7 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Booking, Me, MyBookings } from '@/lib/api/types';
 import { addMinutes } from '@/lib/time';
 import { mockNow } from '@/mocks/clock';
@@ -12,7 +12,7 @@ import { createTestQueryClient, makeMe, makeSession, renderRoutes } from '@/test
 import MyBookingsPage from './MyBookingsPage';
 
 /* Real mock backend: Ananya has Table tennis · Table 1 at 5 PM today (clock 2:20 PM). */
-beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 beforeEach(() => {
@@ -43,6 +43,7 @@ function fakeBooking(overrides: Partial<Booking>): Booking {
     start_time: start,
     end_time: addMinutes(start, 60).toISOString(),
     status: 'CONFIRMED',
+    spot_no: 1,
     cancellation_reason: null,
     no_show_at: null,
     created_at: addMinutes(mockNow(), -120).toISOString(),
@@ -118,11 +119,43 @@ describe('MyBookingsPage — Upcoming (S09)', () => {
     );
     await user.click(within(sheet).getByRole('button', { name: 'Yes, cancel my spot' }));
     expect(
-      await screen.findByText(
-        "You can't cancel this booking yourself any more. It may have started, or the sports office has already changed it.",
-      ),
+      await screen.findByText("It's too late to cancel this booking yourself."),
     ).toBeInTheDocument();
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  it('Invite friends shares the day of a booking made ahead, not just the time', async () => {
+    // Clock: Fri 11 Dec, 2:20 PM. The booking is tomorrow morning.
+    server.use(
+      http.get(api('/me/bookings'), () =>
+        HttpResponse.json<MyBookings>({
+          upcoming: [
+            fakeBooking({
+              booking_date: '2026-12-12',
+              start_time: '2026-12-12T09:00:00+05:30',
+              end_time: '2026-12-12T10:00:00+05:30',
+            }),
+          ],
+          past: [],
+          server_time: mockNow().toISOString(),
+        }),
+      ),
+    );
+    const share = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'share', { value: share, configurable: true });
+    try {
+      const { user } = renderPage();
+      await user.click(await screen.findByRole('button', { name: 'Invite friends' }));
+      expect(share).toHaveBeenCalledTimes(1);
+      const [data] = share.mock.calls[0] as [ShareData];
+      expect(data.title).toBe('Badminton · Court 1');
+      expect(data.text).toBe(
+        'I booked Badminton · Court 1 for Sat 12 Dec at 9:00 AM. Book your own spot:',
+      );
+      expect(new URL(data.url ?? '').searchParams.get('start')).toBe('2026-12-12T09:00:00+05:30');
+    } finally {
+      Reflect.deleteProperty(navigator, 'share');
+    }
   });
 
   it('hides Cancel when self-cancellation is turned off', async () => {

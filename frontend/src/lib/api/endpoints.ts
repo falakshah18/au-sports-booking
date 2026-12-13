@@ -11,6 +11,7 @@ import type {
   Analytics,
   AuditEntry,
   AuditParams,
+  BookableSport,
   Block,
   BlockInput,
   BlockListParams,
@@ -89,22 +90,31 @@ export async function getMe(opts?: RequestOpts): Promise<Me | null> {
 /** `GET /programs` — active programmes (onboarding dropdown, correcting a student's programme). */
 export const getPrograms = (opts?: RequestOpts) => apiFetch<Program[]>('/programs', opts);
 
+const PHOTO_EXTENSIONS: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/heic': 'heic',
+  'image/heif': 'heif',
+};
+
 /** `POST /me/onboarding` — students only; multipart details + consent + front/back photos. */
 export function submitOnboarding(input: OnboardingInput) {
   const form = new FormData();
   form.append('program_id', String(input.program_id));
   form.append('admission_year', String(input.admission_year));
   form.append('consent', 'true');
-  form.append('front_image', input.front_image, 'front.jpg');
-  form.append('back_image', input.back_image, 'back.jpg');
-  // TODO(contract): response body not in api-design.md; assumed the updated `Me`.
+  for (const side of ['front', 'back'] as const) {
+    const blob = input[`${side}_image`];
+    form.append(`${side}_image`, blob, `${side}.${PHOTO_EXTENSIONS[blob.type] ?? 'jpg'}`);
+  }
   return apiFetch<Me>('/me/onboarding', { method: 'POST', body: form });
 }
 
 /* ───────────────────────────── Student Booking ───────────────────────────── */
 
 /** `GET /sports` — active sports and their active courts with `capacity`. */
-export const getSports = (opts?: RequestOpts) => apiFetch<Sport[]>('/sports', opts);
+export const getSports = (opts?: RequestOpts) => apiFetch<BookableSport[]>('/sports', opts);
 
 /** `GET /slots?sport_id=&date=` — per-court slots with capacity, spots left and your state. */
 export const getSlots = (sportId: number, date?: IsoDate, opts?: RequestOpts) =>
@@ -194,7 +204,7 @@ export const getAdminStudent = (userId: string, opts?: RequestOpts) =>
 export const bulkApproveUsers = (input: BulkApproveInput) =>
   apiFetch<BulkApproveResult>('/admin/users/bulk-approve', { method: 'POST', body: input });
 
-/** [ID approvers] `PATCH /admin/users/{id}/status` — APPROVED (optional verified_until) or REVOKED + reason. */
+/** [ID approvers] `PATCH /admin/users/{id}/status` — APPROVED (optional verified_until) or REVOKED (reject: reason_code + reason; stop access: reason). */
 export const updateUserStatus = (userId: string, input: UpdateUserStatusInput) =>
   apiFetch<AdminStudent>(`/admin/users/${userId}/status`, { method: 'PATCH', body: input });
 
@@ -212,21 +222,21 @@ export const deleteIdCardPhotos = (userId: string) =>
 
 /* ───────────────────────────── Admin: Block Courts ───────────────────────────── */
 
-/** [SA] `GET /admin/blocks?venue_id=&from_date=&to_date=` */
+/** [SA, RA] `GET /admin/blocks?venue_id=&from_date=&to_date=` */
 export const listBlocks = (params: BlockListParams = {}, opts?: RequestOpts) =>
   apiFetch<Block[]>('/admin/blocks', { ...opts, query: { ...params } });
 
-/** [SA] `POST /admin/blocks/preview` — read-only: affected bookings + counts, `can_create`, overlaps. */
+/** [SA, RA] `POST /admin/blocks/preview` — read-only: affected bookings + counts, `can_create`, overlaps. */
 export const previewBlock = (input: BlockInput) =>
   apiFetch<BlockPreview>('/admin/blocks/preview', { method: 'POST', body: input });
 
-/** [SA] `POST /admin/blocks` — 201; cancels every overlapping spot and emails each student. */
+/** [SA, RA] `POST /admin/blocks` — 201; cancels every overlapping spot and emails each student. */
 export const createBlock = (input: BlockInput) =>
   // TODO(contract): response body not in api-design.md; assumed the created block rows.
   apiFetch<Block[]>('/admin/blocks', { method: 'POST', body: input });
 
 /**
- * [SA] `PATCH /admin/blocks/{id}?scope=single|series` with `confirm: false` — read-only preview of
+ * [SA, RA] `PATCH /admin/blocks/{id}?scope=single|series` with `confirm: false` — read-only preview of
  * an edit (affected bookings, `can_update`, `block_conflicts`); nothing is saved.
  */
 export const previewBlockUpdate = (
@@ -241,7 +251,7 @@ export const previewBlockUpdate = (
   });
 
 /**
- * [SA] `PATCH /admin/blocks/{id}?scope=single|series` with `confirm: true` — saves the edit and
+ * [SA, RA] `PATCH /admin/blocks/{id}?scope=single|series` with `confirm: true` — saves the edit and
  * cancels (and emails) the affected bookings. 409 SLOT_UNAVAILABLE if it overlaps another block.
  */
 export const updateBlock = (
@@ -256,7 +266,7 @@ export const updateBlock = (
     query: { scope },
   });
 
-/** [SA] `DELETE /admin/blocks/{id}?scope=single|series` */
+/** [SA, RA] `DELETE /admin/blocks/{id}?scope=single|series` */
 export const deleteBlock = (blockId: string, scope: BlockScope = 'single') =>
   apiFetch<void>(`/admin/blocks/${blockId}`, { method: 'DELETE', query: { scope } });
 
@@ -308,12 +318,9 @@ export const previewSportDeactivation = (sportId: number) =>
 export const listAdminPrograms = (opts?: RequestOpts) =>
   apiFetch<Program[]>('/admin/programs', opts);
 
-/** [SA] `POST /admin/programs` */
-export const createProgram = (input: {
-  name: string;
-  duration_years: number;
-  is_active?: boolean;
-}) => apiFetch<Program>('/admin/programs', { method: 'POST', body: input });
+/** [SA] `POST /admin/programs` — a name only (no programme length, ADR-012). */
+export const createProgram = (input: { name: string; is_active?: boolean }) =>
+  apiFetch<Program>('/admin/programs', { method: 'POST', body: input });
 
 /** [SA] `PATCH /admin/programs/{id}` */
 export const updateProgram = (programId: number, input: Partial<Omit<Program, 'id'>>) =>

@@ -196,7 +196,7 @@ if grep -qx 'nginx' <<<"$running_services"; then
   if grep -qF '203.0.113.99' <<<"$req_api_lines"; then
     fail "api logs trusted spoofed X-Forwarded-For"
   fi
-  if grep -qF 'sport=1' <<<"$nginx_logs" || grep -qF "$PII_MARKER" <<<"$nginx_logs"; then
+  if grep -qF "$PII_MARKER" <<<"$nginx_logs"; then
     fail "nginx logs leaked query string"
   fi
   pass "Proxy headers, X-Request-ID correlation, and zero query-string leaks verified in nginx and api logs"

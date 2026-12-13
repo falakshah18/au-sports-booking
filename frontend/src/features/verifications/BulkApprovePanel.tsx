@@ -1,12 +1,13 @@
-import { Check, ChevronRight, Eye, X } from 'lucide-react';
+import { CalendarDays, Check, ChevronRight, Eye, X } from 'lucide-react';
 import { useState } from 'react';
-import { Banner, Button, IconButton, Input, useToast } from '@/components/ui';
+import { Banner, Button, IconButton, useToast } from '@/components/ui';
 import { getErrorMessage } from '@/lib/api/errors';
 import type { AdminStudent } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
+import { formatShortDate } from '@/lib/time';
 import { IdThumb, IdZoomSheet } from './IdPhoto';
 import { useBulkApprove } from './queries';
-import { programmeYear, studentName } from './verificationModel';
+import { studentName, programmeYear, renewalLabel } from './verificationModel';
 
 export interface BulkApprovePanelProps {
   students: AdminStudent[];
@@ -21,22 +22,21 @@ function plural(n: number) {
 
 /**
  * "Approve several at once" (AM06): photo thumbnails with checkboxes, a reminder to look at the
- * photos first, and the exact count on the button ("Approve 4 students").
+ * photos first, and the exact count on the button ("Approve 4 students"). Everyone approved gets
+ * the usual renewal date (approval date + 6 months, ADR-012); one-off dates are set one by one.
  */
 export function BulkApprovePanel({ students, today, layout, onClose }: BulkApprovePanelProps) {
   const toast = useToast();
   const bulk = useBulkApprove();
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
-  const [date, setDate] = useState('');
-  const [dateError, setDateError] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [preview, setPreview] = useState<AdminStudent | null>(null);
 
   const chosen = students.filter((s) => selected.has(s.id));
   const count = chosen.length;
-  // When no booking rule gives an end date, one date is needed (and is used for everyone picked).
-  const needsDate = chosen.some((s) => s.proposed_verified_until === null);
   const allSelected = students.length > 0 && count === students.length;
+  // Worked out by the server from today, so it is the same for every waiting student.
+  const until = students[0]?.proposed_verified_until ?? null;
 
   function toggle(id: string, on: boolean) {
     setSelected((current) => {
@@ -50,30 +50,34 @@ export function BulkApprovePanel({ students, today, layout, onClose }: BulkAppro
   async function approve() {
     setProblem(null);
     if (count === 0) return;
-    if (needsDate && !date) {
-      setDateError('Pick the last day these students can book.');
-      return;
-    }
     try {
       const result = await bulk.mutateAsync({
-        user_ids: chosen.map((s) => s.id),
-        verified_until: needsDate ? date : null,
+        // The waiting queue only lists students whose photos are on file, so each has the time
+        // of the photos the approver looked at (required by #41).
+        students: chosen.flatMap((s) =>
+          s.id_card_uploaded_at
+            ? [{ user_id: s.id, expected_id_card_uploaded_at: s.id_card_uploaded_at }]
+            : [],
+        ),
+        verified_until: null,
       });
-      if (result.approved.length > 0) {
+      if (result.approved_count > 0) {
         toast.show({
-          message: `${plural(result.approved.length)} approved. We've emailed them.`,
+          message: `Approved ${plural(result.approved_count)}`,
           icon: Check,
           tone: 'success',
         });
       }
-      if (result.needs_verified_until.length > 0) {
-        const names = students
-          .filter((s) => result.needs_verified_until.includes(s.id))
-          .map((s) => studentName(s));
-        setSelected(new Set(result.needs_verified_until));
+      // Only a student whose photos changed after they were looked at is left out (#41).
+      const changed = result.skipped.filter((s) => s.reason === 'PHOTOS_CHANGED').map((s) => s.id);
+      if (changed.length > 0) {
+        const names = students.filter((s) => changed.includes(s.id)).map((s) => studentName(s));
         setProblem(
-          `${names.join(', ')} ${names.length === 1 ? 'was' : 'were'} not approved because no end date could be worked out. Pick a date and try again.`,
+          `${names.join(', ')} sent new photos after you looked, so they were not approved. Tap the name to check the new photos.`,
         );
+      }
+      if (changed.length > 0) {
+        setSelected(new Set(changed));
       } else {
         onClose();
       }
@@ -152,20 +156,20 @@ export function BulkApprovePanel({ students, today, layout, onClose }: BulkAppro
         })}
       </ul>
 
-      {needsDate && (
-        <Input
-          type="date"
-          label="Access lasts until"
-          hint="No end-date rule is set in Booking rules yet. This date is used for every student you approve now."
-          value={date}
-          min={today}
-          error={dateError ?? undefined}
-          onChange={(event) => {
-            setDate(event.target.value);
-            setDateError(null);
-          }}
-          wrapperClassName="max-w-xs"
-        />
+      {until && (
+        <p className="flex items-center gap-2 text-[0.9375rem] text-charcoal">
+          <CalendarDays
+            aria-hidden="true"
+            size={18}
+            strokeWidth={2}
+            className="shrink-0 text-slate"
+          />
+          <span>
+            Everyone you approve can book until{' '}
+            <strong className="text-ink">{formatShortDate(until)}</strong>{' '}
+            <span className="text-slate">({renewalLabel(until, today)})</span>
+          </span>
+        </p>
       )}
 
       <div
