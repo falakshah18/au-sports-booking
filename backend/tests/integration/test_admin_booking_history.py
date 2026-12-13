@@ -809,3 +809,20 @@ async def test_rows_never_carry_id_photo_paths_or_extra_personal_data(
     [item] = body.json()["items"]
     assert "graduation_year" not in item and "verification_status" not in item
     assert "role" not in item and "phone" not in item
+
+
+async def test_date_filters_use_the_ist_day_at_midnight(
+    db_session: AsyncSession, client_as: ClientAs, admin: User
+) -> None:
+    riya = await make_student(db_session)
+    court = await make_venue(db_session)
+    late = await make_booking(db_session, riya, court, datetime(2026, 12, 11, 23, 0, tzinfo=IST))
+    early = await make_booking(db_session, riya, court, datetime(2026, 12, 12, 0, 0, tzinfo=IST))
+    client = client_as(admin)
+
+    assert _ids(await _get(client, from_date="2026-12-11", to_date="2026-12-11")) == [str(late.id)]
+    assert _ids(await _get(client, from_date="2026-12-12", to_date="2026-12-12")) == [str(early.id)]
+    rows = _csv_rows(await _get(client, from_date="2026-12-11", to_date="2026-12-12", format="csv"))
+    by_id = {row[0]: row for row in rows[1:]}
+    assert by_id[str(late.id)][1:4] == ["2026-12-11", "2026-12-11 23:00", "2026-12-12 00:00"]
+    assert by_id[str(early.id)][1:3] == ["2026-12-12", "2026-12-12 00:00"]
