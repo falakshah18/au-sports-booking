@@ -123,6 +123,10 @@ async def validate_onboarding_details(
 
 SESSION_ENDED_MESSAGE: Final = "Your session has ended. Please sign in again."
 ALREADY_APPROVED_MESSAGE: Final = "Your ID is already approved."
+# Staff rejected the ID or stopped access with ``allow_reupload = false`` (decision H16).
+REUPLOAD_NOT_ALLOWED_MESSAGE: Final = (
+    "You can't send new photos yourself this time. Please visit the sports office."
+)
 logger = logging.getLogger(__name__)
 
 
@@ -206,6 +210,12 @@ async def submit_onboarding(
 
 
 def _assert_can_upload(user: User) -> None:
-    """``PENDING``, ``REVOKED`` and (effectively) ``EXPIRED`` may upload; ``APPROVED`` may not."""
-    if effective_status(user) == VerificationStatus.APPROVED:
+    """``PENDING``, ``REVOKED`` and (effectively) ``EXPIRED`` may upload; ``APPROVED`` may not,
+    nor a ``REVOKED`` student whom staff told to visit the sports office (``allow_reupload`` false,
+    decision H16). Called before the work and again on the locked row, so a rejection committed
+    in between is seen."""
+    status = effective_status(user)
+    if status == VerificationStatus.APPROVED:
         raise InvalidOnboardingError(ALREADY_APPROVED_MESSAGE)
+    if status == VerificationStatus.REVOKED and not user.allow_reupload:
+        raise InvalidOnboardingError(REUPLOAD_NOT_ALLOWED_MESSAGE)

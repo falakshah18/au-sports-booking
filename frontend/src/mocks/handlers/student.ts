@@ -14,9 +14,9 @@ const ID_CARD_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'i
 const ID_CARD_MAX_BYTES = 5 * 1024 * 1024;
 
 /** Same as the API (`admission_year_range()`): the current IST year or up to 10 years before it. */
-const ADMISSION_YEAR_LOOKBACK = 10;
+export const ADMISSION_YEAR_LOOKBACK = 10;
 /** Same as the API (`graduation_year_range()`): the admission year to this IST year + 10. */
-const GRADUATION_YEAR_LOOKAHEAD = 10;
+export const GRADUATION_YEAR_LOOKAHEAD = 10;
 
 /**
  * Starlette's `FormData.get` returns the LAST value of a repeated field; the browser's returns the
@@ -40,6 +40,9 @@ function intField(value: FormDataEntryValue | null): number | null {
  * the pages show them and pick the tile from "front"/"back" in them. */
 const UNREADABLE_FORM_MESSAGE = "We couldn't read that form. Please try again.";
 const ALREADY_APPROVED_MESSAGE = 'Your ID is already approved.';
+/** Staff did not allow new photos (`allow_reupload` false, H16); a backend test compares it. */
+const REUPLOAD_NOT_ALLOWED_MESSAGE =
+  "You can't send new photos yourself this time. Please visit the sports office.";
 const INVALID_PROGRAM_MESSAGE = 'Choose your programme from the list.';
 const INVALID_ADMISSION_YEAR_MESSAGE = 'Choose the year you joined AU.';
 const CONSENT_REQUIRED_MESSAGE = 'Please tick the box to agree to us keeping your photos.';
@@ -123,6 +126,9 @@ export const studentHandlers = [
     // Like `_assert_can_upload`: an approval past verified_until already reads EXPIRED.
     if (effectiveStatus(user) === 'APPROVED') {
       return apiError(400, 'INVALID_ONBOARDING', ALREADY_APPROVED_MESSAGE);
+    }
+    if (effectiveStatus(user) === 'REVOKED' && user.allow_reupload === false) {
+      return apiError(400, 'INVALID_ONBOARDING', REUPLOAD_NOT_ALLOWED_MESSAGE);
     }
 
     const programId = intField(lastValue(form, 'program_id'));

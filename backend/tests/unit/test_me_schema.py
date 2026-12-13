@@ -43,7 +43,7 @@ ME_KEYS = [
     "settings",
 ]
 PROGRAM_KEYS = ["id", "name"]
-REJECTION_KEYS = ["reason_code", "message", "rejected_at"]
+REJECTION_KEYS = ["reason_code", "message", "rejected_at", "allow_reupload"]
 SETTINGS_KEYS = [
     "opening_time",
     "closing_time",
@@ -145,6 +145,7 @@ def test_a_full_body_round_trips_unchanged() -> None:
             "reason_code": "PHOTO_UNCLEAR",
             "message": "Your photo is blurry.",
             "rejected_at": "2026-12-11T15:02:00+05:30",
+            "allow_reupload": True,
         },
         "expired_on": None,
         "cancelled_after_expiry_count": 0,
@@ -179,6 +180,7 @@ def test_nested_objects_refuse_extra_keys(nested: str) -> None:
         "reason_code": "OTHER",
         "message": "Please resend.",
         "rejected_at": None,
+        "allow_reupload": False,
     }
     example[nested] = {**example[nested], "extra": 1}
 

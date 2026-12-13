@@ -196,9 +196,16 @@ async def list_quota_bookings_for_user_on_day(
 
 
 async def lock_confirmed_for_user_ending_after(
-    session: AsyncSession, user_id: uuid.UUID, after: datetime
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    after: datetime,
+    *,
+    dated_after: date | None = None,
 ) -> list[Booking]:
     """The user's ``CONFIRMED`` bookings with ``end_time > after``, locked ``FOR UPDATE``.
+
+    With ``dated_after`` only those whose ``booking_date`` is later than it (a shortened
+    ``verified_until``, #42).
 
     In ascending ``id`` order (booking-engine.md §4 lock order), with the court and sport loaded
     for the cancellation email. The status is re-read under the lock (``populate_existing``), so a
@@ -216,6 +223,8 @@ async def lock_confirmed_for_user_ending_after(
         .options(selectinload(Booking.venue), selectinload(Booking.sport))
         .execution_options(populate_existing=True)
     )
+    if dated_after is not None:
+        stmt = stmt.where(Booking.booking_date > dated_after)
     return list((await session.scalars(stmt)).all())
 
 

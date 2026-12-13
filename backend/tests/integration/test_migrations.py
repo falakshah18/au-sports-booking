@@ -92,7 +92,8 @@ async def test_every_migration_downgrades_and_upgrades_again(
 
 # --- Revision chain and data-carrying round trips ---------------------------------------------
 
-EXPECTED_REVISIONS = [f"{number:04d}" for number in range(1, 16)]
+# 0016 belongs to another open PR; the coordinator re-chains the numbers when they merge.
+EXPECTED_REVISIONS = [f"{number:04d}" for number in (*range(1, 16), 17)]
 
 
 def test_one_linear_chain_with_one_head() -> None:

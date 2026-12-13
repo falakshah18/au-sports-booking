@@ -311,7 +311,8 @@ export function cancelWindow(booking: DbBooking) {
  * API emails the same text), and verification expiry stores the code `VERIFICATION_EXPIRED`.
  */
 export const OFFICE_CANCEL_REASON = {
-  accessRevoked: 'Your access to book courts was removed by the sports office.',
+  // backend ACCESS_REVOKED_BOOKING_REASON (a backend test compares them).
+  accessRevoked: 'Your access was stopped by the sports office.',
   idPhotosDeleted: 'Your ID photos were deleted at your request. Send new photos to book again.',
   sportClosed: (sportName: string) => `The sports office closed ${sportName}.`,
   courtClosed: (courtLabel: string) => `The sports office closed ${courtLabel}.`,
@@ -406,6 +407,7 @@ export function toMe(user: DbUser): Me {
             reason_code: user.rejection_code ?? 'OTHER',
             message: user.rejection_reason ?? '',
             rejected_at: toIst(user.rejected_at),
+            allow_reupload: user.allow_reupload ?? true,
           }
         : null,
   };
@@ -498,6 +500,7 @@ export function toAdminStudent(user: DbUser): AdminStudent {
             message: user.rejection_reason ?? '',
             rejected_at: toIst(user.rejected_at),
             rejected_by: staffRef(user.rejected_by_name),
+            allow_reupload: user.allow_reupload ?? true,
           }
         : null,
     proposed_verified_until: proposal.date,

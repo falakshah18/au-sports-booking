@@ -43,7 +43,7 @@ How existing actions map onto the matrix:
 | `VIEW_DASHBOARD` | all staff | Home and today's numbers (`GET /admin/home`), analytics (`GET /admin/analytics`) |
 | `VIEW_BOOKINGS` | all staff | Today board and per-slot rosters (`GET /admin/bookings/today`, `GET /admin/bookings/roster`) |
 | `MANAGE_BOOKINGS` | `super_admin`, `reception_admin` | Mark no-show, undo no-show, cancel a player's booking with reason (`POST /admin/bookings/{id}/override` with `NO_SHOW`, `UNDO_NO_SHOW`, `CANCEL`), optional manual booking (`POST /admin/bookings/manual`) |
-| `REVIEW_IDS` | roles in `id_approver_roles` | Approve, bulk approve, reject/revoke, correct programme/year, set or extend `verified_until`, view ID photos (`GET /admin/users`, `POST /admin/users/bulk-approve`, `PATCH /admin/users/{id}/status`, `PATCH /admin/users/{id}/verification`, `GET /admin/users/{id}/id-card/{side}`) |
+| `REVIEW_IDS` | roles in `id_approver_roles` | Approve, bulk approve, reject/revoke (choosing whether the student may send new photos), correct programme/years, set, extend or shorten `verified_until`, view ID photos (`GET /admin/users`, `POST /admin/users/bulk-approve`, `PATCH /admin/users/{id}/status`, `PATCH /admin/users/{id}/verification`, `GET /admin/users/{id}/id-card/{side}`) |
 | `DELETE_ID_PHOTOS` | `super_admin` | Delete a student's stored ID photos on request (`DELETE /admin/users/{id}/id-card`) |
 | `BLOCK_COURTS` | `super_admin`, `reception_admin` | `/admin/blocks*` (list, preview, create, edit, delete, single or series) |
 | `MANAGE_SETUP` | `super_admin` | `/admin/settings`, `/admin/sports*`, `/admin/venues*` (including `capacity`), `/admin/programs*` |

@@ -25,6 +25,15 @@ export function studentStage(me: Me): StudentStage {
   }
 }
 
+/**
+ * False only for a rejected student whom staff told to visit the sports office instead of sending
+ * new photos (`rejection.allow_reupload`, decision H16): the API refuses their upload, so the
+ * onboarding steps send them back to /rejected.
+ */
+export function maySendPhotos(me: Me): boolean {
+  return !(me.verification_status === 'REVOKED' && me.rejection?.allow_reupload === false);
+}
+
 export const STAGE_HOME: Record<StudentStage, string> = {
   needs_onboarding: '/onboarding/details',
   pending: '/pending',

@@ -36,6 +36,7 @@ __all__ = [
     "StaffRef",
     "StatusChangeRequest",
     "StudentRejection",
+    "UpdateVerificationRequest",
     "VerifiedUntilSource",
 ]
 
@@ -197,18 +198,24 @@ def clean_reason(value: str) -> str:
 
 
 class RejectStudentRequest(_ResponseModel):
-    """Body of ``PATCH /admin/users/{id}/status`` to reject an ID (api-design.md "ID Checks").
+    """Body of ``PATCH /admin/users/{id}/status`` to reject an ID or stop access (api-design.md
+    "ID Checks"; #40, #42).
 
     ``reason`` is the exact text the student reads, as ``clean_reason`` leaves it: at least 5
     characters the student can see (``visible_length``) and at most 300 in all. ``reason_code``
-    defaults to ``OTHER``. ``reason`` may be left out for any code but ``OTHER``; the server then
-    stores that code's default message.
+    defaults to ``OTHER``. Rejecting a waiting student may leave ``reason`` out for any code but
+    ``OTHER`` (the server then stores that code's default message); stopping an approved or
+    expired student's access always needs it (decision R1), which the service checks because only
+    the student's status tells the two apart. ``allow_reupload`` (a JSON boolean, decision H16):
+    whether the student may send new photos themselves; ``null`` or left out means ``true`` for a
+    rejection and ``false`` for stopping access.
     """
 
     status: Literal[VerificationStatus.REVOKED]
     reason_code: RejectionCode | None = None
     reason: str | None = None
     expected_status: VerificationStatus | None = None
+    allow_reupload: Annotated[bool, Field(strict=True)] | None = None
 
     @field_validator("reason")
     @classmethod
@@ -229,6 +236,31 @@ class RejectStudentRequest(_ResponseModel):
     def _other_needs_a_message(self) -> Self:
         if self.reason is None and self.reason_code in (None, RejectionCode.OTHER):
             raise ValueError("Write the message the student will see.")
+        return self
+
+
+class UpdateVerificationRequest(_ResponseModel):
+    """Body of ``PATCH /admin/users/{id}/verification`` (api-design.md "ID Checks"; #42).
+
+    At least one of ``program_id``, ``admission_year``, ``graduation_year`` and
+    ``verified_until``; a field that is left out or ``null`` is not changed. The service checks the
+    programme, both years (as onboarding does) and the date range.
+    """
+
+    program_id: Annotated[int, Field(strict=True)] | None = None
+    admission_year: Annotated[int, Field(strict=True)] | None = None
+    graduation_year: Annotated[int, Field(strict=True)] | None = None
+    verified_until: date | None = None
+
+    @model_validator(mode="after")
+    def _something_to_change(self) -> Self:
+        if (
+            self.program_id is None
+            and self.admission_year is None
+            and self.graduation_year is None
+            and self.verified_until is None
+        ):
+            raise ValueError("Send a programme, a year or an expiry date.")
         return self
 
 

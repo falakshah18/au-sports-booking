@@ -1,5 +1,5 @@
-"""ID checks: the student queue and one student's record (#38), approve (#39), reject (#40) and
-bulk approve (#41).
+"""ID checks: the student queue and one student's record (#38), approve (#39), reject (#40),
+bulk approve (#41) and corrections, expiry changes and revocation (#42).
 
 ``get_student_detail`` returns the item to send back after an action, and
 ``build_student_item`` turns a student row already held (after locking and changing it) into the
@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import ApiError, ErrorCode
 from app.core.time import now_utc, to_ist, today_ist
 from app.db.errors import map_integrity_error
+from app.models.booking import Booking
 from app.models.enums import (
     AuditAction,
     AuditTarget,
@@ -46,7 +47,10 @@ from app.schemas.admin_users import (
     VerifiedUntilSource,
 )
 from app.schemas.me import MeProgram
-from app.services.audit import record_audit
+from app.services.audit import changed_fields, record_audit
+from app.services.bookings import cancel_student_bookings
+from app.services.notifications import CancellationCause, enqueue_booking_cancelled
+from app.services.onboarding import validate_onboarding_details
 from app.services.verification import (
     DEFAULT_REJECTION_MESSAGES,
     INVALID_STATUS_TRANSITION_MESSAGE,
@@ -68,6 +72,7 @@ __all__ = [
     "list_students",
     "reject_locked_student",
     "reject_student",
+    "update_verification",
 ]
 
 NOT_FOUND_MESSAGE = "We couldn't find that student."
@@ -80,8 +85,13 @@ PHOTOS_CHANGED_MESSAGE = (
     "This student has sent new photos since you opened them. Please look again."
 )
 REASON_REQUIRED_MESSAGE = "Write the message the student will see."
+STOP_ACCESS_REASON_REQUIRED_MESSAGE = "Write the reason the student will see."
 REUPLOAD_PATH = "/onboarding/photos"
 ONBOARDING_INCOMPLETE_MESSAGE = "This student hasn't sent their details and photos yet."
+VERIFICATION_EXPIRED_BOOKING_REASON: Final = "VERIFICATION_EXPIRED"
+"""``cancellation_reason`` of bookings cancelled because ``verified_until`` was shortened."""
+ACCESS_REVOKED_BOOKING_REASON: Final = "Your access was stopped by the sports office."
+"""``cancellation_reason`` (and email reason) of bookings cancelled by a revocation."""
 
 
 def _staff_ref(user: User | None) -> StaffRef | None:
@@ -108,6 +118,7 @@ def build_student_item(student: User, today: date, proposal: VerifiedUntilPropos
             message=rejection_message(student),
             rejected_at=to_ist(student.rejected_at) if student.rejected_at else None,
             rejected_by=_staff_ref(student.rejecter),
+            allow_reupload=student.allow_reupload,
         )
     has_front = student.id_card_front_path is not None
     has_back = student.id_card_back_path is not None
@@ -243,6 +254,7 @@ async def approve_locked_student(
     student.rejection_message = None
     student.rejected_at = None
     student.rejected_by = None
+    student.allow_reupload = True
     student.expiry_reminder_sent_at = None
     await session.flush()
     await record_audit(
@@ -403,16 +415,24 @@ async def reject_locked_student(
     today: date,
     reason_code: RejectionCode | None,
     reason: str | None,
+    allow_reupload: bool | None = None,
 ) -> None:
-    """Reject ``student``, who must already be locked ``FOR NO KEY UPDATE`` (and re-read).
+    """Reject a ``PENDING`` student, or stop an ``APPROVED`` / ``EXPIRED`` one's access (#40, #42).
 
-    Only a ``PENDING`` student can be rejected here (``409 INVALID_STATUS_TRANSITION`` otherwise;
-    revoking an approved or expired student is #42), and only once they have sent their details and
-    both photos (``400 INVALID_ONBOARDING``, as approve). The stored message is ``reason`` (already
-    trimmed by the request schema) or, when staff gave none, the default for ``reason_code``;
-    ``OTHER`` always needs ``reason``. All checks come before any write. Sets the status and the
-    rejection columns (photos are kept) and adds the ``ID_REJECTED`` audit row and the
-    ``VERIFICATION_REVOKED`` email to ``session``. Does not commit.
+    ``student`` must already be locked ``FOR NO KEY UPDATE`` (and re-read). Anyone ``REVOKED`` is
+    refused (``409 INVALID_STATUS_TRANSITION``). A ``PENDING`` student is rejected only once they
+    have sent their details and both photos (``400 INVALID_ONBOARDING``, as approve). The stored
+    message is ``reason`` (already cleaned by the request schema) or, for a rejection where staff
+    gave none, the default for ``reason_code``; ``OTHER`` always needs ``reason``, and so does
+    stopping access (decision R1: the code defaults talk about photos), else
+    ``422 VALIDATION_ERROR``. ``allow_reupload`` (decision H16) is stored as given, or ``True`` for
+    a rejection and ``False`` for stopping access when ``None``. All checks come before any write.
+    Sets the status and the rejection columns (photos are kept) and adds the
+    ``VERIFICATION_REVOKED`` email to ``session``, plus the ``ID_REJECTED`` audit row for a
+    rejection. Stopping access instead adds the ``ACCESS_REVOKED`` audit row (with
+    ``details.cancelled_booking_ids``), cancels the student's ``CONFIRMED`` bookings that have not
+    ended (``CANCELLED_BY_ADMIN``, reason ``ACCESS_REVOKED_BOOKING_REASON``, quota restored) and
+    queues one ``BOOKING_CANCELLED_BY_ADMIN`` email for them. Does not commit.
     """
     code = reason_code or RejectionCode.OTHER
     message = reason if reason is not None else DEFAULT_REJECTION_MESSAGES[code]
@@ -420,26 +440,39 @@ async def reject_locked_student(
         raise ApiError(422, ErrorCode.VALIDATION_ERROR, REASON_REQUIRED_MESSAGE)
     current = effective_status(student, today)
     assert_transition(current, VerificationStatus.REVOKED)
-    if current != VerificationStatus.PENDING:
-        raise ApiError(409, ErrorCode.INVALID_STATUS_TRANSITION, INVALID_STATUS_TRANSITION_MESSAGE)
-    if not student.onboarding_complete:
+    revoking = current != VerificationStatus.PENDING
+    if revoking and reason is None:
+        raise ApiError(422, ErrorCode.VALIDATION_ERROR, STOP_ACCESS_REASON_REQUIRED_MESSAGE)
+    if not revoking and not student.onboarding_complete:
         # Not in the queue yet: there are no photos to reject (decision of 13 Dec 2026).
         raise ApiError(400, ErrorCode.INVALID_ONBOARDING, ONBOARDING_INCOMPLETE_MESSAGE)
+    reupload = (not revoking) if allow_reupload is None else allow_reupload
     student.verification_status = VerificationStatus.REVOKED
     student.rejection_code = code
     student.rejection_message = message
     student.rejected_at = now_utc()
     student.rejected_by = actor.id
+    student.allow_reupload = reupload
     await session.flush()
+    cancelled: list[Booking] = []
+    if revoking:
+        cancelled = await cancel_student_bookings(
+            session, student, after=now_utc(), reason=ACCESS_REVOKED_BOOKING_REASON
+        )
     await record_audit(
         session,
         actor=actor,
-        action=AuditAction.ID_REJECTED,
+        action=AuditAction.ACCESS_REVOKED if revoking else AuditAction.ID_REJECTED,
         target_type=AuditTarget.USER,
         target_id=student.id,
         before={"verification_status": current},
         after={"verification_status": VerificationStatus.REVOKED},
-        extra={"reason_code": code, "reason": message},
+        extra={
+            "reason_code": code,
+            "reason": message,
+            "allow_reupload": reupload,
+            **({"cancelled_booking_ids": [str(b.id) for b in cancelled]} if revoking else {}),
+        },
     )
     await enqueue_email(
         session,
@@ -449,8 +482,13 @@ async def reject_locked_student(
             "full_name": student.full_name,
             "reason": message,
             "reason_code": code,
-            "reupload_path": REUPLOAD_PATH,
+            "allow_reupload": reupload,
+            # No link to the photos step when the student must visit the sports office (H16).
+            "reupload_path": REUPLOAD_PATH if reupload else None,
         },
+    )
+    await enqueue_booking_cancelled(
+        session, student, cancelled, ACCESS_REVOKED_BOOKING_REASON, CancellationCause.ACCESS_REVOKED
     )
 
 
@@ -462,8 +500,9 @@ async def reject_student(
     reason_code: RejectionCode | None = None,
     reason: str | None = None,
     expected_status: VerificationStatus | None = None,
+    allow_reupload: bool | None = None,
 ) -> AdminStudent:
-    """Reject one waiting student in one transaction and return the updated item (#40).
+    """Reject one waiting student, or revoke an approved one, in one transaction (#40, #42).
 
     Locks the student ``FOR NO KEY UPDATE`` (``404 NOT_FOUND`` for staff and unknown ids), refuses
     a stale ``expected_status`` with ``409 INVALID_STATUS_TRANSITION``, then
@@ -483,6 +522,135 @@ async def reject_student(
         today=today,
         reason_code=reason_code,
         reason=reason,
+        allow_reupload=allow_reupload,
+    )
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        if (mapped := map_integrity_error(exc)) is None:
+            raise
+        raise mapped from exc
+    return await get_student_detail(session, user_id)
+
+
+async def update_verification(
+    session: AsyncSession,
+    *,
+    actor: User,
+    user_id: uuid.UUID,
+    program_id: int | None = None,
+    admission_year: int | None = None,
+    graduation_year: int | None = None,
+    verified_until: date | None = None,
+) -> AdminStudent:
+    """Correct a student's programme / years and set or move ``verified_until`` (#42).
+
+    Locks the student ``FOR NO KEY UPDATE`` (``404 NOT_FOUND`` for staff and unknown ids). When a
+    programme or a year is given, the resulting programme, admission year and graduation year are
+    checked together by ``validate_onboarding_details`` (``400 INVALID_ONBOARDING``), so the
+    graduation year stays from the admission year to this year + 10 and the database CHECK
+    ``ck_users_graduation_after_admission`` is never what refuses it. A student who onboarded
+    before the graduation year was asked keeps ``NULL`` until staff give one (the admission year
+    stands in for it in the check). A given ``verified_until`` must be from today to 60 months
+    ahead (``400 VERIFICATION_EXPIRY_REQUIRED``) and the student ``APPROVED`` or ``EXPIRED`` (``409
+    INVALID_STATUS_TRANSITION``). Correcting the programme or a year never changes
+    ``verified_until`` (ADR-012). An ``EXPIRED`` student given a date returns to ``APPROVED``
+    (approver and approval time unchanged), but only with both ID photos on file (``400
+    INVALID_ONBOARDING``). A changed date clears ``expiry_reminder_sent_at``; an earlier one
+    cancels the student's ``CONFIRMED`` bookings dated after it (reason ``VERIFICATION_EXPIRED``)
+    and queues one email that names the new date. One ``VERIFICATION_UPDATED`` audit row holds
+    the before/after of what changed and ``details.cancelled_booking_ids``; nothing changed, no
+    row. All checks come before the first write; commits once.
+    """
+    student = await users_repo.get_student_for_no_key_update(session, user_id)
+    if student is None:
+        raise ApiError(404, ErrorCode.NOT_FOUND, NOT_FOUND_MESSAGE)
+    today = today_ist()
+    current = effective_status(student, today)
+    new_program_id = student.program_id
+    new_year = student.admission_year
+    new_graduation = student.graduation_year
+    if program_id is not None or admission_year is not None or graduation_year is not None:
+        new_program_id = program_id if program_id is not None else student.program_id
+        new_year = admission_year if admission_year is not None else student.admission_year
+        if graduation_year is not None:
+            new_graduation = graduation_year
+        program = await validate_onboarding_details(
+            session,
+            program_id=new_program_id,
+            admission_year=new_year,
+            graduation_year=new_graduation if new_graduation is not None else new_year,
+            consent=None,
+            require_consent=False,
+        )
+        new_program_id = program.id
+    new_until = student.verified_until
+    new_status = student.verification_status
+    if verified_until is not None:
+        settings = await get_system_settings(session)
+        new_until = resolve_verified_until(
+            verified_until, compute_verified_until(settings, today), today
+        ).verified_until
+        if current not in (VerificationStatus.APPROVED, VerificationStatus.EXPIRED):
+            raise ApiError(
+                409, ErrorCode.INVALID_STATUS_TRANSITION, INVALID_STATUS_TRANSITION_MESSAGE
+            )
+        if current == VerificationStatus.EXPIRED:
+            assert_transition(current, VerificationStatus.APPROVED)
+            if not student.onboarding_complete:
+                raise ApiError(400, ErrorCode.INVALID_ONBOARDING, ONBOARDING_INCOMPLETE_MESSAGE)
+            new_status = VerificationStatus.APPROVED
+    old_until = student.verified_until
+    before = {
+        "program_id": student.program_id,
+        "admission_year": student.admission_year,
+        "graduation_year": student.graduation_year,
+        "verified_until": old_until,
+        "verification_status": student.verification_status,
+    }
+    after = {
+        "program_id": new_program_id,
+        "admission_year": new_year,
+        "graduation_year": new_graduation,
+        "verified_until": new_until,
+        "verification_status": new_status,
+    }
+    student.program_id = new_program_id
+    student.admission_year = new_year
+    student.graduation_year = new_graduation
+    student.verified_until = new_until
+    student.verification_status = new_status
+    if new_until != old_until:
+        student.expiry_reminder_sent_at = None
+    await session.flush()
+    cancelled: list[Booking] = []
+    if new_until is not None and old_until is not None and new_until < old_until:
+        cancelled = await cancel_student_bookings(
+            session,
+            student,
+            after=now_utc(),
+            reason=VERIFICATION_EXPIRED_BOOKING_REASON,
+            dated_after=new_until,
+        )
+    old_fields, new_fields = changed_fields(before, after)
+    if new_fields or old_fields:
+        await record_audit(
+            session,
+            actor=actor,
+            action=AuditAction.VERIFICATION_UPDATED,
+            target_type=AuditTarget.USER,
+            target_id=student.id,
+            before=old_fields,
+            after=new_fields,
+            extra={"cancelled_booking_ids": [str(b.id) for b in cancelled]},
+        )
+    await enqueue_booking_cancelled(
+        session,
+        student,
+        cancelled,
+        VERIFICATION_EXPIRED_BOOKING_REASON,
+        CancellationCause.VERIFICATION_SHORTENED,
+        verified_until=new_until,
     )
     try:
         await session.commit()
