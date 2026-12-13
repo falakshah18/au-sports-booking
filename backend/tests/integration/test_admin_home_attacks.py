@@ -609,7 +609,9 @@ async def test_unicode_names_and_reasons_come_back_verbatim_and_group_exactly(
 ) -> None:
     sport = await make_sport(db_session, name="बैडमिंटन")
     courts = [await make_venue(db_session, sport, name=f"कोर्ट {n} 🏸") for n in (1, 2, 3)]
-    reason = "Inter-college practice — शनिवार 🏆 <b>&amp;</b> " + "x" * 400
+    # 119 characters, so the variant with a trailing space is exactly the 120-character cap (H22).
+    prefix = "Inter-college practice — शनिवार 🏆 <b>&amp;</b> "
+    reason = prefix + "x" * (119 - len(prefix))
     for court in courts[:2]:
         await make_block(db_session, court, at(10, day=12), at(11, day=12), reason=reason)
     # The same text plus a trailing space is a different reason: its own item.
@@ -729,8 +731,9 @@ async def test_a_fixed_number_of_queries_per_role_whatever_the_data(
 
     assert large == small
     assert large[Role.SUPER_ADMIN] == large[Role.RECEPTION_ADMIN]
-    # View only skips the ID queue and the upcoming blocks.
-    assert large[Role.VIEW_ONLY] == large[Role.SUPER_ADMIN] - 2
+    # View only skips the ID queue and the upcoming blocks (their list, and one count of the
+    # students the shown blocks told, #58).
+    assert large[Role.VIEW_ONLY] == large[Role.SUPER_ADMIN] - 3
     assert large[Role.SUPER_ADMIN] <= 12
     assert body["today"]["courts_active"] == 1 + 36
     assert len(body["starting_soon"]["slots"]) > 0
