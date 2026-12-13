@@ -95,7 +95,8 @@ async def test_upcoming_past_split_at_end_time_and_ordering(
     assert resp.status_code == 200
     assert resp.headers["cache-control"] == "no-store"
     body = resp.json()
-    assert set(body) == {"upcoming", "past"}
+    assert set(body) == {"upcoming", "past", "server_time"}
+    assert body["server_time"] == NOW  # the server's IST clock, so the UI never trusts the device
     assert [b["id"] for b in body["upcoming"]] == [str(running.id), str(later.id)]
     # Newest first by start time; the future-dated office cancellation is past with its reason.
     assert [b["id"] for b in body["past"]] == [
@@ -175,7 +176,8 @@ async def test_cancel_fields(db_session: AsyncSession, client_as: ClientAs) -> N
     by_id = {b["id"]: b for b in (await _get(client_as, me, BOOKINGS)).json()["upcoming"]}
 
     assert by_id[str(free.id)]["cancel_until"] == "2026-12-14T12:30:00+05:30"
-    assert by_id[str(free.id)]["undo_until"] is None
+    # #52's rule everywhere: undo_until = min(created_at + 3 min, end_time), even once over.
+    assert by_id[str(free.id)]["undo_until"] == "2026-12-14T09:03:00+05:30"
     assert by_id[str(free.id)]["can_cancel"] is True
     # Booked 1 minute ago: the 3-minute undo window is still open.
     assert by_id[str(fresh.id)]["undo_until"] == "2026-12-14T10:32:00+05:30"
@@ -197,6 +199,11 @@ async def test_self_cancellation_disabled_and_past_items_cannot_cancel(
 
     for b in body["upcoming"] + body["past"]:
         assert (b["cancel_until"], b["undo_until"], b["can_cancel"]) == (None, None, False)
+
+    await make_settings(db_session)  # on again: a past booking keeps its window but can't cancel
+    past = (await _get(client_as, me, BOOKINGS)).json()["past"][0]
+    assert past["cancel_until"] == "2026-12-14T07:30:00+05:30"
+    assert past["can_cancel"] is False
 
 
 async def test_past_limit_and_validation(db_session: AsyncSession, client_as: ClientAs) -> None:
@@ -222,7 +229,7 @@ async def test_staff_get_empty_lists_and_anonymous_is_401(
     resp = await _get(client_as, staff, BOOKINGS)
 
     assert resp.status_code == 200
-    assert resp.json() == {"upcoming": [], "past": []}
+    assert resp.json() == {"upcoming": [], "past": [], "server_time": NOW}
     for url in (BOOKINGS, QUOTA):
         anon = await client.get(url)
         assert anon.status_code == 401
@@ -297,7 +304,11 @@ async def test_quota_per_court_and_max_courts(
     body = (await _get(client_as, me, QUOTA)).json()
 
     assert body["quota_scope"] == "per_court"
-    assert body["sports"] == []
+    # The frontend reads each sport's daily limit from sports[] in both scopes (quotaFor, the
+    # Profile rules); in per_court the venues[] rows decide what is left.
+    assert body["sports"] == [
+        {"sport_id": sport.id, "sport_name": "Badminton", "used": 3, "limit": 2, "remaining": 0}
+    ]
     assert body["venues"] == [
         {"venue_id": c1.id, "name": "Court 1", "used": 2, "limit": 2, "remaining": 0},
         {"venue_id": c2.id, "name": "Court 2", "used": 1, "limit": 2, "remaining": 1},

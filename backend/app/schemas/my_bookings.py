@@ -1,7 +1,8 @@
 """Schemas for ``GET /me/bookings`` and ``GET /me/quota/today`` (api-design.md "Student Booking").
 
 Counts only: a booking carries its slot's ``booked_count``, never who else is in it
-(security.md "Privacy between students"; #60 may add names later).
+(security.md "Privacy between students"; students see counts only, never co-players' names,
+decision G20).
 """
 
 from datetime import date, datetime
@@ -12,18 +13,13 @@ from app.models.enums import QuotaScope
 from app.schemas.booking import BookingOut
 
 
-class MyBookingOut(BookingOut):
-    """A ``BookingOut`` plus what the caller can still do with it (all ``null``/``false`` once
-    past). ``cancel_until`` = start - cutoff; ``undo_until`` = end of the 3-minute grace window."""
-
-    cancel_until: datetime | None
-    undo_until: datetime | None
-    can_cancel: bool
-
-
 class MyBookingsOut(BaseModel):
-    upcoming: list[MyBookingOut]
-    past: list[MyBookingOut]
+    """``upcoming`` and ``past`` of ``BookingOut`` (each with its #52 cancel window) and the
+    server's IST clock, so "Free cancellation until ..." never trusts the device clock."""
+
+    upcoming: list[BookingOut]
+    past: list[BookingOut]
+    server_time: datetime
 
 
 class SportQuotaOut(BaseModel):

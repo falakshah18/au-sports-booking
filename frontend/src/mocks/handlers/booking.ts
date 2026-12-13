@@ -4,7 +4,7 @@
  * booking-engine.md §1–2, incl. the 3-minute self-cancel grace while now < end_time (Rule 6).
  */
 import { http, HttpResponse } from 'msw';
-import type { CreateBookingInput } from '@/lib/api/types';
+import { isStaffRole, type CreateBookingInput } from '@/lib/api/types';
 import { cleanReason } from '@/features/verifications/verificationModel';
 import { addDays, toIstDateString } from '@/lib/time';
 import { mockNow, mockToday } from '../clock';
@@ -25,6 +25,7 @@ import {
   slotIsOver,
   slotWindows,
   toBooking,
+  toIstIso,
 } from '../rules';
 import {
   api,
@@ -88,10 +89,31 @@ export const bookingHandlers = [
     return HttpResponse.json(grid);
   }),
 
+  /**
+   * Any signed-in user, like the real endpoint (#53): staff get the rows with nothing used. The
+   * date is strict `YYYY-MM-DD` (422) inside `[today, today + advance_booking_days]` (400).
+   */
   http.get(api('/me/quota/today'), ({ request }) => {
-    const user = requireStudent();
+    const user = requireUser();
     if (user instanceof Response) return user;
-    const date = new URL(request.url).searchParams.get('date') ?? mockToday();
+    const raw = new URL(request.url).searchParams.get('date');
+    if (raw !== null && !isIsoDate(raw)) {
+      return validationError([
+        {
+          loc: ['query', 'date'],
+          msg: 'Value error, Use a date in the form YYYY-MM-DD.',
+          type: 'value_error',
+        },
+      ]);
+    }
+    const date = raw ?? mockToday();
+    if (!inBookingWindow(date)) {
+      return apiError(
+        400,
+        'INVALID_WINDOW',
+        `You can only check your bookings from today up to ${db.settings.advance_booking_days} day(s) ahead.`,
+      );
+    }
     return HttpResponse.json(buildQuota(user, date));
   }),
 
@@ -194,20 +216,39 @@ export const bookingHandlers = [
     return HttpResponse.json(toBooking(booking), { status: 201 });
   }),
 
-  http.get(api('/me/bookings'), () => {
-    const user = requireStudent();
+  /**
+   * Any signed-in user, like the real endpoint (#53); staff get empty lists. `past_limit` is an
+   * integer 1-200 (default 50), else 422. `server_time` is the server's IST clock.
+   */
+  http.get(api('/me/bookings'), ({ request }) => {
+    const user = requireUser();
     if (user instanceof Response) return user;
+    const rawLimit = new URL(request.url).searchParams.get('past_limit');
+    const pastLimit = rawLimit === null ? 50 : int32(rawLimit);
+    if (pastLimit === null || pastLimit < 1 || pastLimit > 200) {
+      return validationError([
+        {
+          loc: ['query', 'past_limit'],
+          msg: 'Input should be a valid integer between 1 and 200',
+          type: 'int_parsing',
+        },
+      ]);
+    }
     const now = mockNow().getTime();
-    const mine = db.bookings
-      .filter((b) => b.user_id === user.id)
-      .sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time));
+    const mine = isStaffRole(user.role)
+      ? []
+      : db.bookings
+          .filter((b) => b.user_id === user.id)
+          .sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time));
     const upcoming = mine.filter((b) => b.status === 'CONFIRMED' && Date.parse(b.end_time) > now);
-    const past = mine.filter((b) => !upcoming.includes(b)).reverse();
+    const past = mine
+      .filter((b) => !upcoming.includes(b))
+      .reverse()
+      .slice(0, pastLimit);
     return HttpResponse.json({
       upcoming: upcoming.map(toBooking),
       past: past.map(toBooking),
-      // TODO(contract): server_time is not in api-design.md (lets the UI use the server clock).
-      server_time: mockNow().toISOString(),
+      server_time: toIstIso(mockNow()),
     });
   }),
 
@@ -287,7 +328,8 @@ function int32(raw: string): number | null {
 /** `YYYY-MM-DD` that is a real calendar day. */
 function isIsoDate(raw: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return false;
-  return new Date(`${raw}T00:00:00Z`).toISOString().startsWith(raw);
+  const day = new Date(`${raw}T00:00:00Z`);
+  return !Number.isNaN(day.getTime()) && day.toISOString().startsWith(raw);
 }
 
 /** ISO 8601 date-time with a UTC offset (`AwareDatetime`); a naive one is refused. */
