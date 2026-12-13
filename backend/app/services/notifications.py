@@ -6,6 +6,7 @@ shorter ID check #42, ID-photo deletion #44, staff removal) sends the shape #77 
 """
 
 from collections.abc import Sequence
+from datetime import date
 from enum import StrEnum
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -38,6 +39,7 @@ async def enqueue_booking_cancelled(
     bookings: Sequence[Booking],
     reason: str,
     cause: CancellationCause,
+    verified_until: date | None = None,
 ) -> EmailOutbox | None:
     """Queue one email to ``student`` listing ``bookings`` by start time; nothing when empty.
 
@@ -47,24 +49,29 @@ async def enqueue_booking_cancelled(
     """
     if not bookings:
         return None
+    if cause == CancellationCause.VERIFICATION_SHORTENED and verified_until is None:
+        raise ValueError("A shortened verification cancellation requires its new end date.")
     ordered = sorted(bookings, key=lambda b: (b.start_time, b.id))
+    payload: dict[str, object] = {
+        "student_name": student.full_name or student.email,
+        "cause": cause,
+        "reason": reason,
+        "bookings": [
+            {
+                "booking_id": b.id,
+                "sport_name": b.sport.name,
+                "venue_name": b.venue.name,
+                "start_time": b.start_time,
+                "end_time": b.end_time,
+            }
+            for b in ordered
+        ],
+    }
+    if verified_until is not None:
+        payload["verified_until"] = verified_until
     return await enqueue_email(
         session,
         to_email=student.email,
         template=EmailTemplate.BOOKING_CANCELLED_BY_ADMIN,
-        payload={
-            "student_name": student.full_name or student.email,
-            "cause": cause,
-            "reason": reason,
-            "bookings": [
-                {
-                    "booking_id": b.id,
-                    "sport_name": b.sport.name,
-                    "venue_name": b.venue.name,
-                    "start_time": b.start_time,
-                    "end_time": b.end_time,
-                }
-                for b in ordered
-            ],
-        },
+        payload=payload,
     )
