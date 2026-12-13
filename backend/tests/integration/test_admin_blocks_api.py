@@ -12,7 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.time import IST
-from app.models import AdminBlock, AuditLog, EmailOutbox
+from app.models import AdminBlock, AuditLog, Booking, EmailOutbox
 from app.models.enums import AuditAction, BookingStatus, Role
 from tests.conftest import ClientAs, FreezeTime
 from tests.factories import (
@@ -27,6 +27,7 @@ from tests.factories import (
 pytestmark = pytest.mark.db
 
 PATH = "/api/v1/admin/blocks"
+PREVIEW = f"{PATH}/preview"
 NOW = "2026-12-14T07:00:00+05:30"
 TUESDAY = date(2026, 12, 15)
 
@@ -339,22 +340,6 @@ async def test_single_edit_touches_one_row(db_session: AsyncSession, client_as: 
     assert rows[0].recurrence_group_id == rows[1].recurrence_group_id
 
 
-async def test_edit_without_confirm_writes_nothing(
-    db_session: AsyncSession, client_as: ClientAs
-) -> None:
-    admin = await make_staff(db_session)
-    court = await make_venue(db_session)
-    block = await make_block(db_session, court, at("16:00"), at("17:00"))
-    booking = await make_booking(db_session, await make_student(db_session), court, at("16:00"))
-    resp = await client_as(admin).patch(f"{PATH}/{block.id}", json={"reason": "X"})
-    assert resp.status_code == 200, resp.text
-    assert resp.json() == {"applied": False}
-    await db_session.refresh(block)
-    await db_session.refresh(booking)
-    assert block.reason == "Practice"
-    assert booking.status == BookingStatus.CONFIRMED
-
-
 async def test_editing_into_another_block_is_409(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
@@ -462,6 +447,156 @@ async def test_single_delete_and_refusals(db_session: AsyncSession, client_as: C
     assert len(await _blocks(db_session)) == 2
 
 
+# --- Clash preview (#65) ---------------------------------------------------------------------
+
+
+async def _row_counts(db: AsyncSession) -> list[int]:
+    return [await _count(db, m) for m in (AdminBlock, Booking, EmailOutbox, AuditLog)]
+
+
+async def test_preview_counts_students_dates_and_the_following_create_cancels_the_same(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    admin = await make_staff(db_session)
+    court = await make_venue(db_session, capacity=4)
+    students = [await make_student(db_session, full_name=f"Kid{n} Patel") for n in range(5)]
+    days = [TUESDAY, TUESDAY + timedelta(days=2), TUESDAY + timedelta(days=4)]
+    ids = set()
+    for i, student in enumerate(students):
+        ids.add((await make_booking(db_session, student, court, at("16:00", days[i % 3]))).id)
+    recurrence = {"weekdays": [1, 3, 5], "from_date": "2026-12-15", "to_date": "2026-12-19"}
+    body = _body([court.id], dates=None, recurrence=recurrence)
+    before = await _row_counts(db_session)
+    resp = await client_as(admin).post(PREVIEW, json=body)
+    assert resp.status_code == 200, resp.text
+    out = resp.json()
+    assert out["can_create"] is True and out["block_conflicts"] == []
+    assert out["dates"] == ["2026-12-15", "2026-12-17", "2026-12-19"]
+    assert out["blocks_count"] == 3
+    assert out["affected_bookings_count"] == 5 and out["affected_students_count"] == 5
+    assert out["affected_dates"] == out["dates"]
+    assert out["bookings_truncated"] is False
+    assert {b["booking_id"] for b in out["bookings"]} == {str(i) for i in ids}
+    assert out["bookings"][0]["student_short_name"].endswith(" P.")
+    assert out["bookings"][0]["start_time"].endswith("+05:30")
+    assert "email" not in resp.text.lower()
+    assert await _row_counts(db_session) == before
+    created = await client_as(admin).post(PATH, json=body)
+    assert created.json()["affected_bookings_count"] == 5
+
+
+async def test_preview_without_clashes_is_zeros_and_skips_ended_no_show_but_not_in_progress(
+    db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime
+) -> None:
+    admin = await make_staff(db_session)
+    court = await make_venue(db_session, capacity=4)
+    resp = await client_as(admin).post(PREVIEW, json=_body([court.id]))
+    out = resp.json()
+    assert out["affected_bookings_count"] == 0 and out["bookings"] == []
+    assert out["affected_dates"] == []
+    student = await make_student(db_session)
+    await make_booking(db_session, student, court, at("16:00"), status=BookingStatus.NO_SHOW)
+    await make_booking(db_session, student, court, at("16:00", date(2026, 12, 14)))
+    frozen_time("2026-12-15T16:30:00+05:30")
+    live = await make_booking(db_session, student, court, at("16:00"))
+    body = _body([court.id], start_time="16:00", end_time="17:00")
+    out = (await client_as(admin).post(PREVIEW, json=body)).json()
+    assert [b["booking_id"] for b in out["bookings"]] == [str(live.id)]
+    assert out["affected_students_count"] == 1
+
+
+async def test_preview_reports_an_overlapping_block_as_200_and_validates_like_create(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    admin = await make_staff(db_session)
+    court = await make_venue(db_session, name="Court 9")
+    await make_block(db_session, court, at("17:00"), at("18:00"))
+    client = client_as(admin)
+    out = (await client.post(PREVIEW, json=_body([court.id]))).json()
+    assert out["can_create"] is False
+    (clash,) = out["block_conflicts"]
+    assert clash["venue_name"] == "Court 9" and clash["block_date"] == "2026-12-15"
+    assert clash["start_time"].startswith("2026-12-15T17:00")
+    assert await _count(db_session, AdminBlock) == 1
+    _err(
+        await client.post(PREVIEW, json=_body([court.id], start_time="bad")),
+        400,
+        "INVALID_BLOCK_RANGE",
+    )
+    _err(await client.post(PREVIEW, json=_body([court.id + 99])), 404, "NOT_FOUND")
+
+
+async def test_preview_caps_the_list_but_keeps_exact_counts(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    admin = await make_staff(db_session)
+    court = await make_venue(db_session, capacity=201)
+    for n in range(201):
+        student = await make_student(db_session)
+        await make_booking(db_session, student, court, at("16:00"), spot_no=n + 1)
+    out = (await client_as(admin).post(PREVIEW, json=_body([court.id]))).json()
+    assert out["affected_bookings_count"] == 201 and out["affected_students_count"] == 201
+    assert len(out["bookings"]) == 200 and out["bookings_truncated"] is True
+
+
+async def test_edit_preview_shows_new_intervals_ignores_own_rows_and_writes_nothing(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    admin = await make_staff(db_session)
+    court = await make_venue(db_session, capacity=4)
+    block = await make_block(db_session, court, at("16:00"), at("17:00"))
+    booking = await make_booking(db_session, await make_student(db_session), court, at("17:00"))
+    before = await _row_counts(db_session)
+    for body in ({"end_time": "18:00"}, {"end_time": "18:00", "confirm": False}):
+        resp = await client_as(admin).patch(f"{PATH}/{block.id}", json=body)
+        assert resp.status_code == 200, resp.text
+        out = resp.json()
+        assert out["can_update"] is True and out["block_conflicts"] == []
+        assert out["blocks_count"] == 1 and out["dates"] == ["2026-12-15"]
+        assert out["affected_bookings_count"] == 1 and out["affected_students_count"] == 1
+        assert out["bookings"][0]["booking_id"] == str(booking.id)
+    unchanged = (await client_as(admin).patch(f"{PATH}/{block.id}", json={})).json()
+    assert unchanged["blocks_count"] == 0 and unchanged["affected_bookings_count"] == 0
+    assert await _row_counts(db_session) == before
+    await db_session.refresh(booking)
+    assert booking.status == BookingStatus.CONFIRMED
+    applied = await client_as(admin).patch(
+        f"{PATH}/{block.id}", json={"end_time": "18:00", "confirm": True}
+    )
+    assert applied.json()["affected_bookings_count"] == 1
+
+
+async def test_edit_preview_reports_clashes_and_series_scope(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    admin = await make_staff(db_session)
+    court = await make_venue(db_session)
+    group = uuid.uuid4()
+    first = await make_block(db_session, court, at("16:00"), at("17:00"), recurrence_group_id=group)
+    second_day = TUESDAY + timedelta(days=1)
+    await make_block(
+        db_session,
+        court,
+        at("16:00", second_day),
+        at("17:00", second_day),
+        recurrence_group_id=group,
+    )
+    await make_block(db_session, court, at("17:30", second_day), at("18:30", second_day))
+    client = client_as(admin)
+    single = (await client.patch(f"{PATH}/{first.id}", json={"end_time": "18:00"})).json()
+    assert single["can_update"] is True and single["blocks_count"] == 1
+    series = (
+        await client.patch(f"{PATH}/{first.id}?scope=series", json={"end_time": "18:00"})
+    ).json()
+    assert series["can_update"] is False and series["blocks_count"] == 2
+    assert [c["block_date"] for c in series["block_conflicts"]] == [second_day.isoformat()]
+    assert await _count(db_session, AdminBlock) == 3
+    _err(
+        await client.patch(f"{PATH}/{first.id}", json={"end_time": "x"}), 400, "INVALID_BLOCK_RANGE"
+    )
+    _err(await client.patch(f"{PATH}/{uuid.uuid4()}", json={}), 404, "NOT_FOUND")
+
+
 # --- Roles and CSRF --------------------------------------------------------------------------
 
 
@@ -471,6 +606,7 @@ async def test_role_matrix_and_csrf(db_session: AsyncSession, client_as: ClientA
     calls = [
         ("GET", PATH, None),
         ("POST", PATH, _body([court.id])),
+        ("POST", PREVIEW, _body([court.id])),
         ("PATCH", f"{PATH}/{block.id}", {"reason": "x", "confirm": True}),
         ("DELETE", f"{PATH}/{block.id}", None),
     ]

@@ -37,7 +37,10 @@ from app.repositories import admin_blocks as blocks_repo
 from app.repositories.system_settings import get_system_settings
 from app.schemas.blocks import (
     BLOCK_REASON_MAX_LENGTH,
+    AffectedBooking,
+    BlockConflict,
     BlockCreated,
+    BlockCreatePreview,
     BlockCreateRequest,
     BlockDeleted,
     BlockItem,
@@ -46,6 +49,7 @@ from app.schemas.blocks import (
     BlockScope,
     BlockSeries,
     BlockUpdated,
+    BlockUpdatePreview,
     BlockUpdateRequest,
 )
 from app.schemas.booking import INT4_MAX
@@ -53,6 +57,7 @@ from app.services.audit import changed_fields, record_audit
 from app.services.blocks_preemption import (
     Interval,
     PreemptionResult,
+    find_affected_bookings,
     lock_venues,
     preempt,
     students_notified_by_block,
@@ -70,11 +75,14 @@ __all__ = [
     "find_block_conflicts",
     "list_blocks",
     "plan_blocks",
+    "preview_create",
+    "preview_update",
     "update_block",
 ]
 
 MAX_BLOCK_ROWS: Final = 2000
 MAX_VENUES: Final = 50
+MAX_PREVIEW_BOOKINGS: Final = 200
 MAX_DATES: Final = 31
 _HHMM: Final = re.compile(r"([01]\d|2[0-3]):([0-5]\d)")
 _ENDED_MESSAGE: Final = "That block has already ended, so it can no longer be changed."
@@ -384,9 +392,16 @@ async def create_blocks(
 
 
 async def _target_rows(
-    session: AsyncSession, block_id: uuid.UUID, scope: BlockScope, now: datetime
+    session: AsyncSession,
+    block_id: uuid.UUID,
+    scope: BlockScope,
+    now: datetime,
+    *,
+    lock: bool = True,
 ) -> list[AdminBlock]:
     """The rows an edit or delete touches, locked ``FOR UPDATE`` after their courts.
+
+    ``lock=False`` (the edit preview, #65) reads the same rows without taking any lock.
 
     ``404`` for an unknown id, ``400`` when the block has ended. A series is every row of the group
     that has not ended; a row without a group behaves like ``single``.
@@ -400,8 +415,11 @@ async def _target_rows(
         candidates = await blocks_repo.list_future_series(session, block.recurrence_group_id, now)
     else:
         candidates = [block]
-    await lock_venues(session, {b.venue_id for b in candidates})
-    rows = await blocks_repo.lock_by_ids(session, [b.id for b in candidates])
+    if lock:
+        await lock_venues(session, {b.venue_id for b in candidates})
+        rows = await blocks_repo.lock_by_ids(session, [b.id for b in candidates])
+    else:
+        rows = sorted(candidates, key=lambda b: b.id)
     rows = [r for r in rows if r.end_time > now]
     if not any(r.id == block_id for r in rows):
         raise ApiError(404, ErrorCode.NOT_FOUND, "We couldn't find that block.")
@@ -435,20 +453,24 @@ async def _label(session: AsyncSession, rows: Sequence[AdminBlock], scope: Block
     return f"{courts}, {when}{suffix}"[:200]
 
 
-async def update_block(
-    session: AsyncSession,
-    *,
-    actor: User,
-    block_id: uuid.UUID,
-    scope: BlockScope,
-    body: BlockUpdateRequest,
-) -> BlockUpdated:
-    """``PATCH ...?confirm=true``: change times and/or reason of one row or the future series.
+@dataclass(frozen=True)
+class _EditPlan:
+    target: AdminBlock
+    start: time
+    end: time
+    reason: str
+    moved: list[PlannedBlock]
 
-    A missing field keeps the clicked block's value; the result applies to every affected row.
-    """
-    now = now_ist()
-    rows = await _target_rows(session, block_id, scope, now)
+
+async def _plan_edit(
+    session: AsyncSession,
+    rows: Sequence[AdminBlock],
+    block_id: uuid.UUID,
+    body: BlockUpdateRequest,
+    now: datetime,
+) -> _EditPlan:
+    """Validate an edit and build the rows as they would be after it (read-only, shared by the
+    preview). A missing field keeps the clicked block's value."""
     target = next(r for r in rows if r.id == block_id)
     granularity = (await get_system_settings(session)).block_granularity_mins
     start = (
@@ -469,14 +491,37 @@ async def update_block(
     ]
     if any(m.end_time <= now for m in moved):
         raise _invalid("end_time", "A block can't be moved so that it has already ended.")
+    return _EditPlan(target, start, end, reason, moved)
+
+
+def _is_unchanged(rows: Sequence[AdminBlock], moved: Sequence[PlannedBlock], reason: str) -> bool:
+    return all(
+        r.start_time == m.start_time and r.end_time == m.end_time and r.reason == reason
+        for r, m in zip(rows, moved, strict=True)
+    )
+
+
+async def update_block(
+    session: AsyncSession,
+    *,
+    actor: User,
+    block_id: uuid.UUID,
+    scope: BlockScope,
+    body: BlockUpdateRequest,
+) -> BlockUpdated:
+    """``PATCH ...?confirm=true``: change times and/or reason of one row or the future series.
+
+    A missing field keeps the clicked block's value; the result applies to every affected row.
+    """
+    now = now_ist()
+    rows = await _target_rows(session, block_id, scope, now)
+    edit = await _plan_edit(session, rows, block_id, body, now)
+    target, start, end, reason, moved = edit.target, edit.start, edit.end, edit.reason, edit.moved
     ids = [r.id for r in rows]
     before = [_snapshot(r) for r in rows]
     group = target.recurrence_group_id
     result = PreemptionResult([], 0, 0, [])
-    unchanged = all(
-        r.start_time == m.start_time and r.end_time == m.end_time and r.reason == reason
-        for r, m in zip(rows, moved, strict=True)
-    )
+    unchanged = _is_unchanged(rows, moved, reason)
     if not unchanged:
         await _raise_if_clash(session, moved, ids)
         with _clash_as_conflict():
@@ -544,6 +589,116 @@ async def delete_block(
     )
     await session.commit()
     return BlockDeleted(deleted_count=len(rows))
+
+
+def _short_name(full_name: str | None) -> str:
+    """First name plus the last initial: "Aarav Patel" -> "Aarav P."; one word stays as is."""
+    parts = (full_name or "").split()
+    if not parts:
+        return "Student"
+    return parts[0] if len(parts) == 1 else f"{parts[0]} {parts[-1][0]}."
+
+
+async def _clash_preview(
+    session: AsyncSession,
+    rows: Sequence[PlannedBlock],
+    exclude_ids: Sequence[uuid.UUID],
+    now: datetime,
+) -> tuple[list[BlockConflict], list[AffectedBooking], int, int, list[date], bool]:
+    """Existing-block clashes and the bookings the rows would cancel. Read-only, no locks."""
+    clashes = await find_block_conflicts(session, rows, exclude_ids=exclude_ids)
+    names = await _venue_names(session, sorted({b.venue_id for b in clashes}))
+    conflicts = [
+        BlockConflict(
+            block_id=b.id,
+            venue_id=b.venue_id,
+            venue_name=names.get(b.venue_id, ""),
+            block_date=b.block_date,
+            start_time=b.start_time.astimezone(IST),
+            end_time=b.end_time.astimezone(IST),
+            reason=b.reason,
+        )
+        for b in clashes
+    ]
+    intervals = sorted({(r.start_time, r.end_time) for r in rows})
+    bookings = sorted(
+        await find_affected_bookings(
+            session, sorted({r.venue_id for r in rows}), intervals, now, lock=False
+        ),
+        key=lambda b: (b.start_time, b.id),
+    )
+    items = [
+        AffectedBooking(
+            booking_id=b.id,
+            user_id=b.user_id,
+            student_name=b.user.full_name or "Student",
+            student_short_name=_short_name(b.user.full_name),
+            venue_id=b.venue_id,
+            venue_name=b.venue.name,
+            sport_name=b.sport.name,
+            start_time=b.start_time.astimezone(IST),
+            end_time=b.end_time.astimezone(IST),
+        )
+        for b in bookings[:MAX_PREVIEW_BOOKINGS]
+    ]
+    return (
+        conflicts,
+        items,
+        len(bookings),
+        len({b.user_id for b in bookings}),
+        sorted({b.booking_date for b in bookings}),
+        len(bookings) > MAX_PREVIEW_BOOKINGS,
+    )
+
+
+async def preview_create(session: AsyncSession, request: BlockCreateRequest) -> BlockCreatePreview:
+    """``POST /admin/blocks/preview``: what saving would do. Same validation as create; writes
+    nothing and takes no lock. An overlap with an existing block is reported, never a 409."""
+    now = now_ist()
+    plan = await plan_blocks(session, request, now=now)
+    conflicts, items, count, students, affected_dates, truncated = await _clash_preview(
+        session, plan.rows, (), now
+    )
+    return BlockCreatePreview(
+        can_create=not conflicts,
+        block_conflicts=conflicts,
+        dates=plan.dates,
+        blocks_count=len(plan.rows),
+        affected_bookings_count=count,
+        affected_students_count=students,
+        affected_dates=affected_dates,
+        bookings=items,
+        bookings_truncated=truncated,
+    )
+
+
+async def preview_update(
+    session: AsyncSession,
+    *,
+    block_id: uuid.UUID,
+    scope: BlockScope,
+    body: BlockUpdateRequest,
+) -> BlockUpdatePreview:
+    """``PATCH`` without ``confirm``: the same validation as the edit, for the new times. Writes
+    nothing and takes no lock; the rows being moved are ignored by the overlap check."""
+    now = now_ist()
+    rows = await _target_rows(session, block_id, scope, now, lock=False)
+    edit = await _plan_edit(session, rows, block_id, body, now)
+    changed = [] if _is_unchanged(rows, edit.moved, edit.reason) else edit.moved
+    conflicts, items, count, students, affected_dates, truncated = await _clash_preview(
+        session, changed, [r.id for r in rows], now
+    )
+    return BlockUpdatePreview(
+        can_update=not conflicts,
+        block_conflicts=conflicts,
+        dates=sorted({m.block_date for m in changed}),
+        blocks_count=len(changed),
+        affected_bookings_count=count,
+        affected_students_count=students,
+        affected_dates=affected_dates,
+        bookings=items,
+        bookings_truncated=truncated,
+    )
 
 
 async def list_blocks(
