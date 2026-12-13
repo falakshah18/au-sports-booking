@@ -225,7 +225,7 @@ function PhotosForm({ me, details }: { me: Me; details: OnboardingDetails }) {
         note={
           <>
             <Info aria-hidden="true" size={18} strokeWidth={2} className="shrink-0" />
-            Usually approved within 1 working day
+            Usually approved within a few days
           </>
         }
       >

@@ -271,24 +271,24 @@ describe('ID checks', () => {
     expect(approved.total).toBe(0);
   });
 
-  // backend resolve_verified_until: a picked date must be today .. today + 10 years, else
+  // backend resolve_verified_until: a picked date must be today .. today + 60 months, else
   // 400 VERIFICATION_EXPIRY_REQUIRED (the page then shows the date field), never a 422.
-  it('refuses an approval date before today or over 10 years ahead with VERIFICATION_EXPIRY_REQUIRED', async () => {
+  it('refuses an approval date before today or over 5 years ahead with VERIFICATION_EXPIRY_REQUIRED', async () => {
     as('reception_admin');
-    for (const verified_until of [addDays(mockToday(), -1), addDays(mockToday(), 3700)]) {
+    for (const verified_until of [addDays(mockToday(), -1), addDays(mockToday(), 1900)]) {
       await expect(
         errorOf(updateUserStatus('u-aarav', { status: 'APPROVED', verified_until })),
       ).resolves.toEqual({ status: 400, code: 'VERIFICATION_EXPIRY_REQUIRED' });
     }
-    // The edges are allowed: today, and exactly ten years from today.
+    // The edges are allowed: today, and exactly 60 months from today.
     const today = mockToday();
     await expect(
       updateUserStatus('u-aarav', { status: 'APPROVED', verified_until: today }),
     ).resolves.toMatchObject({ verification_status: 'APPROVED', verified_until: today });
-    const tenYears = `${Number(today.slice(0, 4)) + 10}${today.slice(4)}`;
+    const fiveYears = addMonths(today, 60);
     await expect(
-      updateUserStatus('u-neha', { status: 'APPROVED', verified_until: tenYears }),
-    ).resolves.toMatchObject({ verified_until: tenYears });
+      updateUserStatus('u-neha', { status: 'APPROVED', verified_until: fiveYears }),
+    ).resolves.toMatchObject({ verified_until: fiveYears });
   });
 
   it('rejects with a reason code and the reason the student reads', async () => {
@@ -648,7 +648,7 @@ describe('ID checks', () => {
   });
 });
 
-describe('ID checks — one-off end dates (#148: today to 10 years ahead)', () => {
+describe('ID checks — one-off end dates (today to 60 months ahead, 13 Dec 2026)', () => {
   const seen = (id: string) => ({
     user_id: id,
     // #41: always a photo time; an unknown id gets any well-formed one.
@@ -663,26 +663,27 @@ describe('ID checks — one-off end dates (#148: today to 10 years ahead)', () =
     });
   const bulk = (ids: string[], verified_until: unknown) =>
     bulkApproveUsers({ students: ids.map(seen), verified_until: verified_until as string });
-  const tenYears = () => `${Number(mockToday().slice(0, 4)) + 10}${mockToday().slice(4)}`;
+  const fiveYears = () => addMonths(mockToday(), 60);
 
-  it('accepts today and exactly 10 years ahead, one by one and in bulk', async () => {
+  it('accepts today and exactly 60 months ahead, one by one and in bulk', async () => {
     as('reception_admin');
     await approve('u-riya', mockToday());
     expect(db.users.find((u) => u.id === 'u-riya')!.verified_until).toBe(mockToday());
-    const result = await bulk(['u-meera'], tenYears());
+    const result = await bulk(['u-meera'], fiveYears());
     expect(result).toEqual({
       approved: [
-        { id: 'u-meera', full_name: 'Meera Vora', verified_until: tenYears(), source: 'manual' },
+        { id: 'u-meera', full_name: 'Meera Vora', verified_until: fiveYears(), source: 'manual' },
       ],
       skipped: [],
       approved_count: 1,
     });
-    expect(db.users.find((u) => u.id === 'u-meera')!.verified_until).toBe(tenYears());
+    expect(db.users.find((u) => u.id === 'u-meera')!.verified_until).toBe(fiveYears());
   });
 
   it.each([
     ['yesterday', () => addDays(mockToday(), -1)],
-    ['10 years and a day ahead', () => addDays(tenYears(), 1)],
+    ['60 months and a day ahead', () => addDays(fiveYears(), 1)],
+    ['10 years ahead (the old limit)', () => addMonths(mockToday(), 120)],
   ])('refuses %s with 400 VERIFICATION_EXPIRY_REQUIRED and changes nothing', async (_l, date) => {
     as('reception_admin');
     await expect(errorOf(approve('u-riya', date()))).resolves.toEqual({

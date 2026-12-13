@@ -80,6 +80,9 @@ describe('ReverifyPage (S13)', () => {
         /Everyone renews their ID check every 6 months, so courts stay for current AU students\./,
       ),
     ).toBeInTheDocument();
+    // 13 Dec 2026: the sports office hasn't committed to 1 working day.
+    expect(screen.getByText('Staff approve, usually within a few days')).toBeInTheDocument();
+    expect(screen.queryByText(/working day/)).not.toBeInTheDocument();
     // The cancelled count isn't on /me yet (or is 0): no claim about cancelled bookings.
     expect(screen.queryByText(/were cancelled/)).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Re-check my ID' })).toHaveAttribute(
@@ -166,7 +169,7 @@ describe('PendingPage (S04)', () => {
     expect(steps.map((step) => step.textContent)).toEqual([
       expect.stringContaining('Sent (Done)'),
       expect.stringContaining(
-        'Sports office checks your ID (In progress)Usually within 1 working day',
+        'Sports office checks your ID (In progress)Usually within a few days',
       ),
       expect.stringContaining("You can book courts (Not yet)We'll email you"),
     ]);

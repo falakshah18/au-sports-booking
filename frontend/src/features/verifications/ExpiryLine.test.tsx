@@ -70,8 +70,8 @@ describe('<ExpiryLine> (ADR-012: always a date, never "Not set yet")', () => {
   });
 
   it('shows the server error at the field', () => {
-    renderLine({ editing: true, error: 'Pick an expiry date from today to 10 years ahead.' });
-    expect(screen.getByText('Pick an expiry date from today to 10 years ahead.')).toBeVisible();
+    renderLine({ editing: true, error: 'Pick an expiry date from today to 5 years ahead.' });
+    expect(screen.getByText('Pick an expiry date from today to 5 years ahead.')).toBeVisible();
     expect(screen.getByLabelText(/Access lasts until/)).toHaveAttribute('aria-invalid', 'true');
   });
 });

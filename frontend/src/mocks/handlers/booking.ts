@@ -5,7 +5,7 @@
  */
 import { http, HttpResponse } from 'msw';
 import type { CancelBookingInput, CreateBookingInput } from '@/lib/api/types';
-import { addDays, minutesBetween, toIstDateString } from '@/lib/time';
+import { addDays, toIstDateString } from '@/lib/time';
 import { mockNow, mockToday } from '../clock';
 import { db, newId, type DbBooking } from '../db';
 import { getSimulateRace, setSimulateRace } from '../personas';
@@ -21,6 +21,7 @@ import {
   findVenue,
   isLimitReached,
   nextSpotNo,
+  slotIsOver,
   slotWindows,
   toBooking,
 } from '../rules';
@@ -152,7 +153,7 @@ export const bookingHandlers = [
         Date.parse(w.end) === Date.parse(input.end_time),
     );
     if (!window) return apiError(400, 'INVALID_WINDOW', NOT_A_SLOT_MESSAGE);
-    if (minutesBetween(mockNow(), window.end) < db.settings.walk_in_cutoff_mins) {
+    if (slotIsOver(mockNow(), window.end, db.settings.walk_in_cutoff_mins)) {
       return apiError(400, 'INVALID_WINDOW', 'That slot is over, or too close to its end to book.');
     }
     const confirmed = confirmedInSlot(venue.id, window.start);

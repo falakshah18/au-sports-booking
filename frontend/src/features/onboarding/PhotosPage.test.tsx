@@ -91,6 +91,13 @@ describe('PhotosPage (S03)', () => {
     expect(submitOnboarding).not.toHaveBeenCalled();
   });
 
+  it('promises a check within a few days, not 1 working day (13 Dec 2026)', () => {
+    saveDetailsDraft({ program_id: 1, admission_year: 2024 });
+    renderPhotos();
+    expect(screen.getByText('Usually approved within a few days')).toBeInTheDocument();
+    expect(screen.queryByText(/working day/)).not.toBeInTheDocument();
+  });
+
   it('asks for both photos and the consent tick', async () => {
     const user = userEvent.setup();
     saveDetailsDraft({ program_id: 1, admission_year: 2024 });

@@ -30,7 +30,7 @@ The older "v1 · …" pages (one booking = whole court, single admin role) are k
 | S1 | Sign in | AU logo, one line on what the app does, Continue with Google. | One action only; says up front that AU accounts are needed. |
 | S2 | Your details (step 1 of 2) | Progress bar; programme and admission-year dropdowns; name and email from Google. | Onboarding split in two short steps; choose from lists instead of typing; never ask for what Google already gave us. |
 | S3 | ID card photos (step 2 of 2) | Photo tips, front / back tiles with done / not-done states, consent line. | Tips **before** the camera (all 4 corners, readable, no glare) to cut rejections; consent in plain words. |
-| S4 | Waiting for approval | Timeline: Sent → Sports office checks (usually within 1 working day) → You can book; "We'll email you". | Sets expectations instead of a dead end. |
+| S4 | Waiting for approval | Timeline: Sent → Sports office checks (usually within a few days) → You can book; "We'll email you". | Sets expectations instead of a dead end. |
 | S5 | Book a court (home) | Sport chips, quota in words, court cards with a 3-column time grid, "N left" + dot meters, earlier times folded. | Counts only, never other students' names; "1 left" only when true; every state is a word, not just a colour. |
 | S6 | Book your spot? (confirm sheet) | Court, time, fullness, "Arrive by 2:10 PM…", "Cancel free until 1:30 PM", "This uses 1 of your 2 bookings today". | Pre-computed times so students don't have to work out the rules. |
 | S7 | You're in! | Success, Invite friends, 3-minute Undo toast. | Undo instead of "Are you sure?"; friends get a link and book their own spot. |

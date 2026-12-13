@@ -331,8 +331,9 @@ async def test_a_shared_date_is_used_for_every_eligible_student(
     [
         ("2026-12-12T00:10:00+05:30", "2026-12-12", True),  # today in IST (still 11 Dec in UTC)
         ("2026-12-12T00:10:00+05:30", "2026-12-11", False),
-        ("2026-12-11T23:50:00+05:30", "2036-12-11", True),  # exactly ten years ahead
-        ("2026-12-11T23:50:00+05:30", "2036-12-12", False),
+        ("2026-12-11T23:50:00+05:30", "2031-12-11", True),  # exactly 60 months ahead
+        ("2026-12-11T23:50:00+05:30", "2031-12-12", False),
+        ("2026-12-11T23:50:00+05:30", "2036-12-11", False),  # the old ten-year limit
     ],
 )
 async def test_the_shared_date_follows_the_single_approval_range(
@@ -355,7 +356,7 @@ async def test_the_shared_date_follows_the_single_approval_range(
         return
     assert resp.status_code == 400, resp.text
     assert resp.json()["error_code"] == "VERIFICATION_EXPIRY_REQUIRED"
-    assert resp.json()["message"] == "Pick an expiry date from today to 10 years ahead."
+    assert resp.json()["message"] == "Pick an expiry date from today to 5 years ahead."
     for student in students:
         await _untouched(db_session, student, S.PENDING)
 
