@@ -53,7 +53,8 @@ async def enqueue_booking_cancelled(
         raise ValueError("A shortened verification cancellation requires its new end date.")
     ordered = sorted(bookings, key=lambda b: (b.start_time, b.id))
     payload: dict[str, object] = {
-        "student_name": student.full_name or student.email,
+        # Never substitute the recipient's email into rendered body text.
+        "student_name": student.full_name or "there",
         "cause": cause,
         "reason": reason,
         "bookings": [
