@@ -1,5 +1,6 @@
 """Typed application configuration loaded from environment variables."""
 
+import ipaddress
 from email.utils import parseaddr
 from functools import lru_cache
 from pathlib import Path
@@ -36,6 +37,33 @@ def _validate_url_port(parsed: SplitResult, error_message: str) -> None:
         raise ValueError(error_message) from exc
     if port == 0:
         raise ValueError(error_message)
+
+
+def _is_valid_production_app_base_url(value: str) -> bool:
+    """Require absolute HTTPS links to a host that is not a loopback address."""
+    if not value or value != value.strip() or any(ch.isspace() for ch in value):
+        return False
+    try:
+        parsed = urlsplit(value)
+        if (
+            parsed.scheme != "https"
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.query
+            or parsed.fragment
+        ):
+            return False
+        _validate_url_port(parsed, "APP_BASE_URL must have a valid port number.")
+        hostname = parsed.hostname.rstrip(".").lower()
+        if hostname == "localhost" or hostname.endswith(".localhost"):
+            return False
+        try:
+            return not ipaddress.ip_address(hostname).is_loopback
+        except ValueError:
+            return True
+    except ValueError:
+        return False
 
 
 def _validate_postgres_asyncpg_url(secret: SecretStr, var_name: str) -> SecretStr:
@@ -142,6 +170,7 @@ class AppConfig(BaseSettings):
         default=10080, ge=_MIN_JWT_EXPIRE_MINUTES, le=_MAX_JWT_EXPIRE_MINUTES
     )
     COOKIE_SECURE: bool = False
+    APP_BASE_URL: str = "http://localhost:5173"  # links in emails
 
     SUPER_ADMIN_EMAILS: Annotated[list[str], NoDecode] = Field(default_factory=list)
     CORS_ORIGINS: Annotated[list[str], NoDecode] = Field(
@@ -342,6 +371,11 @@ class AppConfig(BaseSettings):
             problems.append("JWT_SECRET must not use a placeholder value in production.")
         if not self.COOKIE_SECURE:
             problems.append("COOKIE_SECURE must be true in production.")
+        if not _is_valid_production_app_base_url(self.APP_BASE_URL):
+            problems.append(
+                "APP_BASE_URL must be an absolute HTTPS URL with a non-localhost host "
+                "in production."
+            )
         for origin in self.CORS_ORIGINS:
             try:
                 _validate_origin(origin, require_https=True)
