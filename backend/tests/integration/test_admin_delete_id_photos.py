@@ -60,7 +60,7 @@ async def student_with_files(
 
 
 async def audits(db: AsyncSession, student: User) -> list[AuditLog]:
-    stmt = select(AuditLog).where(AuditLog.target_id == student.id)
+    stmt = select(AuditLog).where(AuditLog.target_id == str(student.id))
     return list((await db.scalars(stmt)).all())
 
 
