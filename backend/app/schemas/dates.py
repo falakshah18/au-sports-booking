@@ -11,7 +11,7 @@ import re
 from datetime import date, datetime
 from typing import Annotated, Any
 
-from pydantic import BeforeValidator, PlainSerializer
+from pydantic import BeforeValidator, PlainSerializer, WithJsonSchema
 
 from app.core.time import to_ist
 
@@ -38,6 +38,11 @@ IstDateTime = Annotated[
     datetime,
     PlainSerializer(
         lambda v: to_ist(v).replace(microsecond=0).isoformat(), return_type=str, when_used="json"
+    ),
+    # Without this the response schema would say only "string" (the serializer's return type).
+    WithJsonSchema(
+        {"type": "string", "format": "date-time", "examples": ["2026-12-11T17:00:00+05:30"]},
+        mode="serialization",
     ),
 ]
 """An aware datetime serialised as ``YYYY-MM-DDTHH:MM:SS+05:30``: IST, no fraction, never ``Z``.

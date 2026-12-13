@@ -143,7 +143,7 @@ describe('buildInviteUrl is the link Invite friends shares', () => {
   it.each([
     [1, 3, '2026-12-11T17:00:00+05:30'],
     [12, 400, '2026-12-11T11:30:00Z'],
-    [2147483647, 1, '2026-12-31T23:59:59-05:00'],
+    [999999999, 1, '2026-12-31T23:59:59-05:00'], // the largest id a link carries (9 digits)
   ])('%i / %i / %s', (sportId, venueId, start) => {
     const url = buildInviteUrl({ sportId, venueId, start }, 'https://sports.example');
     expect(url).toBe(`https://sports.example${invitePath(sportId, venueId, start)}`);

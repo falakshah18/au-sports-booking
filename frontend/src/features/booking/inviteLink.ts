@@ -1,5 +1,13 @@
-import { toIstDateString } from '@/lib/time';
-import type { IsoDateTime, SlotGrid, Slot } from '@/lib/api/types';
+import type { IsoDateTime, Slot, SlotGrid, SlotState } from '@/lib/api/types';
+import { findSlot, invitePath, isBookable, LINK_MISS_TITLES, parseDeepLink } from './bookingUtils';
+
+/*
+ * Invite friends deep link helpers (#54) under the names the issue gives them. They are thin
+ * wrappers over the helpers /book already uses (`parseDeepLink`, `invitePath`, `findSlot`,
+ * `linkNotice` in bookingUtils, wired in #86), so a link is read, built and explained one way only.
+ * The link carries only the sport, the court and the start (never who invited), and opening it
+ * never books anything: the friend confirms their own spot (ADR-008).
+ */
 
 export interface InviteTarget {
   sportId: number;
@@ -9,56 +17,34 @@ export interface InviteTarget {
 
 export type InviteParams = (InviteTarget & { date: string }) | { error: 'invalid' };
 
-/** `/book?sport=&venue=&start=` on `origin`; `URLSearchParams` encodes `+05:30` as `%2B05%3A30`. */
+/** `<origin>/book?sport=&venue=&start=`; `URLSearchParams` encodes `+05:30` as `%2B05%3A30`. */
 export function buildInviteUrl(
   { sportId, venueId, start }: InviteTarget,
   origin: string = window.location.origin,
 ): string {
-  const q = new URLSearchParams({ sport: String(sportId), venue: String(venueId), start });
-  return `${origin}/book?${q.toString()}`;
+  return `${origin}${invitePath(sportId, venueId, start)}`;
 }
 
-const POSITIVE_INT = /^[1-9]\d{0,9}$/;
-// Date, time with optional fraction, then Z or ±HH:MM (an offset is required).
-const ISO_INSTANT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
-
-function validInstant(s: string): boolean {
-  const m = ISO_INSTANT.exec(s);
-  if (!m) return false;
-  const [, y, mo, d, h, mi, se] = m.map(Number);
-  if (mo < 1 || mo > 12 || h > 23 || mi > 59 || se > 59) return false;
-  // Day must exist in that month (Date would roll 31 Feb over).
-  if (d < 1 || d > new Date(Date.UTC(y, mo, 0)).getUTCDate()) return false;
-  const off = /([+-])(\d{2}):(\d{2})$/.exec(s);
-  if (off && (Number(off[2]) > 23 || Number(off[3]) > 59)) return false;
-  return !Number.isNaN(Date.parse(s));
-}
-
+/**
+ * The link's sport, court, start and the start's IST date, or `{ error: 'invalid' }` (then /book
+ * opens normally). Same rules as `parseDeepLink`: ids are plain positive integers (at most 9
+ * digits), `start` an ISO 8601 time with an offset (`Z`, `+05:30`, `+0530`; a `+` a chat app
+ * turned into a space is put back), on a day and time that exist.
+ */
 export function parseInviteParams(search: string): InviteParams {
-  const p = new URLSearchParams(search);
-  const sport = p.get('sport');
-  const venue = p.get('venue');
-  let start = p.get('start');
-  if (!sport || !venue || !start || !POSITIVE_INT.test(sport) || !POSITIVE_INT.test(venue)) {
-    return { error: 'invalid' };
-  }
-  // A chat app can turn the `+` of `+05:30` into a space.
-  start = start.trim().replace(/ (\d{2}:\d{2})$/, '+$1');
-  if (!validInstant(start)) return { error: 'invalid' };
-  return { sportId: Number(sport), venueId: Number(venue), start, date: toIstDateString(start) };
+  const link = parseDeepLink(new URLSearchParams(search));
+  if (!link) return { error: 'invalid' };
+  const { sportId, venueId, start, date } = link;
+  return { sportId, venueId, start, date };
 }
 
-export type InviteMiss = 'not_found' | 'past' | 'full' | 'mine' | 'blocked' | 'limit';
+export type InviteMiss = 'not_found' | Exclude<SlotState, 'open' | 'last'>;
 
-/** Copy for each reason a friend cannot book the linked slot. */
-export const INVITE_MISS_COPY: Record<InviteMiss, string> = {
-  not_found: 'That game is no longer available. Pick another time below.',
-  past: 'That game has already finished.',
-  full: 'This game is full now.',
-  mine: "You've already booked this game.",
-  blocked: 'This court is unavailable at that time.',
-  limit: "You've reached your booking limit for that day.",
-};
+/**
+ * Plain words for each reason a friend cannot book the linked slot: the titles /book shows
+ * (`linkNotice`, `LINK_GONE`). The final wording is still an open question (decision item 40).
+ */
+export const INVITE_MISS_COPY: Readonly<Record<InviteMiss, string>> = LINK_MISS_TITLES;
 
 /** Find the linked slot by instant (not string), or say why it can't be booked. */
 export function matchInviteSlot(
@@ -66,11 +52,8 @@ export function matchInviteSlot(
   venueId: number,
   start: IsoDateTime,
 ): { slot: Slot } | { reason: InviteMiss } {
-  const t = Date.parse(start);
-  const slot = grid.venues
-    .find((v) => v.venue_id === venueId)
-    ?.slots.find((s) => Date.parse(s.start) === t);
-  if (!slot) return { reason: 'not_found' };
-  if (slot.state === 'open' || slot.state === 'last') return { slot };
-  return { reason: slot.state };
+  const found = findSlot(grid, venueId, start);
+  if (!found) return { reason: 'not_found' };
+  const { state } = found.slot;
+  return isBookable(state) ? { slot: found.slot } : { reason: state as InviteMiss };
 }
