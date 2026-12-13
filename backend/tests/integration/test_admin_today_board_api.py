@@ -685,7 +685,8 @@ async def test_a_v1_whole_court_board_meets_the_150_kb_target(
     """#63's ~150 KB target, for V1: every court is a whole court (#61, #152), one player a slot.
 
     Decided 2026-12-13: the target applies to whole courts with the full roster player on the
-    board (no trimming, no gzip under /api). 77,295 bytes when measured, ~75 KB (with ``graduation_year``).
+    board (no trimming, no gzip under /api). 77,295 bytes when measured, ~75 KB (with
+    ``graduation_year``).
     """
     content = await _representative_board(db_session, client_as(staff), players_per_slot=1)
 
