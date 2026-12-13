@@ -87,13 +87,7 @@ def write_new_file(rel_path: str, root: Path, data: bytes) -> Path:
     root.mkdir(mode=DIR_MODE, parents=True, exist_ok=True)
     # O_BINARY only exists (and matters) on Windows.
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
-    try:
-        path.parent.mkdir(mode=DIR_MODE, exist_ok=True)
-        fd = os.open(path, flags, FILE_MODE)
-    except FileNotFoundError:
-        # A deletion (#44) removed the now-empty folder between the two calls: try once more.
-        path.parent.mkdir(mode=DIR_MODE, exist_ok=True)
-        fd = os.open(path, flags, FILE_MODE)
+    fd = _open_new_in_folder(path, flags)
     try:
         with os.fdopen(fd, "wb") as file:
             file.write(data)
@@ -101,6 +95,21 @@ def write_new_file(rel_path: str, root: Path, data: bytes) -> Path:
         path.unlink(missing_ok=True)
         raise
     return path
+
+
+def _open_new_in_folder(path: Path, flags: int) -> int:
+    """Create the file's two-hex folder (``0700``) if needed and ``os.open`` the new file.
+
+    A photo deletion (#44) removes a folder it has just emptied; if that happens between the
+    ``mkdir`` and the ``open`` the open fails with ``FileNotFoundError``, so make the folder again
+    and retry once. The folder then holds our file, so the next deletion leaves it alone.
+    """
+    try:
+        path.parent.mkdir(mode=DIR_MODE, parents=True, exist_ok=True)
+        return os.open(path, flags, FILE_MODE)
+    except FileNotFoundError:
+        path.parent.mkdir(mode=DIR_MODE, parents=True, exist_ok=True)
+        return os.open(path, flags, FILE_MODE)
 
 
 def ensure_storage_dir(root: Path) -> None:
@@ -147,9 +156,8 @@ def write_id_card(data: bytes, root: Path) -> str:
     rel_path = new_relative_path()
     target = resolve(rel_path, root)
     folder = target.parent
-    folder.mkdir(mode=DIR_MODE, parents=True, exist_ok=True)
     temp = folder / f".{target.stem}.tmp"
-    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, FILE_MODE)
+    fd = _open_new_in_folder(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
     try:
         with os.fdopen(fd, "wb") as handle:
             handle.write(data)
