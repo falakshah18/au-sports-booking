@@ -208,5 +208,5 @@ def test_registry_statuses_match_the_documented_codes() -> None:
         "uq_bookings_venue_start_spot",
         "ex_admin_blocks_no_overlap",
     }
-    assert {"uq_users_email"} == CALLER_HANDLED_CONSTRAINTS
+    assert {"uq_users_email", "uq_job_runs_job_name_run_date"} == CALLER_HANDLED_CONSTRAINTS
     assert not CALLER_HANDLED_CONSTRAINTS & set(CONSTRAINT_ERRORS)

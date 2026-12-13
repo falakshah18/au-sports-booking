@@ -8,6 +8,7 @@ from app.models.admin_block import AdminBlock
 from app.models.audit_log import AuditLog
 from app.models.booking import Booking
 from app.models.email_outbox import EmailOutbox
+from app.models.job_run import JobRun
 from app.models.program import Program
 from app.models.sport import Sport, Venue
 from app.models.system_settings import SystemSettings
@@ -18,6 +19,7 @@ __all__ = [
     "AuditLog",
     "Booking",
     "EmailOutbox",
+    "JobRun",
     "Program",
     "Sport",
     "SystemSettings",

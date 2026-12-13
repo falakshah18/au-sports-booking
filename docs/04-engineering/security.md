@@ -70,6 +70,7 @@ Infrastructure configuration and secrets are loaded from the repo-root `.env` (c
 | `EMAIL_BACKOFF_BASE_SECONDS` | `int` (default `30`) | Must be `>= 1`. Retry delay after attempt `n` is `min(EMAIL_BACKOFF_MAX_SECONDS, base * 2^(n-1))` seconds with ±20 % jitter (30 s, 1, 2, 4, 8, 16, 32 min with the defaults). |
 | `EMAIL_BACKOFF_MAX_SECONDS` | `int` (default `3600`) | Must be `>= EMAIL_BACKOFF_BASE_SECONDS`. |
 | `EMAIL_QUOTA_PAUSE_SECONDS` | `int` (default `3600`) | Must be `>= 1`. How long the worker pauses when the mailbox reports its sending quota or rate limit (`550 5.4.5`, `421 4.7.0`, `454 4.7.0`). |
+| `EMAIL_OUTBOX_RETENTION_DAYS` | `int` (default `90`) | Must be `>= 1`. The daily job deletes `SENT` and `FAILED` `email_outbox` rows created more than this many days ago (`PENDING` rows never). |
 
 ## Secrets Handling
 
