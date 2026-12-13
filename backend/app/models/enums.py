@@ -76,6 +76,14 @@ class EmailStatus(StrEnum):
     FAILED = "FAILED"
 
 
+class JobRunStatus(StrEnum):
+    """``job_runs.status``: one row per daily job and IST day (#78)."""
+
+    RUNNING = "RUNNING"
+    SUCCEEDED = "SUCCEEDED"
+    FAILED = "FAILED"
+
+
 class AuditAction(StrEnum):
     """``audit_logs.action_type``: one value per kind of staff mutation (logging.md).
 

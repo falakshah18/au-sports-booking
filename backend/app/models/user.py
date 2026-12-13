@@ -123,7 +123,7 @@ class User(UUIDPrimaryKey, CreatedAt, Base):
     id_card_consent_at: Mapped[datetime | None]
     # When the student last accepted the terms and conditions, and which version (#150, decision
     # #46: again at every 6-month renewal). Set together by POST /me/onboarding; approval needs
-    # a current version. NULL for rows from before migration 0015.
+    # a current version. NULL for rows from before migration 0016.
     terms_accepted_at: Mapped[datetime | None]
     terms_version: Mapped[str | None] = mapped_column(String(20))
     role: Mapped[Role] = mapped_column(

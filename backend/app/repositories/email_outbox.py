@@ -6,12 +6,33 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy import case, func, select
+from pydantic import BaseModel, ValidationError
+from sqlalchemy import case, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.jsonb import to_jsonb_object
 from app.models.email_outbox import EmailOutbox
 from app.models.enums import EmailStatus, EmailTemplate
+
+
+def _validate_typed_payload(template: EmailTemplate, payload: Mapping[str, object]) -> None:
+    """Validate the #77 payloads before they are persisted, without exposing values on errors."""
+    model: type[BaseModel]
+    if template is EmailTemplate.VERIFICATION_EXPIRING:
+        from app.services.email.payloads import VerificationExpiringPayload
+
+        model = VerificationExpiringPayload
+    elif template is EmailTemplate.BOOKING_CANCELLED_BY_ADMIN:
+        from app.services.email.payloads import BookingCancelledByAdminPayload
+
+        model = BookingCancelledByAdminPayload
+    else:
+        return
+
+    try:
+        model.model_validate(payload)
+    except ValidationError:
+        raise ValueError(f"Invalid payload for {template.value}.") from None
 
 
 async def enqueue_email(
@@ -27,9 +48,11 @@ async def enqueue_email(
     neither does. ``payload`` holds only the template's variables; dates, datetimes (as IST),
     UUIDs and enum members are stored as JSON strings.
     """
+    template = EmailTemplate(template)
+    _validate_typed_payload(template, payload)
     email = EmailOutbox(
         to_email=to_email,
-        template=EmailTemplate(template),
+        template=template,
         payload=to_jsonb_object(payload),
     )
     session.add(email)
@@ -125,3 +148,19 @@ def defer(email: EmailOutbox, *, until: datetime, error: str) -> None:
     """Put the row back for ``until`` without counting an attempt (quota or auth pause)."""
     email.last_error = error
     email.next_attempt_at = until
+
+
+async def delete_finished_older_than(session: AsyncSession, *, now: datetime, days: int) -> int:
+    """Delete ``SENT`` and ``FAILED`` rows created more than ``days`` days before ``now``.
+
+    ``PENDING`` rows are never deleted. Flushes only; returns the number of rows deleted.
+    """
+    result = await session.execute(
+        delete(EmailOutbox)
+        .where(
+            EmailOutbox.status.in_((EmailStatus.SENT, EmailStatus.FAILED)),
+            EmailOutbox.created_at < now - timedelta(days=days),
+        )
+        .execution_options(synchronize_session=False)
+    )
+    return int(result.rowcount)  # type: ignore[attr-defined]
