@@ -22,6 +22,7 @@ from app.models.enums import AuditAction, VerificationStatus
 from app.repositories import users as users_repo
 from app.services import admin_users as admin_users_service
 from app.services.onboarding import submit_onboarding
+from app.services.verification import TERMS_VERSION
 from app.storage.id_cards import write_id_card
 from tests import imaging
 from tests.conftest import CommittedDb, run_concurrently
@@ -173,6 +174,8 @@ async def test_an_upload_waiting_on_an_approval_is_refused_and_cleans_up(
         id_card_back_path=old[1],
         id_card_uploaded_at=now_utc(),
         id_card_consent_at=now_utc(),
+        terms_accepted_at=now_utc(),
+        terms_version=TERMS_VERSION,
     )
 
     async with committed_db.session() as approver_session:

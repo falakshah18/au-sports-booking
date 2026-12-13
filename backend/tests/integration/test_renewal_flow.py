@@ -305,7 +305,7 @@ async def test_an_expired_student_cannot_reach_pending_without_accepting_the_ter
     resp = await client.post(ONBOARDING, data=data, files=_photos())
 
     assert resp.status_code == 400
-    assert resp.json()["code"] == "INVALID_ONBOARDING"
+    assert resp.json()["error_code"] == "INVALID_ONBOARDING"
     assert resp.json()["message"] == "Please tick the box to accept the terms and conditions."
     after = (await client.get("/api/v1/me")).json()
     assert after["verification_status"] == "EXPIRED"
@@ -356,7 +356,7 @@ async def test_approval_is_refused_without_a_current_acceptance(
     await db_session.refresh(student)
 
     assert refused.status_code == 400
-    assert refused.json()["code"] == "INVALID_ONBOARDING"
+    assert refused.json()["error_code"] == "INVALID_ONBOARDING"
     assert student.verification_status == S.PENDING
 
     student.terms_accepted_at = now_utc()

@@ -325,7 +325,7 @@ def _id_photos_deleted(ctx: SummaryContext) -> str:
 
 
 def _terms_accepted(ctx: SummaryContext) -> str:
-    return f"{ctx.actor} accepted the terms and conditions"
+    return f"{ctx.target.subject} accepted the terms and conditions"
 
 
 def _no_show(ctx: SummaryContext) -> str:
