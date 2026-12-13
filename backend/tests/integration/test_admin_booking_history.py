@@ -681,8 +681,9 @@ async def test_huge_and_open_ranges_answer_without_error(
     assert last_page.json()["items"] == [] and last_page.json()["total"] == 2
     export = await _get(client, from_date="0001-01-01", to_date="9999-12-31", format="csv")
     assert export.status_code == 200
-    assert 'filename="au-sports-history_0001-01-01_9999-12-31.csv"' in (
-        export.headers["content-disposition"]
+    assert (
+        'filename="au-sports-history_0001-01-01_9999-12-31.csv"'
+        in (export.headers["content-disposition"])
     )
 
 
@@ -710,7 +711,9 @@ async def test_every_text_column_is_guarded_in_csv_and_excel(
     student = await make_student(
         db_session, full_name="=1+1", email="+evil@ahduni.edu.in", program=program
     )
-    court = await make_venue(db_session, await make_sport(db_session, name="\tSport"), name="\rCourt")
+    court = await make_venue(
+        db_session, await make_sport(db_session, name="\tSport"), name="\rCourt"
+    )
     no_show = await make_booking(
         db_session,
         student,

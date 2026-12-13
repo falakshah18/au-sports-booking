@@ -19,15 +19,17 @@ from collections.abc import AsyncIterator, Iterator
 from datetime import date, datetime, timedelta
 from typing import Any, Final
 
+import anyio.to_thread
 from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ApiError, ErrorCode
 from app.core.time import to_ist
 from app.models.enums import BookingStatus
 from app.repositories import booking_history as repo
-from app.repositories.booking_history import HistoryFilters, HistoryRecord
+from app.repositories.booking_history import HistoryFilters, HistoryRecord, statuses_for
 from app.schemas.history import (
     HistoryItem,
     HistoryOutcome,
@@ -123,7 +125,7 @@ def build_filters(
     user_id: uuid.UUID | None,
     sport_id: int | None,
     venue_id: int | None,
-    status: HistoryStatus | None,
+    status: list[HistoryStatus] | None,
     outcome: HistoryOutcome | None,
     from_date: date | None,
     to_date: date | None,
@@ -145,7 +147,7 @@ def build_filters(
         user_id=user_id,
         sport_id=sport_id,
         venue_id=venue_id,
-        status=status,
+        statuses=statuses_for(status) if status else None,
         outcome=outcome,
         from_date=from_date,
         to_date=to_date,
@@ -291,7 +293,10 @@ async def xlsx_file(
         return cell
 
     def text(value: str | None) -> str | None:
-        return escape_cell(value) if value else None
+        # XML (so Excel) can't hold most control characters and openpyxl raises on them: drop
+        # them first, then guard what is left (a stripped "\x0b=1+1" must not become a formula).
+        cleaned = ILLEGAL_CHARACTERS_RE.sub("", value) if value else None
+        return escape_cell(cleaned) if cleaned else None
 
     rows = 1
     async for r in repo.stream_rows(session, filters):
@@ -318,7 +323,8 @@ async def xlsx_file(
         rows += 1
     sheet.auto_filter.ref = f"A1:{chr(ord('A') + len(COLUMNS) - 1)}{rows}"
     out = tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024)  # noqa: SIM115
-    workbook.save(out)
+    # Zipping 100,000 rows takes seconds of CPU: not on the event loop.
+    await anyio.to_thread.run_sync(workbook.save, out)
     out.seek(0)
     return out
 
@@ -344,7 +350,7 @@ def log_export(*, actor_id: uuid.UUID, fmt: str, filters: HistoryFilters, row_co
                 "user_id": str(filters.user_id) if filters.user_id else None,
                 "sport_id": filters.sport_id,
                 "venue_id": filters.venue_id,
-                "status": filters.status.value if filters.status else None,
+                "status": sorted(filters.statuses) if filters.statuses else None,
                 "outcome": filters.outcome.value if filters.outcome else None,
                 "from_date": filters.from_date.isoformat() if filters.from_date else None,
                 "to_date": filters.to_date.isoformat() if filters.to_date else None,

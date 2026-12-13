@@ -58,9 +58,7 @@ describe('History & export', () => {
       ),
     );
     await user.click(screen.getByRole('button', { name: 'Cancelled' }));
-    await waitFor(() =>
-      expect(urls.at(-1)!.searchParams.getAll('outcome')).toEqual(['cancelled']),
-    );
+    await waitFor(() => expect(urls.at(-1)!.searchParams.getAll('outcome')).toEqual(['cancelled']));
   });
 
   it('"Played" never lists a booking that has not ended yet', async () => {

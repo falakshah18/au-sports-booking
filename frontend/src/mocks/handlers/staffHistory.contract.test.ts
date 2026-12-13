@@ -74,7 +74,13 @@ describe('GET /admin/bookings/history mock = real API', () => {
     const page = await getHistory(ALL_DATES);
     expect(page.items.length).toBeGreaterThan(0);
     for (const row of page.items) expect(Object.keys(row).sort()).toEqual(ROW_KEYS);
-    expect(Object.keys(page).sort()).toEqual(['items', 'page', 'page_size', 'total', 'user_summary']);
+    expect(Object.keys(page).sort()).toEqual([
+      'items',
+      'page',
+      'page_size',
+      'total',
+      'user_summary',
+    ]);
     expect(page.user_summary).toBeNull(); // null unless user_id is given, as Pydantic sends it
   });
 
@@ -120,9 +126,10 @@ describe('GET /admin/bookings/history mock = real API', () => {
     target.cancellation_reason = '=HYPERLINK("http://evil.example","x")';
     const response = await fetch(historyExportUrl(ALL_DATES, 'csv'), { credentials: 'include' });
     expect(response.status).toBe(200);
-    const text = await response.text();
-    expect(text.charCodeAt(0)).toBe(0xfeff);
-    const [header, ...lines] = text.slice(1).trimEnd().split('\r\n');
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]); // UTF-8 BOM for Excel
+    const text = new TextDecoder('utf-8').decode(bytes); // drops the BOM
+    const [header, ...lines] = text.trimEnd().split('\r\n');
     expect(header).toBe(CSV_HEADER.join(','));
     const line = lines.find((l) => l.startsWith(`${target.id},`))!;
     expect(line).toContain(`"'=HYPERLINK(""http://evil.example"",""x"")"`);

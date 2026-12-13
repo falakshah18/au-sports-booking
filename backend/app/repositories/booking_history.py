@@ -27,6 +27,14 @@ CANCELLED = (BookingStatus.CANCELLED_BY_USER, BookingStatus.CANCELLED_BY_ADMIN)
 STREAM_BATCH = 500
 
 
+def statuses_for(values: list[HistoryStatus]) -> frozenset[BookingStatus]:
+    """The booking statuses a ``status`` filter names: any of them; ``CANCELLED`` is both."""
+    out: set[BookingStatus] = set()
+    for value in values:
+        out.update(CANCELLED if value is HistoryStatus.CANCELLED else {BookingStatus(value.value)})
+    return frozenset(out)
+
+
 @dataclass(frozen=True, slots=True)
 class HistoryFilters:
     """Filters of History; ``None`` means "any". ``now`` splits played from upcoming."""
@@ -35,7 +43,7 @@ class HistoryFilters:
     user_id: uuid.UUID | None = None
     sport_id: int | None = None
     venue_id: int | None = None
-    status: HistoryStatus | None = None
+    statuses: frozenset[BookingStatus] | None = None
     outcome: HistoryOutcome | None = None
     from_date: date | None = None
     to_date: date | None = None
@@ -84,10 +92,8 @@ def _conditions(f: HistoryFilters) -> list[ColumnElement[bool]]:
         conditions.append(Booking.sport_id == f.sport_id)
     if f.venue_id is not None:
         conditions.append(Booking.venue_id == f.venue_id)
-    if f.status is HistoryStatus.CANCELLED:
-        conditions.append(Booking.status.in_(CANCELLED))
-    elif f.status is not None:
-        conditions.append(Booking.status == BookingStatus(f.status.value))
+    if f.statuses is not None:
+        conditions.append(Booking.status.in_(sorted(f.statuses)))
     if f.outcome is HistoryOutcome.PLAYED:
         conditions.append(played)
     elif f.outcome is HistoryOutcome.UPCOMING:

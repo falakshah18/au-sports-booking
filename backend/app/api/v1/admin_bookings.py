@@ -124,7 +124,11 @@ async def read_booking_history(
     sport_id: Annotated[int | None, Query(ge=INT4_MIN, le=INT4_MAX)] = None,
     venue_id: Annotated[int | None, Query(ge=INT4_MIN, le=INT4_MAX)] = None,
     status: Annotated[
-        HistoryStatus | None, Query(description="`CANCELLED` means both cancelled statuses.")
+        list[HistoryStatus] | None,
+        Query(
+            description="Repeat for several (any of them); `CANCELLED` means both cancelled "
+            "statuses."
+        ),
     ] = None,
     outcome: Annotated[HistoryOutcome | None, Query()] = None,
     from_date: Annotated[IsoDate | None, Query(description="IST, inclusive.")] = None,
