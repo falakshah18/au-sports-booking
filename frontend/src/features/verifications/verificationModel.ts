@@ -151,9 +151,12 @@ export function firstName(fullName: string): string {
   return fullName.trim().split(/\s+/)[0] || fullName;
 }
 
-/** "BTech · 2024" */
-export function programmeYear(student: Pick<AdminStudent, 'program' | 'admission_year'>) {
-  return `${student.program?.name ?? 'No programme'} · ${student.admission_year ?? 'no year'}`;
+/** "BTech · 2024 · graduating 2028"; the graduation part only when it is on file (13 Dec 2026). */
+export function programmeYear(
+  student: Pick<AdminStudent, 'program' | 'admission_year' | 'graduation_year'>,
+) {
+  const graduating = student.graduation_year ? ` · graduating ${student.graduation_year}` : '';
+  return `${student.program?.name ?? 'No programme'} · ${student.admission_year ?? 'no year'}${graduating}`;
 }
 
 /** "5 h", "40 min", "2 d" — compact waiting time for the queue. */

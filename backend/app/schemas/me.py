@@ -101,6 +101,9 @@ class MeResponse(_ResponseModel):
     verified_until: date | None
     program: MeProgram | None
     admission_year: int | None
+    # Asked at onboarding since 13 Dec 2026; informational only (never affects verified_until).
+    # Null for students who onboarded before then, students who have not onboarded, and staff.
+    graduation_year: int | None
     # Always true for staff (they never onboard).
     onboarding_complete: bool
     # When both ID photos were last sent (ISO 8601, IST; S04 "Sent"); null until then and for staff.

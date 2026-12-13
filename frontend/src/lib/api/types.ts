@@ -87,6 +87,12 @@ export interface Me {
   verified_until: IsoDate | null;
   program: Program | null;
   admission_year: number | null;
+  /**
+   * The year the student expects to graduate (asked since 13 Dec 2026). Informational only: it
+   * never changes `verified_until`. Null for staff, students who have not onboarded and students
+   * who onboarded before it was asked.
+   */
+  graduation_year: number | null;
   onboarding_complete: boolean;
   settings: PublicSettings;
   /**
@@ -144,6 +150,8 @@ export interface AdminStudent {
   full_name: string | null;
   program: Program | null;
   admission_year: number | null;
+  /** Informational (13 Dec 2026); null for students who onboarded before it was asked. */
+  graduation_year: number | null;
   /** Effective status: an approval past `verified_until` reads `EXPIRED`. */
   verification_status: VerificationStatus;
   verified_until: IsoDate | null;
@@ -179,6 +187,8 @@ export type IdCardSide = 'front' | 'back';
 export interface OnboardingInput {
   program_id: number;
   admission_year: number;
+  /** Required since 13 Dec 2026: from `admission_year` to this IST year + 10. */
+  graduation_year: number;
   consent: true;
   front_image: Blob;
   back_image: Blob;
@@ -519,6 +529,8 @@ export interface RosterPlayer {
   email: string;
   program: Program | null;
   admission_year: number | null;
+  /** Informational (13 Dec 2026); null for students who onboarded before it was asked. */
+  graduation_year: number | null;
   status: 'CONFIRMED' | 'NO_SHOW';
   no_show_at: IsoDateTime | null;
   created_at: IsoDateTime;

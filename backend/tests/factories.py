@@ -129,17 +129,20 @@ async def make_student(
     with_id_card: bool = True,
     program: Program | Unset | None = UNSET,
     admission_year: int | Unset | None = UNSET,
+    graduation_year: int | Unset | None = UNSET,
     **fields: Any,
 ) -> User:
     """A signed-in student; by default ``APPROVED`` and able to book.
 
     ``verified_until`` defaults by status: 180 days from today for ``APPROVED``, yesterday for
     ``EXPIRED``, otherwise ``NULL``. With ``with_id_card`` (the default) onboarding is complete:
-    a new programme, an admission year, recorded consent and both ID photo paths (random, in the
-    stored format; no files are written). Without it the student has no programme, admission year
-    or photos, like a student who has just signed in. An explicit ``None`` for
-    ``verified_until``, ``program`` or ``admission_year`` stores ``NULL`` (so an ``APPROVED``
-    student with ``verified_until=None`` fails ``ck_users_approved_student_has_expiry``).
+    a new programme, an admission year, a graduation year four years later, recorded consent and
+    both ID photo paths (random, in the stored format; no files are written). Without it the
+    student has no programme, years or photos, like a student who has just signed in. An explicit
+    ``None`` for ``verified_until``, ``program``, ``admission_year`` or ``graduation_year`` stores
+    ``NULL`` (so an ``APPROVED`` student with ``verified_until=None`` fails
+    ``ck_users_approved_student_has_expiry``; ``graduation_year=None`` is a student who onboarded
+    before migration 0014).
     """
     if verified_until is UNSET:
         verified_until = _default_verified_until(status)
@@ -147,6 +150,10 @@ async def make_student(
         program = await make_program(session) if with_id_card else None
     if admission_year is UNSET:
         admission_year = today_ist().year - 1 if with_id_card else None
+    if graduation_year is UNSET:
+        graduation_year = (
+            admission_year + 4 if with_id_card and isinstance(admission_year, int) else None
+        )
     n = _unique()
     values: dict[str, Any] = {
         "email": f"student.{n}@ahduni.edu.in",
@@ -156,6 +163,7 @@ async def make_student(
         "verified_until": verified_until,
         "program_id": program.id if program is not None else None,
         "admission_year": admission_year,
+        "graduation_year": graduation_year,
         "last_sign_in_at": now_utc(),
     }
     if with_id_card:

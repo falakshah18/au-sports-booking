@@ -69,6 +69,7 @@ async def _upload(
             storage_root=storage,
             program_id=program_id,
             admission_year=today_ist().year - 1,
+            graduation_year=today_ist().year + 3,
             consent=True,
             front=imaging.encode((64, 48), "JPEG"),
             back=imaging.encode((64, 48), "PNG"),

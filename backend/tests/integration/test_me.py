@@ -88,6 +88,7 @@ def _onboarded(program: Program) -> dict[str, Any]:
     return {
         "program_id": program.id,
         "admission_year": 2024,
+        "graduation_year": 2028,
         "id_card_consent_at": CONSENTED_AT,
         "id_card_uploaded_at": CONSENTED_AT,
         "id_card_front_path": new_relative_path(),
@@ -119,6 +120,7 @@ async def test_new_student_is_pending_and_not_onboarded(
         "verified_until": None,
         "program": None,
         "admission_year": None,
+        "graduation_year": None,
         "onboarding_complete": False,
         "id_card_uploaded_at": None,
         "rejection": None,
@@ -138,6 +140,7 @@ async def test_pending_student_who_finished_onboarding(
     assert body["verified_until"] is None
     assert body["program"] == {"id": program.id, "name": "BTech"}
     assert body["admission_year"] == 2024
+    assert body["graduation_year"] == 2028
     assert body["onboarding_complete"] is True
     assert body["permissions"] == []
 
@@ -161,6 +164,7 @@ async def test_approved_student(make_user: MakeUser, client_as: ClientAs, progra
         "verified_until": VERIFIED_UNTIL.isoformat(),
         "program": {"id": program.id, "name": "BTech"},
         "admission_year": 2024,
+        "graduation_year": 2028,
         "onboarding_complete": True,
         # 04:30 UTC is 10:00 in IST.
         "id_card_uploaded_at": "2026-08-01T10:00:00+05:30",
@@ -208,6 +212,20 @@ async def test_onboarding_is_incomplete_while_anything_is_missing(
     assert body["onboarding_complete"] is False
 
 
+async def test_a_student_onboarded_before_graduation_year_is_still_complete(
+    make_user: MakeUser, client_as: ClientAs, program: Program
+) -> None:
+    """Rows from before migration 0014 have no graduation year (13 Dec 2026 decision): they are
+    not sent back to onboarding, and the field reads null."""
+    user = await make_user(**{**_onboarded(program), "graduation_year": None})
+
+    body = await _get_me(client_as(user))
+
+    assert body["onboarding_complete"] is True
+    assert body["admission_year"] == 2024
+    assert body["graduation_year"] is None
+
+
 async def test_a_deactivated_programme_is_still_shown(
     db_session: AsyncSession, make_user: MakeUser, client_as: ClientAs, program: Program
 ) -> None:
@@ -252,6 +270,7 @@ async def test_staff_get_their_permissions_and_never_onboard(
         "verified_until": None,
         "program": None,
         "admission_year": None,
+        "graduation_year": None,
         "onboarding_complete": True,
         "id_card_uploaded_at": None,
         "rejection": None,

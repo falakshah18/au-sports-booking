@@ -93,6 +93,7 @@ VERIFICATION_WORDS: Final[Mapping[str, str]] = {
     "program_id": "programme",
     "program": "programme",
     "admission_year": "admission year",
+    "graduation_year": "graduation year",
     "verification_status": "ID status",
 }
 

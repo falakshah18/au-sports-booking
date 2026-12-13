@@ -297,6 +297,7 @@ async def test_the_item_has_exactly_the_documented_fields_and_no_file_paths(
         status=S.APPROVED,
         program=program,
         admission_year=2024,
+        graduation_year=2028,
         approved_by=admin.id,
         approved_at=now_utc(),
     )
@@ -318,6 +319,7 @@ async def test_the_item_has_exactly_the_documented_fields_and_no_file_paths(
         "full_name",
         "program",
         "admission_year",
+        "graduation_year",
         "verification_status",
         "verified_until",
         "id_card_uploaded_at",
@@ -333,6 +335,7 @@ async def test_the_item_has_exactly_the_documented_fields_and_no_file_paths(
     }
     assert item["program"] == {"id": program.id, "name": program.name}
     assert item["admission_year"] == 2024
+    assert item["graduation_year"] == 2028
     assert item["has_front_photo"] is True
     assert item["has_back_photo"] is True
     assert item["front_photo_url"] == f"/api/v1/admin/users/{student.id}/id-card/front"

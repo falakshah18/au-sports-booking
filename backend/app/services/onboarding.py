@@ -1,7 +1,9 @@
-"""Shared validation of the onboarding details: programme, admission year and consent.
+"""Shared validation of the onboarding details: programme, admission and graduation year, consent.
 
 Used by ``POST /me/onboarding`` (#35) and the staff correction of programme/year on ID checks
-(#42), so both reject the same inputs with the same ``400 INVALID_ONBOARDING``.
+(#42), so both reject the same inputs with the same ``400 INVALID_ONBOARDING``. The graduation
+year is required since the 13 Dec 2026 decision; it is informational only and never affects
+``verified_until`` (ADR-012).
 """
 
 import logging
@@ -36,6 +38,12 @@ INVALID_PROGRAM_MESSAGE: Final = "Choose your programme from the list."
 # rather than sent to PostgreSQL, which would fail with a DataError (a 500).
 PROGRAM_ID_MAX: Final = 2_147_483_647
 INVALID_ADMISSION_YEAR_MESSAGE: Final = "Choose the year you joined AU."
+GRADUATION_YEAR_MAX_AHEAD_YEARS: Final = 10
+"""How many years after this IST year a graduation year may be (13 Dec 2026 decision)."""
+# Formatted with the newest allowed year by ``invalid_graduation_year_message()``.
+INVALID_GRADUATION_YEAR_MESSAGE: Final = (
+    "Pick your graduation year: from your enrolment year to {newest}."
+)
 CONSENT_REQUIRED_MESSAGE: Final = "Please tick the box to agree to us keeping your photos."
 
 
@@ -52,19 +60,34 @@ def admission_year_range() -> tuple[int, int]:
     return this_year - ADMISSION_YEAR_MAX_AGE_YEARS, this_year
 
 
+def graduation_year_range(admission_year: int) -> tuple[int, int]:
+    """Allowed graduation years as ``(oldest, newest)``: the admission year to this year + 10."""
+    return admission_year, today_ist().year + GRADUATION_YEAR_MAX_AHEAD_YEARS
+
+
+def invalid_graduation_year_message() -> str:
+    """The ``400 INVALID_ONBOARDING`` message for a missing or out-of-range graduation year."""
+    return INVALID_GRADUATION_YEAR_MESSAGE.format(
+        newest=today_ist().year + GRADUATION_YEAR_MAX_AHEAD_YEARS
+    )
+
+
 async def validate_onboarding_details(
     session: AsyncSession,
     *,
     program_id: int | None,
     admission_year: int | None,
+    graduation_year: int | None,
     consent: bool | None,
     require_consent: bool,
 ) -> Program:
-    """Check programme, admission year and (optionally) consent; return the chosen programme.
+    """Check programme, both years and (optionally) consent; return the chosen programme.
 
     Raises ``InvalidOnboardingError`` (``400 INVALID_ONBOARDING``) when the programme is missing,
-    unknown or inactive, the year is outside ``admission_year_range()``, or ``require_consent``
-    is set and ``consent`` is not exactly ``True``. A read only: nothing is written or committed.
+    unknown or inactive, the admission year is outside ``admission_year_range()``, the graduation
+    year is missing or outside ``graduation_year_range(admission_year)``, or ``require_consent``
+    is set and ``consent`` is not exactly ``True``, in that order. A read only: nothing is
+    written or committed.
     """
     program = None
     if (
@@ -84,6 +107,15 @@ async def validate_onboarding_details(
     ):
         raise InvalidOnboardingError(INVALID_ADMISSION_YEAR_MESSAGE)
 
+    first, last = graduation_year_range(admission_year)
+    if (
+        graduation_year is None
+        or isinstance(graduation_year, bool)
+        or not first <= graduation_year <= last
+    ):
+        # The newest year from the same clock reading as the check, even at IST midnight.
+        raise InvalidOnboardingError(INVALID_GRADUATION_YEAR_MESSAGE.format(newest=last))
+
     if require_consent and consent is not True:
         raise InvalidOnboardingError(CONSENT_REQUIRED_MESSAGE)
     return program
@@ -101,6 +133,7 @@ async def submit_onboarding(
     storage_root: Path,
     program_id: int | None,
     admission_year: int | None,
+    graduation_year: int | None,
     consent: bool,
     front: bytes,
     back: bytes,
@@ -120,11 +153,12 @@ async def submit_onboarding(
         session,
         program_id=program_id,
         admission_year=admission_year,
+        graduation_year=graduation_year,
         consent=consent,
         require_consent=True,
     )
-    # validate_onboarding_details raised unless both are set; narrow the types for mypy.
-    if program_id is None or admission_year is None:
+    # validate_onboarding_details raised unless all three are set; narrow the types for mypy.
+    if program_id is None or admission_year is None or graduation_year is None:
         raise InvalidOnboardingError(INVALID_PROGRAM_MESSAGE)
     front_image = await process_id_card_async(front, "front")
     back_image = await process_id_card_async(back, "back")
@@ -145,6 +179,7 @@ async def submit_onboarding(
             locked,
             program_id=program_id,
             admission_year=admission_year,
+            graduation_year=graduation_year,
             front_path=new_paths[0],
             back_path=new_paths[1],
             now=now_utc(),

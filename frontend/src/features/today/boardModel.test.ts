@@ -31,6 +31,7 @@ function player(overrides: Partial<RosterPlayer> = {}): RosterPlayer {
     email: 'ananya.rao@ahduni.edu.in',
     program: { id: 1, name: 'BTech' },
     admission_year: 2024,
+    graduation_year: 2028,
     status: 'CONFIRMED',
     no_show_at: null,
     created_at: at('10:00'),
@@ -162,9 +163,12 @@ describe('labels', () => {
   });
 
   it('copes with missing programme/year and unusual names', () => {
-    expect(playerMeta({ program: null, admission_year: null })).toBe(
+    expect(playerMeta({ program: null, admission_year: null, graduation_year: null })).toBe(
       'Programme not given · year not given',
     );
+    // 13 Dec 2026: the graduation year sits next to the enrolment year when it is on file.
+    expect(playerMeta(player())).toBe('BTech · 2024 · graduating 2028');
+    expect(playerMeta(player({ graduation_year: null }))).toBe('BTech · 2024');
     expect(firstName('  Zainab   Khan ')).toBe('Zainab');
     expect(firstName('   ')).toBe('   ');
     expect(firstName('आरव पटेल')).toBe('आरव');

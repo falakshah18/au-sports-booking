@@ -85,6 +85,13 @@ class User(UUIDPrimaryKey, CreatedAt, Base):
             f"AND (id_card_back_path IS NULL OR id_card_back_path ~ '{ID_CARD_PATH_PATTERN}')",
             name="id_card_path_format",
         ),
+        # Informational only (13 Dec 2026 decision): never before the admission year. NULL for
+        # students who onboarded before migration 0014; the API requires it from then on.
+        CheckConstraint(
+            "graduation_year IS NULL OR admission_year IS NULL "
+            "OR graduation_year >= admission_year",
+            name="graduation_after_admission",
+        ),
         # Daily expiry jobs and the "IDs waiting" count.
         Index("idx_users_status_verified_until", "verification_status", "verified_until"),
         # Staff & roles list and the last-Super-admin check.
@@ -97,6 +104,10 @@ class User(UUIDPrimaryKey, CreatedAt, Base):
     program_id: Mapped[int | None] = mapped_column(ForeignKey("programs.id", ondelete="RESTRICT"))
     # Plausibility is checked by the API (#34).
     admission_year: Mapped[int | None] = mapped_column(SmallInteger)
+    # Asked at onboarding since 13 Dec 2026 (POST /me/onboarding checks admission_year..this
+    # year + 10). Informational: it never sets or moves verified_until (ADR-012), and is not part
+    # of onboarding_complete, so rows from before 0014 (NULL) can still be approved.
+    graduation_year: Mapped[int | None] = mapped_column(SmallInteger)
     # Paths relative to ID_CARD_STORAGE_DIR, e.g. "3f/3f9c...e1.webp". Required before a student
     # can be approved or book; NULL after a staff deletion until the student re-uploads.
     id_card_front_path: Mapped[str | None] = mapped_column(Text)

@@ -392,6 +392,7 @@ async def test_dev_students(seeded: DevSeedResult, db_session: AsyncSession) -> 
     assert fresh.verification_status is VerificationStatus.PENDING
     assert fresh.program_id is None
     assert fresh.admission_year is None
+    assert fresh.graduation_year is None
     assert fresh.id_card_consent_at is None
     assert not fresh.has_id_card
 
@@ -406,6 +407,9 @@ async def test_dev_students(seeded: DevSeedResult, db_session: AsyncSession) -> 
             assert user.admission_year <= to_ist(user.created_at).year
             if user.approved_at is not None:
                 assert user.admission_year <= to_ist(user.approved_at).year
+            # 13 Dec 2026: onboarding also asks for the graduation year (never before joining).
+            assert user.graduation_year is not None
+            assert user.admission_year <= user.graduation_year <= user.admission_year + 6
 
 
 async def test_every_dev_account_is_a_devseed_address(

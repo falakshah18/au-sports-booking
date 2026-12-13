@@ -34,6 +34,8 @@ export interface DbUser {
   onboarding_complete: boolean;
   program_id: number | null;
   admission_year: number | null;
+  /** Informational (13 Dec 2026); null for students who onboarded before it was asked. */
+  graduation_year: number | null;
   verified_until: string | null;
   /** Reason the student reads after a rejection (status REVOKED). */
   rejection_reason: string | null;
@@ -137,6 +139,7 @@ function baseUser(partial: Partial<DbUser> & Pick<DbUser, 'id' | 'full_name' | '
     onboarding_complete: true,
     program_id: null,
     admission_year: null,
+    graduation_year: null,
     verified_until: null,
     rejection_reason: null,
     rejected_at: null,
@@ -289,15 +292,17 @@ const WAITING_STUDENTS: Array<{
   name: string;
   program: number;
   year: number;
+  /** Null: onboarded before the graduation year was asked (13 Dec 2026). */
+  graduation: number | null;
   hoursAgo: number;
 }> = [
-  { id: 'u-aarav', name: 'Aarav Patel', program: 1, year: 2025, hoursAgo: 5 },
-  { id: 'u-neha', name: 'Neha Sharma', program: 4, year: 2024, hoursAgo: 7 },
-  { id: 'u-kabir', name: 'Kabir Mehta', program: 6, year: 2026, hoursAgo: 20 },
-  { id: 'u-ishaan', name: 'Ishaan Rao', program: 2, year: 2023, hoursAgo: 22 },
-  { id: 'u-diya', name: 'Diya Joshi', program: 3, year: 2025, hoursAgo: 26 },
-  { id: 'u-meera', name: 'Meera Vora', program: 8, year: 2024, hoursAgo: 30 },
-  { id: 'u-riya', name: 'Riya Shah', program: 5, year: 2026, hoursAgo: 49 },
+  { id: 'u-aarav', name: 'Aarav Patel', program: 1, year: 2025, graduation: 2029, hoursAgo: 5 },
+  { id: 'u-neha', name: 'Neha Sharma', program: 4, year: 2024, graduation: 2027, hoursAgo: 7 },
+  { id: 'u-kabir', name: 'Kabir Mehta', program: 6, year: 2026, graduation: 2031, hoursAgo: 20 },
+  { id: 'u-ishaan', name: 'Ishaan Rao', program: 2, year: 2023, graduation: 2027, hoursAgo: 22 },
+  { id: 'u-diya', name: 'Diya Joshi', program: 3, year: 2025, graduation: 2029, hoursAgo: 26 },
+  { id: 'u-meera', name: 'Meera Vora', program: 8, year: 2024, graduation: null, hoursAgo: 30 },
+  { id: 'u-riya', name: 'Riya Shah', program: 5, year: 2026, graduation: 2030, hoursAgo: 49 },
 ];
 
 function createSeed(): MockDb {
@@ -361,6 +366,7 @@ function createSeed(): MockDb {
       verification_status: 'REVOKED',
       program_id: 7,
       admission_year: 2025,
+      graduation_year: 2029,
       id_card_uploaded_at: at(addDays(today, -2), '19:30'),
       rejection_reason:
         'The photo is blurry or too dark to read. Retake it in good light with all 4 corners showing.',
@@ -373,6 +379,7 @@ function createSeed(): MockDb {
       role: 'student',
       program_id: 1,
       admission_year: 2024,
+      graduation_year: 2028,
       verified_until: '2027-05-31',
       id_card_uploaded_at: '2026-08-02T10:15:00+05:30',
       approved_by_name: 'Ravi Kumar',
@@ -385,6 +392,7 @@ function createSeed(): MockDb {
       verification_status: 'EXPIRED',
       program_id: 4,
       admission_year: 2022,
+      graduation_year: 2026,
       verified_until: yesterday,
       id_card_uploaded_at: '2026-01-10T09:00:00+05:30',
       approved_by_name: 'Ravi Kumar',
@@ -403,6 +411,7 @@ function createSeed(): MockDb {
         verification_status: 'PENDING',
         program_id: w.program,
         admission_year: w.year,
+        graduation_year: w.graduation,
         id_card_uploaded_at: submitted,
         created_at: submitted,
         is_resubmission: w.id === 'u-ishaan',
@@ -422,6 +431,7 @@ function createSeed(): MockDb {
         role: 'student',
         program_id: program,
         admission_year: year,
+        graduation_year: year + 4,
         verified_until: addDays(today, days),
         id_card_uploaded_at: '2026-06-20T11:00:00+05:30',
         approved_by_name: 'Ravi Kumar',
@@ -436,13 +446,17 @@ function createSeed(): MockDb {
   LAST_NAMES.forEach((last, li) => {
     FIRST_NAMES.forEach((first, fi) => {
       if ((fi + li) % 2 !== 0) return; // 120 unique names
+      // Same rand() order as before (programme, then year), so the seeded data does not move.
+      const programId = 1 + Math.floor(rand() * PROGRAMS.length);
+      const admission = 2022 + Math.floor(rand() * 5);
       pool.push(
         baseUser({
           id: `u-p${pool.length + 1}`,
           full_name: `${first} ${last}`,
           role: 'student',
-          program_id: 1 + Math.floor(rand() * PROGRAMS.length),
-          admission_year: 2022 + Math.floor(rand() * 5),
+          program_id: programId,
+          admission_year: admission,
+          graduation_year: admission + 4,
           verified_until: '2027-05-31',
           approved_by_name: rand() > 0.5 ? 'Ravi Kumar' : 'Pooja Desai',
           approved_at: '2026-08-05T12:00:00+05:30',

@@ -49,6 +49,7 @@ const ME = makeMe({
   email: 'aarav.patel@ahduni.edu.in',
   program: { id: 1, name: 'BTech' },
   admission_year: 2024,
+  graduation_year: 2028,
   verified_until: '2027-06-30',
   settings: {
     ...makeMe().settings,
@@ -74,7 +75,7 @@ describe('ProfilePage (S12)', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Aarav Patel');
     expect(screen.getByText('ID approved')).toBeInTheDocument();
     expect(screen.getByText('30 June 2027')).toBeInTheDocument();
-    expect(screen.getByText('BTech · joined 2024')).toBeInTheDocument();
+    expect(screen.getByText('BTech · joined 2024 · graduating 2028')).toBeInTheDocument();
     // ADR-012: the same 6-month renewal for everyone, not the end of the programme.
     expect(
       screen.getByText(
@@ -169,5 +170,20 @@ describe('bookingRules', () => {
       'Arrive by the start time',
       'Open 8:00 AM – 8:00 PM, book up to 3 days ahead',
     ]);
+  });
+});
+
+describe('ProfilePage — graduation year (13 Dec 2026)', () => {
+  it('leaves the graduation year out when it was never given', () => {
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(queryKeys.quota.byDate(), quota([2, 2]));
+    queryClient.setQueryData(queryKeys.sports, SPORTS);
+    renderRoutes([{ path: '/profile', element: <ProfilePage /> }], {
+      initialPath: '/profile',
+      session: makeSession({ ...ME, graduation_year: null }),
+      queryClient,
+    });
+    expect(screen.getByText('BTech · joined 2024')).toBeInTheDocument();
+    expect(screen.queryByText(/graduating/)).not.toBeInTheDocument();
   });
 });

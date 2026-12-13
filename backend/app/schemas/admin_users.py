@@ -259,6 +259,8 @@ class AdminStudent(_ResponseModel):
     full_name: str | None
     program: MeProgram | None
     admission_year: int | None
+    # Informational (13 Dec 2026 decision); null for students who onboarded before it.
+    graduation_year: int | None
     verification_status: VerificationStatus
     verified_until: date | None
     # ISO 8601 in IST; null until the student sent both photos.

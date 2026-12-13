@@ -142,10 +142,12 @@ describe('onboarding against the mock API', { timeout: 30_000 }, () => {
       'BBA',
     );
     await user.selectOptions(screen.getByLabelText('Year you joined AU'), '2024');
+    await user.selectOptions(screen.getByLabelText('Graduation year'), '2028');
     await user.click(screen.getByRole('button', { name: 'Next: ID card photos' }));
     expect(JSON.parse(sessionStorage.getItem('onboarding-draft')!)).toEqual({
       program_id: 4,
       admission_year: 2024,
+      graduation_year: 2028,
     });
 
     await screen.findByRole('heading', { name: 'Photograph your AU ID card' }, WAIT);
@@ -160,16 +162,40 @@ describe('onboarding against the mock API', { timeout: 30_000 }, () => {
       onboarding_complete: true,
       program_id: 4,
       admission_year: 2024,
+      graduation_year: 2028,
     });
     expect(student.id_card_photos?.front.size).toBe(2048);
     expect(sessionStorage.getItem('onboarding-draft')).toBeNull();
+  });
+
+  it('sends a tampered graduation year back to step 1 with the API message', async () => {
+    const user = userEvent.setup();
+    // Edited in devtools: before the admission year. The page trusts the draft; the API does not.
+    sessionStorage.setItem(
+      'onboarding-draft',
+      JSON.stringify({ program_id: 1, admission_year: 2024, graduation_year: 2020 }),
+    );
+    renderApp('student_new', '/onboarding/photos');
+    await screen.findByRole('heading', { name: 'Photograph your AU ID card' }, WAIT);
+
+    await addPhotosAndSend(user);
+
+    const alert = await screen.findByRole('alert', undefined, WAIT);
+    expect(alert).toHaveTextContent(
+      /Pick your graduation year: from your enrolment year to \d{4}\./,
+    );
+    expect(await screen.findByLabelText('Graduation year', undefined, WAIT)).toHaveValue('');
+    expect(db.users.find((u) => u.id === 'u-student-new')).toMatchObject({
+      onboarding_complete: false,
+      graduation_year: null,
+    });
   });
 
   it('marks both tiles when the API refuses a file without naming a side', async () => {
     const user = userEvent.setup();
     sessionStorage.setItem(
       'onboarding-draft',
-      JSON.stringify({ program_id: 1, admission_year: 2024 }),
+      JSON.stringify({ program_id: 1, admission_year: 2024, graduation_year: 2028 }),
     );
     renderApp('student_new', '/onboarding/photos');
     await screen.findByRole('heading', { name: 'Photograph your AU ID card' }, WAIT);

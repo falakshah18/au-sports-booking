@@ -103,6 +103,7 @@ export function submitOnboarding(input: OnboardingInput) {
   const form = new FormData();
   form.append('program_id', String(input.program_id));
   form.append('admission_year', String(input.admission_year));
+  form.append('graduation_year', String(input.graduation_year));
   form.append('consent', 'true');
   for (const side of ['front', 'back'] as const) {
     const blob = input[`${side}_image`];

@@ -62,6 +62,7 @@ PLAYER_KEYS = [
     "email",
     "program",
     "admission_year",
+    "graduation_year",
     "spot_no",
     "status",
     "no_show_at",
@@ -142,6 +143,7 @@ async def test_one_court_with_players_no_show_and_cancelled_bookings(
         email="aarav.p@ahduni.edu.in",
         program=btech,
         admission_year=2024,
+        graduation_year=2028,
     )
     b1 = await make_booking(db_session, aarav, venue, at(16), spot_no=1, created_at=at(9, 12))
     b2 = await make_booking(db_session, await make_student(db_session), venue, at(16), spot_no=2)
@@ -204,6 +206,7 @@ async def test_one_court_with_players_no_show_and_cancelled_bookings(
         "email": "aarav.p@ahduni.edu.in",
         "program": {"id": btech.id, "name": "B.Tech"},
         "admission_year": 2024,
+        "graduation_year": 2028,
         "spot_no": 1,
         "status": "CONFIRMED",
         "no_show_at": None,
@@ -654,14 +657,15 @@ async def _representative_board(session: AsyncSession, client: httpx.AsyncClient
 async def test_a_representative_board_of_ten_courts_of_four_players(
     db_session: AsyncSession, client_as: ClientAs, staff: User
 ) -> None:
-    """With the full roster player (#63): 205,345 bytes when measured, ~370 bytes a player.
+    """With the full roster player (#63): 215,886 bytes when measured, ~385 bytes a player
+    (``graduation_year``, 13 Dec 2026, added 23 bytes a player).
 
     Not a server-side limit (none exists): the bounds catch a field creeping into a player or a
     slot, and keep api-design.md's figure honest.
     """
     content = await _representative_board(db_session, client_as(staff))
 
-    assert len(content) < 210 * 1024, len(content)
+    assert len(content) < 220 * 1024, len(content)
     slot = dict(json.loads(content)["venues"][0]["slots"][0])
     assert len(json.dumps(slot.pop("players")[0], separators=(",", ":"))) < 400
     assert len(json.dumps(slot, separators=(",", ":"))) < 260
@@ -671,7 +675,7 @@ async def test_a_representative_board_of_ten_courts_of_four_players(
     strict=True,
     reason=(
         "#63 asks for both the full RosterPlayer shape on the board and ~150 KB for 10 courts x "
-        "12 slots x 4 players; with the full shape a representative board is ~200 KB (gzip is "
+        "12 slots x 4 players; with the full shape a representative board is ~210 KB (gzip is "
         "off for /api, #183). Product decision: raise the target, compress, or trim players "
         "after amending #63 and #87."
     ),
@@ -688,10 +692,10 @@ async def test_a_representative_board_meets_the_issues_150_kb_target(
     ("char", "email_char", "ceiling"),
     [
         # Plain ASCII: what the longest names, emails and programmes really look like.
-        pytest.param("x", "x", 600 * 1024, id="longest-ascii"),  # measured 595,459 bytes
+        pytest.param("x", "x", 600 * 1024, id="longest-ascii"),  # measured 606,499 bytes
         # The bytes each field can cost in JSON: a control character (storable, as Google gives
         # it) is written \u0001, 6 bytes; an email is printable ASCII, where \\ costs 2.
-        pytest.param("\x01", "\\", 1950 * 1024, id="costliest-characters"),  # 1,948,249
+        pytest.param("\x01", "\\", 1950 * 1024, id="costliest-characters"),  # 1,959,289
     ],
 )
 async def test_a_board_with_every_text_field_at_its_longest(

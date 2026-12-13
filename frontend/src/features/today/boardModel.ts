@@ -82,8 +82,12 @@ export function firstName(fullName: string): string {
   return fullName.trim().split(/\s+/)[0] || fullName;
 }
 
-export function playerMeta(player: Pick<RosterPlayer, 'program' | 'admission_year'>): string {
-  return `${player.program?.name ?? 'Programme not given'} · ${player.admission_year ?? 'year not given'}`;
+/** "BTech · 2024 · graduating 2028"; the graduation part only when it is on file (13 Dec 2026). */
+export function playerMeta(
+  player: Pick<RosterPlayer, 'program' | 'admission_year' | 'graduation_year'>,
+): string {
+  const graduating = player.graduation_year ? ` · graduating ${player.graduation_year}` : '';
+  return `${player.program?.name ?? 'Programme not given'} · ${player.admission_year ?? 'year not given'}${graduating}`;
 }
 
 /** "started 5 min ago" / "starts in 40 min" / "ended at 3:00 PM". */

@@ -371,6 +371,7 @@ export function toMe(user: DbUser): Me {
     // Only these two keys: GET /me does not send `is_active`.
     program: program ? { id: program.id, name: program.name } : null,
     admission_year: user.admission_year,
+    graduation_year: user.graduation_year,
     onboarding_complete: staff ? true : user.onboarding_complete,
     settings: {
       opening_time: s.opening_time,
@@ -472,6 +473,7 @@ export function toAdminStudent(user: DbUser): AdminStudent {
     full_name: user.full_name,
     program: program ? { id: program.id, name: program.name } : null,
     admission_year: user.admission_year,
+    graduation_year: user.graduation_year,
     verification_status: status,
     verified_until: user.verified_until,
     id_card_uploaded_at: toIst(user.id_card_uploaded_at),

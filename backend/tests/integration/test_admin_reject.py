@@ -406,6 +406,7 @@ async def test_a_re_upload_after_the_rejection_puts_the_student_back_in_the_queu
         data={
             "program_id": str(student.program_id),
             "admission_year": str(student.admission_year),
+            "graduation_year": str(student.graduation_year),
             "consent": "true",
         },
         files={

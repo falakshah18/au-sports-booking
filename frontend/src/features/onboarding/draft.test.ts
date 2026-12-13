@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { makeMe } from '@/test/utils';
 import {
   admissionYears,
   clearOnboardingDraft,
+  completeDetails,
+  currentDetails,
+  GRADUATION_YEAR_MAX_AHEAD_YEARS,
+  graduationYears,
   loadDetailsDraft,
   loadPhotoDraft,
   saveDetailsDraft,
@@ -17,17 +22,72 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('details draft', () => {
-  it('keeps only the programme id and year under onboarding-draft', () => {
-    saveDetailsDraft({ program_id: 3, admission_year: 2023, email: 'x@ahduni.edu.in' } as never);
+  it('keeps only the programme id and both years under onboarding-draft', () => {
+    saveDetailsDraft({
+      program_id: 3,
+      admission_year: 2023,
+      graduation_year: 2027,
+      email: 'x@ahduni.edu.in',
+    } as never);
     expect(JSON.parse(sessionStorage.getItem('onboarding-draft')!)).toEqual({
       program_id: 3,
       admission_year: 2023,
+      graduation_year: 2027,
     });
-    expect(loadDetailsDraft()).toEqual({ program_id: 3, admission_year: 2023 });
+    expect(loadDetailsDraft()).toEqual({
+      program_id: 3,
+      admission_year: 2023,
+      graduation_year: 2027,
+    });
+  });
+
+  it('ignores a draft saved before the graduation year was asked', () => {
+    sessionStorage.setItem(
+      'onboarding-draft',
+      JSON.stringify({ program_id: 3, admission_year: 2023 }),
+    );
+    expect(loadDetailsDraft()).toBeNull();
+    for (const graduation of ['2027', 2027.5, null, true]) {
+      sessionStorage.setItem(
+        'onboarding-draft',
+        JSON.stringify({ program_id: 3, admission_year: 2023, graduation_year: graduation }),
+      );
+      expect(loadDetailsDraft()).toBeNull();
+    }
+  });
+
+  it('falls back to what the server knows, and needs step 1 when a year is missing', () => {
+    const me = makeMe({
+      program: { id: 4, name: 'BBA' },
+      admission_year: 2022,
+      graduation_year: 2026,
+    });
+    expect(currentDetails(me)).toEqual({
+      program_id: 4,
+      admission_year: 2022,
+      graduation_year: 2026,
+    });
+    expect(completeDetails(me)).toEqual({
+      program_id: 4,
+      admission_year: 2022,
+      graduation_year: 2026,
+    });
+    // Onboarded before 13 Dec 2026: no graduation year on file, so step 1 asks for it.
+    const legacy = makeMe({
+      program: { id: 4, name: 'BBA' },
+      admission_year: 2022,
+      graduation_year: null,
+    });
+    expect(currentDetails(legacy)).toEqual({
+      program_id: 4,
+      admission_year: 2022,
+      graduation_year: undefined,
+    });
+    expect(completeDetails(legacy)).toBeNull();
   });
 
   it('is gone after clearOnboardingDraft', () => {
-    saveDetailsDraft({ program_id: 3, admission_year: 2023 });
+    saveDetailsDraft({ program_id: 3, admission_year: 2023, graduation_year: 2027 });
     savePhotoDraft('u-1', { front: jpeg('front.jpg') });
     clearOnboardingDraft();
     expect(sessionStorage.getItem('onboarding-draft')).toBeNull();
@@ -41,7 +101,9 @@ describe('details draft', () => {
     vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
       throw new DOMException('denied', 'SecurityError');
     });
-    expect(() => saveDetailsDraft({ program_id: 1, admission_year: 2024 })).not.toThrow();
+    expect(() =>
+      saveDetailsDraft({ program_id: 1, admission_year: 2024, graduation_year: 2028 }),
+    ).not.toThrow();
     expect(() => clearOnboardingDraft()).not.toThrow();
   });
 });
@@ -51,6 +113,23 @@ describe('admissionYears', () => {
     expect(admissionYears(2026)).toEqual([
       2026, 2025, 2024, 2023, 2022, 2021, 2020, 2019, 2018, 2017, 2016,
     ]);
+  });
+});
+
+describe('graduationYears', () => {
+  it('is the admission year up to ten years from now, soonest first (the API range)', () => {
+    expect(GRADUATION_YEAR_MAX_AHEAD_YEARS).toBe(10);
+    expect(graduationYears(2026, 2024)).toEqual([
+      2024, 2025, 2026, 2027, 2028, 2029, 2030, 2031, 2032, 2033, 2034, 2035, 2036,
+    ]);
+    expect(graduationYears(2026, 2026)).toHaveLength(11);
+  });
+
+  it('starts at the oldest admission year while none is chosen', () => {
+    const years = graduationYears(2026, undefined);
+    expect(years[0]).toBe(2016);
+    expect(years.at(-1)).toBe(2036);
+    expect(years).toHaveLength(21);
   });
 });
 

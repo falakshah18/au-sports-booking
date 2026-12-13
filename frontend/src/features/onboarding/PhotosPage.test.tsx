@@ -30,6 +30,7 @@ const NEW_STUDENT = makeMe({
   onboarding_complete: false,
   program: null,
   admission_year: null,
+  graduation_year: null,
   verified_until: null,
 });
 
@@ -66,9 +67,21 @@ describe('PhotosPage (S03)', () => {
     expect(await screen.findByText('Details step')).toBeInTheDocument();
   });
 
+  it('sends a student with no graduation year on file back to step 1 (13 Dec 2026)', async () => {
+    renderPhotos(
+      makeMe({
+        verification_status: 'EXPIRED',
+        program: { id: 1, name: 'BTech' },
+        admission_year: 2022,
+        graduation_year: null,
+      }),
+    );
+    expect(await screen.findByText('Details step')).toBeInTheDocument();
+  });
+
   it('highlights the missing photo instead of disabling the button', async () => {
     const user = userEvent.setup();
-    saveDetailsDraft({ program_id: 1, admission_year: 2024 });
+    saveDetailsDraft({ program_id: 1, admission_year: 2024, graduation_year: 2028 });
     renderPhotos();
 
     expect(screen.getByText('All 4 corners')).toBeInTheDocument();
@@ -93,7 +106,7 @@ describe('PhotosPage (S03)', () => {
 
   it('asks for both photos and the consent tick', async () => {
     const user = userEvent.setup();
-    saveDetailsDraft({ program_id: 1, admission_year: 2024 });
+    saveDetailsDraft({ program_id: 1, admission_year: 2024, graduation_year: 2028 });
     renderPhotos();
 
     await user.click(screen.getByRole('button', { name: 'Send for approval' }));
@@ -109,7 +122,7 @@ describe('PhotosPage (S03)', () => {
 
   it('sends the details and both photos, then shows the waiting page', async () => {
     const user = userEvent.setup();
-    saveDetailsDraft({ program_id: 1, admission_year: 2024 });
+    saveDetailsDraft({ program_id: 1, admission_year: 2024, graduation_year: 2028 });
     const pending = { ...NEW_STUDENT, onboarding_complete: true, verification_status: 'PENDING' };
     vi.mocked(submitOnboarding).mockResolvedValue(pending as Me);
     const { queryClient } = renderPhotos();
@@ -122,7 +135,12 @@ describe('PhotosPage (S03)', () => {
 
     expect(await screen.findByText('Waiting page')).toBeInTheDocument();
     expect(submitOnboarding).toHaveBeenCalledWith(
-      expect.objectContaining({ program_id: 1, admission_year: 2024, consent: true }),
+      expect.objectContaining({
+        program_id: 1,
+        admission_year: 2024,
+        graduation_year: 2028,
+        consent: true,
+      }),
     );
     const sent = vi.mocked(submitOnboarding).mock.calls[0][0];
     expect((sent.front_image as File).name).toBe('front.jpg');
@@ -174,7 +192,7 @@ describe('PhotosPage (S03)', () => {
 
   it('says the photos did not finish sending and keeps them on a timeout', async () => {
     const user = userEvent.setup();
-    saveDetailsDraft({ program_id: 1, admission_year: 2024 });
+    saveDetailsDraft({ program_id: 1, admission_year: 2024, graduation_year: 2028 });
     vi.mocked(submitOnboarding).mockRejectedValue(new ApiError(0, 'TIMEOUT', 'slow'));
     renderPhotos();
     await fillAndSend(user);
@@ -189,7 +207,7 @@ describe('PhotosPage (S03)', () => {
 
   it('goes back to step 1 with the message on INVALID_ONBOARDING', async () => {
     const user = userEvent.setup();
-    saveDetailsDraft({ program_id: 1, admission_year: 2024 });
+    saveDetailsDraft({ program_id: 1, admission_year: 2024, graduation_year: 2028 });
     vi.mocked(submitOnboarding).mockRejectedValue(
       new ApiError(400, 'INVALID_ONBOARDING', 'Choose the year you joined AU.'),
     );
@@ -200,7 +218,7 @@ describe('PhotosPage (S03)', () => {
 
   it('does not send the old photo while its retake is still getting ready', async () => {
     const user = userEvent.setup();
-    saveDetailsDraft({ program_id: 1, admission_year: 2024 });
+    saveDetailsDraft({ program_id: 1, admission_year: 2024, graduation_year: 2028 });
     vi.mocked(submitOnboarding).mockResolvedValue({ ...NEW_STUDENT, onboarding_complete: true });
     renderPhotos();
     await user.upload(screen.getByLabelText('Front photo of your ID card'), jpeg('blurry.jpg'));
@@ -233,7 +251,7 @@ describe('PhotosPage (S03)', () => {
 
   it('sends the photos once when Send is tapped twice before the page updates', async () => {
     const user = userEvent.setup();
-    saveDetailsDraft({ program_id: 1, admission_year: 2024 });
+    saveDetailsDraft({ program_id: 1, admission_year: 2024, graduation_year: 2028 });
     vi.mocked(submitOnboarding).mockReturnValue(new Promise<Me>(() => {}));
     renderPhotos();
     await user.upload(screen.getByLabelText('Front photo of your ID card'), jpeg('front.jpg'));
@@ -252,7 +270,7 @@ describe('PhotosPage (S03)', () => {
 
   it('lets the student send again after a failed attempt', async () => {
     const user = userEvent.setup();
-    saveDetailsDraft({ program_id: 1, admission_year: 2024 });
+    saveDetailsDraft({ program_id: 1, admission_year: 2024, graduation_year: 2028 });
     vi.mocked(submitOnboarding)
       .mockRejectedValueOnce(new ApiError(0, 'NETWORK_ERROR', 'offline'))
       .mockResolvedValueOnce({ ...NEW_STUDENT, onboarding_complete: true });
@@ -267,7 +285,7 @@ describe('PhotosPage (S03)', () => {
 
   it('says "Sending…" on the button while the photos are on their way', async () => {
     const user = userEvent.setup();
-    saveDetailsDraft({ program_id: 1, admission_year: 2024 });
+    saveDetailsDraft({ program_id: 1, admission_year: 2024, graduation_year: 2028 });
     vi.mocked(submitOnboarding).mockReturnValue(new Promise<Me>(() => {}));
     renderPhotos();
     await fillAndSend(user);

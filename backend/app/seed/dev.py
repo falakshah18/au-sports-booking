@@ -408,6 +408,8 @@ def _new_student(
             user.approved_at = uploaded + timedelta(days=1)
     # Never later than the year they joined (and so than any approval).
     user.admission_year = joined.year - index % 4
+    # Asked at onboarding since 13 Dec 2026: a four- or five-year programme from that year.
+    user.graduation_year = user.admission_year + 4 + index % 2
     user.created_at = joined
     user.id_card_uploaded_at = uploaded
     # Photos are only stored with consent (ck_users_id_card_requires_consent).

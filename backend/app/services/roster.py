@@ -110,6 +110,7 @@ def _player(booking: RosterBooking) -> RosterPlayer:
         email=booking.email,
         program=program,
         admission_year=booking.admission_year,
+        graduation_year=booking.graduation_year,
         spot_no=booking.spot_no,
         status=_STATUS[booking.status],
         no_show_at=to_ist(booking.no_show_at) if booking.no_show_at is not None else None,

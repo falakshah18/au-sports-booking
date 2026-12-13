@@ -90,6 +90,7 @@ async def build_me_response(
         verified_until=None if staff else user.verified_until,
         program=await _program(user, session),
         admission_year=user.admission_year,
+        graduation_year=user.graduation_year,
         onboarding_complete=user.onboarding_complete,
         id_card_uploaded_at=uploaded_at,
         rejection=_rejection(user, status),

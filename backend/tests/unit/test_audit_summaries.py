@@ -584,3 +584,16 @@ def test_partial_and_old_shapes_still_read_plainly(
     action: AuditAction, details: dict[str, Any], sentence: str
 ) -> None:
     assert _summary(action, details) == sentence
+
+
+def test_verification_words_name_both_years() -> None:
+    """13 Dec 2026: the graduation year sits next to the admission year in every label."""
+    assert audit_summaries.VERIFICATION_WORDS["graduation_year"] == "graduation year"
+    details = {
+        "before": {"admission_year": 2024, "graduation_year": None},
+        "after": {"admission_year": 2023, "graduation_year": 2027},
+    }
+
+    assert _summary(AuditAction.VERIFICATION_UPDATED, details) == (
+        "Sonia Mehta updated Riya Shah's admission year and graduation year"
+    )
