@@ -159,6 +159,8 @@ def _expected_body(user: User, **overrides: Any) -> dict[str, Any]:
         "admission_year": None,
         "graduation_year": None,
         "onboarding_complete": False,
+        "expired_on": None,
+        "cancelled_after_expiry_count": 0,
         "id_card_uploaded_at": None,
         "rejection": None,
         "permissions": [],
