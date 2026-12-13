@@ -12,18 +12,17 @@ A job is due when ``now_ist().time() >= run_at`` and ``job_runs`` has no ``SUCCE
 ``(job_name, today_ist)``, so a worker that was down at 00:05 runs the job as soon as it starts.
 Jobs due together run one after another in registration order.
 
-A non-batched job runs in one transaction under ``pg_try_advisory_xact_lock``: re-check that it is
-due, upsert the ``RUNNING`` row, call the function, mark ``SUCCEEDED`` and commit. Its work and
-``SUCCEEDED`` row commit together. A job that must commit in several batches sets
-``commits_in_batches=True``: the scheduler holds ``pg_try_advisory_lock`` on a dedicated connection,
-commits ``RUNNING`` first, then lets the function commit as it goes. A heartbeat renews that
-``RUNNING`` lease and verifies that the lock is still held. A stale ``RUNNING`` row is retried only
-after ``RETRY_DELAY``; retries are capped at ``MAX_ATTEMPTS`` a day.
+A non-batched job holds ``pg_try_advisory_lock`` on a dedicated connection and commits its
+``RUNNING`` row before calling the function. The function's work and the ``SUCCEEDED`` update then
+commit together in one transaction. A job that commits in several batches sets
+``commits_in_batches=True``: the scheduler commits ``RUNNING`` first and lets the function commit
+as it goes. Both modes renew the ``RUNNING`` lease and verify that the lock is still held. A stale
+``RUNNING`` row is retried only after ``RETRY_DELAY``; retries are capped at ``MAX_ATTEMPTS`` a day.
 
-On an exception the job's work is rolled back and a separate transaction records ``FAILED``.
-``last_error`` and failure logs contain only the exception class (messages can contain personal
-data or credentials). Logs: ``job.started``, ``job.finished`` (``stats``, ``duration_ms``) and
-``job.failed``.
+On an exception a separate transaction records ``FAILED``; transactional job work is rolled back,
+while prior commits made by a batched job remain. ``last_error`` and failure logs contain only the
+exception class, avoiding personal data or credentials that may appear in messages. Logs:
+``job.started``, ``job.finished`` (``stats``, ``duration_ms``) and ``job.failed``.
 """
 
 import asyncio
@@ -163,28 +162,14 @@ class Scheduler:
         return await self._run_in_transaction(job, today)
 
     async def _run_in_transaction(self, job: Job, today: date) -> bool:
-        started_at = now_utc()
-        began = time_module.monotonic()
-        try:
-            async with self._session_factory() as session, session.begin():
-                locked = await session.scalar(
-                    select(func.pg_try_advisory_xact_lock(advisory_lock_key(job.name)))
-                )
-                if not locked or not await _is_due(session, job, today):
-                    return False  # someone else has it, or finished it a moment ago
-                if await _fail_exhausted_run(session, job, today):
-                    return False
-                attempts = await _mark_running(session, job, today, started_at)
-                _log_started(job, today, attempts)
-                stats = await job.func(session, today)
-                await _mark_succeeded(session, job, today, stats)
-        except Exception as exc:
-            await self._record_failure(job, today, exc, started_at, increment=True, began=began)
-            return True
-        _log_finished(job, today, stats, began)
-        return True
+        return await self._run_with_advisory_lock(job, today, commits_in_batches=False)
 
     async def _run_batched(self, job: Job, today: date) -> bool:
+        return await self._run_with_advisory_lock(job, today, commits_in_batches=True)
+
+    async def _run_with_advisory_lock(
+        self, job: Job, today: date, *, commits_in_batches: bool
+    ) -> bool:
         key = advisory_lock_key(job.name)
         async with self._engine.connect() as lock_conn:
             if not await lock_conn.scalar(select(func.pg_try_advisory_lock(key))):
@@ -194,7 +179,9 @@ class Scheduler:
                 if lock_pid is None:
                     raise RuntimeError("Could not identify the scheduler lock connection.")
                 await lock_conn.commit()
-                return await self._run_batched_locked(job, today, int(lock_pid), key)
+                if commits_in_batches:
+                    return await self._run_batched_locked(job, today, int(lock_pid), key)
+                return await self._run_transaction_locked(job, today, int(lock_pid), key)
             finally:
                 try:
                     unlocked = await lock_conn.scalar(select(func.pg_advisory_unlock(key)))
@@ -207,6 +194,36 @@ class Scheduler:
                         "job.lock_release_failed",
                         extra={"job": job.name, "error_type": type(exc).__name__},
                     )
+
+    async def _run_transaction_locked(self, job: Job, today: date, lock_pid: int, key: int) -> bool:
+        started_at = now_utc()
+        began = time_module.monotonic()
+        running_committed = False
+        try:
+            async with self._session_factory() as session:
+                async with session.begin():
+                    if not await _is_due(session, job, today):
+                        return False
+                    if await _fail_exhausted_run(session, job, today):
+                        return False
+                    attempts = await _mark_running(session, job, today, started_at)
+                running_committed = True
+                _log_started(job, today, attempts)
+                async with session.begin():
+                    stats = await self._run_with_lease(session, job, today, lock_pid, key)
+                    await _mark_succeeded(session, job, today, stats)
+        except Exception as exc:
+            await self._record_failure(
+                job,
+                today,
+                exc,
+                started_at,
+                increment=not running_committed,
+                began=began,
+            )
+            return True
+        _log_finished(job, today, stats, began)
+        return True
 
     async def _run_batched_locked(self, job: Job, today: date, lock_pid: int, key: int) -> bool:
         started_at = now_utc()

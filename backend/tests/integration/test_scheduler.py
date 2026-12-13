@@ -322,13 +322,18 @@ async def test_a_failing_batched_job_keeps_committed_batches_and_counts_one_atte
         await conn.commit()
 
 
+@pytest.mark.parametrize("commits_in_batches", [False, True])
 async def test_failure_recording_outage_does_not_retry_a_running_job_immediately(
+    commits_in_batches: bool,
     committed_db: CommittedDb,
     frozen_time: FreezeTime,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     job = Recorder(fail=True)
-    sched = scheduler(committed_db, Job("failed-write", clock_time(0, 5), job, True))
+    sched = scheduler(
+        committed_db,
+        Job("failed-write", clock_time(0, 5), job, commits_in_batches=commits_in_batches),
+    )
 
     async def failed_write(*_args: Any, **_kwargs: Any) -> None:
         return None
@@ -377,7 +382,9 @@ async def test_exhausted_stale_running_row_becomes_failed_without_a_fourth_attem
     assert job.calls == []
 
 
-async def test_losing_batched_lock_stops_callback_and_fresh_running_lease_blocks_retry(
+@pytest.mark.parametrize("commits_in_batches", [False, True])
+async def test_losing_lock_stops_callback_and_fresh_running_lease_blocks_retry(
+    commits_in_batches: bool,
     committed_db: CommittedDb,
     frozen_time: FreezeTime,
     monkeypatch: pytest.MonkeyPatch,
@@ -393,7 +400,7 @@ async def test_losing_batched_lock_stops_callback_and_fresh_running_lease_blocks
         await asyncio.Event().wait()
         return {}
 
-    job = Job("lost-lock", clock_time(0, 5), batched, commits_in_batches=True)
+    job = Job("lost-lock", clock_time(0, 5), batched, commits_in_batches=commits_in_batches)
     first = scheduler(committed_db, job)
     second = scheduler(committed_db, job)
     frozen_time(at("00:05"))
