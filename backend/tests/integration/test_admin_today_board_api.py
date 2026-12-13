@@ -617,11 +617,16 @@ async def test_an_empty_board_skips_the_block_and_booking_queries(
     assert len(statements) == 3
 
 
-# --- Payload size: #63 asks for ~150 KB for 10 courts x 12 slots x 4 players ----------------
+# --- Payload size: #63's ~150 KB target for 10 courts x 12 slots ---------------------------
 
 
-async def _representative_board(session: AsyncSession, client: httpx.AsyncClient) -> bytes:
-    """10 courts x 12 slots x 4 ``CONFIRMED`` players with realistic names, emails, programme.
+async def _representative_board(
+    session: AsyncSession, client: httpx.AsyncClient, *, players_per_slot: int = 4
+) -> bytes:
+    """10 courts x 12 slots, every slot full, with realistic names, emails and programme.
+
+    Each court holds ``players_per_slot`` players (``CONFIRMED``): 1 is a whole court, as every
+    court is in V1 (#61, #152); 4 is a shared court such as the dev seed's badminton courts.
 
     ``created_at`` has microseconds, as a real booking's does. Returns the response body.
     """
@@ -633,9 +638,11 @@ async def _representative_board(session: AsyncSession, client: httpx.AsyncClient
     created = datetime(2026, 12, 14, 8, 2, 31, 482913, tzinfo=IST)
     n = 0
     for index in range(10):
-        venue = await make_venue(session, sports[index % 2], name=f"Court {index + 1}")
+        venue = await make_venue(
+            session, sports[index % 2], name=f"Court {index + 1}", capacity=players_per_slot
+        )
         for hour in range(8, 20):
-            for _ in range(4):
+            for _ in range(players_per_slot):
                 n += 1
                 player = await make_student(
                     session,
@@ -649,7 +656,7 @@ async def _representative_board(session: AsyncSession, client: httpx.AsyncClient
     assert resp.status_code == 200, resp.text
     body = resp.json()
     players = [p for v in body["venues"] for s in v["slots"] for p in s["players"]]
-    assert len(players) == 480
+    assert len(players) == 10 * 12 * players_per_slot
     assert all(list(p) == PLAYER_KEYS for p in players)
     return resp.content
 
@@ -657,11 +664,12 @@ async def _representative_board(session: AsyncSession, client: httpx.AsyncClient
 async def test_a_representative_board_of_ten_courts_of_four_players(
     db_session: AsyncSession, client_as: ClientAs, staff: User
 ) -> None:
-    """With the full roster player (#63): 215,886 bytes when measured, ~385 bytes a player
+    """Shared courts (480 players): 215,886 bytes when measured, ~385 bytes a player
     (``graduation_year``, 13 Dec 2026, added 23 bytes a player).
 
-    Not a server-side limit (none exists): the bounds catch a field creeping into a player or a
-    slot, and keep api-design.md's figure honest.
+    Over #63's ~150 KB, which is set for V1's whole courts (the next test); the target is to be
+    revisited if shared courts are used (#153). Not a server-side limit (none exists): the bounds
+    catch a field creeping into a player or a slot, and keep api-design.md's figure honest.
     """
     content = await _representative_board(db_session, client_as(staff))
 
@@ -671,31 +679,29 @@ async def test_a_representative_board_of_ten_courts_of_four_players(
     assert len(json.dumps(slot, separators=(",", ":"))) < 260
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "#63 asks for both the full RosterPlayer shape on the board and ~150 KB for 10 courts x "
-        "12 slots x 4 players; with the full shape a representative board is ~210 KB (gzip is "
-        "off for /api, #183). Product decision: raise the target, compress, or trim players "
-        "after amending #63 and #87."
-    ),
-)
-async def test_a_representative_board_meets_the_issues_150_kb_target(
+async def test_a_v1_whole_court_board_meets_the_150_kb_target(
     db_session: AsyncSession, client_as: ClientAs, staff: User
 ) -> None:
-    content = await _representative_board(db_session, client_as(staff))
+    """#63's ~150 KB target, for V1: every court is a whole court (#61, #152), one player a slot.
+
+    Decided 2026-12-13: the target applies to whole courts with the full roster player on the
+    board (no trimming, no gzip under /api). 77,295 bytes when measured, ~75 KB (with ``graduation_year``).
+    """
+    content = await _representative_board(db_session, client_as(staff), players_per_slot=1)
 
     assert len(content) < 150 * 1024, len(content)
 
 
 @pytest.mark.parametrize(
-    ("char", "email_char", "ceiling"),
+    ("char", "email_char", "players_per_slot", "ceiling"),
     [
         # Plain ASCII: what the longest names, emails and programmes really look like.
-        pytest.param("x", "x", 600 * 1024, id="longest-ascii"),  # measured 606,499 bytes
+        pytest.param("x", "x", 4, 600 * 1024, id="longest-ascii"),  # measured 606,499 bytes
+        # V1's whole courts (#61, #152): one player a slot.
+        pytest.param("x", "x", 1, 175 * 1024, id="longest-ascii-whole-courts"),  # 175,939
         # The bytes each field can cost in JSON: a control character (storable, as Google gives
         # it) is written \u0001, 6 bytes; an email is printable ASCII, where \\ costs 2.
-        pytest.param("\x01", "\\", 1950 * 1024, id="costliest-characters"),  # 1,959,289
+        pytest.param("\x01", "\\", 4, 1950 * 1024, id="costliest-characters"),  # 1,959,289
     ],
 )
 async def test_a_board_with_every_text_field_at_its_longest(
@@ -704,9 +710,12 @@ async def test_a_board_with_every_text_field_at_its_longest(
     staff: User,
     char: str,
     email_char: str,
+    players_per_slot: int,
     ceiling: int,
 ) -> None:
-    """The same 10 x 12 x 4 board with every text field at its column's length (review P3).
+    """The same 10 x 12 board with every text field at its column's length (review P3).
+
+    Shared courts of 4 players, and V1's whole courts of 1.
 
     200-character player and no-show-marker names (``users.full_name``), 320-character emails
     (``users.email``), a 100-character programme (``programs.name``), 100-character courts and
@@ -729,9 +738,14 @@ async def test_a_board_with_every_text_field_at_its_longest(
     created = datetime(2026, 12, 14, 8, 2, 31, 482913, tzinfo=IST)
     n = 0
     for index in range(10):
-        venue = await make_venue(db_session, sports[index % 2], name=text(100, f"{index:02d}"))
+        venue = await make_venue(
+            db_session,
+            sports[index % 2],
+            name=text(100, f"{index:02d}"),
+            capacity=players_per_slot,
+        )
         for hour in range(8, 20):
-            for _ in range(4):
+            for _ in range(players_per_slot):
                 n += 1
                 local = email_char * (320 - len("@ahduni.edu.in") - 3) + f"{n:03d}"
                 player = await make_student(
@@ -758,7 +772,7 @@ async def test_a_board_with_every_text_field_at_its_longest(
     assert resp.status_code == 200, resp.text
     body = resp.json()
     players = [p for v in body["venues"] for s in v["slots"] for p in s["players"]]
-    assert len(players) == 480
+    assert len(players) == 10 * 12 * players_per_slot
     assert players[0]["full_name"] == name() and players[0]["no_show_by_name"] == name()
     assert players[0]["program"] == {"id": 2_147_483_647, "name": text(100)}
     assert len(resp.content) < ceiling, len(resp.content)
