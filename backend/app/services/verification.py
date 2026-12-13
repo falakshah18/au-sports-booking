@@ -51,6 +51,7 @@ __all__ = [
     "onboarding_complete",
     "rejection_message",
     "resolve_verified_until",
+    "set_verified_until",
 ]
 
 S = VerificationStatus
@@ -277,3 +278,14 @@ def resolve_verified_until(
             raise ApiError(400, ErrorCode.VERIFICATION_EXPIRY_REQUIRED, EXPIRY_OUT_OF_RANGE_MESSAGE)
         return ResolvedVerifiedUntil(requested, MANUAL_SOURCE)
     return ResolvedVerifiedUntil(proposal.verified_until, proposal.source.value)
+
+
+def set_verified_until(user: User, new_date: date | None) -> None:
+    """Set ``user.verified_until`` and clear ``expiry_reminder_sent_at`` (#80).
+
+    The reminder goes out once per ``verified_until``, so every code path that sets or changes
+    the date (approve, extend or shorten, re-approval, ID-photo deletion) calls this and never
+    assigns the column directly. Does not flush or commit.
+    """
+    user.verified_until = new_date
+    user.expiry_reminder_sent_at = None

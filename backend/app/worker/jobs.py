@@ -14,9 +14,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_config
 from app.core.time import now_utc
 from app.repositories.email_outbox import delete_finished_older_than
+from app.services.expiry_reminders import queue_expiry_reminders
 from app.worker.scheduler import Job
 
 PURGE_OLD_OUTBOX_ROWS = "purge_old_outbox_rows"
+SEND_EXPIRY_REMINDERS = "send_expiry_reminders"
 
 
 async def purge_old_outbox_rows(session: AsyncSession, today_ist: date) -> dict[str, Any]:
@@ -30,12 +32,20 @@ async def purge_old_outbox_rows(session: AsyncSession, today_ist: date) -> dict[
     return {"deleted": deleted}
 
 
+async def send_expiry_reminders(session: AsyncSession, today_ist: date) -> dict[str, Any]:
+    """Queue the access-expiring email for students whose ID check ends soon (#80).
+
+    Logic and stats are in ``app.services.expiry_reminders.queue_expiry_reminders``.
+    """
+    return await queue_expiry_reminders(session, today_ist)
+
+
 def build_jobs() -> list[Job]:
     """Every daily job in run order (all times IST)."""
     return [
         # Register in this order (each is implemented in its own issue; add its line when it lands):
         #   Job("expire_verifications", time(0, 5), expire_verifications),       # #79
-        #   Job("send_expiry_reminders", time(0, 5), send_expiry_reminders),     # #80
         #   Job("sweep_orphan_id_cards", time(0, 5), sweep_orphan_id_cards),     # onboarding
+        Job(SEND_EXPIRY_REMINDERS, time(0, 5), send_expiry_reminders),
         Job(PURGE_OLD_OUTBOX_ROWS, time(3, 0), purge_old_outbox_rows),
     ]
