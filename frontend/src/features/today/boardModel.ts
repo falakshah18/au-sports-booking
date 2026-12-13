@@ -4,6 +4,24 @@
  */
 import type { RosterCourt, RosterPlayer, RosterSlot } from '@/lib/api/types';
 import { formatTime, formatTimeRange, formatTimeShort, minutesBetween } from '@/lib/time';
+import { cleanReason, visibleLength } from '@/features/verifications/verificationModel';
+
+/**
+ * A staff cancel reason, as the API takes it (backend `CANCEL_REASON_MIN_LENGTH` / `_MAX_LENGTH`;
+ * decisions R1 and H22): cleaned like a reject reason, then at least 5 characters the student can
+ * see and at most 500 in all (counted like Python), because it goes into the email.
+ */
+export const CANCEL_REASON_MIN_LENGTH = 5;
+export const CANCEL_REASON_MAX_LENGTH = 500;
+
+/** The cleaned reason if the API will take it, else `null`. */
+export function validCancelReason(text: string): string | null {
+  const cleaned = cleanReason(text);
+  const ok =
+    visibleLength(cleaned) >= CANCEL_REASON_MIN_LENGTH &&
+    [...cleaned].length <= CANCEL_REASON_MAX_LENGTH;
+  return ok ? cleaned : null;
+}
 
 export interface SelectedSlot {
   venueId: number;

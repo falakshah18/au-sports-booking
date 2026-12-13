@@ -21,11 +21,12 @@ from app.auth.permissions import Permission, require_permission
 from app.models.enums import AuditAction
 from app.models.system_settings import SystemSettings
 from app.models.user import User
-from app.schemas.booking import INT4_MAX, INT4_MIN, BookingOut, BookingOverrideIn
+from app.schemas.booking import INT4_MAX, INT4_MIN
+from app.schemas.booking_override import BookingOverrideRequest, BookingOverrideResult
 from app.schemas.dates import IsoDate
 from app.schemas.roster import RosterSlot
 from app.schemas.today_board import TodayBoard
-from app.services.booking_overrides import cancel_booking
+from app.services.booking_overrides import override_booking
 from app.services.roster import get_roster
 from app.services.today_board import get_today_board
 
@@ -98,30 +99,34 @@ async def read_roster(
 
 @router.post(
     "/{booking_id}/override",
-    response_model=BookingOut,
+    response_model=BookingOverrideResult,
     responses=UNAUTHENTICATED_RESPONSE
     | {
-        400: {"description": "`INVALID_OVERRIDE`: bad reason, or the booking is not cancellable."},
-        403: {"description": "`FORBIDDEN` (student), `FORBIDDEN_ROLE` (View only) or CSRF."},
+        400: {
+            "description": "`INVALID_OVERRIDE`: a missing reason or one not 5-500 characters, "
+            "or the booking can no longer be cancelled (ended, or no longer `CONFIRMED`)."
+        },
+        403: {"description": "`FORBIDDEN_ROLE` (View only), `FORBIDDEN` or `CSRF_FAILED`."},
         404: {"description": "`NOT_FOUND`: unknown booking."},
     },
-    summary="Staff override of one booking (CANCEL)",
+    summary="Staff override of one booking: cancel it with a reason",
     openapi_extra=audit_actions(AuditAction.BOOKING_CANCELLED_BY_STAFF),
 )
-async def override_booking(
+async def override_booking_route(
+    body: BookingOverrideRequest,
     booking_id: uuid.UUID,
-    body: BookingOverrideIn,
     actor: Annotated[User, Depends(require_permission(Permission.MANAGE_BOOKINGS))],
     session: Annotated[AsyncSession, Depends(get_session)],
     now: Annotated[datetime, Depends(get_now)],
     response: Response,
-) -> BookingOut:
+) -> BookingOverrideResult:
     """Super admin or Reception admin (``MANAGE_BOOKINGS``).
 
-    ``CANCEL`` needs a ``reason`` (1-300 characters): the booking becomes ``CANCELLED_BY_ADMIN``,
-    the student's quota and the spot come back, and one email is queued.
+    ``CANCEL`` needs a ``reason`` the student will read (5-500 characters after cleaning): the
+    booking becomes ``CANCELLED_BY_ADMIN``, the student's quota and the spot come back, and one
+    email is queued. ``NO_SHOW`` / ``UNDO_NO_SHOW`` are #56.
     """
     response.headers["Cache-Control"] = NO_STORE
-    return await cancel_booking(
-        session, actor=actor, booking_id=booking_id, reason=body.reason, now=now
+    return await override_booking(
+        session, actor=actor, booking_id=booking_id, action=body.action, reason=body.reason, now=now
     )

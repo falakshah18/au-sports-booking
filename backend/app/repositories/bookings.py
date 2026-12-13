@@ -219,24 +219,6 @@ async def lock_confirmed_for_user_ending_after(
     return list((await session.scalars(stmt)).all())
 
 
-async def lock_for_update(session: AsyncSession, booking_id: uuid.UUID) -> Booking | None:
-    """The booking locked ``FOR UPDATE`` with its student, court and sport loaded, or ``None``.
-
-    The status is re-read under the lock (``populate_existing``), so a concurrent self-cancel or
-    staff action that just committed is seen (booking-engine.md §4).
-    """
-    stmt = (
-        select(Booking)
-        .where(Booking.id == booking_id)
-        .with_for_update(of=Booking)
-        .options(
-            selectinload(Booking.user), selectinload(Booking.venue), selectinload(Booking.sport)
-        )
-        .execution_options(populate_existing=True)
-    )
-    return await session.scalar(stmt)
-
-
 class HomeBookingCounts(NamedTuple):
     """The booking numbers of the staff Home ``today`` card (#62); counts only, never who."""
 
@@ -280,3 +262,39 @@ async def home_booking_counts(
         func.count().filter(on_today, Booking.status.in_(_CANCELLED)),
     ).where(Booking.booking_date.in_((today, last_week)))
     return HomeBookingCounts(*(await session.execute(stmt)).one())
+
+
+async def lock_booking(session: AsyncSession, booking_id: uuid.UUID) -> Booking | None:
+    """Lock and re-read one booking ``FOR UPDATE``, or ``None``; its student, court and sport
+    are loaded for the response, the audit row and the cancellation email.
+
+    The status is re-read under the lock (``populate_existing``), so a concurrent self-cancel or
+    staff action that just committed is seen (booking-engine.md §4).
+    """
+    stmt = (
+        select(Booking)
+        .where(Booking.id == booking_id)
+        .with_for_update(of=Booking)
+        .options(
+            selectinload(Booking.user), selectinload(Booking.venue), selectinload(Booking.sport)
+        )
+        .execution_options(populate_existing=True)
+    )
+    return (await session.scalars(stmt)).one_or_none()
+
+
+async def count_no_show_overlapping(
+    session: AsyncSession, venue_id: int, start: datetime, end: datetime
+) -> int:
+    """Number of ``NO_SHOW`` bookings on the court overlapping ``[start, end)``."""
+    stmt = (
+        select(func.count())
+        .select_from(Booking)
+        .where(
+            Booking.venue_id == venue_id,
+            Booking.status == BookingStatus.NO_SHOW,
+            Booking.start_time < end,
+            Booking.end_time > start,
+        )
+    )
+    return (await session.execute(stmt)).scalar_one()
