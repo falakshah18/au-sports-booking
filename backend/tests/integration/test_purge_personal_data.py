@@ -57,7 +57,7 @@ async def with_files(db: CommittedDb, root: Path, student: User) -> tuple[Path, 
 
 async def run(db: CommittedDb, root: Path, **kwargs: int) -> dict[str, int]:
     async with db.session() as session:
-        return await purge_expired_personal_data(session, TODAY, storage_root=root, **kwargs)  # type: ignore[return-value]
+        return await purge_expired_personal_data(session, TODAY, storage_root=root, **kwargs)
 
 
 async def load(db: CommittedDb, user: User) -> User:

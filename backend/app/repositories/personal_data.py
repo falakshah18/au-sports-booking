@@ -6,7 +6,7 @@ No business rules and no commits: ``app/services/personal_data_retention.py`` ow
 import uuid
 from dataclasses import dataclass
 from datetime import date
-from typing import Final
+from typing import Any, Final
 
 from sqlalchemy import ColumnElement, Date, String, case, cast, delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -39,7 +39,7 @@ class PurgeCandidate:
     back_path: str | None
 
 
-def _ist_date(column: ColumnElement[object]) -> ColumnElement[date]:
+def _ist_date(column: Any) -> ColumnElement[Any]:
     return cast(func.timezone(_IST, column), Date)
 
 
