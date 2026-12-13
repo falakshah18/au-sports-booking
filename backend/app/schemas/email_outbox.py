@@ -6,7 +6,6 @@ sentence chosen from the error type (``app/services/email_outbox_admin.py``).
 
 import uuid
 from datetime import date, datetime
-from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
@@ -20,13 +19,17 @@ class _ResponseModel(BaseModel):
 
 
 class JobRunSummary(_ResponseModel):
-    """The latest ``job_runs`` row of one daily job. ``stats`` holds counts only (#78)."""
+    """The latest ``job_runs`` row of one daily job (#78).
+
+    ``stats`` keeps only the numbers the job reported (anything else is left out); ``last_error``
+    is never sent.
+    """
 
     job_name: str
     last_run_date: date
     status: str
     finished_at: datetime | None
-    stats: dict[str, Any] | None
+    stats: dict[str, int | float] | None
 
 
 class EmailOutboxSummary(_ResponseModel):

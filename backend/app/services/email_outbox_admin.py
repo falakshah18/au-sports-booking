@@ -11,7 +11,7 @@ message is never shown.
 
 import uuid
 from datetime import date, datetime, time, timedelta
-from typing import Final
+from typing import Any, Final
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -49,6 +49,7 @@ ERROR_SUMMARIES: Final[dict[str, str]] = {
     "QuotaExceededError": "The mailbox's daily limit was reached",
     "SmtpAuthError": "The mail server refused our sign-in",
     "EmailRenderError": "The email couldn't be built from its details",
+    "UnknownTemplateError": "The email couldn't be built from its details",
 }
 
 
@@ -79,6 +80,28 @@ def day_start(day: date) -> datetime:
     return datetime.combine(day, time.min, tzinfo=IST)
 
 
+def _created_from(day: date | None) -> datetime | None:
+    """The lower bound for ``created_at`` on or after ``day`` (IST); ``None`` means no bound.
+
+    1 January of year 1 also means no bound: its IST midnight is before the first UTC instant
+    Python can hold, so the driver could not send it (a 500 before this guard).
+    """
+    if day is None or day == date.min:
+        return None
+    return day_start(day)
+
+
+def _counts_only(stats: dict[str, Any] | None) -> dict[str, int | float] | None:
+    """The numbers of a job's ``stats``; anything else a job reported stays out of the API."""
+    if stats is None:
+        return None
+    return {
+        key: value
+        for key, value in stats.items()
+        if isinstance(value, int | float) and not isinstance(value, bool)
+    }
+
+
 async def get_summary(
     session: AsyncSession, *, now: datetime, daily_limit: int
 ) -> EmailOutboxSummary:
@@ -99,7 +122,7 @@ async def get_summary(
                 last_run_date=run.run_date,
                 status=run.status.value,
                 finished_at=to_ist(run.finished_at) if run.finished_at else None,
-                stats=run.stats,
+                stats=_counts_only(run.stats),
             )
             for run in runs
         ],
@@ -123,7 +146,7 @@ async def list_emails(
     filters = repo.OutboxFilters(
         status=status,
         template=template,
-        created_from=day_start(from_date) if from_date is not None else None,
+        created_from=_created_from(from_date),
         created_before=(
             day_start(to_date) + timedelta(days=1)
             if to_date is not None and to_date != date.max
@@ -180,9 +203,7 @@ async def retry_failed(session: AsyncSession, *, since: date | None, now: dateti
     System action (``actor_id`` NULL, ``details.source = "cli"``). Commits.
     """
     count = 0
-    for email_id in await repo.failed_ids(
-        session, created_from=day_start(since) if since is not None else None
-    ):
+    for email_id in await repo.failed_ids(session, created_from=_created_from(since)):
         email = await repo.get_for_update(session, email_id)
         if email is not None and await _retry_locked(session, email, actor=None, now=now):
             count += 1
