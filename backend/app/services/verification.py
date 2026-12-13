@@ -281,11 +281,16 @@ def resolve_verified_until(
 
 
 def set_verified_until(user: User, new_date: date | None) -> None:
-    """Set ``user.verified_until`` and clear ``expiry_reminder_sent_at`` (#80).
+    """Set ``user.verified_until``; clear ``expiry_reminder_sent_at`` if the date changes (#80).
 
-    The reminder goes out once per ``verified_until``, so every code path that sets or changes
-    the date (approve, extend or shorten, re-approval, ID-photo deletion) calls this and never
-    assigns the column directly. Does not flush or commit.
+    The expiry reminder goes out once per ``verified_until`` and again only when the date
+    changes, so every code path that sets, changes or clears the date (single and bulk approve,
+    re-approval, extend or shorten, ID-photo deletion, staff promotion and removal, the CLI
+    Super admin grant) calls this and never assigns the column directly
+    (``tests/unit/test_verified_until_writes.py`` checks). Setting the same date again keeps the
+    stamp, so no second reminder; clearing the date always clears the stamp. Does not flush or
+    commit.
     """
+    if new_date is None or new_date != user.verified_until:
+        user.expiry_reminder_sent_at = None
     user.verified_until = new_date
-    user.expiry_reminder_sent_at = None
