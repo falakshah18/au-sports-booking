@@ -86,6 +86,9 @@ def test_booking_out_has_exactly_the_documented_fields() -> None:
         "created_at",
         "capacity",
         "booked_count",
+        "cancel_until",
+        "undo_until",
+        "can_cancel",
     }
 
 
@@ -106,6 +109,9 @@ def test_booking_out_serialises_ist_times_with_their_offset() -> None:
         created_at=datetime(2026, 12, 14, 7, tzinfo=timezone(timedelta(hours=5, minutes=30))),
         capacity=4,
         booked_count=1,
+        cancel_until=None,
+        undo_until=None,
+        can_cancel=False,
     )
     data = out.model_dump(mode="json")
     assert data["start_time"] == "2026-12-14T09:00:00+05:30"
