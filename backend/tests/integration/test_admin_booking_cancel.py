@@ -171,7 +171,7 @@ async def test_not_cancellable_booking_is_invalid_override(
     if state == "ended":
         booking = await make_booking(db_session, student, venue, at(15))
     else:
-        extra = {"no_show_at": at(16, 10)} if state == "NO_SHOW" else {}
+        extra: dict[str, Any] = {"no_show_at": at(16, 10)} if state == "NO_SHOW" else {}
         booking = await make_booking(
             db_session, student, venue, at(16), status=BookingStatus(state), **extra
         )
