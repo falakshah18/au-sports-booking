@@ -7,8 +7,9 @@ parses them, and datetimes are shown in IST.
 
 import uuid
 from datetime import date, datetime
+from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.services.notifications import CancellationCause
 
@@ -32,3 +33,22 @@ class BookingCancelledByAdminPayload(BaseModel):
     cause: CancellationCause
     reason: str = Field(min_length=1, max_length=500)
     bookings: list[CancelledBookingItem] = Field(min_length=1)
+
+
+class VerificationApprovedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    full_name: str | None = None
+    verified_until: date
+
+
+class VerificationRevokedPayload(BaseModel):
+    """ID rejected (``id_rejected``, the default) or access revoked (``access_revoked``, #42)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    full_name: str | None = None
+    reason: str = Field(min_length=1, max_length=500)
+    reason_code: str
+    reupload_path: str = Field(pattern=r"^/")
+    kind: Literal["id_rejected", "access_revoked"] = "id_rejected"

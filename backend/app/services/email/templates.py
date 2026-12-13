@@ -1,4 +1,4 @@
-"""Renderers for the access-expiring reminder and the booking-cancelled-by-the-office email (#77).
+"""Renderers for the ID decision (#76), access-expiring and booking-cancelled (#77) emails.
 
 Plain text is the source of truth; the HTML part is the same lines, escaped. Subjects never hold
 names or reasons (the sport and day are not personal). Staff-typed text (the reason, sport and
@@ -18,7 +18,9 @@ from app.models.enums import EmailTemplate
 from app.services.email.payloads import (
     BookingCancelledByAdminPayload,
     CancelledBookingItem,
+    VerificationApprovedPayload,
     VerificationExpiringPayload,
+    VerificationRevokedPayload,
 )
 from app.services.email.render import EmailRenderError, RenderedEmail, register_renderer
 from app.services.notifications import CancellationCause
@@ -179,6 +181,66 @@ def render_booking_cancelled_by_admin(payload: Mapping[str, object]) -> Rendered
         if rebook
         else ("See my bookings", _link("/my-bookings"))
     )
+    return RenderedEmail(
+        subject=subject,
+        text="\n\n".join(paragraphs) + f"\n\n{label}: {url}\n",
+        html=_html(paragraphs, (label, url)),
+    )
+
+
+_REUPLOAD_TIPS = (
+    "Sending new photos takes about a minute:\n"
+    "- Fit all 4 corners of the card in the frame\n"
+    "- Hold steady until the text is sharp\n"
+    "- Avoid glare from lights or windows"
+)
+
+
+@register_renderer(EmailTemplate.VERIFICATION_APPROVED)
+def render_verification_approved(payload: Mapping[str, object]) -> RenderedEmail:
+    data = _parse(VerificationApprovedPayload, payload)
+    until = f"{data.verified_until.day} {data.verified_until:%B %Y}"
+    paragraphs = [
+        f"Hi {_first_name(data.full_name)},",
+        "Good news: the sports office has checked your ID card. You can now book a spot on "
+        "AU's sports courts.",
+        f"Your access lasts until {until}. We'll email you before it ends.",
+        'Playing with friends? Book your spot, then tap "Invite friends" to send them the '
+        "link. Each friend books their own spot.",
+    ]
+    url = _link("/book")
+    return RenderedEmail(
+        subject="You can now book AU sports courts",
+        text="\n\n".join(paragraphs) + f"\n\nBook a court: {url}\n",
+        html=_html(paragraphs, ("Book a court", url)),
+    )
+
+
+@register_renderer(EmailTemplate.VERIFICATION_REVOKED)
+def render_verification_revoked(payload: Mapping[str, object]) -> RenderedEmail:
+    data = _parse(VerificationRevokedPayload, payload)
+    # The reason is the exact sentence the student sees on /rejected: quoted, never re-worded.
+    if data.kind == "access_revoked":
+        subject = "Your AU sports booking access has been stopped"
+        paragraphs = [
+            f"Hi {_first_name(data.full_name)},",
+            "The sports office has stopped your access to AU Sports Booking, so you can't book "
+            "courts for now.",
+            f'Reason from the sports office:\n"{data.reason}"',
+            "If your details or ID card need updating, open the app and send new ID photos. "
+            "If you think this is a mistake, visit the sports office.",
+        ]
+        label = "Open AU Sports Booking"
+    else:
+        subject = "Please send your AU ID photos again"
+        paragraphs = [
+            f"Hi {_first_name(data.full_name)},",
+            "The sports office couldn't accept your ID card photos, so you can't book courts yet.",
+            f'Message from the sports office:\n"{data.reason}"',
+            _REUPLOAD_TIPS,
+        ]
+        label = "Send new photos"
+    url = _link(data.reupload_path)
     return RenderedEmail(
         subject=subject,
         text="\n\n".join(paragraphs) + f"\n\n{label}: {url}\n",
