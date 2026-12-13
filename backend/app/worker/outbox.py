@@ -25,6 +25,7 @@ from app.core.config import AppConfig
 from app.core.time import now_utc
 from app.models.email_outbox import EmailOutbox
 from app.repositories import email_outbox as outbox_repo
+from app.services.email import templates as _templates  # noqa: F401  (registers the renderers)
 from app.services.email.render import EmailRenderError, render
 from app.services.email.sender import (
     EmailSender,
