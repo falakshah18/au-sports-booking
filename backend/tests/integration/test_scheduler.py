@@ -12,15 +12,22 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
 from app.models import EmailOutbox, JobRun
 from app.models.enums import EmailStatus, EmailTemplate, JobRunStatus
 from app.repositories.email_outbox import enqueue_email
 from app.worker import jobs as jobs_module
+from app.worker import scheduler as scheduler_module
 from app.worker import sweep_orphan_id_cards as sweep_module
 from app.worker.healthcheck import is_healthy
-from app.worker.scheduler import MAX_ATTEMPTS, Job, Scheduler, advisory_lock_key
+from app.worker.scheduler import (
+    MAX_ATTEMPTS,
+    RETRY_DELAY,
+    Job,
+    Scheduler,
+    advisory_lock_key,
+)
 from tests.conftest import CommittedDb, FreezeTime, make_test_config, run_concurrently
 
 pytestmark = [pytest.mark.db, pytest.mark.slow]
@@ -51,7 +58,7 @@ class Recorder:
         if self.delay:
             await asyncio.sleep(self.delay)
         if self.fail:
-            raise RuntimeError("boom")
+            raise RuntimeError("student@example.edu token=not-for-logs")
         return {"calls": len(self.calls), "day": today}
 
 
@@ -164,10 +171,12 @@ async def test_a_failing_job_is_rolled_back_recorded_and_retried_three_times(
     assert (row.status, row.attempts, row.last_error) == (
         JobRunStatus.FAILED,
         1,
-        "RuntimeError: boom",
+        "RuntimeError",
     )
     assert await outbox_count(committed_db) == 0  # the job's own work was rolled back
     assert {"job.started", "job.failed"} <= {r.getMessage() for r in caplog.records}
+    assert "student@example.edu" not in caplog.text
+    assert "not-for-logs" not in caplog.text
 
     clock.shift(timedelta(minutes=14))
     assert await sched.tick() == []  # not yet
@@ -273,9 +282,12 @@ async def test_a_batched_job_commits_itself_and_holds_the_lock_until_done(
     assert await outbox_count(committed_db) == 2
     [row] = await runs(committed_db)
     assert (row.status, row.attempts, row.stats) == (JobRunStatus.SUCCEEDED, 1, {"batches": 2})
-    # Released in `finally`: a new connection gets it.
+    # Released in `finally`: a new connection gets it and releases it cleanly.
+    key = advisory_lock_key("big")
     async with committed_db.engine.connect() as conn:
-        assert await conn.scalar(select(func.pg_try_advisory_lock(advisory_lock_key("big"))))
+        assert await conn.scalar(select(func.pg_try_advisory_lock(key)))
+        assert await conn.scalar(select(func.pg_advisory_unlock(key)))
+        await conn.commit()
 
 
 async def test_a_failing_batched_job_keeps_committed_batches_and_counts_one_attempt(
@@ -298,14 +310,123 @@ async def test_a_failing_batched_job_keeps_committed_batches_and_counts_one_atte
     assert (row.status, row.attempts, row.last_error) == (
         JobRunStatus.FAILED,
         1,
-        "RuntimeError: late",
+        "RuntimeError",
     )
     clock.shift(timedelta(minutes=15))
     await sched.tick()
     [row] = await runs(committed_db)
     assert row.attempts == 2
     async with committed_db.engine.connect() as conn:  # lock released after each failure
-        assert await conn.scalar(select(func.pg_try_advisory_lock(advisory_lock_key("big"))))
+        key = advisory_lock_key("big")
+        assert await conn.scalar(select(func.pg_try_advisory_lock(key)))
+        assert await conn.scalar(select(func.pg_advisory_unlock(key)))
+        await conn.commit()
+
+
+@pytest.mark.parametrize("commits_in_batches", [False, True])
+async def test_failure_recording_outage_does_not_retry_a_running_job_immediately(
+    commits_in_batches: bool,
+    committed_db: CommittedDb,
+    frozen_time: FreezeTime,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    job = Recorder(fail=True)
+    sched = scheduler(
+        committed_db,
+        Job("failed-write", clock_time(0, 5), job, commits_in_batches=commits_in_batches),
+    )
+
+    async def failed_write(*_args: Any, **_kwargs: Any) -> None:
+        return None
+
+    monkeypatch.setattr(sched, "_record_failure", failed_write)
+    clock = frozen_time(at("00:05"))
+
+    assert await sched.tick() == ["failed-write"]
+    [row] = await runs(committed_db)
+    assert (row.status, row.attempts) == (JobRunStatus.RUNNING, 1)
+    assert await sched.tick() == []
+    [row] = await runs(committed_db)
+    assert (row.status, row.attempts) == (JobRunStatus.RUNNING, 1)
+
+    job.fail = False
+    clock.shift(RETRY_DELAY)
+    assert await sched.tick() == ["failed-write"]
+    [row] = await runs(committed_db)
+    assert (row.status, row.attempts) == (JobRunStatus.SUCCEEDED, 2)
+
+
+async def test_exhausted_stale_running_row_becomes_failed_without_a_fourth_attempt(
+    committed_db: CommittedDb, frozen_time: FreezeTime
+) -> None:
+    job = Recorder()
+    frozen_time(at("00:05"))
+    async with committed_db.session() as session:
+        session.add(
+            JobRun(
+                job_name="exhausted",
+                run_date=date(2026, 12, 14),
+                status=JobRunStatus.RUNNING,
+                attempts=MAX_ATTEMPTS,
+                started_at=clock_now() - RETRY_DELAY - timedelta(seconds=1),
+            )
+        )
+        await session.commit()
+
+    assert await scheduler(committed_db, Job("exhausted", clock_time(0, 5), job)).tick() == []
+    [row] = await runs(committed_db)
+    assert (row.status, row.attempts, row.last_error) == (
+        JobRunStatus.FAILED,
+        MAX_ATTEMPTS,
+        f"Abandoned after {MAX_ATTEMPTS} attempts",
+    )
+    assert job.calls == []
+
+
+@pytest.mark.parametrize("commits_in_batches", [False, True])
+async def test_losing_lock_stops_callback_and_fresh_running_lease_blocks_retry(
+    commits_in_batches: bool,
+    committed_db: CommittedDb,
+    frozen_time: FreezeTime,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(scheduler_module, "RUNNING_LEASE_HEARTBEAT_SECONDS", 0.05)
+    calls = 0
+    started = asyncio.Event()
+
+    async def batched(_session: Any, _today: date) -> dict[str, Any]:
+        nonlocal calls
+        calls += 1
+        started.set()
+        await asyncio.Event().wait()
+        return {}
+
+    job = Job("lost-lock", clock_time(0, 5), batched, commits_in_batches=commits_in_batches)
+    first = scheduler(committed_db, job)
+    second = scheduler(committed_db, job)
+    frozen_time(at("00:05"))
+    first_tick = asyncio.create_task(first.tick())
+    await asyncio.wait_for(started.wait(), timeout=5)
+
+    key = advisory_lock_key(job.name) & ((1 << 64) - 1)
+    params = {"classid": key >> 32, "objid": key & 0xFFFFFFFF}
+    async with committed_db.engine.connect() as admin:
+        lock_pid = await admin.scalar(
+            text("""SELECT pid FROM pg_locks
+                    WHERE locktype = 'advisory' AND granted AND objsubid = 1
+                      AND classid = :classid AND objid = :objid
+                    LIMIT 1"""),
+            params,
+        )
+        assert lock_pid is not None
+        assert await admin.scalar(text("SELECT pg_terminate_backend(:pid)"), {"pid": lock_pid})
+
+    assert await second.tick() == []  # RUNNING is protected by its fresh lease
+    assert await asyncio.wait_for(first_tick, timeout=5) == ["lost-lock"]
+    assert await second.tick() == []
+    [row] = await runs(committed_db)
+    assert (row.status, row.attempts) == (JobRunStatus.FAILED, 1)
+    assert calls == 1
 
 
 async def test_a_stale_running_row_from_a_crash_is_picked_up(
@@ -324,9 +445,12 @@ async def test_a_stale_running_row_from_a_crash_is_picked_up(
             )
         )
         await session.commit()
+    sched = scheduler(committed_db, Job("daily", clock_time(0, 5), job))
     clock.shift(timedelta(minutes=1))
 
-    assert await scheduler(committed_db, Job("daily", clock_time(0, 5), job)).tick() == ["daily"]
+    assert await sched.tick() == []  # still inside the RUNNING lease
+    clock.shift(RETRY_DELAY)
+    assert await sched.tick() == ["daily"]
     [row] = await runs(committed_db)
     assert (row.status, row.attempts) == (JobRunStatus.SUCCEEDED, 2)
 
@@ -355,24 +479,38 @@ async def test_job_runs_enforces_one_row_per_job_and_day(committed_db: Committed
             await session.commit()
 
 
-async def test_run_touches_the_heartbeat_and_stops_on_the_event(
+async def test_run_touches_the_heartbeat_during_a_long_job_and_stops_on_the_event(
     committed_db: CommittedDb, tmp_path: Path
 ) -> None:
     # No frozen clock: the heartbeat file's modification time is the operating system's.
     stop = asyncio.Event()
+    started = asyncio.Event()
+    release = asyncio.Event()
     heartbeat = tmp_path / "worker-heartbeat"
+
+    async def long_job(_session: Any, _today: date) -> dict[str, Any]:
+        started.set()
+        await release.wait()
+        return {}
+
     sched = Scheduler(
-        committed_db.engine, [], stop_event=stop, heartbeat_path=heartbeat, tick_seconds=0.05
+        committed_db.engine,
+        [Job(f"heartbeat-{time.time_ns()}", clock_time(0, 0), long_job)],
+        stop_event=stop,
+        heartbeat_path=heartbeat,
+        tick_seconds=0.05,
     )
     task = asyncio.create_task(sched.run())
+    await asyncio.wait_for(started.wait(), timeout=5)
     await asyncio.sleep(0.3)
     assert is_healthy(heartbeat)
     stale = time.time() - 500
     os.utime(heartbeat, (stale, stale))
     assert not is_healthy(heartbeat)
     await asyncio.sleep(0.2)
-    assert is_healthy(heartbeat)  # touched again by a later tick
+    assert is_healthy(heartbeat)  # touched independently of the blocked scheduler tick
     stop.set()
+    release.set()
     await asyncio.wait_for(task, timeout=5)
 
 

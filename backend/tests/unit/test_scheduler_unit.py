@@ -1,16 +1,20 @@
 """The scheduler's pure parts (#78): job validation, lock keys, the healthcheck and the schedule."""
 
+import asyncio
+import logging
 import os
 import time
 from datetime import date
 from datetime import time as clock_time
 from pathlib import Path
+from typing import cast
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.worker.healthcheck import MAX_AGE_SECONDS, is_healthy
 from app.worker.jobs import PURGE_OLD_OUTBOX_ROWS, build_jobs
-from app.worker.scheduler import Job, advisory_lock_key, format_last_error
+from app.worker.scheduler import Job, Scheduler, advisory_lock_key, format_last_error
 
 
 async def _noop(_session: object, _today: date) -> dict[str, int]:
@@ -34,10 +38,52 @@ def test_job_rejects_bad_names_and_timezone_aware_times() -> None:
         Job("ok", clock_time(0, 5, tzinfo=UTC), _noop)
 
 
-def test_last_error_names_the_class_drops_nul_and_is_capped() -> None:
-    assert format_last_error(RuntimeError("boom")) == "RuntimeError: boom"
-    assert "\x00" not in format_last_error(ValueError("a\x00b"))
-    assert len(format_last_error(ValueError("x" * 5000))) == 1000
+def test_last_error_omits_exception_messages_that_may_contain_secrets() -> None:
+    message = "student@example.edu token=not-for-logs"
+    assert format_last_error(RuntimeError(message)) == "RuntimeError"
+    assert message not in format_last_error(RuntimeError(message))
+    assert len(format_last_error(type("E" * 1100, (Exception,), {})())) == 1000
+
+
+def test_unexpected_tick_failure_log_omits_exception_message(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    stop = asyncio.Event()
+    scheduler = Scheduler(cast(AsyncEngine, object()), [], stop_event=stop, tick_seconds=0.01)
+    sensitive_value = "student@example.edu token=not-for-logs"
+
+    async def fail_tick() -> list[str]:
+        stop.set()
+        raise RuntimeError(sensitive_value)
+
+    scheduler.tick = fail_tick  # type: ignore[method-assign]
+    with caplog.at_level(logging.ERROR, logger="app.worker.scheduler"):
+        asyncio.run(scheduler.run())
+
+    assert sensitive_value not in caplog.text
+    [record] = caplog.records
+    assert record.__dict__["error_type"] == "RuntimeError"
+    assert record.exc_info is None
+
+
+def test_heartbeat_failure_log_omits_exception_message(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    heartbeat = tmp_path / "worker-heartbeat"
+    scheduler = Scheduler(cast(AsyncEngine, object()), [], heartbeat_path=heartbeat)
+    sensitive_value = "student@example.edu token=not-for-logs"
+
+    def fail_touch(_self: Path) -> None:
+        raise OSError(sensitive_value)
+
+    monkeypatch.setattr(Path, "touch", fail_touch)
+    with caplog.at_level(logging.ERROR, logger="app.worker.scheduler"):
+        scheduler._touch_heartbeat()
+
+    assert sensitive_value not in caplog.text
+    [record] = caplog.records
+    assert record.__dict__["error_type"] == "OSError"
+    assert record.exc_info is None
 
 
 def test_schedule_has_unique_names_and_the_outbox_purge_at_three_ist() -> None:

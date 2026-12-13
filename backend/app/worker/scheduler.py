@@ -12,17 +12,17 @@ A job is due when ``now_ist().time() >= run_at`` and ``job_runs`` has no ``SUCCE
 ``(job_name, today_ist)``, so a worker that was down at 00:05 runs the job as soon as it starts.
 Jobs due together run one after another in registration order.
 
-Running a job, in one transaction: ``pg_try_advisory_xact_lock`` (false means another worker has
-it: skip), re-check that the job is still due, upsert the ``RUNNING`` row, call the function,
-mark ``SUCCEEDED`` and commit. The function must not commit or roll back: its work and the
-``SUCCEEDED`` row commit together. A job that must commit in several batches sets
-``commits_in_batches=True``: the scheduler then holds ``pg_try_advisory_lock`` on a dedicated
-autocommit connection, commits the ``RUNNING`` row first, lets the function commit as it goes, and
-releases the lock in ``finally``.
+A non-batched job holds ``pg_try_advisory_lock`` on a dedicated connection and commits its
+``RUNNING`` row before calling the function. The function's work and the ``SUCCEEDED`` update then
+commit together in one transaction. A job that commits in several batches sets
+``commits_in_batches=True``: the scheduler commits ``RUNNING`` first and lets the function commit
+as it goes. Both modes renew the ``RUNNING`` lease and verify that the lock is still held. A stale
+``RUNNING`` row is retried only after ``RETRY_DELAY``; retries are capped at ``MAX_ATTEMPTS`` a day.
 
-On an exception the job's work is rolled back and a separate transaction records ``FAILED`` with
-``last_error``; the job is retried ``RETRY_DELAY`` later, at most ``MAX_ATTEMPTS`` attempts a day.
-Logs: ``job.started``, ``job.finished`` (``stats``, ``duration_ms``) and ``job.failed``.
+On an exception a separate transaction records ``FAILED``; transactional job work is rolled back,
+while prior commits made by a batched job remain. ``last_error`` and failure logs contain only the
+exception class, avoiding personal data or credentials that may appear in messages. Logs:
+``job.started``, ``job.finished`` (``stats``, ``duration_ms``) and ``job.failed``.
 """
 
 import asyncio
@@ -36,7 +36,7 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
@@ -54,6 +54,7 @@ MAX_ATTEMPTS = 3
 HEARTBEAT_PATH = Path("/tmp/worker-heartbeat")  # noqa: S108
 LAST_ERROR_MAX_CHARS = 1000
 JOB_NAME_MAX_CHARS = 64
+RUNNING_LEASE_HEARTBEAT_SECONDS = TICK_SECONDS
 
 type JobFunc = Callable[[AsyncSession, date], Awaitable[dict[str, Any]]]
 
@@ -81,9 +82,8 @@ def advisory_lock_key(job_name: str) -> int:
 
 
 def format_last_error(exc: BaseException) -> str:
-    """Exception class and message, NUL characters dropped, at most 1,000 characters."""
-    text = f"{type(exc).__name__}: {exc}".replace("\x00", "")
-    return text[:LAST_ERROR_MAX_CHARS]
+    """Return only the exception class; messages can contain personal data or credentials."""
+    return type(exc).__name__[:LAST_ERROR_MAX_CHARS]
 
 
 class Scheduler:
@@ -110,15 +110,19 @@ class Scheduler:
 
     async def run(self) -> None:
         """Loop until the stop event is set: heartbeat, run what is due, sleep."""
-        while not self._stop.is_set():
-            self._touch_heartbeat()
-            try:
-                await self.tick()
-            except Exception:
-                # Database trouble must not kill the worker; the next tick tries again.
-                logger.exception("job.tick_failed")
-            with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(self._stop.wait(), timeout=self._tick_seconds)
+        heartbeat = asyncio.create_task(self._heartbeat_loop())
+        try:
+            while not self._stop.is_set():
+                try:
+                    await self.tick()
+                except Exception as exc:
+                    # Database trouble must not kill the worker; the next tick tries again.
+                    logger.error("job.tick_failed", extra={"error_type": type(exc).__name__})
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(self._stop.wait(), timeout=self._tick_seconds)
+        finally:
+            heartbeat.cancel()
+            await asyncio.gather(heartbeat, return_exceptions=True)
 
     async def tick(self) -> list[str]:
         """Run every due job once, in order; return the names of the jobs that actually ran."""
@@ -136,13 +140,20 @@ class Scheduler:
                 ran.append(job.name)
         return ran
 
+    async def _heartbeat_loop(self) -> None:
+        """Keep the process heartbeat current even while a job is taking a long time."""
+        while not self._stop.is_set():
+            self._touch_heartbeat()
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._stop.wait(), timeout=self._tick_seconds)
+
     def _touch_heartbeat(self) -> None:
         if self._heartbeat_path is None:
             return
         try:
             self._heartbeat_path.touch()
-        except OSError:
-            logger.exception("job.heartbeat_failed")
+        except OSError as exc:
+            logger.error("job.heartbeat_failed", extra={"error_type": type(exc).__name__})
 
     async def _run_job(self, job: Job, today: date) -> bool:
         """Run ``job`` unless another worker has it or it is no longer due; True if it ran."""
@@ -151,39 +162,70 @@ class Scheduler:
         return await self._run_in_transaction(job, today)
 
     async def _run_in_transaction(self, job: Job, today: date) -> bool:
+        return await self._run_with_advisory_lock(job, today, commits_in_batches=False)
+
+    async def _run_batched(self, job: Job, today: date) -> bool:
+        return await self._run_with_advisory_lock(job, today, commits_in_batches=True)
+
+    async def _run_with_advisory_lock(
+        self, job: Job, today: date, *, commits_in_batches: bool
+    ) -> bool:
+        key = advisory_lock_key(job.name)
+        async with self._engine.connect() as lock_conn:
+            if not await lock_conn.scalar(select(func.pg_try_advisory_lock(key))):
+                return False
+            try:
+                lock_pid = await lock_conn.scalar(select(func.pg_backend_pid()))
+                if lock_pid is None:
+                    raise RuntimeError("Could not identify the scheduler lock connection.")
+                await lock_conn.commit()
+                if commits_in_batches:
+                    return await self._run_batched_locked(job, today, int(lock_pid), key)
+                return await self._run_transaction_locked(job, today, int(lock_pid), key)
+            finally:
+                try:
+                    unlocked = await lock_conn.scalar(select(func.pg_advisory_unlock(key)))
+                    await lock_conn.commit()
+                    if not unlocked:
+                        logger.warning("job.lock_release_failed", extra={"job": job.name})
+                except Exception as exc:
+                    # A dead PostgreSQL connection has already released its session lock.
+                    logger.error(
+                        "job.lock_release_failed",
+                        extra={"job": job.name, "error_type": type(exc).__name__},
+                    )
+
+    async def _run_transaction_locked(self, job: Job, today: date, lock_pid: int, key: int) -> bool:
         started_at = now_utc()
         began = time_module.monotonic()
+        running_committed = False
         try:
-            async with self._session_factory() as session, session.begin():
-                locked = await session.scalar(
-                    select(func.pg_try_advisory_xact_lock(advisory_lock_key(job.name)))
-                )
-                if not locked or not await _is_due(session, job, today):
-                    return False  # someone else has it, or finished it a moment ago
-                attempts = await _mark_running(session, job, today, started_at)
+            async with self._session_factory() as session:
+                async with session.begin():
+                    if not await _is_due(session, job, today):
+                        return False
+                    if await _fail_exhausted_run(session, job, today):
+                        return False
+                    attempts = await _mark_running(session, job, today, started_at)
+                running_committed = True
                 _log_started(job, today, attempts)
-                stats = await job.func(session, today)
-                await _mark_succeeded(session, job, today, stats)
+                async with session.begin():
+                    stats = await self._run_with_lease(session, job, today, lock_pid, key)
+                    await _mark_succeeded(session, job, today, stats)
         except Exception as exc:
-            await self._record_failure(job, today, exc, started_at, increment=True, began=began)
+            await self._record_failure(
+                job,
+                today,
+                exc,
+                started_at,
+                increment=not running_committed,
+                began=began,
+            )
             return True
         _log_finished(job, today, stats, began)
         return True
 
-    async def _run_batched(self, job: Job, today: date) -> bool:
-        key = advisory_lock_key(job.name)
-        async with self._engine.connect() as raw:
-            # Autocommit: no open transaction, so the idle-in-transaction timeout cannot end the
-            # connection (and with it the lock) while the job works on other connections.
-            lock_conn = await raw.execution_options(isolation_level="AUTOCOMMIT")
-            if not await lock_conn.scalar(select(func.pg_try_advisory_lock(key))):
-                return False
-            try:
-                return await self._run_batched_locked(job, today)
-            finally:
-                await lock_conn.scalar(select(func.pg_advisory_unlock(key)))
-
-    async def _run_batched_locked(self, job: Job, today: date) -> bool:
+    async def _run_batched_locked(self, job: Job, today: date, lock_pid: int, key: int) -> bool:
         started_at = now_utc()
         began = time_module.monotonic()
         try:
@@ -191,9 +233,11 @@ class Scheduler:
                 async with session.begin():
                     if not await _is_due(session, job, today):
                         return False
+                    if await _fail_exhausted_run(session, job, today):
+                        return False
                     attempts = await _mark_running(session, job, today, started_at)
                 _log_started(job, today, attempts)
-                stats = await job.func(session, today)
+                stats = await self._run_with_lease(session, job, today, lock_pid, key)
                 await session.rollback()  # drop anything the job left uncommitted
                 async with session.begin():
                     await _mark_succeeded(session, job, today, stats)
@@ -202,6 +246,77 @@ class Scheduler:
             return True
         _log_finished(job, today, stats, began)
         return True
+
+    async def _run_with_lease(
+        self, session: AsyncSession, job: Job, today: date, lock_pid: int, key: int
+    ) -> dict[str, Any]:
+        """Stop a job callback if its advisory-lock connection disappears."""
+        stop_heartbeat = asyncio.Event()
+
+        async def invoke() -> dict[str, Any]:
+            return await job.func(session, today)
+
+        job_task: asyncio.Task[dict[str, Any]] = asyncio.create_task(invoke())
+        heartbeat_task: asyncio.Task[None] = asyncio.create_task(
+            self._renew_running_lease(job, today, lock_pid, key, stop_heartbeat)
+        )
+        try:
+            done, _ = await asyncio.wait(
+                {job_task, heartbeat_task}, return_when=asyncio.FIRST_COMPLETED
+            )
+            if heartbeat_task in done:
+                await heartbeat_task  # re-raise any lock/lease failure
+                raise RuntimeError("The scheduler lease heartbeat stopped unexpectedly.")
+            return await job_task
+        finally:
+            stop_heartbeat.set()
+            if not heartbeat_task.done():
+                heartbeat_task.cancel()
+            if not job_task.done():
+                job_task.cancel()
+            await asyncio.gather(job_task, heartbeat_task, return_exceptions=True)
+
+    async def _renew_running_lease(
+        self, job: Job, today: date, lock_pid: int, key: int, stop: asyncio.Event
+    ) -> None:
+        """Refresh the RUNNING timestamp and confirm the advisory lock at each heartbeat."""
+        unsigned_key = key & ((1 << 64) - 1)
+        params = {
+            "pid": lock_pid,
+            "classid": unsigned_key >> 32,
+            "objid": unsigned_key & 0xFFFFFFFF,
+            "job_name": job.name,
+            "run_date": today,
+        }
+        lock_is_held = text(
+            """SELECT EXISTS (
+                   SELECT 1 FROM pg_locks
+                   WHERE locktype = 'advisory' AND granted AND pid = :pid
+                     AND database = (SELECT oid FROM pg_database
+                                     WHERE datname = current_database())
+                     AND classid = :classid AND objid = :objid AND objsubid = 1
+               )"""
+        )
+        while True:
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(stop.wait(), timeout=RUNNING_LEASE_HEARTBEAT_SECONDS)
+            if stop.is_set():
+                return
+            async with self._session_factory() as session, session.begin():
+                if not await session.scalar(lock_is_held, params):
+                    raise RuntimeError("The scheduler lost its PostgreSQL advisory lock.")
+                result = await session.execute(
+                    update(JobRun)
+                    .where(
+                        JobRun.job_name == job.name,
+                        JobRun.run_date == today,
+                        JobRun.status == JobRunStatus.RUNNING,
+                    )
+                    .values(started_at=now_utc())
+                    .execution_options(synchronize_session=False)
+                )
+                if result.rowcount != 1:  # type: ignore[attr-defined]
+                    raise RuntimeError("The scheduler RUNNING lease could not be renewed.")
 
     async def _record_failure(
         self,
@@ -243,8 +358,11 @@ class Scheduler:
                         },
                     )
                 )
-        except Exception:
-            logger.exception("job.record_failed", extra={"job": job.name})
+        except Exception as record_exc:
+            logger.error(
+                "job.record_failed",
+                extra={"job": job.name, "error_type": type(record_exc).__name__},
+            )
         logger.error(
             "job.failed",
             extra={
@@ -253,29 +371,49 @@ class Scheduler:
                 "duration_ms": _elapsed_ms(began),
                 "last_error": error,
             },
-            exc_info=exc,
         )
 
 
 async def _is_due(session: AsyncSession, job: Job, today: date) -> bool:
-    """True if there is no ``SUCCEEDED`` row today and a ``FAILED`` one may be retried.
+    """True when today's job is new or eligible for a retry.
 
-    A ``FAILED`` row is retried once ``RETRY_DELAY`` has passed and attempts are left.
-
-    A ``RUNNING`` row (a batched job's, or one left by a crash) counts as due: the advisory lock
-    tells whether anyone really is running it.
+    A ``FAILED`` row is retried after ``RETRY_DELAY`` if attempts remain. A ``RUNNING`` row is
+    treated as abandoned only after its heartbeat has been stale for the same delay.
     """
     row = await session.scalar(
         select(JobRun)
         .where(JobRun.job_name == job.name, JobRun.run_date == today)
         .execution_options(populate_existing=True)
     )
-    if row is None or row.status is JobRunStatus.RUNNING:
+    if row is None:
         return True
     if row.status is JobRunStatus.SUCCEEDED:
         return False
+    if row.status is JobRunStatus.RUNNING:
+        return now_utc() >= row.started_at + RETRY_DELAY
     finished_at = row.finished_at or row.started_at
     return row.attempts < MAX_ATTEMPTS and now_utc() >= finished_at + RETRY_DELAY
+
+
+async def _fail_exhausted_run(session: AsyncSession, job: Job, today: date) -> bool:
+    """Mark a stale RUNNING row FAILED when its persisted attempts are exhausted."""
+    row = await session.scalar(
+        select(JobRun)
+        .where(JobRun.job_name == job.name, JobRun.run_date == today)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if row is None or row.status is not JobRunStatus.RUNNING or row.attempts < MAX_ATTEMPTS:
+        return False
+    row.status = JobRunStatus.FAILED
+    row.finished_at = now_utc()
+    row.last_error = f"Abandoned after {row.attempts} attempts"
+    await session.flush()
+    logger.error(
+        "job.abandoned",
+        extra={"job": job.name, "run_date": today.isoformat(), "attempts": row.attempts},
+    )
+    return True
 
 
 async def _mark_running(session: AsyncSession, job: Job, today: date, started_at: datetime) -> int:
