@@ -60,7 +60,7 @@ CALLER_HANDLED_CONSTRAINTS: Final[frozenset[str]] = frozenset(
         # Email collisions are not "that name is already used": sign-in inserts with
         # ON CONFLICT (email) DO NOTHING and adding staff answers 409 ALREADY_STAFF (#68).
         "uq_users_email",
-        # The scheduler's run-log insert catches this to skip a job another worker already ran (#78).
+        # The scheduler's run-log insert catches this: another worker already ran the job (#78).
         "uq_job_runs_job_name_run_date",
     }
 )
