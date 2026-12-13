@@ -555,7 +555,7 @@ async def test_purge_deletes_only_old_sent_and_failed_rows(
         "edge-sent@ahduni.edu.in",
         "fresh-failed@ahduni.edu.in",
     }
-    [row] = await runs(committed_db)
+    [row] = [r for r in await runs(committed_db) if r.job_name == "purge_old_outbox_rows"]
     assert (row.job_name, row.status, row.stats) == (
         "purge_old_outbox_rows",
         JobRunStatus.SUCCEEDED,

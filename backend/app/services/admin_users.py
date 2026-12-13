@@ -57,6 +57,7 @@ from app.services.verification import (
     effective_status,
     rejection_message,
     resolve_verified_until,
+    set_verified_until,
 )
 
 __all__ = [
@@ -236,14 +237,13 @@ async def approve_locked_student(
     )
     before = {"verification_status": current, "verified_until": student.verified_until}
     student.verification_status = VerificationStatus.APPROVED
-    student.verified_until = resolved.verified_until
+    set_verified_until(student, resolved.verified_until)
     student.approved_by = actor.id
     student.approved_at = now_utc()
     student.rejection_code = None
     student.rejection_message = None
     student.rejected_at = None
     student.rejected_by = None
-    student.expiry_reminder_sent_at = None
     await session.flush()
     await record_audit(
         session,
