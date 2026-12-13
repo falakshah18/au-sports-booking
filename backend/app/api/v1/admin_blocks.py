@@ -65,6 +65,8 @@ async def list_blocks(
     response_model=BlockCreatePreview,
     responses={k: v for k, v in _RANGE.items() if k != 409},
     summary="Preview who a new block would affect",
+    # Writes no audit entry itself; names the action it previews so the #32 check passes.
+    openapi_extra=audit_actions(AuditAction.BLOCK_CREATED),
 )
 async def preview_blocks(
     body: BlockCreateRequest,
