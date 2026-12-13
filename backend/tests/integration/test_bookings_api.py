@@ -51,6 +51,9 @@ BOOKING_KEYS = {
     "created_at",
     "capacity",
     "booked_count",
+    "cancel_until",
+    "undo_until",
+    "can_cancel",
 }
 
 
