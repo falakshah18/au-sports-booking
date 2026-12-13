@@ -29,7 +29,7 @@ async def test_registered_at_0005_after_nothing_else_required() -> None:
 
 
 async def test_window_boundaries_and_days_left(db_session: AsyncSession) -> None:
-    await make_settings(db_session, expiry_reminder_days=N)
+    await make_settings(db_session, expiry_reminder_days=N, verification_validity_months=12)
     today_s = await make_student(db_session, verified_until=TODAY)
     last_s = await make_student(db_session, verified_until=TODAY + timedelta(days=N))
     out_s = await make_student(db_session, verified_until=TODAY + timedelta(days=N + 1))
@@ -44,7 +44,13 @@ async def test_window_boundaries_and_days_left(db_session: AsyncSession) -> None
     assert emails[today_s.email].payload["days_left"] == 0
     assert emails[last_s.email].payload["days_left"] == N
     assert emails[last_s.email].payload["verified_until"] == (TODAY + timedelta(days=N)).isoformat()
-    assert set(emails[last_s.email].payload) == {"full_name", "verified_until", "days_left"}
+    assert emails[last_s.email].payload["renewal_months"] == 12
+    assert set(emails[last_s.email].payload) == {
+        "full_name",
+        "verified_until",
+        "days_left",
+        "renewal_months",
+    }
     assert today_s.expiry_reminder_sent_at is not None
     assert out_s.expiry_reminder_sent_at is None
     assert past_s.expiry_reminder_sent_at is None

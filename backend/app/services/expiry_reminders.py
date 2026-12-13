@@ -38,7 +38,8 @@ async def queue_expiry_reminders(session: AsyncSession, today: date) -> dict[str
     expiry_reminder_days`` and no stamp. Rows are locked ``FOR NO KEY UPDATE SKIP LOCKED`` in
     ``verified_until, id`` order. Stats: ``{"queued": n, "reminder_days": n}``.
     """
-    days = (await get_system_settings(session)).expiry_reminder_days
+    settings = await get_system_settings(session)
+    days = settings.expiry_reminder_days
     if days < 1:
         logger.warning("expiry_reminders.disabled", extra={"expiry_reminder_days": days})
         return {"queued": 0, "reminder_days": days}
@@ -71,6 +72,7 @@ async def queue_expiry_reminders(session: AsyncSession, today: date) -> dict[str
                 "full_name": student.full_name,
                 "verified_until": until,
                 "days_left": (until - today).days,
+                "renewal_months": settings.verification_validity_months,
             },
         )
         student.expiry_reminder_sent_at = stamp
