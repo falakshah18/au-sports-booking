@@ -3,7 +3,9 @@
 ``list_storage(root)`` walks the storage root with ``os.scandir`` and never follows a symlink. A
 *candidate* is a regular file whose relative path matches the stored format
 (``ID_CARD_PATH_PATTERN``); anything else found is *unexpected* and is never deleted.
-``delete_if_still_old(...)`` re-checks the file just before removing it. Call these with
+``delete_if_still_old(...)`` re-checks the file just before removing it and refuses a path with a
+symlink anywhere on it (one planted after the listing could otherwise point at a referenced
+photo). ``remove_empty_folders(...)`` removes empty two-character folders. Call these with
 ``anyio.to_thread.run_sync`` from async code. Logs carry relative paths only, never user data.
 """
 
@@ -24,10 +26,12 @@ _FOLDER_RE = re.compile(r"[0-9a-f]{2}")
 
 @dataclass
 class StorageListing:
-    """What is on disk: candidates as ``{relative path: mtime}`` and unexpected relative paths."""
+    """What is on disk: candidates as ``{relative path: mtime}``, unexpected relative paths and
+    the two-character folders that were empty."""
 
     candidates: dict[str, float] = field(default_factory=dict)
     unexpected: list[str] = field(default_factory=list)
+    empty_folders: set[str] = field(default_factory=set)
 
 
 def list_storage(root: Path) -> StorageListing:
@@ -41,12 +45,16 @@ def list_storage(root: Path) -> StorageListing:
                 continue
             try:
                 with os.scandir(entry.path) as sub:
+                    empty = True
                     for item in sub:
+                        empty = False
                         rel = f"{entry.name}/{item.name}"
                         if is_valid_relative_path(rel) and item.is_file(follow_symlinks=False):
                             listing.candidates[rel] = item.stat(follow_symlinks=False).st_mtime
                         else:
                             listing.unexpected.append(rel)
+                if empty:
+                    listing.empty_folders.add(entry.name)
             except OSError:
                 listing.unexpected.append(entry.name)
     return listing
@@ -55,8 +63,13 @@ def list_storage(root: Path) -> StorageListing:
 def delete_if_still_old(rel_path: str, root: Path, cutoff: float) -> bool:
     """Delete ``rel_path`` if it is still a regular file (not a symlink) last modified before
     ``cutoff`` (epoch seconds). True if removed; False if gone or no longer old enough. Raises
-    ``ValueError`` (bad path or outside the root) or ``OSError`` (delete failed)."""
+    ``ValueError`` (bad path, outside the root, or a symlink on the way) or ``OSError`` (delete
+    failed)."""
     path = resolve(rel_path, root)
+    if path != root.resolve() / rel_path:
+        # The folder or the file became a symlink after the listing. resolve() only keeps it
+        # inside the root, where it could name a referenced photo: never follow it.
+        raise ValueError("ID card path contains a symlink.")
     try:
         info = path.lstat()
     except FileNotFoundError:

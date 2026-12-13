@@ -6,6 +6,7 @@ matches the random-path rule, older than ``MIN_AGE`` (so an upload between "file
 commit" is never touched), and not referenced by any row. Candidates are listed first, then the
 referenced set is read, so a file written meanwhile can only be missed, never wrongly deleted.
 Everything else found in the storage root is counted as ``unexpected_files`` and left alone.
+Empty two-character folders are removed.
 
 Stats: ``{scanned, referenced, deleted, unexpected_files, delete_errors}``. The job raises (run
 ``FAILED``) only if the storage root cannot be read. It does not touch the database except to read.
@@ -49,7 +50,10 @@ async def sweep_orphan_id_cards(session: AsyncSession, today_ist: date) -> dict[
 
     def sweep() -> tuple[int, int]:
         deleted = errors = 0
-        emptied: set[str] = set()
+        # Folders this run empties, and those already empty (a successful post-commit delete
+        # leaves its folder behind). An upload that recreates one meanwhile keeps it: rmdir only
+        # removes an empty folder, and write_id_card recreates a folder removed under it.
+        emptied = set(listing.empty_folders)
         for rel in doomed:
             try:
                 if delete_if_still_old(rel, root, cutoff):

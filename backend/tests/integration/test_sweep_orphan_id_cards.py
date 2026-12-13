@@ -3,23 +3,28 @@
 
 import logging
 import os
+import sys
 from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.time import now_utc
+from app.core.config import AppConfig
+from app.core.time import now_utc, today_ist
 from app.models import JobRun
-from app.models.enums import JobRunStatus
+from app.models.enums import JobRunStatus, VerificationStatus
+from app.models.program import Program
+from app.services import onboarding as onboarding_service
 from app.storage import id_card_sweep as storage_module
 from app.storage.id_cards import new_relative_path, write_id_card
 from app.worker import sweep_orphan_id_cards as sweep_module
 from app.worker.jobs import build_jobs
 from app.worker.scheduler import Scheduler
 from app.worker.sweep_orphan_id_cards import sweep_orphan_id_cards
-from tests.conftest import CommittedDb, FreezeTime, make_test_config
+from tests import imaging
+from tests.conftest import ClientAs, CommittedDb, FreezeTime, make_test_config, run_concurrently
 from tests.factories import make_student
 
 pytestmark = pytest.mark.db
@@ -37,6 +42,12 @@ def storage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, frozen_time: Freeze
         sweep_module, "get_config", lambda: make_test_config(ID_CARD_STORAGE_DIR=root)
     )
     return root
+
+
+@pytest.fixture
+def test_config(storage: Path) -> AppConfig:
+    """The app under test (``client_as``) stores photos where the sweep looks."""
+    return make_test_config(ID_CARD_STORAGE_DIR=storage)
 
 
 def put(root: Path, age: timedelta, rel: str | None = None) -> str:
@@ -217,3 +228,263 @@ async def test_it_runs_through_the_scheduler_at_0005_with_stats(
     assert row.status == JobRunStatus.SUCCEEDED
     assert row.stats is not None
     assert set(row.stats) == STATS_KEYS and row.stats["deleted"] == 1
+
+
+# --- Attacks and edges (#119 audit) ---------------------------------------------------------------
+
+POSIX_ONLY = pytest.mark.skipif(sys.platform == "win32", reason="POSIX symlinks and FIFOs")
+
+
+def age_of(root: Path, rel: str, age: timedelta) -> None:
+    stamp = (now_utc() - age).timestamp()
+    os.utime(root / rel, (stamp, stamp))
+
+
+@POSIX_ONLY
+async def test_a_symlink_swapped_in_after_listing_never_deletes_what_it_points_to(
+    db_session: AsyncSession, storage: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The listing saw a plain old orphan; before the delete its folder became a symlink to a
+    # folder holding a referenced photo of the same name. resolve() alone stays "inside the root",
+    # so the delete must refuse any symlink on the way rather than follow it.
+    name = "e" * 32 + ".webp"
+    kept = put(storage, timedelta(days=3), rel=f"ab/{name}")
+    student = await make_student(db_session, with_id_card=False)
+    student.id_card_front_path, student.id_card_back_path = kept, put(storage, timedelta(days=3))
+    student.id_card_consent_at = now_utc()
+    await db_session.flush()
+    orphan = put(storage, timedelta(hours=2), rel=f"cd/{name}")
+    real_list = storage_module.list_storage
+
+    def list_then_swap(root: Path) -> storage_module.StorageListing:
+        listing = real_list(root)
+        (root / orphan).unlink()
+        (root / "cd").rmdir()
+        (root / "cd").symlink_to(root / "ab", target_is_directory=True)
+        return listing
+
+    monkeypatch.setattr(sweep_module, "list_storage", list_then_swap)
+    stats = await sweep_orphan_id_cards(db_session, TODAY)
+
+    assert (storage / kept).read_bytes() == b"x"
+    assert (stats["deleted"], stats["delete_errors"]) == (0, 1)
+    assert (storage / "cd").is_symlink()
+
+
+@POSIX_ONLY
+async def test_a_symlink_in_place_of_the_file_is_not_followed_either(
+    db_session: AsyncSession, storage: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kept = put(storage, timedelta(days=3))
+    student = await make_student(db_session, with_id_card=False)
+    student.id_card_front_path, student.id_card_back_path = kept, put(storage, timedelta(days=3))
+    student.id_card_consent_at = now_utc()
+    await db_session.flush()
+    orphan = put(storage, timedelta(hours=2))
+    real_list = storage_module.list_storage
+
+    def list_then_swap(root: Path) -> storage_module.StorageListing:
+        listing = real_list(root)
+        (root / orphan).unlink()
+        (root / orphan).symlink_to(root / kept)
+        return listing
+
+    monkeypatch.setattr(sweep_module, "list_storage", list_then_swap)
+    stats = await sweep_orphan_id_cards(db_session, TODAY)
+
+    assert (storage / kept).read_bytes() == b"x"
+    assert (stats["deleted"], stats["delete_errors"]) == (0, 1)
+    assert (storage / orphan).is_symlink()
+
+
+async def test_empty_folders_left_by_earlier_deletes_are_removed(
+    db_session: AsyncSession, storage: Path
+) -> None:
+    # A successful post-commit delete (re-upload, admin deletion) leaves its folder empty.
+    (storage / "0a").mkdir()
+    (storage / "0b").mkdir()
+    keep = put(storage, timedelta(minutes=5), rel="0c/" + "3" * 32 + ".webp")
+    put(storage, timedelta(days=2), rel="0d/notes.txt")
+
+    stats = await sweep_orphan_id_cards(db_session, TODAY)
+
+    assert not (storage / "0a").exists() and not (storage / "0b").exists()
+    assert exists(storage, keep) and exists(storage, "0d/notes.txt")
+    assert stats["deleted"] == 0  # folders are not counted as deleted files
+
+
+@pytest.mark.parametrize(
+    ("age", "deleted"),
+    [
+        (timedelta(hours=1), False),  # exactly one hour: not older than one hour
+        (timedelta(hours=1, seconds=1), True),
+        (timedelta(hours=-1), False),  # modified "in the future" (clock skew, restored copy)
+    ],
+)
+async def test_the_one_hour_boundary(
+    db_session: AsyncSession, storage: Path, age: timedelta, deleted: bool
+) -> None:
+    rel = put(storage, age)
+    stats = await sweep_orphan_id_cards(db_session, TODAY)
+    assert stats["deleted"] == int(deleted)
+    assert exists(storage, rel) is not deleted
+
+
+async def test_a_file_referenced_after_the_listing_is_kept(
+    db_session: AsyncSession, storage: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Candidates are listed first and the referenced set is read afterwards, so a row committed in
+    # between protects its file.
+    front, back = put(storage, timedelta(hours=5)), put(storage, timedelta(hours=5))
+    student = await make_student(db_session, with_id_card=False)
+    real_list = storage_module.list_storage
+
+    def list_then_reference(root: Path) -> storage_module.StorageListing:
+        listing = real_list(root)
+        student.id_card_front_path, student.id_card_back_path = front, back
+        student.id_card_consent_at = now_utc()
+        return listing
+
+    monkeypatch.setattr(sweep_module, "list_storage", list_then_reference)
+    stats = await sweep_orphan_id_cards(db_session, TODAY)  # autoflush sends the change first
+    assert stats["deleted"] == 0
+    assert exists(storage, front) and exists(storage, back)
+
+
+@POSIX_ONLY
+async def test_odd_entries_are_counted_and_never_touched(
+    db_session: AsyncSession, storage: Path
+) -> None:
+    hex32 = "f" * 32
+    odd = [
+        put(storage, timedelta(days=2), rel=f"ab/.{hex32}.tmp"),  # a crashed atomic write
+        put(storage, timedelta(days=2), rel=f"ab/{hex32.upper()}.webp"),
+        put(storage, timedelta(days=2), rel=f"ab/{hex32}.WEBP"),
+        put(storage, timedelta(days=2), rel=f"ab/{hex32}.webp.bak"),
+        put(storage, timedelta(days=2), rel=f"ab/{'f' * 31}.webp"),
+        put(storage, timedelta(days=2), rel=f"ab/{hex32}.webp\n"),
+    ]
+    (storage / "AB").mkdir()
+    (storage / "abc").mkdir()
+    (storage / "ab" / ("9" * 32 + ".webp")).mkdir()  # a folder with a photo's name
+    os.mkfifo(storage / "ab" / ("8" * 32 + ".webp"))  # never opened, so the sweep cannot hang
+    (storage / "toplevel.webp").write_bytes(b"x")
+
+    stats = await sweep_orphan_id_cards(db_session, TODAY)
+
+    assert stats["deleted"] == stats["scanned"] == 0
+    assert stats["unexpected_files"] == len(odd) + 5
+    assert all(exists(storage, rel) for rel in odd)
+    assert (storage / "ab" / ("9" * 32 + ".webp")).is_dir()
+    assert (storage / "ab" / ("8" * 32 + ".webp")).exists()
+
+
+@POSIX_ONLY
+async def test_a_storage_root_that_is_itself_a_symlink_works(
+    db_session: AsyncSession, storage: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    link = tmp_path / "linked-root"
+    link.symlink_to(storage, target_is_directory=True)
+    monkeypatch.setattr(
+        sweep_module, "get_config", lambda: make_test_config(ID_CARD_STORAGE_DIR=link)
+    )
+    orphan = put(storage, timedelta(hours=2))
+    stats = await sweep_orphan_id_cards(db_session, TODAY)
+    assert (stats["deleted"], stats["delete_errors"]) == (1, 0)
+    assert not exists(storage, orphan)
+
+
+async def test_many_orphans_in_one_run(db_session: AsyncSession, storage: Path) -> None:
+    orphans = [put(storage, timedelta(days=1)) for _ in range(600)]
+    stats = await sweep_orphan_id_cards(db_session, TODAY)
+    assert (stats["scanned"], stats["deleted"], stats["delete_errors"]) == (600, 600, 0)
+    assert not any(exists(storage, rel) for rel in orphans)
+    assert os.listdir(storage) == []  # emptied folders removed
+
+
+async def test_crash_after_a_real_upload_commit_leaves_only_the_old_files_for_the_sweep(
+    db_session: AsyncSession,
+    storage: Path,
+    client_as: ClientAs,
+    monkeypatch: pytest.MonkeyPatch,
+    frozen_time: FreezeTime,
+) -> None:
+    await db_session.execute(text("INSERT INTO system_settings (id) VALUES (1)"))
+    program = Program(name="BTech")
+    db_session.add(program)
+    old_front, old_back = write_id_card(b"old-front", storage), write_id_card(b"old-back", storage)
+    student = await make_student(
+        db_session,
+        status=VerificationStatus.PENDING,
+        with_id_card=False,
+        id_card_front_path=old_front,
+        id_card_back_path=old_back,
+        id_card_consent_at=now_utc(),
+    )
+    # The process stops right after the commit: the previous photos are never deleted.
+    monkeypatch.setattr(onboarding_service, "delete_id_card", lambda *_args: False)
+    resp = await client_as(student).post(
+        "/api/v1/me/onboarding",
+        data={
+            "program_id": str(program.id),
+            "admission_year": str(today_ist().year - 1),
+            "graduation_year": str(today_ist().year + 3),
+            "consent": "true",
+        },
+        files={
+            "front_image": ("f.jpg", imaging.encode((640, 480), "JPEG"), "image/jpeg"),
+            "back_image": ("b.png", imaging.encode((640, 480), "PNG"), "image/png"),
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    await db_session.refresh(student)
+    new = [student.id_card_front_path, student.id_card_back_path]
+    assert all(rel and exists(storage, rel) for rel in new)
+    assert exists(storage, old_front) and exists(storage, old_back)  # left behind by the "crash"
+
+    clock = frozen_time("2026-12-15T00:05:00+05:30")  # the next night
+    for rel in (old_front, old_back, *new):
+        assert rel is not None
+        age_of(storage, rel, timedelta(hours=20))
+    stats = await sweep_orphan_id_cards(db_session, TODAY + timedelta(days=1))
+
+    assert (stats["deleted"], stats["referenced"]) == (2, 2)
+    assert not exists(storage, old_front) and not exists(storage, old_back)
+    assert all(rel and exists(storage, rel) for rel in new)
+    clock.shift(timedelta(days=1))
+    assert (await sweep_orphan_id_cards(db_session, TODAY + timedelta(days=2)))["deleted"] == 0
+
+
+@pytest.mark.slow
+async def test_two_workers_sweep_once(committed_db: CommittedDb, storage: Path) -> None:
+    orphans = [put(storage, timedelta(hours=2)) for _ in range(5)]
+    first = Scheduler(committed_db.engine, build_jobs(), heartbeat_path=None)
+    second = Scheduler(committed_db.engine, build_jobs(), heartbeat_path=None)
+
+    results = await run_concurrently(first.tick(), second.tick())
+
+    assert [r for r in results if isinstance(r, BaseException)] == []
+    ran = [r for r in results if isinstance(r, list) and "sweep_orphan_id_cards" in r]
+    assert len(ran) == 1
+    assert not any(exists(storage, rel) for rel in orphans)
+    async with committed_db.session() as session:
+        [row] = (
+            await session.scalars(select(JobRun).where(JobRun.job_name == "sweep_orphan_id_cards"))
+        ).all()
+    assert (row.status, row.attempts) == (JobRunStatus.SUCCEEDED, 1)
+    assert row.stats is not None and row.stats["deleted"] == 5
+
+
+@pytest.mark.slow
+async def test_not_due_before_0005_ist(
+    committed_db: CommittedDb, storage: Path, frozen_time: FreezeTime
+) -> None:
+    orphan = put(storage, timedelta(hours=2))
+    clock = frozen_time("2026-12-14T00:04:59+05:30")  # 18:34:59 UTC the day before
+    sched = Scheduler(committed_db.engine, build_jobs(), heartbeat_path=None)
+    assert "sweep_orphan_id_cards" not in await sched.tick()
+    assert exists(storage, orphan)
+    clock.shift(timedelta(seconds=1))
+    assert "sweep_orphan_id_cards" in await sched.tick()
+    assert not exists(storage, orphan)
+    assert "sweep_orphan_id_cards" not in await sched.tick()  # once a day
