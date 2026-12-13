@@ -13,6 +13,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from alembic.migration import MigrationContext
+from alembic.script import ScriptDirectory
 from sqlalchemy import inspect, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import IntegrityError
@@ -181,8 +182,9 @@ async def test_upgrade_on_an_empty_database_and_a_new_row_gets_six(
         await _migrate(engine, "upgrade", "head")
 
     assert rows == [{"verification_validity_months": 6}]
-    # 0012 is the renewal migration; 0014 (graduation year) is the head after it.
-    assert await _revision(engine) == "0014"
+    # 0012 is the renewal migration; later ones follow it up to the single head.
+    head = ScriptDirectory.from_config(_config(engine)).get_current_head()
+    assert await _revision(engine) == head
 
 
 async def test_downgrade_with_programmes_added_after_0012_fills_a_valid_length(
