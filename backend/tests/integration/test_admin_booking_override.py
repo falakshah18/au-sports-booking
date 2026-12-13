@@ -219,11 +219,8 @@ async def test_undo_slot_full_already_booked_not_no_show_and_over(
     assert (await act(client, booking, "NO_SHOW")).status_code == 200
     taker = await make_booking(db_session, await make_student(db_session), venue, at(16))
     error(await act(client, booking, "UNDO_NO_SHOW"), 409, "SLOT_FULL")
-    await db_session.execute(
-        Booking.__table__.update()
-        .where(Booking.id == taker.id)
-        .values(status=BookingStatus.CANCELLED_BY_USER)
-    )
+    taker.status = BookingStatus.CANCELLED_BY_USER
+    await db_session.flush()
     # The same student got another spot in the slot meanwhile.
     venue2 = await make_venue(
         db_session, await db_session.get_one(Sport, venue.sport_id), capacity=2
