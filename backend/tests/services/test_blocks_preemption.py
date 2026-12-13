@@ -10,6 +10,7 @@ from app.core.time import IST
 from app.models import Booking, EmailOutbox
 from app.models.enums import BookingStatus
 from app.services.blocks_preemption import (
+    PreemptionResult,
     find_affected_bookings,
     lock_venues,
     preempt,
@@ -35,7 +36,9 @@ async def _settings(db_session: AsyncSession) -> None:
     await make_settings(db_session)
 
 
-async def _run(db: AsyncSession, court_ids: list[int], start: datetime, end: datetime, now=NOW):
+async def _run(
+    db: AsyncSession, court_ids: list[int], start: datetime, end: datetime, now: datetime = NOW
+) -> PreemptionResult:
     await lock_venues(db, court_ids)
     return await preempt(db, intervals=[(start, end)], venue_ids=court_ids, reason=REASON, now=now)
 
