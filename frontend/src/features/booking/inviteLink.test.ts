@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { SlotGrid, SlotState } from '@/lib/api/types';
-import { buildInviteUrl, matchInviteSlot, parseInviteParams } from './inviteLink';
+import type { CourtSlots, Slot, SlotGrid, SlotState } from '@/lib/api/types';
+import { invitePath, LINK_GONE, linkNotice, parseDeepLink } from './bookingUtils';
+import { buildInviteUrl, INVITE_MISS_COPY, matchInviteSlot, parseInviteParams } from './inviteLink';
 
 const x = { sportId: 1, venueId: 3, start: '2026-12-11T17:00:00+05:30' };
 
@@ -87,5 +88,71 @@ describe('matchInviteSlot', () => {
     expect(matchInviteSlot(grid('open'), 3, '2026-12-11T18:00:00+05:30')).toEqual({
       reason: 'not_found',
     });
+  });
+});
+
+/* ── Audit of #230: one parser, one copy, as the page uses them ─────────────────────────── */
+
+describe('parseInviteParams agrees with the parser /book uses (parseDeepLink)', () => {
+  const corpus = [
+    '?sport=1&venue=3&start=2026-12-11T17:00:00%2B05:30',
+    '?sport=1&venue=3&start=2026-12-11T17:00%2B05:30', // no seconds (still ISO 8601)
+    '?sport=1&venue=3&start=2026-12-11T17:00:00%2B0530', // basic-format offset
+    '?sport=1&venue=3&start=2026-12-11T17:00:00 0530', // basic offset, "+" mangled
+    '?sport=01&venue=3&start=2026-12-11T17:00:00Z', // leading zero
+    '?sport=1234567890&venue=3&start=2026-12-11T17:00:00Z', // 10 digits
+    '?sport=9999999999&venue=3&start=2026-12-11T17:00:00Z', // past PostgreSQL INTEGER
+    '?sport=1&venue=3&start=2026-12-11T17:00:00.123456%2B05:30',
+    '?sport=1&venue=3&start=2026-12-11t17:00:00z',
+    '?sport=1&venue=3&start=2026-12-11T17:00:00%2B25:00',
+    '?sport=1&venue=3&start=2026-12-11T17:00:00-00:00',
+    '?sport=1&sport=2&venue=3&venue=4&start=2026-12-11T17:00:00Z',
+    '?sport=1&venue=3&start=2026-12-11T23:59:59%2B05:30',
+    '?sport=1&venue=3&start=2026-12-11T18:30:00Z', // 00:00 IST the next day
+    '?sport=1&venue=3&start=2028-02-29T17:00:00Z',
+    '?sport=1&venue=3&start=2026-02-29T17:00:00Z',
+    '?sport=1&venue=3&start=%20%202026-12-11T17:00:00Z%20',
+    `?sport=1&venue=3&start=${'9'.repeat(5000)}`,
+    '?sport=1&venue=3&start=2026-12-11T17:00:00Z%00',
+    'sport=1&venue=3&start=2026-12-11T17:00:00Z', // no leading "?"
+  ];
+
+  it.each(corpus)('%s', (query) => {
+    const link = parseDeepLink(new URLSearchParams(query));
+    const expected = link
+      ? { sportId: link.sportId, venueId: link.venueId, start: link.start, date: link.date }
+      : { error: 'invalid' };
+    expect(parseInviteParams(query)).toEqual(expected);
+  });
+});
+
+describe('the copy for each reason is the copy /book shows', () => {
+  const court: CourtSlots = grid('open').venues[0];
+  const slotIn = (state: SlotState): Slot => ({ ...court.slots[0], state });
+
+  it.each(['past', 'full', 'mine', 'blocked', 'limit'] as const)('%s', (state) => {
+    expect(INVITE_MISS_COPY[state]).toBe(linkNotice(court, slotIn(state), null)?.title);
+  });
+
+  it('a link to a time that is not on the grid says the time is gone', () => {
+    expect(INVITE_MISS_COPY.not_found).toBe(LINK_GONE);
+  });
+});
+
+describe('buildInviteUrl is the link Invite friends shares', () => {
+  it.each([
+    [1, 3, '2026-12-11T17:00:00+05:30'],
+    [12, 400, '2026-12-11T11:30:00Z'],
+    [2147483647, 1, '2026-12-31T23:59:59-05:00'],
+  ])('%i / %i / %s', (sportId, venueId, start) => {
+    const url = buildInviteUrl({ sportId, venueId, start }, 'https://sports.example');
+    expect(url).toBe(`https://sports.example${invitePath(sportId, venueId, start)}`);
+    expect(url).not.toContain('+');
+    expect(parseInviteParams(new URL(url).search)).toMatchObject({ sportId, venueId, start });
+  });
+
+  it('carries only the sport, the court and the start (never who invited)', () => {
+    const url = new URL(buildInviteUrl(x, 'https://sports.example'));
+    expect([...url.searchParams.keys()]).toEqual(['sport', 'venue', 'start']);
   });
 });
