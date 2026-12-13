@@ -41,7 +41,7 @@ SPORT_NAME_MAX_LENGTH: Final = 50
 VENUE_NAME_MAX_LENGTH: Final = 60
 """Longest court name after trimming (the column, ``venues.name``, is 100)."""
 CAPACITY_MAX: Final = 50
-"""Largest ``capacity``: a typo guard, to confirm with the sports office."""
+"""Largest ``capacity``: a typo guard (G31). V1 courts are whole courts; the UI hides it (G30)."""
 SLOT_DURATION_STEP: Final = 5
 
 _DIRECTION_CONTROLS: Final = frozenset("\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")

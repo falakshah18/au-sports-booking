@@ -6,7 +6,7 @@ Plain reads take no row locks. The booking transaction (#51) locks ``users`` -> 
 """
 
 from collections.abc import Sequence
-from datetime import date, datetime
+from datetime import datetime
 from typing import Final
 
 from sqlalchemy import func, select, text
@@ -204,12 +204,12 @@ async def upcoming_booking_counts(
 
 
 async def count_slots_over_capacity(
-    session: AsyncSession, venue_id: int, capacity: int, now: datetime, last_date: date
+    session: AsyncSession, venue_id: int, capacity: int, now: datetime
 ) -> int:
     """Slots on the court (same start and end) with more ``CONFIRMED`` bookings than ``capacity``.
 
-    Only bookings that have not ended and are dated up to ``last_date`` (the end of the booking
-    window) count.
+    Only bookings that have not ended count, however far ahead (staff may book past the student
+    booking window, F18).
     """
     per_slot = (
         select(Booking.start_time)
@@ -217,7 +217,6 @@ async def count_slots_over_capacity(
             Booking.venue_id == venue_id,
             Booking.status == BookingStatus.CONFIRMED,
             Booking.end_time > now,
-            Booking.booking_date <= last_date,
         )
         .group_by(Booking.start_time, Booking.end_time)
         .having(func.count() > capacity)

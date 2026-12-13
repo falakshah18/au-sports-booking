@@ -14,7 +14,7 @@ no delete: closing is how a court is retired.
 from collections import defaultdict
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Final
 
 from sqlalchemy.exc import IntegrityError
@@ -29,7 +29,6 @@ from app.models.sport import Sport, Venue
 from app.models.user import User
 from app.repositories import bookings as bookings_repo
 from app.repositories import sports as sports_repo
-from app.repositories.system_settings import get_system_settings
 from app.schemas.programs import program_name_key
 from app.schemas.setup import (
     AdminSport,
@@ -444,12 +443,9 @@ async def update_venue(
 
     warnings: list[str] = []
     if venue.capacity < old_capacity:
-        window_end = to_ist(now).date() + timedelta(
-            days=(await get_system_settings(session)).advance_booking_days
-        )
-        slots = await sports_repo.count_slots_over_capacity(
-            session, venue.id, venue.capacity, now, window_end
-        )
+        # Every game still to come, not only the student booking window: staff may book further
+        # ahead (F18), and those games are just as overfull.
+        slots = await sports_repo.count_slots_over_capacity(session, venue.id, venue.capacity, now)
         if (warning := _capacity_warning(slots)) is not None:
             warnings.append(warning)
     counts = await sports_repo.upcoming_booking_counts(session, now, [venue.id])
