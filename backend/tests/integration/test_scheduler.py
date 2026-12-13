@@ -19,6 +19,7 @@ from app.models.enums import EmailStatus, EmailTemplate, JobRunStatus
 from app.repositories.email_outbox import enqueue_email
 from app.worker import jobs as jobs_module
 from app.worker import scheduler as scheduler_module
+from app.worker import sweep_orphan_id_cards as sweep_module
 from app.worker.healthcheck import is_healthy
 from app.worker.scheduler import (
     MAX_ATTEMPTS,
@@ -530,10 +531,17 @@ async def _row(db: CommittedDb, name: str, status: EmailStatus, created_at: Any)
 
 
 async def test_purge_deletes_only_old_sent_and_failed_rows(
-    committed_db: CommittedDb, frozen_time: FreezeTime, monkeypatch: pytest.MonkeyPatch
+    committed_db: CommittedDb,
+    frozen_time: FreezeTime,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     monkeypatch.setattr(
         jobs_module, "get_config", lambda: make_test_config(EMAIL_OUTBOX_RETENTION_DAYS=30)
+    )
+    # At 03:00 the 00:05 ID card sweep is due too (it catches up); point it at an empty directory.
+    monkeypatch.setattr(
+        sweep_module, "get_config", lambda: make_test_config(ID_CARD_STORAGE_DIR=tmp_path)
     )
     frozen_time(at("03:00"))
     now = clock_now()
@@ -545,7 +553,11 @@ async def test_purge_deletes_only_old_sent_and_failed_rows(
     await _row(committed_db, "fresh-failed", EmailStatus.FAILED, fresh)
 
     sched = scheduler(committed_db, *jobs_module.build_jobs())
-    assert await sched.tick() == ["send_expiry_reminders", "purge_old_outbox_rows"]
+    assert await sched.tick() == [
+        "send_expiry_reminders",
+        "sweep_orphan_id_cards",
+        "purge_old_outbox_rows",
+    ]
 
     async with committed_db.session() as session:
         left = set((await session.scalars(select(EmailOutbox.to_email))).all())
@@ -554,8 +566,7 @@ async def test_purge_deletes_only_old_sent_and_failed_rows(
         "edge-sent@ahduni.edu.in",
         "fresh-failed@ahduni.edu.in",
     }
-    purge = next(r for r in await runs(committed_db) if r.job_name == "purge_old_outbox_rows")
-    row = purge
+    [row] = [r for r in await runs(committed_db) if r.job_name == "purge_old_outbox_rows"]
     assert (row.job_name, row.status, row.stats) == (
         "purge_old_outbox_rows",
         JobRunStatus.SUCCEEDED,

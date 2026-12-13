@@ -177,3 +177,25 @@ def test_ensure_storage_dir_error_names_the_root_but_not_the_os_message(tmp_path
     message = str(excinfo.value)
     assert blocker.as_posix() in message
     assert "Errno" not in message
+
+
+def test_a_write_survives_the_orphan_sweep_removing_its_empty_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The nightly sweep (#119) removes empty two-character folders. If it removes the folder right
+    # after the upload created (or found) it, the upload recreates it instead of failing.
+    real_open = os.open
+    removed: list[Path] = []
+
+    def sweep_then_open(path: object, flags: int, mode: int = 0o777) -> int:
+        target = Path(str(path))
+        if target.name.endswith(".tmp") and not removed:
+            target.parent.rmdir()  # the folder is still empty: what the sweep would do
+            removed.append(target.parent)
+        return real_open(path, flags, mode)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(os, "open", sweep_then_open)
+    rel = write_id_card(b"photo", tmp_path)
+
+    assert removed  # the race really happened
+    assert read_id_card(rel, tmp_path) == b"photo"
