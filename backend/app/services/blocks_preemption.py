@@ -2,12 +2,22 @@
 
 Block create/edit (#64) calls ``lock_venues``, writes the block rows, then ``preempt``, all in its
 own transaction; this module never commits. ``preempt`` cancels every ``CONFIRMED`` booking that
-overlaps the block and has not ended (all spots, every student; a game in progress is included),
-and queues one ``BOOKING_CANCELLED_BY_ADMIN`` email per student listing all of that student's
-cancelled bookings. Quota is restored implicitly: only ``CONFIRMED`` and ``NO_SHOW`` use it.
-``find_affected_bookings`` without ``lock`` is the read-only preview (#65).
+overlaps one of the block rows just written and has not ended (all spots, every student; a game
+in progress is included), stores that block row on the booking (``cancelled_by_block_id``,
+decision G39), and queues one ``BOOKING_CANCELLED_BY_ADMIN`` email (cause ``BLOCK``) per student
+listing all of that student's cancelled bookings. Quota is restored implicitly: only
+``CONFIRMED`` and ``NO_SHOW`` use it. ``find_affected_bookings`` without ``lock`` is the
+read-only preview (#65).
 
-Lock order (booking-engine.md §4; every writer takes locks in this order so none can deadlock):
+Which rows count as "just written": the ``admin_blocks`` rows on ``venue_ids`` that overlap one
+of ``intervals``. Blocks on one court never overlap (``ex_admin_blocks_no_overlap``), so on each
+court those are the rows this save wrote. A booking is cancelled only when such a row on its own
+court covers it: a court and interval pair the caller wrote no row for (``venue_ids`` x
+``intervals`` is wider than the rows after a series lost a row) is left alone. A booking under
+two touching rows cites the one that starts first.
+
+Lock order (booking-engine.md §4; the global order is users -> sports -> venues -> bookings, and
+every writer takes a prefix or a tail of it, so none can deadlock):
 
 - bookings (``book_spot``): ``users`` -> ``sports`` -> ``venues``
 - undo no-show: ``users`` -> ``sports`` -> ``venues`` -> booking
@@ -15,22 +25,23 @@ Lock order (booking-engine.md §4; every writer takes locks in this order so non
 - blocks: ``venues`` (id ascending) -> bookings (id ascending); never ``users`` or ``sports``
 - student/staff cancel and no-show: only the booking row (status re-checked under the lock)
 
-Limitation: a booking stores no link to the block that cancelled it, so
-``students_notified_by_block`` matches on court, overlap and ``cancellation_reason``; editing a
-block's reason later resets its count.
+``students_notified_by_block`` and ``students_notified_by_block_groups`` count distinct students
+through the stored link, so editing a block's reason (or moving it) keeps the count; deleting a
+block clears the link (``ON DELETE SET NULL``) and its bookings stay cancelled.
 """
 
 import uuid
+from collections import defaultdict
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from itertools import groupby
 
-from sqlalchemy import and_, distinct, func, or_, select
+from sqlalchemy import ColumnElement, and_, distinct, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import InstrumentedAttribute, selectinload
 
-from app.models.admin_block import AdminBlock
+from app.models.admin_block import BLOCK_REASON_MAX_LENGTH, AdminBlock
 from app.models.booking import Booking
 from app.models.enums import BookingStatus
 from app.models.sport import Venue
@@ -43,6 +54,7 @@ __all__ = [
     "lock_venues",
     "preempt",
     "students_notified_by_block",
+    "students_notified_by_block_groups",
 ]
 
 Interval = tuple[datetime, datetime]
@@ -57,6 +69,33 @@ class PreemptionResult:
     affected_bookings_count: int
     affected_students_count: int
     affected_dates: list[date]  # IST dates, ascending
+
+
+@dataclass(frozen=True, slots=True)
+class _BlockSpan:
+    id: uuid.UUID
+    venue_id: int
+    start_time: datetime
+    end_time: datetime
+
+
+def _check_reason(reason: str) -> None:
+    """The reason is copied into each booking and the email: never blank, at most 120 (H22)."""
+    if not reason.strip():
+        raise ValueError("A block reason can't be blank.")
+    if len(reason) > BLOCK_REASON_MAX_LENGTH:
+        raise ValueError(
+            f"A block reason is at most {BLOCK_REASON_MAX_LENGTH} characters, got {len(reason)}."
+        )
+
+
+def _overlaps_any(
+    start_col: InstrumentedAttribute[datetime],
+    end_col: InstrumentedAttribute[datetime],
+    intervals: Sequence[Interval],
+) -> ColumnElement[bool]:
+    """``[start_col, end_col)`` overlaps at least one interval (half-open: touching is not)."""
+    return or_(*(and_(start_col < end, end_col > start) for start, end in intervals))
 
 
 async def lock_venues(session: AsyncSession, venue_ids: Collection[int]) -> None:
@@ -93,12 +132,7 @@ async def find_affected_bookings(
             Booking.venue_id.in_(list(venue_ids)),
             Booking.status == BookingStatus.CONFIRMED,
             Booking.end_time > now,
-            or_(
-                *(
-                    and_(Booking.start_time < end, Booking.end_time > start)
-                    for start, end in intervals
-                )
-            ),
+            _overlaps_any(Booking.start_time, Booking.end_time, intervals),
         )
         .order_by(Booking.id)
         .options(
@@ -111,6 +145,33 @@ async def find_affected_bookings(
     return list((await session.scalars(stmt)).all())
 
 
+async def _blocks_of_this_save(
+    session: AsyncSession, venue_ids: Collection[int], intervals: Sequence[Interval]
+) -> list[_BlockSpan]:
+    """The block rows on ``venue_ids`` overlapping any interval, earliest start first."""
+    stmt = (
+        select(AdminBlock.id, AdminBlock.venue_id, AdminBlock.start_time, AdminBlock.end_time)
+        .where(
+            AdminBlock.venue_id.in_(list(venue_ids)),
+            _overlaps_any(AdminBlock.start_time, AdminBlock.end_time, intervals),
+        )
+        .order_by(AdminBlock.start_time, AdminBlock.id)
+    )
+    return [_BlockSpan(*row) for row in await session.execute(stmt)]
+
+
+def _covering_block(booking: Booking, blocks: Sequence[_BlockSpan]) -> uuid.UUID | None:
+    """The first block (by start) on the booking's court that overlaps it, else ``None``."""
+    for block in blocks:
+        if (
+            block.venue_id == booking.venue_id
+            and block.start_time < booking.end_time
+            and block.end_time > booking.start_time
+        ):
+            return block.id
+    return None
+
+
 async def preempt(
     session: AsyncSession,
     *,
@@ -119,15 +180,25 @@ async def preempt(
     reason: str,
     now: datetime,
 ) -> PreemptionResult:
-    """Cancel every affected booking and queue one email per student; call after ``lock_venues``.
+    """Cancel every booking under this save's block rows and queue one email per student.
 
-    Runs in the caller's transaction (no commit), so an error anywhere rolls the cancellations
-    and the emails back together. Calling it again finds nothing and queues nothing.
+    Call after ``lock_venues`` and after the block rows are written (and flushed). Runs in the
+    caller's transaction (no commit), so an error anywhere rolls the cancellations and the emails
+    back together. Calling it again finds nothing and queues nothing. Raises ``ValueError`` for a
+    blank reason or one over ``BLOCK_REASON_MAX_LENGTH`` characters (the API checks it first).
     """
-    bookings = await find_affected_bookings(session, venue_ids, intervals, now, lock=True)
-    for booking in bookings:
+    _check_reason(reason)
+    candidates = await find_affected_bookings(session, venue_ids, intervals, now, lock=True)
+    blocks = await _blocks_of_this_save(session, venue_ids, intervals) if candidates else []
+    bookings: list[Booking] = []
+    for booking in candidates:
+        block_id = _covering_block(booking, blocks)
+        if block_id is None:
+            continue
         booking.status = BookingStatus.CANCELLED_BY_ADMIN
         booking.cancellation_reason = reason
+        booking.cancelled_by_block_id = block_id
+        bookings.append(booking)
     await session.flush()
     by_student = sorted(bookings, key=lambda b: b.user_id)
     for _, group in groupby(by_student, key=lambda b: b.user_id):
@@ -146,24 +217,40 @@ async def preempt(
 async def students_notified_by_block(
     session: AsyncSession, block_ids: Collection[uuid.UUID]
 ) -> dict[uuid.UUID, int]:
-    """Distinct students per block with a ``CANCELLED_BY_ADMIN`` booking it explains (0 if none)."""
+    """Distinct students whose bookings each block cancelled (and emailed), 0 if none."""
     counts = dict.fromkeys(block_ids, 0)
     if not counts:
         return counts
     stmt = (
-        select(AdminBlock.id, func.count(distinct(Booking.user_id)))
-        .join(
-            Booking,
-            and_(
-                Booking.venue_id == AdminBlock.venue_id,
-                Booking.status == BookingStatus.CANCELLED_BY_ADMIN,
-                Booking.start_time < AdminBlock.end_time,
-                Booking.end_time > AdminBlock.start_time,
-                Booking.cancellation_reason == AdminBlock.reason,
-            ),
-        )
-        .where(AdminBlock.id.in_(list(counts)))
-        .group_by(AdminBlock.id)
+        select(Booking.cancelled_by_block_id, func.count(distinct(Booking.user_id)))
+        .where(Booking.cancelled_by_block_id.in_(list(counts)))
+        .group_by(Booking.cancelled_by_block_id)
     )
-    counts.update({block_id: count for block_id, count in await session.execute(stmt)})
+    rows = await session.execute(stmt)
+    counts.update({block_id: count for block_id, count in rows if block_id is not None})
     return counts
+
+
+async def students_notified_by_block_groups(
+    session: AsyncSession, groups: Sequence[Collection[uuid.UUID]]
+) -> list[int]:
+    """For each group of block rows, the distinct students their bookings' blocks cancelled.
+
+    The staff Home shows a block saved on several courts as one item; a student cancelled on two
+    of its courts is one student told. One query for all the groups; ``[]`` for no groups.
+    """
+    block_ids = {block_id for group in groups for block_id in group}
+    if not block_ids:
+        return [0 for _ in groups]
+    stmt = (
+        select(Booking.cancelled_by_block_id, Booking.user_id)
+        .where(Booking.cancelled_by_block_id.in_(list(block_ids)))
+        .distinct()
+    )
+    students: defaultdict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
+    for block_id, user_id in await session.execute(stmt):
+        if block_id is not None:  # always: the WHERE names block ids
+            students[block_id].add(user_id)
+    return [
+        len(set[uuid.UUID]().union(*(students[block_id] for block_id in group))) for group in groups
+    ]
