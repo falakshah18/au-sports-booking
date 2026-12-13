@@ -1,23 +1,33 @@
-"""``POST /admin/bookings/{id}/override`` request and response (#56, api-design.md)."""
+"""``POST /admin/bookings/{id}/override`` request and response (api-design.md; #56, #57)."""
 
 import uuid
 from datetime import datetime
-from typing import Literal
+from typing import Final, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 
 from app.models.enums import BookingStatus
 
 OverrideAction = Literal["NO_SHOW", "UNDO_NO_SHOW", "CANCEL"]
 
+CANCEL_REASON_MIN_LENGTH: Final = 5
+"""Characters the student can see (``visible_length``) a staff cancel reason needs (R1, H22)."""
+CANCEL_REASON_MAX_LENGTH: Final = 500
+"""The most characters, in all, of a cleaned staff cancel reason (H22; the email carries 500)."""
+
 
 class BookingOverrideRequest(BaseModel):
-    """``reason`` is optional free text for the audit row (plain text, never shown to students)."""
+    """``reason`` is checked by the service, not here, so a bad one is ``400 INVALID_OVERRIDE``.
+
+    ``CANCEL``: required, cleaned like a reject reason (``clean_reason``), then 5-500 characters
+    the student reads in My bookings and the cancellation email. ``NO_SHOW`` / ``UNDO_NO_SHOW``:
+    an optional note for the audit row (plain text, never shown to students).
+    """
 
     model_config = ConfigDict(extra="forbid")
 
     action: OverrideAction
-    reason: str | None = Field(default=None, max_length=500)
+    reason: str | None = None
 
 
 class _ResponseModel(BaseModel):

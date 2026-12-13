@@ -21,6 +21,7 @@ import type {
   BlockUpdatePreview,
   Booking,
   BookingOverrideInput,
+  BookingOverrideResult,
   BulkApproveInput,
   BulkApproveResult,
   CancelBookingInput,
@@ -163,8 +164,10 @@ export const getSlotRoster = (
 
 /** [SA, RA] `POST /admin/bookings/{id}/override` — NO_SHOW | UNDO_NO_SHOW | CANCEL (reason required). */
 export const overrideBooking = (bookingId: string, input: BookingOverrideInput) =>
-  // TODO(contract): response body not in api-design.md; assumed the updated booking.
-  apiFetch<Booking>(`/admin/bookings/${bookingId}/override`, { method: 'POST', body: input });
+  apiFetch<BookingOverrideResult>(`/admin/bookings/${bookingId}/override`, {
+    method: 'POST',
+    body: input,
+  });
 
 /**
  * Mark one player as no-show (from `no_show_allowed_from`, else 400 NO_SHOW_TOO_EARLY). The
@@ -180,7 +183,7 @@ export const markNoShow = (bookingId: string, reason?: string) =>
 export const undoNoShow = (bookingId: string) =>
   overrideBooking(bookingId, { action: 'UNDO_NO_SHOW' });
 
-/** Cancel one player's booking; the (non-blank) reason is stored, shown to the student and emailed. */
+/** Cancel one player's booking; the reason (5-500 characters) is stored, shown to the student and emailed. */
 export const cancelPlayerBooking = (bookingId: string, reason: string) =>
   overrideBooking(bookingId, { action: 'CANCEL', reason });
 

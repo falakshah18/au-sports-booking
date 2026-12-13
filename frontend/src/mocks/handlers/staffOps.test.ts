@@ -85,7 +85,8 @@ describe('POST /admin/bookings/{id}/override', () => {
     as('reception_admin');
     const [player] = court1Players('14:00');
     const updated = await markNoShow(player.id);
-    expect(updated.status).toBe('NO_SHOW');
+    expect(updated.booking.status).toBe('NO_SHOW');
+    expect(updated.slot).toMatchObject({ venue_id: 1, capacity: 4, booked_count: 2 });
     expect(court1Players('14:00')).toHaveLength(2); // the spot is free again
 
     const [later] = court1Players('15:00');
@@ -99,7 +100,7 @@ describe('POST /admin/bookings/{id}/override', () => {
     as('super_admin');
     const [player] = court1Players('14:00');
     await markNoShow(player.id);
-    expect((await undoNoShow(player.id)).status).toBe('CONFIRMED');
+    expect((await undoNoShow(player.id)).booking.status).toBe('CONFIRMED');
 
     await markNoShow(player.id);
     // Two walk-ins take the free spots (the slot was 3/4, the no-show freed a second spot).
@@ -130,11 +131,44 @@ describe('POST /admin/bookings/{id}/override', () => {
       code: 'INVALID_OVERRIDE',
     });
     const cancelled = await cancelPlayerBooking(player.id, 'Court needs repair');
-    expect(cancelled).toMatchObject({
+    // The real API's shape (api-design.md): the booking and its slot's counts.
+    expect(Object.keys(cancelled).sort()).toEqual(['booking', 'slot']);
+    expect(cancelled.booking).toEqual({
+      id: player.id,
       status: 'CANCELLED_BY_ADMIN',
+      spot_no: player.spot_no,
+      no_show_at: null,
+      no_show_by_name: null,
       cancellation_reason: 'Court needs repair',
     });
+    expect(cancelled.slot).toMatchObject({ venue_id: 1, capacity: 4, no_show_count: 0 });
+    expect(Date.parse(cancelled.slot.start)).toBe(Date.parse(player.start_time));
+    expect(cancelled.slot.booked_count + cancelled.slot.spots_left).toBe(4);
     expect(db.audit[0].action_type).toBe('BOOKING_CANCELLED_BY_STAFF');
+    // The same details as the real audit row.
+    expect(db.audit[0].details).toEqual({
+      before: { status: 'CONFIRMED' },
+      after: { status: 'CANCELLED_BY_ADMIN', cancellation_reason: 'Court needs repair' },
+      student_id: player.user_id,
+    });
+  });
+
+  it('a cancel reason is cleaned like the real API and needs 5 to 500 visible characters', async () => {
+    as('super_admin');
+    const players = court1Players('16:00').concat(court1Players('15:00'));
+    const auditBefore = db.audit.length;
+    const refused = ['abcd', '  ab\u200b\u200dcd ', '\u202e\u202dab', '\u0000abc', 'x'.repeat(501)];
+    for (const reason of refused) {
+      await expect(errorOf(cancelPlayerBooking(players[0].id, reason))).resolves.toEqual({
+        status: 400,
+        code: 'INVALID_OVERRIDE',
+      });
+    }
+    expect(db.audit).toHaveLength(auditBefore);
+    const ok = await cancelPlayerBooking(players[0].id, 'x'.repeat(500));
+    expect(ok.booking.cancellation_reason).toHaveLength(500);
+    const cleaned = await cancelPlayerBooking(players[1].id, ' Court\n\nlights\tout \u200b');
+    expect(cleaned.booking.cancellation_reason).toBe('Court lights out');
   });
 
   it('accepts an optional no-show note, and refuses the loser of a race with INVALID_OVERRIDE', async () => {
@@ -351,7 +385,10 @@ describe('ID checks', () => {
     as('reception_admin');
     await expect(
       errorOf(
-        updateUserStatus('u-kabir', { status: 'REVOKED', reason: '\u200b\u200c\u200d\u2060\u202e' }),
+        updateUserStatus('u-kabir', {
+          status: 'REVOKED',
+          reason: '\u200b\u200c\u200d\u2060\u202e',
+        }),
       ),
     ).resolves.toEqual({ status: 422, code: 'VALIDATION_ERROR' });
     const rejected = await updateUserStatus('u-kabir', {

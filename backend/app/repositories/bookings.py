@@ -270,13 +270,19 @@ async def get_booking(session: AsyncSession, booking_id: uuid.UUID) -> Booking |
 
 
 async def lock_booking(session: AsyncSession, booking_id: uuid.UUID) -> Booking | None:
-    """Lock and re-read one booking ``FOR UPDATE``, or ``None``; its court, sport and student
-    are loaded for the response and audit row."""
+    """Lock and re-read one booking ``FOR UPDATE``, or ``None``; its student, court and sport
+    are loaded for the response, the audit row and the cancellation email.
+
+    The status is re-read under the lock (``populate_existing``), so a concurrent self-cancel or
+    staff action that just committed is seen (booking-engine.md §4).
+    """
     stmt = (
         select(Booking)
         .where(Booking.id == booking_id)
         .with_for_update(of=Booking)
-        .options(selectinload(Booking.venue), selectinload(Booking.user))
+        .options(
+            selectinload(Booking.user), selectinload(Booking.venue), selectinload(Booking.sport)
+        )
         .execution_options(populate_existing=True)
     )
     return (await session.scalars(stmt)).one_or_none()

@@ -111,7 +111,9 @@ describe('Today — desktop board (AD02)', () => {
     const sheet = screen.getByRole('alertdialog', { name: 'Cancel a booking' });
     const submit = within(sheet).getByRole('button', { name: /^Cancel .+'s booking$/ });
     await user.click(submit);
-    expect(within(sheet).getByText('Write the reason the student will see.')).toBeInTheDocument();
+    expect(
+      within(sheet).getByText('Write the reason the student will see (5 to 500 characters).'),
+    ).toBeInTheDocument();
     fireEvent.change(within(sheet).getByLabelText(/Reason the student will see/), {
       target: { value: 'Court needs repair' },
     });
@@ -124,6 +126,45 @@ describe('Today — desktop board (AD02)', () => {
       (b) => b.status === 'CANCELLED_BY_ADMIN' && b.cancellation_reason === 'Court needs repair',
     );
     expect(cancelled).toHaveLength(1);
+  });
+
+  it('needs 5 to 500 characters the student can see, and sends the reason cleaned', async () => {
+    setViewport(1440);
+    const user = renderToday('reception_admin');
+    await user.click(
+      await screen.findByRole('button', {
+        name: /^Badminton Court 1, 4 PM: 1 of 4 players booked/,
+      }),
+    );
+    await user.click(within(rosterPanel()).getByRole('button', { name: 'Cancel a booking…' }));
+    const sheet = screen.getByRole('alertdialog', { name: 'Cancel a booking' });
+    const field = within(sheet).getByLabelText(/Reason the student will see/);
+    const submit = within(sheet).getByRole('button', { name: /^Cancel .+'s booking$/ });
+    expect(field).toHaveAttribute('maxLength', '500');
+    const posts: unknown[] = [];
+    server.events.on('request:start', ({ request }) => {
+      if (request.url.includes('/override')) posts.push(request.url);
+    });
+
+    // 4 characters, and zero-width characters that draw nothing, are refused before sending.
+    for (const value of ['abcd', '  ab\u200b\u200bcd  ', '\u202e\u202eab']) {
+      fireEvent.change(field, { target: { value } });
+      await user.click(submit);
+      expect(
+        within(sheet).getByText('Write the reason the student will see (5 to 500 characters).'),
+      ).toBeInTheDocument();
+    }
+    expect(posts).toHaveLength(0);
+
+    fireEvent.change(field, { target: { value: '  Court\n\nlights\tbroken \u200b' } });
+    await user.click(submit);
+    expect(
+      await screen.findByText(/booking was cancelled\. We've emailed them/),
+    ).toBeInTheDocument();
+    expect(db.bookings.filter((b) => b.cancellation_reason === 'Court lights broken')).toHaveLength(
+      1,
+    );
+    server.events.removeAllListeners();
   });
 
   it('tells staff to refresh when the student cancelled first (INVALID_OVERRIDE)', async () => {

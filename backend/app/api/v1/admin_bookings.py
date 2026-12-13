@@ -102,13 +102,20 @@ async def read_roster(
     response_model=BookingOverrideResult,
     responses=UNAUTHENTICATED_RESPONSE
     | {
-        400: {"description": "`INVALID_OVERRIDE` or `NO_SHOW_TOO_EARLY` (`details.allowed_from`)."},
+        400: {
+            "description": "`INVALID_OVERRIDE` (a cancel reason missing or not 5-500 characters, "
+            "or the booking changed or ended) or `NO_SHOW_TOO_EARLY` (`details.allowed_from`)."
+        },
         403: {"description": "`FORBIDDEN_ROLE` (View only), `FORBIDDEN` or `CSRF_FAILED`."},
         404: {"description": "`NOT_FOUND`: unknown booking."},
         409: {"description": "`SLOT_FULL` or `ALREADY_BOOKED_THIS_SLOT` (undo only)."},
     },
-    summary="Mark a player as a no-show, or undo it",
-    openapi_extra=audit_actions(AuditAction.BOOKING_NO_SHOW, AuditAction.BOOKING_NO_SHOW_UNDONE),
+    summary="Staff override of one booking: no-show, undo a no-show, or cancel with a reason",
+    openapi_extra=audit_actions(
+        AuditAction.BOOKING_NO_SHOW,
+        AuditAction.BOOKING_NO_SHOW_UNDONE,
+        AuditAction.BOOKING_CANCELLED_BY_STAFF,
+    ),
 )
 async def override_booking_route(
     body: BookingOverrideRequest,
@@ -118,7 +125,13 @@ async def override_booking_route(
     now: Annotated[datetime, Depends(get_now)],
     response: Response,
 ) -> BookingOverrideResult:
-    """Super admins and Reception admins (``MANAGE_BOOKINGS``); ``CANCEL`` is #57."""
+    """Super admin or Reception admin (``MANAGE_BOOKINGS``); booking-engine.md §4.
+
+    ``NO_SHOW`` / ``UNDO_NO_SHOW`` (#56) send no email and leave the quota alone. ``CANCEL``
+    (#57) needs a ``reason`` the student will read (5-500 characters after cleaning): the booking
+    becomes ``CANCELLED_BY_ADMIN``, the student's quota and the spot come back, and one email is
+    queued.
+    """
     response.headers["Cache-Control"] = NO_STORE
     return await override_booking(
         session, actor=actor, booking_id=booking_id, action=body.action, reason=body.reason, now=now
