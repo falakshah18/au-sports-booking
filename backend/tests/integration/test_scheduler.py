@@ -407,7 +407,7 @@ async def test_purge_deletes_only_old_sent_and_failed_rows(
     await _row(committed_db, "fresh-failed", EmailStatus.FAILED, fresh)
 
     sched = scheduler(committed_db, *jobs_module.build_jobs())
-    assert await sched.tick() == ["purge_old_outbox_rows"]
+    assert await sched.tick() == ["send_expiry_reminders", "purge_old_outbox_rows"]
 
     async with committed_db.session() as session:
         left = set((await session.scalars(select(EmailOutbox.to_email))).all())
@@ -416,7 +416,8 @@ async def test_purge_deletes_only_old_sent_and_failed_rows(
         "edge-sent@ahduni.edu.in",
         "fresh-failed@ahduni.edu.in",
     }
-    [row] = await runs(committed_db)
+    purge = next(r for r in await runs(committed_db) if r.job_name == "purge_old_outbox_rows")
+    row = purge
     assert (row.job_name, row.status, row.stats) == (
         "purge_old_outbox_rows",
         JobRunStatus.SUCCEEDED,
