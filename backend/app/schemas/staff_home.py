@@ -53,9 +53,10 @@ class UpcomingBlockOut(BaseModel):
     end: datetime
     reason: str
     venue_names: list[str]
-    students_notified: int | None
-    """Always ``null`` for now: not available until block preemption (#58) records which block
-    cancelled which booking."""
+    students_notified: int
+    """Distinct students whose bookings these block rows cancelled, each emailed once per save
+    ("3 students told by email"). Bookings store the block that cancelled them (#58, G39), so the
+    count survives an edit of the reason; 0 when the block cancelled nothing."""
 
 
 class UpcomingBlocksOut(BaseModel):
