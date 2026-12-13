@@ -1,5 +1,6 @@
 """Student booking write: ``POST /bookings`` (api-design.md "Student Booking"; #51)."""
 
+import uuid
 from datetime import datetime
 from typing import Annotated
 
@@ -13,8 +14,8 @@ from app.auth.permissions import require_roles
 from app.db.session import get_session
 from app.models.enums import Role
 from app.models.user import User
-from app.schemas.booking import BookingCreate, BookingOut
-from app.services.bookings import book_spot
+from app.schemas.booking import BookingCancel, BookingCreate, BookingOut
+from app.services.bookings import book_spot, cancel_own_booking
 
 router = APIRouter(tags=["booking"])
 
@@ -54,5 +55,38 @@ async def create_booking(
         venue_id=body.venue_id,
         start=body.start_time,
         end=body.end_time,
+        now=now,
+    )
+
+
+@router.post(
+    "/bookings/{booking_id}/cancel",
+    response_model=BookingOut,
+    responses=UNAUTHENTICATED_RESPONSE
+    | {
+        400: {"description": "`CANCELLATION_WINDOW_CLOSED`: past the cutoff or not `CONFIRMED`."},
+        403: {"description": "`FORBIDDEN_ROLE` (staff), `FEATURE_DISABLED` or `CSRF_FAILED`."},
+        404: {"description": "`NOT_FOUND`: no such booking, or it is another student's."},
+    },
+    summary="Cancel your own spot",
+)
+async def cancel_booking(
+    booking_id: uuid.UUID,
+    student: Annotated[User, Depends(require_roles(Role.STUDENT))],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    now: Annotated[datetime, Depends(get_now)],
+    response: Response,
+    body: BookingCancel | None = None,
+) -> BookingOut:
+    """Students only, own bookings only. The optional ``reason`` is stored as given (trimmed).
+
+    ``200`` with the updated booking; the spot is free at once and the quota is restored.
+    """
+    response.headers["Cache-Control"] = NO_STORE
+    return await cancel_own_booking(
+        session,
+        student=student,
+        booking_id=booking_id,
+        reason=(body.reason or None) if body else None,
         now=now,
     )

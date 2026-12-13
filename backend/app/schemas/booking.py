@@ -9,7 +9,7 @@ import uuid
 from datetime import date, datetime
 from typing import Annotated, Final, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
 from app.models.enums import BookingStatus
 
@@ -86,6 +86,17 @@ class BookingCreate(BaseModel):
     end_time: AwareDatetime
 
 
+class BookingCancel(BaseModel):
+    """``POST /bookings/{id}/cancel`` body (optional): a reason, trimmed, at most 200 characters.
+
+    A blank reason is stored as ``null``. It is stored as-is and always rendered escaped.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] | None = None
+
+
 class BookingOut(BaseModel):
     """One booking plus its slot's counts. Reused by ``GET /me/bookings`` and cancel (#52, #53).
 
@@ -108,3 +119,6 @@ class BookingOut(BaseModel):
     created_at: datetime
     capacity: int
     booked_count: int
+    cancel_until: datetime | None
+    undo_until: datetime | None
+    can_cancel: bool
