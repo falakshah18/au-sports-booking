@@ -4,7 +4,8 @@ A self-cancel locks the booking row ``FOR UPDATE`` and re-reads it under the loc
 one transition of a ``CONFIRMED`` booking wins. The staff override (#56/#57) is not on main yet:
 ``test_a_change_committed_while_waiting_wins`` stands in for it by holding the row lock in its
 own transaction, as the override and every bulk cancellation do, and committing a staff status
-while the self-cancel waits.
+while the self-cancel waits. Closing a court (#66) is a real bulk cancellation that can race a
+self-cancel: one of them wins, and the student is emailed at most once.
 """
 
 import asyncio
@@ -27,7 +28,7 @@ from tests.concurrency.harness import (
     wait_until_lock_waiters,
 )
 from tests.conftest import CommittedDb
-from tests.factories import make_booking, make_settings, make_student, make_venue
+from tests.factories import make_booking, make_settings, make_staff, make_student, make_venue
 
 pytestmark = [pytest.mark.db, pytest.mark.slow, pytest.mark.concurrency]
 
@@ -123,3 +124,39 @@ async def test_a_cancel_racing_a_booking_of_the_last_spot_keeps_the_invariants(
             (409, ErrorCode.SLOT_FULL),
         }
         await assert_invariants(migrated_engine, now=now_ist())
+
+
+async def _close(race: Race, admin: User, venue_id: int) -> httpx.Response:
+    async with race.client(admin) as client:
+        return await client.patch(f"/api/v1/admin/venues/{venue_id}", json={"is_active": False})
+
+
+async def _emails(engine: AsyncEngine) -> int:
+    async with engine.connect() as conn:
+        return int((await conn.execute(text("SELECT count(*) FROM email_outbox"))).scalar_one())
+
+
+@pytest.mark.parametrize("attempt", ATTEMPTS)
+async def test_a_cancel_racing_a_court_closure_changes_the_booking_once(
+    race: Race, committed_db: CommittedDb, migrated_engine: AsyncEngine, attempt: int
+) -> None:
+    async with committed_db.session() as setup:
+        await make_settings(setup)
+        court = await make_venue(setup, capacity=1)
+        student = await make_student(setup)
+        booking = await make_booking(setup, student, court, at(17))
+        admin = await make_staff(setup)
+        await setup.commit()
+
+    cancelled, closed = await race.together(
+        _cancel(race, student, booking.id), _close(race, admin, court.id)
+    )
+
+    assert closed.status_code == 200, closed.text
+    status, emails = await _status(migrated_engine, booking.id), await _emails(migrated_engine)
+    if cancelled.status_code == 200:
+        assert (status, emails) == ("CANCELLED_BY_USER", 0)  # nothing left for the closure
+    else:
+        assert (cancelled.status_code, cancelled.json()["error_code"]) == CLOSED
+        assert (status, emails) == ("CANCELLED_BY_ADMIN", 1)
+    await assert_invariants(migrated_engine, now=now_ist())
