@@ -33,7 +33,7 @@ export default function PendingPage() {
           <TimelineStep
             state="current"
             title="Sports office checks your ID"
-            detail="Usually within 1 working day"
+            detail="Usually within a few days"
           />
           <TimelineStep state="todo" title="You can book courts" detail="We'll email you" last />
         </ol>

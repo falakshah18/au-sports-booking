@@ -87,8 +87,9 @@ async def book_spot(
 
     ``start`` and ``end`` must be timezone-aware (any zone); ``now`` is the server's IST clock.
     ``enforce_window=False`` (staff manual booking, which may book beyond
-    ``advance_booking_days``) skips the advance-window upper bound and the walk-in cutoff; the
-    window must still start today or later and still match a generated slot exactly.
+    ``advance_booking_days``) skips only the advance-window upper bound: the window must still
+    start today or later, match a generated slot exactly and have at least
+    ``walk_in_cutoff_mins`` left (decided 13 Dec 2026: staff book further ahead, never later).
     ``enforce_quota=False`` skips step 7 (``bypass_quota``).
 
     Raises ``ApiError`` with the documented code for each failed step; see the module docstring.
@@ -153,7 +154,7 @@ async def book_spot(
     segment = find_bookable_segment(segments, start_ist, end_ist)
     if segment is None:
         raise ApiError(400, ErrorCode.INVALID_WINDOW, NOT_A_SLOT_MESSAGE)
-    if enforce_window and is_past(segment, now, snapshot):
+    if is_past(segment, now, snapshot):
         raise ApiError(400, ErrorCode.INVALID_WINDOW, SLOT_OVER_MESSAGE)
 
     # Step 6. One spot per student on this court (checked per court, as documented).

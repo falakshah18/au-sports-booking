@@ -9,7 +9,7 @@ import { StatusHero } from './StatusHero';
 const STEPS = [
   'Check your programme and year',
   'Photograph both sides of your ID',
-  'Staff approve, usually within 1 working day',
+  'Staff approve, usually within a few days',
 ];
 
 const dayMonth = new Intl.DateTimeFormat('en-GB', {
