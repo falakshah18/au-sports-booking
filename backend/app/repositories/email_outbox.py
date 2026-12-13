@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+from pydantic import BaseModel, ValidationError
 from sqlalchemy import ColumnElement, case, delete, func, select
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,6 +16,26 @@ from app.db.jsonb import to_jsonb_object
 from app.models.email_outbox import EmailOutbox
 from app.models.enums import EmailStatus, EmailTemplate
 from app.models.job_run import JobRun
+
+
+def _validate_typed_payload(template: EmailTemplate, payload: Mapping[str, object]) -> None:
+    """Validate the #77 payloads before they are persisted, without exposing values on errors."""
+    model: type[BaseModel]
+    if template is EmailTemplate.VERIFICATION_EXPIRING:
+        from app.services.email.payloads import VerificationExpiringPayload
+
+        model = VerificationExpiringPayload
+    elif template is EmailTemplate.BOOKING_CANCELLED_BY_ADMIN:
+        from app.services.email.payloads import BookingCancelledByAdminPayload
+
+        model = BookingCancelledByAdminPayload
+    else:
+        return
+
+    try:
+        model.model_validate(payload)
+    except ValidationError:
+        raise ValueError(f"Invalid payload for {template.value}.") from None
 
 
 async def enqueue_email(
@@ -30,9 +51,11 @@ async def enqueue_email(
     neither does. ``payload`` holds only the template's variables; dates, datetimes (as IST),
     UUIDs and enum members are stored as JSON strings.
     """
+    template = EmailTemplate(template)
+    _validate_typed_payload(template, payload)
     email = EmailOutbox(
         to_email=to_email,
-        template=EmailTemplate(template),
+        template=template,
         payload=to_jsonb_object(payload),
     )
     session.add(email)
