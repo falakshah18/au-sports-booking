@@ -14,9 +14,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_config
 from app.core.time import now_utc
 from app.repositories.email_outbox import delete_finished_older_than
+from app.services.personal_data_retention import purge_expired_personal_data
 from app.worker.scheduler import Job
 
 PURGE_OLD_OUTBOX_ROWS = "purge_old_outbox_rows"
+PURGE_PERSONAL_DATA = "purge_expired_personal_data"
 
 
 async def purge_old_outbox_rows(session: AsyncSession, today_ist: date) -> dict[str, Any]:
@@ -30,6 +32,16 @@ async def purge_old_outbox_rows(session: AsyncSession, today_ist: date) -> dict[
     return {"deleted": deleted}
 
 
+async def purge_personal_data(session: AsyncSession, today_ist: date) -> dict[str, Any]:
+    """ADR-011 (#151): anonymise students whose access ended over 6 months ago. Commits in batches.
+
+    Registered with ``commits_in_batches=True``. Stats are counts only.
+    """
+    return await purge_expired_personal_data(
+        session, today_ist, storage_root=get_config().ID_CARD_STORAGE_DIR
+    )
+
+
 def build_jobs() -> list[Job]:
     """Every daily job in run order (all times IST)."""
     return [
@@ -38,4 +50,5 @@ def build_jobs() -> list[Job]:
         #   Job("send_expiry_reminders", time(0, 5), send_expiry_reminders),     # #80
         #   Job("sweep_orphan_id_cards", time(0, 5), sweep_orphan_id_cards),     # onboarding
         Job(PURGE_OLD_OUTBOX_ROWS, time(3, 0), purge_old_outbox_rows),
+        Job(PURGE_PERSONAL_DATA, time(3, 15), purge_personal_data, commits_in_batches=True),
     ]
