@@ -5,7 +5,7 @@ Monday 2026-12-14 16:20 IST; default settings (08:00-20:00, 60-minute slots).
 """
 
 from collections.abc import Iterator
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
 import pytest
@@ -293,3 +293,42 @@ async def test_preloaded_courts_give_the_same_rosters_without_the_courts_query(
     assert preloaded == by_ids
     # Courts in the order given: list_courts orders by id, reversed puts the second first.
     assert [venue_id for venue_id, _ in preloaded][:1] == [second.id]
+
+
+async def test_booking_left_outside_hours_gets_its_own_marked_segment(
+    db_session: AsyncSession,
+) -> None:
+    """#190: closing_time moved 20:00 -> 18:00 after two 19:00 bookings."""
+    venue = await make_venue(db_session, capacity=4)
+    first = await make_booking(db_session, await make_student(db_session), venue, at(19))
+    second = await make_booking(db_session, await make_student(db_session), venue, at(19))
+    await make_booking(db_session, await make_student(db_session), venue, at(9))
+    await make_settings(db_session, closing_time=time(18, 0))
+
+    rosters = await build_rosters(db_session, [venue.id], DAY, NOW)
+
+    assert list(rosters) == [(venue.id, at(h)) for h in (*range(8, 18), 19)]
+    late = rosters[(venue.id, at(19))]
+    assert (late.outside_hours, late.end, late.booked_count) == (True, at(20), 2)
+    assert {p.booking_id for p in late.players} == {first.id, second.id}
+    assert not any(s.outside_hours for key, s in rosters.items() if key[1] != at(19))
+
+
+async def test_slot_length_change_leaves_no_booking_unlisted(db_session: AsyncSession) -> None:
+    venue = await make_venue(db_session, capacity=4)
+    kept = await make_booking(db_session, await make_student(db_session), venue, at(10))
+    await make_settings(db_session, slot_duration_mins=45)
+
+    rosters = await build_rosters(db_session, [venue.id], DAY, NOW)
+
+    listing = [s for s in rosters.values() if any(p.booking_id == kept.id for p in s.players)]
+    assert listing and not any(s.outside_hours for s in rosters.values())
+
+
+async def test_no_synthetic_segment_when_every_booking_matches(db_session: AsyncSession) -> None:
+    venue = await make_venue(db_session, capacity=4)
+    await make_booking(db_session, await make_student(db_session), venue, at(19))
+
+    rosters = await build_rosters(db_session, [venue.id], DAY, NOW)
+
+    assert len(rosters) == 12 and not any(s.outside_hours for s in rosters.values())
