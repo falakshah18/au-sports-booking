@@ -19,6 +19,7 @@ caller):
   (#36 staff photo serving); ``FileNotFoundError`` if the file is gone, ``ValueError`` for a path
   that is not in the stored format or leaves the root;
 * ``delete_id_card(rel_path, root)``: best-effort delete (#35 replacement, #44 deletion);
+* ``remove_empty_folder(rel_path, root)``: best-effort removal of the photo's folder once empty;
 * ``ensure_storage_dir(root)``: the startup check;
 * ``write_new_file(rel_path, root, data)``: write a file for a path the caller already chose
   (the dev seed's placeholder photos, #20).
@@ -84,10 +85,15 @@ def write_new_file(rel_path: str, root: Path, data: bytes) -> Path:
     """
     path = resolve(rel_path, root)  # checks the path before anything touches the disk
     root.mkdir(mode=DIR_MODE, parents=True, exist_ok=True)
-    path.parent.mkdir(mode=DIR_MODE, exist_ok=True)
     # O_BINARY only exists (and matters) on Windows.
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
-    fd = os.open(path, flags, FILE_MODE)
+    try:
+        path.parent.mkdir(mode=DIR_MODE, exist_ok=True)
+        fd = os.open(path, flags, FILE_MODE)
+    except FileNotFoundError:
+        # A deletion (#44) removed the now-empty folder between the two calls: try once more.
+        path.parent.mkdir(mode=DIR_MODE, exist_ok=True)
+        fd = os.open(path, flags, FILE_MODE)
     try:
         with os.fdopen(fd, "wb") as file:
             file.write(data)
@@ -192,3 +198,9 @@ def delete_id_card(rel_path: str, root: Path) -> bool:
         )
         return False
     return True
+
+
+def remove_empty_folder(rel_path: str, root: Path) -> None:
+    """Remove the folder of ``rel_path`` if it is empty; never raises (a full folder is left)."""
+    with contextlib.suppress(OSError, ValueError):
+        resolve(rel_path, root).parent.rmdir()
