@@ -5,22 +5,28 @@
 because the views need ``VIEW_BOOKINGS`` and the actions ``MANAGE_BOOKINGS``.
 """
 
+import uuid
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Path, Query, Response
 from pydantic import AwareDatetime
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.audit import audit_actions
 from app.api.deps import get_now, get_session, get_settings
 from app.api.v1.me import UNAUTHENTICATED_RESPONSE
 from app.auth.dependencies import NO_STORE
 from app.auth.permissions import Permission, require_permission
+from app.models.enums import AuditAction
 from app.models.system_settings import SystemSettings
+from app.models.user import User
 from app.schemas.booking import INT4_MAX, INT4_MIN
+from app.schemas.booking_override import BookingOverrideRequest, BookingOverrideResult
 from app.schemas.dates import IsoDate
 from app.schemas.roster import RosterSlot
 from app.schemas.today_board import TodayBoard
+from app.services.booking_overrides import override_booking
 from app.services.roster import get_roster
 from app.services.today_board import get_today_board
 
@@ -89,3 +95,31 @@ async def read_roster(
     """
     response.headers["Cache-Control"] = NO_STORE
     return await get_roster(session, venue_id, start, now, settings=settings)
+
+
+@router.post(
+    "/{booking_id}/override",
+    response_model=BookingOverrideResult,
+    responses=UNAUTHENTICATED_RESPONSE
+    | {
+        400: {"description": "`INVALID_OVERRIDE` or `NO_SHOW_TOO_EARLY` (`details.allowed_from`)."},
+        403: {"description": "`FORBIDDEN_ROLE` (View only), `FORBIDDEN` or `CSRF_FAILED`."},
+        404: {"description": "`NOT_FOUND`: unknown booking."},
+        409: {"description": "`SLOT_FULL` or `ALREADY_BOOKED_THIS_SLOT` (undo only)."},
+    },
+    summary="Mark a player as a no-show, or undo it",
+    openapi_extra=audit_actions(AuditAction.BOOKING_NO_SHOW, AuditAction.BOOKING_NO_SHOW_UNDONE),
+)
+async def override_booking_route(
+    body: BookingOverrideRequest,
+    booking_id: Annotated[uuid.UUID, Path()],
+    actor: Annotated[User, Depends(require_permission(Permission.MANAGE_BOOKINGS))],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    now: Annotated[datetime, Depends(get_now)],
+    response: Response,
+) -> BookingOverrideResult:
+    """Super admins and Reception admins (``MANAGE_BOOKINGS``); ``CANCEL`` is #57."""
+    response.headers["Cache-Control"] = NO_STORE
+    return await override_booking(
+        session, actor=actor, booking_id=booking_id, action=body.action, reason=body.reason, now=now
+    )

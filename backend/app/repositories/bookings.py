@@ -262,3 +262,38 @@ async def home_booking_counts(
         func.count().filter(on_today, Booking.status.in_(_CANCELLED)),
     ).where(Booking.booking_date.in_((today, last_week)))
     return HomeBookingCounts(*(await session.execute(stmt)).one())
+
+
+async def get_booking(session: AsyncSession, booking_id: uuid.UUID) -> Booking | None:
+    """One booking by id, no lock (to find the rows to lock), or ``None``."""
+    return await session.get(Booking, booking_id)
+
+
+async def lock_booking(session: AsyncSession, booking_id: uuid.UUID) -> Booking | None:
+    """Lock and re-read one booking ``FOR UPDATE``, or ``None``; its court, sport and student
+    are loaded for the response and audit row."""
+    stmt = (
+        select(Booking)
+        .where(Booking.id == booking_id)
+        .with_for_update(of=Booking)
+        .options(selectinload(Booking.venue), selectinload(Booking.user))
+        .execution_options(populate_existing=True)
+    )
+    return (await session.scalars(stmt)).one_or_none()
+
+
+async def count_no_show_overlapping(
+    session: AsyncSession, venue_id: int, start: datetime, end: datetime
+) -> int:
+    """Number of ``NO_SHOW`` bookings on the court overlapping ``[start, end)``."""
+    stmt = (
+        select(func.count())
+        .select_from(Booking)
+        .where(
+            Booking.venue_id == venue_id,
+            Booking.status == BookingStatus.NO_SHOW,
+            Booking.start_time < end,
+            Booking.end_time > start,
+        )
+    )
+    return (await session.execute(stmt)).scalar_one()
