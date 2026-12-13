@@ -116,10 +116,18 @@ async def _cancel_with_email_and_audit(
         to_email=booked_student.email,
         template=EmailTemplate.BOOKING_CANCELLED_BY_ADMIN,
         payload={
-            "first_name": "Diya",
-            "court": "Badminton Court 1",
-            "start": SLOT_START,
+            "student_name": "Diya Shah",
+            "cause": "STAFF_CANCEL",
             "reason": CANCEL_REASON,
+            "bookings": [
+                {
+                    "booking_id": booking.id,
+                    "sport_name": "Badminton",
+                    "venue_name": "Court 1",
+                    "start_time": SLOT_START,
+                    "end_time": SLOT_START + timedelta(hours=1),
+                }
+            ],
         },
     )
     await add_audit_log(
@@ -223,10 +231,18 @@ async def test_commit_keeps_the_changes_their_emails_and_their_audit_rows(
             "diya@ahduni.edu.in",
             "BOOKING_CANCELLED_BY_ADMIN",
             {
-                "first_name": "Diya",
-                "court": "Badminton Court 1",
-                "start": "2026-12-14T17:00:00+05:30",
+                "student_name": "Diya Shah",
+                "cause": "STAFF_CANCEL",
                 "reason": CANCEL_REASON,
+                "bookings": [
+                    {
+                        "booking_id": str(booking_id),
+                        "sport_name": "Badminton",
+                        "venue_name": "Court 1",
+                        "start_time": "2026-12-14T17:00:00+05:30",
+                        "end_time": "2026-12-14T18:00:00+05:30",
+                    }
+                ],
             },
         ),
         (
