@@ -14,6 +14,8 @@ CANCEL_REASON_MIN_LENGTH: Final = 5
 """Characters the student can see (``visible_length``) a staff cancel reason needs (R1, H22)."""
 CANCEL_REASON_MAX_LENGTH: Final = 500
 """The most characters, in all, of a cleaned staff cancel reason (H22; the email carries 500)."""
+NOTE_MAX_LENGTH: Final = 500
+"""The most characters of the optional no-show / undo note (audit row only; blank = no note)."""
 
 
 class BookingOverrideRequest(BaseModel):

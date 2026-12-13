@@ -14,9 +14,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.time import IST
 from app.models import AuditLog, Booking, EmailOutbox, Sport, User, Venue
-from app.models.enums import BookingStatus, Role
+from app.models.enums import BookingStatus, Role, VerificationStatus
 from tests.conftest import ClientAs, FreezeTime
 from tests.factories import (
+    make_block,
     make_booking,
     make_settings,
     make_sport,
@@ -235,8 +236,11 @@ async def test_undo_slot_full_already_booked_not_no_show_and_over(
     await make_booking(db_session, await db_session.get_one(User, booking.user_id), venue2, at(16))
     error(await act(client, nos, "UNDO_NO_SHOW"), 409, "ALREADY_BOOKED_THIS_SLOT")
     assert await audit_count(db_session) == 1
-    frozen_time("2026-12-14T17:00:00+05:30")
+    # G17: the undo stays open after the game, until midnight IST the same day.
+    frozen_time("2026-12-15T00:00:00+05:30")
     error(await act(client, booking, "UNDO_NO_SHOW"), 400, "INVALID_OVERRIDE")
+    frozen_time("2026-12-14T17:00:00+05:30")
+    assert (await act(client, booking, "UNDO_NO_SHOW")).status_code == 200
 
 
 # --- Roles ---------------------------------------------------------------------------------
@@ -268,3 +272,255 @@ async def test_student_is_forbidden(db_session: AsyncSession, client_as: ClientA
     _, (booking, _) = await setup_slot(db_session)
     student = await db_session.get_one(User, booking.user_id)
     error(await act(client_as(student), booking, "NO_SHOW"), 403, "FORBIDDEN")
+
+
+# --- G17: undo until midnight IST the same day; after the game no capacity check -----------
+
+
+async def test_undo_after_the_game_until_midnight_needs_no_free_spot(
+    db_session: AsyncSession, client_as: ClientAs, admin: User, frozen_time: FreezeTime
+) -> None:
+    venue, (booking,) = await setup_slot(db_session, capacity=1, players=1)
+    client = client_as(admin)
+    assert (await act(client, booking, "NO_SHOW")).status_code == 200
+    # A walk-in took the freed whole court during the game.
+    await make_booking(db_session, await make_student(db_session), venue, at(16))
+    frozen_time("2026-12-14T17:00:00+05:30")  # the slot is over at its end
+
+    resp = await act(client, booking, "UNDO_NO_SHOW")
+
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["booking"]["status"] == "CONFIRMED"
+    assert body["booking"]["spot_no"] == 2  # spot 1 is the walk-in's; nobody can book any more
+    assert body["slot"] == {
+        "venue_id": venue.id,
+        "start": "2026-12-14T16:00:00+05:30",
+        "end": "2026-12-14T17:00:00+05:30",
+        "capacity": 1,
+        "booked_count": 2,
+        "spots_left": 0,
+        "no_show_count": 0,
+    }
+    log = (
+        await db_session.execute(
+            select(AuditLog).where(AuditLog.action_type == "BOOKING_NO_SHOW_UNDONE")
+        )
+    ).scalar_one()
+    assert log.details["after"] == {"status": "CONFIRMED", "spot_no": 2}
+
+
+async def test_undo_after_the_game_keeps_the_lowest_free_spot(
+    db_session: AsyncSession, client_as: ClientAs, admin: User, frozen_time: FreezeTime
+) -> None:
+    _, (first, _) = await setup_slot(db_session, capacity=4, players=2)
+    client = client_as(admin)
+    assert (await act(client, first, "NO_SHOW")).status_code == 200
+    frozen_time("2026-12-14T19:30:00+05:30")
+
+    resp = await act(client, first, "UNDO_NO_SHOW")
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["booking"]["spot_no"] == 1
+    assert resp.json()["slot"]["booked_count"] == 2
+
+
+async def test_a_no_show_marked_after_the_game_can_be_undone_the_same_day(
+    db_session: AsyncSession, client_as: ClientAs, admin: User, frozen_time: FreezeTime
+) -> None:
+    _, (booking, _) = await setup_slot(db_session)
+    client = client_as(admin)
+    frozen_time("2026-12-14T18:00:00+05:30")
+    assert (await act(client, booking, "NO_SHOW")).status_code == 200
+
+    assert (await act(client, booking, "UNDO_NO_SHOW")).status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("clock", "status"),
+    [
+        ("2026-12-14T23:59:59.999999+05:30", 200),
+        ("2026-12-14T18:29:59Z", 200),  # 23:59:59 IST, the clock given in UTC
+        ("2026-12-15T00:00:00+05:30", 400),
+        ("2026-12-14T18:30:00Z", 400),  # 00:00 IST on the 15th
+        ("2026-12-16T12:00:00+05:30", 400),
+    ],
+)
+async def test_undo_closes_at_midnight_ist(
+    db_session: AsyncSession,
+    client_as: ClientAs,
+    admin: User,
+    frozen_time: FreezeTime,
+    clock: str,
+    status: int,
+) -> None:
+    _, (booking, _) = await setup_slot(db_session)
+    client = client_as(admin)
+    assert (await act(client, booking, "NO_SHOW")).status_code == 200
+    frozen_time(clock)
+
+    resp = await act(client, booking, "UNDO_NO_SHOW")
+
+    assert resp.status_code == status, resp.text
+    if status == 400:
+        assert resp.json()["error_code"] == "INVALID_OVERRIDE"
+        assert "midnight" in resp.json()["message"]
+        await refresh(db_session, booking)
+        assert booking.status == BookingStatus.NO_SHOW
+        assert await audit_count(db_session) == 1
+
+
+async def test_undo_after_the_game_still_keeps_one_spot_per_student(
+    db_session: AsyncSession, client_as: ClientAs, admin: User, frozen_time: FreezeTime
+) -> None:
+    venue, (booking,) = await setup_slot(db_session, capacity=2, players=1)
+    client = client_as(admin)
+    assert (await act(client, booking, "NO_SHOW")).status_code == 200
+    student = await db_session.get_one(User, booking.user_id)
+    await make_booking(db_session, student, venue, at(16))  # booked again (e.g. bypass_quota)
+    frozen_time("2026-12-14T17:30:00+05:30")
+
+    error(await act(client, booking, "UNDO_NO_SHOW"), 409, "ALREADY_BOOKED_THIS_SLOT")
+
+
+# --- While the game runs, the undo follows the booking rules (attacks) ---------------------
+
+
+async def test_undo_while_running_refuses_a_court_closed_since(
+    db_session: AsyncSession, client_as: ClientAs, admin: User, frozen_time: FreezeTime
+) -> None:
+    venue, (booking, _) = await setup_slot(db_session)
+    client = client_as(admin)
+    assert (await act(client, booking, "NO_SHOW")).status_code == 200
+    venue.is_active = False
+    await db_session.flush()
+
+    error(await act(client, booking, "UNDO_NO_SHOW"), 409, "SLOT_UNAVAILABLE")
+    frozen_time("2026-12-14T17:05:00+05:30")  # after the game the record can be corrected
+    assert (await act(client, booking, "UNDO_NO_SHOW")).status_code == 200
+
+
+async def test_undo_while_running_refuses_a_closed_sport(
+    db_session: AsyncSession, client_as: ClientAs, admin: User
+) -> None:
+    venue, (booking, _) = await setup_slot(db_session)
+    client = client_as(admin)
+    assert (await act(client, booking, "NO_SHOW")).status_code == 200
+    sport = await db_session.get_one(Sport, venue.sport_id)
+    sport.is_active = False
+    await db_session.flush()
+
+    error(await act(client, booking, "UNDO_NO_SHOW"), 409, "SLOT_UNAVAILABLE")
+
+
+async def test_undo_while_running_refuses_a_block_added_since(
+    db_session: AsyncSession, client_as: ClientAs, admin: User
+) -> None:
+    venue, (booking, _) = await setup_slot(db_session)
+    client = client_as(admin)
+    assert (await act(client, booking, "NO_SHOW")).status_code == 200
+    await make_block(db_session, venue, at(16, 30), at(17), reason="Court repair")
+
+    body = error(await act(client, booking, "UNDO_NO_SHOW"), 409, "SLOT_UNAVAILABLE")
+    assert body["details"] == {"block_reason": "Court repair"}
+    await refresh(db_session, booking)
+    assert booking.status == BookingStatus.NO_SHOW
+
+
+@pytest.mark.parametrize("status", [VerificationStatus.REVOKED, VerificationStatus.EXPIRED])
+async def test_undo_while_running_refuses_a_student_whose_access_ended(
+    db_session: AsyncSession,
+    client_as: ClientAs,
+    admin: User,
+    frozen_time: FreezeTime,
+    status: VerificationStatus,
+) -> None:
+    _, (booking, _) = await setup_slot(db_session)
+    client = client_as(admin)
+    assert (await act(client, booking, "NO_SHOW")).status_code == 200
+    student = await db_session.get_one(User, booking.user_id)
+    student.verification_status = status
+    await db_session.flush()
+
+    error(await act(client, booking, "UNDO_NO_SHOW"), 400, "INVALID_OVERRIDE")
+    frozen_time("2026-12-14T17:00:00+05:30")
+    assert (await act(client, booking, "UNDO_NO_SHOW")).status_code == 200
+
+
+async def test_undo_of_a_staff_members_kept_booking_while_running(
+    db_session: AsyncSession, client_as: ClientAs, admin: User
+) -> None:
+    venue = await make_venue(db_session, await make_sport(db_session), capacity=2)
+    kept = await make_booking(
+        db_session, await make_staff(db_session, role=Role.VIEW_ONLY), venue, at(16)
+    )
+    client = client_as(admin)
+    assert (await act(client, kept, "NO_SHOW")).status_code == 200
+
+    assert (await act(client, kept, "UNDO_NO_SHOW")).status_code == 200
+
+
+# --- The optional note on a no-show or undo (attacks) --------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("sent", "stored"),
+    [
+        ("  left\n\nearly\t", "left early"),
+        ("left\x00 early", "left early"),  # JSONB cannot hold NUL: this was a 500
+        ("\u202eleft early", "left early"),
+        ("\u200b \u200b", None),  # nothing visible: no note
+        ("", None),
+        ("x" * 500, "x" * 500),
+    ],
+)
+async def test_no_show_note_is_cleaned(
+    db_session: AsyncSession, client_as: ClientAs, admin: User, sent: str, stored: str | None
+) -> None:
+    _, (booking, _) = await setup_slot(db_session)
+
+    resp = await act(client_as(admin), booking, "NO_SHOW", sent)
+
+    assert resp.status_code == 200, resp.text
+    log = (await db_session.execute(select(AuditLog))).scalar_one()
+    assert log.details.get("reason") == stored
+
+
+@pytest.mark.parametrize("raw", [b'"' + b"x" * 501 + b'"', b'"left \\ud800 early"'])
+async def test_bad_no_show_note_is_invalid_override(
+    db_session: AsyncSession, client_as: ClientAs, admin: User, raw: bytes
+) -> None:
+    _, (booking, _) = await setup_slot(db_session)
+
+    resp = await client_as(admin).post(
+        url(booking),
+        content=b'{"action": "NO_SHOW", "reason": ' + raw + b"}",
+        headers={"Content-Type": "application/json"},
+    )
+
+    error(resp, 400, "INVALID_OVERRIDE")
+    await refresh(db_session, booking)
+    assert booking.status == BookingStatus.CONFIRMED
+    assert await audit_count(db_session) == 0
+
+
+async def test_no_show_on_a_future_day_is_refused(
+    db_session: AsyncSession, client_as: ClientAs, admin: User
+) -> None:
+    venue = await make_venue(db_session, await make_sport(db_session))
+    tomorrow = await make_booking(db_session, await make_student(db_session), venue, at(16, day=15))
+
+    error(await act(client_as(admin), tomorrow, "NO_SHOW"), 400, "INVALID_OVERRIDE")
+
+
+async def test_no_show_then_cancel_is_refused_and_cancel_then_no_show_too(
+    db_session: AsyncSession, client_as: ClientAs, admin: User
+) -> None:
+    _, (first, second) = await setup_slot(db_session)
+    client = client_as(admin)
+    assert (await act(client, first, "NO_SHOW")).status_code == 200
+    error(await act(client, first, "CANCEL", "Court lights are out"), 400, "INVALID_OVERRIDE")
+    assert (await act(client, second, "CANCEL", "Court lights are out")).status_code == 200
+    error(await act(client, second, "NO_SHOW"), 400, "INVALID_OVERRIDE")
+    error(await act(client, second, "UNDO_NO_SHOW"), 400, "INVALID_OVERRIDE")
+    assert await audit_count(db_session) == 2

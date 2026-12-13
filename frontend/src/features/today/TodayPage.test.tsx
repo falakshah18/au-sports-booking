@@ -97,6 +97,32 @@ describe('Today — desktop board (AD02)', () => {
     expect(booking!.status).toBe('CONFIRMED');
   });
 
+  it('undoes a no-show after the game ended, until midnight (G17)', async () => {
+    setViewport(1440);
+    const user = renderToday('reception_admin');
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'Badminton Court 1, 1 PM: 1 of 4 players booked, 1 no-show',
+      }),
+    );
+    const noShow = db.bookings.find(
+      (b) =>
+        b.venue_id === 1 &&
+        b.status === 'NO_SHOW' &&
+        b.start_time === istDateTime(mockToday(), '13:00'),
+    )!;
+    const name = findUser(noShow.user_id)!.full_name!;
+    expect(within(rosterPanel()).getByText(/can be undone until midnight/)).toBeInTheDocument();
+    await user.click(
+      await within(rosterPanel()).findByRole('button', { name: `Undo no-show, ${name}` }),
+    );
+
+    expect(
+      await screen.findByText(`No-show undone. ${name} has their spot back.`),
+    ).toBeInTheDocument();
+    expect(noShow.status).toBe('CONFIRMED');
+  });
+
   it('cancels one booking only with a reason (quieter action)', async () => {
     setViewport(1440);
     const user = renderToday('super_admin');

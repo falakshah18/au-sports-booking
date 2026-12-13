@@ -188,6 +188,83 @@ describe('POST /admin/bookings/{id}/override', () => {
     });
   });
 
+  it('undoes a no-show after the game until midnight, with no free spot needed (G17)', async () => {
+    as('reception_admin');
+    // The seeded 1 PM no-show on Court 1 (the game ended at 2 PM; the mock clock is 2:20 PM).
+    const noShow = db.bookings.find(
+      (b) => b.venue_id === 1 && b.status === 'NO_SHOW' && b.start_time === at('13:00'),
+    )!;
+    // A walk-in took every free spot during the game.
+    const walkIns = ['u-p100', 'u-p101', 'u-p102', 'u-p103'].filter((id) => id !== noShow.user_id);
+    for (const userId of walkIns.slice(0, 3)) {
+      const taken = new Set(
+        db.bookings
+          .filter(
+            (b) =>
+              b.venue_id === 1 && b.start_time === noShow.start_time && b.status === 'CONFIRMED',
+          )
+          .map((b) => b.spot_no),
+      );
+      db.bookings.push({
+        ...noShow,
+        id: newId('b'),
+        user_id: userId,
+        status: 'CONFIRMED',
+        spot_no: [1, 2, 3, 4].find((n) => !taken.has(n))!,
+        no_show_at: null,
+        no_show_by_name: null,
+      });
+    }
+    const undone = await undoNoShow(noShow.id);
+    expect(undone.booking).toMatchObject({ status: 'CONFIRMED', spot_no: 5, no_show_at: null });
+    expect(undone.slot).toMatchObject({ capacity: 4, booked_count: 5, spots_left: 0 });
+    expect(db.audit[0].details).toEqual({
+      before: { status: 'NO_SHOW' },
+      after: { status: 'CONFIRMED', spot_no: 5 },
+      student_id: noShow.user_id,
+    });
+  });
+
+  it('refuses to undo a no-show from an earlier day, and while the game runs on a closed court', async () => {
+    as('super_admin');
+    const [player] = court1Players('14:00');
+    const yesterday = addDays(mockToday(), -1);
+    const old = {
+      ...player,
+      id: newId('b'),
+      booking_date: yesterday,
+      start_time: istDateTime(yesterday, '14:00'),
+      end_time: istDateTime(yesterday, '15:00'),
+      status: 'NO_SHOW' as const,
+      no_show_at: istDateTime(yesterday, '14:15'),
+    };
+    db.bookings.push(old);
+    await expect(errorOf(undoNoShow(old.id))).resolves.toEqual({
+      status: 400,
+      code: 'INVALID_OVERRIDE',
+    });
+
+    await markNoShow(player.id, 'Did not turn up');
+    expect(db.audit[0].details).toEqual({
+      before: { status: 'CONFIRMED', spot_no: player.spot_no },
+      after: { status: 'NO_SHOW' },
+      student_id: player.user_id,
+      reason: 'Did not turn up',
+    });
+    const student = db.users.find((u) => u.id === player.user_id)!;
+    student.verification_status = 'REVOKED';
+    await expect(errorOf(undoNoShow(player.id))).resolves.toEqual({
+      status: 400,
+      code: 'INVALID_OVERRIDE',
+    });
+    student.verification_status = 'APPROVED';
+    db.venues.find((v) => v.id === 1)!.is_active = false;
+    await expect(errorOf(undoNoShow(player.id))).resolves.toEqual({
+      status: 409,
+      code: 'SLOT_UNAVAILABLE',
+    });
+  });
+
   it('is refused for View only (403 FORBIDDEN_ROLE)', async () => {
     as('view_only');
     const [player] = court1Players('14:00');
