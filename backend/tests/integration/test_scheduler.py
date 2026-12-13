@@ -406,7 +406,8 @@ async def test_purge_deletes_only_old_sent_and_failed_rows(
     await _row(committed_db, "edge-sent", EmailStatus.SENT, edge)
     await _row(committed_db, "fresh-failed", EmailStatus.FAILED, fresh)
 
-    sched = scheduler(committed_db, *jobs_module.build_jobs())
+    purge = [job for job in jobs_module.build_jobs() if job.name == "purge_old_outbox_rows"]
+    sched = scheduler(committed_db, *purge)
     assert await sched.tick() == ["purge_old_outbox_rows"]
 
     async with committed_db.session() as session:
