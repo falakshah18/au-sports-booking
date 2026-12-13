@@ -37,6 +37,18 @@ _SINGLE_INTRO = {
     CancellationCause.BLOCK: (
         "The sports office blocked a court you had booked, so your booking was cancelled:"
     ),
+    CancellationCause.VERIFICATION_SHORTENED: (
+        "Your ID check now ends on {until}, so your booking was cancelled:"
+    ),
+    CancellationCause.ID_PHOTOS_DELETED: (
+        "Your ID photos were deleted, so your booking was cancelled:"
+    ),
+    CancellationCause.ACCESS_REVOKED: (
+        "The sports office stopped your access, so your booking was cancelled:"
+    ),
+    CancellationCause.STAFF_REMOVED: (
+        "Your staff access was removed by the sports office, so your booking was cancelled:"
+    ),
 }
 _PLURAL_INTRO = {
     CancellationCause.STAFF_CANCEL: "The sports office cancelled these bookings:",
@@ -108,10 +120,11 @@ def render_verification_expiring(payload: Mapping[str, object]) -> RenderedEmail
     after = data.verified_until + timedelta(days=1)
     when = {0: "that's today", 1: "that's tomorrow"}.get(data.days_left)
     when = when or f"in {data.days_left} days"
+    months = f"{data.renewal_months} month" + ("s" if data.renewal_months != 1 else "")
     paragraphs = [
         f"Hi {_first_name(data.full_name)},",
         f"You can book courts until {until} ({when}).",
-        "We check ID cards again regularly, so courts are kept for current students.",
+        f"We check ID cards again every {months}, so courts are kept for current students.",
         "What happens next:\n"
         f"- Until {until} you can book as usual.\n"
         f"- From {after.day} {after:%b %Y} the app will ask you to re-check your ID: confirm "
@@ -140,6 +153,13 @@ def _line(b: CancelledBookingItem) -> str:
 
 def _intro(data: BookingCancelledByAdminPayload) -> str:
     many = len(data.bookings) > 1
+    if data.cause == CancellationCause.VERIFICATION_SHORTENED:
+        if data.verified_until is None:
+            raise EmailRenderError("Invalid payload for BookingCancelledByAdminPayload.")
+        until = f"{data.verified_until.day} {data.verified_until:%b %Y}"
+        if many:
+            return f"Your ID check now ends on {until}, so these bookings were cancelled:"
+        return _SINGLE_INTRO[data.cause].format(until=until)
     if data.cause == CancellationCause.COURT_CLOSED:
         venues = {b.venue_name for b in data.bookings}
         court = _one_line(next(iter(venues))) if len(venues) == 1 else "a court"

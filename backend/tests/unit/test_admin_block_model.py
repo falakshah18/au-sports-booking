@@ -55,6 +55,7 @@ def test_check_constraints() -> None:
     assert checks == {
         "ck_admin_blocks_time_order": "start_time < end_time",
         "ck_admin_blocks_reason_not_blank": "length(btrim(reason)) > 0",
+        "ck_admin_blocks_reason_max_length": "char_length(reason) <= 120",
     }
 
 

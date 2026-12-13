@@ -9,7 +9,7 @@ import uuid
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.services.notifications import CancellationCause
 
@@ -18,6 +18,8 @@ class VerificationExpiringPayload(BaseModel):
     full_name: str | None = None
     verified_until: date
     days_left: int = Field(ge=0)
+    # Defaults for already queued reminders from before the producer adds this field.
+    renewal_months: int = Field(default=6, ge=1, le=60)
 
 
 class CancelledBookingItem(BaseModel):
@@ -33,6 +35,13 @@ class BookingCancelledByAdminPayload(BaseModel):
     cause: CancellationCause
     reason: str = Field(min_length=1, max_length=500)
     bookings: list[CancelledBookingItem] = Field(min_length=1)
+    verified_until: date | None = None
+
+    @model_validator(mode="after")
+    def _shortened_verification_includes_new_end_date(self) -> "BookingCancelledByAdminPayload":
+        if self.cause == CancellationCause.VERIFICATION_SHORTENED and self.verified_until is None:
+            raise ValueError("A shortened verification cancellation requires its new end date.")
+        return self
 
 
 class VerificationApprovedPayload(BaseModel):

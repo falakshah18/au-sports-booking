@@ -41,6 +41,7 @@ x-app-environment: &app-environment
   - EMAIL_BACKOFF_BASE_SECONDS
   - EMAIL_BACKOFF_MAX_SECONDS
   - EMAIL_QUOTA_PAUSE_SECONDS
+  - EMAIL_OUTBOX_RETENTION_DAYS
 
 services:
   db:
@@ -118,6 +119,13 @@ services:
     # SIGTERM lets the email in flight finish (the worker exits within 15 s).
     stop_grace_period: 20s
     environment: *app-environment
+    healthcheck:
+      # The scheduler loop touches /tmp/worker-heartbeat every 30 s; unhealthy when it is over 120 s old.
+      test: ["CMD", "python", "-m", "app.worker.healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
     depends_on:
       db:
         condition: service_healthy

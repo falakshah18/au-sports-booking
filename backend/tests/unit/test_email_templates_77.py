@@ -22,11 +22,22 @@ def _booking(day: int = 11, hour: int = 17, venue: str = "Court 2") -> dict[str,
 
 
 def _cancel(
-    cause: str, bookings: list[dict[str, object]], reason: str = "Maintenance"
+    cause: str,
+    bookings: list[dict[str, object]],
+    reason: str = "Maintenance",
+    verified_until: date | None = None,
 ) -> RenderedEmail:
+    if cause == CancellationCause.VERIFICATION_SHORTENED and verified_until is None:
+        verified_until = date(2026, 12, 31)
     return render(
         EmailTemplate.BOOKING_CANCELLED_BY_ADMIN,
-        {"student_name": "Asha Rao", "cause": cause, "reason": reason, "bookings": bookings},
+        {
+            "student_name": "Asha Rao",
+            "cause": cause,
+            "reason": reason,
+            "bookings": bookings,
+            "verified_until": verified_until,
+        },
     )
 
 
@@ -41,8 +52,24 @@ def test_expiring(days: int, phrase: str) -> None:
     assert mail.subject == "Your AU sports booking access ends on 31 Dec 2026"
     assert mail.text.startswith("Hi Asha,")
     assert phrase in mail.text
+    assert "every 6 months" in mail.text
     assert "From 1 Jan 2027" in mail.text
     assert mail.html is not None and "/profile" in mail.html
+
+
+def test_expiring_uses_configured_renewal_months() -> None:
+    mail = render(
+        EmailTemplate.VERIFICATION_EXPIRING,
+        {
+            "full_name": "Asha Rao",
+            "verified_until": "2026-12-31",
+            "days_left": 30,
+            "renewal_months": 12,
+        },
+    )
+
+    assert "We check ID cards again every 12 months" in mail.text
+    assert mail.html is not None and "every 12 months" in mail.html
 
 
 def test_expiring_rejects_negative_days_without_echoing_payload() -> None:
@@ -75,6 +102,20 @@ def test_cancel_intro_wording() -> None:
     )
     mixed = _cancel("COURT_CLOSED", [_booking(venue="Court 1"), _booking(venue="Court 2")])
     assert "closed a court for bookings, so these bookings" in mixed.text
+    for cause in (
+        CancellationCause.VERIFICATION_SHORTENED,
+        CancellationCause.ID_PHOTOS_DELETED,
+        CancellationCause.ACCESS_REVOKED,
+        CancellationCause.STAFF_REMOVED,
+    ):
+        assert "these bookings were cancelled" not in _cancel(cause, [_booking()]).text
+    shortened = _cancel(CancellationCause.VERIFICATION_SHORTENED, [_booking()])
+    assert "Your ID check now ends on 31 Dec 2026, so your booking was cancelled:" in shortened.text
+    shortened_many = _cancel(CancellationCause.VERIFICATION_SHORTENED, [_booking(), _booking(12)])
+    assert (
+        "Your ID check now ends on 31 Dec 2026, so these bookings were cancelled:"
+        in shortened_many.text
+    )
 
 
 def test_cancel_lists_at_most_20() -> None:
@@ -101,6 +142,14 @@ def test_cancel_rejects_empty_bookings_and_unknown_cause() -> None:
     for bad in (_cancel_args("BLOCK", []), _cancel_args("NOPE", [_booking()])):
         with pytest.raises(EmailRenderError):
             render(EmailTemplate.BOOKING_CANCELLED_BY_ADMIN, bad)
+
+
+def test_shortened_verification_requires_new_end_date() -> None:
+    with pytest.raises(EmailRenderError):
+        render(
+            EmailTemplate.BOOKING_CANCELLED_BY_ADMIN,
+            _cancel_args(CancellationCause.VERIFICATION_SHORTENED, [_booking()]),
+        )
 
 
 def _cancel_args(cause: str, bookings: list[dict[str, object]]) -> dict[str, object]:
