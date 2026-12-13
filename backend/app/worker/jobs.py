@@ -14,9 +14,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_config
 from app.core.time import now_utc
 from app.repositories.email_outbox import delete_finished_older_than
+from app.worker.expire_verifications import expire_verifications
 from app.worker.scheduler import Job
 
 PURGE_OLD_OUTBOX_ROWS = "purge_old_outbox_rows"
+EXPIRE_VERIFICATIONS = "expire_verifications"
 
 
 async def purge_old_outbox_rows(session: AsyncSession, today_ist: date) -> dict[str, Any]:
@@ -34,8 +36,8 @@ def build_jobs() -> list[Job]:
     """Every daily job in run order (all times IST)."""
     return [
         # Register in this order (each is implemented in its own issue; add its line when it lands):
-        #   Job("expire_verifications", time(0, 5), expire_verifications),       # #79
         #   Job("send_expiry_reminders", time(0, 5), send_expiry_reminders),     # #80
         #   Job("sweep_orphan_id_cards", time(0, 5), sweep_orphan_id_cards),     # onboarding
+        Job(EXPIRE_VERIFICATIONS, time(0, 5), expire_verifications, commits_in_batches=True),
         Job(PURGE_OLD_OUTBOX_ROWS, time(3, 0), purge_old_outbox_rows),
     ]
