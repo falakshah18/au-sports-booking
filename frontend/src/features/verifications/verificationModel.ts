@@ -202,8 +202,3 @@ export function renewalLabel(until: string, today: string | undefined): string {
   if (months < 1 || addMonths(today, months) !== until) return 'the usual renewal';
   return `${months} ${months === 1 ? 'month' : 'months'} from today`;
 }
-
-/** Admission years to offer when correcting a student's details (newest first). */
-export function admissionYears(thisYear: number): number[] {
-  return Array.from({ length: 10 }, (_, i) => thisYear + 1 - i);
-}

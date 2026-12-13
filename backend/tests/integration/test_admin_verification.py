@@ -289,6 +289,8 @@ async def test_shortening_cancels_later_bookings_and_sends_one_email(
     assert email.template == "BOOKING_CANCELLED_BY_ADMIN"
     assert email.payload["cause"] == "VERIFICATION_SHORTENED"
     assert email.payload["reason"] == "VERIFICATION_EXPIRED"
+    # The email says the new end date (#77 needs it; without it the request was a 500).
+    assert email.payload["verified_until"] == "2026-12-20"
     assert len(email.payload["bookings"]) == 2
 
 

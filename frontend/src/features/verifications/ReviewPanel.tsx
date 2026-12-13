@@ -142,7 +142,7 @@ export function ReviewPanel({
     }
   }
 
-  async function reject(reasonCode: RejectionCode, message: string) {
+  async function reject(reasonCode: RejectionCode, message: string, allowReupload: boolean) {
     if (deciding.current) return;
     deciding.current = true;
     onDeciding(student.id);
@@ -154,6 +154,7 @@ export function ReviewPanel({
           reason_code: reasonCode,
           reason: message,
           expected_status: 'PENDING',
+          allow_reupload: allowReupload,
         },
       });
       setRejectOpen(false);
@@ -264,7 +265,7 @@ export function ReviewPanel({
         <RejectSheet
           studentName={name}
           submitting={status.isPending}
-          onReject={(code, message) => void reject(code, message)}
+          onReject={(code, message, allowReupload) => void reject(code, message, allowReupload)}
           onClose={() => setRejectOpen(false)}
         />
       )}

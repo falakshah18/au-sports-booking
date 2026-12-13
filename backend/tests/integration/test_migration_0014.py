@@ -138,9 +138,9 @@ async def test_upgrade_downgrade_upgrade_keeps_existing_rows(committed_db: Commi
     assert [row["graduation_year"] for row in again] == [None, None, None]
 
 
-async def test_0015_is_the_head_after_0014(committed_db: CommittedDb) -> None:
+async def test_0017_is_the_head_after_0014(committed_db: CommittedDb) -> None:
     engine = committed_db.engine
-    assert await _revision(engine) == "0015"
+    assert await _revision(engine) == "0017"
 
 
 @pytest.mark.parametrize(

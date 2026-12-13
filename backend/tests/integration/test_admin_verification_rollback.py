@@ -48,6 +48,7 @@ async def _assert_untouched(
         assert student is not None
         assert student.verification_status == VerificationStatus.APPROVED
         assert student.verified_until == date(2099, 1, 1)
+        assert (student.rejection_message, student.allow_reupload) == (None, True)
         booking = await session.get(Booking, booking_id)
         assert booking is not None
         assert booking.status == BookingStatus.CONFIRMED

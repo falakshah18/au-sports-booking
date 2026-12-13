@@ -30,6 +30,7 @@ describe('RejectedPage (S11)', () => {
           message:
             "The back photo is blurry — we can't read your batch year. Please retake it in good light.",
           rejected_at: '2026-12-10T16:40:00+05:30',
+          allow_reupload: true,
         },
       }),
     );
@@ -58,7 +59,7 @@ describe('RejectedPage (S11)', () => {
       <RejectedPage />,
       makeMe({
         verification_status: 'REVOKED',
-        rejection: { reason_code: 'OTHER', message: '', rejected_at: null },
+        rejection: { reason_code: 'OTHER', message: '', rejected_at: null, allow_reupload: true },
       }),
     );
     expect(

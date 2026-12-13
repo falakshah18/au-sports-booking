@@ -418,6 +418,7 @@ async def test_a_revoked_student_sees_the_rejection_and_nobody_else_does(
         "reason_code": "OTHER",
         "message": "<b>Please</b> send both sides.",
         "rejected_at": "2026-12-11T15:02:00+05:30",
+        "allow_reupload": True,
     }
     assert "Sonia" not in str(body) and str(approver.id) not in str(body)
     assert (await _get_me(client_as(approver)))["rejection"] is None

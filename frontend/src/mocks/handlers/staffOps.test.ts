@@ -351,7 +351,10 @@ describe('ID checks', () => {
     as('reception_admin');
     await expect(
       errorOf(
-        updateUserStatus('u-kabir', { status: 'REVOKED', reason: '\u200b\u200c\u200d\u2060\u202e' }),
+        updateUserStatus('u-kabir', {
+          status: 'REVOKED',
+          reason: '\u200b\u200c\u200d\u2060\u202e',
+        }),
       ),
     ).resolves.toEqual({ status: 422, code: 'VALIDATION_ERROR' });
     const rejected = await updateUserStatus('u-kabir', {
@@ -437,15 +440,27 @@ describe('ID checks', () => {
 
   it('shortening verified_until cancels later bookings as VERIFICATION_EXPIRED', async () => {
     as('reception_admin');
-    const yesterday = addDays(mockToday(), -1);
-    await updateUserVerification('u-student-approved', { verified_until: yesterday });
+    // The API refuses a past date: shorten to today, which cancels tomorrow's game only.
+    const tomorrow = addDays(mockToday(), 1);
     const today = db.bookings.find(
       (b) => b.user_id === 'u-student-approved' && b.booking_date === mockToday(),
     )!;
-    expect(today).toMatchObject({
+    db.bookings.push({
+      ...today,
+      id: newId('b'),
+      booking_date: tomorrow,
+      start_time: istDateTime(tomorrow, '17:00'),
+      end_time: istDateTime(tomorrow, '18:00'),
+    });
+    await updateUserVerification('u-student-approved', { verified_until: mockToday() });
+    const later = db.bookings.find(
+      (b) => b.user_id === 'u-student-approved' && b.booking_date === tomorrow,
+    )!;
+    expect(later).toMatchObject({
       status: 'CANCELLED_BY_ADMIN',
       cancellation_reason: VERIFICATION_EXPIRED,
     });
+    expect(today.status).toBe('CONFIRMED');
   });
 
   it('the expiry sweep expires students and cancels later bookings as VERIFICATION_EXPIRED', () => {

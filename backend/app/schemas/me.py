@@ -51,6 +51,9 @@ class MeRejection(_ResponseModel):
     message: str
     # ISO 8601 in IST, e.g. "2026-12-11T15:02:00+05:30".
     rejected_at: datetime | None
+    # Whether the student may send new photos themselves (decision H16); false: "visit the
+    # sports office", and POST /me/onboarding refuses new photos.
+    allow_reupload: bool
 
 
 class MeSettings(_ResponseModel):

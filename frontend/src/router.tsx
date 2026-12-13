@@ -62,7 +62,12 @@ export const routes: RouteObject[] = [
       {
         // 'pending' too: S04 "Change my details or photos" re-opens the steps (the API only
         // refuses APPROVED students). TODO(contract): pages.md doesn't list pending students here.
-        element: <RequireStudent allow={['needs_onboarding', 'rejected', 'expired', 'pending']} />,
+        element: (
+          <RequireStudent
+            allow={['needs_onboarding', 'rejected', 'expired', 'pending']}
+            sendsPhotos
+          />
+        ),
         children: [
           {
             element: <OnboardingLayout />,

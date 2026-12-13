@@ -24,6 +24,8 @@ from app.services.email.render import EmailRenderError, RenderedEmail, register_
 from app.services.notifications import CancellationCause
 
 MAX_LISTED_BOOKINGS = 20
+# ``cancellation_reason`` stored by the expiry sweep and a shortened ID check (database.md).
+VERIFICATION_EXPIRED_CODE = "VERIFICATION_EXPIRED"
 # The quota line is only for causes where the student can book again (business-rules Rule 2).
 _CAN_REBOOK = {
     CancellationCause.STAFF_CANCEL,
@@ -188,8 +190,10 @@ def render_booking_cancelled_by_admin(payload: Mapping[str, object]) -> Rendered
         f"Hi {_first_name(data.student_name)},",
         _intro(data),
         "\n".join(lines),
-        f"Reason: “{_one_line(data.reason)}”",
     ]
+    if data.reason != VERIFICATION_EXPIRED_CODE:
+        # The code is for My bookings to translate; the intro already says why (#42).
+        paragraphs.append(f"Reason: “{_one_line(data.reason)}”")
     if rebook:
         paragraphs.append(
             "These bookings don't count towards your daily limit, so you can book another time."

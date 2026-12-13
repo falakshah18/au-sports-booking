@@ -104,7 +104,9 @@ async def change_student_status(
     photos since ``expected_id_card_uploaded_at``), ``400 INVALID_ONBOARDING`` (details or photos
     missing), ``400 VERIFICATION_EXPIRY_REQUIRED`` (a typed ``verified_until`` before today or
     more than 5 years (60 months) ahead; with no date, today + the renewal period is always used).
-    Reject: ``422 VALIDATION_ERROR`` (missing or badly sized ``reason``).
+    Reject / stop access: ``422 VALIDATION_ERROR`` (missing or badly sized ``reason``; stopping
+    access always needs one), ``allow_reupload`` (default ``true`` for a rejection, ``false`` for
+    stopping access) decides whether the student may send new photos.
     """
     response.headers["Cache-Control"] = NO_STORE
     if isinstance(body, ApproveStudentRequest):
@@ -123,13 +125,14 @@ async def change_student_status(
         reason_code=body.reason_code,
         reason=body.reason,
         expected_status=body.expected_status,
+        allow_reupload=body.allow_reupload,
     )
 
 
 @router.patch(
     "/{user_id}/verification",
     response_model=AdminStudent,
-    summary="Correct a student's programme or year, or set, extend or shorten their expiry",
+    summary="Correct a student's programme or years, or set, extend or shorten their expiry",
     openapi_extra=audit_actions(AuditAction.VERIFICATION_UPDATED),
 )
 async def update_verification(
@@ -139,10 +142,12 @@ async def update_verification(
     actor: Annotated[User, Depends(get_current_user)],
     response: Response,
 ) -> AdminStudent:
-    """``404 NOT_FOUND`` (staff, unknown id), ``400 INVALID_ONBOARDING`` (bad programme or year, or
-    an ``EXPIRED`` student without photos), ``400 VERIFICATION_EXPIRY_REQUIRED`` (a date before
-    today or more than 60 months ahead), ``409 INVALID_STATUS_TRANSITION`` (a date on a student who
-    is not ``APPROVED`` or ``EXPIRED``). A shorter date cancels later bookings (#42).
+    """``404 NOT_FOUND`` (staff, unknown id), ``400 INVALID_ONBOARDING`` (bad programme or year, a
+    graduation year before the admission year or past this year + 10, or an ``EXPIRED`` student
+    without photos), ``400 VERIFICATION_EXPIRY_REQUIRED`` (a date before today or more than 60
+    months ahead), ``409 INVALID_STATUS_TRANSITION`` (a date on a student who is not ``APPROVED``
+    or ``EXPIRED``). Correcting a programme or year never moves ``verified_until``; a shorter date
+    cancels later bookings (#42).
     """
     response.headers["Cache-Control"] = NO_STORE
     return await admin_users_service.update_verification(
@@ -151,6 +156,7 @@ async def update_verification(
         user_id=user_id,
         program_id=body.program_id,
         admission_year=body.admission_year,
+        graduation_year=body.graduation_year,
         verified_until=body.verified_until,
     )
 
