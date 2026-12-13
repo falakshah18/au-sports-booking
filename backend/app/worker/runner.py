@@ -23,7 +23,7 @@ from app.worker.scheduler import Scheduler
 # Fixed name so `python -m app.worker` (where __name__ == "__main__") matches logging.md.
 logger = logging.getLogger("app.worker")
 
-# Outbox claim + scheduler (job session and, for batched jobs, a lock connection).
+# Outbox claim + scheduler (job session, lock connection and lease-heartbeat session).
 WORKER_POOL_SIZE = 4
 SHUTDOWN_TIMEOUT_SECONDS = 15
 
