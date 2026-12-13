@@ -16,7 +16,7 @@ class _M(BaseModel):
 
 
 def _dump(value: datetime) -> str:
-    return _M(at=value).model_dump(mode="json")["at"]
+    return str(_M(at=value).model_dump(mode="json")["at"])
 
 
 def test_utc_is_shown_in_ist_without_z() -> None:
