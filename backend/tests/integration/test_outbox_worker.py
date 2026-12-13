@@ -48,7 +48,31 @@ async def _queue(
     addresses = [f"{prefix}{i}@ahduni.edu.in" for i in range(count)]
     async with db.session() as session:
         for address in addresses:
-            email = await enqueue_email(session, to_email=address, template=template, payload={})
+            payload: dict[str, object] = {}
+            if template is EmailTemplate.VERIFICATION_EXPIRING:
+                payload = {
+                    "full_name": "Student",
+                    "verified_until": "2026-12-31",
+                    "days_left": 17,
+                }
+            elif template is EmailTemplate.BOOKING_CANCELLED_BY_ADMIN:
+                payload = {
+                    "student_name": "Student",
+                    "cause": "STAFF_CANCEL",
+                    "reason": "Maintenance",
+                    "bookings": [
+                        {
+                            "booking_id": "00000000-0000-4000-8000-000000000001",
+                            "sport_name": "Badminton",
+                            "venue_name": "Court 1",
+                            "start_time": T0,
+                            "end_time": T0 + timedelta(hours=1),
+                        }
+                    ],
+                }
+            email = await enqueue_email(
+                session, to_email=address, template=template, payload=payload
+            )
             email.next_attempt_at = due
             email.created_at = due
         await session.commit()

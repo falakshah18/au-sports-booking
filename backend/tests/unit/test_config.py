@@ -288,6 +288,34 @@ def test_production_rejects_smtp_security_none() -> None:
     assert "SMTP_SECURITY" in str(exc_info.value)
 
 
+@pytest.mark.parametrize(
+    "app_base_url",
+    [
+        "http://sports.ahduni.edu.in",
+        "http://localhost:5173",
+        "https://localhost:5173",
+        "https://mail.localhost",
+        "https://127.0.0.1",
+        "https://[::1]",
+        "https://user@sports.ahduni.edu.in",
+        "https://sports.ahduni.edu.in?redirect=elsewhere",
+        "https://sports.ahduni.edu.in:0",
+        "not-a-url",
+    ],
+)
+def test_production_rejects_invalid_app_base_url(app_base_url: str) -> None:
+    with pytest.raises(ValidationError) as exc_info:
+        make_prod_config(APP_BASE_URL=app_base_url)
+
+    assert "APP_BASE_URL" in str(exc_info.value)
+
+
+def test_production_accepts_https_app_base_url() -> None:
+    cfg = make_prod_config(APP_BASE_URL="https://sports.ahduni.edu.in")
+
+    assert cfg.APP_BASE_URL == "https://sports.ahduni.edu.in"
+
+
 def test_production_requires_https_cors_origins() -> None:
     with pytest.raises(ValidationError) as exc_info:
         make_prod_config(CORS_ORIGINS="http://sports.ahduni.edu.in")
@@ -334,6 +362,7 @@ def test_production_reports_every_violation_at_once() -> None:
             GOOGLE_CLIENT_ID="",
             JWT_SECRET=SecretStr(weak_secret),
             COOKIE_SECURE=False,
+            APP_BASE_URL="http://localhost:5173",
             CORS_ORIGINS="http://sports.ahduni.edu.in",
             SMTP_SECURITY="none",
         )
@@ -343,6 +372,7 @@ def test_production_reports_every_violation_at_once() -> None:
         "GOOGLE_CLIENT_ID",
         "JWT_SECRET",
         "COOKIE_SECURE",
+        "APP_BASE_URL",
         "CORS_ORIGINS",
         "SMTP_SECURITY",
     ):

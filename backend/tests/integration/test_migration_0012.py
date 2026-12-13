@@ -181,8 +181,8 @@ async def test_upgrade_on_an_empty_database_and_a_new_row_gets_six(
         await _migrate(engine, "upgrade", "head")
 
     assert rows == [{"verification_validity_months": 6}]
-    # 0012 is the renewal migration; 0014 (graduation year) is the head after it.
-    assert await _revision(engine) == "0014"
+    # 0012 is the renewal migration; 0015 (job_runs) is the head after it.
+    assert await _revision(engine) == "0015"
 
 
 async def test_downgrade_with_programmes_added_after_0012_fills_a_valid_length(
