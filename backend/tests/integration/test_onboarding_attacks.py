@@ -22,6 +22,7 @@ from app.models.enums import VerificationStatus
 from app.models.program import Program
 from app.services import onboarding as onboarding_service
 from app.services.id_card_images import MAX_FILE_BYTES
+from app.services.terms import TERMS_VERSION
 from app.storage.id_cards import write_id_card
 from tests import imaging
 from tests.conftest import ClientAs, FreezeTime, MakeUser, make_test_config
@@ -67,6 +68,7 @@ def fields(program: Program, **overrides: str) -> dict[str, str]:
         "graduation_year": str(today_ist().year + 3),
         "consent": "true",
         "terms_accepted": "true",
+        "terms_version": TERMS_VERSION,
     }
     values.update(overrides)
     return values
@@ -441,6 +443,7 @@ async def test_a_failed_second_write_removes_the_first_file(
             graduation_year=today_ist().year + 4,
             consent=True,
             terms_accepted=True,
+            terms_version=TERMS_VERSION,
             front=imaging.encode((32, 32), "JPEG"),
             back=imaging.encode((32, 32), "PNG"),
         )
@@ -471,6 +474,7 @@ async def test_a_student_promoted_to_staff_meanwhile_is_refused_without_a_constr
             graduation_year=today_ist().year + 4,
             consent=True,
             terms_accepted=True,
+            terms_version=TERMS_VERSION,
             front=imaging.encode((32, 32), "JPEG"),
             back=imaging.encode((32, 32), "PNG"),
         )
@@ -498,6 +502,7 @@ async def test_an_account_deleted_during_the_upload_is_401_and_leaves_no_files(
             graduation_year=today_ist().year + 4,
             consent=True,
             terms_accepted=True,
+            terms_version=TERMS_VERSION,
             front=imaging.encode((32, 32), "JPEG"),
             back=imaging.encode((32, 32), "PNG"),
         )

@@ -14,6 +14,7 @@ import { ToastProvider } from '@/components/ui/toast/ToastProvider';
 import { db, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { setPersonaId, type PersonaId } from '@/mocks/personas';
+import { MOCK_TERMS } from '@/mocks/terms';
 import { API_BASE, ensureMockCsrfCookie } from '@/mocks/utils';
 import { createTestQueryClient } from '@/test/utils';
 import DetailsPage from './DetailsPage';
@@ -125,7 +126,9 @@ async function addPhotosAndSend(user: ReturnType<typeof userEvent.setup>, backTy
   );
   await screen.findByText('Back added', undefined, WAIT);
   await user.click(screen.getByRole('checkbox', { name: CONSENT_TEXT }));
-  await user.click(screen.getByRole('checkbox', { name: TERMS_TEXT }));
+  // Only asked when GET /me says so (#150): a waiting student already agreed when they sent.
+  const terms = screen.queryByRole('checkbox', { name: TERMS_TEXT });
+  if (terms) await user.click(terms);
   await user.click(screen.getByRole('button', { name: 'Send for approval' }));
 }
 
@@ -166,6 +169,8 @@ describe('onboarding against the mock API', { timeout: 30_000 }, () => {
       graduation_year: 2028,
     });
     expect(student.id_card_photos?.front.size).toBe(2048);
+    // The terms tick is recorded with its version (#150).
+    expect(student.terms_version).toBe(MOCK_TERMS.version);
     expect(sessionStorage.getItem('onboarding-draft')).toBeNull();
   });
 

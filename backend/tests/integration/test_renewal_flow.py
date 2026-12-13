@@ -21,7 +21,8 @@ from app.models import AuditLog, EmailOutbox
 from app.models.enums import Role, VerificationStatus
 from app.models.program import Program
 from app.models.user import User
-from app.services.verification import TERMS_VERSION, assert_can_book
+from app.services.terms import TERMS_VERSION
+from app.services.verification import assert_can_book
 from tests import imaging
 from tests.conftest import ClientAs, FreezeTime, make_test_config
 from tests.factories import make_program, make_settings, make_staff, make_student
@@ -63,6 +64,7 @@ async def _resend_from_me(client: httpx.AsyncClient) -> httpx.Response:
         "graduation_year": str(me["graduation_year"]),
         "consent": "true",
         "terms_accepted": "true",
+        "terms_version": TERMS_VERSION,
     }
     return await client.post(ONBOARDING, data=data, files=_photos())
 
@@ -243,6 +245,7 @@ async def test_a_pre_filled_programme_that_was_closed_must_be_changed(
             "graduation_year": "2028",
             "consent": "true",
             "terms_accepted": "true",
+            "terms_version": TERMS_VERSION,
         },
         files=_photos(),
     )
@@ -283,6 +286,7 @@ def _form(me: dict[str, Any], **overrides: str) -> dict[str, str]:
         "graduation_year": str(me["graduation_year"]),
         "consent": "true",
         "terms_accepted": "true",
+        "terms_version": TERMS_VERSION,
     }
     data.update(overrides)
     return data

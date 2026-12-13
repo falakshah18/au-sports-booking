@@ -8,6 +8,7 @@ import { db, resetDb } from '../db';
 import { server } from '../node';
 import { setPersonaId, type PersonaId } from '../personas';
 import { toMe } from '../rules';
+import { MOCK_TERMS } from '../terms';
 import { api, ensureMockCsrfCookie } from '../utils';
 
 /**
@@ -41,7 +42,7 @@ function input(overrides: Partial<OnboardingInput> = {}): OnboardingInput {
     admission_year: 2025,
     graduation_year: 2029,
     consent: true,
-    terms_accepted: true,
+    terms_version: MOCK_TERMS.version,
     front_image: photo(),
     back_image: photo(),
     ...overrides,
@@ -156,6 +157,7 @@ describe('POST /me/onboarding', () => {
         graduation_year: '2029',
         consent: 'true',
         terms_accepted: 'true',
+        terms_version: MOCK_TERMS.version,
         front_image: photo(),
         back_image: photo(),
       };
@@ -237,6 +239,7 @@ describe('POST /me/onboarding', () => {
           'graduation_year',
           'program_id',
           'terms_accepted',
+          'terms_version',
         ]);
         expect(form.get('graduation_year')).toBe('2029');
         expect(form.get('consent')).toBe('true');
@@ -268,6 +271,7 @@ describe('POST /me/onboarding: hostile fields read exactly as the API reads them
       graduation_year: '2029',
       consent: 'true',
       terms_accepted: 'true',
+      terms_version: MOCK_TERMS.version,
       ...overrides,
     });
   const newest = () => Number(mockToday().slice(0, 4)) + 10;
@@ -401,5 +405,103 @@ describe('GET /me', () => {
     const me = (await getMe())!;
     expect(me).toMatchObject({ id_card_uploaded_at: null, rejection: null, verified_until: null });
     expect(me.permissions.length).toBeGreaterThan(0);
+  });
+});
+
+describe('terms and conditions (#150), as the API answers', () => {
+  const user = (id: string) => db.users.find((u) => u.id === id)!;
+  const termsAudits = (id: string) =>
+    db.audit.filter((row) => row.action_type === 'TERMS_ACCEPTED' && row.target_id === id);
+
+  it('serves the current terms to anyone signed in, and 401 when signed out', async () => {
+    for (const persona of ['student_new', 'student_approved', 'super_admin'] as const) {
+      as(persona);
+      await expect(apiFetch('/terms')).resolves.toEqual(MOCK_TERMS);
+    }
+    as('signed_out');
+    await expect(errorOf(apiFetch('/terms'))).resolves.toEqual({
+      status: 401,
+      code: 'UNAUTHENTICATED',
+    });
+  });
+
+  it('says in GET /me who must accept: new and expired yes, rejected and approved no', async () => {
+    const mustAccept = async (persona: PersonaId) => {
+      as(persona);
+      return (await getMe())!.terms?.must_accept;
+    };
+    await expect(mustAccept('student_new')).resolves.toBe(true);
+    await expect(mustAccept('student_expired')).resolves.toBe(true);
+    await expect(mustAccept('student_rejected')).resolves.toBe(false);
+    await expect(mustAccept('student_pending')).resolves.toBe(false);
+    await expect(mustAccept('student_approved')).resolves.toBe(false);
+    as('super_admin');
+    expect((await getMe())!.terms).toBeNull();
+    as('student_approved');
+    expect((await getMe())!.terms).toMatchObject({
+      current_version: MOCK_TERMS.version,
+      accepted_version: MOCK_TERMS.version,
+    });
+  });
+
+  it('records the tick with its version and one audit row, the student as the actor', async () => {
+    as('student_new');
+    const me = await submitOnboarding(input());
+    expect(me.terms).toMatchObject({ accepted_version: MOCK_TERMS.version, must_accept: false });
+    expect(me.terms?.accepted_at).toMatch(/\+05:30$/);
+    const [row, ...rest] = termsAudits('u-student-new');
+    expect(rest).toEqual([]);
+    expect(row).toMatchObject({
+      actor_id: 'u-student-new',
+      details: { before: { terms_version: null }, after: { terms_version: MOCK_TERMS.version } },
+    });
+  });
+
+  it('lets a rejected registration be sent again without ticking, keeping the acceptance', async () => {
+    as('student_rejected');
+    const before = user('u-student-rejected').terms_accepted_at;
+    const me = await submitOnboarding(input({ program_id: 7, terms_version: null }));
+    expect(me.verification_status).toBe('PENDING');
+    expect(user('u-student-rejected').terms_accepted_at).toBe(before);
+    expect(termsAudits('u-student-rejected')).toEqual([]);
+  });
+
+  it('asks again at a renewal and refuses a tick for any other version', async () => {
+    as('student_expired');
+    const renewal = { program_id: 4, admission_year: 2022, graduation_year: 2026 };
+    await expect(
+      messageOf(submitOnboarding(input({ ...renewal, terms_version: null }))),
+    ).resolves.toBe('INVALID_ONBOARDING: Please tick the box to accept the terms and conditions.');
+    await expect(
+      messageOf(submitOnboarding(input({ ...renewal, terms_version: '2026-01-01' }))),
+    ).resolves.toBe(
+      'INVALID_ONBOARDING: The terms and conditions have changed. Please read them again and tick the box.',
+    );
+    expect(user('u-student-expired').verification_status).not.toBe('PENDING');
+    await expect(submitOnboarding(input(renewal))).resolves.toMatchObject({
+      verification_status: 'PENDING',
+    });
+  });
+
+  it('refuses a form with more than seven text fields, like the API', async () => {
+    as('student_new');
+    const form = new FormData();
+    for (const [key, value] of Object.entries({
+      program_id: '1',
+      admission_year: '2025',
+      graduation_year: '2029',
+      consent: 'true',
+      terms_accepted: 'true',
+      terms_version: MOCK_TERMS.version,
+      extra_one: '1',
+      extra_two: '2',
+    })) {
+      form.append(key, value);
+    }
+    form.append('front_image', photo(), 'front.jpg');
+    form.append('back_image', photo(), 'back.jpg');
+    await expect(
+      messageOf(apiFetch('/me/onboarding', { method: 'POST', body: form })),
+    ).resolves.toBe("INVALID_ONBOARDING: We couldn't read that form. Please try again.");
   });
 });

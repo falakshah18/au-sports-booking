@@ -58,7 +58,7 @@ from app.repositories.bookings import (
 from app.repositories.system_settings import get_system_settings
 from app.seed.photos import CardSide, placeholder_id_card
 from app.seed.slots import SeedTimes, Slot, day_slots, plan_seed_times
-from app.services.verification import TERMS_VERSION
+from app.services.terms import TERMS_VERSION
 from app.storage.id_cards import new_relative_path, resolve, write_new_file
 
 logger = logging.getLogger(__name__)

@@ -30,7 +30,7 @@ from app.models import AdminBlock, Booking, Program, Sport, SystemSettings, User
 from app.models.enums import STAFF_ROLES, BookingStatus, Role, VerificationStatus
 from app.models.system_settings import SETTINGS_ID
 from app.repositories.bookings import lowest_free_spot, taken_spot_numbers
-from app.services.verification import TERMS_VERSION
+from app.services.terms import TERMS_VERSION
 from app.storage.id_cards import new_relative_path
 
 # An approved student's default verified_until, counted from today (IST).

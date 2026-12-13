@@ -22,7 +22,7 @@ from app.models.enums import AuditAction, VerificationStatus
 from app.repositories import users as users_repo
 from app.services import admin_users as admin_users_service
 from app.services.onboarding import submit_onboarding
-from app.services.verification import TERMS_VERSION
+from app.services.terms import TERMS_VERSION
 from app.storage.id_cards import write_id_card
 from tests import imaging
 from tests.conftest import CommittedDb, run_concurrently
@@ -73,6 +73,7 @@ async def _upload(
             graduation_year=today_ist().year + 3,
             consent=True,
             terms_accepted=True,
+            terms_version=TERMS_VERSION,
             front=imaging.encode((64, 48), "JPEG"),
             back=imaging.encode((64, 48), "PNG"),
         )

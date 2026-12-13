@@ -169,7 +169,7 @@ describe('PhotosPage (S03)', () => {
         admission_year: 2024,
         graduation_year: 2028,
         consent: true,
-        terms_accepted: true,
+        terms_version: '2026-12-14',
       }),
     );
     const sent = vi.mocked(submitOnboarding).mock.calls[0][0];
@@ -201,7 +201,7 @@ describe('PhotosPage (S03)', () => {
     await user.upload(screen.getByLabelText('Back photo of your ID card'), jpeg('back.jpg'));
     await screen.findByText('Back added');
     await user.click(screen.getByRole('checkbox', { name: CONSENT_TEXT }));
-    await user.click(screen.getByRole('checkbox', { name: TERMS_TEXT }));
+    // A rejected first registration already agreed to the terms when it was sent (#150).
     await user.click(screen.getByRole('button', { name: 'Send for approval' }));
 
     // Error on the tiles; both photos are kept for a retake.
@@ -315,6 +315,103 @@ describe('PhotosPage (S03)', () => {
     await user.click(screen.getByRole('button', { name: 'Send for approval' }));
     expect(await screen.findByText('Waiting page')).toBeInTheDocument();
     expect(submitOnboarding).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the photo consent word for word and asks for the terms in a box of their own', () => {
+    saveDetailsDraft({ program_id: 1, admission_year: 2024, graduation_year: 2028 });
+    renderPhotos();
+
+    // #103: the consent sentence stays exactly as written; G27: the terms have their own tick.
+    expect(CONSENT_TEXT).toBe(
+      'I agree that AU sports staff can keep these photos to confirm who I am. They are never shown to other students.',
+    );
+    expect(TERMS_TEXT).toBe('I have read and agree to the terms and conditions.');
+    expect(screen.getAllByRole('checkbox')).toHaveLength(2);
+    const terms = screen.getByRole('checkbox', { name: TERMS_TEXT });
+    expect(terms).not.toBeChecked();
+    const link = screen.getByRole('link', { name: 'Read the terms and conditions' });
+    expect(link).toHaveAttribute('href', '/terms');
+    expect(terms).toHaveAccessibleDescription(/Read the terms and conditions/);
+  });
+
+  it('does not ask a student who already accepted the current version again', async () => {
+    const user = userEvent.setup();
+    vi.mocked(submitOnboarding).mockResolvedValue({ ...NEW_STUDENT, onboarding_complete: true });
+    // A first registration that was rejected: the terms were accepted when it was sent.
+    renderPhotos(
+      makeMe({
+        verification_status: 'REVOKED',
+        terms: {
+          current_version: '2026-12-14',
+          accepted_version: '2026-12-14',
+          accepted_at: '2026-12-10T10:00:00+05:30',
+          must_accept: false,
+        },
+      }),
+    );
+
+    expect(screen.queryByRole('checkbox', { name: TERMS_TEXT })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('checkbox')).toHaveLength(1);
+    expect(
+      screen.getByText("You've already agreed to the current terms and conditions."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Read the terms and conditions' })).toHaveAttribute(
+      'href',
+      '/terms',
+    );
+
+    await user.upload(screen.getByLabelText('Front photo of your ID card'), jpeg('front.jpg'));
+    await user.upload(screen.getByLabelText('Back photo of your ID card'), jpeg('back.jpg'));
+    await screen.findByText('Back added');
+    await user.click(screen.getByRole('checkbox', { name: CONSENT_TEXT }));
+    await user.click(screen.getByRole('button', { name: 'Send for approval' }));
+
+    expect(await screen.findByText('Waiting page')).toBeInTheDocument();
+    expect(submitOnboarding).toHaveBeenCalledWith(
+      expect.objectContaining({ consent: true, terms_version: null }),
+    );
+  });
+
+  it('asks again at a renewal, even for the version accepted last time', async () => {
+    const user = userEvent.setup();
+    vi.mocked(submitOnboarding).mockResolvedValue({ ...NEW_STUDENT, onboarding_complete: true });
+    renderPhotos(
+      makeMe({
+        verification_status: 'EXPIRED',
+        terms: {
+          current_version: '2026-12-14',
+          accepted_version: '2026-12-14',
+          accepted_at: '2026-06-01T10:00:00+05:30',
+          must_accept: true,
+        },
+      }),
+    );
+
+    await fillAndSend(user);
+
+    expect(submitOnboarding).toHaveBeenCalledWith(
+      expect.objectContaining({ terms_version: '2026-12-14' }),
+    );
+  });
+
+  it('stays on the photos step and asks again when the terms changed meanwhile', async () => {
+    const user = userEvent.setup();
+    saveDetailsDraft({ program_id: 1, admission_year: 2024, graduation_year: 2028 });
+    const changed =
+      'The terms and conditions have changed. Please read them again and tick the box.';
+    vi.mocked(submitOnboarding).mockRejectedValue(new ApiError(400, 'INVALID_ONBOARDING', changed));
+    const { queryClient } = renderPhotos();
+    const refetch = vi.spyOn(queryClient, 'invalidateQueries');
+
+    await fillAndSend(user);
+
+    const terms = screen.getByRole('checkbox', { name: TERMS_TEXT });
+    expect(await screen.findByText(changed)).toBeInTheDocument();
+    expect(terms).not.toBeChecked();
+    await waitFor(() => expect(terms).toHaveFocus());
+    expect(screen.queryByText('Details step')).not.toBeInTheDocument();
+    expect(screen.getByText('Front added')).toBeInTheDocument();
+    expect(refetch).toHaveBeenCalledWith({ queryKey: queryKeys.me });
   });
 
   it('says "Sending…" on the button while the photos are on their way', async () => {

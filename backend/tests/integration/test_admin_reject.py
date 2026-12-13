@@ -20,6 +20,7 @@ from app.core.time import today_ist
 from app.models import AuditLog, EmailOutbox, User
 from app.models.enums import RejectionCode, Role, VerificationStatus
 from app.services import admin_users as admin_users_service
+from app.services.terms import TERMS_VERSION
 from app.services.verification import DEFAULT_REJECTION_MESSAGES
 from tests import imaging
 from tests.conftest import ClientAs, FreezeTime, make_test_config
@@ -409,6 +410,7 @@ async def test_a_re_upload_after_the_rejection_puts_the_student_back_in_the_queu
             "graduation_year": str(student.graduation_year),
             "consent": "true",
             "terms_accepted": "true",
+            "terms_version": TERMS_VERSION,
         },
         files={
             "front_image": ("front.jpg", imaging.encode((640, 480), "JPEG"), "image/jpeg"),

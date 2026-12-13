@@ -48,6 +48,7 @@ import type {
   SportInput,
   StaffHomeSummary,
   StaffMember,
+  Terms,
   TodayBoard,
   UpdateStaffInput,
   UpdateUserStatusInput,
@@ -90,6 +91,9 @@ export async function getMe(opts?: RequestOpts): Promise<Me | null> {
 /** `GET /programs` — active programmes (onboarding dropdown, correcting a student's programme). */
 export const getPrograms = (opts?: RequestOpts) => apiFetch<Program[]>('/programs', opts);
 
+/** `GET /terms` — the current terms and conditions and their version (#150). */
+export const getTerms = (opts?: RequestOpts) => apiFetch<Terms>('/terms', opts);
+
 const PHOTO_EXTENSIONS: Record<string, string> = {
   'image/jpeg': 'jpg',
   'image/png': 'png',
@@ -105,7 +109,11 @@ export function submitOnboarding(input: OnboardingInput) {
   form.append('admission_year', String(input.admission_year));
   form.append('graduation_year', String(input.graduation_year));
   form.append('consent', 'true');
-  form.append('terms_accepted', 'true');
+  // Only when the student ticked the terms on this step; otherwise the stored acceptance is kept.
+  if (input.terms_version !== null) {
+    form.append('terms_accepted', 'true');
+    form.append('terms_version', input.terms_version);
+  }
   for (const side of ['front', 'back'] as const) {
     const blob = input[`${side}_image`];
     form.append(`${side}_image`, blob, `${side}.${PHOTO_EXTENSIONS[blob.type] ?? 'jpg'}`);

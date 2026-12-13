@@ -12,7 +12,7 @@ from app.db.errors import constraint_name
 from app.models.enums import RejectionCode, Role, VerificationStatus
 from app.repositories import users as users_repo
 from app.repositories.users import StudentListStatus, escape_like
-from app.services.verification import TERMS_VERSION
+from app.services.terms import TERMS_VERSION
 from app.storage.id_cards import new_relative_path
 from tests.factories import make_program, make_staff, make_student
 
