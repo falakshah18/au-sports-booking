@@ -219,6 +219,24 @@ async def lock_confirmed_for_user_ending_after(
     return list((await session.scalars(stmt)).all())
 
 
+async def lock_for_update(session: AsyncSession, booking_id: uuid.UUID) -> Booking | None:
+    """The booking locked ``FOR UPDATE`` with its student, court and sport loaded, or ``None``.
+
+    The status is re-read under the lock (``populate_existing``), so a concurrent self-cancel or
+    staff action that just committed is seen (booking-engine.md §4).
+    """
+    stmt = (
+        select(Booking)
+        .where(Booking.id == booking_id)
+        .with_for_update(of=Booking)
+        .options(
+            selectinload(Booking.user), selectinload(Booking.venue), selectinload(Booking.sport)
+        )
+        .execution_options(populate_existing=True)
+    )
+    return await session.scalar(stmt)
+
+
 class HomeBookingCounts(NamedTuple):
     """The booking numbers of the staff Home ``today`` card (#62); counts only, never who."""
 

@@ -108,3 +108,16 @@ class BookingOut(BaseModel):
     created_at: datetime
     capacity: int
     booked_count: int
+
+
+class BookingOverrideIn(BaseModel):
+    """``POST /admin/bookings/{id}/override`` body. Only ``CANCEL`` for now (#57; #56 adds more).
+
+    ``reason`` is checked by the service (``400 INVALID_OVERRIDE``), not here, so a blank or
+    over-long one gets the documented error rather than a ``422``.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["CANCEL"]
+    reason: str | None = None

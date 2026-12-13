@@ -5,6 +5,7 @@
 because the views need ``VIEW_BOOKINGS`` and the actions ``MANAGE_BOOKINGS``.
 """
 
+import uuid
 from datetime import datetime
 from typing import Annotated
 
@@ -12,15 +13,19 @@ from fastapi import APIRouter, Depends, Query, Response
 from pydantic import AwareDatetime
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.audit import audit_actions
 from app.api.deps import get_now, get_session, get_settings
 from app.api.v1.me import UNAUTHENTICATED_RESPONSE
 from app.auth.dependencies import NO_STORE
 from app.auth.permissions import Permission, require_permission
+from app.models.enums import AuditAction
 from app.models.system_settings import SystemSettings
-from app.schemas.booking import INT4_MAX, INT4_MIN
+from app.models.user import User
+from app.schemas.booking import INT4_MAX, INT4_MIN, BookingOut, BookingOverrideIn
 from app.schemas.dates import IsoDate
 from app.schemas.roster import RosterSlot
 from app.schemas.today_board import TodayBoard
+from app.services.booking_overrides import cancel_booking
 from app.services.roster import get_roster
 from app.services.today_board import get_today_board
 
@@ -89,3 +94,34 @@ async def read_roster(
     """
     response.headers["Cache-Control"] = NO_STORE
     return await get_roster(session, venue_id, start, now, settings=settings)
+
+
+@router.post(
+    "/{booking_id}/override",
+    response_model=BookingOut,
+    responses=UNAUTHENTICATED_RESPONSE
+    | {
+        400: {"description": "`INVALID_OVERRIDE`: bad reason, or the booking is not cancellable."},
+        403: {"description": "`FORBIDDEN` (student), `FORBIDDEN_ROLE` (View only) or CSRF."},
+        404: {"description": "`NOT_FOUND`: unknown booking."},
+    },
+    summary="Staff override of one booking (CANCEL)",
+    openapi_extra=audit_actions(AuditAction.BOOKING_CANCELLED_BY_STAFF),
+)
+async def override_booking(
+    booking_id: uuid.UUID,
+    body: BookingOverrideIn,
+    actor: Annotated[User, Depends(require_permission(Permission.MANAGE_BOOKINGS))],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    now: Annotated[datetime, Depends(get_now)],
+    response: Response,
+) -> BookingOut:
+    """Super admin or Reception admin (``MANAGE_BOOKINGS``).
+
+    ``CANCEL`` needs a ``reason`` (1-300 characters): the booking becomes ``CANCELLED_BY_ADMIN``,
+    the student's quota and the spot come back, and one email is queued.
+    """
+    response.headers["Cache-Control"] = NO_STORE
+    return await cancel_booking(
+        session, actor=actor, booking_id=booking_id, reason=body.reason, now=now
+    )
