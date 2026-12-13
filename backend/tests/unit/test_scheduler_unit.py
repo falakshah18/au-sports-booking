@@ -1,0 +1,64 @@
+"""The scheduler's pure parts (#78): job validation, lock keys, the healthcheck and the schedule."""
+
+import os
+import time
+from datetime import date
+from datetime import time as clock_time
+from pathlib import Path
+
+import pytest
+
+from app.worker.healthcheck import MAX_AGE_SECONDS, is_healthy
+from app.worker.jobs import PURGE_OLD_OUTBOX_ROWS, build_jobs
+from app.worker.scheduler import Job, advisory_lock_key, format_last_error
+
+
+async def _noop(_session: object, _today: date) -> dict[str, int]:
+    return {}
+
+
+def test_advisory_lock_key_is_stable_distinct_and_fits_a_bigint() -> None:
+    assert advisory_lock_key("expire_verifications") == advisory_lock_key("expire_verifications")
+    assert advisory_lock_key("a") != advisory_lock_key("b")
+    assert -(2**63) <= advisory_lock_key("anything") < 2**63
+
+
+def test_job_rejects_bad_names_and_timezone_aware_times() -> None:
+    with pytest.raises(ValueError, match="name"):
+        Job("", clock_time(0, 5), _noop)
+    with pytest.raises(ValueError, match="name"):
+        Job("x" * 65, clock_time(0, 5), _noop)
+    from datetime import UTC
+
+    with pytest.raises(ValueError, match="timezone"):
+        Job("ok", clock_time(0, 5, tzinfo=UTC), _noop)
+
+
+def test_last_error_names_the_class_drops_nul_and_is_capped() -> None:
+    assert format_last_error(RuntimeError("boom")) == "RuntimeError: boom"
+    assert "\x00" not in format_last_error(ValueError("a\x00b"))
+    assert len(format_last_error(ValueError("x" * 5000))) == 1000
+
+
+def test_schedule_has_unique_names_and_the_outbox_purge_at_three_ist() -> None:
+    jobs = build_jobs()
+    names = [job.name for job in jobs]
+    assert len(names) == len(set(names))
+    purge = next(job for job in jobs if job.name == PURGE_OLD_OUTBOX_ROWS)
+    assert purge.run_at == clock_time(3, 0)
+
+
+def test_healthcheck_fails_when_the_heartbeat_is_missing_or_stale(tmp_path: Path) -> None:
+    heartbeat = tmp_path / "worker-heartbeat"
+    assert not is_healthy(heartbeat)
+
+    heartbeat.touch()
+    assert is_healthy(heartbeat)
+
+    stale = time.time() - MAX_AGE_SECONDS - 5
+    os.utime(heartbeat, (stale, stale))
+    assert not is_healthy(heartbeat)
+
+    just_inside = time.time() - MAX_AGE_SECONDS + 10
+    os.utime(heartbeat, (just_inside, just_inside))
+    assert is_healthy(heartbeat)

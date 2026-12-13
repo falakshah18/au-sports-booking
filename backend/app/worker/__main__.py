@@ -1,4 +1,4 @@
-"""Entrypoint for ``python -m app.worker``: the outbox loop (#74); daily jobs follow in #78."""
+"""Entrypoint for ``python -m app.worker``: the outbox loop (#74) and daily jobs (#78)."""
 
 from app.worker.runner import main
 

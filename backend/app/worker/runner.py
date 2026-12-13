@@ -16,12 +16,15 @@ from app.core.logging import configure_logging
 from app.db.session import create_engine, create_session_factory
 from app.services.email.sender import EmailSender
 from app.services.email.smtp import build_smtp_sender
+from app.worker.jobs import build_jobs
 from app.worker.outbox import OutboxSettings, OutboxWorker
+from app.worker.scheduler import Scheduler
 
 # Fixed name so `python -m app.worker` (where __name__ == "__main__") matches logging.md.
 logger = logging.getLogger("app.worker")
 
-WORKER_POOL_SIZE = 3
+# Outbox claim + scheduler (job session and, for batched jobs, a lock connection).
+WORKER_POOL_SIZE = 4
 SHUTDOWN_TIMEOUT_SECONDS = 15
 
 
@@ -59,7 +62,7 @@ async def run_worker(
     )
     async with asyncio.TaskGroup() as group:
         group.create_task(outbox.run())
-        # The daily-job scheduler loop (#78) joins this TaskGroup.
+        group.create_task(Scheduler(engine, build_jobs(), stop_event=stop_event).run())
 
 
 async def _main() -> None:
