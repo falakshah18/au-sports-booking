@@ -139,8 +139,8 @@ async def test_a_duplicate_key_in_the_json_uses_the_last_value(
         ("2026-12-12T00:10:00+05:30", "2026-12-11", False),
         # 23:50 IST on 11 Dec: 12 Dec is tomorrow, 11 Dec is still today.
         ("2026-12-11T23:50:00+05:30", "2026-12-11", True),
-        ("2026-12-11T23:50:00+05:30", "2036-12-11", True),  # exactly ten years ahead
-        ("2026-12-11T23:50:00+05:30", "2036-12-12", False),
+        ("2026-12-11T23:50:00+05:30", "2031-12-11", True),  # exactly 60 months ahead
+        ("2026-12-11T23:50:00+05:30", "2031-12-12", False),
     ],
 )
 async def test_the_manual_date_window_uses_the_ist_date(

@@ -42,6 +42,7 @@ import {
 import { mockNow, mockToday } from '../clock';
 import { db, idCardSvg, logAudit, type DbBooking, type DbUser } from '../db';
 import {
+  addMonths,
   blockFor,
   buildStaffHomeSummary,
   cancelByOffice,
@@ -247,18 +248,19 @@ function isRealDate(value: unknown): value is string {
 
 /**
  * A typed `verified_until` must be a real date (else `422 VALIDATION_ERROR`, as the API's body
- * parsing does) from today to 10 years ahead, else `400 VERIFICATION_EXPIRY_REQUIRED` (#148: the
- * code now only means "picked date out of range").
+ * parsing does) from today to 60 months ahead (end-of-month clamp, as the API's add_months), else
+ * `400 VERIFICATION_EXPIRY_REQUIRED` (#148: the code now only means "picked date out of range";
+ * the 60-month cap, the longest renewal period, was decided on 13 Dec 2026).
  */
 function expiryOutOfRange(until: unknown): Response | null {
   if (!isRealDate(until)) return invalid('Use a YYYY-MM-DD date.');
   const today = mockToday();
-  const latest = `${Number(today.slice(0, 4)) + 10}${today.slice(4)}`;
+  const latest = addMonths(today, 60);
   if (until >= today && until <= latest) return null;
   return apiError(
     400,
     'VERIFICATION_EXPIRY_REQUIRED',
-    'Pick an expiry date from today to 10 years ahead.',
+    'Pick an expiry date from today to 5 years ahead.',
   );
 }
 
@@ -658,7 +660,7 @@ export const staffOpsHandlers = [
       if (!student.onboarding_complete) {
         return apiError(400, 'INVALID_ONBOARDING', "This student hasn't sent ID photos yet.");
       }
-      // backend resolve_verified_until (#148): a picked date must be today .. today + 10 years;
+      // backend resolve_verified_until (#148): a picked date must be today .. today + 60 months;
       // without one, the approval stores today + verification_validity_months.
       const picked = body.verified_until ?? null;
       const outOfRange = picked === null ? null : expiryOutOfRange(picked);

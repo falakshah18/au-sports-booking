@@ -258,7 +258,7 @@ describe('ID checks — approve several at once when the server skips students',
   it.each([
     [500, 'SERVER_ERROR', /Something went wrong on our side/],
     [409, 'INVALID_STATUS_TRANSITION', /status has just changed/],
-    [400, 'VERIFICATION_EXPIRY_REQUIRED', /Pick an expiry date from today to 10 years ahead\./],
+    [400, 'VERIFICATION_EXPIRY_REQUIRED', /Pick an expiry date from today to 5 years ahead\./],
   ])('a %s %s keeps every tick and approves nobody', async (status, code, message) => {
     server.use(
       http.post(api('/admin/users/bulk-approve'), () =>

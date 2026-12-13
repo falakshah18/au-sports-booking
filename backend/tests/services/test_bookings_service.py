@@ -312,15 +312,8 @@ async def test_enforce_window_false_keeps_the_other_rules(
     await refused(call(db_session, student, venue, start, end, enforce_window=False), status, code)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Product question: booking-engine.md section 3 lets a manual booking bypass only "
-        "advance_booking_days, but enforce_window=False also skips the walk-in cutoff (maybe "
-        "meant for undo no-show, #56). Decide when the first caller (#56 or the manual "
-        "booking) is built."
-    ),
-)
+# 13 Dec 2026 (Falak): staff can book further ahead than students, but the walk-in cut-off still
+# applies to a manual booking (booking-engine.md section 3).
 async def test_enforce_window_false_still_applies_the_walk_in_cutoff(
     db_session: AsyncSession,
 ) -> None:
@@ -332,6 +325,64 @@ async def test_enforce_window_false_still_applies_the_walk_in_cutoff(
         400,
         ErrorCode.INVALID_WINDOW,
     )
+
+
+@pytest.mark.parametrize(
+    ("now", "start"),
+    [
+        (datetime(2026, 12, 14, 13, 5, tzinfo=IST), at(12)),  # the slot is already over
+        (datetime(2026, 12, 14, 12, 46, tzinfo=IST), at(12)),  # 14 minutes left, cutoff 15
+    ],
+    ids=["ended", "inside-the-cutoff"],
+)
+async def test_enforce_window_false_refuses_a_slot_past_the_cutoff(
+    db_session: AsyncSession, now: datetime, start: datetime
+) -> None:
+    venue = await make_venue(db_session)
+    student = await make_student(db_session)
+    await refused(
+        call(db_session, student, venue, start, now=now, enforce_window=False),
+        400,
+        ErrorCode.INVALID_WINDOW,
+    )
+
+
+async def test_enforce_window_false_books_a_running_slot_with_time_left(
+    db_session: AsyncSession,
+) -> None:
+    venue = await make_venue(db_session)
+    student = await make_student(db_session)
+    early = datetime(2026, 12, 14, 12, 40, tzinfo=IST)  # 20 minutes left, cutoff 15
+
+    out = await call(db_session, student, venue, at(12), now=early, enforce_window=False)
+
+    assert out.status is BookingStatus.CONFIRMED
+
+
+@pytest.mark.parametrize(
+    ("now", "ok"),
+    [
+        (datetime(2026, 12, 14, 12, 59, tzinfo=IST), True),  # one minute left
+        (datetime(2026, 12, 14, 13, 0, tzinfo=IST), False),  # the slot has just ended
+    ],
+    ids=["last-minute", "at-the-end"],
+)
+async def test_with_no_cutoff_staff_can_book_until_the_slot_ends(
+    db_session: AsyncSession, now: datetime, ok: bool
+) -> None:
+    await make_settings(db_session, walk_in_cutoff_mins=0)
+    venue = await make_venue(db_session)
+    student = await make_student(db_session)
+    if ok:
+        out = await call(db_session, student, venue, at(12), now=now, enforce_window=False)
+        assert out.status is BookingStatus.CONFIRMED
+        return
+    await refused(
+        call(db_session, student, venue, at(12), now=now, enforce_window=False),
+        400,
+        ErrorCode.INVALID_WINDOW,
+    )
+    await refused(call(db_session, student, venue, at(12), now=now), 400, ErrorCode.INVALID_WINDOW)
 
 
 # --- Clock, response and backstop ----------------------------------------------------------------

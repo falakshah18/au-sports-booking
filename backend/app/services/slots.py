@@ -286,10 +286,14 @@ def find_bookable_segment(
 
 
 def is_past(segment: Segment, now: datetime, settings: SettingsSnapshot) -> bool:
-    """Rule 3: a segment is over once fewer than ``walk_in_cutoff_mins`` remain before its end."""
+    """Rule 3: a segment is over once fewer than ``walk_in_cutoff_mins`` remain before its end.
+
+    It is always over at its end, even with a cut-off of 0 (nothing is left to play).
+    """
     if now.tzinfo is None:
         raise ValueError("now must be timezone-aware.")
-    return segment.end - now < timedelta(minutes=settings.walk_in_cutoff_mins)
+    left = segment.end - now
+    return left <= timedelta(0) or left < timedelta(minutes=settings.walk_in_cutoff_mins)
 
 
 def count_bookable(segments: Iterable[Segment]) -> int:

@@ -126,7 +126,7 @@ export function ReviewPanel({
       if (isApiError(error, 'INVALID_STATUS_TRANSITION')) {
         handleStale();
       } else if (isApiError(error, 'VERIFICATION_EXPIRY_REQUIRED')) {
-        // The server refused the picked end date (before today or over 10 years ahead).
+        // The server refused the picked end date (before today or over 5 years ahead).
         setExpiryError(getErrorMessage(error));
         setEditingExpiry(true);
         setFocusExpiry((n) => n + 1);

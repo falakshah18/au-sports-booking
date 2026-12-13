@@ -212,7 +212,7 @@ async def approve_locked_student(
     too, a lapsed approval counts as ``EXPIRED``), that the photos are still the ones the approver
     saw when ``expected_uploaded_at`` is given (``409 ID_PHOTOS_CHANGED``; compared as instants,
     so any UTC offset works), complete onboarding including both ID photos
-    (``400 INVALID_ONBOARDING``) and any typed ``requested_until`` (from today to 10 years ahead,
+    (``400 INVALID_ONBOARDING``) and any typed ``requested_until`` (from today to 5 years ahead,
     else ``400 VERIFICATION_EXPIRY_REQUIRED``). Without a typed date the student gets ``today`` +
     ``verification_validity_months`` (ADR-012), so there is always one. Then sets the approval
     columns, clears the rejection and the reminder stamp, and adds the ``ID_APPROVED`` audit row

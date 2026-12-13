@@ -28,7 +28,6 @@ import {
   addMonths,
   hhmmToMinutes,
   istDateTime,
-  minutesBetween,
   minutesToHhmm,
   toIstDateString,
   toIstTimeString,
@@ -203,6 +202,15 @@ export function isLimitReached(user: DbUser, venueId: number, date: string): boo
 /* ───────────────────────────── Slot grid (per-user state) ───────────────────────────── */
 
 /**
+ * The API's `is_past` (business rule 3): a slot is over once fewer than `cutoffMins` minutes are
+ * left before its end, and always at its end, even with a cut-off of 0.
+ */
+export function slotIsOver(now: Date | string, end: Date | string, cutoffMins: number): boolean {
+  const leftMs = new Date(end).getTime() - new Date(now).getTime();
+  return leftMs <= 0 || leftMs < cutoffMins * 60_000;
+}
+
+/**
  * Server-side state derivation (brief §1): mine → past → blocked → full → limit → last → open.
  * A slot is "past" once fewer than walk_in_cutoff_mins remain (business rule 3).
  */
@@ -241,14 +249,13 @@ export function buildSlotGrid(user: DbUser | null, sportId: number, date: string
         const block = blockFor(venue.id, start, end);
         const bookedCount = confirmed.length;
         const spotsLeft = Math.max(0, venue.capacity - bookedCount);
-        const minutesLeft = minutesBetween(now, end);
 
         // The API's order (booking-engine.md §1, #165): blocked > mine > past > full > limit >
         // last > open.
         let state: SlotState;
         if (block) state = 'blocked';
         else if (myBooking) state = 'mine';
-        else if (minutesLeft < db.settings.walk_in_cutoff_mins) state = 'past';
+        else if (slotIsOver(now, end, db.settings.walk_in_cutoff_mins)) state = 'past';
         else if (spotsLeft === 0) state = 'full';
         else if (isStudent && isLimitReached(user, venue.id, date)) state = 'limit';
         else if (spotsLeft === 1 && venue.capacity > 1) state = 'last';

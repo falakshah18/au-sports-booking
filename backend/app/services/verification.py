@@ -37,7 +37,7 @@ __all__ = [
     "EXPIRY_OUT_OF_RANGE_MESSAGE",
     "INVALID_STATUS_TRANSITION_MESSAGE",
     "MANUAL_SOURCE",
-    "MAX_VERIFIED_UNTIL_YEARS",
+    "MAX_VERIFIED_UNTIL_MONTHS",
     "TRANSITIONS",
     "ResolvedVerifiedUntil",
     "VerifiedUntilProposal",
@@ -216,8 +216,10 @@ def assert_can_book(user: User, booking_date: date, today: date | None = None) -
 
 
 MANUAL_SOURCE: Final = "manual"
-MAX_VERIFIED_UNTIL_YEARS: Final = 10
-EXPIRY_OUT_OF_RANGE_MESSAGE: Final = "Pick an expiry date from today to 10 years ahead."
+# A one-off end date (e.g. a one-semester exchange student) may reach as far as the longest
+# renewal period Booking rules allow (verification_validity_months 1..60); decided 13 Dec 2026.
+MAX_VERIFIED_UNTIL_MONTHS: Final = 60
+EXPIRY_OUT_OF_RANGE_MESSAGE: Final = "Pick an expiry date from today to 5 years ahead."
 
 
 class VerifiedUntilProposal(NamedTuple):
@@ -264,13 +266,14 @@ def resolve_verified_until(
 ) -> ResolvedVerifiedUntil:
     """The date to store: the approver's ``requested`` date, else the computed ``proposal``.
 
-    A requested date must be from ``today`` to ten years ahead (end-of-month clamp, so from
-    29 Feb the last day is 28 Feb ten years on); anything else raises
-    ``400 VERIFICATION_EXPIRY_REQUIRED`` "Pick an expiry date from today to 10 years ahead.".
+    A requested date must be from ``today`` to ``MAX_VERIFIED_UNTIL_MONTHS`` (60) months ahead
+    (end-of-month clamp, so from 29 Feb the last day is 28 Feb five years on); anything else
+    raises ``400 VERIFICATION_EXPIRY_REQUIRED`` "Pick an expiry date from today to 5 years
+    ahead.".
     With no requested date the proposal is always used.
     """
     if requested is not None:
-        if requested < today or requested > add_months(today, 12 * MAX_VERIFIED_UNTIL_YEARS):
+        if requested < today or requested > add_months(today, MAX_VERIFIED_UNTIL_MONTHS):
             raise ApiError(400, ErrorCode.VERIFICATION_EXPIRY_REQUIRED, EXPIRY_OUT_OF_RANGE_MESSAGE)
         return ResolvedVerifiedUntil(requested, MANUAL_SOURCE)
     return ResolvedVerifiedUntil(proposal.verified_until, proposal.source.value)
