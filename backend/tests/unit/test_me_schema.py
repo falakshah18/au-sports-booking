@@ -37,6 +37,8 @@ ME_KEYS = [
     "onboarding_complete",
     "id_card_uploaded_at",
     "rejection",
+    "expired_on",
+    "cancelled_after_expiry_count",
     "permissions",
     "settings",
 ]
@@ -144,6 +146,8 @@ def test_a_full_body_round_trips_unchanged() -> None:
             "message": "Your photo is blurry.",
             "rejected_at": "2026-12-11T15:02:00+05:30",
         },
+        "expired_on": None,
+        "cancelled_after_expiry_count": 0,
         "permissions": [],
         "settings": DEFAULT_SETTINGS_JSON,
     }
@@ -166,6 +170,8 @@ def test_nested_objects_refuse_extra_keys(nested: str) -> None:
         "onboarding_complete": True,
         "id_card_uploaded_at": None,
         "rejection": None,
+        "expired_on": None,
+        "cancelled_after_expiry_count": 0,
         "permissions": ["view_bookings", "view_dashboard", "view_history"],
         "settings": {**DEFAULT_SETTINGS_JSON},
     }
