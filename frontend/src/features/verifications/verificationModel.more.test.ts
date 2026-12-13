@@ -64,10 +64,23 @@ describe('waiting times', () => {
 
 describe('labels', () => {
   it('copes with missing details', () => {
-    expect(programmeYear({ program: { id: 1, name: 'BTech' }, admission_year: 2024 })).toBe(
-      'BTech · 2024',
+    expect(
+      programmeYear({
+        program: { id: 1, name: 'BTech' },
+        admission_year: 2024,
+        graduation_year: null,
+      }),
+    ).toBe('BTech · 2024');
+    expect(
+      programmeYear({
+        program: { id: 1, name: 'BTech' },
+        admission_year: 2024,
+        graduation_year: 2028,
+      }),
+    ).toBe('BTech · 2024 · graduating 2028');
+    expect(programmeYear({ program: null, admission_year: null, graduation_year: null })).toBe(
+      'No programme · no year',
     );
-    expect(programmeYear({ program: null, admission_year: null })).toBe('No programme · no year');
     expect(firstName(' Neha Sharma')).toBe('Neha');
     expect(renewalLabel('2027-06-11', '2026-12-11')).toBe('6 months from today');
     expect(renewalLabel('2027-06-11', undefined)).toBe('the usual renewal');

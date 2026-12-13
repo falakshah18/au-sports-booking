@@ -24,6 +24,7 @@ export function makeMe(overrides: Partial<Me> = {}): Me {
     onboarding_complete: true,
     program: { id: 1, name: 'BTech', is_active: true },
     admission_year: 2024,
+    graduation_year: 2028,
     verified_until: '2027-05-31',
     id_card_uploaded_at: '2026-08-01T10:00:00+05:30',
     rejection: null,

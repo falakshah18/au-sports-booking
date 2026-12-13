@@ -97,6 +97,7 @@ function toRosterPlayer(booking: DbBooking): RosterPlayer {
     email: student?.email ?? '',
     program: findProgram(student?.program_id ?? null),
     admission_year: student?.admission_year ?? null,
+    graduation_year: student?.graduation_year ?? null,
     status: booking.status === 'NO_SHOW' ? 'NO_SHOW' : 'CONFIRMED',
     no_show_at: booking.no_show_at,
     created_at: booking.created_at,

@@ -33,6 +33,7 @@ ME_KEYS = [
     "verified_until",
     "program",
     "admission_year",
+    "graduation_year",
     "onboarding_complete",
     "id_card_uploaded_at",
     "rejection",
@@ -135,6 +136,7 @@ def test_a_full_body_round_trips_unchanged() -> None:
         "verified_until": None,
         "program": {"id": 3, "name": "B.Tech"},
         "admission_year": 2024,
+        "graduation_year": 2028,
         "onboarding_complete": False,
         "id_card_uploaded_at": "2026-12-11T10:42:00+05:30",
         "rejection": {
@@ -160,6 +162,7 @@ def test_nested_objects_refuse_extra_keys(nested: str) -> None:
         "verified_until": None,
         "program": {"id": 3, "name": "B.Tech"},
         "admission_year": None,
+        "graduation_year": None,
         "onboarding_complete": True,
         "id_card_uploaded_at": None,
         "rejection": None,

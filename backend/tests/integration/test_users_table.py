@@ -336,3 +336,26 @@ async def test_downgrading_0003_drops_users(migrated_engine: AsyncEngine) -> Non
         assert {"programs", "sports", "venues"} <= tables
     finally:
         await asyncio.to_thread(command.upgrade, cfg, "head")
+
+
+# --- Graduation year (migration 0014, 13 Dec 2026 decision) ------------------------------------
+
+
+async def test_graduation_before_admission_is_rejected(db_session: AsyncSession) -> None:
+    async with expect_violation(db_session, "ck_users_graduation_after_admission"):
+        db_session.add(User(email="aarav@ahduni.edu.in", admission_year=2024, graduation_year=2023))
+
+
+@pytest.mark.parametrize(
+    ("admission", "graduation"),
+    [(2024, 2024), (2024, 2030), (None, 2028), (2024, None), (None, None)],
+)
+async def test_graduation_year_is_nullable_and_may_equal_admission(
+    db_session: AsyncSession, admission: int | None, graduation: int | None
+) -> None:
+    user = User(email="aarav@ahduni.edu.in", admission_year=admission, graduation_year=graduation)
+    db_session.add(user)
+    await db_session.flush()
+    await db_session.refresh(user)
+
+    assert (user.admission_year, user.graduation_year) == (admission, graduation)

@@ -30,6 +30,7 @@ const NEW_STUDENT = makeMe({
   onboarding_complete: false,
   program: null,
   admission_year: null,
+  graduation_year: null,
   verified_until: null,
 });
 
@@ -60,6 +61,13 @@ const yearOptions = () =>
     .filter(Boolean)
     .map(Number);
 
+const graduationOptions = () =>
+  within(screen.getByLabelText('Graduation year'))
+    .getAllByRole('option')
+    .map((option) => option.getAttribute('value'))
+    .filter(Boolean)
+    .map(Number);
+
 describe('DetailsPage (S02)', () => {
   it('shows the Google name and email read-only', () => {
     renderDetails(NEW_STUDENT);
@@ -84,6 +92,7 @@ describe('DetailsPage (S02)', () => {
 
     expect(screen.getByText('Choose your programme')).toBeInTheDocument();
     expect(screen.getByText('Choose the year you joined AU')).toBeInTheDocument();
+    expect(screen.getByText('Choose the year you expect to graduate')).toBeInTheDocument();
     const programme = screen.getByLabelText('Your programme');
     expect(programme).toHaveAttribute('aria-invalid', 'true');
     expect(programme).toHaveFocus();
@@ -103,10 +112,15 @@ describe('DetailsPage (S02)', () => {
 
     await user.selectOptions(screen.getByLabelText('Your programme'), 'BTech');
     await user.selectOptions(screen.getByLabelText('Year you joined AU'), '2024');
+    await user.selectOptions(screen.getByLabelText('Graduation year'), '2028');
     await user.click(screen.getByRole('button', { name: 'Next: ID card photos' }));
 
     expect(await screen.findByText('Photos step')).toBeInTheDocument();
-    expect(loadDetailsDraft()).toEqual({ program_id: 1, admission_year: 2024 });
+    expect(loadDetailsDraft()).toEqual({
+      program_id: 1,
+      admission_year: 2024,
+      graduation_year: 2028,
+    });
   });
 
   it('pre-fills what the server knows when re-checking an ID', () => {
@@ -115,10 +129,92 @@ describe('DetailsPage (S02)', () => {
         verification_status: 'EXPIRED',
         program: { id: 4, name: 'BBA' },
         admission_year: 2022,
+        graduation_year: 2026,
       }),
     );
     expect(screen.getByLabelText('Your programme')).toHaveValue('4');
     expect(screen.getByLabelText('Year you joined AU')).toHaveValue('2022');
+    expect(screen.getByLabelText('Graduation year')).toHaveValue('2026');
+  });
+
+  it('asks a student who onboarded before 13 Dec 2026 for the graduation year', async () => {
+    const user = userEvent.setup();
+    renderDetails(
+      makeMe({
+        verification_status: 'EXPIRED',
+        program: { id: 4, name: 'BBA' },
+        admission_year: 2022,
+        graduation_year: null,
+      }),
+    );
+    expect(screen.getByLabelText('Graduation year')).toHaveValue('');
+
+    await user.click(screen.getByRole('button', { name: 'Next: ID card photos' }));
+
+    expect(screen.getByText('Choose the year you expect to graduate')).toBeInTheDocument();
+    expect(screen.getByLabelText('Graduation year')).toHaveFocus();
+    expect(screen.queryByText('Photos step')).not.toBeInTheDocument();
+  });
+
+  it('says the graduation year is required and never changes access', () => {
+    renderDetails(NEW_STUDENT);
+    const graduation = screen.getByLabelText('Graduation year');
+    expect(graduation).toBeRequired();
+    expect(graduation).toHaveAccessibleDescription(
+      "The year you expect to finish your course. Only for our records: it doesn't change your access.",
+    );
+    // No phone number is collected (13 Dec 2026 decision).
+    expect(screen.queryByLabelText(/phone/i)).not.toBeInTheDocument();
+  });
+
+  it('offers graduation years from the enrolment year to ten years ahead, by the IST year', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-11T12:00:00+05:30'));
+    const user = userEvent.setup();
+    renderDetails(NEW_STUDENT);
+    // Nothing chosen yet: from the oldest enrolment year the API accepts.
+    expect(graduationOptions()[0]).toBe(2016);
+    expect(graduationOptions().at(-1)).toBe(2036);
+
+    await user.selectOptions(screen.getByLabelText('Year you joined AU'), '2024');
+    expect(graduationOptions()).toEqual([
+      2024, 2025, 2026, 2027, 2028, 2029, 2030, 2031, 2032, 2033, 2034, 2035, 2036,
+    ]);
+  });
+
+  it('drops a graduation year that is before a newly chosen enrolment year', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-11T12:00:00+05:30'));
+    const user = userEvent.setup();
+    renderDetails(NEW_STUDENT);
+    await user.selectOptions(screen.getByLabelText('Your programme'), 'BTech');
+    await user.selectOptions(screen.getByLabelText('Year you joined AU'), '2020');
+    await user.selectOptions(screen.getByLabelText('Graduation year'), '2022');
+
+    await user.selectOptions(screen.getByLabelText('Year you joined AU'), '2024');
+
+    expect(screen.getByLabelText('Graduation year')).toHaveValue('');
+    await user.click(screen.getByRole('button', { name: 'Next: ID card photos' }));
+    expect(screen.getByText('Choose the year you expect to graduate')).toBeInTheDocument();
+    expect(loadDetailsDraft()).toBeNull();
+  });
+
+  it('treats a saved graduation year the API would refuse as not chosen', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-11T12:00:00+05:30'));
+    for (const graduation of [2021, 2037]) {
+      const view = renderDetails(
+        makeMe({
+          verification_status: 'REVOKED',
+          program: PROGRAMS[0],
+          admission_year: 2022,
+          graduation_year: graduation,
+        }),
+      );
+      expect(screen.getByLabelText('Year you joined AU')).toHaveValue('2022');
+      expect(screen.getByLabelText('Graduation year')).toHaveValue('');
+      view.unmount();
+    }
   });
 
   it('offers exactly the years the API accepts, by the IST year', () => {
@@ -199,8 +295,15 @@ describe('DetailsPage (S02)', () => {
     expect(screen.queryByRole('option', { name: 'Closed programme' })).not.toBeInTheDocument();
   });
 
-  it('ignores a draft in storage that is not two whole numbers', () => {
-    for (const raw of ['{', '{"program_id":"1","admission_year":2024}', 'null', '[]']) {
+  it('ignores a draft in storage that is not three whole numbers', () => {
+    for (const raw of [
+      '{',
+      '{"program_id":"1","admission_year":2024,"graduation_year":2028}',
+      '{"program_id":1,"admission_year":2024}',
+      '{"program_id":1,"admission_year":2024,"graduation_year":"2028"}',
+      'null',
+      '[]',
+    ]) {
       sessionStorage.setItem('onboarding-draft', raw);
       const view = renderDetails(NEW_STUDENT);
       expect(screen.getByLabelText('Your programme')).toHaveValue('');

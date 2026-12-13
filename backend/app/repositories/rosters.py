@@ -56,6 +56,7 @@ class RosterBooking(NamedTuple):
     full_name: str | None
     email: str
     admission_year: int | None
+    graduation_year: int | None
     program_id: int | None
     program_name: str | None
     no_show_by_name: str | None
@@ -153,6 +154,7 @@ async def list_roster_bookings(
             User.full_name,
             User.email,
             User.admission_year,
+            User.graduation_year,
             Program.id,
             Program.name,
             marker.full_name,
@@ -167,5 +169,5 @@ async def list_roster_bookings(
         )
         .order_by(Booking.venue_id, Booking.start_time, Booking.id)
     )
-    # _make: a 15-column select is past the arity SQLAlchemy's Row types spell out.
+    # _make: a 16-column select is past the arity SQLAlchemy's Row types spell out.
     return [RosterBooking._make(row) for row in await session.execute(stmt)]

@@ -8,14 +8,18 @@ import { usePrograms } from '@/lib/api/queries';
 import type { Me, Program } from '@/lib/api/types';
 import { toIstDateString } from '@/lib/time';
 import { ActionBar } from './ActionBar';
-import { admissionYears, currentDetails, saveDetailsDraft } from './draft';
+import { admissionYears, currentDetails, graduationYears, saveDetailsDraft } from './draft';
 
 interface DetailsErrors {
   program?: string;
   year?: string;
+  graduation?: string;
 }
 
-/** S02 — Your details (step 1 of 2): programme + admission year; name/email from Google. */
+/**
+ * S02 — Your details (step 1 of 2): programme, admission year and graduation year (both years
+ * required since 13 Dec 2026; the graduation year is informational only); name/email from Google.
+ */
 export default function DetailsPage() {
   const { me } = useSession();
   if (!me) return null;
@@ -39,12 +43,20 @@ function DetailsForm({ me }: { me: Me }) {
       ? String(initial.admission_year)
       : '',
   );
+  // Pre-filled from the draft or GET /me; one the API would refuse counts as "not chosen".
+  const [graduation, setGraduation] = useState(() =>
+    initial.graduation_year === undefined ? '' : String(initial.graduation_year),
+  );
   const [errors, setErrors] = useState<DetailsErrors>({});
   const programRef = useRef<HTMLSelectElement>(null);
   const yearRef = useRef<HTMLSelectElement>(null);
+  const graduationRef = useRef<HTMLSelectElement>(null);
 
   const programs: Program[] = programsQuery.data ?? [];
   const years = admissionYears(currentYear);
+  const graduationOptions = graduationYears(currentYear, year ? Number(year) : undefined);
+  // A year before a newly chosen admission year (or out of range) counts as "not chosen".
+  const graduationValue = graduationOptions.includes(Number(graduation)) ? graduation : '';
   // A saved programme that is no longer offered counts as "not chosen".
   const programValue = programs.some((p) => String(p.id) === programId) ? programId : '';
 
@@ -54,12 +66,17 @@ function DetailsForm({ me }: { me: Me }) {
     const next: DetailsErrors = {};
     if (!programValue) next.program = 'Choose your programme';
     if (!year) next.year = 'Choose the year you joined AU';
-    if (next.program || next.year) {
+    if (!graduationValue) next.graduation = 'Choose the year you expect to graduate';
+    if (next.program || next.year || next.graduation) {
       flushSync(() => setErrors(next));
-      (next.program ? programRef : yearRef).current?.focus();
+      (next.program ? programRef : next.year ? yearRef : graduationRef).current?.focus();
       return;
     }
-    saveDetailsDraft({ program_id: Number(programValue), admission_year: Number(year) });
+    saveDetailsDraft({
+      program_id: Number(programValue),
+      admission_year: Number(year),
+      graduation_year: Number(graduationValue),
+    });
     void navigate('/onboarding/photos');
   }
 
@@ -142,6 +159,21 @@ function DetailsForm({ me }: { me: Me }) {
             setErrors((current) => ({ ...current, year: undefined }));
           }}
           options={years.map((y) => ({ value: String(y), label: String(y) }))}
+        />
+
+        <Select
+          ref={graduationRef}
+          label="Graduation year"
+          hint="The year you expect to finish your course. Only for our records: it doesn't change your access."
+          placeholder="Choose a year"
+          required
+          value={graduationValue}
+          error={errors.graduation}
+          onChange={(event) => {
+            setGraduation(event.target.value);
+            setErrors((current) => ({ ...current, graduation: undefined }));
+          }}
+          options={graduationOptions.map((y) => ({ value: String(y), label: String(y) }))}
         />
 
         <p className="flex gap-3 rounded-xl bg-gold-tint p-4 text-ink">

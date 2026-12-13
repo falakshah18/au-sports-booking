@@ -1,6 +1,6 @@
 /**
  * What the student has entered so far, kept between the two onboarding routes:
- * - step 1 (programme id + admission year only) in sessionStorage under `onboarding-draft`, so a
+ * - step 1 (programme id + admission and graduation year only) in sessionStorage under `onboarding-draft`, so a
  *   reload on step 2 keeps it; cleared after a successful submit;
  * - step 2 photos in memory only (large files; never written to storage), for one user id.
  * Both are cleared after a successful submit, on sign-out and when the session ends.
@@ -10,6 +10,8 @@ import type { IdCardSide, Me } from '@/lib/api/types';
 export interface OnboardingDetails {
   program_id: number;
   admission_year: number;
+  /** Required since 13 Dec 2026; informational only (never changes access). */
+  graduation_year: number;
 }
 
 /** The files that will be uploaded, per side. Thumbnails are made (and revoked) by the tile. */
@@ -30,10 +32,19 @@ export function loadDetailsDraft(): OnboardingDetails | null {
     const raw = session()?.getItem(DETAILS_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<OnboardingDetails>;
-    if (!Number.isInteger(parsed.program_id) || !Number.isInteger(parsed.admission_year)) {
+    // A draft saved before the graduation year was asked (13 Dec 2026) is not a full step 1.
+    if (
+      !Number.isInteger(parsed.program_id) ||
+      !Number.isInteger(parsed.admission_year) ||
+      !Number.isInteger(parsed.graduation_year)
+    ) {
       return null;
     }
-    return { program_id: parsed.program_id!, admission_year: parsed.admission_year! };
+    return {
+      program_id: parsed.program_id!,
+      admission_year: parsed.admission_year!,
+      graduation_year: parsed.graduation_year!,
+    };
   } catch {
     return null;
   }
@@ -43,7 +54,11 @@ export function saveDetailsDraft(details: OnboardingDetails): void {
   try {
     session()?.setItem(
       DETAILS_KEY,
-      JSON.stringify({ program_id: details.program_id, admission_year: details.admission_year }),
+      JSON.stringify({
+        program_id: details.program_id,
+        admission_year: details.admission_year,
+        graduation_year: details.graduation_year,
+      }),
     );
   } catch {
     // Private mode / storage full: the photos step falls back to the details in `me`.
@@ -60,14 +75,16 @@ export function currentDetails(me: Me): Partial<OnboardingDetails> {
   return {
     program_id: me.program?.id ?? undefined,
     admission_year: me.admission_year ?? undefined,
+    // Null for students who onboarded before 13 Dec 2026: step 1 asks them for it.
+    graduation_year: me.graduation_year ?? undefined,
   };
 }
 
-/** Both step-1 values, or null if step 1 still needs doing. */
+/** All three step-1 values, or null if step 1 still needs doing. */
 export function completeDetails(me: Me): OnboardingDetails | null {
-  const { program_id, admission_year } = currentDetails(me);
-  return program_id !== undefined && admission_year !== undefined
-    ? { program_id, admission_year }
+  const { program_id, admission_year, graduation_year } = currentDetails(me);
+  return program_id !== undefined && admission_year !== undefined && graduation_year !== undefined
+    ? { program_id, admission_year, graduation_year }
     : null;
 }
 
@@ -77,6 +94,19 @@ export const ADMISSION_YEAR_MAX_AGE_YEARS = 10;
 /** Admission-year options, newest first: exactly the range `POST /me/onboarding` accepts. */
 export function admissionYears(currentYear: number): number[] {
   return Array.from({ length: ADMISSION_YEAR_MAX_AGE_YEARS + 1 }, (_, i) => currentYear - i);
+}
+
+/** Same as the API (`graduation_year_range()`): up to this IST year + 10 (13 Dec 2026). */
+export const GRADUATION_YEAR_MAX_AHEAD_YEARS = 10;
+
+/**
+ * Graduation-year options, soonest first: from the chosen admission year (or, before one is
+ * chosen, the oldest the API accepts) to this year + 10 — exactly what `POST /me/onboarding` takes.
+ */
+export function graduationYears(currentYear: number, admissionYear: number | undefined): number[] {
+  const first = admissionYear ?? currentYear - ADMISSION_YEAR_MAX_AGE_YEARS;
+  const last = currentYear + GRADUATION_YEAR_MAX_AHEAD_YEARS;
+  return Array.from({ length: Math.max(last - first + 1, 0) }, (_, i) => first + i);
 }
 
 /** Kept per user id, so on a shared device one student's ID photos never show for the next. */

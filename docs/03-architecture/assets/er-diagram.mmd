@@ -47,7 +47,7 @@ erDiagram
         varchar(200) full_name "NULL until first sign-in"
         int program_id FK "NULL, programs.id"
         smallint admission_year "NULL, informational, never drives expiry"
-        smallint expected_graduation_year "NULL, optional, informational only"
+        smallint graduation_year "NULL before 0014, required at onboarding, informational only"
         timestamptz terms_accepted_at "NULL, set again at every renewal"
         text id_card_front_path "NULL, relative random .webp path"
         text id_card_back_path "NULL, set and cleared with the front path"

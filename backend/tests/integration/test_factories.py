@@ -135,6 +135,7 @@ async def test_student_without_id_card_has_not_onboarded(db_session: AsyncSessio
 
     assert student.program_id is None
     assert student.admission_year is None
+    assert student.graduation_year is None
     assert student.id_card_consent_at is None
     assert student.id_card_uploaded_at is None
 
@@ -179,6 +180,7 @@ async def test_student_keeps_a_given_programme_and_expiry(db_session: AsyncSessi
         2024,
         until,
     )
+    assert student.graduation_year == 2028  # four years after the admission year by default
     assert (pending.program_id, pending.has_id_card) == (program.id, False)
 
 

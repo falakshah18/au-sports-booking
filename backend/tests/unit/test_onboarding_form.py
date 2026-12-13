@@ -1,4 +1,4 @@
-"""``_int_field``: how ``POST /me/onboarding`` reads ``program_id`` and ``admission_year``."""
+"""``_int_field``: how ``POST /me/onboarding`` reads ``program_id`` and both years."""
 
 import pytest
 from starlette.datastructures import UploadFile

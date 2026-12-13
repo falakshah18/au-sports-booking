@@ -15,6 +15,26 @@ const ID_CARD_MAX_BYTES = 5 * 1024 * 1024;
 
 /** Same as the API (`admission_year_range()`): the current IST year or up to 10 years before it. */
 const ADMISSION_YEAR_LOOKBACK = 10;
+/** Same as the API (`graduation_year_range()`): the admission year to this IST year + 10. */
+const GRADUATION_YEAR_LOOKAHEAD = 10;
+
+/**
+ * Starlette's `FormData.get` returns the LAST value of a repeated field; the browser's returns the
+ * first. Read every text field and photo through this so a repeated field means the same thing.
+ */
+function lastValue(form: FormData, key: string): FormDataEntryValue | null {
+  return form.getAll(key).at(-1) ?? null;
+}
+
+/**
+ * `_int_field` in me.py: plain ASCII digits (1-9 of them) after trimming, else null — so
+ * "2030.0", "0x7ee", "+2030" or "" are refused exactly as the API refuses them.
+ */
+function intField(value: FormDataEntryValue | null): number | null {
+  if (typeof value !== 'string') return null;
+  const text = value.trim();
+  return /^[0-9]{1,9}$/.test(text) ? Number(text) : null;
+}
 
 /* The API's messages (backend/app/api/v1/me.py, app/services/onboarding.py, id_card_images.py):
  * the pages show them and pick the tile from "front"/"back" in them. */
@@ -76,8 +96,8 @@ export const studentHandlers = [
   http.get(api('/programs'), () => HttpResponse.json(db.programs.filter((p) => p.is_active))),
 
   /**
-   * [Students only] `POST /me/onboarding` — multipart: program_id, admission_year, consent=true,
-   * front_image, back_image. Staff get 403 FORBIDDEN_ROLE; APPROVED students 400
+   * [Students only] `POST /me/onboarding` — multipart: program_id, admission_year, graduation_year,
+   * consent=true, front_image, back_image. Staff get 403 FORBIDDEN_ROLE; APPROVED students 400
    * INVALID_ONBOARDING. On success the student is PENDING (again), the new photos replace any old
    * ones and the updated `Me` is returned.
    */
@@ -95,9 +115,9 @@ export const studentHandlers = [
       return apiError(400, 'INVALID_ONBOARDING', UNREADABLE_FORM_MESSAGE);
     }
 
-    const front = checkIdCardPresent(form.get('front_image'), 'front');
+    const front = checkIdCardPresent(lastValue(form, 'front_image'), 'front');
     if (front instanceof Response) return front;
-    const back = checkIdCardPresent(form.get('back_image'), 'back');
+    const back = checkIdCardPresent(lastValue(form, 'back_image'), 'back');
     if (back instanceof Response) return back;
 
     // Like `_assert_can_upload`: an approval past verified_until already reads EXPIRED.
@@ -105,17 +125,31 @@ export const studentHandlers = [
       return apiError(400, 'INVALID_ONBOARDING', ALREADY_APPROVED_MESSAGE);
     }
 
-    const programId = Number(form.get('program_id'));
+    const programId = intField(lastValue(form, 'program_id'));
     const program = db.programs.find((p) => p.id === programId && p.is_active);
     if (!program) return apiError(400, 'INVALID_ONBOARDING', INVALID_PROGRAM_MESSAGE);
 
-    const year = Number(form.get('admission_year'));
+    const year = intField(lastValue(form, 'admission_year'));
     const thisYear = Number(mockToday().slice(0, 4));
-    if (!Number.isInteger(year) || year > thisYear || year < thisYear - ADMISSION_YEAR_LOOKBACK) {
+    if (year === null || year > thisYear || year < thisYear - ADMISSION_YEAR_LOOKBACK) {
       return apiError(400, 'INVALID_ONBOARDING', INVALID_ADMISSION_YEAR_MESSAGE);
     }
 
-    if (form.get('consent') !== 'true') {
+    // Required since 13 Dec 2026; informational only (never touches verified_until).
+    const graduation = intField(lastValue(form, 'graduation_year'));
+    if (
+      graduation === null ||
+      graduation < year ||
+      graduation > thisYear + GRADUATION_YEAR_LOOKAHEAD
+    ) {
+      return apiError(
+        400,
+        'INVALID_ONBOARDING',
+        `Pick your graduation year: from your enrolment year to ${thisYear + GRADUATION_YEAR_LOOKAHEAD}.`,
+      );
+    }
+
+    if (lastValue(form, 'consent') !== 'true') {
       return apiError(400, 'INVALID_ONBOARDING', CONSENT_REQUIRED_MESSAGE);
     }
 
@@ -127,6 +161,7 @@ export const studentHandlers = [
     user.is_resubmission = user.onboarding_complete;
     user.program_id = program.id;
     user.admission_year = year;
+    user.graduation_year = graduation;
     user.onboarding_complete = true;
     user.verification_status = 'PENDING';
     user.id_card_uploaded_at = now;

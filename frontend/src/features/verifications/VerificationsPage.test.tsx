@@ -736,3 +736,28 @@ describe('ID checks — the reject message', () => {
     expect(findUser('u-riya')!.verification_status).toBe('PENDING');
   });
 });
+
+describe('ID checks — graduation year (13 Dec 2026)', () => {
+  it('shows the graduation year next to the enrolment year, and leaves it out when never given', async () => {
+    setViewport(1440);
+    const user = renderIdChecks('reception_admin');
+    expect(await reviewHeading('Riya Shah')).toBeInTheDocument();
+    expect(screen.getByText(/^Student said: .+ · 2026 · graduating 2030$/)).toBeInTheDocument();
+
+    // Meera onboarded before the graduation year was asked: nothing is invented for her.
+    await user.type(screen.getByRole('searchbox', { name: 'Search name or email' }), 'meera');
+    expect(await reviewHeading('Meera Vora')).toBeInTheDocument();
+    expect(screen.getByText(/^Student said: .+ · 2024$/)).toBeInTheDocument();
+    expect(screen.queryByText(/graduating/)).not.toBeInTheDocument();
+  });
+
+  it('lists the graduation year with the other details of an approved or expired student', async () => {
+    setViewport(1440);
+    const user = renderIdChecks('reception_admin');
+    await reviewHeading('Riya Shah');
+    await user.click(screen.getByRole('button', { name: /^Expired/ }));
+    expect(await reviewHeading('Vikram Nair')).toBeInTheDocument();
+    const year = screen.getByText('Graduation year');
+    expect(year.nextElementSibling).toHaveTextContent('2026');
+  });
+});

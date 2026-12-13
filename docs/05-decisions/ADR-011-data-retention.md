@@ -4,7 +4,7 @@
 - **Decision:**
   - **All personal data is deleted 6 months after a student stops using the system.**
   - **Default interpretation (not yet confirmed by the team):** "stops using the system" = the student's access ended — `verification_status` is `EXPIRED` or `REVOKED` and they have not renewed. The 6 months count from that date. A renewal before then cancels the deletion.
-  - **What is deleted:** the ID card photo files and their paths, `full_name`, email, programme, admission year / expected graduation year and other profile fields, and the student's `email_outbox` rows.
+  - **What is deleted:** the ID card photo files and their paths, `full_name`, email, programme, admission year / graduation year and other profile fields, and the student's `email_outbox` rows.
   - **What is not deleted:** `bookings` and `audit_logs` are **not deleted**: no document set a retention period for them before, so this ADR states it — they are kept for the life of the system, as the team's brief says. Whether they should be anonymised instead is an open question ([Open Items](../06-open-items.md)).
   - A daily worker job does the deletion (IST, advisory lock, counts only in logs — no PII). Deletion on a student's request by a Super admin (ADR-006) stays.
   - Backups: deleted data can survive in backups until they rotate; the privacy notice (#103) must say how long.

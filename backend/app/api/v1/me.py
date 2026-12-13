@@ -1,7 +1,8 @@
 """The signed-in user's own endpoints under ``/me`` (api-design.md "Health & Auth").
 
-``POST /me/onboarding`` (#35) takes the programme, admission year, consent and the two ID card
-photos as ``multipart/form-data``.
+``POST /me/onboarding`` (#35) takes the programme, admission year, graduation year (required since
+the 13 Dec 2026 decision; informational only), consent and the two ID card photos as
+``multipart/form-data``.
 """
 
 from typing import Annotated, Any, Final
@@ -113,7 +114,7 @@ async def _read_photo(value: object, side: str) -> bytes:
 @router.post(
     "/onboarding",
     response_model=MeResponse,
-    summary="Send programme, admission year, consent and the two ID card photos",
+    summary="Send programme, admission and graduation year, consent and the two ID card photos",
 )
 async def post_onboarding(
     request: Request,
@@ -125,10 +126,11 @@ async def post_onboarding(
 ) -> MeResponse:
     """Students only (staff: ``403 FORBIDDEN_ROLE``). Returns the ``GET /me`` body.
 
-    ``multipart/form-data`` with ``program_id``, ``admission_year``, ``consent`` (``true``),
-    ``front_image`` and ``back_image``. At most 2 files and 5 fields are parsed. The photos are
-    sniffed, re-encoded to WebP and stored privately; the student then waits in the ID queue
-    (``PENDING``). ``400 INVALID_ID_CARD_FILE`` / ``400 INVALID_ONBOARDING`` otherwise.
+    ``multipart/form-data`` with ``program_id``, ``admission_year``, ``graduation_year``,
+    ``consent`` (``true``), ``front_image`` and ``back_image``. At most 2 files and 5 text fields
+    are parsed. The photos are sniffed, re-encoded to WebP and stored privately; the student then
+    waits in the ID queue (``PENDING``). ``400 INVALID_ID_CARD_FILE`` / ``400 INVALID_ONBOARDING``
+    otherwise. The graduation year never changes ``verified_until`` (ADR-012).
     """
     response.headers["Cache-Control"] = NO_STORE
     declared = request.headers.get("content-length", "")
@@ -151,6 +153,7 @@ async def post_onboarding(
             storage_root=config.ID_CARD_STORAGE_DIR,
             program_id=_int_field(form.get("program_id")),
             admission_year=_int_field(form.get("admission_year")),
+            graduation_year=_int_field(form.get("graduation_year")),
             consent=form.get("consent") == "true",
             front=front,
             back=back,

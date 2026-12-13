@@ -304,6 +304,7 @@ export function ReviewPanel({
             <h2 className="text-xl font-bold text-ink">{name}</h2>
             <p className="text-[0.9375rem] text-slate">
               {student.program?.name ?? 'No programme'} · joined {student.admission_year ?? '—'}
+              {student.graduation_year ? ` · graduating ${student.graduation_year}` : ''}
               {waited && ` · sent ${waited} ago`}
             </p>
           </div>

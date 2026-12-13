@@ -103,7 +103,11 @@ function IdCheckCard({ me }: { me: Me }) {
             Programme
           </dt>
           <dd className="text-right font-semibold text-ink">
-            {[me.program?.name, me.admission_year ? `joined ${me.admission_year}` : null]
+            {[
+              me.program?.name,
+              me.admission_year ? `joined ${me.admission_year}` : null,
+              me.graduation_year ? `graduating ${me.graduation_year}` : null,
+            ]
               .filter(Boolean)
               .join(' · ') || '—'}
           </dd>

@@ -39,6 +39,8 @@ class RosterPlayer(_ResponseModel):
     email: str
     program: RosterProgram | None
     admission_year: int | None
+    # Informational (13 Dec 2026 decision); null for students who onboarded before it.
+    graduation_year: int | None
     spot_no: int
     status: RosterStatus
     no_show_at: datetime | None

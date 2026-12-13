@@ -42,6 +42,7 @@ PLAYER_KEYS = {
     "email",
     "program",
     "admission_year",
+    "graduation_year",
     "spot_no",
     "status",
     "no_show_at",
@@ -99,6 +100,7 @@ async def test_three_confirmed_one_no_show_one_cancelled(
         email="aarav.p@ahduni.edu.in",
         program=btech,
         admission_year=2024,
+        graduation_year=2028,
     )
     second, third, absent, cancelled = [await make_student(db_session) for _ in range(4)]
     marker = await make_staff(db_session, role=Role.RECEPTION_ADMIN, full_name="Ravi Kumar")
@@ -161,6 +163,7 @@ async def test_three_confirmed_one_no_show_one_cancelled(
         "email": "aarav.p@ahduni.edu.in",
         "program": {"id": btech.id, "name": "B.Tech"},
         "admission_year": 2024,
+        "graduation_year": 2028,
         "spot_no": 1,
         "status": "CONFIRMED",
         "no_show_at": None,

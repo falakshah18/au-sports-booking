@@ -62,7 +62,7 @@ function renderSession() {
 
 /** A half-finished onboarding: step 1 in sessionStorage, an ID photo in memory. */
 function startOnboarding(userId: string) {
-  saveDetailsDraft({ program_id: 1, admission_year: 2025 });
+  saveDetailsDraft({ program_id: 1, admission_year: 2025, graduation_year: 2029 });
   const front = new File([new Uint8Array(8)], 'front.jpg', { type: 'image/jpeg' });
   savePhotoDraft(userId, { front });
 }

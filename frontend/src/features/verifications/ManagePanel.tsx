@@ -145,7 +145,7 @@ export function ManagePanel({ student, today, layout }: ManagePanelProps) {
         </div>
       </div>
 
-      <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-3">
+      <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-4">
         <div>
           <dt className="text-sm text-slate">Programme</dt>
           <dd className="font-semibold text-ink">{student.program?.name ?? 'Not given'}</dd>
@@ -153,6 +153,10 @@ export function ManagePanel({ student, today, layout }: ManagePanelProps) {
         <div>
           <dt className="text-sm text-slate">Admission year</dt>
           <dd className="font-semibold text-ink">{student.admission_year ?? 'Not given'}</dd>
+        </div>
+        <div>
+          <dt className="text-sm text-slate">Graduation year</dt>
+          <dd className="font-semibold text-ink">{student.graduation_year ?? 'Not given'}</dd>
         </div>
         <div>
           <dt className="text-sm text-slate">

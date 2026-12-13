@@ -204,6 +204,7 @@ async def test_replace_id_card_queues_the_check_and_clears_only_the_rejection(
         student,
         program_id=program.id,
         admission_year=2024,
+        graduation_year=2028,
         front_path=front,
         back_path=back,
         now=now,
@@ -214,6 +215,7 @@ async def test_replace_id_card_queues_the_check_and_clears_only_the_rejection(
     assert (student.id_card_front_path, student.id_card_back_path) == (front, back)
     assert student.id_card_uploaded_at == student.id_card_consent_at == now
     assert (student.program_id, student.admission_year) == (program.id, 2024)
+    assert student.graduation_year == 2028
     assert student.rejection_code is None
     assert student.rejection_message is None
     assert student.rejected_at is None
@@ -233,6 +235,7 @@ async def test_replace_id_card_refuses_a_path_outside_the_stored_format(
             student,
             program_id=program.id,
             admission_year=2024,
+            graduation_year=2028,
             front_path="../../etc/passwd",
             back_path=new_relative_path(),
             now=now_utc(),

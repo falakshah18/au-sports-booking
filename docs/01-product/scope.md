@@ -24,6 +24,6 @@
 - **Group / Party Booking & Team Roster Enforcement:** A student cannot book spots for friends or register a team; each player books their own spot (friends are invited by link). No rules about who must play together or minimum team sizes.
 - **Waitlists:** When a slot is full it shows Full; freed spots simply appear on the grid at the next refresh.
 - **WebSockets / Push Updates:** Live views use 10–15 second polling.
-- **Other sign-in methods:** No phone OTP or email/password login. A phone number is not collected (unconfirmed "?" in the registration questions — open question).
+- **Other sign-in methods:** No phone OTP or email/password login. A phone number is not collected (decided 13 Dec 2026).
 - **Custom per-staff permissions:** Staff get one of the three fixed roles; there are no per-person permission checkboxes.
 - **Advance Multi-Day Student Booking (Disabled by Default):** `advance_booking_days` defaults to `0` (same-day only) in V1, though Super admins can raise it later from Booking rules (`/admin/settings`).

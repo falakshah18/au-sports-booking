@@ -55,11 +55,12 @@ def _photos() -> dict[str, tuple[str, bytes, str]]:
 
 
 async def _resend_from_me(client: httpx.AsyncClient) -> httpx.Response:
-    """What the re-verify screen does: pre-fill programme and year from ``GET /me``."""
+    """What the re-verify screen does: pre-fill programme and both years from ``GET /me``."""
     me = (await client.get("/api/v1/me")).json()
     data = {
         "program_id": str(me["program"]["id"]),
         "admission_year": str(me["admission_year"]),
+        "graduation_year": str(me["graduation_year"]),
         "consent": "true",
     }
     return await client.post(ONBOARDING, data=data, files=_photos())
@@ -115,6 +116,7 @@ async def test_an_expired_student_renews_and_is_approved_for_six_more_months(
     assert after["onboarding_complete"] is True
     assert after["program"] == {"id": program.id, "name": "BTech renewal"}
     assert after["admission_year"] == 2024
+    assert after["graduation_year"] == 2028
 
     staff = client_as(approver)
     queue = (await staff.get("/api/v1/admin/users", params={"q": student.email})).json()
@@ -234,7 +236,12 @@ async def test_a_pre_filled_programme_that_was_closed_must_be_changed(
     status_after_refusal = student.verification_status
     picked = await client.post(
         ONBOARDING,
-        data={"program_id": str(open_programme.id), "admission_year": "2024", "consent": "true"},
+        data={
+            "program_id": str(open_programme.id),
+            "admission_year": "2024",
+            "graduation_year": "2028",
+            "consent": "true",
+        },
         files=_photos(),
     )
 

@@ -62,6 +62,7 @@ PLAYER_KEYS = [
     "email",
     "program",
     "admission_year",
+    "graduation_year",
     "spot_no",
     "status",
     "no_show_at",
@@ -142,6 +143,7 @@ async def test_one_court_with_players_no_show_and_cancelled_bookings(
         email="aarav.p@ahduni.edu.in",
         program=btech,
         admission_year=2024,
+        graduation_year=2028,
     )
     b1 = await make_booking(db_session, aarav, venue, at(16), spot_no=1, created_at=at(9, 12))
     b2 = await make_booking(db_session, await make_student(db_session), venue, at(16), spot_no=2)
@@ -204,6 +206,7 @@ async def test_one_court_with_players_no_show_and_cancelled_bookings(
         "email": "aarav.p@ahduni.edu.in",
         "program": {"id": btech.id, "name": "B.Tech"},
         "admission_year": 2024,
+        "graduation_year": 2028,
         "spot_no": 1,
         "status": "CONFIRMED",
         "no_show_at": None,
@@ -661,7 +664,8 @@ async def _representative_board(
 async def test_a_representative_board_of_ten_courts_of_four_players(
     db_session: AsyncSession, client_as: ClientAs, staff: User
 ) -> None:
-    """Shared courts (480 players): 205,345 bytes when measured, ~370 bytes a player.
+    """Shared courts (480 players): 215,886 bytes when measured, ~385 bytes a player
+    (``graduation_year``, 13 Dec 2026, added 23 bytes a player).
 
     Over #63's ~150 KB, which is set for V1's whole courts (the next test); the target is to be
     revisited if shared courts are used (#153). Not a server-side limit (none exists): the bounds
@@ -669,7 +673,7 @@ async def test_a_representative_board_of_ten_courts_of_four_players(
     """
     content = await _representative_board(db_session, client_as(staff))
 
-    assert len(content) < 210 * 1024, len(content)
+    assert len(content) < 220 * 1024, len(content)
     slot = dict(json.loads(content)["venues"][0]["slots"][0])
     assert len(json.dumps(slot.pop("players")[0], separators=(",", ":"))) < 400
     assert len(json.dumps(slot, separators=(",", ":"))) < 260
@@ -681,7 +685,8 @@ async def test_a_v1_whole_court_board_meets_the_150_kb_target(
     """#63's ~150 KB target, for V1: every court is a whole court (#61, #152), one player a slot.
 
     Decided 2026-12-13: the target applies to whole courts with the full roster player on the
-    board (no trimming, no gzip under /api). 74,535 bytes when measured, ~73 KB.
+    board (no trimming, no gzip under /api). 77,295 bytes when measured, ~75 KB (with
+    ``graduation_year``).
     """
     content = await _representative_board(db_session, client_as(staff), players_per_slot=1)
 
@@ -692,12 +697,12 @@ async def test_a_v1_whole_court_board_meets_the_150_kb_target(
     ("char", "email_char", "players_per_slot", "ceiling"),
     [
         # Plain ASCII: what the longest names, emails and programmes really look like.
-        pytest.param("x", "x", 4, 600 * 1024, id="longest-ascii"),  # measured 595,459 bytes
+        pytest.param("x", "x", 4, 600 * 1024, id="longest-ascii"),  # measured 606,499 bytes
         # V1's whole courts (#61, #152): one player a slot.
-        pytest.param("x", "x", 1, 175 * 1024, id="longest-ascii-whole-courts"),  # 173,179
+        pytest.param("x", "x", 1, 175 * 1024, id="longest-ascii-whole-courts"),  # 175,939
         # The bytes each field can cost in JSON: a control character (storable, as Google gives
         # it) is written \u0001, 6 bytes; an email is printable ASCII, where \\ costs 2.
-        pytest.param("\x01", "\\", 4, 1950 * 1024, id="costliest-characters"),  # 1,948,249
+        pytest.param("\x01", "\\", 4, 1950 * 1024, id="costliest-characters"),  # 1,959,289
     ],
 )
 async def test_a_board_with_every_text_field_at_its_longest(

@@ -117,6 +117,7 @@ def build_student_item(student: User, today: date, proposal: VerifiedUntilPropos
         full_name=student.full_name,
         program=None if program is None else MeProgram(id=program.id, name=program.name),
         admission_year=student.admission_year,
+        graduation_year=student.graduation_year,
         verification_status=status,
         verified_until=student.verified_until,
         id_card_uploaded_at=(

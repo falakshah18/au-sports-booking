@@ -125,6 +125,7 @@ function PhotosForm({ me, details }: { me: Me; details: OnboardingDetails }) {
       {
         program_id: details.program_id,
         admission_year: details.admission_year,
+        graduation_year: details.graduation_year,
         consent: true,
         front_image: photos.front!,
         back_image: photos.back!,

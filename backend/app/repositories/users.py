@@ -476,6 +476,7 @@ async def replace_id_card(
     *,
     program_id: int,
     admission_year: int,
+    graduation_year: int,
     front_path: str,
     back_path: str,
     now: datetime,
@@ -487,6 +488,7 @@ async def replace_id_card(
     """
     user.program_id = program_id
     user.admission_year = admission_year
+    user.graduation_year = graduation_year
     user.id_card_front_path = front_path
     user.id_card_back_path = back_path
     user.id_card_uploaded_at = now

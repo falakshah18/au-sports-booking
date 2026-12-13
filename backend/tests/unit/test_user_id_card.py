@@ -3,6 +3,7 @@
 from typing import Any
 
 import pytest
+from alembic.script import ScriptDirectory
 from sqlalchemy import CheckConstraint
 
 from app.core.time import now_utc
@@ -10,6 +11,7 @@ from app.db.base import Base
 from app.models import User
 from app.models.enums import STAFF_ROLES, Role
 from app.storage.id_cards import ID_CARD_PATH_PATTERN, new_relative_path
+from tests.conftest import make_alembic_config
 
 ONBOARDING_FIELDS = [
     "program_id",
@@ -96,3 +98,29 @@ def test_path_format_check_uses_the_storage_pattern() -> None:
     assert "id_card_back_path" in sqltext
     assert "ck_users_id_card_paths_together" in checks
     assert "ck_users_id_card_requires_consent" in checks
+
+
+# --- Graduation year (13 Dec 2026 decision, migration 0014) ------------------------------------
+
+
+@pytest.mark.parametrize("graduation_year", [None, 2028])
+def test_graduation_year_is_not_part_of_onboarding_complete(graduation_year: int | None) -> None:
+    """Students who onboarded before 0014 have no graduation year and must stay approvable."""
+    user = User(email="a@ahduni.edu.in", graduation_year=graduation_year, **_onboarded())
+
+    assert user.onboarding_complete is True
+
+
+def test_graduation_check_matches_migration_0014() -> None:
+    """Autogenerate (``alembic check``) never compares CHECK text, so pin the model's CHECK to the
+    one migration 0014 creates."""
+    (check,) = [
+        c
+        for c in Base.metadata.tables["users"].constraints
+        if isinstance(c, CheckConstraint) and str(c.name).endswith("graduation_after_admission")
+    ]
+    script = ScriptDirectory.from_config(make_alembic_config("postgresql+asyncpg://unused/x_test"))
+    revision = script.get_revision("0014")
+    assert revision is not None
+    assert str(check.sqltext) == revision.module.CHECK
+    assert revision.module.CONSTRAINT == "ck_users_graduation_after_admission"

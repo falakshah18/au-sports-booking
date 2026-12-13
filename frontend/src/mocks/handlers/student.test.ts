@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { apiFetch, isApiError } from '@/lib/api/client';
 import { getMe, submitOnboarding } from '@/lib/api/endpoints';
 import type { Me, OnboardingInput } from '@/lib/api/types';
+import { mockToday } from '../clock';
 import { db, resetDb } from '../db';
 import { server } from '../node';
 import { setPersonaId, type PersonaId } from '../personas';
@@ -38,6 +39,7 @@ function input(overrides: Partial<OnboardingInput> = {}): OnboardingInput {
   return {
     program_id: 1,
     admission_year: 2025,
+    graduation_year: 2029,
     consent: true,
     front_image: photo(),
     back_image: photo(),
@@ -77,9 +79,11 @@ describe('POST /me/onboarding', () => {
       onboarding_complete: true,
       verification_status: 'PENDING',
       admission_year: 2025,
+      graduation_year: 2029,
       program: { id: 1, name: 'BTech' },
     });
     const user = db.users.find((u) => u.id === 'u-student-new')!;
+    expect(user.graduation_year).toBe(2029);
     expect(user.id_card_photos?.front.size).toBe(2048);
     expect(user.is_resubmission).toBe(false);
     expect(((await getMe()) as Me).verification_status).toBe('PENDING');
@@ -95,8 +99,15 @@ describe('POST /me/onboarding', () => {
 
   it('lets an expired student re-verify', async () => {
     as('student_expired');
-    const me = await submitOnboarding(input({ program_id: 4, admission_year: 2022 }));
+    const me = await submitOnboarding(
+      input({ program_id: 4, admission_year: 2022, graduation_year: 2026 }),
+    );
     expect(me.verification_status).toBe('PENDING');
+    expect(me.graduation_year).toBe(2026);
+    // Informational only (ADR-012): the lapsed date is kept as it was.
+    expect(me.verified_until).toBe(
+      db.users.find((u) => u.id === 'u-student-expired')!.verified_until,
+    );
   });
 
   it('refuses APPROVED students and staff', async () => {
@@ -141,6 +152,7 @@ describe('POST /me/onboarding', () => {
       const fields: Record<string, string | Blob> = {
         program_id: '1',
         admission_year: '2025',
+        graduation_year: '2029',
         consent: 'true',
         front_image: photo(),
         back_image: photo(),
@@ -166,6 +178,20 @@ describe('POST /me/onboarding', () => {
     await expect(messageOf(submitOnboarding(input({ admission_year: 1990 })))).resolves.toBe(
       'INVALID_ONBOARDING: Choose the year you joined AU.',
     );
+    const newest = Number(mockToday().slice(0, 4)) + 10;
+    const graduationMessage = `INVALID_ONBOARDING: Pick your graduation year: from your enrolment year to ${newest}.`;
+    await expect(rawForm(['graduation_year'])).resolves.toBe(graduationMessage);
+    await expect(messageOf(submitOnboarding(input({ graduation_year: 2024 })))).resolves.toBe(
+      graduationMessage,
+    );
+    await expect(messageOf(submitOnboarding(input({ graduation_year: newest + 1 })))).resolves.toBe(
+      graduationMessage,
+    );
+    // Checked after the admission year and before consent, like validate_onboarding_details.
+    await expect(
+      messageOf(submitOnboarding(input({ admission_year: 1990, graduation_year: 1980 }))),
+    ).resolves.toBe('INVALID_ONBOARDING: Choose the year you joined AU.');
+    await expect(rawForm(['graduation_year', 'consent'])).resolves.toBe(graduationMessage);
     await expect(
       messageOf(submitOnboarding(input({ front_image: photo('image/jpeg', 0) }))),
     ).resolves.toBe('INVALID_ID_CARD_FILE: The front photo is empty. Please choose a photo.');
@@ -203,8 +229,10 @@ describe('POST /me/onboarding', () => {
           'back_image',
           'consent',
           'front_image',
+          'graduation_year',
           'program_id',
         ]);
+        expect(form.get('graduation_year')).toBe('2029');
         expect(form.get('consent')).toBe('true');
         return HttpResponse.json(toMe(db.users.find((u) => u.id === 'u-student-new')!));
       }),
@@ -215,6 +243,103 @@ describe('POST /me/onboarding', () => {
       input({ front_image: photo('image/png'), back_image: photo('image/webp') }),
     );
     expect(names).toEqual({ front_image: 'front.png', back_image: 'back.webp' });
+  });
+});
+
+describe('POST /me/onboarding: hostile fields read exactly as the API reads them', () => {
+  /** A raw multipart body: `fields` may repeat a name (each value is appended in order). */
+  function send(fields: Array<[string, string]>) {
+    const form = new FormData();
+    for (const [key, value] of fields) form.append(key, value);
+    form.append('front_image', photo(), 'front.jpg');
+    form.append('back_image', photo(), 'back.jpg');
+    return apiFetch<Me>('/me/onboarding', { method: 'POST', body: form });
+  }
+  const base = (overrides: Record<string, string> = {}): Array<[string, string]> =>
+    Object.entries({
+      program_id: '1',
+      admission_year: '2025',
+      graduation_year: '2029',
+      consent: 'true',
+      ...overrides,
+    });
+  const newest = () => Number(mockToday().slice(0, 4)) + 10;
+
+  // `_int_field` (me.py) takes 1-9 plain ASCII digits after trimming; Number() takes far more.
+  it.each([
+    '2029.0',
+    '2.029e3',
+    '0x7ed',
+    '+2029',
+    '2029 ',
+    ' 2029',
+    '\u0662\u0660\u0662\u0669',
+    '',
+    'true',
+  ])('graduation_year %j: same answer as the API', async (value) => {
+    as('student_new');
+    const plain = /^\s*[0-9]{1,9}\s*$/.test(value);
+    if (plain) {
+      await expect(send(base({ graduation_year: value }))).resolves.toMatchObject({
+        graduation_year: 2029,
+      });
+    } else {
+      await expect(messageOf(send(base({ graduation_year: value })))).resolves.toBe(
+        `INVALID_ONBOARDING: Pick your graduation year: from your enrolment year to ${newest()}.`,
+      );
+    }
+  });
+
+  it.each(['2025.0', '2.025e3', '0x7e9', '+2025'])(
+    'admission_year %j is refused like the API (not read as 2025)',
+    async (value) => {
+      as('student_new');
+      await expect(messageOf(send(base({ admission_year: value })))).resolves.toBe(
+        'INVALID_ONBOARDING: Choose the year you joined AU.',
+      );
+    },
+  );
+
+  it.each(['1.0', '0x1', '+1', '1e0'])('program_id %j is refused like the API', async (value) => {
+    as('student_new');
+    await expect(messageOf(send(base({ program_id: value })))).resolves.toBe(
+      'INVALID_ONBOARDING: Choose your programme from the list.',
+    );
+  });
+
+  // Starlette's FormData.get returns the LAST value of a repeated field; the browser's the first.
+  it('uses the last value of a repeated field, as the API does', async () => {
+    as('student_new');
+    const repeated = (key: string, first: string, last: string) =>
+      base().flatMap(([k, v]): Array<[string, string]> =>
+        k === key
+          ? [
+              [k, first],
+              [k, last],
+            ]
+          : [[k, v]],
+      );
+    await expect(messageOf(send(repeated('graduation_year', '2029', '1900')))).resolves.toBe(
+      `INVALID_ONBOARDING: Pick your graduation year: from your enrolment year to ${newest()}.`,
+    );
+    await expect(messageOf(send(repeated('consent', 'true', 'false')))).resolves.toBe(
+      'INVALID_ONBOARDING: Please tick the box to agree to us keeping your photos.',
+    );
+    await expect(send(repeated('graduation_year', '1900', '2030'))).resolves.toMatchObject({
+      graduation_year: 2030,
+    });
+  });
+
+  it('accepts the boundaries and keeps a lapsed date untouched', async () => {
+    as('student_expired');
+    const before = db.users.find((u) => u.id === 'u-student-expired')!.verified_until;
+    await expect(
+      send(base({ admission_year: '2025', graduation_year: String(newest()) })),
+    ).resolves.toMatchObject({ graduation_year: newest(), verified_until: before });
+    as('student_new');
+    await expect(
+      send(base({ admission_year: '2025', graduation_year: '2025' })),
+    ).resolves.toMatchObject({ graduation_year: 2025 });
   });
 });
 
@@ -242,6 +367,17 @@ describe('GET /me', () => {
 
     as('student_approved');
     expect(await getMe()).toMatchObject({ rejection: null, permissions: [] });
+  });
+
+  it('sends graduation_year like admission_year: null until given, and for staff', async () => {
+    as('student_new');
+    expect(await getMe()).toMatchObject({ admission_year: null, graduation_year: null });
+    as('student_approved');
+    const approved = (await getMe())!;
+    expect(approved).toHaveProperty('graduation_year');
+    expect(approved.graduation_year).toBeGreaterThanOrEqual(approved.admission_year!);
+    as('super_admin');
+    expect(await getMe()).toMatchObject({ admission_year: null, graduation_year: null });
   });
 
   it('reads an approval past verified_until as EXPIRED (effective status)', async () => {

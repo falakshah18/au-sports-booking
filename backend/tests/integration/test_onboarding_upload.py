@@ -78,6 +78,7 @@ def fields(program: Program, **overrides: str) -> dict[str, str]:
     values = {
         "program_id": str(program.id),
         "admission_year": str(today_ist().year - 1),
+        "graduation_year": str(today_ist().year + 3),
         "consent": "true",
     }
     values.update(overrides)
@@ -149,6 +150,8 @@ async def test_first_upload_stores_two_webp_files_and_queues_the_check(
     assert body["verification_status"] == "PENDING"
     assert body["onboarding_complete"] is True
     assert body["program"]["id"] == program.id
+    assert body["admission_year"] == today_ist().year - 1
+    assert body["graduation_year"] == today_ist().year + 3
     assert body["id_card_uploaded_at"] is not None
     assert body["rejection"] is None
     assert "id_card_front_path" not in body
@@ -168,6 +171,10 @@ async def test_first_upload_stores_two_webp_files_and_queues_the_check(
     assert len(stored_files(storage)) == 2
     assert row.id_card_consent_at is not None
     assert row.id_card_uploaded_at is not None
+    assert (row.admission_year, row.graduation_year) == (
+        today_ist().year - 1,
+        today_ist().year + 3,
+    )
 
 
 async def test_the_filename_and_content_type_are_ignored(
@@ -246,6 +253,7 @@ async def test_an_effectively_expired_student_can_re_verify(
     row = await reload(db_session, student)
     assert row.verification_status == VerificationStatus.PENDING
     assert row.verified_until == today_ist() - timedelta(days=1)  # kept as history
+    assert row.graduation_year == today_ist().year + 3
 
 
 async def test_re_upload_after_rejection_replaces_files_and_clears_the_rejection(
@@ -376,6 +384,14 @@ async def test_wrong_origin_is_refused(
         # Longer than int() accepts by default (about 4,300 digits).
         {"program_id": "9" * 5000},
         {"admission_year": "9" * 5000},
+        # 13 Dec 2026: the graduation year is required, from the admission year to this year + 10.
+        {"graduation_year": ""},
+        {"graduation_year": "abc"},
+        {"graduation_year": str(today_ist().year - 2)},
+        {"graduation_year": str(today_ist().year + 11)},
+        {"graduation_year": "9" * 5000},
+        {"graduation_year": "-2030"},
+        {"graduation_year": "2030.0"},
     ],
 )
 async def test_bad_details_are_refused_and_nothing_is_written(
@@ -418,6 +434,69 @@ async def test_missing_fields_are_refused(
     resp = await client.post(PATH, data=no_consent, files=photos())
     assert_error(resp, 400, "INVALID_ONBOARDING")
     assert stored_files(storage) == []
+
+
+async def test_a_missing_graduation_year_is_refused_with_its_own_message(
+    db_session: AsyncSession,
+    make_user: MakeUser,
+    client_as: ClientAs,
+    program: Program,
+    storage: Path,
+) -> None:
+    student = await make_user()
+    data = fields(program)
+    del data["graduation_year"]
+
+    resp = await client_as(student).post(PATH, data=data, files=photos())
+
+    body = assert_error(resp, 400, "INVALID_ONBOARDING")
+    assert body["message"] == (
+        f"Pick your graduation year: from your enrolment year to {today_ist().year + 10}."
+    )
+    assert stored_files(storage) == []
+    row = await reload(db_session, student)
+    assert (row.program_id, row.admission_year, row.graduation_year) == (None, None, None)
+
+
+@pytest.mark.parametrize("offset", [0, 10])
+async def test_graduation_year_boundaries_are_accepted(
+    db_session: AsyncSession,
+    make_user: MakeUser,
+    client_as: ClientAs,
+    program: Program,
+    offset: int,
+) -> None:
+    """From the admission year itself up to this IST year + 10."""
+    student = await make_user()
+    this_year = today_ist().year
+    graduation = this_year + offset
+
+    resp = await upload(
+        client_as(student), program, admission_year=str(this_year), graduation_year=str(graduation)
+    )
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["graduation_year"] == graduation
+    row = await reload(db_session, student)
+    assert row.graduation_year == graduation
+
+
+async def test_the_graduation_year_never_changes_the_access_end_date(
+    db_session: AsyncSession, make_user: MakeUser, client_as: ClientAs, program: Program
+) -> None:
+    """ADR-012: the graduation year is informational; verified_until is left exactly as it was."""
+    lapsed = today_ist() - timedelta(days=30)
+    student = await make_user(
+        verification_status=VerificationStatus.APPROVED,
+        verified_until=lapsed,
+    )
+
+    resp = await upload(client_as(student), program, graduation_year=str(today_ist().year + 10))
+
+    assert resp.status_code == 200, resp.text
+    row = await reload(db_session, student)
+    assert row.verified_until == lapsed
+    assert resp.json()["verified_until"] == lapsed.isoformat()
 
 
 # --- Refused files -----------------------------------------------------------------------------
@@ -564,6 +643,7 @@ async def test_a_database_failure_deletes_the_new_files_and_keeps_the_old_ones(
             storage_root=storage,
             program_id=program.id,
             admission_year=today_ist().year - 1,
+            graduation_year=today_ist().year + 3,
             consent=True,
             front=imaging.encode((100, 100), "JPEG"),
             back=imaging.encode((100, 100), "PNG"),

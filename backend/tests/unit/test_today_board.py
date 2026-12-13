@@ -42,6 +42,7 @@ PLAYER_KEYS = [
     "email",
     "program",
     "admission_year",
+    "graduation_year",
     "spot_no",
     "status",
     "no_show_at",

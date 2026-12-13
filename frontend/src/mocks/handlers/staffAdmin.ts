@@ -1159,6 +1159,7 @@ export const staffAdminHandlers = [
         onboarding_complete: true,
         program_id: null,
         admission_year: null,
+        graduation_year: null,
         verified_until: null,
         rejection_reason: null,
         rejected_at: null,
