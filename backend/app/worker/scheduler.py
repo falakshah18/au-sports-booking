@@ -250,7 +250,7 @@ class Scheduler:
     async def _run_with_lease(
         self, session: AsyncSession, job: Job, today: date, lock_pid: int, key: int
     ) -> dict[str, Any]:
-        """Stop a batched callback if its advisory-lock connection disappears."""
+        """Stop a job callback if its advisory-lock connection disappears."""
         stop_heartbeat = asyncio.Event()
 
         async def invoke() -> dict[str, Any]:
