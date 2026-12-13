@@ -13,6 +13,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from alembic.migration import MigrationContext
+from alembic.script import ScriptDirectory
 from sqlalchemy import inspect, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import IntegrityError
@@ -138,9 +139,11 @@ async def test_upgrade_downgrade_upgrade_keeps_existing_rows(committed_db: Commi
     assert [row["graduation_year"] for row in again] == [None, None, None]
 
 
-async def test_0015_is_the_head_after_0014(committed_db: CommittedDb) -> None:
+async def test_the_database_is_at_the_single_head_after_0014(committed_db: CommittedDb) -> None:
     engine = committed_db.engine
-    assert await _revision(engine) == "0015"
+    script = ScriptDirectory.from_config(_config(engine))
+    assert len(script.get_heads()) == 1
+    assert await _revision(engine) == script.get_current_head()
 
 
 @pytest.mark.parametrize(
