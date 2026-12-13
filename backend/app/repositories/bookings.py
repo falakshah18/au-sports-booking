@@ -72,12 +72,13 @@ async def user_has_confirmed_overlapping(
 
 
 async def count_confirmed_not_ended_by_date(
-    session: AsyncSession, now: datetime
+    session: AsyncSession, now: datetime, sport_id: int | None = None
 ) -> dict[date, int]:
     """``CONFIRMED`` bookings on every court whose ``end_time`` is after ``now``, per IST date.
 
     For the Booking rules warning that bookings keep their times when the hours change (#69).
     Dates with none are left out, so ``{}`` means no booking is still to come or running.
+    ``sport_id`` limits the count to one sport (#66).
     """
     if now.tzinfo is None or now.utcoffset() is None:
         raise ValueError("now must be a timezone-aware datetime.")
@@ -86,6 +87,8 @@ async def count_confirmed_not_ended_by_date(
         .where(Booking.status == BookingStatus.CONFIRMED, Booking.end_time > now)
         .group_by(Booking.booking_date)
     )
+    if sport_id is not None:
+        stmt = stmt.where(Booking.sport_id == sport_id)
     return {booking_date: count for booking_date, count in await session.execute(stmt)}
 
 
@@ -282,6 +285,39 @@ async def home_booking_counts(
         func.count().filter(on_today, Booking.status.in_(_CANCELLED)),
     ).where(Booking.booking_date.in_((today, last_week)))
     return HomeBookingCounts(*(await session.execute(stmt)).one())
+
+
+async def list_confirmed_for_venues_ending_after(
+    session: AsyncSession, venue_ids: Collection[int], after: datetime, *, lock: bool
+) -> list[Booking]:
+    """``CONFIRMED`` bookings on the courts with ``end_time > after``, in ascending ``id`` order.
+
+    The closure query (#66): every spot, in-progress games included, with the student, court and
+    sport loaded for the cancellation email. ``lock=True`` takes them ``FOR UPDATE`` and re-reads
+    the status under the lock, so a concurrent self-cancel is never overwritten; ``lock=False`` is
+    the read-only preview. No court ids returns ``[]``.
+    """
+    if not venue_ids:
+        return []
+    stmt = (
+        select(Booking)
+        .where(
+            Booking.venue_id.in_(list(venue_ids)),
+            Booking.status == BookingStatus.CONFIRMED,
+            Booking.end_time > after,
+        )
+        .order_by(Booking.id)
+        .options(
+            selectinload(Booking.user),
+            selectinload(Booking.venue),
+            selectinload(Booking.sport),
+        )
+        .execution_options(populate_existing=True)
+    )
+    if lock:
+        # of=Booking: the eager loads are separate queries, but be explicit.
+        stmt = stmt.with_for_update(of=Booking)
+    return list((await session.scalars(stmt)).all())
 
 
 class MyBookingRow(NamedTuple):
