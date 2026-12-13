@@ -414,8 +414,10 @@ export function toMe(user: DbUser): Me {
 export function toBooking(booking: DbBooking): Booking {
   const venue = findVenue(booking.venue_id)!;
   const sport = findSport(booking.sport_id)!;
-  // Exactly the fields of the real `BookingOut` (#169), times in IST: no `cancel_until` /
-  // `undo_until` / `no_show_at`.
+  // Exactly the fields of the real `BookingOut` (#169, #52), times in IST: no `no_show_at`. The
+  // cancel window comes from cancelWindow(), the rule the cancel handler uses (like the API).
+  const window = cancelWindow(booking);
+  const enabled = db.settings.enable_self_cancellation;
   return {
     id: booking.id,
     user_id: booking.user_id,
@@ -432,6 +434,9 @@ export function toBooking(booking: DbBooking): Booking {
     created_at: toIstIso(booking.created_at),
     booked_count: confirmedInSlot(venue.id, booking.start_time).length,
     capacity: venue.capacity,
+    cancel_until: window.cancelUntil ? toIstIso(window.cancelUntil) : null,
+    undo_until: enabled ? toIstIso(window.undoUntil) : null,
+    can_cancel: window.canCancel,
   };
 }
 

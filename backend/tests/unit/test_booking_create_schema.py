@@ -1,4 +1,4 @@
-"""``BookingCreate`` and ``BookingOut`` (``app/schemas/booking.py``, #51), no database."""
+"""``BookingCreate``, ``BookingCancel`` and ``BookingOut`` (``app/schemas/booking.py``, #51/#52)."""
 
 import uuid
 from datetime import UTC, date, datetime, timedelta, timezone
@@ -8,7 +8,14 @@ from pydantic import ValidationError
 
 from app.core.time import IST
 from app.models.enums import BookingStatus
-from app.schemas.booking import INT4_MAX, INT4_MIN, BookingCreate, BookingOut
+from app.schemas.booking import (
+    CANCEL_REASON_MAX_LENGTH,
+    INT4_MAX,
+    INT4_MIN,
+    BookingCancel,
+    BookingCreate,
+    BookingOut,
+)
 
 START = "2026-12-14T09:00:00+05:30"
 END = "2026-12-14T10:00:00+05:30"
@@ -118,3 +125,34 @@ def test_booking_out_serialises_ist_times_with_their_offset() -> None:
     assert data["created_at"] == "2026-12-14T07:00:00+05:30"
     assert data["status"] == "CONFIRMED"
     assert data["booking_date"] == "2026-12-14"
+
+
+@pytest.mark.parametrize(
+    ("given", "kept"),
+    [
+        (None, None),
+        ("", None),
+        ("   ", None),
+        ("\u200b\u2060", None),
+        ("  Exam  ", "Exam"),
+        ("a\x00b", "ab"),
+        ("one\r\ntwo", "one two"),
+        ("\u2066x\u2069", "x"),
+        ("\u0aa8\u0acd\u200d\u0aaf", "\u0aa8\u0acd\u200d\u0aaf"),
+    ],
+)
+def test_cancel_reason_is_cleaned(given: str | None, kept: str | None) -> None:
+    assert BookingCancel.model_validate({"reason": given}).reason == kept
+
+
+def test_cancel_reason_limit_counts_the_cleaned_text() -> None:
+    limit = CANCEL_REASON_MAX_LENGTH
+    assert BookingCancel(reason=" " + "x" * limit + "\t").reason == "x" * limit
+    with pytest.raises(ValidationError):
+        BookingCancel(reason="x" * (limit + 1))
+
+
+@pytest.mark.parametrize("bad", [{"reason": "\ud800"}, {"reason": 1}, {"reason": "ok", "x": 1}])
+def test_cancel_body_refuses_surrogates_non_strings_and_extra_keys(bad: dict[str, object]) -> None:
+    with pytest.raises(ValidationError):
+        BookingCancel.model_validate(bad)

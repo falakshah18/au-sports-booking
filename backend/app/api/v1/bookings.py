@@ -1,4 +1,7 @@
-"""Student booking write: ``POST /bookings`` (api-design.md "Student Booking"; #51)."""
+"""Student booking writes: ``POST /bookings`` (#51) and ``POST /bookings/{id}/cancel`` (#52).
+
+api-design.md "Student Booking".
+"""
 
 import uuid
 from datetime import datetime
@@ -78,7 +81,7 @@ async def cancel_booking(
     response: Response,
     body: BookingCancel | None = None,
 ) -> BookingOut:
-    """Students only, own bookings only. The optional ``reason`` is stored as given (trimmed).
+    """Students only, own bookings only. The optional ``reason`` is stored cleaned (plain text).
 
     ``200`` with the updated booking; the spot is free at once and the quota is restored.
     """
@@ -87,6 +90,6 @@ async def cancel_booking(
         session,
         student=student,
         booking_id=booking_id,
-        reason=(body.reason or None) if body else None,
+        reason=body.reason if body else None,
         now=now,
     )
