@@ -477,6 +477,11 @@ def _super_admin_granted_cli(ctx: SummaryContext) -> str:
     return f"{ctx.target.subject} was made a Super admin from the command line"
 
 
+def _email_retried(ctx: SummaryContext) -> str:
+    where = " from the command line" if ctx.details.get("source") == "cli" else ""
+    return f"{ctx.actor} retried a failed email{where}"
+
+
 TEMPLATES: Final[Mapping[AuditAction, Template]] = {
     AuditAction.ID_APPROVED: _id_approved,
     AuditAction.ID_BULK_APPROVED: _id_bulk_approved,
@@ -503,6 +508,7 @@ TEMPLATES: Final[Mapping[AuditAction, Template]] = {
     AuditAction.STAFF_REMOVED: _staff_removed,
     AuditAction.STAFF_BOOTSTRAPPED: _staff_bootstrapped,
     AuditAction.SUPER_ADMIN_GRANTED_CLI: _super_admin_granted_cli,
+    AuditAction.EMAIL_RETRIED: _email_retried,
 }
 
 

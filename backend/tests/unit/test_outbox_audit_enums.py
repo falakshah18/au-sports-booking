@@ -44,6 +44,7 @@ AUDIT_ACTIONS = {
     "STAFF_REMOVED",
     "STAFF_BOOTSTRAPPED",
     "SUPER_ADMIN_GRANTED_CLI",
+    "EMAIL_RETRIED",
 }
 AUDIT_TARGETS = {
     "user",
@@ -54,6 +55,7 @@ AUDIT_TARGETS = {
     "sport",
     "venue",
     "program",
+    "email_outbox",
 }
 
 # types.ts types AuditEntry.action_type and target_type as plain strings (TODO(contract)), so the
@@ -78,6 +80,7 @@ UNLABELLED_ACTIONS = {
     "ID_BULK_APPROVED",
     "STAFF_BOOTSTRAPPED",
     "SUPER_ADMIN_GRANTED_CLI",
+    "EMAIL_RETRIED",
 }
 # Written by the mocks but neither labelled nor an AuditAction: none now (ACCESS_REVOKED became an
 # AuditAction in #32). The actions in mocks/handlers/staffAdmin.ts are all labelled.

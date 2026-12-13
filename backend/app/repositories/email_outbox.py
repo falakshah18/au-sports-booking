@@ -2,16 +2,19 @@
 
 Flushes only: the calling service or the worker owns the transaction and commits."""
 
+import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy import case, delete, func, select
+from sqlalchemy import ColumnElement, case, delete, func, select
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.jsonb import to_jsonb_object
 from app.models.email_outbox import EmailOutbox
 from app.models.enums import EmailStatus, EmailTemplate
+from app.models.job_run import JobRun
 
 
 async def enqueue_email(
@@ -141,3 +144,118 @@ async def delete_finished_older_than(session: AsyncSession, *, now: datetime, da
         .execution_options(synchronize_session=False)
     )
     return int(result.rowcount)  # type: ignore[attr-defined]
+
+
+# --- Failure visibility (#81) ------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class QueueCounts:
+    """Numbers for the summary: ``oldest_due_at`` is the oldest ``next_attempt_at`` already due."""
+
+    pending: int
+    due_now: int
+    oldest_due_at: datetime | None
+    failed_last_7_days: int
+
+
+async def queue_counts(session: AsyncSession, *, now: datetime) -> QueueCounts:
+    """Count the queue in one query (rows are never loaded)."""
+    pending = EmailOutbox.status == EmailStatus.PENDING
+    due = pending & (EmailOutbox.next_attempt_at <= now)
+    failed_recent = (EmailOutbox.status == EmailStatus.FAILED) & (
+        EmailOutbox.created_at > now - timedelta(days=7)
+    )
+    statement = select(
+        func.count().filter(pending),
+        func.count().filter(due),
+        func.min(EmailOutbox.next_attempt_at).filter(due),
+        func.count().filter(failed_recent),
+    )
+    row = (await session.execute(statement)).one()
+    return QueueCounts(
+        pending=row[0], due_now=row[1], oldest_due_at=row[2], failed_last_7_days=row[3]
+    )
+
+
+@dataclass(frozen=True)
+class OutboxFilters:
+    """Filters of the email list; ``created_from`` inclusive, ``created_before`` exclusive."""
+
+    status: EmailStatus | None = None
+    template: EmailTemplate | None = None
+    created_from: datetime | None = None
+    created_before: datetime | None = None
+
+
+def _where(filters: OutboxFilters) -> list[ColumnElement[bool]]:
+    clauses: list[ColumnElement[bool]] = []
+    if filters.status is not None:
+        clauses.append(EmailOutbox.status == filters.status)
+    if filters.template is not None:
+        clauses.append(EmailOutbox.template == filters.template)
+    if filters.created_from is not None:
+        clauses.append(EmailOutbox.created_at >= filters.created_from)
+    if filters.created_before is not None:
+        clauses.append(EmailOutbox.created_at < filters.created_before)
+    return clauses
+
+
+async def list_emails(
+    session: AsyncSession, filters: OutboxFilters, *, offset: int, limit: int
+) -> tuple[list[EmailOutbox], int]:
+    """One page of rows, newest first, and the total that matches ``filters``.
+
+    Loads whole rows including ``payload``; callers must map them to a response that leaves it out.
+    """
+    where = _where(filters)
+    total = (
+        await session.execute(select(func.count()).select_from(EmailOutbox).where(*where))
+    ).scalar_one()
+    statement = (
+        select(EmailOutbox)
+        .where(*where)
+        .order_by(EmailOutbox.created_at.desc(), EmailOutbox.id)
+        .offset(offset)
+        .limit(limit)
+    )
+    return list((await session.execute(statement)).scalars()), total
+
+
+async def get_for_update(session: AsyncSession, email_id: uuid.UUID) -> EmailOutbox | None:
+    """Lock and return one row (so a retry cannot race the worker's claim), or ``None``."""
+    statement = select(EmailOutbox).where(EmailOutbox.id == email_id).with_for_update()
+    return (await session.execute(statement)).scalar_one_or_none()
+
+
+def reset_for_retry(email: EmailOutbox, *, now: datetime) -> bool:
+    """Put a ``FAILED`` row back to ``PENDING`` (attempts 0, due now). ``False``: not ``FAILED``.
+
+    ``last_error`` is kept until the next attempt overwrites it. The caller commits.
+    """
+    if email.status != EmailStatus.FAILED:
+        return False
+    email.status = EmailStatus.PENDING
+    email.attempts = 0
+    email.next_attempt_at = now
+    return True
+
+
+async def failed_ids(
+    session: AsyncSession, *, created_from: datetime | None = None
+) -> list[uuid.UUID]:
+    """The ids of ``FAILED`` rows (created at or after ``created_from``), oldest first."""
+    statement = select(EmailOutbox.id).where(EmailOutbox.status == EmailStatus.FAILED)
+    if created_from is not None:
+        statement = statement.where(EmailOutbox.created_at >= created_from)
+    return list((await session.execute(statement.order_by(EmailOutbox.created_at))).scalars())
+
+
+async def latest_job_runs(session: AsyncSession) -> list[JobRun]:
+    """The newest ``job_runs`` row (by ``run_date``) of each job, by job name."""
+    statement = (
+        select(JobRun)
+        .ext(distinct_on(JobRun.job_name))
+        .order_by(JobRun.job_name, JobRun.run_date.desc())
+    )
+    return list((await session.execute(statement)).scalars())

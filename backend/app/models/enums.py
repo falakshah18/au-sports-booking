@@ -123,6 +123,9 @@ class AuditAction(StrEnum):
     # Super admin granted from the command line.
     STAFF_BOOTSTRAPPED = "STAFF_BOOTSTRAPPED"
     SUPER_ADMIN_GRANTED_CLI = "SUPER_ADMIN_GRANTED_CLI"
+    # A FAILED email put back to PENDING by a Super admin (target email_outbox) or, with
+    # actor_id NULL, by the outbox CLI (#81).
+    EMAIL_RETRIED = "EMAIL_RETRIED"
 
 
 class AuditTarget(StrEnum):
@@ -138,3 +141,5 @@ class AuditTarget(StrEnum):
     SPORT = "sport"
     VENUE = "venue"
     PROGRAM = "program"
+    # An email_outbox row (#81); target_id is its UUID.
+    EMAIL_OUTBOX = "email_outbox"
