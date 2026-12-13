@@ -50,7 +50,7 @@ class Recorder:
         if self.delay:
             await asyncio.sleep(self.delay)
         if self.fail:
-            raise RuntimeError("boom")
+            raise RuntimeError("student@example.edu token=not-for-logs")
         return {"calls": len(self.calls), "day": today}
 
 
@@ -163,10 +163,12 @@ async def test_a_failing_job_is_rolled_back_recorded_and_retried_three_times(
     assert (row.status, row.attempts, row.last_error) == (
         JobRunStatus.FAILED,
         1,
-        "RuntimeError: boom",
+        "RuntimeError",
     )
     assert await outbox_count(committed_db) == 0  # the job's own work was rolled back
     assert {"job.started", "job.failed"} <= {r.getMessage() for r in caplog.records}
+    assert "student@example.edu" not in caplog.text
+    assert "not-for-logs" not in caplog.text
 
     clock.shift(timedelta(minutes=14))
     assert await sched.tick() == []  # not yet
@@ -297,7 +299,7 @@ async def test_a_failing_batched_job_keeps_committed_batches_and_counts_one_atte
     assert (row.status, row.attempts, row.last_error) == (
         JobRunStatus.FAILED,
         1,
-        "RuntimeError: late",
+        "RuntimeError",
     )
     clock.shift(timedelta(minutes=15))
     await sched.tick()

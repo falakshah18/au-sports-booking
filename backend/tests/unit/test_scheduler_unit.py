@@ -34,10 +34,11 @@ def test_job_rejects_bad_names_and_timezone_aware_times() -> None:
         Job("ok", clock_time(0, 5, tzinfo=UTC), _noop)
 
 
-def test_last_error_names_the_class_drops_nul_and_is_capped() -> None:
-    assert format_last_error(RuntimeError("boom")) == "RuntimeError: boom"
-    assert "\x00" not in format_last_error(ValueError("a\x00b"))
-    assert len(format_last_error(ValueError("x" * 5000))) == 1000
+def test_last_error_omits_exception_messages_that_may_contain_secrets() -> None:
+    message = "student@example.edu token=not-for-logs"
+    assert format_last_error(RuntimeError(message)) == "RuntimeError"
+    assert message not in format_last_error(RuntimeError(message))
+    assert len(format_last_error(type("E" * 1100, (Exception,), {})())) == 1000
 
 
 def test_schedule_has_unique_names_and_the_outbox_purge_at_three_ist() -> None:

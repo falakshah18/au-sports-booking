@@ -81,9 +81,8 @@ def advisory_lock_key(job_name: str) -> int:
 
 
 def format_last_error(exc: BaseException) -> str:
-    """Exception class and message, NUL characters dropped, at most 1,000 characters."""
-    text = f"{type(exc).__name__}: {exc}".replace("\x00", "")
-    return text[:LAST_ERROR_MAX_CHARS]
+    """Return only the exception class; messages can contain personal data or credentials."""
+    return type(exc).__name__[:LAST_ERROR_MAX_CHARS]
 
 
 class Scheduler:
@@ -243,8 +242,11 @@ class Scheduler:
                         },
                     )
                 )
-        except Exception:
-            logger.exception("job.record_failed", extra={"job": job.name})
+        except Exception as record_exc:
+            logger.error(
+                "job.record_failed",
+                extra={"job": job.name, "error_type": type(record_exc).__name__},
+            )
         logger.error(
             "job.failed",
             extra={
@@ -253,7 +255,6 @@ class Scheduler:
                 "duration_ms": _elapsed_ms(began),
                 "last_error": error,
             },
-            exc_info=exc,
         )
 
 
