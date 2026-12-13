@@ -138,7 +138,8 @@ function countingBookings(userId: string, date: string): DbBooking[] {
 }
 
 export function buildQuota(user: DbUser, date: string): Quota {
-  const mine = countingBookings(user.id, date);
+  // Staff never have a quota (#53): a booking kept from student days is not counted.
+  const mine = isStaffRole(user.role) ? [] : countingBookings(user.id, date);
   const sports = db.sports
     .filter((s) => s.is_active)
     .map((sport) => {
@@ -414,8 +415,10 @@ export function toMe(user: DbUser): Me {
 export function toBooking(booking: DbBooking): Booking {
   const venue = findVenue(booking.venue_id)!;
   const sport = findSport(booking.sport_id)!;
-  // Exactly the fields of the real `BookingOut` (#169), times in IST: no `cancel_until` /
-  // `undo_until` / `no_show_at`.
+  // Exactly the fields of the real `BookingOut` (#169, #52), times in IST: no `no_show_at`. The
+  // cancel window comes from cancelWindow(), the rule the cancel handler uses (like the API).
+  const window = cancelWindow(booking);
+  const enabled = db.settings.enable_self_cancellation;
   return {
     id: booking.id,
     user_id: booking.user_id,
@@ -432,6 +435,9 @@ export function toBooking(booking: DbBooking): Booking {
     created_at: toIstIso(booking.created_at),
     booked_count: confirmedInSlot(venue.id, booking.start_time).length,
     capacity: venue.capacity,
+    cancel_until: window.cancelUntil ? toIstIso(window.cancelUntil) : null,
+    undo_until: enabled ? toIstIso(window.undoUntil) : null,
+    can_cancel: window.canCancel,
   };
 }
 

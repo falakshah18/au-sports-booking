@@ -469,11 +469,14 @@ export interface Booking {
   sport_name: string;
   /**
    * Free self-cancel until start − self_cancel_cutoff_mins (allowed only while now < start, so a
-   * cutoff of 0 means "any time strictly before the start"); null if self-cancel is off.
+   * cutoff of 0 means "any time strictly before the start"); null if self-cancel is off (#52).
+   * The UI still works the window out itself (cancelInfo()) with the same rule.
    */
-  cancel_until?: IsoDateTime | null; // not sent by #51/#52: computed from settings, see cancelInfo()
-  /** End of the 3-minute "Undo" grace window (created_at + 3 min, capped at end_time). */
-  undo_until?: IsoDateTime | null; // not sent by #51/#52: min(created_at + 3 min, end_time)
+  cancel_until: IsoDateTime | null;
+  /** End of the 3-minute "Undo" grace window: min(created_at + 3 min, end_time); null if off. */
+  undo_until: IsoDateTime | null;
+  /** The server's answer to "may I cancel now?" when the booking was sent (same rule, #52). */
+  can_cancel: boolean;
 }
 
 /** `POST /bookings` body — the client never sends `spot_no`. */
@@ -489,19 +492,21 @@ export interface CancelBookingInput {
 }
 
 /**
- * `GET /me/bookings` — active and historical bookings.
- * TODO(contract): wrapper not in api-design.md; assumed `{ upcoming, past }`.
+ * `GET /me/bookings?past_limit=` (#53) — the caller's own bookings: `upcoming` (CONFIRMED, not
+ * ended, soonest first) and `past` (everything else, newest first, at most `past_limit`, default
+ * 50). Staff get empty lists.
  */
 export interface MyBookings {
   upcoming: Booking[];
   past: Booking[];
-  /** Server clock, so "Free cancellation until …" never trusts the device clock. */
-  server_time?: IsoDateTime; // TODO(contract): not in api-design.md
+  /** Server clock (IST), so "Free cancellation until …" never trusts the device clock. */
+  server_time: IsoDateTime;
 }
 
 /**
- * `GET /me/quota/today?date=` — "used vs. available quotas".
- * TODO(contract): shape not in api-design.md; assumed below.
+ * `GET /me/quota/today?date=` (#53) — "used vs. available quotas". `sports` has one row per open
+ * sport in both scopes (its `limit` is the daily quota, per court in `per_court`); `venues` one
+ * row per open court, only in `per_court`, where those rows decide what is left.
  */
 export interface Quota {
   date: IsoDate;

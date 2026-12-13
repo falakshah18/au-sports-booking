@@ -30,7 +30,7 @@ export default function MyBookingsPage() {
   const settings = me?.settings;
   const query = useMyBookings();
   const data = query.data;
-  // Fallback to the fetch time only if the API doesn't send server_time (TODO(contract)).
+  // The API sends server_time (#53); the fetch time is only a stand-in until the first answer.
   const anchor =
     data?.server_time ??
     (query.dataUpdatedAt ? new Date(query.dataUpdatedAt).toISOString() : undefined);
