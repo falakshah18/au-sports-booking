@@ -90,6 +90,7 @@ def make_prod_config(**overrides: object) -> AppConfig:
         "GOOGLE_CLIENT_ID": "1234567890-abcdef.apps.googleusercontent.com",
         "JWT_SECRET": SecretStr("9f2c8d1e4a7b6c0f3e5d2a8b1c4e7f90a2b3c4d5e6f7a8b9"),
         "COOKIE_SECURE": True,
+        "APP_BASE_URL": "https://sports.ahduni.edu.in",
         "CORS_ORIGINS": ["https://sports.ahduni.edu.in"],
         "SMTP_SECURITY": "starttls",
     }

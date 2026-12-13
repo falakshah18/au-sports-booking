@@ -15,8 +15,8 @@ class JobRun(Base):
     """The outcome of ``job_name`` on ``run_date`` (an IST calendar date).
 
     ``SUCCEEDED`` means the job is done for that day; ``FAILED`` rows are retried until
-    ``attempts`` reaches the limit (``app/worker/scheduler.py``). ``last_error`` is the exception
-    class and message, never a payload or personal data.
+    ``attempts`` reaches the limit (``app/worker/scheduler.py``). ``last_error`` stores only the
+    exception class; exception messages can contain personal data or credentials.
     """
 
     __tablename__ = "job_runs"
