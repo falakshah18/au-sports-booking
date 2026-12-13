@@ -36,6 +36,7 @@ __all__ = [
     "StaffRef",
     "StatusChangeRequest",
     "StudentRejection",
+    "UpdateVerificationRequest",
     "VerifiedUntilSource",
 ]
 
@@ -229,6 +230,25 @@ class RejectStudentRequest(_ResponseModel):
     def _other_needs_a_message(self) -> Self:
         if self.reason is None and self.reason_code in (None, RejectionCode.OTHER):
             raise ValueError("Write the message the student will see.")
+        return self
+
+
+class UpdateVerificationRequest(_ResponseModel):
+    """Body of ``PATCH /admin/users/{id}/verification`` (api-design.md "ID Checks"; #42).
+
+    At least one of ``program_id``, ``admission_year`` and ``verified_until``; a field that is
+    left out or ``null`` is not changed. The service checks the programme, the year and the date
+    range.
+    """
+
+    program_id: Annotated[int, Field(strict=True)] | None = None
+    admission_year: Annotated[int, Field(strict=True)] | None = None
+    verified_until: date | None = None
+
+    @model_validator(mode="after")
+    def _something_to_change(self) -> Self:
+        if self.program_id is None and self.admission_year is None and self.verified_until is None:
+            raise ValueError("Send a programme, an admission year or an expiry date.")
         return self
 
 

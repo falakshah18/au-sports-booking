@@ -5,7 +5,6 @@ are written in the same transaction as the status change.
 """
 
 import uuid
-from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +15,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import AppConfig
 from app.core.errors import ApiError
-from app.core.time import today_ist
 from app.models import AuditLog, EmailOutbox, User
 from app.models.enums import RejectionCode, Role, VerificationStatus
 from app.services import admin_users as admin_users_service
@@ -222,19 +220,18 @@ async def test_the_longest_allowed_reason_is_accepted(
     assert resp.json()["rejection"]["message"] == "x" * 300
 
 
-@pytest.mark.parametrize("status", [S.APPROVED, S.EXPIRED, S.REVOKED])
-async def test_only_a_waiting_student_can_be_rejected(
-    db_session: AsyncSession, client_as: ClientAs, status: VerificationStatus
+async def test_an_already_revoked_student_cannot_be_rejected_again(
+    db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     admin = await make_staff(db_session)
-    student = await make_student(db_session, status=status)
+    student = await make_student(db_session, status=S.REVOKED)
 
     resp = await client_as(admin).patch(_url(student), json=_body())
 
     assert resp.status_code == 409
     assert resp.json()["error_code"] == "INVALID_STATUS_TRANSITION"
     await db_session.refresh(student)
-    assert student.verification_status == status
+    assert student.verification_status == S.REVOKED
     assert await _audit_rows(db_session, student) == []
     assert await _emails(db_session, student) == []
 
@@ -457,21 +454,6 @@ async def test_without_a_session_or_csrf_token_nothing_changes(
     await _unchanged(db_session, student, S.PENDING)
 
 
-async def test_an_approval_that_lapsed_counts_as_expired_and_cannot_be_rejected(
-    db_session: AsyncSession, client_as: ClientAs
-) -> None:
-    admin = await make_staff(db_session)
-    student = await make_student(
-        db_session, status=S.APPROVED, verified_until=today_ist() - timedelta(days=1)
-    )
-
-    resp = await client_as(admin).patch(_url(student), json=_body(expected_status="APPROVED"))
-
-    assert resp.status_code == 409
-    assert resp.json()["error_code"] == "INVALID_STATUS_TRANSITION"
-    await _unchanged(db_session, student, S.APPROVED)
-
-
 @pytest.mark.parametrize("code", [None, RejectionCode.OTHER])
 async def test_the_service_refuses_other_without_a_message(
     db_session: AsyncSession, code: RejectionCode | None
@@ -684,12 +666,12 @@ async def test_a_student_with_photos_but_no_programme_cannot_be_rejected(
     await _unchanged(db_session, student, S.PENDING)
 
 
-async def test_a_stale_click_on_an_approved_student_still_says_409_first(
+async def test_a_stale_click_on_a_revoked_student_still_says_409_first(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     # The status check runs before the onboarding check, as on approve.
     admin = await make_staff(db_session)
-    student = await make_student(db_session, status=S.APPROVED, with_id_card=False)
+    student = await make_student(db_session, status=S.REVOKED, with_id_card=False)
 
     resp = await client_as(admin).patch(_url(student), json=_body())
 

@@ -1,7 +1,7 @@
 """ID checks endpoints under ``/admin/users`` (api-design.md "ID Checks"; #38).
 
 Every route needs ``REVIEW_IDS`` (ID approvers: Super admin, plus Reception admin while listed in
-``id_approver_roles``). #39 adds approve, #40 reject, #41 bulk approve.
+``id_approver_roles``). #39 adds approve, #40 reject, #41 bulk approve, #42 corrections and revoke.
 """
 
 import uuid
@@ -24,6 +24,7 @@ from app.schemas.admin_users import (
     BulkApproveRequest,
     BulkApproveResult,
     StatusChangeRequest,
+    UpdateVerificationRequest,
 )
 from app.services import admin_users as admin_users_service
 
@@ -82,8 +83,10 @@ async def get_student(
 @router.patch(
     "/{user_id}/status",
     response_model=AdminStudent,
-    summary="Approve an ID, or reject it with a reason the student reads",
-    openapi_extra=audit_actions(AuditAction.ID_APPROVED, AuditAction.ID_REJECTED),
+    summary="Approve an ID, or reject or revoke it with a reason the student reads",
+    openapi_extra=audit_actions(
+        AuditAction.ID_APPROVED, AuditAction.ID_REJECTED, AuditAction.ACCESS_REVOKED
+    ),
 )
 async def change_student_status(
     user_id: uuid.UUID,
@@ -93,7 +96,8 @@ async def change_student_status(
     response: Response,
 ) -> AdminStudent:
     """``status`` ``APPROVED`` approves a ``PENDING``, ``REVOKED`` or ``EXPIRED`` student;
-    ``REVOKED`` rejects a ``PENDING`` student's ID (#40).
+    ``REVOKED`` rejects a ``PENDING`` student's ID (#40) or revokes an ``APPROVED`` / ``EXPIRED``
+    student's access and cancels their upcoming bookings (#42).
 
     ``404 NOT_FOUND`` (staff, unknown id), ``409 INVALID_STATUS_TRANSITION`` (not in a state the
     change starts from, or ``expected_status`` is stale). Approve: ``409 ID_PHOTOS_CHANGED`` (new
@@ -119,6 +123,35 @@ async def change_student_status(
         reason_code=body.reason_code,
         reason=body.reason,
         expected_status=body.expected_status,
+    )
+
+
+@router.patch(
+    "/{user_id}/verification",
+    response_model=AdminStudent,
+    summary="Correct a student's programme or year, or set, extend or shorten their expiry",
+    openapi_extra=audit_actions(AuditAction.VERIFICATION_UPDATED),
+)
+async def update_verification(
+    user_id: uuid.UUID,
+    body: UpdateVerificationRequest,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    actor: Annotated[User, Depends(get_current_user)],
+    response: Response,
+) -> AdminStudent:
+    """``404 NOT_FOUND`` (staff, unknown id), ``400 INVALID_ONBOARDING`` (bad programme or year, or
+    an ``EXPIRED`` student without photos), ``400 VERIFICATION_EXPIRY_REQUIRED`` (a date before
+    today or more than 60 months ahead), ``409 INVALID_STATUS_TRANSITION`` (a date on a student who
+    is not ``APPROVED`` or ``EXPIRED``). A shorter date cancels later bookings (#42).
+    """
+    response.headers["Cache-Control"] = NO_STORE
+    return await admin_users_service.update_verification(
+        session,
+        actor=actor,
+        user_id=user_id,
+        program_id=body.program_id,
+        admission_year=body.admission_year,
+        verified_until=body.verified_until,
     )
 
 
