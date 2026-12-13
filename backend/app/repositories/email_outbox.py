@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from pydantic import BaseModel, ValidationError
-from sqlalchemy import case, func, select
+from sqlalchemy import case, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.jsonb import to_jsonb_object
@@ -148,3 +148,19 @@ def defer(email: EmailOutbox, *, until: datetime, error: str) -> None:
     """Put the row back for ``until`` without counting an attempt (quota or auth pause)."""
     email.last_error = error
     email.next_attempt_at = until
+
+
+async def delete_finished_older_than(session: AsyncSession, *, now: datetime, days: int) -> int:
+    """Delete ``SENT`` and ``FAILED`` rows created more than ``days`` days before ``now``.
+
+    ``PENDING`` rows are never deleted. Flushes only; returns the number of rows deleted.
+    """
+    result = await session.execute(
+        delete(EmailOutbox)
+        .where(
+            EmailOutbox.status.in_((EmailStatus.SENT, EmailStatus.FAILED)),
+            EmailOutbox.created_at < now - timedelta(days=days),
+        )
+        .execution_options(synchronize_session=False)
+    )
+    return int(result.rowcount)  # type: ignore[attr-defined]

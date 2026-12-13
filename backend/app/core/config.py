@@ -195,6 +195,9 @@ class AppConfig(BaseSettings):
     EMAIL_BACKOFF_BASE_SECONDS: int = Field(default=30, ge=1)
     EMAIL_BACKOFF_MAX_SECONDS: int = Field(default=3600, ge=1)
     EMAIL_QUOTA_PAUSE_SECONDS: int = Field(default=3600, ge=1)
+    # Daily job (#78): SENT and FAILED outbox rows older than this are deleted (they hold names
+    # and addresses). PENDING rows are never deleted.
+    EMAIL_OUTBOX_RETENTION_DAYS: int = Field(default=90, ge=1)
 
     @field_validator("LOG_LEVEL", mode="before")
     @classmethod
@@ -417,6 +420,7 @@ class AppConfig(BaseSettings):
             "EMAIL_BACKOFF_BASE_SECONDS": self.EMAIL_BACKOFF_BASE_SECONDS,
             "EMAIL_BACKOFF_MAX_SECONDS": self.EMAIL_BACKOFF_MAX_SECONDS,
             "EMAIL_QUOTA_PAUSE_SECONDS": self.EMAIL_QUOTA_PAUSE_SECONDS,
+            "EMAIL_OUTBOX_RETENTION_DAYS": self.EMAIL_OUTBOX_RETENTION_DAYS,
         }
 
 
