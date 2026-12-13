@@ -16,13 +16,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ApiError, ErrorCode
 from app.core.time import now_utc, today_ist
-from app.models.enums import VerificationStatus
+from app.models.enums import AuditAction, AuditTarget, VerificationStatus
 from app.models.program import Program
 from app.models.user import User
 from app.repositories import programs as programs_repo
 from app.repositories import users as users_repo
+from app.services.audit import record_audit
 from app.services.id_card_images import process_id_card_async
-from app.services.verification import assert_transition, effective_status
+from app.services.verification import TERMS_VERSION, assert_transition, effective_status
 from app.storage.id_cards import delete_id_card, write_id_card
 
 ADMISSION_YEAR_MAX_AGE_YEARS: Final = 10
@@ -45,6 +46,7 @@ INVALID_GRADUATION_YEAR_MESSAGE: Final = (
     "Pick your graduation year: from your enrolment year to {newest}."
 )
 CONSENT_REQUIRED_MESSAGE: Final = "Please tick the box to agree to us keeping your photos."
+TERMS_REQUIRED_MESSAGE: Final = "Please tick the box to accept the terms and conditions."
 
 
 class InvalidOnboardingError(ApiError):
@@ -80,13 +82,16 @@ async def validate_onboarding_details(
     graduation_year: int | None,
     consent: bool | None,
     require_consent: bool,
+    terms_accepted: bool | None = None,
+    require_terms: bool = False,
 ) -> Program:
-    """Check programme, both years and (optionally) consent; return the chosen programme.
+    """Check programme, both years and (optionally) consent and terms; return the programme.
 
     Raises ``InvalidOnboardingError`` (``400 INVALID_ONBOARDING``) when the programme is missing,
     unknown or inactive, the admission year is outside ``admission_year_range()``, the graduation
     year is missing or outside ``graduation_year_range(admission_year)``, or ``require_consent``
-    is set and ``consent`` is not exactly ``True``, in that order. A read only: nothing is
+    is set and ``consent`` is not exactly ``True``, or ``require_terms`` is set and
+    ``terms_accepted`` is not exactly ``True`` (#150), in that order. A read only: nothing is
     written or committed.
     """
     program = None
@@ -118,6 +123,8 @@ async def validate_onboarding_details(
 
     if require_consent and consent is not True:
         raise InvalidOnboardingError(CONSENT_REQUIRED_MESSAGE)
+    if require_terms and terms_accepted is not True:
+        raise InvalidOnboardingError(TERMS_REQUIRED_MESSAGE)
     return program
 
 
@@ -135,6 +142,7 @@ async def submit_onboarding(
     admission_year: int | None,
     graduation_year: int | None,
     consent: bool,
+    terms_accepted: bool,
     front: bytes,
     back: bytes,
 ) -> User:
@@ -156,6 +164,8 @@ async def submit_onboarding(
         graduation_year=graduation_year,
         consent=consent,
         require_consent=True,
+        terms_accepted=terms_accepted,
+        require_terms=True,
     )
     # validate_onboarding_details raised unless all three are set; narrow the types for mypy.
     if program_id is None or admission_year is None or graduation_year is None:
@@ -174,6 +184,8 @@ async def submit_onboarding(
         _assert_can_upload(locked)
         assert_transition(locked.verification_status, VerificationStatus.PENDING)
         old_paths = [p for p in (locked.id_card_front_path, locked.id_card_back_path) if p]
+        accepted_at = now_utc()
+        previous_terms = locked.terms_version
         await users_repo.replace_id_card(
             session,
             locked,
@@ -182,7 +194,17 @@ async def submit_onboarding(
             graduation_year=graduation_year,
             front_path=new_paths[0],
             back_path=new_paths[1],
-            now=now_utc(),
+            now=accepted_at,
+            terms_version=TERMS_VERSION,
+        )
+        await record_audit(
+            session,
+            actor=locked,
+            action=AuditAction.TERMS_ACCEPTED,
+            target_type=AuditTarget.USER,
+            target_id=locked.id,
+            before={"terms_version": previous_terms},
+            after={"terms_version": TERMS_VERSION},
         )
         await session.commit()
     except Exception:

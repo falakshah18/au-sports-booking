@@ -58,6 +58,7 @@ from app.repositories.bookings import (
 from app.repositories.system_settings import get_system_settings
 from app.seed.photos import CardSide, placeholder_id_card
 from app.seed.slots import SeedTimes, Slot, day_slots, plan_seed_times
+from app.services.verification import TERMS_VERSION
 from app.storage.id_cards import new_relative_path, resolve, write_new_file
 
 logger = logging.getLogger(__name__)
@@ -414,6 +415,8 @@ def _new_student(
     user.id_card_uploaded_at = uploaded
     # Photos are only stored with consent (ck_users_id_card_requires_consent).
     user.id_card_consent_at = uploaded
+    user.terms_accepted_at = uploaded
+    user.terms_version = TERMS_VERSION
     return user
 
 

@@ -127,7 +127,8 @@ async def post_onboarding(
     """Students only (staff: ``403 FORBIDDEN_ROLE``). Returns the ``GET /me`` body.
 
     ``multipart/form-data`` with ``program_id``, ``admission_year``, ``graduation_year``,
-    ``consent`` (``true``), ``front_image`` and ``back_image``. At most 2 files and 5 text fields
+    ``consent`` (``true``), ``terms_accepted`` (``true``; again at every renewal, #150),
+    ``front_image`` and ``back_image``. At most 2 files and 6 text fields
     are parsed. The photos are sniffed, re-encoded to WebP and stored privately; the student then
     waits in the ID queue (``PENDING``). ``400 INVALID_ID_CARD_FILE`` / ``400 INVALID_ONBOARDING``
     otherwise. The graduation year never changes ``verified_until`` (ADR-012).
@@ -141,7 +142,7 @@ async def post_onboarding(
             "Your photos are too big. Please use photos under 5 MB each.",
         )
     try:
-        form = await request.form(max_files=2, max_fields=5)
+        form = await request.form(max_files=2, max_fields=6)
     except (MultiPartException, StarletteHTTPException):
         raise ApiError(400, ErrorCode.INVALID_ONBOARDING, UNREADABLE_FORM_MESSAGE) from None
     try:
@@ -155,6 +156,7 @@ async def post_onboarding(
             admission_year=_int_field(form.get("admission_year")),
             graduation_year=_int_field(form.get("graduation_year")),
             consent=form.get("consent") == "true",
+            terms_accepted=form.get("terms_accepted") == "true",
             front=front,
             back=back,
         )

@@ -66,6 +66,7 @@ def fields(program: Program, **overrides: str) -> dict[str, str]:
         "admission_year": str(today_ist().year - 1),
         "graduation_year": str(today_ist().year + 3),
         "consent": "true",
+        "terms_accepted": "true",
     }
     values.update(overrides)
     return values
@@ -439,6 +440,7 @@ async def test_a_failed_second_write_removes_the_first_file(
             admission_year=today_ist().year,
             graduation_year=today_ist().year + 4,
             consent=True,
+            terms_accepted=True,
             front=imaging.encode((32, 32), "JPEG"),
             back=imaging.encode((32, 32), "PNG"),
         )
@@ -468,6 +470,7 @@ async def test_a_student_promoted_to_staff_meanwhile_is_refused_without_a_constr
             admission_year=today_ist().year,
             graduation_year=today_ist().year + 4,
             consent=True,
+            terms_accepted=True,
             front=imaging.encode((32, 32), "JPEG"),
             back=imaging.encode((32, 32), "PNG"),
         )
@@ -494,6 +497,7 @@ async def test_an_account_deleted_during_the_upload_is_401_and_leaves_no_files(
             admission_year=today_ist().year,
             graduation_year=today_ist().year + 4,
             consent=True,
+            terms_accepted=True,
             front=imaging.encode((32, 32), "JPEG"),
             back=imaging.encode((32, 32), "PNG"),
         )

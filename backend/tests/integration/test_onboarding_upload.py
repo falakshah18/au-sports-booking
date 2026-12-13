@@ -80,6 +80,7 @@ def fields(program: Program, **overrides: str) -> dict[str, str]:
         "admission_year": str(today_ist().year - 1),
         "graduation_year": str(today_ist().year + 3),
         "consent": "true",
+        "terms_accepted": "true",
     }
     values.update(overrides)
     return values
@@ -645,6 +646,7 @@ async def test_a_database_failure_deletes_the_new_files_and_keeps_the_old_ones(
             admission_year=today_ist().year - 1,
             graduation_year=today_ist().year + 3,
             consent=True,
+            terms_accepted=True,
             front=imaging.encode((100, 100), "JPEG"),
             back=imaging.encode((100, 100), "PNG"),
         )

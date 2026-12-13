@@ -27,6 +27,13 @@ export const CONSENT_TEXT =
   'I agree that AU sports staff can keep these photos to confirm who I am. They are never shown to other students.';
 
 /**
+ * The terms checkbox (#150, decision #46): ticked at first registration and again at every
+ * renewal, because the re-verify flow runs through this same step.
+ * TODO(#103): the final wording comes from the privacy notice.
+ */
+export const TERMS_TEXT = 'I accept the terms and conditions of the AU sports booking service.';
+
+/**
  * Retention in plain words (business-rules.md Rule 5 / ADR-006): photos are kept for staff
  * re-checks until a Super admin deletes them at the student's request — not for a fixed period.
  */
@@ -53,11 +60,14 @@ function PhotosForm({ me, details }: { me: Me; details: OnboardingDetails }) {
   const [photoErrors, setPhotoErrors] = useState<SideErrors>({});
   const [consent, setConsent] = useState(false);
   const [consentError, setConsentError] = useState<string>();
+  const [terms, setTerms] = useState(false);
+  const [termsError, setTermsError] = useState<string>();
   const tileRefs = {
     front: useRef<HTMLButtonElement>(null),
     back: useRef<HTMLButtonElement>(null),
   };
   const consentRef = useRef<HTMLInputElement>(null);
+  const termsRef = useRef<HTMLInputElement>(null);
   const submitErrorRef = useRef<HTMLDivElement>(null);
   /** Latest pick per side, so a slow earlier pick can't overwrite a newer one. */
   const picks = useRef<Record<IdCardSide, number>>({ front: 0, back: 0 });
@@ -107,16 +117,21 @@ function PhotosForm({ me, details }: { me: Me; details: OnboardingDetails }) {
         : `Add a photo of the ${side} of your ID card.`;
     }
     const needsConsent = !consent;
-    if (missing.front || missing.back || needsConsent) {
+    const needsTerms = !terms;
+    if (missing.front || missing.back || needsConsent || needsTerms) {
       flushSync(() => {
         setPhotoErrors((current) => ({ ...current, ...missing }));
         setConsentError(
           needsConsent ? 'Tick the box to agree before you send your photos.' : undefined,
         );
+        setTermsError(
+          needsTerms ? 'Tick the box to accept the terms before you send your photos.' : undefined,
+        );
       });
       if (missing.front) tileRefs.front.current?.focus();
       else if (missing.back) tileRefs.back.current?.focus();
-      else consentRef.current?.focus();
+      else if (needsConsent) consentRef.current?.focus();
+      else termsRef.current?.focus();
       return;
     }
 
@@ -127,6 +142,7 @@ function PhotosForm({ me, details }: { me: Me; details: OnboardingDetails }) {
         admission_year: details.admission_year,
         graduation_year: details.graduation_year,
         consent: true,
+        terms_accepted: true,
         front_image: photos.front!,
         back_image: photos.back!,
       },
@@ -211,6 +227,18 @@ function PhotosForm({ me, details }: { me: Me; details: OnboardingDetails }) {
       <p id="consent-retention" className="pl-8 text-[0.9375rem] text-slate">
         {RETENTION_TEXT}
       </p>
+
+      <Checkbox
+        ref={termsRef}
+        className="mt-5"
+        label={TERMS_TEXT}
+        checked={terms}
+        error={termsError}
+        onChange={(event) => {
+          setTerms(event.target.checked);
+          if (event.target.checked) setTermsError(undefined);
+        }}
+      />
 
       {submit.isError && mapSubmitError(submit.error).kind !== 'photos' && (
         <div ref={submitErrorRef} tabIndex={-1} className="mt-5 rounded-xl">

@@ -480,6 +480,7 @@ async def replace_id_card(
     front_path: str,
     back_path: str,
     now: datetime,
+    terms_version: str,
 ) -> None:
     """Store new onboarding details and photo paths and put the student in the ID queue.
 
@@ -493,6 +494,8 @@ async def replace_id_card(
     user.id_card_back_path = back_path
     user.id_card_uploaded_at = now
     user.id_card_consent_at = now
+    user.terms_accepted_at = now
+    user.terms_version = terms_version
     user.verification_status = VerificationStatus.PENDING
     user.rejection_code = None
     user.rejection_message = None

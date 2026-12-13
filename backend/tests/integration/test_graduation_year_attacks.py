@@ -69,6 +69,7 @@ def fields(program: Program, **overrides: Any) -> dict[str, Any]:
         "admission_year": str(today_ist().year - 1),
         "graduation_year": str(today_ist().year + 3),
         "consent": "true",
+        "terms_accepted": "true",
     }
     values.update(overrides)
     return values
@@ -400,6 +401,7 @@ async def test_a_legacy_expired_student_must_add_the_year_to_re_verify(
     assert me["verification_status"] == "EXPIRED"
     assert me["graduation_year"] is None
     old = {"program_id": str(program.id), "admission_year": "2024", "consent": "true"}
+    old["terms_accepted"] = "true"
 
     refused = await client.post(PATH, data=old, files=photos())
     await db_session.refresh(student)

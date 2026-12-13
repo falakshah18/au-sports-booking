@@ -93,6 +93,8 @@ class AuditAction(StrEnum):
     # Revoking an approved student's access; rejecting a PENDING one is ID_REJECTED.
     ACCESS_REVOKED = "ACCESS_REVOKED"
     ID_PHOTOS_DELETED = "ID_PHOTOS_DELETED"
+    # A student's own action: they accepted the terms and conditions at onboarding or renewal.
+    TERMS_ACCEPTED = "TERMS_ACCEPTED"
     BOOKING_NO_SHOW = "BOOKING_NO_SHOW"
     BOOKING_NO_SHOW_UNDONE = "BOOKING_NO_SHOW_UNDONE"
     BOOKING_CANCELLED_BY_STAFF = "BOOKING_CANCELLED_BY_STAFF"

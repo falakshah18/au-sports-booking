@@ -391,3 +391,14 @@ def test_resolve_without_a_date_always_has_one(months: int) -> None:
 
     assert resolved.verified_until == add_months(today, months)
     assert resolved.source == "validity_months"
+
+
+def test_terms_are_current_only_with_the_current_version() -> None:
+    now = now_utc()
+    never = User(terms_accepted_at=None, terms_version=None)
+    old = User(terms_accepted_at=now, terms_version="1999-01-01")
+    current = User(terms_accepted_at=now, terms_version=verification.TERMS_VERSION)
+
+    assert not verification.terms_current(never)
+    assert not verification.terms_current(old)
+    assert verification.terms_current(current)

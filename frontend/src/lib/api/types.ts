@@ -190,6 +190,8 @@ export interface OnboardingInput {
   /** Required since 13 Dec 2026: from `admission_year` to this IST year + 10. */
   graduation_year: number;
   consent: true;
+  /** Accepted again at every renewal (#150, decision #46); the API refuses it unticked. */
+  terms_accepted: true;
   front_image: Blob;
   back_image: Blob;
 }

@@ -43,6 +43,7 @@ const ALREADY_APPROVED_MESSAGE = 'Your ID is already approved.';
 const INVALID_PROGRAM_MESSAGE = 'Choose your programme from the list.';
 const INVALID_ADMISSION_YEAR_MESSAGE = 'Choose the year you joined AU.';
 const CONSENT_REQUIRED_MESSAGE = 'Please tick the box to agree to us keeping your photos.';
+const TERMS_REQUIRED_MESSAGE = 'Please tick the box to accept the terms and conditions.';
 /** Names no side: the server finds the type from the bytes, before it knows anything else. */
 const INVALID_TYPE_MESSAGE = 'Please send a JPEG, PNG, WebP or HEIC photo.';
 
@@ -97,7 +98,7 @@ export const studentHandlers = [
 
   /**
    * [Students only] `POST /me/onboarding` — multipart: program_id, admission_year, graduation_year,
-   * consent=true, front_image, back_image. Staff get 403 FORBIDDEN_ROLE; APPROVED students 400
+   * consent=true, terms_accepted=true, front_image, back_image. Staff get 403 FORBIDDEN_ROLE; APPROVED students 400
    * INVALID_ONBOARDING. On success the student is PENDING (again), the new photos replace any old
    * ones and the updated `Me` is returned.
    */
@@ -151,6 +152,9 @@ export const studentHandlers = [
 
     if (lastValue(form, 'consent') !== 'true') {
       return apiError(400, 'INVALID_ONBOARDING', CONSENT_REQUIRED_MESSAGE);
+    }
+    if (lastValue(form, 'terms_accepted') !== 'true') {
+      return apiError(400, 'INVALID_ONBOARDING', TERMS_REQUIRED_MESSAGE);
     }
 
     const fileError = checkIdCardFile(front, 'front') ?? checkIdCardFile(back, 'back');

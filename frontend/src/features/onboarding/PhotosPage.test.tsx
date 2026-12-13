@@ -10,7 +10,7 @@ import { createTestQueryClient, makeMe, makeSession, renderRoutes } from '@/test
 import { clearOnboardingDraft, saveDetailsDraft } from './draft';
 import { prepareIdPhoto } from './imagePipeline';
 import type * as ImagePipeline from './imagePipeline';
-import PhotosPage, { CONSENT_TEXT, RETENTION_TEXT } from './PhotosPage';
+import PhotosPage, { CONSENT_TEXT, RETENTION_TEXT, TERMS_TEXT } from './PhotosPage';
 
 // Canvas/HEIC work can't run in jsdom: hand the picked file straight back.
 vi.mock('./imagePipeline', async (importOriginal) => ({
@@ -123,7 +123,28 @@ describe('PhotosPage (S03)', () => {
     expect(
       screen.getByText('Tick the box to agree before you send your photos.'),
     ).toBeInTheDocument();
+    expect(
+      screen.getByText('Tick the box to accept the terms before you send your photos.'),
+    ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Take a photo of the front/ })).toHaveFocus();
+    expect(submitOnboarding).not.toHaveBeenCalled();
+  });
+
+  it('does not send until the terms are ticked, even with photos and consent', async () => {
+    const user = userEvent.setup();
+    saveDetailsDraft({ program_id: 1, admission_year: 2024, graduation_year: 2028 });
+    renderPhotos();
+
+    await user.upload(screen.getByLabelText('Front photo of your ID card'), jpeg('front.jpg'));
+    await user.upload(screen.getByLabelText('Back photo of your ID card'), jpeg('back.jpg'));
+    await screen.findByText('Back added');
+    await user.click(screen.getByRole('checkbox', { name: CONSENT_TEXT }));
+    await user.click(screen.getByRole('button', { name: 'Send for approval' }));
+
+    expect(
+      screen.getByText('Tick the box to accept the terms before you send your photos.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: TERMS_TEXT })).toHaveFocus();
     expect(submitOnboarding).not.toHaveBeenCalled();
   });
 
@@ -138,6 +159,7 @@ describe('PhotosPage (S03)', () => {
     await user.upload(screen.getByLabelText('Back photo of your ID card'), jpeg('back.jpg'));
     await screen.findByText('Back added');
     await user.click(screen.getByRole('checkbox', { name: CONSENT_TEXT }));
+    await user.click(screen.getByRole('checkbox', { name: TERMS_TEXT }));
     await user.click(screen.getByRole('button', { name: 'Send for approval' }));
 
     expect(await screen.findByText('Waiting page')).toBeInTheDocument();
@@ -147,6 +169,7 @@ describe('PhotosPage (S03)', () => {
         admission_year: 2024,
         graduation_year: 2028,
         consent: true,
+        terms_accepted: true,
       }),
     );
     const sent = vi.mocked(submitOnboarding).mock.calls[0][0];
@@ -178,6 +201,7 @@ describe('PhotosPage (S03)', () => {
     await user.upload(screen.getByLabelText('Back photo of your ID card'), jpeg('back.jpg'));
     await screen.findByText('Back added');
     await user.click(screen.getByRole('checkbox', { name: CONSENT_TEXT }));
+    await user.click(screen.getByRole('checkbox', { name: TERMS_TEXT }));
     await user.click(screen.getByRole('button', { name: 'Send for approval' }));
 
     // Error on the tiles; both photos are kept for a retake.
@@ -194,6 +218,7 @@ describe('PhotosPage (S03)', () => {
     await user.upload(screen.getByLabelText('Back photo of your ID card'), jpeg('back.jpg'));
     await screen.findByText('Back added');
     await user.click(screen.getByRole('checkbox', { name: CONSENT_TEXT }));
+    await user.click(screen.getByRole('checkbox', { name: TERMS_TEXT }));
     await user.click(screen.getByRole('button', { name: 'Send for approval' }));
   }
 
@@ -232,6 +257,7 @@ describe('PhotosPage (S03)', () => {
     await user.upload(screen.getByLabelText('Back photo of your ID card'), jpeg('back.jpg'));
     await screen.findByText('Back added');
     await user.click(screen.getByRole('checkbox', { name: CONSENT_TEXT }));
+    await user.click(screen.getByRole('checkbox', { name: TERMS_TEXT }));
 
     // Retake the front; the new photo takes a while to get ready.
     let finish!: (file: File) => void;
@@ -265,6 +291,7 @@ describe('PhotosPage (S03)', () => {
     await user.upload(screen.getByLabelText('Back photo of your ID card'), jpeg('back.jpg'));
     await screen.findByText('Back added');
     await user.click(screen.getByRole('checkbox', { name: CONSENT_TEXT }));
+    await user.click(screen.getByRole('checkbox', { name: TERMS_TEXT }));
 
     const send = screen.getByRole('button', { name: 'Send for approval' });
     fireEvent.click(send);

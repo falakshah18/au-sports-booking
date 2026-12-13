@@ -408,6 +408,7 @@ async def test_a_re_upload_after_the_rejection_puts_the_student_back_in_the_queu
             "admission_year": str(student.admission_year),
             "graduation_year": str(student.graduation_year),
             "consent": "true",
+            "terms_accepted": "true",
         },
         files={
             "front_image": ("front.jpg", imaging.encode((640, 480), "JPEG"), "image/jpeg"),

@@ -38,6 +38,8 @@ __all__ = [
     "INVALID_STATUS_TRANSITION_MESSAGE",
     "MANUAL_SOURCE",
     "MAX_VERIFIED_UNTIL_MONTHS",
+    "TERMS_NOT_ACCEPTED_MESSAGE",
+    "TERMS_VERSION",
     "TRANSITIONS",
     "ResolvedVerifiedUntil",
     "VerifiedUntilProposal",
@@ -51,9 +53,17 @@ __all__ = [
     "onboarding_complete",
     "rejection_message",
     "resolve_verified_until",
+    "terms_current",
 ]
 
 S = VerificationStatus
+
+TERMS_VERSION: Final = "2026-12-13"
+"""The terms and conditions students accept at onboarding and again at every renewal (#150,
+decision #46). Bump it when the terms change: acceptances of an older version stop counting, so
+approval is refused until the student accepts again. The wording comes from the privacy notice
+(#103)."""
+TERMS_NOT_ACCEPTED_MESSAGE: Final = "This student hasn't accepted the terms and conditions yet."
 
 INVALID_STATUS_TRANSITION_MESSAGE: Final = "This student's status has just changed. Please refresh."
 ACCOUNT_UNVERIFIED_MESSAGE: Final = "Your ID check isn't approved yet."
@@ -131,6 +141,17 @@ def onboarding_complete(user: User) -> bool:
     so every verification rule is importable from one module.
     """
     return user.onboarding_complete
+
+
+def terms_current(user: User) -> bool:
+    """The student has accepted the current ``TERMS_VERSION``.
+
+    Each submit of details and photos (first registration or renewal) stamps a fresh acceptance,
+    so a student who lapsed cannot reach ``PENDING`` without accepting again. Approval requires
+    this; it is not part of ``onboarding_complete`` so students approved before #150 keep
+    booking until their access ends.
+    """
+    return user.terms_accepted_at is not None and user.terms_version == TERMS_VERSION
 
 
 def effective_status(user: User, today: date | None = None) -> VerificationStatus:

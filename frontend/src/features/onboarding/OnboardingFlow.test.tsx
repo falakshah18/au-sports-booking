@@ -20,7 +20,7 @@ import DetailsPage from './DetailsPage';
 import type * as ImagePipeline from './imagePipeline';
 import { clearOnboardingDraft } from './draft';
 import PendingPage from './PendingPage';
-import PhotosPage, { CONSENT_TEXT } from './PhotosPage';
+import PhotosPage, { CONSENT_TEXT, TERMS_TEXT } from './PhotosPage';
 import { PENDING_RECHECK_MS } from './queries';
 
 /**
@@ -125,6 +125,7 @@ async function addPhotosAndSend(user: ReturnType<typeof userEvent.setup>, backTy
   );
   await screen.findByText('Back added', undefined, WAIT);
   await user.click(screen.getByRole('checkbox', { name: CONSENT_TEXT }));
+  await user.click(screen.getByRole('checkbox', { name: TERMS_TEXT }));
   await user.click(screen.getByRole('button', { name: 'Send for approval' }));
 }
 

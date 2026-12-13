@@ -41,6 +41,7 @@ function input(overrides: Partial<OnboardingInput> = {}): OnboardingInput {
     admission_year: 2025,
     graduation_year: 2029,
     consent: true,
+    terms_accepted: true,
     front_image: photo(),
     back_image: photo(),
     ...overrides,
@@ -154,6 +155,7 @@ describe('POST /me/onboarding', () => {
         admission_year: '2025',
         graduation_year: '2029',
         consent: 'true',
+        terms_accepted: 'true',
         front_image: photo(),
         back_image: photo(),
       };
@@ -171,6 +173,9 @@ describe('POST /me/onboarding', () => {
     );
     await expect(rawForm(['consent'])).resolves.toBe(
       'INVALID_ONBOARDING: Please tick the box to agree to us keeping your photos.',
+    );
+    await expect(rawForm(['terms_accepted'])).resolves.toBe(
+      'INVALID_ONBOARDING: Please tick the box to accept the terms and conditions.',
     );
     await expect(messageOf(submitOnboarding(input({ program_id: 999 })))).resolves.toBe(
       'INVALID_ONBOARDING: Choose your programme from the list.',
@@ -231,6 +236,7 @@ describe('POST /me/onboarding', () => {
           'front_image',
           'graduation_year',
           'program_id',
+          'terms_accepted',
         ]);
         expect(form.get('graduation_year')).toBe('2029');
         expect(form.get('consent')).toBe('true');
@@ -261,6 +267,7 @@ describe('POST /me/onboarding: hostile fields read exactly as the API reads them
       admission_year: '2025',
       graduation_year: '2029',
       consent: 'true',
+      terms_accepted: 'true',
       ...overrides,
     });
   const newest = () => Number(mockToday().slice(0, 4)) + 10;
@@ -324,6 +331,9 @@ describe('POST /me/onboarding: hostile fields read exactly as the API reads them
     );
     await expect(messageOf(send(repeated('consent', 'true', 'false')))).resolves.toBe(
       'INVALID_ONBOARDING: Please tick the box to agree to us keeping your photos.',
+    );
+    await expect(messageOf(send(repeated('terms_accepted', 'true', 'false')))).resolves.toBe(
+      'INVALID_ONBOARDING: Please tick the box to accept the terms and conditions.',
     );
     await expect(send(repeated('graduation_year', '1900', '2030'))).resolves.toMatchObject({
       graduation_year: 2030,
