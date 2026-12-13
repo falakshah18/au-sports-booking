@@ -46,11 +46,12 @@ describe('History & export', () => {
     expect(await screen.findByRole('heading', { name: 'December in numbers' })).toBeVisible();
   });
 
-  it('filters by what happened (No-show) and sends both cancel statuses for "Cancelled"', async () => {
+  it('filters by what happened with the outcome chips the API has (#70)', async () => {
     const urls = historyRequests();
     const { user } = await open();
     await user.click(screen.getByRole('button', { name: 'No-show' }));
-    await waitFor(() => expect(urls.at(-1)!.searchParams.getAll('status')).toEqual(['NO_SHOW']));
+    await waitFor(() => expect(urls.at(-1)!.searchParams.getAll('outcome')).toEqual(['no_show']));
+    expect(urls.at(-1)!.searchParams.has('status')).toBe(false);
     await waitFor(() =>
       bodyRows(screen.getByRole('table')).forEach((row) =>
         expect(within(row).getByText('No-show')).toBeInTheDocument(),
@@ -58,11 +59,31 @@ describe('History & export', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Cancelled' }));
     await waitFor(() =>
-      expect(urls.at(-1)!.searchParams.getAll('status')).toEqual([
-        'CANCELLED_BY_USER',
-        'CANCELLED_BY_ADMIN',
-      ]),
+      expect(urls.at(-1)!.searchParams.getAll('outcome')).toEqual(['cancelled']),
     );
+  });
+
+  it('"Played" never lists a booking that has not ended yet', async () => {
+    const urls = historyRequests();
+    const { user } = await open();
+    await user.click(screen.getByRole('button', { name: 'Played' }));
+    await waitFor(() => expect(urls.at(-1)!.searchParams.getAll('outcome')).toEqual(['played']));
+    await waitFor(() => {
+      const rows = bodyRows(screen.getByRole('table'));
+      expect(rows.length).toBeGreaterThan(0);
+      rows.forEach((row) => {
+        expect(within(row).getByText('Played')).toBeInTheDocument();
+        expect(within(row).queryByText('Booked')).not.toBeInTheDocument();
+      });
+    });
+  });
+
+  it("shows the student's name and programme from the API's student_name / program_name", async () => {
+    const { table } = await open();
+    const row = bodyRows(table)[0];
+    expect(within(row).getByRole('button', { name: /: show only their bookings$/ })).toBeVisible();
+    expect(within(row).queryByText('undefined')).not.toBeInTheDocument();
+    expect(within(table).getAllByText(/ · 20\d\d$/).length).toBeGreaterThan(0);
   });
 
   it('writes who marked a no-show as "First L.", whatever spaces or characters the name has', async () => {
@@ -134,7 +155,7 @@ describe('History & export', () => {
     await user.click(screen.getByRole('button', { name: 'Download spreadsheet' }));
     expect(await screen.findByText('Spreadsheet downloaded.')).toBeVisible();
     const csv = urls.find((u) => u.searchParams.get('format') === 'csv')!;
-    expect(csv.searchParams.getAll('status')).toEqual(['NO_SHOW']);
+    expect(csv.searchParams.getAll('outcome')).toEqual(['no_show']);
     expect(csv.searchParams.get('from_date')).toBe('2026-12-07');
     expect(csv.searchParams.has('page')).toBe(false);
     expect(click).toHaveBeenCalledTimes(1);
