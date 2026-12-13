@@ -101,11 +101,13 @@ erDiagram
         text cancellation_reason "NULL, required for CANCELLED_BY_ADMIN"
         timestamptz no_show_at "NULL, set when status = NO_SHOW"
         uuid no_show_by FK "NULL, users.id, staff who marked it"
+        uuid cancelled_by_block_id FK "NULL, admin_blocks.id ON DELETE SET NULL, block that cancelled it"
         timestamptz created_at "default now(), starts the 3-minute grace window"
         UNIQUE uq_bookings_venue_start_user "(venue_id, start_time, user_id) WHERE status = 'CONFIRMED'"
         UNIQUE uq_bookings_venue_start_spot "(venue_id, start_time, spot_no) WHERE status = 'CONFIRMED'"
         CHECK ck_bookings_time_order "start_time < end_time"
         CHECK ck_bookings_no_show_at "(status = 'NO_SHOW') = (no_show_at IS NOT NULL)"
+        CHECK ck_bookings_block_cancel_is_admin_cancel "cancelled_by_block_id IS NULL OR status = 'CANCELLED_BY_ADMIN'"
     }
 
     admin_blocks {
@@ -115,12 +117,13 @@ erDiagram
         date block_date "IST date"
         timestamptz start_time
         timestamptz end_time
-        text reason "shown to students, copied to cancellation_reason"
-        uuid created_by FK "users.id, the Super admin"
+        text reason "max 120 characters, shown to students, copied to cancellation_reason"
+        uuid created_by FK "users.id, a Super admin or Reception admin"
         timestamptz created_at "default now()"
         EXCLUDE ex_admin_blocks_no_overlap "per court: gist (venue_id WITH =, tstzrange(start_time, end_time) WITH &&), btree_gist"
         CHECK ck_admin_blocks_time_order "start_time < end_time"
         CHECK ck_admin_blocks_reason_not_blank "length(btrim(reason)) > 0"
+        CHECK ck_admin_blocks_reason_max_length "char_length(reason) <= 120"
     }
 
     audit_logs {
@@ -158,4 +161,5 @@ erDiagram
     users |o..o{ bookings : "no_show_by"
     venues ||--o{ admin_blocks : "venue_id"
     users ||--o{ admin_blocks : "created_by"
+    admin_blocks |o..o{ bookings : "cancelled_by_block_id"
     users ||--o{ audit_logs : "actor_id"
