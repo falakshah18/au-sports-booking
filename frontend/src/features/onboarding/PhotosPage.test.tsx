@@ -10,7 +10,7 @@ import { createTestQueryClient, makeMe, makeSession, renderRoutes } from '@/test
 import { clearOnboardingDraft, saveDetailsDraft } from './draft';
 import { prepareIdPhoto } from './imagePipeline';
 import type * as ImagePipeline from './imagePipeline';
-import PhotosPage, { CONSENT_TEXT, RETENTION_TEXT, TERMS_TEXT } from './PhotosPage';
+import PhotosPage, { CONSENT_TEXT, RETENTION_TEXT, TERMS_TEXT, UNDER_18_TEXT } from './PhotosPage';
 
 // Canvas/HEIC work can't run in jsdom: hand the picked file straight back.
 vi.mock('./imagePipeline', async (importOriginal) => ({
@@ -115,6 +115,31 @@ describe('PhotosPage (S03)', () => {
     const link = screen.getByRole('link', { name: /How we use your data/ });
     expect(link).toHaveAttribute('href', '/privacy');
     expect(link).toHaveAttribute('target', '_blank');
+  });
+
+  it('covers students under 18 in the consent and points them to the notice (H5)', () => {
+    saveDetailsDraft({ program_id: 1, admission_year: 2024, graduation_year: 2028 });
+    renderPhotos();
+    const consent = screen.getByRole('checkbox', { name: CONSENT_TEXT });
+    expect(consent).toHaveAccessibleDescription(`${RETENTION_TEXT} ${UNDER_18_TEXT}`);
+    expect(UNDER_18_TEXT).toMatch(/under 18/);
+    const link = screen.getByRole('link', { name: /If you are under 18/ });
+    expect(link).toHaveAttribute('href', '/privacy#under-18');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+
+  it('keeps photos of a student who is never approved for 6 months after the last upload or rejection (G29)', () => {
+    expect(RETENTION_TEXT).toMatch(/6 months after your access ends/);
+    expect(RETENTION_TEXT).toMatch(/your last upload or rejection, if your ID is never approved/);
+  });
+
+  it('gives the notice links a 44 px touch target', () => {
+    saveDetailsDraft({ program_id: 1, admission_year: 2024, graduation_year: 2028 });
+    renderPhotos();
+    for (const name of [/How we use your data/, /If you are under 18/]) {
+      expect(screen.getByRole('link', { name })).toHaveClass('min-h-11');
+    }
   });
 
   it('promises a check within a few days, not 1 working day (13 Dec 2026)', () => {

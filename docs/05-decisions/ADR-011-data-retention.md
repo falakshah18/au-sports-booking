@@ -1,5 +1,5 @@
 # ADR-011: Delete Personal Data 6 Months After a Student Stops Using the System
-- **Status:** Accepted (2026-12-12). Amends [ADR-006](./ADR-006-id-card-storage.md) (photo retention). Resolves open item 13 / #109.
+- **Status:** Accepted (2026-12-12). Amends [ADR-006](./ADR-006-id-card-storage.md) (photo retention). Resolves open item 13 / #109. **Amended 13 Dec 2026 (G28, G29):** the default interpretation below is confirmed; students never approved are deleted 6 months after their last upload or rejection; `bookings` and `audit_logs` are kept but linked to an anonymised user (open items 16, 17).
 - **Context:** ADR-006 kept ID card photos until a Super admin deleted them on the student's request, with no time limit. The DPDP Act expects personal data to be erased once its purpose is served; after a student leaves AU their photos no longer serve the purpose in the consent text ("to confirm who I am").
 - **Decision:**
   - **All personal data is deleted 6 months after a student stops using the system.**
