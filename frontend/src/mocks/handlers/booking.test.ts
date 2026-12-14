@@ -38,9 +38,10 @@ async function bookWalkIn() {
 describe('self-cancel grace window (Rule 6: 3 minutes while now < end_time)', () => {
   it('lets a walk-in booking made mid-slot be undone', async () => {
     const booking = await bookWalkIn();
-    // The real BookingOut has no undo_until: the window is created_at + 3 min (not capped at the
-    // start time), computed by the client and by the mock server.
-    expect(booking.undo_until).toBeUndefined();
+    // The real BookingOut sends undo_until (#52): created_at + 3 min, capped at the end time
+    // (not the start time), the same rule the client and the mock server use.
+    expect(Date.parse(booking.undo_until!)).toBe(addMinutes(booking.created_at, 3).getTime());
+    expect(booking.can_cancel).toBe(true);
     const stored = db.bookings.find((b) => b.id === booking.id)!;
     expect(cancelWindow(stored).undoUntil.getTime()).toBe(
       addMinutes(booking.created_at, 3).getTime(),

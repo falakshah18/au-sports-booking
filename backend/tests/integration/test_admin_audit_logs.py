@@ -546,6 +546,9 @@ async def _target_for(
         case AuditTarget.PROGRAM:
             programme = await make_program(db, name="BTech")
             return programme.id, "BTech"
+        case AuditTarget.DAILY_JOB:
+            # A job is not a row: its sentence names what the job did (#151).
+            return "purge_expired_personal_data", "personal data"
         case AuditTarget.EMAIL_OUTBOX:
             return uuid.uuid4(), "failed email"
         case _:

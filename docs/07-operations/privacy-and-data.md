@@ -13,8 +13,10 @@ From Falak (13 Dec 2026, F5, F6, F10) and Naman (14 Dec 2026, H5, R7, which over
 3. **Grievance contact** (H5): an **official AU legal / privacy email address** (a role address such as a legal or data-protection inbox), never a person's own email and never a team member's address: `{{TO_CONFIRM: AU's official legal / privacy email address (a role address, not a person's own email)}}`.
 4. **Students under 18** (H5): under-18 students are expected (17-year-old undergraduates). The notice has its own section "If you are under 18" and the consent block on `/onboarding/photos` points to it. We do **not** rely on the DPDP Rules' exemption for educational institutions. **Launch blocker:** AU legal must confirm in writing whether verifiable parental consent is required: `{{TO_CONFIRM: AU legal's written answer: must a parent or guardian also agree (verifiable parental consent) before a student under 18 sends ID card photos? Launch blocker}}`. The app does not ask for a date of birth, so if the answer is yes the app needs new work before launch (an age question and a parent or guardian consent step).
 5. **Requests inbox** (F6): until the sports office gives an inbox it reads, app emails say "please don't reply, visit the sports office" and privacy requests are made **in person at the sports office**. That inbox then becomes `SMTP_REPLY_TO` and the privacy-request inbox: `{{TO_CONFIRM: the sports office's request inbox, an address the office reads (never the team's Gmail)}}`. Never the team's temporary Gmail.
-6. **Retention** (A2, G28, G29): all of a person's personal data is deleted 6 months after their access ends (`EXPIRED`, or `REVOKED` with no renewal; a renewal before then cancels it); people never approved (`PENDING` or rejected with photos) are deleted 6 months after their last upload or rejection; bookings and audit rows are kept but linked to an anonymised user (tombstone email, name and email removed from that user's audit details). Photos can be deleted earlier on request (#44, below).
+6. **Retention** (A2, G28, G29): all of a person's personal data is deleted 6 months after their access ends (`EXPIRED`, or `REVOKED` with no renewal; a renewal before then cancels it); people never approved (`PENDING` or rejected with photos) are deleted 6 months after their last upload or rejection (or their last sign-in if they never sent photos); bookings and audit rows are kept but linked to an anonymised user (tombstone email, name and email removed from that user's audit details). Photos can be deleted earlier on request (#44, below).
 7. **No phone number** is collected (F10). **Faculty and staff who play** use the same flow as students and re-verify every 6 months (R7), so the notice speaks to "students, faculty and staff who play".
+
+Built: the daily `purge_expired_personal_data` job (03:15 IST, #151 via #218; [booking-engine.md](../03-architecture/booking-engine.md), [database.md](../03-architecture/database.md#retention)), the Super admin **Delete ID photos** action (`DELETE /api/v1/admin/users/{id}/id-card`, #44 via #214) and the daily ID card orphan sweep (#119 via #220). Staff, former staff who acted, and `SUPER_ADMIN_EMAILS` are never purged.
 
 ### Before the notice can be approved (launch blockers)
 
@@ -24,16 +26,13 @@ From Falak (13 Dec 2026, F5, F6, F10) and Naman (14 Dec 2026, H5, R7, which over
 | AU's official legal / privacy email address | Open | Notice "Contact and complaints", breach steps |
 | Sports office request inbox (`SMTP_REPLY_TO`) | Open (requests in person until then) | Notice, deletion procedure |
 | Approval by the sports office manager and AU legal, effective date | Open | Notice header, decision 2 above |
-| 6-month deletion job (#151) | Not in the code yet | The notice promises it |
-| Delete ID photos endpoint and button (#44) | Not in the code yet (`DELETE_ID_PHOTOS` permission exists) | Deletion procedure |
-| Daily ID card orphan sweep (booking-engine.md section 6) | Not in the code yet (`worker/jobs.py` has a commented placeholder) | Ops check below |
 | Request log retention 30 days (#100) and backups about 5 weeks (#99) | Not configured in the repo yet | The notice states both |
 
 ## Data inventory
 
 | What | Source | Purpose | Where stored | Who can see it | Retention | How it is deleted |
 |---|---|---|---|---|---|---|
-| Google name, AU email | Google sign-in | Know who books | `users` | Staff roles (all) | 6 months after access ends; never approved: 6 months after the last upload or rejection (A2, G28, G29; job #151) | Retention job (anonymises the row: tombstone email `deleted-<uuid>@invalid`, name removed) |
+| Google name, AU email | Google sign-in | Know who books | `users` | Staff roles (all) | 6 months after access ends; never approved: 6 months after the last upload or rejection (A2, G28, G29; job #151) | Retention job `purge_expired_personal_data` (anonymises the row: tombstone email `deleted-<id>@deleted.invalid`, name removed) |
 | Programme, admission year, graduation year | Student, checked by approver | Check against the ID card | `users` | Staff roles (all) | Same | Same |
 | ID card photos (front, back) | Student upload (`POST /me/onboarding`) | Confirm identity | WebP files on the private volume `ID_CARD_STORAGE_DIR`; DB keeps only the random relative path | ID approvers only (`id_approver_roles`: Super admins, and Reception admins when allowed), via `GET /api/v1/admin/users/{id}/id-card/{side}` | Same, or earlier on request | Retention job, or Super admin "Delete ID photos" (below) |
 | `id_card_consent_at` | Consent tick on `/onboarding/photos` | Proof of consent | `users` | Staff roles | With the photos | Cleared when photos are deleted |
@@ -90,7 +89,7 @@ Output is file names (random tokens) and counts only, never a user id, name or e
 
 It is safe to run while students upload and staff delete photos: the stored paths are read before and after the files are listed, each in its own short transaction (the app role ends a transaction left idle for 30 s), a path is reported missing only when both reads hold it, a file referenced by either read is never an orphan, and files or folders deleted during the listing are skipped. It never follows a symlink, so nothing outside the storage directory is listed. Memory and time grow with the number of files (two sets of paths); at V1's scale (a few thousand students, two photos each) it takes seconds.
 
-Orphans are deleted automatically by the worker's daily ID card orphan sweep (booking-engine.md section 6, not built yet), so the expected result is 0, 0 and 0. Run it monthly (runbook, #105) and after each deletion request. An orphan older than a day means the sweep is failing (check #81). Unexpected entries are never removed automatically: an operator looks at them.
+Orphans are deleted automatically by the worker's daily ID card orphan sweep (`sweep_orphan_id_cards`, 00:05 IST, #119), so the expected result is 0, 0 and 0. Run it monthly (runbook, #105) and after each deletion request. An orphan older than a day means the sweep is failing (check #81). Unexpected entries are never removed automatically: an operator looks at them.
 
 ## Personal data breach steps
 

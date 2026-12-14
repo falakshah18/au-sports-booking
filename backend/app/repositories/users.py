@@ -30,7 +30,7 @@ from app.models.audit_log import AuditLog
 from app.models.booking import Booking
 from app.models.enums import Role, VerificationStatus
 from app.models.system_settings import SystemSettings
-from app.models.user import User, normalize_email
+from app.models.user import TOMBSTONE_DOMAIN, User, normalize_email
 
 __all__ = [
     "LIKE_ESCAPE",
@@ -258,7 +258,8 @@ def escape_like(term: str) -> str:
 
 
 def _is_student() -> ColumnElement[bool]:
-    return User.role == Role.STUDENT
+    """A student staff can see and act on: never a row whose personal data was deleted (#151)."""
+    return and_(User.role == Role.STUDENT, User.email.not_like(f"%@{TOMBSTONE_DOMAIN}"))
 
 
 def _onboarded() -> ColumnElement[bool]:
@@ -341,7 +342,8 @@ async def list_students(
     matched literally (``%`` and ``_`` are escaped); a bound parameter, never part of the SQL text.
     Programme, approver and rejecter are loaded with the rows. The caller bounds ``page_size``.
     """
-    conditions = [_status_condition(status, today)]
+    # _is_student() also for the statuses whose condition implies it: never an anonymised row.
+    conditions = [_is_student(), _status_condition(status, today)]
     if expiring_within_days is not None:
         conditions.append(User.verified_until >= today)
         conditions.append(User.verified_until <= today + timedelta(days=expiring_within_days))

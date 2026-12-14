@@ -122,7 +122,7 @@ export default function PrivacyPage() {
           </p>
           <p>
             If your ID is never approved, your details and photos are deleted 6 months after your
-            last upload or rejection.
+            last upload or rejection (or your last sign-in, if you never sent photos).
           </p>
           <p>
             Your bookings and the staff activity log are kept so the sports office can run and check
