@@ -307,14 +307,17 @@ describe('ID checks', () => {
     expect(db.audit[0].action_type).toBe('ID_REJECTED');
   });
 
-  it("stores the code's default message when no reason is sent, but OTHER needs one", async () => {
+  it('needs a typed reason for every code (R1), and stores the one sent', async () => {
     as('reception_admin');
-    await expect(
-      errorOf(updateUserStatus('u-kabir', { status: 'REVOKED', reason_code: 'OTHER' })),
-    ).resolves.toEqual({ status: 422, code: 'VALIDATION_ERROR' });
+    for (const code of ['OTHER', 'NOT_AU_ID', 'PHOTO_UNCLEAR'] as const) {
+      await expect(
+        errorOf(updateUserStatus('u-kabir', { status: 'REVOKED', reason_code: code })),
+      ).resolves.toEqual({ status: 422, code: 'VALIDATION_ERROR' });
+    }
     const rejected = await updateUserStatus('u-kabir', {
       status: 'REVOKED',
       reason_code: 'NOT_AU_ID',
+      reason: "This doesn't look like an Ahmedabad University ID card.",
     });
     expect(rejected.rejection?.message).toMatch(/^This doesn't look like an Ahmedabad University/);
   });

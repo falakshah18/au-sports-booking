@@ -22,6 +22,7 @@ from app.models import AuditLog, EmailOutbox, User
 from app.models.enums import VerificationStatus
 from app.services import onboarding as onboarding_service
 from app.services.onboarding import REUPLOAD_NOT_ALLOWED_MESSAGE
+from app.services.terms import TERMS_VERSION
 from tests import imaging
 from tests.conftest import ClientAs, make_test_config
 from tests.factories import make_settings, make_staff, make_student
@@ -79,6 +80,9 @@ async def _upload(client_as: ClientAs, student: User) -> Any:
             "admission_year": str(student.admission_year),
             "graduation_year": str(student.graduation_year),
             "consent": "true",
+            # A renewal asks for the terms again (#150); a tick sent anyway is just recorded.
+            "terms_accepted": "true",
+            "terms_version": TERMS_VERSION,
         },
         files={
             "front_image": ("front.jpg", imaging.encode((640, 480), "JPEG"), "image/jpeg"),
@@ -124,8 +128,8 @@ async def test_the_default_depends_on_reject_or_stop_access(
     assert audit.details["allow_reupload"] is expected
     email = await _revoked_email(db_session, student)
     assert email.payload["allow_reupload"] is expected
-    # The email links back to the photos step only when the student may use it.
-    assert (email.payload["reupload_path"] is not None) is expected
+    # #76: the email words a rejection and a stopped access differently.
+    assert email.payload["kind"] == ("id_rejected" if status == S.PENDING else "access_revoked")
 
 
 @pytest.mark.parametrize("status", [S.PENDING, S.APPROVED])

@@ -111,6 +111,7 @@ export const routes: RouteObject[] = [
         element: (
           <RequireStudent
             allow={['needs_onboarding', 'pending', 'rejected', 'expired', 'approved']}
+            termsGate
           />
         ),
         children: [

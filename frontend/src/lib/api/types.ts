@@ -132,6 +132,15 @@ export interface MeTerms {
   must_accept: boolean;
 }
 
+/**
+ * `POST /me/terms` body (#150, R6): the student ticked "I have read and agree" on `/terms`.
+ * `terms_version` is the version shown (`GET /terms`); another one is 400 INVALID_ONBOARDING.
+ */
+export interface AcceptTermsInput {
+  terms_accepted: true;
+  terms_version: string;
+}
+
 /** `GET /terms` — the current terms and conditions: plain sentences, never HTML. */
 export interface Terms {
   version: string;
@@ -247,8 +256,8 @@ export interface ApproveUserInput {
 
 /**
  * … or reject a waiting student's ID (#40) / stop an approved or expired student's access (#42).
- * `reason` is the exact text the student reads (5-300 visible characters); a rejection may leave
- * it out for any `reason_code` except OTHER, stopping access always needs it (decision R1).
+ * `reason` is the exact text the student reads (5-300 visible characters), compulsory for every
+ * `reason_code` (decision R1): the page sends the text it previewed.
  */
 export interface RejectUserInput {
   status: 'REVOKED';

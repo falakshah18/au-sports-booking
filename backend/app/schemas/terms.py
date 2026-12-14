@@ -2,7 +2,7 @@
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
 
 from app.services.terms import TERMS_VERSION_MAX_LENGTH
 
@@ -34,7 +34,15 @@ class AcceptTermsRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    terms_accepted: Annotated[Literal[True], Field(strict=True)]
+    terms_accepted: Literal[True]
     terms_version: Annotated[
         str, StringConstraints(strict=True, min_length=1, max_length=TERMS_VERSION_MAX_LENGTH)
     ]
+
+    @field_validator("terms_accepted", mode="before")
+    @classmethod
+    def _json_true_only(cls, value: object) -> object:
+        # Not "true", 1 or 1.0: only the JSON value true is a tick.
+        if value is not True:
+            raise ValueError("Tick the box to accept the terms and conditions.")
+        return value

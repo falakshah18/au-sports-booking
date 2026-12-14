@@ -113,6 +113,37 @@ export const studentHandlers = [
   }),
 
   /**
+   * [Students only] `POST /me/terms` — the rules gate (#150, R6): `{ terms_accepted: true,
+   * terms_version }` records an acceptance of the current version without photos (e.g. after a
+   * renewal at the desk cleared it). Another version is 400 INVALID_ONBOARDING; any other body 422.
+   */
+  http.post(api('/me/terms'), async ({ request }) => {
+    const user = requireStudent();
+    if (user instanceof Response) return user;
+    const csrf = checkCsrf(request);
+    if (csrf) return csrf;
+    const body: unknown = await request.json().catch(() => undefined);
+    const fields = typeof body === 'object' && body !== null ? Object.keys(body) : null;
+    const version = (body as { terms_version?: unknown } | null)?.terms_version;
+    if (
+      !fields ||
+      fields.some((k) => k !== 'terms_accepted' && k !== 'terms_version') ||
+      (body as { terms_accepted?: unknown }).terms_accepted !== true ||
+      typeof version !== 'string' ||
+      version.length < 1 ||
+      version.length > 20
+    ) {
+      return apiError(422, 'VALIDATION_ERROR', 'Some details are not valid.');
+    }
+    if (version !== MOCK_TERMS.version) {
+      return apiError(400, 'INVALID_ONBOARDING', TERMS_CHANGED_MESSAGE);
+    }
+    user.terms_accepted_at = toIstIso(mockNow());
+    user.terms_version = MOCK_TERMS.version;
+    return HttpResponse.json(toMe(user));
+  }),
+
+  /**
    * [Students only] `POST /me/onboarding` — multipart: program_id, admission_year, graduation_year,
    * consent=true, terms_accepted=true + terms_version (when `me.terms.must_accept`), front_image,
    * back_image. Staff get 403 FORBIDDEN_ROLE; APPROVED students 400 INVALID_ONBOARDING. On success

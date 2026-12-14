@@ -206,9 +206,9 @@ class RejectStudentRequest(_ResponseModel):
     characters the student can see (``visible_length``) and at most 300 in all. ``reason_code``
     defaults to ``OTHER``. ``reason`` is compulsory for every code, rejection and stop access alike
     (decision R1, 14 Dec 2026): the ID checks page sends the text it previewed (the code's
-    suggested sentence or the staff member's own words). ``allow_reupload`` (a JSON boolean, decision H16):
-    whether the student may send new photos themselves; ``null`` or left out means ``true`` for a
-    rejection and ``false`` for stopping access.
+    suggested sentence or the staff member's own words). ``allow_reupload`` (a JSON boolean,
+    decision H16): whether the student may send new photos themselves; ``null`` or left out means
+    ``true`` for a rejection and ``false`` for stopping access.
     """
 
     status: Literal[VerificationStatus.REVOKED]

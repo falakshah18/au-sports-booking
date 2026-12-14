@@ -5,7 +5,14 @@ import { FullPageSpinner } from '@/components/ui';
 import { isStaffRole } from '@/lib/api/types';
 import { loginPathFor, safeNextPath } from './next';
 import { can, type Permission } from './permissions';
-import { homePathFor, maySendPhotos, STAGE_HOME, studentStage, type StudentStage } from './stage';
+import {
+  homePathFor,
+  maySendPhotos,
+  owesTerms,
+  STAGE_HOME,
+  studentStage,
+  type StudentStage,
+} from './stage';
 import { useSession } from './useSession';
 
 /** Shared handling of the loading / error / signed-out states. Returns null when signed in. */
@@ -42,15 +49,23 @@ export interface RequireStudentProps {
    * sports office (`rejection.allow_reupload` false, H16) goes back to /rejected.
    */
   sendsPhotos?: boolean;
+  /** The terms page itself: an approved student who owes the terms is not sent away from it. */
+  termsGate?: boolean;
 }
 
-export function RequireStudent({ allow = ['approved'], sendsPhotos = false }: RequireStudentProps) {
+export function RequireStudent({
+  allow = ['approved'],
+  sendsPhotos = false,
+  termsGate = false,
+}: RequireStudentProps) {
   const gate = useSessionGate();
   if (!gate.me) return gate.element;
   if (isStaffRole(gate.me.role)) return <Navigate to="/admin" replace />;
   const stage = studentStage(gate.me);
   if (!allow.includes(stage)) return <Navigate to={STAGE_HOME[stage]} replace />;
   if (sendsPhotos && !maySendPhotos(gate.me)) return <Navigate to={STAGE_HOME[stage]} replace />;
+  // The rules gate (R6): an approved student who owes the terms reads and accepts them first.
+  if (!termsGate && owesTerms(gate.me)) return <Navigate to="/terms" replace />;
   return <Outlet />;
 }
 

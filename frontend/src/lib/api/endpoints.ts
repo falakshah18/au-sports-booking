@@ -5,6 +5,7 @@
  */
 import { apiFetch, apiUrl, isApiError } from './client';
 import type {
+  AcceptTermsInput,
   AddStaffInput,
   AdminStudent,
   AdminStudentList,
@@ -101,6 +102,10 @@ const PHOTO_EXTENSIONS: Record<string, string> = {
   'image/heic': 'heic',
   'image/heif': 'heif',
 };
+
+/** `POST /me/terms` — students only; the rules gate: accept the current terms without photos (R6). */
+export const acceptTerms = (input: AcceptTermsInput) =>
+  apiFetch<Me>('/me/terms', { method: 'POST', body: input });
 
 /** `POST /me/onboarding` — students only; multipart details + consent + terms + front/back photos. */
 export function submitOnboarding(input: OnboardingInput) {

@@ -113,7 +113,6 @@ async def test_each_reason_code_is_stored_with_the_exact_message(
         "full_name": student.full_name,
         "reason": message.strip(),
         "reason_code": code.value,
-        "allow_reupload": True,
         "reupload_path": "/onboarding/photos",
         "kind": "id_rejected",
         "allow_reupload": True,
