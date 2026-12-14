@@ -12,9 +12,9 @@ the venue lock keeps another booking for this court from committing before ours 
 raised before the commit leaves nothing behind: ``get_session`` rolls the transaction back.
 
 Steps (the error each raises in brackets): 1 window shape [400 INVALID_WINDOW]; 2 locks [404
-NOT_FOUND]; 3 verified student [403 ACCOUNT_UNVERIFIED]; 4 court active and not blocked [409
-SLOT_UNAVAILABLE]; 5 time [400 INVALID_WINDOW]; 6 one spot per student [409
-ALREADY_BOOKED_THIS_SLOT]; 7 quota [409 QUOTA_EXCEEDED]; 8 capacity [409 SLOT_FULL]; 9 spot
+NOT_FOUND]; 3 verified student who has accepted the current terms [403 ACCOUNT_UNVERIFIED]; 4
+court active and not blocked [409 SLOT_UNAVAILABLE]; 5 time [400 INVALID_WINDOW]; 6 one spot per
+student [409 ALREADY_BOOKED_THIS_SLOT]; 7 quota [409 QUOTA_EXCEEDED]; 8 capacity [409 SLOT_FULL]; 9 spot
 number; 10 insert and commit; 11 unique-index backstop [409 ALREADY_BOOKED_THIS_SLOT / SLOT_FULL].
 
 No audit row and no email: a student's own booking is not a staff mutation (audit_logs) and has
@@ -50,6 +50,7 @@ from app.services.slots import (
     find_bookable_segment,
     is_past,
 )
+from app.services.terms import current_terms, terms_current
 from app.services.verification import assert_can_book
 
 logger = logging.getLogger(__name__)
@@ -61,6 +62,7 @@ UNKNOWN_COURT_MESSAGE = "We couldn't find that court."
 COURT_CLOSED_MESSAGE = "That court isn't available right now."
 ALREADY_BOOKED_MESSAGE = "You already have a spot in this slot."
 SLOT_FULL_MESSAGE = "Sorry, that spot just went."
+TERMS_FIRST_MESSAGE = "Please accept the current terms and conditions before you book."
 QUOTA_MESSAGES: dict[QuotaBlocker, str] = {
     "daily": "You've used your bookings for today.",
     "per_court": "You've used your bookings on this court for today.",
@@ -127,6 +129,10 @@ async def book_spot(
 
     # Step 3. First check after the locks: a concurrent revoke or shortened verified_until is seen.
     assert_can_book(user, booking_date, now.date())
+    # ... and the current terms are accepted: a renewal at the desk used them up (R6), so the
+    # student accepts again (POST /me/terms) before booking.
+    if not terms_current(user, current_terms().version):
+        raise ApiError(403, ErrorCode.ACCOUNT_UNVERIFIED, TERMS_FIRST_MESSAGE)
 
     # Step 4. Court and sport still active, no block overlapping the window.
     if not (sport.is_active and venue.is_active):

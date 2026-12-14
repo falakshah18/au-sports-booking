@@ -732,7 +732,12 @@ async def test_id_checks_appear_with_summaries_and_no_copied_names(
     assert approved.status_code == 200, approved.text
     rejected = await reception.patch(
         f"/api/v1/admin/users/{aarav.id}/status",
-        json={"status": "REVOKED", "reason_code": "PHOTO_UNCLEAR", "expected_status": "PENDING"},
+        json={
+            "status": "REVOKED",
+            "reason_code": "PHOTO_UNCLEAR",
+            "reason": "Your photo is blurry or too dark. Please retake it in good light.",
+            "expected_status": "PENDING",
+        },
     )
     assert rejected.status_code == 200, rejected.text
     until = date.fromisoformat(approved.json()["verified_until"])

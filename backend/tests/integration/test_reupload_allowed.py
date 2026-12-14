@@ -276,6 +276,8 @@ async def test_a_refusal_committed_meanwhile_is_seen_under_the_row_lock(
             admission_year=today_ist().year - 1,
             graduation_year=today_ist().year + 3,
             consent=True,
+            terms_accepted=False,
+            terms_version=None,
             front=imaging.encode((32, 32), "JPEG"),
             back=imaging.encode((32, 32), "PNG"),
         )

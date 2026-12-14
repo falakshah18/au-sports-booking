@@ -43,17 +43,21 @@ def test_a_reason_must_be_5_to_300_characters_after_cleaning(reason: str) -> Non
         RejectStudentRequest.model_validate({"status": "REVOKED", "reason": reason})
 
 
-@pytest.mark.parametrize("code", [None, RejectionCode.OTHER])
-def test_other_needs_a_reason(code: RejectionCode | None) -> None:
-    with pytest.raises(ValidationError):
-        RejectStudentRequest.model_validate({"status": "REVOKED", "reason_code": code})
+@pytest.mark.parametrize("code", [None, *RejectionCode])
+def test_every_code_needs_a_reason(code: RejectionCode | None) -> None:
+    """R1 (14 Dec 2026): the reason is compulsory, never the code's default sentence."""
+    for body in ({"status": "REVOKED", "reason_code": code}, {"status": "REVOKED", "reason_code": code, "reason": None}):
+        with pytest.raises(ValidationError):
+            RejectStudentRequest.model_validate(body)
 
 
-def test_a_named_code_may_leave_the_reason_out() -> None:
+@pytest.mark.parametrize("separator", ["\u2028", "\u2029", "\u2028\u2029\n"])
+def test_line_and_paragraph_separators_become_one_space(separator: str) -> None:
+    assert clean_reason(f"Retake{separator}the photo.") == "Retake the photo."
     body = RejectStudentRequest.model_validate(
-        {"status": "REVOKED", "reason_code": "PHOTO_UNCLEAR"}
+        {"status": "REVOKED", "reason": f"{separator}Retake{separator}it.{separator}"}
     )
-    assert body.reason is None
+    assert body.reason == "Retake it."
 
 
 def test_unknown_codes_and_extra_keys_are_refused() -> None:
