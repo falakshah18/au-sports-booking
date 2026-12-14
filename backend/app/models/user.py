@@ -92,6 +92,11 @@ class User(UUIDPrimaryKey, CreatedAt, Base):
             "OR graduation_year >= admission_year",
             name="graduation_after_admission",
         ),
+        # The acceptance time and its version are written together or not at all.
+        CheckConstraint(
+            "(terms_accepted_at IS NULL) = (terms_version IS NULL)",
+            name="terms_accepted_together",
+        ),
         # Daily expiry jobs and the "IDs waiting" count.
         Index("idx_users_status_verified_until", "verification_status", "verified_until"),
         # Staff & roles list and the last-Super-admin check.
@@ -116,6 +121,11 @@ class User(UUIDPrimaryKey, CreatedAt, Base):
     id_card_uploaded_at: Mapped[datetime | None]
     # When the student ticked the storage consent (DPDP Act).
     id_card_consent_at: Mapped[datetime | None]
+    # When the student last accepted the terms and conditions, and which version (#150, decision
+    # #46: again at every 6-month renewal). Set together by POST /me/onboarding; approval needs
+    # a current version. NULL for rows from before migration 0017.
+    terms_accepted_at: Mapped[datetime | None]
+    terms_version: Mapped[str | None] = mapped_column(String(20))
     role: Mapped[Role] = mapped_column(
         enum_column(Role, 20),
         default=Role.STUDENT,

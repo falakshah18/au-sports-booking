@@ -22,6 +22,8 @@ from tests.conftest import TEST_BASE_URL, ClientAs, MakeUser
 pytestmark = pytest.mark.db
 
 ME_PATH = "/api/v1/me"
+# The current terms version (app/services/terms.py), written by hand like the other expectations.
+TERMS_VERSION = "2026-12-14"
 
 DEFAULT_SETTINGS = {
     "opening_time": "08:00",
@@ -93,6 +95,9 @@ def _onboarded(program: Program) -> dict[str, Any]:
         "id_card_uploaded_at": CONSENTED_AT,
         "id_card_front_path": new_relative_path(),
         "id_card_back_path": new_relative_path(),
+        # Accepted the terms with the photos (#150).
+        "terms_accepted_at": CONSENTED_AT,
+        "terms_version": TERMS_VERSION,
     }
 
 
@@ -126,6 +131,13 @@ async def test_new_student_is_pending_and_not_onboarded(
         "cancelled_after_expiry_count": 0,
         "id_card_uploaded_at": None,
         "rejection": None,
+        # Never accepted: the photos step asks (#150).
+        "terms": {
+            "current_version": TERMS_VERSION,
+            "accepted_version": None,
+            "accepted_at": None,
+            "must_accept": True,
+        },
         "permissions": [],
         "settings": DEFAULT_SETTINGS,
     }
@@ -173,6 +185,13 @@ async def test_approved_student(make_user: MakeUser, client_as: ClientAs, progra
         # 04:30 UTC is 10:00 in IST.
         "id_card_uploaded_at": "2026-08-01T10:00:00+05:30",
         "rejection": None,
+        # Approved with the current version: not asked again (#150).
+        "terms": {
+            "current_version": TERMS_VERSION,
+            "accepted_version": TERMS_VERSION,
+            "accepted_at": "2026-08-01T10:00:00+05:30",
+            "must_accept": False,
+        },
         "permissions": [],
         "settings": DEFAULT_SETTINGS,
     }
@@ -280,6 +299,7 @@ async def test_staff_get_their_permissions_and_never_onboard(
         "cancelled_after_expiry_count": 0,
         "id_card_uploaded_at": None,
         "rejection": None,
+        "terms": None,
         "permissions": STAFF_PERMISSIONS[role],
         "settings": DEFAULT_SETTINGS,
     }

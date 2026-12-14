@@ -13,6 +13,7 @@ import { db, resetDb } from '../db';
 import { server } from '../node';
 import { setPersonaId, type PersonaId } from '../personas';
 import { addMonths, findUser, OFFICE_CANCEL_REASON } from '../rules';
+import { MOCK_TERMS } from '../terms';
 import { ensureMockCsrfCookie } from '../utils';
 
 /*
@@ -62,6 +63,7 @@ describe('allow_reupload (H16)', () => {
     const rejected = await updateUserStatus('u-riya', {
       status: 'REVOKED',
       reason_code: 'PHOTO_UNCLEAR',
+      reason: 'Your photo is blurry or too dark. Please retake it in good light.',
     });
     const stopped = await updateUserStatus('u-student-approved', {
       status: 'REVOKED',
@@ -76,6 +78,7 @@ describe('allow_reupload (H16)', () => {
     const kept = await updateUserStatus('u-riya', {
       status: 'REVOKED',
       reason_code: 'PHOTO_UNCLEAR',
+      reason: 'Please bring your ID card to the sports office.',
       allow_reupload: false,
     });
     expect(kept.rejection?.allow_reupload).toBe(false);
@@ -83,6 +86,7 @@ describe('allow_reupload (H16)', () => {
       updateUserStatus('u-meera', {
         status: 'REVOKED',
         reason_code: 'PHOTO_UNCLEAR',
+        reason: 'Please retake the photo.',
         allow_reupload: 'false' as unknown as boolean,
       }),
     );
@@ -101,6 +105,7 @@ describe('allow_reupload (H16)', () => {
         admission_year: 2025,
         graduation_year: 2029,
         consent: true,
+        terms_version: MOCK_TERMS.version,
         ...photos(),
       }),
     );
@@ -117,6 +122,7 @@ describe('allow_reupload (H16)', () => {
       admission_year: 2025,
       graduation_year: 2029,
       consent: true,
+      terms_version: MOCK_TERMS.version,
       ...photos(),
     });
     expect(sent.verification_status).toBe('PENDING');

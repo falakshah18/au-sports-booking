@@ -165,10 +165,16 @@ ENDPOINTS: Final[tuple[Endpoint, ...]] = (
     # History & activity log
     _row("GET", "/admin/bookings/history", "view_history"),
     _row("GET", "/admin/audit-logs", "view_audit_log"),
+    # Email problems (#81): reads like the Activity log, the retry like the setup pages.
+    _row("GET", "/admin/email-outbox/summary", "view_audit_log"),
+    _row("GET", "/admin/email-outbox", "view_audit_log"),
+    _row("POST", "/admin/email-outbox/{id}/retry", "manage_setup", id=_UUID),
     # Students only: staff never book courts or upload ID cards.
     _row("POST", "/bookings", STUDENTS_ONLY),
     _row("POST", "/bookings/{id}/cancel", STUDENTS_ONLY, id=_UUID),
     _row("POST", "/me/onboarding", STUDENTS_ONLY),
+    # The rules gate: accept the current terms (#150, R6).
+    _row("POST", "/me/terms", STUDENTS_ONLY),
 )
 
 ENDPOINT_KEYS: Final = frozenset(endpoint.key for endpoint in ENDPOINTS)

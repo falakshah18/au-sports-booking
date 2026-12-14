@@ -106,6 +106,32 @@ export const routes: RouteObject[] = [
         ],
       },
       {
+        // The versioned terms the photos step links to (#150, G27). Every student stage may read
+        // them; staff never accept them and are sent to /admin.
+        element: (
+          <RequireStudent
+            allow={['needs_onboarding', 'pending', 'rejected', 'expired', 'approved']}
+            termsGate
+          />
+        ),
+        children: [
+          {
+            element: <OnboardingLayout />,
+            children: [
+              {
+                path: 'terms',
+                lazy: page(() => import('@/features/terms/TermsPage')),
+                handle: {
+                  title: 'Terms and conditions',
+                  backTo: '/onboarding/photos',
+                  screens: [],
+                } satisfies RouteHandle,
+              },
+            ],
+          },
+        ],
+      },
+      {
         element: <RequireStudent allow={['pending']} />,
         children: [
           {

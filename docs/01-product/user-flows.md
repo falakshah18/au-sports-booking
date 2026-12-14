@@ -29,7 +29,7 @@
 3. The person blocking confirms ("Block & cancel 5 bookings"). Every overlapping booking — all spots in each affected slot — is cancelled, each student's quota is restored, and a cancellation email with the block reason is queued for every affected student.
 
 ## Flow 4: Verification Expiry & Renewal
-1. A daily job (≈00:05 IST) queues a reminder email for students whose `verified_until` is `expiry_reminder_days` away (default 30).
+1. A daily job (00:05 IST) queues one reminder email for each student whose `verified_until` is `expiry_reminder_days` away (default 30) or closer, so a day the job missed is caught up the next night; a student whose date changes gets one more reminder for the new date.
 2. When `verified_until` passes, the job sets `verification_status = EXPIRED` and transitions each remaining `CONFIRMED` booking dated after it to `CANCELLED_BY_ADMIN` with reason `VERIFICATION_EXPIRED`; quotas are restored and no cancellation email is sent on the expiry day. The student can still view the grid but cannot book; they see a "Time to re-check your ID" screen (`/reverify`) with the date and what happened to their bookings.
 3. Every student (faculty and staff included) renews every 6 months. The student re-checks their ID through a pre-filled re-verify flow (`/onboarding/details` → `/onboarding/photos`, updating programme/year if needed), **accepts the terms and conditions again** → `PENDING` → an ID approver (Reception admin or Super admin) re-approves (new `verified_until`).
 4. Alternatively, an ID approver extends `verified_until` directly from **ID checks** (e.g., repeated or gap year), returning the student to `APPROVED`.

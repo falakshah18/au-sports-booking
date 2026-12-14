@@ -18,6 +18,7 @@ from app.core.errors import ApiError
 from app.models import AuditLog, EmailOutbox, User
 from app.models.enums import RejectionCode, Role, VerificationStatus
 from app.services import admin_users as admin_users_service
+from app.services.terms import TERMS_VERSION
 from app.services.verification import DEFAULT_REJECTION_MESSAGES
 from tests import imaging
 from tests.conftest import ClientAs, FreezeTime, make_test_config
@@ -112,26 +113,41 @@ async def test_each_reason_code_is_stored_with_the_exact_message(
         "full_name": student.full_name,
         "reason": message.strip(),
         "reason_code": code.value,
-        "allow_reupload": True,
         "reupload_path": "/onboarding/photos",
+        "kind": "id_rejected",
+        "allow_reupload": True,
     }
 
 
-@pytest.mark.parametrize("code", [c for c in RejectionCode if c != RejectionCode.OTHER])
-async def test_without_a_reason_the_default_message_for_the_code_is_stored(
+@pytest.mark.parametrize("code", list(RejectionCode))
+async def test_every_code_needs_a_typed_reason(
     db_session: AsyncSession, client_as: ClientAs, code: RejectionCode
 ) -> None:
+    """R1 (14 Dec 2026): a reason is compulsory for every code; the page sends the text it
+    previewed (the code's suggested sentence, or the staff member's own words)."""
     admin = await make_staff(db_session)
     student = await make_student(db_session, status=S.PENDING)
 
-    resp = await client_as(admin).patch(
+    missing = await client_as(admin).patch(
         _url(student), json={"status": "REVOKED", "reason_code": code.value}
     )
+    null = await client_as(admin).patch(
+        _url(student), json={"status": "REVOKED", "reason_code": code.value, "reason": None}
+    )
 
-    assert resp.status_code == 200, resp.text
-    assert resp.json()["rejection"]["message"] == DEFAULT_REJECTION_MESSAGES[code]
-    emails = await _emails(db_session, student)
-    assert emails[0].payload["reason"] == DEFAULT_REJECTION_MESSAGES[code]
+    assert (missing.status_code, missing.json()["error_code"]) == (422, "VALIDATION_ERROR")
+    assert (null.status_code, null.json()["error_code"]) == (422, "VALIDATION_ERROR")
+    await _unchanged(db_session, student, S.PENDING)
+    sent = await client_as(admin).patch(
+        _url(student),
+        json={
+            "status": "REVOKED",
+            "reason_code": code.value,
+            "reason": DEFAULT_REJECTION_MESSAGES[code],
+        },
+    )
+    assert sent.status_code == 200, sent.text
+    assert sent.json()["rejection"]["message"] == DEFAULT_REJECTION_MESSAGES[code]
 
 
 async def test_a_missing_reason_code_means_other(
@@ -406,6 +422,8 @@ async def test_a_re_upload_after_the_rejection_puts_the_student_back_in_the_queu
             "admission_year": str(student.admission_year),
             "graduation_year": str(student.graduation_year),
             "consent": "true",
+            "terms_accepted": "true",
+            "terms_version": TERMS_VERSION,
         },
         files={
             "front_image": ("front.jpg", imaging.encode((640, 480), "JPEG"), "image/jpeg"),
@@ -455,7 +473,7 @@ async def test_without_a_session_or_csrf_token_nothing_changes(
     await _unchanged(db_session, student, S.PENDING)
 
 
-@pytest.mark.parametrize("code", [None, RejectionCode.OTHER])
+@pytest.mark.parametrize("code", [None, *RejectionCode])
 async def test_the_service_refuses_other_without_a_message(
     db_session: AsyncSession, code: RejectionCode | None
 ) -> None:

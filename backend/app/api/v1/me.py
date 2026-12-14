@@ -1,8 +1,8 @@
 """The signed-in user's own endpoints under ``/me`` (api-design.md "Health & Auth").
 
 ``POST /me/onboarding`` (#35) takes the programme, admission year, graduation year (required since
-the 13 Dec 2026 decision; informational only), consent and the two ID card photos as
-``multipart/form-data``.
+the 13 Dec 2026 decision; informational only), consent, the terms acceptance (#150) and the two ID
+card photos as ``multipart/form-data``.
 """
 
 from typing import Annotated, Any, Final
@@ -23,9 +23,10 @@ from app.models.enums import Role
 from app.models.system_settings import SystemSettings
 from app.models.user import User
 from app.schemas.me import MeResponse
+from app.schemas.terms import AcceptTermsRequest
 from app.services.id_card_images import MAX_FILE_BYTES
 from app.services.me import build_me_response
-from app.services.onboarding import submit_onboarding
+from app.services.onboarding import accept_terms, submit_onboarding
 
 router = APIRouter(prefix="/me", tags=["me"])
 
@@ -81,6 +82,31 @@ async def read_me(
     return await build_me_response(user, settings, session)
 
 
+@router.post(
+    "/terms",
+    response_model=MeResponse,
+    responses=UNAUTHENTICATED_RESPONSE,
+    summary="Accept the current terms and conditions (the rules gate)",
+)
+async def post_terms(
+    body: AcceptTermsRequest,
+    user: Annotated[User, Depends(require_roles(Role.STUDENT))],
+    settings: Annotated[SystemSettings, Depends(get_settings)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    response: Response,
+) -> MeResponse:
+    """Students only (staff: ``403 FORBIDDEN_ROLE``). Returns the ``GET /me`` body.
+
+    ``{"terms_accepted": true, "terms_version": "<GET /terms version>"}``: records an acceptance of
+    the current version without sending photos, e.g. after a renewal at the desk used the last
+    one up (decision R6), so the student can book again. ``400 INVALID_ONBOARDING`` for a version
+    that is not the current one; ``422 VALIDATION_ERROR`` for any other body.
+    """
+    response.headers["Cache-Control"] = NO_STORE
+    updated = await accept_terms(session, user, version=body.terms_version)
+    return await build_me_response(updated, settings, session)
+
+
 # nginx allows 15 MB (client_max_body_size); two 5 MB photos plus form fields fit well inside.
 MAX_BODY_BYTES: Final = 2 * MAX_FILE_BYTES + 1024 * 1024
 UNREADABLE_FORM_MESSAGE: Final = "We couldn't read that form. Please try again."
@@ -102,6 +128,11 @@ def _int_field(value: object) -> int | None:
     return None
 
 
+def _text_field(value: object) -> str | None:
+    """A form field as text, exactly as sent; ``None`` when absent or sent as a file."""
+    return value if isinstance(value, str) else None
+
+
 async def _read_photo(value: object, side: str) -> bytes:
     """The bytes of an uploaded file part, reading at most one byte over the 5 MB limit."""
     if not isinstance(value, UploadFile):
@@ -114,7 +145,7 @@ async def _read_photo(value: object, side: str) -> bytes:
 @router.post(
     "/onboarding",
     response_model=MeResponse,
-    summary="Send programme, admission and graduation year, consent and the two ID card photos",
+    summary="Send programme, both years, consent, the terms and the two ID card photos",
 )
 async def post_onboarding(
     request: Request,
@@ -127,10 +158,13 @@ async def post_onboarding(
     """Students only (staff: ``403 FORBIDDEN_ROLE``). Returns the ``GET /me`` body.
 
     ``multipart/form-data`` with ``program_id``, ``admission_year``, ``graduation_year``,
-    ``consent`` (``true``), ``front_image`` and ``back_image``. At most 2 files and 5 text fields
-    are parsed. The photos are sniffed, re-encoded to WebP and stored privately; the student then
-    waits in the ID queue (``PENDING``). ``400 INVALID_ID_CARD_FILE`` / ``400 INVALID_ONBOARDING``
-    otherwise. The graduation year never changes ``verified_until`` (ADR-012).
+    ``consent`` (``true``), ``terms_accepted`` (``true``) with ``terms_version`` (the version the
+    student was shown; required when ``GET /me`` ``terms.must_accept`` is true, #150),
+    ``front_image`` and ``back_image``. At most 2 files and 7 text fields (the six above and one
+    spare, so one repeated field is still read, last value wins) are parsed. The photos are
+    sniffed, re-encoded to WebP and stored privately; the student then waits in the ID queue
+    (``PENDING``). ``400 INVALID_ID_CARD_FILE`` / ``400 INVALID_ONBOARDING`` otherwise. The
+    graduation year never changes ``verified_until`` (ADR-012).
     """
     response.headers["Cache-Control"] = NO_STORE
     declared = request.headers.get("content-length", "")
@@ -141,7 +175,7 @@ async def post_onboarding(
             "Your photos are too big. Please use photos under 5 MB each.",
         )
     try:
-        form = await request.form(max_files=2, max_fields=5)
+        form = await request.form(max_files=2, max_fields=7)
     except (MultiPartException, StarletteHTTPException):
         raise ApiError(400, ErrorCode.INVALID_ONBOARDING, UNREADABLE_FORM_MESSAGE) from None
     try:
@@ -155,6 +189,8 @@ async def post_onboarding(
             admission_year=_int_field(form.get("admission_year")),
             graduation_year=_int_field(form.get("graduation_year")),
             consent=form.get("consent") == "true",
+            terms_accepted=form.get("terms_accepted") == "true",
+            terms_version=_text_field(form.get("terms_version")),
             front=front,
             back=back,
         )

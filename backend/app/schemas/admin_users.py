@@ -157,7 +157,8 @@ REASON_MAX_LENGTH = 300
 
 
 # Control characters that separate words: each run becomes one space, as the preview shows it.
-_LINE_BREAKS_AND_TABS = re.compile(r"[\t\n\x0b\x0c\r\x1c-\x1f\x85]+")
+# U+2028 / U+2029 (line and paragraph separators) too: they break a line like a newline.
+_LINE_BREAKS_AND_TABS = re.compile(r"[\t\n\x0b\x0c\r\x1c-\x1f\x85\u2028\u2029]+")
 
 # Direction controls (embeddings, overrides, isolates) can make part of the text display
 # backwards. A short plain-text message never needs them, so they are removed.
@@ -203,12 +204,11 @@ class RejectStudentRequest(_ResponseModel):
 
     ``reason`` is the exact text the student reads, as ``clean_reason`` leaves it: at least 5
     characters the student can see (``visible_length``) and at most 300 in all. ``reason_code``
-    defaults to ``OTHER``. Rejecting a waiting student may leave ``reason`` out for any code but
-    ``OTHER`` (the server then stores that code's default message); stopping an approved or
-    expired student's access always needs it (decision R1), which the service checks because only
-    the student's status tells the two apart. ``allow_reupload`` (a JSON boolean, decision H16):
-    whether the student may send new photos themselves; ``null`` or left out means ``true`` for a
-    rejection and ``false`` for stopping access.
+    defaults to ``OTHER``. ``reason`` is compulsory for every code, rejection and stop access alike
+    (decision R1, 14 Dec 2026): the ID checks page sends the text it previewed (the code's
+    suggested sentence or the staff member's own words). ``allow_reupload`` (a JSON boolean,
+    decision H16): whether the student may send new photos themselves; ``null`` or left out means
+    ``true`` for a rejection and ``false`` for stopping access.
     """
 
     status: Literal[VerificationStatus.REVOKED]
@@ -233,8 +233,9 @@ class RejectStudentRequest(_ResponseModel):
         return cleaned
 
     @model_validator(mode="after")
-    def _other_needs_a_message(self) -> Self:
-        if self.reason is None and self.reason_code in (None, RejectionCode.OTHER):
+    def _a_reason_is_compulsory(self) -> Self:
+        # R1 (14 Dec 2026): never optional, whatever the code; the page sends what it previewed.
+        if self.reason is None:
             raise ValueError("Write the message the student will see.")
         return self
 

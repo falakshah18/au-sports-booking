@@ -480,13 +480,16 @@ async def replace_id_card(
     front_path: str,
     back_path: str,
     now: datetime,
+    terms_version: str | None,
 ) -> None:
     """Store new onboarding details and photo paths and put the student in the ID queue.
 
     Sets ``PENDING``; ``verified_until`` is left as it was. The last rejection is kept: the
     student no longer sees it (``/me`` shows it only while ``REVOKED``), but the approver sees it
-    as ``previous_rejection`` ("Last time: ...", decision G16) until an approval clears it.
-    Flushes so a constraint violation surfaces here; the caller commits.
+    as ``previous_rejection`` ("Last time: ...", decision G16) until an approval clears it. With a
+    ``terms_version`` the student has just accepted that version of the terms (#150): it is stored
+    with ``now``; ``None`` keeps the acceptance already stored. Flushes so a constraint violation
+    surfaces here; the caller commits.
     """
     user.program_id = program_id
     user.admission_year = admission_year
@@ -495,5 +498,8 @@ async def replace_id_card(
     user.id_card_back_path = back_path
     user.id_card_uploaded_at = now
     user.id_card_consent_at = now
+    if terms_version is not None:
+        user.terms_accepted_at = now
+        user.terms_version = terms_version
     user.verification_status = VerificationStatus.PENDING
     await session.flush()

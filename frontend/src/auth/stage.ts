@@ -34,6 +34,15 @@ export function maySendPhotos(me: Me): boolean {
   return !(me.verification_status === 'REVOKED' && me.rejection?.allow_reupload === false);
 }
 
+/**
+ * An approved student who owes an acceptance of the current terms (`terms.must_accept`): after a
+ * renewal at the desk (decision R6) or a new version. The rules gate (`/terms`) asks first; the
+ * API refuses bookings until they accept (`POST /me/terms`).
+ */
+export function owesTerms(me: Me): boolean {
+  return me.verification_status === 'APPROVED' && me.terms?.must_accept === true;
+}
+
 export const STAGE_HOME: Record<StudentStage, string> = {
   needs_onboarding: '/onboarding/details',
   pending: '/pending',

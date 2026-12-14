@@ -67,6 +67,11 @@ FIXTURES: dict[AuditAction, tuple[AuditTarget, TargetInfo, dict[str, Any]]] = {
         STUDENT,
         {"reason_code": "NOT_AU_ID", "reason": "Not an AU card."},
     ),
+    AuditAction.TERMS_ACCEPTED: (
+        AuditTarget.USER,
+        STUDENT,
+        {"before": {"terms_version": None}, "after": {"terms_version": "2026-12-13"}},
+    ),
     AuditAction.ID_PHOTOS_DELETED: (
         AuditTarget.USER,
         STUDENT,
@@ -154,6 +159,11 @@ FIXTURES: dict[AuditAction, tuple[AuditTarget, TargetInfo, dict[str, Any]]] = {
         AuditTarget.USER,
         STAFF,
         {"after": {"role": "super_admin"}, "source": "cli"},
+    ),
+    AuditAction.EMAIL_RETRIED: (
+        AuditTarget.EMAIL_OUTBOX,
+        TargetInfo(label="email_outbox 7"),
+        {"before": {"status": "FAILED"}, "after": {"status": "PENDING"}},
     ),
 }
 
@@ -293,6 +303,7 @@ def test_issue_examples() -> None:
             AuditAction.SUPER_ADMIN_GRANTED_CLI,
             "Ravi Kumar was made a Super admin from the command line",
         ),
+        (AuditAction.EMAIL_RETRIED, "Sonia Mehta retried a failed email"),
     ],
 )
 def test_sentences(action: AuditAction, expected: str) -> None:

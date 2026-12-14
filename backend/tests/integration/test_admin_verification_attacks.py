@@ -353,6 +353,8 @@ async def test_a_rejection_without_new_photos_racing_an_upload_never_leaves_it_p
                 admission_year=today_ist().year - 1,
                 graduation_year=today_ist().year + 3,
                 consent=True,
+                terms_accepted=False,
+                terms_version=None,
                 front=imaging.encode((64, 64), "JPEG"),
                 back=imaging.encode((64, 64), "PNG"),
             )

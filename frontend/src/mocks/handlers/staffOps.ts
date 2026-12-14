@@ -33,11 +33,7 @@ import {
   toIstDateString,
   toIstTimeString,
 } from '@/lib/time';
-import {
-  cleanReason,
-  REJECT_REASONS,
-  visibleLength,
-} from '@/features/verifications/verificationModel';
+import { cleanReason, visibleLength } from '@/features/verifications/verificationModel';
 import { mockNow, mockToday } from '../clock';
 import { db, idCardSvg, logAudit, type DbBooking, type DbUser } from '../db';
 import {
@@ -58,10 +54,17 @@ import {
   toAdminStudent,
   toBooking,
 } from '../rules';
+import { MOCK_TERMS } from '../terms';
 import { api, apiError, checkCsrf, paginate, readJson, requireStaff } from '../utils';
 import { ADMISSION_YEAR_LOOKBACK, GRADUATION_YEAR_LOOKAHEAD } from './student';
 
 const ts = (iso: string) => Date.parse(iso);
+
+/** `terms_current` (backend/app/services/terms.py): approval needs the current version (#150). */
+const acceptedCurrentTerms = (student: DbUser) =>
+  student.terms_accepted_at !== null && student.terms_version === MOCK_TERMS.version;
+const TERMS_NOT_ACCEPTED_MESSAGE =
+  "This student hasn't accepted the current terms and conditions. Ask them to send their details and photos again.";
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** ISO timestamp with the IST offset (same style as the seed: `2026-12-11T14:10:00+05:30`). */
@@ -229,6 +232,15 @@ function approveStudent(student: DbUser, until: string, actor: DbUser): void {
 }
 
 const notAStudent = () => apiError(404, 'NOT_FOUND', 'Student not found.');
+
+/**
+ * `_use_up_terms` (services/admin_users.py, decision R6): a renewal at the desk clears the stored
+ * acceptance, so `GET /me` `terms.must_accept` is true and booking waits for `POST /me/terms`.
+ */
+function useUpTerms(student: DbUser): void {
+  student.terms_accepted_at = null;
+  student.terms_version = null;
+}
 const invalid = (message: string) => apiError(422, 'VALIDATION_ERROR', message);
 
 /** An ISO 8601 date-time with a UTC offset (`Z` or `+05:30`), as Pydantic's `AwareDatetime`. */
@@ -600,7 +612,8 @@ export const staffOpsHandlers = [
         result.skipped.push({ id, reason: 'PHOTOS_CHANGED' });
         continue;
       }
-      if (!student.onboarding_complete) {
+      // No current acceptance of the terms (#150) is skipped like missing details.
+      if (!student.onboarding_complete || !acceptedCurrentTerms(student)) {
         result.skipped.push({ id, reason: 'INCOMPLETE' });
         continue;
       }
@@ -665,6 +678,12 @@ export const staffOpsHandlers = [
       if (!student.onboarding_complete) {
         return apiError(400, 'INVALID_ONBOARDING', "This student hasn't sent ID photos yet.");
       }
+      // R6: approving an EXPIRED student is a renewal at the desk — it never waits for the terms
+      // and leaves the student owing a fresh acceptance; other approvals need the current one.
+      const deskRenewal = current === 'EXPIRED';
+      if (!deskRenewal && !acceptedCurrentTerms(student)) {
+        return apiError(400, 'INVALID_ONBOARDING', TERMS_NOT_ACCEPTED_MESSAGE);
+      }
       // backend resolve_verified_until (#148): a picked date must be today .. today + 60 months;
       // without one, the approval stores today + verification_validity_months.
       const picked = body.verified_until ?? null;
@@ -672,19 +691,17 @@ export const staffOpsHandlers = [
       if (outOfRange) return outOfRange;
       const until = picked ?? proposedVerifiedUntil().date;
       approveStudent(student, until, user);
+      if (deskRenewal) useUpTerms(student);
       return HttpResponse.json(toAdminStudent(student));
     }
 
     if (body.status === 'REVOKED') {
-      // #163: `reason` is cleaned (control characters out, trimmed) and must be 5-300 characters;
-      // left out, the code's default message is stored, except for OTHER. Rejecting a waiting student is #163; stopping an approved one's access is #42
-      // (not built: mock only).
+      // `reason` is cleaned (control characters out, trimmed) and must be 5-300 visible
+      // characters; R1 (14 Dec 2026): compulsory for every code, rejection and stop access alike.
       const code: RejectionCode = body.reason_code ?? 'OTHER';
       const cleaned = typeof body.reason === 'string' ? cleanReason(body.reason) : null;
-      if (cleaned === null && code === 'OTHER') {
-        return invalid('Write the message the student will see.');
-      }
-      if (cleaned !== null && (visibleLength(cleaned) < 5 || [...cleaned].length > 300)) {
+      if (cleaned === null) return invalid('Write the message the student will see.');
+      if (visibleLength(cleaned) < 5 || [...cleaned].length > 300) {
         return invalid('Write a message of 5 to 300 characters.');
       }
       // Strict boolean, as the API's Field(strict=True): "false", 0 or 1 are 422.
@@ -693,10 +710,6 @@ export const staffOpsHandlers = [
         return invalid('allow_reupload must be true, false or null.');
       }
       if (current === 'REVOKED') return stale();
-      // R1: stopping access always needs a typed reason (the code defaults talk about photos).
-      if (current !== 'PENDING' && cleaned === null) {
-        return invalid('Write the reason the student will see.');
-      }
       // Decision of 13 Dec 2026: like approve, reject needs a student who has sent everything.
       if (current === 'PENDING' && !student.onboarding_complete) {
         return apiError(
@@ -705,7 +718,7 @@ export const staffOpsHandlers = [
           "This student hasn't sent their details and photos yet.",
         );
       }
-      const reason = cleaned ?? REJECT_REASONS.find((r) => r.code === code)!.message!;
+      const reason = cleaned;
       const wasPending = current === 'PENDING';
       const before = { verification_status: current };
       student.verification_status = 'REVOKED';
@@ -851,6 +864,8 @@ export const staffOpsHandlers = [
         newStatus = 'APPROVED';
       }
     }
+    // R6: "Extend access" on an EXPIRED student is a renewal at the desk.
+    if (until !== null && current === 'EXPIRED') useUpTerms(student);
 
     student.program_id = newProgram;
     student.admission_year = newYear;

@@ -23,6 +23,7 @@ import {
   getSlots,
   getSports,
   getStaffHome,
+  getTerms,
 } from './endpoints';
 import { isApiError } from './client';
 import { queryKeys } from './queryKeys';
@@ -87,6 +88,18 @@ export function usePrograms() {
     queryKey: queryKeys.programs,
     queryFn: ({ signal }) => getPrograms({ signal }),
     staleTime: 10 * 60_000,
+  });
+}
+
+/**
+ * The current terms and conditions (`GET /terms`, #150). Never cached by the server; re-read when
+ * the page opens so the version shown is the one the student accepts.
+ */
+export function useTerms() {
+  return useQuery({
+    queryKey: queryKeys.terms,
+    queryFn: ({ signal }) => getTerms({ signal }),
+    staleTime: 0,
   });
 }
 

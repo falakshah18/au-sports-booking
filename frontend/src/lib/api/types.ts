@@ -105,6 +105,8 @@ export interface Me {
   id_card_uploaded_at: IsoDateTime | null;
   /** Set only while REVOKED (S11); plain text, never HTML; no staff name. Null otherwise. */
   rejection: MeRejection | null;
+  /** The student's acceptance of the terms and conditions (#150); always null for staff. */
+  terms: MeTerms | null;
   /**
    * Re-verify page (S13, #43): the date access ended (`verified_until` while the effective status
    * is EXPIRED, also before the nightly sweep), else null; always null for staff.
@@ -112,6 +114,38 @@ export interface Me {
   expired_on: IsoDate | null;
   /** Bookings cancelled as `VERIFICATION_EXPIRED` dated after `expired_on`; 0 when not expired. */
   cancelled_after_expiry_count: number;
+}
+
+/**
+ * `GET /me` `terms` (#150, decision G27): which version of the terms (`GET /terms`) is current,
+ * which one the student last accepted and whether the photos step must ask again.
+ */
+export interface MeTerms {
+  current_version: string;
+  /** Null until the student first accepts. */
+  accepted_version: string | null;
+  accepted_at: IsoDateTime | null;
+  /**
+   * True at first registration, at every renewal (EXPIRED), after the version changed and when
+   * re-applying after an approval; false when the student already accepted the current version for
+   * this approval period (a rejected registration or renewal sent again) and while approved.
+   */
+  must_accept: boolean;
+}
+
+/**
+ * `POST /me/terms` body (#150, R6): the student ticked "I have read and agree" on `/terms`.
+ * `terms_version` is the version shown (`GET /terms`); another one is 400 INVALID_ONBOARDING.
+ */
+export interface AcceptTermsInput {
+  terms_accepted: true;
+  terms_version: string;
+}
+
+/** `GET /terms` — the current terms and conditions: plain sentences, never HTML. */
+export interface Terms {
+  version: string;
+  rules: string[];
 }
 
 export interface MeRejection {
@@ -201,6 +235,12 @@ export interface OnboardingInput {
   /** Required since 13 Dec 2026: from `admission_year` to this IST year + 10. */
   graduation_year: number;
   consent: true;
+  /**
+   * The terms version the student ticked on this step (`me.terms.current_version`), sent as
+   * `terms_accepted=true` + `terms_version`; null when they weren't asked (`must_accept` false:
+   * the acceptance already stored is kept). #150, decision G27.
+   */
+  terms_version: string | null;
   front_image: Blob;
   back_image: Blob;
 }
@@ -222,8 +262,8 @@ export interface ApproveUserInput {
 
 /**
  * … or reject a waiting student's ID (#40) / stop an approved or expired student's access (#42).
- * `reason` is the exact text the student reads (5-300 visible characters); a rejection may leave
- * it out for any `reason_code` except OTHER, stopping access always needs it (decision R1).
+ * `reason` is the exact text the student reads (5-300 visible characters), compulsory for every
+ * `reason_code` (decision R1): the page sends the text it previewed.
  */
 export interface RejectUserInput {
   status: 'REVOKED';

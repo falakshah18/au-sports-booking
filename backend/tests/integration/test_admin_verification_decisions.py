@@ -294,10 +294,10 @@ async def test_a_stop_access_reason_follows_the_reject_rule(
     assert student.verification_status == S.APPROVED
 
 
-async def test_rejecting_a_waiting_student_with_a_code_still_stores_its_message(
+async def test_rejecting_a_waiting_student_with_only_a_code_is_refused_too(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
-    """The code's own message is the reason for a rejection; only stopping access needs typing."""
+    """R1 at the API: a typed reason for every code, rejection or stop access alike."""
     admin = await make_staff(db_session)
     student = await make_student(db_session, status=S.PENDING)
 
@@ -305,8 +305,9 @@ async def test_rejecting_a_waiting_student_with_a_code_still_stores_its_message(
         _status_url(student), json={"status": "REVOKED", "reason_code": "PHOTO_UNCLEAR"}
     )
 
-    assert resp.status_code == 200, resp.text
-    assert resp.json()["rejection"]["reason_code"] == "PHOTO_UNCLEAR"
+    assert resp.status_code == 422, resp.text
+    await db_session.refresh(student)
+    assert student.verification_status == S.PENDING
 
 
 async def test_an_expired_student_given_a_date_today_is_approved_until_today(
