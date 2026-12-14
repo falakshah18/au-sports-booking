@@ -326,6 +326,8 @@ async def test_enqueue_email_flushes_one_pending_row_and_never_commits() -> None
 @pytest.mark.parametrize(
     ("template", "payload"),
     [
+        (EmailTemplate.VERIFICATION_APPROVED, {"full_name": SENSITIVE_VALUE}),
+        (EmailTemplate.VERIFICATION_REVOKED, {"full_name": SENSITIVE_VALUE, "reason": "x"}),
         (EmailTemplate.VERIFICATION_EXPIRING, {"full_name": SENSITIVE_VALUE}),
         (EmailTemplate.BOOKING_CANCELLED_BY_ADMIN, {"student_name": SENSITIVE_VALUE}),
     ],

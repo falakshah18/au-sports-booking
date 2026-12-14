@@ -94,6 +94,7 @@ VERIFICATION_WORDS: Final[Mapping[str, str]] = {
     "program": "programme",
     "admission_year": "admission year",
     "graduation_year": "graduation year",
+    "terms_version": "terms version",
     "verification_status": "ID status",
 }
 
@@ -323,6 +324,10 @@ def _id_photos_deleted(ctx: SummaryContext) -> str:
     return f"{ctx.actor} deleted {_possessive(ctx.target.subject)} ID photos"
 
 
+def _terms_accepted(ctx: SummaryContext) -> str:
+    return f"{ctx.target.subject} accepted the terms and conditions"
+
+
 def _no_show(ctx: SummaryContext) -> str:
     student, where = _booking_parts(ctx)
     return f"{ctx.actor} marked {student} as no-show{where}"
@@ -477,6 +482,11 @@ def _super_admin_granted_cli(ctx: SummaryContext) -> str:
     return f"{ctx.target.subject} was made a Super admin from the command line"
 
 
+def _email_retried(ctx: SummaryContext) -> str:
+    where = " from the command line" if ctx.details.get("source") == "cli" else ""
+    return f"{ctx.actor} retried a failed email{where}"
+
+
 TEMPLATES: Final[Mapping[AuditAction, Template]] = {
     AuditAction.ID_APPROVED: _id_approved,
     AuditAction.ID_BULK_APPROVED: _id_bulk_approved,
@@ -484,6 +494,7 @@ TEMPLATES: Final[Mapping[AuditAction, Template]] = {
     AuditAction.VERIFICATION_UPDATED: _verification_updated,
     AuditAction.ACCESS_REVOKED: _access_revoked,
     AuditAction.ID_PHOTOS_DELETED: _id_photos_deleted,
+    AuditAction.TERMS_ACCEPTED: _terms_accepted,
     AuditAction.BOOKING_NO_SHOW: _no_show,
     AuditAction.BOOKING_NO_SHOW_UNDONE: _no_show_undone,
     AuditAction.BOOKING_CANCELLED_BY_STAFF: _cancelled_by_staff,
@@ -503,6 +514,7 @@ TEMPLATES: Final[Mapping[AuditAction, Template]] = {
     AuditAction.STAFF_REMOVED: _staff_removed,
     AuditAction.STAFF_BOOTSTRAPPED: _staff_bootstrapped,
     AuditAction.SUPER_ADMIN_GRANTED_CLI: _super_admin_granted_cli,
+    AuditAction.EMAIL_RETRIED: _email_retried,
 }
 
 

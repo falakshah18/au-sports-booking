@@ -21,7 +21,7 @@ from app.core.settings_defaults import settings_defaults
 from app.models.enums import Role, VerificationStatus
 from app.models.system_settings import SETTINGS_ID, SystemSettings
 from app.models.user import User
-from app.schemas.me import MeProgram, MeRejection, MeResponse, MeSettings
+from app.schemas.me import MeProgram, MeRejection, MeResponse, MeSettings, MeTerms
 from app.services.me import build_me_response, build_me_settings
 
 ME_KEYS = [
@@ -37,11 +37,13 @@ ME_KEYS = [
     "onboarding_complete",
     "id_card_uploaded_at",
     "rejection",
+    "terms",
     "permissions",
     "settings",
 ]
 PROGRAM_KEYS = ["id", "name"]
 REJECTION_KEYS = ["reason_code", "message", "rejected_at"]
+TERMS_KEYS = ["current_version", "accepted_version", "accepted_at", "must_accept"]
 SETTINGS_KEYS = [
     "opening_time",
     "closing_time",
@@ -79,6 +81,7 @@ MODELS = [
     pytest.param(MeResponse, ME_KEYS, id="MeResponse"),
     pytest.param(MeProgram, PROGRAM_KEYS, id="MeProgram"),
     pytest.param(MeRejection, REJECTION_KEYS, id="MeRejection"),
+    pytest.param(MeTerms, TERMS_KEYS, id="MeTerms"),
     pytest.param(MeSettings, SETTINGS_KEYS, id="MeSettings"),
 ]
 
@@ -116,6 +119,7 @@ def test_the_api_design_example_has_the_model_keys() -> None:
 
     assert list(example) == list(MeResponse.model_fields)
     assert list(example["program"]) == list(MeProgram.model_fields)
+    assert list(example["terms"]) == list(MeTerms.model_fields)
     assert list(example["settings"]) == list(MeSettings.model_fields)
 
 
@@ -144,6 +148,12 @@ def test_a_full_body_round_trips_unchanged() -> None:
             "message": "Your photo is blurry.",
             "rejected_at": "2026-12-11T15:02:00+05:30",
         },
+        "terms": {
+            "current_version": "2026-12-14",
+            "accepted_version": "2026-12-14",
+            "accepted_at": "2026-12-11T10:42:00+05:30",
+            "must_accept": False,
+        },
         "permissions": [],
         "settings": DEFAULT_SETTINGS_JSON,
     }
@@ -151,7 +161,7 @@ def test_a_full_body_round_trips_unchanged() -> None:
     assert MeResponse.model_validate(example).model_dump(mode="json") == example
 
 
-@pytest.mark.parametrize("nested", ["program", "settings", "rejection"])
+@pytest.mark.parametrize("nested", ["program", "settings", "rejection", "terms"])
 def test_nested_objects_refuse_extra_keys(nested: str) -> None:
     example: dict[str, Any] = {
         "id": "2b6f0c1e-7f1a-4c1e-9a43-1d2f3e4a5b6c",
@@ -166,6 +176,7 @@ def test_nested_objects_refuse_extra_keys(nested: str) -> None:
         "onboarding_complete": True,
         "id_card_uploaded_at": None,
         "rejection": None,
+        "terms": None,
         "permissions": ["view_bookings", "view_dashboard", "view_history"],
         "settings": {**DEFAULT_SETTINGS_JSON},
     }
@@ -174,6 +185,12 @@ def test_nested_objects_refuse_extra_keys(nested: str) -> None:
         "message": "Please resend.",
         "rejected_at": None,
     }
+    example["terms"] = {
+        "current_version": "2026-12-14",
+        "accepted_version": None,
+        "accepted_at": None,
+        "must_accept": True,
+    }
     example[nested] = {**example[nested], "extra": 1}
 
     with pytest.raises(ValidationError):
@@ -181,7 +198,7 @@ def test_nested_objects_refuse_extra_keys(nested: str) -> None:
 
 
 def test_the_response_never_carries_id_card_paths() -> None:
-    every_key = ME_KEYS + PROGRAM_KEYS + REJECTION_KEYS + SETTINGS_KEYS
+    every_key = ME_KEYS + PROGRAM_KEYS + REJECTION_KEYS + TERMS_KEYS + SETTINGS_KEYS
     # id_card_uploaded_at is a timestamp, not a path.
     assert [key for key in every_key if "path" in key] == []
 
@@ -233,6 +250,7 @@ async def test_reception_admin_me_response_includes_block_courts() -> None:
     without_review_ids = await build_me_response(user, no_reception_approver, session)
 
     assert with_default.settings.max_block_series_days == 183
+    assert with_default.terms is None
     assert without_review_ids.settings.max_block_series_days == 183
     assert "block_courts" in with_default.permissions
     assert with_default.permissions == [
