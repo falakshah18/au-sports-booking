@@ -410,6 +410,22 @@ export interface Notice {
   closedSlot?: { venueId: number; start: string };
 }
 
+/** Invite link to a time that is over, on another day, or on a closed court. */
+export const LINK_GONE = "That time isn't available any more — here are today's times.";
+
+/**
+ * The banner title for each reason an Invite friends link can't be booked (also
+ * `INVITE_MISS_COPY` in inviteLink.ts). Plain words; the final copy is still open (item 40).
+ */
+export const LINK_MISS_TITLES = {
+  not_found: LINK_GONE,
+  past: LINK_GONE,
+  full: 'This time is full now',
+  mine: "You're already in this game",
+  blocked: 'This time is closed now.',
+  limit: "You've used your bookings for today",
+} as const satisfies Record<'not_found' | Exclude<SlotState, 'open' | 'last'>, string>;
+
 /** Why a linked slot can't be booked (an Invite friends link opened on a non-bookable slot). */
 export function linkNotice(
   court: CourtSlots,
@@ -426,7 +442,7 @@ export function linkNotice(
       return {
         ...base,
         tone: 'success',
-        title: "You're already in this game",
+        title: LINK_MISS_TITLES.mine,
         text: `You have a spot on ${at}.`,
         myBookingsLink: true,
       };
@@ -434,7 +450,7 @@ export function linkNotice(
       return {
         ...base,
         tone: 'warn',
-        title: 'This time is full now',
+        title: LINK_MISS_TITLES.full,
         text:
           court.capacity <= 1
             ? `${at} is already booked. Pick another time below.`
@@ -444,14 +460,14 @@ export function linkNotice(
       return {
         ...base,
         tone: 'warn',
-        title: 'This time is closed now.',
+        title: LINK_MISS_TITLES.blocked,
         text: `The sports office closed ${at}${slot.block_reason ? ` for “${slot.block_reason}”` : ''}. Pick another time below.`,
       };
     case 'limit':
       return {
         ...base,
         tone: 'warn',
-        title: "You've used your bookings for today",
+        title: LINK_MISS_TITLES.limit,
         text:
           quota?.scope === 'per_court'
             ? `So you can't book ${at}. Try another court, or book again tomorrow.`
@@ -459,12 +475,9 @@ export function linkNotice(
       };
     case 'past':
     default:
-      return { ...base, tone: 'info', title: LINK_GONE };
+      return { ...base, tone: 'info', title: LINK_MISS_TITLES.past };
   }
 }
-
-/** Invite link to a time that is over, on another day, or on a closed court. */
-export const LINK_GONE = "That time isn't available any more — here are today's times.";
 
 let noticeCounter = 0;
 

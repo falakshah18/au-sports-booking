@@ -49,11 +49,11 @@ export default function ProfilePage() {
       <header className="flex items-center gap-4">
         <Avatar name={me.full_name} tone="gold" size="lg" className="size-16 text-xl" />
         <div className="min-w-0">
-          <h1 className="truncate text-2xl leading-tight font-bold text-ink">
+          <h1 className="text-2xl leading-tight font-bold wrap-anywhere text-ink">
             <span className="sr-only">Profile: </span>
             {me.full_name}
           </h1>
-          <p className="truncate text-slate">{me.email}</p>
+          <p className="wrap-anywhere text-slate">{me.email}</p>
         </div>
       </header>
 

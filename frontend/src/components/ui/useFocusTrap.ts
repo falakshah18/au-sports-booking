@@ -16,6 +16,52 @@ function focusables(container: HTMLElement): HTMLElement[] {
   );
 }
 
+/**
+ * Where focus goes when the element that opened a dialog is gone: the page heading inside the
+ * main content, else the main content itself (made focusable with tabindex="-1" if needed).
+ */
+export function focusMainContent(): void {
+  const main = document.getElementById('main');
+  const target = main?.querySelector<HTMLElement>('h1') ?? main;
+  if (!target) return;
+  if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
+  target.focus({ preventScroll: target === main });
+}
+
+/** How long to keep watching the restored element in case the page removes it (a refetch). */
+const RETURN_WATCH_MS = 10_000;
+
+/**
+ * Put focus back on `element` when a dialog closes (WCAG 2.4.3). If it is already gone (the row
+ * that opened it was deleted) focus goes to the main content, never to <body>; and if the page
+ * removes it a moment later (the list refetched after a cancel or delete) the same happens then.
+ */
+function restoreFocus(element: HTMLElement | null): void {
+  if (!element?.isConnected || typeof element.focus !== 'function') {
+    focusMainContent();
+    return;
+  }
+  element.focus();
+  if (typeof MutationObserver === 'undefined') return;
+  const observer = new MutationObserver(() => {
+    if (element.isConnected) return;
+    stop();
+    const active = document.activeElement;
+    if (!active || active === document.body) focusMainContent();
+  });
+  const timer = window.setTimeout(() => stop(), RETURN_WATCH_MS);
+  function stop() {
+    observer.disconnect();
+    window.clearTimeout(timer);
+    document.removeEventListener('focusin', onFocusIn);
+  }
+  function onFocusIn(event: FocusEvent) {
+    if (event.target !== element) stop();
+  }
+  observer.observe(document.body, { childList: true, subtree: true });
+  document.addEventListener('focusin', onFocusIn);
+}
+
 export interface FocusTrapOptions {
   onEscape?: () => void;
   initialFocusRef?: RefObject<HTMLElement | null>;
@@ -25,7 +71,8 @@ export interface FocusTrapOptions {
 
 /**
  * Keeps keyboard focus inside `containerRef` while mounted, closes on Esc, restores focus to
- * the previously focused element on unmount, and (optionally) locks page scroll.
+ * the previously focused element on unmount (or the main content when it is gone), and
+ * (optionally) locks page scroll.
  */
 export function useFocusTrap(
   containerRef: RefObject<HTMLElement | null>,
@@ -86,7 +133,7 @@ export function useFocusTrap(
         scrollLocks -= 1;
         if (scrollLocks === 0) document.body.style.overflow = previousOverflow;
       }
-      previouslyFocused?.focus?.();
+      restoreFocus(previouslyFocused);
     };
   }, [containerRef, initialFocusRef, lockScroll]);
 }

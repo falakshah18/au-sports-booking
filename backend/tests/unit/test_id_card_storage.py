@@ -4,6 +4,7 @@ import os
 import re
 import stat
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -11,7 +12,10 @@ from app.storage.id_cards import (
     ID_CARD_PATH_PATTERN,
     is_valid_relative_path,
     new_relative_path,
+    read_id_card,
+    remove_empty_folder,
     resolve,
+    write_id_card,
     write_new_file,
 )
 
@@ -270,3 +274,59 @@ def test_write_new_file_removes_a_partly_written_file(
         write_new_file(VALID, tmp_path, b"webp-bytes")
 
     assert not (tmp_path / "3f" / f"{TOKEN}.webp").exists()
+
+
+# --- A photo deletion (#44) removing an emptied folder while an upload writes into it ---------
+
+
+def _remove_folder_before_first_open(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Make the first ``os.open`` of a file find its folder just removed (as #44's rmdir does)."""
+    real_open = os.open
+    calls: list[str] = []
+
+    def racing_open(path: Any, flags: int, mode: int = 0o777, **kwargs: Any) -> int:
+        target = Path(path)
+        if not calls and target.parent.is_dir() and not any(target.parent.iterdir()):
+            target.parent.rmdir()
+        calls.append(target.name)
+        return real_open(path, flags, mode, **kwargs)
+
+    monkeypatch.setattr(os, "open", racing_open)
+    return calls
+
+
+def test_write_id_card_survives_its_folder_being_removed_after_mkdir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _remove_folder_before_first_open(monkeypatch)
+
+    rel_path = write_id_card(b"new photo", tmp_path)
+
+    assert read_id_card(rel_path, tmp_path) == b"new photo"
+    assert len(calls) >= 2  # the first open found no folder and was retried
+
+
+def test_write_new_file_survives_its_folder_being_removed_after_mkdir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _remove_folder_before_first_open(monkeypatch)
+
+    path = write_new_file(VALID, tmp_path, b"seed photo")
+
+    assert path.read_bytes() == b"seed photo"
+    assert len(calls) >= 2
+
+
+def test_remove_empty_folder_keeps_a_folder_with_files_and_never_raises(tmp_path: Path) -> None:
+    write_new_file(VALID, tmp_path, b"photo")
+    other = f"3f/{'1' * 32}.webp"
+
+    remove_empty_folder(other, tmp_path)  # 3f still holds VALID
+    assert resolve(VALID, tmp_path).exists()
+
+    resolve(VALID, tmp_path).unlink()
+    remove_empty_folder(VALID, tmp_path)
+    assert not (tmp_path / "3f").exists()
+    remove_empty_folder(VALID, tmp_path)  # already gone: no error
+    remove_empty_folder("../etc", tmp_path)  # bad path: no error
+    assert tmp_path.is_dir()

@@ -32,8 +32,8 @@ export default function MorePage() {
         <Card className="mb-4 flex items-center gap-4">
           <Avatar name={me.full_name} tone="gold" size="lg" />
           <div className="min-w-0 flex-1">
-            <p className="truncate text-lg font-semibold text-ink">{me.full_name}</p>
-            <p className="truncate text-[0.9375rem] text-slate">{me.email}</p>
+            <p className="text-lg font-semibold wrap-anywhere text-ink">{me.full_name}</p>
+            <p className="text-[0.9375rem] wrap-anywhere text-slate">{me.email}</p>
           </div>
           {role && <StaffRoleTag role={role} className="shrink-0" />}
         </Card>
