@@ -64,9 +64,16 @@ import {
   slotWindows,
   toAdminStudent,
 } from '../rules';
+import { MOCK_TERMS } from '../terms';
 import { api, apiError, checkCsrf, paginate, readJson, requireStaff } from '../utils';
 
 const ts = (iso: string) => Date.parse(iso);
+
+/** `terms_current` (backend/app/services/terms.py): approval needs the current version (#150). */
+const acceptedCurrentTerms = (student: DbUser) =>
+  student.terms_accepted_at !== null && student.terms_version === MOCK_TERMS.version;
+const TERMS_NOT_ACCEPTED_MESSAGE =
+  "This student hasn't accepted the current terms and conditions. Ask them to send their details and photos again.";
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** ISO timestamp with the IST offset (same style as the seed: `2026-12-11T14:10:00+05:30`). */
@@ -642,7 +649,8 @@ export const staffOpsHandlers = [
         result.skipped.push({ id, reason: 'PHOTOS_CHANGED' });
         continue;
       }
-      if (!student.onboarding_complete) {
+      // No current acceptance of the terms (#150) is skipped like missing details.
+      if (!student.onboarding_complete || !acceptedCurrentTerms(student)) {
         result.skipped.push({ id, reason: 'INCOMPLETE' });
         continue;
       }
@@ -702,6 +710,9 @@ export const staffOpsHandlers = [
       }
       if (!student.onboarding_complete) {
         return apiError(400, 'INVALID_ONBOARDING', "This student hasn't sent ID photos yet.");
+      }
+      if (!acceptedCurrentTerms(student)) {
+        return apiError(400, 'INVALID_ONBOARDING', TERMS_NOT_ACCEPTED_MESSAGE);
       }
       // backend resolve_verified_until (#148): a picked date must be today .. today + 60 months;
       // without one, the approval stores today + verification_validity_months.

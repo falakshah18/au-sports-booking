@@ -574,6 +574,26 @@ describe('ID checks', () => {
     );
   });
 
+  it('refuses to approve a student without the current terms, alone or in a batch (#150)', async () => {
+    as('reception_admin');
+    const aarav = db.users.find((u) => u.id === 'u-aarav')!;
+    aarav.terms_version = '2026-01-01';
+    await expect(
+      updateUserStatus('u-aarav', { status: 'APPROVED' }).catch((error: unknown) =>
+        isApiError(error) ? `${error.code}: ${error.message}` : 'other',
+      ),
+    ).resolves.toBe(
+      "INVALID_ONBOARDING: This student hasn't accepted the current terms and conditions. Ask them to send their details and photos again.",
+    );
+    const result = await bulkApproveUsers({
+      students: seenNow('u-aarav', 'u-neha'),
+      verified_until: null,
+    });
+    expect(result.approved.map((a) => a.id)).toEqual(['u-neha']);
+    expect(result.skipped).toEqual([{ id: 'u-aarav', reason: 'INCOMPLETE' }]);
+    expect(aarav.verification_status).toBe('PENDING');
+  });
+
   it('bulk approve needs the seen photo time for every student, each listed once (422)', async () => {
     as('reception_admin');
     for (const students of [

@@ -181,6 +181,37 @@ describe('PendingPage (S04)', () => {
     );
   });
 
+  it('asks a waiting student to send again when the terms changed since they sent (#150)', () => {
+    renderAt(
+      '/pending',
+      <PendingPage />,
+      makeMe({
+        verification_status: 'PENDING',
+        terms: {
+          current_version: '2027-01-05',
+          accepted_version: '2026-12-14',
+          accepted_at: '2026-12-11T10:42:00+05:30',
+          must_accept: true,
+        },
+      }),
+    );
+    expect(screen.getByText('The terms and conditions have changed')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'The sports office can approve you once you agree to the new version. Send your details again and tick the box.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Agree to the new terms' })).toHaveAttribute(
+      'href',
+      '/onboarding/details',
+    );
+  });
+
+  it('shows no terms message to a waiting student who agreed to the current version', () => {
+    renderAt('/pending', <PendingPage />, makeMe({ verification_status: 'PENDING' }));
+    expect(screen.queryByText('The terms and conditions have changed')).not.toBeInTheDocument();
+  });
+
   it('formats when the photos were sent', () => {
     const now = new Date('2026-12-11T15:00:00+05:30');
     expect(formatSentAt('2026-12-11T10:42:00+05:30', now)).toBe('Today, 10:42 AM');
