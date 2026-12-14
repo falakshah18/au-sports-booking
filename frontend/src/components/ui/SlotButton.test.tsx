@@ -19,28 +19,28 @@ const CASES: Case[] = [
     state: 'open',
     capacity: 4,
     spotsLeft: 2,
-    name: '4:00 PM, Court 1, 2 left, 2 of 4 spots booked',
+    name: '4:00 PM, 2 left, Court 1, 2 of 4 spots booked',
     disabled: false,
   },
   {
     state: 'last',
     capacity: 4,
     spotsLeft: 1,
-    name: '4:00 PM, Court 1, 1 left, last spot',
+    name: '4:00 PM, 1 left, Court 1, last spot',
     disabled: false,
   },
   {
     state: 'full',
     capacity: 4,
     spotsLeft: 0,
-    name: '4:00 PM, Court 1, Full, all 4 spots booked',
+    name: '4:00 PM, Full, Court 1, all 4 spots booked',
     disabled: true,
   },
   {
     state: 'mine',
     capacity: 4,
     spotsLeft: 1,
-    name: "4:00 PM, Court 1, You're in",
+    name: "4:00 PM, You're in, Court 1",
     disabled: false,
   },
   {
@@ -48,23 +48,23 @@ const CASES: Case[] = [
     capacity: 4,
     spotsLeft: 4,
     blockReason: 'Practice',
-    name: '4:00 PM, Court 1, Practice, court closed',
+    name: '4:00 PM, Practice, Court 1, court closed',
     disabled: true,
   },
   {
     state: 'limit',
     capacity: 4,
     spotsLeft: 3,
-    name: "4:00 PM, Court 1, Limit reached, you've used your bookings for today",
+    name: "4:00 PM, Limit reached, Court 1, you've used your bookings for today",
     disabled: true,
   },
-  { state: 'past', capacity: 4, spotsLeft: 3, name: '4:00 PM, Court 1, Over', disabled: true },
+  { state: 'past', capacity: 4, spotsLeft: 3, name: '4:00 PM, Over, Court 1', disabled: true },
   {
     state: 'open',
     selected: true,
     capacity: 4,
     spotsLeft: 2,
-    name: '4:00 PM, Court 1, 2 left, selected, 2 of 4 spots booked',
+    name: '4:00 PM, 2 left, Court 1, selected, 2 of 4 spots booked',
     disabled: false,
   },
   // Whole-court venues (capacity 1) say Available / Booked instead of counts.
@@ -72,10 +72,10 @@ const CASES: Case[] = [
     state: 'open',
     capacity: 1,
     spotsLeft: 1,
-    name: '4:00 PM, Court 1, Available, whole court',
+    name: '4:00 PM, Available, Court 1, whole court',
     disabled: false,
   },
-  { state: 'full', capacity: 1, spotsLeft: 0, name: '4:00 PM, Court 1, Booked', disabled: true },
+  { state: 'full', capacity: 1, spotsLeft: 0, name: '4:00 PM, Booked, Court 1', disabled: true },
 ];
 
 describe('SlotButton', () => {
@@ -92,8 +92,10 @@ describe('SlotButton', () => {
       />,
     );
     const button = screen.getByRole('button', { name: c.name });
-    if (c.disabled) expect(button).toBeDisabled();
-    else expect(button).toBeEnabled();
+    // Unavailable slots stay focusable (aria-disabled, not disabled) so they can be reached.
+    expect(button).toBeEnabled();
+    if (c.disabled) expect(button).toHaveAttribute('aria-disabled', 'true');
+    else expect(button).not.toHaveAttribute('aria-disabled');
   });
 
   it('always shows words, not just colour', () => {
