@@ -197,7 +197,9 @@ describe('POST /bookings (#169)', () => {
     // #52: the self-cancel window, from the same rule as the cancel endpoint.
     expect(booking.cancel_until).toBe(at('15:30'));
     expect(Date.parse(booking.undo_until!)).toBe(Date.parse(booking.created_at) + 3 * 60_000);
-    expect(booking.undo_until).toMatch(IST_ANY); // created_at + 3 min keeps its fraction
+    // undo_until is a plain datetime like created_at (not a canonical IST time), so it keeps
+    // created_at's microseconds when there are any.
+    expect(booking.undo_until).toMatch(IST_ANY);
     expect(booking.can_cancel).toBe(true);
     for (const key of ['start_time', 'end_time'] as const) {
       expect(booking[key]).toMatch(IST);
