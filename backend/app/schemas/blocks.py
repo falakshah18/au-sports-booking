@@ -13,6 +13,9 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, StrictBool, StrictInt, StrictStr
 
 __all__ = [
+    "AffectedBooking",
+    "BlockConflict",
+    "BlockCreatePreview",
     "BlockCreateRequest",
     "BlockCreated",
     "BlockDeleted",
@@ -21,8 +24,8 @@ __all__ = [
     "BlockRecurrence",
     "BlockScope",
     "BlockSeries",
+    "BlockUpdatePreview",
     "BlockUpdateRequest",
-    "BlockUpdateResult",
     "BlockUpdated",
 ]
 
@@ -86,13 +89,53 @@ class BlockUpdated(_StrictModel):
     affected_dates: list[date]
 
 
-class BlockUpdateResult(_StrictModel):
-    """``200`` of ``PATCH`` with ``confirm`` left ``false``: nothing was written.
+class BlockConflict(_StrictModel):
+    """An existing block a planned row would overlap (same court, same date)."""
 
-    Placeholder until the clash preview (#65) fills it with the affected bookings and conflicts.
-    """
+    block_id: uuid.UUID
+    venue_id: int
+    venue_name: str
+    block_date: date
+    start_time: datetime
+    end_time: datetime
+    reason: str
 
-    applied: Literal[False] = False
+
+class AffectedBooking(_StrictModel):
+    """A booking the block would cancel. Names only; never an email or phone number."""
+
+    booking_id: uuid.UUID
+    user_id: uuid.UUID
+    student_name: str
+    student_short_name: str
+    venue_id: int
+    venue_name: str
+    sport_name: str
+    start_time: datetime
+    end_time: datetime
+
+
+class _BlockPreview(_StrictModel):
+    block_conflicts: list[BlockConflict]
+    dates: list[date]
+    blocks_count: int
+    affected_bookings_count: int
+    affected_students_count: int
+    affected_dates: list[date]
+    bookings: list[AffectedBooking]
+    bookings_truncated: bool
+
+
+class BlockCreatePreview(_BlockPreview):
+    """``200`` of ``POST /admin/blocks/preview``; counts are exact even when truncated."""
+
+    can_create: bool
+
+
+class BlockUpdatePreview(_BlockPreview):
+    """``200`` of ``PATCH`` with ``confirm`` left ``false``: nothing was written."""
+
+    can_update: bool
 
 
 class BlockDeleted(_StrictModel):

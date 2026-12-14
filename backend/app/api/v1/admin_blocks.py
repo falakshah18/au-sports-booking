@@ -1,6 +1,7 @@
 """Block courts endpoints under ``/admin/blocks`` (api-design.md "Block Courts"; #64).
 
-Super admins and Reception admins (``BLOCK_COURTS``). The clash previews are #65.
+Super admins and Reception admins (``BLOCK_COURTS``). The clash previews (#65) write nothing
+and take no lock.
 """
 
 import uuid
@@ -19,13 +20,14 @@ from app.models.enums import AuditAction
 from app.models.user import User
 from app.schemas.blocks import (
     BlockCreated,
+    BlockCreatePreview,
     BlockCreateRequest,
     BlockDeleted,
     BlockList,
     BlockScope,
     BlockUpdated,
+    BlockUpdatePreview,
     BlockUpdateRequest,
-    BlockUpdateResult,
 )
 from app.schemas.booking import INT4_MAX
 from app.services import blocks as blocks_service
@@ -77,6 +79,24 @@ async def list_blocks(
 
 
 @router.post(
+    "/preview",
+    response_model=BlockCreatePreview,
+    responses={k: v for k, v in _RANGE.items() if k != 409},
+    summary="Preview who a new block would affect",
+    # Writes no audit entry itself; names the action it previews so the #32 check passes.
+    openapi_extra=audit_actions(AuditAction.BLOCK_CREATED),
+)
+async def preview_blocks(
+    body: BlockCreateRequest,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    response: Response,
+) -> BlockCreatePreview:
+    """Read-only: affected bookings and students, plus clashes with existing blocks."""
+    response.headers["Cache-Control"] = NO_STORE
+    return await blocks_service.preview_create(session, body)
+
+
+@router.post(
     "",
     response_model=BlockCreated,
     status_code=status.HTTP_201_CREATED,
@@ -97,7 +117,7 @@ async def create_blocks(
 
 @router.patch(
     "/{block_id}",
-    response_model=BlockUpdated | BlockUpdateResult,
+    response_model=BlockUpdated | BlockUpdatePreview,
     responses=_RANGE,
     summary="Edit one block or a whole series",
     openapi_extra=audit_actions(AuditAction.BLOCK_UPDATED),
@@ -109,11 +129,14 @@ async def update_block(
     actor: Annotated[User, Depends(get_current_user)],
     response: Response,
     scope: Scope,
-) -> BlockUpdated | BlockUpdateResult:
-    """Only ``confirm: true`` writes; otherwise nothing is written (preview body: #65)."""
+) -> BlockUpdated | BlockUpdatePreview:
+    """Only ``confirm: true`` writes; otherwise the clash preview is returned and nothing is
+    written."""
     response.headers["Cache-Control"] = NO_STORE
     if not body.confirm:
-        return BlockUpdateResult()
+        return await blocks_service.preview_update(
+            session, block_id=block_id, scope=scope, body=body
+        )
     return await blocks_service.update_block(
         session, actor=actor, block_id=block_id, scope=scope, body=body
     )
