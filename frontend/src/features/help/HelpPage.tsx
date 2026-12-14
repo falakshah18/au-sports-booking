@@ -1,6 +1,6 @@
 import { BookOpen, ChevronDown, Clock } from 'lucide-react';
 import { useEffect } from 'react';
-import { useLocation } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { can } from '@/auth/permissions';
 import { useSession } from '@/auth/useSession';
 import { Card, PageHeader } from '@/components/ui';
@@ -76,6 +76,14 @@ export default function HelpPage() {
       </ul>
       <p className="mt-6 text-[0.9375rem] text-slate">
         Still stuck? Ask a Super admin in the sports office.
+      </p>
+      <p className="mt-2 text-[0.9375rem]">
+        <Link
+          to="/privacy"
+          className="inline-flex min-h-11 items-center font-semibold text-au-red underline"
+        >
+          How we use your data
+        </Link>
       </p>
     </div>
   );

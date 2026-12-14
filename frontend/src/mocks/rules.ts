@@ -139,7 +139,8 @@ function countingBookings(userId: string, date: string): DbBooking[] {
 }
 
 export function buildQuota(user: DbUser, date: string): Quota {
-  const mine = countingBookings(user.id, date);
+  // Staff never have a quota (#53): a booking kept from student days is not counted.
+  const mine = isStaffRole(user.role) ? [] : countingBookings(user.id, date);
   const sports = db.sports
     .filter((s) => s.is_active)
     .map((sport) => {

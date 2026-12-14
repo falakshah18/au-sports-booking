@@ -11,12 +11,13 @@ from collections.abc import Collection
 from datetime import date, datetime
 from typing import NamedTuple
 
-from sqlalchemy import ColumnElement, and_, distinct, func, select
+from sqlalchemy import ColumnElement, and_, distinct, func, not_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import aliased, selectinload
 
 from app.models.booking import Booking
 from app.models.enums import BookingStatus
+from app.models.sport import Sport, Venue
 
 
 def _confirmed_overlapping(venue_id: int, start: datetime, end: datetime) -> ColumnElement[bool]:
@@ -286,6 +287,47 @@ async def home_booking_counts(
     return HomeBookingCounts(*(await session.execute(stmt)).one())
 
 
+async def get_booking(session: AsyncSession, booking_id: uuid.UUID) -> Booking | None:
+    """One booking by id, no lock (to find the rows to lock), or ``None``."""
+    return await session.get(Booking, booking_id)
+
+
+async def lock_booking(session: AsyncSession, booking_id: uuid.UUID) -> Booking | None:
+    """Lock and re-read one booking ``FOR UPDATE``, or ``None``; its student, court and sport
+    are loaded for the response, the audit row and the cancellation email.
+
+    The status is re-read under the lock (``populate_existing``), so a concurrent self-cancel or
+    staff action that just committed is seen (booking-engine.md §4).
+    """
+    stmt = (
+        select(Booking)
+        .where(Booking.id == booking_id)
+        .with_for_update(of=Booking)
+        .options(
+            selectinload(Booking.user), selectinload(Booking.venue), selectinload(Booking.sport)
+        )
+        .execution_options(populate_existing=True)
+    )
+    return (await session.scalars(stmt)).one_or_none()
+
+
+async def count_no_show_overlapping(
+    session: AsyncSession, venue_id: int, start: datetime, end: datetime
+) -> int:
+    """Number of ``NO_SHOW`` bookings on the court overlapping ``[start, end)``."""
+    stmt = (
+        select(func.count())
+        .select_from(Booking)
+        .where(
+            Booking.venue_id == venue_id,
+            Booking.status == BookingStatus.NO_SHOW,
+            Booking.start_time < end,
+            Booking.end_time > start,
+        )
+    )
+    return (await session.execute(stmt)).scalar_one()
+
+
 async def list_confirmed_for_venues_ending_after(
     session: AsyncSession, venue_ids: Collection[int], after: datetime, *, lock: bool
 ) -> list[Booking]:
@@ -317,3 +359,56 @@ async def list_confirmed_for_venues_ending_after(
         # of=Booking: the eager loads are separate queries, but be explicit.
         stmt = stmt.with_for_update(of=Booking)
     return list((await session.scalars(stmt)).all())
+
+
+class MyBookingRow(NamedTuple):
+    """One of the caller's own bookings with its court, sport and the slot's spot count."""
+
+    booking: Booking
+    venue_name: str
+    sport_name: str
+    capacity: int
+    booked_count: int
+
+
+async def list_my_bookings(
+    session: AsyncSession, user_id: uuid.UUID, now: datetime, *, past_limit: int
+) -> tuple[list[MyBookingRow], list[MyBookingRow]]:
+    """The user's own bookings as ``(upcoming, past)``; never anyone else's.
+
+    Upcoming = ``CONFIRMED`` with ``end_time > now``, soonest first. Past = every other booking
+    of the user, newest first, at most ``past_limit``. ``booked_count`` is the number of
+    ``CONFIRMED`` bookings on the court overlapping the booking's window now (the caller
+    included), computed in the same query; counts only, no other user's column is selected.
+    """
+    if now.tzinfo is None or now.utcoffset() is None:
+        raise ValueError("now must be a timezone-aware datetime.")
+    other = aliased(Booking)
+    booked = (
+        select(func.count())
+        .where(
+            other.venue_id == Booking.venue_id,
+            other.status == BookingStatus.CONFIRMED,
+            other.start_time < Booking.end_time,
+            other.end_time > Booking.start_time,
+        )
+        .correlate(Booking)
+        .scalar_subquery()
+    )
+    base = (
+        select(Booking, Venue.name, Sport.name, Venue.capacity, booked)
+        .join(Venue, Venue.id == Booking.venue_id)
+        .join(Sport, Sport.id == Booking.sport_id)
+        .where(Booking.user_id == user_id)
+    )
+    is_upcoming = and_(Booking.status == BookingStatus.CONFIRMED, Booking.end_time > now)
+    upcoming = base.where(is_upcoming).order_by(Booking.start_time, Booking.id)
+    past = (
+        base.where(not_(is_upcoming))
+        .order_by(Booking.start_time.desc(), Booking.id.desc())
+        .limit(past_limit)
+    )
+    return (
+        [MyBookingRow(*row) for row in await session.execute(upcoming)],
+        [MyBookingRow(*row) for row in await session.execute(past)],
+    )

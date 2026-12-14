@@ -11,6 +11,7 @@
 import { http, HttpResponse } from 'msw';
 import type {
   BookingOverrideInput,
+  BookingOverrideResult,
   BulkApproveInput,
   BulkApproveResult,
   RosterCourt,
@@ -39,6 +40,11 @@ import {
   REJECT_REASONS,
   visibleLength,
 } from '@/features/verifications/verificationModel';
+import {
+  CANCEL_REASON_MAX_LENGTH,
+  CANCEL_REASON_MIN_LENGTH,
+  validCancelReason,
+} from '@/features/today/boardModel';
 import { mockNow, mockToday } from '../clock';
 import { db, idCardSvg, logAudit, type DbBooking, type DbUser } from '../db';
 import {
@@ -57,7 +63,6 @@ import {
   proposedVerifiedUntil,
   slotWindows,
   toAdminStudent,
-  toBooking,
 } from '../rules';
 import { MOCK_TERMS } from '../terms';
 import { api, apiError, checkCsrf, paginate, readJson, requireStaff } from '../utils';
@@ -74,6 +79,36 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 /** ISO timestamp with the IST offset (same style as the seed: `2026-12-11T14:10:00+05:30`). */
 function toIstIso(value: Date | string): string {
   return istDateTime(toIstDateString(value), toIstTimeString(value));
+}
+
+/** The real API's `200` (api-design.md): the booking and its slot's new counts. */
+function overrideResult(booking: DbBooking, venue: Venue): BookingOverrideResult {
+  const booked = confirmedInSlot(venue.id, booking.start_time).length;
+  const noShows = db.bookings.filter(
+    (b) =>
+      b.venue_id === venue.id &&
+      b.status === 'NO_SHOW' &&
+      ts(b.start_time) === ts(booking.start_time),
+  ).length;
+  return {
+    booking: {
+      id: booking.id,
+      status: booking.status,
+      spot_no: booking.spot_no,
+      no_show_at: booking.no_show_at ? toIstIso(booking.no_show_at) : null,
+      no_show_by_name: booking.no_show_at ? booking.no_show_by_name : null,
+      cancellation_reason: booking.cancellation_reason,
+    },
+    slot: {
+      venue_id: venue.id,
+      start: toIstIso(booking.start_time),
+      end: toIstIso(booking.end_time),
+      capacity: venue.capacity,
+      booked_count: booked,
+      spots_left: Math.max(venue.capacity - booked, 0),
+      no_show_count: noShows,
+    },
+  };
 }
 
 function actorName(user: DbUser): string {
@@ -111,7 +146,7 @@ function toRosterPlayer(booking: DbBooking): RosterPlayer {
   };
 }
 
-function rosterSlot(venue: Venue, start: string, end: string): RosterSlot {
+function rosterSlot(venue: Venue, start: string, end: string, outsideHours = false): RosterSlot {
   const booked = confirmedInSlot(venue.id, start).length;
   const block = blockFor(venue.id, start, end);
   return {
@@ -122,8 +157,35 @@ function rosterSlot(venue: Venue, start: string, end: string): RosterSlot {
     spots_left: Math.max(0, venue.capacity - booked),
     block_reason: block?.reason ?? null,
     no_show_allowed_from: toIstIso(addMinutes(start, db.settings.no_show_after_mins)),
+    outside_hours: outsideHours,
     players: playersInSlot(venue.id, start).map(toRosterPlayer),
   };
+}
+
+/**
+ * Like the API (#190): a CONFIRMED or NO_SHOW booking that overlaps no slot of today's pattern
+ * (kept after the hours or the slot length changed) gets its own segment, one per start, ending at
+ * the latest end among them, flagged `outside_hours`.
+ */
+function rosterSlots(venue: Venue, date: string): RosterSlot[] {
+  const windows = slotWindows(date, findSport(venue.sport_id)!);
+  const kept = new Map<number, { start: string; end: string }>();
+  for (const b of db.bookings) {
+    if (b.venue_id !== venue.id || b.booking_date !== date) continue;
+    if (b.status !== 'CONFIRMED' && b.status !== 'NO_SHOW') continue;
+    const overlaps = windows.some(
+      (w) => ts(b.start_time) < ts(w.end) && ts(b.end_time) > ts(w.start),
+    );
+    if (overlaps) continue;
+    const seen = kept.get(ts(b.start_time));
+    if (!seen || ts(b.end_time) > ts(seen.end)) {
+      kept.set(ts(b.start_time), { start: b.start_time, end: b.end_time });
+    }
+  }
+  return [
+    ...windows.map(({ start, end }) => rosterSlot(venue, start, end)),
+    ...[...kept.values()].map(({ start, end }) => rosterSlot(venue, start, end, true)),
+  ].sort((a, b) => ts(a.start) - ts(b.start));
 }
 
 /** Active courts, plus closed courts that still hold bookings on `date` (closing never cancels). */
@@ -151,7 +213,7 @@ function rosterCourt(venue: Venue, date: string): RosterCourt {
     sport_id: sport.id,
     sport_name: sport.name,
     capacity: venue.capacity,
-    slots: slotWindows(date, sport).map(({ start, end }) => rosterSlot(venue, start, end)),
+    slots: rosterSlots(venue, date),
   };
 }
 
@@ -308,12 +370,12 @@ export const staffOpsHandlers = [
     const start = url.searchParams.get('start') ?? '';
     if (!venue) return apiError(404, 'NOT_FOUND', 'Court not found.');
     const sport = findSport(venue.sport_id)!;
-    const window = Number.isNaN(ts(start))
+    const slot = Number.isNaN(ts(start))
       ? undefined
-      : slotWindows(toIstDateString(start), sport).find((w) => ts(w.start) === ts(start));
-    if (!window) return apiError(404, 'NOT_FOUND', 'There is no slot at that time.');
+      : rosterSlots(venue, toIstDateString(start)).find((s) => ts(s.start) === ts(start));
+    if (!slot) return apiError(404, 'NOT_FOUND', 'There is no slot at that time.');
     const roster: SlotRoster = {
-      ...rosterSlot(venue, window.start, window.end),
+      ...slot,
       venue_id: venue.id,
       name: venue.name,
       sport_name: sport.name,
@@ -370,19 +432,44 @@ export const staffOpsHandlers = [
           target_id: booking.id,
           summary: `${actor} marked ${studentName} as no-show on ${where}.`,
           details: {
-            ...(note ? { reason: note } : {}),
-            before: { status: 'CONFIRMED' },
+            before: { status: 'CONFIRMED', spot_no: booking.spot_no },
             after: { status: 'NO_SHOW' },
+            student_id: booking.user_id,
+            ...(note ? { reason: note } : {}),
           },
         });
         break;
       }
       case 'UNDO_NO_SHOW': {
-        if (booking.status !== 'NO_SHOW' || now >= new Date(booking.end_time)) {
+        if (booking.status !== 'NO_SHOW') {
+          return apiError(400, 'INVALID_OVERRIDE', "This booking isn't marked as a no-show.");
+        }
+        // G17: until midnight IST of the game's day; after the game only a free spot is needed.
+        if (booking.booking_date !== mockToday()) {
           return apiError(
             400,
             'INVALID_OVERRIDE',
-            'A no-show can only be undone while the game is still running.',
+            'A no-show can only be undone on the day of the game, until midnight.',
+          );
+        }
+        const running = now < new Date(booking.end_time);
+        if (running && (!venue.is_active || !sport.is_active)) {
+          return apiError(409, 'SLOT_UNAVAILABLE', "That court isn't available right now.");
+        }
+        const block = running
+          ? blockFor(venue.id, booking.start_time, booking.end_time)
+          : undefined;
+        if (block) {
+          return apiError(409, 'SLOT_UNAVAILABLE', `That slot is closed: ${block.reason}.`, {
+            block_reason: block.reason,
+          });
+        }
+        const player = findUser(booking.user_id);
+        if (running && player?.role === 'student' && effectiveStatus(player) !== 'APPROVED') {
+          return apiError(
+            400,
+            'INVALID_OVERRIDE',
+            "This player can't book any more, so the no-show can't be undone.",
           );
         }
         if (
@@ -394,6 +481,8 @@ export const staffOpsHandlers = [
             'This player already has another spot at this time.',
           );
         }
+        // Before or after the game: refused once the freed spot was taken and the slot is full
+        // (one spot never holds two bookings).
         const spot = nextSpotNo(venue.id, booking.start_time, venue.capacity);
         if (spot === null) {
           return apiError(
@@ -413,20 +502,32 @@ export const staffOpsHandlers = [
           target_type: 'booking',
           target_id: booking.id,
           summary: `${actor} undid the no-show for ${studentName} on ${where}.`,
-          details: { before: { status: 'NO_SHOW' }, after: { status: 'CONFIRMED' } },
+          details: {
+            before: { status: 'NO_SHOW' },
+            after: { status: 'CONFIRMED', spot_no: spot },
+            student_id: booking.user_id,
+          },
         });
         break;
       }
       case 'CANCEL': {
-        const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
-        if (!reason) {
-          return apiError(400, 'INVALID_OVERRIDE', 'A reason is required to cancel a booking.');
+        // Cleaned like a reject reason, then 5-500 characters the student can see (R1, H22).
+        const reason =
+          typeof body.reason === 'string' && !/\p{Cs}/u.test(body.reason)
+            ? validCancelReason(body.reason)
+            : null;
+        if (reason === null) {
+          return apiError(
+            400,
+            'INVALID_OVERRIDE',
+            `Write a reason of ${CANCEL_REASON_MIN_LENGTH} to ${CANCEL_REASON_MAX_LENGTH} characters; the student reads it in the cancellation email.`,
+          );
         }
         if (booking.status !== 'CONFIRMED' || new Date(booking.end_time) <= now) {
           return apiError(
             400,
             'INVALID_OVERRIDE',
-            'This booking can no longer be cancelled. Refresh to see the latest.',
+            "That booking can't be cancelled any more. Refresh to see the latest.",
           );
         }
         booking.status = 'CANCELLED_BY_ADMIN';
@@ -437,11 +538,11 @@ export const staffOpsHandlers = [
           action_type: 'BOOKING_CANCELLED_BY_STAFF',
           target_type: 'booking',
           target_id: booking.id,
-          summary: `${actor} cancelled ${studentName}'s booking on ${where}: ${reason}`,
+          summary: `${actor} cancelled ${studentName}'s booking on ${where}`,
           details: {
-            reason,
             before: { status: 'CONFIRMED' },
-            after: { status: 'CANCELLED_BY_ADMIN' },
+            after: { status: 'CANCELLED_BY_ADMIN', cancellation_reason: reason },
+            student_id: booking.user_id,
           },
         });
         // The real API also restores the quota and queues the admin-cancellation email.
@@ -450,7 +551,7 @@ export const staffOpsHandlers = [
       default:
         return apiError(400, 'INVALID_OVERRIDE', 'Unknown override action.');
     }
-    return HttpResponse.json(toBooking(booking));
+    return HttpResponse.json(overrideResult(booking, venue));
   }),
 
   /* ── ID checks (owner: verifications page · AD03, AM04, AM05, AM06) ───────────────────── */

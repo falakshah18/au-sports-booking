@@ -23,6 +23,7 @@ import {
   isPast,
   isRunning,
   noShowAllowed,
+  OUTSIDE_HOURS_LABEL,
   playerMeta,
   playersLabel,
   slotTimeLine,
@@ -86,6 +87,20 @@ export function RosterView({ court, slot, nowMs, canManage, actions }: RosterVie
 
   return (
     <div className="flex flex-col gap-3">
+      {slot.outside_hours && (
+        <p className="flex items-start gap-3 rounded-xl border border-line bg-offwhite px-4 py-3 text-ink">
+          <Info
+            aria-hidden="true"
+            size={20}
+            strokeWidth={2}
+            className="mt-0.5 shrink-0 text-slate"
+          />
+          <span>
+            <span className="font-semibold">{OUTSIDE_HOURS_LABEL}.</span> The hours changed after
+            this was booked; the booking still stands.
+          </span>
+        </p>
+      )}
       {closed ? (
         <p className="flex items-start gap-3 rounded-xl border border-dashed border-blocked-line bg-blocked px-4 py-3 text-ink">
           <Ban
@@ -150,7 +165,7 @@ export function RosterView({ court, slot, nowMs, canManage, actions }: RosterVie
             <p className="flex items-start gap-2 px-1 text-sm text-slate">
               <Info aria-hidden="true" size={16} strokeWidth={2} className="mt-0.5 shrink-0" />
               &ldquo;No-show&rdquo; works from {noShowAfter} minutes after the start. It frees the
-              spot for someone else and can be undone while the game is on.
+              spot for someone else and can be undone until midnight.
             </p>
           )}
           {!ended && cancellable.length > 0 && (
@@ -220,18 +235,18 @@ function PlayerRow({ player, slot, nowMs, canManage, actions }: PlayerRowProps) 
         {undoRefused ? (
           <span className="text-sm text-slate">Spot taken</span>
         ) : (
-          !isPast(slot, nowMs) && (
-            <Button
-              variant="ghost"
-              size="sm"
-              leadingIcon={Undo2}
-              loading={pending}
-              aria-label={`Undo no-show, ${player.full_name}`}
-              onClick={() => void actions.undoNoShow(player)}
-            >
-              Undo
-            </Button>
-          )
+          // G17: a no-show can be undone until midnight, after the game too (the board only
+          // shows today).
+          <Button
+            variant="ghost"
+            size="sm"
+            leadingIcon={Undo2}
+            loading={pending}
+            aria-label={`Undo no-show, ${player.full_name}`}
+            onClick={() => void actions.undoNoShow(player)}
+          >
+            Undo
+          </Button>
         )}
       </span>
     );
