@@ -28,21 +28,36 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const api = useMemo<ToastApi>(() => ({ show, dismiss }), [show, dismiss]);
 
+  const errors = toasts.filter((toast) => toast.tone === 'danger');
+  const others = toasts.filter((toast) => toast.tone !== 'danger');
+  const region = 'flex w-full flex-col items-center gap-2';
+
   return (
     <ToastContext value={api}>
       {children}
       <div
-        aria-live="polite"
-        aria-relevant="additions"
         className={cn(
-          'pointer-events-none fixed inset-x-0 z-[60] flex flex-col items-center gap-2 px-4',
+          'pointer-events-none fixed inset-x-0 z-[60] flex flex-col items-center px-4',
           // Sits above the mobile bottom tabs; lower on desktop.
           'bottom-[calc(var(--spacing-tabbar)+0.75rem+env(safe-area-inset-bottom))] lg:bottom-6',
         )}
       >
-        {toasts.map((toast) => (
-          <Toast key={toast.id} toast={toast} onDismiss={dismiss} />
-        ))}
+        {/* Both live regions are always in the page, so the first message is announced too:
+            errors interrupt (assertive), everything else waits its turn (polite). WCAG 4.1.3. */}
+        <div aria-live="assertive" aria-relevant="additions" className={region}>
+          {errors.map((toast) => (
+            <Toast key={toast.id} toast={toast} onDismiss={dismiss} />
+          ))}
+        </div>
+        <div
+          aria-live="polite"
+          aria-relevant="additions"
+          className={cn(region, errors.length > 0 && others.length > 0 && 'mt-2')}
+        >
+          {others.map((toast) => (
+            <Toast key={toast.id} toast={toast} onDismiss={dismiss} />
+          ))}
+        </div>
       </div>
     </ToastContext>
   );
@@ -50,7 +65,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
 function Toast({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: string) => void }) {
   const { id, message, icon: Icon, tone = 'neutral', action, duration } = toast;
-  const total = duration ?? (action ? 8000 : 5000);
+  // An error stays until it is dismissed, so it can be read at any pace (WCAG 2.2.1); a newer
+  // toast pushes the oldest out after three.
+  const total = duration ?? (tone === 'danger' ? Infinity : action ? 8000 : 5000);
   const [paused, setPaused] = useState(false);
   const remaining = useRef(total);
   const startedAt = useRef(0);
@@ -67,7 +84,6 @@ function Toast({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: string)
 
   return (
     <div
-      role="status"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       onFocus={() => setPaused(true)}

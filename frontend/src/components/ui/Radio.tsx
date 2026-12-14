@@ -1,6 +1,18 @@
 import { Check, type LucideIcon } from 'lucide-react';
-import { type ComponentProps, type ReactNode } from 'react';
+import { createContext, use, useId, type ComponentProps, type ReactNode } from 'react';
 import { cn } from '@/lib/cn';
+
+/** The group's error id, so each radio is marked invalid and described by it (WCAG 3.3.1). */
+const RadioGroupErrorContext = createContext<string | undefined>(undefined);
+
+/** `aria-invalid` / `aria-describedby` for a radio inside a group that may have an error. */
+function useGroupError(describedBy: string | undefined) {
+  const errorId = use(RadioGroupErrorContext);
+  return {
+    'aria-invalid': errorId ? (true as const) : undefined,
+    'aria-describedby': [describedBy, errorId].filter(Boolean).join(' ') || undefined,
+  };
+}
 
 export interface RadioProps extends Omit<ComponentProps<'input'>, 'type' | 'children'> {
   label: ReactNode;
@@ -8,12 +20,20 @@ export interface RadioProps extends Omit<ComponentProps<'input'>, 'type' | 'chil
 }
 
 /** Native radio with a 44px tap row. Group radios with the same `name` inside a RadioGroup. */
-export function Radio({ label, description, className, ...props }: RadioProps) {
+export function Radio({
+  label,
+  description,
+  className,
+  'aria-describedby': describedBy,
+  ...props
+}: RadioProps) {
+  const groupError = useGroupError(describedBy);
   return (
     <label className={cn('flex min-h-11 cursor-pointer items-start gap-3 py-2', className)}>
       <input
         type="radio"
         className="mt-0.5 size-5 shrink-0 cursor-pointer accent-au-red"
+        {...groupError}
         {...props}
       />
       <span className="min-w-0">
@@ -41,19 +61,21 @@ export function RadioCard({
   icon: Icon,
   children,
   className,
+  'aria-describedby': describedBy,
   ...props
 }: RadioCardProps) {
+  const groupError = useGroupError(describedBy);
   return (
     <label
       className={cn(
-        'group relative flex cursor-pointer gap-3 rounded-xl border border-line-strong bg-white p-4 transition-colors',
+        'group relative flex cursor-pointer gap-3 rounded-xl border border-control bg-white p-4 transition-colors',
         'hover:border-slate has-[:checked]:border-2 has-[:checked]:border-au-red has-[:checked]:bg-au-red-tint/50',
         'has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-blue',
         'has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60',
         className,
       )}
     >
-      <input type="radio" className="peer sr-only" {...props} />
+      <input type="radio" className="peer sr-only" {...groupError} {...props} />
       {Icon && (
         <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-gold-tint text-gold-dark">
           <Icon aria-hidden="true" size={22} strokeWidth={2} />
@@ -68,7 +90,7 @@ export function RadioCard({
       </span>
       <span
         aria-hidden="true"
-        className="flex size-6 shrink-0 items-center justify-center rounded-full border-2 border-line-strong text-white peer-checked:border-au-red peer-checked:bg-au-red"
+        className="flex size-6 shrink-0 items-center justify-center rounded-full border-2 border-control text-white peer-checked:border-au-red peer-checked:bg-au-red"
       >
         <Check size={14} strokeWidth={3} />
       </span>
@@ -94,14 +116,30 @@ export function RadioGroup({
   className,
   children,
 }: RadioGroupProps) {
+  const id = useId();
+  const hintId = hint ? `${id}-hint` : undefined;
+  const errorId = error ? `${id}-error` : undefined;
   return (
-    <fieldset className={cn('min-w-0', className)}>
+    <fieldset
+      className={cn('min-w-0', className)}
+      aria-describedby={[hintId, errorId].filter(Boolean).join(' ') || undefined}
+    >
       <legend className={cn('mb-1.5 font-semibold text-ink', hideLegend && 'sr-only')}>
         {legend}
       </legend>
-      {hint && <p className="mb-2 text-[0.9375rem] text-slate">{hint}</p>}
-      {error && <p className="mb-2 text-[0.9375rem] font-semibold text-danger">{error}</p>}
-      <div className="grid gap-3">{children}</div>
+      {hint && (
+        <p id={hintId} className="mb-2 text-[0.9375rem] text-slate">
+          {hint}
+        </p>
+      )}
+      {error && (
+        <p id={errorId} role="alert" className="mb-2 text-[0.9375rem] font-semibold text-danger">
+          {error}
+        </p>
+      )}
+      <RadioGroupErrorContext value={errorId}>
+        <div className="grid gap-3">{children}</div>
+      </RadioGroupErrorContext>
     </fieldset>
   );
 }

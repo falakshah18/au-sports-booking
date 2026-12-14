@@ -966,3 +966,34 @@ async def test_refused_bookings_write_nothing(
     assert set(body) <= {"error_code", "message", "details"}
     assert str(holder.id) not in str(body) and holder.email not in str(body)
     assert await confirmed_count(db_session, venue) == 1
+
+
+# --- Canonical times in the response (#54 invite deep link) ----------------------------------
+
+
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [
+        ("2026-12-14T03:30:00Z", "2026-12-14T04:30:00Z"),
+        ("2026-12-14T03:30:00+00:00", "2026-12-14T04:30:00+00:00"),
+        ("2026-12-13T22:30:00-05:00", "2026-12-13T23:30:00-05:00"),
+        ("2026-12-14T09:00:00.000000+05:30", "2026-12-14T10:00:00.000+05:30"),
+    ],
+)
+async def test_the_response_times_are_ist_whatever_offset_the_request_used(
+    db_session: AsyncSession, client_as: ClientAs, start: str, end: str
+) -> None:
+    venue = await court(db_session)
+    student = await make_student(db_session)
+
+    resp = await client_as(student).post(
+        URL, json={"venue_id": venue.id, "start_time": start, "end_time": end}
+    )
+
+    assert resp.status_code == 201, resp.text
+    body = resp.json()
+    assert (body["start_time"], body["end_time"]) == (
+        "2026-12-14T09:00:00+05:30",
+        "2026-12-14T10:00:00+05:30",
+    )
+    assert body["booking_date"] == "2026-12-14"
