@@ -1,18 +1,37 @@
-/// <reference types="node" />
 /**
  * The CI performance budget (#93, scripts/check-budget.mjs) run against small fake builds: it must
  * fail with a clear message when a first visit grows past its budget, measure gzip (not raw
  * bytes) consistently, follow static imports but not lazy `import()` chunks, and never depend on
  * timing.
  */
-import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
+// The app tsconfig has no Node types (a global `/// <reference types="node" />` here would leak
+// into every test file); the few Node functions used are typed here, as in styles/contrast.test.ts.
+type NodeFs = {
+  mkdirSync(path: string, options: { recursive: true }): void;
+  mkdtempSync(prefix: string): string;
+  rmSync(path: string, options: { recursive: true; force: true }): void;
+  writeFileSync(path: string, data: string): void;
+};
+type NodePath = { join(...parts: string[]): string; resolve(...parts: string[]): string };
+type SpawnResult = { status: number | null; stdout: string; stderr: string };
+type NodeChildProcess = {
+  spawnSync(command: string, args: string[], options: { encoding: 'utf8' }): SpawnResult;
+};
+// @ts-expect-error -- `node:fs` has no types in the app tsconfig
+const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = (await import('node:fs')) as NodeFs;
+// @ts-expect-error -- `node:os` has no types in the app tsconfig
+const { tmpdir } = (await import('node:os')) as { tmpdir(): string };
+// @ts-expect-error -- `node:path` has no types in the app tsconfig
+const { join, resolve } = (await import('node:path')) as NodePath;
+// @ts-expect-error -- `node:child_process` has no types in the app tsconfig
+const { spawnSync } = (await import('node:child_process')) as NodeChildProcess;
+const nodeProcess = (globalThis as unknown as { process: { cwd(): string; execPath: string } })
+  .process;
+
 // Vitest runs from frontend/ (as `pnpm test` does in CI); jsdom's import.meta.url is not a file URL.
-const SCRIPT = resolve(process.cwd(), 'scripts/check-budget.mjs');
+const SCRIPT = resolve(nodeProcess.cwd(), 'scripts/check-budget.mjs');
 const made: string[] = [];
 
 afterEach(() => {
@@ -70,7 +89,7 @@ function build(overrides: Files = {}, remove: string[] = []): string {
 }
 
 function check(dist: string) {
-  const run = spawnSync(process.execPath, [SCRIPT, dist], { encoding: 'utf8' });
+  const run = spawnSync(nodeProcess.execPath, [SCRIPT, dist], { encoding: 'utf8' });
   return { code: run.status, out: run.stdout, err: run.stderr };
 }
 
