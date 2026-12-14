@@ -49,6 +49,7 @@ SLOT_KEYS = [
     "no_show_allowed_from",
     "is_now",
     "is_past",
+    "outside_hours",
     "players",
 ]
 # A board slot is the roster slot without these: its court and the response carry them once.
@@ -195,6 +196,7 @@ async def test_one_court_with_players_no_show_and_cancelled_bookings(
         "no_show_allowed_from": "2026-12-14T16:10:00+05:30",
         "is_now": True,
         "is_past": False,
+        "outside_hours": False,
     }
     assert [p["booking_id"] for p in players] == [str(b1.id), str(b2.id), str(absent.id)]
     assert all(list(p) == PLAYER_KEYS for p in players)
@@ -1053,3 +1055,23 @@ async def test_no_id_card_data_in_the_payload(
     assert player.id_card_front_path not in resp.text
     assert player.id_card_back_path not in resp.text
     assert "id-card" not in resp.text and "id_card" not in resp.text
+
+
+async def test_booking_left_outside_hours_is_listed_in_time_order_and_marked(
+    db_session: AsyncSession, client_as: ClientAs, staff: User
+) -> None:
+    """#190: closing_time moved to 18:00 after a 19:00 booking."""
+    venue = await court(db_session, capacity=4)
+    booking = await make_booking(db_session, await make_student(db_session), venue, at(19))
+    await make_settings(db_session, closing_time=time(18, 0))
+
+    entry = venue_of(await board(client_as(staff)), venue)
+
+    assert [s["start"][11:16] for s in entry["slots"]] == [
+        *(f"{h:02d}:00" for h in range(8, 18)),
+        "19:00",
+    ]
+    late = entry["slots"][-1]
+    assert late["outside_hours"] is True
+    assert [p["booking_id"] for p in late["players"]] == [str(booking.id)]
+    assert not any(s["outside_hours"] for s in entry["slots"][:-1])
