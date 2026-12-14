@@ -835,7 +835,8 @@ export interface HistoryParams {
   user_id?: string;
   sport_id?: number;
   venue_id?: number;
-  status?: HistoryStatus;
+  /** Repeatable: several are sent as repeated `status=` params (any of them). */
+  status?: HistoryStatus | HistoryStatus[];
   outcome?: HistoryOutcome;
   from_date?: IsoDate;
   to_date?: IsoDate;
@@ -888,7 +889,13 @@ export interface AuditEntry {
 /** `GET /admin/audit-logs` query. */
 export interface AuditParams {
   actor_id?: string;
-  action_type?: string;
+  /**
+   * Several kinds are sent as repeated `action_type=` params, meaning any of them (G33). The API
+   * on main still reads one value (FastAPI keeps the last); the change is a separate backend PR.
+   */
+  action_type?: string | readonly string[];
+  /** Trimmed, 2–100 characters: names, emails, courts, sports, programmes. */
+  q?: string;
   from_date?: IsoDate;
   to_date?: IsoDate;
   page?: number;
@@ -947,17 +954,46 @@ export interface EmailOutboxParams {
 }
 
 /**
- * `GET /admin/analytics?from_date=&to_date=` (charts on History & export).
- * TODO(contract): api-design.md lists the contents in prose; exact keys assumed.
+ * `GET /admin/analytics?from_date=&to_date=` (the three charts on History & export, G26).
+ * TODO(contract): not built yet (#73). The keys follow the response proposed in #73; both dates are
+ * required and the span is at most 366 days. `bookings` counts CONFIRMED + NO_SHOW; `weekday`
+ * 0 = Monday; hours are IST.
  */
 export interface Analytics {
+  from_date: IsoDate;
+  to_date: IsoDate;
   pending_approvals_count: number;
-  monthly_totals: Array<{ month: string; bookings: number; no_shows: number }>;
-  by_court: Array<{ venue_id: number; name: string; bookings: number; utilization_pct: number }>;
+  totals: { bookings: number; played: number; cancellations: number; no_shows: number };
+  monthly: Array<AnalyticsMonth>;
+  by_court: Array<AnalyticsCourt>;
   by_hour: Array<{ hour: number; bookings: number }>;
   by_weekday: Array<{ weekday: Weekday; bookings: number }>;
-  active_users_per_month: Array<{ month: string; users: number }>;
-  new_users_per_month: Array<{ month: string; users: number }>;
+  peak_hours: number[];
+  low_usage_hours: number[];
+  utilization_pct: number;
+  active_users: number;
+  new_users: number;
+}
+
+export interface AnalyticsMonth {
+  /** `YYYY-MM` */
+  month: string;
+  bookings: number;
+  cancellations: number;
+  no_shows: number;
+  active_users?: number;
+  new_users?: number;
+}
+
+export interface AnalyticsCourt {
+  venue_id: number;
+  venue_name: string;
+  sport_name: string;
+  capacity: number;
+  bookings: number;
+  booked_minutes: number;
+  available_minutes: number;
+  utilization_pct: number;
 }
 
 /* ───────────────────────────── Errors ───────────────────────────── */

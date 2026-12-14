@@ -1,6 +1,6 @@
-import { useInfiniteQuery } from '@tanstack/react-query';
-import { ListChecks } from 'lucide-react';
-import { useState } from 'react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { Bot, ChevronLeft, ChevronRight, ListChecks } from 'lucide-react';
+import { useId, useMemo, useRef, useState } from 'react';
 import {
   Avatar,
   Banner,
@@ -11,170 +11,375 @@ import {
   PageHeader,
   Select,
   Skeleton,
+  Tag,
 } from '@/components/ui';
-import { whenLabel } from '@/features/history/dates';
+import { useDebouncedValue } from '@/features/blocks/hooks';
 import { useStaff } from '@/features/staff/queries';
 import { getAuditLogs } from '@/lib/api/endpoints';
 import { getErrorMessage } from '@/lib/api/errors';
 import { queryKeys } from '@/lib/api/queryKeys';
-import type { AuditParams } from '@/lib/api/types';
-import { ACTION_LABELS, actionLabel, changeLines } from './auditCopy';
+import type { AuditEntry, AuditParams, Role } from '@/lib/api/types';
+import { cn } from '@/lib/cn';
+import { withoutDeletedUserEmails } from '@/lib/deletedUser';
+import { ActionFilter } from './ActionFilter';
+import {
+  actionLabel,
+  actorWords,
+  auditWhen,
+  auditWhenFull,
+  detailLines,
+  roleWords,
+  type DetailLine,
+} from './auditCopy';
 import { EmailProblems } from './EmailProblems';
 
 const PAGE_SIZE = 25;
+/** The API's search bounds (api-design.md: trimmed, 2–100 characters). */
+const SEARCH_MIN = 2;
+const SEARCH_MAX = 100;
 
-/** Activity log (Super admin): who changed what and when, with before / after in plain words. */
+const count = (n: number) => new Intl.NumberFormat('en-IN').format(n);
+
+/** A detail line with user-typed values isolated, so Arabic, Hindi or Gujarati text reads right. */
+function DetailLineView({ line }: { line: DetailLine }) {
+  const value = (text: string) => <bdi dir="auto">{text}</bdi>;
+  switch (line.kind) {
+    case 'change':
+      return (
+        <li>
+          {line.label}: {value(line.before)} → {value(line.after)}
+        </li>
+      );
+    case 'set':
+      return (
+        <li>
+          {line.label}: {value(line.value)}
+        </li>
+      );
+    case 'removed':
+      return (
+        <li>
+          {line.label} was {value(line.value)}
+        </li>
+      );
+    case 'unchanged':
+      return (
+        <li>
+          {line.label}: {value(line.value)} (unchanged)
+        </li>
+      );
+  }
+}
+
+function AuditRow({
+  row,
+  currentRoles,
+  now,
+}: {
+  row: AuditEntry;
+  currentRoles: ReadonlyMap<string, Role>;
+  now: number;
+}) {
+  const [open, setOpen] = useState(false);
+  const detailsId = useId();
+  const summaryId = useId();
+  const actor = actorWords(row, currentRoles);
+  const lines = detailLines(row.details);
+  return (
+    <li className="flex gap-3 border-t border-line px-4 py-4 first:border-t-0 md:px-5">
+      {actor.system ? (
+        <span
+          aria-hidden="true"
+          className="mt-0.5 inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-offwhite text-charcoal"
+        >
+          <Bot size={18} strokeWidth={2} />
+        </span>
+      ) : (
+        <Avatar name={actor.name} tone="gold" size="sm" className="mt-0.5" />
+      )}
+      <div className="min-w-0 flex-1">
+        <p id={summaryId} dir="auto" className="text-ink [overflow-wrap:anywhere]">
+          {withoutDeletedUserEmails(row.summary)}
+        </p>
+        <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.9375rem] text-slate">
+          <span dir="auto" className="font-semibold text-charcoal [overflow-wrap:anywhere]">
+            {actor.name}
+          </span>
+          {actor.role && (
+            <Tag tone="neutral" size="sm">
+              {actor.role}
+            </Tag>
+          )}
+          <span aria-hidden="true">·</span>
+          <time dateTime={row.created_at} title={auditWhenFull(row.created_at)}>
+            {auditWhen(row.created_at, now)}
+          </time>
+          <span aria-hidden="true">·</span>
+          <span>{actionLabel(row.action_type)}</span>
+        </p>
+        {lines.length > 0 && (
+          <>
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-controls={detailsId}
+              aria-describedby={summaryId}
+              onClick={() => setOpen((v) => !v)}
+              className="mt-1.5 -ml-1 inline-flex min-h-9 items-center rounded px-1 text-[0.9375rem] font-semibold text-au-red underline-offset-2 hover:underline"
+            >
+              {open ? 'Hide details' : 'Show details'}
+            </button>
+            {open && (
+              <ul
+                id={detailsId}
+                className="mt-1 flex flex-col gap-0.5 rounded-lg bg-offwhite px-3 py-2 text-[0.9375rem] text-charcoal [overflow-wrap:anywhere]"
+              >
+                {lines.map((line, i) => (
+                  <DetailLineView key={i} line={line} />
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+      </div>
+    </li>
+  );
+}
+
+/**
+ * Activity log (Super admin; `VIEW_AUDIT_LOG`). Who changed what and when, newest first: a search,
+ * "Who", several kinds of change at once (G33) and IST dates; each row says who did it, their role
+ * (G32), when (IST) and what, with the before → after details folded away; numbered pages for a
+ * long log. Email problems sit at the top (#81).
+ */
 export default function AuditPage() {
   const staff = useStaff();
+  const [search, setSearch] = useState('');
   const [actor, setActor] = useState('');
-  const [action, setAction] = useState('');
+  const [actions, setActions] = useState<string[]>([]);
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const [page, setPage] = useState(1);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+
+  const q = useDebouncedValue(search.trim(), 300);
+  const searchTooShort = q.length > 0 && q.length < SEARCH_MIN;
+  const rangeError = from && to && from > to ? 'The first date is after the last date.' : undefined;
+  const filtered = Boolean(search.trim() || actor || actions.length || from || to);
+
   const params: AuditParams = {
     actor_id: actor || undefined,
-    action_type: action || undefined,
+    action_type: actions.length ? actions : undefined,
+    q: q.length >= SEARCH_MIN ? q : undefined,
     from_date: from || undefined,
     to_date: to || undefined,
   };
-  const log = useInfiniteQuery({
-    queryKey: queryKeys.admin.audit(params),
-    queryFn: ({ pageParam, signal }) =>
-      getAuditLogs({ ...params, page: pageParam, page_size: PAGE_SIZE }, { signal }),
-    initialPageParam: 1,
-    getNextPageParam: (last) =>
-      last.page * last.page_size < last.total ? last.page + 1 : undefined,
+  const log = useQuery({
+    queryKey: [...queryKeys.admin.audit(params), page],
+    queryFn: ({ signal }) => getAuditLogs({ ...params, page, page_size: PAGE_SIZE }, { signal }),
+    // A reversed range is never sent (the API answers 422): it is flagged beside the dates.
+    enabled: !rangeError,
     staleTime: 15_000,
+    // The current page stays on screen while the next one loads.
+    placeholderData: keepPreviousData,
   });
-  const rows = log.data?.pages.flatMap((p) => p.items) ?? [];
-  const total = log.data?.pages[0]?.total ?? 0;
-  const filtered = Boolean(actor || action || from || to);
+
+  const currentRoles = useMemo(
+    () => new Map<string, Role>((staff.data ?? []).map((m) => [m.id, m.role])),
+    [staff.data],
+  );
+  const staffOptions = useMemo(
+    () =>
+      [...(staff.data ?? [])]
+        .map((m) => ({
+          value: m.id,
+          label: `${m.full_name?.trim() || m.email} (${roleWords(m.role) ?? m.role})`,
+        }))
+        .sort((a, b) => a.label.localeCompare(b.label)),
+    [staff.data],
+  );
+
+  /** Any filter change starts again at page 1. */
+  function change<T>(set: (value: T) => void) {
+    return (value: T) => {
+      set(value);
+      setPage(1);
+    };
+  }
+
+  function goTo(next: number) {
+    setPage(next);
+    // Keyboard and screen reader users land at the top of the new page.
+    headingRef.current?.focus();
+  }
+
+  function clearFilters() {
+    setSearch('');
+    setActor('');
+    setActions([]);
+    setFrom('');
+    setTo('');
+    setPage(1);
+  }
+
+  const data = log.data;
+  const rows = data?.items ?? [];
+  const total = data?.total ?? 0;
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const shownPage = data?.page ?? page;
+  const first = total === 0 ? 0 : (shownPage - 1) * PAGE_SIZE + 1;
+  const last = Math.min(total, first + rows.length - 1);
+  // "Today" / "Yesterday" are relative to when this page was fetched (render stays pure).
+  const now = log.dataUpdatedAt;
+
+  let list;
+  if (rangeError) {
+    list = <Banner tone="info" text="Fix the dates above to see changes." />;
+  } else if (log.isPending) {
+    list = (
+      <div className="flex flex-col gap-2" aria-busy="true">
+        <Skeleton className="h-20 rounded-xl" />
+        <Skeleton className="h-20 rounded-xl" />
+        <Skeleton className="h-20 rounded-xl" />
+      </div>
+    );
+  } else if (log.error) {
+    list = (
+      <Banner
+        tone="danger"
+        title="We couldn't load the activity log"
+        text={getErrorMessage(log.error)}
+        action={
+          <Button size="sm" variant="secondary" onClick={() => void log.refetch()}>
+            Try again
+          </Button>
+        }
+      />
+    );
+  } else if (rows.length === 0) {
+    list = (
+      <EmptyState
+        icon={ListChecks}
+        title={filtered ? 'Nothing matches these filters' : 'No changes yet'}
+        text={
+          filtered
+            ? 'Try other dates, another kind of change or "Everyone".'
+            : 'Changes staff make will show up here.'
+        }
+      />
+    );
+  } else {
+    list = (
+      <>
+        <Card
+          padding="none"
+          className={cn('overflow-hidden', log.isPlaceholderData && 'opacity-60')}
+        >
+          <ol aria-label="Changes, newest first" aria-busy={log.isPlaceholderData}>
+            {rows.map((row) => (
+              <AuditRow key={row.id} row={row} currentRoles={currentRoles} now={now} />
+            ))}
+          </ol>
+        </Card>
+        <nav
+          aria-label="Activity log pages"
+          className="mt-4 flex flex-wrap items-center justify-between gap-3"
+        >
+          <p className="text-[0.9375rem] text-slate" aria-live="polite">
+            {pageCount === 1
+              ? `${count(total)} ${total === 1 ? 'change' : 'changes'}`
+              : `Showing ${count(first)}–${count(last)} of ${count(total)}`}
+          </p>
+          {pageCount > 1 && (
+            <div className="flex items-center gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                leadingIcon={ChevronLeft}
+                disabled={shownPage <= 1 || log.isPlaceholderData}
+                onClick={() => goTo(shownPage - 1)}
+              >
+                <span className="sr-only sm:not-sr-only">Previous</span>
+                <span className="sr-only"> page</span>
+              </Button>
+              <span className="text-[0.9375rem] text-charcoal tabular-nums">
+                Page {count(shownPage)} of {count(pageCount)}
+              </span>
+              <Button
+                variant="secondary"
+                size="sm"
+                trailingIcon={ChevronRight}
+                disabled={shownPage >= pageCount || log.isPlaceholderData}
+                onClick={() => goTo(shownPage + 1)}
+              >
+                <span className="sr-only sm:not-sr-only">Next</span>
+                <span className="sr-only"> page</span>
+              </Button>
+            </div>
+          )}
+        </nav>
+      </>
+    );
+  }
 
   return (
     <div>
       <PageHeader
         title="Activity log"
-        subtitle="Every change made by staff: who did what, and when."
+        subtitle="Who changed what, and when (India time). Includes students accepting the terms and automatic changes."
       />
 
       <EmailProblems />
 
-      <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Select
-          label="Who"
-          value={actor}
-          onChange={(e) => setActor(e.target.value)}
-          options={[
-            { value: '', label: 'Everyone' },
-            ...(staff.data ?? []).map((m) => ({ value: m.id, label: m.full_name ?? m.email })),
-          ]}
-        />
-        <Select
-          label="What"
-          value={action}
-          onChange={(e) => setAction(e.target.value)}
-          options={[
-            { value: '', label: 'All changes' },
-            ...Object.entries(ACTION_LABELS).map(([value, label]) => ({ value, label })),
-          ]}
-        />
-        <Input label="From" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
-        <Input label="To" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
-      </div>
-
-      {log.isPending ? (
-        <div className="flex flex-col gap-2" aria-busy="true">
-          <Skeleton className="h-20 rounded-xl" />
-          <Skeleton className="h-20 rounded-xl" />
-        </div>
-      ) : log.error ? (
-        <Banner
-          tone="danger"
-          title="We couldn't load the activity log"
-          text={getErrorMessage(log.error)}
-          action={
-            <Button size="sm" variant="secondary" onClick={() => void log.refetch()}>
-              Try again
-            </Button>
-          }
-        />
-      ) : rows.length === 0 ? (
-        <EmptyState
-          icon={ListChecks}
-          title={filtered ? 'Nothing matches these filters' : 'No changes yet'}
-          text={
-            filtered ? 'Try other dates or "Everyone".' : 'Changes staff make will show up here.'
-          }
-          action={
-            filtered ? (
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  setActor('');
-                  setAction('');
-                  setFrom('');
-                  setTo('');
-                }}
-              >
-                Clear filters
-              </Button>
-            ) : undefined
-          }
-        />
-      ) : (
-        <>
-          <Card padding="none" className="overflow-hidden">
-            <ol aria-label="Changes, newest first">
-              {rows.map((row) => {
-                const lines = changeLines(row.details);
-                const reason = typeof row.details.reason === 'string' ? row.details.reason : null;
-                return (
-                  <li
-                    key={row.id}
-                    className="flex gap-3 border-t border-line px-4 py-4 first:border-t-0 md:px-5"
-                  >
-                    <Avatar
-                      name={row.actor_name ?? 'System'}
-                      tone="gold"
-                      size="sm"
-                      className="mt-0.5"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-ink">{row.summary}</p>
-                      <p className="mt-0.5 text-[0.9375rem] text-slate">
-                        <time dateTime={row.created_at}>{whenLabel(row.created_at)}</time> ·{' '}
-                        {actionLabel(row.action_type)}
-                      </p>
-                      {(lines.length > 0 || reason) && (
-                        <ul className="mt-2 flex flex-col gap-0.5 rounded-lg bg-offwhite px-3 py-2 text-[0.9375rem] text-charcoal">
-                          {lines.map((line) => (
-                            <li key={line}>{line}</li>
-                          ))}
-                          {reason && <li>Reason: {reason}</li>}
-                        </ul>
-                      )}
-                    </div>
-                  </li>
-                );
-              })}
-            </ol>
-          </Card>
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-            <p className="text-[0.9375rem] text-slate" aria-live="polite">
-              Showing {rows.length} of {total}
-            </p>
-            {log.hasNextPage && (
-              <Button
-                variant="secondary"
-                size="sm"
-                loading={log.isFetchingNextPage}
-                onClick={() => void log.fetchNextPage()}
-              >
-                Show more
-              </Button>
-            )}
+      <section aria-label="Filters" className="mb-5">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <Input
+            label="Search"
+            type="search"
+            placeholder="Name, email, court, sport or programme"
+            value={search}
+            maxLength={SEARCH_MAX}
+            onChange={(e) => change(setSearch)(e.target.value)}
+            wrapperClassName="sm:col-span-2"
+            hint={searchTooShort ? 'Type at least 2 characters to search.' : undefined}
+          />
+          <Select
+            label="Who"
+            value={actor}
+            onChange={(e) => change(setActor)(e.target.value)}
+            options={[{ value: '', label: 'Everyone' }, ...staffOptions]}
+          />
+          <div className="grid grid-cols-2 gap-3 sm:col-span-2 lg:col-span-1">
+            <Input
+              label="From"
+              type="date"
+              value={from}
+              max={to || undefined}
+              onChange={(e) => change(setFrom)(e.target.value)}
+            />
+            <Input
+              label="To"
+              type="date"
+              value={to}
+              onChange={(e) => change(setTo)(e.target.value)}
+              error={rangeError}
+            />
           </div>
-        </>
-      )}
+          <ActionFilter value={actions} onChange={change(setActions)} />
+        </div>
+        {filtered && (
+          <div className="mt-3">
+            <Button variant="secondary" size="sm" onClick={clearFilters}>
+              Clear filters
+            </Button>
+          </div>
+        )}
+      </section>
+
+      <h2 ref={headingRef} tabIndex={-1} className="sr-only">
+        Changes
+      </h2>
+      {list}
     </div>
   );
 }

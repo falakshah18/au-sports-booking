@@ -92,6 +92,7 @@ export function EmailProblems() {
           ) : failed.data.items.length === 0 ? (
             <p className="px-4 py-3 text-charcoal">No failed emails.</p>
           ) : (
+            <>
             <ul aria-label="Emails that couldn't be sent">
               {failed.data.items.map((email) => (
                 <li
@@ -125,13 +126,24 @@ export function EmailProblems() {
                 </li>
               ))}
             </ul>
+            {failed.data.total > failed.data.items.length && (
+              <p className="border-t border-line px-4 py-3 text-[0.9375rem] text-slate">
+                Showing the newest {failed.data.items.length} of {failed.data.total}.
+              </p>
+            )}
+            </>
           )}
         </Card>
       )}
       {summary.data.jobs.length > 0 && (
         <ul className="text-[0.9375rem] text-slate" aria-label="Daily jobs">
           {summary.data.jobs.map((job) => (
-            <li key={job.job_name}>{jobLine(job, nowMs)}</li>
+            <li
+              key={job.job_name}
+              className={job.status === 'FAILED' ? 'font-semibold text-danger' : undefined}
+            >
+              {jobLine(job, nowMs)}
+            </li>
           ))}
         </ul>
       )}

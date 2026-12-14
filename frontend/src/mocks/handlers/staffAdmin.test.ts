@@ -6,7 +6,12 @@ import {
   deleteBlock,
   createProgram,
   createVenue,
+  getAnalytics,
+  getAuditLogs,
+  getEmailOutboxSummary,
   getHistory,
+  listEmailOutbox,
+  retryEmail,
   listAdminSports,
   listBlocks,
   listStaff,
@@ -446,7 +451,14 @@ describe('history', () => {
       ),
     ).toBe(true);
     const mine = await getHistory({ user_id: 'u-student-approved' });
-    const rows = db.bookings.filter((b) => b.user_id === 'u-student-approved');
+    // No dates = the last 30 days (today and the 29 days before), like the API (#233).
+    const since = addDays(mockToday(), -29);
+    const rows = db.bookings.filter(
+      (b) =>
+        b.user_id === 'u-student-approved' &&
+        b.booking_date >= since &&
+        b.booking_date <= mockToday(),
+    );
     expect(mine.user_summary).toEqual({
       bookings: rows.length,
       played: rows.filter((b) => b.status === 'CONFIRMED' && Date.parse(b.end_time) <= Date.now())
@@ -454,5 +466,154 @@ describe('history', () => {
       cancellations: rows.filter((b) => b.status.startsWith('CANCELLED')).length,
       no_shows: rows.filter((b) => b.status === 'NO_SHOW').length,
     });
+  });
+});
+
+/* The mocks answer like the real APIs (#233 history, #71 Activity log, #234 email problems, #73). */
+describe('reports mocks follow the real contracts', () => {
+  it('history: no dates = the last 30 days, a reversed range is a 422, statuses repeat', async () => {
+    const old = { ...db.bookings[0], id: 'b-old', booking_date: addDays(mockToday(), -45) };
+    db.bookings.push(old);
+    const page = await getHistory({ page_size: 100 });
+    expect(page.items.some((r) => r.booking_id === 'b-old')).toBe(false);
+    expect(page.user_summary ?? null).toBeNull();
+    expect(
+      await errorOf(getHistory({ from_date: '2026-12-11', to_date: '2026-12-01' })),
+    ).toEqual({ status: 422, code: 'VALIDATION_ERROR' });
+    const both = await getHistory({
+      status: ['NO_SHOW', 'CANCELLED_BY_USER'],
+      from_date: '2026-11-01',
+      to_date: mockToday(),
+      page_size: 100,
+    });
+    expect(both.items.length).toBeGreaterThan(0);
+    expect(
+      both.items.every((r) => r.status === 'NO_SHOW' || r.status === 'CANCELLED_BY_USER'),
+    ).toBe(true);
+  });
+
+  it('history CSV: the real columns, in order, with a BOM and the real filename', async () => {
+    const response = await fetch(
+      `/api/v1/admin/bookings/history?format=csv&from_date=2026-12-01`,
+      { credentials: 'include' },
+    );
+    expect(response.headers.get('Content-Disposition')).toBe(
+      'attachment; filename="au-sports-history_2026-12-01_end.csv"',
+    );
+    const text = await response.text();
+    expect(text.charCodeAt(0)).toBe(0xfeff);
+    expect(text.slice(1).split('\r\n')[0]).toBe(
+      'Booking ID,Date,Start,End,Sport,Court,Student name,Student email,Programme,Admission year,Status,What happened,Spot,Cancellation reason,No-show marked at,No-show marked by,Booked at',
+    );
+  });
+
+  it('audit log: real item fields, the stored role first (G32), several kinds at once (G33)', async () => {
+    db.audit[0] = { ...db.audit[0], actor_id: 'u-sonia', actor_role: 'reception_admin' };
+    const page = await getAuditLogs({ page_size: 100 });
+    const first = page.items.find((i) => i.id === db.audit[0].id)!;
+    expect(first.actor_role).toBe('reception_admin');
+    const other = page.items.find((i) => i.actor_id === 'u-ravi')!;
+    expect(other).toMatchObject({ actor_email: expect.any(String), actor_role: 'reception_admin' });
+    expect(typeof other.target_label).toBe('string');
+    const two = await getAuditLogs({ action_type: ['BLOCK_CREATED', 'ID_APPROVED'] });
+    expect(two.items.length).toBeGreaterThan(0);
+    expect(
+      two.items.every((i) => i.action_type === 'BLOCK_CREATED' || i.action_type === 'ID_APPROVED'),
+    ).toBe(true);
+  });
+
+  it('audit log: refuses what the API refuses (422)', async () => {
+    const bad = { status: 422, code: 'VALIDATION_ERROR' };
+    expect(await errorOf(getAuditLogs({ from_date: '2026-12-11', to_date: '2026-12-01' }))).toEqual(
+      bad,
+    );
+    expect(await errorOf(getAuditLogs({ action_type: ['NOT_A_THING'] }))).toEqual(bad);
+    expect(await errorOf(getAuditLogs({ q: 'a' }))).toEqual(bad);
+    expect(await errorOf(getAuditLogs({ q: 'a'.repeat(101) }))).toEqual(bad);
+    expect(await errorOf(getAuditLogs({ page_size: 101 }))).toEqual(bad);
+  });
+
+  it('audit log: q is a case-insensitive literal search of names and labels', async () => {
+    const page = await getAuditLogs({ q: 'rAvI' });
+    expect(page.items.length).toBeGreaterThan(0);
+    expect(
+      page.items.every((i) =>
+        `${i.actor_name} ${i.actor_email} ${i.target_label}`.toLowerCase().includes('ravi'),
+      ),
+    ).toBe(true);
+    expect((await getAuditLogs({ q: '%_' })).total).toBe(0);
+  });
+
+  it('analytics: the #73 shape, both dates, at most 366 days', async () => {
+    const data = await getAnalytics({ from_date: '2026-01-01', to_date: mockToday() });
+    expect(Object.keys(data).sort()).toEqual(
+      [
+        'active_users',
+        'by_court',
+        'by_hour',
+        'by_weekday',
+        'from_date',
+        'low_usage_hours',
+        'monthly',
+        'new_users',
+        'peak_hours',
+        'pending_approvals_count',
+        'to_date',
+        'totals',
+        'utilization_pct',
+      ].sort(),
+    );
+    expect(data.monthly.map((m) => m.month)).toHaveLength(12);
+    expect(data.by_court[0]).toMatchObject({
+      venue_name: expect.any(String),
+      sport_name: expect.any(String),
+      capacity: expect.any(Number),
+    });
+    const bad = { status: 422, code: 'VALIDATION_ERROR' };
+    expect(await errorOf(getAnalytics({ from_date: '2025-01-01', to_date: '2026-12-11' }))).toEqual(
+      bad,
+    );
+    expect(await errorOf(getAnalytics({ from_date: '2026-12-11', to_date: '2026-12-01' }))).toEqual(
+      bad,
+    );
+  });
+
+  it('email problems: Super admins only, retry needs manage_setup, never a body', async () => {
+    db.emailOutbox = [
+      {
+        id: 'e-1',
+        to_email: 'aarav@ahduni.edu.in',
+        template: 'VERIFICATION_APPROVED',
+        status: 'FAILED',
+        attempts: 5,
+        last_error_summary: "Couldn't reach the mail server",
+        created_at: istDateTime(mockToday(), '09:00'),
+        sent_at: null,
+        next_attempt_at: istDateTime(mockToday(), '09:00'),
+      },
+    ];
+    const list = await listEmailOutbox({ status: 'FAILED' });
+    expect(Object.keys(list.items[0]).sort()).toEqual(
+      [
+        'attempts',
+        'created_at',
+        'id',
+        'last_error_summary',
+        'next_attempt_at',
+        'sent_at',
+        'status',
+        'template',
+        'to_email',
+      ].sort(),
+    );
+    expect(await errorOf(retryEmail('nope'))).toEqual({ status: 404, code: 'NOT_FOUND' });
+    setPersonaId('reception_admin');
+    expect(await errorOf(getEmailOutboxSummary())).toEqual({
+      status: 403,
+      code: 'FORBIDDEN_ROLE',
+    });
+    expect(await errorOf(retryEmail('e-1'))).toEqual({ status: 403, code: 'FORBIDDEN_ROLE' });
+    setPersonaId('student_approved');
+    expect(await errorOf(listEmailOutbox())).toEqual({ status: 403, code: 'FORBIDDEN' });
   });
 });

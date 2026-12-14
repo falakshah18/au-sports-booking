@@ -31,9 +31,10 @@ import { getErrorMessage } from '@/lib/api/errors';
 import { useSports, useStaffHomeSummary, useVenues } from '@/lib/api/queries';
 import type { ExportFormat, HistoryOutcome, HistoryParams, HistoryRow } from '@/lib/api/types';
 import { officeReasonForStaff } from '@/lib/cancellationReason';
+import { isDeletedUserEmail } from '@/lib/deletedUser';
 import { addDays } from '@/lib/time';
 import { monthStart, serverToday, weekStart, whenLabel } from './dates';
-import { MonthNumbers } from './MonthNumbers';
+import { HistoryCharts } from './HistoryCharts';
 import { downloadHistory, useHistory } from './queries';
 
 type StatusFilter = 'all' | 'played' | 'no_show' | 'cancelled';
@@ -79,7 +80,10 @@ function rangeDates(preset: RangePreset, today: string, custom: { from: string; 
   }
 }
 
-const studentName = (row: HistoryRow) => row.student_name?.trim() || row.student_email;
+/** The name, else the email; an anonymised student (G29 tombstone) reads "Deleted student". */
+const studentName = (row: HistoryRow) =>
+  row.student_name?.trim() ||
+  (isDeletedUserEmail(row.student_email) ? 'Deleted student' : row.student_email);
 
 function firstNameInitial(name: string | null) {
   return name?.trim() ? shortName(name) : null;
@@ -118,9 +122,9 @@ function outcome(row: HistoryRow): {
 }
 
 /**
- * AD09 — History & export (all staff; View only can view and download). Search, dates, sport and
- * status filters; a table on desktop and cards on phones; "Download spreadsheet" (CSV with the
- * same filters); "Show more" paging; this month's numbers below.
+ * AD09 — History & export (all staff; View only can view and download). Search, dates, sport,
+ * court and status filters; a table on desktop and cards on phones; "Download spreadsheet" (CSV)
+ * and "Download Excel" with the same filters; "Show more" paging; the three charts below (G26).
  */
 export default function HistoryPage() {
   const toast = useToast();
@@ -154,7 +158,8 @@ export default function HistoryPage() {
     outcome: OUTCOME_PARAM[status],
     user_id: student?.id,
   };
-  const history = useHistory(params);
+  // A reversed custom range is never sent (the API would answer 422): it is flagged instead.
+  const history = useHistory(params, { enabled: !rangeError });
   const pages = history.data?.pages ?? [];
   const rows = pages.flatMap((p) => p.items);
   const total = pages[0]?.total ?? 0;
@@ -176,10 +181,6 @@ export default function HistoryPage() {
     }
   }
 
-  const monthName = new Intl.DateTimeFormat('en-GB', { month: 'long', timeZone: 'UTC' }).format(
-    new Date(`${today}T00:00:00Z`),
-  );
-
   return (
     <div>
       <PageHeader
@@ -191,7 +192,7 @@ export default function HistoryPage() {
               variant="secondary"
               leadingIcon={Download}
               loading={downloading === 'csv'}
-              disabled={downloading !== null}
+              disabled={downloading !== null || Boolean(rangeError)}
               onClick={() => void download('csv')}
             >
               Download spreadsheet
@@ -200,7 +201,7 @@ export default function HistoryPage() {
               variant="secondary"
               leadingIcon={Download}
               loading={downloading === 'xlsx'}
-              disabled={downloading !== null}
+              disabled={downloading !== null || Boolean(rangeError)}
               onClick={() => void download('xlsx')}
             >
               Download Excel
@@ -314,7 +315,8 @@ export default function HistoryPage() {
           {userSummary && (
             <p className="text-[0.9375rem] text-charcoal">
               {userSummary.bookings} {userSummary.bookings === 1 ? 'booking' : 'bookings'} ·{' '}
-              {userSummary.cancellations} cancelled · {userSummary.no_shows}{' '}
+              {userSummary.played ?? 0} played · {userSummary.cancellations} cancelled ·{' '}
+              {userSummary.no_shows}{' '}
               {userSummary.no_shows === 1 ? 'no-show' : 'no-shows'} {RANGE_LABEL[preset]}
             </p>
           )}
@@ -330,7 +332,9 @@ export default function HistoryPage() {
         </Card>
       )}
 
-      {history.isPending ? (
+      {rangeError ? (
+        <Banner tone="info" text="Fix the dates above to see bookings." />
+      ) : history.isPending ? (
         <div className="flex flex-col gap-2" aria-busy="true">
           <Skeleton className="h-14 rounded-xl" />
           <Skeleton className="h-14 rounded-xl" />
@@ -441,12 +445,7 @@ export default function HistoryPage() {
         </>
       )}
 
-      <section aria-labelledby="month-numbers" className="mt-10">
-        <h2 id="month-numbers" className="mb-3 text-lg font-bold text-ink">
-          {monthName} in numbers
-        </h2>
-        <MonthNumbers from={monthStart(today)} to={today} monthName={monthName} />
-      </section>
+      <HistoryCharts today={today} />
     </div>
   );
 }

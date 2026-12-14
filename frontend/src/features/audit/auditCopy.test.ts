@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { actionLabel, changeLines, fieldLabel, valueWords } from './auditCopy';
+import {
+  ACTION_GROUPS,
+  ACTION_LABELS,
+  actionLabel,
+  actorWords,
+  auditWhen,
+  changeLines,
+  detailLines,
+  fieldLabel,
+  lineText,
+  valueWords,
+} from './auditCopy';
 
 describe('auditCopy', () => {
   it('turns action codes into words, tidying unknown ones', () => {
@@ -16,7 +27,8 @@ describe('auditCopy', () => {
     expect(valueWords('is_active', false)).toBe('Closed');
     expect(valueWords('is_active', true)).toBe('Open');
     expect(valueWords('quota_scope', 'per_court')).toBe('per court');
-    expect(valueWords('verification_status', 'REVOKED')).toBe('Rejected');
+    // REVOKED covers a rejected ID and stopped access alike.
+    expect(valueWords('verification_status', 'REVOKED')).toBe('Rejected or stopped');
     expect(valueWords('verification_status', 'NEW_STATE')).toBe('NEW_STATE');
     expect(valueWords('weekdays', [0, 2, 4])).toBe('Mon, Wed, Fri');
     expect(valueWords('enable_self_cancellation', true)).toBe('On');
@@ -59,5 +71,94 @@ describe('auditCopy', () => {
         after: { verification_validity_months: 1 },
       }),
     ).toEqual(['Approved access lasts: 6 months → 1 month']);
+  });
+
+  it('offers every action the backend writes in the filter, each once, and no dead ones', () => {
+    const offered = ACTION_GROUPS.flatMap((g) => g.actions);
+    expect(new Set(offered).size).toBe(offered.length);
+    expect(offered).not.toContain('ID_BULK_APPROVED');
+    expect(offered.every((a) => ACTION_LABELS[a])).toBe(true);
+    for (const action of Object.keys(ACTION_LABELS)) {
+      if (action !== 'ID_BULK_APPROVED') expect(offered).toContain(action);
+    }
+  });
+
+  it('writes dates, times and hidden or nested values in words (IST)', () => {
+    expect(valueWords('verified_until', '2027-06-30')).toBe('Wed 30 Jun 2027');
+    expect(valueWords('effective_at', '2026-12-10T18:45:00Z')).toBe('Fri 11 Dec 2026, 12:15 AM');
+    expect(valueWords('opening_time', '08:00')).toBe('8:00 AM');
+    expect(valueWords('closing_time', '20:30')).toBe('8:30 PM');
+    expect(valueWords('closing_time', '00:00')).toBe('12:00 AM');
+    expect(valueWords('secret', '[REDACTED]')).toBe('hidden');
+    expect(valueWords('deep', '[TRUNCATED]')).toBe('too long to show');
+    expect(valueWords('role', 'student')).toBe('Student');
+    expect(valueWords('status', 'NO_SHOW')).toBe('No-show');
+    expect(valueWords('reason_code', 'PHOTO_UNCLEAR')).toBe('Photo blurry or dark');
+    expect(valueWords('odd', { a: 1, nested: { b: 'x' } })).toBe('A: 1; Nested (B: x)');
+    expect(valueWords('ids', [])).toBe('None');
+    const deep = { a: { b: { c: { d: { e: 1 } } } } };
+    expect(valueWords('deep', deep)).not.toMatch(/[{}"]/);
+  });
+
+  it('lists details in words, extras included, the reference last, and skips what is shown elsewhere', () => {
+    const lines = detailLines({
+      before: { opening_time: '08:00', closing_time: '20:00' },
+      after: { opening_time: '08:30', closing_time: '20:00' },
+      request_id: 'abcdef1234567890',
+      target_label: 'Booking rules',
+      batch_id: 'b1',
+      cancelled_booking_ids: ['1', '2'],
+      bulk: true,
+      allow_reupload: false,
+    }).map(lineText);
+    expect(lines).toEqual([
+      'Courts open from: 8:00 AM → 8:30 AM',
+      'Courts close at: 8:00 PM (unchanged)',
+      'Bookings cancelled: 2',
+      'Approved with others: Yes',
+      'Can send new photos: No',
+      'Reference: abcdef12',
+    ]);
+    expect(detailLines(null)).toEqual([]);
+    expect(detailLines({ before: 'abc' as never, after: [1] as never })).toEqual([]);
+  });
+
+  it('names the actor: role at the time first (G32), else the current role; system; deleted', () => {
+    const current = new Map([['u-1', 'super_admin' as const]]);
+    expect(
+      actorWords(
+        { actor_id: 'u-1', actor_name: 'Sonia', actor_email: 's@x', actor_role: 'view_only' },
+        current,
+      ),
+    ).toEqual({ name: 'Sonia', role: 'View only', system: false });
+    expect(
+      actorWords({ actor_id: 'u-1', actor_name: 'Sonia', actor_email: 's@x' }, current),
+    ).toEqual({ name: 'Sonia', role: 'Super admin', system: false });
+    expect(
+      actorWords({ actor_id: 'u-2', actor_name: null, actor_email: 'k@ahduni.edu.in' }, current),
+    ).toEqual({ name: 'k@ahduni.edu.in', role: null, system: false });
+    expect(
+      actorWords(
+        { actor_id: 'u-3', actor_name: '  ', actor_email: 'deleted-abc@invalid', actor_role: 'student' },
+        current,
+      ),
+    ).toEqual({ name: 'Deleted user', role: 'Student', system: false });
+    expect(actorWords({ actor_id: null, actor_name: null }, current)).toEqual({
+      name: 'System (automatic)',
+      role: null,
+      system: true,
+    });
+  });
+
+  it('dates rows in IST, with the year only when it is not this year', () => {
+    const now = Date.parse('2026-12-11T14:20:00+05:30');
+    expect(auditWhen('2026-12-10T18:45:00Z', now)).toBe('Today, 12:15 AM');
+    expect(auditWhen('2026-12-10T18:15:00Z', now)).toBe('Yesterday, 11:45 PM');
+    expect(auditWhen('2026-11-03T10:00:00+05:30', now)).toBe('Tue 3 Nov, 10:00 AM');
+    expect(auditWhen('2025-11-03T10:00:00+05:30', now)).toBe('Mon 3 Nov 2025, 10:00 AM');
+    // Just after midnight on New Year's Day (IST): last night is "Yesterday", earlier days get the year.
+    const newYear = Date.parse('2027-01-01T00:30:00+05:30');
+    expect(auditWhen('2026-12-31T18:00:00Z', newYear)).toBe('Yesterday, 11:30 PM');
+    expect(auditWhen('2026-12-29T10:00:00+05:30', newYear)).toBe('Tue 29 Dec 2026, 10:00 AM');
   });
 });

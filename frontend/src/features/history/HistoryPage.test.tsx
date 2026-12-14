@@ -21,9 +21,12 @@ const historyRequests = () => {
   return urls;
 };
 
+/** The bookings table (the charts below it have tables of their own). */
+const HISTORY_TABLE = { name: /^Bookings (today|this week|this month|in )/ };
+
 async function open(persona: 'view_only' | 'super_admin' = 'view_only') {
   const app = renderApp('/admin/history', { persona });
-  const table = await screen.findByRole('table');
+  const table = await screen.findByRole('table', HISTORY_TABLE);
   return { ...app, table };
 }
 
@@ -43,7 +46,7 @@ describe('History & export', () => {
     expect(first.searchParams.get('from_date')).toBe('2026-12-07');
     expect(first.searchParams.get('to_date')).toBe('2026-12-11');
     expect(screen.getByText(/^Showing \d+ of \d+ this week$/)).toBeInTheDocument();
-    expect(await screen.findByRole('heading', { name: 'December in numbers' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Bookings per month' })).toBeVisible();
   });
 
   it('filters by what happened (No-show, Cancelled) with the outcome filter', async () => {
@@ -52,7 +55,7 @@ describe('History & export', () => {
     await user.click(screen.getByRole('button', { name: 'No-show' }));
     await waitFor(() => expect(urls.at(-1)!.searchParams.get('outcome')).toBe('no_show'));
     await waitFor(() =>
-      bodyRows(screen.getByRole('table')).forEach((row) =>
+      bodyRows(screen.getByRole('table', HISTORY_TABLE)).forEach((row) =>
         expect(within(row).getByText('No-show')).toBeInTheDocument(),
       ),
     );
@@ -202,5 +205,155 @@ describe('History & export', () => {
     expect(await screen.findByText('ID check ended')).toBeVisible();
     expect(screen.getByText('Court flooded')).toBeVisible();
     expect(screen.queryByText('VERIFICATION_EXPIRED')).not.toBeInTheDocument();
+  });
+});
+
+describe('History & export: decisions and attacks (#90 audit)', () => {
+  afterEach(() => server.events.removeAllListeners());
+
+  const analyticsRequests = () => {
+    const urls: URL[] = [];
+    server.events.on('request:start', ({ request }) => {
+      const url = new URL(request.url);
+      if (url.pathname.endsWith('/admin/analytics')) urls.push(url);
+    });
+    return urls;
+  };
+
+  it('a 401 during the download signs the user out, like every other request', async () => {
+    const { user, router } = await open();
+    server.use(
+      http.get(api('/admin/bookings/history'), ({ request }) =>
+        new URL(request.url).searchParams.get('format') === 'csv'
+          ? HttpResponse.json(
+              { error_code: 'UNAUTHENTICATED', message: 'Your session has ended.' },
+              { status: 401 },
+            )
+          : undefined,
+      ),
+    );
+    await user.click(screen.getByRole('button', { name: 'Download spreadsheet' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/login'));
+    expect(
+      await screen.findByText('Your session has ended. Please sign in again.'),
+    ).toBeInTheDocument();
+  });
+
+  it('never sends a reversed custom range, and turns the downloads off until it is fixed', async () => {
+    const urls = historyRequests();
+    const { user } = await open();
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Dates' }), 'custom');
+    const from = screen.getByLabelText('From');
+    await user.clear(from);
+    await user.type(from, '2026-12-11');
+    const to = screen.getByLabelText('To');
+    await user.clear(to);
+    await user.type(to, '2026-12-01');
+    expect(await screen.findByText('The first date is after the last date.')).toBeVisible();
+    expect(
+      urls.some(
+        (u) => (u.searchParams.get('from_date') ?? '') > (u.searchParams.get('to_date') ?? '~'),
+      ),
+    ).toBe(false);
+    expect(screen.getByRole('button', { name: 'Download spreadsheet' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Download Excel' })).toBeDisabled();
+    expect(screen.queryByText("We couldn't load the history")).not.toBeInTheDocument();
+  });
+
+  it('shows an anonymised student as "Deleted student", never the tombstone address', async () => {
+    const booking = db.bookings.find((b) => b.booking_date === '2026-12-11')!;
+    const student = db.users.find((u) => u.id === booking.user_id)!;
+    const tombstone = 'deleted-0b6f3c1e-9f2a-4c1d-8e7a-3b5d2c1a0f9e@invalid';
+    Object.assign(student, { full_name: null, email: tombstone, program_id: null });
+    const { table } = await open();
+    expect(within(table).getAllByText('Deleted student').length).toBeGreaterThan(0);
+    expect(screen.queryByText(tombstone)).not.toBeInTheDocument();
+  });
+
+  it("adds the student's games played to their summary", async () => {
+    const { user, table } = await open();
+    await user.click(
+      within(bodyRows(table)[0]).getByRole('button', { name: /: show only their bookings$/ }),
+    );
+    expect(await screen.findByText(/\d+ played/)).toBeVisible();
+  });
+
+  it('shows exactly three charts (bookings per month, use by court, busiest hours), each with a table', async () => {
+    const urls = analyticsRequests();
+    renderApp('/admin/history', { persona: 'view_only' });
+    const charts = await screen.findByRole('region', { name: /Bookings over the last 12 months/ });
+    const figures = within(charts).getAllByRole('figure');
+    expect(figures).toHaveLength(3);
+    expect(within(charts).getByRole('heading', { name: 'Bookings per month' })).toBeVisible();
+    expect(within(charts).getByRole('heading', { name: 'Use by court' })).toBeVisible();
+    expect(within(charts).getByRole('heading', { name: 'Busiest hours' })).toBeVisible();
+    // Every chart has its numbers as a real table (read by screen readers, shown on request).
+    for (const figure of figures) expect(within(figure).getByRole('table')).toBeInTheDocument();
+    const months = within(figures[0]).getByRole('table');
+    expect(within(months).getAllByRole('row')).toHaveLength(1 + 12);
+    expect(within(months).getByRole('rowheader', { name: 'January 2026' })).toBeInTheDocument();
+    expect(within(months).getByRole('rowheader', { name: 'December 2026' })).toBeInTheDocument();
+    const last = urls.at(-1)!;
+    expect(last.searchParams.get('from_date')).toBe('2026-01-01');
+    expect(last.searchParams.get('to_date')).toBe('2026-12-11');
+    // No tiles or other charts beyond the three decided ones (G26/H26).
+    expect(screen.queryByText('Students who booked')).not.toBeInTheDocument();
+  });
+
+  it('lets anyone open a chart as a visible table', async () => {
+    const { user } = renderApp('/admin/history', { persona: 'view_only' });
+    const toggle = await screen.findByRole('button', { name: /Show the numbers for Busiest hours/ });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const figure = toggle.closest('figure')!;
+    expect(within(figure as HTMLElement).getByRole('table')).not.toHaveClass('sr-only');
+  });
+
+  it('copes with a year of zeros: no division by zero, a plain sentence, zeros in the tables', async () => {
+    server.use(
+      http.get(api('/admin/analytics'), ({ request }) => {
+        const p = new URL(request.url).searchParams;
+        return HttpResponse.json({
+          from_date: p.get('from_date'),
+          to_date: p.get('to_date'),
+          pending_approvals_count: 0,
+          totals: { bookings: 0, played: 0, cancellations: 0, no_shows: 0 },
+          monthly: [],
+          by_court: [
+            {
+              venue_id: 1,
+              venue_name: 'Court 1',
+              sport_name: 'Badminton',
+              capacity: 1,
+              bookings: 0,
+              booked_minutes: 0,
+              available_minutes: 0,
+              utilization_pct: 0,
+            },
+          ],
+          by_hour: [],
+          by_weekday: [],
+          peak_hours: [],
+          low_usage_hours: [],
+          utilization_pct: 0,
+          active_users: 0,
+          new_users: 0,
+        });
+      }),
+    );
+    renderApp('/admin/history', { persona: 'view_only' });
+    expect(await screen.findByText('No bookings in these 12 months yet.')).toBeVisible();
+    const figures = screen.getAllByRole('figure');
+    expect(figures).toHaveLength(3);
+    expect(within(figures[1]).getByRole('cell', { name: '0%' })).toBeInTheDocument();
+    expect(document.body.innerHTML).not.toMatch(/NaN|Infinity/);
+  });
+
+  it('keeps the page when the charts fail, with a retry', async () => {
+    server.use(http.get(api('/admin/analytics'), () => HttpResponse.error()));
+    renderApp('/admin/history', { persona: 'view_only' });
+    expect(await screen.findByText("We couldn't load the charts")).toBeVisible();
+    expect(await screen.findByRole('table', { name: /Bookings this week/ })).toBeInTheDocument();
   });
 });
