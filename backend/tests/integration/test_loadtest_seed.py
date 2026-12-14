@@ -14,9 +14,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.session import decode_session_token, verify_csrf_token
 from app.core.config import AppConfig
 from app.core.time import now_utc, today_ist
-from app.models import Booking, Program, Sport, User, Venue
 from app.db.session import get_session
 from app.main import create_app
+from app.models import Booking, Program, Sport, User, Venue
 from app.models.enums import Role, VerificationStatus
 from scripts import loadtest_seed as seed
 from tests.conftest import TEST_BASE_URL, FreezeTime, make_test_config
@@ -110,9 +110,7 @@ async def test_cleanup_removes_everything_it_created(
     "email",
     ["loadtestfan@ahduni.edu.in", "real.loadtest.s001@ahduni.edu.in", "s001@ahduni.edu.in"],
 )
-async def test_guard_refuses_lookalike_student_emails(
-    db_session: AsyncSession, email: str
-) -> None:
+async def test_guard_refuses_lookalike_student_emails(db_session: AsyncSession, email: str) -> None:
     await make_student(db_session, email=email)
     with pytest.raises(seed.RefusedError):
         await seed.check_guard(db_session)
