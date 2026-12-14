@@ -120,6 +120,16 @@ describe('Staff Home — the blocks card follows block_courts, not the response'
 });
 
 describe('Staff Home — "New here?" hint', () => {
+  it.each([
+    ['super_admin', '/admin/help#check-id'],
+    ['reception_admin', '/admin/help#check-id'],
+    ['view_only', '/admin/help#whos-playing'],
+  ] as const)('%s: links to the guide for the role (#94)', async (persona, href) => {
+    renderHome(persona);
+    expect(await screen.findByText('New here?')).toBeInTheDocument();
+    expect(link('Read the 2-minute guide')).toHaveAttribute('href', href);
+  });
+
   it('can be dismissed once and stays dismissed', async () => {
     const { user, unmount } = renderHome('reception_admin');
     expect(await screen.findByText('New here?')).toBeInTheDocument();
