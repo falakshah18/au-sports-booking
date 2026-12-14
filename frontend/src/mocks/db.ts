@@ -237,14 +237,8 @@ const VENUES: Venue[] = [
   { id: 2, sport_id: 1, name: 'Court 2', capacity: 4, is_active: true },
   { id: 3, sport_id: 1, name: 'Court 3', capacity: 4, is_active: true },
   { id: 4, sport_id: 1, name: 'Court 4', capacity: 4, is_active: true },
-  {
-    id: 8,
-    sport_id: 1,
-    name: 'Court 5',
-    capacity: 4,
-    is_active: false,
-    maintenance_note: 'Net repair',
-  },
+  // Retired (H23): listed on Courts & spots, never bookable again.
+  { id: 8, sport_id: 1, name: 'Court 5', capacity: 4, is_active: false },
   { id: 5, sport_id: 2, name: 'Table 1', capacity: 2, is_active: true },
   { id: 6, sport_id: 2, name: 'Table 2', capacity: 2, is_active: true },
   { id: 7, sport_id: 3, name: 'Court 1', capacity: 1, is_active: true },

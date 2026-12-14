@@ -45,62 +45,8 @@ export function paramsFor(filter: FilterId, q: string, page = 1): UserListParams
 export const REASON_MIN_LENGTH = 5;
 export const REASON_MAX_LENGTH = 300;
 
-/** Each run of these becomes one space (backend `_LINE_BREAKS_AND_TABS`). */
-const SPACING_CONTROLS = new Set([
-  '\t',
-  '\n',
-  '\v',
-  '\f',
-  '\r',
-  '\u001c',
-  '\u001d',
-  '\u001e',
-  '\u001f',
-  '\u0085',
-]);
-/** Embeddings, overrides and isolates: they can make text display backwards, so they go. */
-const DIRECTION_CONTROL = /[\u202a-\u202e\u2066-\u2069]/u;
-/** Letters and marks that draw nothing (backend `BLANK_CHARACTERS`). */
-const BLANK_CHARACTERS = new Set(['\u034f', '\u115f', '\u1160', '\u2800', '\u3164', '\uffa0']);
-
-/** Format characters (zero-width spaces and joiners, BOM, soft hyphen …) and blank letters. */
-function isInvisible(ch: string): boolean {
-  return /\p{Cf}/u.test(ch) || BLANK_CHARACTERS.has(ch);
-}
-
-/**
- * The reject message exactly as the API stores it (backend `clean_reason`): runs of line breaks
- * and tabs become one space, direction controls and other control characters are removed, then
- * spaces and invisible characters are trimmed from both ends. Joiners inside the text are kept,
- * because Gujarati, Hindi and emoji need them.
- */
-export function cleanReason(text: string): string {
-  const out: string[] = [];
-  let inSpacingRun = false;
-  for (const ch of text) {
-    if (SPACING_CONTROLS.has(ch)) {
-      if (!inSpacingRun) out.push(' ');
-      inSpacingRun = true;
-      continue;
-    }
-    inSpacingRun = false;
-    if (DIRECTION_CONTROL.test(ch) || /\p{Cc}/u.test(ch)) continue;
-    out.push(ch);
-  }
-  const trimmable = (ch: string) => /\s/u.test(ch) || isInvisible(ch);
-  let start = 0;
-  let end = out.length;
-  while (start < end && trimmable(out[start])) start++;
-  while (end > start && trimmable(out[end - 1])) end--;
-  return out.slice(start, end).join('');
-}
-
-/** Characters the student can see (spaces count, invisible ones don't), counted like Python. */
-export function visibleLength(text: string): number {
-  let count = 0;
-  for (const ch of text) if (!isInvisible(ch)) count++;
-  return count;
-}
+/** The reject message exactly as the API stores it, and how much of it a student can see. */
+export { cleanReason, visibleLength } from '@/lib/text';
 
 /**
  * The five one-tap reasons (AM05), their `reason_code`, and exactly what the student reads for

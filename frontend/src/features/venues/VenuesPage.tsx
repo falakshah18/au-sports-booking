@@ -16,32 +16,27 @@ import type { Sport } from '@/lib/api/types';
 import { CloseConfirmSheet, type CloseTarget } from './CloseConfirmSheet';
 import { CourtRow } from './CourtRow';
 import { CourtSheet, type CourtSheetMode } from './CourtSheet';
-import { useAdminSports, useUpdateSport, useUpdateVenues } from './queries';
+import { useAdminSports, useUpdateSport } from './queries';
 import { SportSheet } from './SportSheet';
 
 /**
- * AD07, AM11 — Courts & spots (Super admin). Opening / closing a court or sport saves straight away
- * (closing asks first, because it cancels future bookings and emails those students). Every court
- * is a whole court for now (decision #61): the players-per-slot control is hidden (#152).
+ * AD07, AM11 — Courts & spots (Super admin). "Add new sport" and "Add new court" (R2). A court is
+ * retired for good with "Permanently retire court" behind a warning popup (H23); a retired court
+ * stays listed and is never reopened here. A sport can be closed (it warns first, the same way)
+ * and opened again. Retiring a court or closing a sport cancels its future bookings and emails
+ * those students. Every court is a whole court for now (decision #61, G30): the players-per-slot
+ * control is hidden (#152); there is no closed reason or note (F23).
  */
 export default function VenuesPage() {
   const toast = useToast();
   const sports = useAdminSports();
   const { data: settings } = useSettings();
-  const updateVenues = useUpdateVenues();
   const updateSport = useUpdateSport();
   const [closeTarget, setCloseTarget] = useState<CloseTarget | null>(null);
   const [courtSheet, setCourtSheet] = useState<CourtSheetMode | null>(null);
   const [sportSheet, setSportSheet] = useState<{ sport?: Sport } | null>(null);
 
   const list = sports.data ?? [];
-
-  function openCourt(sport: Sport, venueId: number, name: string) {
-    updateVenues.mutate([{ id: venueId, input: { is_active: true } }], {
-      onSuccess: () =>
-        toast.show({ tone: 'success', message: `${sport.name} ${name} is open for bookings.` }),
-    });
-  }
 
   function openSport(sport: Sport) {
     updateSport.mutate(
@@ -53,25 +48,25 @@ export default function VenuesPage() {
     );
   }
 
-  const quickError = updateVenues.error ?? updateSport.error;
+  const quickError = updateSport.error;
 
   return (
     <div>
       <PageHeader
         title="Courts & spots"
-        subtitle="Add sports and courts, and open or close them. One booking takes a whole court."
+        subtitle="Add sports and courts, close a sport for a while, or retire a court. One booking takes a whole court."
         actions={
           list.length > 0 ? (
             <>
               <Button variant="ghost" leadingIcon={Plus} onClick={() => setSportSheet({})}>
-                Add a sport
+                Add new sport
               </Button>
               <Button
                 variant="secondary"
                 leadingIcon={Plus}
                 onClick={() => setCourtSheet({ kind: 'add' })}
               >
-                Add a court
+                Add new court
               </Button>
             </>
           ) : undefined
@@ -105,94 +100,101 @@ export default function VenuesPage() {
           text="Add a sport, then add its courts or tables."
           action={
             <Button leadingIcon={Plus} onClick={() => setSportSheet({})}>
-              Add a sport
+              Add new sport
             </Button>
           }
         />
       ) : (
         <div className="flex flex-col gap-8 lg:gap-6">
-          {list.map((sport) => (
-            <section
-              key={sport.id}
-              aria-labelledby={`sport-${sport.id}`}
-              className="lg:overflow-hidden lg:rounded-xl lg:border lg:border-line lg:bg-white"
-            >
-              <header className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 lg:mb-0 lg:bg-offwhite lg:px-5 lg:py-2">
-                <h2 id={`sport-${sport.id}`} className="text-xl font-bold text-ink lg:text-lg">
-                  {sport.name}{' '}
-                  <span className="text-[0.9375rem] font-normal text-slate">
-                    {sport.venues.length} {sport.venues.length === 1 ? 'court' : 'courts'}
-                  </span>
-                </h2>
-                {!sport.is_active && <Tag>Closed to students</Tag>}
-                <div className="ml-auto flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setSportSheet({ sport })}
-                    aria-label={`Edit ${sport.name}`}
-                    className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 font-semibold text-au-red hover:bg-au-red-tint"
+          {list.map((sport) => {
+            const openCourts = sport.venues.filter((v) => v.is_active);
+            const retired = sport.venues.filter((v) => !v.is_active);
+            return (
+              <section
+                key={sport.id}
+                aria-labelledby={`sport-${sport.id}`}
+                className="lg:overflow-hidden lg:rounded-xl lg:border lg:border-line lg:bg-white"
+              >
+                <header className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 lg:mb-0 lg:bg-offwhite lg:px-5 lg:py-2">
+                  <h2
+                    id={`sport-${sport.id}`}
+                    className="min-w-0 text-xl font-bold text-ink [overflow-wrap:anywhere] lg:text-lg"
                   >
-                    <Pencil aria-hidden="true" size={16} strokeWidth={2} />
-                    Edit
-                  </button>
-                  <Toggle
-                    checked={sport.is_active}
-                    onChange={(open) =>
-                      open
-                        ? openSport(sport)
-                        : setCloseTarget({
-                            kind: 'sport',
-                            id: sport.id,
-                            name: sport.name,
-                            courts: sport.venues.length,
-                          })
-                    }
-                    label={`${sport.name} open for bookings`}
-                    hideLabel
-                    stateLabels={{ on: 'Open', off: 'Closed' }}
-                  />
-                </div>
-              </header>
-              {!sport.is_active && (
-                <p className="mb-3 text-[0.9375rem] text-slate lg:mb-0 lg:px-5 lg:py-2">
-                  Students can&apos;t book any {sport.name} court while the sport is closed.
-                </p>
-              )}
-              {sport.venues.length === 0 ? (
-                <p className="py-3 text-slate lg:px-5">No courts yet.</p>
-              ) : (
-                <ul className="flex flex-col gap-3 lg:gap-0">
-                  {sport.venues.map((venue) => (
-                    <CourtRow
-                      key={venue.id}
-                      venue={venue}
-                      sportName={sport.name}
-                      onToggleOpen={(open) =>
+                    {sport.name}{' '}
+                    <span className="text-[0.9375rem] font-normal text-slate">
+                      {openCourts.length} {openCourts.length === 1 ? 'court' : 'courts'}
+                      {retired.length > 0 ? ` · ${retired.length} retired` : ''}
+                    </span>
+                  </h2>
+                  {!sport.is_active && <Tag>Closed to students</Tag>}
+                  <div className="ml-auto flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setSportSheet({ sport })}
+                      aria-label={`Edit ${sport.name}`}
+                      className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 font-semibold text-au-red hover:bg-au-red-tint"
+                    >
+                      <Pencil aria-hidden="true" size={16} strokeWidth={2} />
+                      Edit
+                    </button>
+                    <Toggle
+                      checked={sport.is_active}
+                      onChange={(open) =>
                         open
-                          ? openCourt(sport, venue.id, venue.name)
+                          ? openSport(sport)
                           : setCloseTarget({
-                              kind: 'court',
-                              id: venue.id,
-                              name: `${sport.name} ${venue.name}`,
+                              kind: 'sport',
+                              id: sport.id,
+                              name: sport.name,
+                              courts: openCourts.length,
                             })
                       }
-                      onEdit={() => setCourtSheet({ kind: 'edit', venue })}
+                      label={`${sport.name} open for bookings`}
+                      hideLabel
+                      stateLabels={{ on: 'Open', off: 'Closed' }}
                     />
-                  ))}
-                </ul>
-              )}
-              <div className="mt-2 lg:mt-0 lg:border-t lg:border-line lg:px-3 lg:py-1">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  leadingIcon={Plus}
-                  onClick={() => setCourtSheet({ kind: 'add', sportId: sport.id })}
-                >
-                  Add a court to {sport.name}
-                </Button>
-              </div>
-            </section>
-          ))}
+                  </div>
+                </header>
+                {!sport.is_active && (
+                  <p className="mb-3 text-[0.9375rem] text-slate lg:mb-0 lg:px-5 lg:py-2">
+                    Students can&apos;t book any {sport.name} court while the sport is closed.
+                  </p>
+                )}
+                {sport.venues.length === 0 ? (
+                  <p className="py-3 text-slate lg:px-5">No courts yet.</p>
+                ) : (
+                  <ul className="flex flex-col gap-3 lg:gap-0">
+                    {/* Open courts first; retired ones stay listed (they keep their name). */}
+                    {[...openCourts, ...retired].map((venue) => (
+                      <CourtRow
+                        key={venue.id}
+                        venue={venue}
+                        sportName={sport.name}
+                        onRetire={() =>
+                          setCloseTarget({
+                            kind: 'court',
+                            id: venue.id,
+                            name: `${sport.name} ${venue.name}`,
+                          })
+                        }
+                        onEdit={() => setCourtSheet({ kind: 'edit', venue })}
+                      />
+                    ))}
+                  </ul>
+                )}
+                <div className="mt-2 lg:mt-0 lg:border-t lg:border-line lg:px-3 lg:py-1">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    leadingIcon={Plus}
+                    onClick={() => setCourtSheet({ kind: 'add', sportId: sport.id })}
+                  >
+                    Add a court to {sport.name}
+                  </Button>
+                </div>
+              </section>
+            );
+          })}
         </div>
       )}
 

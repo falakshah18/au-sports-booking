@@ -370,8 +370,6 @@ export interface Venue {
   is_active: boolean;
   /** `/admin/*` only: bookings still to come on this court. */
   upcoming_bookings_count?: number;
-  /** Mock-only note ("Net repair"); the real API has no such field. */
-  maintenance_note?: string | null;
 }
 
 /**
@@ -381,7 +379,8 @@ export interface Venue {
 export interface DeactivationPreview {
   affected_bookings_count: number;
   affected_students_count: number;
-  bookings?: ClosureBooking[];
+  /** Every booking closing would cancel, by start time (names: staff may see them). */
+  bookings: ClosureBooking[];
 }
 
 /** One booking a closure would cancel (`ClosurePreview.bookings`). */
@@ -448,7 +447,6 @@ export interface VenueInput {
    */
   capacity?: number;
   is_active?: boolean;
-  maintenance_note?: string | null; // mock-only
 }
 
 /**

@@ -35,6 +35,11 @@ export function ClashSummary({
 }: ClashSummaryProps) {
   const [open, setOpen] = useState(false);
   const listId = useId();
+  /** "Badminton · Court 1" for a court in the picker; a retired court falls back to its own name. */
+  const knownVenue = (id: number) => {
+    const name = venueName(id);
+    return name === 'Court' ? null : name;
+  };
 
   if (idle) {
     return (
@@ -89,7 +94,7 @@ export function ClashSummary({
             <ul className="mt-1 flex flex-col gap-1 text-[0.9375rem] text-charcoal">
               {conflicts.slice(0, 5).map((c) => (
                 <li key={c.block_id}>
-                  {venueName(c.venue_id)} · {formatDate(c.start_time)},{' '}
+                  {knownVenue(c.venue_id) ?? c.venue_name} · {formatDate(c.start_time)},{' '}
                   {formatTimeRange(c.start_time, c.end_time)} — “{c.reason}”
                 </li>
               ))}
@@ -176,7 +181,7 @@ export function ClashSummary({
                 <li key={b.booking_id} className="flex flex-wrap gap-x-2">
                   <span className="font-semibold text-ink">{b.student_name}</span>
                   <span className="text-slate">
-                    {venueName(b.venue_id)} · {formatDate(b.start_time)},{' '}
+                    {b.sport_name} · {b.venue_name} · {formatDate(b.start_time)},{' '}
                     {formatTimeRange(b.start_time, b.end_time)}
                   </span>
                 </li>

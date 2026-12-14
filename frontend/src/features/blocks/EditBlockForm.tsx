@@ -4,10 +4,13 @@ import { Banner, Button, Input, Radio, RadioGroup, useToast } from '@/components
 import { formatDate, hhmmToMinutes } from '@/lib/time';
 import {
   blockErrorText,
+  blockReasonError,
   conflictButtonLabel,
   courtsLabel,
+  editChanges,
   longShortDate,
   previewRefuses,
+  reasonCounter,
   targetsFor,
   weekdaysPhrase,
   type BlockGroup,
@@ -26,7 +29,9 @@ export interface EditBlockFormProps {
 
 /**
  * Change a block's time or reason — one day or the whole series. The clash check is the edit
- * preview (`PATCH … confirm: false`, nothing saved); "Save" sends `confirm: true`.
+ * preview (`PATCH … confirm: false`, nothing saved, times only: the reason never changes who is
+ * affected); "Save" sends `confirm: true` with only the fields that changed, so the API keeps each
+ * row's own value for the others (a day moved on its own stays where it is).
  */
 export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFormProps) {
   const toast = useToast();
@@ -42,29 +47,31 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
       : hhmmToMinutes(start) >= hhmmToMinutes(end)
         ? 'The end time must be after the start time.'
         : undefined;
-  const reasonError = reason.trim() ? undefined : 'Write the reason students will see.';
+  const reasonError = blockReasonError(reason);
   const { ids, scope } = targetsFor(group, choice);
-  const liveTarget = timesError
-    ? null
-    : { ids, scope, input: { start_time: start, end_time: end, reason: reason.trim() } };
+  const changes = editChanges(group, { start, end, reason });
+  const { reason: _reason, ...timeChanges } = changes;
+  const liveTarget = timesError ? null : { ids, scope, input: timeChanges };
   const target = useDebouncedValue(liveTarget);
   const preview = useBlockUpdatePreview(target);
   const count = preview.data?.affected_bookings_count ?? 0;
   const refused = previewRefuses(preview.data);
-  const unchanged = start === group.start && end === group.end && reason.trim() === group.reason;
+  const unchanged = Object.keys(changes).length === 0;
 
   function save() {
-    if (timesError || reasonError || unchanged) return;
+    if (timesError || reasonError || unchanged || update.isPending) return;
     update.mutate(
-      { ids, scope, input: { start_time: start, end_time: end, reason: reason.trim() } },
+      { ids, scope, input: changes },
       {
-        onSuccess: () => {
+        onSuccess: (results) => {
+          // What the save really cancelled (a booking may have come in after the check).
+          const cancelled = results.reduce((n, r) => n + r.affected_bookings_count, 0);
           toast.show({
             tone: 'success',
             icon: Check,
             message:
-              count > 0
-                ? `Block changed. ${count} ${count === 1 ? 'booking was' : 'bookings were'} cancelled and the students emailed.`
+              cancelled > 0
+                ? `Block changed. ${cancelled} ${cancelled === 1 ? 'booking was' : 'bookings were'} cancelled and the students emailed.`
                 : 'Block changed.',
           });
           onClose();
@@ -143,7 +150,7 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
       <Input
         label="Reason students will see"
         value={reason}
-        maxLength={120}
+        hint={reasonCounter(reason)}
         onChange={(e) => setReason(e.target.value)}
         error={reasonError}
         required

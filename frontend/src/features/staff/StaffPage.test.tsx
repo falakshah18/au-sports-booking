@@ -102,3 +102,21 @@ describe('StaffPage — Add staff member', () => {
     ).toBeInTheDocument();
   });
 });
+
+describe('StaffPage — "Not signed in yet" (#89)', () => {
+  it('tags someone added who has not signed in yet, from pending_first_sign_in, and names them by email', async () => {
+    renderPage();
+    const list = await screen.findByRole('region', { name: 'Staff list' });
+    const kunal = within(list)
+      .getAllByRole('listitem')
+      .find((li) => li.textContent?.includes('kunal.shah@ahduni.edu.in'))!;
+    expect(within(kunal).getByText('Not signed in yet', { selector: 'span' })).toBeInTheDocument();
+    expect(
+      within(kunal).getByText('kunal.shah@ahduni.edu.in', { selector: 'span' }),
+    ).toBeInTheDocument();
+    const ravi = within(list)
+      .getAllByRole('listitem')
+      .find((li) => li.textContent?.includes('Ravi Kumar'))!;
+    expect(within(ravi).queryByText('Not signed in yet', { selector: 'span' })).not.toBeInTheDocument();
+  });
+});
