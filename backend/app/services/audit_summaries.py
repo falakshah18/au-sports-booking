@@ -477,6 +477,29 @@ def _super_admin_granted_cli(ctx: SummaryContext) -> str:
     return f"{ctx.target.subject} was made a Super admin from the command line"
 
 
+def _plural(count: int, noun: str) -> str:
+    return f"{count} {noun}{'' if count == 1 else 's'}"
+
+
+def _personal_data_deleted(ctx: SummaryContext) -> str:
+    # One row per batch of the retention job (#151), counts only.
+    users = _int(ctx.details.get("users"))
+    files = _int(ctx.details.get("files_deleted"))
+    failed = _int(ctx.details.get("files_failed"))
+    if users == 0 and files:
+        return (
+            f"{ctx.actor} deleted {_plural(files, 'ID photo')} left from earlier personal-data "
+            "deletions"
+        )
+    if not users:
+        return f"{ctx.actor} deleted personal data of students whose access ended over 6 months ago"
+    who = "student whose access" if users == 1 else "students whose access"
+    sentence = f"{ctx.actor} deleted the personal data of {users} {who} ended over 6 months ago"
+    if failed:
+        sentence += f" ({_plural(failed, 'ID photo')} could not be deleted yet and will be retried)"
+    return sentence
+
+
 TEMPLATES: Final[Mapping[AuditAction, Template]] = {
     AuditAction.ID_APPROVED: _id_approved,
     AuditAction.ID_BULK_APPROVED: _id_bulk_approved,
@@ -503,6 +526,7 @@ TEMPLATES: Final[Mapping[AuditAction, Template]] = {
     AuditAction.STAFF_REMOVED: _staff_removed,
     AuditAction.STAFF_BOOTSTRAPPED: _staff_bootstrapped,
     AuditAction.SUPER_ADMIN_GRANTED_CLI: _super_admin_granted_cli,
+    AuditAction.PERSONAL_DATA_DELETED: _personal_data_deleted,
 }
 
 

@@ -123,6 +123,8 @@ class AuditAction(StrEnum):
     # Super admin granted from the command line.
     STAFF_BOOTSTRAPPED = "STAFF_BOOTSTRAPPED"
     SUPER_ADMIN_GRANTED_CLI = "SUPER_ADMIN_GRANTED_CLI"
+    # System action (#151): one row per batch of the daily retention job, with counts only.
+    PERSONAL_DATA_DELETED = "PERSONAL_DATA_DELETED"
 
 
 class AuditTarget(StrEnum):
@@ -138,3 +140,5 @@ class AuditTarget(StrEnum):
     SPORT = "sport"
     VENUE = "venue"
     PROGRAM = "program"
+    # A daily worker job (#78): target_id is the job name, e.g. "purge_expired_personal_data".
+    DAILY_JOB = "daily_job"

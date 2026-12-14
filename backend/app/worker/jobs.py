@@ -14,11 +14,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_config
 from app.core.time import now_utc
 from app.repositories.email_outbox import delete_finished_older_than
-from app.services.personal_data_retention import purge_expired_personal_data
+from app.services import personal_data_retention
 from app.worker.scheduler import Job
 
 PURGE_OLD_OUTBOX_ROWS = "purge_old_outbox_rows"
-PURGE_PERSONAL_DATA = "purge_expired_personal_data"
+PURGE_PERSONAL_DATA = personal_data_retention.JOB_NAME
 
 
 async def purge_old_outbox_rows(session: AsyncSession, today_ist: date) -> dict[str, Any]:
@@ -33,12 +33,17 @@ async def purge_old_outbox_rows(session: AsyncSession, today_ist: date) -> dict[
 
 
 async def purge_personal_data(session: AsyncSession, today_ist: date) -> dict[str, Any]:
-    """ADR-011 (#151): anonymise students whose access ended over 6 months ago. Commits in batches.
+    """ADR-011 (#151): delete the personal data of students whose access ended over 6 months ago.
 
-    Registered with ``commits_in_batches=True``. Stats are counts only.
+    Registered with ``commits_in_batches=True`` (one commit and one audit row per batch). Rows
+    whose email is in ``SUPER_ADMIN_EMAILS`` are never deleted. Stats are counts only.
     """
-    return await purge_expired_personal_data(
-        session, today_ist, storage_root=get_config().ID_CARD_STORAGE_DIR
+    config = get_config()
+    return await personal_data_retention.purge_expired_personal_data(
+        session,
+        today_ist,
+        storage_root=config.ID_CARD_STORAGE_DIR,
+        protected_emails=config.SUPER_ADMIN_EMAILS,
     )
 
 

@@ -155,6 +155,11 @@ FIXTURES: dict[AuditAction, tuple[AuditTarget, TargetInfo, dict[str, Any]]] = {
         STAFF,
         {"after": {"role": "super_admin"}, "source": "cli"},
     ),
+    AuditAction.PERSONAL_DATA_DELETED: (
+        AuditTarget.DAILY_JOB,
+        TargetInfo(label="Daily job"),
+        {"users": 3, "files_deleted": 6, "files_failed": 0, "outbox_rows": 2, "audit_rows": 4},
+    ),
 }
 
 
@@ -597,3 +602,36 @@ def test_verification_words_name_both_years() -> None:
     assert _summary(AuditAction.VERIFICATION_UPDATED, details) == (
         "Sonia Mehta updated Riya Shah's admission year and graduation year"
     )
+
+
+@pytest.mark.parametrize(
+    ("details", "sentence"),
+    [
+        (
+            {"users": 1},
+            "System deleted the personal data of 1 student whose access ended over 6 months ago",
+        ),
+        (
+            {"users": 3, "files_failed": 0},
+            "System deleted the personal data of 3 students whose access ended over 6 months ago",
+        ),
+        (
+            {"users": 2, "files_failed": 1},
+            "System deleted the personal data of 2 students whose access ended over 6 months ago"
+            " (1 ID photo could not be deleted yet and will be retried)",
+        ),
+        (
+            {"users": 0, "files_deleted": 2, "files_failed": 0},
+            "System deleted 2 ID photos left from earlier personal-data deletions",
+        ),
+        ({}, "System deleted personal data of students whose access ended over 6 months ago"),
+        (
+            {"users": True, "files_failed": "2"},
+            "System deleted personal data of students whose access ended over 6 months ago",
+        ),
+    ],
+)
+def test_personal_data_deleted_reads_as_counts(details: dict[str, Any], sentence: str) -> None:
+    ctx = _context(AuditTarget.DAILY_JOB, TargetInfo(label="Daily job"), details, actor="System")
+
+    assert summarize(AuditAction.PERSONAL_DATA_DELETED.value, ctx) == sentence

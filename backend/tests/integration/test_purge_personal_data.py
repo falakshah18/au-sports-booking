@@ -7,6 +7,7 @@ NOT be deleted.
 from datetime import UTC, date, datetime, timedelta
 from datetime import time as clock_time
 from pathlib import Path
+from typing import Any
 
 import pytest
 from sqlalchemy import func, select
@@ -55,7 +56,7 @@ async def with_files(db: CommittedDb, root: Path, student: User) -> tuple[Path, 
     )
 
 
-async def run(db: CommittedDb, root: Path, **kwargs: int) -> dict[str, int]:
+async def run(db: CommittedDb, root: Path, **kwargs: Any) -> dict[str, int]:
     async with db.session() as session:
         return await purge_expired_personal_data(session, TODAY, storage_root=root, **kwargs)
 
@@ -102,7 +103,13 @@ async def test_boundaries_and_what_is_kept(committed_db: CommittedDb, tmp_path: 
 
     stats = await run(committed_db, tmp_path)
 
-    assert stats == {"users": 2, "files_deleted": 4, "files_failed": 0, "outbox_rows": 0}
+    assert stats == {
+        "users": 2,
+        "files_deleted": 4,
+        "files_failed": 0,
+        "outbox_rows": 0,
+        "audit_rows": 0,
+    }
     for user, purged in zip(students, [False, False, True, False, True, False], strict=True):
         assert is_purged(await load(committed_db, user)) is purged
         assert all(f.exists() is not purged for f in files[user.id])
@@ -168,8 +175,8 @@ async def test_bookings_and_audit_rows_are_kept(committed_db: CommittedDb, tmp_p
     async with committed_db.session() as s:
         booking = (await s.scalars(select(Booking))).one()
         assert booking.user_id == student.id
-        log = (await s.scalars(select(AuditLog))).one()
-        assert log.target_id == str(student.id) and log.action_type == "ID_APPROVED"
+        log = (await s.scalars(select(AuditLog).where(AuditLog.action_type == "ID_APPROVED"))).one()
+        assert log.target_id == str(student.id) and log.actor_id == staff.id
 
 
 async def test_outbox_rows_of_the_purged_user_only(
@@ -184,7 +191,11 @@ async def test_outbox_rows_of_the_purged_user_only(
                     s,
                     to_email=who.email,
                     template=EmailTemplate.VERIFICATION_EXPIRING,
-                    payload={"full_name": who.full_name},
+                    payload={
+                        "full_name": who.full_name,
+                        "verified_until": TODAY,
+                        "days_left": 0,
+                    },
                 )
                 row.status = status
         await s.commit()
@@ -205,23 +216,48 @@ async def test_idempotent_missing_files_and_bad_paths(
         await s.commit()
     first = await run(committed_db, tmp_path)
     again = await run(committed_db, tmp_path)
-    assert first == {"users": 1, "files_deleted": 0, "files_failed": 0, "outbox_rows": 0}
-    assert again == {"users": 0, "files_deleted": 0, "files_failed": 0, "outbox_rows": 0}
+    assert first == {
+        "users": 1,
+        "files_deleted": 0,
+        "files_failed": 0,
+        "outbox_rows": 0,
+        "audit_rows": 0,
+    }
+    assert again == dict.fromkeys(first, 0)
     assert is_purged(await load(committed_db, gone_files))
 
 
-async def test_undeletable_file_is_counted_and_the_path_still_cleared(
+async def test_undeletable_file_keeps_its_path_until_a_later_run_deletes_it(
     committed_db: CommittedDb, tmp_path: Path
 ) -> None:
+    """Photo deletion never leaves an orphan: the identity goes now, the paths stay until the files
+    are really gone (decision: no orphaned files), and the next run retries them."""
     async with committed_db.session() as s:
         student = await make_student(s, status=E, verified_until=months_ago(7))
         await s.commit()
+    assert student.id_card_front_path and student.id_card_back_path
     # A directory where the file should be: unlink fails with an OSError.
-    assert student.id_card_front_path
-    (tmp_path / student.id_card_front_path).mkdir(parents=True)
+    stuck = tmp_path / student.id_card_front_path
+    stuck.mkdir(parents=True)
+    back = write_new_file(student.id_card_back_path, tmp_path, b"back")
+
     stats = await run(committed_db, tmp_path)
-    assert stats["files_failed"] == 1 and stats["users"] == 1
+
+    assert stats["files_failed"] == 1 and stats["files_deleted"] == 1 and stats["users"] == 1
+    row = await load(committed_db, student)
+    assert row.email.endswith(f"@{TOMBSTONE_DOMAIN}") and row.full_name is None
+    # Both paths kept (they are stored as a pair) and the consent they need with them.
+    assert row.id_card_front_path == student.id_card_front_path
+    assert row.id_card_back_path == student.id_card_back_path
+    assert row.id_card_consent_at is not None
+    assert not back.exists()
+
+    stuck.rmdir()
+    again = await run(committed_db, tmp_path)
+
+    assert again["users"] == 0 and again["files_failed"] == 0
     assert is_purged(await load(committed_db, student))
+    assert await run(committed_db, tmp_path) == dict.fromkeys(again, 0)
 
 
 async def test_catches_up_in_several_batches(committed_db: CommittedDb, tmp_path: Path) -> None:
@@ -263,6 +299,38 @@ async def test_scheduler_runs_it_in_batches_and_logs_counts_only(
     async with committed_db.session() as s:
         [row] = (await s.scalars(select(JobRun))).all()
     assert row.status == JobRunStatus.SUCCEEDED
-    assert row.stats == {"users": 1, "files_deleted": 2, "files_failed": 0, "outbox_rows": 0}
+    assert row.stats == {
+        "users": 1,
+        "files_deleted": 2,
+        "files_failed": 0,
+        "outbox_rows": 0,
+        "audit_rows": 0,
+    }
     logged = " ".join(r.getMessage() + str(r.__dict__) for r in caplog.records)
     assert student.email not in logged and (student.id_card_front_path or "") not in logged
+
+
+async def test_the_registered_job_protects_super_admin_emails_from_config(
+    committed_db: CommittedDb,
+    frozen_time: FreezeTime,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with committed_db.session() as s:
+        boss = await make_student(s, status=E, verified_until=months_ago(9))
+        other = await make_student(s, status=E, verified_until=months_ago(9))
+        await s.commit()
+    monkeypatch.setattr(
+        jobs_module,
+        "get_config",
+        lambda: make_test_config(ID_CARD_STORAGE_DIR=tmp_path, SUPER_ADMIN_EMAILS=boss.email),
+    )
+    frozen_time(f"{TODAY.isoformat()}T03:20:00+05:30")
+    job = next(j for j in jobs_module.build_jobs() if j.name == jobs_module.PURGE_PERSONAL_DATA)
+
+    async with committed_db.session() as s:
+        stats = await job.func(s, TODAY)
+
+    assert stats["users"] == 1
+    assert not is_purged(await load(committed_db, boss))
+    assert is_purged(await load(committed_db, other))
