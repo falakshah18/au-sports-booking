@@ -132,6 +132,15 @@ export interface MeTerms {
   must_accept: boolean;
 }
 
+/**
+ * `POST /me/terms` body (#150, R6): the student ticked "I have read and agree" on `/terms`.
+ * `terms_version` is the version shown (`GET /terms`); another one is 400 INVALID_ONBOARDING.
+ */
+export interface AcceptTermsInput {
+  terms_accepted: true;
+  terms_version: string;
+}
+
 /** `GET /terms` — the current terms and conditions: plain sentences, never HTML. */
 export interface Terms {
   version: string;
@@ -142,6 +151,11 @@ export interface MeRejection {
   reason_code: 'PHOTO_UNCLEAR' | 'NOT_AU_ID' | 'NAME_MISMATCH' | 'PROGRAM_YEAR_MISMATCH' | 'OTHER';
   message: string;
   rejected_at: IsoDateTime | null;
+  /**
+   * Whether the student may send new photos themselves (decision H16, 14 Dec 2026). False: they
+   * are told to visit the sports office, and `POST /me/onboarding` refuses new photos.
+   */
+  allow_reupload: boolean;
 }
 
 /** Why an ID was rejected (`reason_code`); the server stores a default message per code. */
@@ -241,14 +255,20 @@ export interface ApproveUserInput {
 }
 
 /**
- * … or reject a waiting student's ID (#40) / stop access. `reason` is the exact text the student
- * reads (5-300 characters); it may be left out for any `reason_code` except OTHER.
+ * … or reject a waiting student's ID (#40) / stop an approved or expired student's access (#42).
+ * `reason` is the exact text the student reads (5-300 visible characters), compulsory for every
+ * `reason_code` (decision R1): the page sends the text it previewed.
  */
 export interface RejectUserInput {
   status: 'REVOKED';
   reason_code?: RejectionCode | null;
   reason?: string | null;
   expected_status?: VerificationStatus | null;
+  /**
+   * May the student send new photos themselves (H16)? Left out or null: yes for a rejection, no
+   * for stopping access (they are told to visit the sports office).
+   */
+  allow_reupload?: boolean | null;
 }
 
 export type UpdateUserStatusInput = ApproveUserInput | RejectUserInput;
@@ -292,10 +312,16 @@ export interface BulkApproveResult {
   approved_count: number;
 }
 
-/** `PATCH /admin/users/{id}/verification` */
+/**
+ * `PATCH /admin/users/{id}/verification` (#42): at least one field. The years are checked as at
+ * onboarding (graduation from the admission year to this year + 10); correcting the programme or
+ * a year never moves `verified_until` (ADR-012). A date is today to 60 months ahead, only for
+ * APPROVED / EXPIRED students; an earlier one cancels the bookings after it.
+ */
 export interface UpdateVerificationInput {
   program_id?: number;
   admission_year?: number;
+  graduation_year?: number;
   verified_until?: IsoDate | null;
 }
 

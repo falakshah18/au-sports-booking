@@ -62,6 +62,7 @@ def _rejection(user: User, status: VerificationStatus) -> MeRejection | None:
         reason_code=user.rejection_code or RejectionCode.OTHER,
         message=rejection_message(user),
         rejected_at=to_ist(user.rejected_at) if user.rejected_at else None,
+        allow_reupload=user.allow_reupload,
     )
 
 

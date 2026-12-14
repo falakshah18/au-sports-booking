@@ -167,6 +167,10 @@ class User(UUIDPrimaryKey, CreatedAt, Base):
     rejection_message: Mapped[str | None] = mapped_column(Text)
     rejected_at: Mapped[datetime | None]
     rejected_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    # Whether a REVOKED student may send new photos themselves (decision H16, 14 Dec 2026):
+    # chosen when staff reject (default true) or stop access (default false); false means "visit
+    # the sports office". Only read while REVOKED; approval sets it back to true.
+    allow_reupload: Mapped[bool] = mapped_column(default=True, server_default=text("true"))
     # NULL = never signed in (e.g. a staff member added by email).
     last_sign_in_at: Mapped[datetime | None]
 

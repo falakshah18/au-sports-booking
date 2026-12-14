@@ -18,6 +18,7 @@ import {
   Banner,
   Button,
   Card,
+  Checkbox,
   ConfirmDialog,
   Input,
   Sheet,
@@ -68,8 +69,9 @@ export interface ManagePanelProps {
 }
 
 /**
- * A student who isn't waiting (approved / rejected / expired): correct programme or year, set or
- * extend the end date, revoke access (with a reason) and — Super admin only — delete ID photos.
+ * A student who isn't waiting (approved / rejected / expired): correct programme or years, set or
+ * extend the end date, revoke access (with a reason, approved or expired students) and — Super
+ * admin only — delete ID photos.
  */
 export function ManagePanel({ student, today, layout }: ManagePanelProps) {
   const toast = useToast();
@@ -177,7 +179,10 @@ export function ManagePanel({ student, today, layout }: ManagePanelProps) {
             className="mt-0.5 shrink-0 text-slate"
           />
           <span>
-            {firstName(name)} was told: &ldquo;{student.rejection.message}&rdquo;
+            {firstName(name)} was told: &ldquo;{student.rejection.message}&rdquo;{' '}
+            {student.rejection.allow_reupload
+              ? 'They can send new photos.'
+              : 'They can’t send new photos and were asked to visit the sports office.'}
           </span>
         </p>
       )}
@@ -262,7 +267,7 @@ export function ManagePanel({ student, today, layout }: ManagePanelProps) {
             {dateAction}
           </Button>
         )}
-        {status === 'APPROVED' && (
+        {(status === 'APPROVED' || status === 'EXPIRED') && (
           <Button
             variant="dangerOutline"
             size="sm"
@@ -303,13 +308,16 @@ function RevokeSheet({ student, onClose }: { student: AdminStudent; onClose: () 
   const toast = useToast();
   const update = useUpdateUserStatus();
   const [reason, setReason] = useState('');
+  // Stopping access is usually not fixable with new photos (H16): unticked by default.
+  const [allowReupload, setAllowReupload] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const name = studentName(student);
   const first = firstName(name);
 
   async function submit() {
     const message = cleanReason(reason);
-    if (visibleLength(message) < REASON_MIN_LENGTH) {
+    // R1: a reason is compulsory, counted like the API (5-300 visible characters).
+    if (visibleLength(message) < REASON_MIN_LENGTH || [...message].length > REASON_MAX_LENGTH) {
       setError(
         `Write the reason ${first} will see (${REASON_MIN_LENGTH} to ${REASON_MAX_LENGTH} characters).`,
       );
@@ -318,7 +326,14 @@ function RevokeSheet({ student, onClose }: { student: AdminStudent; onClose: () 
     try {
       await update.mutateAsync({
         userId: student.id,
-        input: { status: 'REVOKED', reason_code: 'OTHER', reason: message },
+        input: {
+          status: 'REVOKED',
+          reason_code: 'OTHER',
+          reason: message,
+          // A stale click (someone else already changed this student) is a 409, not a revoke.
+          expected_status: student.verification_status,
+          allow_reupload: allowReupload,
+        },
       });
       toast.show({
         message: `${name}'s access was revoked. Their bookings were cancelled and we've emailed them why.`,
@@ -335,7 +350,11 @@ function RevokeSheet({ student, onClose }: { student: AdminStudent; onClose: () 
       onClose={onClose}
       role="alertdialog"
       title={`Revoke ${first}'s access?`}
-      description={`${first} won't be able to book. They can send new ID photos to ask for access again.`}
+      description={
+        allowReupload
+          ? `${first} won't be able to book. They can send new ID photos to ask for access again.`
+          : `${first} won't be able to book. They are asked to visit the sports office to talk about it.`
+      }
       footer={
         <>
           <Button variant="danger" loading={update.isPending} onClick={() => void submit()}>
@@ -371,6 +390,16 @@ function RevokeSheet({ student, onClose }: { student: AdminStudent; onClose: () 
           }}
           error={error ?? undefined}
           required
+        />
+        <Checkbox
+          label={`Let ${first} send new photos to ask again`}
+          description={
+            allowReupload
+              ? `${first} can send new ID photos from the app.`
+              : `${first} can’t send new photos and is asked to visit the sports office.`
+          }
+          checked={allowReupload}
+          onChange={(event) => setAllowReupload(event.target.checked)}
         />
         {reason.trim() && (
           <p className="flex items-start gap-3 rounded-xl bg-offwhite px-4 py-3 text-[0.9375rem] text-ink">

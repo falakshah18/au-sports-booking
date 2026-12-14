@@ -431,14 +431,17 @@ describe('ID checks', () => {
     expect(db.audit[0].action_type).toBe('ID_REJECTED');
   });
 
-  it("stores the code's default message when no reason is sent, but OTHER needs one", async () => {
+  it('needs a typed reason for every code (R1), and stores the one sent', async () => {
     as('reception_admin');
-    await expect(
-      errorOf(updateUserStatus('u-kabir', { status: 'REVOKED', reason_code: 'OTHER' })),
-    ).resolves.toEqual({ status: 422, code: 'VALIDATION_ERROR' });
+    for (const code of ['OTHER', 'NOT_AU_ID', 'PHOTO_UNCLEAR'] as const) {
+      await expect(
+        errorOf(updateUserStatus('u-kabir', { status: 'REVOKED', reason_code: code })),
+      ).resolves.toEqual({ status: 422, code: 'VALIDATION_ERROR' });
+    }
     const rejected = await updateUserStatus('u-kabir', {
       status: 'REVOKED',
       reason_code: 'NOT_AU_ID',
+      reason: "This doesn't look like an Ahmedabad University ID card.",
     });
     expect(rejected.rejection?.message).toMatch(/^This doesn't look like an Ahmedabad University/);
   });
@@ -467,7 +470,13 @@ describe('ID checks', () => {
     expect(rejected.rejection).toMatchObject({ reason_code: 'OTHER', message: 'Send both sides.' });
     // Rejecting again is a stale click.
     await expect(
-      errorOf(updateUserStatus('u-kabir', { status: 'REVOKED', reason_code: 'NOT_AU_ID' })),
+      errorOf(
+        updateUserStatus('u-kabir', {
+          status: 'REVOKED',
+          reason_code: 'NOT_AU_ID',
+          reason: 'Not an AU ID card.',
+        }),
+      ),
     ).resolves.toEqual({ status: 409, code: 'INVALID_STATUS_TRANSITION' });
   });
 
@@ -492,7 +501,11 @@ describe('ID checks', () => {
     as('reception_admin');
     await expect(
       errorOf(
-        updateUserStatus('u-student-new', { status: 'REVOKED', reason_code: 'PHOTO_UNCLEAR' }),
+        updateUserStatus('u-student-new', {
+          status: 'REVOKED',
+          reason_code: 'PHOTO_UNCLEAR',
+          reason: 'Please retake the photo.',
+        }),
       ),
     ).resolves.toEqual({ status: 400, code: 'INVALID_ONBOARDING' });
     expect(db.users.find((u) => u.id === 'u-student-new')!.verification_status).toBe('PENDING');
@@ -564,15 +577,27 @@ describe('ID checks', () => {
 
   it('shortening verified_until cancels later bookings as VERIFICATION_EXPIRED', async () => {
     as('reception_admin');
-    const yesterday = addDays(mockToday(), -1);
-    await updateUserVerification('u-student-approved', { verified_until: yesterday });
+    // The API refuses a past date: shorten to today, which cancels tomorrow's game only.
+    const tomorrow = addDays(mockToday(), 1);
     const today = db.bookings.find(
       (b) => b.user_id === 'u-student-approved' && b.booking_date === mockToday(),
     )!;
-    expect(today).toMatchObject({
+    db.bookings.push({
+      ...today,
+      id: newId('b'),
+      booking_date: tomorrow,
+      start_time: istDateTime(tomorrow, '17:00'),
+      end_time: istDateTime(tomorrow, '18:00'),
+    });
+    await updateUserVerification('u-student-approved', { verified_until: mockToday() });
+    const later = db.bookings.find(
+      (b) => b.user_id === 'u-student-approved' && b.booking_date === tomorrow,
+    )!;
+    expect(later).toMatchObject({
       status: 'CANCELLED_BY_ADMIN',
       cancellation_reason: VERIFICATION_EXPIRED,
     });
+    expect(today.status).toBe('CONFIRMED');
   });
 
   it('the expiry sweep expires students and cancels later bookings as VERIFICATION_EXPIRED', () => {
