@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { apiFetch, isApiError, type ApiError } from '@/lib/api/client';
-import { createBooking, getSlots, getSports } from '@/lib/api/endpoints';
+import { cancelBooking, createBooking, getSlots, getSports } from '@/lib/api/endpoints';
 import type { Slot } from '@/lib/api/types';
 import { istDateTime } from '@/lib/time';
 import { mockToday } from '../clock';
@@ -11,7 +11,8 @@ import { ensureMockCsrfCookie } from '../utils';
 
 /*
  * The booking mocks must answer like the real API: GET /sports and GET /slots (#165, on main) and
- * POST /bookings (#169): the same keys, the same error codes in the same order of checks.
+ * POST /bookings (#169) and POST /bookings/{id}/cancel (#52): the same keys, the same error codes
+ * in the same order of checks.
  * Persona "Student – approved" (Ananya), mock clock 2:20 PM IST; Practice blocks Courts 1–2 at 6 PM.
  */
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
@@ -167,6 +168,8 @@ describe('POST /bookings (#169)', () => {
       [
         'booked_count',
         'booking_date',
+        'can_cancel',
+        'cancel_until',
         'cancellation_reason',
         'capacity',
         'created_at',
@@ -177,12 +180,18 @@ describe('POST /bookings (#169)', () => {
         'spot_no',
         'start_time',
         'status',
+        'undo_until',
         'user_id',
         'venue_id',
         'venue_name',
       ].sort(),
     );
     expect(booking).toMatchObject({ booking_date: today(), spot_no: 2, status: 'CONFIRMED' });
+    // #52: the self-cancel window, from the same rule as the cancel endpoint.
+    expect(booking.cancel_until).toBe(at('15:30'));
+    expect(Date.parse(booking.undo_until!)).toBe(Date.parse(booking.created_at) + 3 * 60_000);
+    expect(booking.undo_until).toMatch(IST);
+    expect(booking.can_cancel).toBe(true);
     for (const key of ['start_time', 'end_time'] as const) {
       expect(booking[key]).toMatch(IST);
     }
@@ -262,5 +271,80 @@ describe('POST /bookings (#169)', () => {
     expect(
       await failure(apiFetch('/bookings', { method: 'POST', body: { nonsense: true } })),
     ).toMatchObject({ status: 403, code: 'FORBIDDEN_ROLE' });
+  });
+});
+
+describe('POST /bookings/{id}/cancel (#52)', () => {
+  const fourPm = () => ({ venue_id: 1, start_time: at('16:00'), end_time: at('17:00') });
+  const cancelRaw = (id: string, body: unknown) =>
+    apiFetch(`/bookings/${id}/cancel`, { method: 'POST', body });
+
+  it('answers 200 with the BookingOut keys, cancelled, can_cancel false', async () => {
+    const booking = await createBooking(fourPm());
+    const cancelled = await cancelBooking(booking.id);
+    expect(Object.keys(cancelled).sort()).toEqual(Object.keys(booking).sort());
+    expect(cancelled).toMatchObject({
+      id: booking.id,
+      status: 'CANCELLED_BY_USER',
+      cancellation_reason: null,
+      can_cancel: false,
+      cancel_until: at('15:30'),
+      undo_until: booking.undo_until,
+    });
+  });
+
+  it('cleans the reason like the API: plain text, trimmed, blank is null', async () => {
+    const first = await createBooking(fourPm());
+    expect(
+      (await cancelBooking(first.id, { reason: '  Sick\n\ntoday\u202e\u200b ' }))
+        .cancellation_reason,
+    ).toBe('Sick today');
+    const second = await createBooking(fourPm());
+    expect((await cancelBooking(second.id, { reason: ' \u200b ' })).cancellation_reason).toBe(null);
+  });
+
+  it.each([
+    ['a reason over 200 characters', { reason: 'x'.repeat(201) }],
+    ['a reason that is not text', { reason: 5 }],
+    ['an extra field', { reason: 'Sick', status: 'CONFIRMED' }],
+    ['not an object', ['Sick']],
+  ])('%s is 422 VALIDATION_ERROR and cancels nothing', async (_name, body) => {
+    const booking = await createBooking(fourPm());
+    expect(await failure(cancelRaw(booking.id, body))).toMatchObject({
+      status: 422,
+      code: 'VALIDATION_ERROR',
+    });
+    expect(db.bookings.find((b) => b.id === booking.id)!.status).toBe('CONFIRMED');
+  });
+
+  it('self-cancel off: 403 FEATURE_DISABLED before the booking is looked up, fields null', async () => {
+    db.settings.enable_self_cancellation = false;
+    const booking = await createBooking(fourPm());
+    expect(booking).toMatchObject({ cancel_until: null, undo_until: null, can_cancel: false });
+    expect(await failure(cancelBooking('b-nobody'))).toMatchObject({
+      status: 403,
+      code: 'FEATURE_DISABLED',
+    });
+  });
+
+  it("another student's or a missing booking is 404 NOT_FOUND; a second cancel is 400", async () => {
+    const booking = await createBooking(fourPm());
+    expect(await failure(cancelBooking('b-nobody'))).toMatchObject({
+      status: 404,
+      code: 'NOT_FOUND',
+    });
+    await cancelBooking(booking.id);
+    expect(await failure(cancelBooking(booking.id))).toMatchObject({
+      status: 400,
+      code: 'CANCELLATION_WINDOW_CLOSED',
+    });
+  });
+
+  it('staff get 403 FORBIDDEN_ROLE before the body is looked at', async () => {
+    setPersonaId('super_admin');
+    expect(await failure(cancelRaw('b-nobody', { nonsense: true }))).toMatchObject({
+      status: 403,
+      code: 'FORBIDDEN_ROLE',
+    });
   });
 });
