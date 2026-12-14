@@ -264,7 +264,7 @@ export const GUIDES: HelpGuide[] = [
       'Booking cancelled: when staff cancel a booking, or a block, a retired court or stopped access cancels it. It gives the court, time and reason.',
     ],
     whatStudentsSee:
-      'No email for a new booking, a booking they cancel themselves, or a no-show. Every email says do not reply, and to visit the sports office for help.',
+      'No email for a new booking, a booking they cancel themselves, or a no-show. When access ends, their later bookings are cancelled without an email. Every email says do not reply, and to visit the sports office for help.',
     ifSomethingGoesWrong: [
       'A student says they got no email? Ask them to check Spam. Check that their ID is approved and that they did not cancel the booking themselves.',
       'Still nothing? A Super admin can open the Activity log, which shows emails that could not be sent.',

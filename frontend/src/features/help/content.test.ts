@@ -215,6 +215,12 @@ describe('the guides follow the decisions', () => {
     expect(text('student-emails')).toMatch(/Super admin[^.]*Activity log[^.]*could not be sent/);
   });
 
+  it('ended access cancels later bookings without an email (#79 daily job, Rule 7)', () => {
+    expect(text('student-emails')).toContain(
+      'When access ends, their later bookings are cancelled without an email.',
+    );
+  });
+
   it('History & export: the file has every matching row, and three charts are shown (G26)', () => {
     const history = text('download-history');
     expect(history).toContain('every row that matches your filters');
