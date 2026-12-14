@@ -36,7 +36,10 @@ def url(booking: Booking) -> str:
 
 
 @pytest.fixture(autouse=True)
-async def _settings(db_session: AsyncSession) -> None:
+async def _settings(db_session: AsyncSession, frozen_time: FreezeTime) -> None:
+    # Freeze early in the day before any client is made: a session token issued at the real
+    # time would otherwise be "issued in the future" once a test moves the clock back to 16:44.
+    frozen_time(at(6))
     await make_settings(db_session)
 
 
