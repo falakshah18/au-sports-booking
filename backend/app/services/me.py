@@ -10,6 +10,7 @@ from app.models.enums import RejectionCode, VerificationStatus
 from app.models.program import Program
 from app.models.system_settings import SystemSettings
 from app.models.user import User
+from app.repositories import bookings as bookings_repo
 from app.schemas.me import MeProgram, MeRejection, MeResponse, MeSettings, MeTerms
 from app.services.terms import current_terms, terms_acceptance_due
 from app.services.verification import effective_status, rejection_message
@@ -97,6 +98,14 @@ async def build_me_response(
     uploaded_at = None if staff or user.id_card_uploaded_at is None else user.id_card_uploaded_at
     if uploaded_at is not None:
         uploaded_at = to_ist(uploaded_at)
+    expired_on = (
+        user.verified_until if user.is_student and status == VerificationStatus.EXPIRED else None
+    )
+    cancelled_count = (
+        0
+        if expired_on is None
+        else await bookings_repo.count_expiry_cancellations_after(session, user.id, expired_on)
+    )
     return MeResponse(
         id=user.id,
         email=user.email,
@@ -110,6 +119,8 @@ async def build_me_response(
         onboarding_complete=user.onboarding_complete,
         id_card_uploaded_at=uploaded_at,
         rejection=_rejection(user, status),
+        expired_on=expired_on,
+        cancelled_after_expiry_count=cancelled_count,
         terms=_terms(user),
         permissions=sorted(permissions_for(user, settings)) if staff else [],
         settings=build_me_settings(settings),

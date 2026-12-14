@@ -232,6 +232,19 @@ async def lock_confirmed_for_user_ending_after(
     return list((await session.scalars(stmt)).all())
 
 
+async def count_expiry_cancellations_after(
+    session: AsyncSession, user_id: uuid.UUID, after: date
+) -> int:
+    """The user's bookings cancelled as ``VERIFICATION_EXPIRED`` and dated after ``after``."""
+    stmt = select(func.count()).where(
+        Booking.user_id == user_id,
+        Booking.status == BookingStatus.CANCELLED_BY_ADMIN,
+        Booking.cancellation_reason == "VERIFICATION_EXPIRED",
+        Booking.booking_date > after,
+    )
+    return await session.scalar(stmt) or 0
+
+
 async def lock_own_booking(
     session: AsyncSession, booking_id: uuid.UUID, user_id: uuid.UUID
 ) -> Booking | None:

@@ -32,6 +32,7 @@ import type { AdminStudent, IdCardSide, VerificationStatus } from '@/lib/api/typ
 import { formatShortDate, minutesBetween } from '@/lib/time';
 import { CorrectDetailsForm } from './CorrectDetailsForm';
 import { IdPhoto, IdZoomSheet } from './IdPhoto';
+import { PreviousRejectionNote } from './PreviousRejectionNote';
 import { useDeleteIdPhotos, useUpdateUserStatus, useUpdateVerification } from './queries';
 import {
   cleanReason,
@@ -186,6 +187,8 @@ export function ManagePanel({ student, today, layout }: ManagePanelProps) {
           </span>
         </p>
       )}
+
+      <PreviousRejectionNote student={student} />
 
       {hasPhotos ? (
         <div className="grid grid-cols-2 gap-3">

@@ -139,6 +139,11 @@ class MeResponse(_ResponseModel):
     id_card_uploaded_at: datetime | None
     # Set only while the student is REVOKED (S11); null otherwise and for staff.
     rejection: MeRejection | None
+    # Re-verify page (S13): the date access ended (= verified_until) while the effective status is
+    # EXPIRED, else null; always null for staff.
+    expired_on: date | None
+    # Bookings cancelled as VERIFICATION_EXPIRED and dated after expired_on; 0 when not expired.
+    cancelled_after_expiry_count: int
     # Students only (#150); always null for staff, who never accept the terms.
     terms: MeTerms | None
     # Staff: the effective permissions, sorted. Students: []. A UI hint only; every endpoint

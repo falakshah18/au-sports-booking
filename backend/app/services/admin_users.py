@@ -110,6 +110,17 @@ def _photo_url(user: User, side: str, present: bool) -> str | None:
     return f"/api/v1/admin/users/{user.id}/id-card/{side}" if present else None
 
 
+def _stored_rejection(student: User) -> StudentRejection:
+    """The stored rejection or stopped access, as staff see it (with who did it)."""
+    return StudentRejection(
+        reason_code=student.rejection_code or RejectionCode.OTHER,
+        message=rejection_message(student),
+        rejected_at=to_ist(student.rejected_at) if student.rejected_at else None,
+        rejected_by=_staff_ref(student.rejecter),
+        allow_reupload=student.allow_reupload,
+    )
+
+
 def _use_up_terms(student: User) -> None:
     """A renewal done at the desk (approving an ``EXPIRED`` student, or "Extend access") does not
     skip the terms (decision R6, 14 Dec 2026). The approver has no tick to ask for, so the renewal
@@ -128,19 +139,20 @@ def build_student_item(student: User, today: date, proposal: VerifiedUntilPropos
 
     Uses the effective status on ``today`` (IST), so an approval past ``verified_until`` reads
     ``EXPIRED``. ``proposal`` (``compute_verified_until`` for ``today``) fills
-    ``proposed_verified_until`` and its source, which are never null (ADR-012).
+    ``proposed_verified_until`` and its source, which are never null (ADR-012). ``rejection`` is
+    set while ``REVOKED``; ``previous_rejection`` while ``PENDING`` with a rejection still stored
+    (the student re-applied after a rejection or stopped access, decision G16).
     """
     status = effective_status(student, today)
     program = student.program
-    rejection = None
+    rejection: StudentRejection | None = None
+    previous: StudentRejection | None = None
+    rejected_before = student.rejection_code is not None or student.rejection_message is not None
     if status == VerificationStatus.REVOKED:
-        rejection = StudentRejection(
-            reason_code=student.rejection_code or RejectionCode.OTHER,
-            message=rejection_message(student),
-            rejected_at=to_ist(student.rejected_at) if student.rejected_at else None,
-            rejected_by=_staff_ref(student.rejecter),
-            allow_reupload=student.allow_reupload,
-        )
+        rejection = _stored_rejection(student)
+    elif status == VerificationStatus.PENDING and rejected_before:
+        # A re-upload keeps the last rejection (G16): the approver sees it while re-checking.
+        previous = _stored_rejection(student)
     has_front = student.id_card_front_path is not None
     has_back = student.id_card_back_path is not None
     return AdminStudent(
@@ -162,6 +174,7 @@ def build_student_item(student: User, today: date, proposal: VerifiedUntilPropos
         approved_at=to_ist(student.approved_at) if student.approved_at else None,
         approved_by=_staff_ref(student.approver),
         rejection=rejection,
+        previous_rejection=previous,
         proposed_verified_until=proposal.verified_until,
         proposed_verified_until_source=proposal.source,
     )
