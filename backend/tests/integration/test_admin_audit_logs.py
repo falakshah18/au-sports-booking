@@ -822,15 +822,7 @@ async def test_row_without_a_stored_role_shows_the_actors_current_role(
     assert item["actor_role"] == "super_admin"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Product/contract question for #90: issue #71 specifies one action_type (the last of "
-        "repeated values wins), but the frontend mock handler filters by several repeated "
-        "action_type values (a multi-select). Decide which the Activity log UI needs."
-    ),
-)
-async def test_repeated_action_types_filter_by_any_of_them(
+async def test_repeated_action_types_filter_by_any_of_them(  # decision G33
     db_session: AsyncSession, client_as: ClientAs, admin: User
 ) -> None:
     created = await _log(db_session, actor=admin, action=AuditAction.SPORT_CREATED)
@@ -842,3 +834,28 @@ async def test_repeated_action_types_filter_by_any_of_them(
     )
 
     assert sorted(_ids(response)) == sorted([str(created.id), str(updated.id)])
+
+
+async def test_repeated_action_types_attacks(
+    db_session: AsyncSession, client_as: ClientAs, admin: User
+) -> None:
+    """G33: duplicates count once, one unknown value refuses the whole request, and the list is
+    bounded; an empty value is an unknown value, never "every action"."""
+    created = await _log(db_session, actor=admin, action=AuditAction.SPORT_CREATED)
+    await _log(db_session, actor=admin, action=AuditAction.VENUE_CREATED)
+    client = client_as(admin)
+
+    twice = await client.get(
+        PATH, params=[("action_type", "SPORT_CREATED"), ("action_type", "SPORT_CREATED")]
+    )
+    assert (_ids(twice), twice.json()["total"]) == ([str(created.id)], 1)
+    for params in (
+        [("action_type", "SPORT_CREATED"), ("action_type", "NOT_AN_ACTION")],
+        [("action_type", "SPORT_CREATED"), ("action_type", "")],
+        [("action_type", "SPORT_CREATED")] * 101,
+    ):
+        response = await client.get(PATH, params=params)
+        assert response.status_code == 422, params
+        assert response.json()["error_code"] == "VALIDATION_ERROR"
+    every = [("action_type", action.value) for action in AuditAction]
+    assert (await client.get(PATH, params=every)).json()["total"] == 2
