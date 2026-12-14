@@ -237,7 +237,8 @@ async def submit_onboarding(
             path = await anyio.to_thread.run_sync(write_id_card, image.webp, storage_root)
             new_paths.append(path)
         locked = await users_repo.get_for_update(session, user_id)
-        if locked is None:
+        if locked is None or locked.is_anonymised:
+            # Deleted, or its personal data deleted (#151) while this request was running.
             raise ApiError(401, ErrorCode.UNAUTHENTICATED, SESSION_ENDED_MESSAGE)
         _assert_can_upload(locked)
         assert_transition(locked.verification_status, VerificationStatus.PENDING)

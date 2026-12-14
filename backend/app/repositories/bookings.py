@@ -231,6 +231,25 @@ async def lock_confirmed_for_user_ending_after(
     return list((await session.scalars(stmt)).all())
 
 
+async def lock_own_booking(
+    session: AsyncSession, booking_id: uuid.UUID, user_id: uuid.UUID
+) -> Booking | None:
+    """The user's own booking locked ``FOR UPDATE`` with its court and sport, else ``None``.
+
+    Filtering by ``user_id`` makes another student's id look missing (no probing). The row is
+    re-read under the lock (``populate_existing``), so a status a concurrent transition just
+    committed is seen.
+    """
+    stmt = (
+        select(Booking)
+        .where(Booking.id == booking_id, Booking.user_id == user_id)
+        .with_for_update()
+        .options(selectinload(Booking.venue), selectinload(Booking.sport))
+        .execution_options(populate_existing=True)
+    )
+    return (await session.scalars(stmt)).one_or_none()
+
+
 class HomeBookingCounts(NamedTuple):
     """The booking numbers of the staff Home ``today`` card (#62); counts only, never who."""
 

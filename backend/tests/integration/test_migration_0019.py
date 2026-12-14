@@ -1,6 +1,6 @@
-"""Migration 0018 (decision H16, 14 Dec 2026) on a populated database: up -> down -> up.
+"""Migration 0019 (decision H16, 14 Dec 2026) on a populated database: up -> down -> up.
 
-0018 adds ``users.allow_reupload`` (``BOOLEAN NOT NULL DEFAULT true``): whether a ``REVOKED``
+0019 adds ``users.allow_reupload`` (``BOOLEAN NOT NULL DEFAULT true``): whether a ``REVOKED``
 student may send new photos. Every existing row gets ``true``, so a student rejected before the
 decision can still re-upload as before. Every test leaves the shared test database at head.
 """
@@ -22,7 +22,7 @@ from tests.conftest import CommittedDb, make_alembic_config
 
 pytestmark = [pytest.mark.db, pytest.mark.slow]
 
-REVISION = "0018"
+REVISION = "0019"
 
 
 def _config(engine: AsyncEngine) -> Config:
@@ -60,7 +60,7 @@ async def _users_columns(engine: AsyncEngine) -> dict[str, Any]:
 
 
 def _before() -> str:
-    """The revision 0018 follows (re-chained when other migrations merge first)."""
+    """The revision 0019 follows (re-chained when other migrations merge first)."""
     script = ScriptDirectory.from_config(make_alembic_config("postgresql+asyncpg://unused/x_test"))
     revision = script.get_revision(REVISION)
     assert revision is not None and isinstance(revision.down_revision, str)
@@ -141,7 +141,7 @@ async def test_the_database_is_at_the_single_head(committed_db: CommittedDb) -> 
     assert await _revision(committed_db.engine) == script.get_current_head()
 
 
-async def test_after_0018_the_column_refuses_null(committed_db: CommittedDb) -> None:
+async def test_after_0019_the_column_refuses_null(committed_db: CommittedDb) -> None:
     engine = committed_db.engine
 
     with pytest.raises(IntegrityError) as excinfo:
