@@ -32,6 +32,7 @@ from app.seed.photos import placeholder_id_card
 from app.seed.slots import Slot, day_slots
 from app.services.bookings import book_spot
 from app.services.terms import TERMS_VERSION
+from app.services.verification import set_verified_until
 from app.storage.id_cards import write_id_card
 
 EXIT_OK: Final = 0
@@ -118,7 +119,7 @@ async def reset(session: AsyncSession, storage_dir: Path, now: datetime) -> None
             user.verification_status = VerificationStatus.APPROVED
         elif state == "approved":
             user.verification_status = VerificationStatus.APPROVED
-            user.verified_until = now.date() + timedelta(days=180)
+            set_verified_until(user, now.date() + timedelta(days=180))
             user.program_id = program.id
             user.admission_year = now.year - 1
             user.graduation_year = now.year + 3
