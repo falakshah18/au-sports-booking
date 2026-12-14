@@ -57,7 +57,6 @@ from app.services.notifications import (
 from app.services.onboarding import validate_onboarding_details
 from app.services.terms import current_terms, terms_current
 from app.services.verification import (
-    DEFAULT_REJECTION_MESSAGES,
     INVALID_STATUS_TRANSITION_MESSAGE,
     ResolvedVerifiedUntil,
     VerifiedUntilProposal,
@@ -459,12 +458,13 @@ async def reject_locked_student(
     for stopping access alike (decision R1), else ``422 VALIDATION_ERROR``. ``allow_reupload``
     (decision H16) is stored as given, or ``True`` for a rejection and ``False`` for stopping
     access when ``None``. All checks come before any write. Sets the status and the rejection
-    columns (photos are kept) and queues the ``VERIFICATION_REVOKED`` email (kind ``id_rejected``
-    or ``access_revoked``, through ``enqueue_verification_revoked``), plus the ``ID_REJECTED`` audit row for a
-    rejection. Stopping access instead adds the ``ACCESS_REVOKED`` audit row (with
-    ``details.cancelled_booking_ids``), cancels the student's ``CONFIRMED`` bookings that have not
-    ended (``CANCELLED_BY_ADMIN``, reason ``ACCESS_REVOKED_BOOKING_REASON``, quota restored) and
-    queues one ``BOOKING_CANCELLED_BY_ADMIN`` email for them. Does not commit.
+    columns (photos are kept) and queues the ``VERIFICATION_REVOKED`` email (kind
+    ``id_rejected`` or ``access_revoked``, through ``enqueue_verification_revoked``), plus the
+    ``ID_REJECTED`` audit row for a rejection. Stopping access instead adds the
+    ``ACCESS_REVOKED`` audit row (with ``details.cancelled_booking_ids``), cancels the student's
+    ``CONFIRMED`` bookings that have not ended (``CANCELLED_BY_ADMIN``, reason
+    ``ACCESS_REVOKED_BOOKING_REASON``, quota restored) and queues one
+    ``BOOKING_CANCELLED_BY_ADMIN`` email for them. Does not commit.
     """
     code = reason_code or RejectionCode.OTHER
     if reason is None:

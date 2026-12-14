@@ -46,7 +46,10 @@ def test_a_reason_must_be_5_to_300_characters_after_cleaning(reason: str) -> Non
 @pytest.mark.parametrize("code", [None, *RejectionCode])
 def test_every_code_needs_a_reason(code: RejectionCode | None) -> None:
     """R1 (14 Dec 2026): the reason is compulsory, never the code's default sentence."""
-    for body in ({"status": "REVOKED", "reason_code": code}, {"status": "REVOKED", "reason_code": code, "reason": None}):
+    for body in (
+        {"status": "REVOKED", "reason_code": code},
+        {"status": "REVOKED", "reason_code": code, "reason": None},
+    ):
         with pytest.raises(ValidationError):
             RejectStudentRequest.model_validate(body)
 

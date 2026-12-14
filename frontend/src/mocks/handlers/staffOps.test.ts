@@ -346,7 +346,13 @@ describe('ID checks', () => {
     expect(rejected.rejection).toMatchObject({ reason_code: 'OTHER', message: 'Send both sides.' });
     // Rejecting again is a stale click.
     await expect(
-      errorOf(updateUserStatus('u-kabir', { status: 'REVOKED', reason_code: 'NOT_AU_ID' })),
+      errorOf(
+        updateUserStatus('u-kabir', {
+          status: 'REVOKED',
+          reason_code: 'NOT_AU_ID',
+          reason: 'Not an AU ID card.',
+        }),
+      ),
     ).resolves.toEqual({ status: 409, code: 'INVALID_STATUS_TRANSITION' });
   });
 
@@ -371,7 +377,11 @@ describe('ID checks', () => {
     as('reception_admin');
     await expect(
       errorOf(
-        updateUserStatus('u-student-new', { status: 'REVOKED', reason_code: 'PHOTO_UNCLEAR' }),
+        updateUserStatus('u-student-new', {
+          status: 'REVOKED',
+          reason_code: 'PHOTO_UNCLEAR',
+          reason: 'Please retake the photo.',
+        }),
       ),
     ).resolves.toEqual({ status: 400, code: 'INVALID_ONBOARDING' });
     expect(db.users.find((u) => u.id === 'u-student-new')!.verification_status).toBe('PENDING');

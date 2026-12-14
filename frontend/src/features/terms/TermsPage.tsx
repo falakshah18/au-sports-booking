@@ -130,11 +130,7 @@ function AcceptTerms({ version }: { version: string }) {
         }}
       />
       <div>
-        <Button
-          disabled={!ticked}
-          loading={accept.isPending}
-          onClick={() => accept.mutate()}
-        >
+        <Button disabled={!ticked} loading={accept.isPending} onClick={() => accept.mutate()}>
           Agree and continue
         </Button>
       </div>

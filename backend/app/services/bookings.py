@@ -15,7 +15,8 @@ Steps (the error each raises in brackets): 1 window shape [400 INVALID_WINDOW]; 
 NOT_FOUND]; 3 verified student who has accepted the current terms [403 ACCOUNT_UNVERIFIED]; 4
 court active and not blocked [409 SLOT_UNAVAILABLE]; 5 time [400 INVALID_WINDOW]; 6 one spot per
 student [409 ALREADY_BOOKED_THIS_SLOT]; 7 quota [409 QUOTA_EXCEEDED]; 8 capacity [409 SLOT_FULL];
-9 spot number; 10 insert and commit; 11 unique-index backstop [409 ALREADY_BOOKED_THIS_SLOT / SLOT_FULL].
+9 spot number; 10 insert and commit; 11 unique-index backstop [409 ALREADY_BOOKED_THIS_SLOT /
+SLOT_FULL].
 
 No audit row and no email: a student's own booking is not a staff mutation (audit_logs) and has
 no email trigger (business-rules.md Rule 7).

@@ -35,7 +35,8 @@ async function errorOf(promise: Promise<unknown>) {
   try {
     await promise;
   } catch (error) {
-    if (isApiError(error)) return { status: error.status, code: error.code, message: error.message };
+    if (isApiError(error))
+      return { status: error.status, code: error.code, message: error.message };
     throw error;
   }
   throw new Error('expected the request to fail');

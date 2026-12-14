@@ -13,6 +13,7 @@ import { db, resetDb } from '../db';
 import { server } from '../node';
 import { setPersonaId, type PersonaId } from '../personas';
 import { addMonths, findUser, OFFICE_CANCEL_REASON } from '../rules';
+import { MOCK_TERMS } from '../terms';
 import { ensureMockCsrfCookie } from '../utils';
 
 /*
@@ -104,6 +105,7 @@ describe('allow_reupload (H16)', () => {
         admission_year: 2025,
         graduation_year: 2029,
         consent: true,
+        terms_version: MOCK_TERMS.version,
         ...photos(),
       }),
     );
@@ -120,6 +122,7 @@ describe('allow_reupload (H16)', () => {
       admission_year: 2025,
       graduation_year: 2029,
       consent: true,
+      terms_version: MOCK_TERMS.version,
       ...photos(),
     });
     expect(sent.verification_status).toBe('PENDING');

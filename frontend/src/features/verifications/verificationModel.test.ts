@@ -106,7 +106,9 @@ describe('reject message: cleanReason and visibleLength (same rules as the API)'
 
   it('removes direction controls and trims invisible ends, but keeps joiners inside text', () => {
     expect(cleanReason('Retake \u202ethe photo\u202c please')).toBe('Retake the photo please');
-    expect(cleanReason('\u2066Retake\u2069 \u202a\u202b\u202d it\u2067\u2068.')).toBe('Retake  it.');
+    expect(cleanReason('\u2066Retake\u2069 \u202a\u202b\u202d it\u2067\u2068.')).toBe(
+      'Retake  it.',
+    );
     expect(cleanReason('\u200b\ufeff Retake it. \u2060\u3164')).toBe('Retake it.');
     expect(cleanReason('blurry.\r\n\tRetake\u0000')).toBe('blurry. Retake');
     // Line and paragraph separators break a line too: one space, like the API.

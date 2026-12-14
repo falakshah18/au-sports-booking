@@ -132,13 +132,13 @@ async def test_an_in_app_renewal_still_needs_the_current_version_to_be_approved(
     them is refused, one at a time and in bulk, until the student accepts."""
     staff = client_as(await make_staff(db_session, role=Role.RECEPTION_ADMIN))
     student = await make_student(
-        db_session, status=S.PENDING, approved_at=now_utc() - timedelta(days=200),
+        db_session,
+        status=S.PENDING,
+        approved_at=now_utc() - timedelta(days=200),
         terms_version="2026-01-01",
     )
 
-    one = await staff.patch(
-        f"/api/v1/admin/users/{student.id}/status", json={"status": "APPROVED"}
-    )
+    one = await staff.patch(f"/api/v1/admin/users/{student.id}/status", json={"status": "APPROVED"})
     bulk = await staff.post(
         "/api/v1/admin/users/bulk-approve",
         json={

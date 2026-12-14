@@ -33,10 +33,7 @@ import {
   toIstDateString,
   toIstTimeString,
 } from '@/lib/time';
-import {
-  cleanReason,
-  visibleLength,
-} from '@/features/verifications/verificationModel';
+import { cleanReason, visibleLength } from '@/features/verifications/verificationModel';
 import { mockNow, mockToday } from '../clock';
 import { db, idCardSvg, logAudit, type DbBooking, type DbUser } from '../db';
 import {
