@@ -175,16 +175,25 @@ async def build_world(session: AsyncSession) -> World:
         await make_booking(session, player, court_1, at(16))
     await make_booking(session, i, table_1, at(16))
     await make_booking(session, b, court_1, at(12), status=CANCELLED_BY_USER)
-    # Cancelled by staff: two with the practice block's reason, one with another reason. Not
-    # reported as students_notified: that stays null until #58 links bookings to their block.
+    # Cancelled by the practice block (#58 stores the link, G39): j and k are its
+    # students_notified. extra was cancelled by staff with the same words: not counted.
+    for player, start in ((j, at(16)), (k, at(17))):
+        await make_booking(
+            session,
+            player,
+            court_2,
+            start,
+            status=CANCELLED_BY_ADMIN,
+            cancellation_reason=practice.reason,
+            cancelled_by_block_id=practice.id,
+        )
     await make_booking(
-        session, j, court_2, at(16), status=CANCELLED_BY_ADMIN, cancellation_reason=practice.reason
-    )
-    await make_booking(
-        session, k, court_2, at(17), status=CANCELLED_BY_ADMIN, cancellation_reason=practice.reason
-    )
-    await make_booking(
-        session, extra, court_2, at(16), status=CANCELLED_BY_ADMIN, cancellation_reason="Repairs"
+        session,
+        extra,
+        court_2,
+        at(16),
+        status=CANCELLED_BY_ADMIN,
+        cancellation_reason=practice.reason,
     )
     # Friday last week, and yesterday.
     for player, status in ((a, CONFIRMED), (b, CONFIRMED), (c, NO_SHOW), (d, CANCELLED_BY_USER)):
@@ -270,7 +279,7 @@ def expected_home(world: World) -> dict[str, Any]:
                 },
             ],
         },
-        # students_notified is null until #58 records which block cancelled which booking.
+        # students_notified: distinct students whose bookings the item's rows cancelled.
         "upcoming_blocks": {
             "count_next_7_days": 4,
             "items": [
@@ -282,7 +291,7 @@ def expected_home(world: World) -> dict[str, Any]:
                     "end": iso(18),
                     "reason": "Inter-college practice",
                     "venue_names": ["Badminton · Court 2"],
-                    "students_notified": None,
+                    "students_notified": 2,
                 },
                 {
                     "block_ids": [str(w.wsp_tomorrow.id)],
@@ -292,7 +301,7 @@ def expected_home(world: World) -> dict[str, Any]:
                     "end": iso(9, 30, day=12),
                     "reason": "WSP",
                     "venue_names": ["Table tennis · Table 1"],
-                    "students_notified": None,
+                    "students_notified": 0,
                 },
                 {
                     "block_ids": [str(block.id) for block in w.tournament],
@@ -302,7 +311,7 @@ def expected_home(world: World) -> dict[str, Any]:
                     "end": iso(18, day=13),
                     "reason": "Tournament",
                     "venue_names": ["Badminton · Court 1", "Badminton · Court 3"],
-                    "students_notified": None,
+                    "students_notified": 0,
                 },
             ],
         },
@@ -652,7 +661,7 @@ async def test_upcoming_blocks_window_grouping_and_limit(
         iso(10, day=12),
         iso(11, day=12),
     )
-    assert all(item["students_notified"] is None for item in blocks["items"])
+    assert all(item["students_notified"] == 0 for item in blocks["items"])
 
 
 async def test_mixed_series_rows_share_no_recurrence_group_id(
@@ -677,30 +686,55 @@ async def test_mixed_series_rows_share_no_recurrence_group_id(
     assert items[0]["venue_names"] == ["Badminton · Court 1", "Badminton · Court 2"]
 
 
-async def test_students_notified_is_null_until_bookings_record_their_block(
+async def test_students_notified_counts_the_students_each_block_cancelled(
     db_session: AsyncSession, client_as: ClientAs, staff: dict[Role, User]
 ) -> None:
-    """Nothing links a cancelled booking to the block that cancelled it yet (#58), so the API
-    says "not available" rather than guessing from the reason text, even when bookings on the
-    block's court and time were cancelled by staff with exactly the block's reason."""
+    """G39: bookings store the block that cancelled them, so the count follows that link: a
+    student cancelled on both courts of one item counts once, a staff cancellation with the same
+    words is not counted, and editing the block's reason later keeps the count."""
     sport = await make_sport(db_session, name="Badminton")
-    court = await make_venue(db_session, sport, name="Court 1")
+    court_1, court_2 = [await make_venue(db_session, sport, name=f"Court {n}") for n in (1, 2)]
     reason = "Inter-college practice"
-    await make_block(db_session, court, at(17), at(19), reason=reason)
-    for start in (at(17), at(18)):
+    rows = [
+        await make_block(db_session, court, at(17), at(19), reason=reason)
+        for court in (court_1, court_2)
+    ]
+    both, other, by_staff = [await make_student(db_session) for _ in range(3)]
+    for player, court, block, start in (
+        (both, court_1, rows[0], at(17)),
+        (both, court_2, rows[1], at(18)),
+        (other, court_2, rows[1], at(17)),
+    ):
         await make_booking(
             db_session,
-            await make_student(db_session),
+            player,
             court,
             start,
             status=CANCELLED_BY_ADMIN,
             cancellation_reason=reason,
+            cancelled_by_block_id=block.id,
         )
+    await make_booking(
+        db_session,
+        by_staff,
+        court_1,
+        at(18),
+        status=CANCELLED_BY_ADMIN,
+        cancellation_reason=reason,
+    )
 
     blocks = (await home(client_as, staff[Role.SUPER_ADMIN]))["upcoming_blocks"]
-
     assert [(item["reason"], item["students_notified"]) for item in blocks["items"]] == [
-        (reason, None)
+        (reason, 2)
+    ]
+
+    for row in rows:
+        row.reason = "Practice moved"
+    await db_session.flush()
+
+    blocks = (await home(client_as, staff[Role.RECEPTION_ADMIN]))["upcoming_blocks"]
+    assert [(item["reason"], item["students_notified"]) for item in blocks["items"]] == [
+        ("Practice moved", 2)
     ]
 
 
