@@ -28,6 +28,9 @@ function player(overrides: Partial<RosterPlayer> = {}): RosterPlayer {
     booking_id: 'b1',
     user_id: 'u1',
     full_name: 'Ananya Rao',
+    initials: 'AR',
+    spot_no: 1,
+    no_show_by_name: null,
     email: 'ananya.rao@ahduni.edu.in',
     program: { id: 1, name: 'BTech' },
     admission_year: 2024,
@@ -46,6 +49,9 @@ function slot(start: string, end: string, overrides: Partial<RosterSlot> = {}): 
     capacity: 4,
     booked_count: 0,
     spots_left: 4,
+    no_show_count: 0,
+    is_now: false,
+    is_past: false,
     block_reason: null,
     no_show_allowed_from: at(start.replace(/:00$/, ':10')),
     players: [],
@@ -55,10 +61,11 @@ function slot(start: string, end: string, overrides: Partial<RosterSlot> = {}): 
 
 const court = (slots: RosterSlot[], name = 'Court 1'): RosterCourt => ({
   venue_id: 1,
-  name,
+  venue_name: name,
   sport_id: 1,
   sport_name: 'Badminton',
   capacity: 4,
+  is_active: true,
   slots,
 });
 
@@ -153,7 +160,7 @@ describe('timing (server clock)', () => {
 
 describe('labels', () => {
   it('writes courts, capacities and players plainly', () => {
-    expect(courtLabel({ sport_name: 'Table tennis', name: 'Table 2' })).toBe(
+    expect(courtLabel({ sport_name: 'Table tennis', venue_name: 'Table 2' })).toBe(
       'Table tennis · Table 2',
     );
     expect(capacityLabel(1)).toBe('Whole court');

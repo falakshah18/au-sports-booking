@@ -21,6 +21,7 @@ import type {
   BlockUpdatePreview,
   Booking,
   BookingOverrideInput,
+  BookingOverrideResult,
   BulkApproveInput,
   BulkApproveResult,
   CancelBookingInput,
@@ -163,8 +164,10 @@ export const getSlotRoster = (
 
 /** [SA, RA] `POST /admin/bookings/{id}/override` — NO_SHOW | UNDO_NO_SHOW | CANCEL (reason required). */
 export const overrideBooking = (bookingId: string, input: BookingOverrideInput) =>
-  // TODO(contract): response body not in api-design.md; assumed the updated booking.
-  apiFetch<Booking>(`/admin/bookings/${bookingId}/override`, { method: 'POST', body: input });
+  apiFetch<BookingOverrideResult | Booking>(`/admin/bookings/${bookingId}/override`, {
+    method: 'POST',
+    body: input,
+  });
 
 /**
  * Mark one player as no-show (from `no_show_allowed_from`, else 400 NO_SHOW_TOO_EARLY). The
@@ -233,7 +236,6 @@ export const previewBlock = (input: BlockInput) =>
 
 /** [SA, RA] `POST /admin/blocks` — 201; cancels every overlapping spot and emails each student. */
 export const createBlock = (input: BlockInput) =>
-  // TODO(contract): response body not in api-design.md; assumed the created block rows.
   apiFetch<Block[]>('/admin/blocks', { method: 'POST', body: input });
 
 /**

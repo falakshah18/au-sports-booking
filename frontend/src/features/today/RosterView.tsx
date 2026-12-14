@@ -24,6 +24,7 @@ import {
   isRunning,
   noShowAllowed,
   playerMeta,
+  playerName,
   playersLabel,
   slotTimeLine,
 } from './boardModel';
@@ -47,6 +48,7 @@ export function RosterTimeLine({ slot, nowMs }: { slot: RosterSlot; nowMs: numbe
         <Radio aria-hidden="true" size={18} strokeWidth={2} className="shrink-0 text-au-red" />
       )}
       {slotTimeLine(slot, nowMs)}
+      {slot.outside_hours && " · outside today's hours"}
     </span>
   );
 }
@@ -226,10 +228,10 @@ function PlayerRow({ player, slot, nowMs, canManage, actions }: PlayerRowProps) 
               size="sm"
               leadingIcon={Undo2}
               loading={pending}
-              aria-label={`Undo no-show, ${player.full_name}`}
+              aria-label={`Undo no-show, ${playerName(player)}`}
               onClick={() => void actions.undoNoShow(player)}
             >
-              Undo
+              Undo no-show
             </Button>
           )
         )}
@@ -242,8 +244,8 @@ function PlayerRow({ player, slot, nowMs, canManage, actions }: PlayerRowProps) 
         size="sm"
         leadingIcon={UserX}
         loading={pending}
-        aria-label={`No-show, ${player.full_name}`}
-        onClick={() => void actions.markNoShow(player, slot)}
+        aria-label={`No-show, ${playerName(player)}`}
+        onClick={() => void actions.markNoShow(player, slot, nowMs)}
       >
         No-show
       </Button>
@@ -263,9 +265,9 @@ function PlayerRow({ player, slot, nowMs, canManage, actions }: PlayerRowProps) 
         noShow ? 'border-danger/20 bg-danger-tint' : 'border-line bg-white',
       )}
     >
-      <Avatar name={player.full_name} tone="gold" />
+      <Avatar name={playerName(player)} tone="gold" />
       <span className="min-w-0 flex-1">
-        <span className="block font-semibold break-words text-ink">{player.full_name}</span>
+        <span className="block font-semibold break-words text-ink">{playerName(player)}</span>
         <span className="block text-sm text-slate">{playerMeta(player)}</span>
       </span>
       <span className="shrink-0">{trailing}</span>

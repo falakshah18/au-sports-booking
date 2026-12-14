@@ -541,41 +541,64 @@ export function buildStaffHomeSummary(user: DbUser): StaffHomeSummary {
     )
     .filter((w) => ts(w.start) > now.getTime() && !blockFor(w.venue.id, w.start, w.end));
   const nextStart = upcoming.map((w) => w.start).sort((a, b) => ts(a) - ts(b))[0];
-  const startingSoon = nextStart
+  const slots = nextStart
     ? upcoming
         .filter((w) => ts(w.start) === ts(nextStart))
-        .map((w) => ({
-          venue_id: w.venue.id,
-          name: w.venue.name,
-          sport_name: findSport(w.venue.sport_id)!.name,
-          start: w.start,
-          end: w.end,
-          booked_count: confirmedInSlot(w.venue.id, w.start).length,
-          capacity: w.venue.capacity,
-        }))
-        .filter((g) => g.booked_count > 0)
+        .map((w) => {
+          const booked = confirmedInSlot(w.venue.id, w.start).length;
+          return {
+            venue_id: w.venue.id,
+            venue_name: w.venue.name,
+            sport_id: w.venue.sport_id,
+            sport_name: findSport(w.venue.sport_id)!.name,
+            end: w.end,
+            capacity: w.venue.capacity,
+            booked_count: booked,
+            spots_left: Math.max(0, w.venue.capacity - booked),
+          };
+        })
     : [];
 
   const todays = db.bookings.filter((b) => b.booking_date === today);
   const summary: StaffHomeSummary = {
-    starting_soon: startingSoon,
+    date: today,
+    server_time: now.toISOString(),
+    ids_waiting: null,
+    starting_soon:
+      nextStart && slots.length > 0
+        ? {
+            start: nextStart,
+            games: slots.filter((g) => g.booked_count > 0).length,
+            players: slots.reduce((sum, g) => sum + g.booked_count, 0),
+            spots_free: slots.reduce((sum, g) => sum + g.spots_left, 0),
+            slots,
+          }
+        : null,
+    upcoming_blocks: null,
     today: {
       bookings_today: todays.filter((b) => b.status === 'CONFIRMED' || b.status === 'NO_SHOW')
         .length,
+      bookings_same_weekday_last_week: 0,
       players_on_court_now: playingNow,
+      courts_in_use_now: 0,
+      courts_active: activeVenues.length,
       no_shows_today: todays.filter((b) => b.status === 'NO_SHOW').length,
+      cancellations_today: todays.filter((b) => b.status.startsWith('CANCELLED')).length,
+      spots_offered_today: spotsTotal,
       spots_free_today: Math.max(0, spotsTotal - spotsBooked),
+      access_ending_soon: 0,
     },
-    server_time: now.toISOString(),
   };
 
   if (perms.has('review_ids')) {
     const waiting = db.users.filter(
       (u) => u.role === 'student' && u.onboarding_complete && u.verification_status === 'PENDING',
     );
-    summary.ids_waiting = waiting.length;
-    summary.oldest_id_waiting_since =
-      waiting.map((u) => u.id_card_uploaded_at ?? u.created_at).sort()[0] ?? null;
+    summary.ids_waiting = {
+      count: waiting.length,
+      oldest_waiting_since:
+        waiting.map((u) => u.id_card_uploaded_at ?? u.created_at).sort()[0] ?? null,
+    };
   }
 
   if (perms.has('block_courts')) {
@@ -587,19 +610,23 @@ export function buildStaffHomeSummary(user: DbUser): StaffHomeSummary {
       const key = `${b.recurrence_group_id ?? b.id}|${b.start_time}`;
       groups.set(key, [...(groups.get(key) ?? []), b]);
     }
-    summary.upcoming_blocks = [...groups.values()]
-      .sort((a, b) => ts(a[0].start_time) - ts(b[0].start_time))
-      .slice(0, 3)
-      .map((rows) => ({
-        id: rows[0].id,
+    const all = [...groups.values()].sort((a, b) => ts(a[0].start_time) - ts(b[0].start_time));
+    summary.upcoming_blocks = {
+      count_next_7_days: all.length,
+      items: all.slice(0, 3).map((rows) => ({
+        block_ids: rows.map((r) => r.id),
+        recurrence_group_id: rows[0].recurrence_group_id ?? null,
+        block_date: rows[0].block_date,
+        start: rows[0].start_time,
+        end: rows[0].end_time,
+        reason: rows[0].reason,
+        students_notified: 0,
         venue_names: rows.map((r) => {
           const v = findVenue(r.venue_id)!;
           return `${findSport(v.sport_id)!.name} ${v.name}`;
         }),
-        start_time: rows[0].start_time,
-        end_time: rows[0].end_time,
-        reason: rows[0].reason,
-      }));
+      })),
+    };
   }
 
   return summary;

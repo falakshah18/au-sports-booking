@@ -12,7 +12,7 @@ import {
   updateUserStatus,
   updateUserVerification,
 } from '@/lib/api/endpoints';
-import type { BulkApproveInput } from '@/lib/api/types';
+import type { BookingOverrideResult, BulkApproveInput } from '@/lib/api/types';
 import { VERIFICATION_EXPIRED } from '@/lib/cancellationReason';
 import { addDays, istDateTime } from '@/lib/time';
 import { mockToday } from '../clock';
@@ -58,8 +58,10 @@ describe('Today board and roster', () => {
   it('lists every active court with slots, players and no_show_allowed_from (all staff)', async () => {
     as('view_only');
     const board = await getTodayBoard();
-    expect(board.venues.map((v) => `${v.sport_name} ${v.name}`)).toContain('Badminton Court 1');
-    expect(board.venues.some((v) => v.name === 'Court 5')).toBe(false); // closed, no bookings
+    expect(board.venues.map((v) => `${v.sport_name} ${v.venue_name}`)).toContain(
+      'Badminton Court 1',
+    );
+    expect(board.venues.some((v) => v.venue_name === 'Court 5')).toBe(false); // closed, no bookings
     const court1 = board.venues.find((v) => v.venue_id === 1)!;
     const twoPm = court1.slots.find((s) => Date.parse(s.start) === Date.parse(at('14:00')))!;
     expect(twoPm).toMatchObject({ capacity: 4, booked_count: 3, spots_left: 1 });
@@ -72,7 +74,11 @@ describe('Today board and roster', () => {
   it('returns one roster, and 404 for an unknown court', async () => {
     as('reception_admin');
     const roster = await getSlotRoster({ venue_id: 1, start: at('14:00') });
-    expect(roster).toMatchObject({ name: 'Court 1', sport_name: 'Badminton', booked_count: 3 });
+    expect(roster).toMatchObject({
+      venue_name: 'Court 1',
+      sport_name: 'Badminton',
+      booked_count: 3,
+    });
     await expect(errorOf(getSlotRoster({ venue_id: 999, start: at('14:00') }))).resolves.toEqual({
       status: 404,
       code: 'NOT_FOUND',
@@ -84,8 +90,9 @@ describe('POST /admin/bookings/{id}/override', () => {
   it('marks a no-show only after start + no_show_after_mins', async () => {
     as('reception_admin');
     const [player] = court1Players('14:00');
-    const updated = await markNoShow(player.id);
-    expect(updated.status).toBe('NO_SHOW');
+    const updated = (await markNoShow(player.id)) as BookingOverrideResult;
+    expect(updated.booking.status).toBe('NO_SHOW');
+    expect(updated.slot).toMatchObject({ booked_count: 2, spots_left: 2, no_show_count: 1 });
     expect(court1Players('14:00')).toHaveLength(2); // the spot is free again
 
     const [later] = court1Players('15:00');
@@ -99,7 +106,9 @@ describe('POST /admin/bookings/{id}/override', () => {
     as('super_admin');
     const [player] = court1Players('14:00');
     await markNoShow(player.id);
-    expect((await undoNoShow(player.id)).status).toBe('CONFIRMED');
+    expect(((await undoNoShow(player.id)) as BookingOverrideResult).booking.status).toBe(
+      'CONFIRMED',
+    );
 
     await markNoShow(player.id);
     // Two walk-ins take the free spots (the slot was 3/4, the no-show freed a second spot).
@@ -351,7 +360,10 @@ describe('ID checks', () => {
     as('reception_admin');
     await expect(
       errorOf(
-        updateUserStatus('u-kabir', { status: 'REVOKED', reason: '\u200b\u200c\u200d\u2060\u202e' }),
+        updateUserStatus('u-kabir', {
+          status: 'REVOKED',
+          reason: '\u200b\u200c\u200d\u2060\u202e',
+        }),
       ),
     ).resolves.toEqual({ status: 422, code: 'VALIDATION_ERROR' });
     const rejected = await updateUserStatus('u-kabir', {

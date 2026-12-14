@@ -35,7 +35,7 @@ export function StaffLayout() {
   const isViewOnly = role === 'view_only';
 
   const { data: summary } = useStaffHomeSummary({ enabled: canReviewIds });
-  const idsWaiting = canReviewIds ? summary?.ids_waiting : undefined;
+  const idsWaiting = canReviewIds ? summary?.ids_waiting?.count : undefined;
 
   const primary = visibleNavItems(me, PRIMARY_NAV);
   const more = visibleNavItems(me, MORE_NAV);

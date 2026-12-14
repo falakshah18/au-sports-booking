@@ -3,7 +3,7 @@ import { Banner, Button, Radio, RadioGroup, Sheet, Textarea } from '@/components
 import { getErrorMessage } from '@/lib/api/errors';
 import type { RosterCourt, RosterPlayer, RosterSlot } from '@/lib/api/types';
 import { formatTimeRange } from '@/lib/time';
-import { courtLabel, firstName, playerMeta } from './boardModel';
+import { courtLabel, firstName, playerMeta, playerName } from './boardModel';
 
 export interface CancelBookingSheetProps {
   court: RosterCourt;
@@ -14,7 +14,7 @@ export interface CancelBookingSheetProps {
   onClose: () => void;
 }
 
-const MAX_REASON = 200;
+const MAX_REASON = 300;
 
 /**
  * "Cancel a booking…" (quieter action on the roster). Needs a reason, which the student reads in
@@ -60,7 +60,7 @@ export function CancelBookingSheet({
       footer={
         <>
           <Button variant="danger" loading={submitting} onClick={() => void submit()}>
-            {player ? `Cancel ${firstName(player.full_name)}'s booking` : 'Cancel booking'}
+            {player ? `Cancel ${firstName(playerName(player))}'s booking` : 'Cancel booking'}
           </Button>
           <Button variant="secondary" onClick={onClose}>
             Keep booking
@@ -78,7 +78,7 @@ export function CancelBookingSheet({
               value={p.booking_id}
               checked={playerId === p.booking_id}
               onChange={() => setPlayerId(p.booking_id)}
-              label={p.full_name}
+              label={playerName(p)}
               description={playerMeta(p)}
               className="rounded-xl border border-line px-4 has-[:checked]:border-au-red has-[:checked]:bg-au-red-tint/60"
             />

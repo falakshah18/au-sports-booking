@@ -65,8 +65,8 @@ export function isRunning(slot: { start: string; end: string }, nowMs: number): 
   return ts(slot.start) <= nowMs && nowMs < ts(slot.end);
 }
 
-export function courtLabel(court: Pick<RosterCourt, 'sport_name' | 'name'>): string {
-  return `${court.sport_name} · ${court.name}`;
+export function courtLabel(court: Pick<RosterCourt, 'sport_name' | 'venue_name'>): string {
+  return `${court.sport_name} · ${court.venue_name}`;
 }
 
 /** "4 players" / "2 players" / "Whole court". */
@@ -76,6 +76,11 @@ export function capacityLabel(capacity: number): string {
 
 export function playersLabel(booked: number, capacity: number): string {
   return `${booked} of ${capacity} player${capacity === 1 ? '' : 's'}`;
+}
+
+/** The player's name, or their initials when the account has none. */
+export function playerName(player: Pick<RosterPlayer, 'full_name' | 'initials'>): string {
+  return player.full_name ?? player.initials;
 }
 
 export function firstName(fullName: string): string {
@@ -110,7 +115,7 @@ export function slotTimeLine(slot: { start: string; end: string }, nowMs: number
 
 /** Accessible name for a board cell ("Badminton Court 1, 2 PM: 3 of 4 players booked, 1 no-show"). */
 export function cellAccessibleName(court: RosterCourt, slot: RosterSlot, isNow: boolean): string {
-  const where = `${court.sport_name} ${court.name}, ${formatTimeShort(slot.start)}${isNow ? ' (now)' : ''}`;
+  const where = `${court.sport_name} ${court.venue_name}, ${formatTimeShort(slot.start)}${isNow ? ' (now)' : ''}${slot.outside_hours ? " (outside today's hours)" : ''}`;
   if (slot.block_reason) return `${where}: closed, ${slot.block_reason}`;
   const noShows = noShowCount(slot);
   const booked =

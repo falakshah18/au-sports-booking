@@ -132,7 +132,7 @@ export function CourtsHoursBoard({
               return (
                 <tr key={court.venue_id} className="border-b border-line last:border-b-0">
                   <th scope="row" className="px-4 py-2 text-left align-middle">
-                    <span className="block font-semibold text-ink">{court.name}</span>
+                    <span className="block font-semibold text-ink">{court.venue_name}</span>
                     <span className="block text-sm font-normal text-slate">
                       {capacityLabel(court.capacity)}
                     </span>

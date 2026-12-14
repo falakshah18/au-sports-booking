@@ -13,6 +13,7 @@ import type {
   BookingOverrideInput,
   BulkApproveInput,
   BulkApproveResult,
+  BookingOverrideResult,
   RosterCourt,
   RosterPlayer,
   RosterSlot,
@@ -58,6 +59,7 @@ import {
   slotWindows,
   toAdminStudent,
   toBooking,
+  initialsOf,
 } from '../rules';
 import { api, apiError, checkCsrf, paginate, readJson, requireStaff } from '../utils';
 
@@ -93,13 +95,16 @@ function toRosterPlayer(booking: DbBooking): RosterPlayer {
   return {
     booking_id: booking.id,
     user_id: booking.user_id,
-    full_name: student?.full_name ?? student?.email ?? 'Unknown student',
+    full_name: student?.full_name ?? null,
+    initials: initialsOf(student?.full_name ?? student?.email ?? '?'),
     email: student?.email ?? '',
     program: findProgram(student?.program_id ?? null),
     admission_year: student?.admission_year ?? null,
     graduation_year: student?.graduation_year ?? null,
+    spot_no: booking.spot_no,
     status: booking.status === 'NO_SHOW' ? 'NO_SHOW' : 'CONFIRMED',
     no_show_at: booking.no_show_at,
+    no_show_by_name: booking.no_show_by_name,
     created_at: booking.created_at,
   };
 }
@@ -107,15 +112,20 @@ function toRosterPlayer(booking: DbBooking): RosterPlayer {
 function rosterSlot(venue: Venue, start: string, end: string): RosterSlot {
   const booked = confirmedInSlot(venue.id, start).length;
   const block = blockFor(venue.id, start, end);
+  const players = playersInSlot(venue.id, start).map(toRosterPlayer);
+  const nowMs = mockNow().getTime();
   return {
     start,
     end,
     capacity: venue.capacity,
     booked_count: booked,
     spots_left: Math.max(0, venue.capacity - booked),
+    no_show_count: players.filter((p) => p.status === 'NO_SHOW').length,
     block_reason: block?.reason ?? null,
     no_show_allowed_from: toIstIso(addMinutes(start, db.settings.no_show_after_mins)),
-    players: playersInSlot(venue.id, start).map(toRosterPlayer),
+    is_now: ts(start) <= nowMs && nowMs < ts(end),
+    is_past: ts(end) <= nowMs,
+    players,
   };
 }
 
@@ -140,10 +150,11 @@ function rosterCourt(venue: Venue, date: string): RosterCourt {
   const sport = findSport(venue.sport_id)!;
   return {
     venue_id: venue.id,
-    name: venue.name,
+    venue_name: venue.name,
     sport_id: sport.id,
     sport_name: sport.name,
     capacity: venue.capacity,
+    is_active: venue.is_active,
     slots: slotWindows(date, sport).map(({ start, end }) => rosterSlot(venue, start, end)),
   };
 }
@@ -284,10 +295,12 @@ export const staffOpsHandlers = [
     const date = url.searchParams.get('date') || mockToday();
     const sportParam = url.searchParams.get('sport_id');
     const sportId = sportParam ? Number(sportParam) : null;
+    const venues = boardVenues(date, sportId).map((v) => rosterCourt(v, date));
     const board: TodayBoard = {
       date,
       server_time: mockNow().toISOString(),
-      venues: boardVenues(date, sportId).map((v) => rosterCourt(v, date)),
+      now_slot_start: venues.flatMap((v) => v.slots).find((slot) => slot.is_now)?.start ?? null,
+      venues,
     };
     return HttpResponse.json(board);
   }),
@@ -308,8 +321,10 @@ export const staffOpsHandlers = [
     const roster: SlotRoster = {
       ...rosterSlot(venue, window.start, window.end),
       venue_id: venue.id,
-      name: venue.name,
+      venue_name: venue.name,
+      sport_id: sport.id,
       sport_name: sport.name,
+      server_time: mockNow().toISOString(),
     };
     return HttpResponse.json(roster);
   }),
@@ -349,7 +364,7 @@ export const staffOpsHandlers = [
             400,
             'NO_SHOW_TOO_EARLY',
             `A no-show can be marked from ${formatTime(allowedFrom)}.`,
-            { no_show_allowed_from: toIstIso(allowedFrom) },
+            { allowed_from: toIstIso(allowedFrom) },
           );
         }
         booking.status = 'NO_SHOW';
@@ -443,7 +458,28 @@ export const staffOpsHandlers = [
       default:
         return apiError(400, 'INVALID_OVERRIDE', 'Unknown override action.');
     }
-    return HttpResponse.json(toBooking(booking));
+    if (body.action === 'CANCEL') return HttpResponse.json(toBooking(booking));
+    const start = booking.start_time;
+    const result: BookingOverrideResult = {
+      booking: {
+        id: booking.id,
+        status: booking.status,
+        spot_no: booking.spot_no,
+        no_show_at: booking.no_show_at,
+        no_show_by_name: booking.no_show_by_name,
+        cancellation_reason: booking.cancellation_reason,
+      },
+      slot: {
+        venue_id: venue.id,
+        start,
+        end: booking.end_time,
+        capacity: venue.capacity,
+        booked_count: confirmedInSlot(venue.id, start).length,
+        spots_left: Math.max(0, venue.capacity - confirmedInSlot(venue.id, start).length),
+        no_show_count: playersInSlot(venue.id, start).filter((b) => b.status === 'NO_SHOW').length,
+      },
+    };
+    return HttpResponse.json(result);
   }),
 
   /* ── ID checks (owner: verifications page · AD03, AM04, AM05, AM06) ───────────────────── */
