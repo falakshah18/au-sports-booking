@@ -12,6 +12,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 NGINX_CONF = (ROOT / "deploy" / "nginx" / "nginx.conf").read_text(encoding="utf-8")
 SITE_CONF = (ROOT / "deploy" / "nginx" / "conf.d" / "default.conf").read_text(encoding="utf-8")
+API_HEADERS_INC = (ROOT / "deploy" / "nginx" / "conf.d" / "api-security-headers.inc").read_text(
+    encoding="utf-8"
+)
 
 
 def _location(prefix: str) -> str:
@@ -48,7 +51,10 @@ def test_every_429_from_nginx_is_the_json_envelope() -> None:
     )
     body = _directives(_location("location @rate_limited"))
     assert "default_type application/json" in body
-    assert 'add_header Cache-Control "no-store" always' in body
+    # Since #245 the no-store header comes with the API security headers include.
+    if 'add_header Cache-Control "no-store" always' not in body:
+        assert "include /etc/nginx/conf.d/api-security-headers.inc" in body
+        assert 'add_header Cache-Control "no-store" always' in _directives(API_HEADERS_INC)
     assert (
         'return 429 \'{"error_code":"RATE_LIMITED",'
         '"message":"Too many requests. Please slow down."}\''
