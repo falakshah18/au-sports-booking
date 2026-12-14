@@ -66,7 +66,10 @@ export default function ProfilePage() {
       </p>
 
       <p className="mt-4">
-        <Link to="/privacy" className="font-semibold text-au-red underline">
+        <Link
+          to="/privacy"
+          className="inline-flex min-h-11 items-center font-semibold text-au-red underline"
+        >
           How we use your data
         </Link>
       </p>

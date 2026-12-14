@@ -161,7 +161,10 @@ export default function HelpPage() {
         Still stuck? Ask a Super admin in the sports office.
       </p>
       <p className="mt-2 text-[0.9375rem]">
-        <Link to="/privacy" className="font-semibold text-au-red underline">
+        <Link
+          to="/privacy"
+          className="inline-flex min-h-11 items-center font-semibold text-au-red underline"
+        >
           How we use your data
         </Link>
       </p>

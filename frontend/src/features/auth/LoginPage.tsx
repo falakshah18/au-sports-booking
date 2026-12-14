@@ -119,7 +119,10 @@ export default function LoginPage() {
           </ol>
 
           <p className="mt-6 text-[0.9375rem] text-slate">
-            <Link to="/privacy" className="font-semibold text-au-red underline">
+            <Link
+              to="/privacy"
+              className="inline-flex min-h-11 items-center font-semibold text-au-red underline"
+            >
               How we use your data
             </Link>
           </p>

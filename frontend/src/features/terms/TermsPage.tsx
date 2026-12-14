@@ -4,10 +4,7 @@ import { Banner, Button, PageHeader, Skeleton } from '@/components/ui';
 import { getErrorMessage } from '@/lib/api/errors';
 import { useTerms } from '@/lib/api/queries';
 
-/**
- * The privacy notice (#103 adds the public `/privacy` page).
- * TODO(#103): this link has nowhere to go until that page exists.
- */
+/** The public privacy notice (#103, `features/privacy/PrivacyPage.tsx`). */
 export const PRIVACY_NOTICE_PATH = '/privacy';
 
 /**

@@ -8,7 +8,8 @@ and a database connection that the app role ends after 30 s idle in a transactio
 
 import os
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,7 @@ from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
+import app.storage.id_card_sweep as id_card_sweep
 import scripts.idcard_orphans as orphans_script
 from app.core.time import now_utc
 from app.models.enums import Role
@@ -172,23 +174,30 @@ async def test_photos_deleted_by_staff_during_the_scan_are_not_reported(
     assert report == Report([], [], [])
 
 
-async def test_a_file_or_folder_vanishing_mid_scan_is_skipped_not_a_crash(
+async def test_a_file_vanishing_mid_scan_is_skipped_not_a_crash(
     db_session: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     keep = write_id_card(b"keep", tmp_path)
     vanishing = write_id_card(b"vanishing", tmp_path)
     _age(tmp_path / vanishing)
-    real_lstat = os.lstat
+    real_scandir = os.scandir
 
-    def lstat_after_delete(path: Any, *args: Any, **kwargs: Any) -> os.stat_result:
-        if Path(path).name == Path(vanishing).name:
-            Path(path).unlink(missing_ok=True)  # deleted between the listing and the stat
-        return real_lstat(path, *args, **kwargs)
+    @contextmanager
+    def scandir_deleting(path: Any) -> Iterator[Any]:
+        with real_scandir(path) as entries:
 
-    monkeypatch.setattr(orphans_script.os, "lstat", lstat_after_delete)
+            def walk() -> Iterator[os.DirEntry[str]]:
+                for entry in entries:
+                    if entry.name == Path(vanishing).name:
+                        os.unlink(entry.path)  # deleted between the listing and the stat
+                    yield entry
+
+            yield walk()
+
     await make_student(
         db_session, id_card_front_path=keep, id_card_back_path=write_id_card(b"b", tmp_path)
     )
+    monkeypatch.setattr(id_card_sweep.os, "scandir", scandir_deleting)
 
     report = await find_problems(_reader(db_session), tmp_path)
 
@@ -209,7 +218,7 @@ async def test_a_shard_folder_removed_mid_scan_is_skipped(
             shard.rmdir()
         return real_scandir(path)
 
-    monkeypatch.setattr(orphans_script.os, "scandir", scandir_after_removal)
+    monkeypatch.setattr(id_card_sweep.os, "scandir", scandir_after_removal)
 
     report = await find_problems(_reader(db_session), tmp_path)
 
