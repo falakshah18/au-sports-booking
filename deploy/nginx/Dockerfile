@@ -24,6 +24,8 @@ RUN apk upgrade --no-cache --ignore 'nginx*' \
     && chown -R 101:101 /tmp/client_temp /tmp/proxy_temp /tmp/fastcgi_temp /tmp/uwsgi_temp /tmp/scgi_temp
 COPY deploy/nginx/nginx.conf /etc/nginx/nginx.conf
 COPY deploy/nginx/conf.d/default.conf /etc/nginx/conf.d/default.conf
+COPY deploy/nginx/conf.d/security-headers-map.conf deploy/nginx/conf.d/security-headers.inc \
+     deploy/nginx/conf.d/api-security-headers.inc /etc/nginx/conf.d/
 COPY --from=build /app/dist /usr/share/nginx/html
 RUN rm -f /usr/share/nginx/html/mockServiceWorker.js
 USER 101
