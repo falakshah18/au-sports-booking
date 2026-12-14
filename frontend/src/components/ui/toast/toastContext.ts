@@ -14,7 +14,10 @@ export interface ToastOptions {
   tone?: ToastTone;
   /** e.g. `{ label: 'Undo', onClick: undoNoShow }` — the toast closes after the click. */
   action?: ToastAction;
-  /** Milliseconds before auto-dismiss (default 5000; 8000 with an action). `Infinity` = stays. */
+  /**
+   * Milliseconds before auto-dismiss (default 5000; 8000 with an action; errors stay until
+   * dismissed). `Infinity` = stays.
+   */
   duration?: number;
   /** Re-using an id replaces that toast instead of stacking a new one. */
   id?: string;

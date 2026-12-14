@@ -208,7 +208,7 @@ function BoardCell({
     partial: past
       ? 'border-line bg-offwhite text-slate'
       : 'border-green-line bg-green-tint text-green',
-    empty: past ? 'border-line bg-offwhite text-grey' : 'border-line bg-white text-slate',
+    empty: past ? 'border-line bg-offwhite text-slate' : 'border-line bg-white text-slate',
   }[kind];
   const barTone = past ? 'slate' : kind === 'full' ? 'ink' : 'green';
 

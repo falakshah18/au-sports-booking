@@ -6,6 +6,7 @@ import { isStaffRole } from '@/lib/api/types';
 import { loginPathFor, safeNextPath } from './next';
 import { can, type Permission } from './permissions';
 import {
+  DEFAULT_STUDENT_STAGES,
   homePathFor,
   maySendPhotos,
   owesTerms,
@@ -54,7 +55,7 @@ export interface RequireStudentProps {
 }
 
 export function RequireStudent({
-  allow = ['approved'],
+  allow = DEFAULT_STUDENT_STAGES,
   sendsPhotos = false,
   termsGate = false,
 }: RequireStudentProps) {
