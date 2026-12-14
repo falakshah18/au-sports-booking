@@ -446,21 +446,6 @@ async def test_a_booking_can_be_cancelled_until_its_end(
     assert resp.status_code == expected, resp.text
 
 
-@pytest.mark.parametrize("action", ["NO_SHOW", "UNDO_NO_SHOW"])
-async def test_no_show_actions_are_not_available_yet(
-    db_session: AsyncSession, client_as: ClientAs, staff: User, action: str
-) -> None:
-    venue = await make_venue(db_session, await make_sport(db_session))
-    booking = await make_booking(db_session, await make_student(db_session), venue, at(16))
-
-    resp = await client_as(staff).post(url(booking), json={"action": action})
-
-    assert resp.status_code == 400, resp.text
-    assert resp.json()["error_code"] == "INVALID_OVERRIDE"
-    await db_session.refresh(booking)
-    assert booking.status == BookingStatus.CONFIRMED
-
-
 @pytest.mark.parametrize(
     "body",
     [

@@ -48,7 +48,7 @@
 2. They open a slot. A roster panel (desktop) or bottom sheet (mobile) lists each player's name, programme, admission year (and graduation year when on file), initials, and status, plus a "1 spot free" row when spots remain.
 3. Once the slot has started and at least `no_show_after_mins` (default 10) have passed, they tap **No-show** next to the player who hasn't turned up.
 4. That booking becomes `NO_SHOW`. Its spot is freed for other students for the rest of the slot (subject to the walk-in cutoff), the player's quota is **not** restored, no email is sent, and the action is audit-logged. Other players keep their spots. An **Undo** toast appears.
-5. If they marked the wrong player, they tap **Undo** (any time while the slot is still running). The booking returns to `CONFIRMED`; if the freed spot has already been booked by someone else and the slot is now full, the undo is refused.
+5. If they marked the wrong player, they tap **Undo** (any time until midnight the same day, after the game too). The booking returns to `CONFIRMED`; if the freed spot has already been booked by someone else and the slot is now full, the undo is refused (during or after the game).
 6. To cancel a booking instead (e.g. the student asked the desk), they use the quieter **Cancel booking** action: a non-empty reason is required and is stored on the booking, the student is emailed that same reason, and their quota is restored. If the slot is already running, the freed spot is re-offered only while `walk_in_cutoff_mins` remain.
 7. A View only user sees the same board and roster, with no buttons.
 

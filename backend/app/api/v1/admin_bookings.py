@@ -10,7 +10,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Path, Query, Response
 from fastapi.responses import StreamingResponse
 from pydantic import AwareDatetime
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -107,28 +107,38 @@ async def read_roster(
     responses=UNAUTHENTICATED_RESPONSE
     | {
         400: {
-            "description": "`INVALID_OVERRIDE`: a missing reason or one not 5-500 characters, "
-            "or the booking can no longer be cancelled (ended, or no longer `CONFIRMED`)."
+            "description": "`INVALID_OVERRIDE` (a cancel reason missing or not 5-500 characters, "
+            "or the booking changed or ended) or `NO_SHOW_TOO_EARLY` (`details.allowed_from`)."
         },
         403: {"description": "`FORBIDDEN_ROLE` (View only), `FORBIDDEN` or `CSRF_FAILED`."},
         404: {"description": "`NOT_FOUND`: unknown booking."},
+        409: {
+            "description": "Undo only: `ALREADY_BOOKED_THIS_SLOT` or `SLOT_FULL` (the freed spot "
+            "was taken); while the game runs also `SLOT_UNAVAILABLE` (court closed or blocked)."
+        },
     },
-    summary="Staff override of one booking: cancel it with a reason",
-    openapi_extra=audit_actions(AuditAction.BOOKING_CANCELLED_BY_STAFF),
+    summary="Staff override of one booking: no-show, undo a no-show, or cancel with a reason",
+    openapi_extra=audit_actions(
+        AuditAction.BOOKING_NO_SHOW,
+        AuditAction.BOOKING_NO_SHOW_UNDONE,
+        AuditAction.BOOKING_CANCELLED_BY_STAFF,
+    ),
 )
 async def override_booking_route(
     body: BookingOverrideRequest,
-    booking_id: uuid.UUID,
+    booking_id: Annotated[uuid.UUID, Path()],
     actor: Annotated[User, Depends(require_permission(Permission.MANAGE_BOOKINGS))],
     session: Annotated[AsyncSession, Depends(get_session)],
     now: Annotated[datetime, Depends(get_now)],
     response: Response,
 ) -> BookingOverrideResult:
-    """Super admin or Reception admin (``MANAGE_BOOKINGS``).
+    """Super admin or Reception admin (``MANAGE_BOOKINGS``); booking-engine.md §4.
 
-    ``CANCEL`` needs a ``reason`` the student will read (5-500 characters after cleaning): the
-    booking becomes ``CANCELLED_BY_ADMIN``, the student's quota and the spot come back, and one
-    email is queued. ``NO_SHOW`` / ``UNDO_NO_SHOW`` are #56.
+    ``NO_SHOW`` / ``UNDO_NO_SHOW`` (#56) send no email and leave the quota alone; a no-show can
+    be undone until midnight IST the same day while a spot is free (409 if it was re-taken).
+    ``CANCEL`` (#57) needs a ``reason`` the student will read (5-500 characters after cleaning):
+    the booking becomes ``CANCELLED_BY_ADMIN``, the student's quota and the spot come back, and
+    one email is queued.
     """
     response.headers["Cache-Control"] = NO_STORE
     return await override_booking(

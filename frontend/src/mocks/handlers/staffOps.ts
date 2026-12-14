@@ -432,19 +432,44 @@ export const staffOpsHandlers = [
           target_id: booking.id,
           summary: `${actor} marked ${studentName} as no-show on ${where}.`,
           details: {
-            ...(note ? { reason: note } : {}),
-            before: { status: 'CONFIRMED' },
+            before: { status: 'CONFIRMED', spot_no: booking.spot_no },
             after: { status: 'NO_SHOW' },
+            student_id: booking.user_id,
+            ...(note ? { reason: note } : {}),
           },
         });
         break;
       }
       case 'UNDO_NO_SHOW': {
-        if (booking.status !== 'NO_SHOW' || now >= new Date(booking.end_time)) {
+        if (booking.status !== 'NO_SHOW') {
+          return apiError(400, 'INVALID_OVERRIDE', "This booking isn't marked as a no-show.");
+        }
+        // G17: until midnight IST of the game's day; after the game only a free spot is needed.
+        if (booking.booking_date !== mockToday()) {
           return apiError(
             400,
             'INVALID_OVERRIDE',
-            'A no-show can only be undone while the game is still running.',
+            'A no-show can only be undone on the day of the game, until midnight.',
+          );
+        }
+        const running = now < new Date(booking.end_time);
+        if (running && (!venue.is_active || !sport.is_active)) {
+          return apiError(409, 'SLOT_UNAVAILABLE', "That court isn't available right now.");
+        }
+        const block = running
+          ? blockFor(venue.id, booking.start_time, booking.end_time)
+          : undefined;
+        if (block) {
+          return apiError(409, 'SLOT_UNAVAILABLE', `That slot is closed: ${block.reason}.`, {
+            block_reason: block.reason,
+          });
+        }
+        const player = findUser(booking.user_id);
+        if (running && player?.role === 'student' && effectiveStatus(player) !== 'APPROVED') {
+          return apiError(
+            400,
+            'INVALID_OVERRIDE',
+            "This player can't book any more, so the no-show can't be undone.",
           );
         }
         if (
@@ -456,6 +481,8 @@ export const staffOpsHandlers = [
             'This player already has another spot at this time.',
           );
         }
+        // Before or after the game: refused once the freed spot was taken and the slot is full
+        // (one spot never holds two bookings).
         const spot = nextSpotNo(venue.id, booking.start_time, venue.capacity);
         if (spot === null) {
           return apiError(
@@ -475,7 +502,11 @@ export const staffOpsHandlers = [
           target_type: 'booking',
           target_id: booking.id,
           summary: `${actor} undid the no-show for ${studentName} on ${where}.`,
-          details: { before: { status: 'NO_SHOW' }, after: { status: 'CONFIRMED' } },
+          details: {
+            before: { status: 'NO_SHOW' },
+            after: { status: 'CONFIRMED', spot_no: spot },
+            student_id: booking.user_id,
+          },
         });
         break;
       }

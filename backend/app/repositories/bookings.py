@@ -287,6 +287,11 @@ async def home_booking_counts(
     return HomeBookingCounts(*(await session.execute(stmt)).one())
 
 
+async def get_booking(session: AsyncSession, booking_id: uuid.UUID) -> Booking | None:
+    """One booking by id, no lock (to find the rows to lock), or ``None``."""
+    return await session.get(Booking, booking_id)
+
+
 async def lock_booking(session: AsyncSession, booking_id: uuid.UUID) -> Booking | None:
     """Lock and re-read one booking ``FOR UPDATE``, or ``None``; its student, court and sport
     are loaded for the response, the audit row and the cancellation email.

@@ -14,13 +14,16 @@ CANCEL_REASON_MIN_LENGTH: Final = 5
 """Characters the student can see (``visible_length``) a staff cancel reason needs (R1, H22)."""
 CANCEL_REASON_MAX_LENGTH: Final = 500
 """The most characters, in all, of a cleaned staff cancel reason (H22; the email carries 500)."""
+NOTE_MAX_LENGTH: Final = 500
+"""The most characters of the optional no-show / undo note (audit row only; blank = no note)."""
 
 
 class BookingOverrideRequest(BaseModel):
     """``reason`` is checked by the service, not here, so a bad one is ``400 INVALID_OVERRIDE``.
 
     ``CANCEL``: required, cleaned like a reject reason (``clean_reason``), then 5-500 characters
-    the student reads in My bookings and the cancellation email.
+    the student reads in My bookings and the cancellation email. ``NO_SHOW`` / ``UNDO_NO_SHOW``:
+    an optional note for the audit row (plain text, never shown to students).
     """
 
     model_config = ConfigDict(extra="forbid")
