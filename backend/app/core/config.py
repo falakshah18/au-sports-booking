@@ -182,7 +182,7 @@ class AppConfig(BaseSettings):
     SMTP_PORT: int = Field(default=1025, ge=1, le=65535)
     SMTP_USERNAME: str | None = None
     SMTP_PASSWORD: SecretStr | None = None
-    SMTP_FROM: str = "AU Sports <sports-noreply@ahduni.edu.in>"
+    SMTP_FROM: str = "AU Sports Booking <noreply@example.com>"
     SMTP_REPLY_TO: str | None = None
     SMTP_SECURITY: Literal["starttls", "ssl", "none"] = "none"
 
