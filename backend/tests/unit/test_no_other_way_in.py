@@ -7,6 +7,8 @@ fail the day a login route or a fake verifier reaches a production app.
 """
 
 import re
+from collections.abc import Iterable, Iterator
+from typing import Any
 
 from fastapi.routing import APIRoute
 
@@ -19,19 +21,25 @@ SUSPICIOUS = re.compile(
 )
 
 
+def _walk(routes: Iterable[Any]) -> Iterator[APIRoute]:
+    for route in routes:
+        if hasattr(route, "original_router"):  # an included router
+            yield from _walk(route.original_router.routes)
+        elif isinstance(route, APIRoute):
+            yield route
+
+
 def _routes() -> set[tuple[str, str]]:
+    """Every (method, path) of a production app; paths below the ``/api/v1`` prefix."""
     app = create_app(make_prod_config())
-    return {
-        (method, route.path)
-        for route in app.routes
-        if isinstance(route, APIRoute)
-        for method in route.methods
-    }
+    return {(method, route.path) for route in _walk(app.routes) for method in route.methods or ()}
 
 
 def test_the_only_session_routes_in_production_are_google_sign_in_and_logout() -> None:
-    auth = {route for route in _routes() if route[1].startswith("/api/v1/auth")}
-    assert auth == {("POST", "/api/v1/auth/google"), ("POST", "/api/v1/auth/logout")}
+    routes = _routes()
+    assert ("GET", "/me") in routes  # the walk really sees the API
+    auth = {route for route in routes if route[1].startswith("/auth")}
+    assert auth == {("POST", "/auth/google"), ("POST", "/auth/logout")}
 
 
 def test_no_production_route_looks_like_a_back_door() -> None:
