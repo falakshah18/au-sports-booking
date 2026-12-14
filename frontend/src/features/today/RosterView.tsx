@@ -23,6 +23,7 @@ import {
   isPast,
   isRunning,
   noShowAllowed,
+  OUTSIDE_HOURS_LABEL,
   playerMeta,
   playersLabel,
   slotTimeLine,
@@ -86,6 +87,20 @@ export function RosterView({ court, slot, nowMs, canManage, actions }: RosterVie
 
   return (
     <div className="flex flex-col gap-3">
+      {slot.outside_hours && (
+        <p className="flex items-start gap-3 rounded-xl border border-line bg-offwhite px-4 py-3 text-ink">
+          <Info
+            aria-hidden="true"
+            size={20}
+            strokeWidth={2}
+            className="mt-0.5 shrink-0 text-slate"
+          />
+          <span>
+            <span className="font-semibold">{OUTSIDE_HOURS_LABEL}.</span> The hours changed after
+            this was booked; the booking still stands.
+          </span>
+        </p>
+      )}
       {closed ? (
         <p className="flex items-start gap-3 rounded-xl border border-dashed border-blocked-line bg-blocked px-4 py-3 text-ink">
           <Ban

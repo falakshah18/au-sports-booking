@@ -223,6 +223,33 @@ describe('Today — desktop board (AD02)', () => {
   });
 });
 
+describe("Today — bookings kept outside today's hours (#190)", () => {
+  it('shows the kept 4 PM game after closing moved to 3 PM, in words, and opens its roster', async () => {
+    setViewport(1440);
+    db.settings.closing_time = '15:00';
+    const user = renderToday('reception_admin');
+
+    const cell = await screen.findByRole('button', {
+      name: /^Badminton Court 1, 4 PM, outside today's hours: 1 of 4 players booked/,
+    });
+    expect(within(cell).getByText('Outside hours')).toBeInTheDocument();
+    await user.click(cell);
+    const panel = rosterPanel();
+    expect(within(panel).getByText(/^Outside today's hours\./)).toBeInTheDocument();
+    expect(within(panel).getByText('1 of 4 players booked')).toBeInTheDocument();
+  });
+
+  it('mobile: the kept game card says so too', async () => {
+    setViewport(390);
+    db.settings.closing_time = '15:00';
+    const user = renderToday('reception_admin');
+    // Next is the kept 3 PM game (Court 1 is full then): closing moved to 3 PM after booking.
+    await user.click(await screen.findByRole('radio', { name: /Next · 3 PM/ }));
+    const card = gameCard('Badminton · Court 1');
+    expect(within(card).getByText("Outside today's hours")).toBeInTheDocument();
+  });
+});
+
 describe('Today — View only (AD11, AM12)', () => {
   it('shows the same rosters with read-only tags and no action buttons', async () => {
     setViewport(1440);
