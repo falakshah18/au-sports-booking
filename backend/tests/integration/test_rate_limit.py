@@ -4,6 +4,7 @@ email and booking-id spellings, refused callers, races, clock edges, storage fai
 """
 
 import logging
+import random
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -241,7 +242,8 @@ async def test_a_domain_refusal_counts_against_the_ip_but_google_being_down_does
 
     keys = (await db_session.scalars(select(RateLimitCounter.key))).all()
     counts = (await db_session.scalars(select(RateLimitCounter.count))).all()
-    assert sorted(keys)[0] == f"auth_google_email:{rate_limit_module.email_key('someone@gmail.com')}"
+    email_hash = rate_limit_module.email_key("someone@gmail.com")
+    assert sorted(keys)[0] == f"auth_google_email:{email_hash}"
     assert f"auth_google_ip:{TRANSPORT_IP}" in keys
     assert sum(counts) == 2  # one email hit and one IP hit; the 503 counted nothing
 
@@ -253,7 +255,9 @@ async def test_a_spoofed_x_forwarded_for_does_not_change_the_counted_ip(
     # $remote_addr (tests/unit/test_nginx_rate_limits.py); here no proxy is trusted at all.
     frozen_time(NOW)
     _sign_in_app(test_app, InvalidGoogleTokenError("bad"))
-    await _prefill(db_session, "auth_google_ip", TRANSPORT_IP, LIMITS["auth_google_ip"].max_requests)
+    await _prefill(
+        db_session, "auth_google_ip", TRANSPORT_IP, LIMITS["auth_google_ip"].max_requests
+    )
 
     for forged in ("203.0.113.9", "198.51.100.1, 203.0.113.9", "unknown"):
         _assert_limited(await _sign_in(client, **{"X-Forwarded-For": forged}))
@@ -267,7 +271,9 @@ async def test_a_foreign_origin_never_reaches_the_sign_in_counters(
     frozen_time(NOW)
     _sign_in_app(test_app, InvalidGoogleTokenError("bad"))
     for _ in range(3):
-        response = await client.post(GOOGLE_PATH, json=BODY, headers={"Origin": "https://evil.example"})
+        response = await client.post(
+            GOOGLE_PATH, json=BODY, headers={"Origin": "https://evil.example"}
+        )
         assert response.json()["error_code"] == "CSRF_FAILED"
     assert await _counter_rows(db_session) == 0
 
@@ -292,7 +298,9 @@ async def test_booking_create_is_limited_per_student_not_per_ip(
     # Both come through the same campus IP (the same transport address).
     eager_client, other_client = client_as(eager), client_as(other)
 
-    statuses = [(await eager_client.post("/api/v1/bookings", json=body)).status_code for _ in range(10)]
+    statuses = [
+        (await eager_client.post("/api/v1/bookings", json=body)).status_code for _ in range(10)
+    ]
     limited = await eager_client.post("/api/v1/bookings", json=body)
     other_response = await other_client.post("/api/v1/bookings", json=body)
 
@@ -388,7 +396,8 @@ async def test_user_limit_dependency_is_per_user(
 # --- Staff override limits: per staff user and per booking ---------------------------------
 
 
-def _override_route(test_app: FastAPI) -> None:
+async def _override_route(test_app: FastAPI, session: AsyncSession) -> None:
+    await make_settings(session)  # the permission check reads id_approver_roles
     gate = require_permission(Permission.MANAGE_BOOKINGS)
 
     @test_app.post(
@@ -413,7 +422,7 @@ async def test_a_booking_counter_cannot_be_burnt_by_the_signed_out_or_a_student(
     frozen_time: FreezeTime,
 ) -> None:
     frozen_time(NOW)
-    _override_route(test_app)
+    await _override_route(test_app, db_session)
     booking_id = uuid.uuid4()
     student = client_as(await make_student(db_session))
     viewer = client_as(await make_staff(db_session, role=Role.VIEW_ONLY))
@@ -433,7 +442,7 @@ async def test_spellings_of_one_booking_id_share_one_counter(
     test_app: FastAPI, client_as: ClientAs, db_session: AsyncSession, frozen_time: FreezeTime
 ) -> None:
     frozen_time(NOW)
-    _override_route(test_app)
+    await _override_route(test_app, db_session)
     booking_id = uuid.uuid4()
     spellings = [str(booking_id), str(booking_id).upper(), booking_id.hex, booking_id.hex.upper()]
     staff = [client_as(await make_staff(db_session, role=Role.SUPER_ADMIN)) for _ in range(3)]
@@ -453,7 +462,7 @@ async def test_a_path_that_is_not_a_uuid_is_a_422_and_counts_nothing_per_booking
     test_app: FastAPI, client_as: ClientAs, db_session: AsyncSession, frozen_time: FreezeTime
 ) -> None:
     frozen_time(NOW)
-    _override_route(test_app)
+    await _override_route(test_app, db_session)
     staff = client_as(await make_staff(db_session, role=Role.SUPER_ADMIN))
 
     for _ in range(12):
@@ -495,13 +504,13 @@ def _limited_routes() -> dict[tuple[str, str], set[str]]:
     for route in _routes(api_router):
         names = limits_of(route.dependant)
         if names:
-            for method in route.methods:
+            for method in route.methods or ():
                 found[(method, route.path)] = names
     return found
 
 
 def test_every_listed_route_carries_its_limits_and_no_other_route_is_limited() -> None:
-    existing = {(m, r.path) for r in _routes(api_router) for m in r.methods}
+    existing = {(m, r.path) for r in _routes(api_router) for m in r.methods or ()}
     expected = {key: names for key, names in EXPECTED_LIMITS.items() if key in existing}
 
     assert ("POST", "/bookings") in expected  # the table is not silently empty
@@ -556,7 +565,7 @@ async def test_old_windows_are_deleted_and_current_ones_kept(
         await db_session.execute(
             insert(RateLimitCounter).values(key=key, window_start=now - age, count=1)
         )
-    monkeypatch.setattr(rate_limit_module.random, "randrange", lambda _n: 0)
+    monkeypatch.setattr(random, "randrange", lambda _n: 0)
 
     await enforce(db_session, config, "booking_create", "u", key_type="user")
 
