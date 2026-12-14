@@ -171,15 +171,22 @@ async def test_append_only_trigger_definition(db_session: AsyncSession) -> None:
 async def test_no_check_constraints_so_new_actions_need_no_migration(
     db_session: AsyncSession,
 ) -> None:
+    # The one CHECK (migration 0021, #146) only keeps a role off system rows; no CHECK reads
+    # action_type, target_type or the role's value.
     checks = (
         await db_session.execute(
             text(
-                "SELECT count(*) FROM pg_constraint "
+                "SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint "
                 "WHERE conrelid = 'audit_logs'::regclass AND contype = 'c'"
             )
         )
-    ).scalar_one()
-    assert checks == 0
+    ).all()
+    assert [name for name, _ in checks] == ["ck_audit_logs_actor_role_needs_actor"]
+    assert not any(
+        column in definition
+        for _, definition in checks
+        for column in ("action_type", "target_type", "'")
+    )
 
     staff = await _add_staff(db_session)
     await db_session.execute(

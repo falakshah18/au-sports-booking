@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.request_id import get_request_id
 from app.db.jsonb import JSONValue, to_jsonb
 from app.models.audit_log import AuditLog
-from app.models.enums import AuditAction, AuditTarget
+from app.models.enums import AuditAction, AuditTarget, Role
 from app.models.user import User
 from app.repositories.audit_logs import add_audit_log
 
@@ -126,6 +126,7 @@ async def record_audit(
     after: Mapping[str, object] | None = None,
     extra: Mapping[str, object] | None = None,
     target_label: str | None = None,
+    actor_role: Role | None = None,
 ) -> AuditLog:
     """Add one audit row to ``session`` (flushed, never committed) and return it.
 
@@ -141,6 +142,11 @@ async def record_audit(
     change or personal-data deletion (ADR-011) also reaches the log. Never pass a student's
     name: audit rows can never be edited.
 
+    The row stores the role the actor acted with (``actor_role``, decision G32): ``actor.role``
+    unless ``actor_role`` is given. Pass it, read before the change, when the action changes the
+    actor's own role (a Super admin demoting or removing themself): by the time the row is
+    written ``actor.role`` already holds the new role.
+
     Raises ``ValueError`` if a key names a secret or an ID photo path (store
     ``"photos": "present"`` instead), if ``extra`` uses a reserved key, or if ``target_label`` is
     blank or too long.
@@ -148,7 +154,7 @@ async def record_audit(
     return await add_audit_log(
         session,
         actor_id=actor.id if actor is not None else None,
-        actor_role=actor.role if actor is not None else None,
+        actor_role=(actor_role or actor.role) if actor is not None else actor_role,
         action=action,
         target_type=target_type,
         target_id=target_id,

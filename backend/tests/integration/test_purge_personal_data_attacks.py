@@ -629,7 +629,7 @@ async def test_terms_acceptance_is_cleared_and_the_students_own_terms_rows_do_no
     assert await gone(committed_db, student)
     assert (row.terms_accepted_at, row.terms_version) == (None, None)
     async with committed_db.session() as s:
-        page = await list_activity(s, action_type=AuditAction.TERMS_ACCEPTED)
+        page = await list_activity(s, action_types=[AuditAction.TERMS_ACCEPTED])
     [item] = page.items
     assert item.summary == f"{DELETED_USER} accepted the terms and conditions"
     assert item.details["after"] == {"terms_version": "2026-12"}

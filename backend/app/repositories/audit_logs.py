@@ -87,8 +87,11 @@ async def add_audit_log(
 ) -> AuditLog:
     """Add an audit row for a staff mutation to the caller's transaction and flush it.
 
-    ``actor_id=None`` records a system action (CLI, worker). ``actor_role`` is the actor's role
-    at this moment; it is stored so a later role change does not rewrite history.
+    ``actor_id=None`` records a system action (CLI, worker). ``actor_role`` is the role the actor
+    acted with (decision G32, #146); it is stored so a later role change does not rewrite
+    history. A system action has no role: ``actor_role`` without ``actor_id`` raises
+    ``ValueError`` (the database's ``ck_audit_logs_actor_role_needs_actor`` refuses it too), as
+    does a value that is not a ``Role``.
 
     Call it in the same transaction as the change, so both commit or neither does. ``before`` and
     ``after`` hold only the changed fields; ``extra`` adds context such as ``reason`` or
@@ -96,13 +99,16 @@ async def add_audit_log(
     whole user rows; keys that name a secret or an ID photo path raise ``ValueError`` before
     anything is added to the session.
     """
+    if actor_role is not None and actor_id is None:
+        raise ValueError("Audit actor_role needs an actor: a system action has no role.")
+    role = Role(actor_role).value if actor_role is not None else None
     details = build_audit_details(before=before, after=after, **extra)
     if action == AuditAction.STAFF_ADDED and before is None:
         # #68 distinguishes a new invitation (explicit null) from a promotion.
         details["before"] = None
     row = AuditLog(
         actor_id=actor_id,
-        actor_role=Role(actor_role).value if actor_role is not None else None,
+        actor_role=role,
         action_type=AuditAction(action).value,
         target_type=AuditTarget(target_type).value,
         target_id=str(target_id),
@@ -127,7 +133,8 @@ class AuditLogFilters:
     """
 
     actor_id: uuid.UUID | None = None
-    action_type: str | None = None
+    # Any of these (decision G33: repeated ``action_type``); empty or None means any action.
+    action_types: tuple[str, ...] | None = None
     target_type: str | None = None
     target_id: str | None = None
     created_from: datetime | None = None
@@ -228,8 +235,8 @@ def _conditions(filters: AuditLogFilters) -> list[ColumnElement[bool]]:
     conditions: list[ColumnElement[bool]] = []
     if filters.actor_id is not None:
         conditions.append(AuditLog.actor_id == filters.actor_id)
-    if filters.action_type is not None:
-        conditions.append(AuditLog.action_type == filters.action_type)
+    if filters.action_types:
+        conditions.append(AuditLog.action_type.in_(sorted(set(filters.action_types))))
     if filters.target_type is not None:
         conditions.append(AuditLog.target_type == filters.target_type)
     if filters.target_id is not None:
@@ -273,11 +280,20 @@ async def list_audit_logs(
             log=log,
             actor_name=name,
             actor_email=email,
-            actor_role=Role(log.actor_role) if log.actor_role is not None else role,
+            actor_role=_role_at_the_time(log.actor_role, current=role),
         )
         for log, name, email, role in (await session.execute(stmt)).all()
     ]
     return AuditLogPage(rows=rows, total=total)
+
+
+def _role_at_the_time(stored: str | None, *, current: Role | None) -> Role | None:
+    """The stored role (G32), else the actor's current role: a row from before migration 0021,
+    or a role this code no longer knows (like action and target types, such a row still loads).
+    """
+    if stored is not None and stored in Role._value2member_map_:
+        return Role(stored)
+    return current
 
 
 async def latest_stored_labels(

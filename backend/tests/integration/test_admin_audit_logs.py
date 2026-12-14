@@ -849,13 +849,16 @@ async def test_repeated_action_types_attacks(
         PATH, params=[("action_type", "SPORT_CREATED"), ("action_type", "SPORT_CREATED")]
     )
     assert (_ids(twice), twice.json()["total"]) == ([str(created.id)], 1)
-    for params in (
+    refused: tuple[list[tuple[str, str | int | float | bool | None]], ...] = (
         [("action_type", "SPORT_CREATED"), ("action_type", "NOT_AN_ACTION")],
         [("action_type", "SPORT_CREATED"), ("action_type", "")],
         [("action_type", "SPORT_CREATED")] * 101,
-    ):
+    )
+    for params in refused:
         response = await client.get(PATH, params=params)
         assert response.status_code == 422, params
         assert response.json()["error_code"] == "VALIDATION_ERROR"
-    every = [("action_type", action.value) for action in AuditAction]
+    every: list[tuple[str, str | int | float | bool | None]] = [
+        ("action_type", action.value) for action in AuditAction
+    ]
     assert (await client.get(PATH, params=every)).json()["total"] == 2
