@@ -238,7 +238,8 @@ export function buildSlotGrid(user: DbUser | null, sportId: number, date: string
 
   return {
     date,
-    server_time: toIstIso(now),
+    // Whole seconds, like the API's IstDateTime (#54).
+    server_time: toIstIso(new Date(Math.floor(now.getTime() / 1000) * 1000)),
     sport_id: sportId,
     venues: venues.map((venue) => ({
       venue_id: venue.id,

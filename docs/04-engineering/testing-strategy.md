@@ -39,6 +39,7 @@
 
 ## Frontend
 - **Vitest + React Testing Library:** Slot cell states (each with text and icon, not colour alone; "1 left" only when true), quota banner, booking confirm `409 SLOT_FULL` handling ("Sorry, that spot just went", grid refetched, student stays on the same screen), onboarding form validation, and role-based navigation (View only sees no action buttons and the "View only" tag; items a role can't use are hidden, not disabled).
+- **Accessibility (#92):** `src/a11y.axe.test.tsx` runs axe-core (WCAG 2.2 A/AA plus heading and landmark rules) over every page in `src/router.tsx` (read from the router, with each route's guards, so new routes are covered automatically) for every persona the guards let in, the staff who get "You don't have access", and the not-found page, on a phone and a desktop viewport; `src/a11y.interactions.test.tsx` repeats it with sheets, menus, toasts and form errors open and checks keyboard-only journeys (skip link, booking sheet focus trap and return, cancelling without losing focus); `src/components/ui/a11y.components.test.tsx` covers errors, toasts, unavailable slots and focus return in the shared components; `src/styles/contrast.test.ts` checks the colour-token pairs. What needs real assistive technology is listed in [accessibility-audit.md](accessibility-audit.md).
 - **Playwright (end-to-end):** Sign-in (stubbed Google token) → onboarding → staff approve → book → cancel, plus admin block preemption; two students booking spots on the same shared court; staff marking and undoing a no-show.
 
 ## CI (GitHub Actions)

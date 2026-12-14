@@ -136,7 +136,7 @@ export function ManagePanel({ student, today, layout }: ManagePanelProps) {
           <h2 id="manage-student-name" className="text-xl font-bold text-ink">
             {name}
           </h2>
-          <p className="truncate text-sm text-slate">{student.email}</p>
+          <p className="text-sm wrap-anywhere text-slate">{student.email}</p>
           <div className="mt-1.5 flex flex-wrap gap-2">
             <StatusTag status={status} />
             {daysLeft !== null && daysLeft <= 30 && (

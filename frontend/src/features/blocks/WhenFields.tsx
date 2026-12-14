@@ -122,7 +122,7 @@ export function WhenFields({ draft, onChange, rules, errors, variant }: WhenFiel
                   'flex size-11 shrink-0 items-center justify-center rounded-full border-2 text-base font-bold transition-colors',
                   on
                     ? 'border-au-red bg-au-red text-white'
-                    : 'border-line-strong bg-white text-ink hover:border-au-red',
+                    : 'border-control bg-white text-ink hover:border-au-red',
                 )}
               >
                 {day.letter}

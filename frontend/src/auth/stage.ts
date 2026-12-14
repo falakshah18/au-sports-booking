@@ -42,6 +42,8 @@ export function maySendPhotos(me: Me): boolean {
 export function owesTerms(me: Me): boolean {
   return me.verification_status === 'APPROVED' && me.terms?.must_accept === true;
 }
+/** Stages `RequireStudent` lets in when `allow` is not given. */
+export const DEFAULT_STUDENT_STAGES: readonly StudentStage[] = ['approved'];
 
 export const STAGE_HOME: Record<StudentStage, string> = {
   needs_onboarding: '/onboarding/details',
