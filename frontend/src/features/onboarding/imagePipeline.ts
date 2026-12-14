@@ -3,8 +3,10 @@
  * `<IdPhotoTile>`). Photos are handled one at a time to save memory on low-end phones.
  *
  * 1. Over 25 MB: refuse.
- * 2. HEIC/HEIF: `heic2any` → JPEG at quality 0.9. If that fails on a file of 5 MB or less, upload
- *    the original (the server converts it with `pillow-heif`) and skip step 3.
+ * 2. HEIC/HEIF: `heic2any` → JPEG at quality 0.9 (not in production builds, see below). Without
+ *    a JPEG, a file of 5 MB or less is uploaded as it is (the server converts it with
+ *    `pillow-heif`) and step 3 is skipped; a bigger one goes to step 3, which works where the
+ *    browser decodes HEIC itself (Safari) and otherwise ends in the unreadable message.
  * 3. `browser-image-compression` (max 1 MB, 2000 px, JPEG), skipped for JPEG/WebP that are already
  *    ≤ 1 MB and ≤ 2000 px.
  * 4. Final check: JPEG, PNG, WebP or an unconverted HEIC/HEIF, and ≤ 5 MB (the API limit).
@@ -45,6 +47,22 @@ function heicMimeFor(file: File): string {
   return /\.heif$/i.test(file.name) || file.type.toLowerCase() === 'image/heif'
     ? 'image/heif'
     : 'image/heic';
+}
+
+/**
+ * heic2any decodes in a Blob worker whose emscripten code calls `new Function`. A Blob worker
+ * inherits the page's Content-Security-Policy, and nginx serves every production build with one
+ * that never allows 'unsafe-eval' (#31, security.md): there the worker dies at start-up and
+ * heic2any's promise never settles. So production builds never load it (the bundle then has no
+ * heic2any chunk, which `pnpm check:dist` asserts); `pnpm dev` has no CSP and still converts.
+ */
+async function heicToJpegOutsideProduction(file: File): Promise<File | null> {
+  if (import.meta.env.PROD) return null;
+  try {
+    return await heicToJpeg(file);
+  } catch {
+    return null;
+  }
 }
 
 async function heicToJpeg(file: File): Promise<File> {
@@ -89,15 +107,14 @@ export async function prepareIdPhoto(file: File): Promise<File> {
 
   let current = file;
   if (isHeic(file)) {
-    try {
-      current = await heicToJpeg(file);
-    } catch {
-      if (file.size <= MAX_UPLOAD_BYTES) {
-        // The server converts it with pillow-heif; make sure it carries a HEIC type.
-        return new File([file], file.name, { type: heicMimeFor(file) });
-      }
-      throw new PhotoError(UNREADABLE_MESSAGE);
-    }
+    const jpeg = await heicToJpegOutsideProduction(file);
+    // Make sure an unconverted HEIC carries a HEIC type.
+    const original = new File([file], file.name, { type: heicMimeFor(file) });
+    if (jpeg) current = jpeg;
+    // The server converts it with pillow-heif.
+    else if (file.size <= MAX_UPLOAD_BYTES) return original;
+    // Too big to send as it is: only a browser that decodes HEIC itself can shrink it below.
+    else current = original;
   }
 
   if (!(await canSkipCompression(current))) {

@@ -35,7 +35,8 @@ PHOTO_HEADERS: Final = {
     "Pragma": "no-cache",
     "X-Content-Type-Options": "nosniff",
     "Cross-Origin-Resource-Policy": "same-origin",
-    "Content-Security-Policy": "default-src 'none'; sandbox",
+    # frame-ancestors too: a route-set CSP replaces the API middleware's default (#31).
+    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; sandbox",
 }
 
 

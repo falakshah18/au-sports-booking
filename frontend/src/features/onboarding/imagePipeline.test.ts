@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   isHeic,
   MAX_INPUT_BYTES,
@@ -79,11 +79,54 @@ describe('prepareIdPhoto', () => {
     expect(out.size).toBe(5 * MB);
   });
 
-  it('shows an error when heic2any fails on a HEIC over 5 MB', async () => {
+  it('shows an error when heic2any and the browser both fail on a HEIC over 5 MB', async () => {
     heic2any.mockRejectedValue(new Error('ERR_LIBHEIF'));
+    imageCompression.mockRejectedValue(new Error('cannot decode HEIC'));
     await expect(prepareIdPhoto(file('IMG_3.heic', 'image/heic', 6 * MB))).rejects.toThrow(
       UNREADABLE_MESSAGE,
     );
+    // The browser's own decoder (Safari reads HEIC) was the last try before the error.
+    expect(imageCompression).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'image/heic' }),
+      expect.anything(),
+    );
+  });
+
+  describe('in a production build (served with the CSP, #31)', () => {
+    // heic2any decodes in a Blob worker that calls `new Function`; the worker inherits the page's
+    // CSP (no 'unsafe-eval'), dies at start-up and heic2any's promise never settles.
+    beforeEach(() => vi.stubEnv('PROD', true));
+    afterEach(() => vi.unstubAllEnvs());
+
+    it('never loads heic2any and uploads a HEIC of 5 MB or less as it is', async () => {
+      const out = await prepareIdPhoto(file('IMG_6.HEIC', '', 5 * MB));
+      expect(heic2any).not.toHaveBeenCalled();
+      expect(imageCompression).not.toHaveBeenCalled();
+      expect(out).toMatchObject({ name: 'IMG_6.HEIC', type: 'image/heic', size: 5 * MB });
+    });
+
+    it("shrinks a bigger HEIC with the browser's own decoder (Safari) into a JPEG", async () => {
+      const out = await prepareIdPhoto(file('IMG_7.heic', 'image/heic', 9 * MB));
+      expect(heic2any).not.toHaveBeenCalled();
+      expect(imageCompression).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'IMG_7.heic', type: 'image/heic' }),
+        expect.objectContaining({ fileType: 'image/jpeg', maxSizeMB: 1 }),
+      );
+      expect(out.type).toBe('image/jpeg');
+    });
+
+    it('calls a bigger HEIC unreadable when the browser cannot decode it either', async () => {
+      imageCompression.mockRejectedValue(new Error('cannot decode HEIC'));
+      await expect(prepareIdPhoto(file('IMG_8.heif', '', 6 * MB))).rejects.toThrow(
+        new PhotoError(UNREADABLE_MESSAGE),
+      );
+      expect(heic2any).not.toHaveBeenCalled();
+    });
+
+    it('still compresses JPEG, PNG and WebP as before', async () => {
+      await prepareIdPhoto(file('a.png', 'image/png'));
+      expect(imageCompression).toHaveBeenCalledOnce();
+    });
   });
 
   it('skips compression for a small JPEG or WebP within 2000 px', async () => {

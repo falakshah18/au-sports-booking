@@ -75,10 +75,11 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             await engine.dispose()
             google_verifier.close()
 
+    docs_url = None if is_production else "/api/v1/docs"
     application = FastAPI(
         title="AU Sports Booking API",
         openapi_url=None if is_production else "/api/v1/openapi.json",
-        docs_url=None if is_production else "/api/v1/docs",
+        docs_url=docs_url,
         redoc_url=None,
         lifespan=lifespan,
     )
@@ -109,7 +110,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         expose_headers=["X-Request-ID"],
         max_age=600,
     )
-    application.add_middleware(SecurityHeadersMiddleware)
+    application.add_middleware(SecurityHeadersMiddleware, docs_path=docs_url)
     application.add_middleware(AccessLogMiddleware)
     application.add_middleware(RequestIdMiddleware)
 
