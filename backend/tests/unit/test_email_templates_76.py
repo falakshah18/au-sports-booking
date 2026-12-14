@@ -15,6 +15,7 @@ import pytest
 from app.core.config import AppConfig
 from app.models.enums import EmailTemplate, RejectionCode
 from app.services.email import layout
+from app.services.email import templates as _templates  # noqa: F401  (registers the renderers)
 from app.services.email.render import EmailRenderError, RenderedEmail, render
 from tests.conftest import make_test_config
 

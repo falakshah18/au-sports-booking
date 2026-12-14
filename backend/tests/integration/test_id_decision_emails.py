@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import EmailOutbox, User
 from app.models.enums import EmailTemplate, RejectionCode, Role, VerificationStatus
+from app.services.email import templates as _templates  # noqa: F401  (registers the renderers)
 from app.services.email.formatting import format_date
 from app.services.email.render import RenderedEmail, render
 from app.services.verification import DEFAULT_REJECTION_MESSAGES
