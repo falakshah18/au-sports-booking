@@ -11,12 +11,13 @@ from collections.abc import Collection
 from datetime import date, datetime
 from typing import NamedTuple
 
-from sqlalchemy import ColumnElement, and_, distinct, func, select
+from sqlalchemy import ColumnElement, and_, distinct, func, not_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import aliased, selectinload
 
 from app.models.booking import Booking
 from app.models.enums import BookingStatus
+from app.models.sport import Sport, Venue
 
 
 def _confirmed_overlapping(venue_id: int, start: datetime, end: datetime) -> ColumnElement[bool]:
@@ -317,3 +318,56 @@ async def list_confirmed_for_venues_ending_after(
         # of=Booking: the eager loads are separate queries, but be explicit.
         stmt = stmt.with_for_update(of=Booking)
     return list((await session.scalars(stmt)).all())
+
+
+class MyBookingRow(NamedTuple):
+    """One of the caller's own bookings with its court, sport and the slot's spot count."""
+
+    booking: Booking
+    venue_name: str
+    sport_name: str
+    capacity: int
+    booked_count: int
+
+
+async def list_my_bookings(
+    session: AsyncSession, user_id: uuid.UUID, now: datetime, *, past_limit: int
+) -> tuple[list[MyBookingRow], list[MyBookingRow]]:
+    """The user's own bookings as ``(upcoming, past)``; never anyone else's.
+
+    Upcoming = ``CONFIRMED`` with ``end_time > now``, soonest first. Past = every other booking
+    of the user, newest first, at most ``past_limit``. ``booked_count`` is the number of
+    ``CONFIRMED`` bookings on the court overlapping the booking's window now (the caller
+    included), computed in the same query; counts only, no other user's column is selected.
+    """
+    if now.tzinfo is None or now.utcoffset() is None:
+        raise ValueError("now must be a timezone-aware datetime.")
+    other = aliased(Booking)
+    booked = (
+        select(func.count())
+        .where(
+            other.venue_id == Booking.venue_id,
+            other.status == BookingStatus.CONFIRMED,
+            other.start_time < Booking.end_time,
+            other.end_time > Booking.start_time,
+        )
+        .correlate(Booking)
+        .scalar_subquery()
+    )
+    base = (
+        select(Booking, Venue.name, Sport.name, Venue.capacity, booked)
+        .join(Venue, Venue.id == Booking.venue_id)
+        .join(Sport, Sport.id == Booking.sport_id)
+        .where(Booking.user_id == user_id)
+    )
+    is_upcoming = and_(Booking.status == BookingStatus.CONFIRMED, Booking.end_time > now)
+    upcoming = base.where(is_upcoming).order_by(Booking.start_time, Booking.id)
+    past = (
+        base.where(not_(is_upcoming))
+        .order_by(Booking.start_time.desc(), Booking.id.desc())
+        .limit(past_limit)
+    )
+    return (
+        [MyBookingRow(*row) for row in await session.execute(upcoming)],
+        [MyBookingRow(*row) for row in await session.execute(past)],
+    )
