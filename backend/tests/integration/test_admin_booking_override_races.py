@@ -50,7 +50,11 @@ async def outcome(
 
 
 def override(
-    actor_id: uuid.UUID, booking_id: uuid.UUID, action: OverrideAction, reason: str | None = None
+    actor_id: uuid.UUID,
+    booking_id: uuid.UUID,
+    action: OverrideAction,
+    reason: str | None = None,
+    now: datetime = NOW,
 ) -> Callable[[AsyncSession], Awaitable[object]]:
     async def run(session: AsyncSession) -> object:
         actor = await session.get_one(User, actor_id)
@@ -60,7 +64,7 @@ def override(
             booking_id=booking_id,
             action=action,
             reason=reason,
-            now=NOW,
+            now=now,
         )
 
     return run
@@ -104,9 +108,19 @@ async def test_two_undos_for_one_free_spot(committed_db: CommittedDb) -> None:
         assert await count(check, AuditLog) == 1
 
 
-async def test_undo_races_a_walk_in_for_the_last_spot(committed_db: CommittedDb) -> None:
+@pytest.mark.parametrize(
+    ("cutoff", "now"),
+    [
+        (15, NOW),
+        # Cut-off 0: the freed court can be booked until the very end of the game.
+        (0, datetime(2026, 12, 14, 16, 59, 30, tzinfo=IST)),
+    ],
+)
+async def test_undo_races_a_walk_in_for_the_last_spot(
+    committed_db: CommittedDb, cutoff: int, now: datetime
+) -> None:
     async with committed_db.session() as setup:
-        await make_settings(setup)
+        await make_settings(setup, walk_in_cutoff_mins=cutoff)
         admin = await make_staff(setup, role=Role.SUPER_ADMIN)
         venue = await make_venue(setup, await make_sport(setup), capacity=1)
         booking = await make_booking(setup, await make_student(setup), venue, START)
@@ -119,15 +133,23 @@ async def test_undo_races_a_walk_in_for_the_last_spot(committed_db: CommittedDb)
     async def book(session: AsyncSession) -> object:
         student = await session.get_one(User, walk_in_id)
         return await book_spot(
-            session, student=student, venue_id=venue_id, start=START, end=END, now=NOW
+            session, student=student, venue_id=venue_id, start=START, end=END, now=now
         )
 
-    results = await asyncio.gather(
-        outcome(committed_db, override(admin_id, booking_id, "UNDO_NO_SHOW")),
+    undo, walk_in_result = await asyncio.gather(
+        outcome(committed_db, override(admin_id, booking_id, "UNDO_NO_SHOW", now=now)),
         outcome(committed_db, book),
     )
 
-    assert sorted(results) == ["OK", "SLOT_FULL"]
+    assert sorted([undo, walk_in_result]) == ["OK", "SLOT_FULL"]
+    if walk_in_result == "OK":
+        # After the game the undo is still refused: the spot is taken (never a second booking
+        # for one spot, never a 500 from the spot-number index).
+        after_game = datetime(2026, 12, 14, 17, 30, tzinfo=IST)
+        later = await outcome(
+            committed_db, override(admin_id, booking_id, "UNDO_NO_SHOW", now=after_game)
+        )
+        assert later == "SLOT_FULL"
     async with committed_db.session() as check:
         confirmed = await check.scalar(
             select(func.count()).where(

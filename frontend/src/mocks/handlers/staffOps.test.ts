@@ -188,15 +188,14 @@ describe('POST /admin/bookings/{id}/override', () => {
     });
   });
 
-  it('undoes a no-show after the game until midnight, with no free spot needed (G17)', async () => {
+  it('undoes a no-show after the game until midnight, but not once the freed spot is taken (G17)', async () => {
     as('reception_admin');
     // The seeded 1 PM no-show on Court 1 (the game ended at 2 PM; the mock clock is 2:20 PM).
     const noShow = db.bookings.find(
       (b) => b.venue_id === 1 && b.status === 'NO_SHOW' && b.start_time === at('13:00'),
     )!;
-    // A walk-in took every free spot during the game.
     const walkIns = ['u-p100', 'u-p101', 'u-p102', 'u-p103'].filter((id) => id !== noShow.user_id);
-    for (const userId of walkIns.slice(0, 3)) {
+    const walkIn = (userId: string) => {
       const taken = new Set(
         db.bookings
           .filter(
@@ -214,15 +213,29 @@ describe('POST /admin/bookings/{id}/override', () => {
         no_show_at: null,
         no_show_by_name: null,
       });
-    }
+    };
+    // Walk-ins took spots 2 and 3 during the game (the no-show's own spot too); 4 is free.
+    walkIn(walkIns[0]);
+    walkIn(walkIns[1]);
     const undone = await undoNoShow(noShow.id);
-    expect(undone.booking).toMatchObject({ status: 'CONFIRMED', spot_no: 5, no_show_at: null });
-    expect(undone.slot).toMatchObject({ capacity: 4, booked_count: 5, spots_left: 0 });
+    expect(undone.booking).toMatchObject({ status: 'CONFIRMED', spot_no: 4, no_show_at: null });
+    expect(undone.slot).toMatchObject({ capacity: 4, booked_count: 4, spots_left: 0 });
     expect(db.audit[0].details).toEqual({
       before: { status: 'NO_SHOW' },
-      after: { status: 'CONFIRMED', spot_no: 5 },
+      after: { status: 'CONFIRMED', spot_no: 4 },
       student_id: noShow.user_id,
     });
+
+    // Marked again (later the same day is allowed); a walk-in takes the last spot: refused.
+    await markNoShow(noShow.id);
+    walkIn(walkIns[2]);
+    const auditBefore = db.audit.length;
+    await expect(errorOf(undoNoShow(noShow.id))).resolves.toEqual({
+      status: 409,
+      code: 'SLOT_FULL',
+    });
+    expect(noShow.status).toBe('NO_SHOW');
+    expect(db.audit).toHaveLength(auditBefore);
   });
 
   it('refuses to undo a no-show from an earlier day, and while the game runs on a closed court', async () => {

@@ -10,11 +10,12 @@ change, exactly one audit row and any email commit together; on any failure noth
 booking (ADR-008). While the slot is running it re-checks, under the locks, what ``book_spot``
 does: the court and sport are open, no block overlaps, the student may still book, they hold no
 other spot in the slot, and a spot is free. After the slot has ended, until midnight IST the
-same day (G17), the freed spot can no longer be booked by anyone, so only the one-spot rule is
-checked: the player gets their spot back even if a walk-in took it during the game.
+same day (G17), nobody can book the slot any more, so only the one-spot rule and a free spot
+are checked: if a walk-in took the freed spot during the game (possible until the end with a
+small or 0 cut-off) and the slot is full, the undo is ``409 SLOT_FULL`` (never a second
+booking for one spot, never a 500 from the spot-number index).
 """
 
-import itertools
 import logging
 import unicodedata
 import uuid
@@ -222,16 +223,14 @@ async def _undo_no_show(
         session, student.id, venue.id, start, end
     ):
         raise ApiError(409, ErrorCode.ALREADY_BOOKED_THIS_SLOT, UNDO_ALREADY_BOOKED_MESSAGE)
-    taken_spots = await bookings_repo.taken_spot_numbers(session, venue.id, start, end)
-    spot_no = bookings_repo.lowest_free_spot(taken_spots, venue.capacity)
-    if running:
-        taken = await bookings_repo.count_confirmed_overlapping(session, venue.id, start, end)
-        if taken >= venue.capacity or spot_no is None:
-            raise ApiError(409, ErrorCode.SLOT_FULL, UNDO_SLOT_FULL_MESSAGE)
-    elif spot_no is None:
-        # After the game nobody can book the spot any more (G17): no capacity check. If a
-        # walk-in took the freed spot during the game, the player gets the next spot number.
-        spot_no = next(n for n in itertools.count(venue.capacity + 1) if n not in taken_spots)
+    # Before or after the game: if a walk-in took the freed spot (until the end of the game when
+    # the cut-off is small or 0) and the slot is full, refuse. One spot never holds two bookings.
+    taken = await bookings_repo.count_confirmed_overlapping(session, venue.id, start, end)
+    spot_no = bookings_repo.lowest_free_spot(
+        await bookings_repo.taken_spot_numbers(session, venue.id, start, end), venue.capacity
+    )
+    if taken >= venue.capacity or spot_no is None:
+        raise ApiError(409, ErrorCode.SLOT_FULL, UNDO_SLOT_FULL_MESSAGE)
     booking.status = BookingStatus.CONFIRMED
     booking.spot_no = spot_no
     booking.no_show_at = None

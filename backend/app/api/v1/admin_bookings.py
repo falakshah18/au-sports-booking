@@ -109,8 +109,8 @@ async def read_roster(
         403: {"description": "`FORBIDDEN_ROLE` (View only), `FORBIDDEN` or `CSRF_FAILED`."},
         404: {"description": "`NOT_FOUND`: unknown booking."},
         409: {
-            "description": "Undo only: `ALREADY_BOOKED_THIS_SLOT`; while the game runs also "
-            "`SLOT_FULL` or `SLOT_UNAVAILABLE` (court closed or blocked since)."
+            "description": "Undo only: `ALREADY_BOOKED_THIS_SLOT` or `SLOT_FULL` (the freed spot "
+            "was taken); while the game runs also `SLOT_UNAVAILABLE` (court closed or blocked)."
         },
     },
     summary="Staff override of one booking: no-show, undo a no-show, or cancel with a reason",
@@ -131,10 +131,10 @@ async def override_booking_route(
     """Super admin or Reception admin (``MANAGE_BOOKINGS``); booking-engine.md §4.
 
     ``NO_SHOW`` / ``UNDO_NO_SHOW`` (#56) send no email and leave the quota alone; a no-show can
-    be undone until midnight IST the same day, with no capacity check after the game. ``CANCEL``
-    (#57) needs a ``reason`` the student will read (5-500 characters after cleaning): the booking
-    becomes ``CANCELLED_BY_ADMIN``, the student's quota and the spot come back, and one email is
-    queued.
+    be undone until midnight IST the same day while a spot is free (409 if it was re-taken).
+    ``CANCEL`` (#57) needs a ``reason`` the student will read (5-500 characters after cleaning):
+    the booking becomes ``CANCELLED_BY_ADMIN``, the student's quota and the spot come back, and
+    one email is queued.
     """
     response.headers["Cache-Control"] = NO_STORE
     return await override_booking(

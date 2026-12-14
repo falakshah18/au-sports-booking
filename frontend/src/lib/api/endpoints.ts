@@ -189,8 +189,8 @@ export const markNoShow = (bookingId: string, reason?: string) =>
   });
 
 /**
- * Undo a no-show until midnight IST of the game's day (G17). While the game is on, 409 SLOT_FULL
- * if the freed spot was re-booked; after it, no free spot is needed.
+ * Undo a no-show until midnight IST of the game's day (G17): 409 SLOT_FULL, during or after the
+ * game, if the freed spot was re-booked and the slot is full.
  */
 export const undoNoShow = (bookingId: string) =>
   overrideBooking(bookingId, { action: 'UNDO_NO_SHOW' });

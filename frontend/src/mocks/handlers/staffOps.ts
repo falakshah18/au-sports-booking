@@ -417,7 +417,7 @@ export const staffOpsHandlers = [
         if (booking.status !== 'NO_SHOW') {
           return apiError(400, 'INVALID_OVERRIDE', "This booking isn't marked as a no-show.");
         }
-        // G17: until midnight IST of the game's day; after the game no free spot is needed.
+        // G17: until midnight IST of the game's day; after the game only a free spot is needed.
         if (booking.booking_date !== mockToday()) {
           return apiError(
             400,
@@ -454,17 +454,16 @@ export const staffOpsHandlers = [
             'This player already has another spot at this time.',
           );
         }
-        const free = nextSpotNo(venue.id, booking.start_time, venue.capacity);
-        if (free === null && running) {
+        // Before or after the game: refused once the freed spot was taken and the slot is full
+        // (one spot never holds two bookings).
+        const spot = nextSpotNo(venue.id, booking.start_time, venue.capacity);
+        if (spot === null) {
           return apiError(
             409,
             'SLOT_FULL',
             "That spot has been taken, so the no-show can't be undone.",
           );
         }
-        const taken = new Set(confirmedInSlot(venue.id, booking.start_time).map((b) => b.spot_no));
-        let spot = free ?? venue.capacity + 1;
-        while (taken.has(spot)) spot += 1;
         booking.status = 'CONFIRMED';
         booking.spot_no = spot;
         booking.no_show_at = null;

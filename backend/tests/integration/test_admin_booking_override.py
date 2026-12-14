@@ -277,37 +277,56 @@ async def test_student_is_forbidden(db_session: AsyncSession, client_as: ClientA
 # --- G17: undo until midnight IST the same day; after the game no capacity check -----------
 
 
-async def test_undo_after_the_game_until_midnight_needs_no_free_spot(
-    db_session: AsyncSession, client_as: ClientAs, admin: User, frozen_time: FreezeTime
+@pytest.mark.parametrize("cutoff", [15, 0])
+async def test_undo_after_the_game_is_refused_when_the_freed_spot_was_taken(
+    db_session: AsyncSession,
+    client_as: ClientAs,
+    admin: User,
+    frozen_time: FreezeTime,
+    cutoff: int,
 ) -> None:
+    await make_settings(db_session, walk_in_cutoff_mins=cutoff)
     venue, (booking,) = await setup_slot(db_session, capacity=1, players=1)
     client = client_as(admin)
     assert (await act(client, booking, "NO_SHOW")).status_code == 200
-    # A walk-in took the freed whole court during the game.
+    # A walk-in takes the freed whole court through POST /bookings: at 16:30 with the default
+    # cut-off, or in the last minute with cut-off 0.
+    frozen_time("2026-12-14T16:30:00+05:30" if cutoff else "2026-12-14T16:59:30+05:30")
+    walk_in = await client_as(await make_student(db_session)).post(
+        "/api/v1/bookings",
+        json={
+            "venue_id": venue.id,
+            "start_time": at(16).isoformat(),
+            "end_time": at(17).isoformat(),
+        },
+    )
+    assert walk_in.status_code == 201, walk_in.text
+    frozen_time("2026-12-14T17:30:00+05:30")  # after the game, before midnight
+
+    body = error(await act(client, booking, "UNDO_NO_SHOW"), 409, "SLOT_FULL")
+
+    assert "taken" in body["message"]
+    await refresh(db_session, booking)
+    assert (booking.status, booking.spot_no) == (BookingStatus.NO_SHOW, 1)
+    assert await audit_count(db_session) == 1  # only the no-show
+
+
+async def test_undo_after_the_game_takes_another_free_spot_if_its_own_was_taken(
+    db_session: AsyncSession, client_as: ClientAs, admin: User, frozen_time: FreezeTime
+) -> None:
+    venue, (first, _) = await setup_slot(db_session, capacity=3, players=2)
+    client = client_as(admin)
+    assert (await act(client, first, "NO_SHOW")).status_code == 200
+    # A walk-in took spot 1 (the lowest free one); spot 3 is still free.
     await make_booking(db_session, await make_student(db_session), venue, at(16))
     frozen_time("2026-12-14T17:00:00+05:30")  # the slot is over at its end
 
-    resp = await act(client, booking, "UNDO_NO_SHOW")
+    resp = await act(client, first, "UNDO_NO_SHOW")
 
     assert resp.status_code == 200, resp.text
-    body = resp.json()
-    assert body["booking"]["status"] == "CONFIRMED"
-    assert body["booking"]["spot_no"] == 2  # spot 1 is the walk-in's; nobody can book any more
-    assert body["slot"] == {
-        "venue_id": venue.id,
-        "start": "2026-12-14T16:00:00+05:30",
-        "end": "2026-12-14T17:00:00+05:30",
-        "capacity": 1,
-        "booked_count": 2,
-        "spots_left": 0,
-        "no_show_count": 0,
-    }
-    log = (
-        await db_session.execute(
-            select(AuditLog).where(AuditLog.action_type == "BOOKING_NO_SHOW_UNDONE")
-        )
-    ).scalar_one()
-    assert log.details["after"] == {"status": "CONFIRMED", "spot_no": 2}
+    assert resp.json()["booking"]["spot_no"] == 3
+    assert resp.json()["slot"]["booked_count"] == 3
+    assert resp.json()["slot"]["spots_left"] == 0
 
 
 async def test_undo_after_the_game_keeps_the_lowest_free_spot(
