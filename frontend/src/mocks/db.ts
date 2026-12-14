@@ -21,6 +21,7 @@ import type {
 import { VERIFICATION_EXPIRED } from '@/lib/cancellationReason';
 import { addDays, addMinutes, istDateTime, istWeekday } from '@/lib/time';
 import { mockToday } from './clock';
+import { MOCK_TERMS } from './terms';
 
 /* ───────────────────────────── Row types ───────────────────────────── */
 
@@ -51,6 +52,9 @@ export interface DbUser {
   id_card_photos?: { front: Blob; back: Blob };
   /** When the student ticked the storage consent (database.md `id_card_consent_at`). */
   id_card_consent_at?: string | null;
+  /** The last acceptance of the terms and its version (#150); both null until the first. */
+  terms_accepted_at: string | null;
+  terms_version: string | null;
   is_resubmission: boolean;
   approved_by_name: string | null;
   approved_at: string | null;
@@ -133,7 +137,7 @@ function emailFor(name: string): string {
 }
 
 function baseUser(partial: Partial<DbUser> & Pick<DbUser, 'id' | 'full_name' | 'role'>): DbUser {
-  return {
+  const user: DbUser = {
     email: partial.full_name ? emailFor(partial.full_name) : '',
     verification_status: 'APPROVED',
     onboarding_complete: true,
@@ -150,8 +154,16 @@ function baseUser(partial: Partial<DbUser> & Pick<DbUser, 'id' | 'full_name' | '
     approved_at: null,
     created_at: '2026-07-20T10:00:00+05:30',
     last_sign_in_at: '2026-12-01T09:00:00+05:30',
+    terms_accepted_at: null,
+    terms_version: null,
     ...partial,
   };
+  // A student who has sent their details accepted the current terms then (#150); staff never do.
+  if (user.role === 'student' && user.onboarding_complete && !('terms_version' in partial)) {
+    user.terms_accepted_at = user.id_card_uploaded_at ?? user.created_at;
+    user.terms_version = MOCK_TERMS.version;
+  }
+  return user;
 }
 
 /* ───────────────────────────── Seed ───────────────────────────── */
