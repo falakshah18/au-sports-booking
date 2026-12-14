@@ -21,6 +21,17 @@ function freezeClock() {
 freezeClock();
 beforeEach(freezeClock);
 
+/**
+ * jsdom 31.1 added `window.matchMedia`, which answers for a fixed 1024 x 768 screen: exactly the
+ * `lg` breakpoint, so every page rendered its desktop layout by default. Tests keep the environment
+ * they were written for: no `matchMedia`, so pages take their fallback (the phone layout for Book,
+ * Today and ID checks; the side panel for Block courts). A test that needs a viewport stubs
+ * `matchMedia` itself (`vi.stubGlobal`), which overrides this.
+ */
+beforeEach(() => {
+  vi.stubGlobal('matchMedia', undefined);
+});
+
 // findBy*/waitFor default to 1 s; MSW round trips plus React re-renders take longer than that when
 // the whole suite runs in parallel. The first test of a file that renders the whole app also pays
 // for importing its lazy page, which took over 4 s on an 8-core runner with every worker busy, so

@@ -16,6 +16,7 @@ from app.models.user import User, normalize_email
 from app.repositories import users as users_repo
 from app.services.audit import AuditAction, AuditTarget, record_audit
 from app.services.auth import AU_EMAIL_DOMAIN, is_au_account
+from app.services.verification import set_verified_until
 
 __all__ = [
     "CLI_SOURCE",
@@ -98,7 +99,7 @@ async def grant_super_admin(session: AsyncSession, email: str) -> GrantResult:
         before = _snapshot(user)
         user.role = Role.SUPER_ADMIN
         user.verification_status = VerificationStatus.APPROVED
-        user.verified_until = None
+        set_verified_until(user, None)
         await session.flush()
         outcome = GrantOutcome.UNCHANGED if _snapshot(user) == before else GrantOutcome.PROMOTED
     after = _snapshot(user)
