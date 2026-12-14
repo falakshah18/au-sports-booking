@@ -6,6 +6,7 @@ export function NoAccess() {
   return (
     <EmptyState
       icon={Lock}
+      headingLevel={1}
       title="You don't have access to this page"
       text="Ask a Super admin if something needs fixing."
       action={
