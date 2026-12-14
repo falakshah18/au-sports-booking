@@ -29,7 +29,7 @@ export function Chip({
         'inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border px-4 text-[0.9375rem] font-semibold transition-colors',
         selected
           ? 'border-au-red bg-au-red text-white'
-          : 'border-line-strong bg-white text-ink hover:border-au-red hover:text-au-red',
+          : 'border-control bg-white text-ink hover:border-au-red hover:text-au-red',
         className,
       )}
       {...props}
