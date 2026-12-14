@@ -132,7 +132,7 @@ export const GUIDES: HelpGuide[] = [
     whatStudentsSee:
       'No email is sent. The court opens for other students if enough time is left. A no-show does not give back their daily limit.',
     ifSomethingGoesWrong: [
-      'While the game is still on, Undo is refused if another student has already booked the freed court.',
+      'Undo is refused if another student has already booked the freed court and no spot is left, during the game or after it.',
     ],
   },
   {
