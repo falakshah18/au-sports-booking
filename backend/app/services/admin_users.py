@@ -24,14 +24,12 @@ from app.models.booking import Booking
 from app.models.enums import (
     AuditAction,
     AuditTarget,
-    EmailTemplate,
     RejectionCode,
     VerificationStatus,
 )
 from app.models.system_settings import SystemSettings
 from app.models.user import User
 from app.repositories import users as users_repo
-from app.repositories.email_outbox import enqueue_email
 from app.repositories.system_settings import get_system_settings
 from app.repositories.users import StudentListStatus
 from app.schemas.admin_users import (
@@ -49,7 +47,13 @@ from app.schemas.admin_users import (
 from app.schemas.me import MeProgram
 from app.services.audit import changed_fields, record_audit
 from app.services.bookings import cancel_student_bookings
-from app.services.notifications import CancellationCause, enqueue_booking_cancelled
+from app.services.notifications import (
+    REUPLOAD_PATH,
+    CancellationCause,
+    enqueue_booking_cancelled,
+    enqueue_verification_approved,
+    enqueue_verification_revoked,
+)
 from app.services.onboarding import validate_onboarding_details
 from app.services.terms import current_terms, terms_current
 from app.services.verification import (
@@ -65,6 +69,7 @@ from app.services.verification import (
 )
 
 __all__ = [
+    "REUPLOAD_PATH",
     "approve_locked_student",
     "approve_student",
     "build_student_item",
@@ -86,7 +91,6 @@ PHOTOS_CHANGED_MESSAGE = (
     "This student has sent new photos since you opened them. Please look again."
 )
 REASON_REQUIRED_MESSAGE = "Write the message the student will see."
-REUPLOAD_PATH = "/onboarding/photos"
 ONBOARDING_INCOMPLETE_MESSAGE = "This student hasn't sent their details and photos yet."
 VERIFICATION_EXPIRED_BOOKING_REASON: Final = "VERIFICATION_EXPIRED"
 """``cancellation_reason`` of bookings cancelled because ``verified_until`` was shortened."""
@@ -308,12 +312,7 @@ async def approve_locked_student(
             else {"source": resolved.source, "bulk": True, "batch_id": batch_id}
         ),
     )
-    await enqueue_email(
-        session,
-        to_email=student.email,
-        template=EmailTemplate.VERIFICATION_APPROVED,
-        payload={"full_name": student.full_name, "verified_until": resolved.verified_until},
-    )
+    await enqueue_verification_approved(session, student, resolved.verified_until)
     return resolved
 
 
@@ -505,18 +504,13 @@ async def reject_locked_student(
             **({"cancelled_booking_ids": [str(b.id) for b in cancelled]} if revoking else {}),
         },
     )
-    await enqueue_email(
+    await enqueue_verification_revoked(
         session,
-        to_email=student.email,
-        template=EmailTemplate.VERIFICATION_REVOKED,
-        payload={
-            "full_name": student.full_name,
-            "reason": message,
-            "reason_code": code,
-            "allow_reupload": reupload,
-            # No link to the photos step when the student must visit the sports office (H16).
-            "reupload_path": REUPLOAD_PATH if reupload else None,
-        },
+        student,
+        reason=message,
+        reason_code=code,
+        kind="access_revoked" if revoking else "id_rejected",
+        allow_reupload=reupload,
     )
     await enqueue_booking_cancelled(
         session, student, cancelled, ACCESS_REVOKED_BOOKING_REASON, CancellationCause.ACCESS_REVOKED
@@ -591,7 +585,8 @@ async def update_verification(
     student owing a fresh acceptance (R6, ``_use_up_terms``). A changed date clears
     ``expiry_reminder_sent_at``; an earlier one
     cancels the student's ``CONFIRMED`` bookings dated after it (reason ``VERIFICATION_EXPIRED``)
-    and queues one email that names the new date. One ``VERIFICATION_UPDATED`` audit row holds
+    and queues one email that names the new date; an ``EXPIRED`` student brought back gets the
+    ``VERIFICATION_APPROVED`` email. One ``VERIFICATION_UPDATED`` audit row holds
     the before/after of what changed and ``details.cancelled_booking_ids``; nothing changed, no
     row. All checks come before the first write; commits once.
     """
@@ -693,6 +688,9 @@ async def update_verification(
         CancellationCause.VERIFICATION_SHORTENED,
         verified_until=new_until,
     )
+    if renewal and new_until is not None:
+        # Back to APPROVED: the same "You can book" email as an approval (#76).
+        await enqueue_verification_approved(session, student, new_until)
     try:
         await session.commit()
     except IntegrityError as exc:
