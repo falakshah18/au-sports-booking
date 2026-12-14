@@ -106,11 +106,12 @@ export interface Me {
   /** Set only while REVOKED (S11); plain text, never HTML; no staff name. Null otherwise. */
   rejection: MeRejection | null;
   /**
-   * Re-verify page (S13). TODO(contract): added to `GET /me` by #43; not on `main` yet, so both
-   * may be absent. Until then the page falls back to `verified_until` and hides the cancelled count.
+   * Re-verify page (S13, #43): the date access ended (`verified_until` while the effective status
+   * is EXPIRED, also before the nightly sweep), else null; always null for staff.
    */
-  expired_on?: IsoDate | null;
-  cancelled_after_expiry_count?: number | null;
+  expired_on: IsoDate | null;
+  /** Bookings cancelled as `VERIFICATION_EXPIRED` dated after `expired_on`; 0 when not expired. */
+  cancelled_after_expiry_count: number;
 }
 
 export interface MeRejection {
@@ -171,6 +172,11 @@ export interface AdminStudent {
   approved_by: StaffRef | null;
   /** Set only while `REVOKED`. */
   rejection: StudentRejection | null;
+  /**
+   * Set only while PENDING after a rejection or stopped access (the student re-applied): that
+   * earlier reason, read-only ("Last time: …", decision G16). Cleared by an approval.
+   */
+  previous_rejection: StudentRejection | null;
   /** The end date approving now would store: today + `verification_validity_months` (ADR-012). */
   proposed_verified_until: IsoDate;
   proposed_verified_until_source: ProposedUntilSource;

@@ -173,9 +173,8 @@ export const studentHandlers = [
     user.id_card_uploaded_at = now;
     user.id_card_consent_at = now;
     user.id_card_photos = { front, back };
-    user.rejection_reason = null;
-    user.rejected_at = null;
-    user.rejected_by_name = null;
+    // The last rejection is kept for the approver ("Last time: …", G16); /me shows it only
+    // while REVOKED, so the student no longer sees it. An approval clears it.
 
     return HttpResponse.json(toMe(user));
   }),

@@ -306,6 +306,10 @@ class AdminStudent(_ResponseModel):
     approved_by: StaffRef | None
     # Set only while the student is REVOKED.
     rejection: StudentRejection | None
+    # Set only while PENDING after a rejection or stopped access (the student re-applied): that
+    # earlier reason, read-only, for the approver ("Last time: ...", decision G16). Approving
+    # clears it; the student never sees it.
+    previous_rejection: StudentRejection | None
     # What approving now with no date would store: today (IST) + verification_validity_months
     # (``compute_verified_until``). Never null: the period always has a value (ADR-012).
     proposed_verified_until: date

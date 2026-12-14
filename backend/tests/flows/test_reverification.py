@@ -245,10 +245,14 @@ async def test_an_expired_student_extended_by_staff_can_book_without_re_uploadin
     me_client = client_as(student)
     assert (await _me(me_client))["expired_on"] == "2026-12-10"
 
-    # Staff extend: approving an EXPIRED student with the photos on file (#39). The dedicated
-    # extend endpoint is #42 and has not merged; swap this call when it does.
-    extended = await _approve(staff, student, verified_until="2027-01-31")
+    # Staff extend with the #42 endpoint: an EXPIRED student with the photos on file goes
+    # straight back to APPROVED, approver and approval time unchanged.
+    approved_at = student.approved_at
+    extended = await staff.patch(
+        f"/api/v1/admin/users/{student.id}/verification", json={"verified_until": "2027-01-31"}
+    )
     assert extended.status_code == 200, extended.text
+    assert extended.json()["verification_status"] == "APPROVED"
 
     me = await _me(me_client)
     assert (me["verification_status"], me["verified_until"]) == ("APPROVED", "2027-01-31")
@@ -256,7 +260,73 @@ async def test_an_expired_student_extended_by_staff_can_book_without_re_uploadin
     await db_session.refresh(student)
     assert (student.id_card_front_path, student.id_card_back_path) == photos_before
     assert student.id_card_uploaded_at == uploaded_before
+    assert student.approved_at == approved_at
     booked = await me_client.post(
         "/api/v1/bookings", json=_book_at(venue.id, datetime(2026, 12, 14, 9, tzinfo=IST))
     )
     assert booked.status_code == 201, booked.text
+
+
+async def test_a_student_whose_access_was_stopped_visits_the_office_and_is_approved_there(
+    db_session: AsyncSession, client_as: ClientAs, storage_root: Path
+) -> None:
+    """H16: stopping access refuses new photos by default; the student is told to visit the
+    sports office, which can approve them directly (their photos are still on file)."""
+    sport = await make_sport(db_session)
+    venue = await make_venue(db_session, sport)
+    staff = client_as(await make_staff(db_session, role=Role.RECEPTION_ADMIN))
+    student = await make_student(db_session, status=S.APPROVED)
+    me_client = client_as(student)
+
+    stopped = await staff.patch(
+        f"/api/v1/admin/users/{student.id}/status",
+        json={"status": "REVOKED", "reason": "Please see us about your ID card."},
+    )
+    assert stopped.status_code == 200, stopped.text
+    me = await _me(me_client)
+    assert me["verification_status"] == "REVOKED"
+    assert me["rejection"]["allow_reupload"] is False
+
+    refused = await _send(me_client, student.program_id or 0, 2025)
+    assert refused.status_code == 400
+    assert "visit the sports office" in refused.json()["message"]
+    assert _files(storage_root) == set()
+    assert str(student.id) not in await _queue_ids(staff)
+
+    # At the office: approved with the photos already on file.
+    approved = await _approve(staff, student)
+    assert approved.status_code == 200, approved.text
+    me = await _me(me_client)
+    assert (me["verification_status"], me["rejection"]) == ("APPROVED", None)
+    booked = await me_client.post(
+        "/api/v1/bookings", json=_book_at(venue.id, datetime(2026, 12, 14, 9, tzinfo=IST))
+    )
+    assert booked.status_code == 201, booked.text
+
+
+async def test_a_stopped_student_allowed_to_re_apply_is_checked_with_the_earlier_reason_shown(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    """H16 + G16: staff may let a stopped student send new photos; the approver then sees why
+    access was stopped ("Last time: ...") next to the new photos."""
+    program = await make_program(db_session)
+    staff = client_as(await make_staff(db_session, role=Role.RECEPTION_ADMIN))
+    student = await make_student(db_session, status=S.APPROVED, program=program)
+    me_client = client_as(student)
+    reason = "Your ID card has expired. Please send photos of the new card."
+    stopped = await staff.patch(
+        f"/api/v1/admin/users/{student.id}/status",
+        json={"status": "REVOKED", "reason": reason, "allow_reupload": True},
+    )
+    assert stopped.status_code == 200, stopped.text
+
+    sent = await _send(me_client, program.id, 2025)
+    assert sent.status_code == 200, sent.text
+    assert (await _me(me_client))["rejection"] is None
+
+    queue = await staff.get("/api/v1/admin/users", params={"status": "PENDING"})
+    (item,) = [i for i in queue.json()["items"] if i["id"] == str(student.id)]
+    assert item["previous_rejection"]["message"] == reason
+    approved = await _approve(staff, student)
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["previous_rejection"] is None
