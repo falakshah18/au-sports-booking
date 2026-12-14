@@ -32,6 +32,7 @@ from app.core.errors import ApiError, ErrorCode
 from app.core.time import IST, now_ist
 from app.db.errors import map_integrity_error
 from app.models.admin_block import BLOCK_REASON_MAX_LENGTH, AdminBlock
+from app.models.booking import Booking
 from app.models.enums import AuditAction, AuditTarget
 from app.models.sport import Venue
 from app.models.system_settings import SystemSettings
@@ -58,8 +59,11 @@ from app.schemas.blocks import (
 from app.schemas.booking import INT4_MAX
 from app.services.audit import changed_fields, record_audit
 from app.services.blocks_preemption import (
+    BlockSpan,
     Interval,
     PreemptionResult,
+    blocks_overlapping,
+    bookings_under_blocks,
     find_affected_bookings,
     lock_venues,
     preempt,
@@ -632,6 +636,29 @@ def _short_name(full_name: str | None) -> str:
     return parts[0] if len(parts) == 1 else f"{parts[0]} {parts[-1][0]}."
 
 
+async def _bookings_the_save_cancels(
+    session: AsyncSession,
+    rows: Sequence[PlannedBlock],
+    exclude_ids: Sequence[uuid.UUID],
+    now: datetime,
+) -> list[Booking]:
+    """Exactly the bookings ``preempt`` would cancel once ``rows`` are written, without writing.
+
+    ``preempt`` cancels the bookings that a block row on their own court covers, among the rows on
+    the save's courts overlapping its times *after* the save. Those rows are the planned rows plus
+    the other blocks there, without the rows an edit moves (``exclude_ids``); a court and time with
+    no row (an occurrence deleted from a series, or a row moved on its own) is left alone.
+    """
+    venue_ids = sorted({r.venue_id for r in rows})
+    intervals = sorted({(r.start_time, r.end_time) for r in rows})
+    candidates = await find_affected_bookings(session, venue_ids, intervals, now, lock=False)
+    if not candidates:
+        return []
+    after = [BlockSpan(None, r.venue_id, r.start_time, r.end_time) for r in rows]
+    after += await blocks_overlapping(session, venue_ids, intervals, exclude_ids=exclude_ids)
+    return [booking for booking, _ in bookings_under_blocks(candidates, after)]
+
+
 async def _clash_preview(
     session: AsyncSession,
     rows: Sequence[PlannedBlock],
@@ -653,18 +680,15 @@ async def _clash_preview(
         )
         for b in clashes
     ]
-    intervals = sorted({(r.start_time, r.end_time) for r in rows})
     bookings = sorted(
-        await find_affected_bookings(
-            session, sorted({r.venue_id for r in rows}), intervals, now, lock=False
-        ),
+        await _bookings_the_save_cancels(session, rows, exclude_ids, now),
         key=lambda b: (b.start_time, b.id),
     )
     items = [
         AffectedBooking(
             booking_id=b.id,
             user_id=b.user_id,
-            student_name=b.user.full_name or "Student",
+            student_name=(b.user.full_name or "").strip() or "Student",
             student_short_name=_short_name(b.user.full_name),
             venue_id=b.venue_id,
             venue_name=b.venue.name,
