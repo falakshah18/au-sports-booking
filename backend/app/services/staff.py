@@ -19,6 +19,7 @@ from app.services.audit import record_audit
 from app.services.auth import AU_EMAIL_DOMAIN, is_au_account
 from app.services.bookings import cancel_student_bookings
 from app.services.notifications import CancellationCause, enqueue_booking_cancelled
+from app.services.verification import set_verified_until
 
 __all__ = [
     "ALREADY_STAFF_MESSAGE",
@@ -179,8 +180,7 @@ async def add_staff(session: AsyncSession, *, actor: User, email: str, role: Rol
         before = {"role": Role.STUDENT}
         staff_user.role = role
         staff_user.verification_status = VerificationStatus.APPROVED
-        staff_user.verified_until = None
-        staff_user.expiry_reminder_sent_at = None
+        set_verified_until(staff_user, None)
         await session.flush()
 
     await record_audit(
@@ -290,8 +290,7 @@ async def remove_staff(
     else:
         target.role = Role.STUDENT
         target.verification_status = VerificationStatus.PENDING
-        target.verified_until = None
-        target.expiry_reminder_sent_at = None
+        set_verified_until(target, None)
         await session.flush()
         cancelled = await cancel_student_bookings(
             session, target, after=now_utc(), reason=STAFF_REMOVED_BOOKING_REASON

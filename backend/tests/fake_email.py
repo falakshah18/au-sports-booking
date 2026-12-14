@@ -12,6 +12,16 @@ from app.services.email import render as render_module
 from app.services.email.render import RenderedEmail
 from app.worker.outbox import OutboxSettings
 
+# Valid payloads for tests that queue an email of a given template and don't care about its words
+# (``enqueue_email`` checks every template's typed payload, #76).
+APPROVED_PAYLOAD: dict[str, object] = {"full_name": "Test Student", "verified_until": "2027-06-30"}
+REVOKED_PAYLOAD: dict[str, object] = {
+    "full_name": "Test Student",
+    "reason": "Please retake the photo.",
+    "reason_code": "PHOTO_UNCLEAR",
+    "reupload_path": "/onboarding/photos",
+}
+
 
 class FakeEmailSender:
     """Records every send; ``errors`` is consumed one entry per call (``None`` means success)."""
