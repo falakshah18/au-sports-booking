@@ -36,7 +36,8 @@ class StorageListing:
 
 def list_storage(root: Path) -> StorageListing:
     """List ``root``. Raises ``OSError`` if the root itself cannot be read; a sub-directory that
-    cannot be read is reported as unexpected."""
+    cannot be read is reported as unexpected. A file or folder deleted while it is listed (a
+    post-commit photo delete, an emptied folder removed) is skipped, not reported (#103)."""
     listing = StorageListing()
     with os.scandir(root) as top:
         for entry in top:
@@ -50,11 +51,17 @@ def list_storage(root: Path) -> StorageListing:
                         empty = False
                         rel = f"{entry.name}/{item.name}"
                         if is_valid_relative_path(rel) and item.is_file(follow_symlinks=False):
-                            listing.candidates[rel] = item.stat(follow_symlinks=False).st_mtime
+                            try:
+                                mtime = item.stat(follow_symlinks=False).st_mtime
+                            except FileNotFoundError:
+                                continue  # deleted meanwhile (a post-commit photo delete)
+                            listing.candidates[rel] = mtime
                         else:
                             listing.unexpected.append(rel)
                 if empty:
                     listing.empty_folders.add(entry.name)
+            except FileNotFoundError:
+                continue  # the folder was removed meanwhile (emptied and swept)
             except OSError:
                 listing.unexpected.append(entry.name)
     return listing
