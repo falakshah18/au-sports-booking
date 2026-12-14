@@ -28,7 +28,7 @@ import { shortName } from '@/features/blocks/blockModel';
 import { useDebouncedValue } from '@/features/blocks/hooks';
 import { getErrorMessage } from '@/lib/api/errors';
 import { useSports, useStaffHomeSummary } from '@/lib/api/queries';
-import type { BookingStatus, HistoryParams, HistoryRow } from '@/lib/api/types';
+import type { BookingStatus, HistoryOutcome, HistoryParams, HistoryRow } from '@/lib/api/types';
 import { officeReasonForStaff } from '@/lib/cancellationReason';
 import { addDays } from '@/lib/time';
 import { monthStart, serverToday, weekStart, whenLabel } from './dates';
@@ -45,11 +45,12 @@ const STATUS_CHIPS: ReadonlyArray<{ value: StatusFilter; label: string }> = [
   { value: 'cancelled', label: 'Cancelled' },
 ];
 
-const STATUS_PARAM: Record<StatusFilter, HistoryParams['status']> = {
+/** The chips are the API's `outcome` filter ("Played" leaves out bookings not over yet). */
+const OUTCOME_PARAM: Record<StatusFilter, HistoryOutcome | undefined> = {
   all: undefined,
-  played: 'CONFIRMED',
-  no_show: 'NO_SHOW',
-  cancelled: ['CANCELLED_BY_USER', 'CANCELLED_BY_ADMIN'],
+  played: 'played',
+  no_show: 'no_show',
+  cancelled: 'cancelled',
 };
 
 const RANGE_LABEL: Record<RangePreset, string> = {
@@ -145,7 +146,7 @@ export default function HistoryPage() {
     from_date: range.from || undefined,
     to_date: range.to || undefined,
     sport_id: sportId ? Number(sportId) : undefined,
-    status: STATUS_PARAM[status],
+    outcome: OUTCOME_PARAM[status],
     user_id: student?.id,
   };
   const history = useHistory(params);
@@ -355,15 +356,20 @@ export default function HistoryPage() {
                     <td className={`${cell} max-md:p-0`}>
                       <button
                         type="button"
-                        onClick={() => setStudent({ id: row.user_id, name: row.full_name })}
+                        onClick={() =>
+                          setStudent({
+                            id: row.user_id,
+                            name: row.student_name ?? row.student_email,
+                          })
+                        }
                         className="rounded text-left font-semibold text-ink underline-offset-2 hover:text-au-red hover:underline"
                       >
-                        {row.full_name}
+                        {row.student_name ?? row.student_email}
                         <span className="sr-only">: show only their bookings</span>
                       </button>
-                      {row.program && (
+                      {row.program_name && (
                         <span className="block text-sm text-slate">
-                          {row.program.name}
+                          {row.program_name}
                           {row.admission_year ? ` · ${row.admission_year}` : ''}
                         </span>
                       )}
