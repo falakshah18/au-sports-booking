@@ -28,6 +28,18 @@ describe('mapSubmitError', () => {
     ).toEqual({ kind: 'details', message: 'Choose the year you joined AU.' });
   });
 
+  it('keeps a terms refusal on the photos step (#150)', () => {
+    for (const message of [
+      'Please tick the box to accept the terms and conditions.',
+      'The terms and conditions have changed. Please read them again and tick the box.',
+    ]) {
+      expect(mapSubmitError(new ApiError(400, 'INVALID_ONBOARDING', message))).toEqual({
+        kind: 'terms',
+        message,
+      });
+    }
+  });
+
   it('treats a timeout or no network as a connection problem', () => {
     for (const code of ['TIMEOUT', 'NETWORK_ERROR']) {
       expect(mapSubmitError(new ApiError(0, code, 'x'))).toEqual({

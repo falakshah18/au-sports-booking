@@ -14,7 +14,21 @@ import { isStaffRole } from '@/lib/api/types';
  */
 export function makeMe(overrides: Partial<Me> = {}): Me {
   const role = overrides.role ?? 'student';
+  const status = overrides.verification_status ?? 'APPROVED';
+  const sent = overrides.onboarding_complete ?? true;
+  const accepted = {
+    current_version: '2026-12-14',
+    accepted_version: '2026-12-14',
+    accepted_at: '2026-08-01T10:00:00+05:30',
+  };
   return {
+    // Like the server (#150): null for staff; asked before the first send and at every renewal
+    // (EXPIRED); not again for an approved student or a sent registration (override when needed).
+    terms: isStaffRole(role)
+      ? null
+      : !sent
+        ? { ...accepted, accepted_version: null, accepted_at: null, must_accept: true }
+        : { ...accepted, must_accept: status === 'EXPIRED' },
     permissions: isStaffRole(role) ? [...rolePermissions(role)].sort() : [],
     id: 'u-test',
     email: 'test.user@ahduni.edu.in',
