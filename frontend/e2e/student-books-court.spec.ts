@@ -16,8 +16,11 @@ test.describe.serial('student books a court', () => {
   test.beforeAll(() => resetData());
   test.beforeEach(() => mailpit.clear());
 
+  // The slot's accessible name is "11:00 PM, <state>, <court>, whole court" (#92 a11y audit);
+  // match the time and the court wherever the state sits, so a wording change in the state
+  // ("Available", "You're in", "Booked") does not break the selector.
   const slotButton = (page: Page, court: string) =>
-    page.getByRole('button', { name: new RegExp(`^${SLOT}, ${court}`) });
+    page.getByRole('button', { name: new RegExp(`^${SLOT}, (.*, )?${court}(,|$)`) });
 
   /** A second person in their own browser context, with clipboard access where supported. */
   async function newPerson(
