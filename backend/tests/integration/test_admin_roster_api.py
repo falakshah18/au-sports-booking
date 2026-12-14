@@ -146,6 +146,7 @@ async def test_three_confirmed_one_no_show_one_cancelled(
         "is_now": True,
         "is_past": False,
         "server_time": NOW,
+        "outside_hours": False,
     }
     assert [p["booking_id"] for p in players] == [str(b.id) for b in (b1, b2, b3, no_show)]
     assert [(p["status"], p["spot_no"]) for p in players] == [
@@ -609,3 +610,19 @@ async def test_no_id_card_data_in_the_payload(
     assert player.id_card_front_path not in resp.text
     assert player.id_card_back_path not in resp.text
     assert "id-card" not in resp.text and "id_card" not in resp.text
+
+
+async def test_roster_of_a_booking_left_outside_hours_is_found(
+    db_session: AsyncSession, client_as: ClientAs, staff: User
+) -> None:
+    """#190: closing_time moved to 18:00 after a 19:00 booking."""
+    venue = await court(db_session)
+    booking = await make_booking(db_session, await make_student(db_session), venue, at(19))
+    await make_settings(db_session, closing_time=time(18, 0))
+
+    async with client_as(staff) as client:
+        body = await roster(client, venue, at(19))
+        assert (await get(client, venue.id, at(18))).status_code == 404
+
+    assert (body["outside_hours"], body["end"]) == (True, "2026-12-14T20:00:00+05:30")
+    assert [p["booking_id"] for p in body["players"]] == [str(booking.id)]

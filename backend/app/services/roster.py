@@ -126,9 +126,15 @@ def _slot(
     *,
     now: datetime,
     no_show_after: timedelta,
+    kept: Sequence[RosterBooking] | None = None,
 ) -> RosterSlot:
-    """One segment of one court with its players; ``bookings`` are the court's for the day."""
-    taken = [b for b in bookings if _overlaps(b, segment)]
+    """One segment of one court with its players; ``bookings`` are the court's for the day.
+
+    ``kept`` makes an ``outside_hours`` segment (#190): it holds exactly those bookings, the ones
+    left outside the day's slots that start at ``segment.start``, and no other.
+    """
+    outside_hours = kept is not None
+    taken = list(kept) if kept is not None else [b for b in bookings if _overlaps(b, segment)]
     confirmed = sorted(
         (b for b in taken if b.status == BookingStatus.CONFIRMED), key=_confirmed_order
     )
@@ -150,6 +156,7 @@ def _slot(
         is_now=segment.start <= now < segment.end,
         is_past=segment.end <= now,
         server_time=now,
+        outside_hours=outside_hours,
         players=[_player(b) for b in (*confirmed, *no_shows)],
     )
 
@@ -189,13 +196,26 @@ async def build_rosters_for_courts(
         segments = build_day_segments(
             day, snapshot, court.slot_duration_override, blocks[court.venue_id]
         )
-        for segment in segments:
+        # Bookings kept after an hours or slot-length change that overlap no segment (#190),
+        # grouped by start: rosters are keyed by (court, start), so two kept bookings with one
+        # start and different ends (a 60- and a 30-minute one) share one segment that runs to
+        # the later end, and neither is lost.
+        kept: dict[datetime, list[RosterBooking]] = defaultdict(list)
+        for booking in bookings[court.venue_id]:
+            if not any(_overlaps(booking, segment) for segment in segments):
+                kept[to_ist(booking.start_time)].append(booking)
+        extra = {
+            Segment(start, to_ist(max(b.end_time for b in group)), "bookable"): group
+            for start, group in kept.items()
+        }
+        for segment in sorted([*segments, *extra], key=lambda seg: seg.start):
             rosters[(court.venue_id, segment.start)] = _slot(
                 court,
                 segment,
                 bookings[court.venue_id],
                 now=now,
                 no_show_after=no_show_after,
+                kept=extra.get(segment),
             )
     return rosters
 
@@ -244,7 +264,8 @@ async def get_roster(
     ``start`` must be timezone-aware (any zone) and equal the start of a bookable or blocked
     segment that the slot generator makes for the court on ``start``'s IST date. ``404 NOT_FOUND``
     for an unknown court, and for any ``start`` that is not such a segment start (including one
-    that cannot be placed on the calendar at all). Inactive courts are answered.
+    that cannot be placed on the calendar at all). Also accepted: the start of a booking kept
+    outside the generated segments (``outside_hours``, #190). Inactive courts are answered.
     """
     courts = await rosters_repo.list_courts(session, [venue_id])
     if not courts:
