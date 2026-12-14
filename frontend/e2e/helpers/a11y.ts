@@ -6,9 +6,9 @@ import { expect, type Page } from '@playwright/test';
  * audit (#92) owns the fix. Remove an entry when its page passes.
  */
 export const knownUntilAudit = {
-  // Today board: greyed past-time cells fail contrast, and their visible text ("Empty") is not
-  // in their accessible name.
-  todayBoard: ['color-contrast', 'label-content-name-mismatch'],
+  // Today board: a cell's visible text ("Empty") is not in its accessible name. (Its colour
+  // contrast passes since #92; checked against the stack on 15 Dec 2026.)
+  todayBoard: ['label-content-name-mismatch'],
   // Student pages: a slot's accessible name ("11:00 PM, Court, Available") does not contain its
   // visible text ("11:00 PM Available") as one phrase; the mobile tab bar has the same problem ("Profile").
   bookGrid: ['label-content-name-mismatch'],
