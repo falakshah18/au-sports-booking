@@ -118,4 +118,6 @@ def test_the_0005_jobs_run_expire_then_remind_then_sweep() -> None:
         ("send_expiry_reminders", clock_time(0, 5), False),
         ("sweep_orphan_id_cards", clock_time(0, 5), False),
         (PURGE_OLD_OUTBOX_ROWS, clock_time(3, 0), False),
+        # #151: after the 00:05 orphan sweep, in batches (one commit and audit row each).
+        ("purge_expired_personal_data", clock_time(3, 15), True),
     ]
