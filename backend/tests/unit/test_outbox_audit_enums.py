@@ -67,18 +67,11 @@ STAFF_OPS_MOCKS = FRONTEND_SRC / "mocks" / "handlers" / "staffOps.ts"
 # frontend is aligned when the Activity log is wired to the API (#71 / M7). Update these sets
 # whenever either side changes: the tests fail until they describe the drift exactly.
 #
-# ACTION_LABELS keys that are not AuditAction values: the frontend calls a deleted block
-# BLOCK_REMOVED (backend: BLOCK_DELETED).
-LABEL_ONLY_ACTIONS = {"BLOCK_REMOVED"}
-# AuditAction values with no ACTION_LABELS entry yet.
-UNLABELLED_ACTIONS = {
-    "ACCESS_REVOKED",
-    "BLOCK_DELETED",
-    "BOOKING_MANUAL_CREATED",
-    "ID_BULK_APPROVED",
-    "STAFF_BOOTSTRAPPED",
-    "SUPER_ADMIN_GRANTED_CLI",
-}
+# ACTION_LABELS keys that are not AuditAction values: the frontend labels EMAIL_RETRIED, which the
+# backend does not audit yet.
+LABEL_ONLY_ACTIONS = {"EMAIL_RETRIED"}
+# AuditAction values with no ACTION_LABELS entry yet: none now.
+UNLABELLED_ACTIONS: set[str] = set()
 # Written by the mocks but neither labelled nor an AuditAction: none now (ACCESS_REVOKED became an
 # AuditAction in #32). The actions in mocks/handlers/staffAdmin.ts are all labelled.
 MOCK_ONLY_ACTIONS: set[str] = set()
