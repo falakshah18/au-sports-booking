@@ -9,20 +9,23 @@ import { afterEach, describe, expect, it } from 'vitest';
 // The app tsconfig has no Node types (a global `/// <reference types="node" />` here would leak
 // into every test file); the few Node functions used are typed here, as in styles/contrast.test.ts.
 type NodeFs = {
-  mkdirSync(path: string, options: { recursive: true }): void;
-  mkdtempSync(prefix: string): string;
-  rmSync(path: string, options: { recursive: true; force: true }): void;
-  writeFileSync(path: string, data: string): void;
+  mkdirSync: (path: string, options: { recursive: true }) => void;
+  mkdtempSync: (prefix: string) => string;
+  rmSync: (path: string, options: { recursive: true; force: true }) => void;
+  writeFileSync: (path: string, data: string) => void;
 };
-type NodePath = { join(...parts: string[]): string; resolve(...parts: string[]): string };
+type NodePath = {
+  join: (...parts: string[]) => string;
+  resolve: (...parts: string[]) => string;
+};
 type SpawnResult = { status: number | null; stdout: string; stderr: string };
 type NodeChildProcess = {
-  spawnSync(command: string, args: string[], options: { encoding: 'utf8' }): SpawnResult;
+  spawnSync: (command: string, args: string[], options: { encoding: 'utf8' }) => SpawnResult;
 };
 // @ts-expect-error -- `node:fs` has no types in the app tsconfig
 const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = (await import('node:fs')) as NodeFs;
 // @ts-expect-error -- `node:os` has no types in the app tsconfig
-const { tmpdir } = (await import('node:os')) as { tmpdir(): string };
+const { tmpdir } = (await import('node:os')) as { tmpdir: () => string };
 // @ts-expect-error -- `node:path` has no types in the app tsconfig
 const { join, resolve } = (await import('node:path')) as NodePath;
 // @ts-expect-error -- `node:child_process` has no types in the app tsconfig
