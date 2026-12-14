@@ -66,6 +66,7 @@ from app.services.verification import (
     effective_status,
     rejection_message,
     resolve_verified_until,
+    set_verified_until,
 )
 
 __all__ = [
@@ -288,7 +289,7 @@ async def approve_locked_student(
         after["terms_version"] = None
         _use_up_terms(student)
     student.verification_status = VerificationStatus.APPROVED
-    student.verified_until = resolved.verified_until
+    set_verified_until(student, resolved.verified_until)
     student.approved_by = actor.id
     student.approved_at = now_utc()
     student.rejection_code = None
@@ -296,7 +297,6 @@ async def approve_locked_student(
     student.rejected_at = None
     student.rejected_by = None
     student.allow_reupload = True
-    student.expiry_reminder_sent_at = None
     await session.flush()
     await record_audit(
         session,
@@ -655,10 +655,8 @@ async def update_verification(
     student.program_id = new_program_id
     student.admission_year = new_year
     student.graduation_year = new_graduation
-    student.verified_until = new_until
+    set_verified_until(student, new_until)  # a changed date clears the reminder stamp (#80)
     student.verification_status = new_status
-    if new_until != old_until:
-        student.expiry_reminder_sent_at = None
     await session.flush()
     cancelled: list[Booking] = []
     if new_until is not None and old_until is not None and new_until < old_until:
