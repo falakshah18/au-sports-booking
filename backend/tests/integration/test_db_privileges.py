@@ -380,3 +380,41 @@ async def test_app_role_holds_only_insert_and_select_on_audit_logs(app_url: str)
         "DELETE": False,
         "TRUNCATE": False,
     }
+
+
+async def test_app_role_cannot_change_audit_logs_even_when_no_row_matches(app_url: str) -> None:
+    """Decision G36: the missing grant refuses the statement itself, before any row (and so
+    before the append-only trigger) is reached, so even a no-op change is refused."""
+    async with _engine(app_url) as app:
+        for sql in (
+            "UPDATE audit_logs SET details = details WHERE false",
+            "DELETE FROM audit_logs WHERE false",
+            "TRUNCATE audit_logs",
+            "SELECT id FROM audit_logs LIMIT 1 FOR UPDATE",
+        ):
+            assert await _failure_sqlstate(app, sql) == INSUFFICIENT_PRIVILEGE, sql
+
+
+async def test_the_owner_keeps_update_on_audit_logs_for_a_security_definer_scrub(
+    owner_url: str, app_url: str
+) -> None:
+    """G36 with #151/#218: the personal-data scrub runs as a SECURITY DEFINER function owned by
+    the owner role, so the REVOKE must leave the owner's own privileges alone (the append-only
+    trigger still guards every change)."""
+    owner_user, app_user = _username(owner_url), _username(app_url)
+    async with _engine(owner_url) as owner, owner.connect() as conn:
+        held = {
+            (role, privilege): await conn.scalar(
+                text("SELECT has_table_privilege(:role, 'public.audit_logs', :p)"),
+                {"role": role, "p": privilege},
+            )
+            for role in (owner_user, app_user)
+            for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE")
+        }
+        await conn.rollback()
+
+    assert all(held[(owner_user, p)] for p in ("SELECT", "INSERT", "UPDATE", "DELETE"))
+    assert [p for p in ("SELECT", "INSERT", "UPDATE", "DELETE") if held[(app_user, p)]] == [
+        "SELECT",
+        "INSERT",
+    ]
