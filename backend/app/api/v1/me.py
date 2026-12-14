@@ -19,6 +19,7 @@ from app.auth.permissions import require_roles
 from app.auth.session import ensure_csrf_cookie
 from app.core.config import AppConfig
 from app.core.errors import ApiError, ErrorCode
+from app.core.rate_limit import rate_limit
 from app.models.enums import Role
 from app.models.system_settings import SystemSettings
 from app.models.user import User
@@ -28,6 +29,10 @@ from app.services.me import build_me_response
 from app.services.onboarding import submit_onboarding
 
 router = APIRouter(prefix="/me", tags=["me"])
+
+# One object for the route and its limit: the role check runs once and only students are counted
+# (#30, decision H9: uploads limited per signed-in student, never per IP).
+STUDENTS_ONLY = require_roles(Role.STUDENT)
 
 # OpenAPI only: the 401 body is the standard error envelope (error-handling.md).
 UNAUTHENTICATED_RESPONSE: Final[dict[int | str, dict[str, Any]]] = {
@@ -119,11 +124,18 @@ async def _read_photo(value: object, side: str) -> bytes:
 @router.post(
     "/onboarding",
     response_model=MeResponse,
+    responses={
+        429: {
+            "description": "`RATE_LIMITED`: more than 10 uploads by this student in an hour; "
+            "`Retry-After` gives the seconds to wait."
+        }
+    },
+    dependencies=[Depends(rate_limit("onboarding_upload", requires=STUDENTS_ONLY))],
     summary="Send programme, both years, consent, the terms and the two ID card photos",
 )
 async def post_onboarding(
     request: Request,
-    user: Annotated[User, Depends(require_roles(Role.STUDENT))],
+    user: Annotated[User, Depends(STUDENTS_ONLY)],
     settings: Annotated[SystemSettings, Depends(get_settings)],
     session: Annotated[AsyncSession, Depends(get_session)],
     config: Annotated[AppConfig, Depends(get_app_config)],
