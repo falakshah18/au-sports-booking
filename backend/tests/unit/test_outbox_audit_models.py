@@ -288,10 +288,18 @@ async def test_enqueue_email_flushes_one_pending_row_and_never_commits() -> None
         to_email="Aarav.P1@ahduni.edu.in",
         template=EmailTemplate.BOOKING_CANCELLED_BY_ADMIN,
         payload={
-            "first_name": "Aarav",
-            "court": "Badminton Court 1",
-            "start": datetime(2026, 12, 12, 9, 0, tzinfo=UTC),
+            "student_name": "Aarav Patel",
+            "cause": "STAFF_CANCEL",
             "reason": "Practice",
+            "bookings": [
+                {
+                    "booking_id": STUDENT_ID,
+                    "sport_name": "Badminton",
+                    "venue_name": "Court 1",
+                    "start_time": datetime(2026, 12, 12, 9, 0, tzinfo=UTC),
+                    "end_time": datetime(2026, 12, 12, 10, 0, tzinfo=UTC),
+                }
+            ],
         },
     )
 
@@ -300,11 +308,43 @@ async def test_enqueue_email_flushes_one_pending_row_and_never_commits() -> None
     assert email.to_email == "aarav.p1@ahduni.edu.in"
     assert email.template is EmailTemplate.BOOKING_CANCELLED_BY_ADMIN
     assert email.payload == {
-        "first_name": "Aarav",
-        "court": "Badminton Court 1",
-        "start": "2026-12-12T14:30:00+05:30",
+        "student_name": "Aarav Patel",
+        "cause": "STAFF_CANCEL",
         "reason": "Practice",
+        "bookings": [
+            {
+                "booking_id": str(STUDENT_ID),
+                "sport_name": "Badminton",
+                "venue_name": "Court 1",
+                "start_time": "2026-12-12T14:30:00+05:30",
+                "end_time": "2026-12-12T15:30:00+05:30",
+            }
+        ],
     }
+
+
+@pytest.mark.parametrize(
+    ("template", "payload"),
+    [
+        (EmailTemplate.VERIFICATION_EXPIRING, {"full_name": SENSITIVE_VALUE}),
+        (EmailTemplate.BOOKING_CANCELLED_BY_ADMIN, {"student_name": SENSITIVE_VALUE}),
+    ],
+)
+async def test_enqueue_email_rejects_invalid_typed_payload_without_echoing_values(
+    template: EmailTemplate, payload: dict[str, str]
+) -> None:
+    stub = _StubSession()
+    with pytest.raises(ValueError, match=f"Invalid payload for {template.value}") as caught:
+        await enqueue_email(
+            cast(AsyncSession, stub),
+            to_email="aarav@ahduni.edu.in",
+            template=template,
+            payload=payload,
+        )
+
+    assert SENSITIVE_VALUE not in str(caught.value)
+    assert stub.added == []
+    assert stub.flushes == 0
 
 
 async def test_enqueue_email_rejects_an_unknown_template() -> None:

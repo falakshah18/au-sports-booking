@@ -153,13 +153,13 @@ def test_an_item_names_each_court_and_shares_its_series() -> None:
         row("Table 1", series=series, sport="Table tennis"),
     ]
 
-    item = upcoming_block_item(rows)
+    item = upcoming_block_item(rows, students_notified=3)
 
     assert item.block_ids == [r.id for r in rows]
     assert item.venue_names == ["Badminton · Court 1", "Table tennis · Table 1"]
     assert item.recurrence_group_id == series
-    # Not available until block preemption (#58) records which block cancelled which booking.
-    assert item.students_notified is None
+    # Counted from the bookings that cite these rows (#58, G39) and passed in by the caller.
+    assert item.students_notified == 3
     assert item.block_date == date(2026, 12, 13)
     assert (item.start, item.end) == (at(16, day=13), at(18, day=13))
     assert item.start.utcoffset() == timedelta(hours=5, minutes=30)
@@ -175,10 +175,10 @@ def test_an_item_has_a_series_only_when_every_row_shares_it(
 ) -> None:
     rows = [row("Court 1", series=series[0]), row("Court 2", series=series[1])]
 
-    item = upcoming_block_item(rows)
+    item = upcoming_block_item(rows, students_notified=0)
 
     assert item.recurrence_group_id is None
-    assert item.students_notified is None
+    assert item.students_notified == 0
 
 
 def test_the_access_ending_window_never_overflows() -> None:
@@ -256,7 +256,7 @@ def test_an_item_shows_utc_rows_in_ist() -> None:
         start_time=at(16, day=13).astimezone(UTC), end_time=at(18, day=13).astimezone(UTC)
     )
 
-    item = upcoming_block_item([utc])
+    item = upcoming_block_item([utc], students_notified=0)
 
     assert item.start.isoformat() == "2026-12-13T16:00:00+05:30"
     assert item.end.isoformat() == "2026-12-13T18:00:00+05:30"
