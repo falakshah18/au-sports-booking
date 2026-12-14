@@ -26,7 +26,10 @@ beforeEach(() => {
 
 const today = () => mockToday();
 const at = (hhmm: string) => istDateTime(today(), hhmm);
-const IST = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{6})?\+05:30$/;
+// Slot and booking times, and GET /slots' server_time: IST, whole seconds, never Z (#54).
+const IST = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+05:30$/;
+// Other timestamps (created_at) keep Pydantic's microseconds when there are any.
+const IST_ANY = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{6})?\+05:30$/;
 
 async function failure(promise: Promise<unknown>): Promise<ApiError> {
   try {
@@ -189,9 +192,10 @@ describe('POST /bookings (#169)', () => {
     expect(Date.parse(booking.undo_until!)).toBe(Date.parse(booking.created_at) + 3 * 60_000);
     expect(booking.undo_until).toMatch(IST);
     expect(booking.can_cancel).toBe(true);
-    for (const key of ['start_time', 'end_time', 'created_at'] as const) {
+    for (const key of ['start_time', 'end_time'] as const) {
       expect(booking[key]).toMatch(IST);
     }
+    expect(booking.created_at).toMatch(IST_ANY);
     expect(booking.start_time).toBe(at('16:00')); // no fraction when there is none, like Pydantic
   });
 
