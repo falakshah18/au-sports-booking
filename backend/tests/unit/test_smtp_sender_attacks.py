@@ -340,7 +340,7 @@ def test_send_test_email_delivers_through_the_configured_server(
     finally:
         server.stop()
     assert code == EXIT_OK
-    assert server.envelopes == [("sports-noreply@ahduni.edu.in", ["me@example.test"])]
+    assert server.envelopes == [("noreply@example.com", ["me@example.test"])]
     assert "me@example.test" in capsys.readouterr().out
 
 
