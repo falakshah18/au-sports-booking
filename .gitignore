@@ -29,3 +29,7 @@ id-cards/
 # OS metadata
 .DS_Store
 Thumbs.db
+
+# Load test (#102): live session tokens and run results
+loadtest/results/
+tokens.json
