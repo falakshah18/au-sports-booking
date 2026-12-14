@@ -102,6 +102,30 @@ async def test_a_short_name_is_only_removed_as_a_whole_word(db_session: AsyncSes
     assert reason == "[deleted] said it is all fine, [deleted]."
 
 
+@pytest.mark.parametrize(
+    "name",
+    [
+        "રિયા શાહ",  # Gujarati: combining vowel signs between letters
+        "प्रिया वर्मा",  # Hindi: a virama joins letters
+        "Zoë O'Brien-Smith",
+        "50% [admin] \\ x*",  # backslash, brackets, star: literal, never a pattern
+        "Ana 🏸",
+    ],
+)
+async def test_names_in_any_script_or_with_pattern_characters_are_removed_literally(
+    db_session: AsyncSession, name: str
+) -> None:
+    student = await make_student(db_session, full_name=name)
+    row = await _log(db_session, student, reason=f"({name}) asked; {name}!", other="50% x")
+
+    await _anonymise(db_session, student.id)
+
+    assert await _details(db_session, row) == {
+        "reason": "([deleted]) asked; [deleted]!",
+        "other": "50% x",
+    }
+
+
 async def test_only_rows_about_the_student_or_quoting_their_email_change(
     db_session: AsyncSession,
 ) -> None:
