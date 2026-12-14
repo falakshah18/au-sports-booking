@@ -110,7 +110,7 @@ describe('cells', () => {
   it('names each cell in words for screen readers', () => {
     const c = court([]);
     expect(cellAccessibleName(c, slot('14:00', '15:00'), true)).toBe(
-      'Badminton Court 1, 2 PM (now): no players booked',
+      'Badminton Court 1, 2 PM (now): Empty, no players booked',
     );
     const busy = slot('14:00', '15:00', {
       booked_count: 3,
