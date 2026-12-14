@@ -35,12 +35,14 @@ class SecurityHeadersMiddleware:
         async def send_with_headers(message: Message) -> None:
             if message["type"] == "http.response.start":
                 headers = MutableHeaders(scope=message)
-                for name, value in SECURITY_HEADERS.items():
-                    if not (is_docs and name == "Content-Security-Policy"):
+                # A route that sets its own value (the ID photo stream's CSP, Cache-Control)
+                # keeps it.
+                defaults = {**SECURITY_HEADERS, "Cache-Control": "no-store"}
+                if is_docs:
+                    del defaults["Content-Security-Policy"]
+                for name, value in defaults.items():
+                    if name.lower() not in headers:
                         headers[name] = value
-                # A route that sets its own Cache-Control (e.g. "no-store, private") keeps it.
-                if "cache-control" not in headers:
-                    headers["Cache-Control"] = "no-store"
             await send(message)
 
         await self.app(scope, receive, send_with_headers)
