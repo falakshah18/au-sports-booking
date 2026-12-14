@@ -18,22 +18,20 @@ from app.models.enums import EmailStatus, EmailTemplate
 from app.models.job_run import JobRun
 
 
-def _validate_typed_payload(template: EmailTemplate, payload: Mapping[str, object]) -> None:
-    """Validate the #77 payloads before they are persisted, without exposing values on errors."""
-    model: type[BaseModel]
-    if template is EmailTemplate.VERIFICATION_EXPIRING:
-        from app.services.email.payloads import VerificationExpiringPayload
+def validate_typed_payload(template: EmailTemplate, payload: Mapping[str, object]) -> None:
+    """Check ``payload`` against the template's typed payload (``app/services/email/payloads.py``)
+    before it is persisted, so a wrong call site fails in tests. The error names the template
+    only, never a value (names, reasons)."""
+    from app.services.email import payloads
 
-        model = VerificationExpiringPayload
-    elif template is EmailTemplate.BOOKING_CANCELLED_BY_ADMIN:
-        from app.services.email.payloads import BookingCancelledByAdminPayload
-
-        model = BookingCancelledByAdminPayload
-    else:
-        return
-
+    models: dict[EmailTemplate, type[BaseModel]] = {
+        EmailTemplate.VERIFICATION_APPROVED: payloads.VerificationApprovedPayload,
+        EmailTemplate.VERIFICATION_REVOKED: payloads.VerificationRevokedPayload,
+        EmailTemplate.VERIFICATION_EXPIRING: payloads.VerificationExpiringPayload,
+        EmailTemplate.BOOKING_CANCELLED_BY_ADMIN: payloads.BookingCancelledByAdminPayload,
+    }
     try:
-        model.model_validate(payload)
+        models[template].model_validate(payload)
     except ValidationError:
         raise ValueError(f"Invalid payload for {template.value}.") from None
 
@@ -52,7 +50,7 @@ async def enqueue_email(
     UUIDs and enum members are stored as JSON strings.
     """
     template = EmailTemplate(template)
-    _validate_typed_payload(template, payload)
+    validate_typed_payload(template, payload)
     email = EmailOutbox(
         to_email=to_email,
         template=template,
