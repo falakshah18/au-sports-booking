@@ -38,7 +38,7 @@ export function Stepper({
       <span id={labelId} className={cn('font-semibold text-ink', hideLabel && 'sr-only')}>
         {label}
       </span>
-      <div className="inline-flex w-fit items-center rounded-lg border border-line-strong bg-white">
+      <div className="inline-flex w-fit items-center rounded-lg border border-control bg-white">
         <IconButton
           icon={Minus}
           label={`Decrease ${label}`}
