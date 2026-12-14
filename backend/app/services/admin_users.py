@@ -23,14 +23,12 @@ from app.db.errors import map_integrity_error
 from app.models.enums import (
     AuditAction,
     AuditTarget,
-    EmailTemplate,
     RejectionCode,
     VerificationStatus,
 )
 from app.models.system_settings import SystemSettings
 from app.models.user import User
 from app.repositories import users as users_repo
-from app.repositories.email_outbox import enqueue_email
 from app.repositories.system_settings import get_system_settings
 from app.repositories.users import StudentListStatus
 from app.schemas.admin_users import (
@@ -47,6 +45,11 @@ from app.schemas.admin_users import (
 )
 from app.schemas.me import MeProgram
 from app.services.audit import record_audit
+from app.services.notifications import (
+    REUPLOAD_PATH,
+    enqueue_verification_approved,
+    enqueue_verification_revoked,
+)
 from app.services.terms import current_terms, terms_current
 from app.services.verification import (
     DEFAULT_REJECTION_MESSAGES,
@@ -62,6 +65,7 @@ from app.services.verification import (
 )
 
 __all__ = [
+    "REUPLOAD_PATH",
     "approve_locked_student",
     "approve_student",
     "build_student_item",
@@ -82,7 +86,6 @@ PHOTOS_CHANGED_MESSAGE = (
     "This student has sent new photos since you opened them. Please look again."
 )
 REASON_REQUIRED_MESSAGE = "Write the message the student will see."
-REUPLOAD_PATH = "/onboarding/photos"
 ONBOARDING_INCOMPLETE_MESSAGE = "This student hasn't sent their details and photos yet."
 TERMS_NOT_ACCEPTED_MESSAGE = (
     "This student hasn't accepted the current terms and conditions. Ask them to send their "
@@ -270,12 +273,7 @@ async def approve_locked_student(
             else {"source": resolved.source, "bulk": True, "batch_id": batch_id}
         ),
     )
-    await enqueue_email(
-        session,
-        to_email=student.email,
-        template=EmailTemplate.VERIFICATION_APPROVED,
-        payload={"full_name": student.full_name, "verified_until": resolved.verified_until},
-    )
+    await enqueue_verification_approved(session, student, resolved.verified_until)
     return resolved
 
 
@@ -449,17 +447,9 @@ async def reject_locked_student(
         after={"verification_status": VerificationStatus.REVOKED},
         extra={"reason_code": code, "reason": message},
     )
-    await enqueue_email(
-        session,
-        to_email=student.email,
-        template=EmailTemplate.VERIFICATION_REVOKED,
-        payload={
-            "full_name": student.full_name,
-            "reason": message,
-            "reason_code": code,
-            "reupload_path": REUPLOAD_PATH,
-        },
-    )
+    # kind id_rejected; a rejected student may send new photos (H16 default until the
+    # request carries allow_reupload).
+    await enqueue_verification_revoked(session, student, reason=message, reason_code=code)
 
 
 async def reject_student(
