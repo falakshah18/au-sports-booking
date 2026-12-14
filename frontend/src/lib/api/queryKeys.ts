@@ -15,6 +15,7 @@ import type {
 export const queryKeys = {
   me: ['me'] as const,
   programs: ['programs'] as const,
+  terms: ['terms'] as const,
   sports: ['sports'] as const,
 
   slots: {

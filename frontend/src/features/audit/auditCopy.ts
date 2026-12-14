@@ -10,6 +10,7 @@ export const ACTION_LABELS: Record<string, string> = {
   ID_APPROVED: 'ID approved',
   ID_REJECTED: 'ID rejected',
   ID_PHOTOS_DELETED: 'ID photos deleted',
+  TERMS_ACCEPTED: 'Terms accepted',
   VERIFICATION_UPDATED: 'Student details corrected',
   BOOKING_NO_SHOW: 'Marked a no-show',
   BOOKING_NO_SHOW_UNDONE: 'No-show undone',
