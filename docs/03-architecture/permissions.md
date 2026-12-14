@@ -46,10 +46,10 @@ How existing actions map onto the matrix:
 | `REVIEW_IDS` | roles in `id_approver_roles` | Approve, bulk approve, reject/revoke, correct programme/year, set or extend `verified_until`, view ID photos (`GET /admin/users`, `POST /admin/users/bulk-approve`, `PATCH /admin/users/{id}/status`, `PATCH /admin/users/{id}/verification`, `GET /admin/users/{id}/id-card/{side}`) |
 | `DELETE_ID_PHOTOS` | `super_admin` | Delete a student's stored ID photos on request (`DELETE /admin/users/{id}/id-card`) |
 | `BLOCK_COURTS` | `super_admin`, `reception_admin` | `/admin/blocks*` (list, preview, create, edit, delete, single or series) |
-| `MANAGE_SETUP` | `super_admin` | `/admin/settings`, `/admin/sports*`, `/admin/venues*` (including `capacity`), `/admin/programs*` |
+| `MANAGE_SETUP` | `super_admin` | `/admin/settings`, `/admin/sports*`, `/admin/venues*` (including `capacity`), `/admin/programs*`, `POST /admin/email-outbox/{id}/retry` |
 | `MANAGE_STAFF` | `super_admin` | `/admin/staff*` (list, add by email, change role, remove) |
 | `VIEW_HISTORY` | all staff | `GET /admin/bookings/history` (JSON, CSV, `.xlsx`) |
-| `VIEW_AUDIT_LOG` | `super_admin` | `GET /admin/audit-logs` |
+| `VIEW_AUDIT_LOG` | `super_admin` | `GET /admin/audit-logs`, `GET /admin/email-outbox/summary`, `GET /admin/email-outbox` (email problems, #81) |
 
 Wire values: each constant's lowercase value (`view_dashboard`, `view_bookings`, `manage_bookings`, `review_ids`, `delete_id_photos`, `block_courts`, `manage_setup`, `manage_staff`, `view_history`, `view_audit_log`) is what `GET /me` sends in `permissions`. Effective matrix with the default `id_approver_roles` (`super_admin` + `reception_admin`):
 
