@@ -8,6 +8,7 @@ import {
   courtLabel,
   lowerFirstChar,
   noShowCount,
+  OUTSIDE_HOURS_LABEL,
   playersLabel,
   type BoardColumn,
   type SelectedSlot,
@@ -118,6 +119,11 @@ function GameCard({
           size="lg"
           className="mt-3"
         />
+        {slot.outside_hours && (
+          <span className="mt-3 block text-[0.9375rem] font-semibold text-slate">
+            {OUTSIDE_HOURS_LABEL}
+          </span>
+        )}
         {noShows > 0 && (
           <span className="mt-3 flex items-center gap-2 text-[0.9375rem] text-danger">
             <UserX aria-hidden="true" size={18} strokeWidth={2} />
