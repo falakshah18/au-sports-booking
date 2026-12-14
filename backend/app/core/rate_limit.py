@@ -69,7 +69,7 @@ class RateLimitedError(ApiError):
 
 def email_key(email: str) -> str:
     """The counter key for an email: its SHA-256, never the address."""
-    return hashlib.sha256(email.strip().lower().encode()).hexdigest()
+    return hashlib.sha256(email.strip().lower().encode("utf-8", "surrogatepass")).hexdigest()
 
 
 def client_ip(request: Request) -> str:

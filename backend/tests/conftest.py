@@ -73,6 +73,8 @@ def make_test_config(**overrides: object) -> AppConfig:
         "LOG_LEVEL": "INFO",
         "DATABASE_URL": SecretStr(TEST_DATABASE_URL),
         "JWT_SECRET": SecretStr(TEST_JWT_SECRET),
+        # Off by default so unrelated tests never count; test_rate_limit.py turns it on.
+        "RATE_LIMIT_ENABLED": False,
         # The lifespan checks that this directory is writable (the default /data/id-cards is not).
         "ID_CARD_STORAGE_DIR": TEST_ID_CARD_DIR,
     }

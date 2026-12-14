@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.router import api_router
 from app.auth.google import get_google_verifier
+from app.core.config import AppConfig
 from app.core.rate_limit import LIMITS, RateLimitedError, enforce, rate_limit
 from app.models.user import User
 from tests.conftest import (
@@ -31,6 +32,11 @@ pytestmark = pytest.mark.db
 ORIGIN = {"Origin": "http://localhost:5173"}
 BODY = {"id_token": "header.payload.signature"}
 NOW = "2026-12-14T10:00:30+05:30"
+
+
+@pytest.fixture
+def test_config() -> AppConfig:
+    return make_test_config(RATE_LIMIT_ENABLED=True)
 
 
 @pytest.fixture
@@ -194,7 +200,7 @@ async def test_counts_are_shared_between_instances_on_one_database(
     committed_db: CommittedDb, frozen_time: FreezeTime
 ) -> None:
     frozen_time(NOW)
-    config = make_test_config()
+    config = make_test_config(RATE_LIMIT_ENABLED=True)
     for _ in range(6):  # "instance" A
         async with committed_db.session() as session:
             await enforce(session, config, "auth_google_email", "k", key_type="email")
