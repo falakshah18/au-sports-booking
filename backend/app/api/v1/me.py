@@ -19,6 +19,7 @@ from app.auth.permissions import require_roles
 from app.auth.session import ensure_csrf_cookie
 from app.core.config import AppConfig
 from app.core.errors import ApiError, ErrorCode
+from app.core.rate_limit import rate_limit
 from app.models.enums import Role
 from app.models.system_settings import SystemSettings
 from app.models.user import User
@@ -119,6 +120,7 @@ async def _read_photo(value: object, side: str) -> bytes:
 @router.post(
     "/onboarding",
     response_model=MeResponse,
+    dependencies=[Depends(rate_limit("onboarding_upload"))],
     summary="Send programme, both years, consent, the terms and the two ID card photos",
 )
 async def post_onboarding(

@@ -190,9 +190,33 @@ def _routes(router: Any) -> Iterator[APIRoute]:
             yield route
 
 
-def test_only_the_sign_in_route_is_limited_so_far_and_polling_endpoints_never() -> None:
+def test_only_the_sign_in_upload_and_booking_routes_are_limited_so_far() -> None:
+    """Polling endpoints are never limited; routes that do not exist yet join this set (#101)."""
     limited = {r.path for r in _routes(api_router) if _limited(r.dependant)}
-    assert limited == {"/auth/google"}
+    assert limited == {"/auth/google", "/me/onboarding", "/bookings"}
+
+
+@pytest.mark.parametrize(
+    ("path", "limit"),
+    [("/api/v1/bookings", "booking_create"), ("/api/v1/me/onboarding", "onboarding_upload")],
+)
+async def test_booking_and_upload_are_limited_per_signed_in_user(
+    path: str,
+    limit: str,
+    client_as: ClientAs,
+    make_user: MakeUser,
+    frozen_time: FreezeTime,
+) -> None:
+    frozen_time(NOW)
+    one, two = client_as(await make_user()), client_as(await make_user())
+    for _ in range(LIMITS[limit].max_requests):
+        assert (await one.post(path)).status_code != 429
+
+    refused = await one.post(path)
+
+    assert refused.status_code == 429
+    assert refused.json()["error_code"] == "RATE_LIMITED"
+    assert (await two.post(path)).status_code != 429
 
 
 @pytest.mark.slow

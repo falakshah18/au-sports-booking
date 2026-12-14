@@ -40,3 +40,13 @@ def test_api_and_worker_get_app_config_but_no_owner_or_superuser_secret() -> Non
     # Both long-running services use the list above, and no service loads .env wholesale.
     assert text.count("environment: *app-environment") == 2
     assert "env_file" not in text
+
+
+def test_every_service_runs_with_no_new_privileges() -> None:
+    """Security review CFG-3 (#101): a process in any container cannot gain privileges."""
+    text = COMPOSE_FILE.read_text(encoding="utf-8")
+    services = text.split("\nservices:\n", 1)[1].split("\nvolumes:\n", 1)[0]
+    names = re.findall(r"^  ([a-z]+):\s*$", services, flags=re.MULTILINE)
+
+    assert names == ["db", "migrate", "api", "worker", "nginx"]
+    assert services.count("      - no-new-privileges:true") == len(names)

@@ -10,6 +10,7 @@ from app.api.deps import get_now
 from app.api.v1.me import UNAUTHENTICATED_RESPONSE
 from app.auth.dependencies import NO_STORE
 from app.auth.permissions import require_roles
+from app.core.rate_limit import rate_limit
 from app.db.session import get_session
 from app.models.enums import Role
 from app.models.user import User
@@ -33,6 +34,7 @@ router = APIRouter(tags=["booking"])
             "or `SLOT_FULL`."
         },
     },
+    dependencies=[Depends(rate_limit("booking_create"))],
     summary="Book one spot in one slot",
 )
 async def create_booking(

@@ -351,3 +351,32 @@ async def test_owner_role_can_still_move_the_migration_version(owner_url: str) -
     async with _engine(owner_url) as owner, owner.connect() as conn:
         await conn.execute(text("UPDATE alembic_version SET version_num = version_num"))
         await conn.rollback()
+
+
+async def test_app_role_holds_only_insert_and_select_on_audit_logs(app_url: str) -> None:
+    """Migration 0019 (LOG-2): the grants, not only the append-only trigger, keep it append-only."""
+    async with _engine(app_url) as app, app.connect() as conn:
+        held = {
+            privilege: await conn.scalar(
+                text("SELECT has_table_privilege(current_user, 'public.audit_logs', :p)"),
+                {"p": privilege},
+            )
+            for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE")
+        }
+        # A privilege error (permission denied), not the trigger's own refusal message.
+        try:
+            await conn.execute(text("DELETE FROM audit_logs"))
+        except DBAPIError as exc:
+            assert "permission denied" in str(exc.orig)
+        else:  # pragma: no cover
+            pytest.fail("DELETE on audit_logs succeeded")
+        finally:
+            await conn.rollback()
+
+    assert held == {
+        "SELECT": True,
+        "INSERT": True,
+        "UPDATE": False,
+        "DELETE": False,
+        "TRUNCATE": False,
+    }
