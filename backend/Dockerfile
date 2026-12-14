@@ -42,6 +42,7 @@ COPY --from=builder --chown=app:app /app/.venv /app/.venv
 COPY --chown=app:app app ./app
 COPY --chown=app:app alembic ./alembic
 COPY --chown=app:app alembic.ini ./
+COPY --chown=app:app scripts ./scripts
 
 # No entrypoint: migrations and the seed run in the one-shot `migrate` service
 # (docker-compose.yml) as the owner role, before `api` and `worker` start.

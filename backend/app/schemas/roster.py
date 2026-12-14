@@ -71,4 +71,7 @@ class RosterSlot(_ResponseModel):
     is_now: bool
     is_past: bool
     server_time: datetime
+    # True for a segment made from a booking left outside the day's slots by an hours or
+    # slot-length change (#190); its start/end are the booking's own.
+    outside_hours: bool
     players: list[RosterPlayer]
