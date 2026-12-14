@@ -13,6 +13,7 @@ from sqlalchemy import (
     ColumnElement,
     Date,
     Integer,
+    String,
     and_,
     case,
     cast,
@@ -31,7 +32,7 @@ from app.models.admin_block import AdminBlock
 from app.models.audit_log import AuditLog
 from app.models.booking import Booking
 from app.models.email_outbox import EmailOutbox
-from app.models.enums import Role, VerificationStatus
+from app.models.enums import AuditTarget, Role, VerificationStatus
 from app.models.system_settings import SystemSettings
 from app.models.user import TOMBSTONE_DOMAIN, User
 
@@ -104,11 +105,21 @@ def retention_clock_started_on() -> ColumnElement[date]:
 def _acted_as_staff() -> ColumnElement[bool]:
     """SQL: the user did something only staff can do (a removed staff member is a student now).
 
-    Their name must stay readable on the Activity log, so the job never anonymises them.
+    Their name must stay readable on the Activity log, so the job never anonymises them. An audit
+    row a user wrote about themselves does not count: a student's own ``TERMS_ACCEPTED`` (#150) or
+    a bootstrap's ``STAFF_BOOTSTRAPPED`` names the user as actor and as target.
     """
     other = aliased(User)
     return or_(
-        exists().where(AuditLog.actor_id == User.id),
+        exists().where(
+            AuditLog.actor_id == User.id,
+            not_(
+                and_(
+                    AuditLog.target_type == AuditTarget.USER,
+                    AuditLog.target_id == cast(User.id, String),
+                )
+            ),
+        ),
         exists().where(AdminBlock.created_by == User.id),
         exists().where(Booking.no_show_by == User.id),
         exists().where(SystemSettings.updated_by == User.id),
@@ -191,10 +202,12 @@ async def anonymise_identity(session: AsyncSession, user_id: uuid.UUID) -> int:
 async def clear_profiles(session: AsyncSession, ids: list[uuid.UUID]) -> int:
     """Clear the rest of the profile of the students ``ids`` (their identity is already gone).
 
-    Kept: the row (``bookings`` and ``audit_logs`` point at it), role, status and the dates
-    ``verified_until`` / ``approved_at`` / ``rejected_at`` / ``created_at`` (no personal data),
-    the staff ids in ``approved_by`` / ``rejected_by``, and the photo columns, which
-    ``clear_photos()`` clears once the files are gone.
+    Cleared: programme, years, rejection text, reminder stamp, last sign-in and the terms
+    acceptance (``terms_accepted_at`` / ``terms_version``, #150). Kept: the row (``bookings`` and
+    ``audit_logs`` point at it), role, status, the dates ``verified_until`` / ``approved_at`` /
+    ``rejected_at`` / ``created_at`` (no personal data), the staff ids in ``approved_by`` /
+    ``rejected_by``, and the photo columns, which ``clear_photos()`` clears once the files are
+    gone.
     """
     result = await session.execute(
         update(User)
@@ -207,6 +220,8 @@ async def clear_profiles(session: AsyncSession, ids: list[uuid.UUID]) -> int:
             rejection_message=None,
             expiry_reminder_sent_at=None,
             last_sign_in_at=None,
+            terms_accepted_at=None,
+            terms_version=None,
         )
         .execution_options(synchronize_session=False)
     )

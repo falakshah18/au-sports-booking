@@ -11,10 +11,8 @@
 # Passwords reach psql through \getenv, so they never appear in argv, SQL text or output.
 # Safe to re-run by hand (e.g. to rotate passwords), but a re-run grants the app role
 # SELECT/INSERT/UPDATE/DELETE on every existing table in public again: it undoes any per-table
-# REVOKE a migration made, so re-apply such a REVOKE afterwards. Both such REVOKEs so far are
-# re-applied below: alembic_version is read-only for the app role (migration 0011), and the app
-# role may only read and insert audit_logs rows (G36, the migration that adds
-# anonymise_student_identity(); #151).
+# REVOKE a migration made, so re-apply such a REVOKE afterwards. The one such REVOKE so far
+# (migration 0011: alembic_version is read-only for the app role) is re-applied below.
 set -euo pipefail
 
 readonly TEST_DATABASE=au_sports_test
@@ -116,13 +114,6 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO :"app_user";
 SELECT format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.alembic_version FROM %I',
               :'app_user')
 WHERE to_regclass('public.alembic_version') IS NOT NULL
-\gexec
-
--- G36: audit_logs is append-only for the app role on top of its trigger (#151). Its one allowed
--- change, deleting a student's name and email, goes through anonymise_student_identity(), which
--- runs as the owner role. Re-applied only once that migration has created the function.
-SELECT format('REVOKE UPDATE, DELETE, TRUNCATE ON public.audit_logs FROM %I', :'app_user')
-WHERE to_regprocedure('public.anonymise_student_identity(uuid)') IS NOT NULL
 \gexec
 SQL
 }

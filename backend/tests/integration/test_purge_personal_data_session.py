@@ -23,6 +23,7 @@ from app.repositories.users import StudentListStatus
 from app.services import onboarding as onboarding_service
 from app.services.auth import sign_in_with_google
 from app.services.personal_data_retention import purge_expired_personal_data
+from app.services.terms import TERMS_VERSION
 from app.services.verification import add_months
 from tests import imaging
 from tests.conftest import ClientAs
@@ -124,6 +125,8 @@ async def test_an_upload_in_flight_when_the_account_is_deleted_is_refused_withou
             admission_year=today_ist().year - 1,
             graduation_year=today_ist().year + 3,
             consent=True,
+            terms_accepted=True,
+            terms_version=TERMS_VERSION,
             front=imaging.encode((32, 32), "JPEG"),
             back=imaging.encode((32, 32), "PNG"),
         )

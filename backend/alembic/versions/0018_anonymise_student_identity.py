@@ -31,11 +31,17 @@ before it returns; an error rolls it back with the transaction). Anyone can set 
 but the app role is not the owner, so setting it itself achieves nothing.
 
 Privileges: EXECUTE on the function is revoked from PUBLIC and granted to every role that may
-INSERT audit rows (the app role); UPDATE, DELETE and TRUNCATE on audit_logs are revoked from every
-role but the owner (G36). Role names are read from the table's ACL, as in 0011, so nothing here
-depends on DB_APP_USER; deploy/postgres/init/01-roles.sh re-applies the REVOKE on a re-run.
-Downgrade restores 0008's trigger function and drops both functions; the table privileges are not
-given back (re-run 01-roles.sh, as for 0011).
+INSERT audit rows (the app role; names read from the table's ACL, as in 0011, so nothing here
+depends on DB_APP_USER). A grant on a function survives a re-run of 01-roles.sh.
+
+Self-contained, for later migrations (#249, security review LOG-2, revokes UPDATE, DELETE and
+TRUNCATE on audit_logs from the app role, decision G36): nothing here depends on the app role's
+table privileges. The function runs as the owner, so it works the same before and after that
+REVOKE; the trigger refuses an app-role UPDATE whatever its privileges. A migration that
+replaces audit_logs_append_only() again must keep the exception above (owner, the setting 'on',
+details only), or anonymise_student_identity() stops working.
+
+Downgrade restores 0008's trigger function and drops both functions.
 """
 
 from collections.abc import Sequence
@@ -221,25 +227,13 @@ BEGIN
             'GRANT EXECUTE ON FUNCTION public.anonymise_student_identity(uuid) TO %s', grantee
         );
     END LOOP;
-    FOR grantee IN
-        SELECT DISTINCT acl.grantee::regrole
-        FROM pg_catalog.pg_class AS cls
-        CROSS JOIN LATERAL aclexplode(cls.relacl) AS acl
-        WHERE cls.oid = 'public.audit_logs'::regclass
-          AND acl.grantee <> 0
-          AND acl.grantee <> cls.relowner
-          AND acl.privilege_type IN ('UPDATE', 'DELETE', 'TRUNCATE')
-    LOOP
-        EXECUTE format('REVOKE UPDATE, DELETE, TRUNCATE ON public.audit_logs FROM %s', grantee);
-    END LOOP;
-    REVOKE UPDATE, DELETE, TRUNCATE ON public.audit_logs FROM PUBLIC;
 END
 $$;
 """
 
 
 def upgrade() -> None:
-    """Add the scrub exception to the trigger, the two functions and G36's privileges."""
+    """Add the scrub exception to the trigger, the two functions and EXECUTE for the app role."""
     op.execute(TRIGGER_FUNCTION)
     op.execute(REDACT_FUNCTION)
     op.execute(ANONYMISE_FUNCTION)
@@ -247,11 +241,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    """Back to 0008's trigger function; drop both functions. Table privileges are not restored.
-
-    Re-run 01-roles.sh to give the app role UPDATE and DELETE on audit_logs back; the trigger
-    rejects both anyway.
-    """
+    """Back to 0008's trigger function; drop both functions."""
     op.execute(TRIGGER_FUNCTION_0008)
     op.execute("DROP FUNCTION anonymise_student_identity(uuid)")
     op.execute("DROP FUNCTION audit_redact_jsonb(jsonb, text[], text[], integer)")
