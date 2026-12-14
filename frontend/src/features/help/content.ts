@@ -1,10 +1,13 @@
 import type { Permission } from '@/auth/permissions';
+import { renewalMonths } from '@/lib/renewal';
 
 /**
- * Staff how-to guides (issue #94). Plain English, 7 steps and 200 words at most each (content.test.ts
- * enforces it). Button and page names are written exactly as they appear in the UI. Values that
- * staff can change are never typed in: `{no_show_after_mins}` and `{renewal}` are filled in from
- * `me.settings` by `fillGuideText()`.
+ * Staff how-to guides (issue #94). Plain English for front-desk staff: short sentences, at most 7
+ * steps and 200 words per guide (content.test.ts enforces both and pins the facts each guide
+ * relies on to the product decisions). Button and page names are written as they appear in the
+ * UI. Values that staff can change in Booking rules are never typed in: `{renewal}` ("6 months")
+ * and `{no_show_from}` ("10 minutes after the start") are filled in from `me.settings` by
+ * `fillGuideText()`.
  */
 export interface HelpGuide {
   /** Also the anchor: /admin/help#mark-no-show */
@@ -24,49 +27,57 @@ export const GUIDES: HelpGuide[] = [
   {
     id: 'your-role',
     title: 'Your role: what you can and cannot do',
-    summary: 'There are three staff roles. You only see the pages your role can use.',
+    summary: 'There are three staff roles. You only see the pages and buttons your role can use.',
     steps: [
-      'Super admin: can do everything. This includes Booking rules, Courts & spots, Programmes, Staff & roles and the Activity log.',
-      'Reception admin: checks IDs, marks no-shows, cancels one player’s booking and blocks courts. Cannot change the setup.',
-      'View only: can see Today, History & export and download the spreadsheet. Cannot change anything.',
+      'Super admin: can do everything, including Booking rules, Courts & spots, Programmes, Staff & roles and the Activity log. Only a Super admin can delete ID photos.',
+      'Reception admin: checks IDs of new students and renewals, marks no-shows, cancels one player’s booking and blocks courts. Cannot change the setup.',
+      'View only: can see Home, Today and History & export, and download the spreadsheet. Cannot change anything.',
       'Do not see a page or button you need? It is not for your role. Ask a Super admin.',
     ],
     ifSomethingGoesWrong: [
-      'Your name and role are shown at the top of the page. If the role is wrong, ask a Super admin to change it on Staff & roles.',
+      'Your role is shown at the top of every page. If it is wrong, ask a Super admin to change it on Staff & roles.',
     ],
   },
   {
     id: 'check-id',
     title: 'Check a student’s ID',
     permission: 'review_ids',
-    summary: 'Every new student waits for you. Most checks take under a minute.',
+    summary:
+      'New students and everyone renewing wait here. Faculty and staff who play use the same check. Most checks take under a minute.',
     steps: [
       'Open ID checks. The student who has waited longest is first.',
-      'Look at both photos (front and back) next to what the student typed.',
-      'Tick the 3 checks: it is a real AU ID card, the name matches, the programme and year match.',
-      'Wrong programme or year? Press Correct programme or year and save it.',
-      'Look at the end date. It is today plus {renewal}. Type a different date only for an exception, for example an exchange student here for one semester.',
-      'Press Approve ID (or A on the keyboard). The next student opens by itself.',
+      'Compare both photos with what the student typed. Last time: shows why they were turned down before. Check it is fixed.',
+      'Tick the 3 checks: a real, current AU ID card, the name matches, the programme and year match.',
+      'Wrong programme or year? Press Correct programme or year, fix it and press Save details.',
+      'The end date is today plus {renewal}. Press Change only for an exception, such as a one-semester exchange student (up to 5 years ahead).',
+      'Press Approve ID (Approve on a phone), or A on the keyboard. The next student opens by itself.',
       'Use the left and right arrow keys to move between students.',
     ],
-    whatStudentsSee: 'They get an email that they are approved, and can book at once.',
+    whatStudentsSee:
+      'They get an email that they are approved, and can book straight away. Everyone renews every {renewal} with a current AU ID card.',
+    ifSomethingGoesWrong: [
+      'Someone else already checked this student? The app tells you and opens the next one.',
+      'New photos arrived while you were looking? The app keeps the student open. Look again.',
+    ],
   },
   {
     id: 'reject-id',
     title: 'Reject an ID',
     permission: 'review_ids',
-    summary: 'Reject when the photos cannot be used. The student can send new ones.',
+    summary:
+      'Reject when the photos cannot be used, or the person may not play. Alumni, past students, past faculty, outside members and family may not play.',
     steps: [
-      'On ID checks, open the student and press Reject…',
+      'On ID checks, open the student and press Reject… (or R on the keyboard).',
       'Pick one reason: photo is blurry or too dark, not an AU ID card, name does not match, programme or year does not match, or other.',
-      'For Other, write one or two short sentences: what is wrong and what to do.',
-      'Read the message the student will get.',
-      'Press the red button, like Reject and tell Asha, to send it.',
+      'For Other, write what is wrong and what to do (5 to 300 characters).',
+      'Leave the box Let Asha send new photos ticked if new photos can fix it. Untick it if the student must come to the sports office instead.',
+      'Read the message the student will see.',
+      'Press the red button, like Reject and tell Asha.',
     ],
     whatStudentsSee:
-      'They see your reason in the app and get it by email, with a link to send new photos. They go back in the waiting list when they do.',
+      'They see your reason in the app and get it by email. If you let them, they can send new photos and wait in the list again. If not, they are asked to visit the sports office.',
     ifSomethingGoesWrong: [
-      'Rejected by mistake? The student has to send new photos. Tell them, then approve the new photos when they arrive.',
+      'Rejected by mistake? If they may send new photos, ask them to send new ones. Then approve them.',
     ],
   },
   {
@@ -75,15 +86,15 @@ export const GUIDES: HelpGuide[] = [
     permission: 'review_ids',
     summary: 'Useful at the start of term, when many students are waiting.',
     steps: [
-      'On ID checks, press Approve several at once.',
-      'Look at every photo first. Untick anyone who looks wrong.',
-      'Press Select all, or tick the students one by one.',
-      'Check the end date. Everyone gets today plus {renewal}. Type one date only for an exception, such as a group of exchange students. It then applies to everyone you ticked.',
+      'On ID checks, press Approve several at once (Approve several on a phone). It shows when 2 or more students are waiting.',
+      'Tap a name to see that student’s photos.',
+      'Tick only the students whose photos you have looked at. Select all ticks everyone.',
+      'Everyone you approve gets today plus {renewal}. To give someone a different end date, approve them on their own instead.',
       'Press the button. It shows the exact number, like Approve 4 students.',
     ],
     whatStudentsSee: 'Each student gets the approval email.',
     ifSomethingGoesWrong: [
-      'A student is skipped if they sent new photos while you were looking. Open them on their own and check again.',
+      'A student who sent new photos while you were looking is not approved. Their name is shown. Tap it and check the new photos.',
     ],
   },
   {
@@ -91,17 +102,19 @@ export const GUIDES: HelpGuide[] = [
     title: 'Fix a student’s details or stop their access',
     permission: 'review_ids',
     summary:
-      'Open any student on ID checks. Use the filters (Approved, Rejected, Expired) to find them.',
+      'Find the student on ID checks with the filters (Approved, Rejected, Expired, Expiring soon) or by name or email.',
     steps: [
-      'To fix the programme or year, press Correct programme or year, change it and press Save details. This never changes the end date.',
-      'To change the end date, press Change end date (or Extend access for an expired student), pick the last day and press Save date.',
-      'To stop a student’s access, press Revoke access… and give a reason.',
-      'Read what will happen, then confirm.',
+      'To fix the programme or years, press Correct programme or year, then Save details. The end date stays the same.',
+      'To change the end date, press Change end date (Extend access if expired). Pick a day up to 5 years ahead and press Save date.',
+      'To stop access, press Revoke access… and write the reason the student will see (5 to 300 characters).',
+      'The box Let Asha send new photos to ask again starts unticked. Tick it only if new photos can fix it.',
+      'Read what will happen, then press the red button, like Revoke access and tell Asha.',
     ],
     whatStudentsSee:
-      'If you stop access, their future bookings are cancelled and they get emails with your reason. Their daily limit is given back.',
+      'If you stop access, their bookings that have not ended are cancelled and go back to their daily limit. They get emails with your reason. After Extend access, they must agree to the rules again at their next sign-in.',
     ifSomethingGoesWrong: [
-      'Do not use Delete ID photos… unless the student asks. It also ends their access.',
+      'Delete ID photos… is for Super admins, only when the student asks. An approved student then loses access and their bookings.',
+      '6 months after a student’s access ends, if they have not renewed, the app deletes their photos and personal details.',
     ],
   },
   {
@@ -110,16 +123,16 @@ export const GUIDES: HelpGuide[] = [
     permission: 'manage_bookings',
     summary: 'Marking no-shows is optional. You mark one player at a time.',
     steps: [
-      'Open Today. The current hour says Now. Each court shows how many spots are booked.',
+      'Open Today. The current hour says Now. Each court shows how many players have booked.',
       'Tap a court and time to see who booked it.',
-      'Wait until {no_show_after_mins} minutes after the start. Before that the No-show button is not offered.',
+      'The No-show button shows from {no_show_from}. Before that you see the time it starts.',
       'Press No-show next to the player who did not come.',
-      'Wrong person? Press Undo in the message, or Undo no-show in the list. You can do this while the slot is still running.',
+      'Wrong person? Press Undo in the message, or Undo next to the player. You can undo until midnight the same day.',
     ],
     whatStudentsSee:
-      'No email is sent. The court is free again for other students, if enough time is left. The student does not get their daily limit back.',
+      'No email is sent. The court opens for other students if enough time is left. A no-show does not give back their daily limit.',
     ifSomethingGoesWrong: [
-      'Undo can be refused if someone else booked the freed spot. The court is then full.',
+      'While the game is still on, Undo is refused if another student has already booked the freed court.',
     ],
   },
   {
@@ -130,7 +143,7 @@ export const GUIDES: HelpGuide[] = [
     summary: 'You can see every booking but not change it.',
     steps: [
       'Open Today. The current hour says Now.',
-      'Each court shows how many spots are booked.',
+      'Each court shows how many players have booked.',
       'Tap a court and time to see the names, programme and year.',
       'Need a booking cancelled or a no-show marked? Ask a Reception admin or Super admin.',
     ],
@@ -139,15 +152,17 @@ export const GUIDES: HelpGuide[] = [
     id: 'cancel-booking',
     title: 'Cancel one player’s booking',
     permission: 'manage_bookings',
-    summary: 'Use this when one student must lose their booking. Other players keep theirs.',
+    summary:
+      'Use this when one student must lose a booking that has not ended. Other players keep theirs.',
     steps: [
       'Open Today and tap the court and time.',
-      'Find the player and press Cancel booking…',
-      'Write the reason. It is needed.',
-      'Confirm.',
+      'Press Cancel a booking… and pick whose booking it is.',
+      'Write the reason the student will see. It is required: 5 to 500 characters.',
+      'Press the red button, like Cancel Asha’s booking.',
     ],
     whatStudentsSee:
-      'They get an email with the court, the time and your reason. Their daily limit is given back.',
+      'They get an email with the court, the time and your reason. The booking goes back to their daily limit.',
+    ifSomethingGoesWrong: ['Need to close the court for everyone? Use Block courts instead.'],
   },
   {
     id: 'block-courts',
@@ -157,16 +172,17 @@ export const GUIDES: HelpGuide[] = [
     steps: [
       'Open Block courts and press New block.',
       'Pick the courts.',
-      'Pick the start time, end time and first day. For weekly practice turn on Repeat every week, pick the days and the Until date (about 6 months at most).',
-      'Write the reason students will see, for example Team training.',
-      'Read the clash check. It says how many students already booked. The button says exactly what happens, like Block & cancel 5 bookings.',
-      'Press the button.',
+      'Pick the first day, the start time and the end time. For a repair, block from opening to closing time.',
+      'For weekly practice, turn on Repeat every week. Pick the days and the Until date.',
+      'Write the reason students will see, for example Team training (at most 120 characters).',
+      'Read the clash check. It shows how many bookings will be cancelled, and whose.',
+      'Press the button. It says exactly what happens, like Block & cancel 5 bookings.',
     ],
     whatStudentsSee:
-      'Everyone who booked a blocked time is emailed your reason, and gets their daily limit back.',
+      'Each student who loses a booking gets one email with your reason. The booking goes back to their daily limit.',
     ifSomethingGoesWrong: [
       'A block cannot overlap another block on the same court. Change the time or edit the other block.',
-      'To remove a block, press Remove block. For a repeating block, choose which days. Cancelled bookings stay cancelled.',
+      'To remove a block, press Remove block. For a repeating block, choose one day or every day. Cancelled bookings stay cancelled.',
     ],
   },
   {
@@ -176,15 +192,15 @@ export const GUIDES: HelpGuide[] = [
     summary: 'Booking rules reads like sentences. Change a value by picking from its list.',
     steps: [
       'Open Booking rules.',
-      'Pick a new value in the list inside the sentence. Changed values are marked.',
-      'For how often students renew their ID check, change Approved access lasts (now {renewal}).',
-      'To change how long staff wait before a no-show, change Staff can mark a player as no-show.',
+      'Click a highlighted value and pick a new one. Changed values are marked.',
+      'How often everyone renews their ID check is under ID approval (now every {renewal}).',
+      'How long staff wait before marking a no-show is under Cancelling and no-shows.',
       'Press Save changes at the bottom.',
     ],
     whatStudentsSee:
-      'New rules apply from now. Bookings that already exist keep their times. If some are affected, you see a warning with the number.',
+      'New rules apply from now. Bookings that already exist keep their times. If some are affected, you see a note after saving.',
     ifSomethingGoesWrong: [
-      'A student’s end date is set when you approve them. Changing the months later does not change students who are already approved.',
+      'A student’s end date is set when they are approved. Changing the months later does not change students who are already approved.',
     ],
   },
   {
@@ -194,33 +210,32 @@ export const GUIDES: HelpGuide[] = [
     summary: 'Add sports and courts. Each court is booked by one student at a time.',
     steps: [
       'Open Courts & spots.',
-      'Add a sport or a court, or press Edit to rename one.',
-      'To close a sport or court, switch it to Closed. The app first shows how many bookings it cancels.',
-      'Read the message. Press Close and cancel the bookings only if the court is gone for good.',
+      'Press Add new sport or Add new court. Press Edit to rename one.',
+      'A court gone for good? Press Permanently retire court.',
+      'A warning shows how many bookings it cancels. Confirm only if the court will not be used again.',
     ],
     whatStudentsSee:
-      'Closing cancels every future booking on it. Each student is emailed and gets their daily limit back. Opening it again does not bring the bookings back.',
+      'Retiring cancels every booking on that court that has not ended. Each student is emailed, and the booking goes back to their daily limit. Closing a sport does the same for all its courts.',
     ifSomethingGoesWrong: [
-      'A court out for a few hours or days, for example a net repair? Do not close it. Use Block courts with an all-day block and a reason.',
+      'Court out for a few hours or days, for example a net repair? Do not retire it. Use Block courts: block it from opening to closing time, with a reason.',
     ],
   },
   {
     id: 'add-staff',
     title: 'Add a staff member',
     permission: 'manage_staff',
-    summary: 'Give a colleague access to this panel.',
+    summary: 'Give a colleague access to the sports office pages.',
     steps: [
       'Open Staff & roles and press Add staff member.',
       'Type their @ahduni.edu.in email.',
-      'Pick their role. View only is already chosen. Pick more only if they need it.',
+      'Pick their role. View only is chosen at first. Pick more only if they need it.',
       'Press the button, like Add as View only.',
-      'Use Change role later to change it, or to remove them.',
+      'To change a role later, press Change role. To remove someone, press Change role, then Remove from staff.',
     ],
-    whatStudentsSee:
-      'The person gets their role the first time they sign in with Google. No ID photos needed.',
+    whatStudentsSee: 'They sign in with Google as usual. Staff do not need an ID check.',
     ifSomethingGoesWrong: [
-      'The last Super admin cannot be removed or changed to another role. Someone must always be able to manage the setup. Add another Super admin first.',
-      'A removed person becomes a student again and needs an ID check before booking.',
+      'The last Super admin cannot be removed or given another role. Add another Super admin first.',
+      'A removed person becomes a student. Their bookings that have not ended are cancelled, and they need an ID check before booking.',
     ],
   },
   {
@@ -230,64 +245,100 @@ export const GUIDES: HelpGuide[] = [
     summary: 'Use this at month-end. The file opens in Excel or Google Sheets.',
     steps: [
       'Open History & export.',
-      'Pick the dates, for example this month.',
-      'Pick a sport, or Played, No-show or Cancelled, if you only need some rows.',
+      'Pick the dates, for example This month.',
+      'Pick a sport or court, or Played, No-show or Cancelled, if you only need some rows.',
       'Press Download spreadsheet.',
+      'Below the list, three charts show bookings per month, use by court and busiest hours.',
     ],
-    whatStudentsSee: 'Nothing. The file has exactly the rows you can see on screen.',
+    whatStudentsSee:
+      'Nothing. The file has every row that matches your filters, not only the rows on screen.',
   },
   {
     id: 'student-emails',
     title: 'The emails students get',
     summary: 'Students get only four kinds of email. Nothing else is sent.',
     steps: [
-      'Approved: when you approve their ID.',
-      'Access stopped: when you reject an ID or revoke access, with your reason and a link to send new photos.',
-      'Access ending soon: a reminder before their access ends.',
-      'Booking cancelled: when staff or a rule cancels a booking, with the court, time and reason.',
+      'Approved: when their ID is approved.',
+      'Access stopped: when an ID is rejected or access is revoked, with the reason. It says if they can send new photos or should visit the sports office.',
+      'Access ending soon: a reminder some days before their access ends. Booking rules sets how many.',
+      'Booking cancelled: when staff cancel a booking, or a block, a retired court or stopped access cancels it. It gives the court, time and reason.',
     ],
-    whatStudentsSee: 'No email for a new booking, a booking they cancel themselves, or a no-show.',
+    whatStudentsSee:
+      'No email for a new booking, a booking they cancel themselves, or a no-show. Every email says do not reply, and to visit the sports office for help.',
     ifSomethingGoesWrong: [
-      'A student says they got no email? Ask them to check Spam. Check that their ID is approved and their booking was not cancelled by them.',
-      'Still nothing? Ask a Super admin to look at the Activity log.',
+      'A student says they got no email? Ask them to check Spam. Check that their ID is approved and that they did not cancel the booking themselves.',
+      'Still nothing? A Super admin can open the Activity log, which shows emails that could not be sent.',
     ],
   },
   {
     id: 'student-cannot-book',
     title: 'A student cannot book: quick checks',
-    summary: 'Go through these in order.',
+    summary: 'Go through these in order. Staff who check IDs can find the student on ID checks.',
     steps: [
-      'Waiting for an ID check: find them on ID checks under Waiting.',
-      'ID rejected: they must send new photos. Look under Rejected.',
-      'Access ended: look under Expired. Extend access, or ask them to send new photos.',
-      'Daily limit reached: they already hold their booking for that day. Check Today. Only cancelling a booking gives it back, and a no-show does not.',
-      'Court closed: the court is closed on Courts & spots.',
-      'Court blocked: look at Block courts for that time.',
+      'Waiting for an ID check: they are under Waiting.',
+      'ID rejected: look under Rejected. They send new photos, or visit the sports office if staff did not allow new photos.',
+      'Access ended: look under Expired. Everyone renews every {renewal} by sending photos of a current AU ID card. Staff can also press Extend access.',
+      'Rules not accepted: at first sign-in, at each renewal and when the rules change, students must read and agree to the rules before they can book.',
+      'Daily limit reached: they already have as many bookings that day as the rules allow. Cancelling one gives it back; a no-show does not.',
+      'Court retired or blocked: check Courts & spots or Block courts for that time.',
     ],
     ifSomethingGoesWrong: [
-      'The slot may also be full, in the past, or too far ahead. The app tells the student which.',
+      'The time may also be full, already over, too close to its end, or too far ahead. The app tells the student which.',
     ],
   },
 ];
 
-/** Replaces `{no_show_after_mins}` and `{renewal}` with the live value from `me.settings`. */
-export function fillGuideText(
-  text: string,
-  settings: { no_show_after_mins?: number; verification_validity_months?: number },
-  renewalEvery: string,
-): string {
-  return text
-    .replace('{no_show_after_mins}', String(settings.no_show_after_mins ?? 10))
-    .replace('{renewal}', renewalEvery);
+/** The settings a guide reads live (`GET /me` `settings`). Anything else falls back to the default. */
+export interface GuideSettings {
+  no_show_after_mins?: unknown;
+  verification_validity_months?: unknown;
 }
 
-/** All text a reader has to get through in one guide (the 200-word limit). */
-export function guideWords(guide: HelpGuide): number {
-  const text = [
+/** Booking rules default for `no_show_after_mins` (business-rules.md Rule 9). */
+export const DEFAULT_NO_SHOW_AFTER_MINS = 10;
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
+
+/** The no-show wait, or the default when it is missing or not a whole 0-240 (settings_rules.py). */
+function noShowAfterMins(value: unknown): number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 240
+    ? value
+    : DEFAULT_NO_SHOW_AFTER_MINS;
+}
+
+/**
+ * Fills in the live values, everywhere they appear: `{renewal}` → "6 months" (the
+ * `verification_validity_months` rule) and `{no_show_from}` → "10 minutes after the start", or
+ * "the start" when no-shows can be marked straight away.
+ */
+export function fillGuideText(text: string, settings: GuideSettings): string {
+  const noShow = noShowAfterMins(settings.no_show_after_mins);
+  return text
+    .replaceAll('{renewal}', plural(renewalMonths(settings.verification_validity_months), 'month'))
+    .replaceAll(
+      '{no_show_from}',
+      noShow === 0 ? 'the start' : `${plural(noShow, 'minute')} after the start`,
+    );
+}
+
+/** All text a reader has to get through in one guide, before the live values are filled in. */
+export function guideText(guide: HelpGuide): string {
+  return [
+    guide.title,
     guide.summary,
     ...guide.steps,
     guide.whatStudentsSee ?? '',
     ...(guide.ifSomethingGoesWrong ?? []),
-  ].join(' ');
-  return text.split(/\s+/).filter(Boolean).length;
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
+/** The 200-word limit counts everything but the title. */
+export function guideWords(guide: HelpGuide): number {
+  return guideText({ ...guide, title: '' })
+    .split(/\s+/)
+    .filter(Boolean).length;
 }

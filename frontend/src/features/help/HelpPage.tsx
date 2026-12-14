@@ -4,7 +4,6 @@ import { useLocation } from 'react-router';
 import { can } from '@/auth/permissions';
 import { useSession } from '@/auth/useSession';
 import { Card, PageHeader } from '@/components/ui';
-import { renewalEvery } from '@/lib/renewal';
 import { GUIDES, fillGuideText } from './content';
 
 /** Help & how-to: short, task-by-task guides, showing only what the signed-in role can do. */
@@ -14,12 +13,7 @@ export default function HelpPage() {
   const guides = GUIDES.filter(
     (g) => (!g.permission || can(me, g.permission)) && !(g.hideWith && can(me, g.hideWith)),
   );
-  const fill = (text: string) =>
-    fillGuideText(
-      text,
-      me?.settings ?? {},
-      renewalEvery(me?.settings.verification_validity_months),
-    );
+  const fill = (text: string) => fillGuideText(text, me?.settings ?? {});
 
   useEffect(() => {
     if (hash) document.getElementById(hash.slice(1))?.scrollIntoView?.();
