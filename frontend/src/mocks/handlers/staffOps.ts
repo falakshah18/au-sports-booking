@@ -146,7 +146,7 @@ function toRosterPlayer(booking: DbBooking): RosterPlayer {
   };
 }
 
-function rosterSlot(venue: Venue, start: string, end: string): RosterSlot {
+function rosterSlot(venue: Venue, start: string, end: string, outsideHours = false): RosterSlot {
   const booked = confirmedInSlot(venue.id, start).length;
   const block = blockFor(venue.id, start, end);
   return {
@@ -157,8 +157,35 @@ function rosterSlot(venue: Venue, start: string, end: string): RosterSlot {
     spots_left: Math.max(0, venue.capacity - booked),
     block_reason: block?.reason ?? null,
     no_show_allowed_from: toIstIso(addMinutes(start, db.settings.no_show_after_mins)),
+    outside_hours: outsideHours,
     players: playersInSlot(venue.id, start).map(toRosterPlayer),
   };
+}
+
+/**
+ * Like the API (#190): a CONFIRMED or NO_SHOW booking that overlaps no slot of today's pattern
+ * (kept after the hours or the slot length changed) gets its own segment, one per start, ending at
+ * the latest end among them, flagged `outside_hours`.
+ */
+function rosterSlots(venue: Venue, date: string): RosterSlot[] {
+  const windows = slotWindows(date, findSport(venue.sport_id)!);
+  const kept = new Map<number, { start: string; end: string }>();
+  for (const b of db.bookings) {
+    if (b.venue_id !== venue.id || b.booking_date !== date) continue;
+    if (b.status !== 'CONFIRMED' && b.status !== 'NO_SHOW') continue;
+    const overlaps = windows.some(
+      (w) => ts(b.start_time) < ts(w.end) && ts(b.end_time) > ts(w.start),
+    );
+    if (overlaps) continue;
+    const seen = kept.get(ts(b.start_time));
+    if (!seen || ts(b.end_time) > ts(seen.end)) {
+      kept.set(ts(b.start_time), { start: b.start_time, end: b.end_time });
+    }
+  }
+  return [
+    ...windows.map(({ start, end }) => rosterSlot(venue, start, end)),
+    ...[...kept.values()].map(({ start, end }) => rosterSlot(venue, start, end, true)),
+  ].sort((a, b) => ts(a.start) - ts(b.start));
 }
 
 /** Active courts, plus closed courts that still hold bookings on `date` (closing never cancels). */
@@ -186,7 +213,7 @@ function rosterCourt(venue: Venue, date: string): RosterCourt {
     sport_id: sport.id,
     sport_name: sport.name,
     capacity: venue.capacity,
-    slots: slotWindows(date, sport).map(({ start, end }) => rosterSlot(venue, start, end)),
+    slots: rosterSlots(venue, date),
   };
 }
 
@@ -343,12 +370,12 @@ export const staffOpsHandlers = [
     const start = url.searchParams.get('start') ?? '';
     if (!venue) return apiError(404, 'NOT_FOUND', 'Court not found.');
     const sport = findSport(venue.sport_id)!;
-    const window = Number.isNaN(ts(start))
+    const slot = Number.isNaN(ts(start))
       ? undefined
-      : slotWindows(toIstDateString(start), sport).find((w) => ts(w.start) === ts(start));
-    if (!window) return apiError(404, 'NOT_FOUND', 'There is no slot at that time.');
+      : rosterSlots(venue, toIstDateString(start)).find((s) => ts(s.start) === ts(start));
+    if (!slot) return apiError(404, 'NOT_FOUND', 'There is no slot at that time.');
     const roster: SlotRoster = {
-      ...rosterSlot(venue, window.start, window.end),
+      ...slot,
       venue_id: venue.id,
       name: venue.name,
       sport_name: sport.name,
