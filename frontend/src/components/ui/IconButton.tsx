@@ -15,7 +15,7 @@ export interface IconButtonProps extends Omit<ComponentProps<'button'>, 'childre
 
 const variants: Record<IconButtonVariant, string> = {
   ghost: 'text-slate hover:bg-offwhite hover:text-ink',
-  secondary: 'border border-line-strong bg-white text-ink hover:bg-offwhite',
+  secondary: 'border border-control bg-white text-ink hover:bg-offwhite',
   primary: 'bg-au-red text-white hover:bg-au-red-dark',
   onDark: 'text-white hover:bg-white/15',
 };

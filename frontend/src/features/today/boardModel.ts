@@ -147,7 +147,7 @@ export function cellAccessibleName(court: RosterCourt, slot: RosterSlot, isNow: 
   const noShows = noShowCount(slot);
   const booked =
     slot.players.length === 0
-      ? 'no players booked'
+      ? 'Empty, no players booked'
       : `${slot.booked_count} of ${slot.capacity} player${slot.capacity === 1 ? '' : 's'} booked`;
   return `${where}: ${booked}${noShows > 0 ? `, ${noShows} no-show` : ''}`;
 }

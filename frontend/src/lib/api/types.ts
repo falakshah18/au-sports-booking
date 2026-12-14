@@ -500,11 +500,14 @@ export interface Booking {
   sport_name: string;
   /**
    * Free self-cancel until start − self_cancel_cutoff_mins (allowed only while now < start, so a
-   * cutoff of 0 means "any time strictly before the start"); null if self-cancel is off.
+   * cutoff of 0 means "any time strictly before the start"); null if self-cancel is off (#52).
+   * The UI still works the window out itself (cancelInfo()) with the same rule.
    */
-  cancel_until?: IsoDateTime | null; // not sent by #51/#52: computed from settings, see cancelInfo()
-  /** End of the 3-minute "Undo" grace window (created_at + 3 min, capped at end_time). */
-  undo_until?: IsoDateTime | null; // not sent by #51/#52: min(created_at + 3 min, end_time)
+  cancel_until: IsoDateTime | null;
+  /** End of the 3-minute "Undo" grace window: min(created_at + 3 min, end_time); null if off. */
+  undo_until: IsoDateTime | null;
+  /** The server's answer to "may I cancel now?" when the booking was sent (same rule, #52). */
+  can_cancel: boolean;
 }
 
 /** `POST /bookings` body — the client never sends `spot_no`. */
@@ -851,11 +854,13 @@ export interface UpdateStaffInput {
 
 /* ───────────────────────────── Staff: history & audit ───────────────────────────── */
 
-/**
- * A row of `GET /admin/bookings/history`. api-design.md names `status`, `cancellation_reason`
- * and "when and by whom a no-show was marked"; the other column names are
- * TODO(contract): not in api-design.md.
- */
+/** What happened to a booking (History's chips and `outcome` filter, #70). */
+export type HistoryOutcome = 'played' | 'upcoming' | 'no_show' | 'cancelled';
+
+/** History's `status` filter: a booking status, or `CANCELLED` for both cancelled ones. */
+export type HistoryStatus = BookingStatus | 'CANCELLED';
+
+/** A row of `GET /admin/bookings/history` (#70; `HistoryItem` in app/schemas/history.py). */
 export interface HistoryRow {
   booking_id: string;
   booking_date: IsoDate;
@@ -866,24 +871,31 @@ export interface HistoryRow {
   venue_id: number;
   venue_name: string;
   user_id: string;
-  full_name: string;
-  email: string;
-  program: Program | null;
+  /** `null` when the student has no name on file (show the email). */
+  student_name: string | null;
+  student_email: string;
+  program_name: string | null;
   admission_year: number | null;
+  spot_no: number;
   status: BookingStatus;
+  outcome: HistoryOutcome;
   cancellation_reason: string | null;
   no_show_at: IsoDateTime | null;
   no_show_by_name: string | null;
   created_at: IsoDateTime;
 }
 
-/** `GET /admin/bookings/history` query (format is added by the endpoint helpers). */
+/**
+ * `GET /admin/bookings/history` query (format is added by the endpoint helpers). No dates means
+ * the last 30 days (IST); `from_date` after `to_date` is a 422.
+ */
 export interface HistoryParams {
   user_id?: string;
   sport_id?: number;
   venue_id?: number;
-  /** A list is sent as repeated `status=` params ("Cancelled" = both cancelled statuses). */
-  status?: BookingStatus | BookingStatus[]; // TODO(contract): api-design.md shows a single status
+  /** A list is sent as repeated `status=` params (any of them). */
+  status?: HistoryStatus | HistoryStatus[];
+  outcome?: HistoryOutcome;
   from_date?: IsoDate;
   to_date?: IsoDate;
   q?: string;
@@ -891,16 +903,17 @@ export interface HistoryParams {
   page_size?: number;
 }
 
-/** TODO(contract): `user_summary` fields not in api-design.md. */
+/** One student's counts over the same filters: every booking, then how many were played etc. */
 export interface HistoryUserSummary {
   bookings: number;
+  played: number;
   cancellations: number;
   no_shows: number;
 }
 
 export interface HistoryPage extends Page<HistoryRow> {
-  /** Present when filtered by `user_id`. */
-  user_summary?: HistoryUserSummary;
+  /** Counts for the one student when filtered by `user_id`, else `null`. */
+  user_summary?: HistoryUserSummary | null;
 }
 
 export type ExportFormat = 'csv' | 'xlsx';

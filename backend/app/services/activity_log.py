@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import ApiError, ErrorCode
 from app.core.time import IST, to_ist
 from app.models.enums import AuditAction, AuditTarget
+from app.models.user import is_tombstone_email
 from app.repositories import audit_logs as audit_repo
 from app.repositories import audit_targets
 from app.repositories.audit_logs import (
@@ -72,6 +73,10 @@ TRUNCATED: Final = "[TRUNCATED]"
 # the JSON response (a 500 on every page that shows it, for good: audit rows never change).
 MAX_DETAILS_DEPTH: Final = 32
 UNKNOWN_ACTOR: Final = "A former staff member"
+# A user whose personal data the retention job deleted (#151): never their tombstone address.
+DELETED_USER: Final = "Deleted user"
+# The target of a daily worker job's row (target_type daily_job, e.g. PERSONAL_DATA_DELETED).
+DAILY_JOB_LABEL: Final = "Daily job"
 
 # Same shape as the logging redaction filter (app/core/logging.py).
 _JWT_RE: Final = re.compile(r"eyJ[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){1,2}")
@@ -149,6 +154,8 @@ def court_label(court: CourtName) -> str:
 
 
 def _person(name: UserName) -> str | None:
+    if is_tombstone_email(name.email):
+        return DELETED_USER
     full_name = (name.full_name or "").strip()
     return full_name or (name.email or "").strip() or None
 
@@ -253,6 +260,8 @@ def _target_info(
     target_type, target_id = log_target
     if target_type == AuditTarget.SYSTEM_SETTINGS:
         return TargetInfo(label=SETTINGS_LABEL, name=SETTINGS_LABEL)
+    if target_type == AuditTarget.DAILY_JOB:
+        return TargetInfo(label=DAILY_JOB_LABEL)
     return resolved.get(log_target) or TargetInfo(label=f"{target_type} {target_id}")
 
 
@@ -267,7 +276,7 @@ async def _labels_of_deleted_targets(
     missing = {
         (row.log.target_type, row.log.target_id)
         for row in rows
-        if row.log.target_type != AuditTarget.SYSTEM_SETTINGS
+        if row.log.target_type not in (AuditTarget.SYSTEM_SETTINGS, AuditTarget.DAILY_JOB)
         and (row.log.target_type, row.log.target_id) not in resolved
         and _stored_label(row.log.details if isinstance(row.log.details, dict) else {}) is None
     }
@@ -279,6 +288,8 @@ async def _labels_of_deleted_targets(
 def _actor_words(row: AuditLogRow) -> str:
     if row.log.actor_id is None:
         return SYSTEM_ACTOR
+    if is_tombstone_email(row.actor_email):
+        return DELETED_USER
     name = (row.actor_name or "").strip()
     return name or (row.actor_email or "").strip() or UNKNOWN_ACTOR
 
