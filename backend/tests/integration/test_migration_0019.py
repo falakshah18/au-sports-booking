@@ -1,4 +1,4 @@
-"""Migration 0018 (#30): the UNLOGGED ``rate_limit_counters`` table, up, down and up again.
+"""Migration 0019 (#30): the UNLOGGED ``rate_limit_counters`` table, up, down and up again.
 
 The counters are throwaway (a crash empties an UNLOGGED table, which only resets the counts), so
 the downgrade drops the table with whatever it holds and the upgrade starts empty. Every test
@@ -20,7 +20,7 @@ from tests.conftest import CommittedDb, make_alembic_config
 
 pytestmark = [pytest.mark.db, pytest.mark.slow]
 
-REVISION = "0018"
+REVISION = "0019"
 PERSISTENCE = (
     "SELECT relpersistence::text FROM pg_class "
     "WHERE oid = to_regclass('public.rate_limit_counters')"

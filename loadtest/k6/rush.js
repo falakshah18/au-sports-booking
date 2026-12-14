@@ -1,8 +1,8 @@
 // 8 AM booking rush (#102). Scenarios: browse, rush, staff. See loadtest/README.md.
 //
 // Knobs (env): BROWSERS (500) BOOKERS (200) RAMP (60s) HOLD (5m) RUSH_WINDOW (60 s; 5 = worst case)
-//   QUOTA=1   also call GET /me/quota/today   (needs #53, unmerged on feat/30-rate-limiting)
-//   CANCEL=1  10 % of bookers cancel          (needs #52, unmerged on feat/30-rate-limiting)
+//   QUOTA=0   skip GET /me/quota/today (#53; on by default)
+//   CANCEL=0  skip the 10 % of bookers who cancel (#52; on by default)
 import http from 'k6/http';
 import { sleep } from 'k6';
 import { Counter } from 'k6/metrics';
@@ -13,8 +13,8 @@ const BOOKERS = Math.min(Number(__ENV.BOOKERS || 200), students.length);
 const RAMP = __ENV.RAMP || '60s';
 const HOLD = __ENV.HOLD || '5m';
 const RUSH_WINDOW = Number(__ENV.RUSH_WINDOW || 60);
-const QUOTA = __ENV.QUOTA === '1';
-const CANCEL = __ENV.CANCEL === '1';
+const QUOTA = __ENV.QUOTA !== '0';
+const CANCEL = __ENV.CANCEL !== '0';
 const secs = (s) => (s.endsWith('m') ? parseInt(s) * 60 : parseInt(s));
 const TARGET_HOURS = [16, 17, 18, 19]; // IST starts: 4 hours x 5 courts = 20 spots
 

@@ -25,6 +25,9 @@ export function studentStage(me: Me): StudentStage {
   }
 }
 
+/** Stages `RequireStudent` lets in when `allow` is not given. */
+export const DEFAULT_STUDENT_STAGES: readonly StudentStage[] = ['approved'];
+
 export const STAGE_HOME: Record<StudentStage, string> = {
   needs_onboarding: '/onboarding/details',
   pending: '/pending',

@@ -19,11 +19,11 @@ non-local `BASE_URL` unless `ALLOW_NON_LOCAL=1` (set it only for the agreed test
 | Endpoint | State | k6 |
 |---|---|---|
 | `GET /me`, `/sports`, `/slots`, `POST /bookings`, `GET /admin/bookings/today`, `/admin/home` | exist | always on |
-| `GET /me/quota/today` | not on this base (#53 open) | off; `QUOTA=1` once merged |
-| `POST /bookings/{id}/cancel` | not on this base (#52 open) | off; `CANCEL=1` once merged |
+| `GET /me/quota/today` | on `main` (#53) | on; `QUOTA=0` turns it off |
+| `POST /bookings/{id}/cancel` | on `main` (#52, #224; app limit `booking_cancel` 10 per minute per student) | on; `CANCEL=0` turns it off |
 | rate limits | nginx `limit_req` per IP (`api` 100 r/s burst 200, #30's table, decision G38) and the app's per-student `booking_create` (10 per minute per student, decision H9) on `POST /bookings` | Run B exercises both; a booker makes at most 3 attempts, so the per-student limit must never answer `429` (`tests/integration/test_loadtest_seed.py` checks it with the seeded tokens) |
 
-Without `CANCEL=1` the 10 % cancel step and the "freed spots are re-booked" behaviour are not
+With `CANCEL=0` the 10 % cancel step and the "freed spots are re-booked" behaviour are not
 exercised. Invariant 6 stays correct either way (it subtracts successful cancels).
 
 ## Assumptions (hosting is not decided)
@@ -63,7 +63,7 @@ docker run --rm -i -v "$PWD/loadtest:/loadtest" -w /loadtest \
 ```
 
 Env knobs: `BROWSERS` (500), `BOOKERS` (200), `RAMP` (60s), `HOLD` (5m), `RUSH_WINDOW`
-(60 = bookers start spread over 60 s), `QUOTA=1`, `CANCEL=1`, `ORIGIN` (default `BASE_URL`; set to the
+(60 = bookers start spread over 60 s), `QUOTA=0`, `CANCEL=0`, `ORIGIN` (default `BASE_URL`; set to the
 allowed `https://<APP_HOST>`), `TOKENS` (path of the tokens file).
 
 | Run | How |

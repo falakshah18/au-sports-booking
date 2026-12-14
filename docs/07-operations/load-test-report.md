@@ -8,9 +8,9 @@ Tooling and runbook: `loadtest/README.md`. This PR is stacked on `feat/30-rate-l
 
 ## Findings on the base branch (`feat/30-rate-limiting`)
 
-- `GET /me/quota/today` (#53) and `POST /bookings/{id}/cancel` (#52) do not exist yet. `rush.js`
-  leaves them off; `QUOTA=1` / `CANCEL=1` turn them on once those PRs are merged. Until then the
-  cancel / re-book part of the `rush` scenario is **not exercised**.
+- `GET /me/quota/today` (#53) and `POST /bookings/{id}/cancel` (#52, #224) are on `main` now, so
+  `rush.js` calls both by default (`QUOTA=0` / `CANCEL=0` turn them off). The cancel / re-book part
+  of the `rush` scenario has not been run yet (no run recorded since they merged).
 - The app-side limit `booking_create` (10 per minute per student, decision H9) is attached to
   `POST /bookings` since the #246 audit; a booker makes at most 3 attempts, so it must never answer
   `429` (checked with the seeded tokens in `tests/integration/test_loadtest_seed.py`). Run B
@@ -50,7 +50,7 @@ row and exited non-zero.
 | Baseline vs NFR-03 (200 / 300 ms); stress breaking point | **pending: needs the VM** |
 | No restart / OOM, peak CPU and memory recorded | pending (restart / OOM checked locally only) |
 | Tuning (`UVICORN_WORKERS`, pool, nginx, Postgres) committed to `deploy/` | pending: nothing tuned yet |
-| Cancel and quota paths exercised | pending: #52 / #53 not merged |
+| Cancel and quota paths exercised | pending: on by default now, no run recorded yet |
 | Cleanup steps ticked off | pending: local data was removed (`--cleanup`, containers and volumes removed, `tokens.json` deleted); the VM steps (rotate `JWT_SECRET`, remove the Run A exemption) belong to the real runs |
 
 ## Verdict

@@ -37,6 +37,7 @@ from app.middleware.csrf import (
     loggable_origin,
     request_origin,
 )
+from app.middleware.security_headers import SecurityHeadersMiddleware
 from tests.conftest import TEST_BASE_URL, make_test_config, parse_set_cookies
 
 ALLOWED_ORIGIN = "http://localhost:5173"
@@ -661,12 +662,13 @@ async def test_preflight_never_reaches_the_csrf_check(test_config: AppConfig) ->
 def test_middleware_order(test_config: AppConfig) -> None:
     app = create_app(test_config)
 
-    # Outermost first; the security headers middleware (#31) will go between access log and CORS.
+    # Outermost first; the security headers middleware (#31) is between access log and CORS.
     # The unhandled-exception catch (#120) sits inside CORS and outside CSRF.
     classes: list[object] = [m.cls for m in app.user_middleware]
     assert classes == [
         RequestIdMiddleware,
         AccessLogMiddleware,
+        SecurityHeadersMiddleware,
         CORSMiddleware,
         UnhandledExceptionMiddleware,
         CsrfMiddleware,
