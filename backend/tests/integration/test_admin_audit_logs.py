@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import AuditLog, User
 from app.models.enums import AuditAction, AuditTarget, Role, VerificationStatus
 from app.services.activity_log import REDACTED
+from app.services.audit import record_audit
 from tests.conftest import ClientAs
 from tests.factories import (
     make_block,
@@ -786,20 +787,17 @@ async def test_a_deleted_student_disappears_from_labels_and_search(
     assert (await _get(client, q="riya")).json()["total"] == 0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Product question (Decision 3): actor_role is the actor's current role because audit_logs "
-        "does not record the role at the time of the action, so a demoted staff member's past "
-        "actions read as done by a 'student'. Showing the role at the time needs it stored on "
-        "each row (record_audit) and a decision for the rows already written."
-    ),
-)
 async def test_actor_role_is_the_role_at_the_time_of_the_action(
     db_session: AsyncSession, client_as: ClientAs, admin: User
 ) -> None:
     former = await make_staff(db_session, role=Role.RECEPTION_ADMIN, full_name="Pooja Desai")
-    await _log(db_session, actor=former)
+    await record_audit(
+        db_session,
+        actor=former,
+        action=AuditAction.SPORT_CREATED,
+        target_type=AuditTarget.SPORT,
+        target_id=1,
+    )
     former.role = Role.STUDENT
     former.verification_status = VerificationStatus.PENDING
     await db_session.flush()
@@ -807,6 +805,16 @@ async def test_actor_role_is_the_role_at_the_time_of_the_action(
     item = (await _get(client_as(admin))).json()["items"][0]
 
     assert item["actor_role"] == "reception_admin"
+
+
+async def test_row_without_a_stored_role_shows_the_actors_current_role(
+    db_session: AsyncSession, client_as: ClientAs, admin: User
+) -> None:
+    await _log(db_session, actor=admin)  # as written before actor_role existed
+
+    item = (await _get(client_as(admin))).json()["items"][0]
+
+    assert item["actor_role"] == "super_admin"
 
 
 @pytest.mark.xfail(

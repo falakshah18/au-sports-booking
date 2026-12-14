@@ -32,6 +32,7 @@ _RESERVED_EXTRA_KEYS = frozenset(
     {
         "session",
         "actor_id",
+        "actor_role",
         "action",
         "target_type",
         "target_id",
@@ -147,6 +148,7 @@ async def record_audit(
     return await add_audit_log(
         session,
         actor_id=actor.id if actor is not None else None,
+        actor_role=actor.role if actor is not None else None,
         action=action,
         target_type=target_type,
         target_id=target_id,

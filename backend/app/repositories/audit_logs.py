@@ -77,6 +77,7 @@ async def add_audit_log(
     session: AsyncSession,
     *,
     actor_id: uuid.UUID | None,
+    actor_role: Role | None = None,
     action: AuditAction,
     target_type: AuditTarget,
     target_id: str | int | uuid.UUID,
@@ -86,7 +87,8 @@ async def add_audit_log(
 ) -> AuditLog:
     """Add an audit row for a staff mutation to the caller's transaction and flush it.
 
-    ``actor_id=None`` records a system action (CLI, worker).
+    ``actor_id=None`` records a system action (CLI, worker). ``actor_role`` is the actor's role
+    at this moment; it is stored so a later role change does not rewrite history.
 
     Call it in the same transaction as the change, so both commit or neither does. ``before`` and
     ``after`` hold only the changed fields; ``extra`` adds context such as ``reason`` or
@@ -100,6 +102,7 @@ async def add_audit_log(
         details["before"] = None
     row = AuditLog(
         actor_id=actor_id,
+        actor_role=Role(actor_role).value if actor_role is not None else None,
         action_type=AuditAction(action).value,
         target_type=AuditTarget(target_type).value,
         target_id=str(target_id),
@@ -142,6 +145,7 @@ class AuditLogRow:
     log: AuditLog
     actor_name: str | None
     actor_email: str | None
+    # The role stored on the row, else the actor's current role (rows from before #146).
     actor_role: Role | None
 
 
@@ -265,7 +269,12 @@ async def list_audit_logs(
         .limit(page_size)
     )
     rows = [
-        AuditLogRow(log=log, actor_name=name, actor_email=email, actor_role=role)
+        AuditLogRow(
+            log=log,
+            actor_name=name,
+            actor_email=email,
+            actor_role=Role(log.actor_role) if log.actor_role is not None else role,
+        )
         for log, name, email, role in (await session.execute(stmt)).all()
     ]
     return AuditLogPage(rows=rows, total=total)

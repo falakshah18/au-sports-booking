@@ -36,6 +36,9 @@ class AuditLog(UUIDPrimaryKey, CreatedAt, Base):
         ForeignKey("users.id", ondelete="RESTRICT", name="fk_audit_logs_actor_id_users"),
         nullable=True,
     )
+    # The actor's role when the row was written; NULL for a system action and for rows from
+    # before this column existed (the Activity log then shows the actor's current role).
+    actor_role: Mapped[str | None] = mapped_column(String(32), nullable=True)
     action_type: Mapped[str] = mapped_column(String(64))
     target_type: Mapped[str] = mapped_column(String(32))
     # A UUID or an integer id as text.
