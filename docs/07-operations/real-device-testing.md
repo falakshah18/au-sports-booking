@@ -5,7 +5,7 @@ Issue #93. This is the plan and the recording sheet for testing on real phones a
 ## Before you start
 
 - Google sign-in, Web Share and the clipboard API need HTTPS or `localhost`. Plain-HTTP LAN addresses (`http://192.168.x.x`) cannot test them.
-- Hosting is not chosen yet (deferred 13 Dec 2026, #112), so there is no staging URL. Until there is, use a temporary HTTPS tunnel to a dev machine running the compose stack (any tunnel tool works), or run the other flows with the `AUTH_TEST_MODE` developer sign-in (#83). Write which one you used in the Notes column.
+- Hosting is not chosen yet (decision F1, deferred 13 Dec 2026, #112), so there is no staging URL and this kit assumes no host or provider. Until there is, use a temporary HTTPS tunnel to a dev machine running the compose stack (any tunnel tool works), or run the other flows with the `AUTH_TEST_MODE` developer sign-in (#83). Write which one you used in the Notes column.
 - Use a build with real API wiring (`VITE_USE_MOCKS=false`) and seeded data: at least two sports, a venue with slots today, one approved student account, one new account that needs onboarding, one staff account per role you test.
 - Prepare two sources of ID photos: a camera photo taken in the test, and a gallery photo. On iPhone the camera photo is HEIC.
 - Have a second device (any phone or a laptop) signed in as a different student for the SLOT_FULL test.
@@ -122,7 +122,7 @@ On a phone with a notch or home bar, open Book and Today in portrait and landsca
 
 ### S13 Slow 4G
 
-Use the browser's network throttle (Chrome DevTools "Slow 4G" on desktop, or a real weak connection on a phone). Clear cache, open `/login` and then `/book`. Expected: a usable screen within about 5 seconds, loading indicators rather than a blank page. Record the seconds to usable.
+Use the browser's network throttle (Chrome DevTools "Slow 4G" on desktop, or a real weak connection on a phone). Clear cache, open `/login` and then `/book`. Expected: a usable screen within about 5 seconds, loading indicators rather than a blank page. Record the seconds to usable. As staff, also open Today with all courts in use. Expected: the roster appears within about 5 seconds (the board is about 75 KB of JSON for 10 whole courts, target ~150 KB, decision E5). These timings are for this manual check only; CI never measures time.
 
 ### S14 Back button with a sheet open
 
