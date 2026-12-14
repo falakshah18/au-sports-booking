@@ -165,7 +165,7 @@ export function RosterView({ court, slot, nowMs, canManage, actions }: RosterVie
             <p className="flex items-start gap-2 px-1 text-sm text-slate">
               <Info aria-hidden="true" size={16} strokeWidth={2} className="mt-0.5 shrink-0" />
               &ldquo;No-show&rdquo; works from {noShowAfter} minutes after the start. It frees the
-              spot for someone else and can be undone while the game is on.
+              spot for someone else and can be undone until midnight.
             </p>
           )}
           {!ended && cancellable.length > 0 && (
@@ -235,18 +235,18 @@ function PlayerRow({ player, slot, nowMs, canManage, actions }: PlayerRowProps) 
         {undoRefused ? (
           <span className="text-sm text-slate">Spot taken</span>
         ) : (
-          !isPast(slot, nowMs) && (
-            <Button
-              variant="ghost"
-              size="sm"
-              leadingIcon={Undo2}
-              loading={pending}
-              aria-label={`Undo no-show, ${player.full_name}`}
-              onClick={() => void actions.undoNoShow(player)}
-            >
-              Undo
-            </Button>
-          )
+          // G17: a no-show can be undone until midnight, after the game too (the board only
+          // shows today).
+          <Button
+            variant="ghost"
+            size="sm"
+            leadingIcon={Undo2}
+            loading={pending}
+            aria-label={`Undo no-show, ${player.full_name}`}
+            onClick={() => void actions.undoNoShow(player)}
+          >
+            Undo
+          </Button>
         )}
       </span>
     );

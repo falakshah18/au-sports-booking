@@ -8,6 +8,7 @@ import { cn } from '@/lib/cn';
 import { CorrectDetailsForm } from './CorrectDetailsForm';
 import { ExpiryLine } from './ExpiryLine';
 import { IdPhoto, IdZoomSheet } from './IdPhoto';
+import { PreviousRejectionNote } from './PreviousRejectionNote';
 import { useUpdateUserStatus } from './queries';
 import { RejectSheet } from './RejectSheet';
 import {
@@ -142,7 +143,7 @@ export function ReviewPanel({
     }
   }
 
-  async function reject(reasonCode: RejectionCode, message: string) {
+  async function reject(reasonCode: RejectionCode, message: string, allowReupload: boolean) {
     if (deciding.current) return;
     deciding.current = true;
     onDeciding(student.id);
@@ -154,6 +155,7 @@ export function ReviewPanel({
           reason_code: reasonCode,
           reason: message,
           expected_status: 'PENDING',
+          allow_reupload: allowReupload,
         },
       });
       setRejectOpen(false);
@@ -264,7 +266,7 @@ export function ReviewPanel({
         <RejectSheet
           studentName={name}
           submitting={status.isPending}
-          onReject={(code, message) => void reject(code, message)}
+          onReject={(code, message, allowReupload) => void reject(code, message, allowReupload)}
           onClose={() => setRejectOpen(false)}
         />
       )}
@@ -309,6 +311,7 @@ export function ReviewPanel({
             </p>
           </div>
         </div>
+        <PreviousRejectionNote student={student} />
         <Segmented
           options={[
             { value: 'front', label: 'Front' },
@@ -397,6 +400,8 @@ export function ReviewPanel({
           />
         </div>
       </div>
+
+      <PreviousRejectionNote student={student} />
 
       <div className="grid grid-cols-2 gap-4">
         {(['front', 'back'] as const).map((side) => (

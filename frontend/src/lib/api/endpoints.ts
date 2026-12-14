@@ -5,6 +5,7 @@
  */
 import { apiFetch, apiUrl, isApiError } from './client';
 import type {
+  AcceptTermsInput,
   AddStaffInput,
   AdminStudent,
   AdminStudentList,
@@ -21,6 +22,7 @@ import type {
   BlockUpdatePreview,
   Booking,
   BookingOverrideInput,
+  BookingOverrideResult,
   BulkApproveInput,
   BulkApproveResult,
   CancelBookingInput,
@@ -102,6 +104,10 @@ const PHOTO_EXTENSIONS: Record<string, string> = {
   'image/heif': 'heif',
 };
 
+/** `POST /me/terms` — students only; the rules gate: accept the current terms without photos (R6). */
+export const acceptTerms = (input: AcceptTermsInput) =>
+  apiFetch<Me>('/me/terms', { method: 'POST', body: input });
+
 /** `POST /me/onboarding` — students only; multipart details + consent + terms + front/back photos. */
 export function submitOnboarding(input: OnboardingInput) {
   const form = new FormData();
@@ -172,8 +178,10 @@ export const getSlotRoster = (
 
 /** [SA, RA] `POST /admin/bookings/{id}/override` — NO_SHOW | UNDO_NO_SHOW | CANCEL (reason required). */
 export const overrideBooking = (bookingId: string, input: BookingOverrideInput) =>
-  // TODO(contract): response body not in api-design.md; assumed the updated booking.
-  apiFetch<Booking>(`/admin/bookings/${bookingId}/override`, { method: 'POST', body: input });
+  apiFetch<BookingOverrideResult>(`/admin/bookings/${bookingId}/override`, {
+    method: 'POST',
+    body: input,
+  });
 
 /**
  * Mark one player as no-show (from `no_show_allowed_from`, else 400 NO_SHOW_TOO_EARLY). The
@@ -185,11 +193,14 @@ export const markNoShow = (bookingId: string, reason?: string) =>
     ...(reason?.trim() ? { reason: reason.trim() } : {}),
   });
 
-/** Undo a no-show while the slot is running (409 SLOT_FULL if the spot was re-booked). */
+/**
+ * Undo a no-show until midnight IST of the game's day (G17): 409 SLOT_FULL, during or after the
+ * game, if the freed spot was re-booked and the slot is full.
+ */
 export const undoNoShow = (bookingId: string) =>
   overrideBooking(bookingId, { action: 'UNDO_NO_SHOW' });
 
-/** Cancel one player's booking; the (non-blank) reason is stored, shown to the student and emailed. */
+/** Cancel one player's booking; the reason (5-500 characters) is stored, shown to the student and emailed. */
 export const cancelPlayerBooking = (bookingId: string, reason: string) =>
   overrideBooking(bookingId, { action: 'CANCEL', reason });
 
@@ -214,7 +225,7 @@ export const getAdminStudent = (userId: string, opts?: RequestOpts) =>
 export const bulkApproveUsers = (input: BulkApproveInput) =>
   apiFetch<BulkApproveResult>('/admin/users/bulk-approve', { method: 'POST', body: input });
 
-/** [ID approvers] `PATCH /admin/users/{id}/status` — APPROVED (optional verified_until) or REVOKED (reject: reason_code + reason; stop access: reason). */
+/** [ID approvers] `PATCH /admin/users/{id}/status` — APPROVED (optional verified_until) or REVOKED (reject: reason_code + reason; stop access: reason, always) with allow_reupload. */
 export const updateUserStatus = (userId: string, input: UpdateUserStatusInput) =>
   apiFetch<AdminStudent>(`/admin/users/${userId}/status`, { method: 'PATCH', body: input });
 

@@ -109,7 +109,8 @@ async def delete_student_photos(
     ``id_card_consent_at``. An effectively ``APPROVED`` or ``PENDING`` student goes back to
     ``PENDING`` with ``verified_until`` and the reminder stamp cleared, and their future
     ``CONFIRMED`` bookings are cancelled (one email); a ``REVOKED`` or ``EXPIRED`` student keeps
-    status, ``verified_until`` and rejection. Writes the ``ID_PHOTOS_DELETED`` audit row (no
+    status, ``verified_until`` and rejection, and may send new photos again (``allow_reupload`` is
+    reset to true, H16). Writes the ``ID_PHOTOS_DELETED`` audit row (no
     paths). After the commit the files are deleted best-effort: a failure is logged at ERROR with
     the relative path and left to the worker's orphan sweep.
     """
@@ -129,6 +130,9 @@ async def delete_student_photos(
     student.id_card_back_path = None
     student.id_card_uploaded_at = None
     student.id_card_consent_at = None
+    # Without photos a student can only go on by sending new ones: a "visit the sports office"
+    # refusal (allow_reupload false, H16) would leave them unable to upload or be approved.
+    student.allow_reupload = True
     cancelled = []
     if current in _RESET_STATUSES:
         student.verification_status = VerificationStatus.PENDING

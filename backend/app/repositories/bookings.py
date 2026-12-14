@@ -200,9 +200,16 @@ async def list_quota_bookings_for_user_on_day(
 
 
 async def lock_confirmed_for_user_ending_after(
-    session: AsyncSession, user_id: uuid.UUID, after: datetime
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    after: datetime,
+    *,
+    dated_after: date | None = None,
 ) -> list[Booking]:
     """The user's ``CONFIRMED`` bookings with ``end_time > after``, locked ``FOR UPDATE``.
+
+    With ``dated_after`` only those whose ``booking_date`` is later than it (a shortened
+    ``verified_until``, #42).
 
     In ascending ``id`` order (booking-engine.md §4 lock order), with the court and sport loaded
     for the cancellation email. The status is re-read under the lock (``populate_existing``), so a
@@ -220,7 +227,22 @@ async def lock_confirmed_for_user_ending_after(
         .options(selectinload(Booking.venue), selectinload(Booking.sport))
         .execution_options(populate_existing=True)
     )
+    if dated_after is not None:
+        stmt = stmt.where(Booking.booking_date > dated_after)
     return list((await session.scalars(stmt)).all())
+
+
+async def count_expiry_cancellations_after(
+    session: AsyncSession, user_id: uuid.UUID, after: date
+) -> int:
+    """The user's bookings cancelled as ``VERIFICATION_EXPIRED`` and dated after ``after``."""
+    stmt = select(func.count()).where(
+        Booking.user_id == user_id,
+        Booking.status == BookingStatus.CANCELLED_BY_ADMIN,
+        Booking.cancellation_reason == "VERIFICATION_EXPIRED",
+        Booking.booking_date > after,
+    )
+    return await session.scalar(stmt) or 0
 
 
 async def lock_own_booking(
@@ -285,6 +307,47 @@ async def home_booking_counts(
         func.count().filter(on_today, Booking.status.in_(_CANCELLED)),
     ).where(Booking.booking_date.in_((today, last_week)))
     return HomeBookingCounts(*(await session.execute(stmt)).one())
+
+
+async def get_booking(session: AsyncSession, booking_id: uuid.UUID) -> Booking | None:
+    """One booking by id, no lock (to find the rows to lock), or ``None``."""
+    return await session.get(Booking, booking_id)
+
+
+async def lock_booking(session: AsyncSession, booking_id: uuid.UUID) -> Booking | None:
+    """Lock and re-read one booking ``FOR UPDATE``, or ``None``; its student, court and sport
+    are loaded for the response, the audit row and the cancellation email.
+
+    The status is re-read under the lock (``populate_existing``), so a concurrent self-cancel or
+    staff action that just committed is seen (booking-engine.md §4).
+    """
+    stmt = (
+        select(Booking)
+        .where(Booking.id == booking_id)
+        .with_for_update(of=Booking)
+        .options(
+            selectinload(Booking.user), selectinload(Booking.venue), selectinload(Booking.sport)
+        )
+        .execution_options(populate_existing=True)
+    )
+    return (await session.scalars(stmt)).one_or_none()
+
+
+async def count_no_show_overlapping(
+    session: AsyncSession, venue_id: int, start: datetime, end: datetime
+) -> int:
+    """Number of ``NO_SHOW`` bookings on the court overlapping ``[start, end)``."""
+    stmt = (
+        select(func.count())
+        .select_from(Booking)
+        .where(
+            Booking.venue_id == venue_id,
+            Booking.status == BookingStatus.NO_SHOW,
+            Booking.start_time < end,
+            Booking.end_time > start,
+        )
+    )
+    return (await session.execute(stmt)).scalar_one()
 
 
 async def list_confirmed_for_venues_ending_after(

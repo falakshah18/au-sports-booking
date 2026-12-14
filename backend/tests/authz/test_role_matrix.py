@@ -42,7 +42,12 @@ PERMISSION_VALUES = {
     "view_history",
     "view_audit_log",
 }
-STUDENT_ONLY_PATHS = {"/api/v1/bookings", "/api/v1/bookings/{id}/cancel", "/api/v1/me/onboarding"}
+STUDENT_ONLY_PATHS = {
+    "/api/v1/bookings",
+    "/api/v1/bookings/{id}/cancel",
+    "/api/v1/me/onboarding",
+    "/api/v1/me/terms",
+}
 
 
 @pytest.mark.db
