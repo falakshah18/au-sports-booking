@@ -197,7 +197,7 @@ describe('POST /bookings (#169)', () => {
     // #52: the self-cancel window, from the same rule as the cancel endpoint.
     expect(booking.cancel_until).toBe(at('15:30'));
     expect(Date.parse(booking.undo_until!)).toBe(Date.parse(booking.created_at) + 3 * 60_000);
-    expect(booking.undo_until).toMatch(IST);
+    expect(booking.undo_until).toMatch(IST_ANY); // created_at + 3 min keeps its fraction
     expect(booking.can_cancel).toBe(true);
     for (const key of ['start_time', 'end_time'] as const) {
       expect(booking[key]).toMatch(IST);
@@ -365,7 +365,7 @@ describe('GET /me/bookings (#53)', () => {
     });
     const mine = await getMyBookings();
     expect(Object.keys(mine).sort()).toEqual(['past', 'server_time', 'upcoming']);
-    expect(mine.server_time).toMatch(IST);
+    expect(mine.server_time).toMatch(IST_ANY);
     const item = mine.upcoming.find((b) => b.id === booked.id)!;
     expect(Object.keys(item).sort()).toEqual(Object.keys(booked).sort());
     expect(item.can_cancel).toBe(true);
@@ -377,7 +377,7 @@ describe('GET /me/bookings (#53)', () => {
       setPersonaId(persona);
       const mine = await getMyBookings();
       expect(mine).toMatchObject({ upcoming: [], past: [] });
-      expect(mine.server_time).toMatch(IST);
+      expect(mine.server_time).toMatch(IST_ANY);
     },
   );
 

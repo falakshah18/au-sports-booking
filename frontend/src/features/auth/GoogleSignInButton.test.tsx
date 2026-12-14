@@ -12,10 +12,16 @@ vi.mock('@react-oauth/google', () => ({
   GoogleOAuthProvider: ({
     children,
     clientId,
+    nonce,
   }: {
     children: React.ReactNode;
     clientId: string;
-  }) => <div data-client-id={clientId}>{children}</div>,
+    nonce?: string;
+  }) => (
+    <div data-client-id={clientId} data-nonce={nonce ?? 'none'}>
+      {children}
+    </div>
+  ),
   GoogleLogin: (props: {
     onSuccess: (r: { credential?: string }) => void;
     onError: () => void;
@@ -112,6 +118,27 @@ describe('GoogleSignInButton', () => {
       vi.advanceTimersByTime(GOOGLE_LOAD_TIMEOUT_MS * 2);
     });
     expect(props.onLoadTimeout).not.toHaveBeenCalled();
+  });
+
+  it("gives Google's script the page's CSP nonce, which it puts on its inline <style> (#31)", () => {
+    const meta = document.createElement('meta');
+    meta.name = 'csp-nonce';
+    meta.content = 'feedfacefeedfacefeedfacefeedface';
+    document.head.append(meta);
+    try {
+      const { container } = setup();
+      expect(container.querySelector('[data-nonce]')).toHaveAttribute(
+        'data-nonce',
+        'feedfacefeedfacefeedfacefeedface',
+      );
+    } finally {
+      meta.remove();
+    }
+  });
+
+  it('passes no nonce when the page has none (dev server, tests)', () => {
+    const { container } = setup();
+    expect(container.querySelector('[data-nonce]')).toHaveAttribute('data-nonce', 'none');
   });
 
   it('is dimmed and marked busy while a sign-in is in flight', () => {

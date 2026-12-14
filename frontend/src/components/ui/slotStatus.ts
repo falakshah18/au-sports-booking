@@ -128,11 +128,15 @@ export function slotStatus({
   }
 }
 
-/** Accessible name for a slot: "2:00 PM, Court 1, 2 left, 2 of 4 spots booked". */
+/**
+ * Accessible name for a slot: "2:00 PM, 2 left, Court 1, 2 of 4 spots booked". The visible words
+ * (time, then status) come first and together, so speech users can say what they see (WCAG 2.5.3
+ * label in name); the court and the extra detail follow.
+ */
 export function slotAccessibleName(
   time: string,
   status: SlotStatus,
   contextLabel?: string,
 ): string {
-  return [time, contextLabel, status.text, status.srExtra].filter(Boolean).join(', ');
+  return [time, status.text, contextLabel, status.srExtra].filter(Boolean).join(', ');
 }

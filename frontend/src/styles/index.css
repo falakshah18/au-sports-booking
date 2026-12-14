@@ -28,7 +28,8 @@
   --color-slate: #5f6566;
   --color-canvas: #f7f5f2;
   --color-line: #e4e0db;
-  --color-line-strong: #ccc6bf;
+  --color-line-strong: #ccc6bf; /* decorative dividers only */
+  --color-control: #858a8b; /* borders of inputs, chips and toggles: 3:1 on white, canvas and offwhite (WCAG 1.4.11) */
 
   /* Status: green (success / approved / open) */
   --color-green: #166534;
@@ -68,6 +69,9 @@
 
 @layer base {
   html {
+    /* WCAG 2.4.11: a focused element is never hidden under the app bar, bottom tabs or sticky save bar. */
+    scroll-padding-top: calc(var(--spacing-appbar) + 1rem);
+    scroll-padding-bottom: calc(var(--spacing-tabbar) + 5rem);
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
   }
