@@ -17,6 +17,7 @@ from app.models import JobRun
 from app.models.enums import JobRunStatus, VerificationStatus
 from app.models.program import Program
 from app.services import onboarding as onboarding_service
+from app.services.terms import TERMS_VERSION
 from app.storage import id_card_sweep as storage_module
 from app.storage.id_cards import new_relative_path, write_id_card
 from app.worker import sweep_orphan_id_cards as sweep_module
@@ -436,6 +437,8 @@ async def test_crash_after_a_real_upload_commit_leaves_only_the_old_files_for_th
             "admission_year": str(today_ist().year - 1),
             "graduation_year": str(today_ist().year + 3),
             "consent": "true",
+            "terms_accepted": "true",
+            "terms_version": TERMS_VERSION,
         },
         files={
             "front_image": ("f.jpg", imaging.encode((640, 480), "JPEG"), "image/jpeg"),
