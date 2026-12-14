@@ -287,6 +287,42 @@ async def home_booking_counts(
     return HomeBookingCounts(*(await session.execute(stmt)).one())
 
 
+async def lock_booking(session: AsyncSession, booking_id: uuid.UUID) -> Booking | None:
+    """Lock and re-read one booking ``FOR UPDATE``, or ``None``; its student, court and sport
+    are loaded for the response, the audit row and the cancellation email.
+
+    The status is re-read under the lock (``populate_existing``), so a concurrent self-cancel or
+    staff action that just committed is seen (booking-engine.md §4).
+    """
+    stmt = (
+        select(Booking)
+        .where(Booking.id == booking_id)
+        .with_for_update(of=Booking)
+        .options(
+            selectinload(Booking.user), selectinload(Booking.venue), selectinload(Booking.sport)
+        )
+        .execution_options(populate_existing=True)
+    )
+    return (await session.scalars(stmt)).one_or_none()
+
+
+async def count_no_show_overlapping(
+    session: AsyncSession, venue_id: int, start: datetime, end: datetime
+) -> int:
+    """Number of ``NO_SHOW`` bookings on the court overlapping ``[start, end)``."""
+    stmt = (
+        select(func.count())
+        .select_from(Booking)
+        .where(
+            Booking.venue_id == venue_id,
+            Booking.status == BookingStatus.NO_SHOW,
+            Booking.start_time < end,
+            Booking.end_time > start,
+        )
+    )
+    return (await session.execute(stmt)).scalar_one()
+
+
 async def list_confirmed_for_venues_ending_after(
     session: AsyncSession, venue_ids: Collection[int], after: datetime, *, lock: bool
 ) -> list[Booking]:

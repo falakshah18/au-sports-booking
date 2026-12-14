@@ -619,14 +619,37 @@ export interface TodayBoard {
 export type BookingOverrideAction = 'CANCEL' | 'NO_SHOW' | 'UNDO_NO_SHOW';
 
 /**
- * `POST /admin/bookings/{id}/override` body. `reason` must be non-blank for CANCEL (else
- * 400 INVALID_OVERRIDE; it becomes the booking's `cancellation_reason` and is emailed), is
- * optional for NO_SHOW and unused for UNDO_NO_SHOW. If a student's self-cancel or another staff
- * action changed the booking first, the override returns 400 INVALID_OVERRIDE.
+ * `POST /admin/bookings/{id}/override` body. `reason` is required for CANCEL: the API cleans it
+ * like a reject reason (`cleanReason`) and then needs 5 to 500 characters the student can see
+ * (else 400 INVALID_OVERRIDE); it becomes the booking's `cancellation_reason` and is emailed. It
+ * is optional for NO_SHOW and unused for UNDO_NO_SHOW. If a student's self-cancel or another
+ * staff action changed the booking first, the override returns 400 INVALID_OVERRIDE.
  */
 export interface BookingOverrideInput {
   action: BookingOverrideAction;
   reason?: string;
+}
+
+/** `200` of `POST /admin/bookings/{id}/override`: the booking and its slot's new counts. */
+export interface BookingOverrideResult {
+  booking: {
+    id: string;
+    status: BookingStatus;
+    spot_no: number;
+    no_show_at: IsoDateTime | null;
+    no_show_by_name: string | null;
+    cancellation_reason: string | null;
+  };
+  slot: {
+    venue_id: number;
+    start: IsoDateTime;
+    end: IsoDateTime;
+    capacity: number;
+    booked_count: number;
+    /** `max(capacity - booked_count, 0)`. */
+    spots_left: number;
+    no_show_count: number;
+  };
 }
 
 /** `POST /admin/bookings/manual` body (optional endpoint). */
