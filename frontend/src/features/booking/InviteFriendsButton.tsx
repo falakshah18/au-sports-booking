@@ -1,8 +1,9 @@
 import { Link2, Share2 } from 'lucide-react';
 import { useState } from 'react';
 import { Button, useToast, type ButtonSize, type ButtonVariant } from '@/components/ui';
-import { invitePath, inviteText } from './bookingUtils';
+import { inviteText } from './bookingUtils';
 import { shareOrCopy } from './invite';
+import { buildInviteUrl } from './inviteLink';
 
 export interface InviteFriendsButtonProps {
   sportId: number;
@@ -35,7 +36,7 @@ export function InviteFriendsButton({
   const [busy, setBusy] = useState(false);
 
   async function invite() {
-    const url = new URL(invitePath(sportId, venueId, start), window.location.origin).toString();
+    const url = buildInviteUrl({ sportId, venueId, start });
     setBusy(true);
     const result = await shareOrCopy({
       title: `${sportName} · ${courtName}`,
