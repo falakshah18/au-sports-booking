@@ -331,6 +331,35 @@ async def test_onboarding_upload_is_limited_per_student(
     assert other.status_code == 400
 
 
+async def test_self_cancel_is_limited_per_student_and_staff_never_burn_it(
+    db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime
+) -> None:
+    """#52's route carries ``booking_cancel`` (10 per minute per student, H9): every try counts,
+    whatever its outcome (here another student's or an unknown booking: 404), another student
+    on the same campus IP is unaffected, and a staff member refused by the role check counts
+    nothing."""
+    frozen_time(NOW)
+    await make_settings(db_session)
+    eager, other = await make_student(db_session), await make_student(db_session)
+    eager_client, other_client = client_as(eager), client_as(other)
+    staff = client_as(await make_staff(db_session, role=Role.RECEPTION_ADMIN))
+
+    for _ in range(12):
+        refused = await staff.post(f"/api/v1/bookings/{uuid.uuid4()}/cancel")
+        assert refused.json()["error_code"] == "FORBIDDEN_ROLE"
+    assert await _counter_rows(db_session) == 0
+    statuses = [
+        (await eager_client.post(f"/api/v1/bookings/{uuid.uuid4()}/cancel")).status_code
+        for _ in range(10)
+    ]
+    limited = await eager_client.post(f"/api/v1/bookings/{uuid.uuid4()}/cancel")
+    other_response = await other_client.post(f"/api/v1/bookings/{uuid.uuid4()}/cancel")
+
+    assert set(statuses) == {404}
+    _assert_limited(limited, retry_after="30")
+    assert other_response.status_code == 404
+
+
 @pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.RECEPTION_ADMIN, Role.VIEW_ONLY])
 async def test_staff_refused_by_the_role_check_never_burn_a_counter(
     db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime, role: Role
@@ -480,8 +509,8 @@ def test_the_email_limit_is_not_a_route_dependency() -> None:
 
 # --- Which routes carry which limits ---------------------------------------------------------
 
-# #30's table. A route listed here that exists must carry exactly these limits; the cancel and
-# override routes (#52, #56, #57) are checked as soon as they are merged.
+# #30's table. A route listed here that exists must carry exactly these limits; the self-cancel
+# route (#52) is on main, the staff override routes (#56, #57) are checked as soon as they merge.
 EXPECTED_LIMITS: dict[tuple[str, str], set[str]] = {
     ("POST", "/me/onboarding"): {"onboarding_upload"},
     ("POST", "/bookings"): {"booking_create"},
