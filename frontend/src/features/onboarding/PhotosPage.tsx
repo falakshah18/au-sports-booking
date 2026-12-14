@@ -46,7 +46,8 @@ export const RETENTION_TEXT =
   'We keep the photos so staff can re-check your ID, until 6 months after your access ends (or after your last upload or rejection, if your ID is never approved) or until you ask the sports office to delete them.';
 
 /** Decision H5: the consent covers students under 18 explicitly; the notice says what applies. */
-export const UNDER_18_TEXT = 'Students under 18: please read what this means for you before you agree.';
+export const UNDER_18_TEXT =
+  'Students under 18: please read what this means for you before you agree.';
 
 /** S03 — ID card photos (step 2 of 2). Needs step 1 (draft or the details the server has). */
 export default function PhotosPage() {
