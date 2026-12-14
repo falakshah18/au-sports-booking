@@ -1,4 +1,5 @@
-"""docker-compose.yml gives api and worker every AppConfig variable but the owner URL (#11)."""
+"""docker-compose.yml gives api and worker every AppConfig variable but the owner URL (#11), and
+the same ID card volume (#119)."""
 
 import re
 from pathlib import Path
@@ -50,3 +51,24 @@ def test_every_service_runs_with_no_new_privileges() -> None:
 
     assert names == ["db", "migrate", "api", "worker", "nginx"]
     assert services.count("      - no-new-privileges:true") == len(names)
+
+
+def _service_block(text: str, service: str) -> list[str]:
+    """The lines of one service under `services:` (two-space indented key to the next one)."""
+    lines = text.splitlines()
+    start = lines.index(f"  {service}:")
+    block: list[str] = []
+    for line in lines[start + 1 :]:
+        if line.strip() and not line.startswith("    "):
+            break
+        block.append(line.strip())
+    return block
+
+
+def test_the_worker_mounts_the_id_card_volume_the_api_writes() -> None:
+    # The nightly orphan sweep (#119) runs in the worker: without the volume it would scan the
+    # image's empty /data/id-cards and never delete anything.
+    text = COMPOSE_FILE.read_text(encoding="utf-8")
+    mount = f"- id_cards:{AppConfig.model_fields['ID_CARD_STORAGE_DIR'].default.as_posix()}"
+    assert mount in _service_block(text, "api")
+    assert mount in _service_block(text, "worker")
