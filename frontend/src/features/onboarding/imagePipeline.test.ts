@@ -60,6 +60,7 @@ describe('prepareIdPhoto', () => {
       expect.objectContaining({ toType: 'image/jpeg', quality: 0.9 }),
     );
     expect(imageCompression).toHaveBeenCalledWith(expect.objectContaining({ name: 'IMG_1.jpg' }), {
+      libURL: expect.stringContaining(window.location.origin) as string,
       maxSizeMB: 1,
       maxWidthOrHeight: 2000,
       useWebWorker: true,

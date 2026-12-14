@@ -58,7 +58,12 @@ async function heicToJpeg(file: File): Promise<File> {
 
 async function compress(file: File): Promise<File> {
   const { default: imageCompression } = await import('browser-image-compression');
+  // Its worker fetches the library from jsDelivr by default, which the CSP (and ADR-010) forbid;
+  // serve the same file from our own /assets/ (absolute, because a blob worker has no base URL).
+  const { default: libUrl } =
+    await import('browser-image-compression/dist/browser-image-compression.js?url');
   return imageCompression(file, {
+    libURL: new URL(libUrl, window.location.origin).href,
     maxSizeMB: 1,
     maxWidthOrHeight: MAX_EDGE_PX,
     useWebWorker: true,
