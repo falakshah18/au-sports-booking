@@ -80,12 +80,17 @@ async def create_booking(
         400: {"description": "`CANCELLATION_WINDOW_CLOSED`: past the cutoff or not `CONFIRMED`."},
         403: {"description": "`FORBIDDEN_ROLE` (staff), `FEATURE_DISABLED` or `CSRF_FAILED`."},
         404: {"description": "`NOT_FOUND`: no such booking, or it is another student's."},
+        429: {
+            "description": "`RATE_LIMITED`: more than 10 cancels by this student in a minute; "
+            "`Retry-After` gives the seconds to wait."
+        },
     },
+    dependencies=[Depends(rate_limit("booking_cancel", requires=STUDENTS_ONLY))],
     summary="Cancel your own spot",
 )
 async def cancel_booking(
     booking_id: uuid.UUID,
-    student: Annotated[User, Depends(require_roles(Role.STUDENT))],
+    student: Annotated[User, Depends(STUDENTS_ONLY)],
     session: Annotated[AsyncSession, Depends(get_session)],
     now: Annotated[datetime, Depends(get_now)],
     response: Response,
