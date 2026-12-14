@@ -89,7 +89,7 @@ describe('PhotosPage (S03)', () => {
     expect(await screen.findByText('Front added')).toBeInTheDocument();
     const consent = screen.getByRole('checkbox', { name: CONSENT_TEXT });
     // Retention in plain words: 6 months after access ends or earlier on request.
-    expect(consent).toHaveAccessibleDescription(RETENTION_TEXT);
+    expect(consent).toHaveAccessibleDescription(`${RETENTION_TEXT} ${UNDER_18_TEXT}`);
     expect(RETENTION_TEXT).toMatch(/6 months after your access ends/);
     expect(RETENTION_TEXT).toMatch(/ask the sports office to delete them/);
     await user.click(consent);

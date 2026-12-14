@@ -1,4 +1,4 @@
-"""``scripts/idcard_orphans.py`` finds a planted orphan and a missing file and changes nothing (#103).
+"""``scripts/idcard_orphans.py`` finds a planted orphan and a missing file, changes nothing (#103).
 
 Attacks kept as regression tests: a photo replaced or deleted while the check runs (no false
 "missing", no crash), symlinks in or out of ``ID_CARD_STORAGE_DIR`` (never followed, reported),
@@ -18,7 +18,6 @@ from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
-import app.storage.id_card_sweep as id_card_sweep
 import scripts.idcard_orphans as orphans_script
 from app.core.time import now_utc
 from app.models.enums import Role
@@ -197,7 +196,7 @@ async def test_a_file_vanishing_mid_scan_is_skipped_not_a_crash(
     await make_student(
         db_session, id_card_front_path=keep, id_card_back_path=write_id_card(b"b", tmp_path)
     )
-    monkeypatch.setattr(id_card_sweep.os, "scandir", scandir_deleting)
+    monkeypatch.setattr(os, "scandir", scandir_deleting)
 
     report = await find_problems(_reader(db_session), tmp_path)
 
@@ -218,7 +217,7 @@ async def test_a_shard_folder_removed_mid_scan_is_skipped(
             shard.rmdir()
         return real_scandir(path)
 
-    monkeypatch.setattr(id_card_sweep.os, "scandir", scandir_after_removal)
+    monkeypatch.setattr(os, "scandir", scandir_after_removal)
 
     report = await find_problems(_reader(db_session), tmp_path)
 
@@ -384,4 +383,3 @@ async def test_the_command_reports_a_missing_storage_dir_with_exit_code_2(
     assert "does not exist" in captured.err
     assert captured.out == ""
     assert not (tmp_path / "not-mounted").exists()  # the check never creates it
-

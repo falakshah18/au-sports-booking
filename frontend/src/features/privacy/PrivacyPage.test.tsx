@@ -51,7 +51,7 @@ describe('Privacy notice (/privacy)', () => {
     renderApp('/privacy', { persona: 'signed_out' });
     expect(await screen.findByText(/Other students never see your name/)).toBeVisible();
     expect(screen.getByText(/shown only to the sports office staff who check IDs/)).toBeVisible();
-    expect(screen.getByText(/deleted 6 months after your/)).toBeVisible();
+    expect(screen.getByText(/deleted 6 months after your access ends/)).toBeVisible();
   });
 
   it('is linked from Sign in and Profile', async () => {
@@ -128,9 +128,7 @@ describe('Privacy notice (/privacy)', () => {
 
   it('speaks to faculty and staff who play as well as students (R7)', async () => {
     renderApp('/privacy', { persona: 'signed_out' });
-    expect(await section('Who we are')).toHaveTextContent(
-      /students, faculty and staff who play/,
-    );
+    expect(await section('Who we are')).toHaveTextContent(/students, faculty and staff who play/);
     expect(await section('What we collect and why')).toHaveTextContent(
       /current AU student, faculty or staff member/,
     );

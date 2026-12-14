@@ -70,9 +70,9 @@ export default function PrivacyPage() {
 
         <Section id="who-we-are" title="Who we are">
           <p>
-            This app is run by the Ahmedabad University (AU) sports office so that students,
-            faculty and staff who play can book sports courts. The sports office decides what data
-            we keep and why.
+            This app is run by the Ahmedabad University (AU) sports office so that students, faculty
+            and staff who play can book sports courts. The sports office decides what data we keep
+            and why.
           </p>
         </Section>
 
@@ -125,13 +125,13 @@ export default function PrivacyPage() {
             last upload or rejection.
           </p>
           <p>
-            Your bookings and the staff activity log are kept so the sports office can run and
-            check the courts, but once your details are deleted they are no longer linked to your
-            name or email.
+            Your bookings and the staff activity log are kept so the sports office can run and check
+            the courts, but once your details are deleted they are no longer linked to your name or
+            email.
           </p>
           <p>
-            Copies of the emails we send you are deleted after 90 days. Request logs are kept for
-            30 days. Backups are encrypted, kept away from the server, and old ones disappear after
+            Copies of the emails we send you are deleted after 90 days. Request logs are kept for 30
+            days. Backups are encrypted, kept away from the server, and old ones disappear after
             about 5 weeks, so anything deleted is gone from the backups within that time.
           </p>
           <p>
@@ -147,9 +147,9 @@ export default function PrivacyPage() {
               <>
                 Ask us to delete your ID photos, or take back your consent: visit the sports office
                 (ground floor, SAC) and bring your AU ID card. Once the office has an inbox for
-                these requests you can also write to <strong>{NOTICE.officeInbox}</strong> from
-                your own @ahduni.edu.in email. We aim to do it within 7 days and tell you when it
-                is done.
+                these requests you can also write to <strong>{NOTICE.officeInbox}</strong> from your
+                own @ahduni.edu.in email. We aim to do it within 7 days and tell you when it is
+                done.
               </>,
               'What happens then: your photos are deleted, and any bookings you have coming up are cancelled (you get an email about them). Copies in encrypted backups disappear within about 5 weeks. To book again you must upload new photos and agree again.',
               'Please don’t reply to our emails: nobody reads the replies yet. Visit the sports office instead.',
@@ -165,16 +165,16 @@ export default function PrivacyPage() {
             you or show you advertising.
           </p>
           <p>
-            We don’t ask for your date of birth. Whether a parent or guardian must also agree
-            before you send your ID card photos is being confirmed with AU’s legal office:{' '}
+            We don’t ask for your date of birth. Whether a parent or guardian must also agree before
+            you send your ID card photos is being confirmed with AU’s legal office:{' '}
             <strong>{NOTICE.under18Answer}</strong>
           </p>
         </Section>
 
         <Section id="contact" title="Contact and complaints">
           <p>
-            Questions or requests: visit the sports office (ground floor, SAC). Once it has an
-            inbox for these requests: <strong>{NOTICE.officeInbox}</strong>.
+            Questions or requests: visit the sports office (ground floor, SAC). Once it has an inbox
+            for these requests: <strong>{NOTICE.officeInbox}</strong>.
           </p>
           <p>
             Complaints: AU’s legal / data protection office at{' '}

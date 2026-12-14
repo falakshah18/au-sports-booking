@@ -14,7 +14,6 @@ from typing import Any
 
 import pytest
 
-import app.storage.id_card_sweep as sweep_module
 from app.storage.id_card_sweep import list_storage
 from app.storage.id_cards import write_id_card
 
@@ -48,7 +47,7 @@ def test_a_file_deleted_mid_listing_skips_only_that_file(
 
             yield walk()
 
-    monkeypatch.setattr(sweep_module.os, "scandir", scandir_deleting)
+    monkeypatch.setattr(os, "scandir", scandir_deleting)
 
     listing = list_storage(tmp_path)
 
@@ -69,7 +68,7 @@ def test_a_folder_removed_mid_listing_is_skipped_not_unexpected(
             shard.rmdir()
         return real_scandir(path)
 
-    monkeypatch.setattr(sweep_module.os, "scandir", scandir_after_removal)
+    monkeypatch.setattr(os, "scandir", scandir_after_removal)
 
     listing = list_storage(tmp_path)
 

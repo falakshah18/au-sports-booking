@@ -49,7 +49,7 @@ def test_a_foreign_file_name_is_printed_escaped(name: str) -> None:
     out = format_report(Report([], [], [name]))
     lines = out.splitlines()
     assert len(lines) == 4
-    assert lines[3] == f"  {ascii(name)}"
+    assert lines[3] == f"  {name!a}"
     assert lines[3].isascii() and lines[3].isprintable()
     out.encode("ascii")  # never a UnicodeEncodeError on a plain terminal
 

@@ -14,7 +14,12 @@ from app.models import User
 from app.models.enums import Role
 
 NOTICE_FILE = (
-    Path(__file__).resolve().parents[3] / "frontend" / "src" / "features" / "privacy" / "PrivacyPage.tsx"
+    Path(__file__).resolve().parents[3]
+    / "frontend"
+    / "src"
+    / "features"
+    / "privacy"
+    / "PrivacyPage.tsx"
 )
 
 
@@ -53,11 +58,15 @@ def test_photos_go_to_id_approvers_only_and_deletion_is_super_admin_only() -> No
     photos = notice.split("Your ID card photos are shown only to")[1].split(".")[0]
     assert "the sports office staff who check IDs (Super admins" in photos
     assert "View only" not in photos
-    holders = {role for role, perms in ROLE_PERMISSIONS.items() if Permission.DELETE_ID_PHOTOS in perms}
+    holders = {
+        role for role, perms in ROLE_PERMISSIONS.items() if Permission.DELETE_ID_PHOTOS in perms
+    }
     assert holders == {Role.SUPER_ADMIN}
 
 
 def test_the_activity_log_is_super_admins_only() -> None:
     assert "Super admins can also see the activity log" in _notice()
-    holders = {role for role, perms in ROLE_PERMISSIONS.items() if Permission.VIEW_AUDIT_LOG in perms}
+    holders = {
+        role for role, perms in ROLE_PERMISSIONS.items() if Permission.VIEW_AUDIT_LOG in perms
+    }
     assert holders == {Role.SUPER_ADMIN}
