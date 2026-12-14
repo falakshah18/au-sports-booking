@@ -1,0 +1,74 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { resetDb } from '@/mocks/db';
+import { server } from '@/mocks/node';
+import { MOCK_TERMS } from '@/mocks/terms';
+import { api } from '@/mocks/utils';
+import { renderApp } from '@/test/app';
+
+beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
+afterEach(() => server.resetHandlers());
+afterAll(() => server.close());
+beforeEach(() => resetDb());
+
+const ALUMNI_RULE =
+  'Alumni, past students and past faculty are not allowed to play; outside members and family are not allowed to play.';
+
+describe('Terms and conditions page (/terms, #150)', () => {
+  it('shows the versioned rules with a link to the privacy notice', async () => {
+    renderApp('/terms', { persona: 'student_new' });
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Terms and conditions' }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText(`Version ${MOCK_TERMS.version}`)).toBeInTheDocument();
+    const list = await screen.findByRole('list', { name: 'The rules' });
+    const items = within(list).getAllByRole('listitem');
+    expect(items.map((item) => item.textContent)).toEqual(MOCK_TERMS.rules);
+    expect(within(list).getByText(ALUMNI_RULE)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'privacy notice' })).toHaveAttribute(
+      'href',
+      '/privacy',
+    );
+  });
+
+  it('is open to students at every stage, with a way back to the photos step', async () => {
+    for (const persona of ['student_pending', 'student_rejected', 'student_expired'] as const) {
+      const view = renderApp('/terms', { persona });
+      expect(
+        await screen.findByRole('heading', { level: 1, name: 'Terms and conditions' }),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute(
+        'href',
+        '/onboarding/photos',
+      );
+      view.unmount();
+    }
+  });
+
+  it('renders the rules as text, never as HTML', async () => {
+    server.use(
+      http.get(api('/terms'), () =>
+        HttpResponse.json({ version: '2027-01-01', rules: ['<img src=x onerror=alert(1)>'] }),
+      ),
+    );
+    renderApp('/terms', { persona: 'student_new' });
+
+    expect(await screen.findByText('<img src=x onerror=alert(1)>')).toBeInTheDocument();
+    expect(document.querySelector('img[src="x"]')).toBeNull();
+  });
+
+  it('says the terms could not load and offers a retry', async () => {
+    server.use(http.get(api('/terms'), () => HttpResponse.error()));
+    renderApp('/terms', { persona: 'student_new' });
+
+    expect(await screen.findByText("The terms and conditions didn't load.")).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  it('sends staff to their own home (they never accept the terms)', async () => {
+    const { router } = renderApp('/terms', { persona: 'super_admin' });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/admin'));
+  });
+});
