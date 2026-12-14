@@ -12,6 +12,7 @@ from app.auth.google import GoogleTokenVerifier, get_google_verifier
 from app.auth.session import clear_session, issue_session
 from app.core.config import AppConfig
 from app.core.errors import ErrorCode
+from app.core.rate_limit import RATE_LIMITED_MESSAGE, email_key, enforce, rate_limit
 from app.repositories.system_settings import get_system_settings
 from app.schemas.auth import GoogleSignInRequest
 from app.schemas.me import MeResponse
@@ -59,6 +60,12 @@ SIGN_IN_ERROR_RESPONSES: Final[dict[int | str, dict[str, Any]]] = {
         [ErrorCode.UNAUTHENTICATED],
         SIGN_IN_FAILED_MESSAGE,
     ),
+    429: _error_response(
+        "Too many sign-in attempts from this address or for this email; `Retry-After` gives the "
+        "seconds to wait.",
+        [ErrorCode.RATE_LIMITED],
+        RATE_LIMITED_MESSAGE,
+    ),
     403: _error_response(
         "Not an @ahduni.edu.in account, or the `hd` claim is not exactly `ahduni.edu.in` "
         "(`DOMAIN_RESTRICTED`); or the Origin check failed (`CSRF_FAILED`). No cookie is set.",
@@ -78,6 +85,7 @@ SIGN_IN_ERROR_RESPONSES: Final[dict[int | str, dict[str, Any]]] = {
     "/google",
     response_model=MeResponse,
     responses=SIGN_IN_ERROR_RESPONSES,
+    dependencies=[Depends(rate_limit("auth_google_ip"))],
     summary="Sign in with a Google ID token (@ahduni.edu.in only) and start a session",
 )
 async def google_sign_in(
@@ -96,7 +104,13 @@ async def google_sign_in(
     cookie or writes a row. No ``X-CSRF-Token`` is needed (no session exists yet), but the
     ``Origin`` check applies.
     """
-    user = await sign_in_with_google(session, verifier, body.id_token, config.SUPER_ADMIN_EMAILS)
+
+    async def limit_email(email: str) -> None:
+        await enforce(session, config, "auth_google_email", email_key(email), key_type="email")
+
+    user = await sign_in_with_google(
+        session, verifier, body.id_token, config.SUPER_ADMIN_EMAILS, on_verified=limit_email
+    )
     # Read after the sign-in commit, so a refused attempt never touches the database.
     settings = await get_system_settings(session)
     me = await build_me_response(user, settings, session)

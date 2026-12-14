@@ -5,7 +5,7 @@ session and returns the ``GET /me`` body.
 """
 
 import logging
-from collections.abc import Collection
+from collections.abc import Awaitable, Callable, Collection
 from enum import StrEnum
 from typing import Final
 
@@ -218,6 +218,7 @@ async def sign_in_with_google(
     verifier: GoogleTokenVerifier,
     id_token: str,
     super_admin_emails: Collection[str] = (),
+    on_verified: Callable[[str], Awaitable[None]] | None = None,
 ) -> User:
     """Verify ``id_token``, check it is an AU account, and find or create its ``users`` row.
 
@@ -226,10 +227,15 @@ async def sign_in_with_google(
     that is not ``@ahduni.edu.in`` with ``hd = ahduni.edu.in``, and ``503 SERVICE_UNAVAILABLE``
     when Google's certificates cannot be fetched. Nothing is written for a refused attempt.
 
+    ``on_verified`` is awaited with the verified email right after the token check (the route's
+    per-email rate limit); whatever it raises, for example ``429``, ends the attempt.
+
     ``super_admin_emails`` is ``SUPER_ADMIN_EMAILS``: an email in it becomes a ``super_admin`` only
     when no row exists yet (with a ``STAFF_BOOTSTRAPPED`` audit row); existing rows are untouched.
     """
     identity = await _verify(verifier, id_token)
+    if on_verified is not None:
+        await on_verified(identity.email)
     if not identity.email_verified:
         _log_refused(SignInOutcome.EMAIL_UNVERIFIED)
         raise SignInError(ErrorCode.UNAUTHENTICATED, SIGN_IN_FAILED_MESSAGE)
