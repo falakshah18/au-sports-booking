@@ -2,14 +2,16 @@
  * History & export + monthly numbers (api-design.md "History & Activity Log", "Home & Numbers").
  * Owner: history page (AD09).
  *
- *   GET /admin/bookings/history?user_id=&sport_id=&venue_id=&status=&from_date=&to_date=&q=
- *       &page=&page_size=&format=json|csv|xlsx                                     (view_history)
+ *   GET /admin/bookings/history?user_id=&sport_id=&venue_id=&status=&outcome=&from_date=&to_date=
+ *       &q=&page=&page_size=&format=json|csv|xlsx                                  (view_history)
+ *   Rows, filters, user_summary and CSV columns as the real API (#70); xlsx is not mocked.
  *   GET /admin/analytics?from_date=&to_date=                                      (view_dashboard)
  */
 import { http, HttpResponse } from 'msw';
 import type {
   Analytics,
   BookingStatus,
+  HistoryOutcome,
   HistoryPage,
   HistoryRow,
   HistoryUserSummary,
@@ -29,7 +31,20 @@ const BOOKING_STATUSES: readonly BookingStatus[] = [
   'CANCELLED_BY_ADMIN',
   'NO_SHOW',
 ];
+const CANCELLED: readonly BookingStatus[] = ['CANCELLED_BY_USER', 'CANCELLED_BY_ADMIN'];
+const OUTCOMES: readonly HistoryOutcome[] = ['played', 'upcoming', 'no_show', 'cancelled'];
+/** No dates at all means the last 30 days (IST), as the API. */
+const DEFAULT_RANGE_DAYS = 30;
 
+function outcomeOf(booking: DbBooking): HistoryOutcome {
+  if (booking.status === 'NO_SHOW') return 'no_show';
+  if (booking.status === 'CONFIRMED') {
+    return ts(booking.end_time) <= mockNow().getTime() ? 'played' : 'upcoming';
+  }
+  return 'cancelled';
+}
+
+/** Exactly the keys of the API's `HistoryItem` (app/schemas/history.py). */
 function toHistoryRow(booking: DbBooking): HistoryRow {
   const user = findUser(booking.user_id);
   const venue = findVenue(booking.venue_id);
@@ -44,11 +59,13 @@ function toHistoryRow(booking: DbBooking): HistoryRow {
     venue_id: booking.venue_id,
     venue_name: venue?.name ?? 'Unknown court',
     user_id: booking.user_id,
-    full_name: user?.full_name ?? user?.email ?? 'Unknown student',
-    email: user?.email ?? '',
-    program: findProgram(user?.program_id ?? null),
+    student_name: user?.full_name ?? null,
+    student_email: user?.email ?? '',
+    program_name: findProgram(user?.program_id ?? null)?.name ?? null,
     admission_year: user?.admission_year ?? null,
+    spot_no: booking.spot_no,
     status: booking.status,
+    outcome: outcomeOf(booking),
     cancellation_reason: booking.cancellation_reason,
     no_show_at: booking.no_show_at,
     no_show_by_name: booking.no_show_by_name,
@@ -56,23 +73,48 @@ function toHistoryRow(booking: DbBooking): HistoryRow {
   };
 }
 
-function filteredBookings(url: URL): DbBooking[] {
+interface HistoryQuery {
+  bookings: DbBooking[];
+  from: string | null;
+  to: string | null;
+}
+
+/** The API's filters and checks (422 VALIDATION_ERROR for what FastAPI refuses). */
+function filteredBookings(url: URL): HistoryQuery | Response {
   const p = url.searchParams;
+  const invalid = (message: string) => apiError(422, 'VALIDATION_ERROR', message);
   const userId = p.get('user_id');
   const sportId = p.get('sport_id') ? Number(p.get('sport_id')) : null;
   const venueId = p.get('venue_id') ? Number(p.get('venue_id')) : null;
-  const statuses = p
-    .getAll('status')
-    .filter((s): s is BookingStatus => BOOKING_STATUSES.includes(s as BookingStatus));
-  const from = p.get('from_date');
-  const to = p.get('to_date');
+  const rawStatuses = p.getAll('status');
+  if (
+    rawStatuses.some((s) => s !== 'CANCELLED' && !BOOKING_STATUSES.includes(s as BookingStatus))
+  ) {
+    return invalid('Unknown status.');
+  }
+  const statuses = new Set<BookingStatus>(
+    rawStatuses.flatMap((s) => (s === 'CANCELLED' ? CANCELLED : [s as BookingStatus])),
+  );
+  const outcome = p.get('outcome');
+  if (outcome !== null && !OUTCOMES.includes(outcome as HistoryOutcome)) {
+    return invalid('Unknown outcome.');
+  }
+  let from = p.get('from_date');
+  let to = p.get('to_date');
+  if (from && to && from > to) return invalid('from_date must be on or before to_date.');
+  if (!from && !to) {
+    to = mockToday();
+    from = addDays(to, -(DEFAULT_RANGE_DAYS - 1));
+  }
   const q = p.get('q')?.trim().toLowerCase();
-  return db.bookings
+  if (q && q.length > 100) return invalid('Search must be no more than 100 characters.');
+  const bookings = db.bookings
     .filter((b) => {
       if (userId && b.user_id !== userId) return false;
       if (sportId !== null && b.sport_id !== sportId) return false;
       if (venueId !== null && b.venue_id !== venueId) return false;
-      if (statuses.length && !statuses.includes(b.status)) return false;
+      if (statuses.size && !statuses.has(b.status)) return false;
+      if (outcome && outcomeOf(b) !== outcome) return false;
       if (from && b.booking_date < from) return false;
       if (to && b.booking_date > to) return false;
       if (q) {
@@ -82,18 +124,16 @@ function filteredBookings(url: URL): DbBooking[] {
       }
       return true;
     })
-    .sort(
-      (a, b) =>
-        ts(b.start_time) - ts(a.start_time) ||
-        (findUser(a.user_id)?.full_name ?? '').localeCompare(findUser(b.user_id)?.full_name ?? ''),
-    );
+    // Newest start first, then newest booked first, as the API.
+    .sort((a, b) => ts(b.start_time) - ts(a.start_time) || ts(b.created_at) - ts(a.created_at));
+  return { bookings, from, to };
 }
 
-/** Plain words for the spreadsheet ("Played", "No-show", …). */
+/** "What happened" in the spreadsheet, as the API writes it. */
 function whatHappened(row: HistoryRow): string {
   switch (row.status) {
     case 'CONFIRMED':
-      return ts(row.end_time) <= mockNow().getTime() ? 'Played' : 'Booked';
+      return row.outcome === 'played' ? 'Played' : 'Upcoming';
     case 'NO_SHOW':
       return 'No-show';
     case 'CANCELLED_BY_USER':
@@ -103,24 +143,35 @@ function whatHappened(row: HistoryRow): string {
   }
 }
 
+/** The API's formula guard: a text cell starting with = + - @ tab or CR gets a leading "'". */
+function guard(text: string | null | undefined): string {
+  if (!text) return '';
+  return /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+}
+
 function csvCell(value: string | number | null | undefined): string {
   const text = value === null || value === undefined ? '' : String(value);
   return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
+const minute = (iso: string) => `${toIstDateString(iso)} ${toIstTimeString(iso)}`;
+
+/** The API's CSV: the same 17 columns in the same order, IST `YYYY-MM-DD HH:MM`. */
 function toCsv(rows: HistoryRow[]): string {
   const header = [
+    'Booking ID',
     'Date',
     'Start',
     'End',
     'Sport',
     'Court',
-    'Student',
-    'Email',
+    'Student name',
+    'Student email',
     'Programme',
     'Admission year',
-    'What happened',
     'Status',
+    'What happened',
+    'Spot',
     'Cancellation reason',
     'No-show marked at',
     'No-show marked by',
@@ -128,21 +179,23 @@ function toCsv(rows: HistoryRow[]): string {
   ];
   const lines = rows.map((r) =>
     [
+      r.booking_id,
       r.booking_date,
-      toIstTimeString(r.start_time),
-      toIstTimeString(r.end_time),
-      r.sport_name,
-      r.venue_name,
-      r.full_name,
-      r.email,
-      r.program?.name ?? '',
+      minute(r.start_time),
+      minute(r.end_time),
+      guard(r.sport_name),
+      guard(r.venue_name),
+      guard(r.student_name),
+      guard(r.student_email),
+      guard(r.program_name),
       r.admission_year,
-      whatHappened(r),
       r.status,
-      r.cancellation_reason,
-      r.no_show_at ? `${toIstDateString(r.no_show_at)} ${toIstTimeString(r.no_show_at)}` : '',
-      r.no_show_by_name,
-      `${toIstDateString(r.created_at)} ${toIstTimeString(r.created_at)}`,
+      whatHappened(r),
+      r.spot_no,
+      guard(r.cancellation_reason),
+      r.no_show_at ? minute(r.no_show_at) : '',
+      guard(r.no_show_by_name),
+      minute(r.created_at),
     ]
       .map(csvCell)
       .join(','),
@@ -151,12 +204,12 @@ function toCsv(rows: HistoryRow[]): string {
   return `${String.fromCharCode(0xfeff)}${[header.join(','), ...lines].join('\r\n')}\r\n`;
 }
 
+/** As the API: every matching booking, then how many were played, cancelled and no-shows. */
 function userSummary(bookings: DbBooking[]): HistoryUserSummary {
   return {
-    bookings: bookings.filter((b) => b.status === 'CONFIRMED' || b.status === 'NO_SHOW').length,
-    cancellations: bookings.filter(
-      (b) => b.status === 'CANCELLED_BY_USER' || b.status === 'CANCELLED_BY_ADMIN',
-    ).length,
+    bookings: bookings.length,
+    played: bookings.filter((b) => outcomeOf(b) === 'played').length,
+    cancellations: bookings.filter((b) => CANCELLED.includes(b.status)).length,
     no_shows: bookings.filter((b) => b.status === 'NO_SHOW').length,
   };
 }
@@ -252,15 +305,27 @@ export const staffHistoryHandlers = [
     if (user instanceof Response) return user;
     const url = new URL(request.url);
     const format = url.searchParams.get('format') ?? 'json';
-    const bookings = filteredBookings(url);
+    if (!['json', 'csv', 'xlsx'].includes(format)) {
+      return apiError(422, 'VALIDATION_ERROR', 'Unknown format.');
+    }
+    const page = Number(url.searchParams.get('page') ?? 1);
+    const pageSize = Number(url.searchParams.get('page_size') ?? 25);
+    if (!Number.isInteger(page) || page < 1 || page > 100_000) {
+      return apiError(422, 'VALIDATION_ERROR', 'page must be 1 to 100000.');
+    }
+    if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) {
+      return apiError(422, 'VALIDATION_ERROR', 'page_size must be 1 to 100.');
+    }
+    const found = filteredBookings(url);
+    if (found instanceof Response) return found;
+    const { bookings, from, to } = found;
 
     if (format === 'csv') {
-      const from = url.searchParams.get('from_date') ?? 'all';
-      const to = url.searchParams.get('to_date') ?? mockToday();
       return new HttpResponse(toCsv(bookings.map(toHistoryRow)), {
         headers: {
           'Content-Type': 'text/csv; charset=utf-8',
-          'Content-Disposition': `attachment; filename="au-sports-bookings-${from}-to-${to}.csv"`,
+          'Content-Disposition': `attachment; filename="au-sports-history_${from ?? 'start'}_${to ?? 'end'}.csv"`,
+          'Cache-Control': 'no-store',
         },
       });
     }
@@ -268,10 +333,10 @@ export const staffHistoryHandlers = [
       return apiError(501, 'NOT_IMPLEMENTED', 'The mock backend only makes CSV spreadsheets.');
     }
 
-    const page = Math.max(1, Number(url.searchParams.get('page') ?? 1) || 1);
-    const pageSize = Math.min(100, Math.max(1, Number(url.searchParams.get('page_size') ?? 25)));
-    const result: HistoryPage = paginate(bookings.map(toHistoryRow), page, pageSize);
-    if (url.searchParams.get('user_id')) result.user_summary = userSummary(bookings);
+    const result: HistoryPage = {
+      ...paginate(bookings.map(toHistoryRow), page, pageSize),
+      user_summary: url.searchParams.get('user_id') ? userSummary(bookings) : null,
+    };
     return HttpResponse.json(result);
   }),
 
