@@ -88,9 +88,10 @@ describe('PhotosPage (S03)', () => {
     await user.upload(screen.getByLabelText('Front photo of your ID card'), jpeg('front.jpg'));
     expect(await screen.findByText('Front added')).toBeInTheDocument();
     const consent = screen.getByRole('checkbox', { name: CONSENT_TEXT });
-    // Retention in plain words: kept until deleted on request (never "permanently").
+    // Retention in plain words: 6 months after access ends or earlier on request.
     expect(consent).toHaveAccessibleDescription(RETENTION_TEXT);
-    expect(RETENTION_TEXT).toMatch(/until you ask the sports office to delete them/);
+    expect(RETENTION_TEXT).toMatch(/6 months after your access ends/);
+    expect(RETENTION_TEXT).toMatch(/ask the sports office to delete them/);
     await user.click(consent);
 
     const send = screen.getByRole('button', { name: 'Send for approval' });
@@ -102,6 +103,18 @@ describe('PhotosPage (S03)', () => {
     expect(backTile).toHaveFocus();
     expect(backTile).toHaveAccessibleDescription('Add a photo of the back of your ID card.');
     expect(submitOnboarding).not.toHaveBeenCalled();
+  });
+
+  it('leaves consent unticked, keeps the agreed sentence and opens the notice in a new tab', () => {
+    saveDetailsDraft({ program_id: 1, admission_year: 2024, graduation_year: 2028 });
+    renderPhotos();
+    expect(screen.getByRole('checkbox', { name: CONSENT_TEXT })).not.toBeChecked();
+    expect(CONSENT_TEXT).toBe(
+      'I agree that AU sports staff can keep these photos to confirm who I am. They are never shown to other students.',
+    );
+    const link = screen.getByRole('link', { name: /How we use your data/ });
+    expect(link).toHaveAttribute('href', '/privacy');
+    expect(link).toHaveAttribute('target', '_blank');
   });
 
   it('promises a check within a few days, not 1 working day (13 Dec 2026)', () => {

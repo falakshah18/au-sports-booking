@@ -13,6 +13,7 @@ import {
   Users,
   type LucideIcon,
 } from 'lucide-react';
+import { Link } from 'react-router';
 import { useSession } from '@/auth/useSession';
 import { Avatar, Button, Card, Skeleton, Tag } from '@/components/ui';
 import { useQuota, useSports } from '@/lib/api/queries';
@@ -62,6 +63,12 @@ export default function ProfilePage() {
       <p className="mt-6 flex items-center gap-2.5 font-semibold text-au-red">
         <CircleHelp aria-hidden="true" size={24} strokeWidth={2} className="shrink-0" />
         {HELP_LINE}
+      </p>
+
+      <p className="mt-4">
+        <Link to="/privacy" className="font-semibold text-au-red underline">
+          How we use your data
+        </Link>
       </p>
 
       <Button

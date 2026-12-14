@@ -8,6 +8,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { Logo } from '@/components/brand/Logo';
+import { Link } from 'react-router';
 import { Banner, Button } from '@/components/ui';
 import { AU_EMAIL_DOMAIN } from '@/lib/constants';
 import { env } from '@/lib/env';
@@ -116,6 +117,12 @@ export default function LoginPage() {
               </li>
             ))}
           </ol>
+
+          <p className="mt-6 text-[0.9375rem] text-slate">
+            <Link to="/privacy" className="font-semibold text-au-red underline">
+              How we use your data
+            </Link>
+          </p>
         </div>
       </div>
     </main>

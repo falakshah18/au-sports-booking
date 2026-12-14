@@ -58,6 +58,13 @@ export const routes: RouteObject[] = [
         ],
       },
 
+      /* ── Privacy notice: public, works signed out ─────────────────────────── */
+      {
+        path: 'privacy',
+        lazy: page(() => import('@/features/privacy/PrivacyPage')),
+        handle: { title: 'How we use your data', screens: [] } satisfies RouteHandle,
+      },
+
       /* ── Student onboarding & status pages ───────────────────────────────── */
       {
         // 'pending' too: S04 "Change my details or photos" re-opens the steps (the API only
