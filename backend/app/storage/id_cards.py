@@ -41,6 +41,7 @@ logger = logging.getLogger(__name__)
 
 DIR_MODE: Final = 0o700
 FILE_MODE: Final = 0o600
+_FOLDER_ATTEMPTS: Final = 3
 
 # Same text as the regex in ck_users_id_card_path_format (users model and migration 0004).
 ID_CARD_PATH_PATTERN: Final = r"^[0-9a-f]{2}/[0-9a-f]{32}\.webp$"
@@ -86,8 +87,7 @@ def write_new_file(rel_path: str, root: Path, data: bytes) -> Path:
     path = resolve(rel_path, root)  # checks the path before anything touches the disk
     root.mkdir(mode=DIR_MODE, parents=True, exist_ok=True)
     # O_BINARY only exists (and matters) on Windows.
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
-    fd = _open_new_in_folder(path, flags)
+    fd = _create_exclusive(path, extra_flags=getattr(os, "O_BINARY", 0))
     try:
         with os.fdopen(fd, "wb") as file:
             file.write(data)
@@ -95,21 +95,6 @@ def write_new_file(rel_path: str, root: Path, data: bytes) -> Path:
         path.unlink(missing_ok=True)
         raise
     return path
-
-
-def _open_new_in_folder(path: Path, flags: int) -> int:
-    """Create the file's two-hex folder (``0700``) if needed and ``os.open`` the new file.
-
-    A photo deletion (#44) removes a folder it has just emptied; if that happens between the
-    ``mkdir`` and the ``open`` the open fails with ``FileNotFoundError``, so make the folder again
-    and retry once. The folder then holds our file, so the next deletion leaves it alone.
-    """
-    try:
-        path.parent.mkdir(mode=DIR_MODE, parents=True, exist_ok=True)
-        return os.open(path, flags, FILE_MODE)
-    except FileNotFoundError:
-        path.parent.mkdir(mode=DIR_MODE, parents=True, exist_ok=True)
-        return os.open(path, flags, FILE_MODE)
 
 
 def ensure_storage_dir(root: Path) -> None:
@@ -145,19 +130,34 @@ def _fsync_dir(directory: Path) -> None:
         os.close(fd)
 
 
+def _create_exclusive(path: Path, *, extra_flags: int = 0) -> int:
+    """Create ``path`` (``O_EXCL``, mode ``0600``) and return its descriptor, creating its folder
+    first. The nightly orphan sweep (#119) and a photo deletion (#44) remove empty folders, so one
+    may remove this one between the ``mkdir`` and the ``open``: then the folder is created again
+    (a few times at most)."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | extra_flags
+    for _ in range(_FOLDER_ATTEMPTS - 1):
+        path.parent.mkdir(mode=DIR_MODE, parents=True, exist_ok=True)
+        with contextlib.suppress(FileNotFoundError):
+            return os.open(path, flags, FILE_MODE)
+    path.parent.mkdir(mode=DIR_MODE, parents=True, exist_ok=True)
+    return os.open(path, flags, FILE_MODE)
+
+
 def write_id_card(data: bytes, root: Path) -> str:
     """Store ``data`` under a new random name below ``root`` and return its relative path.
 
     The name is never chosen by the caller. The write is atomic: a temporary file in the same
     directory (mode ``0600``) is written, ``fsync``-ed and moved into place with ``os.replace``,
-    so a reader never sees a partial photo and a crash leaves at most a ``.tmp`` file (which the
-    orphan sweep may remove). The folder is created ``0700`` if needed.
+    so a reader never sees a partial photo and a crash leaves at most a ``.tmp`` file (the orphan
+    sweep counts it as unexpected and leaves it for an operator). The folder is created ``0700``
+    if needed, and again if the sweep removes it (while still empty) before the file is created.
     """
     rel_path = new_relative_path()
     target = resolve(rel_path, root)
     folder = target.parent
     temp = folder / f".{target.stem}.tmp"
-    fd = _open_new_in_folder(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+    fd = _create_exclusive(temp)
     try:
         with os.fdopen(fd, "wb") as handle:
             handle.write(data)

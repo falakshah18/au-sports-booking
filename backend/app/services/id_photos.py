@@ -24,7 +24,7 @@ from app.repositories import users as users_repo
 from app.services.audit import record_audit
 from app.services.bookings import cancel_student_bookings
 from app.services.notifications import CancellationCause, enqueue_booking_cancelled
-from app.services.verification import effective_status
+from app.services.verification import effective_status, set_verified_until
 from app.storage.id_cards import delete_id_card, open_id_card, remove_empty_folder, resolve
 
 __all__ = [
@@ -132,8 +132,7 @@ async def delete_student_photos(
     cancelled = []
     if current in _RESET_STATUSES:
         student.verification_status = VerificationStatus.PENDING
-        student.verified_until = None
-        student.expiry_reminder_sent_at = None
+        set_verified_until(student, None)  # also clears expiry_reminder_sent_at
         await session.flush()
         cancelled = await cancel_student_bookings(
             session, student, after=now_utc(), reason=ID_PHOTOS_DELETED_BOOKING_REASON
