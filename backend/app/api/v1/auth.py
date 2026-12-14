@@ -12,7 +12,7 @@ from app.auth.google import GoogleTokenVerifier, get_google_verifier
 from app.auth.session import clear_session, issue_session
 from app.core.config import AppConfig
 from app.core.errors import ErrorCode
-from app.core.rate_limit import RATE_LIMITED_MESSAGE, email_key, enforce, rate_limit
+from app.core.rate_limit import RATE_LIMITED_MESSAGE, client_ip, email_key, enforce
 from app.repositories.system_settings import get_system_settings
 from app.schemas.auth import GoogleSignInRequest
 from app.schemas.me import MeResponse
@@ -20,6 +20,7 @@ from app.services.auth import (
     DOMAIN_RESTRICTED_MESSAGE,
     SIGN_IN_FAILED_MESSAGE,
     SIGN_IN_UNAVAILABLE_MESSAGE,
+    SignInError,
     sign_in_with_google,
 )
 from app.services.me import build_me_response
@@ -61,8 +62,9 @@ SIGN_IN_ERROR_RESPONSES: Final[dict[int | str, dict[str, Any]]] = {
         SIGN_IN_FAILED_MESSAGE,
     ),
     429: _error_response(
-        "Too many sign-in attempts from this address or for this email; `Retry-After` gives the "
-        "seconds to wait.",
+        "More than 10 sign-ins for this email in 10 minutes (counted once the token is verified), "
+        "or more than 300 refused attempts from this address in 5 minutes (a valid AU token is "
+        "never refused for its address); `Retry-After` gives the seconds to wait.",
         [ErrorCode.RATE_LIMITED],
         RATE_LIMITED_MESSAGE,
     ),
@@ -85,7 +87,6 @@ SIGN_IN_ERROR_RESPONSES: Final[dict[int | str, dict[str, Any]]] = {
     "/google",
     response_model=MeResponse,
     responses=SIGN_IN_ERROR_RESPONSES,
-    dependencies=[Depends(rate_limit("auth_google_ip"))],
     summary="Sign in with a Google ID token (@ahduni.edu.in only) and start a session",
 )
 async def google_sign_in(
@@ -101,16 +102,24 @@ async def google_sign_in(
     ``401 UNAUTHENTICATED`` for a token that is not valid or an unverified email,
     ``403 DOMAIN_RESTRICTED`` for any non-``@ahduni.edu.in`` account (or ``hd`` claim), and
     ``503 SERVICE_UNAVAILABLE`` if Google's certificates can't be fetched; none of them sets a
-    cookie or writes a row. No ``X-CSRF-Token`` is needed (no session exists yet), but the
-    ``Origin`` check applies.
+    cookie or writes a row other than the rate-limit counters. ``429 RATE_LIMITED`` past the
+    per-email limit (any verified token) or the per-IP limit on refused attempts (#30). No
+    ``X-CSRF-Token`` is needed (no session exists yet), but the ``Origin`` check applies.
     """
 
     async def limit_email(email: str) -> None:
         await enforce(session, config, "auth_google_email", email_key(email), key_type="email")
 
-    user = await sign_in_with_google(
-        session, verifier, body.id_token, config.SUPER_ADMIN_EMAILS, on_verified=limit_email
-    )
+    try:
+        user = await sign_in_with_google(
+            session, verifier, body.id_token, config.SUPER_ADMIN_EMAILS, on_verified=limit_email
+        )
+    except SignInError as refused:
+        # Only refused attempts count per IP (not 503: Google, not the caller), so one person
+        # flooding junk tokens from the shared campus IP never locks out valid sign-ins.
+        if refused.status_code in (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN):
+            await enforce(session, config, "auth_google_ip", client_ip(request), key_type="ip")
+        raise
     # Read after the sign-in commit, so a refused attempt never touches the database.
     settings = await get_system_settings(session)
     me = await build_me_response(user, settings, session)
