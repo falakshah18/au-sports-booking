@@ -190,6 +190,11 @@ describe('the guides follow the decisions', () => {
     expect(noShow).toContain('until midnight the same day');
     expect(noShow).not.toMatch(/while the slot is still running/);
     expect(noShow).toContain('The No-show button shows from 15 minutes after the start.');
+    // The freed court taken by someone else refuses Undo during and after the game (G17 edge).
+    expect(noShow).toContain(
+      'Undo is refused if another student has already booked the freed court',
+    );
+    expect(noShow).not.toMatch(/While the game is still on, Undo is refused/);
   });
 
   it('students accept the rules at first sign-in, at renewal, after a desk renewal and when they change (R3, G27, R6)', () => {

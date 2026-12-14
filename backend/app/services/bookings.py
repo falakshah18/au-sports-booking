@@ -12,10 +12,11 @@ the venue lock keeps another booking for this court from committing before ours 
 raised before the commit leaves nothing behind: ``get_session`` rolls the transaction back.
 
 Steps (the error each raises in brackets): 1 window shape [400 INVALID_WINDOW]; 2 locks [404
-NOT_FOUND]; 3 verified student [403 ACCOUNT_UNVERIFIED]; 4 court active and not blocked [409
-SLOT_UNAVAILABLE]; 5 time [400 INVALID_WINDOW]; 6 one spot per student [409
-ALREADY_BOOKED_THIS_SLOT]; 7 quota [409 QUOTA_EXCEEDED]; 8 capacity [409 SLOT_FULL]; 9 spot
-number; 10 insert and commit; 11 unique-index backstop [409 ALREADY_BOOKED_THIS_SLOT / SLOT_FULL].
+NOT_FOUND]; 3 verified student who has accepted the current terms [403 ACCOUNT_UNVERIFIED]; 4
+court active and not blocked [409 SLOT_UNAVAILABLE]; 5 time [400 INVALID_WINDOW]; 6 one spot per
+student [409 ALREADY_BOOKED_THIS_SLOT]; 7 quota [409 QUOTA_EXCEEDED]; 8 capacity [409 SLOT_FULL];
+9 spot number; 10 insert and commit; 11 unique-index backstop [409 ALREADY_BOOKED_THIS_SLOT /
+SLOT_FULL].
 
 No audit row and no email: a student's own booking is not a staff mutation (audit_logs) and has
 no email trigger (business-rules.md Rule 7).
@@ -52,6 +53,7 @@ from app.services.slots import (
     find_bookable_segment,
     is_past,
 )
+from app.services.terms import current_terms, terms_current
 from app.services.verification import assert_can_book
 
 logger = logging.getLogger(__name__)
@@ -66,6 +68,7 @@ UNKNOWN_BOOKING_MESSAGE = "We couldn't find that booking."
 CANCEL_DISABLED_MESSAGE = "Cancelling your own spot is turned off right now."
 CANCEL_CLOSED_MESSAGE = "This spot can't be cancelled any more."
 SLOT_FULL_MESSAGE = "Sorry, that spot just went."
+TERMS_FIRST_MESSAGE = "Please accept the current terms and conditions before you book."
 QUOTA_MESSAGES: dict[QuotaBlocker, str] = {
     "daily": "You've used your bookings for today.",
     "per_court": "You've used your bookings on this court for today.",
@@ -132,6 +135,10 @@ async def book_spot(
 
     # Step 3. First check after the locks: a concurrent revoke or shortened verified_until is seen.
     assert_can_book(user, booking_date, now.date())
+    # ... and the current terms are accepted: a renewal at the desk used them up (R6), so the
+    # student accepts again (POST /me/terms) before booking.
+    if not terms_current(user, current_terms().version):
+        raise ApiError(403, ErrorCode.ACCOUNT_UNVERIFIED, TERMS_FIRST_MESSAGE)
 
     # Step 4. Court and sport still active, no block overlapping the window.
     if not (sport.is_active and venue.is_active):
@@ -266,20 +273,29 @@ def _booking_out(
 
 
 async def cancel_student_bookings(
-    session: AsyncSession, user: User, *, after: datetime, reason: str
+    session: AsyncSession,
+    user: User,
+    *,
+    after: datetime,
+    reason: str,
+    dated_after: date | None = None,
 ) -> list[Booking]:
     """Cancel ``user``'s ``CONFIRMED`` bookings that end after ``after`` and return them.
 
     The shared cancellation for a student who loses access (#42): staff removal uses it now, and
     revocation (#42) and ID-photo deletion (#44) are meant to. Each returned booking becomes
     ``CANCELLED_BY_ADMIN`` with ``reason`` as its ``cancellation_reason`` (which restores the
-    quota, Rule 2); one in progress is included. Rows are locked in id order after the caller's
-    ``users`` lock, and only rows still ``CONFIRMED`` under the lock change, so a concurrent
-    self-cancel is never overwritten. No venue lock: freeing spots can't exceed capacity
+    quota, Rule 2); one in progress is included. ``dated_after`` narrows it to bookings whose
+    ``booking_date`` is later than that date (shortening ``verified_until``). Rows are locked
+    in id order after the caller's ``users`` lock, and only rows still ``CONFIRMED`` under the
+    lock change, so a concurrent self-cancel is never overwritten. No venue lock: freeing spots
+    can't exceed capacity
     (booking-engine.md §2). Does not commit, audit or email: the caller does, in its transaction
     (one email through ``notifications.enqueue_booking_cancelled``).
     """
-    bookings = await bookings_repo.lock_confirmed_for_user_ending_after(session, user.id, after)
+    bookings = await bookings_repo.lock_confirmed_for_user_ending_after(
+        session, user.id, after, dated_after=dated_after
+    )
     for booking in bookings:
         booking.status = BookingStatus.CANCELLED_BY_ADMIN
         booking.cancellation_reason = reason

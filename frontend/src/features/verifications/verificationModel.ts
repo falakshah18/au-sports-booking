@@ -57,6 +57,9 @@ const SPACING_CONTROLS = new Set([
   '\u001e',
   '\u001f',
   '\u0085',
+  // Line and paragraph separators (backend folds them too).
+  '\u2028',
+  '\u2029',
 ]);
 /** Embeddings, overrides and isolates: they can make text display backwards, so they go. */
 const DIRECTION_CONTROL = /[\u202a-\u202e\u2066-\u2069]/u;
@@ -201,9 +204,4 @@ export function renewalLabel(until: string, today: string | undefined): string {
     (Number(until.slice(5, 7)) - Number(today.slice(5, 7)));
   if (months < 1 || addMonths(today, months) !== until) return 'the usual renewal';
   return `${months} ${months === 1 ? 'month' : 'months'} from today`;
-}
-
-/** Admission years to offer when correcting a student's details (newest first). */
-export function admissionYears(thisYear: number): number[] {
-  return Array.from({ length: 10 }, (_, i) => thisYear + 1 - i);
 }
