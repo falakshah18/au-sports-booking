@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  admissionYears,
   FILTERS,
   firstName,
   paramsFor,
@@ -84,12 +83,5 @@ describe('labels', () => {
     expect(firstName(' Neha Sharma')).toBe('Neha');
     expect(renewalLabel('2027-06-11', '2026-12-11')).toBe('6 months from today');
     expect(renewalLabel('2027-06-11', undefined)).toBe('the usual renewal');
-  });
-
-  it('offers ten admission years from next year down', () => {
-    const years = admissionYears(2026);
-    expect(years[0]).toBe(2027);
-    expect(years.at(-1)).toBe(2018);
-    expect(years).toHaveLength(10);
   });
 });

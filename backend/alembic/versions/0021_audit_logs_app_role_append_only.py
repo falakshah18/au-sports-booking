@@ -1,7 +1,7 @@
 """audit_logs: no UPDATE, DELETE or TRUNCATE for any role but its owner
 
-Revision ID: 0020
-Revises: 0019
+Revision ID: 0021
+Revises: 0020
 Create Date: 2026-12-14 18:00:00.000000
 
 Security review LOG-2 (#101). The append-only trigger from 0008 already refuses UPDATE and
@@ -18,8 +18,8 @@ from collections.abc import Sequence
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "0020"
-down_revision: str | Sequence[str] | None = "0019"
+revision: str = "0021"
+down_revision: str | Sequence[str] | None = "0020"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

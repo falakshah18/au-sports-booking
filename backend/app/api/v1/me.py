@@ -24,9 +24,10 @@ from app.models.enums import Role
 from app.models.system_settings import SystemSettings
 from app.models.user import User
 from app.schemas.me import MeResponse
+from app.schemas.terms import AcceptTermsRequest
 from app.services.id_card_images import MAX_FILE_BYTES
 from app.services.me import build_me_response
-from app.services.onboarding import submit_onboarding
+from app.services.onboarding import accept_terms, submit_onboarding
 
 router = APIRouter(prefix="/me", tags=["me"])
 
@@ -84,6 +85,31 @@ async def read_me(
     response.headers["Cache-Control"] = NO_STORE
     ensure_csrf_cookie(request, response, config)
     return await build_me_response(user, settings, session)
+
+
+@router.post(
+    "/terms",
+    response_model=MeResponse,
+    responses=UNAUTHENTICATED_RESPONSE,
+    summary="Accept the current terms and conditions (the rules gate)",
+)
+async def post_terms(
+    body: AcceptTermsRequest,
+    user: Annotated[User, Depends(require_roles(Role.STUDENT))],
+    settings: Annotated[SystemSettings, Depends(get_settings)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    response: Response,
+) -> MeResponse:
+    """Students only (staff: ``403 FORBIDDEN_ROLE``). Returns the ``GET /me`` body.
+
+    ``{"terms_accepted": true, "terms_version": "<GET /terms version>"}``: records an acceptance of
+    the current version without sending photos, e.g. after a renewal at the desk used the last
+    one up (decision R6), so the student can book again. ``400 INVALID_ONBOARDING`` for a version
+    that is not the current one; ``422 VALIDATION_ERROR`` for any other body.
+    """
+    response.headers["Cache-Control"] = NO_STORE
+    updated = await accept_terms(session, user, version=body.terms_version)
+    return await build_me_response(updated, settings, session)
 
 
 # nginx allows 15 MB (client_max_body_size); two 5 MB photos plus form fields fit well inside.

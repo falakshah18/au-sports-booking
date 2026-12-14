@@ -356,7 +356,7 @@ async def test_owner_role_can_still_move_the_migration_version(owner_url: str) -
 
 
 async def test_app_role_holds_only_insert_and_select_on_audit_logs(app_url: str) -> None:
-    """Migration 0020 (LOG-2): the grants, not only the append-only trigger, keep it append-only."""
+    """Migration 0021 (LOG-2): the grants, not only the append-only trigger, keep it append-only."""
     async with _engine(app_url) as app, app.connect() as conn:
         held = {
             privilege: await conn.scalar(
