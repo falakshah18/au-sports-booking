@@ -1,19 +1,20 @@
 # Load test report: the 8 AM booking rush (#102)
 
 Status: **tooling done, smoke-tested locally; the real runs are PENDING** (they need the
-production-like VM, which is not chosen yet, #112). No p95 target is claimed as met here.
+production-like host, which is not chosen yet, #112, decision F1: nothing here assumes a provider;
+record the host's size and settings with each run). No p95 target is claimed as met here.
 
-Tooling and runbook: `loadtest/README.md`. This PR is stacked on `feat/30-rate-limiting` (#246, not
-merged yet) because Run B needs its rate limits.
+Tooling and runbook: `loadtest/README.md`. This PR is stacked on `feat/30-rate-limiting` (#246) because Run B needs its rate limits.
 
 ## Findings on the base branch (`feat/30-rate-limiting`)
 
 - `GET /me/quota/today` (#53) and `POST /bookings/{id}/cancel` (#52) do not exist yet. `rush.js`
   leaves them off; `QUOTA=1` / `CANCEL=1` turn them on once those PRs are merged. Until then the
   cancel / re-book part of the `rush` scenario is **not exercised**.
-- The app-side limit `booking_create` (10 per minute per user) is defined in `app/core/rate_limit.py`
-  but **no route uses it yet**; only `POST /auth/google` is limited. So today Run B exercises nginx
-  `limit_req` only (100 r/s per IP, burst 200, status 429). One-IP assumption (13 Dec 2026, Falak):
+- The app-side limit `booking_create` (10 per minute per student, decision H9) is attached to
+  `POST /bookings` since the #246 audit; a booker makes at most 3 attempts, so it must never answer
+  `429` (checked with the seeded tokens in `tests/integration/test_loadtest_seed.py`). Run B
+  exercises it and nginx `limit_req` (100 r/s per IP, burst 200, status 429). One-IP assumption (13 Dec 2026, Falak, F9):
   500 browsers polling every 15 s are about 33 r/s plus the page-open burst and the 200 bookers, so
   watch for 429 at the ramp and in the 5-second worst case.
 - Local smoke run on this base found no 429 and no 5xx.

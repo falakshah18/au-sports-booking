@@ -21,12 +21,21 @@ non-local `BASE_URL` unless `ALLOW_NON_LOCAL=1` (set it only for the agreed test
 | `GET /me`, `/sports`, `/slots`, `POST /bookings`, `GET /admin/bookings/today`, `/admin/home` | exist | always on |
 | `GET /me/quota/today` | not on this base (#53 open) | off; `QUOTA=1` once merged |
 | `POST /bookings/{id}/cancel` | not on this base (#52 open) | off; `CANCEL=1` once merged |
-| rate limit on `POST /bookings` | `booking_create` is defined in `LIMITS` but no route uses it yet; only sign-in is limited app-side | nginx `limit_req` (100 r/s per IP, burst 200) is the only limit Run B exercises |
+| rate limits | nginx `limit_req` per IP (`api` 100 r/s burst 200, #30's table, decision G38) and the app's per-student `booking_create` (10 per minute per student, decision H9) on `POST /bookings` | Run B exercises both; a booker makes at most 3 attempts, so the per-student limit must never answer `429` (`tests/integration/test_loadtest_seed.py` checks it with the seeded tokens) |
 
 Without `CANCEL=1` the 10 % cancel step and the "freed spots are re-booked" behaviour are not
 exercised. Invariant 6 stays correct either way (it subtracts successful cancels).
 
-## 1. Seed (on the test VM, in the api container)
+## Assumptions (hosting is not decided)
+
+Hosting is still open (decision F1, #112). The runbook assumes only the repository's Docker Compose
+stack (nginx the only published port) on whichever host is chosen, reached at `https://<APP_HOST>`,
+and a generator machine on the campus network (students are assumed to share one campus IP,
+decision F9). Commands use `docker compose`; on another orchestrator run the same image and
+entrypoint. VM sizing, `UVICORN_WORKERS`, the pool and Postgres settings are recorded per run in
+the report, not assumed here.
+
+## 1. Seed (on the test host, in the api container)
 
 ```sh
 # Inside the api container; --tokens-out - writes the file to stdout, keep it OFF the repo.
@@ -34,7 +43,9 @@ docker compose run --rm -T --entrypoint python api -m scripts.loadtest_seed \
   --confirm-non-production --tokens-out - > loadtest/tokens.json
 ```
 
-Creates sport "Load test" with 5 whole courts (capacity 1), 500 `APPROVED` students
+Creates sport "Load test" with 5 whole courts (capacity 1: every V1 court is a whole court,
+decisions A4 and G30, so the issue's 3 × 4 + 1 × 2 + 1 × 1 = 15 spots per start became 5 and the 20
+target slots hold 20 spots, not 60), 500 `APPROVED` students
 `loadtest.s001..s500@ahduni.edu.in`, 5 staff (1 super admin, 2 reception, 2 view only), and a session
 JWT (3 h, signed with this environment's `JWT_SECRET` by the app's own function) plus CSRF value
 for each. It refuses without `--confirm-non-production`, and when any student's email does not start
@@ -57,11 +68,24 @@ allowed `https://<APP_HOST>`), `TOKENS` (path of the tokens file).
 
 | Run | How |
 |---|---|
-| **Run A: capacity** | Temporarily exempt the generator IP from nginx `limit_req` (a `geo`/`map` giving it an empty key); remove afterwards. Default knobs. |
+| **Run A: capacity** | Temporarily exempt the generator IP from nginx `limit_req` (snippet below; an empty key is never limited); remove it afterwards. Default knobs. |
 | **Run B: real limits** | No exemption. Everything comes from one IP: students are assumed to share one campus IP (NAT), decision of 13 Dec 2026, adjust after AU IT answers (#106). A `429` here is a finding: tune the limits (#30) and re-run. |
 | **Worst case** | `RUSH_WINDOW=5` (all 200 bookers within 5 s). |
 | **Baseline** | `BROWSERS=50 BOOKERS=20`; compare `GET /slots` and `POST /bookings` p95 with NFR-03 (200 / 300 ms). |
 | **Stress (report only)** | `BROWSERS=1000 BOOKERS=400`: accounts are reused (500 exist), report where latency breaks. |
+
+Run A exemption (temporary; in `deploy/nginx/nginx.conf`, replacing the two `limit_req_zone` lines;
+`203.0.113.7` stands for the generator's address as nginx sees it):
+
+```nginx
+geo $loadtest_exempt { default 0; 203.0.113.7 1; }
+map $loadtest_exempt $limit_key { 0 $binary_remote_addr; 1 ""; }
+limit_req_zone $limit_key zone=api:10m rate=100r/s;
+limit_req_zone $limit_key zone=upload:10m rate=5r/s;
+```
+
+Revert the file (`git checkout deploy/nginx/nginx.conf`) and rebuild nginx right after Run A;
+`backend/tests/unit/test_nginx_rate_limits.py` fails while the exemption is in the repository.
 
 Thresholds (k6 exits non-zero when breached): `p(95)<500` for every tagged endpoint (and the
 static file), zero 5xx, zero 429, every check true. `201` and `409` are expected for
