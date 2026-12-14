@@ -35,6 +35,7 @@ import {
 } from '@/lib/time';
 import { mockNow, mockToday } from './clock';
 import { db, type DbBlock, type DbBooking, type DbSport, type DbUser } from './db';
+import { MOCK_TERMS } from './terms';
 
 const ts = (iso: string) => Date.parse(iso);
 
@@ -410,7 +411,30 @@ export function toMe(user: DbUser): Me {
             allow_reupload: user.allow_reupload ?? true,
           }
         : null,
+    terms: staff
+      ? null
+      : {
+          current_version: MOCK_TERMS.version,
+          accepted_version: user.terms_version,
+          accepted_at: toIst(user.terms_accepted_at),
+          must_accept: termsDue(user),
+        },
   };
+}
+
+/**
+ * `terms_acceptance_due` (backend/app/services/terms.py, #150): whether the photos step must ask
+ * for the terms. Never for staff; always without an acceptance of the current version; never while
+ * approved; always when EXPIRED (every renewal asks again); PENDING / REVOKED only when the
+ * acceptance came before the last approval (re-applying after access was stopped).
+ */
+export function termsDue(user: DbUser): boolean {
+  if (isStaffRole(user.role)) return false;
+  if (!user.terms_accepted_at || user.terms_version !== MOCK_TERMS.version) return true;
+  const status = effectiveStatus(user);
+  if (status === 'APPROVED') return false;
+  if (status === 'EXPIRED') return true;
+  return user.approved_at !== null && ts(user.terms_accepted_at) <= ts(user.approved_at);
 }
 
 export function toBooking(booking: DbBooking): Booking {

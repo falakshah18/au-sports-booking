@@ -1,11 +1,13 @@
-"""Migration 0017 (decision H16, 14 Dec 2026) on a populated database: up -> down -> up.
+"""Migration 0017 (#150, G27) on a populated database: upgrade -> downgrade -> upgrade.
 
-0017 adds ``users.allow_reupload`` (``BOOLEAN NOT NULL DEFAULT true``): whether a ``REVOKED``
-student may send new photos. Every existing row gets ``true``, so a student rejected before the
-decision can still re-upload as before. Every test leaves the shared test database at head.
+0017 adds the nullable ``users.terms_accepted_at`` (``TIMESTAMPTZ``) and ``users.terms_version``
+(``VARCHAR(20)``) and ``ck_users_terms_accepted_together``: both set or both NULL. Existing rows get
+NULL (nobody accepted a versioned text before). Every test leaves the shared test database at
+head, whatever happens.
 """
 
 import asyncio
+from datetime import datetime
 from typing import Any
 
 import pytest
@@ -18,11 +20,14 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.db.errors import constraint_name
 from tests.conftest import CommittedDb, make_alembic_config
 
 pytestmark = [pytest.mark.db, pytest.mark.slow]
 
+BEFORE = "0016"
 REVISION = "0017"
+CHECK = "ck_users_terms_accepted_together"
 
 
 def _config(engine: AsyncEngine) -> Config:
@@ -50,103 +55,128 @@ async def _rows(engine: AsyncEngine, sql: str) -> list[dict[str, Any]]:
         return [dict(row) for row in (await conn.execute(text(sql))).mappings()]
 
 
-def _columns(sync: Connection) -> dict[str, Any]:
-    return {column["name"]: column for column in inspect(sync).get_columns("users")}
+def _describe(sync: Connection) -> dict[str, Any]:
+    inspector = inspect(sync)
+    return {
+        "columns": {column["name"]: column for column in inspector.get_columns("users")},
+        "checks": {
+            str(check["name"]): check["sqltext"]
+            for check in inspector.get_check_constraints("users")
+        },
+    }
 
 
-async def _users_columns(engine: AsyncEngine) -> dict[str, Any]:
+async def _users_table(engine: AsyncEngine) -> dict[str, Any]:
     async with engine.connect() as conn:
-        return await conn.run_sync(_columns)
+        return await conn.run_sync(_describe)
 
 
-def _before() -> str:
-    """The revision 0017 follows (re-chained when other migrations merge first)."""
-    script = ScriptDirectory.from_config(make_alembic_config("postgresql+asyncpg://unused/x_test"))
-    revision = script.get_revision(REVISION)
-    assert revision is not None and isinstance(revision.down_revision, str)
-    return revision.down_revision
+async def _populate_before(engine: AsyncEngine) -> None:
+    """An approved student, a waiting one and a staff row from before the terms were recorded."""
+    await _execute(
+        engine,
+        "INSERT INTO users (email, role, verification_status, verified_until) VALUES "
+        "('approved@ahduni.edu.in', 'student', 'APPROVED', DATE '2027-06-01'), "
+        "('waiting@ahduni.edu.in', 'student', 'PENDING', NULL), "
+        "('staff@ahduni.edu.in', 'view_only', 'APPROVED', NULL)",
+    )
 
 
-async def test_upgrade_downgrade_upgrade_keeps_every_row(committed_db: CommittedDb) -> None:
+async def test_upgrade_downgrade_upgrade_keeps_existing_rows(committed_db: CommittedDb) -> None:
     engine = committed_db.engine
-    before = _before()
+    select_terms = "SELECT email, terms_accepted_at, terms_version FROM users ORDER BY email"
     try:
-        await _migrate(engine, "downgrade", before)
-        old_columns = await _users_columns(engine)
-        await _execute(
-            engine,
-            "INSERT INTO users (email, role, verification_status, rejection_code, "
-            "rejection_message) VALUES "
-            "('rejected@ahduni.edu.in', 'student', 'REVOKED', 'OTHER', 'Please retake it.'), "
-            "('waiting@ahduni.edu.in', 'student', 'PENDING', NULL, NULL), "
-            "('staff@ahduni.edu.in', 'view_only', 'APPROVED', NULL, NULL)",
-        )
+        await _migrate(engine, "downgrade", BEFORE)
+        old_table = await _users_table(engine)
+        await _populate_before(engine)
 
         await _migrate(engine, "upgrade", REVISION)
-        upgraded = await _rows(
-            engine, "SELECT email, verification_status, allow_reupload FROM users ORDER BY email"
-        )
-        columns = await _users_columns(engine)
+        upgraded = await _rows(engine, select_terms)
+        table = await _users_table(engine)
         await _execute(
             engine,
-            "UPDATE users SET allow_reupload = false WHERE email = 'rejected@ahduni.edu.in'",
-        )
-        await _execute(
-            engine,
-            "INSERT INTO users (email, role, verification_status) "
-            "VALUES ('new@ahduni.edu.in', 'student', 'PENDING')",
-        )
-        new_row = await _rows(
-            engine, "SELECT allow_reupload FROM users WHERE email = 'new@ahduni.edu.in'"
+            "UPDATE users SET terms_accepted_at = now(), terms_version = '2026-12-14' "
+            "WHERE email = 'waiting@ahduni.edu.in'",
         )
 
-        await _migrate(engine, "downgrade", before)
-        downgraded = await _rows(
-            engine, "SELECT email, verification_status, rejection_message FROM users ORDER BY email"
-        )
-        downgraded_columns = await _users_columns(engine)
+        await _migrate(engine, "downgrade", BEFORE)
+        downgraded = await _rows(engine, "SELECT email FROM users ORDER BY email")
+        downgraded_table = await _users_table(engine)
 
         await _migrate(engine, "upgrade", REVISION)
-        again = await _rows(engine, "SELECT email, allow_reupload FROM users ORDER BY email")
+        again = await _rows(engine, select_terms)
     finally:
         await _migrate(engine, "upgrade", "head")
 
-    assert "allow_reupload" not in old_columns
-    # Existing rows, including a rejection from before the decision, may still re-upload.
-    assert [row["allow_reupload"] for row in upgraded] == [True, True, True]
-    column = columns["allow_reupload"]
-    assert column["nullable"] is False
-    assert str(column["type"]) == "BOOLEAN"
-    assert "true" in str(column["default"]).lower()
-    assert new_row == [{"allow_reupload": True}]
+    assert "terms_accepted_at" not in old_table["columns"]
+    assert "terms_version" not in old_table["columns"]
 
-    # The downgrade drops only the column (the choice is lost) and keeps every row.
-    assert [row["email"] for row in downgraded] == [
-        "new@ahduni.edu.in",
-        "rejected@ahduni.edu.in",
-        "staff@ahduni.edu.in",
-        "waiting@ahduni.edu.in",
+    # After 0017: nobody has accepted yet; both columns are nullable with no default.
+    assert upgraded == [
+        {"email": email, "terms_accepted_at": None, "terms_version": None}
+        for email in ("approved@ahduni.edu.in", "staff@ahduni.edu.in", "waiting@ahduni.edu.in")
     ]
-    assert downgraded[1]["rejection_message"] == "Please retake it."
-    assert "allow_reupload" not in downgraded_columns
-    assert set(downgraded_columns) == set(old_columns)
+    accepted_at = table["columns"]["terms_accepted_at"]
+    version = table["columns"]["terms_version"]
+    assert accepted_at["nullable"] is True
+    assert accepted_at["default"] is None
+    assert str(accepted_at["type"]) == "TIMESTAMP"
+    assert accepted_at["type"].timezone is True
+    assert version["nullable"] is True
+    assert version["default"] is None
+    assert str(version["type"]) == "VARCHAR(20)"
+    assert CHECK in table["checks"]
 
-    # Upgrading again gives everyone the default back; the dropped false is not invented back.
-    assert [row["allow_reupload"] for row in again] == [True, True, True, True]
+    # The downgrade drops both columns and the CHECK (the acceptances are lost), keeps every row.
+    assert [row["email"] for row in downgraded] == [row["email"] for row in upgraded]
+    assert "terms_accepted_at" not in downgraded_table["columns"]
+    assert "terms_version" not in downgraded_table["columns"]
+    assert downgraded_table["checks"] == old_table["checks"]
+
+    # Upgrading again works; the acceptance removed by the downgrade is not invented back.
+    assert [(row["terms_accepted_at"], row["terms_version"]) for row in again] == [(None, None)] * 3
 
 
-async def test_0017_is_the_head(committed_db: CommittedDb) -> None:
-    assert await _revision(committed_db.engine) == REVISION
+async def test_the_database_is_at_the_single_head(committed_db: CommittedDb) -> None:
+    script = ScriptDirectory.from_config(_config(committed_db.engine))
+    assert len(script.get_heads()) == 1
+    assert await _revision(committed_db.engine) == script.get_current_head()
 
 
-async def test_after_0017_the_column_refuses_null(committed_db: CommittedDb) -> None:
+ACCEPTED_AT = datetime.fromisoformat("2026-12-14T11:00:00+05:30")
+
+
+@pytest.mark.parametrize(
+    ("accepted_at", "version", "allowed"),
+    [
+        (ACCEPTED_AT, "2026-12-14", True),
+        (None, None, True),
+        (ACCEPTED_AT, None, False),
+        (None, "2026-12-14", False),
+    ],
+)
+async def test_the_check_needs_both_or_neither(
+    committed_db: CommittedDb, accepted_at: datetime | None, version: str | None, allowed: bool
+) -> None:
     engine = committed_db.engine
+    insert = (
+        "INSERT INTO users (email, role, verification_status, terms_accepted_at, terms_version) "
+        "VALUES ('check@ahduni.edu.in', 'student', 'PENDING', :accepted_at, :version)"
+    )
+    params = {"accepted_at": accepted_at, "version": version}
+    if allowed:
+        await _execute(engine, insert, params)
+        return
+    with pytest.raises(IntegrityError) as caught:
+        await _execute(engine, insert, params)
+    assert constraint_name(caught.value) == CHECK
 
-    with pytest.raises(IntegrityError) as excinfo:
+
+async def test_a_version_over_twenty_characters_is_refused(committed_db: CommittedDb) -> None:
+    with pytest.raises(Exception, match="value too long"):
         await _execute(
-            engine,
-            "INSERT INTO users (email, role, verification_status, allow_reupload) "
-            "VALUES ('null@ahduni.edu.in', 'student', 'PENDING', NULL)",
+            committed_db.engine,
+            "INSERT INTO users (email, role, verification_status, terms_accepted_at, terms_version)"
+            " VALUES ('long@ahduni.edu.in', 'student', 'PENDING', now(), :version)",
+            {"version": "x" * 21},
         )
-
-    assert getattr(excinfo.value.orig, "sqlstate", None) == "23502"

@@ -18,7 +18,15 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.auth.permissions import Permission
 from app.models.enums import QuotaScope, RejectionCode, Role, VerificationStatus
 
-__all__ = ["HHMM_PATTERN", "HhMm", "MeProgram", "MeRejection", "MeResponse", "MeSettings"]
+__all__ = [
+    "HHMM_PATTERN",
+    "HhMm",
+    "MeProgram",
+    "MeRejection",
+    "MeResponse",
+    "MeSettings",
+    "MeTerms",
+]
 
 HHMM_PATTERN = r"^([01][0-9]|2[0-3]):[0-5][0-9]$"
 HhMm = Annotated[str, Field(pattern=HHMM_PATTERN, examples=["08:00"])]
@@ -56,6 +64,23 @@ class MeRejection(_ResponseModel):
     allow_reupload: bool
 
 
+class MeTerms(_ResponseModel):
+    """The student's acceptance of the terms and conditions (#150, G27; ``GET /terms``).
+
+    ``must_accept`` says whether ``POST /me/onboarding`` needs ``terms_accepted=true`` with
+    ``terms_version = current_version``: at first registration, at every renewal and whenever the
+    version changed; not when the student already accepted the current version for this approval
+    period (``app.services.terms.terms_acceptance_due``).
+    """
+
+    current_version: str
+    # Null until the student first accepts (and for rows from before migration 0017).
+    accepted_version: str | None
+    # ISO 8601 in IST, e.g. "2026-12-14T11:00:00+05:30".
+    accepted_at: datetime | None
+    must_accept: bool
+
+
 class MeSettings(_ResponseModel):
     """The ``system_settings`` values the student and staff screens need, read on every request.
 
@@ -90,7 +115,8 @@ class MeResponse(_ResponseModel):
 
     ``verification_status`` is the *effective* status (``app.services.verification``): an
     ``APPROVED`` student past ``verified_until`` reads ``EXPIRED`` before the nightly sweep runs.
-    ``id_card_uploaded_at`` and ``rejection`` are student fields, always ``null`` for staff.
+    ``id_card_uploaded_at``, ``rejection`` and ``terms`` are student fields, always ``null`` for
+    staff.
     """
 
     id: uuid.UUID
@@ -113,6 +139,8 @@ class MeResponse(_ResponseModel):
     id_card_uploaded_at: datetime | None
     # Set only while the student is REVOKED (S11); null otherwise and for staff.
     rejection: MeRejection | None
+    # Students only (#150); always null for staff, who never accept the terms.
+    terms: MeTerms | None
     # Staff: the effective permissions, sorted. Students: []. A UI hint only; every endpoint
     # still checks on the server.
     permissions: list[Permission]

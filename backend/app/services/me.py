@@ -10,7 +10,8 @@ from app.models.enums import RejectionCode, VerificationStatus
 from app.models.program import Program
 from app.models.system_settings import SystemSettings
 from app.models.user import User
-from app.schemas.me import MeProgram, MeRejection, MeResponse, MeSettings
+from app.schemas.me import MeProgram, MeRejection, MeResponse, MeSettings, MeTerms
+from app.services.terms import current_terms, terms_acceptance_due
 from app.services.verification import effective_status, rejection_message
 
 __all__ = ["build_me_response", "build_me_settings"]
@@ -65,6 +66,20 @@ def _rejection(user: User, status: VerificationStatus) -> MeRejection | None:
     )
 
 
+def _terms(user: User) -> MeTerms | None:
+    """The student's terms acceptance and whether the next submit needs a new one (#150)."""
+    if not user.is_student:
+        return None
+    version = current_terms().version
+    accepted_at = user.terms_accepted_at
+    return MeTerms(
+        current_version=version,
+        accepted_version=user.terms_version,
+        accepted_at=to_ist(accepted_at) if accepted_at else None,
+        must_accept=terms_acceptance_due(user, version),
+    )
+
+
 async def build_me_response(
     user: User, settings: SystemSettings, session: AsyncSession
 ) -> MeResponse:
@@ -73,9 +88,9 @@ async def build_me_response(
     ``user`` and ``settings`` must be the rows loaded for this request (``get_current_user``,
     ``get_settings``), so a role, status or settings change shows on the next call. Staff always
     get ``verified_until = null``, ``onboarding_complete = true`` and no student fields
-    (``id_card_uploaded_at``, ``rejection``); students get ``permissions = []`` and the effective
-    ``verification_status`` (``effective_status``, so a lapsed approval reads ``EXPIRED``).
-    Reads only; never commits.
+    (``id_card_uploaded_at``, ``rejection``, ``terms``); students get ``permissions = []`` and the
+    effective ``verification_status`` (``effective_status``, so a lapsed approval reads
+    ``EXPIRED``). Reads only; never commits.
     """
     staff = user.is_staff
     status = effective_status(user)
@@ -95,6 +110,7 @@ async def build_me_response(
         onboarding_complete=user.onboarding_complete,
         id_card_uploaded_at=uploaded_at,
         rejection=_rejection(user, status),
+        terms=_terms(user),
         permissions=sorted(permissions_for(user, settings)) if staff else [],
         settings=build_me_settings(settings),
     )

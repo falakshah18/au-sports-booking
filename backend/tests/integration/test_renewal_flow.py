@@ -3,7 +3,7 @@
 Business rules Rule 5 "Renewal": an ``EXPIRED`` student re-sends their ID photos through the
 pre-filled onboarding flow (programme and year from ``GET /me``), returns to ``PENDING`` and an ID
 approver (Reception admin or Super admin) approves them again for today + 6 months. Accepting the
-terms again at each renewal is #150 and not built yet.
+terms again at each renewal (#150) is part of the same upload: no tick, no ``PENDING``.
 """
 
 from datetime import date, timedelta
@@ -21,6 +21,7 @@ from app.models import AuditLog, EmailOutbox
 from app.models.enums import Role, VerificationStatus
 from app.models.program import Program
 from app.models.user import User
+from app.services.terms import TERMS_VERSION
 from app.services.verification import assert_can_book
 from tests import imaging
 from tests.conftest import ClientAs, FreezeTime, make_test_config
@@ -62,6 +63,8 @@ async def _resend_from_me(client: httpx.AsyncClient) -> httpx.Response:
         "admission_year": str(me["admission_year"]),
         "graduation_year": str(me["graduation_year"]),
         "consent": "true",
+        "terms_accepted": "true",
+        "terms_version": TERMS_VERSION,
     }
     return await client.post(ONBOARDING, data=data, files=_photos())
 
@@ -241,6 +244,8 @@ async def test_a_pre_filled_programme_that_was_closed_must_be_changed(
             "admission_year": "2024",
             "graduation_year": "2028",
             "consent": "true",
+            "terms_accepted": "true",
+            "terms_version": TERMS_VERSION,
         },
         files=_photos(),
     )
@@ -272,3 +277,97 @@ async def test_the_approver_can_still_pick_a_one_off_date_at_renewal(
         row for row in await _audits(db_session, student) if row.action_type == "ID_APPROVED"
     ]
     assert audit.details["source"] == "manual"
+
+
+def _form(me: dict[str, Any], **overrides: str) -> dict[str, str]:
+    data = {
+        "program_id": str(me["program"]["id"]),
+        "admission_year": str(me["admission_year"]),
+        "graduation_year": str(me["graduation_year"]),
+        "consent": "true",
+        "terms_accepted": "true",
+        "terms_version": TERMS_VERSION,
+    }
+    data.update(overrides)
+    return data
+
+
+@pytest.mark.parametrize("value", [None, "false", "", "True", "1"])
+async def test_an_expired_student_cannot_reach_pending_without_accepting_the_terms(
+    db_session: AsyncSession, client_as: ClientAs, value: str | None
+) -> None:
+    program = await make_program(db_session, name="BTech terms")
+    student = await _expired_student(db_session, program)
+    client = client_as(student)
+    me = (await client.get("/api/v1/me")).json()
+    data = _form(me)
+    if value is None:
+        del data["terms_accepted"]
+    else:
+        data["terms_accepted"] = value
+
+    resp = await client.post(ONBOARDING, data=data, files=_photos())
+
+    assert resp.status_code == 400
+    assert resp.json()["error_code"] == "INVALID_ONBOARDING"
+    assert resp.json()["message"] == "Please tick the box to accept the terms and conditions."
+    after = (await client.get("/api/v1/me")).json()
+    assert after["verification_status"] == "EXPIRED"
+
+
+async def test_each_renewal_records_a_fresh_acceptance_and_an_audit_row(
+    db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime
+) -> None:
+    program = await make_program(db_session, name="BTech terms audit")
+    student = await _expired_student(
+        db_session,
+        program,
+        terms_accepted_at=now_utc() - timedelta(days=190),
+        terms_version="2026-01-01",
+    )
+
+    resp = await _resend_from_me(client_as(student))
+
+    assert resp.status_code == 200, resp.text
+    await db_session.refresh(student)
+    assert student.terms_accepted_at == now_utc()
+    assert student.terms_version == TERMS_VERSION
+    audits = [a for a in await _audits(db_session, student) if a.action_type == "TERMS_ACCEPTED"]
+    assert len(audits) == 1
+    assert audits[0].actor_id == student.id
+    assert audits[0].details["before"] == {"terms_version": "2026-01-01"}
+    assert audits[0].details["after"] == {"terms_version": TERMS_VERSION}
+
+
+async def test_approval_is_refused_without_a_current_acceptance(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    program = await make_program(db_session, name="BTech terms approve")
+    approver = await make_staff(db_session, role=Role.RECEPTION_ADMIN)
+    # PENDING with photos but no acceptance: a row from before the terms were recorded.
+    student = await make_student(
+        db_session,
+        status=S.PENDING,
+        program=program,
+        terms_accepted_at=None,
+        terms_version=None,
+    )
+    staff = client_as(approver)
+    url = f"/api/v1/admin/users/{student.id}/status"
+    body = {"status": "APPROVED", "verified_until": None, "expected_status": "PENDING"}
+
+    refused = await staff.patch(url, json=body)
+    await db_session.refresh(student)
+
+    assert refused.status_code == 400
+    assert refused.json()["error_code"] == "INVALID_ONBOARDING"
+    assert student.verification_status == S.PENDING
+
+    student.terms_accepted_at = now_utc()
+    student.terms_version = "1999-01-01"
+    await db_session.commit()
+    assert (await staff.patch(url, json=body)).status_code == 400
+
+    student.terms_version = TERMS_VERSION
+    await db_session.commit()
+    assert (await staff.patch(url, json=body)).status_code == 200
