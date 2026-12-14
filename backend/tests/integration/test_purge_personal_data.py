@@ -4,6 +4,7 @@
 NOT be deleted.
 """
 
+import os
 from datetime import UTC, date, datetime, timedelta
 from datetime import time as clock_time
 from pathlib import Path
@@ -25,10 +26,12 @@ from app.models.enums import (
 from app.repositories.audit_logs import add_audit_log
 from app.repositories.email_outbox import enqueue_email
 from app.repositories.personal_data import TOMBSTONE_DOMAIN
+from app.services import personal_data_retention as retention
 from app.services.personal_data_retention import purge_expired_personal_data
 from app.services.verification import add_months
-from app.storage.id_cards import write_new_file
+from app.storage.id_cards import new_relative_path, write_new_file
 from app.worker import jobs as jobs_module
+from app.worker import sweep_orphan_id_cards as sweep_module
 from app.worker.scheduler import Scheduler
 from tests.conftest import CommittedDb, FreezeTime, make_test_config
 from tests.factories import make_booking, make_staff, make_student, make_venue
@@ -334,3 +337,46 @@ async def test_the_registered_job_protects_super_admin_emails_from_config(
     assert stats["users"] == 1
     assert not is_purged(await load(committed_db, boss))
     assert is_purged(await load(committed_db, other))
+
+
+async def test_the_orphan_sweep_never_takes_a_photo_the_purge_still_has_to_retry(
+    committed_db: CommittedDb, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#119 and #151 share the storage: a photo the purge could not delete keeps its path, so the
+    sweep sees it as referenced and leaves it; the purge retries it the next day. Files the purge
+    deleted are simply gone for the sweep, and a real orphan is still the sweep's to delete."""
+    async with committed_db.session() as s:
+        student = await make_student(s, status=E, verified_until=months_ago(8))
+        await s.commit()
+    front, back = await with_files(committed_db, tmp_path, student)
+    orphan = write_new_file(new_relative_path(), tmp_path, b"orphan")
+    old = (datetime.now(UTC) - timedelta(hours=3)).timestamp()
+    for path in (front, back, orphan):
+        os.utime(path, (old, old))
+
+    real_delete = retention._delete_files
+
+    def front_is_busy(paths: list[str], root: Path) -> dict[str, retention.FileOutcome]:
+        outcome = real_delete([p for p in paths if p != student.id_card_front_path], root)
+        outcome[str(student.id_card_front_path)] = retention.FileOutcome.FAILED
+        return outcome
+
+    monkeypatch.setattr(retention, "_delete_files", front_is_busy)
+    assert (await run(committed_db, tmp_path))["files_failed"] == 1
+    monkeypatch.setattr(
+        sweep_module, "get_config", lambda: make_test_config(ID_CARD_STORAGE_DIR=tmp_path)
+    )
+
+    async with committed_db.session() as s:
+        swept = await sweep_module.sweep_orphan_id_cards(s, TODAY)
+
+    assert (swept["deleted"], swept["delete_errors"]) == (1, 0)
+    assert front.exists() and not back.exists() and not orphan.exists()
+
+    monkeypatch.setattr(retention, "_delete_files", real_delete)
+    assert (await run(committed_db, tmp_path))["files_deleted"] == 1
+    assert not front.exists()
+    assert is_purged(await load(committed_db, student))
+    async with committed_db.session() as s:
+        again = await sweep_module.sweep_orphan_id_cards(s, TODAY)
+    assert (again["deleted"], again["delete_errors"]) == (0, 0)
