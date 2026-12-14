@@ -379,7 +379,8 @@ async def app_role_without_audit_writes(app_url: str, owner_url: str) -> AsyncIt
                 for privilege in _AUDIT_WRITES
             ]
         async with owner.begin() as conn:
-            await conn.execute(text(f'REVOKE UPDATE, DELETE ON public.audit_logs FROM "{app_user}"'))
+            revoke = f'REVOKE UPDATE, DELETE ON public.audit_logs FROM "{app_user}"'
+            await conn.execute(text(revoke))
         try:
             yield
         finally:
