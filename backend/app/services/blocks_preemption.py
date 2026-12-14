@@ -6,8 +6,12 @@ overlaps one of the block rows just written and has not ended (all spots, every 
 in progress is included), stores that block row on the booking (``cancelled_by_block_id``,
 decision G39), and queues one ``BOOKING_CANCELLED_BY_ADMIN`` email (cause ``BLOCK``) per student
 listing all of that student's cancelled bookings. Quota is restored implicitly: only
-``CONFIRMED`` and ``NO_SHOW`` use it. ``find_affected_bookings`` without ``lock`` is the
-read-only preview (#65).
+``CONFIRMED`` and ``NO_SHOW`` use it.
+
+The clash preview (#65) asks the same question without writing: ``find_affected_bookings``
+without ``lock``, then ``bookings_under_blocks`` with the rows as they would be after the save
+(``blocks_overlapping`` minus the rows an edit moves, plus the planned rows), so the preview lists
+exactly the bookings the save would cancel when nothing changes in between.
 
 Which rows count as "just written": the ``admin_blocks`` rows on ``venue_ids`` that overlap one
 of ``intervals``. Blocks on one court never overlap (``ex_admin_blocks_no_overlap``), so on each
@@ -48,8 +52,11 @@ from app.models.sport import Venue
 from app.services.notifications import CancellationCause, enqueue_booking_cancelled
 
 __all__ = [
+    "BlockSpan",
     "Interval",
     "PreemptionResult",
+    "blocks_overlapping",
+    "bookings_under_blocks",
     "find_affected_bookings",
     "lock_venues",
     "preempt",
@@ -72,8 +79,11 @@ class PreemptionResult:
 
 
 @dataclass(frozen=True, slots=True)
-class _BlockSpan:
-    id: uuid.UUID
+class BlockSpan:
+    """One block row's court and ``[start_time, end_time)``; ``id`` is ``None`` for a row the
+    preview plans but has not written."""
+
+    id: uuid.UUID | None
     venue_id: int
     start_time: datetime
     end_time: datetime
@@ -145,10 +155,20 @@ async def find_affected_bookings(
     return list((await session.scalars(stmt)).all())
 
 
-async def _blocks_of_this_save(
-    session: AsyncSession, venue_ids: Collection[int], intervals: Sequence[Interval]
-) -> list[_BlockSpan]:
-    """The block rows on ``venue_ids`` overlapping any interval, earliest start first."""
+async def blocks_overlapping(
+    session: AsyncSession,
+    venue_ids: Collection[int],
+    intervals: Sequence[Interval],
+    *,
+    exclude_ids: Collection[uuid.UUID] = (),
+) -> list[BlockSpan]:
+    """The block rows on ``venue_ids`` overlapping any interval, earliest start first.
+
+    Called by ``preempt`` after the save wrote its rows, these are the rows of this save (blocks
+    on one court never overlap). The preview passes ``exclude_ids`` (the rows an edit moves).
+    """
+    if not intervals or not venue_ids:
+        return []
     stmt = (
         select(AdminBlock.id, AdminBlock.venue_id, AdminBlock.start_time, AdminBlock.end_time)
         .where(
@@ -157,19 +177,31 @@ async def _blocks_of_this_save(
         )
         .order_by(AdminBlock.start_time, AdminBlock.id)
     )
-    return [_BlockSpan(*row) for row in await session.execute(stmt)]
+    if exclude_ids:
+        stmt = stmt.where(AdminBlock.id.not_in(list(exclude_ids)))
+    return [BlockSpan(*row) for row in await session.execute(stmt)]
 
 
-def _covering_block(booking: Booking, blocks: Sequence[_BlockSpan]) -> uuid.UUID | None:
-    """The first block (by start) on the booking's court that overlaps it, else ``None``."""
-    for block in blocks:
-        if (
-            block.venue_id == booking.venue_id
-            and block.start_time < booking.end_time
-            and block.end_time > booking.start_time
-        ):
-            return block.id
-    return None
+def bookings_under_blocks(
+    candidates: Sequence[Booking], blocks: Sequence[BlockSpan]
+) -> list[tuple[Booking, uuid.UUID | None]]:
+    """Each candidate a block covers on its own court, with that block's id; others are dropped.
+
+    ``blocks`` in order of start: a booking under two touching rows cites the one that starts
+    first. A court and time no block covers is left alone, however wide ``venue_ids`` x
+    ``intervals`` was.
+    """
+    covered: list[tuple[Booking, uuid.UUID | None]] = []
+    for booking in candidates:
+        for block in blocks:
+            if (
+                block.venue_id == booking.venue_id
+                and block.start_time < booking.end_time
+                and block.end_time > booking.start_time
+            ):
+                covered.append((booking, block.id))
+                break
+    return covered
 
 
 async def preempt(
@@ -189,12 +221,9 @@ async def preempt(
     """
     _check_reason(reason)
     candidates = await find_affected_bookings(session, venue_ids, intervals, now, lock=True)
-    blocks = await _blocks_of_this_save(session, venue_ids, intervals) if candidates else []
+    blocks = await blocks_overlapping(session, venue_ids, intervals) if candidates else []
     bookings: list[Booking] = []
-    for booking in candidates:
-        block_id = _covering_block(booking, blocks)
-        if block_id is None:
-            continue
+    for booking, block_id in bookings_under_blocks(candidates, blocks):
         booking.status = BookingStatus.CANCELLED_BY_ADMIN
         booking.cancellation_reason = reason
         booking.cancelled_by_block_id = block_id
