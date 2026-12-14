@@ -117,6 +117,8 @@ describe('StaffPage — "Not signed in yet" (#89)', () => {
     const ravi = within(list)
       .getAllByRole('listitem')
       .find((li) => li.textContent?.includes('Ravi Kumar'))!;
-    expect(within(ravi).queryByText('Not signed in yet', { selector: 'span' })).not.toBeInTheDocument();
+    expect(
+      within(ravi).queryByText('Not signed in yet', { selector: 'span' }),
+    ).not.toBeInTheDocument();
   });
 });

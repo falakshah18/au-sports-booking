@@ -88,10 +88,10 @@ export function CloseConfirmSheet({
   }
 
   const title = court ? `Permanently retire ${target.name}?` : `Close ${target.name}?`;
+  // R2/H23: the court button is always "Permanently retire court"; the warning says how many
+  // bookings it cancels.
   const confirmLabel = court
-    ? count
-      ? `Retire court & cancel ${bookingsWord(count)}`
-      : 'Retire court'
+    ? 'Permanently retire court'
     : count
       ? `Close sport & cancel ${bookingsWord(count)}`
       : 'Close sport';

@@ -92,9 +92,7 @@ describe('VenuesPage — Permanently retire court (H23)', () => {
     expect(within(list).getAllByRole('listitem')).toHaveLength(3);
     expect(within(list).getAllByText('Ananya Iyer')).toHaveLength(2);
 
-    await user.click(
-      within(dialog).getByRole('button', { name: 'Retire court & cancel 3 bookings' }),
-    );
+    await user.click(within(dialog).getByRole('button', { name: 'Permanently retire court' }));
     expect(
       await screen.findByText('Court retired. 2 students will get an email.'),
     ).toBeInTheDocument();
@@ -108,7 +106,7 @@ describe('VenuesPage — Permanently retire court (H23)', () => {
     expect(reasons).toEqual(new Set(['The sports office has closed Table 2 for bookings.']));
   });
 
-  it('says "Retire court" when nobody is booked, and the safe button keeps the court', async () => {
+  it('says nobody is booked, and the safe button keeps the court', async () => {
     const user = userEvent.setup();
     db.bookings = db.bookings.filter((b) => b.venue_id !== 6);
     renderPage();
@@ -118,7 +116,14 @@ describe('VenuesPage — Permanently retire court (H23)', () => {
     const dialog = await screen.findByRole('alertdialog', {
       name: 'Permanently retire Table tennis Table 2?',
     });
-    expect(await within(dialog).findByRole('button', { name: 'Retire court' })).toBeInTheDocument();
+    expect(
+      await within(dialog).findByText(
+        'No one has booked Table tennis Table 2 from now on, so no bookings are cancelled.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole('button', { name: 'Permanently retire court' }),
+    ).toBeInTheDocument();
     expect(within(dialog).queryByRole('list')).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Keep the court' }));
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
@@ -162,9 +167,8 @@ describe('VenuesPage — Permanently retire court (H23)', () => {
     const dialog = await screen.findByRole('alertdialog', {
       name: 'Permanently retire Table tennis Table 2?',
     });
-    const confirm = await within(dialog).findByRole('button', {
-      name: 'Retire court & cancel 1 booking',
-    });
+    await within(dialog).findByText(/cancels 1 booking /);
+    const confirm = within(dialog).getByRole('button', { name: 'Permanently retire court' });
     // Someone books the court while the popup is open.
     addBooking(6, 'u-p1', 3);
     await user.click(confirm);
@@ -174,9 +178,8 @@ describe('VenuesPage — Permanently retire court (H23)', () => {
       ),
     ).toBeInTheDocument();
     expect(db.venues.find((v) => v.id === 6)?.is_active).toBe(true);
-    await user.click(
-      await within(dialog).findByRole('button', { name: 'Retire court & cancel 2 bookings' }),
-    );
+    expect(await within(dialog).findByText(/cancels 2 bookings /)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Permanently retire court' }));
     expect(
       await screen.findByText('Court retired. 2 students will get an email.'),
     ).toBeInTheDocument();
@@ -195,9 +198,8 @@ describe('VenuesPage — Permanently retire court (H23)', () => {
     const dialog = await screen.findByRole('alertdialog', {
       name: 'Permanently retire Table tennis Table 2?',
     });
-    const confirm = await within(dialog).findByRole('button', {
-      name: 'Retire court & cancel 1 booking',
-    });
+    await within(dialog).findByText(/cancels 1 booking /);
+    const confirm = within(dialog).getByRole('button', { name: 'Permanently retire court' });
     // Another Super admin retires it first (its booking is cancelled by that change).
     db.venues.find((v) => v.id === 6)!.is_active = false;
     for (const b of upcomingOn(6)) b.status = 'CANCELLED_BY_ADMIN';
@@ -205,7 +207,9 @@ describe('VenuesPage — Permanently retire court (H23)', () => {
     expect(
       await within(dialog).findByText('This court has already been retired.'),
     ).toBeInTheDocument();
-    expect(within(dialog).queryByRole('button', { name: /^Retire court/ })).not.toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole('button', { name: 'Permanently retire court' }),
+    ).not.toBeInTheDocument();
     const saves = sentBodies(fetchSpy, '/admin/venues/6', 'PATCH').filter(
       (c) => !c.url.includes('preview'),
     );
@@ -222,7 +226,7 @@ describe('VenuesPage — Permanently retire court (H23)', () => {
     const dialog = await screen.findByRole('alertdialog', {
       name: 'Permanently retire Table tennis Table 2?',
     });
-    const confirm = await within(dialog).findByRole('button', { name: /^Retire court/ });
+    const confirm = await within(dialog).findByRole('button', { name: 'Permanently retire court' });
     db.users.find((u) => u.id === 'u-sonia')!.role = 'reception_admin';
     await user.click(confirm);
     expect(
@@ -245,7 +249,7 @@ describe('VenuesPage — Permanently retire court (H23)', () => {
       name: 'Permanently retire Table tennis Table 2?',
     });
     expect(dialog).toHaveAttribute('aria-modal', 'true');
-    await within(dialog).findByRole('button', { name: /^Retire court/ });
+    await within(dialog).findByRole('button', { name: 'Permanently retire court' });
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
     expect(db.venues.find((v) => v.id === 6)?.is_active).toBe(true);
@@ -371,7 +375,7 @@ describe('VenuesPage — Add new sport / Add new court (R2, G30)', () => {
       }),
     );
     renderPage();
-    await user.click(await screen.findByRole('button', { name: 'Add a court to Tennis' }));
+    await user.click(await screen.findByRole('button', { name: 'Add new court to Tennis' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add new court' });
     const field = within(dialog).getByRole('textbox', { name: 'Court name' });
     await user.type(field, 'Court 2');
@@ -385,7 +389,7 @@ describe('VenuesPage — Add new sport / Add new court (R2, G30)', () => {
   it('shows the API sentence under the name when it only differs in case or invisible characters', async () => {
     const user = userEvent.setup();
     renderPage();
-    await user.click(await screen.findByRole('button', { name: 'Add a court to Badminton' }));
+    await user.click(await screen.findByRole('button', { name: 'Add new court to Badminton' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add new court' });
     await user.type(within(dialog).getByRole('textbox', { name: 'Court name' }), 'court\u200b 3');
     await user.click(within(dialog).getByRole('button', { name: 'Add court' }));
@@ -404,7 +408,7 @@ describe('VenuesPage — Add new sport / Add new court (R2, G30)', () => {
     const user = userEvent.setup();
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     renderPage();
-    await user.click(await screen.findByRole('button', { name: 'Add a court to Tennis' }));
+    await user.click(await screen.findByRole('button', { name: 'Add new court to Tennis' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add new court' });
     const field = within(dialog).getByRole('textbox', { name: 'Court name' });
     // A direction override would show the name backwards: refused before anything is sent.
@@ -466,7 +470,7 @@ describe('VenuesPage — Add new sport / Add new court (R2, G30)', () => {
     const sportDialog = await screen.findByRole('dialog', { name: 'Add new sport' });
     await user.type(within(sportDialog).getByRole('textbox', { name: 'Sport name' }), 'Squash');
     await user.click(within(sportDialog).getByRole('button', { name: 'Add sport' }));
-    await user.click(await screen.findByRole('button', { name: 'Add a court to Squash' }));
+    await user.click(await screen.findByRole('button', { name: 'Add new court to Squash' }));
     const courtDialog = await screen.findByRole('dialog', { name: 'Add new court' });
     expect(within(courtDialog).queryByRole('radio')).not.toBeInTheDocument();
     await user.type(within(courtDialog).getByRole('textbox', { name: 'Court name' }), 'Court A');

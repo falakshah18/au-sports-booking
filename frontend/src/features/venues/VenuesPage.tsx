@@ -97,7 +97,7 @@ export default function VenuesPage() {
         <EmptyState
           icon={LandPlot}
           title="No sports yet"
-          text="Add a sport, then add its courts or tables."
+          text="Add new sport, then add its courts or tables."
           action={
             <Button leadingIcon={Plus} onClick={() => setSportSheet({})}>
               Add new sport
@@ -188,8 +188,9 @@ export default function VenuesPage() {
                     size="sm"
                     leadingIcon={Plus}
                     onClick={() => setCourtSheet({ kind: 'add', sportId: sport.id })}
+                    aria-label={`Add new court to ${sport.name}`}
                   >
-                    Add a court to {sport.name}
+                    Add new court
                   </Button>
                 </div>
               </section>
