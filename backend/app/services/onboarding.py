@@ -1,4 +1,4 @@
-"""Shared validation of the onboarding details: programme, admission and graduation year, consent.
+"""Shared validation of the onboarding details (programme, both years, consent) and the upload.
 
 Used by ``POST /me/onboarding`` (#35) and the staff correction of programme/year on ID checks
 (#42), so both reject the same inputs with the same ``400 INVALID_ONBOARDING``. The graduation
@@ -16,12 +16,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ApiError, ErrorCode
 from app.core.time import now_utc, today_ist
-from app.models.enums import VerificationStatus
+from app.models.enums import AuditAction, AuditTarget, VerificationStatus
 from app.models.program import Program
 from app.models.user import User
 from app.repositories import programs as programs_repo
 from app.repositories import users as users_repo
+from app.services.audit import record_audit
 from app.services.id_card_images import process_id_card_async
+from app.services.terms import Terms, current_terms, terms_acceptance_due
 from app.services.verification import assert_transition, effective_status
 from app.storage.id_cards import delete_id_card, write_id_card
 
@@ -45,6 +47,10 @@ INVALID_GRADUATION_YEAR_MESSAGE: Final = (
     "Pick your graduation year: from your enrolment year to {newest}."
 )
 CONSENT_REQUIRED_MESSAGE: Final = "Please tick the box to agree to us keeping your photos."
+TERMS_REQUIRED_MESSAGE: Final = "Please tick the box to accept the terms and conditions."
+TERMS_CHANGED_MESSAGE: Final = (
+    "The terms and conditions have changed. Please read them again and tick the box."
+)
 
 
 class InvalidOnboardingError(ApiError):
@@ -121,6 +127,24 @@ async def validate_onboarding_details(
     return program
 
 
+def terms_to_record(user: User, *, accepted: bool, version: str | None, terms: Terms) -> bool:
+    """Whether this ``POST /me/onboarding`` records a new acceptance of ``terms`` (#150, G27).
+
+    A tick (``accepted``) must name the version the student was shown, and it must be the current
+    one, else ``400 INVALID_ONBOARDING`` "The terms and conditions have changed..." (the page was
+    out of date, or the rules changed meanwhile). Without a tick the submit is refused
+    (``TERMS_REQUIRED_MESSAGE``) when ``terms_acceptance_due``: first registration, a renewal, a
+    new version, or re-applying after an approval; otherwise the acceptance already stored is kept.
+    """
+    if accepted:
+        if version != terms.version:
+            raise InvalidOnboardingError(TERMS_CHANGED_MESSAGE)
+        return True
+    if terms_acceptance_due(user, terms.version):
+        raise InvalidOnboardingError(TERMS_REQUIRED_MESSAGE)
+    return False
+
+
 SESSION_ENDED_MESSAGE: Final = "Your session has ended. Please sign in again."
 ALREADY_APPROVED_MESSAGE: Final = "Your ID is already approved."
 logger = logging.getLogger(__name__)
@@ -135,16 +159,20 @@ async def submit_onboarding(
     admission_year: int | None,
     graduation_year: int | None,
     consent: bool,
+    terms_accepted: bool,
+    terms_version: str | None,
     front: bytes,
     back: bytes,
 ) -> User:
     """``POST /me/onboarding``: check, re-encode and store both photos, queue the ID check.
 
-    Order: details and caller state (cheap) -> both images re-encoded in memory (nothing written
-    if either fails) -> new files written under new random names -> lock the user row
-    ``FOR NO KEY UPDATE``, re-check the state, update the row, commit -> delete the previous files
-    (best effort; the orphan sweep catches a failure). If the database step fails the new files
-    are deleted and the old ones kept. Returns the updated user.
+    Order: caller state, details and consent, then the terms (``terms_to_record``; all cheap) ->
+    both images re-encoded in memory (nothing written if either fails) -> new files written under
+    new random names -> lock the user row ``FOR NO KEY UPDATE``, re-check the state and the terms,
+    update the row (with a new acceptance and its ``TERMS_ACCEPTED`` audit row when one is
+    recorded), commit -> delete the previous files (best effort; the orphan sweep catches a
+    failure). If the database step fails the new files are deleted and the old ones kept. Returns
+    the updated user.
     """
     started = time.monotonic()
     user_id = user.id
@@ -157,6 +185,8 @@ async def submit_onboarding(
         consent=consent,
         require_consent=True,
     )
+    terms = current_terms()
+    terms_to_record(user, accepted=terms_accepted, version=terms_version, terms=terms)
     # validate_onboarding_details raised unless all three are set; narrow the types for mypy.
     if program_id is None or admission_year is None or graduation_year is None:
         raise InvalidOnboardingError(INVALID_PROGRAM_MESSAGE)
@@ -174,6 +204,10 @@ async def submit_onboarding(
         _assert_can_upload(locked)
         assert_transition(locked.verification_status, VerificationStatus.PENDING)
         old_paths = [p for p in (locked.id_card_front_path, locked.id_card_back_path) if p]
+        record = terms_to_record(
+            locked, accepted=terms_accepted, version=terms_version, terms=terms
+        )
+        previous_terms = locked.terms_version
         await users_repo.replace_id_card(
             session,
             locked,
@@ -183,7 +217,18 @@ async def submit_onboarding(
             front_path=new_paths[0],
             back_path=new_paths[1],
             now=now_utc(),
+            terms_version=terms.version if record else None,
         )
+        if record:
+            await record_audit(
+                session,
+                actor=locked,
+                action=AuditAction.TERMS_ACCEPTED,
+                target_type=AuditTarget.USER,
+                target_id=locked.id,
+                before={"terms_version": previous_terms},
+                after={"terms_version": terms.version},
+            )
         await session.commit()
     except Exception:
         await session.rollback()

@@ -25,6 +25,7 @@ from app.models.user import User
 from app.repositories import users as users_repo
 from app.services import onboarding as onboarding_service
 from app.services.id_card_images import MAX_FILE_BYTES
+from app.services.terms import TERMS_VERSION
 from app.storage.id_cards import is_valid_relative_path, write_id_card
 from tests import imaging
 from tests.conftest import ClientAs, MakeUser, make_test_config
@@ -80,6 +81,8 @@ def fields(program: Program, **overrides: str) -> dict[str, str]:
         "admission_year": str(today_ist().year - 1),
         "graduation_year": str(today_ist().year + 3),
         "consent": "true",
+        "terms_accepted": "true",
+        "terms_version": TERMS_VERSION,
     }
     values.update(overrides)
     return values
@@ -645,6 +648,8 @@ async def test_a_database_failure_deletes_the_new_files_and_keeps_the_old_ones(
             admission_year=today_ist().year - 1,
             graduation_year=today_ist().year + 3,
             consent=True,
+            terms_accepted=True,
+            terms_version=TERMS_VERSION,
             front=imaging.encode((100, 100), "JPEG"),
             back=imaging.encode((100, 100), "PNG"),
         )
