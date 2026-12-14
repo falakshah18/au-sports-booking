@@ -1,10 +1,11 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { AuditEntry } from '@/lib/api/types';
+import type { AuditEntry, EmailOutboxItem } from '@/lib/api/types';
 import { db, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { api } from '@/mocks/utils';
+import { mockNow } from '@/mocks/clock';
 import { renderApp } from '@/test/app';
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
@@ -133,5 +134,73 @@ describe('Activity log', () => {
     await waitFor(() =>
       expect(screen.getByRole('list', { name: 'Changes, newest first' })).toBeVisible(),
     );
+  });
+});
+
+function failedEmail(over: Partial<EmailOutboxItem> = {}): EmailOutboxItem {
+  return {
+    id: 'e-1',
+    to_email: 'aarav@ahduni.edu.in',
+    template: 'VERIFICATION_APPROVED',
+    status: 'FAILED',
+    attempts: 5,
+    last_error_summary: 'The mail server refused the message.',
+    created_at: mockNow().toISOString(),
+    sent_at: null,
+    next_attempt_at: mockNow().toISOString(),
+    ...over,
+  };
+}
+
+describe('Email problems', () => {
+  it('stays hidden when nothing is wrong, but still lists each daily job', async () => {
+    db.jobRuns = [
+      {
+        job_name: 'expire_verifications',
+        last_run_date: '2026-12-11',
+        status: 'SUCCEEDED',
+        finished_at: '2026-12-11T00:05:00+05:30',
+        stats: null,
+      },
+    ];
+    open();
+    expect(await screen.findByText(/ID expiry check ran today at 12:05 AM/)).toBeVisible();
+    expect(screen.queryByText(/couldn't be sent/)).not.toBeInTheDocument();
+  });
+
+  it('warns about a FAILED email, lists it, and Try again clears the banner on refetch', async () => {
+    db.emailOutbox = [failedEmail()];
+    const { user } = open();
+    expect(await screen.findByText("1 email couldn't be sent")).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'See emails' }));
+    const list = await screen.findByRole('list', { name: "Emails that couldn't be sent" });
+    expect(within(list).getByText('ID approved')).toBeVisible();
+    expect(within(list).getAllByText(/aarav@ahduni.edu.in/).length).toBeGreaterThan(0);
+    expect(within(list).getByText(/mail server refused/)).toBeVisible();
+    await user.click(within(list).getByRole('button', { name: /Try again/ }));
+    await waitFor(() =>
+      expect(screen.queryByText("1 email couldn't be sent")).not.toBeInTheDocument(),
+    );
+    expect(db.emailOutbox[0].status).toBe('PENDING');
+  });
+
+  it('warns when the queue is delayed', async () => {
+    db.emailOutbox = [
+      failedEmail({
+        status: 'PENDING',
+        next_attempt_at: new Date(mockNow().getTime() - 40 * 60_000).toISOString(),
+      }),
+    ];
+    open();
+    expect(
+      await screen.findByText('Emails are delayed — the oldest has waited 40 minutes'),
+    ).toBeVisible();
+  });
+
+  it('is not shown to a Reception admin, who cannot open the Activity log', async () => {
+    db.emailOutbox = [failedEmail()];
+    renderApp('/admin/audit', { persona: 'reception_admin' });
+    await waitFor(() => expect(screen.queryByText('Activity log')).not.toBeInTheDocument());
+    expect(screen.queryByText(/couldn't be sent/)).not.toBeInTheDocument();
   });
 });

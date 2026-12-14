@@ -769,11 +769,13 @@ export interface UpdateStaffInput {
 
 /* ───────────────────────────── Staff: history & audit ───────────────────────────── */
 
-/**
- * A row of `GET /admin/bookings/history`. api-design.md names `status`, `cancellation_reason`
- * and "when and by whom a no-show was marked"; the other column names are
- * TODO(contract): not in api-design.md.
- */
+/** What happened to a booking, as the server words it (`outcome` of a history row and its filter). */
+export type HistoryOutcome = 'played' | 'upcoming' | 'no_show' | 'cancelled';
+
+/** The `status` filter: one booking status, or `CANCELLED` for both cancelled ones. */
+export type HistoryStatus = BookingStatus | 'CANCELLED';
+
+/** A row of `GET /admin/bookings/history` (backend `HistoryItem`; times are IST). */
 export interface HistoryRow {
   booking_id: string;
   booking_date: IsoDate;
@@ -784,11 +786,13 @@ export interface HistoryRow {
   venue_id: number;
   venue_name: string;
   user_id: string;
-  full_name: string;
-  email: string;
-  program: Program | null;
+  student_name: string | null;
+  student_email: string;
+  program_name: string | null;
   admission_year: number | null;
+  spot_no: number;
   status: BookingStatus;
+  outcome: HistoryOutcome;
   cancellation_reason: string | null;
   no_show_at: IsoDateTime | null;
   no_show_by_name: string | null;
@@ -800,8 +804,8 @@ export interface HistoryParams {
   user_id?: string;
   sport_id?: number;
   venue_id?: number;
-  /** A list is sent as repeated `status=` params ("Cancelled" = both cancelled statuses). */
-  status?: BookingStatus | BookingStatus[]; // TODO(contract): api-design.md shows a single status
+  status?: HistoryStatus;
+  outcome?: HistoryOutcome;
   from_date?: IsoDate;
   to_date?: IsoDate;
   q?: string;
@@ -809,16 +813,17 @@ export interface HistoryParams {
   page_size?: number;
 }
 
-/** TODO(contract): `user_summary` fields not in api-design.md. */
+/** Counts for the one student in `user_id`, over the same filters as the list. */
 export interface HistoryUserSummary {
   bookings: number;
+  played: number;
   cancellations: number;
   no_shows: number;
 }
 
 export interface HistoryPage extends Page<HistoryRow> {
   /** Present when filtered by `user_id`. */
-  user_summary?: HistoryUserSummary;
+  user_summary?: HistoryUserSummary | null;
 }
 
 export type ExportFormat = 'csv' | 'xlsx';
@@ -840,15 +845,70 @@ export interface AuditEntry {
   };
   created_at: IsoDateTime;
   /** Null for a system action (CLI, worker sweeps): `audit_logs.actor_id` is nullable. */
-  actor_name: string | null; // TODO(contract): not in api-design.md (DB has actor_id)
+  actor_name: string | null;
+  /** Actor fields are null for a system action. */
+  actor_email?: string | null;
+  actor_role?: Role | null;
+  target_label?: string;
   /** One plain-English line ("Ravi Kumar approved Aarav Patel's ID"). */
-  summary: string; // TODO(contract): not in api-design.md
+  summary: string;
 }
 
 /** `GET /admin/audit-logs` query. */
 export interface AuditParams {
   actor_id?: string;
   action_type?: string;
+  from_date?: IsoDate;
+  to_date?: IsoDate;
+  page?: number;
+  page_size?: number;
+}
+
+/* ───────────────────────────── Staff: email problems (#81) ───────────────────────────── */
+
+export type EmailTemplate =
+  | 'VERIFICATION_APPROVED'
+  | 'VERIFICATION_REVOKED'
+  | 'VERIFICATION_EXPIRING'
+  | 'BOOKING_CANCELLED_BY_ADMIN';
+export type EmailStatus = 'PENDING' | 'SENT' | 'FAILED';
+
+/** One queued email (`GET /admin/email-outbox`); never carries a body or the raw error. */
+export interface EmailOutboxItem {
+  id: string;
+  to_email: string;
+  template: EmailTemplate;
+  status: EmailStatus;
+  attempts: number;
+  last_error_summary: string | null;
+  created_at: IsoDateTime;
+  sent_at: IsoDateTime | null;
+  next_attempt_at: IsoDateTime;
+}
+
+/** The latest run of one daily job. */
+export interface JobRunSummary {
+  job_name: string;
+  last_run_date: IsoDate;
+  status: 'RUNNING' | 'SUCCEEDED' | 'FAILED' | (string & {});
+  finished_at: IsoDateTime | null;
+  stats: Record<string, unknown> | null;
+}
+
+/** `GET /admin/email-outbox/summary` */
+export interface EmailOutboxSummary {
+  pending: number;
+  due_now: number;
+  oldest_due_at: IsoDateTime | null;
+  sent_last_24h: number;
+  daily_limit: number;
+  failed_last_7_days: number;
+  jobs: JobRunSummary[];
+}
+
+export interface EmailOutboxParams {
+  status?: EmailStatus;
+  template?: EmailTemplate;
   from_date?: IsoDate;
   to_date?: IsoDate;
   page?: number;

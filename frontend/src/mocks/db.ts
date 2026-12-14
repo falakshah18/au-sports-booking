@@ -7,6 +7,8 @@
  */
 import type {
   AuditEntry,
+  EmailOutboxItem,
+  JobRunSummary,
   BlockRecurrence,
   BookingStatus,
   Program,
@@ -101,6 +103,9 @@ export interface MockDb {
   bookings: DbBooking[];
   blocks: DbBlock[];
   audit: AuditEntry[];
+  /** Email outbox rows (#81); empty by default, tests seed FAILED ones. */
+  emailOutbox: EmailOutboxItem[];
+  jobRuns: JobRunSummary[];
 }
 
 /* ───────────────────────────── Helpers ───────────────────────────── */
@@ -851,6 +856,8 @@ function createSeed(): MockDb {
     bookings,
     blocks,
     audit,
+    emailOutbox: [],
+    jobRuns: [],
   };
 }
 

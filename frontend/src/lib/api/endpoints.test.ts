@@ -39,3 +39,31 @@ describe('signInWithGoogle', () => {
     window.removeEventListener(SESSION_EXPIRED_EVENT, listener);
   });
 });
+
+describe('history export URL (#90)', () => {
+  it('keeps the filters, drops paging and sets the format', async () => {
+    const { historyExportUrl } = await import('./endpoints');
+    const url = new URL(
+      historyExportUrl(
+        {
+          q: 'पटेल',
+          outcome: 'no_show',
+          venue_id: 3,
+          from_date: '2026-12-01',
+          page: 4,
+          page_size: 25,
+        },
+        'xlsx',
+      ),
+      'http://x',
+    );
+    expect(url.pathname).toMatch(/\/admin\/bookings\/history$/);
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      q: 'पटेल',
+      outcome: 'no_show',
+      venue_id: '3',
+      from_date: '2026-12-01',
+      format: 'xlsx',
+    });
+  });
+});

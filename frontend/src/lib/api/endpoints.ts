@@ -11,6 +11,9 @@ import type {
   Analytics,
   AuditEntry,
   AuditParams,
+  EmailOutboxItem,
+  EmailOutboxParams,
+  EmailOutboxSummary,
   BookableSport,
   Block,
   BlockInput,
@@ -362,3 +365,17 @@ export function historyExportUrl(params: HistoryParams = {}, format: ExportForma
 /** [SA] `GET /admin/audit-logs` (Activity log) */
 export const getAuditLogs = (params: AuditParams = {}, opts?: RequestOpts) =>
   apiFetch<Page<AuditEntry>>('/admin/audit-logs', { ...opts, query: { ...params } });
+
+/* ───────────────────────────── Admin: email problems (#81) ───────────────────────────── */
+
+/** [SA] `GET /admin/email-outbox/summary` */
+export const getEmailOutboxSummary = (opts?: RequestOpts) =>
+  apiFetch<EmailOutboxSummary>('/admin/email-outbox/summary', opts);
+
+/** [SA] `GET /admin/email-outbox` (newest first; no bodies) */
+export const listEmailOutbox = (params: EmailOutboxParams = {}, opts?: RequestOpts) =>
+  apiFetch<Page<EmailOutboxItem>>('/admin/email-outbox', { ...opts, query: { ...params } });
+
+/** [SA, MANAGE_SETUP] `POST /admin/email-outbox/{id}/retry`: a FAILED email goes back to PENDING. */
+export const retryEmail = (id: string) =>
+  apiFetch<EmailOutboxItem>(`/admin/email-outbox/${id}/retry`, { method: 'POST' });

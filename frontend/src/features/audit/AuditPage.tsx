@@ -19,6 +19,7 @@ import { getErrorMessage } from '@/lib/api/errors';
 import { queryKeys } from '@/lib/api/queryKeys';
 import type { AuditParams } from '@/lib/api/types';
 import { ACTION_LABELS, actionLabel, changeLines } from './auditCopy';
+import { EmailProblems } from './EmailProblems';
 
 const PAGE_SIZE = 25;
 
@@ -54,6 +55,8 @@ export default function AuditPage() {
         title="Activity log"
         subtitle="Every change made by staff: who did what, and when."
       />
+
+      <EmailProblems />
 
       <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Select

@@ -46,23 +46,18 @@ describe('History & export', () => {
     expect(await screen.findByRole('heading', { name: 'December in numbers' })).toBeVisible();
   });
 
-  it('filters by what happened (No-show) and sends both cancel statuses for "Cancelled"', async () => {
+  it('filters by what happened (No-show, Cancelled) with the outcome filter', async () => {
     const urls = historyRequests();
     const { user } = await open();
     await user.click(screen.getByRole('button', { name: 'No-show' }));
-    await waitFor(() => expect(urls.at(-1)!.searchParams.getAll('status')).toEqual(['NO_SHOW']));
+    await waitFor(() => expect(urls.at(-1)!.searchParams.get('outcome')).toBe('no_show'));
     await waitFor(() =>
       bodyRows(screen.getByRole('table')).forEach((row) =>
         expect(within(row).getByText('No-show')).toBeInTheDocument(),
       ),
     );
     await user.click(screen.getByRole('button', { name: 'Cancelled' }));
-    await waitFor(() =>
-      expect(urls.at(-1)!.searchParams.getAll('status')).toEqual([
-        'CANCELLED_BY_USER',
-        'CANCELLED_BY_ADMIN',
-      ]),
-    );
+    await waitFor(() => expect(urls.at(-1)!.searchParams.get('outcome')).toBe('cancelled'));
   });
 
   it('writes who marked a no-show as "First L.", whatever spaces or characters the name has', async () => {
@@ -134,7 +129,7 @@ describe('History & export', () => {
     await user.click(screen.getByRole('button', { name: 'Download spreadsheet' }));
     expect(await screen.findByText('Spreadsheet downloaded.')).toBeVisible();
     const csv = urls.find((u) => u.searchParams.get('format') === 'csv')!;
-    expect(csv.searchParams.getAll('status')).toEqual(['NO_SHOW']);
+    expect(csv.searchParams.get('outcome')).toBe('no_show');
     expect(csv.searchParams.get('from_date')).toBe('2026-12-07');
     expect(csv.searchParams.has('page')).toBe(false);
     expect(click).toHaveBeenCalledTimes(1);
@@ -154,5 +149,58 @@ describe('History & export', () => {
     expect(screen.getByText('Something went wrong on our side. Please try again.')).toBeVisible();
     expect(screen.queryByText(/psycopg/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+  });
+
+  it('downloads Excel, filtered by court, with the xlsx format', async () => {
+    const urls = historyRequests();
+    URL.createObjectURL = vi.fn(() => 'blob:x');
+    URL.revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const { user } = await open();
+    const venue = db.venues[0];
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Court' }), String(venue.id));
+    await waitFor(() => expect(urls.at(-1)!.searchParams.get('venue_id')).toBe(String(venue.id)));
+    await user.click(screen.getByRole('button', { name: 'Download Excel' }));
+    expect(await screen.findByText('Spreadsheet downloaded.')).toBeVisible();
+    const xlsx = urls.find((u) => u.searchParams.get('format') === 'xlsx')!;
+    expect(xlsx.searchParams.get('venue_id')).toBe(String(venue.id));
+    expect(xlsx.searchParams.has('page_size')).toBe(false);
+  });
+
+  it('shows the server sentence when an export is too big, and a plain one when rate limited', async () => {
+    const { user } = await open();
+    server.use(
+      http.get(api('/admin/bookings/history'), ({ request }) =>
+        new URL(request.url).searchParams.get('format') === 'csv'
+          ? HttpResponse.json(
+              {
+                error_code: 'VALIDATION_ERROR',
+                message: 'That is more than 100,000 bookings. Choose a shorter date range.',
+              },
+              { status: 422 },
+            )
+          : HttpResponse.json(
+              { error_code: 'RATE_LIMITED', message: 'slow down' },
+              { status: 429 },
+            ),
+      ),
+    );
+    await user.click(screen.getByRole('button', { name: 'Download spreadsheet' }));
+    expect(await screen.findByText(/more than 100,000 bookings/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Download Excel' }));
+    expect(await screen.findByText(/Too many tries/)).toBeVisible();
+  });
+
+  it('writes the ID-check reason code in words and shows staff-typed reasons as written', async () => {
+    const [a, b] = db.bookings.filter(
+      (x) => x.booking_date >= '2026-12-07' && x.booking_date <= '2026-12-11',
+    );
+    Object.assign(a, { status: 'CANCELLED_BY_ADMIN', cancellation_reason: 'VERIFICATION_EXPIRED' });
+    Object.assign(b, { status: 'CANCELLED_BY_ADMIN', cancellation_reason: 'Court flooded' });
+    const { user } = await open();
+    await user.click(screen.getByRole('button', { name: 'Cancelled' }));
+    expect(await screen.findByText('ID check ended')).toBeVisible();
+    expect(screen.getByText('Court flooded')).toBeVisible();
+    expect(screen.queryByText('VERIFICATION_EXPIRED')).not.toBeInTheDocument();
   });
 });

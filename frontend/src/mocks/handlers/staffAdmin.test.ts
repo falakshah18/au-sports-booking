@@ -437,8 +437,8 @@ describe('staff & roles', () => {
 });
 
 describe('history', () => {
-  it('filters by several statuses and summarises one student', async () => {
-    const page = await getHistory({ status: ['CANCELLED_BY_USER', 'CANCELLED_BY_ADMIN'] });
+  it('filters by the cancelled status and summarises one student', async () => {
+    const page = await getHistory({ status: 'CANCELLED' });
     expect(page.items.length).toBeGreaterThan(0);
     expect(
       page.items.every(
@@ -448,7 +448,9 @@ describe('history', () => {
     const mine = await getHistory({ user_id: 'u-student-approved' });
     const rows = db.bookings.filter((b) => b.user_id === 'u-student-approved');
     expect(mine.user_summary).toEqual({
-      bookings: rows.filter((b) => b.status === 'CONFIRMED' || b.status === 'NO_SHOW').length,
+      bookings: rows.length,
+      played: rows.filter((b) => b.status === 'CONFIRMED' && Date.parse(b.end_time) <= Date.now())
+        .length,
       cancellations: rows.filter((b) => b.status.startsWith('CANCELLED')).length,
       no_shows: rows.filter((b) => b.status === 'NO_SHOW').length,
     });

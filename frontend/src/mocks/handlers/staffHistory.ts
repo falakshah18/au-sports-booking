@@ -9,8 +9,8 @@
 import { http, HttpResponse } from 'msw';
 import type {
   Analytics,
-  BookingStatus,
   HistoryPage,
+  HistoryOutcome,
   HistoryRow,
   HistoryUserSummary,
   Weekday,
@@ -23,12 +23,14 @@ import { api, apiError, paginate } from '../utils';
 import { requireAdmin as requireStaff } from './adminGuard';
 
 const ts = (iso: string) => Date.parse(iso);
-const BOOKING_STATUSES: readonly BookingStatus[] = [
-  'CONFIRMED',
-  'CANCELLED_BY_USER',
-  'CANCELLED_BY_ADMIN',
-  'NO_SHOW',
-];
+
+function outcomeOf(booking: DbBooking): HistoryOutcome {
+  if (booking.status === 'NO_SHOW') return 'no_show';
+  if (booking.status === 'CONFIRMED') {
+    return ts(booking.end_time) <= mockNow().getTime() ? 'played' : 'upcoming';
+  }
+  return 'cancelled';
+}
 
 function toHistoryRow(booking: DbBooking): HistoryRow {
   const user = findUser(booking.user_id);
@@ -44,11 +46,13 @@ function toHistoryRow(booking: DbBooking): HistoryRow {
     venue_id: booking.venue_id,
     venue_name: venue?.name ?? 'Unknown court',
     user_id: booking.user_id,
-    full_name: user?.full_name ?? user?.email ?? 'Unknown student',
-    email: user?.email ?? '',
-    program: findProgram(user?.program_id ?? null),
+    student_name: user?.full_name ?? null,
+    student_email: user?.email ?? '',
+    program_name: findProgram(user?.program_id ?? null)?.name ?? null,
     admission_year: user?.admission_year ?? null,
+    spot_no: booking.spot_no,
     status: booking.status,
+    outcome: outcomeOf(booking),
     cancellation_reason: booking.cancellation_reason,
     no_show_at: booking.no_show_at,
     no_show_by_name: booking.no_show_by_name,
@@ -61,9 +65,8 @@ function filteredBookings(url: URL): DbBooking[] {
   const userId = p.get('user_id');
   const sportId = p.get('sport_id') ? Number(p.get('sport_id')) : null;
   const venueId = p.get('venue_id') ? Number(p.get('venue_id')) : null;
-  const statuses = p
-    .getAll('status')
-    .filter((s): s is BookingStatus => BOOKING_STATUSES.includes(s as BookingStatus));
+  const status = p.get('status');
+  const outcome = p.get('outcome');
   const from = p.get('from_date');
   const to = p.get('to_date');
   const q = p.get('q')?.trim().toLowerCase();
@@ -72,7 +75,9 @@ function filteredBookings(url: URL): DbBooking[] {
       if (userId && b.user_id !== userId) return false;
       if (sportId !== null && b.sport_id !== sportId) return false;
       if (venueId !== null && b.venue_id !== venueId) return false;
-      if (statuses.length && !statuses.includes(b.status)) return false;
+      if (status === 'CANCELLED' && !b.status.startsWith('CANCELLED')) return false;
+      if (status && status !== 'CANCELLED' && b.status !== status) return false;
+      if (outcome && outcomeOf(b) !== outcome) return false;
       if (from && b.booking_date < from) return false;
       if (to && b.booking_date > to) return false;
       if (q) {
@@ -93,7 +98,7 @@ function filteredBookings(url: URL): DbBooking[] {
 function whatHappened(row: HistoryRow): string {
   switch (row.status) {
     case 'CONFIRMED':
-      return ts(row.end_time) <= mockNow().getTime() ? 'Played' : 'Booked';
+      return row.outcome === 'played' ? 'Played' : 'Upcoming';
     case 'NO_SHOW':
       return 'No-show';
     case 'CANCELLED_BY_USER':
@@ -133,9 +138,9 @@ function toCsv(rows: HistoryRow[]): string {
       toIstTimeString(r.end_time),
       r.sport_name,
       r.venue_name,
-      r.full_name,
-      r.email,
-      r.program?.name ?? '',
+      r.student_name,
+      r.student_email,
+      r.program_name,
       r.admission_year,
       whatHappened(r),
       r.status,
@@ -153,7 +158,8 @@ function toCsv(rows: HistoryRow[]): string {
 
 function userSummary(bookings: DbBooking[]): HistoryUserSummary {
   return {
-    bookings: bookings.filter((b) => b.status === 'CONFIRMED' || b.status === 'NO_SHOW').length,
+    bookings: bookings.length,
+    played: bookings.filter((b) => outcomeOf(b) === 'played').length,
     cancellations: bookings.filter(
       (b) => b.status === 'CANCELLED_BY_USER' || b.status === 'CANCELLED_BY_ADMIN',
     ).length,
@@ -265,7 +271,13 @@ export const staffHistoryHandlers = [
       });
     }
     if (format === 'xlsx') {
-      return apiError(501, 'NOT_IMPLEMENTED', 'The mock backend only makes CSV spreadsheets.');
+      // Not a real workbook: enough for the download flow.
+      return new HttpResponse(toCsv(bookings.map(toHistoryRow)), {
+        headers: {
+          'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'Content-Disposition': 'attachment; filename="au-sports-history.xlsx"',
+        },
+      });
     }
 
     const page = Math.max(1, Number(url.searchParams.get('page') ?? 1) || 1);

@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest';
+import type { EmailOutboxSummary } from '@/lib/api/types';
+import { delayedText, emailProblems, failedText, jobLine } from './emailCopy';
+
+const NOW = Date.parse('2026-12-11T14:20:00+05:30');
+const base: EmailOutboxSummary = {
+  pending: 0,
+  due_now: 0,
+  oldest_due_at: null,
+  sent_last_24h: 0,
+  daily_limit: 500,
+  failed_last_7_days: 0,
+  jobs: [],
+};
+const minsAgo = (m: number) => new Date(NOW - m * 60_000).toISOString();
+
+describe('emailProblems', () => {
+  it('shows nothing when no email failed and none waits long', () => {
+    expect(emailProblems(base, NOW)).toBeNull();
+    expect(emailProblems({ ...base, oldest_due_at: minsAgo(15) }, NOW)).toBeNull();
+  });
+
+  it('shows failures, and a delay only past 15 minutes', () => {
+    expect(emailProblems({ ...base, failed_last_7_days: 3 }, NOW)).toEqual({
+      failed: 3,
+      delayedMins: null,
+    });
+    expect(emailProblems({ ...base, oldest_due_at: minsAgo(40) }, NOW)).toEqual({
+      failed: 0,
+      delayedMins: 40,
+    });
+  });
+
+  it('words the banner', () => {
+    expect(failedText(1)).toBe("1 email couldn't be sent");
+    expect(failedText(3)).toBe("3 emails couldn't be sent");
+    expect(delayedText(40)).toBe('Emails are delayed — the oldest has waited 40 minutes');
+  });
+});
+
+describe('jobLine', () => {
+  const job = {
+    job_name: 'expire_verifications',
+    last_run_date: '2026-12-11',
+    status: 'SUCCEEDED',
+    finished_at: '2026-12-11T00:05:00+05:30',
+    stats: null,
+  };
+  it('says when a job ran, or that it failed', () => {
+    expect(jobLine(job, NOW)).toBe('ID expiry check ran today at 12:05 AM');
+    expect(jobLine({ ...job, status: 'FAILED' }, NOW)).toBe(
+      'ID expiry check failed today at 12:05 AM',
+    );
+  });
+});

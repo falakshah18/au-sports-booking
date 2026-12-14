@@ -1,8 +1,8 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { parseErrorResponse } from '@/lib/api/client';
 import { getAnalytics, getHistory, historyExportUrl } from '@/lib/api/endpoints';
 import { queryKeys } from '@/lib/api/queryKeys';
-import type { HistoryParams, IsoDate } from '@/lib/api/types';
+import type { ExportFormat, HistoryParams, IsoDate } from '@/lib/api/types';
 
 export const HISTORY_PAGE_SIZE = 25;
 
@@ -16,6 +16,8 @@ export function useHistory(params: HistoryParams) {
     getNextPageParam: (last) =>
       last.page * last.page_size < last.total ? last.page + 1 : undefined,
     staleTime: 30_000,
+    // The current rows stay on screen while a changed filter loads.
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -29,18 +31,17 @@ export function useAnalytics(range: { from_date: IsoDate; to_date: IsoDate }) {
 }
 
 /**
- * "Download spreadsheet": fetch the CSV with the same filters (cookie + same origin, so it works
+ * "Download spreadsheet" / "Download Excel": fetch the file with the same filters (cookie + same origin, so it works
  * with the mock backend too) and save it through a temporary link.
  */
-export async function downloadHistoryCsv(params: HistoryParams): Promise<void> {
-  const response = await fetch(historyExportUrl(params, 'csv'), {
+export async function downloadHistory(params: HistoryParams, format: ExportFormat): Promise<void> {
+  const response = await fetch(historyExportUrl(params, format), {
     credentials: 'include',
-    headers: { Accept: 'text/csv' },
   });
   if (!response.ok) throw await parseErrorResponse(response);
   const blob = await response.blob();
   const disposition = response.headers.get('Content-Disposition') ?? '';
-  const filename = /filename="?([^";]+)"?/.exec(disposition)?.[1] ?? 'au-sports-bookings.csv';
+  const filename = /filename="?([^";]+)"?/.exec(disposition)?.[1] ?? `au-sports-history.${format}`;
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;

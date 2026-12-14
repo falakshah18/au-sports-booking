@@ -1097,7 +1097,7 @@ export const staffAdminHandlers = [
     const venue = findVenue(row.venue_id)!;
     audit(
       user,
-      'BLOCK_REMOVED',
+      'BLOCK_DELETED',
       'block',
       row.recurrence_group_id && scope === 'series' ? row.recurrence_group_id : row.id,
       `${nameOf(user)} removed the "${row.reason}" block on ${venueLabel(venue)}${targets.size > 1 ? ` (${plural(targets.size, 'block')})` : ` on ${formatDate(row.block_date)}`}.`,
