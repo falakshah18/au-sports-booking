@@ -12,6 +12,7 @@ from app.db.errors import constraint_name
 from app.models.enums import RejectionCode, Role, VerificationStatus
 from app.repositories import users as users_repo
 from app.repositories.users import StudentListStatus, escape_like
+from app.services.terms import TERMS_VERSION
 from app.storage.id_cards import new_relative_path
 from tests.factories import make_program, make_staff, make_student
 
@@ -208,6 +209,7 @@ async def test_replace_id_card_queues_the_check_and_clears_only_the_rejection(
         front_path=front,
         back_path=back,
         now=now,
+        terms_version=TERMS_VERSION,
     )
     await db_session.refresh(student)
 
@@ -239,6 +241,7 @@ async def test_replace_id_card_refuses_a_path_outside_the_stored_format(
             front_path="../../etc/passwd",
             back_path=new_relative_path(),
             now=now_utc(),
+            terms_version=TERMS_VERSION,
         )
 
     assert constraint_name(excinfo.value) == "ck_users_id_card_path_format"

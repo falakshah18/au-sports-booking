@@ -107,12 +107,37 @@ export interface Me {
   id_card_uploaded_at: IsoDateTime | null;
   /** Set only while REVOKED (S11); plain text, never HTML; no staff name. Null otherwise. */
   rejection: MeRejection | null;
+  /** The student's acceptance of the terms and conditions (#150); always null for staff. */
+  terms: MeTerms | null;
   /**
    * Re-verify page (S13). TODO(contract): added to `GET /me` by #43; not on `main` yet, so both
    * may be absent. Until then the page falls back to `verified_until` and hides the cancelled count.
    */
   expired_on?: IsoDate | null;
   cancelled_after_expiry_count?: number | null;
+}
+
+/**
+ * `GET /me` `terms` (#150, decision G27): which version of the terms (`GET /terms`) is current,
+ * which one the student last accepted and whether the photos step must ask again.
+ */
+export interface MeTerms {
+  current_version: string;
+  /** Null until the student first accepts. */
+  accepted_version: string | null;
+  accepted_at: IsoDateTime | null;
+  /**
+   * True at first registration, at every renewal (EXPIRED), after the version changed and when
+   * re-applying after an approval; false when the student already accepted the current version for
+   * this approval period (a rejected registration or renewal sent again) and while approved.
+   */
+  must_accept: boolean;
+}
+
+/** `GET /terms` — the current terms and conditions: plain sentences, never HTML. */
+export interface Terms {
+  version: string;
+  rules: string[];
 }
 
 export interface MeRejection {
@@ -192,6 +217,12 @@ export interface OnboardingInput {
   /** Required since 13 Dec 2026: from `admission_year` to this IST year + 10. */
   graduation_year: number;
   consent: true;
+  /**
+   * The terms version the student ticked on this step (`me.terms.current_version`), sent as
+   * `terms_accepted=true` + `terms_version`; null when they weren't asked (`must_accept` false:
+   * the acceptance already stored is kept). #150, decision G27.
+   */
+  terms_version: string | null;
   front_image: Blob;
   back_image: Blob;
 }

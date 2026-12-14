@@ -1248,6 +1248,8 @@ export const staffAdminHandlers = [
         approved_at: null,
         created_at: mockNow().toISOString(),
         last_sign_in_at: null,
+        terms_accepted_at: null,
+        terms_version: null,
       };
       db.users.push(member);
     }
