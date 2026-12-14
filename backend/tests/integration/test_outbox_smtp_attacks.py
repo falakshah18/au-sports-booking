@@ -64,7 +64,7 @@ async def _queue(db: CommittedDb, to_email: str = "student@ahduni.edu.in") -> No
             session,
             to_email=to_email,
             template=EmailTemplate.VERIFICATION_APPROVED,
-            payload={"first_name": "Asha"},
+            payload={"full_name": "Asha", "verified_until": "2027-06-30"},
         )
         email.next_attempt_at = T0
         await session.commit()

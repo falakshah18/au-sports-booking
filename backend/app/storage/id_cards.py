@@ -40,6 +40,7 @@ logger = logging.getLogger(__name__)
 
 DIR_MODE: Final = 0o700
 FILE_MODE: Final = 0o600
+_FOLDER_ATTEMPTS: Final = 3
 
 # Same text as the regex in ck_users_id_card_path_format (users model and migration 0004).
 ID_CARD_PATH_PATTERN: Final = r"^[0-9a-f]{2}/[0-9a-f]{32}\.webp$"
@@ -130,20 +131,33 @@ def _fsync_dir(directory: Path) -> None:
         os.close(fd)
 
 
+def _create_exclusive(path: Path) -> int:
+    """Create ``path`` (``O_EXCL``, mode ``0600``) and return its descriptor, creating its folder
+    first. The nightly orphan sweep (#119) removes empty folders, so it may remove this one between
+    the ``mkdir`` and the ``open``: then the folder is created again (a few times at most)."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    for _ in range(_FOLDER_ATTEMPTS - 1):
+        path.parent.mkdir(mode=DIR_MODE, parents=True, exist_ok=True)
+        with contextlib.suppress(FileNotFoundError):
+            return os.open(path, flags, FILE_MODE)
+    path.parent.mkdir(mode=DIR_MODE, parents=True, exist_ok=True)
+    return os.open(path, flags, FILE_MODE)
+
+
 def write_id_card(data: bytes, root: Path) -> str:
     """Store ``data`` under a new random name below ``root`` and return its relative path.
 
     The name is never chosen by the caller. The write is atomic: a temporary file in the same
     directory (mode ``0600``) is written, ``fsync``-ed and moved into place with ``os.replace``,
-    so a reader never sees a partial photo and a crash leaves at most a ``.tmp`` file (which the
-    orphan sweep may remove). The folder is created ``0700`` if needed.
+    so a reader never sees a partial photo and a crash leaves at most a ``.tmp`` file (the orphan
+    sweep counts it as unexpected and leaves it for an operator). The folder is created ``0700``
+    if needed, and again if the sweep removes it (while still empty) before the file is created.
     """
     rel_path = new_relative_path()
     target = resolve(rel_path, root)
     folder = target.parent
-    folder.mkdir(mode=DIR_MODE, parents=True, exist_ok=True)
     temp = folder / f".{target.stem}.tmp"
-    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, FILE_MODE)
+    fd = _create_exclusive(temp)
     try:
         with os.fdopen(fd, "wb") as handle:
             handle.write(data)

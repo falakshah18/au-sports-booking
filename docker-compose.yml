@@ -119,6 +119,9 @@ services:
     # SIGTERM lets the email in flight finish (the worker exits within 15 s).
     stop_grace_period: 20s
     environment: *app-environment
+    # The nightly ID card orphan sweep (#119) deletes files the api left behind in this volume.
+    volumes:
+      - id_cards:/data/id-cards
     healthcheck:
       # The scheduler loop touches /tmp/worker-heartbeat every 30 s; unhealthy when it is over 120 s old.
       test: ["CMD", "python", "-m", "app.worker.healthcheck"]
