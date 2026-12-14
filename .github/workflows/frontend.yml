@@ -53,3 +53,5 @@ jobs:
           VITE_GOOGLE_CLIENT_ID: ''
       - name: Check the production bundle has no mock backend
         run: pnpm check:dist
+      - name: Check the performance budget (JS per route, CSS, fonts)
+        run: pnpm check:budget
