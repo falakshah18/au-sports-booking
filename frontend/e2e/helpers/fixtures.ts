@@ -1,8 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import path from 'node:path';
-
-const repoRoot = path.resolve(process.cwd(), '..');
-const composeFiles = ['-f', 'docker-compose.yml', '-f', 'docker-compose.e2e.yml'];
+import { composeArgs, repoRoot } from '../compose';
 
 /** The fixture people (backend/app/e2e_fixtures.py); made-up names. */
 export const people = {
@@ -21,12 +18,17 @@ export const venues = {
   tennis: 'Tennis Court',
 };
 
-function fixtures(...args: string[]): void {
-  execFileSync(
+function fixtures(...args: string[]): string {
+  return execFileSync(
     'docker',
-    ['compose', ...composeFiles, 'exec', '-T', 'api', 'python', '-m', 'app.e2e_fixtures', ...args],
-    { cwd: repoRoot, stdio: 'inherit' },
+    [...composeArgs, 'exec', '-T', 'api', 'python', '-m', 'app.e2e_fixtures', ...args],
+    { cwd: repoRoot, stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf-8' },
   );
+}
+
+/** The API's "now" (ISO 8601), moved back by the stack's TEST_CLOCK_OFFSET_SECONDS. */
+export function serverClock(): string {
+  return fixtures('clock').trim();
 }
 
 /** Empty the data and seed the fixtures (refused by the backend unless APP_ENV=test). */

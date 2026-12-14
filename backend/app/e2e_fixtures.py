@@ -8,6 +8,8 @@ names; no real student data.
 role: ``audit_logs`` is append-only for the app role), then seeds three whole courts, one
 programme, settings that do not depend on the time of day, and the six fixture users.
 ``seed-booking`` books through the booking service, so ``spot_no`` and quotas stay correct.
+``clock`` prints the server's "now" (moved back by ``TEST_CLOCK_OFFSET_SECONDS``), which the
+Playwright browsers copy so the page and the API agree on the time.
 """
 
 import argparse
@@ -23,7 +25,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from app.core.time import IST, now_ist
+from app.core.time import IST, now_ist, now_utc
 from app.db.migration_url import migration_database_url, normalize_async_url
 from app.models import Program, Sport, User, Venue
 from app.models.enums import Role, VerificationStatus
@@ -81,8 +83,12 @@ def pick_slot(slots: Sequence[Slot], which: str, now: datetime) -> Slot:
         raise ValueError("No slot starts at tomorrow 10:00.")
     for index, slot in enumerate(slots):
         if slot.start <= now < slot.end:
-            return slot if which == "current" else slots[index + 1]
-    raise ValueError(f"No {which} slot today (it is outside opening hours).")
+            if which == "current":
+                return slot
+            if index + 1 < len(slots):
+                return slots[index + 1]
+            break
+    raise ValueError(f"No {which} slot (it is outside opening hours).")
 
 
 async def reset(session: AsyncSession, storage_dir: Path, now: datetime) -> None:
@@ -167,6 +173,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m app.e2e_fixtures")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("reset", help="empty the data and seed the fixtures")
+    commands.add_parser("clock", help="print the server's now (ISO 8601, with the test offset)")
     book = commands.add_parser("seed-booking", help="create one CONFIRMED booking")
     book.add_argument("--student", required=True, help="the student's email")
     book.add_argument("--venue", required=True, help="the court's name")
@@ -206,6 +213,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     except PermissionError as exc:
         sys.stderr.write(f"{exc}\n")
         return EXIT_REFUSED
+    if args.command == "clock":  # the browser's clock follows this (frontend/e2e/global-setup.ts)
+        sys.stdout.write(f"{now_utc().isoformat()}\n")
+        return EXIT_OK
     try:
         asyncio.run(_run(args))
     except Exception as exc:

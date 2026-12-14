@@ -1,0 +1,53 @@
+import {
+  test as base,
+  expect,
+  type Browser,
+  type BrowserContext,
+  type BrowserContextOptions,
+} from '@playwright/test';
+import { istDay } from '../clock';
+
+/** The server's clock as the test sees it (global-setup.ts measured the stack's offset). */
+export function serverNow(): Date {
+  return new Date(Date.now() + Number(process.env.E2E_CLOCK_OFFSET_MS ?? 0));
+}
+
+/** The server's IST calendar day `daysAhead` from now, YYYY-MM-DD. */
+export function serverDay(daysAhead = 0): string {
+  return istDay(serverNow(), daysAhead);
+}
+
+// Google is never needed (sign-in uses AUTH_TEST_MODE): any request to it fails the page loudly.
+const GOOGLE = /^https:\/\/([a-z0-9-]+\.)*(google\.com|googleapis\.com|gstatic\.com)\//;
+
+/** Puts a context on the server's clock (time keeps flowing) and cuts it off from Google. */
+export async function prepareContext(context: BrowserContext): Promise<void> {
+  await context.clock.install({ time: serverNow() });
+  await context.route(GOOGLE, (route) => route.abort('blockedbyclient'));
+}
+
+/** Another person's browser (own cookies), in IST and on the server's clock. */
+export async function newContext(
+  browser: Browser,
+  options: BrowserContextOptions = {},
+): Promise<BrowserContext> {
+  const context = await browser.newContext({
+    timezoneId: 'Asia/Kolkata',
+    locale: 'en-IN',
+    viewport: { width: 1366, height: 768 },
+    ...options,
+  });
+  await prepareContext(context);
+  return context;
+}
+
+/** Playwright's `test`, with every default context prepared the same way. */
+export const test = base.extend({
+  // `provide` is Playwright's fixture callback (not named `use`, which the React hooks lint reads).
+  context: async ({ context }, provide) => {
+    await prepareContext(context);
+    await provide(context);
+  },
+});
+
+export { expect };

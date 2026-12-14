@@ -1,11 +1,15 @@
 # Playwright end-to-end stack (#91), on top of the base file only (not the dev override):
-#   docker compose -f docker-compose.yml -f docker-compose.e2e.yml up -d --build --wait
+#   cd frontend && pnpm e2e:up && pnpm e2e && pnpm e2e:down
 # The browser talks to nginx (production build, VITE_USE_MOCKS=false, the base file's default)
 # at E2E_BASE_URL; Mailpit's web API is at E2E_MAILPIT_URL. Test-only settings live here and
 # nowhere else: AUTH_TEST_MODE works only with APP_ENV=test or development.
 # The backend image has its own tag, so this stack never overwrites au-sports-backend:local.
 # Host ports can move (NGINX_PORT, E2E_MAILPIT_PORT) so two stacks can run side by side; keep
 # E2E_BASE_URL in step with NGINX_PORT.
+# Start and stop it with `pnpm e2e:up` / `pnpm e2e:down` (frontend/e2e/stack.ts): they pass its own
+# project name (-p au-sports-e2e, or E2E_PROJECT_NAME), so its database volume is never the
+# development stack's (`reset` empties users and bookings), and `up` moves the app's clock back to
+# at most noon IST (TEST_CLOCK_OFFSET_SECONDS) so no run crosses midnight.
 
 x-e2e-environment: &e2e-environment
   APP_ENV: test
@@ -17,6 +21,7 @@ x-e2e-environment: &e2e-environment
   SMTP_PORT: "1025"
   SMTP_SECURITY: none
   EMAIL_POLL_INTERVAL_SECONDS: "1"
+  TEST_CLOCK_OFFSET_SECONDS: ${TEST_CLOCK_OFFSET_SECONDS:-0}
 
 services:
   mailpit:

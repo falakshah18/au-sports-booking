@@ -2,8 +2,8 @@ import { defineConfig, devices } from '@playwright/test';
 
 /**
  * End-to-end tests (#91): a real browser against the Docker Compose stack
- * (`docker compose -f docker-compose.yml -f docker-compose.e2e.yml up -d --build --wait`).
- * One worker: every spec shares one database.
+ * (`pnpm e2e:up`, which also moves the stack's clock back to at most noon IST).
+ * One worker: every spec shares one database (global-setup.ts refuses more).
  */
 const baseURL = process.env.E2E_BASE_URL ?? 'http://localhost:8080';
 
@@ -13,6 +13,7 @@ const desktop = { ...devices['Desktop Chrome'], viewport: { width: 1366, height:
 
 export default defineConfig({
   testDir: './e2e',
+  testMatch: '**/*.spec.ts', // e2e/*.test.ts are vitest unit tests of the helpers
   outputDir: './e2e/test-results',
   globalSetup: './e2e/global-setup.ts',
   workers: 1,

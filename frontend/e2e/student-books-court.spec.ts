@@ -1,11 +1,13 @@
 import path from 'node:path';
-import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { expectNoSeriousA11yIssues, knownUntilAudit } from './helpers/a11y';
 import { signInAs } from './helpers/auth';
 import { people, resetData } from './helpers/fixtures';
 import { mailpit } from './helpers/mailpit';
+import { expect, newContext, serverDay, test } from './helpers/test';
 
-// The last slot of the day: always open or current, so no test depends on the time of day.
+// The last slot of the day. The stack's clock is at most a few hours past noon IST during a run
+// (helpers/test.ts, e2e/clock.ts), so this slot is always still ahead.
 const SLOT = '11:00 PM';
 const fixtures = path.resolve(process.cwd(), 'e2e/fixtures');
 
@@ -24,11 +26,7 @@ test.describe.serial('student books a court', () => {
     person: { email: string; name: string },
     path = '/',
   ): Promise<{ page: Page; context: BrowserContext }> {
-    const context = await browser.newContext({
-      baseURL,
-      timezoneId: 'Asia/Kolkata',
-      viewport: { width: 1366, height: 768 },
-    });
+    const context = await newContext(browser, { baseURL });
     const page = await context.newPage();
     await signInAs(page, person, path);
     return { page, context };
@@ -44,7 +42,7 @@ test.describe.serial('student books a court', () => {
     await expectNoSeriousA11yIssues(page);
 
     await page.getByLabel('Your programme').selectOption({ label: 'BTech' });
-    const year = new Date().getFullYear();
+    const year = Number(serverDay().slice(0, 4));
     await page.getByLabel('Year you joined AU').selectOption(String(year - 1));
     await page.getByLabel('Graduation year').selectOption(String(year + 3));
     await page.getByRole('button', { name: 'Next: ID card photos' }).click();
@@ -126,8 +124,7 @@ test.describe.serial('student books a court', () => {
     }[];
     const badminton = sports.find((sport) => sport.name === 'Badminton');
     const court = badminton?.venues.find((c) => c.name === 'Badminton Court 1');
-    const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
-    const start = encodeURIComponent(`${day}T23:00:00+05:30`);
+    const start = encodeURIComponent(`${serverDay()}T23:00:00+05:30`);
 
     await page.goto(`/book?sport=${badminton?.id}&venue=${court?.id}&start=${start}`);
 

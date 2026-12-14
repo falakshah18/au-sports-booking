@@ -1,16 +1,20 @@
-import { resetData } from './helpers/fixtures';
+import type { FullConfig } from '@playwright/test';
+import { unsafeStartReason } from './clock';
+import { resetData, serverClock } from './helpers/fixtures';
 
-/** "Today" must not change mid-run: between 23:55 and 23:59 IST, wait until 00:00:30 IST. */
-export function msUntilSafeIst(now: Date): number {
-  const ist = new Date(now.getTime() + 5.5 * 3_600_000); // IST has no daylight saving
-  const minutes = ist.getUTCHours() * 60 + ist.getUTCMinutes();
-  if (minutes < 23 * 60 + 55) return 0;
-  const midnight = Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate() + 1);
-  return midnight + 30_000 - ist.getTime();
-}
-
-export default async function globalSetup() {
-  const wait = msUntilSafeIst(new Date());
-  if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+/**
+ * One worker (the specs share one database), browsers on the server's clock, fresh data.
+ * No waiting: `pnpm e2e:up` moved the stack's clock back to at most noon IST, so a run that
+ * starts here cannot reach midnight; a stack left running too long is refused, not waited for.
+ */
+export default function globalSetup(config: FullConfig): void {
+  if (config.workers !== 1) {
+    throw new Error(`The E2E specs share one database: run with 1 worker, not ${config.workers}.`);
+  }
+  const serverNow = new Date(serverClock());
+  const unsafe = unsafeStartReason(serverNow);
+  if (unsafe) throw new Error(unsafe);
+  // Passed to the test workers (helpers/test.ts installs it in every browser context).
+  process.env.E2E_CLOCK_OFFSET_MS = String(serverNow.getTime() - Date.now());
   resetData();
 }

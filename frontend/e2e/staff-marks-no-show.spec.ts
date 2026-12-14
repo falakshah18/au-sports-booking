@@ -1,8 +1,9 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { expectNoSeriousA11yIssues, knownUntilAudit } from './helpers/a11y';
 import { signInAs } from './helpers/auth';
 import { people, resetData, seedBooking, venues } from './helpers/fixtures';
 import { mailpit } from './helpers/mailpit';
+import { expect, test } from './helpers/test';
 
 /** Journey 2: Reception admin marks a no-show on Today; Undo; the freed spot is re-booked. */
 test.describe.serial('staff marks a no-show', () => {

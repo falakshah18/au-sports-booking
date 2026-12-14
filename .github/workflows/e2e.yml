@@ -1,6 +1,9 @@
 name: E2E
 
 # Playwright against the Docker Compose stack: real browser, API, database, worker and Mailpit (#91).
+# Its own workflow, not part of the backend/frontend unit jobs. Sign-in uses AUTH_TEST_MODE and the
+# browsers block every Google host, so no step needs Google. The stack's clock is moved back to at
+# most noon IST (pnpm e2e:up), so a run never crosses midnight.
 on:
   pull_request:
   push:
@@ -18,16 +21,11 @@ jobs:
     name: Playwright
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    env:
-      COMPOSE: docker compose -f docker-compose.yml -f docker-compose.e2e.yml
     steps:
       - uses: actions/checkout@v7.0.1
 
       - name: Create .env from the example (placeholder passwords, test mode comes from the override)
         run: cp .env.example .env
-
-      - name: Build the images and start the stack
-        run: $COMPOSE up -d --build --wait --wait-timeout 300
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v6
@@ -47,6 +45,10 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm exec playwright install --with-deps chromium webkit
 
+      - name: Build the images and start the stack (clock moved back to at most noon IST)
+        working-directory: frontend
+        run: pnpm e2e:up
+
       - name: Run the tests
         working-directory: frontend
         run: pnpm e2e
@@ -63,7 +65,8 @@ jobs:
 
       - name: Save the stack logs
         if: failure()
-        run: $COMPOSE logs --no-color > compose-logs.txt
+        working-directory: frontend
+        run: node e2e/stack.ts logs > ../compose-logs.txt
 
       - name: Upload the stack logs
         if: failure()
@@ -75,4 +78,5 @@ jobs:
 
       - name: Stop the stack
         if: always()
-        run: $COMPOSE down -v
+        working-directory: frontend
+        run: pnpm e2e:down

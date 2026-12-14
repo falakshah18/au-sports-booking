@@ -1,8 +1,9 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { expectNoSeriousA11yIssues } from './helpers/a11y';
 import { signInAs } from './helpers/auth';
 import { people, resetData, seedBooking, venues } from './helpers/fixtures';
 import { mailpit } from './helpers/mailpit';
+import { expect, newContext, serverDay, test } from './helpers/test';
 
 const REASON = 'WSP practice';
 
@@ -15,28 +16,21 @@ test.describe.serial('super admin blocks a court', () => {
   });
   test.beforeEach(() => mailpit.clear());
 
-  const tomorrow = () => {
-    const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(
-      new Date(Date.now() + 24 * 3_600_000),
-    );
-    return day;
-  };
-
   /** Desktop: one panel. Mobile: a three-step wizard. Both end on the same save button. */
   async function fillBlock(page: Page, isMobile: boolean) {
     // With no blocks yet the desktop page already shows the New block panel.
+    // Wait for whichever the loaded page shows (no networkidle: the page polls).
     const picker = page.getByRole('button', { name: 'Badminton Badminton Court 1' });
-    await page.waitForLoadState('networkidle');
-    if (!(await picker.isVisible())) {
-      await page.getByRole('button', { name: 'New block', exact: true }).first().click();
-    }
+    const newBlock = page.getByRole('button', { name: 'New block', exact: true }).first();
+    await expect(picker.or(newBlock).first()).toBeVisible();
+    if (!(await picker.isVisible())) await newBlock.click();
     const next = async (name: string) => {
       if (isMobile) await page.getByRole('button', { name }).click();
     };
     await picker.click();
     await page.getByRole('button', { name: 'Table tennis Table tennis Table 1' }).click();
     await next('Next: when');
-    await page.getByLabel('First day').fill(tomorrow());
+    await page.getByLabel('First day').fill(serverDay(1));
     await page.getByLabel('Starts').fill('10:00');
     await page.getByLabel('Ends').fill('11:00');
     await next('Next: reason & check');
@@ -60,11 +54,7 @@ test.describe.serial('super admin blocks a court', () => {
     await expect(page.getByText(REASON).first()).toBeVisible();
 
     for (const student of [people.ananya, people.rohan]) {
-      const context = await browser.newContext({
-        baseURL,
-        timezoneId: 'Asia/Kolkata',
-        viewport: { width: 1366, height: 768 },
-      });
+      const context = await newContext(browser, { baseURL });
       const studentPage = await context.newPage();
       await signInAs(studentPage, student, '/my-bookings');
       await expect(studentPage.getByText('Cancelled by office').first()).toBeVisible();
