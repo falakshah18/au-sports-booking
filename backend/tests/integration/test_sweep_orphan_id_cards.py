@@ -66,6 +66,12 @@ def exists(root: Path, rel: str) -> bool:
     return (root / rel).exists()
 
 
+def sweep_scheduler(db: CommittedDb) -> Scheduler:
+    """A scheduler with the registered sweep job only (the other jobs have their own tests)."""
+    [job] = [j for j in build_jobs() if j.name == "sweep_orphan_id_cards"]
+    return Scheduler(db.engine, [job], heartbeat_path=None)
+
+
 async def test_deletes_only_old_unreferenced_files(db_session: AsyncSession, storage: Path) -> None:
     student = await make_student(db_session, with_id_card=False)
     front = put(storage, timedelta(days=3))
@@ -219,7 +225,7 @@ async def test_it_runs_through_the_scheduler_at_0005_with_stats(
     committed_db: CommittedDb, storage: Path
 ) -> None:
     orphan = put(storage, timedelta(hours=2))
-    sched = Scheduler(committed_db.engine, build_jobs(), heartbeat_path=None)
+    sched = sweep_scheduler(committed_db)
     assert "sweep_orphan_id_cards" in await sched.tick()
     assert not exists(storage, orphan)
     async with committed_db.session() as session:
@@ -461,8 +467,7 @@ async def test_crash_after_a_real_upload_commit_leaves_only_the_old_files_for_th
 @pytest.mark.slow
 async def test_two_workers_sweep_once(committed_db: CommittedDb, storage: Path) -> None:
     orphans = [put(storage, timedelta(hours=2)) for _ in range(5)]
-    first = Scheduler(committed_db.engine, build_jobs(), heartbeat_path=None)
-    second = Scheduler(committed_db.engine, build_jobs(), heartbeat_path=None)
+    first, second = sweep_scheduler(committed_db), sweep_scheduler(committed_db)
 
     results = await run_concurrently(first.tick(), second.tick())
 
@@ -484,7 +489,7 @@ async def test_not_due_before_0005_ist(
 ) -> None:
     orphan = put(storage, timedelta(hours=2))
     clock = frozen_time("2026-12-14T00:04:59+05:30")  # 18:34:59 UTC the day before
-    sched = Scheduler(committed_db.engine, build_jobs(), heartbeat_path=None)
+    sched = sweep_scheduler(committed_db)
     assert "sweep_orphan_id_cards" not in await sched.tick()
     assert exists(storage, orphan)
     clock.shift(timedelta(seconds=1))
