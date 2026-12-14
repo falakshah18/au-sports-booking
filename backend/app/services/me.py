@@ -11,7 +11,6 @@ from app.models.program import Program
 from app.models.system_settings import SystemSettings
 from app.models.user import User
 from app.repositories import bookings as bookings_repo
-from app.schemas.me import MeProgram, MeRejection, MeResponse, MeSettings
 from app.schemas.me import MeProgram, MeRejection, MeResponse, MeSettings, MeTerms
 from app.services.terms import current_terms, terms_acceptance_due
 from app.services.verification import effective_status, rejection_message

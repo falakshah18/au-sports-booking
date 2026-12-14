@@ -119,6 +119,8 @@ def _stored_rejection(student: User) -> StudentRejection:
         rejected_by=_staff_ref(student.rejecter),
         allow_reupload=student.allow_reupload,
     )
+
+
 def _use_up_terms(student: User) -> None:
     """A renewal done at the desk (approving an ``EXPIRED`` student, or "Extend access") does not
     skip the terms (decision R6, 14 Dec 2026). The approver has no tick to ask for, so the renewal

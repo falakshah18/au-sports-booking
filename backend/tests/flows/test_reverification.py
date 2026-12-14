@@ -1,5 +1,8 @@
 """Re-verification flows end to end (#43): rejected, expired and staff-extended students.
 
+A renewal at the desk (staff extend an expired student) makes them accept the current terms
+again before booking (decision R6).
+
 Business rules Rule 5 "Renewal", user-flows.md Flow 1 step 6 and Flow 4, ADR-012. Each test drives
 the HTTP API as the student and as staff, against PostgreSQL, with a frozen clock (the
 ``frozen_time`` fixture overrides ``app.core.time``). A real Google sign-in is covered by
@@ -18,6 +21,7 @@ from app.core.config import AppConfig
 from app.core.time import IST
 from app.models.enums import BookingStatus, Role, VerificationStatus
 from app.models.user import User
+from app.services.terms import TERMS_VERSION
 from tests import imaging
 from tests.conftest import ClientAs, FreezeTime, make_test_config
 from tests.factories import (
@@ -69,6 +73,9 @@ async def _send(client: httpx.AsyncClient, program_id: int, admission_year: int)
         "admission_year": str(admission_year),
         "graduation_year": str(admission_year + 4),
         "consent": "true",
+        # #150: first registration and every renewal tick the terms.
+        "terms_accepted": "true",
+        "terms_version": TERMS_VERSION,
     }
     return await client.post(ONBOARDING, data=data, files=_photos())
 
@@ -261,6 +268,16 @@ async def test_an_expired_student_extended_by_staff_can_book_without_re_uploadin
     assert (student.id_card_front_path, student.id_card_back_path) == photos_before
     assert student.id_card_uploaded_at == uploaded_before
     assert student.approved_at == approved_at
+    # R6: a renewal at the desk does not skip the terms: accept them again, then book.
+    assert me["terms"]["must_accept"] is True
+    refused = await me_client.post(
+        "/api/v1/bookings", json=_book_at(venue.id, datetime(2026, 12, 14, 9, tzinfo=IST))
+    )
+    assert refused.status_code == 403
+    accepted = await me_client.post(
+        "/api/v1/me/terms", json={"terms_accepted": True, "terms_version": TERMS_VERSION}
+    )
+    assert accepted.status_code == 200, accepted.text
     booked = await me_client.post(
         "/api/v1/bookings", json=_book_at(venue.id, datetime(2026, 12, 14, 9, tzinfo=IST))
     )

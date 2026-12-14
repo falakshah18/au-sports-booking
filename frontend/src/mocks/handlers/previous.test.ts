@@ -6,6 +6,7 @@ import { db, resetDb } from '../db';
 import { server } from '../node';
 import { setPersonaId } from '../personas';
 import { findUser } from '../rules';
+import { MOCK_TERMS } from '../terms';
 import { ensureMockCsrfCookie } from '../utils';
 
 /* #43 on the mock, as the API: G16's previous_rejection and /me's expired_on + count. */
@@ -48,6 +49,7 @@ describe('previous_rejection (G16)', () => {
       admission_year: 2025,
       graduation_year: 2029,
       consent: true,
+      terms_version: MOCK_TERMS.version,
       front_image: photo(),
       back_image: photo(),
     });

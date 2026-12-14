@@ -16,6 +16,7 @@ from app.core.config import AppConfig
 from app.core.time import today_ist
 from app.models.enums import Role, VerificationStatus
 from app.models.user import User
+from app.services.terms import TERMS_VERSION
 from tests import imaging
 from tests.conftest import ClientAs, make_test_config
 from tests.factories import make_settings, make_staff, make_student
@@ -45,6 +46,8 @@ async def _upload(client: httpx.AsyncClient, student: User) -> httpx.Response:
             "admission_year": str(today_ist().year - 1),
             "graduation_year": str(today_ist().year + 3),
             "consent": "true",
+            "terms_accepted": "true",
+            "terms_version": TERMS_VERSION,
         },
         files={
             "front_image": ("front.jpg", imaging.encode((640, 480), "JPEG"), "image/jpeg"),
@@ -127,7 +130,11 @@ async def test_approving_the_new_photos_clears_it(
     student = await make_student(db_session, status=S.PENDING)
     await staff.patch(
         f"/api/v1/admin/users/{student.id}/status",
-        json={"status": "REVOKED", "reason_code": "NOT_AU_ID"},
+        json={
+            "status": "REVOKED",
+            "reason_code": "NOT_AU_ID",
+            "reason": "This isn't an AU ID card.",
+        },
     )
     assert (await _upload(client_as(student), student)).status_code == 200
 
@@ -152,7 +159,11 @@ async def test_rejected_again_shows_only_the_new_reason(
     student = await make_student(db_session, status=S.PENDING)
     await staff.patch(
         f"/api/v1/admin/users/{student.id}/status",
-        json={"status": "REVOKED", "reason_code": "NOT_AU_ID"},
+        json={
+            "status": "REVOKED",
+            "reason_code": "NOT_AU_ID",
+            "reason": "This isn't an AU ID card.",
+        },
     )
     assert (await _upload(client_as(student), student)).status_code == 200
 
@@ -218,7 +229,11 @@ async def test_a_waiting_student_reset_without_a_rejection_shows_none_in_the_lis
     for student in students[:2]:
         await staff.patch(
             f"/api/v1/admin/users/{student.id}/status",
-            json={"status": "REVOKED", "reason_code": "NOT_AU_ID"},
+            json={
+                "status": "REVOKED",
+                "reason_code": "NOT_AU_ID",
+                "reason": "This isn't an AU ID card.",
+            },
         )
         assert (await _upload(client_as(student), student)).status_code == 200
 
