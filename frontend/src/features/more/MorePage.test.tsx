@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { VIEW_ONLY_SENTENCE } from '@/auth/roles';
 import { resetDb } from '@/mocks/db';
@@ -55,6 +55,6 @@ describe('More (AM10)', () => {
     await screen.findByRole('navigation', { name: 'More pages' });
     const nav = await screen.findByRole('navigation', { name: 'More pages' });
     await user.click(within(nav).getByRole('link', { name: /Help & how-to/ }));
-    expect(router.state.location.pathname).toBe('/admin/help');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/admin/help'));
   });
 });

@@ -165,7 +165,11 @@ export default function StaffHomePage() {
 
       {nextGames.length > 0 && <NextHour games={nextGames} start={summary.starting_soon!.start} />}
 
-      <NewHereHint userId={me.id} text={newHereText(me, { canReviewIds, canManageBookings })} />
+      <NewHereHint
+        userId={me.id}
+        text={newHereText(me, { canReviewIds, canManageBookings })}
+        guideId={canReviewIds ? 'check-id' : canManageBookings ? 'mark-no-show' : 'whos-playing'}
+      />
     </div>
   );
 }
