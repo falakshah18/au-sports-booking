@@ -1,0 +1,92 @@
+import { expect, test, type Page } from '@playwright/test';
+import { expectNoSeriousA11yIssues } from './helpers/a11y';
+import { signInAs } from './helpers/auth';
+import { people, resetData, seedBooking, venues } from './helpers/fixtures';
+import { mailpit } from './helpers/mailpit';
+
+const REASON = 'WSP practice';
+
+/** Journey 3: a Super admin blocks two courts tomorrow 10:00-11:00 and the bookings are cancelled. */
+test.describe.serial('super admin blocks a court', () => {
+  test.beforeAll(() => {
+    resetData();
+    seedBooking(people.ananya.email, venues.badminton, 'tomorrow-10:00');
+    seedBooking(people.rohan.email, venues.tableTennis, 'tomorrow-10:00');
+  });
+  test.beforeEach(() => mailpit.clear());
+
+  const tomorrow = () => {
+    const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(
+      new Date(Date.now() + 24 * 3_600_000),
+    );
+    return day;
+  };
+
+  /** Desktop: one panel. Mobile: a three-step wizard. Both end on the same save button. */
+  async function fillBlock(page: Page, isMobile: boolean) {
+    // With no blocks yet the desktop page already shows the New block panel.
+    const picker = page.getByRole('button', { name: 'Badminton Badminton Court 1' });
+    await page.waitForLoadState('networkidle');
+    if (!(await picker.isVisible())) {
+      await page.getByRole('button', { name: 'New block', exact: true }).first().click();
+    }
+    const next = async (name: string) => {
+      if (isMobile) await page.getByRole('button', { name }).click();
+    };
+    await picker.click();
+    await page.getByRole('button', { name: 'Table tennis Table tennis Table 1' }).click();
+    await next('Next: when');
+    await page.getByLabel('First day').fill(tomorrow());
+    await page.getByLabel('Starts').fill('10:00');
+    await page.getByLabel('Ends').fill('11:00');
+    await next('Next: reason & check');
+    await page.getByLabel('Reason students will see').fill(REASON);
+  }
+
+  test('the clash check counts the bookings, saving cancels them and emails each student once', async ({
+    page,
+    browser,
+    baseURL,
+    isMobile,
+  }) => {
+    await signInAs(page, people.superAdmin, '/admin/blocks');
+    await fillBlock(page, isMobile);
+
+    await expect(page.getByText('2 students have booked these times')).toBeVisible();
+    const save = page.getByRole('button', { name: 'Block & cancel 2 bookings' });
+    await expect(save).toBeVisible();
+    await expectNoSeriousA11yIssues(page);
+    await save.click();
+    await expect(page.getByText(REASON).first()).toBeVisible();
+
+    for (const student of [people.ananya, people.rohan]) {
+      const context = await browser.newContext({
+        baseURL,
+        timezoneId: 'Asia/Kolkata',
+        viewport: { width: 1366, height: 768 },
+      });
+      const studentPage = await context.newPage();
+      await signInAs(studentPage, student, '/my-bookings');
+      await expect(studentPage.getByText('Cancelled by office').first()).toBeVisible();
+      await expect(studentPage.getByText(REASON).first()).toBeVisible();
+      await expectNoSeriousA11yIssues(studentPage);
+      await context.close();
+
+      const email = await mailpit.waitFor({ to: student.email, subjectContains: 'cancelled' });
+      expect(email.text).toContain(REASON);
+      expect(await mailpit.find(student.email)).toHaveLength(1);
+    }
+  });
+
+  test('a Reception admin can open Block courts too', async ({ page }) => {
+    await signInAs(page, people.reception, '/admin/blocks');
+    await expect(page.getByRole('heading', { name: 'Block courts' })).toBeVisible();
+    await expect(
+      page
+        .getByText('Which courts?')
+        .or(page.getByRole('button', { name: 'New block', exact: true }))
+        .first(),
+    ).toBeVisible();
+    await expectNoSeriousA11yIssues(page);
+  });
+});

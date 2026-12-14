@@ -39,6 +39,24 @@
 - **Vitest + React Testing Library:** Slot cell states (each with text and icon, not colour alone; "1 left" only when true), quota banner, booking confirm `409 SLOT_FULL` handling ("Sorry, that spot just went", grid refetched, student stays on the same screen), onboarding form validation, and role-based navigation (View only sees no action buttons and the "View only" tag; items a role can't use are hidden, not disabled).
 - **Playwright (end-to-end):** Sign-in (stubbed Google token) → onboarding → staff approve → book → cancel, plus admin block preemption; two students booking spots on the same shared court; staff marking and undoing a no-show.
 
+### Running the Playwright suite (#91)
+
+The three journeys (student books a court, staff mark a no-show, a Super admin blocks courts) run in a real browser against the Docker Compose stack: nginx serving the production build (`VITE_USE_MOCKS=false`), the API, the worker, PostgreSQL and Mailpit. Each journey also runs an axe scan (`@axe-core/playwright`) on the pages it visits and fails on serious or critical issues; the rules the app still breaks are listed in `frontend/e2e/helpers/a11y.ts` (`knownUntilAudit`) until the full audit (#92) fixes them.
+
+```bash
+cp .env.example .env
+docker compose -f docker-compose.yml -f docker-compose.e2e.yml up -d --build --wait
+cd frontend && pnpm install && pnpm exec playwright install chromium webkit
+pnpm e2e                      # or: pnpm e2e --project=desktop-chromium student-books
+docker compose -f docker-compose.yml -f docker-compose.e2e.yml down -v
+```
+
+- `docker-compose.e2e.yml` sets `APP_ENV=test`, `AUTH_TEST_MODE=true`, `COOKIE_SECURE=false`, `CORS_ORIGINS` and `APP_BASE_URL` from `E2E_BASE_URL` (default `http://localhost:8080`), sends mail to Mailpit with `EMAIL_POLL_INTERVAL_SECONDS=1`, and tags the backend image `au-sports-backend:e2e` so it never replaces your dev image. To run beside another stack set `COMPOSE_PROJECT_NAME`, `NGINX_PORT`, `E2E_MAILPIT_PORT`, `E2E_BASE_URL` and `E2E_MAILPIT_URL`.
+- **Sign-in without Google:** `AUTH_TEST_MODE=true` lets `POST /auth/google` take `id_token = "test:<email>:<Full Name>"`. Only Google's signature check is skipped; the domain check, find-or-create, `SUPER_ADMIN_EMAILS` and the cookies run as usual. The API refuses to start with it unless `APP_ENV` is `development` or `test` (`AppConfig`, unit-tested), and nothing installs the test verifier otherwise. The helper `signInAs(page, person)` posts the token with `page.request`, which shares the page's cookie jar.
+- **Test data:** `docker compose exec -T api python -m app.e2e_fixtures reset` empties bookings, blocks, outbox, audit logs, users, courts and programmes and seeds three whole courts, one programme, time-of-day-independent settings (`opening_time 00:00`, `closing_time 23:59`, `walk_in_cutoff_mins 0`, `no_show_after_mins 0`, `default_daily_quota 2`, `advance_booking_days 1`) and seven made-up users; `seed-booking --student <email> --venue <name> --slot current|next|tomorrow-10:00` books through the booking service. It exits 2 unless `APP_ENV=test`. Because `audit_logs` is append-only for the app role, `reset` runs as the owner role (`MIGRATION_DATABASE_URL`, passed to `api` only by the e2e override).
+- **Time:** the suite books the last slot of the day (11:00 PM) or the slot that is "now", so it does not depend on the time of day. Global setup waits until 00:00:30 IST when started between 23:55 and 23:59 IST so that "today" does not change mid-run.
+- One worker (one shared database); `retries: 1` on CI; trace, video and screenshot are kept on failure. On CI the report and `docker compose logs` are uploaded when the job fails.
+
 ## CI (GitHub Actions)
 On every PR: `ruff` + type checks + `pytest` (with a PostgreSQL service container), frontend lint + `tsc` + Vitest + production build, and Playwright against Docker Compose.
 

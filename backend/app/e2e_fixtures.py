@@ -1,0 +1,217 @@
+"""Test data for the Playwright suite (#91): ``python -m app.e2e_fixtures reset | seed-booking``.
+
+Run inside the stack: ``docker compose exec -T api python -m app.e2e_fixtures reset``. Refuses to
+do anything unless ``APP_ENV=test`` (checked before it connects). Fixture people have made-up
+names; no real student data.
+
+``reset`` empties bookings, blocks, outbox, audit logs, users, courts and programmes (as the owner
+role: ``audit_logs`` is append-only for the app role), then seeds three whole courts, one
+programme, settings that do not depend on the time of day, and the six fixture users.
+``seed-booking`` books through the booking service, so ``spot_no`` and quotas stay correct.
+"""
+
+import argparse
+import asyncio
+import os
+import sys
+from collections.abc import Sequence
+from datetime import datetime, time, timedelta
+from pathlib import Path
+from typing import Final
+
+from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
+
+from app.core.time import IST, now_ist
+from app.db.migration_url import migration_database_url, normalize_async_url
+from app.models import Program, Sport, User, Venue
+from app.models.enums import Role, VerificationStatus
+from app.repositories.system_settings import get_system_settings
+from app.seed.photos import placeholder_id_card
+from app.seed.slots import Slot, day_slots
+from app.services.bookings import book_spot
+from app.services.terms import TERMS_VERSION
+from app.storage.id_cards import write_id_card
+
+EXIT_OK: Final = 0
+EXIT_ERROR: Final = 1
+EXIT_REFUSED: Final = 2
+
+COURTS: Final = (
+    ("Badminton", "Badminton Court 1"),
+    ("Table tennis", "Table tennis Table 1"),
+    ("Tennis", "Tennis Court"),
+)
+PROGRAM_NAME: Final = "BTech"
+EMAIL_DOMAIN: Final = "@ahduni.edu.in"
+
+# (email, full name, role, state): students are "approved" or "new" (signed up, nothing sent).
+USERS: Final = (
+    ("ananya.shah@ahduni.edu.in", "Ananya Shah", Role.STUDENT, "approved"),
+    ("rohan.mehta@ahduni.edu.in", "Rohan Mehta", Role.STUDENT, "approved"),
+    ("kavya.nair@ahduni.edu.in", "Kavya Nair", Role.STUDENT, "approved"),
+    ("neel.desai@ahduni.edu.in", "Neel Desai", Role.STUDENT, "new"),
+    ("sunita.rao@ahduni.edu.in", "Sunita Rao", Role.SUPER_ADMIN, "staff"),
+    ("imran.qureshi@ahduni.edu.in", "Imran Qureshi", Role.RECEPTION_ADMIN, "staff"),
+    ("leela.iyer@ahduni.edu.in", "Leela Iyer", Role.VIEW_ONLY, "staff"),
+)
+
+# Emptied by TRUNCATE (they hold the rows that point at users); the rest is deleted in this order.
+# Not TRUNCATE ... CASCADE: that would also empty system_settings (updated_by -> users).
+_TRUNCATE = "bookings, admin_blocks, email_outbox, audit_logs"
+_DELETE = ("users", "venues", "sports", "programs")
+
+
+def refuse_unless_test_env() -> None:
+    """Raise ``PermissionError`` unless ``APP_ENV`` is explicitly ``test``."""
+    if os.environ.get("APP_ENV") != "test":
+        raise PermissionError("e2e_fixtures runs only with APP_ENV=test.")
+
+
+def pick_slot(slots: Sequence[Slot], which: str, now: datetime) -> Slot:
+    """``current`` (contains ``now``), ``next`` (the one after) or ``tomorrow-HH:MM``."""
+    if which == "tomorrow-10:00":
+        hour, minute = map(int, which.removeprefix("tomorrow-").split(":"))
+        wanted = datetime.combine(now.date() + timedelta(days=1), time(hour, minute), tzinfo=IST)
+        for slot in slots:
+            if slot.start == wanted:
+                return slot
+        raise ValueError("No slot starts at tomorrow 10:00.")
+    for index, slot in enumerate(slots):
+        if slot.start <= now < slot.end:
+            return slot if which == "current" else slots[index + 1]
+    raise ValueError(f"No {which} slot today (it is outside opening hours).")
+
+
+async def reset(session: AsyncSession, storage_dir: Path, now: datetime) -> None:
+    """Empty the data tables and seed the fixtures. Commits."""
+    await session.execute(text("UPDATE system_settings SET updated_by = NULL"))
+    await session.execute(text(f"TRUNCATE {_TRUNCATE} RESTART IDENTITY"))
+    for table in _DELETE:
+        await session.execute(text(f"DELETE FROM {table}"))  # noqa: S608
+    program = Program(name=PROGRAM_NAME, is_active=True)
+    session.add(program)
+    for sport_name, court_name in COURTS:
+        session.add(
+            Sport(name=sport_name, is_active=True, venues=[Venue(name=court_name, capacity=1)])
+        )
+    settings = await get_system_settings(session)
+    settings.opening_time = time(0, 0)
+    settings.closing_time = time(23, 59)
+    settings.slot_duration_mins = 60
+    settings.walk_in_cutoff_mins = 0
+    settings.no_show_after_mins = 0
+    settings.default_daily_quota = 2
+    settings.advance_booking_days = 1  # "tomorrow" bookings and the clash check need it
+    await session.flush()
+    card = placeholder_id_card("front")
+    for email, full_name, role, state in USERS:
+        user = User(
+            email=email,
+            full_name=full_name,
+            role=role,
+            verification_status=VerificationStatus.PENDING,
+            last_sign_in_at=now,
+        )
+        if role is not Role.STUDENT:
+            user.verification_status = VerificationStatus.APPROVED
+        elif state == "approved":
+            user.verification_status = VerificationStatus.APPROVED
+            user.verified_until = now.date() + timedelta(days=180)
+            user.program_id = program.id
+            user.admission_year = now.year - 1
+            user.graduation_year = now.year + 3
+            user.id_card_front_path = write_id_card(card, storage_dir)
+            user.id_card_back_path = write_id_card(card, storage_dir)
+            user.id_card_uploaded_at = user.id_card_consent_at = now
+            user.terms_accepted_at, user.terms_version = now, TERMS_VERSION
+            user.approved_at = now
+        session.add(user)
+    await session.commit()
+
+
+async def seed_booking(
+    session: AsyncSession, *, student_email: str, venue_name: str, slot_name: str, now: datetime
+) -> None:
+    """Create one ``CONFIRMED`` booking through ``book_spot`` (commits)."""
+    student = await session.scalar(select(User).where(User.email == student_email.lower()))
+    venue = await session.scalar(select(Venue).where(Venue.name == venue_name))
+    if student is None or venue is None:
+        raise LookupError("Unknown student or court.")
+    settings = await get_system_settings(session)
+    slots: list[Slot] = []
+    for day in (now.date(), now.date() + timedelta(days=1)):
+        slots += day_slots(
+            day,
+            opening=settings.opening_time,
+            closing=settings.closing_time,
+            slot_mins=settings.slot_duration_mins,
+            walk_in_cutoff_mins=settings.walk_in_cutoff_mins,
+        )
+    slot = pick_slot(slots, slot_name, now)
+    await book_spot(
+        session,
+        student=student,
+        venue_id=venue.id,
+        start=slot.start,
+        end=slot.end,
+        now=now,
+        enforce_window=False,
+    )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Command line of ``python -m app.e2e_fixtures``."""
+    parser = argparse.ArgumentParser(prog="python -m app.e2e_fixtures")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("reset", help="empty the data and seed the fixtures")
+    book = commands.add_parser("seed-booking", help="create one CONFIRMED booking")
+    book.add_argument("--student", required=True, help="the student's email")
+    book.add_argument("--venue", required=True, help="the court's name")
+    book.add_argument("--slot", required=True, choices=("current", "next", "tomorrow-10:00"))
+    return parser
+
+
+async def _run(args: argparse.Namespace) -> None:
+    storage_dir = Path(os.environ.get("ID_CARD_STORAGE_DIR", "/data/id-cards"))
+    # reset truncates, which the app role may not do; seed-booking runs as the app role.
+    if args.command == "reset":
+        url = migration_database_url(purpose="resetting the E2E data")
+    else:
+        url = normalize_async_url(os.environ["DATABASE_URL"])
+    engine = create_async_engine(url, poolclass=NullPool)
+    try:
+        async with async_sessionmaker(engine, expire_on_commit=False)() as session:
+            if args.command == "reset":
+                await reset(session, storage_dir, now_ist())
+            else:
+                await seed_booking(
+                    session,
+                    student_email=args.student,
+                    venue_name=args.venue,
+                    slot_name=args.slot,
+                    now=now_ist(),
+                )
+    finally:
+        await engine.dispose()
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run one command; ``2`` when refused or misused, ``1`` on any other failure."""
+    args = build_parser().parse_args(argv)
+    try:
+        refuse_unless_test_env()
+    except PermissionError as exc:
+        sys.stderr.write(f"{exc}\n")
+        return EXIT_REFUSED
+    try:
+        asyncio.run(_run(args))
+    except Exception as exc:
+        sys.stderr.write(f"e2e_fixtures failed: {type(exc).__name__}: {exc}\n")
+        return EXIT_ERROR
+    return EXIT_OK
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

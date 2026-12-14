@@ -1,0 +1,43 @@
+# Playwright end-to-end stack (#91), on top of the base file only (not the dev override):
+#   docker compose -f docker-compose.yml -f docker-compose.e2e.yml up -d --build --wait
+# The browser talks to nginx (production build, VITE_USE_MOCKS=false, the base file's default)
+# at E2E_BASE_URL; Mailpit's web API is at E2E_MAILPIT_URL. Test-only settings live here and
+# nowhere else: AUTH_TEST_MODE works only with APP_ENV=test or development.
+# The backend image has its own tag, so this stack never overwrites au-sports-backend:local.
+# Host ports can move (NGINX_PORT, E2E_MAILPIT_PORT) so two stacks can run side by side; keep
+# E2E_BASE_URL in step with NGINX_PORT.
+
+x-e2e-environment: &e2e-environment
+  APP_ENV: test
+  AUTH_TEST_MODE: "true"
+  COOKIE_SECURE: "false"
+  CORS_ORIGINS: ${E2E_BASE_URL:-http://localhost:8080}
+  APP_BASE_URL: ${E2E_BASE_URL:-http://localhost:8080}
+  SMTP_HOST: mailpit
+  SMTP_PORT: "1025"
+  SMTP_SECURITY: none
+  EMAIL_POLL_INTERVAL_SECONDS: "1"
+
+services:
+  mailpit:
+    image: axllent/mailpit:v1.27
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${E2E_MAILPIT_PORT:-8025}:8025"
+
+  migrate:
+    image: au-sports-backend:e2e
+
+  api:
+    image: au-sports-backend:e2e
+    environment:
+      <<: *e2e-environment
+      # python -m app.e2e_fixtures reset truncates tables, which the app role cannot do.
+      MIGRATION_DATABASE_URL: ${MIGRATION_DATABASE_URL}
+
+  worker:
+    image: au-sports-backend:e2e
+    environment: *e2e-environment
+    depends_on:
+      mailpit:
+        condition: service_started

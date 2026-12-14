@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.api.v1.router import api_router
 from app.auth.google import GoogleIdTokenVerifier
 from app.auth.permissions import assert_admin_routes_protected
+from app.auth.test_mode import TestModeVerifier
 from app.core.config import AppConfig, get_config
 from app.core.errors import UnhandledExceptionMiddleware, register_exception_handlers
 from app.core.logging import AccessLogMiddleware, configure_logging
@@ -85,7 +86,9 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
     # One verifier per app, so its cached HTTP session keeps Google's certificates between
     # sign-ins. Tests override the get_google_verifier dependency instead.
     google_verifier = GoogleIdTokenVerifier(resolved_config.GOOGLE_CLIENT_ID)
-    application.state.google_verifier = google_verifier
+    application.state.google_verifier = (  # AppConfig allows AUTH_TEST_MODE only in dev and test
+        TestModeVerifier(google_verifier) if resolved_config.AUTH_TEST_MODE else google_verifier
+    )
     register_exception_handlers(application)
     register_database_error_handlers(application)
 
