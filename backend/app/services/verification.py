@@ -51,6 +51,7 @@ __all__ = [
     "onboarding_complete",
     "rejection_message",
     "resolve_verified_until",
+    "set_verified_until",
 ]
 
 S = VerificationStatus
@@ -277,3 +278,19 @@ def resolve_verified_until(
             raise ApiError(400, ErrorCode.VERIFICATION_EXPIRY_REQUIRED, EXPIRY_OUT_OF_RANGE_MESSAGE)
         return ResolvedVerifiedUntil(requested, MANUAL_SOURCE)
     return ResolvedVerifiedUntil(proposal.verified_until, proposal.source.value)
+
+
+def set_verified_until(user: User, new_date: date | None) -> None:
+    """Set ``user.verified_until``; clear ``expiry_reminder_sent_at`` if the date changes (#80).
+
+    The expiry reminder goes out once per ``verified_until`` and again only when the date
+    changes, so every code path that sets, changes or clears the date (single and bulk approve,
+    re-approval, extend or shorten, ID-photo deletion, staff promotion and removal, the CLI
+    Super admin grant) calls this and never assigns the column directly
+    (``tests/unit/test_verified_until_writes.py`` checks). Setting the same date again keeps the
+    stamp, so no second reminder; clearing the date always clears the stamp. Does not flush or
+    commit.
+    """
+    if new_date is None or new_date != user.verified_until:
+        user.expiry_reminder_sent_at = None
+    user.verified_until = new_date
