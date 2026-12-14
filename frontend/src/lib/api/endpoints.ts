@@ -173,7 +173,7 @@ export const getSlotRoster = (
 
 /** [SA, RA] `POST /admin/bookings/{id}/override` — NO_SHOW | UNDO_NO_SHOW | CANCEL (reason required). */
 export const overrideBooking = (bookingId: string, input: BookingOverrideInput) =>
-  apiFetch<BookingOverrideResult | Booking>(`/admin/bookings/${bookingId}/override`, {
+  apiFetch<BookingOverrideResult>(`/admin/bookings/${bookingId}/override`, {
     method: 'POST',
     body: input,
   });
@@ -188,11 +188,14 @@ export const markNoShow = (bookingId: string, reason?: string) =>
     ...(reason?.trim() ? { reason: reason.trim() } : {}),
   });
 
-/** Undo a no-show while the slot is running (409 SLOT_FULL if the spot was re-booked). */
+/**
+ * Undo a no-show until midnight IST of the game's day (G17). While the game is on, 409 SLOT_FULL
+ * if the freed spot was re-booked; after it, no free spot is needed.
+ */
 export const undoNoShow = (bookingId: string) =>
   overrideBooking(bookingId, { action: 'UNDO_NO_SHOW' });
 
-/** Cancel one player's booking; the (non-blank) reason is stored, shown to the student and emailed. */
+/** Cancel one player's booking; the reason (5-500 characters) is stored, shown to the student and emailed. */
 export const cancelPlayerBooking = (bookingId: string, reason: string) =>
   overrideBooking(bookingId, { action: 'CANCEL', reason });
 

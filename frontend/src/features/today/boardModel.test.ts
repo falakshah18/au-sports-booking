@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { RosterCourt, RosterPlayer, RosterSlot } from '@/lib/api/types';
 import {
+  CANCEL_REASON_MAX_LENGTH,
+  CANCEL_REASON_MIN_LENGTH,
   boardColumns,
+  canUndoNoShow,
   capacityLabel,
   cellAccessibleName,
   cellKind,
@@ -9,6 +12,7 @@ import {
   currentColumnIndex,
   firstName,
   firstOpenColumnIndex,
+  freeSpotsNote,
   isPast,
   isRunning,
   lowerFirstChar,
@@ -18,6 +22,7 @@ import {
   playersLabel,
   sameSlot,
   slotTiming,
+  validCancelReason,
 } from './boardModel';
 
 const at = (hhmm: string) => `2026-12-11T${hhmm}:00+05:30`;
@@ -182,5 +187,90 @@ describe('labels', () => {
     expect(lowerFirstChar('Practice')).toBe('practice');
     expect(lowerFirstChar('')).toBe('');
     expect(lowerFirstChar('🏸 Match')).toBe('🏸 Match');
+  });
+});
+
+describe('across IST midnight (the board is still the old day until the next poll)', () => {
+  // A 10 PM game, so the end of its day is close to the end of the game.
+  const late = slot('22:00', '23:00');
+  const nextDay = Date.parse('2026-12-12T00:00:00+05:30');
+
+  it('G17: a no-show can be undone until midnight IST of the game\'s day, after the game too', () => {
+    expect(canUndoNoShow(late, ms('22:30'))).toBe(true);
+    expect(canUndoNoShow(late, ms('23:00'))).toBe(true); // the game ended: still the same day
+    expect(canUndoNoShow(late, nextDay - 1)).toBe(true);
+    expect(canUndoNoShow(late, nextDay)).toBe(false);
+    // The same instant written in UTC is the same answer.
+    expect(canUndoNoShow({ start: '2026-12-11T16:30:00Z' }, nextDay - 1)).toBe(true);
+    expect(canUndoNoShow({ start: '2026-12-11T16:30:00Z' }, nextDay)).toBe(false);
+  });
+
+  it('No-show is only for today\'s games: not after midnight, even on a stale board', () => {
+    expect(noShowAllowed(late, ms('22:10'))).toBe(true);
+    expect(noShowAllowed(late, nextDay - 1)).toBe(true);
+    expect(noShowAllowed(late, nextDay)).toBe(false);
+  });
+});
+
+describe('the free-spots row (F18: walk-in cut-off; a slot is over at its end)', () => {
+  const s = slot('14:00', '15:00', { booked_count: 2, spots_left: 2 });
+
+  it('says students can still book only while the walk-in cut-off allows', () => {
+    expect(freeSpotsNote(s, ms('14:20'), 10)).toBe('2 spots free — students can still book');
+    expect(freeSpotsNote(s, ms('14:50'), 10)).toBe('2 spots free — students can still book');
+    expect(freeSpotsNote(s, ms('14:50') + 1, 10)).toBe('2 spots free — too late to book now');
+    expect(freeSpotsNote(s, ms('15:00'), 10)).toBe('2 spots free — not used');
+    // A cut-off of 0 still ends the slot at its end.
+    expect(freeSpotsNote(s, ms('15:00') - 1, 0)).toBe('2 spots free — students can still book');
+    expect(freeSpotsNote(s, ms('15:00'), 0)).toBe('2 spots free — not used');
+    expect(freeSpotsNote({ ...s, spots_left: 1 }, ms('14:20'), 10)).toBe(
+      '1 spot free — students can still book',
+    );
+  });
+});
+
+describe('the staff cancel reason (R1, H22: 5 to 500 characters the student can see)', () => {
+  it('matches the API limits', () => {
+    expect(CANCEL_REASON_MIN_LENGTH).toBe(5);
+    expect(CANCEL_REASON_MAX_LENGTH).toBe(500);
+  });
+
+  it('refuses fewer than 5 visible characters, however many invisible ones pad it', () => {
+    expect(validCancelReason('abcd')).toBeNull();
+    expect(validCancelReason('')).toBeNull();
+    expect(validCancelReason('     ')).toBeNull();
+    expect(validCancelReason('  ab\u200b\u200bcd  ')).toBeNull();
+    expect(validCancelReason('\u200b\u200c\u200d\u2060\ufeff\u200b\u200c')).toBeNull();
+    expect(validCancelReason('\u2800\u3164\u115f\u1160\uffa0\u034f')).toBeNull(); // blank letters
+    expect(validCancelReason('\u202e\u202eab')).toBeNull();
+    expect(validCancelReason('a\u0000b\u0007c\u0008d')).toBeNull(); // control characters go
+  });
+
+  it('cleans it like the API: line breaks to one space, direction controls out, ends trimmed', () => {
+    expect(validCancelReason('  Court\n\nlights\tbroken \u200b')).toBe('Court lights broken');
+    expect(validCancelReason('\u202eRain on court')).toBe('Rain on court');
+    expect(validCancelReason('abcde')).toBe('abcde');
+  });
+
+  it('keeps joiners inside the text (Gujarati, Hindi, emoji) and counts them like Python', () => {
+    // Family emoji: 3 people joined by 2 ZWJs = 5 code points, 3 visible.
+    const family = '\u{1F468}\u200d\u{1F469}\u200d\u{1F467}';
+    expect(validCancelReason(family)).toBeNull(); // 3 visible
+    expect(validCancelReason(`${family}ab`)).toBe(`${family}ab`); // 5 visible, joiners kept
+    expect(validCancelReason('ક્ષમા કરો')).toBe('ક્ષમા કરો');
+    expect(validCancelReason('क्षमा करें')).toBe('क्षमा करें');
+  });
+
+  it('allows 500 characters in all and refuses 501, counting emoji as one each', () => {
+    expect(validCancelReason('x'.repeat(500))).toBe('x'.repeat(500));
+    expect(validCancelReason('x'.repeat(501))).toBeNull();
+    // 500 code points that are 1,000 UTF-16 units: the API (Python len) allows them.
+    const emoji = '\u{1F3F8}'.repeat(500);
+    expect(validCancelReason(emoji)).toBe(emoji);
+    expect(validCancelReason(`${emoji}x`)).toBeNull();
+    // Joiners count towards the 500 (they are characters), not towards the 5.
+    const joined = `${'a\u200d'.repeat(250)}`;
+    expect(validCancelReason(joined)).toBe(joined.slice(0, -1)); // the end joiner is trimmed: 499
+    expect(validCancelReason(`${joined}b`)).toBeNull(); // 501 in all, joiners included
   });
 });

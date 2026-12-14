@@ -19,7 +19,9 @@ import type { RosterCourt, RosterPlayer, RosterSlot } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
 import { formatTime } from '@/lib/time';
 import {
+  canUndoNoShow,
   courtLabel,
+  freeSpotsNote,
   isPast,
   isRunning,
   noShowAllowed,
@@ -48,7 +50,6 @@ export function RosterTimeLine({ slot, nowMs }: { slot: RosterSlot; nowMs: numbe
         <Radio aria-hidden="true" size={18} strokeWidth={2} className="shrink-0 text-au-red" />
       )}
       {slotTimeLine(slot, nowMs)}
-      {slot.outside_hours && " · outside today's hours"}
     </span>
   );
 }
@@ -85,6 +86,7 @@ export function RosterView({ court, slot, nowMs, canManage, actions }: RosterVie
   const ended = isPast(slot, nowMs);
   const cancellable = slot.players.filter((p) => p.status === 'CONFIRMED');
   const noShowAfter = me?.settings.no_show_after_mins ?? 10;
+  const walkInCutoff = me?.settings.walk_in_cutoff_mins ?? 0;
 
   return (
     <div className="flex flex-col gap-3">
@@ -139,10 +141,7 @@ export function RosterView({ court, slot, nowMs, canManage, actions }: RosterVie
             strokeWidth={2}
             className="shrink-0 text-green"
           />
-          {/* Note: "can still book" still uses end > now. walk_in_cutoff_mins is now in GET /me
-              settings; applying it here (and wording the last minutes before the end) is still to do. */}
-          {slot.spots_left} spot{slot.spots_left === 1 ? '' : 's'} free
-          {ended ? ' — not used' : ' — students can still book'}
+          {freeSpotsNote(slot, nowMs, walkInCutoff)}
         </p>
       )}
 
@@ -152,7 +151,7 @@ export function RosterView({ court, slot, nowMs, canManage, actions }: RosterVie
             <p className="flex items-start gap-2 px-1 text-sm text-slate">
               <Info aria-hidden="true" size={16} strokeWidth={2} className="mt-0.5 shrink-0" />
               &ldquo;No-show&rdquo; works from {noShowAfter} minutes after the start. It frees the
-              spot for someone else and can be undone while the game is on.
+              spot for someone else and can be undone until midnight.
             </p>
           )}
           {!ended && cancellable.length > 0 && (
@@ -201,17 +200,22 @@ function PlayerRow({ player, slot, nowMs, canManage, actions }: PlayerRowProps) 
   const pending = actions.pendingBookingId === player.booking_id;
   const undoRefused = actions.undoRefused.has(player.booking_id);
 
+  const readOnlyTag = noShow ? (
+    <Tag tone="danger" icon={UserX}>
+      No-show
+    </Tag>
+  ) : (
+    <Tag tone="green" icon={Check}>
+      Booked
+    </Tag>
+  );
+
   let trailing: ReactNode;
   if (!canManage) {
-    trailing = noShow ? (
-      <Tag tone="danger" icon={UserX}>
-        No-show
-      </Tag>
-    ) : (
-      <Tag tone="green" icon={Check}>
-        Booked
-      </Tag>
-    );
+    trailing = readOnlyTag;
+  } else if (noShow && !canUndoNoShow(slot, nowMs) && !undoRefused) {
+    // The game's day is over (a board left over from before midnight): nothing to undo any more.
+    trailing = readOnlyTag;
   } else if (noShow) {
     trailing = (
       <span className="flex flex-wrap items-center justify-end gap-x-1">
@@ -222,18 +226,17 @@ function PlayerRow({ player, slot, nowMs, canManage, actions }: PlayerRowProps) 
         {undoRefused ? (
           <span className="text-sm text-slate">Spot taken</span>
         ) : (
-          !isPast(slot, nowMs) && (
-            <Button
-              variant="ghost"
-              size="sm"
-              leadingIcon={Undo2}
-              loading={pending}
-              aria-label={`Undo no-show, ${playerName(player)}`}
-              onClick={() => void actions.undoNoShow(player)}
-            >
-              Undo no-show
-            </Button>
-          )
+          // G17: until midnight, after the game too.
+          <Button
+            variant="ghost"
+            size="sm"
+            leadingIcon={Undo2}
+            loading={pending}
+            aria-label={`Undo no-show, ${playerName(player)}`}
+            onClick={() => void actions.undoNoShow(player, slot)}
+          >
+            Undo no-show
+          </Button>
         )}
       </span>
     );
@@ -250,12 +253,15 @@ function PlayerRow({ player, slot, nowMs, canManage, actions }: PlayerRowProps) 
         No-show
       </Button>
     );
-  } else {
+  } else if (nowMs < Date.parse(slot.no_show_allowed_from)) {
     trailing = (
       <span className="text-right text-sm text-slate">
         No-show from {formatTime(slot.no_show_allowed_from)}
       </span>
     );
+  } else {
+    // After midnight on a board left over from the old day: a no-show can't be marked any more.
+    trailing = readOnlyTag;
   }
 
   return (

@@ -3,7 +3,33 @@
  * server (`server_time` in the board response), never from the device clock.
  */
 import type { RosterCourt, RosterPlayer, RosterSlot } from '@/lib/api/types';
-import { formatTime, formatTimeRange, formatTimeShort, minutesBetween } from '@/lib/time';
+import {
+  addDays,
+  formatTime,
+  formatTimeRange,
+  formatTimeShort,
+  istDateTime,
+  minutesBetween,
+  toIstDateString,
+} from '@/lib/time';
+import { cleanReason, visibleLength } from '@/features/verifications/verificationModel';
+
+/**
+ * A staff cancel reason, as the API takes it (backend `CANCEL_REASON_MIN_LENGTH` / `_MAX_LENGTH`;
+ * decisions R1 and H22): cleaned like a reject reason, then at least 5 characters the student can
+ * see and at most 500 in all (counted like Python), because it goes into the email.
+ */
+export const CANCEL_REASON_MIN_LENGTH = 5;
+export const CANCEL_REASON_MAX_LENGTH = 500;
+
+/** The cleaned reason if the API will take it, else `null`. */
+export function validCancelReason(text: string): string | null {
+  const cleaned = cleanReason(text);
+  const ok =
+    visibleLength(cleaned) >= CANCEL_REASON_MIN_LENGTH &&
+    [...cleaned].length <= CANCEL_REASON_MAX_LENGTH;
+  return ok ? cleaned : null;
+}
 
 export interface SelectedSlot {
   venueId: number;
@@ -115,7 +141,8 @@ export function slotTimeLine(slot: { start: string; end: string }, nowMs: number
 
 /** Accessible name for a board cell ("Badminton Court 1, 2 PM: 3 of 4 players booked, 1 no-show"). */
 export function cellAccessibleName(court: RosterCourt, slot: RosterSlot, isNow: boolean): string {
-  const where = `${court.sport_name} ${court.venue_name}, ${formatTimeShort(slot.start)}${isNow ? ' (now)' : ''}${slot.outside_hours ? " (outside today's hours)" : ''}`;
+  const outside = slot.outside_hours ? ", outside today's hours" : '';
+  const where = `${court.sport_name} ${court.venue_name}, ${formatTimeShort(slot.start)}${isNow ? ' (now)' : ''}${outside}`;
   if (slot.block_reason) return `${where}: closed, ${slot.block_reason}`;
   const noShows = noShowCount(slot);
   const booked =
@@ -125,9 +152,44 @@ export function cellAccessibleName(court: RosterCourt, slot: RosterSlot, isNow: 
   return `${where}: ${booked}${noShows > 0 ? `, ${noShows} no-show` : ''}`;
 }
 
-/** Can a no-show be marked yet? (server rule: from start + no_show_after_mins, same day). */
-export function noShowAllowed(slot: RosterSlot, nowMs: number): boolean {
-  return nowMs >= ts(slot.no_show_allowed_from);
+/**
+ * Midnight IST at the end of the game's day (the IST date of its start). The board can still show
+ * the old day for a moment after midnight, until the next poll brings the new one.
+ */
+export function gameDayEndMs(slot: { start: string }): number {
+  return ts(istDateTime(addDays(toIstDateString(slot.start), 1), '00:00'));
+}
+
+/**
+ * Can a no-show be marked now? Server rule: a game of today, from start + no_show_after_mins
+ * (`no_show_allowed_from`), so not after midnight on a board left over from the old day.
+ */
+export function noShowAllowed(
+  slot: Pick<RosterSlot, 'start' | 'no_show_allowed_from'>,
+  nowMs: number,
+): boolean {
+  return nowMs >= ts(slot.no_show_allowed_from) && nowMs < gameDayEndMs(slot);
+}
+
+/** G17: a no-show can be undone until midnight IST of the game's day, after the game too. */
+export function canUndoNoShow(slot: { start: string }, nowMs: number): boolean {
+  return nowMs < gameDayEndMs(slot);
+}
+
+/**
+ * The "N spots free" row (F18, business rule 3): students can book a free spot only while at
+ * least `walk_in_cutoff_mins` of the slot are left, and a slot is always over at its end.
+ */
+export function freeSpotsNote(
+  slot: Pick<RosterSlot, 'end' | 'spots_left'>,
+  nowMs: number,
+  walkInCutoffMins: number,
+): string {
+  const spots = `${slot.spots_left} spot${slot.spots_left === 1 ? '' : 's'} free`;
+  const leftMs = ts(slot.end) - nowMs;
+  if (leftMs <= 0) return `${spots} — not used`;
+  if (leftMs < walkInCutoffMins * 60_000) return `${spots} — too late to book now`;
+  return `${spots} — students can still book`;
 }
 
 /** "Practice" → "practice" (for "Closed · practice"). */

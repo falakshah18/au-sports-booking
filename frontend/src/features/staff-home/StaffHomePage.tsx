@@ -225,7 +225,8 @@ function buildTasks(
       tone: 'gold',
       title: `${dayLabel(next.start, now)}: ${courtList(next.venue_names)} closed for ${lowerFirst(next.reason)}`,
       text:
-        `${formatTimeRange(next.start, next.end)}. Students can't book these times.` +
+        `${formatTimeRange(next.start, next.end)}. Students can't book these times. ` +
+        `${studentsTold(next.students_notified)}.` +
         (more > 0 ? ` ${more} more block${more === 1 ? '' : 's'} coming up.` : ''),
       action: { label: 'See blocks', to: '/admin/blocks' },
     });
@@ -242,7 +243,13 @@ function newHereText(me: Me, can: { canReviewIds: boolean; canManageBookings: bo
     ? 'Start with "ID checks" each morning, then keep "Today" open at the desk.'
     : 'Keep "Today" open at the desk to see who is playing.';
   const extra = me.role === 'super_admin' ? ' Set the booking rules once in "Booking rules".' : '';
-  return `${start} Anything you mark can be undone for a few seconds.${extra}`;
+  return `${start} A no-show you mark can be undone until midnight.${extra}`;
+}
+
+/** A5: "3 students told by email" from `students_notified` (the block list says the same). */
+function studentsTold(count: number): string {
+  if (count <= 0) return 'No bookings affected';
+  return `${count} ${count === 1 ? 'student' : 'students'} told by email`;
 }
 
 function NextHour({ games, start }: { games: StartingSoonSlot[]; start: string }) {

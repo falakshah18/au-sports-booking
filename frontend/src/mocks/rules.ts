@@ -533,123 +533,157 @@ export { initialsOf };
 
 /* ───────────────────────────── Staff Home summary ───────────────────────────── */
 
-/** `GET /admin/home` for `user`: cards the role can't act on are left out (api-design.md). */
+/** "Badminton · Court 2", as `upcoming_blocks.items[].venue_names` names a court. */
+const courtLabelOf = (venueId: number) => {
+  const venue = findVenue(venueId)!;
+  return `${findSport(venue.sport_id)!.name} · ${venue.name}`;
+};
+
+/**
+ * `GET /admin/home` for `user`, as `get_staff_home` builds it (api-design.md "Home & Numbers"):
+ * every key is present, a card the role can't act on is `null`, times are IST.
+ */
 export function buildStaffHomeSummary(user: DbUser): StaffHomeSummary {
   const now = mockNow();
+  const nowMs = now.getTime();
   const today = mockToday();
-  const activeVenues = db.venues.filter((v) => v.is_active);
   const perms = isStaffRole(user.role)
     ? rolePermissions(user.role, db.settings.id_approver_roles)
     : new Set();
+  const byName = (a: string, b: string) => a.localeCompare(b);
 
-  let spotsTotal = 0;
-  let spotsBooked = 0;
-  let playingNow = 0;
-  for (const venue of activeVenues) {
-    const sport = findSport(venue.sport_id)!;
-    for (const { start, end } of slotWindows(today, sport)) {
-      if (blockFor(venue.id, start, end)) continue;
-      const booked = confirmedInSlot(venue.id, start).length;
-      if (ts(end) > now.getTime()) {
-        spotsTotal += venue.capacity;
-        spotsBooked += booked;
-      }
-      if (ts(start) <= now.getTime() && now.getTime() < ts(end)) playingNow += booked;
-    }
-  }
+  // Active courts of active sports, by sport name then court name, with today's open slots.
+  const courts = db.venues
+    .filter((v) => v.is_active && findSport(v.sport_id)?.is_active)
+    .map((venue) => ({ venue, sport: findSport(venue.sport_id)! }))
+    .sort((a, b) => byName(a.sport.name, b.sport.name) || byName(a.venue.name, b.venue.name));
+  const openSlots = courts.flatMap(({ venue, sport }) =>
+    slotWindows(today, sport)
+      .filter((w) => !blockFor(venue.id, w.start, w.end))
+      .map((w) => {
+        const booked = confirmedInSlot(venue.id, w.start).length;
+        return { venue, sport, ...w, booked, left: Math.max(0, venue.capacity - booked) };
+      }),
+  );
 
-  // "starting_soon" = games in the next slot (first slot start after now), across all courts.
-  const upcoming = activeVenues
-    .flatMap((venue) =>
-      slotWindows(today, findSport(venue.sport_id)!).map((w) => ({ venue, ...w })),
-    )
-    .filter((w) => ts(w.start) > now.getTime() && !blockFor(w.venue.id, w.start, w.end));
-  const nextStart = upcoming.map((w) => w.start).sort((a, b) => ts(a) - ts(b))[0];
-  const slots = nextStart
-    ? upcoming
-        .filter((w) => ts(w.start) === ts(nextStart))
-        .map((w) => {
-          const booked = confirmedInSlot(w.venue.id, w.start).length;
-          return {
-            venue_id: w.venue.id,
-            venue_name: w.venue.name,
-            sport_id: w.venue.sport_id,
-            sport_name: findSport(w.venue.sport_id)!.name,
-            end: w.end,
-            capacity: w.venue.capacity,
-            booked_count: booked,
-            spots_left: Math.max(0, w.venue.capacity - booked),
-          };
-        })
-    : [];
+  // starting_soon: the earliest open slot start strictly after now, today, on every court.
+  const later = openSlots.filter((slot) => ts(slot.start) > nowMs);
+  const nextStart = later.map((slot) => slot.start).sort((a, b) => ts(a) - ts(b))[0];
+  const soon = nextStart ? later.filter((slot) => ts(slot.start) === ts(nextStart)) : [];
 
   const todays = db.bookings.filter((b) => b.booking_date === today);
+  const lastWeek = addDays(today, -7);
+  const played = (b: DbBooking) => b.status === 'CONFIRMED' || b.status === 'NO_SHOW';
+  const onCourt = todays.filter(
+    (b) => b.status === 'CONFIRMED' && ts(b.start_time) <= nowMs && nowMs < ts(b.end_time),
+  );
+  const lastReminderDay = addDays(today, db.settings.expiry_reminder_days);
+
   const summary: StaffHomeSummary = {
     date: today,
-    server_time: now.toISOString(),
+    server_time: toIstIso(now),
     ids_waiting: null,
-    starting_soon:
-      nextStart && slots.length > 0
-        ? {
-            start: nextStart,
-            games: slots.filter((g) => g.booked_count > 0).length,
-            players: slots.reduce((sum, g) => sum + g.booked_count, 0),
-            spots_free: slots.reduce((sum, g) => sum + g.spots_left, 0),
-            slots,
-          }
-        : null,
+    starting_soon: nextStart
+      ? {
+          start: toIstIso(nextStart),
+          games: soon.filter((slot) => slot.booked > 0).length,
+          players: soon.reduce((sum, slot) => sum + slot.booked, 0),
+          spots_free: soon.reduce((sum, slot) => sum + slot.left, 0),
+          slots: soon.map((slot) => ({
+            venue_id: slot.venue.id,
+            venue_name: slot.venue.name,
+            sport_id: slot.sport.id,
+            sport_name: slot.sport.name,
+            end: toIstIso(slot.end),
+            capacity: slot.venue.capacity,
+            booked_count: slot.booked,
+            spots_left: slot.left,
+          })),
+        }
+      : null,
     upcoming_blocks: null,
     today: {
-      bookings_today: todays.filter((b) => b.status === 'CONFIRMED' || b.status === 'NO_SHOW')
-        .length,
-      bookings_same_weekday_last_week: 0,
-      players_on_court_now: playingNow,
-      courts_in_use_now: 0,
-      courts_active: activeVenues.length,
+      bookings_today: todays.filter(played).length,
+      bookings_same_weekday_last_week: db.bookings.filter(
+        (b) => b.booking_date === lastWeek && played(b),
+      ).length,
+      players_on_court_now: onCourt.length,
+      courts_in_use_now: new Set(onCourt.map((b) => b.venue_id)).size,
+      courts_active: courts.length,
       no_shows_today: todays.filter((b) => b.status === 'NO_SHOW').length,
-      cancellations_today: todays.filter((b) => b.status.startsWith('CANCELLED')).length,
-      spots_offered_today: spotsTotal,
-      spots_free_today: Math.max(0, spotsTotal - spotsBooked),
-      access_ending_soon: 0,
+      cancellations_today: todays.filter(
+        (b) => b.status === 'CANCELLED_BY_USER' || b.status === 'CANCELLED_BY_ADMIN',
+      ).length,
+      // The whole day's open slots, past ones included.
+      spots_offered_today: openSlots.reduce((sum, slot) => sum + slot.venue.capacity, 0),
+      // Spots students can still take (business rule 3: the walk-in cut-off).
+      spots_free_today: openSlots
+        .filter((slot) => !slotIsOver(now, slot.end, db.settings.walk_in_cutoff_mins))
+        .reduce((sum, slot) => sum + slot.left, 0),
+      access_ending_soon: db.users.filter(
+        (u) =>
+          u.role === 'student' &&
+          effectiveStatus(u, today) === 'APPROVED' &&
+          u.verified_until !== null &&
+          u.verified_until >= today &&
+          u.verified_until <= lastReminderDay,
+      ).length,
     },
   };
 
   if (perms.has('review_ids')) {
+    // The same queue as GET /admin/users: PENDING students who finished onboarding.
     const waiting = db.users.filter(
       (u) => u.role === 'student' && u.onboarding_complete && u.verification_status === 'PENDING',
     );
+    const oldest = waiting.map((u) => u.id_card_uploaded_at!).sort((a, b) => ts(a) - ts(b))[0];
     summary.ids_waiting = {
       count: waiting.length,
-      oldest_waiting_since:
-        waiting.map((u) => u.id_card_uploaded_at ?? u.created_at).sort()[0] ?? null,
+      oldest_waiting_since: oldest ? toIstIso(oldest) : null,
     };
   }
 
   if (perms.has('block_courts')) {
-    // Group block rows that share a series/date/time into one "block" for the card.
+    // Blocks not ended that start within 7 days; rows with the same date, times and reason are
+    // one item (a block saved on several courts), ordered by start, then end and reason.
+    const horizon = nowMs + 7 * 24 * 60 * 60_000;
     const groups = new Map<string, DbBlock[]>();
-    for (const b of db.blocks.filter(
-      (b) => ts(b.end_time) > now.getTime() && b.block_date <= addDays(today, 7),
-    )) {
-      const key = `${b.recurrence_group_id ?? b.id}|${b.start_time}`;
-      groups.set(key, [...(groups.get(key) ?? []), b]);
+    for (const row of db.blocks) {
+      if (ts(row.end_time) <= nowMs || ts(row.start_time) >= horizon) continue;
+      const key = `${row.block_date}|${ts(row.start_time)}|${ts(row.end_time)}|${row.reason}`;
+      groups.set(key, [...(groups.get(key) ?? []), row]);
     }
-    const all = [...groups.values()].sort((a, b) => ts(a[0].start_time) - ts(b[0].start_time));
+    const items = [...groups.values()]
+      .map((rows) =>
+        [...rows].sort((a, b) => byName(courtLabelOf(a.venue_id), courtLabelOf(b.venue_id))),
+      )
+      .sort(
+        (a, b) =>
+          ts(a[0].start_time) - ts(b[0].start_time) ||
+          ts(a[0].end_time) - ts(b[0].end_time) ||
+          byName(a[0].reason, b[0].reason),
+      );
     summary.upcoming_blocks = {
-      count_next_7_days: all.length,
-      items: all.slice(0, 3).map((rows) => ({
-        block_ids: rows.map((r) => r.id),
-        recurrence_group_id: rows[0].recurrence_group_id ?? null,
-        block_date: rows[0].block_date,
-        start: rows[0].start_time,
-        end: rows[0].end_time,
-        reason: rows[0].reason,
-        students_notified: 0,
-        venue_names: rows.map((r) => {
-          const v = findVenue(r.venue_id)!;
-          return `${findSport(v.sport_id)!.name} ${v.name}`;
-        }),
-      })),
+      count_next_7_days: items.length,
+      items: items.slice(0, 3).map((rows) => {
+        const ids = new Set(rows.map((r) => r.id));
+        const series = new Set(rows.map((r) => r.recurrence_group_id));
+        return {
+          block_ids: rows.map((r) => r.id),
+          recurrence_group_id: series.size === 1 ? [...series][0] : null,
+          block_date: rows[0].block_date,
+          start: toIstIso(rows[0].start_time),
+          end: toIstIso(rows[0].end_time),
+          reason: rows[0].reason,
+          venue_names: rows.map((r) => courtLabelOf(r.venue_id)),
+          // Distinct students these block rows cancelled (G39: by block, not by matching words).
+          students_notified: new Set(
+            db.bookings
+              .filter((b) => b.cancelled_by_block_id && ids.has(b.cancelled_by_block_id))
+              .map((b) => b.user_id),
+          ).size,
+        };
+      }),
     };
   }
 
