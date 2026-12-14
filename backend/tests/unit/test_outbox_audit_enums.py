@@ -45,6 +45,7 @@ AUDIT_ACTIONS = {
     "STAFF_REMOVED",
     "STAFF_BOOTSTRAPPED",
     "SUPER_ADMIN_GRANTED_CLI",
+    "PERSONAL_DATA_DELETED",
     "EMAIL_RETRIED",
 }
 AUDIT_TARGETS = {
@@ -56,6 +57,7 @@ AUDIT_TARGETS = {
     "sport",
     "venue",
     "program",
+    "daily_job",
     "email_outbox",
 }
 
@@ -72,7 +74,7 @@ STAFF_OPS_MOCKS = FRONTEND_SRC / "mocks" / "handlers" / "staffOps.ts"
 #
 # ACTION_LABELS keys that are not AuditAction values: none now (EMAIL_RETRIED is audited, #234).
 LABEL_ONLY_ACTIONS: set[str] = set()
-# AuditAction values with no ACTION_LABELS entry yet: none now.
+# AuditAction values with no ACTION_LABELS entry yet: none now (PERSONAL_DATA_DELETED, #151, too).
 UNLABELLED_ACTIONS: set[str] = set()
 # Written by the mocks but neither labelled nor an AuditAction: none now (ACCESS_REVOKED became an
 # AuditAction in #32). The actions in mocks/handlers/staffAdmin.ts are all labelled.

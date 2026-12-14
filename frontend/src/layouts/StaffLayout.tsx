@@ -78,7 +78,10 @@ export function StaffLayout() {
       </header>
 
       {/* Desktop sidebar */}
-      <aside className="fixed top-16 bottom-0 left-0 z-20 hidden w-sidebar flex-col border-r border-line bg-white lg:flex">
+      <aside
+        aria-label="Sports office menu"
+        className="fixed top-16 bottom-0 left-0 z-20 hidden w-sidebar flex-col border-r border-line bg-white lg:flex"
+      >
         <nav aria-label="Staff" className="flex-1 overflow-y-auto px-3 py-4">
           <ul className="flex flex-col gap-0.5">
             {primary.map((item) => (
@@ -138,10 +141,14 @@ export function StaffLayout() {
 
       {/* Mobile: View only banner above the tabs, then the tabs */}
       {isViewOnly && (
-        <p className="fixed inset-x-3 bottom-[calc(var(--spacing-tabbar)+0.5rem+env(safe-area-inset-bottom))] z-30 flex items-start gap-3 rounded-xl bg-gold-tint px-4 py-3 text-[0.9375rem] text-ink shadow-sm lg:hidden">
+        // A labelled landmark, so this note isn't stray content outside every landmark.
+        <aside
+          aria-label="View only"
+          className="fixed inset-x-3 bottom-[calc(var(--spacing-tabbar)+0.5rem+env(safe-area-inset-bottom))] z-30 flex items-start gap-3 rounded-xl bg-gold-tint px-4 py-3 text-[0.9375rem] text-ink shadow-sm lg:hidden"
+        >
           <Eye aria-hidden="true" size={22} strokeWidth={2} className="shrink-0 text-gold-dark" />
-          {VIEW_ONLY_SHORT}
-        </p>
+          <p>{VIEW_ONLY_SHORT}</p>
+        </aside>
       )}
       <BottomTabs tabs={tabs} label="Staff tabs" className="lg:hidden" />
     </div>

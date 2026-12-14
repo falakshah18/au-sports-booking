@@ -3,6 +3,7 @@ import { useSession } from '@/auth/useSession';
 import { Logo } from '@/components/brand/Logo';
 import { Avatar } from '@/components/ui';
 import { cn } from '@/lib/cn';
+import { initialsOf } from '@/lib/initials';
 import { BottomTabs } from './components/BottomTabs';
 import { UserMenu } from './components/UserMenu';
 import { STUDENT_DESKTOP_LINKS, STUDENT_TABS } from './studentNav';
@@ -46,7 +47,11 @@ export function StudentLayout() {
           </nav>
           <div className="ml-auto flex items-center">
             {me && (
-              <Link to="/profile" aria-label="Profile" className="rounded-full lg:hidden">
+              <Link
+                to="/profile"
+                aria-label={`Profile, ${initialsOf(me.full_name)}`}
+                className="inline-flex size-11 items-center justify-center rounded-full lg:hidden"
+              >
                 <Avatar name={me.full_name} tone="onDark" />
               </Link>
             )}

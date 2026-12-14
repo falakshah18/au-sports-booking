@@ -502,6 +502,7 @@ const AUDIT_ACTIONS = new Set([
   'STAFF_BOOTSTRAPPED',
   'SUPER_ADMIN_GRANTED_CLI',
   'EMAIL_RETRIED',
+  'PERSONAL_DATA_DELETED',
 ]);
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;

@@ -59,8 +59,9 @@ async def get_current_user(
 
     Role and ``verification_status`` therefore always reflect the database, never the token. A
     missing, invalid or expired cookie, more than one ``au_session`` cookie, or a token for a user
-    that no longer exists raises ``401 UNAUTHENTICATED`` and the response clears both (host-only)
-    session cookies.
+    that no longer exists or whose personal data was deleted (#151: the row keeps a tombstone
+    email; signing in again creates a fresh account) raises ``401 UNAUTHENTICATED`` and the
+    response clears both (host-only) session cookies.
     """
     if _session_cookie_count(request) > 1:
         # Which copy is ours can't be told apart, so neither is trusted (no login CSRF).
@@ -72,7 +73,7 @@ async def get_current_user(
         raise SessionEndedError(config)
     # populate_existing: re-read the row even if this session already holds the object.
     user = await session.get(User, claims.user_id, populate_existing=True)
-    if user is None:
+    if user is None or user.is_anonymised:
         raise SessionEndedError(config)
     # Read by AccessLogMiddleware for the ``user_id`` field of the app.access line.
     request.state.user_id = str(user.id)

@@ -28,7 +28,7 @@ import {
 } from '@/lib/api/endpoints';
 import type { BlockInput } from '@/lib/api/types';
 import { addDays, istDateTime } from '@/lib/time';
-import { mockToday } from '../clock';
+import { mockNow, mockToday } from '../clock';
 import { db, newId, resetDb } from '../db';
 import { server } from '../node';
 import { setPersonaId } from '../personas';
@@ -450,19 +450,17 @@ describe('history', () => {
         (r) => r.status === 'CANCELLED_BY_USER' || r.status === 'CANCELLED_BY_ADMIN',
       ),
     ).toBe(true);
-    const mine = await getHistory({ user_id: 'u-student-approved' });
-    // No dates = the last 30 days (today and the 29 days before), like the API (#233).
-    const since = addDays(mockToday(), -29);
-    const rows = db.bookings.filter(
-      (b) =>
-        b.user_id === 'u-student-approved' &&
-        b.booking_date >= since &&
-        b.booking_date <= mockToday(),
-    );
+    const mine = await getHistory({
+      user_id: 'u-student-approved',
+      from_date: '2000-01-01',
+      to_date: '2100-12-31',
+    });
+    const rows = db.bookings.filter((b) => b.user_id === 'u-student-approved');
+    const now = mockNow().getTime();
+    // As the API (#70): every matching booking, of which played / cancelled / no-shows.
     expect(mine.user_summary).toEqual({
       bookings: rows.length,
-      played: rows.filter((b) => b.status === 'CONFIRMED' && Date.parse(b.end_time) <= Date.now())
-        .length,
+      played: rows.filter((b) => b.status === 'CONFIRMED' && Date.parse(b.end_time) <= now).length,
       cancellations: rows.filter((b) => b.status.startsWith('CANCELLED')).length,
       no_shows: rows.filter((b) => b.status === 'NO_SHOW').length,
     });

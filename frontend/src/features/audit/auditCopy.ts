@@ -38,6 +38,7 @@ export const ACTION_LABELS: Record<string, string> = {
   STAFF_BOOTSTRAPPED: 'Super admin set up at first sign-in',
   SUPER_ADMIN_GRANTED_CLI: 'Super admin added from the command line',
   EMAIL_RETRIED: 'Email sent again',
+  PERSONAL_DATA_DELETED: 'Personal data deleted',
 };
 
 /**
@@ -83,6 +84,8 @@ export const ACTION_GROUPS: ReadonlyArray<{ label: string; actions: readonly str
     ],
   },
   { label: 'Emails', actions: ['EMAIL_RETRIED'] },
+  // The daily retention job (#151, ADR-011): a system action with counts only.
+  { label: 'Personal data', actions: ['PERSONAL_DATA_DELETED'] },
 ];
 
 /** "Some new thing" for an unknown `SOME_NEW_THING`. */
