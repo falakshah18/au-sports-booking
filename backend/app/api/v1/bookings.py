@@ -19,6 +19,10 @@ from app.services.bookings import book_spot
 
 router = APIRouter(tags=["booking"])
 
+# One object for the route and its limit, so FastAPI runs the role check once and counts only
+# students (#30, decision H9: per signed-in student, never per IP).
+STUDENTS_ONLY = require_roles(Role.STUDENT)
+
 
 @router.post(
     "/bookings",
@@ -33,13 +37,17 @@ router = APIRouter(tags=["booking"])
             "description": "`SLOT_UNAVAILABLE`, `ALREADY_BOOKED_THIS_SLOT`, `QUOTA_EXCEEDED` "
             "or `SLOT_FULL`."
         },
+        429: {
+            "description": "`RATE_LIMITED`: more than 10 tries by this student in a minute; "
+            "`Retry-After` gives the seconds to wait."
+        },
     },
-    dependencies=[Depends(rate_limit("booking_create"))],
+    dependencies=[Depends(rate_limit("booking_create", requires=STUDENTS_ONLY))],
     summary="Book one spot in one slot",
 )
 async def create_booking(
     body: BookingCreate,
-    student: Annotated[User, Depends(require_roles(Role.STUDENT))],
+    student: Annotated[User, Depends(STUDENTS_ONLY)],
     session: Annotated[AsyncSession, Depends(get_session)],
     now: Annotated[datetime, Depends(get_now)],
     response: Response,
