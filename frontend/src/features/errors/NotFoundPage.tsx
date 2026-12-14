@@ -6,6 +6,7 @@ export default function NotFoundPage() {
     <main id="main" className="flex min-h-dvh items-center justify-center px-4">
       <EmptyState
         icon={SearchX}
+        headingLevel={1}
         title="We can't find that page"
         text="The link may be old or mistyped. Go back to your home page to carry on."
         action={

@@ -43,7 +43,7 @@ function renderApp(path: string) {
 
 async function openFourPm(user: ReturnType<typeof userEvent.setup>) {
   await user.click(
-    await screen.findByRole('button', { name: '4:00 PM, Court 1, 3 left, 1 of 4 spots booked' }),
+    await screen.findByRole('button', { name: '4:00 PM, 3 left, Court 1, 1 of 4 spots booked' }),
   );
   return screen.findByRole('dialog', { name: 'Book your spot?' });
 }

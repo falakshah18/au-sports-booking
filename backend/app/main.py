@@ -20,6 +20,7 @@ from app.core.request_id import RequestIdMiddleware
 from app.db.errors import register_database_error_handlers
 from app.db.session import create_engine, create_session_factory
 from app.middleware.csrf import CsrfMiddleware
+from app.middleware.security_headers import SecurityHeadersMiddleware
 from app.services.bootstrap import warn_if_no_super_admin
 from app.services.id_card_images import check_image_support
 from app.storage.id_cards import ensure_storage_dir
@@ -75,10 +76,11 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             await engine.dispose()
             google_verifier.close()
 
+    docs_url = None if is_production else "/api/v1/docs"
     application = FastAPI(
         title="AU Sports Booking API",
         openapi_url=None if is_production else "/api/v1/openapi.json",
-        docs_url=None if is_production else "/api/v1/docs",
+        docs_url=docs_url,
         redoc_url=None,
         lifespan=lifespan,
     )
@@ -94,7 +96,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
 
     # Starlette runs middleware LIFO (last added = outermost), so add them innermost first.
     # Request order, outermost first:
-    #   RequestIdMiddleware -> AccessLogMiddleware -> [security headers, #31] -> CORSMiddleware
+    #   RequestIdMiddleware -> AccessLogMiddleware -> SecurityHeadersMiddleware -> CORSMiddleware
     #   -> UnhandledExceptionMiddleware -> CsrfMiddleware -> routes
     # CORS stays outside CSRF: preflights never reach the CSRF check, and a CSRF 403 still gets
     # CORS headers for an allowed origin (so the SPA can read the error envelope).
@@ -111,7 +113,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         expose_headers=["X-Request-ID"],
         max_age=600,
     )
-    # The security headers middleware (#31) is added here: inside the access log, outside CORS.
+    application.add_middleware(SecurityHeadersMiddleware, docs_path=docs_url)
     application.add_middleware(AccessLogMiddleware)
     application.add_middleware(RequestIdMiddleware)
 
