@@ -1,7 +1,7 @@
 import { Check, Hourglass, Mail, Pencil } from 'lucide-react';
 import { type ReactNode } from 'react';
 import { useSession } from '@/auth/useSession';
-import { ButtonLink, Card } from '@/components/ui';
+import { Banner, ButtonLink, Card } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import { ActionBar } from './ActionBar';
 import { useMeRecheck } from './queries';
@@ -22,6 +22,21 @@ export default function PendingPage() {
       <StatusHero icon={Hourglass} tone="gold" title="We're checking your ID">
         The sports office looks at every ID card by hand. You can book as soon as they approve it.
       </StatusHero>
+
+      {/* #150: approval needs the current version; the terms changed after this student sent. */}
+      {me.terms?.must_accept && (
+        <Banner
+          tone="warn"
+          className="mt-6"
+          title="The terms and conditions have changed"
+          text="The sports office can approve you once you agree to the new version. Send your details again and tick the box."
+          action={
+            <ButtonLink to="/onboarding/details" size="sm" variant="secondary">
+              Agree to the new terms
+            </ButtonLink>
+          }
+        />
+      )}
 
       <Card as="section" padding="lg" className="mt-6" aria-label="Progress">
         <ol>
