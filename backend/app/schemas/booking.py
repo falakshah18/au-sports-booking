@@ -5,13 +5,15 @@ explicitly and nothing is built from an ORM row, so no other student's name, ema
 id can leak into a student-facing response (security.md "Privacy between students"). Counts only.
 """
 
+import unicodedata
 import uuid
 from datetime import date, datetime
 from typing import Annotated, Final, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 
 from app.models.enums import BookingStatus
+from app.schemas.admin_users import clean_reason
 from app.schemas.dates import IstDateTime
 
 SlotState = Literal["open", "last", "full", "mine", "blocked", "limit", "past"]
@@ -87,6 +89,37 @@ class BookingCreate(BaseModel):
     end_time: AwareDatetime
 
 
+CANCEL_REASON_MAX_LENGTH: Final = 200
+
+
+class BookingCancel(BaseModel):
+    """``POST /bookings/{id}/cancel`` body (optional): the student's reason, at most 200 characters.
+
+    The reason is plain text, cleaned like every reason the office reads (``clean_reason``): line
+    breaks and tabs become one space, control and direction characters are removed (PostgreSQL
+    cannot store NUL), invisible characters and spaces are trimmed from the ends. The limit counts
+    the cleaned text. A reason with nothing visible left is stored as ``null``; a lone surrogate is
+    ``422``. It is always rendered escaped.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str | None = None
+
+    @field_validator("reason")
+    @classmethod
+    def _clean_reason(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if any(unicodedata.category(ch) == "Cs" for ch in value):
+            # A lone surrogate (a JSON "\ud800" escape) cannot be stored as UTF-8 text.
+            raise ValueError("Write the reason as plain text.")
+        cleaned = clean_reason(value)
+        if len(cleaned) > CANCEL_REASON_MAX_LENGTH:
+            raise ValueError(f"Write at most {CANCEL_REASON_MAX_LENGTH} characters.")
+        return cleaned or None
+
+
 class BookingOut(BaseModel):
     """One booking plus its slot's counts. Reused by ``GET /me/bookings`` and cancel (#52, #53).
 
@@ -109,3 +142,6 @@ class BookingOut(BaseModel):
     created_at: datetime
     capacity: int
     booked_count: int
+    cancel_until: datetime | None
+    undo_until: datetime | None
+    can_cancel: bool
