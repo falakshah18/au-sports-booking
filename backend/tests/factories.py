@@ -30,6 +30,7 @@ from app.models import AdminBlock, Booking, Program, Sport, SystemSettings, User
 from app.models.enums import STAFF_ROLES, BookingStatus, Role, VerificationStatus
 from app.models.system_settings import SETTINGS_ID
 from app.repositories.bookings import lowest_free_spot, taken_spot_numbers
+from app.services.terms import TERMS_VERSION
 from app.storage.id_cards import new_relative_path
 
 # An approved student's default verified_until, counted from today (IST).
@@ -136,12 +137,13 @@ async def make_student(
 
     ``verified_until`` defaults by status: 180 days from today for ``APPROVED``, yesterday for
     ``EXPIRED``, otherwise ``NULL``. With ``with_id_card`` (the default) onboarding is complete:
-    a new programme, an admission year, a graduation year four years later, recorded consent and
-    both ID photo paths (random, in the stored format; no files are written). Without it the
-    student has no programme, years or photos, like a student who has just signed in. An explicit
-    ``None`` for ``verified_until``, ``program``, ``admission_year`` or ``graduation_year`` stores
-    ``NULL`` (so an ``APPROVED`` student with ``verified_until=None`` fails
-    ``ck_users_approved_student_has_expiry``; ``graduation_year=None`` is a student who onboarded
+    a new programme, an admission year, a graduation year four years later, recorded
+    consent, accepted terms and both ID photo paths (random, in the stored format; no files are
+    written). Without it the student has no programme, years or photos, like a student who has
+    just signed in. An explicit ``None`` for ``verified_until``, ``program``,
+    ``admission_year`` or ``graduation_year`` stores ``NULL`` (so an ``APPROVED`` student with
+    ``verified_until=None`` fails ``ck_users_approved_student_has_expiry``;
+    ``graduation_year=None`` is a student who onboarded
     before migration 0014).
     """
     if verified_until is UNSET:
@@ -173,6 +175,8 @@ async def make_student(
             id_card_back_path=new_relative_path(),
             id_card_uploaded_at=uploaded_at,
             id_card_consent_at=uploaded_at,
+            terms_accepted_at=uploaded_at,
+            terms_version=TERMS_VERSION,
         )
     values.update(fields)
     return await _save(session, User(**values))
