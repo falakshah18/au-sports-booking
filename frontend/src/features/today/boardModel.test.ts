@@ -4,6 +4,7 @@ import {
   boardColumns,
   capacityLabel,
   cellAccessibleName,
+  OUTSIDE_HOURS_LABEL,
   cellKind,
   courtLabel,
   currentColumnIndex,
@@ -48,6 +49,7 @@ function slot(start: string, end: string, overrides: Partial<RosterSlot> = {}): 
     spots_left: 4,
     block_reason: null,
     no_show_allowed_from: at(start.replace(/:00$/, ':10')),
+    outside_hours: false,
     players: [],
     ...overrides,
   };
@@ -126,6 +128,19 @@ describe('cells', () => {
     expect(cellAccessibleName(c, whole, false)).toBe(
       'Badminton Court 1, 2:30 PM: 1 of 1 player booked',
     );
+  });
+
+  it("says in words when a booking was kept outside today's hours (#190)", () => {
+    const kept = slot('19:00', '20:00', {
+      outside_hours: true,
+      booked_count: 1,
+      spots_left: 3,
+      players: [player()],
+    });
+    expect(cellAccessibleName(court([]), kept, false)).toBe(
+      "Badminton Court 1, 7 PM, outside today's hours: 1 of 4 players booked",
+    );
+    expect(OUTSIDE_HOURS_LABEL).toBe("Outside today's hours");
   });
 });
 

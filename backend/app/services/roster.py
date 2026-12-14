@@ -126,19 +126,15 @@ def _slot(
     *,
     now: datetime,
     no_show_after: timedelta,
-    outside_hours: bool = False,
+    kept: Sequence[RosterBooking] | None = None,
 ) -> RosterSlot:
     """One segment of one court with its players; ``bookings`` are the court's for the day.
 
-    An ``outside_hours`` segment is made from the bookings' own interval (#190): it holds exactly
-    the bookings with that ``[start, end)``.
+    ``kept`` makes an ``outside_hours`` segment (#190): it holds exactly those bookings, the ones
+    left outside the day's slots that start at ``segment.start``, and no other.
     """
-    taken = [
-        b
-        for b in bookings
-        if (b.start_time, b.end_time) == (segment.start, segment.end)
-        or (not outside_hours and _overlaps(b, segment))
-    ]
+    outside_hours = kept is not None
+    taken = list(kept) if kept is not None else [b for b in bookings if _overlaps(b, segment)]
     confirmed = sorted(
         (b for b in taken if b.status == BookingStatus.CONFIRMED), key=_confirmed_order
     )
@@ -200,13 +196,18 @@ async def build_rosters_for_courts(
         segments = build_day_segments(
             day, snapshot, court.slot_duration_override, blocks[court.venue_id]
         )
-        # Bookings kept after an hours or slot-length change that overlap no segment (#190).
-        orphans = {
-            (b.start_time, b.end_time)
-            for b in bookings[court.venue_id]
-            if not any(_overlaps(b, segment) for segment in segments)
+        # Bookings kept after an hours or slot-length change that overlap no segment (#190),
+        # grouped by start: rosters are keyed by (court, start), so two kept bookings with one
+        # start and different ends (a 60- and a 30-minute one) share one segment that runs to
+        # the later end, and neither is lost.
+        kept: dict[datetime, list[RosterBooking]] = defaultdict(list)
+        for booking in bookings[court.venue_id]:
+            if not any(_overlaps(booking, segment) for segment in segments):
+                kept[to_ist(booking.start_time)].append(booking)
+        extra = {
+            Segment(start, to_ist(max(b.end_time for b in group)), "bookable"): group
+            for start, group in kept.items()
         }
-        extra = [Segment(to_ist(start), to_ist(end), "bookable") for start, end in orphans]
         for segment in sorted([*segments, *extra], key=lambda seg: seg.start):
             rosters[(court.venue_id, segment.start)] = _slot(
                 court,
@@ -214,7 +215,7 @@ async def build_rosters_for_courts(
                 bookings[court.venue_id],
                 now=now,
                 no_show_after=no_show_after,
-                outside_hours=segment in extra,
+                kept=extra.get(segment),
             )
     return rosters
 

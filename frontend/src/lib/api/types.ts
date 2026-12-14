@@ -551,6 +551,11 @@ export interface RosterSlot {
   block_reason: string | null;
   /** start + no_show_after_mins — show the No-show button only from this time. */
   no_show_allowed_from: IsoDateTime;
+  /**
+   * A booking kept after today's hours or slot length changed, overlapping no slot of the new
+   * pattern (#190): this segment is the booking's own `[start, end)`. Shown in words.
+   */
+  outside_hours: boolean;
   players: RosterPlayer[];
 }
 
