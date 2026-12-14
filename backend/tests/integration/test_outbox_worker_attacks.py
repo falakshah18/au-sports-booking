@@ -34,7 +34,13 @@ from app.worker import outbox as outbox_module
 from app.worker.outbox import OutboxWorker
 from app.worker.runner import install_signal_handlers, run_worker
 from tests.conftest import CommittedDb, make_test_config
-from tests.fake_email import FakeClock, FakeEmailSender, make_settings, stub_renderers  # noqa: F401
+from tests.fake_email import (  # noqa: F401
+    APPROVED_PAYLOAD,
+    FakeClock,
+    FakeEmailSender,
+    make_settings,
+    stub_renderers,
+)
 
 pytestmark = [pytest.mark.db, pytest.mark.slow, pytest.mark.usefixtures("stub_renderers")]
 
@@ -53,7 +59,7 @@ async def _queue(db: CommittedDb, *, count: int = 1, prefix: str = "student") ->
                 session,
                 to_email=address,
                 template=EmailTemplate.VERIFICATION_APPROVED,
-                payload={"first_name": "Privatename"},
+                payload={"full_name": "Privatename", "verified_until": "2027-06-30"},
             )
             email.next_attempt_at = T0
             email.created_at = T0.replace(microsecond=i)
@@ -527,7 +533,7 @@ async def test_run_worker_sends_due_email_with_the_real_clock_until_stopped(
             session,
             to_email="student@ahduni.edu.in",
             template=EmailTemplate.VERIFICATION_APPROVED,
-            payload={},
+            payload=APPROVED_PAYLOAD,
         )  # due now, by the real clock
         await session.commit()
     stop = asyncio.Event()
