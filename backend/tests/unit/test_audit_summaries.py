@@ -165,6 +165,11 @@ FIXTURES: dict[AuditAction, tuple[AuditTarget, TargetInfo, dict[str, Any]]] = {
         TargetInfo(label="Daily job"),
         {"users": 3, "files_deleted": 6, "files_failed": 0, "outbox_rows": 2, "audit_rows": 4},
     ),
+    AuditAction.EMAIL_RETRIED: (
+        AuditTarget.EMAIL_OUTBOX,
+        TargetInfo(label="email_outbox 7"),
+        {"before": {"status": "FAILED"}, "after": {"status": "PENDING"}},
+    ),
 }
 
 
@@ -303,6 +308,7 @@ def test_issue_examples() -> None:
             AuditAction.SUPER_ADMIN_GRANTED_CLI,
             "Ravi Kumar was made a Super admin from the command line",
         ),
+        (AuditAction.EMAIL_RETRIED, "Sonia Mehta retried a failed email"),
     ],
 )
 def test_sentences(action: AuditAction, expected: str) -> None:

@@ -127,6 +127,9 @@ class AuditAction(StrEnum):
     SUPER_ADMIN_GRANTED_CLI = "SUPER_ADMIN_GRANTED_CLI"
     # System action (#151): one row per batch of the daily retention job, with counts only.
     PERSONAL_DATA_DELETED = "PERSONAL_DATA_DELETED"
+    # A FAILED email put back to PENDING by a Super admin (target email_outbox) or, with
+    # actor_id NULL, by the outbox CLI (#81).
+    EMAIL_RETRIED = "EMAIL_RETRIED"
 
 
 class AuditTarget(StrEnum):
@@ -144,3 +147,5 @@ class AuditTarget(StrEnum):
     PROGRAM = "program"
     # A daily worker job (#78): target_id is the job name, e.g. "purge_expired_personal_data".
     DAILY_JOB = "daily_job"
+    # An email_outbox row (#81); target_id is its UUID.
+    EMAIL_OUTBOX = "email_outbox"

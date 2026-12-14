@@ -13,7 +13,12 @@ from app.repositories.email_outbox import enqueue_email
 from app.services.email.smtp import SmtpEmailSender, SmtpSettings
 from app.worker.outbox import SMTP_AUTH_PAUSE_SECONDS, OutboxWorker
 from tests.conftest import CommittedDb
-from tests.fake_email import FakeClock, make_settings, stub_renderers  # noqa: F401
+from tests.fake_email import (  # noqa: F401
+    APPROVED_PAYLOAD,
+    FakeClock,
+    make_settings,
+    stub_renderers,
+)
 from tests.fake_smtp import GOOD_PASSWORD, GOOD_USERNAME, FakeSmtpServer, smtp_server  # noqa: F401
 
 pytestmark = [
@@ -53,7 +58,7 @@ async def _queue(db: CommittedDb, count: int) -> None:
                 session,
                 to_email=f"student{i}@ahduni.edu.in",
                 template=EmailTemplate.VERIFICATION_APPROVED,
-                payload={},
+                payload=APPROVED_PAYLOAD,
             )
             email.next_attempt_at = T0
             email.created_at = T0 + timedelta(seconds=i)

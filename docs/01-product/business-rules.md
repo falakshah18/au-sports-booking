@@ -43,11 +43,13 @@
 ## Rule 7: Email Notifications
 For now emails are sent from a team-controlled mailbox (not an AU mailbox) through a database-backed outbox with retries ([ADR-005](../05-decisions/ADR-005-email-outbox.md)). Every admin/policy booking cancellation stores its cause in `bookings.cancellation_reason`, and the cancellation email uses that same value. Students are emailed **only** when:
 1. Their verification is **approved**.
-2. Their access is **revoked** (including ID card rejection), with the reason and a link to re-upload.
+2. Their access is **revoked** (including ID card rejection), with the reason (always there: a reject or stop-access reason is compulsory, R1) and, when staff allow a new upload, a link to send new photos; when they don't, the email tells the student to visit the sports office (H16: a rejection allows it by default, stopping access does not).
 3. Their verification **expires in `expiry_reminder_days`** days.
 4. Staff or a policy action **cancels their booking** — a single player's booking cancelled by staff (manual override; a reason is required), block preemption, a sport or court being closed (sport/venue deactivation — Rule 8), access revocation, ID-card deletion, or a staff-shortened `verified_until` — with court, time, and reason. For a block or a closure, every affected player is emailed. The automated expiry sweep does not send a cancellation email on the expiry day.
 
 No emails are sent for booking confirmations, self-cancellations, no-show markings, or on the expiry day itself.
+
+Every email greets the student by first name only and ends with the same footer. Until the sports office gives an inbox it actually reads, the footer says "Please don't reply to this email. Visit the sports office if you need help." (decision F6, 13 Dec 2026); that inbox then becomes `SMTP_REPLY_TO` and the footer invites replies. The team's temporary Gmail is never the reply-to address. The wording ships as written in #76/#77 and the sports office reviews it in UAT with `python -m app.services.email.preview` (F7).
 
 ## Rule 8: Court Capacity & Shared Spots
 - **Capacity per court (V1 decision — #61, 2026-12-12: every venue uses capacity `1`, i.e. whole court; no capacity is entered. One student books a whole court, table or ground. The shared-spots rules below stay in the schema for now and are not used; see [ADR-008](../05-decisions/ADR-008-shared-capacity-courts.md), #153):** Every court/table (`venues` row; the UI calls them "courts") has a `capacity`: the number of players per time slot, an integer `>= 1` (default `1`; Courts & spots hides the control for now, #152).
