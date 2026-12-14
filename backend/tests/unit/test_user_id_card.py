@@ -124,3 +124,17 @@ def test_graduation_check_matches_migration_0014() -> None:
     assert revision is not None
     assert str(check.sqltext) == revision.module.CHECK
     assert revision.module.CONSTRAINT == "ck_users_graduation_after_admission"
+
+
+def test_terms_check_matches_migration_0017() -> None:
+    """Pin the model's terms CHECK to the one migration 0017 creates."""
+    (check,) = [
+        c
+        for c in Base.metadata.tables["users"].constraints
+        if isinstance(c, CheckConstraint) and str(c.name).endswith("terms_accepted_together")
+    ]
+    script = ScriptDirectory.from_config(make_alembic_config("postgresql+asyncpg://unused/x_test"))
+    revision = script.get_revision("0017")
+    assert revision is not None
+    assert str(check.sqltext) == revision.module.CHECK
+    assert revision.module.CONSTRAINT == "ck_users_terms_accepted_together"

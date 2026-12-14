@@ -5,9 +5,10 @@
 import { http, HttpResponse } from 'msw';
 import type { IdCardSide } from '@/lib/api/types';
 import { mockNow, mockToday } from '../clock';
-import { db } from '../db';
-import { effectiveStatus, toMe } from '../rules';
-import { api, apiError, checkCsrf, requireStudent } from '../utils';
+import { db, logAudit } from '../db';
+import { effectiveStatus, termsDue, toIstIso, toMe } from '../rules';
+import { MOCK_TERMS } from '../terms';
+import { api, apiError, checkCsrf, requireStudent, requireUser } from '../utils';
 
 /** api-design.md: JPEG / PNG / WebP, plus HEIC / HEIF as a server-side fallback; max 5 MB each. */
 const ID_CARD_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'];
@@ -43,6 +44,12 @@ const ALREADY_APPROVED_MESSAGE = 'Your ID is already approved.';
 const INVALID_PROGRAM_MESSAGE = 'Choose your programme from the list.';
 const INVALID_ADMISSION_YEAR_MESSAGE = 'Choose the year you joined AU.';
 const CONSENT_REQUIRED_MESSAGE = 'Please tick the box to agree to us keeping your photos.';
+const TERMS_REQUIRED_MESSAGE = 'Please tick the box to accept the terms and conditions.';
+const TERMS_CHANGED_MESSAGE =
+  'The terms and conditions have changed. Please read them again and tick the box.';
+/** `request.form(max_files=2, max_fields=7)` in me.py: more parts is an unreadable form. */
+const MAX_TEXT_FIELDS = 7;
+const MAX_FILES = 2;
 /** Names no side: the server finds the type from the bytes, before it knows anything else. */
 const INVALID_TYPE_MESSAGE = 'Please send a JPEG, PNG, WebP or HEIC photo.';
 
@@ -95,11 +102,19 @@ export const studentHandlers = [
   /** Active programmes for the onboarding dropdown. */
   http.get(api('/programs'), () => HttpResponse.json(db.programs.filter((p) => p.is_active))),
 
+  /** [Any signed-in user] `GET /terms` — the current terms and conditions (#150). */
+  http.get(api('/terms'), () => {
+    const user = requireUser();
+    if (user instanceof Response) return user;
+    return HttpResponse.json(MOCK_TERMS, { headers: { 'Cache-Control': 'no-store' } });
+  }),
+
   /**
    * [Students only] `POST /me/onboarding` — multipart: program_id, admission_year, graduation_year,
-   * consent=true, front_image, back_image. Staff get 403 FORBIDDEN_ROLE; APPROVED students 400
-   * INVALID_ONBOARDING. On success the student is PENDING (again), the new photos replace any old
-   * ones and the updated `Me` is returned.
+   * consent=true, terms_accepted=true + terms_version (when `me.terms.must_accept`), front_image,
+   * back_image. Staff get 403 FORBIDDEN_ROLE; APPROVED students 400 INVALID_ONBOARDING. On success
+   * the student is PENDING (again), the new photos replace any old ones and the updated `Me` is
+   * returned.
    */
   http.post(api('/me/onboarding'), async ({ request }) => {
     const user = requireStudent();
@@ -112,6 +127,11 @@ export const studentHandlers = [
     try {
       form = await request.formData();
     } catch {
+      return apiError(400, 'INVALID_ONBOARDING', UNREADABLE_FORM_MESSAGE);
+    }
+    const parts = [...form.values()];
+    const texts = parts.filter((part) => typeof part === 'string').length;
+    if (texts > MAX_TEXT_FIELDS || parts.length - texts > MAX_FILES) {
       return apiError(400, 'INVALID_ONBOARDING', UNREADABLE_FORM_MESSAGE);
     }
 
@@ -152,6 +172,15 @@ export const studentHandlers = [
     if (lastValue(form, 'consent') !== 'true') {
       return apiError(400, 'INVALID_ONBOARDING', CONSENT_REQUIRED_MESSAGE);
     }
+    // `terms_to_record` (services/onboarding.py): a tick must name the current version; no tick is
+    // fine only when the student already accepted it for this approval period.
+    const ticked = lastValue(form, 'terms_accepted') === 'true';
+    if (ticked && lastValue(form, 'terms_version') !== MOCK_TERMS.version) {
+      return apiError(400, 'INVALID_ONBOARDING', TERMS_CHANGED_MESSAGE);
+    }
+    if (!ticked && termsDue(user)) {
+      return apiError(400, 'INVALID_ONBOARDING', TERMS_REQUIRED_MESSAGE);
+    }
 
     const fileError = checkIdCardFile(front, 'front') ?? checkIdCardFile(back, 'back');
     if (fileError) return fileError;
@@ -170,6 +199,24 @@ export const studentHandlers = [
     user.rejection_reason = null;
     user.rejected_at = null;
     user.rejected_by_name = null;
+    if (ticked) {
+      const before = user.terms_version;
+      user.terms_accepted_at = toIstIso(now);
+      user.terms_version = MOCK_TERMS.version;
+      // The student's own action (actor = the student), as the API writes it.
+      logAudit({
+        actor_id: user.id,
+        actor_name: user.full_name ?? user.email,
+        action_type: 'TERMS_ACCEPTED',
+        target_type: 'user',
+        target_id: user.id,
+        details: {
+          before: { terms_version: before },
+          after: { terms_version: MOCK_TERMS.version },
+        },
+        summary: `${user.full_name ?? user.email} accepted the terms and conditions`,
+      });
+    }
 
     return HttpResponse.json(toMe(user));
   }),
