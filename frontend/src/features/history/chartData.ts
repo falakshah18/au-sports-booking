@@ -14,7 +14,21 @@ export function chartRange(today: IsoDate): { from: IsoDate; to: IsoDate } {
   return { from: `${fromYear}-${String(fromMonth).padStart(2, '0')}-01`, to: today };
 }
 
-const SHORT_MONTH = new Intl.DateTimeFormat('en-GB', { month: 'short', timeZone: 'UTC' });
+// Fixed three-letter names ("Sep", not the "Sept" some locales give).
+const SHORT_MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
 const LONG_MONTH = new Intl.DateTimeFormat('en-GB', {
   month: 'long',
   year: 'numeric',
@@ -49,7 +63,7 @@ export function monthSeries(
     const date = new Date(Date.UTC(year, month - 1, 1));
     points.push({
       month: key,
-      short: SHORT_MONTH.format(date),
+      short: SHORT_MONTHS[month - 1],
       long: LONG_MONTH.format(date),
       bookings: safeCount(byMonth.get(key)),
     });

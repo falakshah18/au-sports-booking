@@ -81,6 +81,8 @@ export function ActionFilter({
       )}
 
       {open && (
+        // Escape closes the panel and returns focus to its button (a keyboard nicety).
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
         <div
           id={panelId}
           role="group"

@@ -296,11 +296,11 @@ export default function AuditPage() {
                 variant="secondary"
                 size="sm"
                 leadingIcon={ChevronLeft}
+                aria-label="Previous page"
                 disabled={shownPage <= 1 || log.isPlaceholderData}
                 onClick={() => goTo(shownPage - 1)}
               >
-                <span className="sr-only sm:not-sr-only">Previous</span>
-                <span className="sr-only"> page</span>
+                <span className="max-sm:hidden">Previous</span>
               </Button>
               <span className="text-[0.9375rem] text-charcoal tabular-nums">
                 Page {count(shownPage)} of {count(pageCount)}
@@ -309,11 +309,11 @@ export default function AuditPage() {
                 variant="secondary"
                 size="sm"
                 trailingIcon={ChevronRight}
+                aria-label="Next page"
                 disabled={shownPage >= pageCount || log.isPlaceholderData}
                 onClick={() => goTo(shownPage + 1)}
               >
-                <span className="sr-only sm:not-sr-only">Next</span>
-                <span className="sr-only"> page</span>
+                <span className="max-sm:hidden">Next</span>
               </Button>
             </div>
           )}

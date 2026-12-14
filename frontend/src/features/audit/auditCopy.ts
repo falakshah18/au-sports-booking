@@ -251,7 +251,7 @@ export function valueWords(key: string, value: unknown, depth = 0): string {
       })
       .join('; ');
   }
-  return String(value);
+  return typeof value === 'bigint' ? value.toString() : 'Not set';
 }
 
 /** One line of a row's details. */
@@ -352,7 +352,11 @@ export function extraDetailLines(details: Record<string, unknown>): DetailLine[]
         break;
       case 'request_id':
         // The same short reference error screens show ("Reference: 1a2b3c4d"), for support.
-        lines.push({ kind: 'set', label: 'Reference', value: String(value).slice(0, 8) });
+        lines.push({
+          kind: 'set',
+          label: 'Reference',
+          value: typeof value === 'string' ? value.slice(0, 8) : valueWords(key, value),
+        });
         break;
       default:
         lines.push({ kind: 'set', label: fieldLabel(key), value: valueWords(key, value) });

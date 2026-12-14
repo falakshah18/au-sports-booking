@@ -298,7 +298,11 @@ async function request(path: string, options: ApiFetchOptions): Promise<Response
 }
 
 function timeoutError(): ApiError {
-  return new ApiError(0, 'TIMEOUT', 'This is taking too long. Check your connection and try again.');
+  return new ApiError(
+    0,
+    'TIMEOUT',
+    'This is taking too long. Check your connection and try again.',
+  );
 }
 
 function networkError(): ApiError {

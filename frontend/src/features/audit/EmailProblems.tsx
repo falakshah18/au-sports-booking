@@ -93,44 +93,44 @@ export function EmailProblems() {
             <p className="px-4 py-3 text-charcoal">No failed emails.</p>
           ) : (
             <>
-            <ul aria-label="Emails that couldn't be sent">
-              {failed.data.items.map((email) => (
-                <li
-                  key={email.id}
-                  className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line px-4 py-3 first:border-t-0"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="text-ink">
-                      <span className="font-semibold">{templateLabel(email.template)}</span> to{' '}
-                      {email.to_email}
-                    </p>
-                    <p className="text-[0.9375rem] text-slate">
-                      <time dateTime={email.created_at}>{whenLabel(email.created_at)}</time>
-                      {email.last_error_summary ? ` · ${email.last_error_summary}` : ''}
-                    </p>
-                  </div>
-                  {canRetry && (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      loading={retry.isPending && retry.variables === email.id}
-                      onClick={() => retry.mutate(email.id)}
-                    >
-                      Try again
-                      <span className="sr-only">
-                        {' '}
-                        sending the {templateLabel(email.template)} email to {email.to_email}
-                      </span>
-                    </Button>
-                  )}
-                </li>
-              ))}
-            </ul>
-            {failed.data.total > failed.data.items.length && (
-              <p className="border-t border-line px-4 py-3 text-[0.9375rem] text-slate">
-                Showing the newest {failed.data.items.length} of {failed.data.total}.
-              </p>
-            )}
+              <ul aria-label="Emails that couldn't be sent">
+                {failed.data.items.map((email) => (
+                  <li
+                    key={email.id}
+                    className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line px-4 py-3 first:border-t-0"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="text-ink">
+                        <span className="font-semibold">{templateLabel(email.template)}</span> to{' '}
+                        {email.to_email}
+                      </p>
+                      <p className="text-[0.9375rem] text-slate">
+                        <time dateTime={email.created_at}>{whenLabel(email.created_at)}</time>
+                        {email.last_error_summary ? ` · ${email.last_error_summary}` : ''}
+                      </p>
+                    </div>
+                    {canRetry && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        loading={retry.isPending && retry.variables === email.id}
+                        onClick={() => retry.mutate(email.id)}
+                      >
+                        Try again
+                        <span className="sr-only">
+                          {' '}
+                          sending the {templateLabel(email.template)} email to {email.to_email}
+                        </span>
+                      </Button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {failed.data.total > failed.data.items.length && (
+                <p className="border-t border-line px-4 py-3 text-[0.9375rem] text-slate">
+                  Showing the newest {failed.data.items.length} of {failed.data.total}.
+                </p>
+              )}
             </>
           )}
         </Card>

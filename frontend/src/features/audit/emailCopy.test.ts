@@ -55,7 +55,10 @@ describe('jobLine', () => {
 
   it('writes older runs as "on Wed 9 Dec" (never lower-cased), a stuck run, and unknown jobs', () => {
     expect(
-      jobLine({ ...job, last_run_date: '2026-12-09', finished_at: '2026-12-09T00:06:00+05:30' }, NOW),
+      jobLine(
+        { ...job, last_run_date: '2026-12-09', finished_at: '2026-12-09T00:06:00+05:30' },
+        NOW,
+      ),
     ).toBe('ID expiry check ran on Wed 9 Dec at 12:06 AM');
     expect(jobLine({ ...job, finished_at: '2026-12-10T00:06:00+05:30' }, NOW)).toBe(
       'ID expiry check ran yesterday at 12:06 AM',

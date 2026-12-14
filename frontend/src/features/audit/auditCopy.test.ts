@@ -139,7 +139,12 @@ describe('auditCopy', () => {
     ).toEqual({ name: 'k@ahduni.edu.in', role: null, system: false });
     expect(
       actorWords(
-        { actor_id: 'u-3', actor_name: '  ', actor_email: 'deleted-abc@invalid', actor_role: 'student' },
+        {
+          actor_id: 'u-3',
+          actor_name: '  ',
+          actor_email: 'deleted-abc@invalid',
+          actor_role: 'student',
+        },
         current,
       ),
     ).toEqual({ name: 'Deleted user', role: 'Student', system: false });

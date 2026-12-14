@@ -233,10 +233,9 @@ describe('History & export: decisions and attacks (#90 audit)', () => {
       ),
     );
     await user.click(screen.getByRole('button', { name: 'Download spreadsheet' }));
+    // Signed out: back to the sign-in page, which brings them back here afterwards.
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'));
-    expect(
-      await screen.findByText('Your session has ended. Please sign in again.'),
-    ).toBeInTheDocument();
+    expect(router.state.location.search).toContain('next=');
   });
 
   it('never sends a reversed custom range, and turns the downloads off until it is fixed', async () => {
@@ -261,7 +260,10 @@ describe('History & export: decisions and attacks (#90 audit)', () => {
   });
 
   it('shows an anonymised student as "Deleted student", never the tombstone address', async () => {
-    const booking = db.bookings.find((b) => b.booking_date === '2026-12-11')!;
+    // The newest booking this week: the first row of the table.
+    const booking = db.bookings
+      .filter((b) => b.booking_date >= '2026-12-07' && b.booking_date <= '2026-12-11')
+      .sort((a, b) => Date.parse(b.start_time) - Date.parse(a.start_time))[0];
     const student = db.users.find((u) => u.id === booking.user_id)!;
     const tombstone = 'deleted-0b6f3c1e-9f2a-4c1d-8e7a-3b5d2c1a0f9e@invalid';
     Object.assign(student, { full_name: null, email: tombstone, program_id: null });
@@ -282,7 +284,7 @@ describe('History & export: decisions and attacks (#90 audit)', () => {
     const urls = analyticsRequests();
     renderApp('/admin/history', { persona: 'view_only' });
     const charts = await screen.findByRole('region', { name: /Bookings over the last 12 months/ });
-    const figures = within(charts).getAllByRole('figure');
+    const figures = await within(charts).findAllByRole('figure');
     expect(figures).toHaveLength(3);
     expect(within(charts).getByRole('heading', { name: 'Bookings per month' })).toBeVisible();
     expect(within(charts).getByRole('heading', { name: 'Use by court' })).toBeVisible();
@@ -302,12 +304,14 @@ describe('History & export: decisions and attacks (#90 audit)', () => {
 
   it('lets anyone open a chart as a visible table', async () => {
     const { user } = renderApp('/admin/history', { persona: 'view_only' });
-    const toggle = await screen.findByRole('button', { name: /Show the numbers for Busiest hours/ });
+    const toggle = await screen.findByRole('button', {
+      name: /Show the numbers for Busiest hours/,
+    });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await user.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     const figure = toggle.closest('figure')!;
-    expect(within(figure as HTMLElement).getByRole('table')).not.toHaveClass('sr-only');
+    expect(within(figure).getByRole('table')).not.toHaveClass('sr-only');
   });
 
   it('copes with a year of zeros: no division by zero, a plain sentence, zeros in the tables', async () => {

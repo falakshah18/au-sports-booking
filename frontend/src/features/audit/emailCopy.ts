@@ -60,7 +60,8 @@ export function jobName(jobName: string): string {
  */
 export function jobLine(job: JobRunSummary, nowMs: number): string {
   const name = jobName(job.job_name);
-  if (!job.finished_at) return `${name} started ${onDay(job.last_run_date, nowMs)} and has not finished`;
+  if (!job.finished_at)
+    return `${name} started ${onDay(job.last_run_date, nowMs)} and has not finished`;
   const when = `${onDay(job.finished_at, nowMs)} at ${formatTime(job.finished_at)}`;
   return job.status === 'FAILED' ? `${name} failed ${when}` : `${name} ran ${when}`;
 }

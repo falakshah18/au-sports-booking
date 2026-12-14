@@ -95,7 +95,7 @@ describe('history spreadsheet download (#90, #233)', () => {
     const file = await downloadHistoryExport({ outcome: 'played', page: 3, page_size: 25 }, 'csv');
     expect(file.filename).toBe('au-sports-history_2026-12-01_end.csv');
     expect(await file.blob.text()).toContain('Booking ID,Date');
-    const url = new URL(String(fetchMock.mock.calls[0][0]), 'http://x');
+    const url = new URL(fetchMock.mock.calls[0][0] as string, 'http://x');
     expect(Object.fromEntries(url.searchParams)).toEqual({ outcome: 'played', format: 'csv' });
     expect(fetchMock.mock.calls[0][1]?.credentials).toBe('include');
   });
@@ -144,9 +144,11 @@ describe('download filenames (attacks)', () => {
     expect(filenameFromDisposition('attachment; filename="au-sports-history_start_end.csv"')).toBe(
       'au-sports-history_start_end.csv',
     );
-    expect(filenameFromDisposition("attachment; filename*=UTF-8''%E0%A4%AA%E0%A4%9F%E0%A5%87%E0%A4%B2.csv")).toBe(
-      'पटेल.csv',
-    );
+    expect(
+      filenameFromDisposition(
+        "attachment; filename*=UTF-8''%E0%A4%AA%E0%A4%9F%E0%A5%87%E0%A4%B2.csv",
+      ),
+    ).toBe('पटेल.csv');
     expect(filenameFromDisposition('attachment; filename="../../etc/passwd"')).toBe('passwd');
     expect(filenameFromDisposition('attachment; filename="C:\\\\Windows\\\\evil.xlsx"')).toBe(
       'evil.xlsx',

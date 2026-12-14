@@ -477,9 +477,10 @@ describe('reports mocks follow the real contracts', () => {
     const page = await getHistory({ page_size: 100 });
     expect(page.items.some((r) => r.booking_id === 'b-old')).toBe(false);
     expect(page.user_summary ?? null).toBeNull();
-    expect(
-      await errorOf(getHistory({ from_date: '2026-12-11', to_date: '2026-12-01' })),
-    ).toEqual({ status: 422, code: 'VALIDATION_ERROR' });
+    expect(await errorOf(getHistory({ from_date: '2026-12-11', to_date: '2026-12-01' }))).toEqual({
+      status: 422,
+      code: 'VALIDATION_ERROR',
+    });
     const both = await getHistory({
       status: ['NO_SHOW', 'CANCELLED_BY_USER'],
       from_date: '2026-11-01',
@@ -493,16 +494,17 @@ describe('reports mocks follow the real contracts', () => {
   });
 
   it('history CSV: the real columns, in order, with a BOM and the real filename', async () => {
-    const response = await fetch(
-      `/api/v1/admin/bookings/history?format=csv&from_date=2026-12-01`,
-      { credentials: 'include' },
-    );
+    const response = await fetch(`/api/v1/admin/bookings/history?format=csv&from_date=2026-12-01`, {
+      credentials: 'include',
+    });
     expect(response.headers.get('Content-Disposition')).toBe(
       'attachment; filename="au-sports-history_2026-12-01_end.csv"',
     );
+    const bytes = new Uint8Array(await response.clone().arrayBuffer());
+    // UTF-8 BOM, so Excel opens non-English names correctly (text() would strip it).
+    expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
     const text = await response.text();
-    expect(text.charCodeAt(0)).toBe(0xfeff);
-    expect(text.slice(1).split('\r\n')[0]).toBe(
+    expect(text.replace(/^\ufeff/, '').split('\r\n')[0]).toBe(
       'Booking ID,Date,Start,End,Sport,Court,Student name,Student email,Programme,Admission year,Status,What happened,Spot,Cancellation reason,No-show marked at,No-show marked by,Booked at',
     );
   });
@@ -513,7 +515,8 @@ describe('reports mocks follow the real contracts', () => {
     const first = page.items.find((i) => i.id === db.audit[0].id)!;
     expect(first.actor_role).toBe('reception_admin');
     const other = page.items.find((i) => i.actor_id === 'u-ravi')!;
-    expect(other).toMatchObject({ actor_email: expect.any(String), actor_role: 'reception_admin' });
+    expect(typeof other.actor_email).toBe('string');
+    expect(other.actor_role).toBe('reception_admin');
     expect(typeof other.target_label).toBe('string');
     const two = await getAuditLogs({ action_type: ['BLOCK_CREATED', 'ID_APPROVED'] });
     expect(two.items.length).toBeGreaterThan(0);
@@ -564,11 +567,9 @@ describe('reports mocks follow the real contracts', () => {
       ].sort(),
     );
     expect(data.monthly.map((m) => m.month)).toHaveLength(12);
-    expect(data.by_court[0]).toMatchObject({
-      venue_name: expect.any(String),
-      sport_name: expect.any(String),
-      capacity: expect.any(Number),
-    });
+    expect(typeof data.by_court[0].venue_name).toBe('string');
+    expect(typeof data.by_court[0].sport_name).toBe('string');
+    expect(typeof data.by_court[0].capacity).toBe('number');
     const bad = { status: 422, code: 'VALIDATION_ERROR' };
     expect(await errorOf(getAnalytics({ from_date: '2025-01-01', to_date: '2026-12-11' }))).toEqual(
       bad,

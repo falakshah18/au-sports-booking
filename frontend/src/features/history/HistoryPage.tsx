@@ -316,8 +316,8 @@ export default function HistoryPage() {
             <p className="text-[0.9375rem] text-charcoal">
               {userSummary.bookings} {userSummary.bookings === 1 ? 'booking' : 'bookings'} ·{' '}
               {userSummary.played ?? 0} played · {userSummary.cancellations} cancelled ·{' '}
-              {userSummary.no_shows}{' '}
-              {userSummary.no_shows === 1 ? 'no-show' : 'no-shows'} {RANGE_LABEL[preset]}
+              {userSummary.no_shows} {userSummary.no_shows === 1 ? 'no-show' : 'no-shows'}{' '}
+              {RANGE_LABEL[preset]}
             </p>
           )}
           <Button

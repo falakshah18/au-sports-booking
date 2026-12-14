@@ -15,7 +15,8 @@ import {
 } from './chartData';
 import { useAnalytics } from './queries';
 
-const plural = (n: number, one: string, many: string) => `${formatCount(n)} ${n === 1 ? one : many}`;
+const plural = (n: number, one: string, many: string) =>
+  `${formatCount(n)} ${n === 1 ? one : many}`;
 
 /**
  * One chart: a heading and a one-line summary (the text alternative), the bars (decorative, hidden
@@ -48,20 +49,17 @@ function ChartFigure({
         <Button
           variant="ghost"
           size="sm"
+          aria-label={`${showTable ? 'Hide' : 'Show'} the numbers for ${title}`}
           aria-expanded={showTable}
           aria-controls={tableId}
           onClick={() => setShowTable((v) => !v)}
         >
           {showTable ? 'Hide the numbers' : 'Show the numbers'}
-          <span className="sr-only"> for {title}</span>
         </Button>
       </div>
       <div id={tableId}>
         {table(
-          cn(
-            'mt-2 w-full border-collapse text-left text-[0.9375rem]',
-            !showTable && 'sr-only',
-          ),
+          cn('mt-2 w-full border-collapse text-left text-[0.9375rem]', !showTable && 'sr-only'),
         )}
       </div>
     </figure>
