@@ -33,7 +33,7 @@ __all__ = [
 ]
 
 TERMS_VERSION_MAX_LENGTH: Final = 20
-"""``users.terms_version`` is ``VARCHAR(20)`` (migration 0016)."""
+"""``users.terms_version`` is ``VARCHAR(20)`` (migration 0017)."""
 
 TERMS_VERSION: Final = "2026-12-14"
 """The version of ``TERMS_RULES``. Change it with the rules, so everyone accepts again."""

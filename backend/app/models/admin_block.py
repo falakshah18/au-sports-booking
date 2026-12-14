@@ -1,7 +1,11 @@
-"""Super-admin blocks that close a whole court for a time range (database.md ``admin_blocks``)."""
+"""Blocks that close a whole court for a time range (database.md ``admin_blocks``).
+
+Saved by staff with ``BLOCK_COURTS``: Super admins and Reception admins (#146, decision A5).
+"""
 
 import uuid
 from datetime import date, datetime
+from typing import Final
 
 from sqlalchemy import CheckConstraint, ForeignKey, Index, Text, text
 from sqlalchemy.dialects.postgresql import ExcludeConstraint
@@ -10,6 +14,11 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.base import Base, CreatedAt, UUIDPrimaryKey
 from app.models.sport import Venue
 from app.models.user import User
+
+BLOCK_REASON_MAX_LENGTH: Final = 120
+"""H22: a block reason is shown in tight spaces (slots, Home, the block list), so it stays short.
+
+Counted in characters (Python ``len``, PostgreSQL ``char_length``), not bytes."""
 
 
 class AdminBlock(UUIDPrimaryKey, CreatedAt, Base):
@@ -26,6 +35,10 @@ class AdminBlock(UUIDPrimaryKey, CreatedAt, Base):
         CheckConstraint("start_time < end_time", name="time_order"),
         # Backstop only (btrim strips spaces); the API validates the reason and caps its length.
         CheckConstraint("length(btrim(reason)) > 0", name="reason_not_blank"),
+        # Backstop for H22; the API refuses a longer reason first (400).
+        CheckConstraint(
+            f"char_length(reason) <= {BLOCK_REASON_MAX_LENGTH}", name="reason_max_length"
+        ),
         # Two blocks on one court never overlap; touching blocks are fine because the range is
         # half-open. NOT DEFERRABLE, so it is checked row by row, even inside one multi-row
         # UPDATE. A violation (23P01) maps to 409 SLOT_UNAVAILABLE. The naming convention has no

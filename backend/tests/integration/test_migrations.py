@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 import app.models  # noqa: F401  (registers every table on Base.metadata)
 from app.db.base import COMPARE_OPTIONS, Base
-from tests.conftest import CommittedDb, make_alembic_config
+from tests.conftest import BACKEND_DIR, CommittedDb, make_alembic_config
 from tests.factories import make_staff
 
 pytestmark = pytest.mark.db
@@ -92,7 +92,10 @@ async def test_every_migration_downgrades_and_upgrades_again(
 
 # --- Revision chain and data-carrying round trips ---------------------------------------------
 
-EXPECTED_REVISIONS = [f"{number:04d}" for number in range(1, 17)]
+# 0001..N with N = the number of migration files: ids stay contiguous and match their files, and a
+# new (or renumbered) migration needs no edit here.
+_MIGRATION_FILES = sorted((BACKEND_DIR / "alembic" / "versions").glob("[0-9][0-9][0-9][0-9]_*.py"))
+EXPECTED_REVISIONS = [f"{number:04d}" for number in range(1, len(_MIGRATION_FILES) + 1)]
 
 
 def test_one_linear_chain_with_one_head() -> None:

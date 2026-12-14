@@ -71,7 +71,7 @@ class MeTerms(_ResponseModel):
     """
 
     current_version: str
-    # Null until the student first accepts (and for rows from before migration 0016).
+    # Null until the student first accepts (and for rows from before migration 0017).
     accepted_version: str | None
     # ISO 8601 in IST, e.g. "2026-12-14T11:00:00+05:30".
     accepted_at: datetime | None

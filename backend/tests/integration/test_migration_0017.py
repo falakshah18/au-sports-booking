@@ -1,6 +1,6 @@
-"""Migration 0016 (#150, G27) on a populated database: upgrade -> downgrade -> upgrade.
+"""Migration 0017 (#150, G27) on a populated database: upgrade -> downgrade -> upgrade.
 
-0016 adds the nullable ``users.terms_accepted_at`` (``TIMESTAMPTZ``) and ``users.terms_version``
+0017 adds the nullable ``users.terms_accepted_at`` (``TIMESTAMPTZ``) and ``users.terms_version``
 (``VARCHAR(20)``) and ``ck_users_terms_accepted_together``: both set or both NULL. Existing rows get
 NULL (nobody accepted a versioned text before). Every test leaves the shared test database at
 head, whatever happens.
@@ -14,6 +14,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from alembic.migration import MigrationContext
+from alembic.script import ScriptDirectory
 from sqlalchemy import inspect, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import IntegrityError
@@ -24,8 +25,8 @@ from tests.conftest import CommittedDb, make_alembic_config
 
 pytestmark = [pytest.mark.db, pytest.mark.slow]
 
-BEFORE = "0015"
-REVISION = "0016"
+BEFORE = "0016"
+REVISION = "0017"
 CHECK = "ck_users_terms_accepted_together"
 
 
@@ -70,7 +71,7 @@ async def _users_table(engine: AsyncEngine) -> dict[str, Any]:
         return await conn.run_sync(_describe)
 
 
-async def _populate_at_0015(engine: AsyncEngine) -> None:
+async def _populate_before(engine: AsyncEngine) -> None:
     """An approved student, a waiting one and a staff row from before the terms were recorded."""
     await _execute(
         engine,
@@ -87,7 +88,7 @@ async def test_upgrade_downgrade_upgrade_keeps_existing_rows(committed_db: Commi
     try:
         await _migrate(engine, "downgrade", BEFORE)
         old_table = await _users_table(engine)
-        await _populate_at_0015(engine)
+        await _populate_before(engine)
 
         await _migrate(engine, "upgrade", REVISION)
         upgraded = await _rows(engine, select_terms)
@@ -110,7 +111,7 @@ async def test_upgrade_downgrade_upgrade_keeps_existing_rows(committed_db: Commi
     assert "terms_accepted_at" not in old_table["columns"]
     assert "terms_version" not in old_table["columns"]
 
-    # After 0016: nobody has accepted yet; both columns are nullable with no default.
+    # After 0017: nobody has accepted yet; both columns are nullable with no default.
     assert upgraded == [
         {"email": email, "terms_accepted_at": None, "terms_version": None}
         for email in ("approved@ahduni.edu.in", "staff@ahduni.edu.in", "waiting@ahduni.edu.in")
@@ -136,8 +137,10 @@ async def test_upgrade_downgrade_upgrade_keeps_existing_rows(committed_db: Commi
     assert [(row["terms_accepted_at"], row["terms_version"]) for row in again] == [(None, None)] * 3
 
 
-async def test_0016_is_the_head(committed_db: CommittedDb) -> None:
-    assert await _revision(committed_db.engine) == REVISION
+async def test_the_database_is_at_the_single_head(committed_db: CommittedDb) -> None:
+    script = ScriptDirectory.from_config(_config(committed_db.engine))
+    assert len(script.get_heads()) == 1
+    assert await _revision(committed_db.engine) == script.get_current_head()
 
 
 ACCEPTED_AT = datetime.fromisoformat("2026-12-14T11:00:00+05:30")
