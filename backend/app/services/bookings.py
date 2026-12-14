@@ -22,6 +22,7 @@ no email trigger (business-rules.md Rule 7).
 """
 
 import logging
+import uuid
 from datetime import date, datetime
 
 from sqlalchemy.exc import IntegrityError
@@ -42,6 +43,7 @@ from app.repositories import sports as sports_repo
 from app.repositories import users as users_repo
 from app.repositories.system_settings import get_system_settings
 from app.schemas.booking import BookingOut
+from app.services.cancellation import self_cancel_window
 from app.services.quota import QuotaBlocker, quota_blocker
 from app.services.slots import (
     BlockSpan,
@@ -60,6 +62,9 @@ SLOT_OVER_MESSAGE = "That slot is over, or too close to its end to book."
 UNKNOWN_COURT_MESSAGE = "We couldn't find that court."
 COURT_CLOSED_MESSAGE = "That court isn't available right now."
 ALREADY_BOOKED_MESSAGE = "You already have a spot in this slot."
+UNKNOWN_BOOKING_MESSAGE = "We couldn't find that booking."
+CANCEL_DISABLED_MESSAGE = "Cancelling your own spot is turned off right now."
+CANCEL_CLOSED_MESSAGE = "This spot can't be cancelled any more."
 SLOT_FULL_MESSAGE = "Sorry, that spot just went."
 QUOTA_MESSAGES: dict[QuotaBlocker, str] = {
     "daily": "You've used your bookings for today.",
@@ -208,7 +213,7 @@ async def book_spot(
             "spot_no": spot_no,
         },
     )
-    return _booking_out(booking, venue, sport, booked_count=taken + 1)
+    return _booking_out(booking, venue, sport, settings, now, booked_count=taken + 1)
 
 
 def _check_time(
@@ -227,8 +232,17 @@ def _check_time(
         )
 
 
-def _booking_out(booking: Booking, venue: Venue, sport: Sport, *, booked_count: int) -> BookingOut:
-    """The response: the booking and its slot's counts, all times in IST."""
+def _booking_out(
+    booking: Booking,
+    venue: Venue,
+    sport: Sport,
+    settings: SystemSettings,
+    now: datetime,
+    *,
+    booked_count: int,
+) -> BookingOut:
+    """The response: the booking, its slot's counts and its cancel window, all times in IST."""
+    cancel_until, undo_until, can_cancel = self_cancel_window(booking, settings, now)
     return BookingOut(
         id=booking.id,
         user_id=booking.user_id,
@@ -245,6 +259,9 @@ def _booking_out(booking: Booking, venue: Venue, sport: Sport, *, booked_count: 
         created_at=to_ist(booking.created_at),
         capacity=venue.capacity,
         booked_count=booked_count,
+        cancel_until=to_ist(cancel_until) if cancel_until else None,
+        undo_until=to_ist(undo_until) if undo_until else None,
+        can_cancel=can_cancel,
     )
 
 
@@ -268,3 +285,49 @@ async def cancel_student_bookings(
         booking.cancellation_reason = reason
     await session.flush()
     return bookings
+
+
+async def cancel_own_booking(
+    session: AsyncSession,
+    *,
+    student: User,
+    booking_id: uuid.UUID,
+    reason: str | None,
+    now: datetime,
+) -> BookingOut:
+    """``POST /bookings/{id}/cancel``: a student cancels their own spot (commits).
+
+    Order (booking-engine.md §2): feature flag [403 FEATURE_DISABLED]; the booking row locked
+    ``FOR UPDATE`` and filtered by ``user_id``, so another student's id is [404 NOT_FOUND]; then
+    ``self_cancel_window`` (the same function that sets ``can_cancel``) [400
+    CANCELLATION_WINDOW_CLOSED], which also covers a booking that is no longer ``CONFIRMED``.
+    No venue lock, audit row or email (Rules 6 and 7).
+    """
+    now = to_ist(now)
+    settings = await get_system_settings(session)
+    if not settings.enable_self_cancellation:
+        raise ApiError(403, ErrorCode.FEATURE_DISABLED, CANCEL_DISABLED_MESSAGE)
+    booking = await bookings_repo.lock_own_booking(session, booking_id, student.id)
+    if booking is None:
+        raise ApiError(404, ErrorCode.NOT_FOUND, UNKNOWN_BOOKING_MESSAGE)
+    if not self_cancel_window(booking, settings, now).can_cancel:
+        raise ApiError(400, ErrorCode.CANCELLATION_WINDOW_CLOSED, CANCEL_CLOSED_MESSAGE)
+    booking.status = BookingStatus.CANCELLED_BY_USER
+    booking.cancellation_reason = reason
+    await session.flush()
+    booked_count = await bookings_repo.count_confirmed_overlapping(
+        session, booking.venue_id, to_ist(booking.start_time), to_ist(booking.end_time)
+    )
+    out = _booking_out(
+        booking, booking.venue, booking.sport, settings, now, booked_count=booked_count
+    )
+    await session.commit()
+    logger.info(
+        "booking.cancelled_by_user",
+        extra={
+            "booking_id": str(booking.id),
+            "venue_id": booking.venue_id,
+            "user_id": str(student.id),
+        },
+    )
+    return out
