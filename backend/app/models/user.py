@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import date, datetime
+from typing import Final
 
 from sqlalchemy import (
     CheckConstraint,
@@ -28,6 +29,25 @@ def normalize_email(email: str) -> str:
     ``@validates``, call it themselves (``app/repositories/users.py``).
     """
     return email.strip().lower()
+
+
+# The domain of the email an anonymised account keeps (#151, G29). Reserved by RFC 2606, so a
+# tombstone can never receive mail, and it is not @ahduni.edu.in, so nobody can sign in with it.
+TOMBSTONE_DOMAIN: Final = "deleted.invalid"
+
+
+def tombstone_email(user_id: uuid.UUID) -> str:
+    """``deleted-<id as 32 hex digits>@deleted.invalid``: unique per row, lowercase.
+
+    The SQL function ``anonymise_student_identity()`` (its migration is
+    ``alembic/versions/*_anonymise_student_identity.py``) builds the same address.
+    """
+    return f"deleted-{user_id.hex}@{TOMBSTONE_DOMAIN}"
+
+
+def is_tombstone_email(email: str | None) -> bool:
+    """True for the address of an account whose personal data was deleted (#151)."""
+    return email is not None and email.endswith(f"@{TOMBSTONE_DOMAIN}")
 
 
 class User(UUIDPrimaryKey, CreatedAt, Base):
@@ -175,6 +195,15 @@ class User(UUIDPrimaryKey, CreatedAt, Base):
         at flush, so ``None`` counts as ``student``.
         """
         return self.role is None or self.role == Role.STUDENT
+
+    @property
+    def is_anonymised(self) -> bool:
+        """True once the retention job deleted this account's personal data (#151, G29).
+
+        The row stays (bookings and audit rows point at it) with a tombstone email and no name;
+        it can no longer be signed in to, and staff lists leave it out.
+        """
+        return is_tombstone_email(self.email)
 
     @property
     def has_id_card(self) -> bool:

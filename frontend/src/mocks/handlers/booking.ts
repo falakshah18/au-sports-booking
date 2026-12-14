@@ -4,7 +4,8 @@
  * booking-engine.md §1–2, incl. the 3-minute self-cancel grace while now < end_time (Rule 6).
  */
 import { http, HttpResponse } from 'msw';
-import type { CancelBookingInput, CreateBookingInput } from '@/lib/api/types';
+import type { CreateBookingInput } from '@/lib/api/types';
+import { cleanReason } from '@/features/verifications/verificationModel';
 import { addDays, toIstDateString } from '@/lib/time';
 import { mockNow, mockToday } from '../clock';
 import { db, newId, type DbBooking } from '../db';
@@ -33,7 +34,6 @@ import {
   currentUser,
   validationError,
   type ValidationIssue,
-  readJson,
   requireStudent,
   requireUser,
 } from '../utils';
@@ -223,32 +223,28 @@ export const bookingHandlers = [
   /**
    * Self-cancel (rules.cancelWindow): while now < start and start − now >= cutoff (cutoff 0 = any
    * time strictly before the start), or within 3 minutes of created_at while now < end_time.
-   * A booking staff already cancelled / marked no-show → 400 CANCELLATION_WINDOW_CLOSED.
+   * Checks in the order of the real `cancel_own_booking` (#52): body (422) → self-cancel off (403
+   * FEATURE_DISABLED, before the booking is looked up) → own booking (404) → window, or a booking
+   * staff already cancelled / marked no-show (400 CANCELLATION_WINDOW_CLOSED).
    */
   http.post(api('/bookings/:id/cancel'), async ({ request, params }) => {
     const csrf = checkCsrf(request);
     if (csrf) return csrf;
     const user = requireStudent();
     if (user instanceof Response) return user;
-    const booking = db.bookings.find((b) => b.id === params.id && b.user_id === user.id);
-    if (!booking) return apiError(404, 'NOT_FOUND', 'Booking not found.');
+    const text = await request.text();
+    const reason = parseCancelBody(text ? safeJson(text) : null);
+    if (reason instanceof Response) return reason;
     if (!db.settings.enable_self_cancellation) {
-      return apiError(
-        403,
-        'FEATURE_DISABLED',
-        'Cancelling is turned off by the sports office right now.',
-      );
+      return apiError(403, 'FEATURE_DISABLED', 'Cancelling your own spot is turned off right now.');
     }
+    const booking = db.bookings.find((b) => b.id === params.id && b.user_id === user.id);
+    if (!booking) return apiError(404, 'NOT_FOUND', "We couldn't find that booking.");
     if (!cancelWindow(booking).canCancel) {
-      return apiError(
-        400,
-        'CANCELLATION_WINDOW_CLOSED',
-        "This booking can't be cancelled any more.",
-      );
+      return apiError(400, 'CANCELLATION_WINDOW_CLOSED', "This spot can't be cancelled any more.");
     }
-    const { reason } = await readJson<CancelBookingInput>(request);
     booking.status = 'CANCELLED_BY_USER';
-    booking.cancellation_reason = reason ?? null;
+    booking.cancellation_reason = reason;
     return HttpResponse.json(toBooking(booking));
   }),
 ];
@@ -310,6 +306,64 @@ const AWARE_DATETIME = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-
  * `BookingCreate` (#169): exactly `{ venue_id: int, start_time, end_time }` with offsets, extra
  * keys forbidden. Anything else is the API's `422 VALIDATION_ERROR`.
  */
+const INVALID_JSON = Symbol('invalid JSON');
+
+function safeJson(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return INVALID_JSON;
+  }
+}
+
+/** `CANCEL_REASON_MAX_LENGTH` of the real `BookingCancel` (#52). */
+const CANCEL_REASON_MAX_LENGTH = 200;
+
+/**
+ * The optional `{ reason }` of a self-cancel, as the real `BookingCancel` reads it: no body or
+ * JSON null is no reason; no other key; the reason is text, cleaned like staff reasons
+ * (`cleanReason`), at most 200 characters after cleaning, and null when nothing visible is left.
+ */
+function parseCancelBody(raw: unknown): string | null | Response {
+  if (raw === null) return null;
+  if (raw === INVALID_JSON) {
+    return validationError([{ loc: ['body'], msg: 'JSON decode error', type: 'json_invalid' }]);
+  }
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    return validationError([
+      { loc: ['body'], msg: 'Input should be a valid dictionary', type: 'model_attributes_type' },
+    ]);
+  }
+  const body = raw as Record<string, unknown>;
+  const issues: ValidationIssue[] = Object.keys(body)
+    .filter((key) => key !== 'reason')
+    .map((key) => ({
+      loc: ['body', key],
+      msg: 'Extra inputs are not permitted',
+      type: 'extra_forbidden',
+    }));
+  const value = body.reason;
+  let reason: string | null = null;
+  if (typeof value === 'string') {
+    reason = cleanReason(value);
+    if ([...reason].length > CANCEL_REASON_MAX_LENGTH) {
+      issues.push({
+        loc: ['body', 'reason'],
+        msg: `Value error, Write at most ${CANCEL_REASON_MAX_LENGTH} characters.`,
+        type: 'value_error',
+      });
+    }
+  } else if (value !== undefined && value !== null) {
+    issues.push({
+      loc: ['body', 'reason'],
+      msg: 'Input should be a valid string',
+      type: 'string_type',
+    });
+  }
+  if (issues.length) return validationError(issues);
+  return reason || null;
+}
+
 function parseBookingBody(raw: unknown): CreateBookingInput | Response {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
     return validationError([

@@ -1,7 +1,7 @@
 """users.allow_reupload: whether a rejected or stopped student may send new photos
 
-Revision ID: 0018
-Revises: 0017
+Revision ID: 0019
+Revises: 0018
 Create Date: 2026-12-14 12:00:00.000000
 
 Decision H16 of 14 Dec 2026 (product owner): re-uploading after a rejection or stopped access is
@@ -10,7 +10,7 @@ access (default false); false means the student is told to visit the sports offi
 POST /me/onboarding refuses new photos. Existing rows get true, so a student rejected before the
 decision can still re-upload as before. Downgrading drops the column and the stored choices.
 
-If another open PR also adds 0018, the coordinator renumbers at merge time.
+If another open PR also adds 0019, the coordinator renumbers at merge time.
 """
 
 from collections.abc import Sequence
@@ -19,8 +19,8 @@ import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "0018"
-down_revision: str | Sequence[str] | None = "0017"
+revision: str = "0019"
+down_revision: str | Sequence[str] | None = "0018"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
