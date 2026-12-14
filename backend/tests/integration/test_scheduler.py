@@ -28,6 +28,7 @@ from app.worker.scheduler import (
     advisory_lock_key,
 )
 from tests.conftest import CommittedDb, FreezeTime, make_test_config, run_concurrently
+from tests.fake_email import APPROVED_PAYLOAD
 
 pytestmark = [pytest.mark.db, pytest.mark.slow]
 
@@ -52,7 +53,7 @@ class Recorder:
             session,
             to_email=f"x{len(self.calls)}@ahduni.edu.in",
             template=EmailTemplate.VERIFICATION_APPROVED,
-            payload={},
+            payload=APPROVED_PAYLOAD,
         )
         if self.delay:
             await asyncio.sleep(self.delay)
@@ -260,7 +261,7 @@ async def test_a_batched_job_commits_itself_and_holds_the_lock_until_done(
                 session,
                 to_email=f"b{i}@ahduni.edu.in",
                 template=EmailTemplate.VERIFICATION_APPROVED,
-                payload={},
+                payload=APPROVED_PAYLOAD,
             )
             await session.commit()
         # Another connection cannot take the job's lock while it works.
@@ -297,7 +298,7 @@ async def test_a_failing_batched_job_keeps_committed_batches_and_counts_one_atte
             session,
             to_email="kept@ahduni.edu.in",
             template=EmailTemplate.VERIFICATION_APPROVED,
-            payload={},
+            payload=APPROVED_PAYLOAD,
         )
         await session.commit()
         raise RuntimeError("late")
@@ -522,7 +523,7 @@ async def _row(db: CommittedDb, name: str, status: EmailStatus, created_at: Any)
             session,
             to_email=f"{name}@ahduni.edu.in",
             template=EmailTemplate.VERIFICATION_APPROVED,
-            payload={},
+            payload=APPROVED_PAYLOAD,
         )
         email.status = status
         email.created_at = created_at
@@ -544,7 +545,8 @@ async def test_purge_deletes_only_old_sent_and_failed_rows(
     await _row(committed_db, "edge-sent", EmailStatus.SENT, edge)
     await _row(committed_db, "fresh-failed", EmailStatus.FAILED, fresh)
 
-    sched = scheduler(committed_db, *jobs_module.build_jobs())
+    purge = [job for job in jobs_module.build_jobs() if job.name == "purge_old_outbox_rows"]
+    sched = scheduler(committed_db, *purge)
     assert await sched.tick() == ["purge_old_outbox_rows"]
 
     async with committed_db.session() as session:
@@ -554,7 +556,7 @@ async def test_purge_deletes_only_old_sent_and_failed_rows(
         "edge-sent@ahduni.edu.in",
         "fresh-failed@ahduni.edu.in",
     }
-    [row] = await runs(committed_db)
+    [row] = [r for r in await runs(committed_db) if r.job_name == "purge_old_outbox_rows"]
     assert (row.job_name, row.status, row.stats) == (
         "purge_old_outbox_rows",
         JobRunStatus.SUCCEEDED,
