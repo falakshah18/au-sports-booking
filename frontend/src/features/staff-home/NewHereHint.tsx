@@ -24,10 +24,12 @@ function rememberDismissed(userId: string): void {
 export interface NewHereHintProps {
   userId: string;
   text: string;
+  /** Guide on Help & how-to to open (anchor id), e.g. 'check-id'. */
+  guideId?: string;
 }
 
 /** One-time, dismissable "New here?" hint (no slideshow tours). Remembered per staff member. */
-export function NewHereHint({ userId, text }: NewHereHintProps) {
+export function NewHereHint({ userId, text, guideId }: NewHereHintProps) {
   const [dismissed, setDismissed] = useState(() => isDismissed(userId));
   if (dismissed) return null;
   return (
@@ -42,7 +44,7 @@ export function NewHereHint({ userId, text }: NewHereHintProps) {
       }}
       action={
         <Link
-          to="/admin/help"
+          to={guideId ? `/admin/help#${guideId}` : '/admin/help'}
           className="inline-flex min-h-11 items-center gap-1 font-semibold text-gold-dark hover:underline"
         >
           Read the 2-minute guide
