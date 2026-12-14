@@ -1,5 +1,5 @@
-import { LandPlot, Pencil, TriangleAlert, Users } from 'lucide-react';
-import { Tag, Toggle } from '@/components/ui';
+import { LandPlot, Pencil, Users } from 'lucide-react';
+import { Toggle } from '@/components/ui';
 import type { Venue } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
 
@@ -11,8 +11,7 @@ export interface CourtRowProps {
 }
 
 /**
- * One court — a card on phones (AM11), a table row on desktop (AD07): how it is booked, the staff
- * note, Edit and Open / Closed. One grid, re-placed per breakpoint.
+ * One court — a card on phones (AM11), a table row on desktop (AD07): how it is booked, Edit and Open / Closed. One grid, re-placed per breakpoint.
  *
  * Every court is a whole court for now (decision #61), so the Whole court / Shared spots choice and
  * the players-per-slot stepper are hidden (#152). A court that already has shared spots (only
@@ -32,11 +31,6 @@ export function CourtRow({ venue, sportName, onToggleOpen, onEdit }: CourtRowPro
     >
       <div className="col-start-1 row-start-1 flex min-w-0 flex-wrap items-center gap-2">
         <p className="text-lg font-semibold text-ink lg:text-base">{venue.name}</p>
-        {venue.maintenance_note && (
-          <Tag tone="amber" icon={TriangleAlert}>
-            {venue.maintenance_note}
-          </Tag>
-        )}
       </div>
 
       <Toggle

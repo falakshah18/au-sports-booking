@@ -184,8 +184,11 @@ const row = (over: Partial<Block>): Block => ({
   reason: 'Practice',
   created_at: '2026-12-01T10:00:00+05:30',
   venue_name: 'Court 1',
+  sport_id: 1,
   sport_name: 'Badminton',
   created_by_name: 'Sonia Mehta',
+  students_notified: 0,
+  series: null,
   ...over,
 });
 
@@ -197,10 +200,10 @@ describe('grouping blocks into cards', () => {
       block_date: '2026-12-14',
       start_time: '2026-12-14T18:00:00+05:30',
       end_time: '2026-12-14T19:00:00+05:30',
-      cancelled_students_count: 2,
+      students_notified: 2,
     }),
     row({ id: 's2', recurrence_group_id: 'g', venue_id: 2, venue_name: 'Court 2' }),
-    row({ id: 's3', recurrence_group_id: 'g', cancelled_students_count: 1 }),
+    row({ id: 's3', recurrence_group_id: 'g', students_notified: 1 }),
     // One day of the series moved to another time: its own card.
     row({
       id: 's4',
@@ -240,7 +243,7 @@ describe('grouping blocks into cards', () => {
     });
     expect(main.nextRows.map((r) => r.id)).toEqual(['s3', 's2']);
     expect(courtsLabel(main.courts)).toBe('Badminton · Court 1, Court 2');
-    expect(single).toMatchObject({ isSeries: false, cancelledStudents: undefined });
+    expect(single).toMatchObject({ isSeries: false, cancelledStudents: 0 });
     expect(courtsLabel([...main.courts, ...single.courts])).toBe(
       'Badminton · Court 1, Court 2 · Table tennis · Table 1',
     );
@@ -256,13 +259,15 @@ describe('grouping blocks into cards', () => {
 });
 
 describe('blockErrorText', () => {
-  it("keeps the server's plain detail for overlaps, ranges and validation", () => {
+  it("words an overlap with the documented sentence and keeps the server's detail for ranges", () => {
     const overlap = new ApiError(
       409,
       'SLOT_UNAVAILABLE',
       'This overlaps another block on the same court.',
     );
-    expect(blockErrorText(overlap)).toBe('This overlaps another block on the same court.');
+    expect(blockErrorText(overlap)).toBe(
+      'This overlaps another block on the same court. Change the time or edit that block.',
+    );
     expect(blockErrorText(new ApiError(400, 'INVALID_BLOCK_RANGE', 'Up to 183 days.'))).toBe(
       'Up to 183 days.',
     );

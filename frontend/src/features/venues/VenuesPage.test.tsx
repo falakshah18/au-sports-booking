@@ -50,15 +50,13 @@ describe('VenuesPage — Courts & spots', () => {
     // The preview saved nothing.
     expect(db.venues.find((v) => v.id === 3)?.is_active).toBe(true);
 
-    await user.type(within(dialog).getByLabelText(/Note for staff/), 'Net repair');
     await user.click(
       within(dialog).getByRole('button', { name: `Close court & cancel ${count} bookings` }),
     );
-    expect(await screen.findByText(/Badminton Court 3 is closed/)).toBeInTheDocument();
-    expect(db.venues.find((v) => v.id === 3)).toMatchObject({
-      is_active: false,
-      maintenance_note: 'Net repair',
-    });
+    expect(
+      await screen.findByText(/Court closed\. \d+ students? will get an email\./),
+    ).toBeInTheDocument();
+    expect(db.venues.find((v) => v.id === 3)).toMatchObject({ is_active: false });
     expect(upcomingOn(3)).toHaveLength(0);
     // Each cancelled booking carries a reason naming the closure (it is also what is emailed).
     const reasons = new Set(
@@ -169,7 +167,6 @@ describe('VenuesPage — Courts & spots', () => {
     const body = patch?.[1]?.body;
     expect(JSON.parse(typeof body === 'string' ? body : '{}')).toEqual({
       name: 'Hall Court',
-      maintenance_note: null,
     });
     // The sample court keeps its spots: nothing on the page can change them.
     expect(db.venues.find((v) => v.id === 2)).toMatchObject({ name: 'Hall Court', capacity: 4 });

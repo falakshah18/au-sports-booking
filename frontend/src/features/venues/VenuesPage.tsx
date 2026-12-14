@@ -37,7 +37,7 @@ export default function VenuesPage() {
   const list = sports.data ?? [];
 
   function openCourt(sport: Sport, venueId: number, name: string) {
-    updateVenues.mutate([{ id: venueId, input: { is_active: true, maintenance_note: null } }], {
+    updateVenues.mutate([{ id: venueId, input: { is_active: true } }], {
       onSuccess: () =>
         toast.show({ tone: 'success', message: `${sport.name} ${name} is open for bookings.` }),
     });

@@ -57,7 +57,7 @@ describe('SettingsPage — Booking rules', () => {
   it('shows the 6-month renewal and saves only the changed rules', async () => {
     const user = userEvent.setup();
     renderPage();
-    const access = await screen.findByRole('combobox', { name: 'Approved access lasts' });
+    const access = await screen.findByRole('combobox', { name: 'Approved access renews every' });
     expect(access).toHaveDisplayValue('6 months');
     expect(screen.getByText(RENEWAL_HELP)).toBeInTheDocument();
     // ADR-012: no "Not set yet" choice and no programme / academic-year end date.
@@ -112,8 +112,8 @@ describe('SettingsPage — Booking rules', () => {
   });
 });
 
-describe('SettingsPage — "Approved access lasts" (ADR-012, 1 to 60 months)', () => {
-  const access = () => screen.findByRole('combobox', { name: 'Approved access lasts' });
+describe('SettingsPage — "Approved access renews every" (ADR-012, 1 to 60 months)', () => {
+  const access = () => screen.findByRole('combobox', { name: 'Approved access renews every' });
   const optionLabels = (select: HTMLElement) =>
     within(select)
       .getAllByRole('option')

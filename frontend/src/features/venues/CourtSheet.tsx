@@ -9,7 +9,7 @@ import { useCreateVenue, useUpdateVenues } from './queries';
 export type CourtSheetMode = { kind: 'add'; sportId?: number } | { kind: 'edit'; venue: Venue };
 
 /**
- * Add a court (sport and name) or rename one and set its staff note. Every court is a whole court
+ * Add a court (sport and name) or rename one. Every court is a whole court
  * for now (decision #61): a new court is created without a capacity, so it gets 1 (#152).
  */
 export function CourtSheet({
@@ -29,7 +29,6 @@ export function CourtSheet({
     ),
   );
   const [name, setName] = useState(editing?.name ?? '');
-  const [note, setNote] = useState(editing?.maintenance_note ?? '');
   const [tried, setTried] = useState(false);
   const create = useCreateVenue();
   const update = useUpdateVenues();
@@ -47,19 +46,16 @@ export function CourtSheet({
     setTried(true);
     if (!name.trim() || !sportId) return;
     if (editing) {
-      update.mutate(
-        [{ id: editing.id, input: { name: name.trim(), maintenance_note: note.trim() || null } }],
-        {
-          onSuccess: () => {
-            toast.show({
-              tone: 'success',
-              icon: Check,
-              message: `${sportName} ${name.trim()} saved.`,
-            });
-            onClose();
-          },
+      update.mutate([{ id: editing.id, input: { name: name.trim() } }], {
+        onSuccess: () => {
+          toast.show({
+            tone: 'success',
+            icon: Check,
+            message: `${sportName} ${name.trim()} saved.`,
+          });
+          onClose();
         },
-      );
+      });
     } else {
       create.mutate(
         { sport_id: Number(sportId), name: name.trim(), is_active: true },
@@ -138,17 +134,6 @@ export function CourtSheet({
             <LandPlot aria-hidden="true" size={20} strokeWidth={2} className="shrink-0" />
             Whole court: one booking takes the whole court.
           </p>
-        )}
-        {editing && (
-          <Input
-            label="Note for staff"
-            required={false}
-            value={note}
-            maxLength={60}
-            placeholder="For example: Net repair"
-            hint="Shown next to the court on this page. Students don't see it."
-            onChange={(e) => setNote(e.target.value)}
-          />
         )}
         {error && !duplicate ? <Banner tone="danger" text={getErrorMessage(error)} /> : null}
       </form>

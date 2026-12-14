@@ -148,7 +148,7 @@ export function ClashSummary({
       </p>
       {variant === 'wizard' ? (
         <p className="mt-2 text-sm text-slate">
-          {namesPhrase(preview.bookings.map((b) => b.full_name))}
+          {namesPhrase(preview.bookings.map((b) => b.student_name))}
         </p>
       ) : (
         <>
@@ -174,7 +174,7 @@ export function ClashSummary({
             >
               {preview.bookings.map((b) => (
                 <li key={b.booking_id} className="flex flex-wrap gap-x-2">
-                  <span className="font-semibold text-ink">{b.full_name}</span>
+                  <span className="font-semibold text-ink">{b.student_name}</span>
                   <span className="text-slate">
                     {venueName(b.venue_id)} · {formatDate(b.start_time)},{' '}
                     {formatTimeRange(b.start_time, b.end_time)}

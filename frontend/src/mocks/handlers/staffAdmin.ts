@@ -23,8 +23,12 @@ import type {
   AuditEntry,
   Block,
   BlockConflict,
+  BlockCreated,
+  BlockDeleted,
   BlockInput,
   BlockPreview,
+  BlockSeries,
+  BlockUpdated,
   BlockUpdateInput,
   BlockUpdatePreview,
   DeactivationPreview,
@@ -33,12 +37,14 @@ import type {
   SettingsPatch,
   Sport,
   SportInput,
+  SportUpdateResult,
   StaffMember,
   StaffRole,
   UpdateStaffInput,
   Venue,
   VenueInput,
   Weekday,
+  VenueUpdateResult,
 } from '@/lib/api/types';
 import { isStaffRole, STAFF_ROLES } from '@/lib/api/types';
 import { AU_EMAIL_DOMAIN } from '@/lib/constants';
@@ -107,6 +113,12 @@ function audit(
   });
 }
 
+/** "Aarav Patel" -> "Aarav P." */
+function shortName(fullName: string): string {
+  const parts = fullName.trim().split(/\s+/);
+  return parts.length > 1 ? `${parts[0]} ${parts[parts.length - 1][0]}.` : parts[0];
+}
+
 const nameOf = (user: DbUser) => user.full_name ?? user.email;
 
 function validation(message: string) {
@@ -126,7 +138,7 @@ function upcomingBookings(venueId: number): DbBooking[] {
 }
 
 function toAdminVenue(venue: Venue): Venue {
-  return { ...venue, maintenance_note: venue.maintenance_note ?? null };
+  return { ...venue, upcoming_bookings_count: upcomingBookings(venue.id).length };
 }
 
 /** `?preview=true` answer: what closing would auto-cancel, nothing saved. */
@@ -134,6 +146,15 @@ function deactivationPreview(bookings: DbBooking[]): DeactivationPreview {
   return {
     affected_bookings_count: bookings.length,
     affected_students_count: new Set(bookings.map((b) => b.user_id)).size,
+    bookings: bookings.map((b) => ({
+      booking_id: b.id,
+      student_name: findUser(b.user_id)?.full_name ?? 'Student',
+      sport_name: findSport(findVenue(b.venue_id)?.sport_id ?? 0)?.name ?? '',
+      venue_name: findVenue(b.venue_id)?.name ?? '',
+      spot_no: 1,
+      start_time: b.start_time,
+      end_time: b.end_time,
+    })),
   };
 }
 
@@ -160,6 +181,19 @@ function optionalCount(value: unknown, field: string): Response | null {
 
 /* ───────────────────────────── Blocks ───────────────────────────── */
 
+/** The series a row belongs to, derived from its group's rows (null for a one-off block). */
+function seriesOf(row: DbBlock): BlockSeries | null {
+  if (!row.recurrence_group_id || !row.recurrence) return null;
+  const rows = db.blocks.filter((b) => b.recurrence_group_id === row.recurrence_group_id);
+  const dates = rows.map((b) => b.block_date).sort();
+  return {
+    weekdays: [...row.recurrence.weekdays].sort(),
+    first_date: dates[0],
+    last_date: dates[dates.length - 1],
+    remaining: new Set(rows.filter((b) => ts(b.end_time) > nowMs()).map((b) => b.block_date)).size,
+  };
+}
+
 function toBlock(row: DbBlock): Block {
   const venue = findVenue(row.venue_id);
   const start = ts(row.start_time);
@@ -183,8 +217,10 @@ function toBlock(row: DbBlock): Block {
     created_at: row.created_at,
     venue_name: venue?.name ?? 'Unknown court',
     sport_name: venue ? (findSport(venue.sport_id)?.name ?? '') : '',
+    sport_id: venue?.sport_id ?? 0,
     created_by_name: row.created_by_name,
-    cancelled_students_count: new Set(cancelled.map((b) => b.user_id)).size,
+    students_notified: new Set(cancelled.map((b) => b.user_id)).size,
+    series: seriesOf(row),
   };
 }
 
@@ -283,6 +319,7 @@ function toConflict(row: DbBlock): BlockConflict {
   return {
     block_id: row.id,
     venue_id: row.venue_id,
+    venue_name: findVenue(row.venue_id)?.name ?? 'Unknown court',
     block_date: row.block_date,
     start_time: row.start_time,
     end_time: row.end_time,
@@ -341,8 +378,11 @@ function toAffected(b: DbBooking): AffectedBooking {
   return {
     booking_id: b.id,
     user_id: b.user_id,
-    full_name: user?.full_name ?? user?.email ?? 'Unknown student',
+    student_name: user?.full_name ?? user?.email ?? 'Unknown student',
+    student_short_name: shortName(user?.full_name ?? 'Student'),
     venue_id: b.venue_id,
+    venue_name: findVenue(b.venue_id)?.name ?? 'Unknown court',
+    sport_name: findSport(findVenue(b.venue_id)?.sport_id ?? 0)?.name ?? '',
     start_time: b.start_time,
     end_time: b.end_time,
   };
@@ -350,11 +390,17 @@ function toAffected(b: DbBooking): AffectedBooking {
 
 function toPreview(
   bookings: DbBooking[],
-): Pick<BlockPreview, 'affected_bookings_count' | 'affected_students_count' | 'bookings'> {
+  dates: string[],
+  blocksCount: number,
+): Omit<BlockPreview, 'can_create' | 'block_conflicts'> {
   return {
+    dates,
+    blocks_count: blocksCount,
     affected_bookings_count: bookings.length,
     affected_students_count: new Set(bookings.map((b) => b.user_id)).size,
+    affected_dates: [...new Set(bookings.map((b) => b.booking_date))].sort(),
     bookings: bookings.map(toAffected),
+    bookings_truncated: false,
   };
 }
 
@@ -384,7 +430,7 @@ function describeBlock(venues: Venue[], dates: string[], input: Partial<BlockInp
 
 /* ───────────────────────────── Staff ───────────────────────────── */
 
-function toStaffMember(user: DbUser): StaffMember {
+function toStaffMember(user: DbUser, viewer?: DbUser): StaffMember {
   return {
     id: user.id,
     email: user.email,
@@ -392,6 +438,9 @@ function toStaffMember(user: DbUser): StaffMember {
     role: user.role as StaffRole,
     last_sign_in_at: user.last_sign_in_at,
     created_at: user.created_at,
+    pending_first_sign_in: user.last_sign_in_at === null,
+    is_self: viewer?.id === user.id,
+    is_last_super_admin: isLastSuperAdmin(user),
   };
 }
 
@@ -644,7 +693,10 @@ export const staffAdminHandlers = [
         ...(cancelled.bookings ? { cancelled_bookings: cancelled.bookings } : {}),
       });
     }
-    return HttpResponse.json(toAdminSport(sport));
+    return HttpResponse.json({
+      sport: toAdminSport(sport),
+      warnings: [],
+    } satisfies SportUpdateResult);
   }),
 
   http.post(api('/admin/venues'), async ({ request }) => {
@@ -681,7 +733,6 @@ export const staffAdminHandlers = [
       name,
       capacity,
       is_active: input.is_active ?? true,
-      maintenance_note: input.maintenance_note?.trim() || null,
     };
     db.venues.push(venue);
     audit(
@@ -734,14 +785,22 @@ export const staffAdminHandlers = [
       }
       next.capacity = input.capacity;
     }
-    if (input.is_active !== undefined) next.is_active = input.is_active;
-    if (input.maintenance_note !== undefined) {
-      next.maintenance_note = input.maintenance_note?.trim().slice(0, 60) || null;
+    if (
+      input.is_active === true &&
+      !venue.is_active &&
+      findSport(venue.sport_id)?.is_active === false
+    ) {
+      return apiError(
+        409,
+        'SPORT_INACTIVE',
+        'This sport is closed. Open the sport first, then add or reopen its courts.',
+      );
     }
+    if (input.is_active !== undefined) next.is_active = input.is_active;
 
     const before: Record<string, unknown> = {};
     const after: Record<string, unknown> = {};
-    for (const key of ['name', 'capacity', 'is_active', 'maintenance_note'] as const) {
+    for (const key of ['name', 'capacity', 'is_active'] as const) {
       if ((venue[key] ?? null) !== (next[key] ?? null)) {
         before[key] = venue[key] ?? null;
         after[key] = next[key] ?? null;
@@ -770,17 +829,16 @@ export const staffAdminHandlers = [
         );
       }
       if (after.is_active === true) parts.push(`opened ${label} for bookings`);
-      if ('maintenance_note' in after) {
-        const note = next.maintenance_note;
-        parts.push(note ? `noted "${note}" on ${label}` : `cleared the note on ${label}`);
-      }
       audit(user, 'VENUE_UPDATED', 'venue', venue.id, `${nameOf(user)} ${parts.join(' and ')}.`, {
         before,
         after,
         ...(cancelled.bookings ? { cancelled_bookings: cancelled.bookings } : {}),
       });
     }
-    return HttpResponse.json(toAdminVenue(venue));
+    return HttpResponse.json({
+      venue: toAdminVenue(venue),
+      warnings: [],
+    } satisfies VenueUpdateResult);
   }),
 
   /* ── Programmes (owner: programs page) ──────────────────────────────────────────────── */
@@ -897,7 +955,7 @@ export const staffAdminHandlers = [
           (!to || b.block_date <= to),
       )
       .sort((a, b) => ts(a.start_time) - ts(b.start_time) || a.venue_id - b.venue_id);
-    return HttpResponse.json(rows.map(toBlock));
+    return HttpResponse.json({ items: rows.map(toBlock) });
   }),
 
   /**
@@ -929,7 +987,7 @@ export const staffAdminHandlers = [
       input.end_time!,
     );
     const preview: BlockPreview = {
-      ...toPreview(bookings),
+      ...toPreview(bookings, dates, venues.length * dates.length),
       can_create: conflicts.length === 0,
       block_conflicts: conflicts,
     };
@@ -1006,7 +1064,15 @@ export const staffAdminHandlers = [
         },
       },
     );
-    return HttpResponse.json(rows.map(toBlock), { status: 201 });
+    const created: BlockCreated = {
+      blocks_created: rows.length,
+      recurrence_group_id: groupId,
+      block_ids: rows.map((r) => r.id),
+      affected_bookings_count: cancelled.bookings,
+      affected_students_count: cancelled.students,
+      affected_dates: [...new Set(rows.map((r) => r.block_date))].sort(),
+    };
+    return HttpResponse.json(created, { status: 201 });
   }),
 
   /**
@@ -1045,7 +1111,11 @@ export const staffAdminHandlers = [
         targetIds,
       );
       const preview: BlockUpdatePreview = {
-        ...toPreview(bookings),
+        ...toPreview(
+          bookings,
+          [...new Set(targets.map((t) => t.block_date))].sort(),
+          targets.length,
+        ),
         can_update: conflicts.length === 0,
         block_conflicts: conflicts,
       };
@@ -1079,7 +1149,15 @@ export const staffAdminHandlers = [
       `${nameOf(user)} changed the block on ${venueLabel(venue)}${targets.length > 1 ? ` (${plural(targets.length, 'day')})` : ` on ${formatDate(row.block_date)}`} to ${start}–${end} "${reason}"${cancelled.bookings ? ` (${plural(cancelled.bookings, 'booking')} cancelled)` : ''}.`,
       { before, after: { start_time: start, end_time: end, reason } },
     );
-    return HttpResponse.json(targets.map(toBlock));
+    const updated: BlockUpdated = {
+      blocks_updated: targets.length,
+      recurrence_group_id: row.recurrence_group_id,
+      block_ids: targets.map((t) => t.id),
+      affected_bookings_count: cancelled.bookings,
+      affected_students_count: cancelled.students,
+      affected_dates: [...new Set(targets.map((t) => t.block_date))].sort(),
+    };
+    return HttpResponse.json(updated);
   }),
 
   /** [SA, RA] Remove one block or the rest of its series. Cancelled bookings stay cancelled. */
@@ -1109,7 +1187,7 @@ export const staffAdminHandlers = [
         },
       },
     );
-    return new HttpResponse(null, { status: 204 });
+    return HttpResponse.json({ deleted_count: targets.size } satisfies BlockDeleted);
   }),
 
   /* ── Staff & roles (owner: staff page · AD05, AD06) ─────────────────────────────────── */
@@ -1124,7 +1202,7 @@ export const staffAdminHandlers = [
           order(a.role) - order(b.role) ||
           (a.full_name ?? a.email).localeCompare(b.full_name ?? b.email),
       );
-    return HttpResponse.json(staff.map(toStaffMember));
+    return HttpResponse.json({ items: staff.map((u) => toStaffMember(u, user)) });
   }),
 
   /** [SA] Add by AU email; role defaults to View only. 403 DOMAIN_RESTRICTED, 409 ALREADY_STAFF. */
@@ -1183,7 +1261,7 @@ export const staffAdminHandlers = [
         after: { role },
       },
     );
-    return HttpResponse.json(toStaffMember(member), { status: 201 });
+    return HttpResponse.json(toStaffMember(member, user), { status: 201 });
   }),
 
   /** [SA] Change role. 409 LAST_SUPER_ADMIN if no signed-in Super admin would remain. */
@@ -1200,7 +1278,7 @@ export const staffAdminHandlers = [
     if (!input.role || !STAFF_ROLES.includes(input.role))
       return validation('Pick one of the three roles.');
     const before = target.role;
-    if (before === input.role) return HttpResponse.json(toStaffMember(target));
+    if (before === input.role) return HttpResponse.json(toStaffMember(target, user));
     if (input.role !== 'super_admin' && isLastSuperAdmin(target)) return lastSuperAdminError();
     target.role = input.role;
     audit(
@@ -1211,7 +1289,7 @@ export const staffAdminHandlers = [
       `${nameOf(user)} changed ${nameOf(target)} from ${ROLE_LABEL[before]} to ${ROLE_LABEL[input.role]}.`,
       { before: { role: before }, after: { role: input.role } },
     );
-    return HttpResponse.json(toStaffMember(target));
+    return HttpResponse.json(toStaffMember(target, user));
   }),
 
   /** [SA] Remove staff access (back to a student account; unused pre-created rows are deleted). */

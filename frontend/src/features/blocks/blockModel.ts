@@ -306,7 +306,7 @@ export function groupBlocks(blocks: readonly Block[]): BlockGroup[] {
         courts.set(r.venue_id, { venueId: r.venue_id, sport: r.sport_name, name: r.venue_name });
       }
       const counts = sorted
-        .map((r) => r.cancelled_students_count)
+        .map((r) => r.students_notified)
         .filter((n): n is number => n !== undefined);
       return {
         key,
@@ -339,13 +339,17 @@ export function courtsLabel(courts: BlockGroup['courts']): string {
 /* ───────────────────────────── Errors ───────────────────────────── */
 
 /**
- * Error text for block requests. The server's copy is already plain for overlaps (409
- * SLOT_UNAVAILABLE), bad ranges and validation; the generic copy would lose the detail.
+ * Error text for block requests. An overlap (409 SLOT_UNAVAILABLE) gets the error-handling.md
+ * sentence; the server's copy is already plain for bad ranges and validation, and the generic
+ * copy would lose that detail.
  */
 export function blockErrorText(error: unknown): string {
+  if (isApiError(error, 'SLOT_UNAVAILABLE')) {
+    return getErrorMessage(error, { context: 'blockSave' });
+  }
   if (
     isApiError(error) &&
-    ['SLOT_UNAVAILABLE', 'INVALID_BLOCK_RANGE', 'VALIDATION_ERROR'].includes(error.code) &&
+    ['INVALID_BLOCK_RANGE', 'VALIDATION_ERROR'].includes(error.code) &&
     error.message
   ) {
     return error.message;

@@ -84,7 +84,9 @@ describe('BlocksPage — New block (desktop panel)', () => {
     const button = within(panel).getByRole('button', { name: 'Overlaps the “Practice” block' });
     const blocksBefore = db.blocks.length;
     await user.click(button);
-    expect(await within(panel).findByText(/already has a block/)).toBeInTheDocument();
+    expect(
+      await within(panel).findByText(/This overlaps another block on the same court/),
+    ).toBeInTheDocument();
     expect(within(panel).getByText("The block wasn't saved")).toBeInTheDocument();
     expect(db.blocks).toHaveLength(blocksBefore);
   });

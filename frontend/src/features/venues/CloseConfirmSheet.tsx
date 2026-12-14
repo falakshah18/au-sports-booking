@@ -1,6 +1,5 @@
 import { Ban } from 'lucide-react';
-import { useState } from 'react';
-import { Banner, Button, Input, Sheet, Spinner, useToast } from '@/components/ui';
+import { Banner, Button, Sheet, Spinner, useToast } from '@/components/ui';
 import { getErrorMessage } from '@/lib/api/errors';
 import { useClosePreview, useUpdateSport, useUpdateVenues } from './queries';
 
@@ -24,31 +23,29 @@ export function CloseConfirmSheet({
   onClose: () => void;
 }) {
   const toast = useToast();
-  const [note, setNote] = useState('');
   const preview = useClosePreview({ kind: target.kind, id: target.id });
   const updateVenues = useUpdateVenues();
   const updateSport = useUpdateSport();
   const saving = updateVenues.isPending || updateSport.isPending;
   const saveError = updateVenues.error ?? updateSport.error;
   const count = preview.data?.affected_bookings_count;
+  const students = preview.data?.affected_students_count;
   const thing = target.kind === 'court' ? 'court' : 'sport';
+  const thingCap = thing === 'court' ? 'Court' : 'Sport';
 
   function confirm() {
     const done = () => {
       toast.show({
         tone: 'success',
         message:
-          count && count > 0
-            ? `${target.name} is closed. ${bookingsWord(count)} cancelled and the students emailed.`
-            : `${target.name} is closed for new bookings.`,
+          students && students > 0
+            ? `${thingCap} closed. ${students} ${students === 1 ? 'student' : 'students'} will get an email.`
+            : `${thingCap} closed.`,
       });
       onClose();
     };
     if (target.kind === 'court') {
-      updateVenues.mutate(
-        [{ id: target.id, input: { is_active: false, maintenance_note: note.trim() || null } }],
-        { onSuccess: done },
-      );
+      updateVenues.mutate([{ id: target.id, input: { is_active: false } }], { onSuccess: done });
     } else {
       updateSport.mutate({ id: target.id, input: { is_active: false } }, { onSuccess: done });
     }
@@ -104,17 +101,6 @@ export function CloseConfirmSheet({
             : "Students won't see this court until you open it again."}{' '}
           To close it for a few hours only, use Block courts instead.
         </p>
-        {target.kind === 'court' && (
-          <Input
-            label="Note for staff"
-            required={false}
-            value={note}
-            maxLength={60}
-            placeholder="For example: Net repair"
-            hint="Shown next to the court on this page."
-            onChange={(e) => setNote(e.target.value)}
-          />
-        )}
         {saveError ? <Banner tone="danger" text={getErrorMessage(saveError)} /> : null}
       </div>
     </Sheet>

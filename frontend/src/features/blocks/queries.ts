@@ -89,6 +89,10 @@ export function mergeUpdatePreviews(parts: BlockUpdatePreview[]): BlockUpdatePre
     affected_bookings_count: bookings.length,
     affected_students_count: new Set(bookings.map((b) => b.user_id)).size,
     bookings,
+    bookings_truncated: parts.some((p) => p.bookings_truncated),
+    dates: [...new Set(parts.flatMap((p) => p.dates))].sort(),
+    affected_dates: [...new Set(parts.flatMap((p) => p.affected_dates))].sort(),
+    blocks_count: parts.reduce((n, p) => n + p.blocks_count, 0),
     can_update: parts.every((p) => p.can_update),
     block_conflicts: [...conflicts.values()],
   };
@@ -128,7 +132,7 @@ export function useUpdateBlocks() {
       scope: BlockScope;
     }) => {
       const results = [];
-      for (const id of ids) results.push(...(await updateBlock(id, input, scope)));
+      for (const id of ids) results.push(await updateBlock(id, input, scope));
       return results;
     },
     onSettled: () => invalidateAfterBlockChange(queryClient),
