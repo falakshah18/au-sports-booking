@@ -1,5 +1,3 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /*
@@ -7,8 +5,18 @@ import { describe, expect, it } from 'vitest';
  * ring 3:1). jsdom can't render, so the token pairs the components use are checked here; the
  * real-browser axe scan in docs/04-engineering/accessibility-audit.md checks the pages.
  */
-const SRC = join(process.cwd(), 'src');
-const css = readFileSync(join(SRC, 'styles', 'index.css'), 'utf8');
+// Vitest runs with `css: false`, which empties `?raw` imports of CSS, so the file is read from disk.
+// The app tsconfig has no Node types; the one function used is typed here.
+// @ts-expect-error -- `node:fs` has no types in the app tsconfig
+const fs = (await import('node:fs')) as { readFileSync(path: string, encoding: 'utf8'): string };
+const cwd = (globalThis as unknown as { process: { cwd(): string } }).process.cwd();
+const css = fs.readFileSync(`${cwd}/src/styles/index.css`, 'utf8');
+/** Every source file (not tests), as text. */
+const sources = import.meta.glob<string>(['/src/**/*.{ts,tsx}', '!/src/**/*.test.{ts,tsx}'], {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+});
 
 const tokens: Record<string, string> = Object.fromEntries(
   [...css.matchAll(/--color-([a-z-]+):\s*(#[0-9a-f]{6})/gi)].map((m) => [m[1], m[2]]),
@@ -90,22 +98,16 @@ describe('design-token contrast', () => {
   });
 });
 
-function sourceFiles(dir: string): string[] {
-  return readdirSync(dir).flatMap((name) => {
-    const path = join(dir, name);
-    if (statSync(path).isDirectory()) return sourceFiles(path);
-    return /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name) ? [path] : [];
-  });
-}
-
 describe('low-contrast tokens are never used for text', () => {
   // grey (2.9:1 on white), line and line-strong are for dividers and decoration only.
-  const LOW = /\b(?:placeholder:)?text-(?:grey|line|line-strong|control|green-line|amber-line|blocked-line|gold)(?![\w-])/;
+  const LOW =
+    /\b(?:placeholder:)?text-(?:grey|line|line-strong|control|green-line|amber-line|blocked-line|gold)(?![\w-])/;
 
   it('no component sets text in grey, line, control or the status border colours', () => {
-    const offenders = sourceFiles(SRC).flatMap((path) => {
-      const found = readFileSync(path, 'utf8').match(LOW);
-      return found ? [`${path.slice(SRC.length + 1)}: ${found[0]}`] : [];
+    expect(Object.keys(sources).length).toBeGreaterThan(50);
+    const offenders = Object.entries(sources).flatMap(([path, text]) => {
+      const found = LOW.exec(text);
+      return found ? [`${path}: ${found[0]}`] : [];
     });
     expect(offenders).toEqual([]);
   });
@@ -113,7 +115,8 @@ describe('low-contrast tokens are never used for text', () => {
 
 describe('reduced motion (2.3.3, design-system.md §8)', () => {
   it('turns animations, transitions and smooth scrolling off when the user asks', () => {
-    const block = /@media \(prefers-reduced-motion: reduce\)\s*{([\s\S]*?)}\s*}/.exec(css)?.[1] ?? '';
+    const block =
+      /@media \(prefers-reduced-motion: reduce\)\s*{([\s\S]*?)}\s*}/.exec(css)?.[1] ?? '';
     expect(block).toMatch(/animation-duration:\s*0\.01ms !important/);
     expect(block).toMatch(/transition-duration:\s*0\.01ms !important/);
     expect(block).toMatch(/scroll-behavior:\s*auto !important/);

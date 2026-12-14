@@ -90,7 +90,9 @@ export default function StaffPage() {
                     <Avatar name={member.full_name ?? member.email} tone="gold" />
                     <div className="min-w-0">
                       <p className="flex flex-wrap items-center gap-2 font-semibold text-ink">
-                        <span className="min-w-0 wrap-anywhere">{member.full_name ?? 'Not signed in yet'}</span>
+                        <span className="min-w-0 wrap-anywhere">
+                          {member.full_name ?? 'Not signed in yet'}
+                        </span>
                         {isMe && (
                           <Tag size="sm" tone="neutral">
                             You

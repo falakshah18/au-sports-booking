@@ -5,7 +5,13 @@ import { FullPageSpinner } from '@/components/ui';
 import { isStaffRole } from '@/lib/api/types';
 import { loginPathFor, safeNextPath } from './next';
 import { can, type Permission } from './permissions';
-import { homePathFor, STAGE_HOME, studentStage, type StudentStage } from './stage';
+import {
+  DEFAULT_STUDENT_STAGES,
+  homePathFor,
+  STAGE_HOME,
+  studentStage,
+  type StudentStage,
+} from './stage';
 import { useSession } from './useSession';
 
 /** Shared handling of the loading / error / signed-out states. Returns null when signed in. */
@@ -29,9 +35,6 @@ function useSessionGate() {
   }
   return { me: session.me };
 }
-
-/** Stages `RequireStudent` lets in when `allow` is not given. */
-export const DEFAULT_STUDENT_STAGES: readonly StudentStage[] = ['approved'];
 
 export interface RequireStudentProps {
   /**

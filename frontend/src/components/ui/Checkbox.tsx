@@ -37,9 +37,7 @@ export function Checkbox({
         <span className="min-w-0">
           <span className="block text-ink">{label}</span>
           {description && (
-            <span className="mt-0.5 block text-[0.9375rem] text-slate">
-              {description}
-            </span>
+            <span className="mt-0.5 block text-[0.9375rem] text-slate">{description}</span>
           )}
         </span>
       </label>

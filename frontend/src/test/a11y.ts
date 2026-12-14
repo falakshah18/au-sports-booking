@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import axe from 'axe-core';
 import { vi } from 'vitest';
 
@@ -26,9 +24,10 @@ export const AXE_OPTIONS: axe.RunOptions = {
 };
 
 /** The `lang` of the real page shell (index.html); jsdom's empty document has none. */
-const PAGE_LANG = /<html[^>]*\blang="([^"]+)"/.exec(
-  readFileSync(join(process.cwd(), 'index.html'), 'utf8'),
-)?.[1];
+const INDEX_HTML = Object.values(
+  import.meta.glob<string>('/index.html', { query: '?raw', import: 'default', eager: true }),
+)[0];
+const PAGE_LANG = /<html[^>]*\blang="([^"]+)"/.exec(INDEX_HTML ?? '')?.[1];
 
 /**
  * Violations as readable lines ("rule: selector | selector"), so a failure names the element.

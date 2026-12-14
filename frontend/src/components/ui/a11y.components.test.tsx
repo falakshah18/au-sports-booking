@@ -66,7 +66,7 @@ describe('form errors are tied to their control and announced (3.3.1, 4.1.3)', (
     expect(group).toHaveAccessibleDescription('One player Pick whose booking to cancel.');
     for (const radio of within(group).getAllByRole('radio')) {
       expect(radio).toBeInvalid();
-      expect(radio).toHaveAccessibleDescription(expect.stringContaining('Pick whose booking'));
+      expect(radio).toHaveAccessibleDescription(/Pick whose booking/);
     }
     expect(screen.getByRole('alert')).toHaveTextContent('Pick whose booking to cancel.');
   });
@@ -140,7 +140,9 @@ describe('toasts (4.1.3 status messages, 2.2.1 timing)', () => {
     );
     await user.click(screen.getByRole('button', { name: 'neutral' }));
     await user.click(screen.getByRole('button', { name: 'danger' }));
-    act(() => vi.advanceTimersByTime(60_000));
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
     expect(screen.queryByText('Saved.')).not.toBeInTheDocument();
     expect(screen.getByText("We couldn't cancel it.")).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Dismiss message' }));
@@ -154,29 +156,32 @@ describe('unavailable slots stay reachable and say why (issue #92: aria-disabled
     ['blocked', 4, '2:00 PM, Practice, Court 1, court closed'],
     ['limit', 4, "2:00 PM, Limit reached, Court 1, you've used your bookings for today"],
     ['past', 4, '2:00 PM, Over, Court 1'],
-  ] as const)('%s is focusable, aria-disabled and does nothing on click', async (state, left, name) => {
-    const onClick = vi.fn();
-    const user = userEvent.setup();
-    render(
-      <SlotButton
-        state={state}
-        time="2:00 PM"
-        contextLabel="Court 1"
-        capacity={4}
-        spotsLeft={left}
-        blockReason={state === 'blocked' ? 'Practice' : null}
-        onClick={onClick}
-      />,
-    );
-    const button = screen.getByRole('button', { name });
-    expect(button).toHaveAttribute('aria-disabled', 'true');
-    expect(button).not.toHaveAttribute('disabled');
-    await user.tab();
-    expect(button).toHaveFocus();
-    await user.click(button);
-    await user.keyboard('{Enter}');
-    expect(onClick).not.toHaveBeenCalled();
-  });
+  ] as const)(
+    '%s is focusable, aria-disabled and does nothing on click',
+    async (state, left, name) => {
+      const onClick = vi.fn();
+      const user = userEvent.setup();
+      render(
+        <SlotButton
+          state={state}
+          time="2:00 PM"
+          contextLabel="Court 1"
+          capacity={4}
+          spotsLeft={left}
+          blockReason={state === 'blocked' ? 'Practice' : null}
+          onClick={onClick}
+        />,
+      );
+      const button = screen.getByRole('button', { name });
+      expect(button).toHaveAttribute('aria-disabled', 'true');
+      expect(button).not.toHaveAttribute('disabled');
+      await user.tab();
+      expect(button).toHaveFocus();
+      await user.click(button);
+      await user.keyboard('{Enter}');
+      expect(onClick).not.toHaveBeenCalled();
+    },
+  );
 
   it('a read-only grid (disabled prop) also uses aria-disabled', async () => {
     const onClick = vi.fn();
@@ -200,16 +205,10 @@ describe('unavailable slots stay reachable and say why (issue #92: aria-disabled
 
   it('the visible words come first in the name (2.5.3 label in name)', () => {
     render(
-      <SlotButton
-        state="last"
-        time="2:00 PM"
-        contextLabel="Court 1"
-        capacity={4}
-        spotsLeft={1}
-      />,
+      <SlotButton state="last" time="2:00 PM" contextLabel="Court 1" capacity={4} spotsLeft={1} />,
     );
     const button = screen.getByRole('button');
-    const visible = button.textContent!.replace(/\s+/g, ' ').trim();
+    const visible = (button.textContent ?? '').replace(/\s+/g, ' ').trim();
     expect(visible).toBe('2:00 PM1 left');
     expect(button).toHaveAccessibleName('2:00 PM, 1 left, Court 1, last spot');
   });

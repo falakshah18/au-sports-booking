@@ -59,17 +59,21 @@ describe('axe with sheets, menus, errors and toasts open', () => {
     await within(sheet).findByText('Pick whose booking to cancel.');
     expect(await axeViolations()).toEqual([]);
     // Both problems are announced and tied to their controls.
-    expect(within(sheet).getAllByRole('alert').map((a) => a.textContent)).toEqual(
+    expect(
+      within(sheet)
+        .getAllByRole('alert')
+        .map((a) => a.textContent),
+    ).toEqual(
       expect.arrayContaining([
         expect.stringContaining('Pick whose booking to cancel.'),
         expect.stringContaining('Write the reason the student will see.'),
       ]),
     );
     expect(within(sheet).getByRole('textbox')).toHaveAccessibleDescription(
-      expect.stringContaining('Write the reason the student will see.'),
+      /Write the reason the student will see/,
     );
     expect(within(sheet).getAllByRole('radio')[0]).toHaveAccessibleDescription(
-      expect.stringContaining('Pick whose booking to cancel.'),
+      /Pick whose booking to cancel/,
     );
   });
 
@@ -153,7 +157,9 @@ describe('keyboard only', () => {
 
   it('reaches a full or closed slot and hears why it cannot be booked', async () => {
     const { user } = renderApp('/book', { persona: 'student_approved' });
-    const [full] = await screen.findAllByRole('button', { name: /, (Full|Booked|Practice|Closed),/ });
+    const [full] = await screen.findAllByRole('button', {
+      name: /, (Full|Booked|Practice|Closed),/,
+    });
     expect(full).toHaveAttribute('aria-disabled', 'true');
     full.focus();
     expect(full).toHaveFocus();

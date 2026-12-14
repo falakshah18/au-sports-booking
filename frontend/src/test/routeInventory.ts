@@ -1,7 +1,6 @@
 import { isValidElement, type ReactNode } from 'react';
 import { Navigate, type RouteObject } from 'react-router';
 import {
-  DEFAULT_STUDENT_STAGES,
   RedirectIfSignedIn,
   RequireStaff,
   RequireStudent,
@@ -10,7 +9,7 @@ import {
   type RequireStudentProps,
 } from '@/auth/guards';
 import { can, type Permission } from '@/auth/permissions';
-import { studentStage, type StudentStage } from '@/auth/stage';
+import { DEFAULT_STUDENT_STAGES, studentStage, type StudentStage } from '@/auth/stage';
 import { isStaffRole, type Me } from '@/lib/api/types';
 
 /**
