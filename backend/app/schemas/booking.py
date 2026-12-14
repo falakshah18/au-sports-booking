@@ -14,6 +14,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validato
 
 from app.models.enums import BookingStatus
 from app.schemas.admin_users import clean_reason
+from app.schemas.dates import IstDateTime
 
 SlotState = Literal["open", "last", "full", "mine", "blocked", "limit", "past"]
 
@@ -43,8 +44,8 @@ class SportOut(BaseModel):
 class SlotOut(BaseModel):
     """One slot of one court: live counts and the caller's own state."""
 
-    start: datetime
-    end: datetime
+    start: IstDateTime
+    end: IstDateTime
     capacity: int
     booked_count: int
     spots_left: int
@@ -67,7 +68,7 @@ class SlotGridOut(BaseModel):
     """``GET /slots``: the availability grid for one sport and date."""
 
     date: date
-    server_time: datetime
+    server_time: IstDateTime
     sport_id: int
     venues: list[VenueSlotsOut]
 
@@ -133,8 +134,8 @@ class BookingOut(BaseModel):
     sport_id: int
     sport_name: str
     booking_date: date
-    start_time: datetime
-    end_time: datetime
+    start_time: IstDateTime
+    end_time: IstDateTime
     status: BookingStatus
     spot_no: int
     cancellation_reason: str | None
