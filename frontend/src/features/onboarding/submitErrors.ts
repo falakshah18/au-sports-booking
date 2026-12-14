@@ -12,9 +12,14 @@ export type SubmitFailure =
   | { kind: 'photos'; sides: IdCardSide[]; message: string }
   /** Back to step 1 with the server's message. */
   | { kind: 'details'; message: string }
+  /** The terms box (#150): not ticked when it had to be, or the terms changed meanwhile. */
+  | { kind: 'terms'; message: string }
   /** Timeout or no network: nothing wrong with the photos, try again. */
   | { kind: 'connection'; message: string }
   | { kind: 'other'; message: string };
+
+/** "Please tick the box to accept the terms and conditions." / "The terms and conditions have changed. …" */
+const TERMS_MESSAGE = /\bterms and conditions\b/i;
 
 /** Which side(s) a server message is about ("The back photo …"); both when it doesn't say. */
 function sidesFrom(message: string): IdCardSide[] {
@@ -35,7 +40,10 @@ export function mapSubmitError(error: unknown): SubmitFailure {
     return { kind: 'photos', sides: ['front', 'back'], message: TOO_BIG_MESSAGE };
   }
   if (isApiError(error, 'INVALID_ONBOARDING')) {
-    return { kind: 'details', message: error.message || getErrorMessage(error) };
+    const message = error.message || getErrorMessage(error);
+    // The API's two terms messages (services/onboarding.py) are about this step, not step 1.
+    if (TERMS_MESSAGE.test(message)) return { kind: 'terms', message };
+    return { kind: 'details', message };
   }
   if (isApiError(error, 'TIMEOUT') || isApiError(error, 'NETWORK_ERROR')) {
     return { kind: 'connection', message: CONNECTION_MESSAGE };

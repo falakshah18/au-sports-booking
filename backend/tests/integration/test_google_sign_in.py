@@ -161,6 +161,15 @@ def _expected_body(user: User, **overrides: Any) -> dict[str, Any]:
         "onboarding_complete": False,
         "id_card_uploaded_at": None,
         "rejection": None,
+        # A new student has not accepted the terms yet (#150); staff have none.
+        "terms": None
+        if user.role != Role.STUDENT
+        else {
+            "current_version": "2026-12-14",
+            "accepted_version": None,
+            "accepted_at": None,
+            "must_accept": True,
+        },
         "permissions": [],
         "settings": DEFAULT_SETTINGS,
     }
