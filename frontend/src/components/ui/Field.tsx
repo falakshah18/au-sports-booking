@@ -52,8 +52,11 @@ export function Field({
         </p>
       )}
       {error && (
+        // role="alert": the error is announced when it appears, even when the form doesn't move
+        // focus to this field (WCAG 3.3.1, 4.1.3); it is also in the control's description.
         <p
           id={errorId}
+          role="alert"
           className="flex items-center gap-1.5 text-[0.9375rem] font-semibold text-danger"
         >
           <CircleAlert aria-hidden="true" size={16} strokeWidth={2} className="shrink-0" />

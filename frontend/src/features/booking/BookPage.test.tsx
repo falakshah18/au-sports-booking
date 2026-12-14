@@ -48,16 +48,16 @@ describe('BookPage — slot states (S05)', () => {
   it('shows every state in words, folds earlier times and writes the quota in plain words', async () => {
     const { user } = renderBook();
 
-    expect(await slotButton('2:00 PM, Court 1, 1 left, last spot')).toBeEnabled();
+    expect(await slotButton('2:00 PM, 1 left, Court 1, last spot')).not.toHaveAttribute('aria-disabled');
     expect(
-      screen.getByRole('button', { name: '3:00 PM, Court 1, Full, all 4 spots booked' }),
-    ).toBeDisabled();
+      screen.getByRole('button', { name: '3:00 PM, Full, Court 1, all 4 spots booked' }),
+    ).toHaveAttribute('aria-disabled', 'true');
     expect(
-      screen.getByRole('button', { name: '4:00 PM, Court 1, 3 left, 1 of 4 spots booked' }),
-    ).toBeEnabled();
+      screen.getByRole('button', { name: '4:00 PM, 3 left, Court 1, 1 of 4 spots booked' }),
+    ).not.toHaveAttribute('aria-disabled');
     expect(
-      screen.getByRole('button', { name: '6:00 PM, Court 1, Practice, court closed' }),
-    ).toBeDisabled();
+      screen.getByRole('button', { name: '6:00 PM, Practice, Court 1, court closed' }),
+    ).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByText('You can book 1 more today')).toBeInTheDocument();
     expect(
       screen.getByText('Each court fits 4 players. Tap a time to book 1 spot.'),
@@ -66,20 +66,20 @@ describe('BookPage — slot states (S05)', () => {
 
     // Past times are folded per court.
     expect(
-      screen.queryByRole('button', { name: '8:00 AM, Court 1, Over' }),
+      screen.queryByRole('button', { name: '8:00 AM, Over, Court 1' }),
     ).not.toBeInTheDocument();
     const court1 = screen.getByRole('region', { name: 'Court 1' });
     await user.click(within(court1).getByRole('button', { name: 'Show earlier times (6)' }));
-    expect(screen.getByRole('button', { name: '8:00 AM, Court 1, Over' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '8:00 AM, Over, Court 1' })).toHaveAttribute('aria-disabled', 'true');
 
     // Table tennis: Ananya already has 5 PM on Table 1, so the rest says "Limit reached".
     await user.click(screen.getByRole('button', { name: 'Table tennis' }));
-    expect(await slotButton("5:00 PM, Table 1, You're in")).toBeEnabled();
+    expect(await slotButton("5:00 PM, You're in, Table 1")).not.toHaveAttribute('aria-disabled');
     expect(
       screen.getByRole('button', {
-        name: "4:00 PM, Table 2, Limit reached, you've used your bookings for today",
+        name: "4:00 PM, Limit reached, Table 2, you've used your bookings for today",
       }),
-    ).toBeDisabled();
+    ).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByText("You've used your 1 booking today")).toBeInTheDocument();
   });
 });
@@ -87,7 +87,7 @@ describe('BookPage — slot states (S05)', () => {
 describe('BookPage — booking (S06, S07)', () => {
   it('confirms with pre-computed times, shows "You\'re in!" and undoes within the grace window', async () => {
     const { user } = renderBook();
-    await user.click(await slotButton('4:00 PM, Court 1, 3 left, 1 of 4 spots booked'));
+    await user.click(await slotButton('4:00 PM, 3 left, Court 1, 1 of 4 spots booked'));
 
     const dialog = await screen.findByRole('dialog', { name: 'Book your spot?' });
     expect(within(dialog).getByText('Badminton · Court 1')).toBeInTheDocument();
@@ -116,7 +116,7 @@ describe('BookPage — booking (S06, S07)', () => {
 
     await user.click(screen.getByRole('button', { name: 'Undo' }));
     expect(await screen.findByText('Booking undone. Your spot is free again.')).toBeInTheDocument();
-    expect(await slotButton('4:00 PM, Court 1, 3 left, 1 of 4 spots booked')).toBeEnabled();
+    expect(await slotButton('4:00 PM, 3 left, Court 1, 1 of 4 spots booked')).not.toHaveAttribute('aria-disabled');
   });
 
   it('hides Undo when self-cancellation is turned off', async () => {
@@ -125,7 +125,7 @@ describe('BookPage — booking (S06, S07)', () => {
       ...me,
       settings: { ...me.settings, enable_self_cancellation: false },
     });
-    await user.click(await slotButton('4:00 PM, Court 1, 3 left, 1 of 4 spots booked'));
+    await user.click(await slotButton('4:00 PM, 3 left, Court 1, 1 of 4 spots booked'));
     const dialog = await screen.findByRole('dialog', { name: 'Book your spot?' });
     expect(within(dialog).getByText(/Cancelling is turned off/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Book my spot' }));
@@ -143,7 +143,7 @@ describe('BookPage — someone took the last spot (S08)', () => {
     });
     const { user } = renderBook();
 
-    await user.click(await slotButton('2:00 PM, Court 1, 1 left, last spot'));
+    await user.click(await slotButton('2:00 PM, 1 left, Court 1, last spot'));
     const dialog = await screen.findByRole('dialog', { name: 'Book your spot?' });
     expect(within(dialog).getByText("You'll take the last spot.")).toBeInTheDocument();
     const before = slotRequests.mock.calls.length;
@@ -152,7 +152,7 @@ describe('BookPage — someone took the last spot (S08)', () => {
     expect(await screen.findByText('Sorry, that spot just went.')).toBeInTheDocument();
     expect(screen.getByText(/Someone booked the last 2:00 PM spot on Court 1/)).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(await slotButton('2:00 PM, Court 1, Full, all 4 spots booked')).toBeDisabled();
+    expect(await slotButton('2:00 PM, Full, Court 1, all 4 spots booked')).toHaveAttribute('aria-disabled', 'true');
     expect(slotRequests.mock.calls.length).toBeGreaterThan(before);
     expect(screen.getByRole('heading', { name: 'Book a court' })).toBeInTheDocument();
     server.events.removeAllListeners();
@@ -163,7 +163,7 @@ describe('BookPage — other booking errors keep the student on the grid', () =>
   async function bookFourPm(code: string, status: number, details?: unknown) {
     server.use(http.post(api('/bookings'), () => apiError(status, code, 'x', details)));
     const view = renderBook();
-    await view.user.click(await slotButton('4:00 PM, Court 1, 3 left, 1 of 4 spots booked'));
+    await view.user.click(await slotButton('4:00 PM, 3 left, Court 1, 1 of 4 spots booked'));
     const dialog = await screen.findByRole('dialog', { name: 'Book your spot?' });
     await view.user.click(within(dialog).getByRole('button', { name: 'Book my spot' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -207,7 +207,7 @@ describe('BookPage — other booking errors keep the student on the grid', () =>
 describe('BookPage — states', () => {
   it('keeps the grid and offers Try again when a poll fails', async () => {
     const { user, queryClient } = renderBook();
-    await slotButton('2:00 PM, Court 1, 1 left, last spot');
+    await slotButton('2:00 PM, 1 left, Court 1, last spot');
     server.use(http.get(api('/slots'), () => apiError(500, 'SERVER_ERROR', 'x')));
     await act(() => queryClient.refetchQueries({ queryKey: queryKeys.slots.all }));
 
@@ -215,8 +215,8 @@ describe('BookPage — states', () => {
       await screen.findByText(/Couldn't refresh — showing times from 2:20 PM/),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: '2:00 PM, Court 1, 1 left, last spot' }),
-    ).toBeEnabled();
+      screen.getByRole('button', { name: '2:00 PM, 1 left, Court 1, last spot' }),
+    ).not.toHaveAttribute('aria-disabled');
     server.resetHandlers();
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(screen.queryByText(/Couldn't refresh/)).not.toBeInTheDocument());
@@ -224,8 +224,8 @@ describe('BookPage — states', () => {
 
   it('shows a read-only grid and a status banner for a student who is not approved', async () => {
     renderBook('/book', makeMe({ verification_status: 'PENDING' }));
-    const slot = await slotButton('4:00 PM, Court 1, 3 left, 1 of 4 spots booked');
-    expect(slot).toBeDisabled();
+    const slot = await slotButton('4:00 PM, 3 left, Court 1, 1 of 4 spots booked');
+    expect(slot).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByRole('link', { name: 'See my status' })).toHaveAttribute('href', '/pending');
   });
 
@@ -241,7 +241,7 @@ describe('BookPage — Invite friends deep link', () => {
     // A raw "+" in the offset (as pasted from a chat app) still works.
     renderBook(`/book?sport=1&venue=4&start=${mockToday()}T17:00:00+05:30`);
 
-    const linked = await screen.findByRole('button', { name: /^5:00 PM, Court 4, 1 left/ });
+    const linked = await screen.findByRole('button', { name: /^5:00 PM, 1 left, Court 4/ });
     await waitFor(() => expect(linked).toHaveFocus());
     expect(linked.closest('[data-highlighted]')).not.toBeNull();
     expect(linked).toHaveAccessibleDescription("Your friend's game");
@@ -266,7 +266,7 @@ describe('BookPage — Invite friends deep link', () => {
       ),
     ).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    const linked = screen.getByRole('button', { name: '6:00 PM, Court 1, Practice, court closed' });
+    const linked = screen.getByRole('button', { name: '6:00 PM, Practice, Court 1, court closed' });
     expect(linked.closest('[data-highlighted]')).not.toBeNull();
   });
 
@@ -288,7 +288,7 @@ describe('BookPage — Invite friends deep link', () => {
     expect(
       await screen.findByText("That time isn't available any more — here are today's times."),
     ).toBeInTheDocument();
-    const linked = screen.getByRole('button', { name: '10:00 AM, Court 3, Over' });
+    const linked = screen.getByRole('button', { name: '10:00 AM, Over, Court 3' });
     expect(linked.closest('[data-highlighted]')).not.toBeNull();
   });
 });
@@ -310,8 +310,8 @@ describe('BookPage — desktop (SD01)', () => {
     const board = await screen.findByRole('table', { name: /Badminton: courts and times/ });
     expect(within(board).getByRole('rowheader', { name: /Court 1/ })).toBeInTheDocument();
     expect(
-      within(board).getByRole('button', { name: '2:00 PM, Court 1, 1 left, last spot' }),
-    ).toBeEnabled();
+      within(board).getByRole('button', { name: '2:00 PM, 1 left, Court 1, last spot' }),
+    ).not.toHaveAttribute('aria-disabled');
     expect(within(board).queryByRole('columnheader', { name: '8:00 AM' })).not.toBeInTheDocument();
     await user.click(within(board).getByRole('button', { name: /Earlier/ }));
     expect(within(board).getByRole('columnheader', { name: '8:00 AM' })).toBeInTheDocument();

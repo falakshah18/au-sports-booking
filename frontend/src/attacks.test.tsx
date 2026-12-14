@@ -30,7 +30,7 @@ function countRequests(method: string, suffix: string) {
   return seen;
 }
 
-const FOUR_PM = '4:00 PM, Court 1, 3 left, 1 of 4 spots booked';
+const FOUR_PM = '4:00 PM, 3 left, Court 1, 1 of 4 spots booked';
 
 async function openSheet() {
   const app = renderApp('/book');

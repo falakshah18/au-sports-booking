@@ -34,8 +34,10 @@ const styles: Record<SlotDisplayState, string> = {
 
 /**
  * One time slot in the student grid. States: open · last · full · mine · blocked · limit · past
- * (+ `selected`). Always words + icon/dots. Non-bookable states are disabled; "mine" stays
- * clickable so the student can open their booking.
+ * (+ `selected`). Always words + icon/dots. Non-bookable states (and `disabled`, the read-only
+ * grid) are `aria-disabled`, not `disabled`: they stay in the tab order so keyboard and screen
+ * reader users can reach them and hear why ("Full", "Closed"), and clicks do nothing (#92).
+ * "mine" stays clickable so the student can open their booking.
  */
 export function SlotButton({
   state,
@@ -48,25 +50,35 @@ export function SlotButton({
   hideTime = false,
   className,
   type = 'button',
+  disabled = false,
+  onClick,
   ...props
 }: SlotButtonProps) {
   const status = slotStatus({ state, selected, capacity, spotsLeft, blockReason });
   const Icon = status.icon;
   const taken = Math.max(0, capacity - spotsLeft);
+  const inactive = disabled || !status.actionable;
 
   return (
     <button
       type={type}
-      disabled={!status.actionable}
-      aria-pressed={status.actionable && state !== 'mine' ? selected : undefined}
+      aria-disabled={inactive || undefined}
+      aria-pressed={!inactive && state !== 'mine' ? selected : undefined}
       aria-label={slotAccessibleName(time, status, contextLabel)}
       data-state={status.display}
       className={cn(
         'flex min-h-14 w-full flex-col items-center justify-center gap-0.5 rounded-lg border px-2 py-2 text-center transition-colors',
-        'disabled:cursor-not-allowed',
+        'aria-disabled:cursor-not-allowed',
         styles[status.display],
         className,
       )}
+      onClick={(event) => {
+        if (inactive) {
+          event.preventDefault();
+          return;
+        }
+        onClick?.(event);
+      }}
       {...props}
     >
       {!hideTime && (

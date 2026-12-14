@@ -30,6 +30,9 @@ function useSessionGate() {
   return { me: session.me };
 }
 
+/** Stages `RequireStudent` lets in when `allow` is not given. */
+export const DEFAULT_STUDENT_STAGES: readonly StudentStage[] = ['approved'];
+
 export interface RequireStudentProps {
   /**
    * Student stages allowed on this route (default: approved only). Any other stage is sent to
@@ -39,7 +42,7 @@ export interface RequireStudentProps {
   allow?: readonly StudentStage[];
 }
 
-export function RequireStudent({ allow = ['approved'] }: RequireStudentProps) {
+export function RequireStudent({ allow = DEFAULT_STUDENT_STAGES }: RequireStudentProps) {
   const gate = useSessionGate();
   if (!gate.me) return gate.element;
   if (isStaffRole(gate.me.role)) return <Navigate to="/admin" replace />;

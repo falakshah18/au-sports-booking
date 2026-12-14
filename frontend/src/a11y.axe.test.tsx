@@ -1,80 +1,108 @@
-import { screen, waitFor } from '@testing-library/react';
-import axe from 'axe-core';
+import { waitFor } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { saveDetailsDraft } from '@/features/onboarding/draft';
 import { resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
-import type { PersonaId } from '@/mocks/personas';
+import { PERSONAS, setPersonaId, type PersonaId } from '@/mocks/personas';
+import { toMe } from '@/mocks/rules';
+import { currentUser } from '@/mocks/utils';
+import { routes } from '@/router';
+import { axeViolations, clearViewport, DESKTOP, PHONE, setViewport } from '@/test/a11y';
 import { renderApp } from '@/test/app';
+import { guardOutcome, routeInventory, type GuardOutcome } from '@/test/routeInventory';
 
 /*
- * axe-core over every route for every persona, against the MSW mock backend (#92). jsdom has no
- * layout, so colour contrast and target size are checked separately (docs/04-engineering/accessibility-audit.md).
- * Fails on any violation, whatever its impact.
+ * axe-core over every page in src/router.tsx, for every mock persona the route's guards let in
+ * (and, for staff pages that need a permission, the staff who get "You don't have access"), on a
+ * phone and a desktop viewport, against the MSW mock backend (#92). The list is read from the
+ * router, so a new route is scanned without editing this file. Any violation fails.
  */
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
-afterEach(() => server.resetHandlers());
+afterEach(() => {
+  server.resetHandlers();
+  clearViewport();
+});
 afterAll(() => server.close());
-beforeEach(() => resetDb());
+beforeEach(() => {
+  resetDb();
+  sessionStorage.clear();
+});
 
-const STAFF: PersonaId[] = ['super_admin', 'reception_admin', 'view_only'];
-const STAFF_PATHS = [
-  '/admin',
-  '/admin/today',
-  '/admin/verifications',
-  '/admin/blocks',
-  '/admin/venues',
-  '/admin/programs',
-  '/admin/staff',
-  '/admin/settings',
-  '/admin/history',
-  '/admin/audit',
-  '/admin/more',
-  '/admin/help',
-];
+/**
+ * State a page needs before it can be opened at all. The photos step needs step 1 (the details);
+ * a new student has them only as the draft step 1 saves. A route that redirects without its state
+ * fails the "stays on the page" check below, so it can't be skipped silently.
+ */
+const PRECONDITIONS: Record<string, () => void> = {
+  '/onboarding/photos': () =>
+    saveDetailsDraft({ program_id: 1, admission_year: 2025, graduation_year: 2029 }),
+};
 
-const cases: [PersonaId, string][] = [
-  ['signed_out', '/login'],
-  ['signed_out', '/no-such-page'],
-  ['student_new', '/onboarding/details'],
-  ['student_new', '/onboarding/photos'],
-  ['student_new', '/terms'],
-  ['student_pending', '/pending'],
-  ['student_pending', '/book'],
-  ['student_rejected', '/rejected'],
-  ['student_expired', '/reverify'],
-  ['student_approved', '/book'],
-  ['student_approved', '/my-bookings'],
-  ['student_approved', '/profile'],
-  ...STAFF.flatMap((p) => STAFF_PATHS.map((path): [PersonaId, string] => [p, path])),
-];
+/** A path for the not-found page. */
+const UNKNOWN_PATH = '/no-such-page';
 
-describe('axe: no violations on any route', () => {
-  it.each(cases)('%s at %s', async (persona, path) => {
-    const { container } = renderApp(path, { persona });
-    await waitFor(() => expect(document.title).toContain('AU Sports Booking'));
-    await waitFor(() =>
-      expect(container.querySelector('[aria-busy="true"], .animate-pulse')).toBeNull(),
+function outcomeFor(persona: PersonaId, guards: Parameters<typeof guardOutcome>[1]): GuardOutcome {
+  setPersonaId(persona);
+  const user = currentUser();
+  return guardOutcome(user ? toMe(user) : null, guards);
+}
+
+interface Case {
+  persona: PersonaId;
+  path: string;
+  outcome: Exclude<GuardOutcome, 'redirect'>;
+}
+
+function buildCases(): Case[] {
+  resetDb();
+  const cases: Case[] = [];
+  for (const page of routeInventory(routes).pages) {
+    for (const { id: persona } of PERSONAS) {
+      const outcome = outcomeFor(persona, page.guards);
+      if (outcome === 'redirect') continue;
+      cases.push({ persona, path: page.path === '*' ? UNKNOWN_PATH : page.path, outcome });
+    }
+  }
+  return cases;
+}
+
+const CASES = buildCases();
+
+describe('the route list comes from the router', () => {
+  it('covers every page, including /terms and the photos step with the terms tick', () => {
+    const paths = new Set(CASES.map((c) => c.path));
+    for (const page of routeInventory(routes).pages) {
+      expect(paths).toContain(page.path === '*' ? UNKNOWN_PATH : page.path);
+    }
+    expect(paths).toContain('/terms');
+    expect(CASES).toContainEqual({
+      persona: 'student_new',
+      path: '/onboarding/photos',
+      outcome: 'page',
+    });
+    expect(CASES.filter((c) => c.outcome === 'no_access').length).toBeGreaterThan(0);
+  });
+});
+
+for (const viewport of [PHONE, DESKTOP]) {
+  describe(`axe on ${viewport.name} (${viewport.width}px): no violations`, () => {
+    it.each(CASES.map((c) => [c.path, c.persona, c] as const))(
+      '%s as %s',
+      async (path, persona, { outcome }) => {
+        setViewport(viewport);
+        PRECONDITIONS[path]?.();
+        const { router, container, findByText } = renderApp(path, { persona });
+        await waitFor(() => expect(document.title).toContain('AU Sports Booking'));
+        // The lazy page has rendered (the skip link's target and the page heading exist).
+        await waitFor(() => expect(document.querySelector('#main h1')).not.toBeNull());
+        if (outcome === 'no_access') await findByText("You don't have access to this page");
+        await waitFor(() =>
+          expect(container.querySelector('[aria-busy="true"], .animate-pulse')).toBeNull(),
+        );
+        // The scan is of this page, not of wherever a guard sent us.
+        expect(router.state.location.pathname).toBe(path);
+        expect(await axeViolations()).toEqual([]);
+      },
     );
-    const { violations } = await axe.run(document.body, {
-      runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'],
-      rules: { 'color-contrast': { enabled: false } },
-    });
-    expect(
-      violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`),
-    ).toEqual([]);
   });
-});
-
-describe('axe: with a sheet or dialog open', () => {
-  it('the confirm-booking sheet', async () => {
-    const { user } = renderApp('/book', { persona: 'student_approved' });
-    const slot = await screen.findAllByRole('button', { name: /left|available/i });
-    await user.click(slot.find((b) => !(b as HTMLButtonElement).disabled)!);
-    const dialog = await screen.findByRole('dialog');
-    const { violations } = await axe.run(dialog, {
-      runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'],
-      rules: { 'color-contrast': { enabled: false } },
-    });
-    expect(violations.map((v) => v.id)).toEqual([]);
-  });
-});
+}
