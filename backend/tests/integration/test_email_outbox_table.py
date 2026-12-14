@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import EmailOutbox
 from app.models.enums import EmailStatus, EmailTemplate
 from app.repositories.email_outbox import enqueue_email
+from tests.fake_email import APPROVED_PAYLOAD
 from tests.integration.helpers import expect_violation
 
 pytestmark = pytest.mark.db
@@ -228,7 +229,7 @@ async def test_enqueue_email_stores_odd_addresses_lowercase(
         db_session,
         to_email=address,
         template=EmailTemplate.VERIFICATION_APPROVED,
-        payload={},
+        payload=APPROVED_PAYLOAD,
     )
 
     stored = await db_session.scalar(
@@ -245,7 +246,7 @@ async def test_an_address_longer_than_320_characters_is_rejected(
             db_session,
             to_email="a" * 310 + "@ahduni.edu.in",
             template=EmailTemplate.VERIFICATION_APPROVED,
-            payload={},
+            payload=APPROVED_PAYLOAD,
         )
     await db_session.rollback()
     assert getattr(excinfo.value.orig, "sqlstate", None) == "22001"

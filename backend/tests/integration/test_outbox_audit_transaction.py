@@ -88,7 +88,7 @@ async def _approve_with_email_and_audit(session: AsyncSession, staff: User, stud
         session,
         to_email=student.email,
         template=EmailTemplate.VERIFICATION_APPROVED,
-        payload={"first_name": "Aarav", "verified_until": EXPIRY},
+        payload={"full_name": "Aarav Patel", "verified_until": EXPIRY},
     )
     await add_audit_log(
         session,
@@ -248,7 +248,7 @@ async def test_commit_keeps_the_changes_their_emails_and_their_audit_rows(
         (
             "aarav@ahduni.edu.in",
             "VERIFICATION_APPROVED",
-            {"first_name": "Aarav", "verified_until": "2027-06-30"},
+            {"full_name": "Aarav Patel", "verified_until": "2027-06-30"},
         ),
     ]
     audits = (
