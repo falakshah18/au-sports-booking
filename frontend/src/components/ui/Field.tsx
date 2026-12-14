@@ -71,8 +71,8 @@ export function Field({
 }
 
 export const controlClasses =
-  'block w-full rounded-lg border border-line-strong bg-white px-3.5 text-base text-ink ' +
-  'placeholder:text-grey hover:border-slate disabled:cursor-not-allowed disabled:bg-offwhite disabled:text-slate ' +
+  'block w-full rounded-lg border border-control bg-white px-3.5 text-base text-ink ' +
+  'placeholder:text-slate hover:border-slate disabled:cursor-not-allowed disabled:bg-offwhite disabled:text-slate ' +
   'aria-invalid:border-2 aria-invalid:border-danger';
 
 type FieldPassThrough = Pick<FieldProps, 'label' | 'hint' | 'error' | 'hideLabel'>;

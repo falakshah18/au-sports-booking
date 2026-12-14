@@ -46,7 +46,7 @@ export function RadioCard({
   return (
     <label
       className={cn(
-        'group relative flex cursor-pointer gap-3 rounded-xl border border-line-strong bg-white p-4 transition-colors',
+        'group relative flex cursor-pointer gap-3 rounded-xl border border-control bg-white p-4 transition-colors',
         'hover:border-slate has-[:checked]:border-2 has-[:checked]:border-au-red has-[:checked]:bg-au-red-tint/50',
         'has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-blue',
         'has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60',
@@ -68,7 +68,7 @@ export function RadioCard({
       </span>
       <span
         aria-hidden="true"
-        className="flex size-6 shrink-0 items-center justify-center rounded-full border-2 border-line-strong text-white peer-checked:border-au-red peer-checked:bg-au-red"
+        className="flex size-6 shrink-0 items-center justify-center rounded-full border-2 border-control text-white peer-checked:border-au-red peer-checked:bg-au-red"
       >
         <Check size={14} strokeWidth={3} />
       </span>

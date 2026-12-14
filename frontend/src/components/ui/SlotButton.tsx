@@ -28,7 +28,7 @@ const styles: Record<SlotDisplayState, string> = {
   mine: 'border-au-red bg-au-red text-white hover:bg-au-red-dark',
   blocked: 'border-dashed border-blocked-line bg-blocked text-slate',
   limit: 'border-amber-line bg-amber-tint text-amber',
-  past: 'border-line bg-canvas text-grey',
+  past: 'border-line bg-canvas text-slate',
   selected: 'border-au-red bg-white text-au-red ring-1 ring-au-red ring-inset',
 };
 
