@@ -97,7 +97,7 @@ function TimelineStep({
             'flex size-8 shrink-0 items-center justify-center rounded-full',
             state === 'done' && 'bg-green text-white',
             state === 'current' && 'bg-gold',
-            state === 'todo' && 'border-2 border-line-strong bg-white',
+            state === 'todo' && 'border-2 border-control bg-white',
           )}
         >
           {state === 'done' && <Check size={18} strokeWidth={3} />}

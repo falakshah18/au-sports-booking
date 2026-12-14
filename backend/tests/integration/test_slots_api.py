@@ -154,6 +154,8 @@ async def test_grid_shape_and_defaults(db_session: AsyncSession, client_as: Clie
     assert slots[0]["end"] == "2026-12-14T09:00:00+05:30"
     assert slots[-1]["end"] == "2026-12-14T20:00:00+05:30"
     assert all(set(s) == SLOT_KEYS for s in slots)
+    canonical = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+05:30")
+    assert all(canonical.fullmatch(s[k]) for s in slots for k in ("start", "end"))
     assert slots[0] == {
         "start": "2026-12-14T08:00:00+05:30",
         "end": "2026-12-14T09:00:00+05:30",
@@ -916,7 +918,10 @@ async def test_today_is_the_ist_date(
     body = resp.json()
     assert body["date"] == today
     assert body["server_time"].endswith("+05:30")
-    assert datetime.fromisoformat(body["server_time"]) == datetime.fromisoformat(instant)
+    # The wire format has no fractional seconds (#54), so the clock is truncated to the second.
+    assert datetime.fromisoformat(body["server_time"]) == datetime.fromisoformat(instant).replace(
+        microsecond=0
+    )
     assert body["venues"][0]["slots"][0]["start"] == f"{today}T08:00:00+05:30"
     resp = await client.get(SLOTS, params={"sport_id": venue.sport_id, "date": yesterday})
     assert resp.status_code == 400

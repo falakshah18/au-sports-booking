@@ -16,6 +16,7 @@ export function UserMenu({
   const { me, signOut } = useSession();
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
   const menuId = useId();
 
   useEffect(() => {
@@ -24,7 +25,10 @@ export function UserMenu({
       if (!containerRef.current?.contains(event.target as Node)) setOpen(false);
     }
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') setOpen(false);
+      if (event.key !== 'Escape') return;
+      // Focus inside the menu would be lost with it: put it back on the button (WCAG 2.4.3).
+      if (containerRef.current?.contains(document.activeElement)) buttonRef.current?.focus();
+      setOpen(false);
     }
     document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
@@ -39,6 +43,7 @@ export function UserMenu({
   return (
     <div ref={containerRef} className="relative">
       <button
+        ref={buttonRef}
         type="button"
         aria-expanded={open}
         aria-controls={menuId}
@@ -61,8 +66,8 @@ export function UserMenu({
           className="absolute top-full right-0 z-40 mt-2 w-64 rounded-xl border border-line bg-white p-2 text-ink shadow-lg"
         >
           <div className="px-3 py-2">
-            <p className="truncate font-semibold">{me.full_name}</p>
-            <p className="truncate text-sm text-slate">{me.email}</p>
+            <p className="font-semibold wrap-anywhere">{me.full_name}</p>
+            <p className="text-sm wrap-anywhere text-slate">{me.email}</p>
           </div>
           <ul className="mt-1 border-t border-line pt-1">
             {profileTo && (

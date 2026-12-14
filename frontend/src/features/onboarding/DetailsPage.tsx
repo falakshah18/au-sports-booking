@@ -95,8 +95,8 @@ function DetailsForm({ me }: { me: Me }) {
       <div className="flex items-center gap-4 rounded-xl bg-offwhite p-4">
         <Avatar name={me.full_name} tone="gold" size="lg" />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-lg font-semibold text-ink">{me.full_name}</p>
-          <p className="truncate text-[0.9375rem] text-slate">{me.email}</p>
+          <p className="text-lg font-semibold wrap-anywhere text-ink">{me.full_name}</p>
+          <p className="text-[0.9375rem] wrap-anywhere text-slate">{me.email}</p>
         </div>
         <Lock aria-hidden="true" size={24} strokeWidth={2} className="shrink-0 text-slate" />
         <span className="sr-only">From your Google account, can&apos;t be changed here.</span>
