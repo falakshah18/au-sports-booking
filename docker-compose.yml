@@ -22,6 +22,7 @@ x-app-environment: &app-environment
   - JWT_SECRET
   - JWT_EXPIRE_MINUTES
   - COOKIE_SECURE
+  - RATE_LIMIT_ENABLED
   - APP_BASE_URL
   - SUPER_ADMIN_EMAILS
   - CORS_ORIGINS

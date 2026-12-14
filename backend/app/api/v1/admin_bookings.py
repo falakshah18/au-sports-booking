@@ -20,6 +20,7 @@ from app.api.deps import get_now, get_session, get_settings
 from app.api.v1.me import UNAUTHENTICATED_RESPONSE
 from app.auth.dependencies import NO_STORE
 from app.auth.permissions import Permission, require_permission
+from app.core.rate_limit import rate_limit
 from app.models.enums import AuditAction
 from app.models.system_settings import SystemSettings
 from app.models.user import User
@@ -101,6 +102,11 @@ async def read_roster(
     return await get_roster(session, venue_id, start, now, settings=settings)
 
 
+# One object for the route and its limits, so FastAPI runs the permission check once and counts
+# only staff it admitted (#30, decision G38/H9: per staff user and per booking, never per IP).
+MANAGE_BOOKINGS = require_permission(Permission.MANAGE_BOOKINGS)
+
+
 @router.post(
     "/{booking_id}/override",
     response_model=BookingOverrideResult,
@@ -116,7 +122,15 @@ async def read_roster(
             "description": "Undo only: `ALREADY_BOOKED_THIS_SLOT` or `SLOT_FULL` (the freed spot "
             "was taken); while the game runs also `SLOT_UNAVAILABLE` (court closed or blocked)."
         },
+        429: {
+            "description": "`RATE_LIMITED`: more than 60 overrides by this staff member, or 10 on "
+            "this booking, in a minute; `Retry-After` gives the seconds to wait."
+        },
     },
+    dependencies=[
+        Depends(rate_limit("staff_override", requires=MANAGE_BOOKINGS)),
+        Depends(rate_limit("staff_override_booking", requires=MANAGE_BOOKINGS)),
+    ],
     summary="Staff override of one booking: no-show, undo a no-show, or cancel with a reason",
     openapi_extra=audit_actions(
         AuditAction.BOOKING_NO_SHOW,
@@ -127,7 +141,7 @@ async def read_roster(
 async def override_booking_route(
     body: BookingOverrideRequest,
     booking_id: Annotated[uuid.UUID, Path()],
-    actor: Annotated[User, Depends(require_permission(Permission.MANAGE_BOOKINGS))],
+    actor: Annotated[User, Depends(MANAGE_BOOKINGS)],
     session: Annotated[AsyncSession, Depends(get_session)],
     now: Annotated[datetime, Depends(get_now)],
     response: Response,
