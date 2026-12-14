@@ -28,7 +28,7 @@ class AuditLog(UUIDPrimaryKey, CreatedAt, Base):
     __table_args__ = (
         # Activity log filtered by staff member and action.
         Index("idx_audit_logs_actor_action", "actor_id", "action_type"),
-        # ck_audit_logs_actor_role_needs_actor (migration 0021): a system action has no role.
+        # ck_audit_logs_actor_role_needs_actor (migration 0022): a system action has no role.
         CheckConstraint(
             "actor_role IS NULL OR actor_id IS NOT NULL", name="actor_role_needs_actor"
         ),
@@ -41,7 +41,7 @@ class AuditLog(UUIDPrimaryKey, CreatedAt, Base):
         nullable=True,
     )
     # The role the actor acted with (decision G32, #146); NULL for a system action and for rows
-    # from before migration 0021 (the Activity log then shows the actor's current role). No
+    # from before migration 0022 (the Activity log then shows the actor's current role). No
     # CHECK on the values, like action_type: a row with a role this code no longer knows loads.
     actor_role: Mapped[str | None] = mapped_column(String(32), nullable=True)
     action_type: Mapped[str] = mapped_column(String(64))

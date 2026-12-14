@@ -392,7 +392,12 @@ async def test_a_renewal_asks_again_and_a_rejected_renewal_does_not_ask_twice(
 
     rejected = await client_as(approver).patch(
         f"/api/v1/admin/users/{student.id}/status",
-        json={"status": "REVOKED", "reason_code": "PHOTO_UNCLEAR", "expected_status": "PENDING"},
+        json={
+            "status": "REVOKED",
+            "reason_code": "PHOTO_UNCLEAR",
+            "reason": "Your photo is blurry or too dark. Please retake it in good light.",
+            "expected_status": "PENDING",
+        },
     )
     assert rejected.status_code == 200, rejected.text
     assert (await _me_terms(client))["must_accept"] is False

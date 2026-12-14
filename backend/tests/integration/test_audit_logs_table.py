@@ -171,7 +171,7 @@ async def test_append_only_trigger_definition(db_session: AsyncSession) -> None:
 async def test_no_check_constraints_so_new_actions_need_no_migration(
     db_session: AsyncSession,
 ) -> None:
-    # The one CHECK (migration 0021, #146) only keeps a role off system rows; no CHECK reads
+    # The one CHECK (migration 0022, #146) only keeps a role off system rows; no CHECK reads
     # action_type, target_type or the role's value.
     checks = (
         await db_session.execute(

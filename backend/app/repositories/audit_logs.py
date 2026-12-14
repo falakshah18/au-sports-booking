@@ -288,7 +288,7 @@ async def list_audit_logs(
 
 
 def _role_at_the_time(stored: str | None, *, current: Role | None) -> Role | None:
-    """The stored role (G32), else the actor's current role: a row from before migration 0021,
+    """The stored role (G32), else the actor's current role: a row from before migration 0022,
     or a role this code no longer knows (like action and target types, such a row still loads).
     """
     if stored is not None and stored in Role._value2member_map_:

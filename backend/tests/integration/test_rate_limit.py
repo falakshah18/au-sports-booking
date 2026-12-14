@@ -360,6 +360,40 @@ async def test_self_cancel_is_limited_per_student_and_staff_never_burn_it(
     assert other_response.status_code == 404
 
 
+async def test_the_real_override_route_counts_per_booking_and_never_for_view_only(
+    db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime
+) -> None:
+    """#56/#57's route carries ``staff_override`` + ``staff_override_booking`` (#30's table):
+    10 tries on one booking id in a minute, whatever their outcome (here ``404``, an unknown
+    booking), then ``429``; another booking is still open to the same staff member; View only,
+    refused by the permission check, counts nothing."""
+    frozen_time(NOW)
+    await make_settings(db_session)
+    reception = client_as(await make_staff(db_session, role=Role.RECEPTION_ADMIN))
+    viewer = client_as(await make_staff(db_session, role=Role.VIEW_ONLY))
+    booking_id, other_id = uuid.uuid4(), uuid.uuid4()
+    body = {"action": "NO_SHOW"}
+
+    for _ in range(12):
+        refused = await viewer.post(f"/api/v1/admin/bookings/{booking_id}/override", json=body)
+        assert refused.json()["error_code"] == "FORBIDDEN_ROLE"
+    assert await _counter_rows(db_session) == 0
+    statuses = [
+        (
+            await reception.post(f"/api/v1/admin/bookings/{booking_id}/override", json=body)
+        ).status_code
+        for _ in range(10)
+    ]
+    limited = await reception.post(
+        f"/api/v1/admin/bookings/{str(booking_id).upper()}/override", json=body
+    )
+    other = await reception.post(f"/api/v1/admin/bookings/{other_id}/override", json=body)
+
+    assert set(statuses) == {404}
+    _assert_limited(limited, retry_after="30")
+    assert other.status_code == 404
+
+
 @pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.RECEPTION_ADMIN, Role.VIEW_ONLY])
 async def test_staff_refused_by_the_role_check_never_burn_a_counter(
     db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime, role: Role
@@ -509,8 +543,8 @@ def test_the_email_limit_is_not_a_route_dependency() -> None:
 
 # --- Which routes carry which limits ---------------------------------------------------------
 
-# #30's table. A route listed here that exists must carry exactly these limits; the self-cancel
-# route (#52) is on main, the staff override routes (#56, #57) are checked as soon as they merge.
+# #30's table. Every route listed here must exist and carry exactly these limits (the self-cancel
+# route #52 and the staff override route #56/#57 are all on main).
 EXPECTED_LIMITS: dict[tuple[str, str], set[str]] = {
     ("POST", "/me/onboarding"): {"onboarding_upload"},
     ("POST", "/bookings"): {"booking_create"},
@@ -542,8 +576,7 @@ def test_every_listed_route_carries_its_limits_and_no_other_route_is_limited() -
     existing = {(m, r.path) for r in _routes(api_router) for m in r.methods or ()}
     expected = {key: names for key, names in EXPECTED_LIMITS.items() if key in existing}
 
-    assert ("POST", "/bookings") in expected  # the table is not silently empty
-    assert ("POST", "/me/onboarding") in expected
+    assert expected == EXPECTED_LIMITS  # every route in the table exists
     assert _limited_routes() == expected
 
 

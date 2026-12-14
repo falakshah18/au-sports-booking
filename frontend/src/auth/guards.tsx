@@ -8,6 +8,8 @@ import { can, type Permission } from './permissions';
 import {
   DEFAULT_STUDENT_STAGES,
   homePathFor,
+  maySendPhotos,
+  owesTerms,
   STAGE_HOME,
   studentStage,
   type StudentStage,
@@ -43,14 +45,28 @@ export interface RequireStudentProps {
    * EXPIRED → /reverify, approved → /book. Staff are sent to /admin.
    */
   allow?: readonly StudentStage[];
+  /**
+   * The onboarding steps, which end in sending photos: a rejected student told to visit the
+   * sports office (`rejection.allow_reupload` false, H16) goes back to /rejected.
+   */
+  sendsPhotos?: boolean;
+  /** The terms page itself: an approved student who owes the terms is not sent away from it. */
+  termsGate?: boolean;
 }
 
-export function RequireStudent({ allow = DEFAULT_STUDENT_STAGES }: RequireStudentProps) {
+export function RequireStudent({
+  allow = DEFAULT_STUDENT_STAGES,
+  sendsPhotos = false,
+  termsGate = false,
+}: RequireStudentProps) {
   const gate = useSessionGate();
   if (!gate.me) return gate.element;
   if (isStaffRole(gate.me.role)) return <Navigate to="/admin" replace />;
   const stage = studentStage(gate.me);
   if (!allow.includes(stage)) return <Navigate to={STAGE_HOME[stage]} replace />;
+  if (sendsPhotos && !maySendPhotos(gate.me)) return <Navigate to={STAGE_HOME[stage]} replace />;
+  // The rules gate (R6): an approved student who owes the terms reads and accepts them first.
+  if (!termsGate && owesTerms(gate.me)) return <Navigate to="/terms" replace />;
   return <Outlet />;
 }
 

@@ -3,7 +3,14 @@ import { Banner, Button, Radio, RadioGroup, Sheet, Textarea } from '@/components
 import { getErrorMessage } from '@/lib/api/errors';
 import type { RosterCourt, RosterPlayer, RosterSlot } from '@/lib/api/types';
 import { formatTimeRange } from '@/lib/time';
-import { courtLabel, firstName, playerMeta } from './boardModel';
+import {
+  CANCEL_REASON_MAX_LENGTH,
+  CANCEL_REASON_MIN_LENGTH,
+  courtLabel,
+  firstName,
+  playerMeta,
+  validCancelReason,
+} from './boardModel';
 
 export interface CancelBookingSheetProps {
   court: RosterCourt;
@@ -14,11 +21,12 @@ export interface CancelBookingSheetProps {
   onClose: () => void;
 }
 
-const MAX_REASON = 200;
+const CANCEL_REASON_ERROR = `Write the reason the student will see (${CANCEL_REASON_MIN_LENGTH} to ${CANCEL_REASON_MAX_LENGTH} characters).`;
 
 /**
  * "Cancel a booking…" (quieter action on the roster). Needs a reason, which the student reads in
- * the cancellation email; the spot goes back to their limit for today (booking-engine.md §4).
+ * the cancellation email: 5 to 500 characters they can see, sent cleaned as the API stores it.
+ * The spot goes back to their limit for today (booking-engine.md §4).
  */
 export function CancelBookingSheet({
   court,
@@ -35,13 +43,14 @@ export function CancelBookingSheet({
 
   async function submit() {
     const next: typeof errors = {};
+    const cleaned = validCancelReason(reason);
     if (!player) next.player = 'Pick whose booking to cancel.';
-    if (!reason.trim()) next.reason = 'Write the reason the student will see.';
+    if (cleaned === null) next.reason = CANCEL_REASON_ERROR;
     setErrors(next);
-    if (!player || next.reason) return;
+    if (!player || cleaned === null) return;
     setSubmitting(true);
     try {
-      await onCancel(player, reason.trim());
+      await onCancel(player, cleaned);
       onClose();
     } catch (error) {
       setErrors({ submit: getErrorMessage(error) });
@@ -88,7 +97,7 @@ export function CancelBookingSheet({
           label="Reason the student will see"
           hint="For example: the court needs repair. Keep it short and polite."
           value={reason}
-          maxLength={MAX_REASON}
+          maxLength={CANCEL_REASON_MAX_LENGTH}
           onChange={(event) => setReason(event.target.value)}
           error={errors.reason}
           required

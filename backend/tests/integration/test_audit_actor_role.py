@@ -1,7 +1,7 @@
 """``audit_logs.actor_role`` (#146, decision G32): the actor's role at the time of the action.
 
 Every new row stores the role the actor acted with; the Activity log shows it and falls back to
-the actor's current role only for rows from before migration 0021 (``actor_role`` NULL). These
+the actor's current role only for rows from before migration 0022 (``actor_role`` NULL). These
 tests go through the real endpoints where a role could be read too late (a Super admin who
 demotes or removes themself), check the table's own rules, and attack the Activity log with
 values the code does not know.

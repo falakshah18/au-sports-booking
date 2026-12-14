@@ -173,6 +173,8 @@ ENDPOINTS: Final[tuple[Endpoint, ...]] = (
     _row("POST", "/bookings", STUDENTS_ONLY),
     _row("POST", "/bookings/{id}/cancel", STUDENTS_ONLY, id=_UUID),
     _row("POST", "/me/onboarding", STUDENTS_ONLY),
+    # The rules gate: accept the current terms (#150, R6).
+    _row("POST", "/me/terms", STUDENTS_ONLY),
 )
 
 ENDPOINT_KEYS: Final = frozenset(endpoint.key for endpoint in ENDPOINTS)

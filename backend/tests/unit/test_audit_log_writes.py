@@ -73,7 +73,7 @@ def test_every_add_audit_log_call_in_the_app_passes_the_actors_role() -> None:
     """Decision G32 (#146): every new row stores the actor's role at the time, the dev seed's too.
 
     A row written with an actor but no role would show the actor's *current* role, the fallback
-    meant only for rows from before migration 0021.
+    meant only for rows from before migration 0022.
     """
     offenders = [
         f"{name}:{node.lineno}"
