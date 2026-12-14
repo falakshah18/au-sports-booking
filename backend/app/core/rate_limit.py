@@ -192,7 +192,12 @@ def rate_limit(name: str, *, requires: UserGate = get_current_user) -> LimitDepe
             session, config, name, str(booking_id), key_type="booking_id", user_id=user.id
         )
 
-    dependency = {"ip": by_ip, "user": by_user, "booking_id": by_booking_id}[scope]
+    by_scope: dict[str, LimitDependency] = {
+        "ip": by_ip,
+        "user": by_user,
+        "booking_id": by_booking_id,
+    }
+    dependency = by_scope[scope]
     _DEPENDENCY_LIMITS[dependency] = name
     return dependency
 
