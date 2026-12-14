@@ -180,14 +180,16 @@ async def set_times_and_reason(
     session: AsyncSession,
     ids: Collection[uuid.UUID],
     *,
-    start: time,
-    end: time,
-    reason: str,
+    start: time | None,
+    end: time | None,
+    reason: str | None,
 ) -> None:
-    """One ``UPDATE`` moving every row to ``start``-``end`` IST on its own ``block_date``.
+    """One ``UPDATE`` moving every row to ``start``/``end`` IST on its own ``block_date``.
 
-    Rows keep their dates, so siblings of a series never overlap; the exclusion constraint is
-    still checked per row (a clash with another block raises ``IntegrityError``, ``23P01``).
+    A value left ``None`` is not touched, so each row keeps its own (a series edit that only
+    renames keeps an occurrence that was moved on its own where it is). Rows keep their dates, so
+    siblings of a series never overlap; the exclusion constraint is still checked per row (a
+    clash with another block raises ``IntegrityError``, ``23P01``).
     """
     midnight = cast(AdminBlock.block_date, DateTime)
 
@@ -195,10 +197,19 @@ async def set_times_and_reason(
         offset = timedelta(hours=value.hour, minutes=value.minute)
         return func.timezone(IST.key, midnight + literal(offset, Interval()))
 
+    values: dict[str, object] = {}
+    if start is not None:
+        values["start_time"] = at(start)
+    if end is not None:
+        values["end_time"] = at(end)
+    if reason is not None:
+        values["reason"] = reason
+    if not values or not ids:
+        return
     stmt = (
         update(AdminBlock)
         .where(AdminBlock.id.in_(list(ids)))
-        .values(start_time=at(start), end_time=at(end), reason=reason)
+        .values(values)
         .execution_options(synchronize_session=False)
     )
     await session.execute(stmt)

@@ -9,6 +9,9 @@ blocks those rows would overlap; ``expand_recurrence`` turns a recurrence into d
 
 A recurring series that starts today skips an occurrence of today whose end has already passed
 (an explicit ``dates`` entry for that is refused instead).
+
+The reason (decision H22) is required and at most ``BLOCK_REASON_MAX_LENGTH`` (120) characters,
+cleaned like the other reasons staff write (``clean_block_reason``).
 """
 
 import re
@@ -28,15 +31,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import ApiError, ErrorCode
 from app.core.time import IST, now_ist
 from app.db.errors import map_integrity_error
-from app.models.admin_block import AdminBlock
+from app.models.admin_block import BLOCK_REASON_MAX_LENGTH, AdminBlock
 from app.models.enums import AuditAction, AuditTarget
 from app.models.sport import Venue
 from app.models.system_settings import SystemSettings
 from app.models.user import User
 from app.repositories import admin_blocks as blocks_repo
 from app.repositories.system_settings import get_system_settings
+from app.schemas.admin_users import clean_reason, visible_length
 from app.schemas.blocks import (
-    BLOCK_REASON_MAX_LENGTH,
     BlockCreated,
     BlockCreateRequest,
     BlockDeleted,
@@ -64,6 +67,7 @@ __all__ = [
     "MAX_VENUES",
     "BlockPlan",
     "PlannedBlock",
+    "clean_block_reason",
     "create_blocks",
     "delete_block",
     "expand_recurrence",
@@ -77,6 +81,9 @@ MAX_BLOCK_ROWS: Final = 2000
 MAX_VENUES: Final = 50
 MAX_DATES: Final = 31
 _HHMM: Final = re.compile(r"([01]\d|2[0-3]):([0-5]\d)")
+# Unicode line and paragraph separators break a line like "\n" does; ``clean_reason`` turns line
+# breaks into one space, so they are handed to it as "\n".
+_LINE_SEPARATORS: Final = re.compile(r"[\u2028\u2029]")
 _ENDED_MESSAGE: Final = "That block has already ended, so it can no longer be changed."
 
 
@@ -126,16 +133,26 @@ def _parse_time(value: str, field: str, granularity: int) -> time:
     return time(hours, minutes)
 
 
-def _clean_reason(value: str) -> str:
-    reason = value.strip()
-    if not reason:
+def clean_block_reason(value: str) -> str:
+    """The reason students see on the slot and in the email (decision H22).
+
+    Cleaned like the other reasons staff write (``clean_reason``): each run of line breaks or
+    tabs (and Unicode line or paragraph separators) becomes one space, direction controls and
+    other control characters are removed, and spaces and invisible characters are trimmed from
+    both ends; joiners inside the text are kept. Required: at least one character the student
+    can see. At most ``BLOCK_REASON_MAX_LENGTH`` characters in all, as the database counts them
+    (``char_length``). Raises ``400 INVALID_BLOCK_RANGE`` with ``details.field = "reason"``.
+    """
+    if any(unicodedata.category(ch) == "Cs" for ch in value):
+        # A lone surrogate (a JSON "\ud800" escape) cannot be stored as UTF-8 text.
+        raise _invalid("reason", "Write the reason as plain text.")
+    reason = clean_reason(_LINE_SEPARATORS.sub("\n", value))
+    if visible_length(reason) == 0:
         raise _invalid("reason", "Give a reason for the block.")
     if len(reason) > BLOCK_REASON_MAX_LENGTH:
         raise _invalid(
             "reason", f"Keep the reason to {BLOCK_REASON_MAX_LENGTH} characters or fewer."
         )
-    if any(unicodedata.category(ch) in {"Cc", "Cs", "Zl", "Zp"} for ch in reason):
-        raise _invalid("reason", "Write the reason as plain text on one line.")
     return reason
 
 
@@ -198,7 +215,7 @@ async def plan_blocks(
     start = _parse_time(request.start_time, "start_time", granularity)
     end = _parse_time(request.end_time, "end_time", granularity)
     _check_order(start, end)
-    reason = _clean_reason(request.reason)
+    reason = clean_block_reason(request.reason)
     if request.dates is not None and request.recurrence is None:
         dates = request.dates
         if not 1 <= len(dates) <= MAX_DATES or len(set(dates)) != len(dates):
@@ -435,6 +452,16 @@ async def _label(session: AsyncSession, rows: Sequence[AdminBlock], scope: Block
     return f"{courts}, {when}{suffix}"[:200]
 
 
+def _moved(row: AdminBlock, start: time | None, end: time | None) -> PlannedBlock:
+    """``row`` with the edited times on its own IST date; a time left ``None`` stays the row's."""
+    return PlannedBlock(
+        row.venue_id,
+        row.block_date,
+        _at(row.block_date, start) if start is not None else row.start_time,
+        _at(row.block_date, end) if end is not None else row.end_time,
+    )
+
+
 async def update_block(
     session: AsyncSession,
     *,
@@ -443,9 +470,12 @@ async def update_block(
     scope: BlockScope,
     body: BlockUpdateRequest,
 ) -> BlockUpdated:
-    """``PATCH ...?confirm=true``: change times and/or reason of one row or the future series.
+    """``PATCH ...`` with ``confirm: true``: change times and/or reason of one row or the series.
 
-    A missing field keeps the clicked block's value; the result applies to every affected row.
+    A field left out keeps each row's own value, so a series edit that only renames, or only moves
+    the start, never moves an occurrence that was edited on its own back into line. Bookings the
+    edit cancels carry the new reason, or the clicked block's when the edit leaves it out (one
+    reason per save, so each student still gets one email).
     """
     now = now_ist()
     rows = await _target_rows(session, block_id, scope, now)
@@ -454,19 +484,15 @@ async def update_block(
     start = (
         _parse_time(body.start_time, "start_time", granularity)
         if body.start_time is not None
-        else time.fromisoformat(_hhmm(target.start_time))
+        else None
     )
-    end = (
-        _parse_time(body.end_time, "end_time", granularity)
-        if body.end_time is not None
-        else time.fromisoformat(_hhmm(target.end_time))
-    )
-    _check_order(start, end)
-    reason = _clean_reason(body.reason) if body.reason is not None else target.reason
-    moved = [
-        PlannedBlock(r.venue_id, r.block_date, _at(r.block_date, start), _at(r.block_date, end))
-        for r in rows
-    ]
+    end = _parse_time(body.end_time, "end_time", granularity) if body.end_time is not None else None
+    if start is not None and end is not None:
+        _check_order(start, end)
+    reason = clean_block_reason(body.reason) if body.reason is not None else None
+    moved = [_moved(r, start, end) for r in rows]
+    if any(m.start_time >= m.end_time for m in moved):
+        raise _invalid("end_time", "The block must end after it starts.")
     if any(m.end_time <= now for m in moved):
         raise _invalid("end_time", "A block can't be moved so that it has already ended.")
     ids = [r.id for r in rows]
@@ -474,7 +500,9 @@ async def update_block(
     group = target.recurrence_group_id
     result = PreemptionResult([], 0, 0, [])
     unchanged = all(
-        r.start_time == m.start_time and r.end_time == m.end_time and r.reason == reason
+        r.start_time == m.start_time
+        and r.end_time == m.end_time
+        and (reason is None or r.reason == reason)
         for r, m in zip(rows, moved, strict=True)
     )
     if not unchanged:
@@ -488,18 +516,22 @@ async def update_block(
             session,
             intervals=sorted({(m.start_time, m.end_time) for m in moved}),
             venue_ids=sorted({m.venue_id for m in moved}),
-            reason=reason,
+            reason=reason if reason is not None else target.reason,
             now=now,
         )
         was = before[ids.index(block_id)]
-        old, new = changed_fields(
-            {k: was[k] for k in ("start_time", "end_time", "reason")},
-            {
-                "start_time": start.strftime("%H:%M"),
-                "end_time": end.strftime("%H:%M"),
-                "reason": reason,
-            },
-        )
+        asked: dict[str, object] = {
+            key: value
+            for key, value in (
+                ("start_time", start.strftime("%H:%M") if start is not None else None),
+                ("end_time", end.strftime("%H:%M") if end is not None else None),
+                ("reason", reason),
+            )
+            if value is not None
+        }
+        old, new = changed_fields({k: was[k] for k in asked}, asked)
+        if not new:  # the clicked row already had these values; other rows of the series moved
+            old, new = {k: was[k] for k in asked}, asked
         target_type, target_id = _audit_target(rows, scope)
         await record_audit(
             session,

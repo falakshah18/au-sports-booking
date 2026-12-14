@@ -146,7 +146,7 @@ async def test_weekdays_matching_no_date_are_refused(
         ({"dates": ["2026-12-15", "2026-12-15"]}, "dates"),
         ({"reason": "   "}, "reason"),
         ({"reason": "x" * 121}, "reason"),
-        ({"reason": "a\nb"}, "reason"),
+        ({"reason": "\u200b\n\u202e"}, "reason"),
         (
             {
                 "dates": ["2026-12-15"],

@@ -8,7 +8,7 @@ the body of the clash preview (#65).
 
 import uuid
 from datetime import date, datetime
-from typing import Final, Literal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, StrictBool, StrictInt, StrictStr
 
@@ -25,8 +25,6 @@ __all__ = [
     "BlockUpdateResult",
     "BlockUpdated",
 ]
-
-BLOCK_REASON_MAX_LENGTH: Final = 120
 
 type BlockScope = Literal["single", "series"]
 

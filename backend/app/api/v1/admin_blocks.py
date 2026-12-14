@@ -5,15 +5,16 @@ Super admins and Reception admins (``BLOCK_COURTS``). The clash previews are #65
 
 import uuid
 from datetime import date
-from typing import Annotated, Any
+from typing import Annotated, Any, Final
 
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.audit import audit_actions
 from app.api.deps import get_session
 from app.auth.dependencies import NO_STORE, get_current_user
 from app.auth.permissions import Permission, require_permission
+from app.core.errors import ApiError, ErrorCode
 from app.models.enums import AuditAction
 from app.models.user import User
 from app.schemas.blocks import (
@@ -40,7 +41,24 @@ _RANGE: dict[int | str, dict[str, Any]] = {
     404: {"description": "`NOT_FOUND`: unknown court or block."},
     409: {"description": "`SLOT_UNAVAILABLE`: overlaps another block on the same court."},
 }
-Scope = Annotated[BlockScope, Query(description="`series` = every future row of the series.")]
+REPEATED_SCOPE_MESSAGE: Final = "Send scope only once."
+
+
+def _scope(
+    request: Request,
+    scope: Annotated[
+        BlockScope,
+        Query(description="`series` = every row of the series not yet ended. Sent twice, a 422."),
+    ] = "single",
+) -> BlockScope:
+    """``?scope=``, at most once: FastAPI would read only the last value, so
+    ``?scope=single&scope=series`` would delete or move a whole series."""
+    if len(request.query_params.getlist("scope")) > 1:
+        raise ApiError(422, ErrorCode.VALIDATION_ERROR, REPEATED_SCOPE_MESSAGE)
+    return scope
+
+
+Scope = Annotated[BlockScope, Depends(_scope)]
 
 
 @router.get("", response_model=BlockList, summary="List blocks")
@@ -90,7 +108,7 @@ async def update_block(
     session: Annotated[AsyncSession, Depends(get_session)],
     actor: Annotated[User, Depends(get_current_user)],
     response: Response,
-    scope: Scope = "single",
+    scope: Scope,
 ) -> BlockUpdated | BlockUpdateResult:
     """Only ``confirm: true`` writes; otherwise nothing is written (preview body: #65)."""
     response.headers["Cache-Control"] = NO_STORE
@@ -113,7 +131,7 @@ async def delete_block(
     session: Annotated[AsyncSession, Depends(get_session)],
     actor: Annotated[User, Depends(get_current_user)],
     response: Response,
-    scope: Scope = "single",
+    scope: Scope,
 ) -> BlockDeleted:
     """Ended blocks can't be deleted; bookings the block cancelled stay cancelled."""
     response.headers["Cache-Control"] = NO_STORE
