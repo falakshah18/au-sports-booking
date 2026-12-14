@@ -8,10 +8,12 @@ fixtures that recreate schema public in the test database never wipe these grant
 Skipped locally when either is unset; fails in CI (CI=true).
 """
 
+import json
 import os
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Any
 
 import pytest
 from sqlalchemy import column, delete, func, insert, make_url, select, table, text, update
@@ -354,7 +356,7 @@ async def test_owner_role_can_still_move_the_migration_version(owner_url: str) -
 
 
 async def test_app_role_holds_only_insert_and_select_on_audit_logs(app_url: str) -> None:
-    """Migration 0019 (LOG-2): the grants, not only the append-only trigger, keep it append-only."""
+    """Migration 0020 (LOG-2): the grants, not only the append-only trigger, keep it append-only."""
     async with _engine(app_url) as app, app.connect() as conn:
         held = {
             privilege: await conn.scalar(
@@ -380,3 +382,226 @@ async def test_app_role_holds_only_insert_and_select_on_audit_logs(app_url: str)
         "DELETE": False,
         "TRUNCATE": False,
     }
+
+
+async def test_app_role_cannot_change_audit_logs_even_when_no_row_matches(app_url: str) -> None:
+    """Decision G36: the missing grant refuses the statement itself, before any row (and so
+    before the append-only trigger) is reached, so even a no-op change is refused."""
+    async with _engine(app_url) as app:
+        for sql in (
+            "UPDATE audit_logs SET details = details WHERE false",
+            "DELETE FROM audit_logs WHERE false",
+            "TRUNCATE audit_logs",
+            "SELECT id FROM audit_logs LIMIT 1 FOR UPDATE",
+        ):
+            assert await _failure_sqlstate(app, sql) == INSUFFICIENT_PRIVILEGE, sql
+
+
+async def test_the_owner_keeps_update_on_audit_logs_for_a_security_definer_scrub(
+    owner_url: str, app_url: str
+) -> None:
+    """G36 with #151/#218: the personal-data scrub runs as a SECURITY DEFINER function owned by
+    the owner role, so the REVOKE must leave the owner's own privileges alone (the append-only
+    trigger still guards every change)."""
+    owner_user, app_user = _username(owner_url), _username(app_url)
+    async with _engine(owner_url) as owner, owner.connect() as conn:
+        held = {
+            (role, privilege): await conn.scalar(
+                text("SELECT has_table_privilege(:role, 'public.audit_logs', :p)"),
+                {"role": role, "p": privilege},
+            )
+            for role in (owner_user, app_user)
+            for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE")
+        }
+        await conn.rollback()
+
+    assert all(held[(owner_user, p)] for p in ("SELECT", "INSERT", "UPDATE", "DELETE"))
+    assert [p for p in ("SELECT", "INSERT", "UPDATE", "DELETE") if held[(app_user, p)]] == [
+        "SELECT",
+        "INSERT",
+    ]
+
+
+# --- #151 / G36: a student's identity leaves audit_logs only through one function -------------
+
+ANONYMISE = "SELECT anonymise_student_identity(:id)"
+_AUDIT_WRITES = ("UPDATE", "DELETE")
+
+
+@pytest.fixture
+async def app_role_without_audit_writes(app_url: str, owner_url: str) -> AsyncIterator[None]:
+    """The app role without UPDATE and DELETE on audit_logs, as G36 wants it (#249 / LOG-2 makes
+    that permanent). Whatever it had before is given back afterwards, so this test is right both
+    before and after that REVOKE lands."""
+    app_user = _username(app_url)
+    async with _engine(owner_url) as owner:
+        async with owner.connect() as conn:
+            had = [
+                bool(
+                    await conn.scalar(
+                        text("SELECT has_table_privilege(:role, 'public.audit_logs', :priv)"),
+                        {"role": app_user, "priv": privilege},
+                    )
+                )
+                for privilege in _AUDIT_WRITES
+            ]
+        async with owner.begin() as conn:
+            revoke = f'REVOKE UPDATE, DELETE ON public.audit_logs FROM "{app_user}"'
+            await conn.execute(text(revoke))
+        try:
+            yield
+        finally:
+            restore = [p for p, granted in zip(_AUDIT_WRITES, had, strict=True) if granted]
+            if restore:
+                async with owner.begin() as conn:
+                    await conn.execute(
+                        text(f'GRANT {", ".join(restore)} ON public.audit_logs TO "{app_user}"')
+                    )
+
+
+async def _switch_then_update_sqlstate(app_url: str) -> str | None:
+    """As the app role: insert an audit row, set au_sports.audit_scrub, try to UPDATE the row."""
+    async with _engine(app_url) as app, app.connect() as conn:
+        try:
+            row_id = (await conn.execute(text(AUDIT_INSERT))).scalar_one()
+            await conn.execute(text("SELECT set_config('au_sports.audit_scrub', 'on', true)"))
+            await conn.execute(
+                text("UPDATE audit_logs SET details = '{}' WHERE id = :id"), {"id": row_id}
+            )
+        except DBAPIError as exc:
+            sqlstate = getattr(exc.orig, "sqlstate", None)
+            return sqlstate if isinstance(sqlstate, str) else "unknown"
+        finally:
+            await conn.rollback()
+    return None
+
+
+async def test_app_role_cannot_flip_the_scrub_switch_and_update_audit_rows(app_url: str) -> None:
+    """Only the table owner passes the trigger's exception: the app role setting
+    au_sports.audit_scrub itself changes nothing (here with whatever grants it has today)."""
+    assert await _switch_then_update_sqlstate(app_url) == INSUFFICIENT_PRIVILEGE
+
+
+@pytest.mark.usefixtures("app_role_without_audit_writes")
+async def test_app_role_without_update_cannot_flip_the_scrub_switch_either(app_url: str) -> None:
+    assert await _switch_then_update_sqlstate(app_url) == INSUFFICIENT_PRIVILEGE
+
+
+async def _insert_user(conn: Any, role: str, status: str) -> uuid.UUID:
+    email = f"privilege.probe.{uuid.uuid4().hex[:12]}@ahduni.edu.in"
+    user_id = (
+        await conn.execute(
+            text(
+                "INSERT INTO users (email, full_name, role, verification_status) "
+                "VALUES (:email, 'Probe Person', :role, :status) RETURNING id"
+            ),
+            {"email": email, "role": role, "status": status},
+        )
+    ).scalar_one()
+    assert isinstance(user_id, uuid.UUID)
+    return user_id
+
+
+@pytest.mark.usefixtures("app_role_without_audit_writes")
+async def test_app_role_deletes_a_students_identity_through_the_function(app_url: str) -> None:
+    """Works with the trigger in place and without any UPDATE privilege on audit_logs (G36)."""
+    async with _engine(app_url) as app, app.connect() as conn:
+        try:
+            can_update = await conn.scalar(
+                text("SELECT has_table_privilege(current_user, 'public.audit_logs', 'UPDATE')")
+            )
+            user_id = await _insert_user(conn, "student", "EXPIRED")
+            email = (
+                await conn.execute(text("SELECT email FROM users WHERE id = :id"), {"id": user_id})
+            ).scalar_one()
+            row_id = (
+                await conn.execute(
+                    text(
+                        "INSERT INTO audit_logs (action_type, target_type, target_id, details) "
+                        "VALUES ('STAFF_ADDED', 'user', :target, CAST(:details AS jsonb)) "
+                        "RETURNING id"
+                    ),
+                    {
+                        "target": str(user_id),
+                        "details": json.dumps(
+                            {"after": {"email": email, "role": "view_only"}, "reason": email}
+                        ),
+                    },
+                )
+            ).scalar_one()
+            changed = (await conn.execute(text(ANONYMISE), {"id": user_id})).scalar_one()
+            details = (
+                await conn.execute(
+                    text("SELECT details FROM audit_logs WHERE id = :id"), {"id": row_id}
+                )
+            ).scalar_one()
+            user = (
+                await conn.execute(
+                    text("SELECT email, full_name FROM users WHERE id = :id"), {"id": user_id}
+                )
+            ).one()
+        finally:
+            await conn.rollback()
+    assert can_update is False
+    assert changed == 1
+    assert details == {"after": {"role": "view_only"}, "reason": "[deleted]"}
+    assert (user.email, user.full_name) == (f"deleted-{user_id.hex}@deleted.invalid", None)
+
+
+@pytest.mark.parametrize(
+    ("role", "status"), [("super_admin", "APPROVED"), ("view_only", "APPROVED")]
+)
+async def test_app_role_cannot_point_the_function_at_staff(
+    app_url: str, role: str, status: str
+) -> None:
+    async with _engine(app_url) as app, app.connect() as conn:
+        try:
+            user_id = await _insert_user(conn, role, status)
+            await conn.execute(text(ANONYMISE), {"id": user_id})
+        except DBAPIError as exc:
+            sqlstate = getattr(exc.orig, "sqlstate", None)
+        else:
+            sqlstate = None
+        finally:
+            await conn.rollback()
+    assert sqlstate == INSUFFICIENT_PRIVILEGE
+
+
+async def test_the_function_runs_as_the_owner_with_a_fixed_search_path_and_no_public_execute(
+    app_url: str, owner_url: str
+) -> None:
+    async with _engine(app_url) as app, app.connect() as conn:
+        row = (
+            await conn.execute(
+                text(
+                    "SELECT p.prosecdef, pg_get_userbyid(p.proowner) AS owner, p.proconfig, "
+                    "p.proacl IS NULL OR EXISTS (SELECT FROM aclexplode(p.proacl) AS a "
+                    "WHERE a.grantee = 0) AS public_execute, "
+                    "has_function_privilege(current_user, p.oid, 'EXECUTE') AS app_execute "
+                    "FROM pg_catalog.pg_proc AS p "
+                    "WHERE p.proname = 'anonymise_student_identity'"
+                )
+            )
+        ).one()
+    assert row.prosecdef is True
+    assert row.owner == _username(owner_url)
+    assert any(setting.startswith("search_path=") for setting in row.proconfig)
+    assert row.public_execute is False
+    assert row.app_execute is True
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "CREATE OR REPLACE FUNCTION anonymise_student_identity(uuid) RETURNS integer "
+        "LANGUAGE sql AS 'SELECT 0'",
+        "ALTER FUNCTION anonymise_student_identity(uuid) RESET ALL",
+        "ALTER FUNCTION anonymise_student_identity(uuid) SECURITY INVOKER",
+        "ALTER FUNCTION anonymise_student_identity(uuid) OWNER TO CURRENT_USER",
+        "DROP FUNCTION anonymise_student_identity(uuid)",
+        "DROP FUNCTION audit_redact_jsonb(jsonb, text[], text[], integer)",
+    ],
+)
+async def test_app_role_cannot_change_the_function(app_url: str, sql: str) -> None:
+    async with _engine(app_url) as app:
+        assert await _failure_sqlstate(app, sql) == INSUFFICIENT_PRIVILEGE, sql

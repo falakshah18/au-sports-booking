@@ -1,14 +1,17 @@
 """Staff booking views under ``/admin/bookings`` (api-design.md "Today & Bookings").
 
-``GET /admin/bookings/today`` (#63) and ``GET /admin/bookings/roster`` (#55). The overrides
+``GET /admin/bookings/today`` (#63), ``GET /admin/bookings/roster`` (#55) and
+``GET /admin/bookings/history`` (#70). The overrides
 (#56, #57) and the manual booking add their routes here; each route declares its own permission,
 because the views need ``VIEW_BOOKINGS`` and the actions ``MANAGE_BOOKINGS``.
 """
 
+import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Response
+from fastapi.responses import StreamingResponse
 from pydantic import AwareDatetime
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,10 +20,13 @@ from app.api.v1.me import UNAUTHENTICATED_RESPONSE
 from app.auth.dependencies import NO_STORE
 from app.auth.permissions import Permission, require_permission
 from app.models.system_settings import SystemSettings
+from app.models.user import User
 from app.schemas.booking import INT4_MAX, INT4_MIN
 from app.schemas.dates import IsoDate
+from app.schemas.history import HistoryOutcome, HistoryPage, HistoryStatus
 from app.schemas.roster import RosterSlot
 from app.schemas.today_board import TodayBoard
+from app.services import booking_history
 from app.services.roster import get_roster
 from app.services.today_board import get_today_board
 
@@ -89,3 +95,82 @@ async def read_roster(
     """
     response.headers["Cache-Control"] = NO_STORE
     return await get_roster(session, venue_id, start, now, settings=settings)
+
+
+CSV_TYPE = "text/csv; charset=utf-8"
+XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+@router.get(
+    "/history",
+    response_model=HistoryPage,
+    responses=UNAUTHENTICATED_RESPONSE
+    | {
+        200: {
+            "description": "`format=json` (default): a page; `csv` / `xlsx`: every matching row.",
+            "content": {CSV_TYPE.split(";")[0]: {}, XLSX_TYPE: {}},
+        },
+        403: {"description": "`FORBIDDEN`: students never see History."},
+        422: {"description": "`VALIDATION_ERROR`: bad filter, or an export over the row limit."},
+    },
+    summary="Booking history with filters, and CSV / Excel download",
+)
+async def read_booking_history(
+    user: Annotated[User, Depends(require_permission(Permission.VIEW_HISTORY))],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    now: Annotated[datetime, Depends(get_now)],
+    response: Response,
+    user_id: Annotated[uuid.UUID | None, Query()] = None,
+    sport_id: Annotated[int | None, Query(ge=INT4_MIN, le=INT4_MAX)] = None,
+    venue_id: Annotated[int | None, Query(ge=INT4_MIN, le=INT4_MAX)] = None,
+    status: Annotated[
+        list[HistoryStatus] | None,
+        Query(
+            description="Repeat for several (any of them); `CANCELLED` means both cancelled "
+            "statuses."
+        ),
+    ] = None,
+    outcome: Annotated[HistoryOutcome | None, Query()] = None,
+    from_date: Annotated[IsoDate | None, Query(description="IST, inclusive.")] = None,
+    to_date: Annotated[IsoDate | None, Query(description="IST, inclusive.")] = None,
+    q: Annotated[
+        str | None, Query(description="Substring of the student's name or email, any case.")
+    ] = None,
+    page: Annotated[int, Query(ge=1, le=100_000)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 25,
+    format: Annotated[Literal["json", "csv", "xlsx"], Query()] = "json",
+) -> HistoryPage | StreamingResponse:
+    """All staff (``VIEW_HISTORY``), View only included. No dates means the last 30 days (IST).
+
+    Newest start first. ``format=csv`` / ``xlsx`` ignore ``page`` and ``page_size`` and download
+    every matching row (at most 100,000; ``422`` above that).
+    """
+    filters = booking_history.build_filters(
+        now=now,
+        user_id=user_id,
+        sport_id=sport_id,
+        venue_id=venue_id,
+        status=status,
+        outcome=outcome,
+        from_date=from_date,
+        to_date=to_date,
+        q=q,
+    )
+    headers = {"Cache-Control": NO_STORE}
+    if format == "json":
+        response.headers["Cache-Control"] = NO_STORE
+        return await booking_history.list_history(session, filters, page=page, page_size=page_size)
+
+    row_count = await booking_history.count_for_export(session, filters)
+    booking_history.log_export(actor_id=user.id, fmt=format, filters=filters, row_count=row_count)
+    headers["Content-Disposition"] = (
+        f'attachment; filename="{booking_history.export_filename(filters, format)}"'
+    )
+    if format == "csv":
+        return StreamingResponse(
+            booking_history.csv_chunks(session, filters), media_type=CSV_TYPE, headers=headers
+        )
+    file = await booking_history.xlsx_file(session, filters)
+    return StreamingResponse(
+        booking_history.read_chunks(file), media_type=XLSX_TYPE, headers=headers
+    )

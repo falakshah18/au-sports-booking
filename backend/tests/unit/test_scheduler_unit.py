@@ -108,3 +108,16 @@ def test_healthcheck_fails_when_the_heartbeat_is_missing_or_stale(tmp_path: Path
     just_inside = time.time() - MAX_AGE_SECONDS + 10
     os.utime(heartbeat, (just_inside, just_inside))
     assert is_healthy(heartbeat)
+
+
+def test_the_0005_jobs_run_expire_then_remind_then_sweep() -> None:
+    # Expire first, so a student whose access has just ended is never reminded (#78, #79, #80).
+    schedule = [(job.name, job.run_at, job.commits_in_batches) for job in build_jobs()]
+    assert schedule == [
+        ("expire_verifications", clock_time(0, 5), True),
+        ("send_expiry_reminders", clock_time(0, 5), False),
+        ("sweep_orphan_id_cards", clock_time(0, 5), False),
+        (PURGE_OLD_OUTBOX_ROWS, clock_time(3, 0), False),
+        # #151: after the 00:05 orphan sweep, in batches (one commit and audit row each).
+        ("purge_expired_personal_data", clock_time(3, 15), True),
+    ]

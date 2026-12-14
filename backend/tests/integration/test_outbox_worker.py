@@ -24,8 +24,15 @@ from app.services.email.sender import (
     TemporaryEmailError,
 )
 from app.worker.outbox import SMTP_AUTH_PAUSE_SECONDS, OutboxWorker
-from tests.conftest import CommittedDb, run_concurrently
-from tests.fake_email import FakeClock, FakeEmailSender, make_settings, stub_renderers  # noqa: F401
+from tests.conftest import CommittedDb, FreezeTime, run_concurrently
+from tests.fake_email import (  # noqa: F401
+    APPROVED_PAYLOAD,
+    REVOKED_PAYLOAD,
+    FakeClock,
+    FakeEmailSender,
+    make_settings,
+    stub_renderers,
+)
 
 pytestmark = [pytest.mark.db, pytest.mark.slow, pytest.mark.usefixtures("stub_renderers")]
 
@@ -48,8 +55,10 @@ async def _queue(
     addresses = [f"{prefix}{i}@ahduni.edu.in" for i in range(count)]
     async with db.session() as session:
         for address in addresses:
-            payload: dict[str, object] = {}
-            if template is EmailTemplate.VERIFICATION_EXPIRING:
+            payload: dict[str, object] = APPROVED_PAYLOAD
+            if template is EmailTemplate.VERIFICATION_REVOKED:
+                payload = REVOKED_PAYLOAD
+            elif template is EmailTemplate.VERIFICATION_EXPIRING:
                 payload = {
                     "full_name": "Student",
                     "verified_until": "2026-12-31",
@@ -489,16 +498,19 @@ async def test_stopping_during_a_send_finishes_that_email_then_exits(
 
 
 async def test_logs_never_contain_the_recipient_or_the_payload(
-    committed_db: CommittedDb, caplog: pytest.LogCaptureFixture
+    committed_db: CommittedDb, caplog: pytest.LogCaptureFixture, frozen_time: FreezeTime
 ) -> None:
-    async with committed_db.session() as session:
-        await enqueue_email(
-            session,
-            to_email="Private.Person@ahduni.edu.in",
-            template=EmailTemplate.VERIFICATION_APPROVED,
-            payload={"first_name": "Privatename"},
-        )
-        await session.commit()
+    # enqueue_email dates the row from Python's clock; freeze it at the worker's T0, or the row is
+    # not yet due once the real date passes T0 and the worker logs nothing.
+    with frozen_time(T0):
+        async with committed_db.session() as session:
+            await enqueue_email(
+                session,
+                to_email="Private.Person@ahduni.edu.in",
+                template=EmailTemplate.VERIFICATION_APPROVED,
+                payload={"full_name": "Privatename", "verified_until": "2027-06-30"},
+            )
+            await session.commit()
     sender = FakeEmailSender([TemporaryEmailError("x", smtp_code=451), None])
     clock = FakeClock(T0)
     worker = _worker(committed_db, sender, clock)
@@ -524,7 +536,7 @@ async def test_a_rolled_back_transaction_leaves_no_outbox_row(committed_db: Comm
             session,
             to_email="Mixed.Case@ahduni.edu.in",
             template=EmailTemplate.VERIFICATION_APPROVED,
-            payload={},
+            payload=APPROVED_PAYLOAD,
         )
         assert email.to_email == "mixed.case@ahduni.edu.in"
         assert email.status is EmailStatus.PENDING

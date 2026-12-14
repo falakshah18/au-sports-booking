@@ -1,6 +1,7 @@
 import { GoogleLogin, GoogleOAuthProvider } from '@react-oauth/google';
 import { useEffect, useRef } from 'react';
 import { AU_EMAIL_DOMAIN } from '@/lib/constants';
+import { cspNonce } from '@/lib/cspNonce';
 
 /** How long to wait for Google's script to draw its button before saying it couldn't load. */
 export const GOOGLE_LOAD_TIMEOUT_MS = 8000;
@@ -42,7 +43,8 @@ export default function GoogleSignInButton({
   }, []);
 
   return (
-    <GoogleOAuthProvider clientId={clientId} locale="en-IN">
+    // The nonce lets Google's injected <style> through the CSP (#31, security.md).
+    <GoogleOAuthProvider clientId={clientId} locale="en-IN" nonce={cspNonce()}>
       <div
         ref={box}
         className={disabled ? 'pointer-events-none opacity-60' : undefined}
