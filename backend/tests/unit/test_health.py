@@ -24,7 +24,9 @@ def _health_records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]
 
 READY_OK = {"status": "ok", "checks": {"database": "ok"}}
 LEAKY_DSN = "postgresql+asyncpg://secret_user:secret_pass@db.internal:5432/sports"
-LEAK_MARKERS = ("secret_user", "secret_pass", "db.internal", "5432", "postgresql")
+# ":5432", not "5432": one check scans whole log records, whose timestamps can contain those
+# digits by chance (it failed on a record created at ...4543252).
+LEAK_MARKERS = ("secret_user", "secret_pass", "db.internal", ":5432", "postgresql")
 
 
 class _HealthySession:
