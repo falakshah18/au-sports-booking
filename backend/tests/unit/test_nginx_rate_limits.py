@@ -15,8 +15,8 @@ SITE_CONF = (ROOT / "deploy" / "nginx" / "conf.d" / "default.conf").read_text(en
 
 
 def _location(prefix: str) -> str:
-    """The body of the ``location`` block that starts with ``prefix`` (no nested blocks)."""
-    match = re.search(re.escape(prefix) + r"\s*\{(?P<body>[^{}]*)\}", SITE_CONF)
+    """The body of the ``location`` block that starts with ``prefix`` (up to its closing line)."""
+    match = re.search(re.escape(prefix) + r" \{\n(?P<body>.*?)\n    \}\n", SITE_CONF, re.S)
     assert match, f"no location {prefix!r} in default.conf"
     return match.group("body")
 
@@ -50,8 +50,8 @@ def test_every_429_from_nginx_is_the_json_envelope() -> None:
     assert "default_type application/json" in body
     assert 'add_header Cache-Control "no-store" always' in body
     assert (
-        "return 429 '{\"error_code\":\"RATE_LIMITED\","
-        "\"message\":\"Too many requests. Please slow down.\"}'"
+        'return 429 \'{"error_code":"RATE_LIMITED",'
+        '"message":"Too many requests. Please slow down."}\''
     ) in body
 
 
