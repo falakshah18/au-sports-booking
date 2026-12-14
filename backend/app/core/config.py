@@ -1,6 +1,10 @@
 """Typed application configuration loaded from environment variables."""
 
 import ipaddress
+import re
+import unicodedata
+from email import policy as email_policy
+from email.headerregistry import AddressHeader
 from email.utils import parseaddr
 from functools import lru_cache
 from pathlib import Path
@@ -141,6 +145,79 @@ def _is_valid_email_address(address: str) -> bool:
     if not local or not domain or "." not in domain:
         return False
     return not (domain.startswith(".") or domain.endswith(".") or ".." in domain)
+
+
+# SMTP_FROM / SMTP_REPLY_TO (#154, #231): characters refused anywhere in the value. Control
+# characters (tab, NUL, DEL and the line breaks the email package splits a header on, such as
+# NEL), U+2028 / U+2029, lone surrogates, and direction controls (embeddings, overrides,
+# isolates), which can make a sender name display as something else. Joiners stay allowed:
+# Gujarati and Hindi names need them.
+_HEADER_FORBIDDEN_CATEGORIES = frozenset({"Cc", "Cs", "Zl", "Zp"})
+_HEADER_DIRECTION_CONTROLS = frozenset("\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
+# Reserved names (RFC 2606, RFC 6761) that cannot be a real sending mailbox. The SMTP_FROM default
+# is one of them on purpose (#154): production refuses to start until it is set.
+_MAX_ADDRESS_CHARS = 254
+_MAX_LOCAL_PART_CHARS = 64
+_QUOTED_STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
+_PLACEHOLDER_MAIL_DOMAINS = ("example.com", "example.net", "example.org")
+_PLACEHOLDER_MAIL_TLDS = ("example", "test", "invalid", "localhost")
+
+
+def _validate_mailbox_header(value: str, name: str) -> str:
+    """Check one sender header value (``SMTP_FROM``, ``SMTP_REPLY_TO``) the way it is sent.
+
+    Accepted: exactly one address, optionally with a display name; a display name with a comma,
+    colon or semicolon must be in double quotes, and non-ASCII letters in it are fine (they go out
+    RFC 2047 encoded). Refused: anything the email package cannot put in a header or would read as
+    several addresses or a group, and a non-ASCII address (``smtplib`` cannot send it without
+    SMTPUTF8), so a value that would fail on every email stops the app at start-up instead.
+    Messages name the variable, never the value.
+    """
+    if any(
+        unicodedata.category(ch) in _HEADER_FORBIDDEN_CATEGORIES or ch in _HEADER_DIRECTION_CONTROLS
+        for ch in value
+    ):
+        raise ValueError(
+            f"{name} must not contain line breaks, control characters or direction controls."
+        )
+    stripped = value.strip()
+    # The parser EmailMessage uses for From / Reply-To, so this check matches what is sent.
+    header = email_policy.default.header_factory("From", stripped)
+    defects = header.defects
+    if not isinstance(header, AddressHeader):  # pragma: no cover - From always is one
+        raise TypeError("From is not parsed as an address header.")
+    mailboxes = [
+        (group.display_name, mailbox.addr_spec)
+        for group in header.groups
+        for mailbox in group.addresses
+    ]
+    if len(mailboxes) == 1 and not mailboxes[0][1].isascii():
+        raise ValueError(f"{name} must use an address with ASCII characters only.")
+    # Outside a quoted display name, a comma or semicolon starts another address or ends a group
+    # (a trailing "," parses without a defect but is not one mailbox).
+    unquoted = _QUOTED_STRING.sub("", stripped)
+    if len(mailboxes) > 1 or defects or "," in unquoted or ";" in unquoted:
+        raise ValueError(
+            f"{name} must be one email address, optionally with a display name; put a display "
+            "name that has a comma, colon or semicolon in double quotes."
+        )
+    _, addr = parseaddr(stripped)
+    if not _is_valid_email_address(addr) or mailboxes != [(None, addr)]:
+        raise ValueError(f"{name} must contain a valid email address.")
+    # RFC 5321 limits: servers refuse a longer sender on every email.
+    if len(addr) > _MAX_ADDRESS_CHARS or len(addr.partition("@")[0]) > _MAX_LOCAL_PART_CHARS:
+        raise ValueError(
+            f"{name} must have an address of at most 254 characters (64 before the @)."
+        )
+    return stripped
+
+
+def _is_placeholder_mail_domain(header_value: str) -> bool:
+    """Whether the address in ``header_value`` is at a reserved, never-real domain."""
+    domain = parseaddr(header_value)[1].rpartition("@")[2].lower()
+    return any(domain == d or domain.endswith(f".{d}") for d in _PLACEHOLDER_MAIL_DOMAINS) or (
+        domain.rpartition(".")[2] in _PLACEHOLDER_MAIL_TLDS
+    )
 
 
 _SMTP_IMPLICIT_TLS_PORT = 465
@@ -284,24 +361,12 @@ class AppConfig(BaseSettings):
     @field_validator("SMTP_FROM")
     @classmethod
     def _validate_smtp_from(cls, value: str) -> str:
-        if "\r" in value or "\n" in value:
-            raise ValueError("SMTP_FROM must not contain newline characters.")
-        _, addr = parseaddr(value)
-        if not _is_valid_email_address(addr):
-            raise ValueError("SMTP_FROM must contain a valid email address.")
-        return value.strip()
+        return _validate_mailbox_header(value, "SMTP_FROM")
 
     @field_validator("SMTP_REPLY_TO")
     @classmethod
     def _validate_smtp_reply_to(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        if "\r" in value or "\n" in value:
-            raise ValueError("SMTP_REPLY_TO must not contain newline characters.")
-        _, addr = parseaddr(value)
-        if not _is_valid_email_address(addr):
-            raise ValueError("SMTP_REPLY_TO must contain a valid email address.")
-        return value.strip()
+        return None if value is None else _validate_mailbox_header(value, "SMTP_REPLY_TO")
 
     @model_validator(mode="after")
     def _validate_cross_field_rules(self) -> "AppConfig":
@@ -387,6 +452,18 @@ class AppConfig(BaseSettings):
                 break
         if self.SMTP_SECURITY == "none":
             problems.append("SMTP_SECURITY must not be 'none' in production.")
+        # The default sender is a placeholder (#154): a deployment that forgot SMTP_FROM must not
+        # start and send every email from it.
+        if _is_placeholder_mail_domain(self.SMTP_FROM):
+            problems.append(
+                "SMTP_FROM must be the real sending mailbox in production, not a placeholder "
+                "(example.com, .test, .invalid, .localhost)."
+            )
+        if self.SMTP_REPLY_TO is not None and _is_placeholder_mail_domain(self.SMTP_REPLY_TO):
+            problems.append(
+                "SMTP_REPLY_TO must be a real inbox in production, not a placeholder "
+                "(example.com, .test, .invalid, .localhost)."
+            )
         return problems
 
     def safe_summary(self) -> dict[str, object]:
