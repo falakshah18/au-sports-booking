@@ -1,7 +1,7 @@
 """anonymise_student_identity(): delete a student's name and email, audit rows included
 
-Revision ID: 0019
-Revises: 0016
+Revision ID: 0018
+Revises: 0017
 Create Date: 2026-12-14 12:00:00.000000
 
 The personal-data retention job (#151, ADR-011) keeps a deleted student's row, bookings and audit
@@ -43,8 +43,8 @@ from collections.abc import Sequence
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "0019"
-down_revision: str | Sequence[str] | None = "0016"
+revision: str = "0018"
+down_revision: str | Sequence[str] | None = "0017"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

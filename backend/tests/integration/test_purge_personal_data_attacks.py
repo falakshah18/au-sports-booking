@@ -592,3 +592,44 @@ async def test_a_second_run_changes_nothing_and_writes_no_record(
         snapshot.verified_until,
     )
     assert len(await purge_rows(committed_db)) == 1
+
+
+# --- #216: terms acceptance -----------------------------------------------------------------------
+
+
+async def test_terms_acceptance_is_cleared_and_the_students_own_terms_rows_do_not_protect_them(
+    committed_db: CommittedDb, tmp_path: Path
+) -> None:
+    """The terms columns are personal data of the account (coordinator decision with #216), and a
+    student's own TERMS_ACCEPTED row (actor = the student) is not acting as staff."""
+    accepted = ist(add_months(TODAY, -14))
+    async with committed_db.session() as s:
+        student = await make_student(
+            s,
+            status=E,
+            verified_until=add_months(TODAY, -8),
+            terms_accepted_at=accepted,
+            terms_version="2026-12",
+        )
+        await add_audit_log(
+            s,
+            actor_id=student.id,
+            action=AuditAction.TERMS_ACCEPTED,
+            target_type=AuditTarget.USER,
+            target_id=student.id,
+            before={"terms_version": None},
+            after={"terms_version": "2026-12"},
+        )
+        await s.commit()
+
+    stats = await run(committed_db, tmp_path)
+
+    assert stats["users"] == 1
+    row = await load(committed_db, student)
+    assert await gone(committed_db, student)
+    assert (row.terms_accepted_at, row.terms_version) == (None, None)
+    async with committed_db.session() as s:
+        page = await list_activity(s, action_type=AuditAction.TERMS_ACCEPTED)
+    [item] = page.items
+    assert item.summary == f"{DELETED_USER} accepted the terms and conditions"
+    assert item.details["after"] == {"terms_version": "2026-12"}

@@ -67,6 +67,11 @@ FIXTURES: dict[AuditAction, tuple[AuditTarget, TargetInfo, dict[str, Any]]] = {
         STUDENT,
         {"reason_code": "NOT_AU_ID", "reason": "Not an AU card."},
     ),
+    AuditAction.TERMS_ACCEPTED: (
+        AuditTarget.USER,
+        STUDENT,
+        {"before": {"terms_version": None}, "after": {"terms_version": "2026-12-13"}},
+    ),
     AuditAction.ID_PHOTOS_DELETED: (
         AuditTarget.USER,
         STUDENT,
