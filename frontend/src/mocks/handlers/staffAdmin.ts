@@ -148,21 +148,19 @@ function validation(message: string) {
   return apiError(422, 'VALIDATION_ERROR', message);
 }
 
-/** `POST /admin/terms` rules: 1 to 40 sentences of plain text, 1 to 500 characters each. */
+/** `POST /admin/terms` rules (backend `clean_rule`): 1 to 40 rules of plain text, 1 to 500 characters each. */
 function termsRulesProblem(rules: unknown): Response | null {
   if (!Array.isArray(rules) || rules.length < 1 || rules.length > 40) {
     return validation('Send between 1 and 40 rules.');
   }
   for (const rule of rules) {
     if (typeof rule !== 'string') return validation('Write the rules as plain text.');
-    // eslint-disable-next-line no-control-regex
-    if (/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(rule.trim())) {
+    if (/[\u202a-\u202e\u2066-\u2069\p{Cs}]/u.test(rule) || /\p{Cc}/u.test(cleanName(rule))) {
       return validation('Write the rules as plain text.');
     }
-    if (rule.trim().length < 1)
-      return validation('Write each rule as a sentence, or remove the empty line.');
-    if ([...rule.trim()].length > 500)
-      return validation('Keep each rule to 500 characters or fewer.');
+    const text = cleanName(rule);
+    if (!text) return validation('Write each rule as a sentence, or remove the empty line.');
+    if (charLength(text) > 500) return validation('Keep each rule to 500 characters or fewer.');
   }
   return null;
 }
@@ -1423,7 +1421,7 @@ export const staffAdminHandlers = [
     const input = await readJson<Record<string, unknown>>(request);
     const bad = strictBody(input, ['rules']) ?? termsRulesProblem(input.rules);
     if (bad) return bad;
-    const rules = (input.rules as string[]).map((rule) => rule.trim());
+    const rules = (input.rules as string[]).map((rule) => cleanName(rule));
     const before = adminMockTerms();
     if (JSON.stringify(rules) === JSON.stringify(before.rules)) return HttpResponse.json(before);
     const next = publishMockTerms(rules, user.full_name, mockNow());

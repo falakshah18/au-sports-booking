@@ -4,6 +4,7 @@
  * and fails when the two differ, so change both together.
  */
 import type { AdminTerms, Terms } from '@/lib/api/types';
+import { toIstDateString, toIstTimeString } from '@/lib/time';
 
 export const MOCK_TERMS: Terms = {
   version: '2026-12-14',
@@ -20,31 +21,43 @@ export const MOCK_TERMS: Terms = {
   ],
 };
 
-/** Rules a Super admin published in this session (`POST /admin/terms`); `null` until then. */
-let published: (Terms & { published_at: string; published_by_name: string | null }) | null = null;
+/** Rules a Super admin published in this session (`POST /admin/terms`), oldest first. */
+let published: (Terms & { published_at: string; published_by_name: string | null })[] = [];
+
+const latest = () => published.at(-1) ?? null;
 
 /** What students accept now: the latest published version, else the built-in one. */
 export function currentMockTerms(): Terms {
-  return published ? { version: published.version, rules: [...published.rules] } : MOCK_TERMS;
+  const row = latest();
+  return row ? { version: row.version, rules: [...row.rules] } : MOCK_TERMS;
 }
 
 /** The `GET /admin/terms` body. */
 export function adminMockTerms(): AdminTerms {
-  return published
-    ? { ...published, rules: [...published.rules] }
+  const row = latest();
+  return row
+    ? { ...row, rules: [...row.rules] }
     : { ...MOCK_TERMS, published_at: null, published_by_name: null };
 }
 
-/** Publish `rules` as the next version (the date, then `.2`, `.3` for later ones that day). */
+/**
+ * Publish `rules` as the next version, like `next_version` (backend/app/services/admin_terms.py):
+ * the IST date, then `.2`, `.3` for later ones that day; never a version used before.
+ */
 export function publishMockTerms(rules: string[], by: string | null, now: Date): AdminTerms {
-  const taken = new Set([MOCK_TERMS.version, published?.version]);
-  const day = now.toISOString().slice(0, 10);
+  const taken = new Set([MOCK_TERMS.version, ...published.map((row) => row.version)]);
+  const day = toIstDateString(now);
   let version = day;
   for (let n = 2; taken.has(version); n++) version = `${day}.${n}`;
-  published = { version, rules, published_at: now.toISOString(), published_by_name: by };
+  published.push({
+    version,
+    rules,
+    published_at: `${day}T${toIstTimeString(now)}:00+05:30`,
+    published_by_name: by,
+  });
   return adminMockTerms();
 }
 
 export function resetMockTerms(): void {
-  published = null;
+  published = [];
 }
