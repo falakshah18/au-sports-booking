@@ -8,6 +8,8 @@ never given twice. Every request runs in its own session (``Race``); the clock i
 still be cancelled inside its 3-minute grace.
 """
 
+import asyncio
+
 import httpx
 import pytest
 from sqlalchemy import text
@@ -17,7 +19,16 @@ from app.core.errors import ErrorCode
 from app.core.time import now_ist
 from app.models.enums import BookingStatus, Role
 from app.models.user import User
-from tests.concurrency.harness import Race, assert_invariants, at, confirmed_spots, tally
+from app.repositories import users as users_repo
+from tests.concurrency.harness import (
+    LOCK_WAIT_TIMEOUT_SECONDS,
+    Race,
+    assert_invariants,
+    at,
+    confirmed_spots,
+    outcome,
+    tally,
+)
 from tests.conftest import CommittedDb, FreezeTime
 from tests.factories import make_booking, make_settings, make_staff, make_student, make_venue
 
@@ -238,4 +249,49 @@ async def test_student_cancel_racing_a_staff_no_show_has_one_winner(
         assert (own.status_code, own.json()["error_code"]) == CANCEL_CLOSED
         assert status == "NO_SHOW"
     assert await _count(migrated_engine, "email_outbox") == 0
+    await assert_invariants(migrated_engine, now=now_ist())
+
+
+async def test_block_saves_and_no_show_marks_never_wait_for_a_role_change_in_flight(
+    race: Race, committed_db: CommittedDb, migrated_engine: AsyncEngine, frozen_time: FreezeTime
+) -> None:
+    """Scenario 16: a staff role change holds every Super admin row FOR NO KEY UPDATE (#68).
+
+    A block save and a no-show mark by Super admins only take FOR KEY SHARE on their own rows
+    (the audit ``actor_id``, ``no_show_by``, ``created_by`` foreign keys), which does not conflict,
+    so both commit while the role change is still open; nobody waits and nothing deadlocks.
+    """
+    frozen_time(GAME_RUNNING)
+    async with committed_db.session() as setup:
+        await make_settings(setup)
+        court = await make_venue(setup, capacity=2)
+        played = await make_booking(setup, await make_student(setup), court, at(16))
+        later = await make_booking(setup, await make_student(setup), court, at(17))
+        ravi = await make_staff(setup, role=Role.SUPER_ADMIN)
+        sonia = await make_staff(setup, role=Role.SUPER_ADMIN)
+        await setup.commit()
+    block = {
+        "venue_ids": [court.id],
+        "start_time": "17:00",
+        "end_time": "18:00",
+        "reason": "Practice",
+        "dates": ["2026-12-14"],
+    }
+
+    async with committed_db.session() as role_change:
+        assert len(await users_repo.lock_super_admins_for_no_key_update(role_change)) == 2
+        async with race.client(sonia) as client:
+            blocked, marked = await asyncio.wait_for(
+                asyncio.gather(
+                    client.post("/api/v1/admin/blocks", json=block),
+                    _override(race, ravi, played.id, "NO_SHOW"),
+                ),
+                LOCK_WAIT_TIMEOUT_SECONDS / 2,
+            )
+        await role_change.rollback()
+
+    assert blocked.status_code == 201, blocked.text
+    assert outcome(marked) == OK, marked.text
+    assert await _status(migrated_engine, played.id) == "NO_SHOW"
+    assert await _status(migrated_engine, later.id) == "CANCELLED_BY_ADMIN"
     await assert_invariants(migrated_engine, now=now_ist())
