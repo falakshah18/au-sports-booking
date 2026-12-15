@@ -5,8 +5,13 @@ Nothing here holds a lock on purpose (the gated variants are in ``test_lock_inte
 orders are legal, so each test accepts either outcome of the booking, but never a CONFIRMED booking
 that the other write should have kept out, and never a 500 or a deadlock. Where the booking won,
 the other write must then have cancelled it, with exactly one email.
+
+A free race usually goes one way (the block always won it in practice), so the last test forces
+the other order: a booking transaction holds its locks and commits first, and the block, sport
+closure or verification change must then cancel that booking, once, with one email.
 """
 
+import asyncio
 import uuid
 from datetime import date
 
@@ -19,7 +24,14 @@ from app.core.errors import ErrorCode
 from app.core.time import now_ist
 from app.models.enums import Role
 from app.models.user import User
-from tests.concurrency.harness import Race, assert_invariants, at, outcome
+from tests.concurrency.harness import (
+    LOCK_WAIT_TIMEOUT_SECONDS,
+    Race,
+    assert_invariants,
+    at,
+    outcome,
+    wait_until_lock_waiters,
+)
 from tests.conftest import CommittedDb
 from tests.factories import (
     make_booking,
@@ -35,6 +47,9 @@ pytestmark = [pytest.mark.db, pytest.mark.slow, pytest.mark.concurrency]
 ATTEMPTS = range(5)
 CREATED = (201, None)
 UNAVAILABLE = (409, ErrorCode.SLOT_UNAVAILABLE)
+USER_FOR_UPDATE = text("SELECT id FROM users WHERE id = :id FOR UPDATE")
+SPORT_FOR_SHARE = text("SELECT id FROM sports WHERE id = :id FOR SHARE")
+VENUE_FOR_UPDATE = text("SELECT id FROM venues WHERE id = :id FOR UPDATE")
 
 
 async def _send(
@@ -251,4 +266,59 @@ async def test_block_court_closure_and_revoke_cancel_each_booking_once(
     )
     assert emails == [], f"a student was emailed twice: {emails}"
     assert await _rows(migrated_engine, "SELECT count(*) FROM bookings") == [(4,)]
+    await assert_invariants(migrated_engine, now=now_ist())
+
+
+@pytest.mark.parametrize("write", ["block", "sport", "verification"])
+async def test_a_booking_committed_first_is_then_cancelled_with_one_email(
+    race: Race, committed_db: CommittedDb, migrated_engine: AsyncEngine, write: str
+) -> None:
+    """Scenarios 8, 14 and 15, the "made, then cancelled" half, forced rather than left to luck.
+
+    A booking transaction holds its locks (users -> sports FOR SHARE -> venues FOR UPDATE) and
+    inserts the booking; the block save (court lock), the sport closure (sport FOR UPDATE) or the
+    verification PATCH (student row) must wait for it, then see it and cancel it, emailing once.
+    """
+    async with committed_db.session() as setup:
+        await make_settings(setup, advance_booking_days=1)
+        sport = await make_sport(setup)
+        court = await make_venue(setup, sport, capacity=4)
+        admin = await make_staff(setup, role=Role.SUPER_ADMIN)
+        student = await make_student(setup, verified_until=date(2026, 12, 31))
+        await setup.commit()
+    requests: dict[str, tuple[str, str, dict[str, object]]] = {
+        "block": (
+            "POST",
+            "/api/v1/admin/blocks",
+            {
+                "venue_ids": [court.id],
+                "start_time": "10:00",
+                "end_time": "11:00",
+                "reason": "Practice",
+                "dates": ["2026-12-15"],
+            },
+        ),
+        "sport": ("PATCH", f"/api/v1/admin/sports/{sport.id}", {"is_active": False}),
+        "verification": (
+            "PATCH",
+            f"/api/v1/admin/users/{student.id}/verification",
+            {"verified_until": "2026-12-14"},
+        ),
+    }
+    method, path, body = requests[write]
+
+    async with committed_db.session() as booking_tx:
+        await booking_tx.execute(USER_FOR_UPDATE, {"id": student.id})
+        await booking_tx.execute(SPORT_FOR_SHARE, {"id": sport.id})
+        await booking_tx.execute(VENUE_FOR_UPDATE, {"id": court.id})
+        await make_booking(booking_tx, student, court, at(10, 15))
+        task = asyncio.create_task(_send(race, admin, method, path, body))
+        await wait_until_lock_waiters(migrated_engine, 1)
+        assert not task.done()
+        await booking_tx.commit()
+
+    response = await asyncio.wait_for(task, LOCK_WAIT_TIMEOUT_SECONDS)
+    assert response.status_code in {200, 201}, response.text
+    reason = "VERIFICATION_EXPIRED" if write == "verification" else None
+    await _booked_then_cancelled(migrated_engine, student.id, reason)
     await assert_invariants(migrated_engine, now=now_ist())
