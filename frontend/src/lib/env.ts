@@ -9,6 +9,7 @@ export const MOCK_AREAS = [
   'idCheckTools',
   'staffSetup',
   'staffReports',
+  'staffAnalytics',
 ] as const;
 export type MockArea = (typeof MOCK_AREAS)[number];
 

@@ -960,6 +960,11 @@ export interface StaffList {
   items: StaffMember[];
 }
 
+/** `GET /admin/staff` */
+export interface StaffList {
+  items: StaffMember[];
+}
+
 /** `POST /admin/staff` — role defaults to view_only (least privilege). */
 export interface AddStaffInput {
   email: string;
@@ -1054,15 +1059,76 @@ export interface AuditEntry {
   };
   created_at: IsoDateTime;
   /** Null for a system action (CLI, worker sweeps): `audit_logs.actor_id` is nullable. */
-  actor_name: string | null; // TODO(contract): not in api-design.md (DB has actor_id)
+  actor_name: string | null;
+  /** Actor fields are null for a system action. */
+  actor_email?: string | null;
+  actor_role?: Role | null;
+  target_label?: string;
   /** One plain-English line ("Ravi Kumar approved Aarav Patel's ID"). */
-  summary: string; // TODO(contract): not in api-design.md
+  summary: string;
 }
 
 /** `GET /admin/audit-logs` query. */
 export interface AuditParams {
   actor_id?: string;
-  action_type?: string;
+  /**
+   * Several kinds are sent as repeated `action_type=` params, meaning any of them (G33). The API
+   * on main still reads one value (FastAPI keeps the last); the change is a separate backend PR.
+   */
+  action_type?: string | readonly string[];
+  /** Trimmed, 2–100 characters: names, emails, courts, sports, programmes. */
+  q?: string;
+  from_date?: IsoDate;
+  to_date?: IsoDate;
+  page?: number;
+  page_size?: number;
+}
+
+/* ───────────────────────────── Staff: email problems (#81) ───────────────────────────── */
+
+export type EmailTemplate =
+  | 'VERIFICATION_APPROVED'
+  | 'VERIFICATION_REVOKED'
+  | 'VERIFICATION_EXPIRING'
+  | 'BOOKING_CANCELLED_BY_ADMIN';
+export type EmailStatus = 'PENDING' | 'SENT' | 'FAILED';
+
+/** One queued email (`GET /admin/email-outbox`); never carries a body or the raw error. */
+export interface EmailOutboxItem {
+  id: string;
+  to_email: string;
+  template: EmailTemplate;
+  status: EmailStatus;
+  attempts: number;
+  last_error_summary: string | null;
+  created_at: IsoDateTime;
+  sent_at: IsoDateTime | null;
+  next_attempt_at: IsoDateTime;
+}
+
+/** The latest run of one daily job. */
+export interface JobRunSummary {
+  job_name: string;
+  last_run_date: IsoDate;
+  status: 'RUNNING' | 'SUCCEEDED' | 'FAILED' | (string & {});
+  finished_at: IsoDateTime | null;
+  stats: Record<string, unknown> | null;
+}
+
+/** `GET /admin/email-outbox/summary` */
+export interface EmailOutboxSummary {
+  pending: number;
+  due_now: number;
+  oldest_due_at: IsoDateTime | null;
+  sent_last_24h: number;
+  daily_limit: number;
+  failed_last_7_days: number;
+  jobs: JobRunSummary[];
+}
+
+export interface EmailOutboxParams {
+  status?: EmailStatus;
+  template?: EmailTemplate;
   from_date?: IsoDate;
   to_date?: IsoDate;
   page?: number;
@@ -1070,17 +1136,46 @@ export interface AuditParams {
 }
 
 /**
- * `GET /admin/analytics?from_date=&to_date=` (charts on History & export).
- * TODO(contract): api-design.md lists the contents in prose; exact keys assumed.
+ * `GET /admin/analytics?from_date=&to_date=` (the three charts on History & export, G26).
+ * TODO(contract): not built yet (#73). The keys follow the response proposed in #73; both dates are
+ * required and the span is at most 366 days. `bookings` counts CONFIRMED + NO_SHOW; `weekday`
+ * 0 = Monday; hours are IST.
  */
 export interface Analytics {
+  from_date: IsoDate;
+  to_date: IsoDate;
   pending_approvals_count: number;
-  monthly_totals: Array<{ month: string; bookings: number; no_shows: number }>;
-  by_court: Array<{ venue_id: number; name: string; bookings: number; utilization_pct: number }>;
+  totals: { bookings: number; played: number; cancellations: number; no_shows: number };
+  monthly: Array<AnalyticsMonth>;
+  by_court: Array<AnalyticsCourt>;
   by_hour: Array<{ hour: number; bookings: number }>;
   by_weekday: Array<{ weekday: Weekday; bookings: number }>;
-  active_users_per_month: Array<{ month: string; users: number }>;
-  new_users_per_month: Array<{ month: string; users: number }>;
+  peak_hours: number[];
+  low_usage_hours: number[];
+  utilization_pct: number;
+  active_users: number;
+  new_users: number;
+}
+
+export interface AnalyticsMonth {
+  /** `YYYY-MM` */
+  month: string;
+  bookings: number;
+  cancellations: number;
+  no_shows: number;
+  active_users?: number;
+  new_users?: number;
+}
+
+export interface AnalyticsCourt {
+  venue_id: number;
+  venue_name: string;
+  sport_name: string;
+  capacity: number;
+  bookings: number;
+  booked_minutes: number;
+  available_minutes: number;
+  utilization_pct: number;
 }
 
 /* ───────────────────────────── Errors ───────────────────────────── */
