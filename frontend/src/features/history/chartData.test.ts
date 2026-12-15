@@ -25,9 +25,23 @@ describe('history chart data (G26: three fixed charts)', () => {
 
     const one = monthSeries(
       [
-        { month: '2026-11', bookings: 42, cancellations: 3, no_shows: 1 },
+        {
+          month: '2026-11',
+          bookings: 42,
+          cancellations: 3,
+          no_shows: 1,
+          active_users: 5,
+          new_users: 2,
+        },
         // Outside the range (a stale or odd server row): ignored, never an extra bar.
-        { month: '2025-12', bookings: 99, cancellations: 0, no_shows: 0 },
+        {
+          month: '2025-12',
+          bookings: 99,
+          cancellations: 0,
+          no_shows: 0,
+          active_users: 0,
+          new_users: 0,
+        },
       ],
       '2026-01-01',
       '2026-12-11',

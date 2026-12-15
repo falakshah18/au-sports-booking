@@ -1144,9 +1144,13 @@ export interface EmailOutboxParams {
 
 /**
  * `GET /admin/analytics?from_date=&to_date=` (the three charts on History & export, G26).
- * TODO(contract): not built yet (#73). The keys follow the response proposed in #73; both dates are
- * required and the span is at most 366 days. `bookings` counts CONFIRMED + NO_SHOW; `weekday`
- * 0 = Monday; hours are IST.
+ * Mirrors `AnalyticsOut` (backend/app/schemas/analytics.py, #73). Both dates are required and the
+ * span is at most 366 days (else 422 VALIDATION_ERROR). `bookings` counts CONFIRMED + NO_SHOW and
+ * is grouped by the IST booking date; `weekday` 0 = Monday; `hour` is the IST start hour.
+ * `monthly` has every month the range touches; `by_hour` every opening hour of the range plus any
+ * booked hour (zeros included), in order; `by_weekday` all seven days. `peak_hours` /
+ * `low_usage_hours` are at most 3 hours each, both empty when there are no bookings.
+ * `utilization_pct` (0-100, 1 decimal) counts CONFIRMED minutes only.
  */
 export interface Analytics {
   from_date: IsoDate;
@@ -1170,8 +1174,8 @@ export interface AnalyticsMonth {
   bookings: number;
   cancellations: number;
   no_shows: number;
-  active_users?: number;
-  new_users?: number;
+  active_users: number;
+  new_users: number;
 }
 
 export interface AnalyticsCourt {
