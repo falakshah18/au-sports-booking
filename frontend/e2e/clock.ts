@@ -45,3 +45,9 @@ export function unsafeStartReason(serverNow: Date): string | null {
     'Restart the stack with `pnpm e2e:up` (it moves the clock back to noon IST).'
   );
 }
+
+/** Milliseconds from `at` to the next IST hour, where the fixtures' hour-long slots start. */
+export function msToNextIstHour(at: Date): number {
+  const hourMs = 3_600_000;
+  return hourMs - ((at.getTime() + IST_OFFSET_MS) % hourMs);
+}

@@ -4,6 +4,7 @@ import {
   clockOffsetSeconds,
   istDay,
   istMinutesOfDay,
+  msToNextIstHour,
   unsafeStartReason,
 } from './clock';
 
@@ -71,5 +72,17 @@ describe('unsafeStartReason', () => {
 
   it('refuses an unreadable server time', () => {
     expect(unsafeStartReason(new Date('not a date'))).toMatch(/valid time/);
+  });
+});
+
+describe('msToNextIstHour', () => {
+  it('counts to the next IST hour, which is half past the UTC hour', () => {
+    expect(msToNextIstHour(ist('2026-12-15T12:00:00'))).toBe(3_600_000);
+    expect(msToNextIstHour(ist('2026-12-15T12:59:59'))).toBe(1000);
+    expect(msToNextIstHour(new Date('2026-12-15T06:45:00Z'))).toBe(45 * 60_000); // 12:15 IST
+  });
+
+  it('crosses IST midnight like any other hour', () => {
+    expect(msToNextIstHour(ist('2026-12-15T23:58:00'))).toBe(2 * 60_000);
   });
 });

@@ -5,7 +5,7 @@ import {
   type BrowserContext,
   type BrowserContextOptions,
 } from '@playwright/test';
-import { istDay } from '../clock';
+import { istDay, msToNextIstHour } from '../clock';
 
 /** The server's clock as the test sees it (global-setup.ts measured the stack's offset). */
 export function serverNow(): Date {
@@ -15,6 +15,18 @@ export function serverNow(): Date {
 /** The server's IST calendar day `daysAhead` from now, YYYY-MM-DD. */
 export function serverDay(daysAhead = 0): string {
   return istDay(serverNow(), daysAhead);
+}
+
+/**
+ * Specs that look at the slot happening now (Today's "now" cell, a booking seeded in the
+ * `current` slot) must not cross the hour, when that slot ends: wait for the next one when less
+ * than `headroomMs` is left. At most `headroomMs` plus a few seconds; call it from `beforeAll`.
+ */
+export async function waitForSlotHeadroom(headroomMs = 5 * 60_000): Promise<void> {
+  const left = msToNextIstHour(serverNow());
+  if (left >= headroomMs) return;
+  base.setTimeout(left + 60_000);
+  await new Promise((resolve) => setTimeout(resolve, left + 5_000));
 }
 
 // Google is never needed (sign-in uses AUTH_TEST_MODE): any request to it fails the page loudly.
