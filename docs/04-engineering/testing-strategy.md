@@ -54,7 +54,7 @@
 
 ### Running the Playwright suite (#91)
 
-The three journeys (student books a court, staff mark a no-show, a Super admin blocks courts) run in a real browser against the Docker Compose stack: nginx serving the production build (`VITE_USE_MOCKS=false`), the API, the worker, PostgreSQL and Mailpit. Each journey also runs an axe scan (`@axe-core/playwright`) on the pages it visits and fails on serious or critical issues; the rules the app still breaks are listed in `frontend/e2e/helpers/a11y.ts` (`knownUntilAudit`) until the full audit (#92) fixes them. `frontend/e2e/a11y.spec.ts` scans every route for every role (students in each state, the three staff roles, the booking and add-staff sheets) on desktop and phone projects.
+The three journeys (student books a court, staff mark a no-show, a Super admin blocks courts) run in a real browser against the Docker Compose stack: nginx serving the production build (`VITE_USE_MOCKS=false`), the API, the worker, PostgreSQL and Mailpit. Each journey also runs an axe scan (`@axe-core/playwright`) on the pages it visits and fails on serious or critical issues with every rule on (no rule is skipped since #92). `frontend/e2e/a11y.spec.ts` scans every route for every role (students in each state, the three staff roles, the booking and add-staff sheets and an open ID check) on desktop and phone projects.
 
 ```bash
 cp .env.example .env
