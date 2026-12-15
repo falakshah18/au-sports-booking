@@ -348,8 +348,14 @@ export default function AuditPage() {
             value={actor}
             onChange={(e) => change(setActor)(e.target.value)}
             options={[{ value: '', label: 'Everyone' }, ...staffOptions]}
+            wrapperClassName="sm:col-span-2"
           />
-          <div className="grid grid-cols-2 gap-3 sm:col-span-2 lg:col-span-1">
+          {/* Half the row on a desktop: in a quarter the date boxes cut off the year. */}
+          <div
+            role="group"
+            aria-label="Dates"
+            className="grid grid-cols-2 items-start gap-3 sm:col-span-2"
+          >
             <Input
               label="From"
               type="date"

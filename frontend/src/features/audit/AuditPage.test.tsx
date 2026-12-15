@@ -427,6 +427,21 @@ describe('Activity log: filters that cannot go wrong (R4 attacks)', () => {
     expect(screen.queryByText("We couldn't load the activity log")).toBeNull();
   });
 
+  it('gives the dates half the filter row on a desktop, so the year is not cut off', async () => {
+    // Browser check at 1366 px: in a quarter of the row each date box was ~125 px wide and read
+    // "12/14/202", and the range error squeezed the To box below the From box. jsdom has no
+    // layout, so this pins the grid spans: Search | Who, then Dates | What, half the row each.
+    open();
+    await changes();
+    const dates = screen.getByRole('group', { name: 'Dates' });
+    expect(dates).toContainElement(screen.getByLabelText('From'));
+    expect(dates).toContainElement(screen.getByLabelText('To'));
+    expect(dates.className).toMatch(/(^|\s)sm:col-span-2(\s|$)/);
+    expect(dates.className).not.toMatch(/lg:col-span-1/);
+    const who = screen.getByRole('combobox', { name: 'Who' }).closest('.sm\\:col-span-2');
+    expect(who).not.toBeNull();
+  });
+
   it('searches from 2 characters (trimmed), and explains a 1-character search', async () => {
     const urls = auditRequests();
     const { user } = open();
