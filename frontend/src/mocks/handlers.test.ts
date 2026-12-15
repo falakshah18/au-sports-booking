@@ -114,17 +114,18 @@ describe('staff', () => {
   it('leaves Home cards out by role', async () => {
     as('super_admin');
     const sa = await getStaffHome();
-    expect(sa.ids_waiting).toBe(7);
-    expect(sa.upcoming_blocks).toBeDefined();
+    expect(sa.ids_waiting?.count).toBe(7);
+    expect(sa.upcoming_blocks).not.toBeNull();
 
     as('reception_admin');
     const ra = await getStaffHome();
-    expect(ra.ids_waiting).toBe(7);
-    expect(ra.upcoming_blocks).toBeDefined(); // #147: reception blocks courts, so the card data is included
+    expect(ra.ids_waiting?.count).toBe(7);
+    expect(ra.upcoming_blocks).not.toBeNull(); // #147: reception blocks courts, so the card data is included
 
     as('view_only');
     const vo = await getStaffHome();
-    expect(vo.ids_waiting).toBeUndefined();
+    expect(vo.ids_waiting).toBeNull();
+    expect(vo.upcoming_blocks).toBeNull();
     expect(vo.today).toBeDefined();
   });
 

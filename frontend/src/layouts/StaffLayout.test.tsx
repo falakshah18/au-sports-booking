@@ -6,9 +6,22 @@ import { createTestQueryClient, makeMe, makeSession, renderRoutes } from '@/test
 import { StaffLayout } from './StaffLayout';
 
 const SUMMARY: StaffHomeSummary = {
-  ids_waiting: 7,
-  starting_soon: [],
-  today: { bookings_today: 0, players_on_court_now: 0, no_shows_today: 0, spots_free_today: 0 },
+  date: '2026-12-11',
+  ids_waiting: { count: 7, oldest_waiting_since: '2026-12-11T10:48:00+05:30' },
+  starting_soon: null,
+  upcoming_blocks: null,
+  today: {
+    bookings_today: 0,
+    bookings_same_weekday_last_week: 0,
+    players_on_court_now: 0,
+    courts_in_use_now: 0,
+    courts_active: 0,
+    no_shows_today: 0,
+    cancellations_today: 0,
+    spots_offered_today: 0,
+    spots_free_today: 0,
+    access_ending_soon: 0,
+  },
   server_time: '2026-12-11T14:20:00+05:30',
 };
 

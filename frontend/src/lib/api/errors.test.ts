@@ -67,6 +67,16 @@ describe('messageForCode contexts', () => {
   });
 });
 
+describe('undo no-show errors', () => {
+  const ctx = { context: 'undoNoShow' } as const;
+  it('words INVALID_OVERRIDE and ALREADY_BOOKED_THIS_SLOT for the undo', () => {
+    expect(messageForCode('INVALID_OVERRIDE', ctx)).toBe('This no-show can no longer be undone.');
+    expect(messageForCode('ALREADY_BOOKED_THIS_SLOT', ctx)).toBe(
+      "This player already has a spot at this time, so the no-show can't be undone.",
+    );
+  });
+});
+
 describe('getErrorMessage', () => {
   it('prefers the client sentence for known codes and the server message for unknown ones', () => {
     expect(getErrorMessage(new ApiError(409, 'SLOT_FULL', 'server words'))).toBe(

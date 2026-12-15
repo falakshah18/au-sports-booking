@@ -565,73 +565,114 @@ export { initialsOf };
 
 /* ───────────────────────────── Staff Home summary ───────────────────────────── */
 
-/** `GET /admin/home` for `user`: cards the role can't act on are left out (api-design.md). */
+/** ISO timestamp with the IST offset, as the real API writes times (`+05:30`). */
+const istIso = (value: Date | string): string =>
+  istDateTime(toIstDateString(value), toIstTimeString(value));
+
+/**
+ * `GET /admin/home` for `user` (api-design.md "Home & Numbers"): every key is present and a card
+ * the role can't act on is `null`.
+ */
 export function buildStaffHomeSummary(user: DbUser): StaffHomeSummary {
   const now = mockNow();
   const today = mockToday();
-  const activeVenues = db.venues.filter((v) => v.is_active);
+  const activeVenues = db.venues.filter((v) => v.is_active && findSport(v.sport_id)?.is_active);
   const perms = isStaffRole(user.role)
     ? rolePermissions(user.role, db.settings.id_approver_roles)
     : new Set();
 
-  let spotsTotal = 0;
-  let spotsBooked = 0;
+  let spotsOffered = 0;
+  let spotsFree = 0;
   let playingNow = 0;
+  const courtsInUse = new Set<number>();
   for (const venue of activeVenues) {
     const sport = findSport(venue.sport_id)!;
     for (const { start, end } of slotWindows(today, sport)) {
       if (blockFor(venue.id, start, end)) continue;
       const booked = confirmedInSlot(venue.id, start).length;
-      if (ts(end) > now.getTime()) {
-        spotsTotal += venue.capacity;
-        spotsBooked += booked;
+      spotsOffered += venue.capacity;
+      if (ts(end) > now.getTime()) spotsFree += Math.max(0, venue.capacity - booked);
+      if (ts(start) <= now.getTime() && now.getTime() < ts(end) && booked > 0) {
+        playingNow += booked;
+        courtsInUse.add(venue.id);
       }
-      if (ts(start) <= now.getTime() && now.getTime() < ts(end)) playingNow += booked;
     }
   }
 
-  // "starting_soon" = games in the next slot (first slot start after now), across all courts.
+  // "starting_soon" = the next slot start after now, with every open court's slot then.
   const upcoming = activeVenues
     .flatMap((venue) =>
       slotWindows(today, findSport(venue.sport_id)!).map((w) => ({ venue, ...w })),
     )
     .filter((w) => ts(w.start) > now.getTime() && !blockFor(w.venue.id, w.start, w.end));
   const nextStart = upcoming.map((w) => w.start).sort((a, b) => ts(a) - ts(b))[0];
-  const startingSoon = nextStart
-    ? upcoming
-        .filter((w) => ts(w.start) === ts(nextStart))
-        .map((w) => ({
+  let startingSoon: StaffHomeSummary['starting_soon'] = null;
+  if (nextStart) {
+    const slots = upcoming
+      .filter((w) => ts(w.start) === ts(nextStart))
+      .map((w) => {
+        const sport = findSport(w.venue.sport_id)!;
+        const booked = confirmedInSlot(w.venue.id, w.start).length;
+        return {
           venue_id: w.venue.id,
-          name: w.venue.name,
-          sport_name: findSport(w.venue.sport_id)!.name,
-          start: w.start,
-          end: w.end,
-          booked_count: confirmedInSlot(w.venue.id, w.start).length,
+          venue_name: w.venue.name,
+          sport_id: sport.id,
+          sport_name: sport.name,
+          end: istIso(w.end),
           capacity: w.venue.capacity,
-        }))
-        .filter((g) => g.booked_count > 0)
-    : [];
+          booked_count: booked,
+          spots_left: Math.max(0, w.venue.capacity - booked),
+        };
+      })
+      .sort(
+        (a, b) =>
+          a.sport_name.localeCompare(b.sport_name) || a.venue_name.localeCompare(b.venue_name),
+      );
+    startingSoon = {
+      start: istIso(nextStart),
+      games: slots.filter((s) => s.booked_count > 0).length,
+      players: slots.reduce((sum, s) => sum + s.booked_count, 0),
+      spots_free: slots.reduce((sum, s) => sum + s.spots_left, 0),
+      slots,
+    };
+  }
 
+  const played = (date: string) =>
+    db.bookings.filter(
+      (b) => b.booking_date === date && (b.status === 'CONFIRMED' || b.status === 'NO_SHOW'),
+    );
   const todays = db.bookings.filter((b) => b.booking_date === today);
   const summary: StaffHomeSummary = {
+    date: today,
+    server_time: istIso(now),
+    ids_waiting: null,
     starting_soon: startingSoon,
+    upcoming_blocks: null,
     today: {
-      bookings_today: todays.filter((b) => b.status === 'CONFIRMED' || b.status === 'NO_SHOW')
-        .length,
+      bookings_today: played(today).length,
+      bookings_same_weekday_last_week: played(addDays(today, -7)).length,
       players_on_court_now: playingNow,
+      courts_in_use_now: courtsInUse.size,
+      courts_active: activeVenues.length,
       no_shows_today: todays.filter((b) => b.status === 'NO_SHOW').length,
-      spots_free_today: Math.max(0, spotsTotal - spotsBooked),
+      cancellations_today: todays.filter(
+        (b) => b.status === 'CANCELLED_BY_USER' || b.status === 'CANCELLED_BY_ADMIN',
+      ).length,
+      spots_offered_today: spotsOffered,
+      spots_free_today: spotsFree,
+      access_ending_soon: 0,
     },
-    server_time: now.toISOString(),
   };
 
   if (perms.has('review_ids')) {
     const waiting = db.users.filter(
       (u) => u.role === 'student' && u.onboarding_complete && u.verification_status === 'PENDING',
     );
-    summary.ids_waiting = waiting.length;
-    summary.oldest_id_waiting_since =
-      waiting.map((u) => u.id_card_uploaded_at ?? u.created_at).sort()[0] ?? null;
+    const oldest = waiting.map((u) => u.id_card_uploaded_at ?? u.created_at).sort()[0];
+    summary.ids_waiting = {
+      count: waiting.length,
+      oldest_waiting_since: oldest ? istIso(oldest) : null,
+    };
   }
 
   if (perms.has('block_courts')) {
@@ -640,22 +681,26 @@ export function buildStaffHomeSummary(user: DbUser): StaffHomeSummary {
     for (const b of db.blocks.filter(
       (b) => ts(b.end_time) > now.getTime() && b.block_date <= addDays(today, 7),
     )) {
-      const key = `${b.recurrence_group_id ?? b.id}|${b.start_time}`;
+      const key = `${b.recurrence_group_id ?? b.id}|${b.start_time}|${b.reason}`;
       groups.set(key, [...(groups.get(key) ?? []), b]);
     }
-    summary.upcoming_blocks = [...groups.values()]
-      .sort((a, b) => ts(a[0].start_time) - ts(b[0].start_time))
-      .slice(0, 3)
-      .map((rows) => ({
-        id: rows[0].id,
+    const items = [...groups.values()].sort((a, b) => ts(a[0].start_time) - ts(b[0].start_time));
+    summary.upcoming_blocks = {
+      count_next_7_days: items.length,
+      items: items.slice(0, 3).map((rows) => ({
+        block_ids: rows.map((r) => r.id),
+        recurrence_group_id: rows[0].recurrence_group_id,
+        block_date: rows[0].block_date,
         venue_names: rows.map((r) => {
           const v = findVenue(r.venue_id)!;
-          return `${findSport(v.sport_id)!.name} ${v.name}`;
+          return `${findSport(v.sport_id)!.name} · ${v.name}`;
         }),
-        start_time: rows[0].start_time,
-        end_time: rows[0].end_time,
+        start: istIso(rows[0].start_time),
+        end: istIso(rows[0].end_time),
         reason: rows[0].reason,
-      }));
+        students_notified: 0,
+      })),
+    };
   }
 
   return summary;
