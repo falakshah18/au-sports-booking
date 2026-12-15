@@ -177,3 +177,43 @@ def test_a_shortened_check_never_shows_the_stored_code_as_the_reason() -> None:
     assert mail.html is not None and "VERIFICATION_EXPIRED" not in mail.html
     assert "Reason:" not in mail.text
     assert "Your ID check now ends on 31 Dec 2026" in mail.text
+
+
+@pytest.mark.parametrize("cause", list(CancellationCause))
+def test_hostile_values_are_escaped_in_html_and_kept_verbatim_in_text(
+    cause: CancellationCause, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Staff-typed reason, sport and court names and the Google name, for every cause (#77)."""
+    monkeypatch.setattr(
+        layout, "get_config", lambda: make_test_config(APP_BASE_URL="https://uat.example.org/")
+    )
+    reason = ("مرحبا 🏸 <b>x</b> & \u202egnp.exe ") * 15  # 30 lines' worth, RTL, emoji
+    reason = reason[:500]
+    booking = {
+        **_booking(),
+        "sport_name": "Badminton\r\nBcc: victim@example.com",
+        "venue_name": '<img src=x onerror="alert(1)">',
+    }
+    mail = render(
+        EmailTemplate.BOOKING_CANCELLED_BY_ADMIN,
+        {
+            "student_name": "\u202eAsha🏸 Rao",
+            "cause": cause,
+            "reason": reason,
+            "bookings": [booking, {**booking, "booking_id": str(uuid.uuid4())}],
+            "verified_until": date(2026, 12, 31),
+        },
+    )
+
+    assert mail.html is not None
+    assert "\r" not in mail.subject and "\n" not in mail.subject
+    assert "<img src=x" not in mail.html and "<b>x</b>" not in mail.html
+    assert "&lt;img src=x onerror=&quot;alert(1)&quot;&gt;" in mail.html
+    assert "Hi Asha🏸," in mail.text and "\u202e" not in mail.text.split("\n")[0]
+    if cause is not CancellationCause.VERIFICATION_SHORTENED:
+        assert f"Reason: “{reason.strip()}”" in mail.text
+    assert '<img src=x onerror="alert(1)">' in mail.text  # plain text is not HTML-escaped
+    assert "https://uat.example.org/book" in mail.text or (
+        "https://uat.example.org/my-bookings" in mail.text
+    )
+    assert "//book" not in mail.text and "//my-bookings" not in mail.text
