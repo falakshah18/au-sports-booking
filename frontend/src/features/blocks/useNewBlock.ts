@@ -16,9 +16,12 @@ import { useDebouncedValue } from './hooks';
 import { useBlockPreview, useCreateBlock } from './queries';
 
 /** Draft, clash check and save for a new block — shared by the desktop panel and the wizard. */
-export function useNewBlock(rules: BlockRules, onDone: () => void) {
+export function useNewBlock(rules: BlockRules & { serverTime?: string }, onDone: () => void) {
   const toast = useToast();
-  const [draft, setDraft] = useState<BlockDraft>(() => initialDraft(rules));
+  // The server's time when Home has told it, else this device's clock.
+  const [draft, setDraft] = useState<BlockDraft>(() =>
+    initialDraft(rules, rules.serverTime ?? new Date().toISOString()),
+  );
   const errors = validateDraft(draft, rules);
   const previewable = canPreview(errors);
   const liveInput = previewable ? toPreviewInput(draft) : null;

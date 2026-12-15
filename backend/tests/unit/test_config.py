@@ -938,3 +938,64 @@ def test_get_config_is_cached_and_read_from_the_environment(
 
     assert get_config() is first
     assert first.APP_ENV == "development"
+
+
+@pytest.mark.parametrize("app_env", ["development", "test"])
+def test_auth_test_mode_is_allowed_in_development_and_test(app_env: str) -> None:
+    assert make_test_config(APP_ENV=app_env, AUTH_TEST_MODE=True).AUTH_TEST_MODE is True
+
+
+def test_auth_test_mode_defaults_to_false() -> None:
+    assert make_test_config().AUTH_TEST_MODE is False
+
+
+def test_auth_test_mode_with_production_fails_at_start_up() -> None:
+    with pytest.raises(ValidationError) as exc_info:
+        make_prod_config(AUTH_TEST_MODE=True)
+
+    assert "AUTH_TEST_MODE" in str(exc_info.value)
+
+
+@pytest.mark.parametrize("value", [True, "true", "TRUE", "1", "yes", "on"])
+def test_auth_test_mode_is_refused_in_production_however_it_is_spelled(value: object) -> None:
+    with pytest.raises(ValidationError, match="AUTH_TEST_MODE"):
+        make_prod_config(AUTH_TEST_MODE=value)
+
+
+@pytest.mark.parametrize(
+    "app_env", ["Production", "PRODUCTION", " production", "production ", "prod", "staging", ""]
+)
+def test_auth_test_mode_cannot_slip_through_an_odd_app_env(app_env: str) -> None:
+    # APP_ENV is case-sensitive and closed: none of these is development or test.
+    with pytest.raises(ValidationError):
+        make_test_config(APP_ENV=app_env, AUTH_TEST_MODE=True)
+
+
+@pytest.mark.parametrize("value", [False, "false", "0", "no", "off"])
+def test_auth_test_mode_off_is_fine_in_production(value: object) -> None:
+    assert make_prod_config(AUTH_TEST_MODE=value).AUTH_TEST_MODE is False
+
+
+def test_auth_test_mode_from_the_environment_in_production_fails_at_start_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    prod = make_prod_config()
+    for name, value in {
+        "APP_ENV": "production",
+        "AUTH_TEST_MODE": "true",
+        "DATABASE_URL": prod.DATABASE_URL.get_secret_value(),
+        "JWT_SECRET": prod.JWT_SECRET.get_secret_value(),
+        "GOOGLE_CLIENT_ID": prod.GOOGLE_CLIENT_ID,
+        "COOKIE_SECURE": "true",
+        "APP_BASE_URL": prod.APP_BASE_URL,
+        "CORS_ORIGINS": ",".join(prod.CORS_ORIGINS),
+    }.items():
+        monkeypatch.setenv(name, value)
+
+    with pytest.raises(ValidationError, match="AUTH_TEST_MODE"):
+        AppConfig(_env_file=None)
+
+
+def test_safe_summary_shows_whether_auth_test_mode_is_on() -> None:
+    assert make_test_config(AUTH_TEST_MODE=True).safe_summary()["AUTH_TEST_MODE"] is True
+    assert make_test_config().safe_summary()["AUTH_TEST_MODE"] is False

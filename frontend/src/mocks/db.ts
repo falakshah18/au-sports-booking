@@ -7,6 +7,8 @@
  */
 import type {
   AuditEntry,
+  EmailOutboxItem,
+  JobRunSummary,
   BlockRecurrence,
   BookingStatus,
   Program,
@@ -83,6 +85,11 @@ export interface DbBooking {
   created_at: string;
   no_show_at: string | null;
   no_show_by_name: string | null;
+  /**
+   * The block row whose save cancelled this booking (`bookings.cancelled_by_block_id`, #58, G39),
+   * so "N students told by email" stays right after the block's reason is edited.
+   */
+  cancelled_by_block_id?: string | null;
 }
 
 export interface DbBlock {
@@ -110,6 +117,9 @@ export interface MockDb {
   bookings: DbBooking[];
   blocks: DbBlock[];
   audit: AuditEntry[];
+  /** Email outbox rows (#81); empty by default, tests seed FAILED ones. */
+  emailOutbox: EmailOutboxItem[];
+  jobRuns: JobRunSummary[];
 }
 
 /* ───────────────────────────── Helpers ───────────────────────────── */
@@ -691,8 +701,9 @@ function createSeed(): MockDb {
   });
   // Blocks page: a block in 2 days that cancelled 3 students' spots ("3 students told by email").
   const inTwoDays = addDays(today, 2);
+  const practiceBlockId = newId('blk');
   blocks.push({
-    id: newId('blk'),
+    id: practiceBlockId,
     venue_id: 2,
     recurrence_group_id: null,
     recurrence: null,
@@ -712,6 +723,7 @@ function createSeed(): MockDb {
       end_time: at(inTwoDays, spot === 3 ? '18:00' : '17:00'),
       status: 'CANCELLED_BY_ADMIN',
       cancellation_reason: 'Inter-college practice',
+      cancelled_by_block_id: practiceBlockId,
       spot_no: spot,
       created_at: at(today, '08:30'),
     });
@@ -862,17 +874,19 @@ function createSeed(): MockDb {
     bookings,
     blocks,
     audit,
+    emailOutbox: [],
+    jobRuns: [],
   };
 }
 
 function entry(
   actorId: string,
   actorName: string,
-  _actorRole: Role,
+  actorRole: Role,
   action: string,
   targetType: string,
   targetId: string,
-  _targetLabel: string,
+  targetLabel: string,
   summary: string,
   details: AuditEntry['details'],
   createdAt: string,
@@ -881,9 +895,12 @@ function entry(
     id: newId('a'),
     actor_id: actorId,
     actor_name: actorName,
+    // The role at the time (G32); the Activity log handler fills in email and current role.
+    actor_role: actorRole,
     action_type: action,
     target_type: targetType,
     target_id: targetId,
+    target_label: targetLabel,
     summary,
     details,
     created_at: createdAt,

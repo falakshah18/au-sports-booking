@@ -624,27 +624,33 @@ export interface Quota {
 export interface RosterPlayer {
   booking_id: string;
   user_id: string;
-  full_name: string;
+  full_name: string | null;
+  initials: string;
   email: string;
-  program: Program | null;
+  program: { id: number; name: string } | null;
   admission_year: number | null;
   /** Informational (13 Dec 2026); null for students who onboarded before it was asked. */
   graduation_year: number | null;
+  spot_no: number;
   status: 'CONFIRMED' | 'NO_SHOW';
   no_show_at: IsoDateTime | null;
+  no_show_by_name: string | null;
   created_at: IsoDateTime;
 }
 
-/** Slot fields shared by the Today board and the roster (api-design.md). */
+/** One slot of one court on the Today board (`TodaySlot`; roster slot fields minus the court). */
 export interface RosterSlot {
   start: IsoDateTime;
   end: IsoDateTime;
   capacity: number;
   booked_count: number;
   spots_left: number;
+  no_show_count: number;
   block_reason: string | null;
-  /** start + no_show_after_mins — show the No-show button only from this time. */
+  /** start + no_show_after_mins: show the No-show button only from this time. */
   no_show_allowed_from: IsoDateTime;
+  is_now: boolean;
+  is_past: boolean;
   /**
    * A booking kept after today's hours or slot length changed, overlapping no slot of the new
    * pattern (#190): this segment is the booking's own `[start, end)`. Shown in words.
@@ -655,27 +661,29 @@ export interface RosterSlot {
 
 /** `GET /admin/bookings/roster?venue_id=&start=` — one court and slot. */
 export interface SlotRoster extends RosterSlot {
-  venue_id: number; // TODO(contract): court identification fields not in api-design.md
-  name: string; // TODO(contract)
-  sport_name: string; // TODO(contract)
+  venue_id: number;
+  venue_name: string;
+  sport_id: number;
+  sport_name: string;
+  server_time: IsoDateTime;
 }
 
 export interface RosterCourt {
   venue_id: number;
-  name: string;
-  sport_id: number; // TODO(contract): not in api-design.md
-  sport_name: string; // TODO(contract): not in api-design.md
+  venue_name: string;
+  sport_id: number;
+  sport_name: string;
   capacity: number;
+  is_active: boolean;
   slots: RosterSlot[];
 }
 
-/**
- * `GET /admin/bookings/today?date=&sport_id=` — Today board, polled every ~10 s.
- * TODO(contract): wrapper not in api-design.md; assumed `{ date, server_time, venues }`.
- */
+/** `GET /admin/bookings/today?date=&sport_id=` — Today board, polled every 10 s. */
 export interface TodayBoard {
   date: IsoDate;
   server_time: IsoDateTime;
+  /** Start of the "Now" column; null outside opening hours or on another date. */
+  now_slot_start: IsoDateTime | null;
   venues: RosterCourt[];
 }
 
@@ -726,44 +734,62 @@ export interface ManualBookingInput {
 
 /* ───────────────────────────── Staff: Home ───────────────────────────── */
 
-/** A game in the next slot ("court, start, booked_count / capacity"). */
-export interface StartingSoonGame {
-  venue_id: number; // TODO(contract): court field names not in api-design.md
-  name: string; // TODO(contract)
-  sport_name: string; // TODO(contract)
-  start: IsoDateTime;
-  end: IsoDateTime; // TODO(contract)
-  booked_count: number;
+/** One court's open slot at `starting_soon.start`. */
+export interface StartingSoonSlot {
+  venue_id: number;
+  venue_name: string;
+  sport_id: number;
+  sport_name: string;
+  end: IsoDateTime;
   capacity: number;
+  booked_count: number;
+  spots_left: number;
 }
 
-/** One of "the next few blocks" ("courts, time, reason"). */
+/** The next slot start after now, today: every court's slot then, with totals. */
+export interface StartingSoon {
+  start: IsoDateTime;
+  games: number;
+  players: number;
+  spots_free: number;
+  slots: StartingSoonSlot[];
+}
+
+/** One block (several rows with the same date, times and reason show as one). */
 export interface UpcomingBlock {
-  id: string; // TODO(contract): field names not in api-design.md
-  venue_names: string[]; // TODO(contract)
-  start_time: IsoDateTime;
-  end_time: IsoDateTime;
+  block_ids: string[];
+  recurrence_group_id: string | null;
+  block_date: IsoDate;
+  start: IsoDateTime;
+  end: IsoDateTime;
   reason: string;
+  venue_names: string[];
+  students_notified: number;
 }
 
 /**
- * `GET /admin/home` — "Needs you now" cards + `today` numbers. Cards the caller's role can't act
- * on are left out: `ids_waiting` only for ID approvers, `upcoming_blocks` only for roles with `block_courts`.
+ * `GET /admin/home` — "Needs you now" cards + `today` numbers. Every key is always present; a card
+ * the caller's role can't act on is `null` (`ids_waiting` without REVIEW_IDS, `upcoming_blocks`
+ * without BLOCK_COURTS), and so is `starting_soon` when no slot starts later today.
  */
 export interface StaffHomeSummary {
-  ids_waiting?: number;
-  starting_soon: StartingSoonGame[];
-  upcoming_blocks?: UpcomingBlock[];
-  /** TODO(contract): api-design.md gives these as examples, not exact keys. */
+  date: IsoDate;
+  server_time: IsoDateTime;
+  ids_waiting: { count: number; oldest_waiting_since: IsoDateTime | null } | null;
+  starting_soon: StartingSoon | null;
+  upcoming_blocks: { count_next_7_days: number; items: UpcomingBlock[] } | null;
   today: {
     bookings_today: number;
+    bookings_same_weekday_last_week: number;
     players_on_court_now: number;
+    courts_in_use_now: number;
+    courts_active: number;
     no_shows_today: number;
+    cancellations_today: number;
+    spots_offered_today: number;
     spots_free_today: number;
+    access_ending_soon: number;
   };
-  server_time: IsoDateTime; // TODO(contract): not in api-design.md
-  /** When the longest-waiting student submitted ("Oldest has waited 5 hours"). ID approvers only. */
-  oldest_id_waiting_since?: IsoDateTime | null; // TODO(contract): not in api-design.md
 }
 
 /* ───────────────────────────── Staff: blocks ───────────────────────────── */
@@ -941,6 +967,11 @@ export interface StaffList {
   items: StaffMember[];
 }
 
+/** `GET /admin/staff` */
+export interface StaffList {
+  items: StaffMember[];
+}
+
 /** `POST /admin/staff` — role defaults to view_only (least privilege). */
 export interface AddStaffInput {
   email: string;
@@ -1035,15 +1066,76 @@ export interface AuditEntry {
   };
   created_at: IsoDateTime;
   /** Null for a system action (CLI, worker sweeps): `audit_logs.actor_id` is nullable. */
-  actor_name: string | null; // TODO(contract): not in api-design.md (DB has actor_id)
+  actor_name: string | null;
+  /** Actor fields are null for a system action. */
+  actor_email?: string | null;
+  actor_role?: Role | null;
+  target_label?: string;
   /** One plain-English line ("Ravi Kumar approved Aarav Patel's ID"). */
-  summary: string; // TODO(contract): not in api-design.md
+  summary: string;
 }
 
 /** `GET /admin/audit-logs` query. */
 export interface AuditParams {
   actor_id?: string;
-  action_type?: string;
+  /**
+   * Several kinds are sent as repeated `action_type=` params, meaning any of them (G33). The API
+   * on main still reads one value (FastAPI keeps the last); the change is a separate backend PR.
+   */
+  action_type?: string | readonly string[];
+  /** Trimmed, 2–100 characters: names, emails, courts, sports, programmes. */
+  q?: string;
+  from_date?: IsoDate;
+  to_date?: IsoDate;
+  page?: number;
+  page_size?: number;
+}
+
+/* ───────────────────────────── Staff: email problems (#81) ───────────────────────────── */
+
+export type EmailTemplate =
+  | 'VERIFICATION_APPROVED'
+  | 'VERIFICATION_REVOKED'
+  | 'VERIFICATION_EXPIRING'
+  | 'BOOKING_CANCELLED_BY_ADMIN';
+export type EmailStatus = 'PENDING' | 'SENT' | 'FAILED';
+
+/** One queued email (`GET /admin/email-outbox`); never carries a body or the raw error. */
+export interface EmailOutboxItem {
+  id: string;
+  to_email: string;
+  template: EmailTemplate;
+  status: EmailStatus;
+  attempts: number;
+  last_error_summary: string | null;
+  created_at: IsoDateTime;
+  sent_at: IsoDateTime | null;
+  next_attempt_at: IsoDateTime;
+}
+
+/** The latest run of one daily job. */
+export interface JobRunSummary {
+  job_name: string;
+  last_run_date: IsoDate;
+  status: 'RUNNING' | 'SUCCEEDED' | 'FAILED' | (string & {});
+  finished_at: IsoDateTime | null;
+  stats: Record<string, unknown> | null;
+}
+
+/** `GET /admin/email-outbox/summary` */
+export interface EmailOutboxSummary {
+  pending: number;
+  due_now: number;
+  oldest_due_at: IsoDateTime | null;
+  sent_last_24h: number;
+  daily_limit: number;
+  failed_last_7_days: number;
+  jobs: JobRunSummary[];
+}
+
+export interface EmailOutboxParams {
+  status?: EmailStatus;
+  template?: EmailTemplate;
   from_date?: IsoDate;
   to_date?: IsoDate;
   page?: number;
@@ -1051,17 +1143,46 @@ export interface AuditParams {
 }
 
 /**
- * `GET /admin/analytics?from_date=&to_date=` (charts on History & export).
- * TODO(contract): api-design.md lists the contents in prose; exact keys assumed.
+ * `GET /admin/analytics?from_date=&to_date=` (the three charts on History & export, G26).
+ * TODO(contract): not built yet (#73). The keys follow the response proposed in #73; both dates are
+ * required and the span is at most 366 days. `bookings` counts CONFIRMED + NO_SHOW; `weekday`
+ * 0 = Monday; hours are IST.
  */
 export interface Analytics {
+  from_date: IsoDate;
+  to_date: IsoDate;
   pending_approvals_count: number;
-  monthly_totals: Array<{ month: string; bookings: number; no_shows: number }>;
-  by_court: Array<{ venue_id: number; name: string; bookings: number; utilization_pct: number }>;
+  totals: { bookings: number; played: number; cancellations: number; no_shows: number };
+  monthly: Array<AnalyticsMonth>;
+  by_court: Array<AnalyticsCourt>;
   by_hour: Array<{ hour: number; bookings: number }>;
   by_weekday: Array<{ weekday: Weekday; bookings: number }>;
-  active_users_per_month: Array<{ month: string; users: number }>;
-  new_users_per_month: Array<{ month: string; users: number }>;
+  peak_hours: number[];
+  low_usage_hours: number[];
+  utilization_pct: number;
+  active_users: number;
+  new_users: number;
+}
+
+export interface AnalyticsMonth {
+  /** `YYYY-MM` */
+  month: string;
+  bookings: number;
+  cancellations: number;
+  no_shows: number;
+  active_users?: number;
+  new_users?: number;
+}
+
+export interface AnalyticsCourt {
+  venue_id: number;
+  venue_name: string;
+  sport_name: string;
+  capacity: number;
+  bookings: number;
+  booked_minutes: number;
+  available_minutes: number;
+  utilization_pct: number;
 }
 
 /* ───────────────────────────── Errors ───────────────────────────── */

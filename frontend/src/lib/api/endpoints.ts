@@ -3,7 +3,7 @@
  * Paths are relative to `VITE_API_BASE_URL` (default `/api/v1`). GET helpers accept an optional
  * `{ signal }` so TanStack Query can cancel requests. Role tags are from api-design.md.
  */
-import { apiFetch, apiUrl, isApiError } from './client';
+import { apiDownload, apiFetch, apiUrl, isApiError, type DownloadedFile } from './client';
 import type {
   AcceptTermsInput,
   AddStaffInput,
@@ -12,6 +12,9 @@ import type {
   Analytics,
   AuditEntry,
   AuditParams,
+  EmailOutboxItem,
+  EmailOutboxParams,
+  EmailOutboxSummary,
   BookableSport,
   BlockCreated,
   BlockDeleted,
@@ -389,12 +392,46 @@ export const getHistory = (params: HistoryParams = {}, opts?: RequestOpts) =>
     query: { ...params, format: 'json' },
   });
 
-/** Download URL for `GET /admin/bookings/history?…&format=csv|xlsx` (use as `<a href download>`). */
-export function historyExportUrl(params: HistoryParams = {}, format: ExportFormat = 'csv'): string {
+/** The export's query: the list filters without paging, plus the format. */
+function historyExportQuery(params: HistoryParams, format: ExportFormat) {
   const { page: _page, page_size: _pageSize, ...filters } = params;
-  return apiUrl('/admin/bookings/history', { ...filters, format });
+  return { ...filters, format };
+}
+
+/** URL of `GET /admin/bookings/history?…&format=csv|xlsx` (the current filters, no paging). */
+export function historyExportUrl(params: HistoryParams = {}, format: ExportFormat = 'csv'): string {
+  return apiUrl('/admin/bookings/history', historyExportQuery(params, format));
+}
+
+/**
+ * [All staff] "Download spreadsheet" / "Download Excel": the file for the current filters, through
+ * the shared client so a 401 signs the user out and a lost role sends them home like any request
+ * (#233 sets the filename; a fallback name is used if it is missing).
+ */
+export async function downloadHistoryExport(
+  params: HistoryParams,
+  format: ExportFormat,
+): Promise<DownloadedFile & { filename: string }> {
+  const file = await apiDownload('/admin/bookings/history', {
+    query: historyExportQuery(params, format),
+  });
+  return { ...file, filename: file.filename ?? `au-sports-history.${format}` };
 }
 
 /** [SA] `GET /admin/audit-logs` (Activity log) */
 export const getAuditLogs = (params: AuditParams = {}, opts?: RequestOpts) =>
   apiFetch<Page<AuditEntry>>('/admin/audit-logs', { ...opts, query: { ...params } });
+
+/* ───────────────────────────── Admin: email problems (#81) ───────────────────────────── */
+
+/** [SA] `GET /admin/email-outbox/summary` */
+export const getEmailOutboxSummary = (opts?: RequestOpts) =>
+  apiFetch<EmailOutboxSummary>('/admin/email-outbox/summary', opts);
+
+/** [SA] `GET /admin/email-outbox` (newest first; no bodies) */
+export const listEmailOutbox = (params: EmailOutboxParams = {}, opts?: RequestOpts) =>
+  apiFetch<Page<EmailOutboxItem>>('/admin/email-outbox', { ...opts, query: { ...params } });
+
+/** [SA, MANAGE_SETUP] `POST /admin/email-outbox/{id}/retry`: a FAILED email goes back to PENDING. */
+export const retryEmail = (id: string) =>
+  apiFetch<EmailOutboxItem>(`/admin/email-outbox/${id}/retry`, { method: 'POST' });

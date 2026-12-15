@@ -31,5 +31,5 @@ export function officeReasonForStudent(reason: string | null | undefined): Offic
 export function officeReasonForStaff(reason: string | null | undefined): string | null {
   const value = reason?.trim();
   if (!value) return null;
-  return value === VERIFICATION_EXPIRED ? 'ID check expired' : value;
+  return value === VERIFICATION_EXPIRED ? 'ID check ended' : value;
 }

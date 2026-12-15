@@ -92,6 +92,53 @@ describe('BlocksPage — New block (desktop panel)', () => {
     expect(within(panel).getByText("The block wasn't saved")).toBeInTheDocument();
     expect(db.blocks).toHaveLength(blocksBefore);
   });
+
+  it('after a 409 overlap from another save, lists that block and checks the clash again', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await screen.findByRole('region', { name: 'New block' });
+    // Today 4–5 PM on Tennis Court 1: nothing booked, nothing blocked yet.
+    await user.click(await within(panel).findByRole('button', { name: 'Tennis Court 1' }));
+    await user.type(
+      within(panel).getByRole('textbox', { name: 'Reason students will see' }),
+      'Coaching',
+    );
+    expect(
+      await within(panel).findByText('No one has booked these times', {}, { timeout: 3000 }),
+    ).toBeInTheDocument();
+    // Another Super admin blocks the same court and time after the clash check (seen against
+    // the real API: the save is refused with 409 SLOT_UNAVAILABLE).
+    const today = mockToday();
+    db.blocks.push({
+      id: newId('blk'),
+      venue_id: 7,
+      recurrence_group_id: null,
+      recurrence: null,
+      block_date: today,
+      start_time: istDateTime(today, '16:00'),
+      end_time: istDateTime(today, '17:00'),
+      reason: 'Race winner',
+      created_by_name: 'Arjun Rao',
+      created_at: istDateTime(today, '14:19'),
+    });
+    await user.click(within(panel).getByRole('button', { name: 'Block court' }));
+    expect(await within(panel).findByText("The block wasn't saved")).toBeInTheDocument();
+    // "…or edit that block": the block is now on the list, and the form keeps its values while
+    // the clash check names it instead of "No one has booked these times".
+    expect(
+      await screen.findByRole('button', { name: /^Edit block: .*Race winner$/ }, { timeout: 3000 }),
+    ).toBeInTheDocument();
+    expect(
+      await within(panel).findByRole(
+        'button',
+        { name: 'Overlaps the “Race winner” block' },
+        { timeout: 3000 },
+      ),
+    ).toBeInTheDocument();
+    expect(within(panel).getByRole('textbox', { name: 'Reason students will see' })).toHaveValue(
+      'Coaching',
+    );
+  });
 });
 
 describe('BlocksPage — Edit block', () => {

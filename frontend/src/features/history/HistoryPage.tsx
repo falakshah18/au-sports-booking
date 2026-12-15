@@ -26,14 +26,19 @@ import {
 } from '@/components/ui';
 import { shortName } from '@/features/blocks/blockModel';
 import { useDebouncedValue } from '@/features/blocks/hooks';
+import { isApiError } from '@/lib/api/client';
 import { getErrorMessage } from '@/lib/api/errors';
-import { useSports, useStaffHomeSummary } from '@/lib/api/queries';
-import type { BookingStatus, HistoryOutcome, HistoryParams, HistoryRow } from '@/lib/api/types';
+import { useSports, useStaffHomeSummary, useVenues } from '@/lib/api/queries';
+import type { ExportFormat, HistoryOutcome, HistoryParams, HistoryRow } from '@/lib/api/types';
 import { officeReasonForStaff } from '@/lib/cancellationReason';
+import { isDeletedUserEmail } from '@/lib/deletedUser';
 import { addDays } from '@/lib/time';
 import { monthStart, serverToday, weekStart, whenLabel } from './dates';
-import { MonthNumbers } from './MonthNumbers';
-import { downloadHistoryCsv, useHistory } from './queries';
+import { HistoryCharts } from './HistoryCharts';
+import { downloadHistory, useHistory } from './queries';
+
+/** The API's search bound (api-design.md: `q` at most 100 characters, else 422). */
+const SEARCH_MAX = 100;
 
 type StatusFilter = 'all' | 'played' | 'no_show' | 'cancelled';
 type RangePreset = 'today' | 'week' | 'last7' | 'month' | 'last30' | 'custom';
@@ -45,7 +50,6 @@ const STATUS_CHIPS: ReadonlyArray<{ value: StatusFilter; label: string }> = [
   { value: 'cancelled', label: 'Cancelled' },
 ];
 
-/** The chips are the API's `outcome` filter ("Played" leaves out bookings not over yet). */
 const OUTCOME_PARAM: Record<StatusFilter, HistoryOutcome | undefined> = {
   all: undefined,
   played: 'played',
@@ -79,27 +83,32 @@ function rangeDates(preset: RangePreset, today: string, custom: { from: string; 
   }
 }
 
+/** The name, else the email; an anonymised student (G29 tombstone) reads "Deleted student". */
+const studentName = (row: HistoryRow) =>
+  row.student_name?.trim() ||
+  (isDeletedUserEmail(row.student_email) ? 'Deleted student' : row.student_email);
+
 function firstNameInitial(name: string | null) {
   return name?.trim() ? shortName(name) : null;
 }
 
 /** "What happened" tag + extra words (who marked a no-show, why it was cancelled). */
-function outcome(
-  row: HistoryRow,
-  nowMs: number | undefined,
-): { label: string; tone: TagTone; icon: LucideIcon; extra: string | null } {
-  const status: BookingStatus = row.status;
-  if (status === 'CONFIRMED') {
-    const over = Date.parse(row.end_time) <= (nowMs ?? Number.POSITIVE_INFINITY);
-    return over
+function outcome(row: HistoryRow): {
+  label: string;
+  tone: TagTone;
+  icon: LucideIcon;
+  extra: string | null;
+} {
+  if (row.status === 'CONFIRMED') {
+    return row.outcome === 'played'
       ? { label: 'Played', tone: 'green', icon: CircleCheck, extra: null }
       : { label: 'Booked', tone: 'blue', icon: CalendarCheck, extra: null };
   }
-  if (status === 'NO_SHOW') {
+  if (row.status === 'NO_SHOW') {
     const by = firstNameInitial(row.no_show_by_name);
     return { label: 'No-show', tone: 'danger', icon: UserX, extra: by ? `by ${by}` : null };
   }
-  if (status === 'CANCELLED_BY_USER') {
+  if (row.status === 'CANCELLED_BY_USER') {
     return {
       label: 'Cancelled by student',
       tone: 'neutral',
@@ -116,9 +125,9 @@ function outcome(
 }
 
 /**
- * AD09 — History & export (all staff; View only can view and download). Search, dates, sport and
- * status filters; a table on desktop and cards on phones; "Download spreadsheet" (CSV with the
- * same filters); "Show more" paging; this month's numbers below.
+ * AD09 — History & export (all staff; View only can view and download). Search, dates, sport,
+ * court and status filters; a table on desktop and cards on phones; "Download spreadsheet" (CSV)
+ * and "Download Excel" with the same filters; "Show more" paging; the three charts below (G26).
  */
 export default function HistoryPage() {
   const toast = useToast();
@@ -131,9 +140,11 @@ export default function HistoryPage() {
   const [preset, setPreset] = useState<RangePreset>('week');
   const [custom, setCustom] = useState({ from: addDays(today, -6), to: today });
   const [sportId, setSportId] = useState('');
+  const [venueId, setVenueId] = useState('');
+  const { data: venues = [] } = useVenues(sportId ? Number(sportId) : undefined);
   const [status, setStatus] = useState<StatusFilter>('all');
   const [student, setStudent] = useState<{ id: string; name: string } | null>(null);
-  const [downloading, setDownloading] = useState(false);
+  const [downloading, setDownloading] = useState<ExportFormat | null>(null);
 
   const q = useDebouncedValue(search.trim(), 300);
   const range = rangeDates(preset, today, custom);
@@ -146,30 +157,32 @@ export default function HistoryPage() {
     from_date: range.from || undefined,
     to_date: range.to || undefined,
     sport_id: sportId ? Number(sportId) : undefined,
+    venue_id: venueId ? Number(venueId) : undefined,
     outcome: OUTCOME_PARAM[status],
     user_id: student?.id,
   };
-  const history = useHistory(params);
+  // A reversed custom range is never sent (the API would answer 422): it is flagged instead.
+  const history = useHistory(params, { enabled: !rangeError });
   const pages = history.data?.pages ?? [];
   const rows = pages.flatMap((p) => p.items);
   const total = pages[0]?.total ?? 0;
   const userSummary = pages[0]?.user_summary;
 
-  async function download() {
-    setDownloading(true);
+  async function download(format: ExportFormat) {
+    setDownloading(format);
     try {
-      await downloadHistoryCsv(params);
+      await downloadHistory(params, format);
       toast.show({ tone: 'success', icon: Download, message: 'Spreadsheet downloaded.' });
     } catch (error) {
-      toast.show({ tone: 'danger', message: getErrorMessage(error) });
+      // A 422 carries a plain sentence from the server ("more than 100,000 bookings…").
+      const message = isApiError(error, 'VALIDATION_ERROR')
+        ? error.message
+        : getErrorMessage(error);
+      toast.show({ tone: 'danger', message });
     } finally {
-      setDownloading(false);
+      setDownloading(null);
     }
   }
-
-  const monthName = new Intl.DateTimeFormat('en-GB', { month: 'long', timeZone: 'UTC' }).format(
-    new Date(`${today}T00:00:00Z`),
-  );
 
   return (
     <div>
@@ -177,14 +190,26 @@ export default function HistoryPage() {
         title="History & export"
         subtitle="Every booking, no-show and cancellation. Download for reports."
         actions={
-          <Button
-            variant="secondary"
-            leadingIcon={Download}
-            loading={downloading}
-            onClick={() => void download()}
-          >
-            Download spreadsheet
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="secondary"
+              leadingIcon={Download}
+              loading={downloading === 'csv'}
+              disabled={downloading !== null || Boolean(rangeError)}
+              onClick={() => void download('csv')}
+            >
+              Download spreadsheet
+            </Button>
+            <Button
+              variant="secondary"
+              leadingIcon={Download}
+              loading={downloading === 'xlsx'}
+              disabled={downloading !== null || Boolean(rangeError)}
+              onClick={() => void download('xlsx')}
+            >
+              Download Excel
+            </Button>
+          </div>
         }
       />
 
@@ -202,6 +227,7 @@ export default function HistoryPage() {
             type="search"
             placeholder="Student name or email"
             value={search}
+            maxLength={SEARCH_MAX}
             onChange={(e) => setSearch(e.target.value)}
             className="pl-11"
           />
@@ -226,10 +252,24 @@ export default function HistoryPage() {
             label="Sport"
             hideLabel
             value={sportId}
-            onChange={(e) => setSportId(e.target.value)}
+            onChange={(e) => {
+              setSportId(e.target.value);
+              setVenueId('');
+            }}
             options={[
               { value: '', label: 'All sports' },
               ...sports.map((s) => ({ value: String(s.id), label: s.name })),
+            ]}
+            className="font-semibold sm:w-44"
+          />
+          <Select
+            label="Court"
+            hideLabel
+            value={venueId}
+            onChange={(e) => setVenueId(e.target.value)}
+            options={[
+              { value: '', label: 'All courts' },
+              ...venues.map((v) => ({ value: String(v.id), label: v.name })),
             ]}
             className="font-semibold sm:w-44"
           />
@@ -279,8 +319,9 @@ export default function HistoryPage() {
           {userSummary && (
             <p className="text-[0.9375rem] text-charcoal">
               {userSummary.bookings} {userSummary.bookings === 1 ? 'booking' : 'bookings'} ·{' '}
-              {userSummary.cancellations} cancelled · {userSummary.no_shows}{' '}
-              {userSummary.no_shows === 1 ? 'no-show' : 'no-shows'} {RANGE_LABEL[preset]}
+              {userSummary.played ?? 0} played · {userSummary.cancellations} cancelled ·{' '}
+              {userSummary.no_shows} {userSummary.no_shows === 1 ? 'no-show' : 'no-shows'}{' '}
+              {RANGE_LABEL[preset]}
             </p>
           )}
           <Button
@@ -295,7 +336,9 @@ export default function HistoryPage() {
         </Card>
       )}
 
-      {history.isPending ? (
+      {rangeError ? (
+        <Banner tone="info" text="Fix the dates above to see bookings." />
+      ) : history.isPending ? (
         <div className="flex flex-col gap-2" aria-busy="true">
           <Skeleton className="h-14 rounded-xl" />
           <Skeleton className="h-14 rounded-xl" />
@@ -320,7 +363,10 @@ export default function HistoryPage() {
         />
       ) : (
         <>
-          <table className="w-full border-separate border-spacing-0 text-left max-md:block">
+          <table
+            aria-busy={history.isPlaceholderData}
+            className="w-full border-separate border-spacing-0 text-left max-md:block"
+          >
             <caption className="sr-only">Bookings {RANGE_LABEL[preset]}</caption>
             <thead className="max-md:sr-only">
               <tr className="text-sm font-semibold text-charcoal">
@@ -337,7 +383,7 @@ export default function HistoryPage() {
             </thead>
             <tbody className="max-md:flex max-md:flex-col max-md:gap-3">
               {rows.map((row, index) => {
-                const o = outcome(row, serverNow);
+                const o = outcome(row);
                 const last = index === rows.length - 1;
                 const cell = 'border-line bg-white px-4 py-3 md:border-b';
                 return (
@@ -356,15 +402,10 @@ export default function HistoryPage() {
                     <td className={`${cell} max-md:p-0`}>
                       <button
                         type="button"
-                        onClick={() =>
-                          setStudent({
-                            id: row.user_id,
-                            name: row.student_name ?? row.student_email,
-                          })
-                        }
+                        onClick={() => setStudent({ id: row.user_id, name: studentName(row) })}
                         className="rounded text-left font-semibold text-ink underline-offset-2 hover:text-au-red hover:underline"
                       >
-                        {row.student_name ?? row.student_email}
+                        {studentName(row)}
                         <span className="sr-only">: show only their bookings</span>
                       </button>
                       {row.program_name && (
@@ -408,12 +449,7 @@ export default function HistoryPage() {
         </>
       )}
 
-      <section aria-labelledby="month-numbers" className="mt-10">
-        <h2 id="month-numbers" className="mb-3 text-lg font-bold text-ink">
-          {monthName} in numbers
-        </h2>
-        <MonthNumbers from={monthStart(today)} to={today} monthName={monthName} />
-      </section>
+      <HistoryCharts today={today} />
     </div>
   );
 }

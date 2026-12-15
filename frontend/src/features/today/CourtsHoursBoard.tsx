@@ -132,7 +132,7 @@ export function CourtsHoursBoard({
               return (
                 <tr key={court.venue_id} className="border-b border-line last:border-b-0">
                   <th scope="row" className="px-4 py-2 text-left align-middle">
-                    <span className="block font-semibold text-ink">{court.name}</span>
+                    <span className="block font-semibold text-ink">{court.venue_name}</span>
                     <span className="block text-sm font-normal text-slate">
                       {capacityLabel(court.capacity)}
                     </span>
@@ -227,7 +227,6 @@ function BoardCell({
         'flex h-14 w-full min-w-[5.5rem] flex-col items-center justify-center gap-1.5 rounded-lg border px-2.5 transition-colors',
         'hover:border-au-red',
         styles,
-        past && kind === 'closed' && 'opacity-70',
         selected && 'border-2 border-au-red bg-white text-ink',
       )}
     >

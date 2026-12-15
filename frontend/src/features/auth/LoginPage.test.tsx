@@ -1,4 +1,4 @@
-import { act, screen } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -21,6 +21,7 @@ const envMock = vi.hoisted(() => ({
   useMocks: false,
   authMocked: false,
   googleClientId: 'test-client-id.apps.googleusercontent.com',
+  devLogin: false,
   isDev: true,
 }));
 vi.mock('@/lib/env', () => ({ env: envMock }));
@@ -55,12 +56,75 @@ const loginRoute = [{ path: '/login', element: <LoginPage /> }];
 
 beforeEach(() => {
   envMock.authMocked = false;
+  envMock.devLogin = false;
   envMock.googleClientId = 'test-client-id.apps.googleusercontent.com';
   google.renderNothing = false;
   vi.mocked(signInWithGoogle).mockReset();
 });
 
 describe('LoginPage (S01)', () => {
+  it('hides the developer sign-in unless VITE_DEV_LOGIN is on', async () => {
+    renderRoutes(loginRoute, { initialPath: '/login' });
+    await screen.findByRole('button', { name: 'Google OK' });
+    expect(screen.queryByText('Developer sign-in')).not.toBeInTheDocument();
+  });
+
+  it('developer sign-in posts a test token', async () => {
+    envMock.devLogin = true;
+    const user = userEvent.setup();
+    vi.mocked(signInWithGoogle).mockResolvedValue(makeMe());
+    renderRoutes(loginRoute, { initialPath: '/login' });
+    await user.type(await screen.findByLabelText(/email/i), 'a.b@ahduni.edu.in');
+    await user.type(screen.getByLabelText(/full name/i), 'Asha Bose');
+    await user.click(screen.getByRole('button', { name: 'Sign in as this user' }));
+    expect(signInWithGoogle).toHaveBeenCalledWith('test:a.b@ahduni.edu.in:Asha Bose');
+  });
+
+  it('developer sign-in with a non-AU email shows the DOMAIN_RESTRICTED copy', async () => {
+    envMock.devLogin = true;
+    const user = userEvent.setup();
+    vi.mocked(signInWithGoogle).mockRejectedValue(
+      new ApiError(403, 'DOMAIN_RESTRICTED', 'server words'),
+    );
+    renderRoutes(loginRoute, { initialPath: '/login' });
+    await user.type(await screen.findByLabelText(/email/i), 'someone@gmail.com');
+    await user.type(screen.getByLabelText(/full name/i), 'Some One');
+    await user.click(screen.getByRole('button', { name: 'Sign in as this user' }));
+    expect(
+      await screen.findByText('Please sign in with your @ahduni.edu.in Google account.'),
+    ).toBeInTheDocument();
+  });
+
+  it('developer sign-in still shows when no Google client ID is set (local development)', async () => {
+    envMock.devLogin = true;
+    envMock.googleClientId = '';
+    renderRoutes(loginRoute, { initialPath: '/login' });
+    expect(await screen.findByRole('form', { name: 'Developer sign-in' })).toBeInTheDocument();
+    expect(screen.getByText("Sign-in isn't available")).toBeInTheDocument();
+  });
+
+  it('a double-click on the developer sign-in sends one sign-in, and a retry works after an error', async () => {
+    envMock.devLogin = true;
+    const user = userEvent.setup();
+    vi.mocked(signInWithGoogle).mockRejectedValueOnce(
+      new ApiError(403, 'DOMAIN_RESTRICTED', 'server words'),
+    );
+    renderRoutes(loginRoute, { initialPath: '/login' });
+    await user.type(await screen.findByLabelText(/email/i), 'a.b@ahduni.edu.in');
+    await user.type(screen.getByLabelText(/full name/i), 'Asha Bose');
+    const button = screen.getByRole('button', { name: 'Sign in as this user' });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(
+      await screen.findByText('Please sign in with your @ahduni.edu.in Google account.'),
+    ).toBeInTheDocument();
+    expect(signInWithGoogle).toHaveBeenCalledTimes(1);
+
+    vi.mocked(signInWithGoogle).mockResolvedValueOnce(makeMe());
+    await user.click(screen.getByRole('button', { name: 'Sign in as this user' }));
+    await waitFor(() => expect(signInWithGoogle).toHaveBeenCalledTimes(2));
+  });
+
   it('explains how the app works and keeps the AU-only line', async () => {
     renderRoutes(loginRoute, { initialPath: '/login' });
     expect(

@@ -51,5 +51,6 @@ export const queryKeys = {
     historyAll: ['admin', 'history'] as const,
     audit: (params: AuditParams = {}) => ['admin', 'audit', params] as const,
     auditAll: ['admin', 'audit'] as const,
+    emailOutbox: ['admin', 'email-outbox'] as const,
   },
 } as const;
