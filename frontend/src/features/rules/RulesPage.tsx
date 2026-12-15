@@ -1,5 +1,5 @@
 import { Check } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   Banner,
   Button,
@@ -27,6 +27,11 @@ export default function RulesPage() {
   const publish = usePublishTerms();
   const [draft, setDraft] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
+  /**
+   * Set from the first tap until the request settles: `publish.isPending` (and the loading button)
+   * only arrive with the next render, too late for a fast second tap.
+   */
+  const sending = useRef(false);
 
   if (terms.isPending) {
     return (
@@ -61,7 +66,12 @@ export default function RulesPage() {
   const unchanged = sameRules(rules, current.rules);
 
   function submit() {
+    if (sending.current) return;
+    sending.current = true;
     publish.mutate(rules, {
+      onSettled: () => {
+        sending.current = false;
+      },
       onSuccess: (published) => {
         setConfirming(false);
         setDraft(null);

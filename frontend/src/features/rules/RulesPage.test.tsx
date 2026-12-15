@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { db, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
@@ -127,5 +127,25 @@ describe('Rules & regulations', () => {
     ).toBeVisible();
     expect(screen.getByRole('button', { name: 'Publish new version' })).toBeDisabled();
     expect(seen).toEqual([]);
+  });
+
+  it('sends one publication for a double click on the confirm button', async () => {
+    const posts: string[] = [];
+    server.events.on('request:start', ({ request }) => {
+      if (request.method === 'POST') posts.push(request.url);
+    });
+    const { user } = open();
+    const editor = await screen.findByRole('textbox', { name: /The rules/ });
+    await user.type(editor, '{Enter}Double click rule.');
+    await user.click(screen.getByRole('button', { name: 'Publish new version' }));
+    const dialog = await screen.findByRole('alertdialog');
+
+    const confirm = within(dialog).getByRole('button', { name: 'Publish new version' });
+    // Two clicks before React re-renders the button as loading (a fast double tap on a phone).
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+
+    expect(await screen.findByText(/Published version 20\d\d-\d\d-\d\d/)).toBeVisible();
+    expect(posts).toHaveLength(1);
   });
 });
