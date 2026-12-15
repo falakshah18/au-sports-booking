@@ -45,5 +45,7 @@ export const env = {
   authMocked: mockAreas.includes('auth'),
   /** Google OAuth client ID (same value as the backend's GOOGLE_CLIENT_ID). Empty when unset. */
   googleClientId: (import.meta.env.VITE_GOOGLE_CLIENT_ID ?? '').trim(),
+  /** Dev server only: `VITE_DEV_LOGIN=true` shows the developer sign-in (needs the API's AUTH_TEST_MODE). */
+  devLogin: import.meta.env.DEV && import.meta.env.VITE_DEV_LOGIN === 'true',
   isDev: import.meta.env.DEV,
 } as const;
