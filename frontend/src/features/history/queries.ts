@@ -1,14 +1,14 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { parseErrorResponse } from '@/lib/api/client';
-import { getAnalytics, getHistory, historyExportUrl } from '@/lib/api/endpoints';
+import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { downloadHistoryExport, getAnalytics, getHistory } from '@/lib/api/endpoints';
 import { queryKeys } from '@/lib/api/queryKeys';
-import type { HistoryParams, IsoDate } from '@/lib/api/types';
+import type { ExportFormat, HistoryParams, IsoDate } from '@/lib/api/types';
 
 export const HISTORY_PAGE_SIZE = 25;
 
 /** Booking history with "Show more" paging (`page` / `page_size`). */
-export function useHistory(params: HistoryParams) {
+export function useHistory(params: HistoryParams, options: { enabled?: boolean } = {}) {
   return useInfiniteQuery({
+    enabled: options.enabled ?? true,
     queryKey: queryKeys.admin.history(params),
     queryFn: ({ pageParam, signal }) =>
       getHistory({ ...params, page: pageParam, page_size: HISTORY_PAGE_SIZE }, { signal }),
@@ -16,6 +16,8 @@ export function useHistory(params: HistoryParams) {
     getNextPageParam: (last) =>
       last.page * last.page_size < last.total ? last.page + 1 : undefined,
     staleTime: 30_000,
+    // The current rows stay on screen while a changed filter loads.
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -29,18 +31,12 @@ export function useAnalytics(range: { from_date: IsoDate; to_date: IsoDate }) {
 }
 
 /**
- * "Download spreadsheet": fetch the CSV with the same filters (cookie + same origin, so it works
- * with the mock backend too) and save it through a temporary link.
+ * "Download spreadsheet" / "Download Excel": fetch the file for the current filters through the
+ * shared client (cookie, session events: a 401 signs the user out) and save it through a temporary
+ * link with the server's filename.
  */
-export async function downloadHistoryCsv(params: HistoryParams): Promise<void> {
-  const response = await fetch(historyExportUrl(params, 'csv'), {
-    credentials: 'include',
-    headers: { Accept: 'text/csv' },
-  });
-  if (!response.ok) throw await parseErrorResponse(response);
-  const blob = await response.blob();
-  const disposition = response.headers.get('Content-Disposition') ?? '';
-  const filename = /filename="?([^";]+)"?/.exec(disposition)?.[1] ?? 'au-sports-bookings.csv';
+export async function downloadHistory(params: HistoryParams, format: ExportFormat): Promise<void> {
+  const { blob, filename } = await downloadHistoryExport(params, format);
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;

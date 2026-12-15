@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
 import {
   CalendarCheck,
   IdCard,
@@ -21,6 +21,9 @@ import {
 } from './useGoogleSignIn';
 
 const GoogleSignInButton = lazy(() => import('./GoogleSignInButton'));
+// Dev server only: `import.meta.env.DEV` is a build-time false in production, so Rollup drops this
+// import (and the chunk). CI greps dist/ for "Developer sign-in" to keep it that way.
+const DevSignIn = import.meta.env.DEV ? lazy(() => import('./DevSignIn')) : null;
 
 const HOW_IT_WORKS: Array<{ icon: LucideIcon; text: string }> = [
   { icon: LogIn, text: 'Sign in with your AU Google account' },
@@ -32,6 +35,19 @@ const HOW_IT_WORKS: Array<{ icon: LucideIcon; text: string }> = [
 export default function LoginPage() {
   const signIn = useGoogleSignIn();
   const [notice, setNotice] = useState<string | null>(null);
+  // Set from the developer form's submit until the request settles: `isPending` only arrives with a
+  // later render, so a double-click would otherwise send two sign-ins.
+  const devSigningIn = useRef(false);
+  function devSignIn(token: string) {
+    if (devSigningIn.current) return;
+    devSigningIn.current = true;
+    setNotice(null);
+    signIn.mutate(token, {
+      onSettled: () => {
+        devSigningIn.current = false;
+      },
+    });
+  }
   const message = signIn.isError ? signInErrorMessage(signIn.error) : notice;
 
   return (
@@ -79,6 +95,12 @@ export default function LoginPage() {
               title="Sign-in isn't available"
               text={GOOGLE_NOT_CONFIGURED_COPY}
             />
+          )}
+
+          {DevSignIn && env.devLogin && (
+            <Suspense fallback={null}>
+              <DevSignIn disabled={signIn.isPending} onSubmit={devSignIn} />
+            </Suspense>
           )}
 
           <div role="status" aria-live="polite" className="mt-3 text-center">

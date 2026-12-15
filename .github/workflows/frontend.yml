@@ -51,6 +51,18 @@ jobs:
           VITE_USE_MOCKS: 'false'
           # Not a secret (it is public in the bundle); the real value is set at deploy time.
           VITE_GOOGLE_CLIENT_ID: ''
+          # On, so the check below proves the import.meta.env.DEV guard alone drops the form.
+          VITE_DEV_LOGIN: 'true'
+      - name: Check the production bundle has no developer sign-in
+        # grep exits 0 on a match (leak), 1 on none (clean) and 2 on an error (fail, not pass).
+        run: |
+          test -f dist/index.html
+          status=0
+          grep -rlF "Developer sign-in" dist/ || status=$?
+          if [ "$status" -ne 1 ] || find dist -name 'DevSignIn*' | grep -q .; then
+            echo "The developer sign-in leaked into the production build (grep status $status)" >&2
+            exit 1
+          fi
       - name: Check the production bundle has no mock backend
         run: pnpm check:dist
       - name: Check the performance budget (JS per route, CSS, fonts)

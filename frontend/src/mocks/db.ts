@@ -7,6 +7,8 @@
  */
 import type {
   AuditEntry,
+  EmailOutboxItem,
+  JobRunSummary,
   BlockRecurrence,
   BookingStatus,
   Program,
@@ -115,6 +117,9 @@ export interface MockDb {
   bookings: DbBooking[];
   blocks: DbBlock[];
   audit: AuditEntry[];
+  /** Email outbox rows (#81); empty by default, tests seed FAILED ones. */
+  emailOutbox: EmailOutboxItem[];
+  jobRuns: JobRunSummary[];
 }
 
 /* ───────────────────────────── Helpers ───────────────────────────── */
@@ -869,17 +874,19 @@ function createSeed(): MockDb {
     bookings,
     blocks,
     audit,
+    emailOutbox: [],
+    jobRuns: [],
   };
 }
 
 function entry(
   actorId: string,
   actorName: string,
-  _actorRole: Role,
+  actorRole: Role,
   action: string,
   targetType: string,
   targetId: string,
-  _targetLabel: string,
+  targetLabel: string,
   summary: string,
   details: AuditEntry['details'],
   createdAt: string,
@@ -888,9 +895,12 @@ function entry(
     id: newId('a'),
     actor_id: actorId,
     actor_name: actorName,
+    // The role at the time (G32); the Activity log handler fills in email and current role.
+    actor_role: actorRole,
     action_type: action,
     target_type: targetType,
     target_id: targetId,
+    target_label: targetLabel,
     summary,
     details,
     created_at: createdAt,

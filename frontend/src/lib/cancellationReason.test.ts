@@ -11,7 +11,7 @@ describe('office cancellation reasons', () => {
       text: 'Your ID check runs out before this date, so this booking was cancelled.',
       quoted: false,
     });
-    expect(officeReasonForStaff(VERIFICATION_EXPIRED)).toBe('ID check expired');
+    expect(officeReasonForStaff(VERIFICATION_EXPIRED)).toBe('ID check ended');
   });
 
   it('quotes free text and falls back when there is no reason', () => {
