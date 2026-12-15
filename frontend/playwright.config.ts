@@ -9,6 +9,8 @@ const baseURL = process.env.E2E_BASE_URL ?? 'http://localhost:8080';
 
 const studentSpecs = /student-.*\.spec\.ts/;
 const staffSpecs = /staff-.*\.spec\.ts|super-admin-.*\.spec\.ts/;
+// Pages every visitor reaches (/login, the GSI script check): desktop and the student phone.
+const sharedSpecs = /sign-in-.*\.spec\.ts/;
 const desktop = { ...devices['Desktop Chrome'], viewport: { width: 1366, height: 768 } };
 
 export default defineConfig({
@@ -33,10 +35,10 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   projects: [
-    { name: 'desktop-chromium', testMatch: [studentSpecs, staffSpecs], use: desktop },
+    { name: 'desktop-chromium', testMatch: [sharedSpecs, studentSpecs, staffSpecs], use: desktop },
     {
       name: 'mobile-webkit',
-      testMatch: studentSpecs,
+      testMatch: [sharedSpecs, studentSpecs],
       use: { ...devices['iPhone 13'] },
     },
     { name: 'mobile-chromium', testMatch: staffSpecs, use: { ...devices['Pixel 7'] } },
