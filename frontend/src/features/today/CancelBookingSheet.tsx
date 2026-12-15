@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Banner, Button, Radio, RadioGroup, Sheet, Textarea } from '@/components/ui';
 import { getErrorMessage } from '@/lib/api/errors';
 import type { RosterCourt, RosterPlayer, RosterSlot } from '@/lib/api/types';
@@ -9,6 +9,7 @@ import {
   courtLabel,
   firstName,
   playerMeta,
+  playerName,
   validCancelReason,
 } from './boardModel';
 
@@ -24,9 +25,9 @@ export interface CancelBookingSheetProps {
 const CANCEL_REASON_ERROR = `Write the reason the student will see (${CANCEL_REASON_MIN_LENGTH} to ${CANCEL_REASON_MAX_LENGTH} characters).`;
 
 /**
- * "Cancel a booking…" (quieter action on the roster). Needs a reason, which the student reads in
- * the cancellation email: 5 to 500 characters they can see, sent cleaned as the API stores it.
- * The spot goes back to their limit for today (booking-engine.md §4).
+ * "Cancel a booking…" (quieter action on the roster). Needs a reason (R1), which the student reads
+ * in the cancellation email: 5 to 500 characters they can see (H22), sent cleaned as the API
+ * stores it. The spot goes back to their limit for today (booking-engine.md §4).
  */
 export function CancelBookingSheet({
   court,
@@ -39,15 +40,19 @@ export function CancelBookingSheet({
   const [reason, setReason] = useState('');
   const [errors, setErrors] = useState<{ player?: string; reason?: string; submit?: string }>({});
   const [submitting, setSubmitting] = useState(false);
+  /** A double-click must not send two cancels (and two emails) before the button disables. */
+  const inFlight = useRef(false);
   const player = players.find((p) => p.booking_id === playerId);
 
   async function submit() {
+    if (inFlight.current) return;
     const next: typeof errors = {};
     const cleaned = validCancelReason(reason);
     if (!player) next.player = 'Pick whose booking to cancel.';
     if (cleaned === null) next.reason = CANCEL_REASON_ERROR;
     setErrors(next);
     if (!player || cleaned === null) return;
+    inFlight.current = true;
     setSubmitting(true);
     try {
       await onCancel(player, cleaned);
@@ -55,6 +60,7 @@ export function CancelBookingSheet({
     } catch (error) {
       setErrors({ submit: getErrorMessage(error) });
     } finally {
+      inFlight.current = false;
       setSubmitting(false);
     }
   }
@@ -69,7 +75,7 @@ export function CancelBookingSheet({
       footer={
         <>
           <Button variant="danger" loading={submitting} onClick={() => void submit()}>
-            {player ? `Cancel ${firstName(player.full_name)}'s booking` : 'Cancel booking'}
+            {player ? `Cancel ${firstName(playerName(player))}'s booking` : 'Cancel booking'}
           </Button>
           <Button variant="secondary" onClick={onClose}>
             Keep booking
@@ -87,7 +93,7 @@ export function CancelBookingSheet({
               value={p.booking_id}
               checked={playerId === p.booking_id}
               onChange={() => setPlayerId(p.booking_id)}
-              label={p.full_name}
+              label={playerName(p)}
               description={playerMeta(p)}
               className="rounded-xl border border-line px-4 has-[:checked]:border-au-red has-[:checked]:bg-au-red-tint/60"
             />

@@ -49,6 +49,8 @@ export interface Program {
   id: number;
   name: string;
   is_active?: boolean;
+  /** `/admin/programs` only: students with this programme (deactivating never changes it). */
+  students_count?: number;
 }
 
 /**
@@ -398,8 +400,8 @@ export interface Venue {
   /** Players per time slot. 1 = whole court, >1 = shared spots. */
   capacity: number;
   is_active: boolean;
-  /** Short staff note shown next to a closed court ("Net repair"). */
-  maintenance_note?: string | null; // TODO(contract): not in api-design.md / database.md
+  /** `/admin/*` only: bookings still to come on this court. */
+  upcoming_bookings_count?: number;
 }
 
 /**
@@ -409,6 +411,29 @@ export interface Venue {
 export interface DeactivationPreview {
   affected_bookings_count: number;
   affected_students_count: number;
+  /** Every booking closing would cancel, by start time (names: staff may see them). */
+  bookings: ClosureBooking[];
+}
+
+/** One booking a closure would cancel (`ClosurePreview.bookings`). */
+export interface ClosureBooking {
+  booking_id: string;
+  student_name: string;
+  sport_name: string;
+  venue_name: string;
+  spot_no: number;
+  start_time: IsoDateTime;
+  end_time: IsoDateTime;
+}
+
+/** `PATCH /admin/sports/{id}` and `/admin/venues/{id}` (saved): the row plus plain warnings. */
+export interface SportUpdateResult {
+  sport: Sport;
+  warnings: string[];
+}
+export interface VenueUpdateResult {
+  venue: Venue;
+  warnings: string[];
 }
 
 /** A court in `GET /sports` (active courts only): exactly `{ id, name, capacity }`. */
@@ -454,7 +479,6 @@ export interface VenueInput {
    */
   capacity?: number;
   is_active?: boolean;
-  maintenance_note?: string | null; // TODO(contract): not in api-design.md
 }
 
 /**
@@ -593,27 +617,33 @@ export interface Quota {
 export interface RosterPlayer {
   booking_id: string;
   user_id: string;
-  full_name: string;
+  full_name: string | null;
+  initials: string;
   email: string;
-  program: Program | null;
+  program: { id: number; name: string } | null;
   admission_year: number | null;
   /** Informational (13 Dec 2026); null for students who onboarded before it was asked. */
   graduation_year: number | null;
+  spot_no: number;
   status: 'CONFIRMED' | 'NO_SHOW';
   no_show_at: IsoDateTime | null;
+  no_show_by_name: string | null;
   created_at: IsoDateTime;
 }
 
-/** Slot fields shared by the Today board and the roster (api-design.md). */
+/** One slot of one court on the Today board (`TodaySlot`; roster slot fields minus the court). */
 export interface RosterSlot {
   start: IsoDateTime;
   end: IsoDateTime;
   capacity: number;
   booked_count: number;
   spots_left: number;
+  no_show_count: number;
   block_reason: string | null;
-  /** start + no_show_after_mins — show the No-show button only from this time. */
+  /** start + no_show_after_mins: show the No-show button only from this time. */
   no_show_allowed_from: IsoDateTime;
+  is_now: boolean;
+  is_past: boolean;
   /**
    * A booking kept after today's hours or slot length changed, overlapping no slot of the new
    * pattern (#190): this segment is the booking's own `[start, end)`. Shown in words.
@@ -624,27 +654,29 @@ export interface RosterSlot {
 
 /** `GET /admin/bookings/roster?venue_id=&start=` — one court and slot. */
 export interface SlotRoster extends RosterSlot {
-  venue_id: number; // TODO(contract): court identification fields not in api-design.md
-  name: string; // TODO(contract)
-  sport_name: string; // TODO(contract)
+  venue_id: number;
+  venue_name: string;
+  sport_id: number;
+  sport_name: string;
+  server_time: IsoDateTime;
 }
 
 export interface RosterCourt {
   venue_id: number;
-  name: string;
-  sport_id: number; // TODO(contract): not in api-design.md
-  sport_name: string; // TODO(contract): not in api-design.md
+  venue_name: string;
+  sport_id: number;
+  sport_name: string;
   capacity: number;
+  is_active: boolean;
   slots: RosterSlot[];
 }
 
-/**
- * `GET /admin/bookings/today?date=&sport_id=` — Today board, polled every ~10 s.
- * TODO(contract): wrapper not in api-design.md; assumed `{ date, server_time, venues }`.
- */
+/** `GET /admin/bookings/today?date=&sport_id=` — Today board, polled every 10 s. */
 export interface TodayBoard {
   date: IsoDate;
   server_time: IsoDateTime;
+  /** Start of the "Now" column; null outside opening hours or on another date. */
+  now_slot_start: IsoDateTime | null;
   venues: RosterCourt[];
 }
 
@@ -695,44 +727,62 @@ export interface ManualBookingInput {
 
 /* ───────────────────────────── Staff: Home ───────────────────────────── */
 
-/** A game in the next slot ("court, start, booked_count / capacity"). */
-export interface StartingSoonGame {
-  venue_id: number; // TODO(contract): court field names not in api-design.md
-  name: string; // TODO(contract)
-  sport_name: string; // TODO(contract)
-  start: IsoDateTime;
-  end: IsoDateTime; // TODO(contract)
-  booked_count: number;
+/** One court's open slot at `starting_soon.start`. */
+export interface StartingSoonSlot {
+  venue_id: number;
+  venue_name: string;
+  sport_id: number;
+  sport_name: string;
+  end: IsoDateTime;
   capacity: number;
+  booked_count: number;
+  spots_left: number;
 }
 
-/** One of "the next few blocks" ("courts, time, reason"). */
+/** The next slot start after now, today: every court's slot then, with totals. */
+export interface StartingSoon {
+  start: IsoDateTime;
+  games: number;
+  players: number;
+  spots_free: number;
+  slots: StartingSoonSlot[];
+}
+
+/** One block (several rows with the same date, times and reason show as one). */
 export interface UpcomingBlock {
-  id: string; // TODO(contract): field names not in api-design.md
-  venue_names: string[]; // TODO(contract)
-  start_time: IsoDateTime;
-  end_time: IsoDateTime;
+  block_ids: string[];
+  recurrence_group_id: string | null;
+  block_date: IsoDate;
+  start: IsoDateTime;
+  end: IsoDateTime;
   reason: string;
+  venue_names: string[];
+  students_notified: number;
 }
 
 /**
- * `GET /admin/home` — "Needs you now" cards + `today` numbers. Cards the caller's role can't act
- * on are left out: `ids_waiting` only for ID approvers, `upcoming_blocks` only for roles with `block_courts`.
+ * `GET /admin/home` — "Needs you now" cards + `today` numbers. Every key is always present; a card
+ * the caller's role can't act on is `null` (`ids_waiting` without REVIEW_IDS, `upcoming_blocks`
+ * without BLOCK_COURTS), and so is `starting_soon` when no slot starts later today.
  */
 export interface StaffHomeSummary {
-  ids_waiting?: number;
-  starting_soon: StartingSoonGame[];
-  upcoming_blocks?: UpcomingBlock[];
-  /** TODO(contract): api-design.md gives these as examples, not exact keys. */
+  date: IsoDate;
+  server_time: IsoDateTime;
+  ids_waiting: { count: number; oldest_waiting_since: IsoDateTime | null } | null;
+  starting_soon: StartingSoon | null;
+  upcoming_blocks: { count_next_7_days: number; items: UpcomingBlock[] } | null;
   today: {
     bookings_today: number;
+    bookings_same_weekday_last_week: number;
     players_on_court_now: number;
+    courts_in_use_now: number;
+    courts_active: number;
     no_shows_today: number;
+    cancellations_today: number;
+    spots_offered_today: number;
     spots_free_today: number;
+    access_ending_soon: number;
   };
-  server_time: IsoDateTime; // TODO(contract): not in api-design.md
-  /** When the longest-waiting student submitted ("Oldest has waited 5 hours"). ID approvers only. */
-  oldest_id_waiting_since?: IsoDateTime | null; // TODO(contract): not in api-design.md
 }
 
 /* ───────────────────────────── Staff: blocks ───────────────────────────── */
@@ -755,11 +805,52 @@ export interface Block {
   /** Shown to students on the slot and in the cancellation email. */
   reason: string;
   created_at: IsoDateTime;
-  venue_name: string; // TODO(contract): not in api-design.md (DB has venue_id only)
-  sport_name: string; // TODO(contract): not in api-design.md
-  created_by_name: string; // TODO(contract): DB stores created_by (UUID)
-  /** Students whose bookings this block cancelled (and who were emailed) — "3 students told by email". */
-  cancelled_students_count?: number; // TODO(contract): not in api-design.md
+  venue_name: string;
+  sport_id: number;
+  sport_name: string;
+  created_by_name: string | null;
+  /** Students whose bookings this block cancelled (and who were emailed). */
+  students_notified: number;
+  /** The series this row belongs to, derived from its group's rows; null for a one-off block. */
+  series: BlockSeries | null;
+}
+
+/** `weekdays` use 0 = Monday .. 6 = Sunday; `remaining` counts rows still to come. */
+export interface BlockSeries {
+  weekdays: number[];
+  first_date: IsoDate;
+  last_date: IsoDate;
+  remaining: number;
+}
+
+/** `GET /admin/blocks` */
+export interface BlockList {
+  items: Block[];
+}
+
+/** `POST /admin/blocks` (201). */
+export interface BlockCreated {
+  blocks_created: number;
+  recurrence_group_id: string | null;
+  block_ids: string[];
+  affected_bookings_count: number;
+  affected_students_count: number;
+  affected_dates: IsoDate[];
+}
+
+/** `PATCH /admin/blocks/{id}` with `confirm: true`. */
+export interface BlockUpdated {
+  blocks_updated: number;
+  recurrence_group_id: string | null;
+  block_ids: string[];
+  affected_bookings_count: number;
+  affected_students_count: number;
+  affected_dates: IsoDate[];
+}
+
+/** `DELETE /admin/blocks/{id}` */
+export interface BlockDeleted {
+  deleted_count: number;
 }
 
 /** `POST /admin/blocks` and `/admin/blocks/preview` body: **either** `dates` **or** `recurrence`. */
@@ -791,23 +882,26 @@ export interface BlockListParams {
   to_date?: IsoDate;
 }
 
-/** TODO(contract): the affected-booking item fields are not in api-design.md. */
+/** A booking a block would cancel. Names only, never an email or phone number. */
 export interface AffectedBooking {
   booking_id: string;
   user_id: string;
-  full_name: string;
+  student_name: string;
+  student_short_name: string;
   venue_id: number;
+  venue_name: string;
+  sport_name: string;
   start_time: IsoDateTime;
   end_time: IsoDateTime;
 }
 
 /**
  * An existing block the proposed block would overlap (blocks on one court can't overlap).
- * TODO(contract): api-design.md names `block_conflicts` but not its item fields.
  */
 export interface BlockConflict {
   block_id: string;
   venue_id: number;
+  venue_name: string;
   block_date: IsoDate;
   start_time: IsoDateTime;
   end_time: IsoDateTime;
@@ -819,24 +913,28 @@ export interface BlockConflict {
  * cancelled ("Block & cancel 5 bookings"), whether the block can be created, and any existing
  * blocks it overlaps.
  */
-export interface BlockPreview {
-  affected_bookings_count: number;
-  affected_students_count: number;
-  bookings: AffectedBooking[]; // TODO(contract): key name not in api-design.md ("the affected bookings")
+export interface BlockPreview extends BlockPreviewBase {
   /** False whenever `block_conflicts` is non-empty (saving would return 409 SLOT_UNAVAILABLE). */
   can_create: boolean;
+}
+
+interface BlockPreviewBase {
   /** Existing blocks the new block would overlap. */
   block_conflicts: BlockConflict[];
+  dates: IsoDate[];
+  blocks_count: number;
+  affected_bookings_count: number;
+  affected_students_count: number;
+  affected_dates: IsoDate[];
+  /** May be cut short (`bookings_truncated`); the counts are always exact. */
+  bookings: AffectedBooking[];
+  bookings_truncated: boolean;
 }
 
 /** `PATCH /admin/blocks/{id}` with `confirm: false` — read-only edit preview (200, writes nothing). */
-export interface BlockUpdatePreview {
-  affected_bookings_count: number;
-  affected_students_count: number;
-  bookings: AffectedBooking[]; // TODO(contract): key name not in api-design.md
+export interface BlockUpdatePreview extends BlockPreviewBase {
   /** False whenever `block_conflicts` is non-empty (the edit overlaps another block on that court). */
   can_update: boolean;
-  block_conflicts: BlockConflict[];
 }
 
 /* ───────────────────────────── Staff: staff & roles ───────────────────────────── */
@@ -850,6 +948,16 @@ export interface StaffMember {
   role: StaffRole;
   last_sign_in_at: IsoDateTime | null;
   created_at: IsoDateTime;
+  /** True until their first sign-in ("Not signed in yet"). */
+  pending_first_sign_in: boolean;
+  is_self: boolean;
+  /** Demoting or removing this person is refused (409 LAST_SUPER_ADMIN). */
+  is_last_super_admin: boolean;
+}
+
+/** `GET /admin/staff` */
+export interface StaffList {
+  items: StaffMember[];
 }
 
 /** `POST /admin/staff` — role defaults to view_only (least privilege). */
