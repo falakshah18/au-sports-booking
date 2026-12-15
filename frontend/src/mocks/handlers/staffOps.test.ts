@@ -58,8 +58,10 @@ describe('Today board and roster', () => {
   it('lists every active court with slots, players and no_show_allowed_from (all staff)', async () => {
     as('view_only');
     const board = await getTodayBoard();
-    expect(board.venues.map((v) => `${v.sport_name} ${v.name}`)).toContain('Badminton Court 1');
-    expect(board.venues.some((v) => v.name === 'Court 5')).toBe(false); // closed, no bookings
+    expect(board.venues.map((v) => `${v.sport_name} ${v.venue_name}`)).toContain(
+      'Badminton Court 1',
+    );
+    expect(board.venues.some((v) => v.venue_name === 'Court 5')).toBe(false); // closed, no bookings
     const court1 = board.venues.find((v) => v.venue_id === 1)!;
     const twoPm = court1.slots.find((s) => Date.parse(s.start) === Date.parse(at('14:00')))!;
     expect(twoPm).toMatchObject({ capacity: 4, booked_count: 3, spots_left: 1 });
@@ -72,7 +74,11 @@ describe('Today board and roster', () => {
   it('returns one roster, and 404 for an unknown court', async () => {
     as('reception_admin');
     const roster = await getSlotRoster({ venue_id: 1, start: at('14:00') });
-    expect(roster).toMatchObject({ name: 'Court 1', sport_name: 'Badminton', booked_count: 3 });
+    expect(roster).toMatchObject({
+      venue_name: 'Court 1',
+      sport_name: 'Badminton',
+      booked_count: 3,
+    });
     await expect(errorOf(getSlotRoster({ venue_id: 999, start: at('14:00') }))).resolves.toEqual({
       status: 404,
       code: 'NOT_FOUND',

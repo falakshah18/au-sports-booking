@@ -26,7 +26,7 @@ import {
 import { BoardKey, CourtsHoursBoard } from './CourtsHoursBoard';
 import { GameList } from './GameList';
 import { PlayerSearch } from './PlayerSearch';
-import { useTodayBoard } from './queries';
+import { useServerNow, useTodayBoard } from './queries';
 import { RosterPanel, RosterTimeLine, RosterView } from './RosterView';
 import { useRosterActions } from './useRosterActions';
 
@@ -47,13 +47,15 @@ export default function TodayPage() {
   const isWide = useMediaQuery(WIDE_QUERY);
   const { data: board, isPending, isError, refetch, isRefetching } = useTodayBoard();
   const actions = useRosterActions();
+  const serverNow = useServerNow(board);
   const [sport, setSport] = useState<SportFilter>('all');
   const [selected, setSelected] = useState<SelectedSlot | null>(null);
   const [hourTab, setHourTab] = useState<HourTab>('now');
   const [showEarlier, setShowEarlier] = useState(false);
 
   if (isPending) return <TodaySkeleton />;
-  if (isError) {
+  // A failed poll keeps the last board on screen with a notice; the full error is for a first load.
+  if (isError && !board) {
     return (
       <>
         <PageHeader title="Today" />
@@ -77,7 +79,7 @@ export default function TodayPage() {
     );
   }
 
-  const nowMs = Date.parse(board.server_time);
+  const nowMs = serverNow ?? Date.parse(board.server_time);
   const sports = [...new Map(board.venues.map((v) => [v.sport_id, v.sport_name])).entries()];
   const courts = sport === 'all' ? board.venues : board.venues.filter((v) => v.sport_id === sport);
   const columns = boardColumns(courts);
@@ -115,6 +117,29 @@ export default function TodayPage() {
     </div>
   );
 
+  const refreshFailed = isError && (
+    <Banner
+      tone="danger"
+      className="mb-4"
+      title="Couldn't refresh"
+      text="This board may be out of date."
+      action={
+        <Button
+          variant="secondary"
+          size="sm"
+          leadingIcon={RotateCw}
+          loading={isRefetching}
+          onClick={() => void refetch()}
+        >
+          Try again
+        </Button>
+      }
+    />
+  );
+  const noGames = !board.venues.some((v) => v.slots.some((s) => s.players.length > 0)) && (
+    <Banner tone="info" className="mb-4" text="No games booked yet today." />
+  );
+
   const header = (
     <PageHeader
       title="Today"
@@ -138,6 +163,8 @@ export default function TodayPage() {
     return (
       <>
         {header}
+        {refreshFailed}
+        {noGames}
         <div
           className={
             roster && isWide ? 'grid grid-cols-[minmax(0,1fr)_21rem] items-start gap-5' : undefined
@@ -222,6 +249,8 @@ export default function TodayPage() {
   return (
     <>
       {header}
+      {refreshFailed}
+      {noGames}
       <div className="flex flex-col gap-4">
         <Segmented
           options={hourOptions}

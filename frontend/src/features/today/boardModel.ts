@@ -2,7 +2,13 @@
  * Pure helpers for the Today board (desktop) and game list (mobile). "Now" always comes from the
  * server (`server_time` in the board response), never from the device clock.
  */
-import type { RosterCourt, RosterPlayer, RosterSlot } from '@/lib/api/types';
+import type {
+  BookingOverrideAction,
+  RosterCourt,
+  RosterPlayer,
+  RosterSlot,
+  TodayBoard,
+} from '@/lib/api/types';
 import { formatTime, formatTimeRange, formatTimeShort, minutesBetween } from '@/lib/time';
 import { cleanReason, visibleLength } from '@/features/verifications/verificationModel';
 
@@ -83,8 +89,8 @@ export function isRunning(slot: { start: string; end: string }, nowMs: number): 
   return ts(slot.start) <= nowMs && nowMs < ts(slot.end);
 }
 
-export function courtLabel(court: Pick<RosterCourt, 'sport_name' | 'name'>): string {
-  return `${court.sport_name} · ${court.name}`;
+export function courtLabel(court: Pick<RosterCourt, 'sport_name' | 'venue_name'>): string {
+  return `${court.sport_name} · ${court.venue_name}`;
 }
 
 /** "4 players" / "2 players" / "Whole court". */
@@ -132,7 +138,7 @@ export const OUTSIDE_HOURS_LABEL = "Outside today's hours";
 /** Accessible name for a board cell ("Badminton Court 1, 2 PM: 3 of 4 players booked, 1 no-show"). */
 export function cellAccessibleName(court: RosterCourt, slot: RosterSlot, isNow: boolean): string {
   const outside = slot.outside_hours ? ", outside today's hours" : '';
-  const where = `${court.sport_name} ${court.name}, ${formatTimeShort(slot.start)}${isNow ? ' (now)' : ''}${outside}`;
+  const where = `${court.sport_name} ${court.venue_name}, ${formatTimeShort(slot.start)}${isNow ? ' (now)' : ''}${outside}`;
   if (slot.block_reason) return `${where}: closed, ${slot.block_reason}`;
   const noShows = noShowCount(slot);
   const booked =
@@ -150,4 +156,64 @@ export function noShowAllowed(slot: RosterSlot, nowMs: number): boolean {
 /** "Practice" → "practice" (for "Closed · practice"). */
 export function lowerFirstChar(text: string): string {
   return text ? text.charAt(0).toLowerCase() + text.slice(1) : text;
+}
+
+/** The board's counts after `slot.players` changed: booked = CONFIRMED, as the API counts them. */
+function withPlayers(slot: RosterSlot, players: RosterPlayer[]): RosterSlot {
+  const booked = players.filter((p) => p.status === 'CONFIRMED').length;
+  return {
+    ...slot,
+    players,
+    booked_count: booked,
+    spots_left: Math.max(slot.capacity - booked, 0),
+    no_show_count: players.length - booked,
+  };
+}
+
+/**
+ * Optimistic result of a staff override on the cached board (the server's answer replaces it on
+ * the next refetch): NO_SHOW moves the player to "No-show" and frees the spot (1/1 becomes 0/1),
+ * UNDO_NO_SHOW takes it back, CANCEL removes the player. Returns the same object when the booking
+ * isn't on the board.
+ */
+export function applyOverride(
+  board: TodayBoard,
+  bookingId: string,
+  action: BookingOverrideAction,
+  nowIso: string,
+): TodayBoard {
+  let changed = false;
+  const venues = board.venues.map((venue) => ({
+    ...venue,
+    slots: venue.slots.map((slot) => {
+      if (!slot.players.some((p) => p.booking_id === bookingId)) return slot;
+      changed = true;
+      const players =
+        action === 'CANCEL'
+          ? slot.players.filter((p) => p.booking_id !== bookingId)
+          : slot.players.map((p) =>
+              p.booking_id !== bookingId
+                ? p
+                : action === 'NO_SHOW'
+                  ? { ...p, status: 'NO_SHOW' as const, no_show_at: nowIso }
+                  : { ...p, status: 'CONFIRMED' as const, no_show_at: null, no_show_by_name: null },
+            );
+      return withPlayers(slot, players);
+    }),
+  }));
+  return changed ? { ...board, venues } : board;
+}
+
+/**
+ * "Now" by the server's clock: the `server_time` of the response plus the time that has passed
+ * since it arrived, so a wrong device clock can't show the No-show button early or late.
+ */
+export function serverNowMs(
+  serverTime: string,
+  receivedAtMs: number | undefined,
+  deviceNowMs: number,
+): number {
+  return (
+    ts(serverTime) + (receivedAtMs === undefined ? 0 : Math.max(0, deviceNowMs - receivedAtMs))
+  );
 }

@@ -53,6 +53,7 @@ import {
   findSport,
   findUser,
   findVenue,
+  initialsOf,
   nextSpotNo,
   OFFICE_CANCEL_REASON,
   proposedVerifiedUntil,
@@ -136,8 +137,11 @@ function toRosterPlayer(booking: DbBooking): RosterPlayer {
     program: findProgram(student?.program_id ?? null),
     admission_year: student?.admission_year ?? null,
     graduation_year: student?.graduation_year ?? null,
+    initials: initialsOf(student?.full_name ?? student?.email ?? '?'),
+    spot_no: booking.spot_no,
     status: booking.status === 'NO_SHOW' ? 'NO_SHOW' : 'CONFIRMED',
     no_show_at: booking.no_show_at,
+    no_show_by_name: booking.no_show_at ? booking.no_show_by_name : null,
     created_at: booking.created_at,
   };
 }
@@ -145,14 +149,18 @@ function toRosterPlayer(booking: DbBooking): RosterPlayer {
 function rosterSlot(venue: Venue, start: string, end: string, outsideHours = false): RosterSlot {
   const booked = confirmedInSlot(venue.id, start).length;
   const block = blockFor(venue.id, start, end);
+  const now = mockNow().getTime();
   return {
     start,
     end,
     capacity: venue.capacity,
     booked_count: booked,
     spots_left: Math.max(0, venue.capacity - booked),
+    no_show_count: playersInSlot(venue.id, start).filter((b) => b.status === 'NO_SHOW').length,
     block_reason: block?.reason ?? null,
     no_show_allowed_from: toIstIso(addMinutes(start, db.settings.no_show_after_mins)),
+    is_now: ts(start) <= now && now < ts(end),
+    is_past: ts(end) <= now,
     outside_hours: outsideHours,
     players: playersInSlot(venue.id, start).map(toRosterPlayer),
   };
@@ -205,10 +213,11 @@ function rosterCourt(venue: Venue, date: string): RosterCourt {
   const sport = findSport(venue.sport_id)!;
   return {
     venue_id: venue.id,
-    name: venue.name,
+    venue_name: venue.name,
     sport_id: sport.id,
     sport_name: sport.name,
     capacity: venue.capacity,
+    is_active: venue.is_active && sport.is_active,
     slots: rosterSlots(venue, date),
   };
 }
@@ -359,10 +368,15 @@ export const staffOpsHandlers = [
     const date = url.searchParams.get('date') || mockToday();
     const sportParam = url.searchParams.get('sport_id');
     const sportId = sportParam ? Number(sportParam) : null;
+    const venues = boardVenues(date, sportId).map((v) => rosterCourt(v, date));
+    const nowStarts = venues
+      .flatMap((v) => v.slots.filter((s) => s.is_now).map((s) => ts(s.start)))
+      .sort((a, b) => a - b);
     const board: TodayBoard = {
       date,
-      server_time: mockNow().toISOString(),
-      venues: boardVenues(date, sportId).map((v) => rosterCourt(v, date)),
+      server_time: toIstIso(mockNow()),
+      now_slot_start: nowStarts.length ? toIstIso(new Date(nowStarts[0])) : null,
+      venues,
     };
     return HttpResponse.json(board);
   }),
@@ -383,8 +397,10 @@ export const staffOpsHandlers = [
     const roster: SlotRoster = {
       ...slot,
       venue_id: venue.id,
-      name: venue.name,
+      venue_name: venue.name,
+      sport_id: sport.id,
       sport_name: sport.name,
+      server_time: toIstIso(mockNow()),
     };
     return HttpResponse.json(roster);
   }),

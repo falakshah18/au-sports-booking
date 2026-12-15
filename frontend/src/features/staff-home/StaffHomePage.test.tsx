@@ -77,12 +77,46 @@ describe('Staff Home — "Needs you now" cards by role', () => {
   });
 });
 
+describe('Staff Home — cards that are null in the response (#87)', () => {
+  it('shows the documented empty state when no IDs are waiting', async () => {
+    setPersonaId('reception_admin');
+    const summary = await getStaffHome();
+    server.use(
+      http.get(api('/admin/home'), () =>
+        HttpResponse.json({
+          ...summary,
+          ids_waiting: { count: 0, oldest_waiting_since: null },
+          starting_soon: null,
+        }),
+      ),
+    );
+    renderHome('reception_admin');
+    expect(await screen.findByText("No IDs waiting — you're all caught up")).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /games start/ })).not.toBeInTheDocument();
+  });
+
+  it('leaves a card out when the server sends null for it', async () => {
+    setPersonaId('super_admin');
+    const summary = await getStaffHome();
+    server.use(
+      http.get(api('/admin/home'), () =>
+        HttpResponse.json({ ...summary, ids_waiting: null, upcoming_blocks: null }),
+      ),
+    );
+    renderHome('super_admin');
+    expect(await screen.findByText('Good afternoon, Sonia')).toBeInTheDocument();
+    expect(link('Start checking')).not.toBeInTheDocument();
+    expect(link('See blocks')).not.toBeInTheDocument();
+    expect(screen.queryByText(/No IDs waiting/)).not.toBeInTheDocument();
+  });
+});
+
 describe('Staff Home — the blocks card follows block_courts, not the response', () => {
   /** What a Super admin's GET /admin/home returns: upcoming_blocks included. */
   async function superAdminSummary() {
     setPersonaId('super_admin');
     const summary = await getStaffHome();
-    expect(summary.upcoming_blocks?.length).toBeGreaterThan(0);
+    expect(summary.upcoming_blocks?.items.length).toBeGreaterThan(0);
     return summary;
   }
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { RosterCourt, RosterPlayer, RosterSlot } from '@/lib/api/types';
+import type { RosterCourt, RosterPlayer, RosterSlot, TodayBoard } from '@/lib/api/types';
 import {
+  applyOverride,
   boardColumns,
   capacityLabel,
   cellAccessibleName,
@@ -18,6 +19,7 @@ import {
   playerMeta,
   playersLabel,
   sameSlot,
+  serverNowMs,
   slotTiming,
 } from './boardModel';
 
@@ -29,12 +31,15 @@ function player(overrides: Partial<RosterPlayer> = {}): RosterPlayer {
     booking_id: 'b1',
     user_id: 'u1',
     full_name: 'Ananya Rao',
+    initials: 'AR',
     email: 'ananya.rao@ahduni.edu.in',
     program: { id: 1, name: 'BTech' },
     admission_year: 2024,
     graduation_year: 2028,
+    spot_no: 1,
     status: 'CONFIRMED',
     no_show_at: null,
+    no_show_by_name: null,
     created_at: at('10:00'),
     ...overrides,
   };
@@ -47,8 +52,11 @@ function slot(start: string, end: string, overrides: Partial<RosterSlot> = {}): 
     capacity: 4,
     booked_count: 0,
     spots_left: 4,
+    no_show_count: 0,
     block_reason: null,
     no_show_allowed_from: at(start.replace(/:00$/, ':10')),
+    is_now: false,
+    is_past: false,
     outside_hours: false,
     players: [],
     ...overrides,
@@ -57,10 +65,11 @@ function slot(start: string, end: string, overrides: Partial<RosterSlot> = {}): 
 
 const court = (slots: RosterSlot[], name = 'Court 1'): RosterCourt => ({
   venue_id: 1,
-  name,
+  venue_name: name,
   sport_id: 1,
   sport_name: 'Badminton',
   capacity: 4,
+  is_active: true,
   slots,
 });
 
@@ -168,7 +177,7 @@ describe('timing (server clock)', () => {
 
 describe('labels', () => {
   it('writes courts, capacities and players plainly', () => {
-    expect(courtLabel({ sport_name: 'Table tennis', name: 'Table 2' })).toBe(
+    expect(courtLabel({ sport_name: 'Table tennis', venue_name: 'Table 2' })).toBe(
       'Table tennis · Table 2',
     );
     expect(capacityLabel(1)).toBe('Whole court');
@@ -190,5 +199,63 @@ describe('labels', () => {
     expect(lowerFirstChar('Practice')).toBe('practice');
     expect(lowerFirstChar('')).toBe('');
     expect(lowerFirstChar('🏸 Match')).toBe('🏸 Match');
+  });
+});
+
+describe('applyOverride (optimistic update)', () => {
+  const board = (players: RosterPlayer[], capacity = 1): TodayBoard => ({
+    date: '2026-12-11',
+    server_time: at('14:15'),
+    now_slot_start: at('14:00'),
+    venues: [
+      {
+        ...court([
+          slot('14:00', '15:00', {
+            capacity,
+            booked_count: players.filter((p) => p.status === 'CONFIRMED').length,
+            spots_left: capacity - players.filter((p) => p.status === 'CONFIRMED').length,
+            players,
+          }),
+        ]),
+        capacity,
+      },
+    ],
+  });
+  const only = (b: TodayBoard) => b.venues[0].slots[0];
+
+  it('NO_SHOW: player becomes No-show, 1/1 becomes 0/1 and the spot is free', () => {
+    const next = applyOverride(board([player()]), 'b1', 'NO_SHOW', at('14:15'));
+    expect(only(next).players[0]).toMatchObject({ status: 'NO_SHOW', no_show_at: at('14:15') });
+    expect(only(next)).toMatchObject({ booked_count: 0, spots_left: 1, no_show_count: 1 });
+  });
+
+  it('UNDO_NO_SHOW puts the player and the count back', () => {
+    const noShow = applyOverride(board([player()]), 'b1', 'NO_SHOW', at('14:15'));
+    const back = applyOverride(noShow, 'b1', 'UNDO_NO_SHOW', at('14:16'));
+    expect(only(back).players[0]).toMatchObject({ status: 'CONFIRMED', no_show_at: null });
+    expect(only(back)).toMatchObject({ booked_count: 1, spots_left: 0, no_show_count: 0 });
+  });
+
+  it('CANCEL removes the player and frees the spot', () => {
+    const next = applyOverride(
+      board([player(), player({ booking_id: 'b2' })], 4),
+      'b1',
+      'CANCEL',
+      at('14:15'),
+    );
+    expect(only(next).players.map((p) => p.booking_id)).toEqual(['b2']);
+    expect(only(next)).toMatchObject({ booked_count: 1, spots_left: 3 });
+  });
+
+  it('leaves the board alone for an unknown booking', () => {
+    const b = board([player()]);
+    expect(applyOverride(b, 'nope', 'NO_SHOW', at('14:15'))).toBe(b);
+  });
+});
+
+describe('serverNowMs', () => {
+  it('adds the time since the response to server_time, not the device clock', () => {
+    expect(serverNowMs(at('14:00'), 1_000, 61_000)).toBe(ms('14:00') + 60_000);
+    expect(serverNowMs(at('14:00'), undefined, 99_000)).toBe(ms('14:00'));
   });
 });

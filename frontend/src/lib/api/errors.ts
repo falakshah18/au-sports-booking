@@ -74,6 +74,12 @@ export function messageForCode(code: KnownApiErrorCode, ctx: ErrorContext = {}):
   if (code === 'SLOT_FULL' && ctx.context === 'undoNoShow') {
     return "That spot has been taken, so the no-show can't be undone.";
   }
+  if (ctx.context === 'undoNoShow') {
+    if (code === 'ALREADY_BOOKED_THIS_SLOT') {
+      return "This player already has a spot at this time, so the no-show can't be undone.";
+    }
+    if (code === 'INVALID_OVERRIDE') return 'This no-show can no longer be undone.';
+  }
   if (code === 'SLOT_UNAVAILABLE') {
     if (ctx.context === 'blockSave') {
       return 'This overlaps another block on the same court. Change the time or edit that block.';

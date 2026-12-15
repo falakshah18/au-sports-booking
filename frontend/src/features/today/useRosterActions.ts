@@ -6,6 +6,7 @@ import { isApiError } from '@/lib/api/client';
 import { getErrorMessage } from '@/lib/api/errors';
 import type { RosterPlayer, RosterSlot } from '@/lib/api/types';
 import { formatTime } from '@/lib/time';
+import { firstName } from './boardModel';
 import { useOverrideBooking } from './queries';
 
 export const UNDO_SLOT_FULL_MESSAGE = "That spot has been taken, so the no-show can't be undone.";
@@ -38,7 +39,7 @@ export function useRosterActions() {
           tone: 'danger',
         });
       } else {
-        toast.show({ message: getErrorMessage(error), tone: 'danger' });
+        toast.show({ message: getErrorMessage(error, { context: 'undoNoShow' }), tone: 'danger' });
       }
     }
   }
@@ -72,7 +73,7 @@ export function useRosterActions() {
   async function cancelBooking(player: RosterPlayer, reason: string) {
     await override.mutateAsync({ bookingId: player.booking_id, action: 'CANCEL', reason });
     toast.show({
-      message: `${player.full_name}'s booking was cancelled. We've emailed them the reason.`,
+      message: `Booking cancelled. ${firstName(player.full_name)} will get an email.`,
       icon: CircleCheck,
       tone: 'success',
     });

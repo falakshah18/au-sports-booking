@@ -8,7 +8,8 @@ import { db, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { PERSONAS, setPersonaId, type PersonaId } from '@/mocks/personas';
 import { findUser, toMe } from '@/mocks/rules';
-import { ensureMockCsrfCookie } from '@/mocks/utils';
+import { api, apiError, ensureMockCsrfCookie } from '@/mocks/utils';
+import { http } from 'msw';
 import { createTestQueryClient, makeSession, renderRoutes } from '@/test/utils';
 import TodayPage from './TodayPage';
 
@@ -145,9 +146,7 @@ describe('Today — desktop board (AD02)', () => {
     });
     await user.click(submit);
 
-    expect(
-      await screen.findByText(/booking was cancelled\. We've emailed them/),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/Booking cancelled\. .* will get an email/)).toBeInTheDocument();
     const cancelled = db.bookings.filter(
       (b) => b.status === 'CANCELLED_BY_ADMIN' && b.cancellation_reason === 'Court needs repair',
     );
@@ -184,9 +183,7 @@ describe('Today — desktop board (AD02)', () => {
 
     fireEvent.change(field, { target: { value: '  Court\n\nlights\tbroken \u200b' } });
     await user.click(submit);
-    expect(
-      await screen.findByText(/booking was cancelled\. We've emailed them/),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/Booking cancelled\. .* will get an email/)).toBeInTheDocument();
     expect(db.bookings.filter((b) => b.cancellation_reason === 'Court lights broken')).toHaveLength(
       1,
     );
@@ -220,6 +217,60 @@ describe('Today — desktop board (AD02)', () => {
       ),
     ).toBeInTheDocument();
     expect(db.bookings.some((b) => b.cancellation_reason === 'Court needs repair')).toBe(false);
+  });
+});
+
+describe('Today — optimistic no-show and errors (#87)', () => {
+  it('puts the player back and shows the sentence when the server refuses', async () => {
+    setViewport(1440);
+    server.use(
+      http.post(api('/admin/bookings/:id/override'), () =>
+        apiError(400, 'NO_SHOW_TOO_EARLY', 'too early'),
+      ),
+    );
+    const user = renderToday('reception_admin');
+    await user.click(
+      await screen.findByRole('button', {
+        name: /^Badminton Court 1, 2 PM \(now\): 3 of 4 players booked/,
+      }),
+    );
+    const [first] = within(rosterPanel()).getAllByRole('button', { name: /^No-show, / });
+    await user.click(first);
+
+    expect(await screen.findByText(/You can mark a no-show from 2:10 PM/)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(rosterPanel()).getByText('3 of 4 players booked')).toBeInTheDocument(),
+    );
+    expect(within(rosterPanel()).getAllByRole('button', { name: /^No-show, / })).toHaveLength(3);
+  });
+
+  it('says the no-show can no longer be undone after midnight (INVALID_OVERRIDE)', async () => {
+    setViewport(1440);
+    server.use(
+      http.post(api('/admin/bookings/:id/override'), () =>
+        apiError(400, 'INVALID_OVERRIDE', 'server words'),
+      ),
+    );
+    const user = renderToday('reception_admin');
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'Badminton Court 1, 1 PM: 1 of 4 players booked, 1 no-show',
+      }),
+    );
+    await user.click(await within(rosterPanel()).findByRole('button', { name: /^Undo no-show, / }));
+    expect(await screen.findByText('This no-show can no longer be undone.')).toBeInTheDocument();
+  });
+
+  it('keeps the board and says "Couldn\'t refresh" when a poll fails', async () => {
+    setViewport(1440);
+    renderToday('reception_admin');
+    expect(await screen.findByRole('columnheader', { name: /Now/ })).toBeInTheDocument();
+    server.use(http.get(api('/admin/bookings/today'), () => apiError(500, 'SERVER_ERROR', 'x')));
+    // The page polls every 10 s; trigger the same refetch with the window focus event.
+    fireEvent.focus(window);
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(await screen.findByText("Couldn't refresh")).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: /Now/ })).toBeInTheDocument();
   });
 });
 
