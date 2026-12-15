@@ -1,7 +1,9 @@
 import { fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { db, resetDb } from '@/mocks/db';
+import { istDateTime } from '@/lib/time';
+import { mockToday } from '@/mocks/clock';
+import { db, newId, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { setPersonaId } from '@/mocks/personas';
 import { ensureMockCsrfCookie } from '@/mocks/utils';
@@ -55,7 +57,7 @@ describe('BlocksPage — New block (desktop panel)', () => {
     );
     await user.click(within(panel).getByRole('button', { name: 'Block & cancel 4 bookings' }));
     expect(
-      await screen.findByText('Courts blocked. 4 students get an email with your reason.'),
+      await screen.findByText('Courts blocked. 4 students will get an email.'),
     ).toBeInTheDocument();
   });
 
@@ -84,7 +86,9 @@ describe('BlocksPage — New block (desktop panel)', () => {
     const button = within(panel).getByRole('button', { name: 'Overlaps the “Practice” block' });
     const blocksBefore = db.blocks.length;
     await user.click(button);
-    expect(await within(panel).findByText(/already has a block/)).toBeInTheDocument();
+    expect(
+      await within(panel).findByText(/This overlaps another block on the same court/),
+    ).toBeInTheDocument();
     expect(within(panel).getByText("The block wasn't saved")).toBeInTheDocument();
     expect(db.blocks).toHaveLength(blocksBefore);
   });
@@ -161,5 +165,117 @@ describe('BlocksPage — Reception admin (#147)', () => {
     ).toBeInTheDocument();
     expect(paths).not.toContain('/api/v1/admin/settings');
     server.events.removeAllListeners();
+  });
+});
+
+/** Request bodies sent with `method` to an API path starting with `path` (or exactly it). */
+function recordBodies(method: string, path: string, exact = false) {
+  const bodies: unknown[] = [];
+  server.events.on('request:start', ({ request }) => {
+    const pathname = new URL(request.url).pathname.replace(/^\/api\/v1/, '');
+    if (request.method === method && (exact ? pathname === path : pathname.startsWith(path))) {
+      void request
+        .clone()
+        .json()
+        .then((b) => bodies.push(b));
+    }
+  });
+  return bodies;
+}
+
+describe('BlocksPage — the contract of the real API (#232, #235)', () => {
+  afterEach(() => server.events.removeAllListeners());
+
+  it('runs the clash check before the reason is written (the preview needs a reason too)', async () => {
+    const user = userEvent.setup();
+    const previews = recordBodies('POST', '/admin/blocks/preview');
+    renderPage();
+    const panel = await screen.findByRole('region', { name: 'New block' });
+    await user.click(await within(panel).findByRole('button', { name: 'Tennis Court 1' }));
+    expect(
+      await within(panel).findByText('No one has booked these times', {}, { timeout: 3000 }),
+    ).toBeInTheDocument();
+    expect(within(panel).queryByRole('alert')).not.toBeInTheDocument();
+    expect(previews.length).toBeGreaterThan(0);
+    for (const body of previews) expect((body as { reason: string }).reason.trim()).not.toBe('');
+  });
+
+  it('counts the reason like the API: 120 characters at most, emoji once', async () => {
+    const user = userEvent.setup();
+    const creates = recordBodies('POST', '/admin/blocks', true);
+    renderPage();
+    const panel = await screen.findByRole('region', { name: 'New block' });
+    await user.click(await within(panel).findByRole('button', { name: 'Tennis Court 1' }));
+    const reason = within(panel).getByRole('textbox', { name: 'Reason students will see' });
+    fireEvent.change(reason, { target: { value: 'a'.repeat(121) } });
+    expect(within(panel).getByText('121 of 120 characters')).toBeInTheDocument();
+    await user.click(
+      await within(panel).findByRole('button', { name: 'Block court' }, { timeout: 3000 }),
+    );
+    expect(
+      within(panel).getByText('Keep the reason to 120 characters or fewer.'),
+    ).toBeInTheDocument();
+    expect(creates).toHaveLength(0);
+    // 120 emoji are 240 UTF-16 units but 120 characters: accepted and saved.
+    fireEvent.change(reason, { target: { value: '🎾'.repeat(120) } });
+    expect(within(panel).getByText('120 of 120 characters')).toBeInTheDocument();
+    await user.click(within(panel).getByRole('button', { name: 'Block court' }));
+    expect(await screen.findByText(/^Court blocked\./)).toBeInTheDocument();
+    expect(db.blocks.some((b) => b.reason === '🎾'.repeat(120))).toBe(true);
+  });
+
+  it('names the students the save really emailed, even if someone booked after the check', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const panel = await screen.findByRole('region', { name: 'New block' });
+    await user.click(await within(panel).findByRole('button', { name: 'Tennis Court 1' }));
+    await within(panel).findByText('No one has booked these times', {}, { timeout: 3000 });
+    await user.type(
+      within(panel).getByRole('textbox', { name: 'Reason students will see' }),
+      'Coaching',
+    );
+    // Ananya books Tennis Court 1 at 4 PM after the clash check said nobody had.
+    const today = mockToday();
+    db.bookings.push({
+      id: newId('b'),
+      user_id: 'u-student-approved',
+      venue_id: 7,
+      sport_id: 3,
+      booking_date: today,
+      start_time: istDateTime(today, '16:00'),
+      end_time: istDateTime(today, '17:00'),
+      status: 'CONFIRMED',
+      cancellation_reason: null,
+      spot_no: 1,
+      created_at: istDateTime(today, '14:00'),
+      no_show_at: null,
+      no_show_by_name: null,
+    });
+    await user.click(within(panel).getByRole('button', { name: 'Block court' }));
+    expect(
+      await screen.findByText('Court blocked. 1 student will get an email.'),
+    ).toBeInTheDocument();
+  });
+
+  it('sends only the changed reason when renaming a series, so moved days keep their times', async () => {
+    const user = userEvent.setup();
+    const patches = recordBodies('PATCH', '/admin/blocks/');
+    renderPage();
+    await user.click(
+      await screen.findByRole('button', { name: /^Edit block: .*Inter-college practice$/ }),
+    );
+    const panel = await screen.findByRole('region', { name: 'Edit block' });
+    const reason = within(panel).getByRole('textbox', { name: 'Reason students will see' });
+    await user.clear(reason);
+    await user.type(reason, 'Varsity practice');
+    await user.click(
+      await within(panel).findByRole('button', { name: 'Save changes' }, { timeout: 3000 }),
+    );
+    expect(await screen.findByText('Block changed.')).toBeInTheDocument();
+    expect(patches).toContainEqual({ reason: 'Varsity practice', confirm: true });
+    for (const body of patches) {
+      expect(body).not.toHaveProperty('start_time');
+      expect(body).not.toHaveProperty('end_time');
+    }
   });
 });

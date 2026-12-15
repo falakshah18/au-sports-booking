@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Banner, Button, Input } from '@/components/ui';
 import type { Sport } from '@/lib/api/types';
 import { QuestionHeading } from './BlockPanel';
-import { blockErrorText, type BlockRules } from './blockModel';
+import { blockErrorText, reasonCounter, type BlockRules } from './blockModel';
 import { ClashSummary } from './ClashSummary';
 import { CourtPicker } from './CourtPicker';
 import { useNewBlock } from './useNewBlock';
@@ -61,10 +61,14 @@ export function NewBlockForm({ sports, rules, venueName, onClose }: NewBlockForm
           label="Reason students will see"
           hideLabel
           value={block.draft.reason}
-          maxLength={120}
           placeholder="For example: Team training"
           onChange={(e) => block.update({ reason: e.target.value })}
-          hint="Shown on the closed times and in the email to students whose bookings are cancelled."
+          hint={
+            <>
+              Shown on the closed times and in the email to students whose bookings are cancelled.{' '}
+              <span>{reasonCounter(block.draft.reason)}</span>
+            </>
+          }
           error={shown.reason}
           required
         />
