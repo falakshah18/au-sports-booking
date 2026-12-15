@@ -38,3 +38,23 @@ describe('env', () => {
     expect(env.apiBaseUrl).toBe('http://localhost:8000/api/v1');
   });
 });
+
+describe('the committed env files', () => {
+  // The app tsconfig has no Node types; the one function used is typed here.
+  const read = async (name: string) => {
+    // @ts-expect-error -- `node:fs` has no types in the app tsconfig
+    const fs = (await import('node:fs')) as { readFileSync(path: string, e: 'utf8'): string };
+    const cwd = (globalThis as unknown as { process: { cwd(): string } }).process.cwd();
+    const line = fs
+      .readFileSync(`${cwd}/${name}`, 'utf8')
+      .split('\n')
+      .find((l) => l.startsWith('VITE_MOCK_AREAS='));
+    return (line ?? '').slice('VITE_MOCK_AREAS='.length).trim().split(',').filter(Boolean);
+  };
+
+  it('`pnpm dev` uses the real GET /admin/analytics (#73); only .env.mocks mocks it', async () => {
+    expect(await read('.env.development')).not.toContain('staffAnalytics');
+    expect(await read('.env.example')).not.toContain('staffAnalytics');
+    expect(await read('.env.mocks')).toContain('staffAnalytics');
+  });
+});

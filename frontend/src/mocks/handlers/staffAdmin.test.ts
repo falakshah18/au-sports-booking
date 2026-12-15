@@ -591,6 +591,57 @@ describe('reports mocks follow the real contracts', () => {
     );
   });
 
+  it('analytics answers like the real GET /admin/analytics (#73, #266)', async () => {
+    const hours = (from: number, to: number) =>
+      Array.from({ length: to - from }, (_, i) => from + i);
+    // by_hour: every opening hour (08:00-20:00 here) plus any booked hour, zeros included, in order.
+    const year = await getAnalytics({ from_date: '2026-01-01', to_date: mockToday() });
+    const listed = year.by_hour.map((h) => h.hour);
+    expect(listed).toEqual([...listed].sort((a, b) => a - b));
+    expect(listed).toEqual(expect.arrayContaining(hours(8, 20)));
+    const count = new Map(year.by_hour.map((h) => [h.hour, h.bookings]));
+    const byFewest = [...listed].sort((a, b) => count.get(a)! - count.get(b)! || a - b);
+    expect(year.low_usage_hours).toEqual(byFewest.slice(0, 3));
+
+    // A day with no bookings: the opening hours as zeros, no peak or quiet hours, and the whole
+    // day open on every open court (future days count too).
+    const empty = await getAnalytics({ from_date: '2027-03-01', to_date: '2027-03-01' });
+    expect(empty.by_hour).toEqual(hours(8, 20).map((hour) => ({ hour, bookings: 0 })));
+    expect(empty.peak_hours).toEqual([]);
+    expect(empty.low_usage_hours).toEqual([]);
+    const openCourts = db.venues.filter(
+      (v) => v.is_active && db.sports.find((s) => s.id === v.sport_id)?.is_active,
+    );
+    expect(empty.by_court.map((c) => c.venue_id).sort()).toEqual(
+      openCourts.map((v) => v.id).sort(),
+    );
+    for (const court of empty.by_court) {
+      expect(court.available_minutes).toBe(court.capacity * 720);
+    }
+
+    // A closed court is listed only when it had bookings in the range.
+    const closed = openCourts[0];
+    closed.is_active = false;
+    const afterClose = await getAnalytics({ from_date: '2027-03-01', to_date: '2027-03-01' });
+    expect(afterClose.by_court.map((c) => c.venue_id)).not.toContain(closed.id);
+
+    // The real API's validation sentences.
+    const message = async (promise: Promise<unknown>) => {
+      try {
+        await promise;
+      } catch (error) {
+        return isApiError(error) ? error.message : String(error);
+      }
+      return null;
+    };
+    expect(await message(getAnalytics({ from_date: '2026-12-11', to_date: '2026-12-01' }))).toBe(
+      'from_date must be on or before to_date.',
+    );
+    expect(await message(getAnalytics({ from_date: '2025-12-10', to_date: '2026-12-11' }))).toBe(
+      'The range can be at most 366 days.',
+    );
+  });
+
   it('email problems: Super admins only, retry needs manage_setup, never a body', async () => {
     db.emailOutbox = [
       {
