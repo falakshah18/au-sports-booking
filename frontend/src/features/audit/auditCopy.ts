@@ -33,6 +33,7 @@ export const ACTION_LABELS: Record<string, string> = {
   PROGRAM_CREATED: 'Programme added',
   PROGRAM_UPDATED: 'Programme changed',
   SETTINGS_UPDATED: 'Booking rules changed',
+  TERMS_PUBLISHED: 'Rules & regulations published',
   STAFF_ADDED: 'Staff member added',
   STAFF_ROLE_CHANGED: 'Role changed',
   STAFF_REMOVED: 'Staff member removed',
@@ -74,6 +75,7 @@ export const ACTION_GROUPS: ReadonlyArray<{ label: string; actions: readonly str
   },
   { label: 'Programmes', actions: ['PROGRAM_CREATED', 'PROGRAM_UPDATED'] },
   { label: 'Booking rules', actions: ['SETTINGS_UPDATED'] },
+  { label: 'Rules & regulations', actions: ['TERMS_PUBLISHED'] },
   {
     label: 'Staff and roles',
     actions: [

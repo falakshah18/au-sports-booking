@@ -3,10 +3,12 @@ import { ApiError, SESSION_EXPIRED_EVENT } from './client';
 import {
   createBlock,
   deleteBlock,
+  getAdminTerms,
   listBlocks,
   listStaff,
   previewBlockUpdate,
   previewVenueDeactivation,
+  publishAdminTerms,
   signInWithGoogle,
   updateBlock,
   updateVenue,
@@ -252,6 +254,24 @@ describe('staff setup endpoints use the real contract', () => {
     await expect(updateVenue(4, { is_active: false })).resolves.toMatchObject({
       venue: { is_active: false },
     });
+  });
+
+  it('reads the rules & regulations and publishes a full list of rules', async () => {
+    const terms = {
+      version: '2026-12-15',
+      rules: ['A.'],
+      published_at: null,
+      published_by_name: null,
+    };
+    fetchMock.mockResolvedValueOnce(json(terms));
+    await expect(getAdminTerms()).resolves.toEqual(terms);
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/admin/terms');
+    fetchMock.mockResolvedValueOnce(json(terms, 201));
+    await publishAdminTerms(['A.']);
+    const [url, init] = fetchMock.mock.calls[1];
+    expect(url).toBe('/api/v1/admin/terms');
+    expect(init?.method).toBe('POST');
+    expect(JSON.parse(init?.body as string)).toEqual({ rules: ['A.'] });
   });
 
   it('words the staff and block error codes with the documented sentences', () => {

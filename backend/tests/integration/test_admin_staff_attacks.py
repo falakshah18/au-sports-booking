@@ -15,7 +15,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import AppConfig
-from app.models import AuditLog, User
+from app.models import AuditLog, TermsVersion, User
 from app.models.enums import AuditAction, BookingStatus, Role, VerificationStatus
 from tests.conftest import ClientAs, FreezeTime
 from tests.factories import (
@@ -510,6 +510,11 @@ async def _settings_editor(db: AsyncSession, invite: User) -> None:
     await make_settings(db, updated_by=invite.id)
 
 
+async def _terms_publisher(db: AsyncSession, invite: User) -> None:
+    db.add(TermsVersion(version="2026-12-15", rules=["Wear sportswear."], published_by=invite.id))
+    await db.flush()
+
+
 REFERENCES: dict[str, Reference] = {
     "audit_logs.actor_id": _audit_actor,
     "admin_blocks.created_by": _block_creator,
@@ -518,6 +523,7 @@ REFERENCES: dict[str, Reference] = {
     "users.approved_by": _approver,
     "users.rejected_by": _rejecter,
     "system_settings.updated_by": _settings_editor,
+    "terms_versions.published_by": _terms_publisher,
 }
 
 

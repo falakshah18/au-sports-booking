@@ -46,7 +46,7 @@ How existing actions map onto the matrix:
 | `REVIEW_IDS` | roles in `id_approver_roles` | Approve, bulk approve, reject/revoke (choosing whether the student may send new photos), correct programme/years, set, extend or shorten `verified_until`, view ID photos (`GET /admin/users`, `POST /admin/users/bulk-approve`, `PATCH /admin/users/{id}/status`, `PATCH /admin/users/{id}/verification`, `GET /admin/users/{id}/id-card/{side}`) |
 | `DELETE_ID_PHOTOS` | `super_admin` | Delete a student's stored ID photos on request (`DELETE /admin/users/{id}/id-card`) |
 | `BLOCK_COURTS` | `super_admin`, `reception_admin` | `/admin/blocks*` (list, preview, create, edit, delete, single or series) |
-| `MANAGE_SETUP` | `super_admin` | `/admin/settings`, `/admin/sports*`, `/admin/venues*` (including `capacity`), `/admin/programs*`, `POST /admin/email-outbox/{id}/retry` |
+| `MANAGE_SETUP` | `super_admin` | `/admin/settings`, `/admin/sports*`, `/admin/venues*` (including `capacity`), `/admin/programs*`, `/admin/terms` (rules & regulations, R3), `POST /admin/email-outbox/{id}/retry` |
 | `MANAGE_STAFF` | `super_admin` | `/admin/staff*` (list, add by email, change role, remove) |
 | `VIEW_HISTORY` | all staff | `GET /admin/bookings/history` (JSON, CSV, `.xlsx`) |
 | `VIEW_AUDIT_LOG` | `super_admin` | `GET /admin/audit-logs`, `GET /admin/email-outbox/summary`, `GET /admin/email-outbox` (email problems, #81) |
@@ -164,7 +164,7 @@ async def create_block(
 | ID checks | `/admin/verifications` | Yes | Yes, while in `id_approver_roles` | — |
 | Block courts | `/admin/blocks` | Yes | Yes | — |
 | More → History & export | `/admin/history` | Yes | Yes | Yes |
-| More → Courts & spots, Programmes, Staff & roles, Booking rules, Activity log | `/admin/venues`, `/admin/programs`, `/admin/staff`, `/admin/settings`, `/admin/audit` | Yes | — | — |
+| More → Courts & spots, Programmes, Staff & roles, Booking rules, Rules & regulations, Activity log | `/admin/venues`, `/admin/programs`, `/admin/staff`, `/admin/settings`, `/admin/rules`, `/admin/audit` | Yes | — | — |
 | More → Help & how-to, Sign out | `/admin/help` | Yes | Yes | Yes |
 
 - Opening a hidden page by URL shows "You don't have access to this page" with a link to Home, and the API refuses the request. Students who open any `/admin/*` URL are sent to `/book`.
