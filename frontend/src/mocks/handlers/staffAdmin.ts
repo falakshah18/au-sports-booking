@@ -125,6 +125,7 @@ function audit(
   logAudit({
     actor_id: user.id,
     actor_name: user.full_name ?? user.email,
+    actor_role: user.role, // the role at the time (G32)
     action_type: action,
     target_type: targetType,
     target_id: String(targetId),
@@ -1030,6 +1031,60 @@ function settingsWarnings(before: Settings, after: Settings, changed: string[]):
 
 /* ───────────────────────────── Handlers ───────────────────────────── */
 
+/** `AuditAction` values the API accepts in `action_type` (backend `app/models/enums.py`). */
+const AUDIT_ACTIONS = new Set([
+  'ID_APPROVED',
+  'ID_BULK_APPROVED',
+  'ID_REJECTED',
+  'VERIFICATION_UPDATED',
+  'ACCESS_REVOKED',
+  'ID_PHOTOS_DELETED',
+  'TERMS_ACCEPTED',
+  'BOOKING_NO_SHOW',
+  'BOOKING_NO_SHOW_UNDONE',
+  'BOOKING_CANCELLED_BY_STAFF',
+  'BOOKING_MANUAL_CREATED',
+  'BLOCK_CREATED',
+  'BLOCK_UPDATED',
+  'BLOCK_DELETED',
+  'SETTINGS_UPDATED',
+  'SPORT_CREATED',
+  'SPORT_UPDATED',
+  'VENUE_CREATED',
+  'VENUE_UPDATED',
+  'PROGRAM_CREATED',
+  'PROGRAM_UPDATED',
+  'STAFF_ADDED',
+  'STAFF_ROLE_CHANGED',
+  'STAFF_REMOVED',
+  'STAFF_BOOTSTRAPPED',
+  'SUPER_ADMIN_GRANTED_CLI',
+  'EMAIL_RETRIED',
+  'PERSONAL_DATA_DELETED',
+]);
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * One Activity log item as the API sends it: the actor's current name and email, the role stored
+ * on the row (the role at the time, G32) or else their current role, and a target label. All
+ * actor fields are null for a system action.
+ */
+function auditItem(row: AuditEntry): AuditEntry {
+  if (!row.actor_id) {
+    return { ...row, actor_name: null, actor_email: null, actor_role: null };
+  }
+  const actor = findUser(row.actor_id);
+  return {
+    ...row,
+    // The API reads the current profile; the mock keeps a name a test or the seed stored.
+    actor_name: row.actor_name ?? actor?.full_name ?? null,
+    actor_email: actor?.email ?? row.actor_email ?? null,
+    actor_role: row.actor_role ?? actor?.role ?? null,
+    target_label: row.target_label ?? `${row.target_type} ${row.target_id}`,
+  };
+}
+
 export const staffAdminHandlers = [
   /* ── Booking rules (owner: settings page · AD08) ─────────────────────────────────────── */
   /** [SA] Read the booking rules. */
@@ -1804,28 +1859,52 @@ export const staffAdminHandlers = [
     return new HttpResponse(null, { status: 204 });
   }),
 
-  /* ── Activity log (owner: audit page) ───────────────────────────────────────────────── */
+  /* ── Activity log (owner: audit page; real API #71, api-design.md) ─────────────────── */
   http.get(api('/admin/audit-logs'), ({ request }) => {
     const user = requireStaff('view_audit_log');
     if (user instanceof Response) return user;
     const p = new URL(request.url).searchParams;
     const actor = p.get('actor_id');
+    // Repeated action_type = any of them (G33; the API on main still reads one value).
     const actions = p.getAll('action_type').filter(Boolean);
     const from = p.get('from_date');
     const to = p.get('to_date');
+    const rawQ = p.get('q');
+    const q = rawQ?.trim().toLowerCase() ?? '';
+    const page = Number(p.get('page') ?? 1);
+    const pageSize = Number(p.get('page_size') ?? 25);
+    // Like the API: anything malformed is a 422, never a silent "no filter".
+    if (
+      actions.some((a) => !AUDIT_ACTIONS.has(a)) ||
+      (from !== null && !ISO_DAY.test(from)) ||
+      (to !== null && !ISO_DAY.test(to)) ||
+      (from && to && from > to) ||
+      (rawQ !== null && (q.length < 2 || q.length > 100)) ||
+      !Number.isInteger(page) ||
+      page < 1 ||
+      page > 100_000 ||
+      !Number.isInteger(pageSize) ||
+      pageSize < 1 ||
+      pageSize > 100
+    ) {
+      return validation('Some details are not valid.');
+    }
     const rows = db.audit
+      .map(auditItem)
       .filter((row) => {
         const date = toIstDateString(row.created_at);
+        const text = `${row.actor_name ?? ''} ${row.actor_email ?? ''} ${row.target_label ?? ''}`;
         return (
           (!actor || row.actor_id === actor) &&
           (actions.length === 0 || actions.includes(row.action_type)) &&
           (!from || date >= from) &&
-          (!to || date <= to)
+          (!to || date <= to) &&
+          (!q || text.toLowerCase().includes(q))
         );
       })
       .sort((a, b) => ts(b.created_at) - ts(a.created_at));
-    const page = Math.max(1, Number(p.get('page') ?? 1) || 1);
-    const pageSize = Math.min(100, Math.max(1, Number(p.get('page_size') ?? 25)));
-    return HttpResponse.json(paginate(rows, page, pageSize));
+    return HttpResponse.json(paginate(rows, page, pageSize), {
+      headers: { 'Cache-Control': 'no-store' },
+    });
   }),
 ];
