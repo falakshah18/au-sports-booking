@@ -41,6 +41,9 @@ import {
   programmeYear,
   REASON_MAX_LENGTH,
   REASON_MIN_LENGTH,
+  EXPIRY_OUT_OF_RANGE_MESSAGE,
+  latestVerifiedUntil,
+  verifiedUntilOutOfRange,
   visibleLength,
 } from './verificationModel';
 
@@ -109,6 +112,11 @@ export function ManagePanel({ student, today, layout }: ManagePanelProps) {
     }
     if (today && date < today) {
       setDateError('Pick today or a later date.');
+      return;
+    }
+    if (verifiedUntilOutOfRange(date, today)) {
+      // More than 60 months ahead: the server would refuse it (#88).
+      setDateError(EXPIRY_OUT_OF_RANGE_MESSAGE);
       return;
     }
     try {
@@ -228,6 +236,7 @@ export function ManagePanel({ student, today, layout }: ManagePanelProps) {
             }
             value={date}
             min={today}
+            max={latestVerifiedUntil(today)}
             error={dateError ?? undefined}
             onChange={(event) => {
               setDate(event.target.value);

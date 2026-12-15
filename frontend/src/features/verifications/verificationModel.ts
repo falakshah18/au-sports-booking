@@ -142,6 +142,26 @@ export const REJECT_REASONS: ReadonlyArray<{
   { code: 'OTHER', label: 'Other — write a short message', message: null },
 ];
 
+/**
+ * A one-off end date (approve, change or extend) must be from today to this many months ahead
+ * (#88, decided 13 Dec 2026; the backend's `MAX_VERIFIED_UNTIL_MONTHS`, the largest renewal
+ * period Booking rules allow). The server refuses anything else with `VERIFICATION_EXPIRY_REQUIRED`.
+ */
+export const MAX_VERIFIED_UNTIL_MONTHS = 60;
+/** The server's sentence for a date out of that range (error-handling.md). */
+export const EXPIRY_OUT_OF_RANGE_MESSAGE = 'Pick an expiry date from today to 5 years ahead.';
+
+/** The last day a one-off end date may be, from the server's today (month-end clamp, like the API). */
+export function latestVerifiedUntil(today: string | undefined): string | undefined {
+  return today ? addMonths(today, MAX_VERIFIED_UNTIL_MONTHS) : undefined;
+}
+
+/** True when `date` (YYYY-MM-DD) is outside today .. today + 60 months; unknown today = in range. */
+export function verifiedUntilOutOfRange(date: string, today: string | undefined): boolean {
+  if (!today) return false;
+  return date < today || date > addMonths(today, MAX_VERIFIED_UNTIL_MONTHS);
+}
+
 /** Shown when an approve/reject loses to another approver (`409`) or the student left the queue. */
 export const SOMEONE_ELSE_MESSAGE = 'Someone else already checked this student.';
 
