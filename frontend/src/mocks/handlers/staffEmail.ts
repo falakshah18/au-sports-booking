@@ -5,7 +5,7 @@
 import { http, HttpResponse } from 'msw';
 import type { EmailOutboxSummary } from '@/lib/api/types';
 import { mockNow } from '../clock';
-import { db } from '../db';
+import { db, logAudit } from '../db';
 import { api, apiError, checkCsrf, paginate } from '../utils';
 import { requireAdmin } from './adminGuard';
 
@@ -57,10 +57,30 @@ export const staffEmailHandlers = [
     if (!row) return apiError(404, 'NOT_FOUND', 'We could not find that email.');
     // Like the API: only a FAILED email changes; anything else comes back as it was.
     if (row.status === 'FAILED') {
+      const before = { status: row.status, attempts: row.attempts };
       row.status = 'PENDING';
       row.attempts = 0;
       row.last_error_summary = null;
       row.next_attempt_at = mockNow().toISOString();
+      // The API audits a retry (app/services/email_outbox_admin.py, audit_summaries.py).
+      const actor = user.full_name ?? user.email;
+      logAudit({
+        actor_id: user.id,
+        actor_name: actor,
+        actor_email: user.email,
+        actor_role: user.role,
+        action_type: 'EMAIL_RETRIED',
+        target_type: 'email_outbox',
+        target_id: row.id,
+        target_label: `email_outbox ${row.id}`,
+        summary: `${actor} retried a failed email`,
+        details: {
+          before,
+          after: { status: row.status, attempts: row.attempts },
+          template: row.template,
+        },
+        created_at: mockNow().toISOString(),
+      });
     }
     return HttpResponse.json(row);
   }),

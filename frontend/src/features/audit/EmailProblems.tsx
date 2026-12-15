@@ -36,7 +36,11 @@ export function EmailProblems() {
     mutationFn: (id: string) => retryEmail(id),
     onSuccess: () => {
       toast.show({ tone: 'success', message: 'Trying that email again.' });
-      return queryClient.invalidateQueries({ queryKey: queryKeys.admin.emailOutbox });
+      // The retry is audited (EMAIL_RETRIED), so the Activity log below changes too.
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.admin.emailOutbox }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.admin.auditAll }),
+      ]);
     },
     onError: (error) => toast.show({ tone: 'danger', message: getErrorMessage(error) }),
   });

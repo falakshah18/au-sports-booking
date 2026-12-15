@@ -620,6 +620,20 @@ describe('Email problems', () => {
     expect(db.emailOutbox[0].status).toBe('PENDING');
   });
 
+  it('shows the retry in the Activity log right away (the API audits it as EMAIL_RETRIED)', async () => {
+    db.emailOutbox = [failedEmail()];
+    const { user } = open();
+    await changes();
+    await user.click(await screen.findByRole('button', { name: 'See emails' }));
+    const emails = await screen.findByRole('list', { name: "Emails that couldn't be sent" });
+    await user.click(within(emails).getByRole('button', { name: /Try again/ }));
+    const list = await changes();
+    expect(await within(list).findByText(/retried a failed email$/)).toBeVisible();
+    expect(within(list).getByText('Email sent again')).toBeVisible();
+    // One retry, one row: a second click on an email that is no longer FAILED writes nothing.
+    expect(db.audit.filter((r) => r.action_type === 'EMAIL_RETRIED')).toHaveLength(1);
+  });
+
   it('says how many failed emails are not in the list when there are more than one page', async () => {
     db.emailOutbox = Array.from({ length: 60 }, (_, i) => failedEmail({ id: `e-${i}` }));
     const { user } = open();
