@@ -77,3 +77,30 @@ def test_the_sample_payloads_are_valid_for_enqueue() -> None:
 
     for template in EmailTemplate:
         validate_typed_payload(template, preview.sample_payload(template))
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        (["--template", "VERIFICATION_EXPIRING", "--days-left", "0"], "that's today"),
+        (["--template", "VERIFICATION_EXPIRING", "--days-left", "1"], "that's tomorrow"),
+        (
+            ["--template", "BOOKING_CANCELLED_BY_ADMIN", "--cause", "COURT_CLOSED"],
+            "has closed Court 4 for bookings",
+        ),
+        (
+            ["--template", "BOOKING_CANCELLED_BY_ADMIN", "--bookings", "25"],
+            "…and 5 more — see My bookings",
+        ),
+    ],
+)
+def test_the_77_variants(tmp_path: Path, args: list[str], expected: str) -> None:
+    out = tmp_path / "p.txt"
+    assert preview.main([*args, "--format", "text", "--out", str(out)]) == 0
+    assert expected in out.read_text(encoding="utf-8")
+
+
+def test_an_unknown_cause_exits_with_2() -> None:
+    with pytest.raises(SystemExit) as caught:
+        preview.main(["--template", "BOOKING_CANCELLED_BY_ADMIN", "--cause", "NOPE"])
+    assert caught.value.code == 2
