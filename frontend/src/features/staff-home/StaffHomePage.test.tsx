@@ -1,9 +1,10 @@
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { VIEW_ONLY_SENTENCE } from '@/auth/roles';
 import { getStaffHome } from '@/lib/api/endpoints';
+import { queryKeys } from '@/lib/api/queryKeys';
 import type { StaffHomeSummary } from '@/lib/api/types';
 import { resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
@@ -19,7 +20,7 @@ afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 beforeEach(() => resetDb());
 
-function renderHome(persona: PersonaId) {
+function renderHome(persona: PersonaId, queryClient = createTestQueryClient()) {
   setPersonaId(persona);
   const userId = PERSONAS.find((p) => p.id === persona)!.userId!;
   const me = toMe(findUser(userId)!);
@@ -27,7 +28,7 @@ function renderHome(persona: PersonaId) {
   const view = renderRoutes([{ path: '/admin', element: <StaffHomePage /> }], {
     initialPath: '/admin',
     session: makeSession(me),
-    queryClient: createTestQueryClient(),
+    queryClient,
   });
   return { user, ...view };
 }
@@ -292,7 +293,9 @@ describe('Staff Home — "New here?" hint', () => {
     expect(await screen.findByText('New here?')).toBeInTheDocument();
     expect(screen.getByText(/Start with "ID checks" each morning/)).toBeInTheDocument();
     // G17: a no-show can be undone until midnight, not "for a few seconds".
-    expect(screen.getByText(/A no-show you mark can be undone until midnight\./)).toBeInTheDocument();
+    expect(
+      screen.getByText(/A no-show you mark can be undone until midnight\./),
+    ).toBeInTheDocument();
     expect(screen.queryByText(/for a few seconds/)).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByText('New here?')).not.toBeInTheDocument();
@@ -301,5 +304,36 @@ describe('Staff Home — "New here?" hint', () => {
     renderHome('reception_admin');
     expect(await screen.findByText('Good afternoon, Ravi')).toBeInTheDocument();
     expect(screen.queryByText('New here?')).not.toBeInTheDocument();
+  });
+});
+
+describe('Staff Home — a failed poll (#87: keep data, "Couldn\'t refresh" and Try again)', () => {
+  it('keeps the cards and numbers on screen and offers Try again, then recovers', async () => {
+    const queryClient = createTestQueryClient();
+    const { user } = renderHome('reception_admin', queryClient);
+    expect(await screen.findByText('Good afternoon, Ravi')).toBeInTheDocument();
+    expect(screen.getByText('Players on court')).toBeInTheDocument();
+
+    // The 15-second poll fails (API down): the last numbers stay, with a quiet notice.
+    server.use(
+      http.get(api('/admin/home'), () =>
+        HttpResponse.json(
+          { error_code: 'SERVER_ERROR', message: 'Something went wrong. Please try again.' },
+          { status: 500 },
+        ),
+      ),
+    );
+    await queryClient.refetchQueries({ queryKey: queryKeys.admin.home });
+    expect(await screen.findByText("Couldn't refresh")).toBeInTheDocument();
+    expect(screen.getByText('Good afternoon, Ravi')).toBeInTheDocument();
+    expect(screen.getByText('Players on court')).toBeInTheDocument();
+    expect(link('Start checking')).toBeInTheDocument();
+    expect(screen.queryByText("We couldn't load today's numbers.")).not.toBeInTheDocument();
+
+    // The API is back: Try again clears the notice.
+    server.resetHandlers();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByText("Couldn't refresh")).not.toBeInTheDocument());
+    expect(screen.getByText('Players on court')).toBeInTheDocument();
   });
 });

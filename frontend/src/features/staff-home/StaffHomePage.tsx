@@ -57,7 +57,7 @@ export default function StaffHomePage() {
 
   if (isPending) return <HomeSkeleton />;
 
-  if (isError) {
+  if (isError && !summary) {
     return (
       <>
         <PageHeader title={`Hello, ${firstName(me.full_name)}`} />
@@ -95,6 +95,26 @@ export default function StaffHomePage() {
           title={`${greetingFor(summary.server_time)}, ${firstName(me.full_name)}`}
           subtitle={`${formatDayHeading(summary.server_time)} · Courts open ${hours}`}
         />
+        {isError && (
+          // A failed poll keeps the last numbers on screen and says so (as Today does).
+          <Banner
+            tone="gold"
+            className="mt-5"
+            title="Couldn't refresh"
+            text="Showing the last numbers we got."
+            action={
+              <Button
+                variant="secondary"
+                size="sm"
+                leadingIcon={RotateCw}
+                loading={isRefetching}
+                onClick={() => void refetch()}
+              >
+                Try again
+              </Button>
+            }
+          />
+        )}
         {me.role === 'view_only' && (
           <Banner tone="gold" className="mt-5 hidden lg:flex" text={VIEW_ONLY_SENTENCE} />
         )}
