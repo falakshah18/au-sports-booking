@@ -110,11 +110,17 @@ function invalidateAfterBlockChange(queryClient: QueryClient) {
   ]);
 }
 
+/**
+ * Refreshes after a refusal too (without waiting, so the error shows at once): a
+ * `409 SLOT_UNAVAILABLE` means someone else's block now overlaps, so the list shows it ("…or edit
+ * that block") and the clash check names it.
+ */
 export function useCreateBlock() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: BlockInput) => createBlock(input),
     onSuccess: () => invalidateAfterBlockChange(queryClient),
+    onError: () => void invalidateAfterBlockChange(queryClient),
   });
 }
 
