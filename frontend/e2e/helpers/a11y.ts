@@ -19,6 +19,21 @@ export async function expectNoSeriousA11yIssues(
   page: Page,
   skipRules: readonly string[] = [],
 ): Promise<void> {
+  // axe reads colour contrast from computed styles, so a sheet still sliding up or fading in
+  // (animate-sheet-up / animate-fade-in) reads as low contrast and the scan flakes. Wait for every
+  // finite animation to finish first; endless ones (spinners, skeleton pulses) are ignored.
+  await page.waitForFunction(
+    () =>
+      document
+        .getAnimations()
+        .every(
+          (animation) =>
+            animation.playState !== 'running' ||
+            animation.effect?.getTiming().iterations === Infinity,
+        ),
+    undefined,
+    { timeout: 5_000 },
+  );
   const { violations } = await new AxeBuilder({ page }).disableRules([...skipRules]).analyze();
   const serious = violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
   expect(
