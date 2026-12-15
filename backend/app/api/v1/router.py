@@ -3,6 +3,7 @@
 from fastapi import APIRouter
 
 from app.api.v1 import (
+    admin_analytics,
     admin_audit_logs,
     admin_blocks,
     admin_bookings,
@@ -34,6 +35,7 @@ api_router.include_router(terms.router)
 api_router.include_router(slots.router)
 api_router.include_router(bookings.router)
 api_router.include_router(admin_home.router)
+api_router.include_router(admin_analytics.router)
 api_router.include_router(admin_users.router)
 api_router.include_router(admin_id_photos.router)
 api_router.include_router(admin_id_photos.delete_router)
