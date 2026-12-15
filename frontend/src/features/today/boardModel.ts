@@ -142,17 +142,18 @@ export function slotTimeLine(slot: { start: string; end: string }, nowMs: number
 /** The words for a segment kept outside today's hours (#190); never colour alone. */
 export const OUTSIDE_HOURS_LABEL = "Outside today's hours";
 
-/** Accessible name for a board cell ("Badminton Court 1, 2 PM: 3 of 4 players booked, 1 no-show"). */
+/** Accessible name for a board cell ("Badminton Court 1, 2 PM: 3/4, 3 of 4 players booked, 1 no-show"). */
 export function cellAccessibleName(court: RosterCourt, slot: RosterSlot, isNow: boolean): string {
   const outside = slot.outside_hours ? ", outside today's hours" : '';
-  const where = `${court.sport_name} ${court.venue_name}, ${formatTimeShort(slot.start)}${isNow ? ' (now)' : ''}${outside}`;
-  if (slot.block_reason) return `${where}: closed, ${slot.block_reason}`;
+  const where = `${court.sport_name} ${court.venue_name}, ${formatTimeShort(slot.start)}${isNow ? ' (now)' : ''}`;
+  // The name starts with the words the cell shows ("Closed", "Empty", "1/4", "1/4 Outside hours"),
+  // so speech users can say what they see (WCAG 2.5.3 label in name).
+  if (slot.block_reason) return `${where}${outside}: Closed, ${slot.block_reason}`;
   const noShows = noShowCount(slot);
-  const booked =
-    slot.players.length === 0
-      ? 'Empty, no players booked'
-      : `${slot.booked_count} of ${slot.capacity} player${slot.capacity === 1 ? '' : 's'} booked`;
-  return `${where}: ${booked}${noShows > 0 ? `, ${noShows} no-show` : ''}`;
+  if (slot.players.length === 0) return `${where}${outside}: Empty, no players booked`;
+  const shown = `${slot.booked_count}/${slot.capacity}${slot.outside_hours ? ' Outside hours' : ''}`;
+  const words = `${slot.booked_count} of ${slot.capacity} player${slot.capacity === 1 ? '' : 's'} booked`;
+  return `${where}: ${shown}, ${words}${noShows > 0 ? `, ${noShows} no-show` : ''}`;
 }
 
 /**

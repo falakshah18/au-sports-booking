@@ -51,7 +51,7 @@ describe('axe with sheets, menus, errors and toasts open', () => {
     setViewport(DESKTOP);
     const { user } = renderApp('/admin/today', { persona: 'reception_admin' });
     await user.click(
-      await screen.findByRole('button', { name: /^Badminton Court 1, 2 PM \(now\): 3 of 4/ }),
+      await screen.findByRole('button', { name: /^Badminton Court 1, 2 PM \(now\): 3\/4, 3 of 4/ }),
     );
     await user.click(await screen.findByRole('button', { name: 'Cancel a booking…' }));
     const sheet = screen.getByRole('alertdialog', { name: 'Cancel a booking' });

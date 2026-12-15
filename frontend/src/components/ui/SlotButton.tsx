@@ -81,8 +81,12 @@ export function SlotButton({
       }}
       {...props}
     >
+      {/* The space keeps "4:00 PM" and "2 left" apart in the text a speech user reads (WCAG 2.5.3);
+          a flex container does not draw it. */}
       {!hideTime && (
-        <span className="text-[0.9375rem] leading-tight font-bold tabular-nums">{time}</span>
+        <>
+          <span className="text-[0.9375rem] leading-tight font-bold tabular-nums">{time}</span>{' '}
+        </>
       )}
       <span
         data-status

@@ -115,3 +115,36 @@ function matchesQuery(query: string, width: number): boolean {
   }
   return false;
 }
+
+/** Inline elements whose text axe joins to its neighbours' with no space (axe `phrasingElements`). */
+const PHRASING = new Set([
+  ...'A ABBR B BDI BDO BR CITE CODE DATA DFN EM I KBD MARK Q S SAMP'.split(' '),
+  ...'SMALL SPAN STRONG SUB SUP TIME U VAR WBR'.split(' '),
+]);
+
+function visibleText(node: Node): string {
+  if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? '';
+  if (!(node instanceof Element) || node.getAttribute('aria-hidden') === 'true') return '';
+  const inner = Array.from(node.childNodes, visibleText).join('');
+  return PHRASING.has(node.tagName) || !inner ? inner : ` ${inner} `;
+}
+
+/** Lower case, punctuation dropped, spaces collapsed: how axe compares the two strings. */
+const curate = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/**
+ * WCAG 2.5.3 label in name, the way axe's `label-content-name-mismatch` reads it in a real
+ * browser (jsdom's axe run cannot): the element's text, without aria-hidden parts and with
+ * sibling spans joined with no space, must appear as one phrase in its accessible name
+ * (`aria-label`). Returns the two strings when it does not, so a failure shows both.
+ */
+export function labelInNameMismatch(element: Element): string | null {
+  const shown = curate(Array.from(element.childNodes, visibleText).join(''));
+  const name = curate(element.getAttribute('aria-label') ?? '');
+  return !shown || name.includes(shown) ? null : `"${shown}" is not in "${name}"`;
+}

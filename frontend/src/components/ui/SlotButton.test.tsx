@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { SlotState } from '@/lib/api/types';
+import { labelInNameMismatch } from '@/test/a11y';
 import { SlotButton } from './SlotButton';
 
 type Case = {
@@ -97,6 +98,24 @@ describe('SlotButton', () => {
     if (c.disabled) expect(button).toHaveAttribute('aria-disabled', 'true');
     else expect(button).not.toHaveAttribute('aria-disabled');
   });
+
+  it.each(CASES)(
+    '$state (selected: $selected, capacity $capacity): the visible words are in the name (WCAG 2.5.3)',
+    (c) => {
+      render(
+        <SlotButton
+          state={c.state}
+          selected={c.selected}
+          time="4:00 PM"
+          contextLabel="Court 1"
+          capacity={c.capacity}
+          spotsLeft={c.spotsLeft}
+          blockReason={c.blockReason}
+        />,
+      );
+      expect(labelInNameMismatch(screen.getByRole('button'))).toBeNull();
+    },
+  );
 
   it('always shows words, not just colour', () => {
     render(

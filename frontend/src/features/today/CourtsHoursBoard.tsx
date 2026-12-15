@@ -246,7 +246,11 @@ function BoardCell({
             {slot.booked_count}/{slot.capacity}
           </span>
           {slot.outside_hours ? (
-            <span className="text-xs font-semibold">Outside hours</span>
+            // The space keeps "1/4" and "Outside hours" apart in the text (WCAG 2.5.3); flex hides it.
+            <>
+              {' '}
+              <span className="text-xs font-semibold">Outside hours</span>
+            </>
           ) : (
             <SpotsBar capacity={slot.capacity} booked={slot.booked_count} tone={barTone} />
           )}

@@ -130,15 +130,15 @@ describe('cells', () => {
       players: [player(), player({ status: 'NO_SHOW' }), player()],
     });
     expect(cellAccessibleName(c, busy, false)).toBe(
-      'Badminton Court 1, 2 PM: 3 of 4 players booked, 1 no-show',
+      'Badminton Court 1, 2 PM: 3/4, 3 of 4 players booked, 1 no-show',
     );
     expect(noShowCount(busy)).toBe(1);
     expect(cellAccessibleName(c, slot('18:00', '19:00', { block_reason: 'Practice' }), false)).toBe(
-      'Badminton Court 1, 6 PM: closed, Practice',
+      'Badminton Court 1, 6 PM: Closed, Practice',
     );
     const whole = slot('14:30', '15:30', { capacity: 1, booked_count: 1, players: [player()] });
     expect(cellAccessibleName(c, whole, false)).toBe(
-      'Badminton Court 1, 2:30 PM: 1 of 1 player booked',
+      'Badminton Court 1, 2:30 PM: 1/1, 1 of 1 player booked',
     );
   });
 
@@ -150,7 +150,7 @@ describe('cells', () => {
       players: [player()],
     });
     expect(cellAccessibleName(court([]), kept, false)).toBe(
-      "Badminton Court 1, 7 PM, outside today's hours: 1 of 4 players booked",
+      'Badminton Court 1, 7 PM: 1/4 Outside hours, 1 of 4 players booked',
     );
     expect(OUTSIDE_HOURS_LABEL).toBe("Outside today's hours");
   });

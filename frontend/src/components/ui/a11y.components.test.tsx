@@ -209,7 +209,8 @@ describe('unavailable slots stay reachable and say why (issue #92: aria-disabled
     );
     const button = screen.getByRole('button');
     const visible = (button.textContent ?? '').replace(/\s+/g, ' ').trim();
-    expect(visible).toBe('2:00 PM1 left');
+    // Spoken and matched by axe as one phrase: "2:00 PM 1 left", not "2:00 PM1 left".
+    expect(visible).toBe('2:00 PM 1 left');
     expect(button).toHaveAccessibleName('2:00 PM, 1 left, Court 1, last spot');
   });
 });

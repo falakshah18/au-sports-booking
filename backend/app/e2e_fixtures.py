@@ -6,7 +6,7 @@ names; no real student data.
 
 ``reset`` empties bookings, blocks, outbox, audit logs, rate-limit counters, users, courts and
 programmes (as the owner role: ``audit_logs`` is append-only for the app role), then seeds three
-whole courts, one programme, settings that do not depend on the time of day, and the seven
+whole courts, one programme, settings that do not depend on the time of day, and the ten
 fixture users.
 ``seed-booking`` books through the booking service, so ``spot_no`` and quotas stay correct.
 ``clock`` prints the server's "now" (moved back by ``TEST_CLOCK_OFFSET_SECONDS``), which the
@@ -29,7 +29,7 @@ from sqlalchemy.pool import NullPool
 from app.core.time import IST, now_ist, now_utc
 from app.db.migration_url import migration_database_url, normalize_async_url
 from app.models import Program, Sport, User, Venue
-from app.models.enums import Role, VerificationStatus
+from app.models.enums import RejectionCode, Role, VerificationStatus
 from app.repositories.system_settings import get_system_settings
 from app.seed.photos import placeholder_id_card
 from app.seed.slots import Slot, day_slots
@@ -50,12 +50,17 @@ COURTS: Final = (
 PROGRAM_NAME: Final = "BTech"
 EMAIL_DOMAIN: Final = "@ahduni.edu.in"
 
-# (email, full name, role, state): students are "approved" or "new" (signed up, nothing sent).
+# (email, full name, role, state): students are "approved", "new" (signed up, nothing sent), or
+# "pending", "rejected", "expired" (photos sent, then waiting / not accepted / access ended); the
+# last three exist for the accessibility scan of every student page (#92).
 USERS: Final = (
     ("ananya.shah@ahduni.edu.in", "Ananya Shah", Role.STUDENT, "approved"),
     ("rohan.mehta@ahduni.edu.in", "Rohan Mehta", Role.STUDENT, "approved"),
     ("kavya.nair@ahduni.edu.in", "Kavya Nair", Role.STUDENT, "approved"),
     ("neel.desai@ahduni.edu.in", "Neel Desai", Role.STUDENT, "new"),
+    ("meera.joshi@ahduni.edu.in", "Meera Joshi", Role.STUDENT, "pending"),
+    ("farhan.ali@ahduni.edu.in", "Farhan Ali", Role.STUDENT, "rejected"),
+    ("tara.menon@ahduni.edu.in", "Tara Menon", Role.STUDENT, "expired"),
     ("sunita.rao@ahduni.edu.in", "Sunita Rao", Role.SUPER_ADMIN, "staff"),
     ("imran.qureshi@ahduni.edu.in", "Imran Qureshi", Role.RECEPTION_ADMIN, "staff"),
     ("leela.iyer@ahduni.edu.in", "Leela Iyer", Role.VIEW_ONLY, "staff"),
@@ -126,7 +131,7 @@ async def reset(session: AsyncSession, storage_dir: Path, now: datetime) -> None
         )
         if role is not Role.STUDENT:
             user.verification_status = VerificationStatus.APPROVED
-        elif state == "approved":
+        elif state != "new":
             user.verification_status = VerificationStatus.APPROVED
             set_verified_until(user, now.date() + timedelta(days=180))
             user.program_id = program.id
@@ -137,6 +142,19 @@ async def reset(session: AsyncSession, storage_dir: Path, now: datetime) -> None
             user.id_card_uploaded_at = user.id_card_consent_at = now
             user.terms_accepted_at, user.terms_version = now, TERMS_VERSION
             user.approved_at = now
+            if state == "pending":
+                user.verification_status = VerificationStatus.PENDING
+                set_verified_until(user, None)
+                user.approved_at = None
+            elif state == "rejected":
+                user.verification_status = VerificationStatus.REVOKED
+                set_verified_until(user, None)
+                user.approved_at = None
+                user.rejection_code = RejectionCode.PHOTO_UNCLEAR
+                user.rejected_at = now
+            elif state == "expired":
+                user.verification_status = VerificationStatus.EXPIRED
+                set_verified_until(user, now.date() - timedelta(days=1))
         session.add(user)
     await session.commit()
 

@@ -46,6 +46,15 @@ async def test_reset_seeds_the_fixture_people_courts_and_settings(
         if state == "new":
             assert user.verification_status is VerificationStatus.PENDING
             assert user.id_card_front_path is None and user.terms_accepted_at is None
+        elif state == "pending":
+            assert user.verification_status is VerificationStatus.PENDING
+            assert user.onboarding_complete and user.verified_until is None
+        elif state == "rejected":
+            assert user.verification_status is VerificationStatus.REVOKED
+            assert user.rejection_code is not None and user.onboarding_complete
+        elif state == "expired":
+            assert user.verification_status is VerificationStatus.EXPIRED
+            assert user.verified_until is not None and user.verified_until < NOW.date()
         else:
             assert user.verification_status is VerificationStatus.APPROVED
         if state == "approved":
