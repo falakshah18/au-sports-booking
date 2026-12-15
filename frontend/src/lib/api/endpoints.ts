@@ -52,6 +52,7 @@ import type {
   Sport,
   SportInput,
   StaffHomeSummary,
+  StaffList,
   StaffMember,
   Terms,
   TodayBoard,
@@ -353,7 +354,8 @@ export const updateProgram = (programId: number, input: Partial<Omit<Program, 'i
 /* ───────────────────────────── Admin: Staff & Roles ───────────────────────────── */
 
 /** [SA] `GET /admin/staff` */
-export const listStaff = (opts?: RequestOpts) => apiFetch<StaffMember[]>('/admin/staff', opts);
+export const listStaff = (opts?: RequestOpts) =>
+  apiFetch<StaffList>('/admin/staff', opts).then((r) => r.items);
 
 /** [SA] `POST /admin/staff` — 201; 409 ALREADY_STAFF; 403 DOMAIN_RESTRICTED for non-AU emails. */
 export const addStaff = (input: AddStaffInput) =>

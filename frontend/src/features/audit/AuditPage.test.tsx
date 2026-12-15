@@ -464,6 +464,35 @@ describe('Activity log: filters that cannot go wrong (R4 attacks)', () => {
     await waitFor(() => expect(urls.at(-1)!.searchParams.get('actor_id')).toBe('u-ravi'));
   });
 
+  it('reads the real GET /admin/staff shape ({ items }) for "Who" instead of crashing', async () => {
+    // backend/app/schemas/staff.py StaffList: the API wraps the members in `items`.
+    server.use(
+      http.get(api('/admin/staff'), () =>
+        HttpResponse.json({
+          items: [
+            {
+              id: 'u-ravi',
+              email: 'ravi.k@ahduni.edu.in',
+              full_name: 'Ravi Kumar',
+              role: 'reception_admin',
+              last_sign_in_at: null,
+              created_at: '2026-01-01T10:00:00+05:30',
+              pending_first_sign_in: false,
+              is_self: false,
+              is_last_super_admin: false,
+            },
+          ],
+        }),
+      ),
+    );
+    open();
+    await changes();
+    const who = screen.getByRole('combobox', { name: 'Who' });
+    expect(
+      await within(who).findByRole('option', { name: 'Ravi Kumar (Reception admin)' }),
+    ).toBeInTheDocument();
+  });
+
   it('sends a demoted Super admin home mid-session instead of leaving a broken page', async () => {
     const { user, router } = open();
     await changes();

@@ -852,6 +852,11 @@ export interface StaffMember {
   created_at: IsoDateTime;
 }
 
+/** `GET /admin/staff` */
+export interface StaffList {
+  items: StaffMember[];
+}
+
 /** `POST /admin/staff` — role defaults to view_only (least privilege). */
 export interface AddStaffInput {
   email: string;

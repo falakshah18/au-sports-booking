@@ -1179,7 +1179,7 @@ export const staffAdminHandlers = [
           order(a.role) - order(b.role) ||
           (a.full_name ?? a.email).localeCompare(b.full_name ?? b.email),
       );
-    return HttpResponse.json(staff.map(toStaffMember));
+    return HttpResponse.json({ items: staff.map(toStaffMember) });
   }),
 
   /** [SA] Add by AU email; role defaults to View only. 403 DOMAIN_RESTRICTED, 409 ALREADY_STAFF. */
