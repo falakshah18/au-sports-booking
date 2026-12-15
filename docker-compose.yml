@@ -49,6 +49,8 @@ services:
     image: postgres:16-alpine
     restart: unless-stopped
     logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
     environment:
       - POSTGRES_DB
       - POSTGRES_USER
@@ -78,6 +80,8 @@ services:
     image: au-sports-backend:local
     restart: "no"
     logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
     command: ["sh", "-c", "alembic upgrade head && python -m app.seed"]
     environment:
       - APP_ENV
@@ -92,6 +96,8 @@ services:
     image: au-sports-backend:local
     restart: unless-stopped
     logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
     environment: *app-environment
     volumes:
       - id_cards:/data/id-cards
@@ -116,6 +122,8 @@ services:
     image: au-sports-backend:local
     restart: unless-stopped
     logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
     command: ["python", "-m", "app.worker"]
     # SIGTERM lets the email in flight finish (the worker exits within 15 s).
     stop_grace_period: 20s
@@ -148,6 +156,8 @@ services:
         VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID:-}
     restart: unless-stopped
     logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
     ports:
       - "${NGINX_PORT:-8080}:8080"
     depends_on:
