@@ -76,6 +76,14 @@ export function BulkApprovePanel({ students, today, layout, onClose }: BulkAppro
           `${names.join(', ')} sent new photos after you looked, so they were not approved. Tap the name to check the new photos.`,
         );
       }
+      // Everyone ticked was already decided by someone else (#41): say so instead of closing silently.
+      if (result.approved_count === 0 && changed.length === 0) {
+        toast.show({
+          message: 'Nobody was approved: they were already decided.',
+          icon: X,
+          tone: 'neutral',
+        });
+      }
       if (changed.length > 0) {
         setSelected(new Set(changed));
       } else {
