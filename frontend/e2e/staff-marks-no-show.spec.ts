@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expectNoSeriousA11yIssues, knownUntilAudit } from './helpers/a11y';
+import { expectNoSeriousA11yIssues } from './helpers/a11y';
 import { currentSlotStart, rosterPlayers } from './helpers/api';
 import { signInAs } from './helpers/auth';
 import { people, resetData, seedBooking, venues } from './helpers/fixtures';
@@ -33,7 +33,7 @@ test.describe.serial('staff marks a no-show', () => {
 
   test('No-show frees the spot and Undo restores it', async ({ page, isMobile }) => {
     await openRoster(page, isMobile);
-    await expectNoSeriousA11yIssues(page, knownUntilAudit.todayBoard);
+    await expectNoSeriousA11yIssues(page);
 
     await page.getByRole('button', { name: `No-show, ${people.ananya.name}` }).click();
     await expect(page.getByText('1 spot free')).toBeVisible();
@@ -81,6 +81,6 @@ test.describe.serial('staff marks a no-show', () => {
         .locator('visible=true')
         .first(),
     ).toBeVisible();
-    await expectNoSeriousA11yIssues(page, knownUntilAudit.todayBoard);
+    await expectNoSeriousA11yIssues(page);
   });
 });

@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expectNoSeriousA11yIssues, knownUntilAudit } from './helpers/a11y';
+import { expectNoSeriousA11yIssues } from './helpers/a11y';
 import { signInAs } from './helpers/auth';
 import { people, resetData } from './helpers/fixtures';
 import { expect, test } from './helpers/test';
@@ -12,14 +12,10 @@ import { expect, test } from './helpers/test';
  * Colour contrast and target size are measured here (jsdom cannot). What axe cannot decide is
  * listed in docs/04-engineering/accessibility-audit.md.
  *
- * The photos step needs step 1 saved first: student-books-court.spec.ts scans it.
+ * Scanned in the journey specs instead: the photos step and /pending after it, the booking
+ * confirmation and My bookings with a booking (student-books-court), the Today roster
+ * (staff-marks-no-show), the block wizard with its clash check (super-admin-blocks-court).
  */
-// The visible text of a slot, the Today cells and the phone tab bar is now at the start of their
-// names (#92), but this spec could not be run before it was written (see the audit doc), so the
-// rules `knownUntilAudit` lists stay off on those pages: drop them once a run is green.
-const SKIP_ON_STUDENT_PAGES = knownUntilAudit.bookGrid;
-const SKIP_ON_STAFF_PAGES = knownUntilAudit.todayBoard;
-
 const STAFF_PAGES = [
   '/admin',
   '/admin/today',
@@ -38,10 +34,14 @@ const STAFF_PAGES = [
 
 const STUDENTS = [
   { state: 'new', person: people.newStudent, paths: ['/onboarding/details'] },
-  { state: 'pending', person: people.pendingStudent, paths: ['/pending'] },
-  { state: 'rejected', person: people.rejectedStudent, paths: ['/rejected'] },
-  { state: 'expired', person: people.expiredStudent, paths: ['/reverify'] },
-  { state: 'approved', person: people.ananya, paths: ['/book', '/my-bookings', '/profile'] },
+  { state: 'pending', person: people.pendingStudent, paths: ['/pending', '/book', '/terms'] },
+  { state: 'rejected', person: people.rejectedStudent, paths: ['/rejected', '/book', '/terms'] },
+  { state: 'expired', person: people.expiredStudent, paths: ['/reverify', '/book', '/terms'] },
+  {
+    state: 'approved',
+    person: people.ananya,
+    paths: ['/book', '/my-bookings', '/profile', '/terms'],
+  },
 ];
 
 const STAFF = [
@@ -74,7 +74,7 @@ test.describe('axe: every route for every role', () => {
         await page.goto(path);
         await pageReady(page);
         await expect(page).toHaveURL(new RegExp(`${path}$`));
-        await expectNoSeriousA11yIssues(page, SKIP_ON_STUDENT_PAGES);
+        await expectNoSeriousA11yIssues(page);
       }
     });
   }
@@ -83,14 +83,20 @@ test.describe('axe: every route for every role', () => {
     await signInAs(page, people.ananya, '/book');
     await pageReady(page);
     await page.getByRole('button', { name: 'Badminton', exact: true }).click();
-    await page
-      .getByRole('button', { name: /, \d+ left, / })
-      .first()
-      .click();
+    // The last slot of the day is always still ahead (e2e/clock.ts keeps the stack before noon).
+    await page.getByRole('button', { name: /^11:00 PM, (.*, )?Badminton Court 1(,|$)/ }).click();
     await expect(page.getByRole('button', { name: 'Book my spot' })).toBeVisible();
-    await expectNoSeriousA11yIssues(page, SKIP_ON_STUDENT_PAGES);
+    await expectNoSeriousA11yIssues(page);
     await page.keyboard.press('Escape');
     await expect(page.getByRole('button', { name: 'Book my spot' })).toBeHidden();
+  });
+
+  test('Reception admin: an ID check open', async ({ page }) => {
+    await signInAs(page, people.reception, '/admin/verifications');
+    await pageReady(page);
+    await page.getByText(people.pendingStudent.name).first().click();
+    await expect(page.getByRole('button', { name: /^Approve( ID)?$/ })).toBeVisible();
+    await expectNoSeriousA11yIssues(page);
   });
 
   for (const { role, person } of STAFF) {
@@ -100,7 +106,7 @@ test.describe('axe: every route for every role', () => {
         await page.goto(path);
         await pageReady(page);
         // A role without the permission gets "You don't have access": scanned like any page.
-        await expectNoSeriousA11yIssues(page, SKIP_ON_STAFF_PAGES);
+        await expectNoSeriousA11yIssues(page);
       }
     });
   }
@@ -110,7 +116,7 @@ test.describe('axe: every route for every role', () => {
     await pageReady(page);
     await page.getByRole('button', { name: 'Add staff member' }).first().click();
     await expect(page.getByRole('dialog')).toBeVisible();
-    await expectNoSeriousA11yIssues(page, SKIP_ON_STAFF_PAGES);
+    await expectNoSeriousA11yIssues(page);
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toBeHidden();
   });

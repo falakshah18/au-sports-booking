@@ -1,6 +1,6 @@
 import path from 'node:path';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
-import { expectNoSeriousA11yIssues, knownUntilAudit } from './helpers/a11y';
+import { expectNoSeriousA11yIssues } from './helpers/a11y';
 import { myBookings } from './helpers/api';
 import { signInAs } from './helpers/auth';
 import { people, resetData } from './helpers/fixtures';
@@ -90,12 +90,12 @@ test.describe.serial('student books a court', () => {
   test('books Badminton Court 1, sees it in My bookings and undoes', async ({ page: student }) => {
     await signInAs(student, people.newStudent, '/book');
     await student.getByRole('button', { name: 'Badminton', exact: true }).click();
-    await expectNoSeriousA11yIssues(student, knownUntilAudit.bookGrid);
+    await expectNoSeriousA11yIssues(student);
 
     await slotButton(student, 'Badminton Court 1').click();
     await student.getByRole('button', { name: 'Book my spot' }).click();
     await expect(student.getByRole('heading', { name: "You're in!" })).toBeVisible();
-    await expectNoSeriousA11yIssues(student, knownUntilAudit.bookGrid);
+    await expectNoSeriousA11yIssues(student);
 
     await student.getByRole('button', { name: 'Done' }).click();
     await expect(slotButton(student, 'Badminton Court 1')).toContainText("You're in");
@@ -106,7 +106,7 @@ test.describe.serial('student books a court', () => {
     // In-app navigation keeps the Undo toast alive.
     await student.locator('a[href="/my-bookings"]:visible').first().click();
     await expect(student.getByText('Badminton Court 1').first()).toBeVisible();
-    await expectNoSeriousA11yIssues(student, knownUntilAudit.bookGrid);
+    await expectNoSeriousA11yIssues(student);
 
     // Undo inside the window cancels the booking.
     await student.locator('a[href="/book"]:visible').last().click();
@@ -139,7 +139,7 @@ test.describe.serial('student books a court', () => {
     await page.goto(`/book?sport=${badminton?.id}&venue=${court?.id}&start=${start}`);
 
     await expect(slotButton(page, 'Badminton Court 1')).toBeFocused();
-    await expectNoSeriousA11yIssues(page, knownUntilAudit.bookGrid);
+    await expectNoSeriousA11yIssues(page);
   });
 
   test('SLOT_FULL: the second student gets "Sorry, that spot just went"', async ({
@@ -165,7 +165,7 @@ test.describe.serial('student books a court', () => {
       expect.objectContaining({ status: 'CONFIRMED' }),
     ]);
     expect(await myBookings(second.page, 'Table tennis Table 1')).toEqual([]);
-    await expectNoSeriousA11yIssues(second.page, knownUntilAudit.bookGrid);
+    await expectNoSeriousA11yIssues(second.page);
     await first.context.close();
     await second.context.close();
   });
