@@ -157,6 +157,8 @@ ENDPOINTS: Final[tuple[Endpoint, ...]] = (
     _row("GET", "/admin/programs", "manage_setup"),
     _row("POST", "/admin/programs", "manage_setup"),
     _row("PATCH", "/admin/programs/{id}", "manage_setup", id=_INT),
+    _row("GET", "/admin/terms", "manage_setup"),
+    _row("POST", "/admin/terms", "manage_setup"),
     # Staff & roles [SA]
     _row("GET", "/admin/staff", "manage_staff"),
     _row("POST", "/admin/staff", "manage_staff"),

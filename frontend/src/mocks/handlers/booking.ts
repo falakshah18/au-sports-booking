@@ -10,7 +10,7 @@ import { addDays, toIstDateString } from '@/lib/time';
 import { mockNow, mockToday } from '../clock';
 import { db, newId, type DbBooking } from '../db';
 import { getSimulateRace, setSimulateRace } from '../personas';
-import { MOCK_TERMS } from '../terms';
+import { currentMockTerms } from '../terms';
 import {
   blockFor,
   bookableSport,
@@ -155,7 +155,7 @@ export const bookingHandlers = [
       );
     }
     // R6: after a renewal at the desk the student accepts the current terms (POST /me/terms) first.
-    if (!user.terms_accepted_at || user.terms_version !== MOCK_TERMS.version) {
+    if (!user.terms_accepted_at || user.terms_version !== currentMockTerms().version) {
       return apiError(
         403,
         'ACCOUNT_UNVERIFIED',

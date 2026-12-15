@@ -12,7 +12,7 @@ from app.models.system_settings import SystemSettings
 from app.models.user import User
 from app.repositories import bookings as bookings_repo
 from app.schemas.me import MeProgram, MeRejection, MeResponse, MeSettings, MeTerms
-from app.services.terms import current_terms, terms_acceptance_due
+from app.services.terms import load_current_terms, terms_acceptance_due
 from app.services.verification import effective_status, rejection_message
 
 __all__ = ["build_me_response", "build_me_settings"]
@@ -67,11 +67,10 @@ def _rejection(user: User, status: VerificationStatus) -> MeRejection | None:
     )
 
 
-def _terms(user: User) -> MeTerms | None:
+def _terms(user: User, version: str) -> MeTerms | None:
     """The student's terms acceptance and whether the next submit needs a new one (#150)."""
     if not user.is_student:
         return None
-    version = current_terms().version
     accepted_at = user.terms_accepted_at
     return MeTerms(
         current_version=version,
@@ -94,6 +93,7 @@ async def build_me_response(
     ``EXPIRED``). Reads only; never commits.
     """
     staff = user.is_staff
+    terms_version = (await load_current_terms(session)).version if user.is_student else ""
     status = effective_status(user)
     uploaded_at = None if staff or user.id_card_uploaded_at is None else user.id_card_uploaded_at
     if uploaded_at is not None:
@@ -121,7 +121,7 @@ async def build_me_response(
         rejection=_rejection(user, status),
         expired_on=expired_on,
         cancelled_after_expiry_count=cancelled_count,
-        terms=_terms(user),
+        terms=_terms(user, terms_version),
         permissions=sorted(permissions_for(user, settings)) if staff else [],
         settings=build_me_settings(settings),
     )

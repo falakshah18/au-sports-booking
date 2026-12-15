@@ -3,6 +3,7 @@ import {
   CalendarClock,
   CircleHelp,
   Ellipsis,
+  FileText,
   GraduationCap,
   History,
   House,
@@ -26,6 +27,7 @@ export type StaffNavId =
   | 'programs'
   | 'staff'
   | 'settings'
+  | 'rules'
   | 'audit'
   | 'help'
   | 'more';
@@ -118,6 +120,14 @@ export const STAFF_NAV: Record<StaffNavId, StaffNavItem> = {
     icon: SlidersHorizontal,
     permission: 'manage_setup',
   },
+  rules: {
+    id: 'rules',
+    label: 'Rules & regulations',
+    tabLabel: 'Regulations',
+    to: '/admin/rules',
+    icon: FileText,
+    permission: 'manage_setup',
+  },
   audit: {
     id: 'audit',
     label: 'Activity log',
@@ -153,6 +163,7 @@ export const MORE_NAV: readonly StaffNavId[] = [
   'programs',
   'staff',
   'settings',
+  'rules',
   'audit',
 ];
 
