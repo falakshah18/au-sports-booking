@@ -14,6 +14,14 @@ export const knownUntilAudit = {
   bookGrid: ['label-content-name-mismatch'],
 } as const;
 
+/** The browser members expectNoSeriousA11yIssues reads (the e2e tsconfig has no DOM lib). */
+interface AnimatedDocument {
+  getAnimations(): Array<{
+    playState: string;
+    effect: { getTiming(): { iterations?: number } } | null;
+  }>;
+}
+
 /** Fails on serious or critical axe issues on the current page (the full audit is #92). */
 export async function expectNoSeriousA11yIssues(
   page: Page,
@@ -22,10 +30,15 @@ export async function expectNoSeriousA11yIssues(
   // axe reads colour contrast from computed styles, so a sheet still sliding up or fading in
   // (animate-sheet-up / animate-fade-in) reads as low contrast and the scan flakes. Wait for every
   // finite animation to finish first; endless ones (spinners, skeleton pulses) are ignored.
-  // (A string, not a function: the e2e tsconfig has no DOM types.)
+  // A function, not a string: the app's CSP refuses string evaluation. The e2e tsconfig has no
+  // DOM types, so the few browser members used here are typed locally.
   await page.waitForFunction(
-    'document.getAnimations().every((a) => a.playState !== "running" || ' +
-      'a.effect?.getTiming().iterations === Infinity)',
+    () => {
+      const doc = (globalThis as unknown as { document: AnimatedDocument }).document;
+      return doc
+        .getAnimations()
+        .every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity);
+    },
     undefined,
     { timeout: 5_000 },
   );
