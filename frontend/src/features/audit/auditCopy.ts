@@ -75,6 +75,7 @@ export const ACTION_GROUPS: ReadonlyArray<{ label: string; actions: readonly str
   },
   { label: 'Programmes', actions: ['PROGRAM_CREATED', 'PROGRAM_UPDATED'] },
   { label: 'Booking rules', actions: ['SETTINGS_UPDATED'] },
+  { label: 'Rules & regulations', actions: ['TERMS_PUBLISHED'] },
   {
     label: 'Staff and roles',
     actions: [
