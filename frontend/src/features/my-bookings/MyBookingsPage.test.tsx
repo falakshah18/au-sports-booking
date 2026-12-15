@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { Booking, Me, MyBookings } from '@/lib/api/types';
 import { addMinutes } from '@/lib/time';
 import { mockNow } from '@/mocks/clock';
-import { resetDb } from '@/mocks/db';
+import { db, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { api, ensureMockCsrfCookie } from '@/mocks/utils';
 import { createTestQueryClient, makeMe, makeSession, renderRoutes } from '@/test/utils';
@@ -98,6 +98,8 @@ describe('MyBookingsPage — Upcoming (S09)', () => {
   });
 
   it('with a cutoff of 0 says "any time before it starts"', async () => {
+    // Both sides agree, as they do after staff save the rule: the server's cancel_until wins (#86).
+    db.settings.self_cancel_cutoff_mins = 0;
     const me = makeMe();
     renderPage({ ...me, settings: { ...me.settings, self_cancel_cutoff_mins: 0 } });
     expect(
