@@ -178,7 +178,7 @@ describe('Correct programme or years (#42, #155)', () => {
       .filter(Boolean);
     const thisYear = Number(mockToday().slice(0, 4));
     expect(Math.max(...years)).toBe(thisYear);
-    expect(Math.min(...years)).toBe(thisYear - 10);
+    expect(Math.min(...years)).toBe(thisYear - 50);
     expect(years).toContain(2022);
   });
 
