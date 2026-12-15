@@ -37,7 +37,7 @@ describe('areaForPath', () => {
     ['/admin/staff', 'staffSetup'],
     ['/admin/settings', 'staffSetup'],
     ['/admin/bookings/history', 'staffReports'],
-    ['/admin/analytics', 'staffReports'],
+    ['/admin/analytics', 'staffAnalytics'],
     ['/admin/audit-logs', 'staffReports'],
     ['/admin/email-outbox/:id', 'staffReports'],
   ])('%s belongs to %s', (path, area) => {

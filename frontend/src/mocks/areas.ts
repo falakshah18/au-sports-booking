@@ -17,7 +17,10 @@ const AREA_PATHS: Record<MockArea, RegExp> = {
   // Not built yet: corrections (#42), photo deletion (#44).
   idCheckTools: /^\/admin\/users\/([^/?]+\/verification|[^/?]+\/id-card)$/,
   staffSetup: /^\/admin\/((blocks|sports|venues|programs|staff)(\/[^?]*)?|settings)$/,
-  staffReports: /^\/admin\/(bookings\/history|analytics|audit-logs|email-outbox(\/[^?]*)?)$/,
+  // Built (#70, #71, #81): history, the Activity log and email problems.
+  staffReports: /^\/admin\/(bookings\/history|audit-logs|email-outbox(\/[^?]*)?)$/,
+  // Not built yet (#73): the monthly numbers on History.
+  staffAnalytics: /^\/admin\/analytics$/,
 };
 
 /** The area an API path (relative to the base, e.g. `/me/bookings`) belongs to, if any. */

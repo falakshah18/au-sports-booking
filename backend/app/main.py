@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.v1.router import api_router
-from app.auth.google import GoogleIdTokenVerifier
+from app.auth.google import GoogleIdTokenVerifier, GoogleTokenVerifier
 from app.auth.permissions import assert_admin_routes_protected
 from app.core.config import AppConfig, get_config
 from app.core.errors import UnhandledExceptionMiddleware, register_exception_handlers
@@ -42,6 +42,27 @@ async def _warn_if_no_super_admin(
     except Exception as exc:
         # The class name only: an error message could carry connection details.
         logger.warning("Could not check for a super_admin at startup (%s)", type(exc).__name__)
+
+
+def _sign_in_verifier(config: AppConfig, google: GoogleIdTokenVerifier) -> GoogleTokenVerifier:
+    """Google's verifier, wrapped by the ``AUTH_TEST_MODE`` one only when that flag is on (#83).
+
+    ``AppConfig`` already refuses the flag outside development and test; this checks again (for
+    a config built without validation) and imports the test verifier only when it is used, so a
+    production process never loads it.
+    """
+    if not config.AUTH_TEST_MODE:
+        return google
+    if config.APP_ENV not in ("development", "test"):
+        raise RuntimeError("AUTH_TEST_MODE can only be true when APP_ENV is development or test.")
+    from app.auth.test_mode import TestModeVerifier  # here, so production never imports it
+
+    logger.warning(
+        "AUTH_TEST_MODE is on: POST /auth/google accepts test:<email>:<name> tokens without "
+        "Google's signature check (APP_ENV=%s).",
+        config.APP_ENV,
+    )
+    return TestModeVerifier(google)
 
 
 def create_app(config: AppConfig | None = None) -> FastAPI:
@@ -87,7 +108,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
     # One verifier per app, so its cached HTTP session keeps Google's certificates between
     # sign-ins. Tests override the get_google_verifier dependency instead.
     google_verifier = GoogleIdTokenVerifier(resolved_config.GOOGLE_CLIENT_ID)
-    application.state.google_verifier = google_verifier
+    application.state.google_verifier = _sign_in_verifier(resolved_config, google_verifier)
     register_exception_handlers(application)
     register_database_error_handlers(application)
 
