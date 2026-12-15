@@ -154,3 +154,16 @@ def test_shortened_verification_requires_new_end_date() -> None:
 
 def _cancel_args(cause: str, bookings: list[dict[str, object]]) -> dict[str, object]:
     return {"student_name": "A", "cause": cause, "reason": "r", "bookings": bookings}
+
+
+def test_a_shortened_check_never_shows_the_stored_code_as_the_reason() -> None:
+    """``VERIFICATION_EXPIRED`` is a code for My bookings to translate; the intro already says
+    the new end date, so the email has no reason line instead of quoting the code (#42)."""
+    mail = _cancel(
+        CancellationCause.VERIFICATION_SHORTENED, [_booking()], reason="VERIFICATION_EXPIRED"
+    )
+
+    assert "VERIFICATION_EXPIRED" not in mail.text
+    assert mail.html is not None and "VERIFICATION_EXPIRED" not in mail.html
+    assert "Reason:" not in mail.text
+    assert "Your ID check now ends on 31 Dec 2026" in mail.text

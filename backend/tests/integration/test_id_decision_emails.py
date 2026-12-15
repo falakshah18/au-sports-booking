@@ -115,13 +115,16 @@ async def test_a_rejection_queues_the_reason_the_student_sees_on_me(
 
 
 @pytest.mark.parametrize("code", [c for c in RejectionCode if c != RejectionCode.OTHER])
-async def test_a_rejection_without_typed_text_quotes_the_default_sentence(
+async def test_a_rejection_with_the_suggested_sentence_quotes_it(
     db_session: AsyncSession, client_as: ClientAs, code: RejectionCode
 ) -> None:
+    """R1: the reason is always sent; the page sends the code's suggested sentence it showed."""
     admin = await make_staff(db_session)
     student = await make_student(db_session, status=S.PENDING)
 
-    await _reject(client_as, admin, student, reason_code=code.value)
+    await _reject(
+        client_as, admin, student, reason_code=code.value, reason=DEFAULT_REJECTION_MESSAGES[code]
+    )
 
     _, mail = await _only_email(db_session, student)
     assert f'"{DEFAULT_REJECTION_MESSAGES[code]}"' in mail.text
@@ -256,3 +259,81 @@ async def test_a_bulk_approval_emails_each_approved_student_by_their_own_name(
         greetings.append(mail.text.split("\n", 1)[0])
     assert greetings == ["Hi Asha,", "Hi \u0aa8\u0aae\u0acd\u200d\u0ab0\u0aa4\u0abe,", "Hi there,"]
     assert await _emails(db_session, skipped) == []
+
+
+# --- #42: stop access and Extend access (wired to the #76 builders) ---------------------------
+
+
+@pytest.mark.parametrize("allow", [None, True, False], ids=["default", "allowed", "refused"])
+async def test_stopping_access_queues_the_access_stopped_email(
+    db_session: AsyncSession, client_as: ClientAs, allow: bool | None
+) -> None:
+    admin = await make_staff(db_session, full_name="Ravi Kumar")
+    student = await make_student(db_session, status=S.APPROVED, full_name="Asha Rao")
+    body: dict[str, Any] = {"reason": "You have left the university."}
+    if allow is not None:
+        body["allow_reupload"] = allow
+
+    await _reject(client_as, admin, student, **body)
+
+    (row,) = [e for e in await _emails(db_session, student) if e.template == "VERIFICATION_REVOKED"]
+    expected = bool(allow)  # stop access defaults to no new photos (H16)
+    assert row.payload == {
+        "full_name": "Asha Rao",
+        "reason": "You have left the university.",
+        "reason_code": "OTHER",
+        "reupload_path": "/onboarding/photos",
+        "kind": "access_revoked",
+        "allow_reupload": expected,
+    }
+    mail = render(row.template, row.payload)
+    assert mail.subject == "Your AU sports booking access has been stopped"
+    assert '"You have left the university."' in mail.text
+    assert ("send new ID photos" in mail.text) is expected
+    assert ("To get your access back, please visit the sports office." in mail.text) is not expected
+    assert "Ravi" not in mail.text and "Rao" not in mail.text
+
+
+async def test_a_rejection_that_refuses_new_photos_says_so_in_the_email(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    admin = await make_staff(db_session)
+    student = await make_student(db_session, status=S.PENDING)
+
+    await _reject(
+        client_as, admin, student, reason="Please bring your ID card to us.", allow_reupload=False
+    )
+
+    row, _mail = await _only_email(db_session, student)
+    assert (row.payload["kind"], row.payload["allow_reupload"]) == ("id_rejected", False)
+
+
+async def test_extending_an_expired_student_queues_the_approved_email(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    admin = await make_staff(db_session)
+    student = await make_student(db_session, status=S.EXPIRED, full_name="Asha Rao")
+
+    resp = await client_as(admin).patch(
+        f"/api/v1/admin/users/{student.id}/verification", json={"verified_until": "2027-06-30"}
+    )
+
+    assert resp.status_code == 200, resp.text
+    row, mail = await _only_email(db_session, student)
+    assert row.template == EmailTemplate.VERIFICATION_APPROVED
+    assert row.payload == {"full_name": "Asha Rao", "verified_until": "2027-06-30"}
+    assert f"Your access lasts until {format_date(date(2027, 6, 30))}." in mail.text
+
+
+async def test_moving_an_approved_students_date_sends_no_approved_email(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    admin = await make_staff(db_session)
+    student = await make_student(db_session, status=S.APPROVED)
+
+    resp = await client_as(admin).patch(
+        f"/api/v1/admin/users/{student.id}/verification", json={"verified_until": "2027-12-31"}
+    )
+
+    assert resp.status_code == 200, resp.text
+    assert await _emails(db_session, student) == []

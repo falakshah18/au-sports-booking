@@ -139,7 +139,8 @@ function countingBookings(userId: string, date: string): DbBooking[] {
 }
 
 export function buildQuota(user: DbUser, date: string): Quota {
-  const mine = countingBookings(user.id, date);
+  // Staff never have a quota (#53): a booking kept from student days is not counted.
+  const mine = isStaffRole(user.role) ? [] : countingBookings(user.id, date);
   const sports = db.sports
     .filter((s) => s.is_active)
     .map((sport) => {
@@ -313,7 +314,8 @@ export function cancelWindow(booking: DbBooking) {
  * API emails the same text), and verification expiry stores the code `VERIFICATION_EXPIRED`.
  */
 export const OFFICE_CANCEL_REASON = {
-  accessRevoked: 'Your access to book courts was removed by the sports office.',
+  // backend ACCESS_REVOKED_BOOKING_REASON (a backend test compares them).
+  accessRevoked: 'Your access was stopped by the sports office.',
   idPhotosDeleted: 'Your ID photos were deleted at your request. Send new photos to book again.',
   /** As the API words a closure (#236): the sport's or the court's own name, before any rename. */
   sportClosed: (sportName: string) => `The sports office has closed ${sportName} for bookings.`,
@@ -409,6 +411,7 @@ export function toMe(user: DbUser): Me {
             reason_code: user.rejection_code ?? 'OTHER',
             message: user.rejection_reason ?? '',
             rejected_at: toIst(user.rejected_at),
+            allow_reupload: user.allow_reupload ?? true,
           }
         : null,
     terms: staff
@@ -419,7 +422,28 @@ export function toMe(user: DbUser): Me {
           accepted_at: toIst(user.terms_accepted_at),
           must_accept: termsDue(user),
         },
+    // #43: the re-verify page's date and count, as the API computes them.
+    ...expiryFields(user, staff),
   };
+}
+
+/** `expired_on` and `cancelled_after_expiry_count` of `GET /me` (#43). */
+function expiryFields(user: DbUser, staff: boolean) {
+  const expiredOn =
+    !staff && effectiveStatus(user) === 'EXPIRED' && user.verified_until !== null
+      ? user.verified_until
+      : null;
+  const cancelled =
+    expiredOn === null
+      ? 0
+      : db.bookings.filter(
+          (b) =>
+            b.user_id === user.id &&
+            b.status === 'CANCELLED_BY_ADMIN' &&
+            b.cancellation_reason === VERIFICATION_EXPIRED &&
+            b.booking_date > expiredOn,
+        ).length;
+  return { expired_on: expiredOn, cancelled_after_expiry_count: cancelled };
 }
 
 /**
@@ -500,6 +524,16 @@ const toIst = (iso: string | null) =>
 /** One student as `GET /admin/users` lists them (`AdminStudent`; never a stored file path). */
 export function toAdminStudent(user: DbUser): AdminStudent {
   const status = effectiveStatus(user);
+  // A re-upload keeps the last rejection (G16); only an approval clears it.
+  const stored = {
+    // Seeded rejections keep only the message; the API falls back to OTHER the same way.
+    reason_code: user.rejection_code ?? 'OTHER',
+    message: user.rejection_reason ?? '',
+    rejected_at: toIst(user.rejected_at),
+    rejected_by: staffRef(user.rejected_by_name),
+    allow_reupload: user.allow_reupload ?? true,
+  } as const;
+  const rejectedBefore = Boolean(user.rejection_code ?? user.rejection_reason);
   const hasPhotos = user.id_card_uploaded_at !== null;
   const photoUrl = (side: 'front' | 'back') =>
     hasPhotos ? `/api/v1/admin/users/${user.id}/id-card/${side}` : null;
@@ -521,16 +555,8 @@ export function toAdminStudent(user: DbUser): AdminStudent {
     back_photo_url: photoUrl('back'),
     approved_at: toIst(user.approved_at),
     approved_by: staffRef(user.approved_by_name),
-    rejection:
-      status === 'REVOKED'
-        ? {
-            // Seeded rejections keep only the message; the API falls back to OTHER the same way.
-            reason_code: user.rejection_code ?? 'OTHER',
-            message: user.rejection_reason ?? '',
-            rejected_at: toIst(user.rejected_at),
-            rejected_by: staffRef(user.rejected_by_name),
-          }
-        : null,
+    rejection: status === 'REVOKED' ? { ...stored } : null,
+    previous_rejection: status === 'PENDING' && rejectedBefore ? { ...stored } : null,
     proposed_verified_until: proposal.date,
     proposed_verified_until_source: proposal.source,
   };

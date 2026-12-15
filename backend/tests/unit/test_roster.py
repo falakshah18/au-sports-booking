@@ -33,6 +33,7 @@ SLOT_KEYS = [
     "is_now",
     "is_past",
     "server_time",
+    "outside_hours",
     "players",
 ]
 PLAYER_KEYS = [

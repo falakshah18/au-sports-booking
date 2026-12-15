@@ -136,6 +136,25 @@ async def test_books_spot_one_then_two_with_counts_and_exact_keys(
     assert str(first.id) not in resp.text
 
 
+async def test_response_never_names_the_other_students_in_the_slot(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    """Co-players are counts only (#60, security review DATA-1): no name, email or id."""
+    venue = await court(db_session, capacity=4)
+    others = [await make_student(db_session) for _ in range(3)]
+    for other in others:
+        await make_booking(db_session, other, venue, at(9))
+    me = await make_student(db_session)
+
+    resp = await book(client_as(me), venue, at(9))
+
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["booked_count"] == 4
+    for other in others:
+        for secret in (str(other.id), other.email, other.full_name):
+            assert secret and secret not in resp.text
+
+
 async def test_client_cannot_send_server_derived_fields(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:

@@ -38,7 +38,7 @@ Students sign in with their `@ahduni.edu.in` Google account, get verified from t
 ```text
 Browser
   ├── Nginx ── React SPA
-  └── /api ── Nginx ── FastAPI ── PostgreSQL ── Worker ── SMTP (AU Workspace)
+  └── /api ── Nginx ── FastAPI ── PostgreSQL ── Worker ── SMTP (team mailbox for now)
                          │
                          └── ID card storage (WebP)
 ```

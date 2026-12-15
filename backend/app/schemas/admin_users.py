@@ -36,6 +36,7 @@ __all__ = [
     "StaffRef",
     "StatusChangeRequest",
     "StudentRejection",
+    "UpdateVerificationRequest",
     "VerifiedUntilSource",
 ]
 
@@ -156,7 +157,8 @@ REASON_MAX_LENGTH = 300
 
 
 # Control characters that separate words: each run becomes one space, as the preview shows it.
-_LINE_BREAKS_AND_TABS = re.compile(r"[\t\n\x0b\x0c\r\x1c-\x1f\x85]+")
+# U+2028 / U+2029 (line and paragraph separators) too: they break a line like a newline.
+_LINE_BREAKS_AND_TABS = re.compile(r"[\t\n\x0b\x0c\r\x1c-\x1f\x85\u2028\u2029]+")
 
 # Direction controls (embeddings, overrides, isolates) can make part of the text display
 # backwards. A short plain-text message never needs them, so they are removed.
@@ -197,18 +199,23 @@ def clean_reason(value: str) -> str:
 
 
 class RejectStudentRequest(_ResponseModel):
-    """Body of ``PATCH /admin/users/{id}/status`` to reject an ID (api-design.md "ID Checks").
+    """Body of ``PATCH /admin/users/{id}/status`` to reject an ID or stop access (api-design.md
+    "ID Checks"; #40, #42).
 
     ``reason`` is the exact text the student reads, as ``clean_reason`` leaves it: at least 5
     characters the student can see (``visible_length``) and at most 300 in all. ``reason_code``
-    defaults to ``OTHER``. ``reason`` may be left out for any code but ``OTHER``; the server then
-    stores that code's default message.
+    defaults to ``OTHER``. ``reason`` is compulsory for every code, rejection and stop access alike
+    (decision R1, 14 Dec 2026): the ID checks page sends the text it previewed (the code's
+    suggested sentence or the staff member's own words). ``allow_reupload`` (a JSON boolean,
+    decision H16): whether the student may send new photos themselves; ``null`` or left out means
+    ``true`` for a rejection and ``false`` for stopping access.
     """
 
     status: Literal[VerificationStatus.REVOKED]
     reason_code: RejectionCode | None = None
     reason: str | None = None
     expected_status: VerificationStatus | None = None
+    allow_reupload: Annotated[bool, Field(strict=True)] | None = None
 
     @field_validator("reason")
     @classmethod
@@ -226,9 +233,35 @@ class RejectStudentRequest(_ResponseModel):
         return cleaned
 
     @model_validator(mode="after")
-    def _other_needs_a_message(self) -> Self:
-        if self.reason is None and self.reason_code in (None, RejectionCode.OTHER):
+    def _a_reason_is_compulsory(self) -> Self:
+        # R1 (14 Dec 2026): never optional, whatever the code; the page sends what it previewed.
+        if self.reason is None:
             raise ValueError("Write the message the student will see.")
+        return self
+
+
+class UpdateVerificationRequest(_ResponseModel):
+    """Body of ``PATCH /admin/users/{id}/verification`` (api-design.md "ID Checks"; #42).
+
+    At least one of ``program_id``, ``admission_year``, ``graduation_year`` and
+    ``verified_until``; a field that is left out or ``null`` is not changed. The service checks the
+    programme, both years (as onboarding does) and the date range.
+    """
+
+    program_id: Annotated[int, Field(strict=True)] | None = None
+    admission_year: Annotated[int, Field(strict=True)] | None = None
+    graduation_year: Annotated[int, Field(strict=True)] | None = None
+    verified_until: date | None = None
+
+    @model_validator(mode="after")
+    def _something_to_change(self) -> Self:
+        if (
+            self.program_id is None
+            and self.admission_year is None
+            and self.graduation_year is None
+            and self.verified_until is None
+        ):
+            raise ValueError("Send a programme, a year or an expiry date.")
         return self
 
 
@@ -274,6 +307,10 @@ class AdminStudent(_ResponseModel):
     approved_by: StaffRef | None
     # Set only while the student is REVOKED.
     rejection: StudentRejection | None
+    # Set only while PENDING after a rejection or stopped access (the student re-applied): that
+    # earlier reason, read-only, for the approver ("Last time: ...", decision G16). Approving
+    # clears it; the student never sees it.
+    previous_rejection: StudentRejection | None
     # What approving now with no date would store: today (IST) + verification_validity_months
     # (``compute_verified_until``). Never null: the period always has a value (ADR-012).
     proposed_verified_until: date

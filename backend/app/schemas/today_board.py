@@ -38,6 +38,7 @@ class TodaySlot(_ResponseModel):
     no_show_allowed_from: datetime
     is_now: bool
     is_past: bool
+    outside_hours: bool  # a booking kept outside today's slots after an hours change (#190)
     players: list[RosterPlayer]
 
 

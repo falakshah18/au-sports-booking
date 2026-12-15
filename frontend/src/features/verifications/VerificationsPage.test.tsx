@@ -252,6 +252,8 @@ describe('ID checks — approve with and without a date', () => {
       reason:
         "This doesn't look like an Ahmedabad University ID card. Please send photos of the front and back of your AU ID card.",
       expected_status: 'PENDING',
+      // H16: ticked by default, so the student may send new photos.
+      allow_reupload: true,
     });
   });
 });
