@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
 import {
   CalendarCheck,
   IdCard,
@@ -35,6 +35,19 @@ const HOW_IT_WORKS: Array<{ icon: LucideIcon; text: string }> = [
 export default function LoginPage() {
   const signIn = useGoogleSignIn();
   const [notice, setNotice] = useState<string | null>(null);
+  // Set from the developer form's submit until the request settles: `isPending` only arrives with a
+  // later render, so a double-click would otherwise send two sign-ins.
+  const devSigningIn = useRef(false);
+  function devSignIn(token: string) {
+    if (devSigningIn.current) return;
+    devSigningIn.current = true;
+    setNotice(null);
+    signIn.mutate(token, {
+      onSettled: () => {
+        devSigningIn.current = false;
+      },
+    });
+  }
   const message = signIn.isError ? signInErrorMessage(signIn.error) : notice;
 
   return (
@@ -86,7 +99,7 @@ export default function LoginPage() {
 
           {DevSignIn && env.devLogin && (
             <Suspense fallback={null}>
-              <DevSignIn disabled={signIn.isPending} onSubmit={(token) => signIn.mutate(token)} />
+              <DevSignIn disabled={signIn.isPending} onSubmit={devSignIn} />
             </Suspense>
           )}
 
