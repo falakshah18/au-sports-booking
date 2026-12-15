@@ -332,9 +332,7 @@ async def test_no_student_detail_leaks(db_session: AsyncSession, client_as: Clie
     assert str(student.id) not in resp.text
 
 
-async def test_many_rows_are_counted_exactly(
-    db_session: AsyncSession, client_as: ClientAs
-) -> None:
+async def test_many_rows_are_counted_exactly(db_session: AsyncSession, client_as: ClientAs) -> None:
     """A full month of a capacity-4 court, every opening hour booked on every spot (30 x 12 x 4
     = 1,440 bookings): 100.0 %, never more."""
     await make_settings(db_session)
