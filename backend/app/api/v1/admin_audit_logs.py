@@ -25,6 +25,8 @@ router = APIRouter(
 )
 
 MAX_PAGE_SIZE = 100
+# Repeated action_type values (decision G33): any of them. More than this is refused (422).
+MAX_ACTION_TYPES = 100
 
 
 @router.get(
@@ -36,7 +38,13 @@ async def list_audit_logs(
     session: Annotated[AsyncSession, Depends(get_session)],
     response: Response,
     actor_id: Annotated[uuid.UUID | None, Query()] = None,
-    action_type: Annotated[AuditAction | None, Query()] = None,
+    action_type: Annotated[
+        list[AuditAction] | None,
+        Query(
+            max_length=MAX_ACTION_TYPES,
+            description="Repeat to match any of several actions (decision G33).",
+        ),
+    ] = None,
     target_type: Annotated[AuditTarget | None, Query()] = None,
     target_id: Annotated[str | None, Query(min_length=1, max_length=64)] = None,
     from_date: Annotated[date | None, Query()] = None,
@@ -50,12 +58,13 @@ async def list_audit_logs(
     page: Annotated[int, Query(ge=1, le=100_000)] = 1,
     page_size: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = 25,
 ) -> AuditLogList:
-    """Filter by actor, action, target, IST date range (inclusive) and ``q``. Super admins only."""
+    """Filter by actor, actions (any of the repeated ``action_type``), target, IST date range
+    (inclusive) and ``q``. Super admins only."""
     response.headers["Cache-Control"] = NO_STORE
     return await activity_log.list_activity(
         session,
         actor_id=actor_id,
-        action_type=action_type,
+        action_types=action_type or (),
         target_type=target_type,
         target_id=target_id,
         from_date=from_date,

@@ -186,6 +186,9 @@ async def add_staff(session: AsyncSession, *, actor: User, email: str, role: Rol
     await record_audit(
         session,
         actor=current_actor,
+        # Checked under the lock above; read before this change, which may be to the
+        # actor's own row (a Super admin demoting or removing themself, G32).
+        actor_role=Role.SUPER_ADMIN,
         action=AuditAction.STAFF_ADDED,
         target_type=AuditTarget.USER,
         target_id=staff_user.id,
@@ -233,6 +236,9 @@ async def change_staff_role(
     await record_audit(
         session,
         actor=current_actor,
+        # Checked under the lock above; read before this change, which may be to the
+        # actor's own row (a Super admin demoting or removing themself, G32).
+        actor_role=Role.SUPER_ADMIN,
         action=AuditAction.STAFF_ROLE_CHANGED,
         target_type=AuditTarget.USER,
         target_id=target.id,
@@ -280,6 +286,9 @@ async def remove_staff(
         await record_audit(
             session,
             actor=current_actor,
+            # Checked under the lock above; read before this change, which may be to the
+            # actor's own row (a Super admin demoting or removing themself, G32).
+            actor_role=Role.SUPER_ADMIN,
             action=AuditAction.STAFF_REMOVED,
             target_type=AuditTarget.USER,
             target_id=user_id,
@@ -298,6 +307,9 @@ async def remove_staff(
         await record_audit(
             session,
             actor=current_actor,
+            # Checked under the lock above; read before this change, which may be to the
+            # actor's own row (a Super admin demoting or removing themself, G32).
+            actor_role=Role.SUPER_ADMIN,
             action=AuditAction.STAFF_REMOVED,
             target_type=AuditTarget.USER,
             target_id=user_id,

@@ -42,6 +42,8 @@ export function makeMe(overrides: Partial<Me> = {}): Me {
     verified_until: '2027-05-31',
     id_card_uploaded_at: '2026-08-01T10:00:00+05:30',
     rejection: null,
+    expired_on: null,
+    cancelled_after_expiry_count: 0,
     settings: {
       opening_time: '08:00',
       closing_time: '20:00',

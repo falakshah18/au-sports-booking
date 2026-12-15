@@ -58,11 +58,23 @@ export const routes: RouteObject[] = [
         ],
       },
 
+      /* ── Privacy notice: public, works signed out ─────────────────────────── */
+      {
+        path: 'privacy',
+        lazy: page(() => import('@/features/privacy/PrivacyPage')),
+        handle: { title: 'How we use your data', screens: [] } satisfies RouteHandle,
+      },
+
       /* ── Student onboarding & status pages ───────────────────────────────── */
       {
         // 'pending' too: S04 "Change my details or photos" re-opens the steps (the API only
         // refuses APPROVED students). TODO(contract): pages.md doesn't list pending students here.
-        element: <RequireStudent allow={['needs_onboarding', 'rejected', 'expired', 'pending']} />,
+        element: (
+          <RequireStudent
+            allow={['needs_onboarding', 'rejected', 'expired', 'pending']}
+            sendsPhotos
+          />
+        ),
         children: [
           {
             element: <OnboardingLayout />,
@@ -106,6 +118,7 @@ export const routes: RouteObject[] = [
         element: (
           <RequireStudent
             allow={['needs_onboarding', 'pending', 'rejected', 'expired', 'approved']}
+            termsGate
           />
         ),
         children: [

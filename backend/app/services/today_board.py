@@ -47,6 +47,7 @@ def _today_slot(slot: RosterSlot) -> TodaySlot:
         no_show_allowed_from=slot.no_show_allowed_from,
         is_now=slot.is_now,
         is_past=slot.is_past,
+        outside_hours=slot.outside_hours,
         players=slot.players,
     )
 

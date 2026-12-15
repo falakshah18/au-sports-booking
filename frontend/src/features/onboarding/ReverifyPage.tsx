@@ -25,9 +25,9 @@ const dayMonth = new Intl.DateTimeFormat('en-GB', {
 export default function ReverifyPage() {
   const { me } = useSession();
   if (!me) return null;
-  // `expired_on` comes with #43; until it is on /me, `verified_until` is the same date.
+  // `expired_on` (#43) is `verified_until` while EXPIRED; the fallback covers a stale cached /me.
   const endedOn = me.expired_on ?? me.verified_until;
-  const cancelledCount = me.cancelled_after_expiry_count ?? 0;
+  const cancelledCount = me.cancelled_after_expiry_count;
 
   return (
     <div>

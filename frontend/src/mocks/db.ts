@@ -46,6 +46,11 @@ export interface DbUser {
   rejection_code?: RejectionCode | null;
   rejected_at: string | null;
   rejected_by_name: string | null;
+  /**
+   * `users.allow_reupload` (H16): whether a REVOKED student may send new photos themselves.
+   * Undefined reads as true (the column defaults to true).
+   */
+  allow_reupload?: boolean;
   id_card_uploaded_at: string | null;
   /**
    * Mock-only: the photos sent with `POST /me/onboarding` (already compressed by the client).

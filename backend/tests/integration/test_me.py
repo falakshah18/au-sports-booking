@@ -127,6 +127,8 @@ async def test_new_student_is_pending_and_not_onboarded(
         "admission_year": None,
         "graduation_year": None,
         "onboarding_complete": False,
+        "expired_on": None,
+        "cancelled_after_expiry_count": 0,
         "id_card_uploaded_at": None,
         "rejection": None,
         # Never accepted: the photos step asks (#150).
@@ -178,6 +180,8 @@ async def test_approved_student(make_user: MakeUser, client_as: ClientAs, progra
         "admission_year": 2024,
         "graduation_year": 2028,
         "onboarding_complete": True,
+        "expired_on": None,
+        "cancelled_after_expiry_count": 0,
         # 04:30 UTC is 10:00 in IST.
         "id_card_uploaded_at": "2026-08-01T10:00:00+05:30",
         "rejection": None,
@@ -291,6 +295,8 @@ async def test_staff_get_their_permissions_and_never_onboard(
         "admission_year": None,
         "graduation_year": None,
         "onboarding_complete": True,
+        "expired_on": None,
+        "cancelled_after_expiry_count": 0,
         "id_card_uploaded_at": None,
         "rejection": None,
         "terms": None,
@@ -438,6 +444,7 @@ async def test_a_revoked_student_sees_the_rejection_and_nobody_else_does(
         "reason_code": "OTHER",
         "message": "<b>Please</b> send both sides.",
         "rejected_at": "2026-12-11T15:02:00+05:30",
+        "allow_reupload": True,
     }
     assert "Sonia" not in str(body) and str(approver.id) not in str(body)
     assert (await _get_me(client_as(approver)))["rejection"] is None

@@ -173,3 +173,7 @@ def test_email_defaults() -> None:
     assert (config.EMAIL_BACKOFF_BASE_SECONDS, config.EMAIL_BACKOFF_MAX_SECONDS) == (30, 3600)
     assert config.EMAIL_QUOTA_PAUSE_SECONDS == 3600
     assert config.EMAIL_DAILY_LIMIT == 400
+
+
+def test_smtp_from_default_is_neutral_and_not_an_au_address() -> None:
+    assert "ahduni.edu.in" not in make_test_config().SMTP_FROM

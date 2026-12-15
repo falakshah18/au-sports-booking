@@ -259,7 +259,7 @@ async def test_an_effectively_expired_student_can_re_verify(
     assert row.graduation_year == today_ist().year + 3
 
 
-async def test_re_upload_after_rejection_replaces_files_and_clears_the_rejection(
+async def test_re_upload_after_rejection_replaces_files_and_hides_the_rejection(
     db_session: AsyncSession,
     make_user: MakeUser,
     client_as: ClientAs,
@@ -289,8 +289,10 @@ async def test_re_upload_after_rejection_replaces_files_and_clears_the_rejection
     assert resp.json()["rejection"] is None
     row = await reload(db_session, student)
     assert row.verification_status == VerificationStatus.PENDING
-    assert (row.rejection_code, row.rejection_message) == (None, None)
-    assert (row.rejected_at, row.rejected_by) == (None, None)
+    # The student no longer sees it (/me above); the approver still does as previous_rejection
+    # until an approval clears it (decision G16).
+    assert (row.rejection_code, row.rejection_message) == (RejectionCode.PHOTO_UNCLEAR, "Blurry")
+    assert row.rejected_by == staff.id
     assert {row.id_card_front_path, row.id_card_back_path}.isdisjoint({old_front, old_back})
     assert not (storage / old_front).exists()
     assert not (storage / old_back).exists()

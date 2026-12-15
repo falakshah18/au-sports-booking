@@ -593,6 +593,7 @@ async def test_dev_audit_rows_and_no_emails(
             RECEPTION_ADMIN if row.action_type == AuditAction.BOOKING_NO_SHOW else SUPER_ADMIN
         )
         assert row.actor_id == users[expected_actor].id
+        assert row.actor_role == users[expected_actor].role  # G32 (#146)
         assert "id_card" not in str(row.details)
         assert "@" not in str(row.details)
     assert await db_session.scalar(select(func.count()).select_from(EmailOutbox)) == 0
