@@ -147,6 +147,39 @@ describe('cancelInfo (Rule 6 + grace while now < end_time)', () => {
     expect(undoWindowMs(walkIn)).toBe(3 * 60_000);
   });
 
+  it("prefers the server's cancel_until over a stale cutoff in the cached settings (#86)", () => {
+    // Staff raised the cutoff to 3 h after /me was loaded: the server now says 14:00.
+    const b = booking({
+      start_time: iso('17:00'),
+      end_time: iso('18:00'),
+      cancel_until: iso('14:00'),
+    });
+    expect(cancelInfo(b, SETTINGS, at('14:20'))).toMatchObject({
+      canCancel: false,
+      cancelUntil: at('14:00'),
+    });
+    // ...and the other way round: a later server cutoff wins too.
+    const later = booking({
+      start_time: iso('17:00'),
+      end_time: iso('18:00'),
+      cancel_until: iso('16:55'),
+    });
+    expect(cancelInfo(later, SETTINGS, at('16:40'))).toMatchObject({
+      canCancel: true,
+      cancelUntil: at('16:55'),
+    });
+  });
+
+  it("prefers the server's undo_until for the grace window", () => {
+    const walkIn = booking({ created_at: iso('14:19'), undo_until: iso('14:20') });
+    expect(cancelInfo(walkIn, SETTINGS, at('14:21')).canCancel).toBe(false);
+  });
+
+  it('falls back to the settings when the server sent no window (older responses, mocks)', () => {
+    const b = booking({ start_time: iso('17:00'), end_time: iso('18:00'), cancel_until: null });
+    expect(cancelInfo(b, SETTINGS, at('14:20')).cancelUntil).toBe(at('16:30'));
+  });
+
   it('never allows cancelling when self-cancellation is off', () => {
     const settings = { ...SETTINGS, enable_self_cancellation: false };
     expect(cancelInfo(booking({ created_at: iso('14:19') }), settings, at('14:20')).canCancel).toBe(
