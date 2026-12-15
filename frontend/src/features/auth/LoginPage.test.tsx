@@ -80,6 +80,29 @@ describe('LoginPage (S01)', () => {
     expect(signInWithGoogle).toHaveBeenCalledWith('test:a.b@ahduni.edu.in:Asha Bose');
   });
 
+  it('developer sign-in with a non-AU email shows the DOMAIN_RESTRICTED copy', async () => {
+    envMock.devLogin = true;
+    const user = userEvent.setup();
+    vi.mocked(signInWithGoogle).mockRejectedValue(
+      new ApiError(403, 'DOMAIN_RESTRICTED', 'server words'),
+    );
+    renderRoutes(loginRoute, { initialPath: '/login' });
+    await user.type(await screen.findByLabelText(/email/i), 'someone@gmail.com');
+    await user.type(screen.getByLabelText(/full name/i), 'Some One');
+    await user.click(screen.getByRole('button', { name: 'Sign in as this user' }));
+    expect(
+      await screen.findByText('Please sign in with your @ahduni.edu.in Google account.'),
+    ).toBeInTheDocument();
+  });
+
+  it('developer sign-in still shows when no Google client ID is set (local development)', async () => {
+    envMock.devLogin = true;
+    envMock.googleClientId = '';
+    renderRoutes(loginRoute, { initialPath: '/login' });
+    expect(await screen.findByRole('form', { name: 'Developer sign-in' })).toBeInTheDocument();
+    expect(screen.getByText("Sign-in isn't available")).toBeInTheDocument();
+  });
+
   it('explains how the app works and keeps the AU-only line', async () => {
     renderRoutes(loginRoute, { initialPath: '/login' });
     expect(
