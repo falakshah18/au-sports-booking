@@ -938,3 +938,19 @@ def test_get_config_is_cached_and_read_from_the_environment(
 
     assert get_config() is first
     assert first.APP_ENV == "development"
+
+
+@pytest.mark.parametrize("app_env", ["development", "test"])
+def test_auth_test_mode_is_allowed_in_development_and_test(app_env: str) -> None:
+    assert make_test_config(APP_ENV=app_env, AUTH_TEST_MODE=True).AUTH_TEST_MODE is True
+
+
+def test_auth_test_mode_defaults_to_false() -> None:
+    assert make_test_config().AUTH_TEST_MODE is False
+
+
+def test_auth_test_mode_with_production_fails_at_start_up() -> None:
+    with pytest.raises(ValidationError) as exc_info:
+        make_prod_config(AUTH_TEST_MODE=True)
+
+    assert "AUTH_TEST_MODE" in str(exc_info.value)

@@ -51,6 +51,12 @@ jobs:
           VITE_USE_MOCKS: 'false'
           # Not a secret (it is public in the bundle); the real value is set at deploy time.
           VITE_GOOGLE_CLIENT_ID: ''
+      - name: Check the production bundle has no developer sign-in
+        run: |
+          if grep -r "Developer sign-in" dist/; then
+            echo "The developer sign-in leaked into the production build" >&2
+            exit 1
+          fi
       - name: Check the production bundle has no mock backend
         run: pnpm check:dist
       - name: Check the performance budget (JS per route, CSS, fonts)

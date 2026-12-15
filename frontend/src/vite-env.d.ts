@@ -9,6 +9,8 @@ interface ImportMetaEnv {
   readonly VITE_MOCK_AREAS?: string;
   /** Google OAuth client ID for sign-in (same value as the backend's GOOGLE_CLIENT_ID). */
   readonly VITE_GOOGLE_CLIENT_ID?: string;
+  /** `'true'` (dev server only) shows the developer sign-in on /login; the API needs AUTH_TEST_MODE. */
+  readonly VITE_DEV_LOGIN?: string;
 }
 
 interface ImportMeta {

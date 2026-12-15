@@ -21,6 +21,9 @@ import {
 } from './useGoogleSignIn';
 
 const GoogleSignInButton = lazy(() => import('./GoogleSignInButton'));
+// Dev server only: `import.meta.env.DEV` is a build-time false in production, so Rollup drops this
+// import (and the chunk). CI greps dist/ for "Developer sign-in" to keep it that way.
+const DevSignIn = import.meta.env.DEV ? lazy(() => import('./DevSignIn')) : null;
 
 const HOW_IT_WORKS: Array<{ icon: LucideIcon; text: string }> = [
   { icon: LogIn, text: 'Sign in with your AU Google account' },
@@ -79,6 +82,12 @@ export default function LoginPage() {
               title="Sign-in isn't available"
               text={GOOGLE_NOT_CONFIGURED_COPY}
             />
+          )}
+
+          {DevSignIn && env.devLogin && (
+            <Suspense fallback={null}>
+              <DevSignIn disabled={signIn.isPending} onSubmit={(token) => signIn.mutate(token)} />
+            </Suspense>
           )}
 
           <div role="status" aria-live="polite" className="mt-3 text-center">
