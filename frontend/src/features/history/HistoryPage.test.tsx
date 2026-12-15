@@ -385,6 +385,25 @@ describe('History & export: decisions and attacks (#90 audit)', () => {
     expect(await screen.findByRole('table', { name: /Bookings this week/ })).toBeInTheDocument();
   });
 
+  it('says plainly that the charts are not ready while GET /admin/analytics does not exist (#73)', async () => {
+    // What the real API answers today for the unbuilt route (backend 404 envelope).
+    server.use(
+      http.get(api('/admin/analytics'), () =>
+        HttpResponse.json(
+          { error_code: 'NOT_FOUND', message: "We couldn't find that." },
+          { status: 404 },
+        ),
+      ),
+    );
+    renderApp('/admin/history', { persona: 'view_only' });
+    expect(
+      await screen.findByText("The charts aren't ready yet. The bookings above are up to date."),
+    ).toBeVisible();
+    expect(screen.queryByText("We couldn't load the charts")).not.toBeInTheDocument();
+    expect(screen.queryByText(/cancelled or removed/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('figure')).not.toBeInTheDocument();
+  });
+
   it('caps the search at 100 characters, as the API does (a longer one is a 422)', async () => {
     const urls = historyRequests();
     const { user } = await open();
