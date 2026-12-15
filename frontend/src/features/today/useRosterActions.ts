@@ -4,18 +4,18 @@ import { useState } from 'react';
 import { useSession } from '@/auth/useSession';
 import { useToast } from '@/components/ui';
 import { isApiError } from '@/lib/api/client';
-import { getErrorMessage } from '@/lib/api/errors';
+import { getErrorMessage, messageForCode } from '@/lib/api/errors';
 import { queryKeys } from '@/lib/api/queryKeys';
 import type { RosterPlayer, RosterSlot, TodayBoard } from '@/lib/api/types';
 import { formatTime } from '@/lib/time';
 import { canUndoNoShow, firstName, playerName } from './boardModel';
 import { useOverrideBooking } from './queries';
 
-export const UNDO_SLOT_FULL_MESSAGE = "That spot has been taken, so the no-show can't be undone.";
+const UNDO = { context: 'undoNoShow' } as const;
+export const UNDO_SLOT_FULL_MESSAGE = messageForCode('SLOT_FULL', UNDO);
 /** G17: from midnight IST the no-show of that day's game stays (the sentence from #87). */
-export const UNDO_DAY_OVER_MESSAGE = 'This no-show can no longer be undone.';
-export const UNDO_ALREADY_BOOKED_MESSAGE =
-  "This player already has another spot at this time, so the no-show can't be undone.";
+export const UNDO_DAY_OVER_MESSAGE = messageForCode('INVALID_OVERRIDE', UNDO);
+export const UNDO_ALREADY_BOOKED_MESSAGE = messageForCode('ALREADY_BOOKED_THIS_SLOT', UNDO);
 
 /** 403s the session handler answers itself (refetch `/me`, one toast, go Home). */
 function isAccessDenied(error: unknown): boolean {
@@ -31,9 +31,10 @@ export function undoRefusedMessage(error: unknown, dayOver: boolean): string {
   if (isApiError(error, 'ALREADY_BOOKED_THIS_SLOT')) return UNDO_ALREADY_BOOKED_MESSAGE;
   if (isApiError(error, 'SLOT_UNAVAILABLE')) {
     const reason = (error.details as { block_reason?: unknown } | undefined)?.block_reason;
-    return typeof reason === 'string' && reason
-      ? `That time is closed now (${reason}), so the no-show can't be undone.`
-      : "That court is closed now, so the no-show can't be undone.";
+    return messageForCode('SLOT_UNAVAILABLE', {
+      ...UNDO,
+      blockReason: typeof reason === 'string' ? reason : null,
+    });
   }
   if (isApiError(error, 'INVALID_OVERRIDE')) {
     if (dayOver) return UNDO_DAY_OVER_MESSAGE;
