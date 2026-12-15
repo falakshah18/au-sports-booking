@@ -67,7 +67,7 @@ async def test_student_is_forbidden(db_session: AsyncSession, client_as: ClientA
     student = await make_student(db_session)
     resp = await get(client_as, student, from_date="2026-11-01", to_date="2026-11-30")
     assert resp.status_code == 403
-    assert resp.json()["error"]["code"] == "FORBIDDEN"
+    assert resp.json()["error_code"] == "FORBIDDEN"
 
 
 @pytest.mark.parametrize(
@@ -88,7 +88,7 @@ async def test_bad_range_is_a_validation_error(
     staff = await make_staff(db_session, role=Role.VIEW_ONLY)
     resp = await get(client_as, staff, **params)
     assert resp.status_code == 422
-    assert resp.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert resp.json()["error_code"] == "VALIDATION_ERROR"
 
 
 async def test_366_day_range_is_allowed(db_session: AsyncSession, client_as: ClientAs) -> None:
