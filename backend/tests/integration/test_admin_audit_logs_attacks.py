@@ -310,17 +310,30 @@ async def test_odd_paging_values_are_422(
 async def test_a_repeated_parameter_uses_its_last_value(
     db_session: AsyncSession, client_as: ClientAs, admin: User
 ) -> None:
+    """Single-value filters keep the last of repeated values; ``action_type`` is the exception
+    (decision G33: repeated values match any of them)."""
     created = await _log(db_session, actor=admin, action=AuditAction.SPORT_CREATED)
     updated = await _log(db_session, actor=admin, action=AuditAction.SPORT_UPDATED)
+    court = await _log(
+        db_session,
+        actor=admin,
+        action=AuditAction.VENUE_CREATED,
+        target_type=AuditTarget.VENUE,
+        target_id=1,
+    )
     client = client_as(admin)
 
+    by_target = await _get(client, [("target_type", "venue"), ("target_type", "sport")])
+    assert sorted(_ids(by_target)) == sorted([str(created.id), str(updated.id)])
     by_action = await _get(
         client, [("action_type", "SPORT_UPDATED"), ("action_type", "SPORT_CREATED")]
     )
-    assert _ids(by_action) == [str(created.id)]
+    assert sorted(_ids(by_action)) == sorted([str(created.id), str(updated.id)])
+    assert str(court.id) not in _ids(by_action)
     by_page = _ok(await _get(client, [("page", "1"), ("page", "2"), ("page_size", "1")]))
     assert by_page["page"] == 2
-    assert [item["id"] for item in by_page["items"]] in ([str(created.id)], [str(updated.id)])
+    assert len(by_page["items"]) == 1
+    assert by_page["items"][0]["id"] in {str(created.id), str(updated.id), str(court.id)}
     # A bad value repeated after a good one still fails validation.
     _assert_422(await _get(client, [("action_type", "SPORT_CREATED"), ("action_type", "NOPE")]))
 

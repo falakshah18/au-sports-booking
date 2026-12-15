@@ -97,6 +97,32 @@ describe('Today — desktop board (AD02)', () => {
     expect(booking!.status).toBe('CONFIRMED');
   });
 
+  it('undoes a no-show after the game ended, until midnight (G17)', async () => {
+    setViewport(1440);
+    const user = renderToday('reception_admin');
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'Badminton Court 1, 1 PM: 1 of 4 players booked, 1 no-show',
+      }),
+    );
+    const noShow = db.bookings.find(
+      (b) =>
+        b.venue_id === 1 &&
+        b.status === 'NO_SHOW' &&
+        b.start_time === istDateTime(mockToday(), '13:00'),
+    )!;
+    const name = findUser(noShow.user_id)!.full_name!;
+    expect(within(rosterPanel()).getByText(/can be undone until midnight/)).toBeInTheDocument();
+    await user.click(
+      await within(rosterPanel()).findByRole('button', { name: `Undo no-show, ${name}` }),
+    );
+
+    expect(
+      await screen.findByText(`No-show undone. ${name} has their spot back.`),
+    ).toBeInTheDocument();
+    expect(noShow.status).toBe('CONFIRMED');
+  });
+
   it('cancels one booking only with a reason (quieter action)', async () => {
     setViewport(1440);
     const user = renderToday('super_admin');
@@ -111,7 +137,9 @@ describe('Today — desktop board (AD02)', () => {
     const sheet = screen.getByRole('alertdialog', { name: 'Cancel a booking' });
     const submit = within(sheet).getByRole('button', { name: /^Cancel .+'s booking$/ });
     await user.click(submit);
-    expect(within(sheet).getByText('Write the reason the student will see.')).toBeInTheDocument();
+    expect(
+      within(sheet).getByText('Write the reason the student will see (5 to 500 characters).'),
+    ).toBeInTheDocument();
     fireEvent.change(within(sheet).getByLabelText(/Reason the student will see/), {
       target: { value: 'Court needs repair' },
     });
@@ -124,6 +152,45 @@ describe('Today — desktop board (AD02)', () => {
       (b) => b.status === 'CANCELLED_BY_ADMIN' && b.cancellation_reason === 'Court needs repair',
     );
     expect(cancelled).toHaveLength(1);
+  });
+
+  it('needs 5 to 500 characters the student can see, and sends the reason cleaned', async () => {
+    setViewport(1440);
+    const user = renderToday('reception_admin');
+    await user.click(
+      await screen.findByRole('button', {
+        name: /^Badminton Court 1, 4 PM: 1 of 4 players booked/,
+      }),
+    );
+    await user.click(within(rosterPanel()).getByRole('button', { name: 'Cancel a booking…' }));
+    const sheet = screen.getByRole('alertdialog', { name: 'Cancel a booking' });
+    const field = within(sheet).getByLabelText(/Reason the student will see/);
+    const submit = within(sheet).getByRole('button', { name: /^Cancel .+'s booking$/ });
+    expect(field).toHaveAttribute('maxLength', '500');
+    const posts: unknown[] = [];
+    server.events.on('request:start', ({ request }) => {
+      if (request.url.includes('/override')) posts.push(request.url);
+    });
+
+    // 4 characters, and zero-width characters that draw nothing, are refused before sending.
+    for (const value of ['abcd', '  ab\u200b\u200bcd  ', '\u202e\u202eab']) {
+      fireEvent.change(field, { target: { value } });
+      await user.click(submit);
+      expect(
+        within(sheet).getByText('Write the reason the student will see (5 to 500 characters).'),
+      ).toBeInTheDocument();
+    }
+    expect(posts).toHaveLength(0);
+
+    fireEvent.change(field, { target: { value: '  Court\n\nlights\tbroken \u200b' } });
+    await user.click(submit);
+    expect(
+      await screen.findByText(/booking was cancelled\. We've emailed them/),
+    ).toBeInTheDocument();
+    expect(db.bookings.filter((b) => b.cancellation_reason === 'Court lights broken')).toHaveLength(
+      1,
+    );
+    server.events.removeAllListeners();
   });
 
   it('tells staff to refresh when the student cancelled first (INVALID_OVERRIDE)', async () => {
@@ -153,6 +220,33 @@ describe('Today — desktop board (AD02)', () => {
       ),
     ).toBeInTheDocument();
     expect(db.bookings.some((b) => b.cancellation_reason === 'Court needs repair')).toBe(false);
+  });
+});
+
+describe("Today — bookings kept outside today's hours (#190)", () => {
+  it('shows the kept 4 PM game after closing moved to 3 PM, in words, and opens its roster', async () => {
+    setViewport(1440);
+    db.settings.closing_time = '15:00';
+    const user = renderToday('reception_admin');
+
+    const cell = await screen.findByRole('button', {
+      name: /^Badminton Court 1, 4 PM, outside today's hours: 1 of 4 players booked/,
+    });
+    expect(within(cell).getByText('Outside hours')).toBeInTheDocument();
+    await user.click(cell);
+    const panel = rosterPanel();
+    expect(within(panel).getByText(/^Outside today's hours\./)).toBeInTheDocument();
+    expect(within(panel).getByText('1 of 4 players booked')).toBeInTheDocument();
+  });
+
+  it('mobile: the kept game card says so too', async () => {
+    setViewport(390);
+    db.settings.closing_time = '15:00';
+    const user = renderToday('reception_admin');
+    // Next is the kept 3 PM game (Court 1 is full then): closing moved to 3 PM after booking.
+    await user.click(await screen.findByRole('radio', { name: /Next · 3 PM/ }));
+    const card = gameCard('Badminton · Court 1');
+    expect(within(card).getByText("Outside today's hours")).toBeInTheDocument();
   });
 });
 

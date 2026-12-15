@@ -1,23 +1,31 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Check } from 'lucide-react';
-import { Link } from 'react-router';
-import { Banner, Button, PageHeader, Skeleton } from '@/components/ui';
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router';
+import { owesTerms } from '@/auth/stage';
+import { useSession } from '@/auth/useSession';
+import { Banner, Button, Checkbox, PageHeader, Skeleton } from '@/components/ui';
+import { acceptTerms } from '@/lib/api/endpoints';
 import { getErrorMessage } from '@/lib/api/errors';
 import { useTerms } from '@/lib/api/queries';
+import { queryKeys } from '@/lib/api/queryKeys';
+import type { Me } from '@/lib/api/types';
 
-/**
- * The privacy notice (#103 adds the public `/privacy` page).
- * TODO(#103): this link has nowhere to go until that page exists.
- */
+/** The public privacy notice (#103, `features/privacy/PrivacyPage.tsx`). */
 export const PRIVACY_NOTICE_PATH = '/privacy';
 
 /**
  * Terms and conditions (#150, decision G27): the short versioned page the photos step links to.
  * The rules and their version come from `GET /terms` (hard-coded on the server until Super admins
  * can publish them, R3), shown as plain text, never HTML; the student ticks "I have read and agree"
- * on the photos step.
+ * on the photos step. It is also the rules gate (R6): an approved student who owes the current
+ * terms (e.g. after a renewal at the desk) is sent here, ticks the box and agrees
+ * (`POST /me/terms`) before they can book again.
  */
 export default function TermsPage() {
   const terms = useTerms();
+  const { me } = useSession();
+  const gate = me ? owesTerms(me) : false;
 
   return (
     <div>
@@ -72,8 +80,57 @@ export default function TermsPage() {
             </Link>
             .
           </p>
+          {gate && <AcceptTerms version={terms.data.version} />}
         </>
       )}
     </div>
+  );
+}
+
+/** The rules gate (R6): tick, agree, and go back to booking. */
+function AcceptTerms({ version }: { version: string }) {
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const [ticked, setTicked] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const accept = useMutation({
+    mutationFn: () => acceptTerms({ terms_accepted: true, terms_version: version }),
+    onSuccess: (me: Me) => {
+      queryClient.setQueryData(queryKeys.me, me);
+      void navigate('/book', { replace: true });
+    },
+    onError: (e) => {
+      setError(getErrorMessage(e));
+      void queryClient.invalidateQueries({ queryKey: queryKeys.terms });
+    },
+  });
+
+  return (
+    <section
+      aria-labelledby="accept-terms-title"
+      className="mt-6 flex flex-col gap-3 rounded-xl border border-line bg-white p-4"
+    >
+      <h2 id="accept-terms-title" className="text-lg font-bold text-ink">
+        Please agree to keep booking
+      </h2>
+      <p className="text-[0.9375rem] text-slate">
+        Your access was renewed, or the rules have changed. Read them above and agree before your
+        next booking.
+      </p>
+      {error && <Banner tone="danger" text={error} />}
+      <Checkbox
+        label="I have read and agree to the terms and conditions."
+        checked={ticked}
+        onChange={(event) => {
+          setTicked(event.target.checked);
+          setError(null);
+        }}
+      />
+      <div>
+        <Button disabled={!ticked} loading={accept.isPending} onClick={() => accept.mutate()}>
+          Agree and continue
+        </Button>
+      </div>
+    </section>
   );
 }

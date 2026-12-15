@@ -25,6 +25,23 @@ export function studentStage(me: Me): StudentStage {
   }
 }
 
+/**
+ * False only for a rejected student whom staff told to visit the sports office instead of sending
+ * new photos (`rejection.allow_reupload`, decision H16): the API refuses their upload, so the
+ * onboarding steps send them back to /rejected.
+ */
+export function maySendPhotos(me: Me): boolean {
+  return !(me.verification_status === 'REVOKED' && me.rejection?.allow_reupload === false);
+}
+
+/**
+ * An approved student who owes an acceptance of the current terms (`terms.must_accept`): after a
+ * renewal at the desk (decision R6) or a new version. The rules gate (`/terms`) asks first; the
+ * API refuses bookings until they accept (`POST /me/terms`).
+ */
+export function owesTerms(me: Me): boolean {
+  return me.verification_status === 'APPROVED' && me.terms?.must_accept === true;
+}
 /** Stages `RequireStudent` lets in when `allow` is not given. */
 export const DEFAULT_STUDENT_STAGES: readonly StudentStage[] = ['approved'];
 

@@ -247,6 +247,8 @@ class AppConfig(BaseSettings):
         default=10080, ge=_MIN_JWT_EXPIRE_MINUTES, le=_MAX_JWT_EXPIRE_MINUTES
     )
     COOKIE_SECURE: bool = False
+    # Set false only for load tests (#102); the app-level limits in app/core/rate_limit.py.
+    RATE_LIMIT_ENABLED: bool = True
     APP_BASE_URL: str = "http://localhost:5173"  # links in emails
 
     SUPER_ADMIN_EMAILS: Annotated[list[str], NoDecode] = Field(default_factory=list)
