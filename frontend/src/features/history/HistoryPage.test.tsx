@@ -384,4 +384,16 @@ describe('History & export: decisions and attacks (#90 audit)', () => {
     expect(await screen.findByText("We couldn't load the charts")).toBeVisible();
     expect(await screen.findByRole('table', { name: /Bookings this week/ })).toBeInTheDocument();
   });
+
+  it('caps the search at 100 characters, as the API does (a longer one is a 422)', async () => {
+    const urls = historyRequests();
+    const { user } = await open();
+    const search = screen.getByRole('searchbox', { name: 'Search' });
+    expect(search).toHaveAttribute('maxLength', '100');
+    await user.click(search);
+    await user.paste('a'.repeat(150));
+    expect((search as HTMLInputElement).value).toHaveLength(100);
+    await waitFor(() => expect(urls.at(-1)!.searchParams.get('q')).toHaveLength(100));
+    expect(screen.queryByText("We couldn't load the history")).not.toBeInTheDocument();
+  });
 });
