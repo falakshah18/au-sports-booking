@@ -19,7 +19,7 @@ const AREA_PATHS: Record<MockArea, RegExp> = {
   staffSetup: /^\/admin\/((blocks|sports|venues|programs|staff)(\/[^?]*)?|settings)$/,
   // Built (#70, #71, #81): history, the Activity log and email problems.
   staffReports: /^\/admin\/(bookings\/history|audit-logs|email-outbox(\/[^?]*)?)$/,
-  // Not built yet (#73): the monthly numbers on History.
+  // Built (#73): the monthly numbers behind the History charts.
   staffAnalytics: /^\/admin\/analytics$/,
 };
 

@@ -1124,10 +1124,4 @@ export const staffOpsHandlers = [
     });
     return new HttpResponse(null, { status: 204 });
   }),
-
-  /* ── History & export (owner: history page · AD09) ──────────────────────────────────────
-   * TODO GET /admin/bookings/history?...&format=json|csv|xlsx                      (view_history)
-   *        json → HistoryPage via paginate(); csv → text/csv + Content-Disposition: attachment.
-   * TODO GET /admin/analytics?from_date=&to_date=                                (view_dashboard)
-   */
 ];

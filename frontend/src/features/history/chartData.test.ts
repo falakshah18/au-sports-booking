@@ -25,9 +25,23 @@ describe('history chart data (G26: three fixed charts)', () => {
 
     const one = monthSeries(
       [
-        { month: '2026-11', bookings: 42, cancellations: 3, no_shows: 1 },
+        {
+          month: '2026-11',
+          bookings: 42,
+          cancellations: 3,
+          no_shows: 1,
+          active_users: 5,
+          new_users: 2,
+        },
         // Outside the range (a stale or odd server row): ignored, never an extra bar.
-        { month: '2025-12', bookings: 99, cancellations: 0, no_shows: 0 },
+        {
+          month: '2025-12',
+          bookings: 99,
+          cancellations: 0,
+          no_shows: 0,
+          active_users: 0,
+          new_users: 0,
+        },
       ],
       '2026-01-01',
       '2026-12-11',
@@ -108,5 +122,27 @@ describe('history chart data (G26: three fixed charts)', () => {
       },
     ]);
     expect(rows.map((r) => r.name)).toEqual(['Tennis Court 2', 'Badminton · Court 1']);
+  });
+
+  it('says "under 1%" for a court that was used a little, never "0%" (real 12-month ranges)', () => {
+    const court = (venue_id: number, bookings: number, utilization_pct: number) => ({
+      venue_id,
+      venue_name: `Court ${venue_id}`,
+      sport_name: 'Badminton',
+      capacity: 1,
+      bookings,
+      booked_minutes: bookings * 60,
+      available_minutes: 251_280,
+      utilization_pct,
+    });
+    const rows = courtSeries([court(1, 0, 0), court(2, 14, 0.3), court(3, 7, 0.2)]);
+    expect(rows.map((r) => [r.venueId, r.useLabel])).toEqual([
+      [2, 'under 1%'],
+      [3, 'under 1%'],
+      [1, '0%'],
+    ]);
+    expect(rows[0].used).toBe(true);
+    expect(rows[2].used).toBe(false);
+    expect(courtSeries([court(4, 1, 12.4)])[0]).toMatchObject({ usePct: 12, useLabel: '12%' });
   });
 });

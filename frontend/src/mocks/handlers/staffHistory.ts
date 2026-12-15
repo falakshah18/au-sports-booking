@@ -6,7 +6,8 @@
  *       &q=&page=&page_size=&format=json|csv|xlsx                                  (view_history)
  *   Rows, filters, user_summary and CSV columns as the real API (#70); the xlsx is the CSV
  *   with the Excel type and name (not a real workbook: enough for the download flow).
- *   GET /admin/analytics?from_date=&to_date=   (view_dashboard; not built yet, #73's proposed shape)
+ *   GET /admin/analytics?from_date=&to_date=   (view_dashboard; the real API's shape and rules, #73;
+ *       utilisation uses today's opening hours on every day: no schedule history)
  */
 import { http, HttpResponse } from 'msw';
 import type {
@@ -18,7 +19,14 @@ import type {
   HistoryUserSummary,
   Weekday,
 } from '@/lib/api/types';
-import { addDays, hhmmToMinutes, istWeekday, toIstDateString, toIstTimeString } from '@/lib/time';
+import {
+  addDays,
+  hhmmToMinutes,
+  istDateTime,
+  istWeekday,
+  toIstDateString,
+  toIstTimeString,
+} from '@/lib/time';
 import { mockNow, mockToday } from '../clock';
 import { db, type DbBooking } from '../db';
 import { findProgram, findSport, findUser, findVenue } from '../rules';
@@ -221,6 +229,36 @@ function datesBetween(from: string, to: string): string[] {
   return dates;
 }
 
+type Interval = [number, number];
+
+/** Sorted, non-overlapping union (epoch ms); touching intervals join. */
+function mergeIntervals(intervals: Interval[]): Interval[] {
+  const merged: Interval[] = [];
+  for (const [start, end] of [...intervals].sort((a, b) => a[0] - b[0] || a[1] - b[1])) {
+    if (start >= end) continue;
+    const last = merged.at(-1);
+    if (last && start <= last[1]) last[1] = Math.max(last[1], end);
+    else merged.push([start, end]);
+  }
+  return merged;
+}
+
+/** The parts of `intervals` inside `bounds` (both merged). */
+function clipIntervals(intervals: Interval[], bounds: Interval[]): Interval[] {
+  const out: Interval[] = [];
+  for (const [start, end] of intervals) {
+    for (const [lo, hi] of bounds) {
+      if (Math.max(start, lo) < Math.min(end, hi)) {
+        out.push([Math.max(start, lo), Math.min(end, hi)]);
+      }
+    }
+  }
+  return mergeIntervals(out);
+}
+
+const intervalMinutes = (intervals: Interval[]) =>
+  intervals.reduce((sum, [start, end]) => sum + (end - start) / 60_000, 0);
+
 function buildAnalytics(from: string, to: string): Analytics {
   const now = mockNow().getTime();
   const inRange = db.bookings.filter((b) => b.booking_date >= from && b.booking_date <= to);
@@ -249,33 +287,58 @@ function buildAnalytics(from: string, to: string): Analytics {
     };
   });
 
+  // Utilisation as the real API (booking-engine.md §1), with today's hours on every day (the mock
+  // keeps no schedule history): per court and IST day, the open set is the opening hours plus any
+  // CONFIRMED booking outside them; booked = CONFIRMED minutes; available = capacity × (open
+  // minutes − blocked minutes inside the open set). Future days of the range count too.
   const { opening_time, closing_time } = db.settings;
-  const operatingMins = hhmmToMinutes(closing_time) - hhmmToMinutes(opening_time);
-  const pastDays = datesBetween(from, to < mockToday() ? to : mockToday());
+  const days = datesBetween(from, to);
+  const confirmed = inRange.filter((b) => b.status === 'CONFIRMED');
   let bookedAll = 0;
   let availableAll = 0;
   const by_court = db.venues
-    .filter((v) => v.is_active)
-    .map((venue) => {
-      const mine = counted.filter((b) => b.venue_id === venue.id);
-      const bookedMins = mine
-        .filter((b) => b.status === 'CONFIRMED' && ts(b.start_time) < now)
-        .reduce((sum, b) => sum + (ts(b.end_time) - ts(b.start_time)) / 60_000, 0);
-      const blockedMins = db.blocks
-        .filter((bl) => bl.venue_id === venue.id && pastDays.includes(bl.block_date))
-        .reduce((sum, bl) => sum + (ts(bl.end_time) - ts(bl.start_time)) / 60_000, 0);
-      const available = Math.max(
-        0,
-        venue.capacity * (operatingMins * pastDays.length - blockedMins),
-      );
+    .filter(
+      (v) =>
+        (v.is_active && findSport(v.sport_id)?.is_active) ||
+        counted.some((b) => b.venue_id === v.id),
+    )
+    .map((venue) => ({ venue, sport: findSport(venue.sport_id)?.name ?? '' }))
+    .sort(
+      (a, b) =>
+        a.sport.localeCompare(b.sport) ||
+        a.venue.name.localeCompare(b.venue.name) ||
+        a.venue.id - b.venue.id,
+    )
+    .map(({ venue, sport }) => {
+      let bookedMins = 0;
+      let available = 0;
+      for (const day of days) {
+        const mine = confirmed
+          .filter((b) => b.venue_id === venue.id && b.booking_date === day)
+          .map((b): Interval => [ts(b.start_time), ts(b.end_time)]);
+        const open = mergeIntervals([
+          [ts(istDateTime(day, opening_time)), ts(istDateTime(day, closing_time))],
+          ...mine,
+        ]);
+        const blocked = clipIntervals(
+          mergeIntervals(
+            db.blocks
+              .filter((bl) => bl.venue_id === venue.id && bl.block_date === day)
+              .map((bl): Interval => [ts(bl.start_time), ts(bl.end_time)]),
+          ),
+          open,
+        );
+        bookedMins += intervalMinutes(mine);
+        available += venue.capacity * (intervalMinutes(open) - intervalMinutes(blocked));
+      }
       bookedAll += bookedMins;
       availableAll += available;
       return {
         venue_id: venue.id,
         venue_name: venue.name,
-        sport_name: findSport(venue.sport_id)?.name ?? '',
+        sport_name: sport,
         capacity: venue.capacity,
-        bookings: mine.length,
+        bookings: counted.filter((b) => b.venue_id === venue.id).length,
         booked_minutes: Math.round(bookedMins),
         available_minutes: Math.round(available),
         utilization_pct: available > 0 ? Math.round((bookedMins / available) * 1000) / 10 : 0,
@@ -290,10 +353,28 @@ function buildAnalytics(from: string, to: string): Analytics {
     const wd = istWeekday(b.start_time) as Weekday;
     weekdays.set(wd, (weekdays.get(wd) ?? 0) + 1);
   }
+  // Every opening hour plus any booked hour, zeros included, in order (as the real API).
+  const lastOpenHour = Math.ceil(hhmmToMinutes(closing_time) / 60);
+  for (let h = Math.floor(hhmmToMinutes(opening_time) / 60); h < lastOpenHour; h += 1) {
+    if (!hours.has(h)) hours.set(h, 0);
+  }
   const by_hour = [...hours.entries()]
     .sort(([a], [b]) => a - b)
     .map(([hour, bookings]) => ({ hour, bookings }));
-  const byCount = [...by_hour].sort((a, b) => b.bookings - a.bookings || a.hour - b.hour);
+  const anyBookings = counted.length > 0;
+  const peak_hours = anyBookings
+    ? by_hour
+        .filter((h) => h.bookings > 0)
+        .sort((a, b) => b.bookings - a.bookings || a.hour - b.hour)
+        .slice(0, 3)
+        .map((h) => h.hour)
+    : [];
+  const low_usage_hours = anyBookings
+    ? [...by_hour]
+        .sort((a, b) => a.bookings - b.bookings || a.hour - b.hour)
+        .slice(0, 3)
+        .map((h) => h.hour)
+    : [];
 
   return {
     from_date: from,
@@ -314,11 +395,8 @@ function buildAnalytics(from: string, to: string): Analytics {
       weekday,
       bookings: weekdays.get(weekday) ?? 0,
     })),
-    peak_hours: byCount.slice(0, 3).map((h) => h.hour),
-    low_usage_hours: [...byCount]
-      .reverse()
-      .slice(0, 3)
-      .map((h) => h.hour),
+    peak_hours,
+    low_usage_hours,
     utilization_pct: availableAll > 0 ? Math.round((bookedAll / availableAll) * 1000) / 10 : 0,
     active_users: students(counted),
     new_users: newStudents(),
@@ -376,16 +454,18 @@ export const staffHistoryHandlers = [
     const url = new URL(request.url);
     const from = url.searchParams.get('from_date') ?? '';
     const to = url.searchParams.get('to_date') ?? '';
-    // #73: both dates required, from <= to, at most 366 days.
+    // #73: both dates required, from <= to, at most 366 days (the real API's sentences).
     if (!ISO_DATE.test(from) || !ISO_DATE.test(to)) {
       return apiError(422, 'VALIDATION_ERROR', 'Choose a start and an end date.');
     }
     if (from > to) {
-      return apiError(422, 'VALIDATION_ERROR', 'The start date is after the end date.');
+      return apiError(422, 'VALIDATION_ERROR', 'from_date must be on or before to_date.');
     }
     if (datesBetween(from, to).length > 366) {
-      return apiError(422, 'VALIDATION_ERROR', 'Choose at most 366 days.');
+      return apiError(422, 'VALIDATION_ERROR', 'The range can be at most 366 days.');
     }
-    return HttpResponse.json(buildAnalytics(from, to));
+    return HttpResponse.json(buildAnalytics(from, to), {
+      headers: { 'Cache-Control': 'no-store' },
+    });
   }),
 ];

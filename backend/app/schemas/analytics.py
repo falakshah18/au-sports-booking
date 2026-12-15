@@ -1,0 +1,65 @@
+"""Response of ``GET /admin/analytics`` (#73; api-design.md "Home & Numbers").
+
+Aggregates only: counts, minutes and court names, never a student's name, email or id.
+``weekday`` 0 is Monday; ``hour`` is the IST start hour; ``month`` is ``YYYY-MM`` (IST booking
+date). Mirrors ``Analytics`` in ``frontend/src/lib/api/types.ts``.
+"""
+
+from datetime import date
+
+from pydantic import BaseModel, Field
+
+
+class AnalyticsTotalsOut(BaseModel):
+    bookings: int
+    played: int
+    cancellations: int
+    no_shows: int
+
+
+class AnalyticsMonthOut(BaseModel):
+    month: str = Field(pattern=r"^\d{4}-\d{2}$")
+    bookings: int
+    cancellations: int
+    no_shows: int
+    active_users: int
+    new_users: int
+
+
+class AnalyticsCourtOut(BaseModel):
+    venue_id: int
+    venue_name: str
+    sport_name: str
+    capacity: int
+    bookings: int
+    booked_minutes: int
+    available_minutes: int
+    utilization_pct: float
+
+
+class AnalyticsHourOut(BaseModel):
+    hour: int
+    bookings: int
+
+
+class AnalyticsWeekdayOut(BaseModel):
+    weekday: int
+    bookings: int
+
+
+class AnalyticsOut(BaseModel):
+    """``GET /admin/analytics``."""
+
+    from_date: date
+    to_date: date
+    pending_approvals_count: int
+    totals: AnalyticsTotalsOut
+    monthly: list[AnalyticsMonthOut]
+    by_court: list[AnalyticsCourtOut]
+    by_hour: list[AnalyticsHourOut]
+    by_weekday: list[AnalyticsWeekdayOut]
+    peak_hours: list[int]
+    low_usage_hours: list[int]
+    utilization_pct: float
+    active_users: int
+    new_users: int
