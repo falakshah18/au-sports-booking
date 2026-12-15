@@ -12,9 +12,8 @@ import { canUndoNoShow, firstName, playerName } from './boardModel';
 import { useOverrideBooking } from './queries';
 
 export const UNDO_SLOT_FULL_MESSAGE = "That spot has been taken, so the no-show can't be undone.";
-/** G17: from midnight IST the no-show of that day's game stays. */
-export const UNDO_DAY_OVER_MESSAGE =
-  "The day of this game is over, so the no-show can't be undone any more.";
+/** G17: from midnight IST the no-show of that day's game stays (the sentence from #87). */
+export const UNDO_DAY_OVER_MESSAGE = 'This no-show can no longer be undone.';
 export const UNDO_ALREADY_BOOKED_MESSAGE =
   "This player already has another spot at this time, so the no-show can't be undone.";
 

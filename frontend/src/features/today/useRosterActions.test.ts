@@ -42,6 +42,8 @@ describe('undoRefusedMessage', () => {
       "This player can't book any more, so the no-show can't be undone.",
     );
     expect(undoRefusedMessage(access, true)).toBe(UNDO_DAY_OVER_MESSAGE);
+    // The issue's sentence for an undo refused after midnight IST of the game's day (#87, G17).
+    expect(UNDO_DAY_OVER_MESSAGE).toBe('This no-show can no longer be undone.');
     expect(undoRefusedMessage(access, false)).toBe(
       "This player can't book any more, so the no-show can't be undone.",
     );
