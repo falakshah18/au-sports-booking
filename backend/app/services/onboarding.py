@@ -31,8 +31,8 @@ ADMISSION_YEAR_MAX_AGE_YEARS: Final = 50
 """How many years back an admission year is still plausible (api-design.md ``GET /programs``).
 
 It used to be the largest programme length; programmes have no length since ADR-012 (#148), so
-it is a plain bound here and never read from any programme. It is 50 (decided 13 and 14 Dec 2026) so faculty and
-staff, who use the same flow, fit.
+it is a plain bound here and never read from any programme. It is 50 (decided 13 and 14 Dec
+2026, #88) so faculty and staff, who use the same flow, fit.
 """
 
 INVALID_PROGRAM_MESSAGE: Final = "Choose your programme from the list."
