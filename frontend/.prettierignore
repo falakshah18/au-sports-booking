@@ -4,3 +4,5 @@ node_modules
 pnpm-lock.yaml
 public/mockServiceWorker.js
 src/assets/brand
+e2e/test-results
+e2e/report

@@ -19,6 +19,9 @@
     "lint": "eslint . --max-warnings=0",
     "test": "vitest run",
     "test:watch": "vitest",
+    "e2e": "playwright test",
+    "e2e:up": "node e2e/stack.ts up",
+    "e2e:down": "node e2e/stack.ts down",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },
@@ -36,7 +39,9 @@
     "react-router": "^8.5.4"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.0",
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/jest-dom": "^8.0.0",
