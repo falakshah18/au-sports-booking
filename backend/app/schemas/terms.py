@@ -1,7 +1,6 @@
 """``GET /terms`` response body: the current version of the terms and conditions (#150, G27)."""
 
 import unicodedata
-from datetime import datetime
 from typing import Annotated, Final, Literal
 
 from pydantic import (
@@ -14,6 +13,7 @@ from pydantic import (
     field_validator,
 )
 
+from app.schemas.dates import IstDateTime
 from app.schemas.programs import clean_text_line
 from app.services.terms import TERMS_VERSION_MAX_LENGTH
 
@@ -113,5 +113,5 @@ class AdminTerms(BaseModel):
 
     version: str
     rules: list[str]
-    published_at: datetime | None
+    published_at: IstDateTime | None
     published_by_name: str | None
