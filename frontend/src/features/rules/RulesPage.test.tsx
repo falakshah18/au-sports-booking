@@ -109,4 +109,23 @@ describe('Rules & regulations', () => {
     await user.click(screen.getByRole('button', { name: 'Discard changes' }));
     expect((editor as HTMLTextAreaElement).value).toBe(MOCK_TERMS.rules.join('\n'));
   });
+
+  it('names a rule pasted with a tab instead of sending it to be refused', async () => {
+    const seen: string[] = [];
+    server.events.on('request:start', ({ request }) => {
+      if (request.method === 'POST') seen.push(request.url);
+    });
+    const { user } = open();
+    const editor = await screen.findByRole('textbox', { name: /The rules/ });
+    await user.clear(editor);
+    await user.click(editor);
+    await user.paste('Bring water.\n1.\tWear sportswear.');
+    expect(
+      screen.getByText(
+        'Rule 2 has a hidden character that is not plain text (such as a tab). Retype that rule.',
+      ),
+    ).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Publish new version' })).toBeDisabled();
+    expect(seen).toEqual([]);
+  });
 });

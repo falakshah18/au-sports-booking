@@ -38,3 +38,27 @@ describe('rulesModel', () => {
     expect(sameRules(['a'], ['a', 'b'])).toBe(false);
   });
 });
+
+describe('rulesModel matches what the API accepts (POST /admin/terms clean_rule)', () => {
+  it('trims invisible characters at the ends, as the API does, so a blank line stays blank', () => {
+    expect(rulesFromText('\u200bWear sportswear.\ufeff\n\u200b\n\u00a0')).toEqual([
+      'Wear sportswear.',
+    ]);
+  });
+
+  it('names the rule that has a tab, control or direction character the API refuses', () => {
+    expect(rulesProblem(['Fine.', '1.\tWear sportswear.'])).toBe(
+      'Rule 2 has a hidden character that is not plain text (such as a tab). Retype that rule.',
+    );
+    expect(rulesProblem(['a\u0007b'])).toMatch(/^Rule 1 has a hidden character/);
+    expect(rulesProblem(['a\u202eb'])).toMatch(/^Rule 1 has a hidden character/);
+    expect(rulesProblem(['a\u2066b\u2069'])).toMatch(/^Rule 1 has a hidden character/);
+    expect(rulesProblem(['a\ud800b'])).toMatch(/^Rule 1 has a hidden character/);
+  });
+
+  it('keeps right-to-left text, emoji and direction marks, which the API accepts', () => {
+    expect(rulesProblem(['لا يُسمح للخريجين باللعب.', 'שחקנים\u200f בלבד.', '🏸 Play fair.'])).toBe(
+      null,
+    );
+  });
+});
