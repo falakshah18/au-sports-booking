@@ -83,6 +83,11 @@ export interface DbBooking {
   created_at: string;
   no_show_at: string | null;
   no_show_by_name: string | null;
+  /**
+   * The block row whose save cancelled this booking (`bookings.cancelled_by_block_id`, #58, G39),
+   * so "N students told by email" stays right after the block's reason is edited.
+   */
+  cancelled_by_block_id?: string | null;
 }
 
 export interface DbBlock {
@@ -691,8 +696,9 @@ function createSeed(): MockDb {
   });
   // Blocks page: a block in 2 days that cancelled 3 students' spots ("3 students told by email").
   const inTwoDays = addDays(today, 2);
+  const practiceBlockId = newId('blk');
   blocks.push({
-    id: newId('blk'),
+    id: practiceBlockId,
     venue_id: 2,
     recurrence_group_id: null,
     recurrence: null,
@@ -712,6 +718,7 @@ function createSeed(): MockDb {
       end_time: at(inTwoDays, spot === 3 ? '18:00' : '17:00'),
       status: 'CANCELLED_BY_ADMIN',
       cancellation_reason: 'Inter-college practice',
+      cancelled_by_block_id: practiceBlockId,
       spot_no: spot,
       created_at: at(today, '08:30'),
     });

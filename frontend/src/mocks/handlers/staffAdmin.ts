@@ -602,6 +602,16 @@ function seriesOf(row: DbBlock): BlockSeries | null {
   };
 }
 
+/** Each booking a block save cancelled remembers its block row (`cancelled_by_block_id`, G39). */
+function markCancelledBy(bookings: DbBooking[], rows: DbBlock[]) {
+  for (const booking of bookings) {
+    const row = rows.find(
+      (r) => r.venue_id === booking.venue_id && r.block_date === booking.booking_date,
+    );
+    booking.cancelled_by_block_id = row?.id ?? null;
+  }
+}
+
 function toBlock(row: DbBlock): Block {
   const venue = findVenue(row.venue_id);
   const start = ts(row.start_time);
@@ -1475,6 +1485,7 @@ export const staffAdminHandlers = [
     }));
     const affected = bookingsUnder(planned);
     const cancelled = cancelByOffice(affected, plan.reason);
+    markCancelledBy(affected, rows);
     db.blocks.push(...rows);
     audit(
       user,
@@ -1584,6 +1595,7 @@ export const staffAdminHandlers = [
     });
     const affected = bookingsUnder(moved);
     const cancelled = cancelByOffice(affected, reason ?? target.reason);
+    markCancelledBy(affected, rows);
     const after = {
       ...(start !== null ? { start_time: start } : {}),
       ...(end !== null ? { end_time: end } : {}),

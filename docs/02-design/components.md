@@ -56,7 +56,7 @@
 ## 5. Staff: Home & Today
 | Component | Purpose | Key props / states | Used in |
 | :--- | :--- | :--- | :--- |
-| `<TaskCard>` | "Needs you now" card with icon, count, one plain sentence and **one button** (e.g. "Check 4 IDs", "See games starting soon", "Review upcoming blocks"). Cards a role can't act on are not shown. | `icon`, `title`, `count`, `actionLabel`, `to` | AD1, AD10, AM1 |
+| `<TaskCard>` | "Needs you now" card with icon, count, one plain sentence and **one button** (e.g. "Check 4 IDs", "See games starting soon", "Review upcoming blocks"). Cards a role can't act on are not shown (the API sends them as `null`). The upcoming-blocks card names the next block and says how many students it told ("3 students told by email", from `students_notified`; "No bookings affected" when none). | `icon`, `title`, `count`, `actionLabel`, `to` | AD1, AD10, AM1 |
 | `<StatTile>` | One number with a label and a plain-language subtitle ("18 bookings today — across all courts"). | `value`, `label`, `subtitle` | AD1, AD10, AD11, AM1 |
 | `<NewHereHint>` | Dismissable first-time hint on Home. No slideshow tours. | `onDismiss` | AD1, AD10, AM1 |
 | `<CourtsHoursBoard>` | Desktop Today board: courts as rows (grouped by sport), hours as columns, current hour labelled "Now". Each `<BoardCell>` shows "3/4" + segmented bar, "Booked"/"Free" for whole courts, or the block reason. Clicking a cell opens the roster panel. Polls ~10 s. | `venues`, `hours`, `selectedCell` | AD2, AD11 |
