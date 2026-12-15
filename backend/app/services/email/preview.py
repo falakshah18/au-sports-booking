@@ -15,8 +15,8 @@ real email. The golden files in ``tests/email/snapshots`` are these samples.
 import argparse
 import base64
 import sys
-from collections.abc import Sequence
-from datetime import UTC, date, datetime
+from collections.abc import Callable, Sequence
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -36,8 +36,15 @@ def sample_payload(
     *,
     kind: str = "id_rejected",
     allow_reupload: bool | None = None,
+    cause: CancellationCause = CancellationCause.BLOCK,
+    days_left: int = 7,
+    bookings: int = 1,
 ) -> dict[str, Any]:
-    """A fixed, made-up payload of ``template`` in the shape its producer stores."""
+    """A fixed, made-up payload of ``template`` in the shape its producer stores.
+
+    ``days_left`` is for ``VERIFICATION_EXPIRING``; ``cause`` and ``bookings`` (how many are
+    listed) are for ``BOOKING_CANCELLED_BY_ADMIN`` (#77).
+    """
     if template is EmailTemplate.VERIFICATION_APPROVED:
         return {"full_name": "Aarav Patel", "verified_until": date(2027, 6, 30)}
     if template is EmailTemplate.VERIFICATION_REVOKED:
@@ -59,23 +66,38 @@ def sample_payload(
         return {
             "full_name": "Aarav Patel",
             "verified_until": date(2027, 6, 30),
-            "days_left": 7,
+            "days_left": days_left,
             "renewal_months": 6,
         }
-    return {
-        "student_name": "Aarav Patel",
-        "cause": CancellationCause.BLOCK,
-        "reason": "Inter-university tournament practice",
-        "bookings": [
-            {
-                "booking_id": "00000000-0000-4000-8000-000000000001",
-                "sport_name": "Badminton",
-                "venue_name": "Court 4",
-                "start_time": datetime(2026, 12, 12, 3, 30, tzinfo=UTC),  # 9:00 AM IST
-                "end_time": datetime(2026, 12, 12, 4, 30, tzinfo=UTC),
-            }
-        ],
+    items = [
+        {
+            "booking_id": f"00000000-0000-4000-8000-{n + 1:012d}",
+            "sport_name": "Badminton",
+            "venue_name": "Court 4",
+            # 9:00 AM IST, one day apart
+            "start_time": datetime(2026, 12, 12, 3, 30, tzinfo=UTC) + timedelta(days=n),
+            "end_time": datetime(2026, 12, 12, 4, 30, tzinfo=UTC) + timedelta(days=n),
+        }
+        for n in range(bookings)
+    ]
+    reasons = {
+        CancellationCause.STAFF_CANCEL: "The court floor is being repaired.",
+        CancellationCause.BLOCK: "Inter-university tournament practice",
+        CancellationCause.VERIFICATION_SHORTENED: "VERIFICATION_EXPIRED",
+        CancellationCause.COURT_CLOSED: "The sports office has closed Court 4 for bookings.",
+        CancellationCause.ID_PHOTOS_DELETED: "Your ID photos were deleted at your request.",
+        CancellationCause.ACCESS_REVOKED: "Your access was stopped by the sports office.",
+        CancellationCause.STAFF_REMOVED: "Your staff access was removed by the sports office.",
     }
+    payload = {
+        "student_name": "Aarav Patel",
+        "cause": cause,
+        "reason": reasons[cause],
+        "bookings": items,
+    }
+    if cause is CancellationCause.VERIFICATION_SHORTENED:
+        payload["verified_until"] = date(2026, 12, 20)
+    return payload
 
 
 def _as_page(mail: RenderedEmail) -> str:
@@ -84,6 +106,25 @@ def _as_page(mail: RenderedEmail) -> str:
         data = base64.b64encode(image.data).decode("ascii")
         html = html.replace(f"cid:{image.content_id}", f"data:{image.content_type};base64,{data}")
     return html
+
+
+MAX_SAMPLE_BOOKINGS = 100
+
+
+def _int_in(low: int, high: int | None = None) -> Callable[[str], int]:
+    """An argparse ``type``: an int in ``[low, high]``, else a usage error (exit 2)."""
+
+    def parse(value: str) -> int:
+        try:
+            number = int(value)
+        except ValueError:
+            raise argparse.ArgumentTypeError(f"{value!r} is not a whole number") from None
+        if number < low or (high is not None and number > high):
+            bounds = f"at least {low}" if high is None else f"from {low} to {high}"
+            raise argparse.ArgumentTypeError(f"must be {bounds}")
+        return number
+
+    return parse
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -105,6 +146,25 @@ def _parser() -> argparse.ArgumentParser:
         help="VERIFICATION_REVOKED only: may the student send new photos? (default: yes for "
         "id_rejected, no for access_revoked)",
     )
+    parser.add_argument(
+        "--cause",
+        choices=[c.value for c in CancellationCause],
+        default=CancellationCause.BLOCK.value,
+        help="BOOKING_CANCELLED_BY_ADMIN only: why the office cancelled (default: BLOCK).",
+    )
+    parser.add_argument(
+        "--bookings",
+        type=_int_in(1, MAX_SAMPLE_BOOKINGS),
+        default=1,
+        help="BOOKING_CANCELLED_BY_ADMIN only: how many bookings are listed (1 to 100, default: "
+        "1; try 25 to see the '...and 5 more' line).",
+    )
+    parser.add_argument(
+        "--days-left",
+        type=_int_in(0),
+        default=7,
+        help="VERIFICATION_EXPIRING only: days until access ends (default: 7).",
+    )
     parser.add_argument("--format", choices=["html", "text"], default="html")
     parser.add_argument("--out", type=Path, help="File to write (default: standard output).")
     return parser
@@ -114,9 +174,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Write the sample; argparse exits with 2 on bad arguments."""
     args = _parser().parse_args(argv)
     template = EmailTemplate(args.template)
-    mail = render(
-        template, sample_payload(template, kind=args.kind, allow_reupload=args.allow_reupload)
+    sample = sample_payload(
+        template,
+        kind=args.kind,
+        allow_reupload=args.allow_reupload,
+        cause=CancellationCause(args.cause),
+        days_left=args.days_left,
+        bookings=args.bookings,
     )
+    mail = render(template, sample)
     text = f"Subject: {mail.subject}\n\n{mail.text}"
     output = text if args.format == "text" else _as_page(mail)
     if args.out is None:
