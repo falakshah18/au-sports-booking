@@ -4,9 +4,10 @@ Run inside the stack: ``docker compose exec -T api python -m app.e2e_fixtures re
 do anything unless ``APP_ENV=test`` (checked before it connects). Fixture people have made-up
 names; no real student data.
 
-``reset`` empties bookings, blocks, outbox, audit logs, users, courts and programmes (as the owner
-role: ``audit_logs`` is append-only for the app role), then seeds three whole courts, one
-programme, settings that do not depend on the time of day, and the six fixture users.
+``reset`` empties bookings, blocks, outbox, audit logs, rate-limit counters, users, courts and
+programmes (as the owner role: ``audit_logs`` is append-only for the app role), then seeds three
+whole courts, one programme, settings that do not depend on the time of day, and the seven
+fixture users.
 ``seed-booking`` books through the booking service, so ``spot_no`` and quotas stay correct.
 ``clock`` prints the server's "now" (moved back by ``TEST_CLOCK_OFFSET_SECONDS``), which the
 Playwright browsers copy so the page and the API agree on the time.
@@ -62,7 +63,9 @@ USERS: Final = (
 
 # Emptied by TRUNCATE (they hold the rows that point at users); the rest is deleted in this order.
 # Not TRUNCATE ... CASCADE: that would also empty system_settings (updated_by -> users).
-_TRUNCATE = "bookings, admin_blocks, email_outbox, audit_logs"
+# rate_limit_counters: every verified sign-in counts per email (10 per 10 minutes, #30) and the
+# specs sign the same people in again and again: counts left by earlier specs or runs give 429.
+_TRUNCATE = "bookings, admin_blocks, email_outbox, audit_logs, rate_limit_counters"
 _DELETE = ("users", "venues", "sports", "programs")
 
 
