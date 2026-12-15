@@ -14,6 +14,7 @@ from app.api.v1 import (
     admin_settings,
     admin_sports,
     admin_staff,
+    admin_terms,
     admin_users,
     auth,
     bookings,
@@ -47,3 +48,4 @@ api_router.include_router(admin_email_outbox.router)
 api_router.include_router(admin_programs.router)
 api_router.include_router(admin_settings.router)
 api_router.include_router(admin_sports.router)
+api_router.include_router(admin_terms.router)

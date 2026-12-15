@@ -25,6 +25,7 @@ describe('More (AM10)', () => {
       ['Programmes', '/admin/programs'],
       ['Staff & roles', '/admin/staff'],
       ['Booking rules', '/admin/settings'],
+      ['Rules & regulations', '/admin/rules'],
       ['Activity log', '/admin/audit'],
       ['Help & how-to', '/admin/help'],
     ]);

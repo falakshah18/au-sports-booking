@@ -79,6 +79,7 @@ import {
 } from '../rules';
 import { api, apiError, checkCsrf, paginate, readJson } from '../utils';
 import { requireAdmin as requireStaff } from './adminGuard';
+import { adminMockTerms, publishMockTerms } from '../terms';
 
 /* ───────────────────────────── Helpers ───────────────────────────── */
 
@@ -145,6 +146,23 @@ const nameOf = (user: DbUser) => user.full_name ?? user.email;
 
 function validation(message: string) {
   return apiError(422, 'VALIDATION_ERROR', message);
+}
+
+/** `POST /admin/terms` rules (backend `clean_rule`): 1 to 40 rules of plain text, 1 to 500 characters each. */
+function termsRulesProblem(rules: unknown): Response | null {
+  if (!Array.isArray(rules) || rules.length < 1 || rules.length > 40) {
+    return validation('Send between 1 and 40 rules.');
+  }
+  for (const rule of rules) {
+    if (typeof rule !== 'string') return validation('Write the rules as plain text.');
+    if (/[\u202a-\u202e\u2066-\u2069\p{Cs}]/u.test(rule) || /\p{Cc}/u.test(cleanName(rule))) {
+      return validation('Write the rules as plain text.');
+    }
+    const text = cleanName(rule);
+    if (!text) return validation('Write each rule as a sentence, or remove the empty line.');
+    if (charLength(text) > 500) return validation('Keep each rule to 500 characters or fewer.');
+  }
+  return null;
 }
 
 /**
@@ -1384,6 +1402,41 @@ export const staffAdminHandlers = [
       if (warning) warnings.push(warning);
     }
     return HttpResponse.json({ venue: toAdminVenue(venue), warnings } satisfies VenueUpdateResult);
+  }),
+
+  /* ── Rules & regulations (owner: rules page; api-design.md, R3 #89) ──────────────────── */
+  /** [SA] The version students accept now, with who published it. */
+  http.get(api('/admin/terms'), () => {
+    const user = requireStaff('manage_setup');
+    if (user instanceof Response) return user;
+    return HttpResponse.json(adminMockTerms(), { headers: { 'Cache-Control': 'no-store' } });
+  }),
+
+  /** [SA] Publish the full list as a new version: 201; the same rules as now are a 200 no-op. */
+  http.post(api('/admin/terms'), async ({ request }) => {
+    const csrf = checkCsrf(request);
+    if (csrf) return csrf;
+    const user = requireStaff('manage_setup');
+    if (user instanceof Response) return user;
+    const input = await readJson<Record<string, unknown>>(request);
+    const bad = strictBody(input, ['rules']) ?? termsRulesProblem(input.rules);
+    if (bad) return bad;
+    const rules = (input.rules as string[]).map((rule) => cleanName(rule));
+    const before = adminMockTerms();
+    if (JSON.stringify(rules) === JSON.stringify(before.rules)) return HttpResponse.json(before);
+    const next = publishMockTerms(rules, user.full_name, mockNow());
+    audit(
+      user,
+      'TERMS_PUBLISHED',
+      'terms',
+      next.version,
+      `${nameOf(user)} published new rules & regulations (version ${next.version}).`,
+      {
+        before: { version: before.version, rules: before.rules },
+        after: { version: next.version, rules },
+      },
+    );
+    return HttpResponse.json(next, { status: 201 });
   }),
 
   /* ── Programmes (owner: programs page; api-design.md, #67) ───────────────────────────── */

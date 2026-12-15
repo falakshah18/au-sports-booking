@@ -46,6 +46,7 @@ export const queryKeys = {
     sports: ['admin', 'sports'] as const,
     programs: ['admin', 'programs'] as const,
     staff: ['admin', 'staff'] as const,
+    terms: ['admin', 'terms'] as const,
     history: (params: HistoryParams = {}) => ['admin', 'history', params] as const,
     historyAll: ['admin', 'history'] as const,
     audit: (params: AuditParams = {}) => ['admin', 'audit', params] as const,

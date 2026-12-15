@@ -58,6 +58,7 @@ import type {
   StaffList,
   StaffMember,
   Terms,
+  AdminTerms,
   TodayBoard,
   UpdateStaffInput,
   UpdateUserStatusInput,
@@ -112,6 +113,16 @@ const PHOTO_EXTENSIONS: Record<string, string> = {
   'image/heic': 'heic',
   'image/heif': 'heif',
 };
+
+/** `GET /admin/terms` — Super admins: the rules & regulations students agree to now (R3, #89). */
+export const getAdminTerms = (opts?: RequestOpts) => apiFetch<AdminTerms>('/admin/terms', opts);
+
+/**
+ * `POST /admin/terms` — Super admins: publish the full list of rules as a new version (`201`);
+ * the same rules as now publish nothing (`200`). Every student then agrees again at next sign-in.
+ */
+export const publishAdminTerms = (rules: string[]) =>
+  apiFetch<AdminTerms>('/admin/terms', { method: 'POST', body: { rules } });
 
 /** `POST /me/terms` — students only; the rules gate: accept the current terms without photos (R6). */
 export const acceptTerms = (input: AcceptTermsInput) =>

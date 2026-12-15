@@ -53,7 +53,7 @@ from app.services.slots import (
     find_bookable_segment,
     is_past,
 )
-from app.services.terms import current_terms, terms_current
+from app.services.terms import load_current_terms, terms_current
 from app.services.verification import assert_can_book
 
 logger = logging.getLogger(__name__)
@@ -137,7 +137,7 @@ async def book_spot(
     assert_can_book(user, booking_date, now.date())
     # ... and the current terms are accepted: a renewal at the desk used them up (R6), so the
     # student accepts again (POST /me/terms) before booking.
-    if not terms_current(user, current_terms().version):
+    if not terms_current(user, (await load_current_terms(session)).version):
         raise ApiError(403, ErrorCode.ACCOUNT_UNVERIFIED, TERMS_FIRST_MESSAGE)
 
     # Step 4. Court and sport still active, no block overlapping the window.

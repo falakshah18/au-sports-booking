@@ -40,6 +40,7 @@ from app.schemas.audit_logs import AuditLogItem, AuditLogList
 from app.services.audit_summaries import (
     SETTINGS_LABEL,
     SYSTEM_ACTOR,
+    TERMS_LABEL,
     SummaryContext,
     TargetInfo,
     day_month,
@@ -260,6 +261,8 @@ def _target_info(
     target_type, target_id = log_target
     if target_type == AuditTarget.SYSTEM_SETTINGS:
         return TargetInfo(label=SETTINGS_LABEL, name=SETTINGS_LABEL)
+    if target_type == AuditTarget.TERMS:
+        return TargetInfo(label=TERMS_LABEL, name=TERMS_LABEL)
     if target_type == AuditTarget.DAILY_JOB:
         return TargetInfo(label=DAILY_JOB_LABEL)
     return resolved.get(log_target) or TargetInfo(label=f"{target_type} {target_id}")
@@ -276,7 +279,8 @@ async def _labels_of_deleted_targets(
     missing = {
         (row.log.target_type, row.log.target_id)
         for row in rows
-        if row.log.target_type not in (AuditTarget.SYSTEM_SETTINGS, AuditTarget.DAILY_JOB)
+        if row.log.target_type
+        not in (AuditTarget.SYSTEM_SETTINGS, AuditTarget.TERMS, AuditTarget.DAILY_JOB)
         and (row.log.target_type, row.log.target_id) not in resolved
         and _stored_label(row.log.details if isinstance(row.log.details, dict) else {}) is None
     }
