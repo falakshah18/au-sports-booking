@@ -27,12 +27,12 @@ from app.services.terms import Terms, current_terms, terms_acceptance_due
 from app.services.verification import assert_transition, effective_status
 from app.storage.id_cards import delete_id_card, write_id_card
 
-ADMISSION_YEAR_MAX_AGE_YEARS: Final = 10
+ADMISSION_YEAR_MAX_AGE_YEARS: Final = 50
 """How many years back an admission year is still plausible (api-design.md ``GET /programs``).
 
 It used to be the largest programme length; programmes have no length since ADR-012 (#148), so
-it is a plain bound here and never read from any programme. Whether 10 still fits faculty and
-staff, who use the same flow, is an open product question.
+it is a plain bound here and never read from any programme. It is 50 (decided 13 and 14 Dec 2026) so faculty and
+staff, who use the same flow, fit.
 """
 
 INVALID_PROGRAM_MESSAGE: Final = "Choose your programme from the list."
@@ -61,7 +61,7 @@ class InvalidOnboardingError(ApiError):
 
 
 def admission_year_range() -> tuple[int, int]:
-    """Allowed admission years as ``(oldest, newest)``: ``today_ist.year - 10`` to this year."""
+    """Allowed admission years as ``(oldest, newest)``: ``today_ist.year - 50`` to this year."""
     this_year = today_ist().year
     return this_year - ADMISSION_YEAR_MAX_AGE_YEARS, this_year
 
