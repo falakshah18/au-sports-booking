@@ -55,8 +55,8 @@ async def _validate(
 
 
 def test_year_range_is_this_year_down_ten() -> None:
-    assert ADMISSION_YEAR_MAX_AGE_YEARS == 10
-    assert admission_year_range() == (YEAR - 10, YEAR)
+    assert ADMISSION_YEAR_MAX_AGE_YEARS == 50
+    assert admission_year_range() == (YEAR - 50, YEAR)
 
 
 async def test_the_year_range_does_not_depend_on_any_programme(db_session: AsyncSession) -> None:
@@ -64,18 +64,9 @@ async def test_the_year_range_does_not_depend_on_any_programme(db_session: Async
     before = admission_year_range()
     await make_program(db_session, name="A very long programme")
 
-    assert admission_year_range() == before == (YEAR - 10, YEAR)
+    assert admission_year_range() == before == (YEAR - 50, YEAR)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Product question (#148, ADR-012): the 10-year admission-year lookback was the largest "
-        "programme duration, which no longer exists, and faculty and staff now use the same flow "
-        "and may have joined AU earlier. The docs give no new rule, so the bound stays "
-        "ADMISSION_YEAR_MAX_AGE_YEARS = 10 until the team decides."
-    ),
-)
 async def test_someone_who_joined_au_more_than_ten_years_ago_can_onboard(
     db_session: AsyncSession,
 ) -> None:
@@ -86,7 +77,7 @@ async def test_someone_who_joined_au_more_than_ten_years_ago_can_onboard(
     assert result is program
 
 
-@pytest.mark.parametrize("year", [YEAR, YEAR - 10])
+@pytest.mark.parametrize("year", [YEAR, YEAR - 50])
 async def test_accepts_boundary_years(db_session: AsyncSession, year: int) -> None:
     program = await make_program(db_session)
 
@@ -95,7 +86,7 @@ async def test_accepts_boundary_years(db_session: AsyncSession, year: int) -> No
     assert result is program
 
 
-@pytest.mark.parametrize("year", [YEAR + 1, YEAR - 11, None])
+@pytest.mark.parametrize("year", [YEAR + 1, YEAR - 51, None])
 async def test_rejects_years_outside_the_range(db_session: AsyncSession, year: int | None) -> None:
     program = await make_program(db_session)
 
@@ -180,8 +171,8 @@ def test_the_graduation_message_names_the_newest_year() -> None:
     ("admission", "graduation"),
     [
         (YEAR, YEAR),  # finishing the year they joined (a one-year programme)
-        (YEAR - 10, YEAR - 10),  # the oldest admission year, graduated that year
-        (YEAR - 10, YEAR + 10),
+        (YEAR - 50, YEAR - 50),  # the oldest admission year, graduated that year
+        (YEAR - 50, YEAR + 10),
         (YEAR, YEAR + 10),
         (YEAR - 4, YEAR),  # already graduated this year, still on campus
     ],

@@ -535,6 +535,21 @@ describe('ID checks — approve several at once (AM06)', () => {
     await waitFor(() => expect(screen.getByText('Student 1 of 4')).toBeInTheDocument());
   });
 
+  it('says nobody was approved when everyone ticked was already decided', async () => {
+    setViewport(1440);
+    const user = renderIdChecks();
+    await user.click(await screen.findByRole('button', { name: 'Approve several at once' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Select Riya Shah' }));
+    // Someone else rejects her after she was ticked.
+    findUser('u-riya')!.verification_status = 'REVOKED';
+
+    await user.click(screen.getByRole('button', { name: 'Approve 1 student' }));
+
+    expect(
+      await screen.findByText('Nobody was approved: they were already decided.'),
+    ).toBeInTheDocument();
+  });
+
   it('skips only a student whose photos changed after they were looked at; the rest are approved', async () => {
     setViewport(1440);
     const user = renderIdChecks();

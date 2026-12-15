@@ -88,8 +88,8 @@ export function completeDetails(me: Me): OnboardingDetails | null {
     : null;
 }
 
-/** Same as the API: `backend/app/services/onboarding.py` accepts this year minus 10 to this year (IST). */
-export const ADMISSION_YEAR_MAX_AGE_YEARS = 10;
+/** Same as the API: `backend/app/services/onboarding.py` accepts this year minus 50 to this year (IST). */
+export const ADMISSION_YEAR_MAX_AGE_YEARS = 50;
 
 /** Admission-year options, newest first: exactly the range `POST /me/onboarding` accepts. */
 export function admissionYears(currentYear: number): number[] {

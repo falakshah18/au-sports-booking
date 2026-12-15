@@ -131,7 +131,7 @@ describe('POST /me/onboarding', () => {
       status: 400,
       code: 'INVALID_ONBOARDING',
     });
-    await expect(errorOf(submitOnboarding(input({ admission_year: 1990 })))).resolves.toEqual({
+    await expect(errorOf(submitOnboarding(input({ admission_year: 1970 })))).resolves.toEqual({
       status: 400,
       code: 'INVALID_ONBOARDING',
     });
@@ -182,7 +182,7 @@ describe('POST /me/onboarding', () => {
     await expect(messageOf(submitOnboarding(input({ program_id: 999 })))).resolves.toBe(
       'INVALID_ONBOARDING: Choose your programme from the list.',
     );
-    await expect(messageOf(submitOnboarding(input({ admission_year: 1990 })))).resolves.toBe(
+    await expect(messageOf(submitOnboarding(input({ admission_year: 1970 })))).resolves.toBe(
       'INVALID_ONBOARDING: Choose the year you joined AU.',
     );
     const newest = Number(mockToday().slice(0, 4)) + 10;
@@ -196,7 +196,7 @@ describe('POST /me/onboarding', () => {
     );
     // Checked after the admission year and before consent, like validate_onboarding_details.
     await expect(
-      messageOf(submitOnboarding(input({ admission_year: 1990, graduation_year: 1980 }))),
+      messageOf(submitOnboarding(input({ admission_year: 1970, graduation_year: 1980 }))),
     ).resolves.toBe('INVALID_ONBOARDING: Choose the year you joined AU.');
     await expect(rawForm(['graduation_year', 'consent'])).resolves.toBe(graduationMessage);
     await expect(
