@@ -53,7 +53,7 @@ nginx is `http://localhost:8080`). Example, student pages real and Block courts 
 | `idCheckTools`   | `PATCH /admin/users/{id}/verification`, `DELETE /admin/users/{id}/id-card`                                                            | #42, #44        |
 | `staffSetup`     | `/admin/blocks*`, `/admin/sports*`, `/admin/venues*`, `/admin/programs*`, `/admin/staff*`, `/admin/settings`                          | #89 (done)      |
 | `staffReports`   | `/admin/bookings/history`, `/admin/audit-logs`, `/admin/email-outbox*`                                                                | #90 (built)     |
-| `staffAnalytics` | `/admin/analytics` (no backend yet, #73)                                                                                              | #90             |
+| `staffAnalytics` | `/admin/analytics`                                                                                                                    | #73, #90 (done) |
 
 "Stop access" for an approved student (#42) uses the built `PATCH /admin/users/{id}/status`, so with
 `idChecks` on the real API it gets the API's `409 INVALID_STATUS_TRANSITION` until #42 lands; use

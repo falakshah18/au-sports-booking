@@ -1,10 +1,8 @@
 import { useId, useState, type ReactNode } from 'react';
 import { Banner, Button, Skeleton } from '@/components/ui';
-import { isApiError } from '@/lib/api/client';
 import { getErrorMessage } from '@/lib/api/errors';
 import type { IsoDate } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
-import { env } from '@/lib/env';
 import { formatLongDate } from '@/lib/time';
 import {
   barPercent,
@@ -107,8 +105,6 @@ export function HistoryCharts({ today }: { today: IsoDate }) {
   const range = chartRange(today);
   const analytics = useAnalytics({ from_date: range.from, to_date: range.to });
   const headingId = useId();
-  // Dev server only: the charts come from MSW, so say so instead of passing them off as real.
-  const sampleNumbers = env.mockAreas.includes('staffAnalytics');
 
   let body: ReactNode;
   if (analytics.isPending) {
@@ -118,14 +114,6 @@ export function HistoryCharts({ today }: { today: IsoDate }) {
         <Skeleton className="h-56 rounded-xl" />
         <Skeleton className="h-56 rounded-xl" />
       </div>
-    );
-  } else if (isApiError(analytics.error) && analytics.error.status === 404) {
-    // GET /admin/analytics is not built yet (#73): the real API answers 404 for the route. Not an
-    // error the user can fix or retry, and not "cancelled or removed".
-    body = (
-      <p className="text-[0.9375rem] text-charcoal">
-        The charts aren't ready yet. The bookings above are up to date.
-      </p>
     );
   } else if (analytics.error) {
     body = (
@@ -160,14 +148,6 @@ export function HistoryCharts({ today }: { today: IsoDate }) {
 
     body = (
       <>
-        {sampleNumbers && (
-          <Banner
-            className="mb-3"
-            tone="warn"
-            title="Sample numbers, not real bookings"
-            text="The usage numbers aren't built yet (#73), so the mock backend (staffAnalytics in VITE_MOCK_AREAS) draws these charts."
-          />
-        )}
         {monthTotal === 0 && (
           <p className="mb-3 text-[0.9375rem] text-charcoal">No bookings in these 12 months yet.</p>
         )}
