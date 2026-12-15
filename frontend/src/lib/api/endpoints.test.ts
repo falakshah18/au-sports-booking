@@ -159,3 +159,18 @@ describe('download filenames (attacks)', () => {
     expect(filenameFromDisposition(null)).toBe(null);
   });
 });
+
+describe('history query injection (attacks)', () => {
+  it('sends a search with &, = and # as one literal q, never as extra params', async () => {
+    const { historyExportUrl } = await import('./endpoints');
+    const url = new URL(
+      historyExportUrl({ q: 'a&format=json&user_id=x#frag', page: 2 }, 'csv'),
+      'http://x',
+    );
+    expect(url.searchParams.getAll('q')).toEqual(['a&format=json&user_id=x#frag']);
+    expect(url.searchParams.getAll('format')).toEqual(['csv']);
+    expect(url.searchParams.has('user_id')).toBe(false);
+    expect(url.searchParams.has('page')).toBe(false);
+    expect(url.hash).toBe('');
+  });
+});

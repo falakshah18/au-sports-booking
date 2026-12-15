@@ -5,6 +5,7 @@ import { setPersonaId } from '@/mocks/personas';
 import { server } from '@/mocks/node';
 import { ensureMockCsrfCookie } from '@/mocks/utils';
 import { renderWithProviders } from '@/test/utils';
+import type * as EnvModule from '@/lib/env';
 import { HistoryCharts } from './HistoryCharts';
 
 /*
@@ -14,7 +15,7 @@ import { HistoryCharts } from './HistoryCharts';
  */
 const mockAreas = vi.hoisted(() => ({ list: [] as string[] }));
 vi.mock('@/lib/env', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/env')>();
+  const actual = await importOriginal<typeof EnvModule>();
   return {
     ...actual,
     env: {
