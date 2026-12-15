@@ -6,7 +6,12 @@ import {
   deleteBlock,
   createProgram,
   createVenue,
+  getAnalytics,
+  getAuditLogs,
+  getEmailOutboxSummary,
   getHistory,
+  listEmailOutbox,
+  retryEmail,
   listAdminSports,
   listBlocks,
   listStaff,
@@ -92,9 +97,11 @@ describe('blocks', () => {
       db.bookings.filter((b) => b.booking_date === date && b.status === 'CONFIRMED'),
     ).toHaveLength(3);
 
-    const rows = await createBlock(input);
-    expect(rows).toHaveLength(1);
-    expect(rows[0].cancelled_students_count).toBe(3);
+    const created = await createBlock(input);
+    expect(created).toMatchObject({ blocks_created: 1, affected_students_count: 3 });
+    expect((await listBlocks()).find((b) => b.id === created.block_ids[0])?.students_notified).toBe(
+      3,
+    );
     const cancelled = db.bookings.filter((b) => b.booking_date === date && b.venue_id === 3);
     expect(cancelled.every((b) => b.status === 'CANCELLED_BY_ADMIN')).toBe(true);
     expect(cancelled[0].cancellation_reason).toBe('Team training');
@@ -122,7 +129,7 @@ describe('blocks', () => {
       venue_ids: [7],
       start_time: '11:00',
       end_time: '13:00',
-      reason: '',
+      reason: 'Coaching',
       dates: [tomorrow],
     });
     expect(preview.can_create).toBe(false);
@@ -143,7 +150,7 @@ describe('blocks', () => {
       reason: 'Early drills',
       dates: [date],
     });
-    const id = blockOnCourt3[0].id;
+    const id = blockOnCourt3.block_ids[0];
     const preview = await previewBlockUpdate(id, { start_time: '08:00', end_time: '10:30' });
     expect(preview).toMatchObject({
       can_update: true,
@@ -166,21 +173,21 @@ describe('blocks', () => {
 
   it('reports block_conflicts and can_update=false when an edit would overlap another block', async () => {
     const tomorrow = addDays(mockToday(), 1);
-    const [mine] = await createBlock({
+    const {
+      block_ids: [mineId],
+    } = await createBlock({
       venue_ids: [7],
       start_time: '13:00',
       end_time: '14:00',
       reason: 'Coaching',
       dates: [tomorrow],
     });
-    const preview = await previewBlockUpdate(mine.id, { start_time: '11:00', end_time: '14:00' });
+    const preview = await previewBlockUpdate(mineId, { start_time: '11:00', end_time: '14:00' });
     expect(preview.can_update).toBe(false);
     expect(preview.block_conflicts.map((c) => c.reason)).toEqual(['Inter-college tournament']);
-    expect(db.blocks.find((b) => b.id === mine.id)?.start_time).toBe(
-      istDateTime(tomorrow, '13:00'),
-    );
+    expect(db.blocks.find((b) => b.id === mineId)?.start_time).toBe(istDateTime(tomorrow, '13:00'));
     await expect(
-      errorOf(updateBlock(mine.id, { start_time: '11:00', end_time: '14:00' })),
+      errorOf(updateBlock(mineId, { start_time: '11:00', end_time: '14:00' })),
     ).resolves.toEqual({ status: 409, code: 'SLOT_UNAVAILABLE' });
   });
 
@@ -192,7 +199,7 @@ describe('blocks', () => {
           venue_ids: [1],
           start_time: '06:00',
           end_time: '07:00',
-          reason: '',
+          reason: 'Early drills',
           recurrence: { weekdays: [0], from_date: today, to_date: addDays(today, 400) },
         }),
       ),
@@ -218,17 +225,18 @@ describe('blocks', () => {
       affected_students_count: 3,
     });
 
-    const [created] = await createBlock(input);
-    expect(created.cancelled_students_count).toBe(3);
+    const created = await createBlock(input);
+    const createdId = created.block_ids[0];
+    expect(created.affected_students_count).toBe(3);
 
-    const editPreview = await previewBlockUpdate(created.id, { reason: 'Varsity practice' });
+    const editPreview = await previewBlockUpdate(createdId, { reason: 'Varsity practice' });
     expect(editPreview).toMatchObject({ can_update: true });
 
-    const [updated] = await updateBlock(created.id, { reason: 'Varsity practice' });
-    expect(updated.reason).toBe('Varsity practice');
+    await updateBlock(createdId, { reason: 'Varsity practice' });
+    expect(db.blocks.find((b) => b.id === createdId)?.reason).toBe('Varsity practice');
 
-    await deleteBlock(created.id);
-    expect(db.blocks.some((b) => b.id === created.id)).toBe(false);
+    await expect(deleteBlock(createdId)).resolves.toEqual({ deleted_count: 1 });
+    expect(db.blocks.some((b) => b.id === createdId)).toBe(false);
 
     setPersonaId('view_only');
     await expect(errorOf(listBlocks())).resolves.toEqual({ status: 403, code: 'FORBIDDEN_ROLE' });
@@ -253,7 +261,7 @@ describe('courts & spots', () => {
     ).toBe(true);
 
     const closed = await updateVenue(3, { is_active: false });
-    expect(closed.is_active).toBe(false);
+    expect(closed.venue.is_active).toBe(false);
     const mine = db.bookings.filter((b) => b.venue_id === 3 && b.booking_date === date);
     expect(mine.every((b) => b.status === 'CANCELLED_BY_ADMIN')).toBe(true);
     expect((await previewVenueDeactivation(3)).affected_bookings_count).toBe(0);
@@ -265,7 +273,9 @@ describe('courts & spots', () => {
     await updateSport(1, { is_active: false });
     const cancelled = db.bookings.filter((b) => b.booking_date === date && b.venue_id === 3);
     expect(cancelled.every((b) => b.status === 'CANCELLED_BY_ADMIN')).toBe(true);
-    expect(cancelled[0].cancellation_reason).toBe('The sports office closed Badminton.');
+    expect(cancelled[0].cancellation_reason).toBe(
+      'The sports office has closed Badminton for bookings.',
+    );
   });
 
   it('refuses a court under an inactive sport with 409 SPORT_INACTIVE', async () => {
@@ -302,7 +312,7 @@ describe('courts & spots', () => {
 
   it('keeps a court whole when a rename sends no capacity', async () => {
     const renamed = await updateVenue(7, { name: 'Centre Court' });
-    expect(renamed).toMatchObject({ name: 'Centre Court', capacity: 1 });
+    expect(renamed.venue).toMatchObject({ name: 'Centre Court', capacity: 1 });
   });
 
   it('records the full operating hours and effective_at when hours change', async () => {
@@ -328,8 +338,13 @@ describe('courts & spots', () => {
 
   it('adds a programme by name only', async () => {
     const added = await createProgram({ name: 'BDes' });
-    expect(added).toEqual({ id: expect.any(Number) as number, name: 'BDes', is_active: true });
-    expect(db.audit[0].details.after).toEqual({ name: 'BDes' });
+    expect(added).toEqual({
+      id: expect.any(Number) as number,
+      name: 'BDes',
+      is_active: true,
+      students_count: 0,
+    });
+    expect(db.audit[0].details.after).toEqual({ name: 'BDes', is_active: true });
   });
 
   it.each([
@@ -355,12 +370,16 @@ describe('courts & spots', () => {
     expect(db.settings.verification_validity_months).toBe(6);
   });
 
-  it('stores only name and is_active for a programme, ignoring any other field', async () => {
-    const added = await createProgram({ name: 'BDes', length_years: 4 } as never);
-    expect(added).toEqual({ id: expect.any(Number) as number, name: 'BDes', is_active: true });
-    const renamed = await updateProgram(added.id, { name: ' B.Des ', length_years: 5 } as never);
-    expect(renamed).toEqual({ id: added.id, name: 'B.Des', is_active: true });
+  it('stores a programme name trimmed, and audits only what changed', async () => {
+    const added = await createProgram({ name: 'BDes' });
+    const renamed = await updateProgram(added.id, { name: ' B.Des ' });
+    expect(renamed).toEqual({ id: added.id, name: 'B.Des', is_active: true, students_count: 0 });
     expect(db.audit[0].details).toEqual({ before: { name: 'BDes' }, after: { name: 'B.Des' } });
+    // A programme length (removed by ADR-012) is an unknown field: 422, nothing saved.
+    await expect(
+      errorOf(updateProgram(added.id, { name: 'BD', length_years: 5 } as never)),
+    ).resolves.toEqual({ status: 422, code: 'VALIDATION_ERROR' });
+    expect(db.programs.find((p) => p.id === added.id)!.name).toBe('B.Des');
   });
 
   it.each([
@@ -437,8 +456,8 @@ describe('staff & roles', () => {
 });
 
 describe('history', () => {
-  it('filters by several statuses and summarises one student', async () => {
-    const page = await getHistory({ status: ['CANCELLED_BY_USER', 'CANCELLED_BY_ADMIN'] });
+  it('filters by the cancelled status and summarises one student', async () => {
+    const page = await getHistory({ status: 'CANCELLED' });
     expect(page.items.length).toBeGreaterThan(0);
     expect(
       page.items.every(
@@ -459,5 +478,155 @@ describe('history', () => {
       cancellations: rows.filter((b) => b.status.startsWith('CANCELLED')).length,
       no_shows: rows.filter((b) => b.status === 'NO_SHOW').length,
     });
+  });
+});
+
+/* The mocks answer like the real APIs (#233 history, #71 Activity log, #234 email problems, #73). */
+describe('reports mocks follow the real contracts', () => {
+  it('history: no dates = the last 30 days, a reversed range is a 422, statuses repeat', async () => {
+    const old = { ...db.bookings[0], id: 'b-old', booking_date: addDays(mockToday(), -45) };
+    db.bookings.push(old);
+    const page = await getHistory({ page_size: 100 });
+    expect(page.items.some((r) => r.booking_id === 'b-old')).toBe(false);
+    expect(page.user_summary ?? null).toBeNull();
+    expect(await errorOf(getHistory({ from_date: '2026-12-11', to_date: '2026-12-01' }))).toEqual({
+      status: 422,
+      code: 'VALIDATION_ERROR',
+    });
+    const both = await getHistory({
+      status: ['NO_SHOW', 'CANCELLED_BY_USER'],
+      from_date: '2026-11-01',
+      to_date: mockToday(),
+      page_size: 100,
+    });
+    expect(both.items.length).toBeGreaterThan(0);
+    expect(
+      both.items.every((r) => r.status === 'NO_SHOW' || r.status === 'CANCELLED_BY_USER'),
+    ).toBe(true);
+  });
+
+  it('history CSV: the real columns, in order, with a BOM and the real filename', async () => {
+    const response = await fetch(`/api/v1/admin/bookings/history?format=csv&from_date=2026-12-01`, {
+      credentials: 'include',
+    });
+    expect(response.headers.get('Content-Disposition')).toBe(
+      'attachment; filename="au-sports-history_2026-12-01_end.csv"',
+    );
+    const bytes = new Uint8Array(await response.clone().arrayBuffer());
+    // UTF-8 BOM, so Excel opens non-English names correctly (text() would strip it).
+    expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+    const text = await response.text();
+    expect(text.replace(/^\ufeff/, '').split('\r\n')[0]).toBe(
+      'Booking ID,Date,Start,End,Sport,Court,Student name,Student email,Programme,Admission year,Status,What happened,Spot,Cancellation reason,No-show marked at,No-show marked by,Booked at',
+    );
+  });
+
+  it('audit log: real item fields, the stored role first (G32), several kinds at once (G33)', async () => {
+    db.audit[0] = { ...db.audit[0], actor_id: 'u-sonia', actor_role: 'reception_admin' };
+    const page = await getAuditLogs({ page_size: 100 });
+    const first = page.items.find((i) => i.id === db.audit[0].id)!;
+    expect(first.actor_role).toBe('reception_admin');
+    const other = page.items.find((i) => i.actor_id === 'u-ravi')!;
+    expect(typeof other.actor_email).toBe('string');
+    expect(other.actor_role).toBe('reception_admin');
+    expect(typeof other.target_label).toBe('string');
+    const two = await getAuditLogs({ action_type: ['BLOCK_CREATED', 'ID_APPROVED'] });
+    expect(two.items.length).toBeGreaterThan(0);
+    expect(
+      two.items.every((i) => i.action_type === 'BLOCK_CREATED' || i.action_type === 'ID_APPROVED'),
+    ).toBe(true);
+  });
+
+  it('audit log: refuses what the API refuses (422)', async () => {
+    const bad = { status: 422, code: 'VALIDATION_ERROR' };
+    expect(await errorOf(getAuditLogs({ from_date: '2026-12-11', to_date: '2026-12-01' }))).toEqual(
+      bad,
+    );
+    expect(await errorOf(getAuditLogs({ action_type: ['NOT_A_THING'] }))).toEqual(bad);
+    expect(await errorOf(getAuditLogs({ q: 'a' }))).toEqual(bad);
+    expect(await errorOf(getAuditLogs({ q: 'a'.repeat(101) }))).toEqual(bad);
+    expect(await errorOf(getAuditLogs({ page_size: 101 }))).toEqual(bad);
+  });
+
+  it('audit log: q is a case-insensitive literal search of names and labels', async () => {
+    const page = await getAuditLogs({ q: 'rAvI' });
+    expect(page.items.length).toBeGreaterThan(0);
+    expect(
+      page.items.every((i) =>
+        `${i.actor_name} ${i.actor_email} ${i.target_label}`.toLowerCase().includes('ravi'),
+      ),
+    ).toBe(true);
+    expect((await getAuditLogs({ q: '%_' })).total).toBe(0);
+  });
+
+  it('analytics: the #73 shape, both dates, at most 366 days', async () => {
+    const data = await getAnalytics({ from_date: '2026-01-01', to_date: mockToday() });
+    expect(Object.keys(data).sort()).toEqual(
+      [
+        'active_users',
+        'by_court',
+        'by_hour',
+        'by_weekday',
+        'from_date',
+        'low_usage_hours',
+        'monthly',
+        'new_users',
+        'peak_hours',
+        'pending_approvals_count',
+        'to_date',
+        'totals',
+        'utilization_pct',
+      ].sort(),
+    );
+    expect(data.monthly.map((m) => m.month)).toHaveLength(12);
+    expect(typeof data.by_court[0].venue_name).toBe('string');
+    expect(typeof data.by_court[0].sport_name).toBe('string');
+    expect(typeof data.by_court[0].capacity).toBe('number');
+    const bad = { status: 422, code: 'VALIDATION_ERROR' };
+    expect(await errorOf(getAnalytics({ from_date: '2025-01-01', to_date: '2026-12-11' }))).toEqual(
+      bad,
+    );
+    expect(await errorOf(getAnalytics({ from_date: '2026-12-11', to_date: '2026-12-01' }))).toEqual(
+      bad,
+    );
+  });
+
+  it('email problems: Super admins only, retry needs manage_setup, never a body', async () => {
+    db.emailOutbox = [
+      {
+        id: 'e-1',
+        to_email: 'aarav@ahduni.edu.in',
+        template: 'VERIFICATION_APPROVED',
+        status: 'FAILED',
+        attempts: 5,
+        last_error_summary: "Couldn't reach the mail server",
+        created_at: istDateTime(mockToday(), '09:00'),
+        sent_at: null,
+        next_attempt_at: istDateTime(mockToday(), '09:00'),
+      },
+    ];
+    const list = await listEmailOutbox({ status: 'FAILED' });
+    expect(Object.keys(list.items[0]).sort()).toEqual(
+      [
+        'attempts',
+        'created_at',
+        'id',
+        'last_error_summary',
+        'next_attempt_at',
+        'sent_at',
+        'status',
+        'template',
+        'to_email',
+      ].sort(),
+    );
+    expect(await errorOf(retryEmail('nope'))).toEqual({ status: 404, code: 'NOT_FOUND' });
+    setPersonaId('reception_admin');
+    expect(await errorOf(getEmailOutboxSummary())).toEqual({
+      status: 403,
+      code: 'FORBIDDEN_ROLE',
+    });
+    expect(await errorOf(retryEmail('e-1'))).toEqual({ status: 403, code: 'FORBIDDEN_ROLE' });
+    setPersonaId('student_approved');
+    expect(await errorOf(listEmailOutbox())).toEqual({ status: 403, code: 'FORBIDDEN' });
   });
 });

@@ -7,6 +7,7 @@ import {
   initialDraft,
   previewRefuses,
   toBlockInput,
+  toPreviewInput,
   validateDraft,
   type BlockDraft,
   type BlockRules,
@@ -15,19 +16,20 @@ import { useDebouncedValue } from './hooks';
 import { useBlockPreview, useCreateBlock } from './queries';
 
 /** Draft, clash check and save for a new block — shared by the desktop panel and the wizard. */
-export function useNewBlock(rules: BlockRules, onDone: () => void) {
+export function useNewBlock(rules: BlockRules & { serverTime?: string }, onDone: () => void) {
   const toast = useToast();
-  const [draft, setDraft] = useState<BlockDraft>(() => initialDraft(rules));
+  // The server's time when Home has told it, else this device's clock.
+  const [draft, setDraft] = useState<BlockDraft>(() =>
+    initialDraft(rules, rules.serverTime ?? new Date().toISOString()),
+  );
   const errors = validateDraft(draft, rules);
   const previewable = canPreview(errors);
-  const liveInput = previewable ? toBlockInput(draft) : null;
+  const liveInput = previewable ? toPreviewInput(draft) : null;
   const debouncedInput = useDebouncedValue(liveInput);
   const preview = useBlockPreview(debouncedInput);
   const create = useCreateBlock();
 
-  const stale =
-    JSON.stringify({ ...liveInput, reason: '' }) !==
-    JSON.stringify({ ...debouncedInput, reason: '' });
+  const stale = JSON.stringify(liveInput) !== JSON.stringify(debouncedInput);
   const checking = previewable && (stale || preview.isFetching || preview.isPlaceholderData);
   const previewData = previewable && !preview.isError ? preview.data : undefined;
 
@@ -38,18 +40,19 @@ export function useNewBlock(rules: BlockRules, onDone: () => void) {
 
   /** Returns false (and leaves errors to show) when the draft isn't complete. */
   function submit(): boolean {
-    if (Object.keys(errors).length > 0 || checking) return false;
+    if (Object.keys(errors).length > 0 || checking || create.isPending) return false;
     const input = toBlockInput(draft);
     create.mutate(input, {
-      onSuccess: () => {
-        const count = previewData?.affected_students_count ?? 0;
+      onSuccess: (created) => {
+        // What the save really cancelled (someone may have booked after the clash check).
+        const count = created.affected_students_count;
         const courts = input.venue_ids.length > 1 ? 'Courts blocked' : 'Court blocked';
         toast.show({
           tone: 'success',
           icon: CircleCheck,
           message:
             count > 0
-              ? `${courts}. ${count} ${count === 1 ? 'student gets' : 'students get'} an email with your reason.`
+              ? `${courts}. ${count} ${count === 1 ? 'student' : 'students'} will get an email.`
               : `${courts}. No bookings were affected.`,
         });
         onDone();

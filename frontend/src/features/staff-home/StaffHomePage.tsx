@@ -57,7 +57,6 @@ export default function StaffHomePage() {
 
   if (isPending) return <HomeSkeleton />;
 
-  // A failed poll keeps the last numbers on screen with a notice; the full error is for a first load.
   if (isError && !summary) {
     return (
       <>
@@ -82,8 +81,7 @@ export default function StaffHomePage() {
     );
   }
 
-  // Slots with players only; an empty slot is not a game.
-  const nextHour = summary.starting_soon?.slots.filter((s) => s.booked_count > 0) ?? [];
+  const nextGames = summary.starting_soon?.slots.filter((g) => g.booked_count > 0) ?? [];
   const tasks = buildTasks(summary, { canReviewIds, canManageBookings, canBlock });
   const { opening_time, closing_time } = me.settings;
   const today = toIstDateString(summary.server_time);
@@ -91,30 +89,32 @@ export default function StaffHomePage() {
 
   return (
     <div className="flex flex-col gap-6 md:gap-8">
-      {isError && (
-        <Banner
-          tone="danger"
-          title="Couldn't refresh"
-          text="These numbers may be out of date."
-          action={
-            <Button
-              variant="secondary"
-              size="sm"
-              leadingIcon={RotateCw}
-              loading={isRefetching}
-              onClick={() => void refetch()}
-            >
-              Try again
-            </Button>
-          }
-        />
-      )}
       <div>
         <PageHeader
           className="mb-0 md:mb-0"
           title={`${greetingFor(summary.server_time)}, ${firstName(me.full_name)}`}
           subtitle={`${formatDayHeading(summary.server_time)} · Courts open ${hours}`}
         />
+        {isError && (
+          // A failed poll keeps the last numbers on screen and says so (as Today does).
+          <Banner
+            tone="gold"
+            className="mt-5"
+            title="Couldn't refresh"
+            text="Showing the last numbers we got."
+            action={
+              <Button
+                variant="secondary"
+                size="sm"
+                leadingIcon={RotateCw}
+                loading={isRefetching}
+                onClick={() => void refetch()}
+              >
+                Try again
+              </Button>
+            }
+          />
+        )}
         {me.role === 'view_only' && (
           <Banner tone="gold" className="mt-5 hidden lg:flex" text={VIEW_ONLY_SENTENCE} />
         )}
@@ -183,7 +183,7 @@ export default function StaffHomePage() {
         </ul>
       </section>
 
-      {nextHour.length > 0 && <NextHour games={nextHour} start={summary.starting_soon!.start} />}
+      {nextGames.length > 0 && <NextHour games={nextGames} start={summary.starting_soon!.start} />}
 
       <NewHereHint
         userId={me.id}
@@ -201,55 +201,56 @@ function buildTasks(
   const tasks: TaskCardProps[] = [];
   const now = summary.server_time;
 
-  // The server leaves out (null) what the role can't act on; the UI also checks the permission.
+  // The server leaves out (null) what this role can't act on, so a card shows only when present.
   const ids = summary.ids_waiting;
   if (can.canReviewIds && ids) {
-    const waiting = ids.count;
-    if (waiting > 0) {
-      const oldest = ids.oldest_waiting_since;
-      tasks.push({
-        icon: IdCard,
-        tone: 'red',
-        title: `${waiting} student${waiting === 1 ? '' : 's'} waiting for ID approval`,
-        text: oldest
-          ? `Oldest has waited ${waitedLong(minutesBetween(oldest, now))}. Most take under a minute.`
-          : 'Most take under a minute.',
-        action: { label: 'Start checking', to: '/admin/verifications', variant: 'primary' },
-      });
-    } else {
-      tasks.push({
-        icon: CircleCheck,
-        tone: 'green',
-        title: "No IDs waiting — you're all caught up",
-        text: 'New students show up here as they send their photos.',
-        action: { label: 'Open ID checks', to: '/admin/verifications' },
-      });
-    }
+    const oldest = ids.oldest_waiting_since;
+    tasks.push(
+      ids.count > 0
+        ? {
+            icon: IdCard,
+            tone: 'red',
+            title: `${ids.count} student${ids.count === 1 ? '' : 's'} waiting for ID approval`,
+            text: oldest
+              ? `Oldest has waited ${waitedLong(minutesBetween(oldest, now))}. Most take under a minute.`
+              : 'Most take under a minute.',
+            action: { label: 'Start checking', to: '/admin/verifications', variant: 'primary' },
+          }
+        : {
+            icon: IdCard,
+            tone: 'green',
+            title: "No IDs waiting — you're all caught up",
+            text: 'New ID checks show up here.',
+            action: { label: 'Open ID checks', to: '/admin/verifications' },
+          },
+    );
   }
 
   const soon = summary.starting_soon;
   if (soon && soon.games > 0) {
+    const { start, players, games } = soon;
     tasks.push({
       icon: CalendarClock,
       tone: 'green',
-      title: `${formatTime(soon.start)} games start ${startsIn(minutesBetween(now, soon.start))}`,
+      title: `${formatTime(start)} games start ${startsIn(minutesBetween(now, start))}`,
       text:
-        `${soon.players} player${soon.players === 1 ? '' : 's'} on ${soon.games} court${soon.games === 1 ? '' : 's'}.` +
+        `${players} player${players === 1 ? '' : 's'} on ${games} court${games === 1 ? '' : 's'}.` +
         (can.canManageBookings ? " Mark anyone who doesn't turn up." : ''),
       action: { label: 'Open Today', to: '/admin/today' },
     });
   }
 
-  const blocks = summary.upcoming_blocks;
-  const next = blocks?.items[0];
-  if (can.canBlock && blocks && next) {
-    const more = blocks.count_next_7_days - 1;
+  const blocks = summary.upcoming_blocks?.items ?? [];
+  if (can.canBlock && blocks.length > 0) {
+    const [next] = blocks;
+    const more = (summary.upcoming_blocks?.count_next_7_days ?? blocks.length) - 1;
     tasks.push({
       icon: CalendarX2,
       tone: 'gold',
       title: `${dayLabel(next.start, now)}: ${courtList(next.venue_names)} closed for ${lowerFirst(next.reason)}`,
       text:
-        `${formatTimeRange(next.start, next.end)}. Students can't book these times.` +
+        `${formatTimeRange(next.start, next.end)}. Students can't book these times. ` +
+        `${studentsTold(next.students_notified)}.` +
         (more > 0 ? ` ${more} more block${more === 1 ? '' : 's'} coming up.` : ''),
       action: { label: 'See blocks', to: '/admin/blocks' },
     });
@@ -266,7 +267,13 @@ function newHereText(me: Me, can: { canReviewIds: boolean; canManageBookings: bo
     ? 'Start with "ID checks" each morning, then keep "Today" open at the desk.'
     : 'Keep "Today" open at the desk to see who is playing.';
   const extra = me.role === 'super_admin' ? ' Set the booking rules once in "Booking rules".' : '';
-  return `${start} Anything you mark can be undone for a few seconds.${extra}`;
+  return `${start} A no-show you mark can be undone until midnight.${extra}`;
+}
+
+/** A5: "3 students told by email" from `students_notified` (the block list says the same). */
+function studentsTold(count: number): string {
+  if (count <= 0) return 'No bookings affected';
+  return `${count} ${count === 1 ? 'student' : 'students'} told by email`;
 }
 
 function NextHour({ games, start }: { games: StartingSoonSlot[]; start: string }) {

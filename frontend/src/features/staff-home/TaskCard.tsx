@@ -21,7 +21,7 @@ const tones = {
 /** "Needs you now" card (AD01, AD10, AM01): icon, one plain sentence and exactly one button. */
 export function TaskCard({ icon: Icon, tone, title, text, action }: TaskCardProps) {
   return (
-    <Card as="li" padding="lg" className="flex flex-col">
+    <Card as="li" padding="lg" className="flex min-w-0 flex-col">
       <div className="flex items-center gap-3 md:block">
         <span
           className={cn(
@@ -31,9 +31,11 @@ export function TaskCard({ icon: Icon, tone, title, text, action }: TaskCardProp
         >
           <Icon aria-hidden="true" size={22} strokeWidth={2} />
         </span>
-        <h3 className="text-lg leading-snug font-bold text-ink md:text-xl">{title}</h3>
+        <h3 className="min-w-0 text-lg leading-snug font-bold break-words text-ink md:text-xl">
+          {title}
+        </h3>
       </div>
-      <p className="mt-2 flex-1 text-[0.9375rem] text-slate md:text-base">{text}</p>
+      <p className="mt-2 flex-1 text-[0.9375rem] break-words text-slate md:text-base">{text}</p>
       <div className="mt-4">
         <ButtonLink
           to={action.to}

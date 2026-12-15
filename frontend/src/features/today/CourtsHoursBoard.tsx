@@ -227,7 +227,6 @@ function BoardCell({
         'flex h-14 w-full min-w-[5.5rem] flex-col items-center justify-center gap-1.5 rounded-lg border px-2.5 transition-colors',
         'hover:border-au-red',
         styles,
-        past && kind === 'closed' && 'opacity-70',
         selected && 'border-2 border-au-red bg-white text-ink',
       )}
     >

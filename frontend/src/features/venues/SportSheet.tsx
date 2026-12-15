@@ -4,9 +4,16 @@ import { Banner, Button, Input, Select, Sheet, useToast } from '@/components/ui'
 import { isApiError } from '@/lib/api/client';
 import { getErrorMessage } from '@/lib/api/errors';
 import type { Settings, Sport } from '@/lib/api/types';
+import { cleanName, nameProblem } from '@/lib/text';
 import { useCreateSport, useUpdateSport } from './queries';
 
-/** Add a sport, or rename one and set its own daily limit / booking length. */
+/** Longest sport name, in characters (backend `SPORT_NAME_MAX_LENGTH`). */
+const SPORT_NAME_MAX = 50;
+
+/**
+ * "Add new sport" (R2), or rename one and set its own daily limit / booking length. The name is
+ * checked like the API checks it (plain text, 1–50 characters) before anything is sent.
+ */
 export function SportSheet({
   sport,
   settings,
@@ -26,20 +33,17 @@ export function SportSheet({
   const update = useUpdateSport();
   const error = create.error ?? update.error;
   const duplicate = isApiError(error, 'DUPLICATE_RESOURCE');
-  const nameError =
-    tried && !name.trim()
-      ? 'Give the sport a name.'
-      : duplicate && error
-        ? error.message
-        : undefined;
+  const problem = nameProblem(name, SPORT_NAME_MAX, 'sport');
+  const nameError = tried && problem ? problem : duplicate && error ? error.message : undefined;
+  const pending = create.isPending || update.isPending;
   const defaultQuota = settings?.default_daily_quota ?? 1;
   const defaultLength = settings?.slot_duration_mins ?? 60;
 
   function save() {
     setTried(true);
-    if (!name.trim()) return;
+    if (problem || pending) return;
     const input = {
-      name: name.trim(),
+      name: cleanName(name),
       daily_quota_override: quota ? Number(quota) : null,
       slot_duration_override: length ? Number(length) : null,
     };
@@ -59,14 +63,10 @@ export function SportSheet({
     <Sheet
       open
       onClose={onClose}
-      title={sport ? `Edit ${sport.name}` : 'Add a sport'}
+      title={sport ? `Edit ${sport.name}` : 'Add new sport'}
       footer={
         <>
-          <Button
-            leadingIcon={sport ? Check : Plus}
-            loading={create.isPending || update.isPending}
-            onClick={save}
-          >
+          <Button leadingIcon={sport ? Check : Plus} loading={pending} onClick={save}>
             {sport ? 'Save sport' : 'Add sport'}
           </Button>
           <Button variant="secondary" onClick={onClose}>
@@ -86,7 +86,6 @@ export function SportSheet({
         <Input
           label="Sport name"
           value={name}
-          maxLength={40}
           placeholder="For example: Squash"
           onChange={(e) => {
             create.reset();

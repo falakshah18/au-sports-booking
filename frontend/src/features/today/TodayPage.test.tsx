@@ -1,15 +1,18 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { http, HttpResponse } from 'msw';
 import { VIEW_ONLY_SENTENCE } from '@/auth/roles';
-import { istDateTime } from '@/lib/time';
+import { addDays, istDateTime } from '@/lib/time';
 import { mockToday } from '@/mocks/clock';
 import { db, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { PERSONAS, setPersonaId, type PersonaId } from '@/mocks/personas';
 import { findUser, toMe } from '@/mocks/rules';
-import { api, apiError, ensureMockCsrfCookie } from '@/mocks/utils';
-import { http } from 'msw';
+import { api, ensureMockCsrfCookie } from '@/mocks/utils';
+import { getTodayBoard } from '@/lib/api/endpoints';
+import { queryKeys } from '@/lib/api/queryKeys';
+import type { TodayBoard } from '@/lib/api/types';
 import { createTestQueryClient, makeSession, renderRoutes } from '@/test/utils';
 import TodayPage from './TodayPage';
 
@@ -38,7 +41,7 @@ function setViewport(width: number) {
   }));
 }
 
-function renderToday(persona: PersonaId) {
+function renderToday(persona: PersonaId, queryClient = createTestQueryClient()) {
   setPersonaId(persona);
   const userId = PERSONAS.find((p) => p.id === persona)!.userId!;
   const me = toMe(findUser(userId)!);
@@ -46,7 +49,7 @@ function renderToday(persona: PersonaId) {
   renderRoutes([{ path: '/admin/today', element: <TodayPage /> }], {
     initialPath: '/admin/today',
     session: makeSession(me),
-    queryClient: createTestQueryClient(),
+    queryClient,
   });
   return user;
 }
@@ -146,7 +149,9 @@ describe('Today — desktop board (AD02)', () => {
     });
     await user.click(submit);
 
-    expect(await screen.findByText(/Booking cancelled\. .* will get an email/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/^Booking cancelled\. .+ will get an email\.$/),
+    ).toBeInTheDocument();
     const cancelled = db.bookings.filter(
       (b) => b.status === 'CANCELLED_BY_ADMIN' && b.cancellation_reason === 'Court needs repair',
     );
@@ -166,28 +171,86 @@ describe('Today — desktop board (AD02)', () => {
     const field = within(sheet).getByLabelText(/Reason the student will see/);
     const submit = within(sheet).getByRole('button', { name: /^Cancel .+'s booking$/ });
     expect(field).toHaveAttribute('maxLength', '500');
+    expect(field).toBeRequired();
     const posts: unknown[] = [];
     server.events.on('request:start', ({ request }) => {
       if (request.url.includes('/override')) posts.push(request.url);
     });
 
-    // 4 characters, and zero-width characters that draw nothing, are refused before sending.
-    for (const value of ['abcd', '  ab\u200b\u200bcd  ', '\u202e\u202eab']) {
+    // 4 characters, and zero-width or blank characters that draw nothing, are refused before
+    // sending; the error is tied to the field for screen readers.
+    for (const value of [
+      'abcd',
+      '  ab\u200b\u200bcd  ',
+      '\u202e\u202eab',
+      '\u2800\u3164\u200b\u200b\u200b',
+    ]) {
       fireEvent.change(field, { target: { value } });
       await user.click(submit);
       expect(
         within(sheet).getByText('Write the reason the student will see (5 to 500 characters).'),
       ).toBeInTheDocument();
+      expect(field).toHaveAttribute('aria-invalid', 'true');
     }
+    // 501 characters (pasted past the field's own limit) are refused too.
+    fireEvent.change(field, { target: { value: 'x'.repeat(501) } });
+    await user.click(submit);
     expect(posts).toHaveLength(0);
 
     fireEvent.change(field, { target: { value: '  Court\n\nlights\tbroken \u200b' } });
     await user.click(submit);
-    expect(await screen.findByText(/Booking cancelled\. .* will get an email/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/^Booking cancelled\. .+ will get an email\.$/),
+    ).toBeInTheDocument();
     expect(db.bookings.filter((b) => b.cancellation_reason === 'Court lights broken')).toHaveLength(
       1,
     );
     server.events.removeAllListeners();
+  });
+
+  it('a board left over from yesterday offers no No-show and no Undo after midnight', async () => {
+    setViewport(1440);
+    // The poll after midnight has not landed yet: the old day's board, the server's clock past 00:00.
+    setPersonaId('super_admin');
+    const real = await getTodayBoard();
+    const afterMidnight = `${addDays(mockToday(), 1)}T00:00:05+05:30`;
+    server.use(
+      http.get(api('/admin/bookings/today'), () =>
+        HttpResponse.json({ ...real, server_time: afterMidnight, now_slot_start: null }),
+      ),
+    );
+    const user = renderToday('super_admin');
+    // Every game has ended by the server's clock, so the earlier times are folded away.
+    await user.click(await screen.findByRole('button', { name: 'Show earlier times' }));
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Badminton Court 1, 1 PM: 1 of 4 players booked, 1 no-show',
+      }),
+    );
+    const panel = rosterPanel();
+    expect(within(panel).queryByRole('button', { name: /^Undo no-show/ })).not.toBeInTheDocument();
+    expect(within(panel).queryByRole('button', { name: /^No-show, / })).not.toBeInTheDocument();
+    expect(within(panel).queryByText(/^No-show from/)).not.toBeInTheDocument();
+    expect(
+      within(panel).queryByRole('button', { name: 'Cancel a booking…' }),
+    ).not.toBeInTheDocument();
+    expect(within(panel).getByText('Booked')).toBeInTheDocument();
+    expect(within(panel).getByText('No-show')).toBeInTheDocument();
+  });
+
+  it('the free-spots row follows the walk-in cut-off (F18)', async () => {
+    setViewport(1440);
+    // 40 minutes of the 2 PM game are left; with a 45-minute cut-off students can't book it.
+    db.settings.walk_in_cutoff_mins = 45;
+    const user = renderToday('reception_admin');
+    await user.click(
+      await screen.findByRole('button', {
+        name: /^Badminton Court 1, 2 PM \(now\): 3 of 4 players booked/,
+      }),
+    );
+    expect(
+      within(rosterPanel()).getByText('1 spot free — too late to book now'),
+    ).toBeInTheDocument();
   });
 
   it('tells staff to refresh when the student cancelled first (INVALID_OVERRIDE)', async () => {
@@ -220,57 +283,154 @@ describe('Today — desktop board (AD02)', () => {
   });
 });
 
-describe('Today — optimistic no-show and errors (#87)', () => {
-  it('puts the player back and shows the sentence when the server refuses', async () => {
-    setViewport(1440);
-    server.use(
-      http.post(api('/admin/bookings/:id/override'), () =>
-        apiError(400, 'NO_SHOW_TOO_EARLY', 'too early'),
-      ),
-    );
-    const user = renderToday('reception_admin');
+describe('Today — no-show: optimistic update, rollback and errors', () => {
+  async function openTwoPm(user: ReturnType<typeof renderToday>) {
     await user.click(
       await screen.findByRole('button', {
         name: /^Badminton Court 1, 2 PM \(now\): 3 of 4 players booked/,
       }),
     );
-    const [first] = within(rosterPanel()).getAllByRole('button', { name: /^No-show, / });
-    await user.click(first);
+    return within(rosterPanel());
+  }
 
-    expect(await screen.findByText(/You can mark a no-show from 2:10 PM/)).toBeInTheDocument();
-    await waitFor(() =>
-      expect(within(rosterPanel()).getByText('3 of 4 players booked')).toBeInTheDocument(),
+  it('updates the roster before the server answers and rolls back when it fails', async () => {
+    setViewport(1440);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    server.use(
+      http.post(api('/admin/bookings/:id/override'), async () => {
+        await gate;
+        return HttpResponse.json(
+          { error_code: 'INTERNAL_ERROR', message: 'Something went wrong.' },
+          { status: 500 },
+        );
+      }),
     );
-    expect(within(rosterPanel()).getAllByRole('button', { name: /^No-show, / })).toHaveLength(3);
+    const queryClient = createTestQueryClient();
+    const user = renderToday('reception_admin', queryClient);
+    const panel = await openTwoPm(user);
+    await user.click(panel.getAllByRole('button', { name: /^No-show, / })[0]);
+
+    expect(await panel.findByText('2 of 4 players booked')).toBeInTheDocument();
+    expect(panel.getByText(/2 spots free/)).toBeInTheDocument();
+    release();
+    expect(await panel.findByText('3 of 4 players booked')).toBeInTheDocument();
+    // The refetch after the failure must not put the refused no-show back.
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+    expect(panel.getByText('3 of 4 players booked')).toBeInTheDocument();
+    expect(panel.getAllByRole('button', { name: /^No-show, / })).toHaveLength(3);
   });
 
-  it('says the no-show can no longer be undone after midnight (INVALID_OVERRIDE)', async () => {
+  it('a poll that lands while the no-show is on its way keeps it (no flicking back)', async () => {
+    setViewport(1440);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    // Hold the request, then let the normal mock handler save it.
+    server.use(
+      http.post(api('/admin/bookings/:id/override'), async () => {
+        await gate;
+        return undefined;
+      }),
+    );
+    const queryClient = createTestQueryClient();
+    const user = renderToday('reception_admin', queryClient);
+    const panel = await openTwoPm(user);
+    const [noShow] = panel.getAllByRole('button', { name: /^No-show, / });
+    const name = noShow.getAttribute('aria-label')!.replace('No-show, ', '');
+    await user.click(noShow);
+    expect(await panel.findByText('2 of 4 players booked')).toBeInTheDocument();
+
+    // The 10-second poll fires now: the server hasn't saved the no-show yet.
+    await queryClient.refetchQueries({ queryKey: queryKeys.admin.today() });
+    const cached = queryClient.getQueryData<TodayBoard>(queryKeys.admin.today())!;
+    const twoPm = cached.venues
+      .find((v) => v.venue_id === 1)!
+      .slots.find(
+        (slot) => Date.parse(slot.start) === Date.parse(istDateTime(mockToday(), '14:00')),
+      )!;
+    expect(twoPm).toMatchObject({ booked_count: 2, no_show_count: 1 });
+    expect(twoPm.players.find((p) => p.full_name === name)?.status).toBe('NO_SHOW');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(panel.getByText('2 of 4 players booked')).toBeInTheDocument();
+    expect(panel.getByRole('button', { name: `Undo no-show, ${name}` })).toBeInTheDocument();
+
+    release();
+    expect(await screen.findByText(`${name} marked as no-show`)).toBeInTheDocument();
+    expect(within(rosterPanel()).getByText('2 of 4 players booked')).toBeInTheDocument();
+  });
+
+  it('says when No-show is allowed if the server says it is too early', async () => {
     setViewport(1440);
     server.use(
       http.post(api('/admin/bookings/:id/override'), () =>
-        apiError(400, 'INVALID_OVERRIDE', 'server words'),
+        HttpResponse.json(
+          {
+            error_code: 'NO_SHOW_TOO_EARLY',
+            message: 'A no-show can be marked 10 minutes after the game starts.',
+            details: { allowed_from: istDateTime(mockToday(), '14:30') },
+          },
+          { status: 400 },
+        ),
       ),
     );
     const user = renderToday('reception_admin');
-    await user.click(
-      await screen.findByRole('button', {
-        name: 'Badminton Court 1, 1 PM: 1 of 4 players booked, 1 no-show',
-      }),
-    );
-    await user.click(await within(rosterPanel()).findByRole('button', { name: /^Undo no-show, / }));
-    expect(await screen.findByText('This no-show can no longer be undone.')).toBeInTheDocument();
+    const panel = await openTwoPm(user);
+    await user.click(panel.getAllByRole('button', { name: /^No-show, / })[0]);
+    expect(await screen.findByText(/You can mark a no-show from 2:30 PM/)).toBeInTheDocument();
   });
 
-  it('keeps the board and says "Couldn\'t refresh" when a poll fails', async () => {
+  it("gives the server's reason when undo is refused during the day (INVALID_OVERRIDE)", async () => {
     setViewport(1440);
-    renderToday('reception_admin');
-    expect(await screen.findByRole('columnheader', { name: /Now/ })).toBeInTheDocument();
-    server.use(http.get(api('/admin/bookings/today'), () => apiError(500, 'SERVER_ERROR', 'x')));
-    // The page polls every 10 s; trigger the same refetch with the window focus event.
-    fireEvent.focus(window);
-    document.dispatchEvent(new Event('visibilitychange'));
+    const user = renderToday('reception_admin');
+    const panel = await openTwoPm(user);
+    await user.click(panel.getAllByRole('button', { name: /^No-show, / })[0]);
+    await screen.findByRole('button', { name: 'Undo' });
+    server.use(
+      http.post(api('/admin/bookings/:id/override'), () =>
+        HttpResponse.json(
+          {
+            error_code: 'INVALID_OVERRIDE',
+            message: "This player can't book any more, so the no-show can't be undone.",
+          },
+          { status: 400 },
+        ),
+      ),
+    );
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(
+      await screen.findByText("This player can't book any more, so the no-show can't be undone."),
+    ).toBeInTheDocument();
+    // G17: the game is not "finished" for undo purposes until midnight.
+    expect(
+      screen.queryByText('This game has finished, so the no-show can no longer be undone.'),
+    ).not.toBeInTheDocument();
+  });
+});
+
+describe('Today — states', () => {
+  it('keeps the board and offers Try again when a poll fails', async () => {
+    setViewport(1440);
+    const user = renderToday('reception_admin');
+    await screen.findByRole('columnheader', { name: /Now/ });
+    server.use(
+      http.get(api('/admin/bookings/today'), () =>
+        HttpResponse.json({ error_code: 'INTERNAL_ERROR', message: 'x' }, { status: 500 }),
+      ),
+    );
+    await user.click(screen.getByRole('button', { name: /^Badminton Court 1, 2 PM/ }));
+    // Another refetch (the mutation's invalidation) fails, but the data stays.
+    await user.click(screen.getAllByRole('button', { name: /^No-show, / })[0]);
     expect(await screen.findByText("Couldn't refresh")).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: /Now/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  it('says so on a day with no bookings', async () => {
+    setViewport(1440);
+    db.bookings.length = 0;
+    renderToday('reception_admin');
+    expect(await screen.findByText('No games booked yet today.')).toBeInTheDocument();
   });
 });
 

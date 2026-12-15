@@ -7,7 +7,8 @@ import { StaffLayout } from './StaffLayout';
 
 const SUMMARY: StaffHomeSummary = {
   date: '2026-12-11',
-  ids_waiting: { count: 7, oldest_waiting_since: '2026-12-11T10:48:00+05:30' },
+  server_time: '2026-12-11T14:20:00+05:30',
+  ids_waiting: { count: 7, oldest_waiting_since: null },
   starting_soon: null,
   upcoming_blocks: null,
   today: {
@@ -22,7 +23,6 @@ const SUMMARY: StaffHomeSummary = {
     spots_free_today: 0,
     access_ending_soon: 0,
   },
-  server_time: '2026-12-11T14:20:00+05:30',
 };
 
 function renderAs(role: StaffRole) {
