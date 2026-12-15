@@ -109,10 +109,11 @@ describe('details draft', () => {
 });
 
 describe('admissionYears', () => {
-  it('is this year back to ten years ago, newest first', () => {
-    expect(admissionYears(2026)).toEqual([
-      2026, 2025, 2024, 2023, 2022, 2021, 2020, 2019, 2018, 2017, 2016,
-    ]);
+  it('is this year back to fifty years ago, newest first', () => {
+    const years = admissionYears(2026);
+    expect(years).toHaveLength(51);
+    expect(years[0]).toBe(2026);
+    expect(years.at(-1)).toBe(1976);
   });
 });
 
@@ -127,9 +128,9 @@ describe('graduationYears', () => {
 
   it('starts at the oldest admission year while none is chosen', () => {
     const years = graduationYears(2026, undefined);
-    expect(years[0]).toBe(2016);
+    expect(years[0]).toBe(1976);
     expect(years.at(-1)).toBe(2036);
-    expect(years).toHaveLength(21);
+    expect(years).toHaveLength(61);
   });
 });
 

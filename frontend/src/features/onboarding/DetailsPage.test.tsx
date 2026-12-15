@@ -173,7 +173,7 @@ describe('DetailsPage (S02)', () => {
     const user = userEvent.setup();
     renderDetails(NEW_STUDENT);
     // Nothing chosen yet: from the oldest enrolment year the API accepts.
-    expect(graduationOptions()[0]).toBe(2016);
+    expect(graduationOptions()[0]).toBe(1976);
     expect(graduationOptions().at(-1)).toBe(2036);
 
     await user.selectOptions(screen.getByLabelText('Year you joined AU'), '2024');
@@ -222,24 +222,24 @@ describe('DetailsPage (S02)', () => {
     // 11:59:59 PM IST on 31 Dec: still 2026.
     vi.setSystemTime(new Date('2026-12-31T18:29:59Z'));
     const first = renderDetails(NEW_STUDENT);
-    expect(yearOptions()).toEqual([
-      2026, 2025, 2024, 2023, 2022, 2021, 2020, 2019, 2018, 2017, 2016,
-    ]);
+    expect(yearOptions()).toHaveLength(51);
+    expect(yearOptions()[0]).toBe(2026);
+    expect(yearOptions().at(-1)).toBe(1976);
     first.unmount();
 
     // Midnight IST: already 2027 in India while it is still 2026 in UTC.
     vi.setSystemTime(new Date('2026-12-31T18:30:00Z'));
     renderDetails(NEW_STUDENT);
     expect(yearOptions()[0]).toBe(2027);
-    expect(yearOptions().at(-1)).toBe(2017);
-    expect(yearOptions()).toHaveLength(11);
+    expect(yearOptions().at(-1)).toBe(1977);
+    expect(yearOptions()).toHaveLength(51);
   });
 
   it('treats a saved year the API would refuse as not chosen', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-11T12:00:00+05:30'));
     renderDetails(
-      makeMe({ verification_status: 'EXPIRED', admission_year: 2015, program: PROGRAMS[0] }),
+      makeMe({ verification_status: 'EXPIRED', admission_year: 1970, program: PROGRAMS[0] }),
     );
     expect(screen.getByLabelText('Year you joined AU')).toHaveValue('');
     expect(screen.getByLabelText('Your programme')).toHaveValue('1');

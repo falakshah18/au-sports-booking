@@ -3,7 +3,7 @@ import { type RefObject } from 'react';
 import { Button, Input } from '@/components/ui';
 import type { AdminStudent } from '@/lib/api/types';
 import { formatShortDate } from '@/lib/time';
-import { renewalLabel } from './verificationModel';
+import { latestVerifiedUntil, renewalLabel } from './verificationModel';
 
 export interface ExpiryLineProps {
   student: AdminStudent;
@@ -13,7 +13,8 @@ export interface ExpiryLineProps {
   editing: boolean;
   onEdit: (editing: boolean) => void;
   error?: string | null;
-  /** Today (IST, server clock): the earliest date to offer and the start of the renewal period. */
+  /** Today (IST, server clock): the earliest date to offer (the latest is 60 months on) and the start
+   * of the renewal period. */
   minDate?: string;
   inputRef?: RefObject<HTMLInputElement | null>;
 }
@@ -63,6 +64,7 @@ export function ExpiryLine({
           hint="Everyone renews their ID check after this. Pick a different last day only if this student needs one."
           value={chosen}
           min={minDate}
+          max={latestVerifiedUntil(minDate)}
           error={error ?? undefined}
           onChange={(event) => onChange(event.target.value || null)}
           wrapperClassName="max-w-xs"
