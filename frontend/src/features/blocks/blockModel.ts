@@ -21,6 +21,7 @@ import {
   istDateTime,
   istWeekday,
   minutesToHhmm,
+  toIstDateString,
   toIstTimeString,
 } from '@/lib/time';
 
@@ -228,18 +229,29 @@ export interface BlockRules {
   closing: string;
 }
 
-export function initialDraft(rules: BlockRules): BlockDraft {
+/**
+ * A new block starts today at 4 PM for an hour (clamped to opening hours). When `now` (the
+ * server's time) is already past that hour today, it starts tomorrow instead: the API refuses a
+ * block that has ended ("That block has already ended today.").
+ */
+export function initialDraft(rules: BlockRules, now?: string): BlockDraft {
   const open = hhmmToMinutes(rules.opening);
   const close = hhmmToMinutes(rules.closing);
   const start = Math.min(Math.max(16 * 60, open), Math.max(open, close - 60));
+  const end = Math.min(start + 60, close);
+  const ended =
+    now !== undefined &&
+    toIstDateString(now) === rules.today &&
+    hhmmToMinutes(toIstTimeString(now)) >= end;
+  const firstDay = ended ? addDays(rules.today, 1) : rules.today;
   return {
     venueIds: [],
-    firstDay: rules.today,
+    firstDay,
     start: minutesToHhmm(start),
-    end: minutesToHhmm(Math.min(start + 60, close)),
+    end: minutesToHhmm(end),
     repeat: false,
-    weekdays: [weekdayOf(rules.today)],
-    until: addDays(rules.today, 27),
+    weekdays: [weekdayOf(firstDay)],
+    until: addDays(firstDay, 27),
     reason: '',
   };
 }

@@ -114,6 +114,22 @@ describe('the block draft', () => {
     expect([late.start, late.end]).toEqual(['17:00', '18:00']);
   });
 
+  it('starts tomorrow once the 4 PM default has ended today (the API refuses an ended block)', () => {
+    // 5:58 PM IST on the server's today: today 4–5 PM would be "That block has already ended today."
+    expect(initialDraft(RULES, '2026-12-11T12:28:00Z')).toMatchObject({
+      firstDay: '2026-12-12',
+      start: '16:00',
+      end: '17:00',
+      weekdays: [5],
+      until: '2027-01-08',
+    });
+    // Exactly at the end is ended too; a minute before is still today.
+    expect(initialDraft(RULES, '2026-12-11T17:00:00+05:30').firstDay).toBe('2026-12-12');
+    expect(initialDraft(RULES, '2026-12-11T16:59:00+05:30').firstDay).toBe('2026-12-11');
+    // A clock on another day (the device's, before the server time loads) changes nothing.
+    expect(initialDraft(RULES, '2026-12-10T19:00:00+05:30').firstDay).toBe('2026-12-11');
+  });
+
   it('validates every field with a plain sentence', () => {
     expect(validateDraft(draft(), RULES)).toEqual({});
     const errors = validateDraft(
