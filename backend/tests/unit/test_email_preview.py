@@ -1,12 +1,21 @@
 """``python -m app.services.email.preview``: sample emails for the office's UAT review (#76, F7)."""
 
 import base64
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
 from app.models.enums import EmailTemplate
 from app.services.email import layout, preview
+from tests.conftest import make_test_config
+
+
+@pytest.fixture(autouse=True)
+def _fixed_config(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """No environment: no DATABASE_URL, JWT_SECRET, .env file or production checks needed."""
+    monkeypatch.setattr(layout, "get_config", lambda: make_test_config(APP_BASE_URL=preview.BASE))
+    yield
 
 
 def test_the_rejection_preview_is_written_with_the_logo_inlined(tmp_path: Path) -> None:

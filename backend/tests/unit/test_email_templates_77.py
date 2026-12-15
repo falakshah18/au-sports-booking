@@ -1,14 +1,24 @@
 """Rendering of the access-expiring and booking-cancelled emails (#77)."""
 
 import uuid
+from collections.abc import Iterator
 from datetime import date
 
 import pytest
 
 from app.models.enums import EmailTemplate
+from app.services.email import layout
 from app.services.email.render import EmailRenderError, RenderedEmail, render
 from app.services.email.templates import MAX_LISTED_BOOKINGS
 from app.services.notifications import CancellationCause
+from tests.conftest import make_test_config
+
+
+@pytest.fixture(autouse=True)
+def _fixed_config(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """No environment: no DATABASE_URL, JWT_SECRET or .env file needed to render."""
+    monkeypatch.setattr(layout, "get_config", make_test_config)
+    yield
 
 
 def _booking(day: int = 11, hour: int = 17, venue: str = "Court 2") -> dict[str, object]:
