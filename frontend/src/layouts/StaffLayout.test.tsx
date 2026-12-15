@@ -72,6 +72,7 @@ describe('StaffLayout navigation by role (hidden, not disabled)', () => {
       'Programmes',
       'Staff & roles',
       'Booking rules',
+      'Rules & regulations',
       'Activity log',
     ]);
     expect(tabLabels()).toEqual(['Home', 'Today', 'IDs', 'Block', 'More']);
@@ -90,6 +91,7 @@ describe('StaffLayout navigation by role (hidden, not disabled)', () => {
     expect(tabLabels()).toEqual(['Home', 'Today', 'IDs', 'Block', 'More']);
     expect(screen.getByRole('link', { name: /Block courts/ })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Booking rules/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Rules & regulations/ })).not.toBeInTheDocument();
   });
 
   it('View only sees Home, Today and History plus the view-only notice', () => {

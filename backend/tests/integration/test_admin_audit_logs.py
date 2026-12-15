@@ -536,6 +536,9 @@ async def _target_for(
             venue = await make_venue(db, await make_sport(db, name="Badminton"), name="Court 1")
             block = await make_block(db, venue, BASE, BASE + timedelta(hours=1), created_by=admin)
             return block.id, "Badminton · Court 1"
+        case AuditTarget.TERMS:
+            # A version, not a row: the sentence names the version published.
+            return "2026-12-15", "rules & regulations (version 2026-12-15)"
         case AuditTarget.SYSTEM_SETTINGS:
             return 1, "booking rules"
         case AuditTarget.SPORT:

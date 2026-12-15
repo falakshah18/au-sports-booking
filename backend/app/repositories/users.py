@@ -30,6 +30,7 @@ from app.models.audit_log import AuditLog
 from app.models.booking import Booking
 from app.models.enums import Role, VerificationStatus
 from app.models.system_settings import SystemSettings
+from app.models.terms_version import TermsVersion
 from app.models.user import TOMBSTONE_DOMAIN, User, normalize_email
 
 __all__ = [
@@ -213,6 +214,7 @@ async def has_user_references(session: AsyncSession, user_id: uuid.UUID) -> bool
             select(User.id).where(User.approved_by == user_id).exists(),
             select(User.id).where(User.rejected_by == user_id).exists(),
             select(SystemSettings.id).where(SystemSettings.updated_by == user_id).exists(),
+            select(TermsVersion.id).where(TermsVersion.published_by == user_id).exists(),
         )
     )
     return bool((await session.execute(stmt)).scalar_one())
