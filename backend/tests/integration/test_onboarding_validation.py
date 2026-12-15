@@ -54,7 +54,7 @@ async def _validate(
     )
 
 
-def test_year_range_is_this_year_down_ten() -> None:
+def test_year_range_is_this_year_down_fifty() -> None:
     assert ADMISSION_YEAR_MAX_AGE_YEARS == 50
     assert admission_year_range() == (YEAR - 50, YEAR)
 
