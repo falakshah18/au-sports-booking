@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { EmailOutboxSummary } from '@/lib/api/types';
-import { delayedText, emailProblems, failedText, jobLine } from './emailCopy';
+import { delayedText, emailProblems, failedText, jobLine, jobName } from './emailCopy';
 
 const NOW = Date.parse('2026-12-11T14:20:00+05:30');
 const base: EmailOutboxSummary = {
@@ -69,5 +69,16 @@ describe('jobLine', () => {
     expect(jobLine({ ...job, job_name: 'brand_new_job' }, NOW)).toBe(
       'Brand new job ran today at 12:05 AM',
     );
+  });
+});
+
+describe('jobName', () => {
+  it('names every daily job the worker runs in words (backend/app/worker/jobs.py)', () => {
+    expect(jobName('expire_verifications')).toBe('ID expiry check');
+    expect(jobName('send_expiry_reminders')).toBe('ID expiry reminders');
+    expect(jobName('sweep_orphan_id_cards')).toBe('ID photo clean-up');
+    expect(jobName('purge_old_outbox_rows')).toBe('Old email clean-up');
+    // #151 (ADR-011): deletes personal data 6 months after access ended.
+    expect(jobName('purge_expired_personal_data')).toBe('Old personal data deletion');
   });
 });

@@ -17,6 +17,7 @@ const JOB_LABELS: Record<string, string> = {
   send_expiry_reminders: 'ID expiry reminders',
   sweep_orphan_id_cards: 'ID photo clean-up',
   purge_old_outbox_rows: 'Old email clean-up',
+  purge_expired_personal_data: 'Old personal data deletion',
 };
 
 export function templateLabel(template: string): string {
