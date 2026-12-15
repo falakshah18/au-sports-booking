@@ -15,7 +15,7 @@ real email. The golden files in ``tests/email/snapshots`` are these samples.
 import argparse
 import base64
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -108,6 +108,25 @@ def _as_page(mail: RenderedEmail) -> str:
     return html
 
 
+MAX_SAMPLE_BOOKINGS = 100
+
+
+def _int_in(low: int, high: int | None = None) -> Callable[[str], int]:
+    """An argparse ``type``: an int in ``[low, high]``, else a usage error (exit 2)."""
+
+    def parse(value: str) -> int:
+        try:
+            number = int(value)
+        except ValueError:
+            raise argparse.ArgumentTypeError(f"{value!r} is not a whole number") from None
+        if number < low or (high is not None and number > high):
+            bounds = f"at least {low}" if high is None else f"from {low} to {high}"
+            raise argparse.ArgumentTypeError(f"must be {bounds}")
+        return number
+
+    return parse
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m app.services.email.preview",
@@ -135,14 +154,14 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--bookings",
-        type=int,
+        type=_int_in(1, MAX_SAMPLE_BOOKINGS),
         default=1,
-        help="BOOKING_CANCELLED_BY_ADMIN only: how many bookings are listed (default: 1; try 25 "
-        "to see the '...and 5 more' line).",
+        help="BOOKING_CANCELLED_BY_ADMIN only: how many bookings are listed (1 to 100, default: "
+        "1; try 25 to see the '...and 5 more' line).",
     )
     parser.add_argument(
         "--days-left",
-        type=int,
+        type=_int_in(0),
         default=7,
         help="VERIFICATION_EXPIRING only: days until access ends (default: 7).",
     )

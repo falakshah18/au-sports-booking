@@ -72,6 +72,12 @@ def test_without_out_the_preview_goes_to_stdout(capsys: pytest.CaptureFixture[st
         ["--template", "VERIFICATION_REVOKED", "--kind", "other"],
         ["--template", "VERIFICATION_REVOKED", "--format", "pdf"],
         [],
+        # #77 options: a usage error, not a traceback from the payload model (or a huge render)
+        ["--template", "BOOKING_CANCELLED_BY_ADMIN", "--bookings", "0"],
+        ["--template", "BOOKING_CANCELLED_BY_ADMIN", "--bookings", "-3"],
+        ["--template", "BOOKING_CANCELLED_BY_ADMIN", "--bookings", "100000000"],
+        ["--template", "BOOKING_CANCELLED_BY_ADMIN", "--bookings", "two"],
+        ["--template", "VERIFICATION_EXPIRING", "--days-left", "-1"],
     ],
 )
 def test_bad_arguments_exit_with_2(argv: list[str]) -> None:
@@ -101,6 +107,11 @@ def test_the_sample_payloads_are_valid_for_enqueue() -> None:
             ["--template", "BOOKING_CANCELLED_BY_ADMIN", "--bookings", "25"],
             "…and 5 more — see My bookings",
         ),
+        (
+            ["--template", "BOOKING_CANCELLED_BY_ADMIN", "--bookings", "100"],
+            "…and 80 more — see My bookings",
+        ),
+        (["--template", "VERIFICATION_EXPIRING", "--days-left", "30"], "(in 30 days)"),
     ],
 )
 def test_the_77_variants(tmp_path: Path, args: list[str], expected: str) -> None:
