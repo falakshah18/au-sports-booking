@@ -67,7 +67,7 @@ describe('Today — desktop board (AD02)', () => {
     expect(await screen.findByRole('columnheader', { name: /Now/ })).toBeInTheDocument();
     await user.click(
       screen.getByRole('button', {
-        name: /^Badminton Court 1, 2 PM \(now\): 3 of 4 players booked/,
+        name: /^Badminton Court 1, 2 PM \(now\): 3\/4, 3 of 4 players booked/,
       }),
     );
     const panel = rosterPanel();
@@ -132,7 +132,7 @@ describe('Today — desktop board (AD02)', () => {
     const user = renderToday('super_admin');
     await user.click(
       await screen.findByRole('button', {
-        name: /^Badminton Court 1, 4 PM: 1 of 4 players booked/,
+        name: /^Badminton Court 1, 4 PM: 1\/4, 1 of 4 players booked/,
       }),
     );
     expect(within(rosterPanel()).getByText(/No-show from 4:10 PM/)).toBeInTheDocument();
@@ -163,7 +163,7 @@ describe('Today — desktop board (AD02)', () => {
     const user = renderToday('reception_admin');
     await user.click(
       await screen.findByRole('button', {
-        name: /^Badminton Court 1, 4 PM: 1 of 4 players booked/,
+        name: /^Badminton Court 1, 4 PM: 1\/4, 1 of 4 players booked/,
       }),
     );
     await user.click(within(rosterPanel()).getByRole('button', { name: 'Cancel a booking…' }));
@@ -245,7 +245,7 @@ describe('Today — desktop board (AD02)', () => {
     const user = renderToday('reception_admin');
     await user.click(
       await screen.findByRole('button', {
-        name: /^Badminton Court 1, 2 PM \(now\): 3 of 4 players booked/,
+        name: /^Badminton Court 1, 2 PM \(now\): 3\/4, 3 of 4 players booked/,
       }),
     );
     expect(
@@ -258,7 +258,7 @@ describe('Today — desktop board (AD02)', () => {
     const user = renderToday('super_admin');
     await user.click(
       await screen.findByRole('button', {
-        name: /^Badminton Court 1, 4 PM: 1 of 4 players booked/,
+        name: /^Badminton Court 1, 4 PM: 1\/4, 1 of 4 players booked/,
       }),
     );
     await user.click(within(rosterPanel()).getByRole('button', { name: 'Cancel a booking…' }));
@@ -287,7 +287,7 @@ describe('Today — no-show: optimistic update, rollback and errors', () => {
   async function openTwoPm(user: ReturnType<typeof renderToday>) {
     await user.click(
       await screen.findByRole('button', {
-        name: /^Badminton Court 1, 2 PM \(now\): 3 of 4 players booked/,
+        name: /^Badminton Court 1, 2 PM \(now\): 3\/4, 3 of 4 players booked/,
       }),
     );
     return within(rosterPanel());
@@ -441,7 +441,7 @@ describe("Today — bookings kept outside today's hours (#190)", () => {
     const user = renderToday('reception_admin');
 
     const cell = await screen.findByRole('button', {
-      name: /^Badminton Court 1, 4 PM, outside today's hours: 1 of 4 players booked/,
+      name: /^Badminton Court 1, 4 PM: 1\/4 Outside hours, 1 of 4 players booked/,
     });
     expect(within(cell).getByText('Outside hours')).toBeInTheDocument();
     await user.click(cell);

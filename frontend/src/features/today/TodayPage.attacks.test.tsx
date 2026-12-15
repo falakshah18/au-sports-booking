@@ -37,7 +37,7 @@ async function openRoster() {
   const app = renderApp('/admin/today', { persona: 'reception_admin' });
   await app.user.click(
     await screen.findByRole('button', {
-      name: /^Badminton Court 1, 2 PM \(now\): 3 of 4 players booked/,
+      name: /^Badminton Court 1, 2 PM \(now\): 3\/4, 3 of 4 players booked/,
     }),
   );
   const panel = screen.getByRole('region', { name: 'Badminton · Court 1' });
@@ -112,7 +112,7 @@ describe('Today — cancelling a booking under pressure', () => {
     const app = renderApp('/admin/today', { persona: 'reception_admin' });
     await app.user.click(
       await screen.findByRole('button', {
-        name: /^Badminton Court 1, 4 PM: 1 of 4 players booked/,
+        name: /^Badminton Court 1, 4 PM: 1\/4, 1 of 4 players booked/,
       }),
     );
     const panel = screen.getByRole('region', { name: 'Badminton · Court 1' });
@@ -181,7 +181,7 @@ describe('Today — roles change under the page', () => {
   it('keyboard only: a board cell opens the roster with Enter, and No-show works with Space', async () => {
     const app = renderApp('/admin/today', { persona: 'reception_admin' });
     const cell = await screen.findByRole('button', {
-      name: /^Badminton Court 1, 2 PM \(now\): 3 of 4 players booked/,
+      name: /^Badminton Court 1, 2 PM \(now\): 3\/4, 3 of 4 players booked/,
     });
     cell.focus();
     await app.user.keyboard('{Enter}');

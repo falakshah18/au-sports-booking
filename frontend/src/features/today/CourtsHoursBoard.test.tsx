@@ -45,7 +45,7 @@ describe('CourtsHoursBoard: a closed cell in a past column', () => {
       />,
     );
     // Faded to 70 % the 12 px slate "Closed" on the blocked fill measured 2.83:1 in Chromium.
-    const cell = screen.getByRole('button', { name: /5 PM: closed, Practice$/ });
+    const cell = screen.getByRole('button', { name: /5 PM: Closed, Practice$/ });
     expect(cell.className).not.toMatch(/\bopacity-/);
   });
 });

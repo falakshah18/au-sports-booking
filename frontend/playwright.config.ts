@@ -10,7 +10,7 @@ const baseURL = process.env.E2E_BASE_URL ?? 'http://localhost:8080';
 const studentSpecs = /student-.*\.spec\.ts/;
 const staffSpecs = /staff-.*\.spec\.ts|super-admin-.*\.spec\.ts/;
 // Pages every visitor reaches (/login, the GSI script check): desktop and the student phone.
-const sharedSpecs = /sign-in-.*\.spec\.ts/;
+const sharedSpecs = /sign-in-.*\.spec\.ts|a11y\.spec\.ts/;
 const desktop = { ...devices['Desktop Chrome'], viewport: { width: 1366, height: 768 } };
 
 export default defineConfig({
@@ -41,6 +41,11 @@ export default defineConfig({
       testMatch: [sharedSpecs, studentSpecs],
       use: { ...devices['iPhone 13'] },
     },
-    { name: 'mobile-chromium', testMatch: staffSpecs, use: { ...devices['Pixel 7'] } },
+    // Staff specs on a phone; a11y.spec.ts scans every route for every role, so it runs here too.
+    {
+      name: 'mobile-chromium',
+      testMatch: [staffSpecs, /a11y\.spec\.ts/],
+      use: { ...devices['Pixel 7'] },
+    },
   ],
 });
