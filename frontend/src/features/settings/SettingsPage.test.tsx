@@ -57,7 +57,7 @@ describe('SettingsPage — Booking rules', () => {
   it('shows the 6-month renewal and saves only the changed rules', async () => {
     const user = userEvent.setup();
     renderPage();
-    const access = await screen.findByRole('combobox', { name: 'Approved access lasts' });
+    const access = await screen.findByRole('combobox', { name: 'Approved access renews every' });
     expect(access).toHaveDisplayValue('6 months');
     expect(screen.getByText(RENEWAL_HELP)).toBeInTheDocument();
     // ADR-012: no "Not set yet" choice and no programme / academic-year end date.
@@ -101,19 +101,23 @@ describe('SettingsPage — Booking rules', () => {
   it('shows the API validation error plainly', async () => {
     const user = userEvent.setup();
     renderPage();
-    const noShow = await screen.findByRole('combobox', { name: /No-show can be marked/ });
+    // A rule between two settings, as the API checks it (settings_rules.py): the late booking
+    // cutoff must be shorter than a game. (A no-show wait as long as a game is only a warning.)
+    const late = await screen.findByRole('combobox', { name: /Late booking/ });
     await user.selectOptions(screen.getByRole('combobox', { name: 'Each booking lasts' }), '30');
-    await user.selectOptions(noShow, '30');
+    await user.selectOptions(late, '30');
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     expect(
-      await screen.findByText('A no-show must be markable before the booking ends.'),
+      await screen.findByText(
+        'The late booking cutoff must be shorter than a booking (30 minutes).',
+      ),
     ).toBeInTheDocument();
     expect(saveBar()).toBeInTheDocument();
   });
 });
 
-describe('SettingsPage — "Approved access lasts" (ADR-012, 1 to 60 months)', () => {
-  const access = () => screen.findByRole('combobox', { name: 'Approved access lasts' });
+describe('SettingsPage — "Approved access renews every" (ADR-012, 1 to 60 months)', () => {
+  const access = () => screen.findByRole('combobox', { name: 'Approved access renews every' });
   const optionLabels = (select: HTMLElement) =>
     within(select)
       .getAllByRole('option')

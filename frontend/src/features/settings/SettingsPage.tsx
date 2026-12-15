@@ -10,6 +10,7 @@ import { queryKeys } from '@/lib/api/queryKeys';
 import type { Settings, SettingsPatch } from '@/lib/api/types';
 import { formatLongDate, hhmmToMinutes } from '@/lib/time';
 import { PillSelect, PillTime, RuleSentence, type PillOption } from './RuleParts';
+import { changedSettings } from './settingsPatch';
 import { StickySaveBar } from './StickySaveBar';
 
 type Key = keyof SettingsPatch;
@@ -75,7 +76,7 @@ function Section({
 export const HOURS_HELP =
   'New hours count from the moment you save. Usage numbers on History keep the hours that applied on each day.';
 
-/** Under "Approved access lasts" (ADR-012: the same period for everyone, no programme end date). */
+/** Under "Approved access renews every" (ADR-012: the same period for everyone, no programme end date). */
 export const RENEWAL_HELP =
   'Then everyone renews their ID check: they send new ID photos and staff check they are still at AU. The programme makes no difference. Staff can pick a different end date for one student when approving.';
 
@@ -101,6 +102,7 @@ export default function SettingsPage() {
         queryClient.invalidateQueries({ queryKey: queryKeys.me }),
         queryClient.invalidateQueries({ queryKey: queryKeys.slots.all }),
         queryClient.invalidateQueries({ queryKey: queryKeys.admin.home }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.admin.bookingsAll }),
         queryClient.invalidateQueries({ queryKey: queryKeys.admin.auditAll }),
       ]);
     },
@@ -137,9 +139,7 @@ export default function SettingsPage() {
 
   const server = settings.data;
   const value: Settings = { ...server, ...edits };
-  const changedKeys = (Object.keys(edits) as Key[]).filter(
-    (key) => JSON.stringify(edits[key]) !== JSON.stringify(server[key]),
-  );
+  const changedKeys = Object.keys(changedSettings(server, edits)) as Key[];
   const changedRules = new Set(changedKeys.map((key) => RULE_OF[key] ?? key)).size;
   const isChanged = (...keys: Key[]) => keys.some((k) => changedKeys.includes(k));
 
@@ -155,8 +155,7 @@ export default function SettingsPage() {
 
   function onSave() {
     if (hoursError) return;
-    const patch = Object.fromEntries(changedKeys.map((k) => [k, value[k]])) as SettingsPatch;
-    save.mutate(patch);
+    save.mutate(changedSettings(server, edits));
   }
 
   const open = hhmmToMinutes(value.opening_time);
@@ -388,9 +387,9 @@ export default function SettingsPage() {
           </RuleSentence>
 
           <RuleSentence help={RENEWAL_HELP}>
-            <span>Approved access lasts</span>
+            <span>Approved access renews every</span>
             <PillSelect
-              label="Approved access lasts"
+              label="Approved access renews every"
               value={String(value.verification_validity_months)}
               options={numberOptions(
                 [3, 6, 9, 12, 18, 24],

@@ -58,6 +58,7 @@ import {
   proposedVerifiedUntil,
   slotWindows,
   toAdminStudent,
+  initialsOf,
 } from '../rules';
 import { MOCK_TERMS } from '../terms';
 import { api, apiError, checkCsrf, paginate, readJson, requireStaff } from '../utils';
@@ -80,12 +81,6 @@ function toIstIso(value: Date | string): string {
 /** The real API's `200` (api-design.md): the booking and its slot's new counts. */
 function overrideResult(booking: DbBooking, venue: Venue): BookingOverrideResult {
   const booked = confirmedInSlot(venue.id, booking.start_time).length;
-  const noShows = db.bookings.filter(
-    (b) =>
-      b.venue_id === venue.id &&
-      b.status === 'NO_SHOW' &&
-      ts(b.start_time) === ts(booking.start_time),
-  ).length;
   return {
     booking: {
       id: booking.id,
@@ -102,10 +97,16 @@ function overrideResult(booking: DbBooking, venue: Venue): BookingOverrideResult
       capacity: venue.capacity,
       booked_count: booked,
       spots_left: Math.max(venue.capacity - booked, 0),
-      no_show_count: noShows,
+      no_show_count: playersInSlot(venue.id, booking.start_time).filter(
+        (b) => b.status === 'NO_SHOW',
+      ).length,
     },
   };
 }
+
+const OVERRIDE_ACTIONS = new Set(['NO_SHOW', 'UNDO_NO_SHOW', 'CANCEL']);
+const OVERRIDE_FIELDS = new Set(['action', 'reason']);
+const NOTE_MAX_LENGTH = 500;
 
 function actorName(user: DbUser): string {
   return user.full_name ?? user.email;
@@ -131,13 +132,16 @@ function toRosterPlayer(booking: DbBooking): RosterPlayer {
   return {
     booking_id: booking.id,
     user_id: booking.user_id,
-    full_name: student?.full_name ?? student?.email ?? 'Unknown student',
+    full_name: student?.full_name ?? null,
+    initials: initialsOf(student?.full_name ?? student?.email ?? '?'),
     email: student?.email ?? '',
     program: findProgram(student?.program_id ?? null),
     admission_year: student?.admission_year ?? null,
     graduation_year: student?.graduation_year ?? null,
+    spot_no: booking.spot_no,
     status: booking.status === 'NO_SHOW' ? 'NO_SHOW' : 'CONFIRMED',
     no_show_at: booking.no_show_at,
+    no_show_by_name: booking.no_show_by_name,
     created_at: booking.created_at,
   };
 }
@@ -145,16 +149,21 @@ function toRosterPlayer(booking: DbBooking): RosterPlayer {
 function rosterSlot(venue: Venue, start: string, end: string, outsideHours = false): RosterSlot {
   const booked = confirmedInSlot(venue.id, start).length;
   const block = blockFor(venue.id, start, end);
+  const players = playersInSlot(venue.id, start).map(toRosterPlayer);
+  const nowMs = mockNow().getTime();
   return {
     start,
     end,
     capacity: venue.capacity,
     booked_count: booked,
     spots_left: Math.max(0, venue.capacity - booked),
+    no_show_count: players.filter((p) => p.status === 'NO_SHOW').length,
     block_reason: block?.reason ?? null,
     no_show_allowed_from: toIstIso(addMinutes(start, db.settings.no_show_after_mins)),
+    is_now: ts(start) <= nowMs && nowMs < ts(end),
+    is_past: ts(end) <= nowMs,
     outside_hours: outsideHours,
-    players: playersInSlot(venue.id, start).map(toRosterPlayer),
+    players,
   };
 }
 
@@ -184,13 +193,17 @@ function rosterSlots(venue: Venue, date: string): RosterSlot[] {
   ].sort((a, b) => ts(a.start) - ts(b.start));
 }
 
-/** Active courts, plus closed courts that still hold bookings on `date` (closing never cancels). */
+/**
+ * Like the API's `list_board_courts`: every open court of an open sport, plus any other court
+ * (closed itself, or under a closed sport) that holds bookings on `date` (closing never cancels
+ * games already played), ordered by sport name, then court name, ids breaking ties.
+ */
 function boardVenues(date: string, sportId: number | null): Venue[] {
+  const sportOf = (v: Venue) => findSport(v.sport_id);
   return db.venues
     .filter((v) => sportId === null || v.sport_id === sportId)
     .filter((v) => {
-      if (!findSport(v.sport_id)?.is_active) return false;
-      if (v.is_active) return true;
+      if (v.is_active && sportOf(v)?.is_active) return true;
       return db.bookings.some(
         (b) =>
           b.venue_id === v.id &&
@@ -198,17 +211,24 @@ function boardVenues(date: string, sportId: number | null): Venue[] {
           (b.status === 'CONFIRMED' || b.status === 'NO_SHOW'),
       );
     })
-    .sort((a, b) => a.sport_id - b.sport_id || a.name.localeCompare(b.name) || a.id - b.id);
+    .sort(
+      (a, b) =>
+        sportOf(a)!.name.localeCompare(sportOf(b)!.name) ||
+        a.sport_id - b.sport_id ||
+        a.name.localeCompare(b.name) ||
+        a.id - b.id,
+    );
 }
 
 function rosterCourt(venue: Venue, date: string): RosterCourt {
   const sport = findSport(venue.sport_id)!;
   return {
     venue_id: venue.id,
-    name: venue.name,
+    venue_name: venue.name,
     sport_id: sport.id,
     sport_name: sport.name,
     capacity: venue.capacity,
+    is_active: venue.is_active && sport.is_active,
     slots: rosterSlots(venue, date),
   };
 }
@@ -359,10 +379,21 @@ export const staffOpsHandlers = [
     const date = url.searchParams.get('date') || mockToday();
     const sportParam = url.searchParams.get('sport_id');
     const sportId = sportParam ? Number(sportParam) : null;
+    if (sportId !== null && !findSport(sportId)) {
+      return apiError(404, 'NOT_FOUND', "We couldn't find that sport.");
+    }
+    const venues = boardVenues(date, sportId).map((v) => rosterCourt(v, date));
     const board: TodayBoard = {
       date,
-      server_time: mockNow().toISOString(),
-      venues: boardVenues(date, sportId).map((v) => rosterCourt(v, date)),
+      server_time: toIstIso(mockNow()),
+      // The earliest start of a slot being played now (an outside-hours segment can be earlier).
+      now_slot_start:
+        venues
+          .flatMap((v) => v.slots)
+          .filter((slot) => slot.is_now)
+          .map((slot) => slot.start)
+          .sort((a, b) => ts(a) - ts(b))[0] ?? null,
+      venues,
     };
     return HttpResponse.json(board);
   }),
@@ -383,8 +414,10 @@ export const staffOpsHandlers = [
     const roster: SlotRoster = {
       ...slot,
       venue_id: venue.id,
-      name: venue.name,
+      venue_name: venue.name,
+      sport_id: sport.id,
       sport_name: sport.name,
+      server_time: toIstIso(mockNow()),
     };
     return HttpResponse.json(roster);
   }),
@@ -395,9 +428,19 @@ export const staffOpsHandlers = [
     if (csrf) return csrf;
     const user = requireStaff('manage_bookings');
     if (user instanceof Response) return user;
-    const body = await readJson<Partial<BookingOverrideInput>>(request);
+    const body = await readJson<Partial<BookingOverrideInput> & Record<string, unknown>>(request);
+    // Like the API's schema (extra="forbid"): unknown action or field, or a non-string reason.
+    if (
+      !body ||
+      typeof body !== 'object' ||
+      !OVERRIDE_ACTIONS.has(String(body.action)) ||
+      Object.keys(body).some((key) => !OVERRIDE_FIELDS.has(key)) ||
+      (body.reason !== undefined && body.reason !== null && typeof body.reason !== 'string')
+    ) {
+      return apiError(422, 'VALIDATION_ERROR', 'Check the action and reason, then try again.');
+    }
     const booking = db.bookings.find((b) => b.id === String(params.id));
-    if (!booking) return apiError(404, 'NOT_FOUND', 'Booking not found.');
+    if (!booking) return apiError(404, 'NOT_FOUND', "We couldn't find that booking.");
 
     const now = mockNow();
     const venue = findVenue(booking.venue_id)!;
@@ -405,26 +448,41 @@ export const staffOpsHandlers = [
     const studentName = findUser(booking.user_id)?.full_name ?? 'a player';
     const where = `${sport.name} ${venue.name} (${formatTime(booking.start_time)})`;
     const actor = actorName(user);
+    // The optional no-show note (audit row only): cleaned, at most 500 characters, blank = none.
+    const note = typeof body.reason === 'string' ? cleanReason(body.reason) : '';
+    if (body.action !== 'CANCEL' && [...note].length > NOTE_MAX_LENGTH) {
+      return apiError(
+        400,
+        'INVALID_OVERRIDE',
+        `Keep the note to ${NOTE_MAX_LENGTH} characters of plain text.`,
+      );
+    }
 
     // Each action rechecks the booking's status (the real API locks the row): if a student's
     // self-cancel or another staff action got there first, the loser gets 400 INVALID_OVERRIDE.
     switch (body.action) {
       case 'NO_SHOW': {
-        if (booking.status !== 'CONFIRMED' || booking.booking_date !== mockToday()) {
+        if (booking.status !== 'CONFIRMED') {
           return apiError(
             400,
             'INVALID_OVERRIDE',
-            "Only today's confirmed bookings can be marked as no-show. Refresh to see the latest.",
+            'Only a confirmed booking can be marked as a no-show.',
           );
         }
-        const note = typeof body.reason === 'string' ? body.reason.trim() : '';
+        if (booking.booking_date !== mockToday()) {
+          return apiError(
+            400,
+            'INVALID_OVERRIDE',
+            'A no-show can only be marked on the day of the game.',
+          );
+        }
         const allowedFrom = addMinutes(booking.start_time, db.settings.no_show_after_mins);
         if (now < allowedFrom) {
           return apiError(
             400,
             'NO_SHOW_TOO_EARLY',
-            `A no-show can be marked from ${formatTime(allowedFrom)}.`,
-            { no_show_allowed_from: toIstIso(allowedFrom) },
+            `A no-show can be marked ${db.settings.no_show_after_mins} minutes after the game starts.`,
+            { allowed_from: toIstIso(allowedFrom) },
           );
         }
         booking.status = 'NO_SHOW';
@@ -554,10 +612,10 @@ export const staffOpsHandlers = [
         // The real API also restores the quota and queues the admin-cancellation email.
         break;
       }
-      default:
-        return apiError(400, 'INVALID_OVERRIDE', 'Unknown override action.');
     }
-    return HttpResponse.json(overrideResult(booking, venue));
+    return HttpResponse.json(overrideResult(booking, venue), {
+      headers: { 'Cache-Control': 'no-store' },
+    });
   }),
 
   /* ── ID checks (owner: verifications page · AD03, AM04, AM05, AM06) ───────────────────── */
