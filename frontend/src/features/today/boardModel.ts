@@ -3,7 +3,15 @@
  * server (`server_time` in the board response), never from the device clock.
  */
 import type { RosterCourt, RosterPlayer, RosterSlot } from '@/lib/api/types';
-import { formatTime, formatTimeRange, formatTimeShort, minutesBetween } from '@/lib/time';
+import {
+  addDays,
+  formatTime,
+  formatTimeRange,
+  formatTimeShort,
+  istDateTime,
+  minutesBetween,
+  toIstDateString,
+} from '@/lib/time';
 import { cleanReason, visibleLength } from '@/features/verifications/verificationModel';
 
 /**
@@ -83,8 +91,8 @@ export function isRunning(slot: { start: string; end: string }, nowMs: number): 
   return ts(slot.start) <= nowMs && nowMs < ts(slot.end);
 }
 
-export function courtLabel(court: Pick<RosterCourt, 'sport_name' | 'name'>): string {
-  return `${court.sport_name} · ${court.name}`;
+export function courtLabel(court: Pick<RosterCourt, 'sport_name' | 'venue_name'>): string {
+  return `${court.sport_name} · ${court.venue_name}`;
 }
 
 /** "4 players" / "2 players" / "Whole court". */
@@ -94,6 +102,11 @@ export function capacityLabel(capacity: number): string {
 
 export function playersLabel(booked: number, capacity: number): string {
   return `${booked} of ${capacity} player${capacity === 1 ? '' : 's'}`;
+}
+
+/** The player's name, or their initials when the account has none. */
+export function playerName(player: Pick<RosterPlayer, 'full_name' | 'initials'>): string {
+  return player.full_name ?? player.initials;
 }
 
 export function firstName(fullName: string): string {
@@ -132,7 +145,7 @@ export const OUTSIDE_HOURS_LABEL = "Outside today's hours";
 /** Accessible name for a board cell ("Badminton Court 1, 2 PM: 3 of 4 players booked, 1 no-show"). */
 export function cellAccessibleName(court: RosterCourt, slot: RosterSlot, isNow: boolean): string {
   const outside = slot.outside_hours ? ", outside today's hours" : '';
-  const where = `${court.sport_name} ${court.name}, ${formatTimeShort(slot.start)}${isNow ? ' (now)' : ''}${outside}`;
+  const where = `${court.sport_name} ${court.venue_name}, ${formatTimeShort(slot.start)}${isNow ? ' (now)' : ''}${outside}`;
   if (slot.block_reason) return `${where}: closed, ${slot.block_reason}`;
   const noShows = noShowCount(slot);
   const booked =
@@ -142,9 +155,44 @@ export function cellAccessibleName(court: RosterCourt, slot: RosterSlot, isNow: 
   return `${where}: ${booked}${noShows > 0 ? `, ${noShows} no-show` : ''}`;
 }
 
-/** Can a no-show be marked yet? (server rule: from start + no_show_after_mins, same day). */
-export function noShowAllowed(slot: RosterSlot, nowMs: number): boolean {
-  return nowMs >= ts(slot.no_show_allowed_from);
+/**
+ * Midnight IST at the end of the game's day (the IST date of its start). The board can still show
+ * the old day for a moment after midnight, until the next poll brings the new one.
+ */
+export function gameDayEndMs(slot: { start: string }): number {
+  return ts(istDateTime(addDays(toIstDateString(slot.start), 1), '00:00'));
+}
+
+/**
+ * Can a no-show be marked now? Server rule: a game of today, from start + no_show_after_mins
+ * (`no_show_allowed_from`), so not after midnight on a board left over from the old day.
+ */
+export function noShowAllowed(
+  slot: Pick<RosterSlot, 'start' | 'no_show_allowed_from'>,
+  nowMs: number,
+): boolean {
+  return nowMs >= ts(slot.no_show_allowed_from) && nowMs < gameDayEndMs(slot);
+}
+
+/** G17: a no-show can be undone until midnight IST of the game's day, after the game too. */
+export function canUndoNoShow(slot: { start: string }, nowMs: number): boolean {
+  return nowMs < gameDayEndMs(slot);
+}
+
+/**
+ * The "N spots free" row (F18, business rule 3): students can book a free spot only while at
+ * least `walk_in_cutoff_mins` of the slot are left, and a slot is always over at its end.
+ */
+export function freeSpotsNote(
+  slot: Pick<RosterSlot, 'end' | 'spots_left'>,
+  nowMs: number,
+  walkInCutoffMins: number,
+): string {
+  const spots = `${slot.spots_left} spot${slot.spots_left === 1 ? '' : 's'} free`;
+  const leftMs = ts(slot.end) - nowMs;
+  if (leftMs <= 0) return `${spots} — not used`;
+  if (leftMs < walkInCutoffMins * 60_000) return `${spots} — too late to book now`;
+  return `${spots} — students can still book`;
 }
 
 /** "Practice" → "practice" (for "Closed · practice"). */

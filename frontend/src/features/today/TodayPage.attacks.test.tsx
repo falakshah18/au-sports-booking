@@ -1,11 +1,16 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { resetDb } from '@/mocks/db';
+import { istDateTime } from '@/lib/time';
+import { mockToday } from '@/mocks/clock';
+import { db, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { api } from '@/mocks/utils';
 import { clearCsrfCookie, renderApp } from '@/test/app';
 import { UNDO_SLOT_FULL_MESSAGE } from './useRosterActions';
+
+const FORBIDDEN_ROLE_SENTENCE =
+  "You don't have access to this. Ask a Super admin if something needs fixing.";
 
 /* Today (AD02) error paths through the whole app, at 2:20 PM IST (Court 1's 2 PM game is on). */
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
@@ -99,5 +104,92 @@ describe('Today — refusals in plain words', () => {
     expect(await screen.findByText(`${name} marked as no-show`)).toBeVisible();
     await waitFor(() => expect(posts).toHaveLength(1));
     expect(posts[0].headers.get('X-CSRF-Token')).toBe('mock-csrf-token');
+  });
+});
+
+describe('Today — cancelling a booking under pressure', () => {
+  async function openCancelSheet() {
+    const app = renderApp('/admin/today', { persona: 'reception_admin' });
+    await app.user.click(
+      await screen.findByRole('button', {
+        name: /^Badminton Court 1, 4 PM: 1 of 4 players booked/,
+      }),
+    );
+    const panel = screen.getByRole('region', { name: 'Badminton · Court 1' });
+    await app.user.click(within(panel).getByRole('button', { name: 'Cancel a booking…' }));
+    const sheet = screen.getByRole('alertdialog', { name: 'Cancel a booking' });
+    fireEvent.change(within(sheet).getByLabelText(/Reason the student will see/), {
+      target: { value: 'Court needs repair' },
+    });
+    const submit = within(sheet).getByRole('button', { name: /^Cancel .+'s booking$/ });
+    return { ...app, panel, sheet, submit };
+  }
+
+  it('a double-click on "Cancel …\'s booking" sends one request and one email', async () => {
+    const posts: Request[] = [];
+    server.events.on('request:start', ({ request }) => {
+      if (request.method === 'POST' && request.url.includes('/override')) posts.push(request);
+    });
+    const { user, submit } = await openCancelSheet();
+    await user.dblClick(submit);
+    expect(await screen.findByText(/^Booking cancelled\. .+ will get an email\.$/)).toBeVisible();
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(db.bookings.filter((b) => b.cancellation_reason === 'Court needs repair')).toHaveLength(
+      1,
+    );
+  });
+
+  it('someone else cancelled it while the sheet was open: says so, and the board catches up', async () => {
+    const { user, sheet, submit, panel } = await openCancelSheet();
+    const start = Date.parse(istDateTime(mockToday(), '16:00'));
+    for (const b of db.bookings) {
+      if (b.venue_id === 1 && Date.parse(b.start_time) === start && b.status === 'CONFIRMED') {
+        b.status = 'CANCELLED_BY_ADMIN';
+        b.cancellation_reason = 'Another staff member got there first';
+      }
+    }
+    await user.click(submit);
+    expect(
+      await within(sheet).findByText(
+        'This booking has already changed — the student or another staff member may have just acted. Refresh to see the latest.',
+      ),
+    ).toBeVisible();
+    // The failed cancel refetched the board: the roster no longer lists the player.
+    await waitFor(() =>
+      expect(within(panel).getByText('No one has booked this time yet.')).toBeInTheDocument(),
+    );
+    expect(db.bookings.some((b) => b.cancellation_reason === 'Court needs repair')).toBe(false);
+  });
+});
+
+describe('Today — roles change under the page', () => {
+  it('a Reception admin made View only mid-session: one plain message, and the buttons go', async () => {
+    const { user, noShow, router } = await openRoster();
+    // Another Super admin changes Ravi's role while the roster is open.
+    db.users.find((u) => u.id === 'u-ravi')!.role = 'view_only';
+    const noShowsBefore = db.bookings.filter((b) => b.status === 'NO_SHOW').length;
+    await user.click(noShow);
+    expect(await screen.findByText(FORBIDDEN_ROLE_SENTENCE)).toBeVisible();
+    await waitFor(() => expect(router.state.location.pathname).toBe('/admin'));
+    // The page's own toast and the session's toast are not both shown.
+    expect(screen.getAllByText(FORBIDDEN_ROLE_SENTENCE)).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /^No-show, / })).not.toBeInTheDocument();
+    // Nothing changed on the server.
+    expect(db.bookings.filter((b) => b.status === 'NO_SHOW')).toHaveLength(noShowsBefore);
+  });
+
+  it('keyboard only: a board cell opens the roster with Enter, and No-show works with Space', async () => {
+    const app = renderApp('/admin/today', { persona: 'reception_admin' });
+    const cell = await screen.findByRole('button', {
+      name: /^Badminton Court 1, 2 PM \(now\): 3 of 4 players booked/,
+    });
+    cell.focus();
+    await app.user.keyboard('{Enter}');
+    const panel = screen.getByRole('region', { name: 'Badminton · Court 1' });
+    const noShow = within(panel).getAllByRole('button', { name: /^No-show, / })[0];
+    const name = noShow.getAttribute('aria-label')!.replace('No-show, ', '');
+    noShow.focus();
+    await app.user.keyboard(' ');
+    expect(await screen.findByText(`${name} marked as no-show`)).toBeVisible();
   });
 });

@@ -160,6 +160,16 @@ function optionalCount(value: unknown, field: string): Response | null {
 
 /* ───────────────────────────── Blocks ───────────────────────────── */
 
+/** Each booking a block save cancelled remembers its block row (`cancelled_by_block_id`, G39). */
+function markCancelledBy(bookings: DbBooking[], rows: DbBlock[]) {
+  for (const booking of bookings) {
+    const row = rows.find(
+      (r) => r.venue_id === booking.venue_id && r.block_date === booking.booking_date,
+    );
+    booking.cancelled_by_block_id = row?.id ?? null;
+  }
+}
+
 function toBlock(row: DbBlock): Block {
   const venue = findVenue(row.venue_id);
   const start = ts(row.start_time);
@@ -980,15 +990,14 @@ export const staffAdminHandlers = [
         created_at: createdAt,
       })),
     );
-    const cancelled = cancelByOffice(
-      affectedBookings(
-        venues.map((v) => v.id),
-        dates,
-        start,
-        end,
-      ),
-      reason,
+    const affected = affectedBookings(
+      venues.map((v) => v.id),
+      dates,
+      start,
+      end,
     );
+    const cancelled = cancelByOffice(affected, reason);
+    markCancelledBy(affected, rows);
     db.blocks.push(...rows);
     audit(
       user,
@@ -1070,6 +1079,7 @@ export const staffAdminHandlers = [
       );
     }
     const cancelled = cancelByOffice(cancelledBookings, reason);
+    markCancelledBy(cancelledBookings, targets);
     const venue = findVenue(row.venue_id)!;
     audit(
       user,
