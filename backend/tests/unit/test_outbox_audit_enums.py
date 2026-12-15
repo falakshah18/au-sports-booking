@@ -72,7 +72,7 @@ STAFF_OPS_MOCKS = FRONTEND_SRC / "mocks" / "handlers" / "staffOps.ts"
 # frontend is aligned when the Activity log is wired to the API (#71 / M7). Update these sets
 # whenever either side changes: the tests fail until they describe the drift exactly.
 #
-# ACTION_LABELS keys that are not AuditAction values: none now (EMAIL_RETRIED is audited, #234).
+# ACTION_LABELS keys that are not AuditAction values: none now (EMAIL_RETRIED, BLOCK_DELETED).
 LABEL_ONLY_ACTIONS: set[str] = set()
 # AuditAction values with no ACTION_LABELS entry yet: none now (PERSONAL_DATA_DELETED, #151, too).
 UNLABELLED_ACTIONS: set[str] = set()

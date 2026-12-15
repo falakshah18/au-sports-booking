@@ -1,6 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SESSION_EXPIRED_EVENT } from './client';
-import { signInWithGoogle } from './endpoints';
+import { ApiError, SESSION_EXPIRED_EVENT } from './client';
+import {
+  createBlock,
+  deleteBlock,
+  listBlocks,
+  listStaff,
+  previewBlockUpdate,
+  previewVenueDeactivation,
+  signInWithGoogle,
+  updateBlock,
+  updateVenue,
+} from './endpoints';
+import { getErrorMessage } from './errors';
 
 describe('signInWithGoogle', () => {
   const fetchMock = vi.fn<typeof fetch>();
@@ -172,5 +183,89 @@ describe('history query injection (attacks)', () => {
     expect(url.searchParams.has('user_id')).toBe(false);
     expect(url.searchParams.has('page')).toBe(false);
     expect(url.hash).toBe('');
+  });
+});
+
+const sentBody = (body: unknown): unknown => JSON.parse(body as string);
+
+describe('staff setup endpoints use the real contract', () => {
+  const fetchMock = vi.fn<typeof fetch>();
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { 'Content-Type': 'application/json' },
+    });
+
+  beforeEach(() => {
+    vi.stubGlobal('fetch', fetchMock);
+  });
+  afterEach(() => {
+    fetchMock.mockReset();
+  });
+
+  it('unwraps the { items } lists of blocks and staff', async () => {
+    fetchMock.mockResolvedValueOnce(json({ items: [{ id: 'b1' }] }));
+    await expect(listBlocks({ from_date: '2026-12-14' })).resolves.toEqual([{ id: 'b1' }]);
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/admin/blocks?from_date=2026-12-14');
+    fetchMock.mockResolvedValueOnce(json({ items: [{ id: 'u1' }] }));
+    await expect(listStaff()).resolves.toEqual([{ id: 'u1' }]);
+  });
+
+  it('sends a repeating block as recurrence { weekdays, from_date, to_date }', async () => {
+    fetchMock.mockResolvedValueOnce(json({ blocks_created: 12, block_ids: [] }, 201));
+    const input = {
+      venue_ids: [1],
+      start_time: '16:00',
+      end_time: '17:00',
+      reason: 'Practice',
+      recurrence: {
+        weekdays: [0, 2, 4] as Array<0 | 2 | 4>,
+        from_date: '2026-12-14',
+        to_date: '2027-01-10',
+      },
+    };
+    await createBlock(input);
+    expect(sentBody(fetchMock.mock.calls[0][1]?.body)).toEqual(input);
+  });
+
+  it('previews an edit with confirm=false and saves with confirm=true, scoped', async () => {
+    fetchMock.mockResolvedValueOnce(json({ can_update: true }));
+    await previewBlockUpdate('b1', { start_time: '17:00' }, 'series');
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/admin/blocks/b1?scope=series');
+    expect(sentBody(fetchMock.mock.calls[0][1]?.body)).toEqual({
+      start_time: '17:00',
+      confirm: false,
+    });
+    fetchMock.mockResolvedValueOnce(json({ blocks_updated: 3 }));
+    await updateBlock('b1', { start_time: '17:00' }, 'series');
+    expect(sentBody(fetchMock.mock.calls[1][1]?.body)).toMatchObject({ confirm: true });
+    fetchMock.mockResolvedValueOnce(json({ deleted_count: 3 }));
+    await expect(deleteBlock('b1', 'series')).resolves.toEqual({ deleted_count: 3 });
+    expect(fetchMock.mock.calls[2][0]).toBe('/api/v1/admin/blocks/b1?scope=series');
+  });
+
+  it('asks for the closure preview with ?preview=true and gets { venue, warnings } on save', async () => {
+    fetchMock.mockResolvedValueOnce(json({ affected_bookings_count: 3, bookings: [] }));
+    await previewVenueDeactivation(4);
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/admin/venues/4?preview=true');
+    fetchMock.mockResolvedValueOnce(json({ venue: { id: 4, is_active: false }, warnings: [] }));
+    await expect(updateVenue(4, { is_active: false })).resolves.toMatchObject({
+      venue: { is_active: false },
+    });
+  });
+
+  it('words the staff and block error codes with the documented sentences', () => {
+    const err = (status: number, code: string) => new ApiError(status, code, 'server text');
+    expect(getErrorMessage(err(409, 'ALREADY_STAFF'))).toBe(
+      'This person is already on the staff list.',
+    );
+    expect(getErrorMessage(err(403, 'DOMAIN_RESTRICTED'))).toBe(
+      'Please use an @ahduni.edu.in Google account.',
+    );
+    expect(getErrorMessage(err(409, 'LAST_SUPER_ADMIN'))).toMatch(/last Super admin/);
+    expect(getErrorMessage(err(409, 'SPORT_INACTIVE'))).toMatch(/Open the sport first/);
+    expect(getErrorMessage(err(409, 'SLOT_UNAVAILABLE'), { context: 'blockSave' })).toBe(
+      'This overlaps another block on the same court. Change the time or edit that block.',
+    );
   });
 });

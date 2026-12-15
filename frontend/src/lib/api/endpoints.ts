@@ -16,11 +16,14 @@ import type {
   EmailOutboxParams,
   EmailOutboxSummary,
   BookableSport,
-  Block,
+  BlockCreated,
+  BlockDeleted,
   BlockInput,
+  BlockList,
   BlockListParams,
   BlockPreview,
   BlockScope,
+  BlockUpdated,
   BlockUpdateInput,
   BlockUpdatePreview,
   Booking,
@@ -62,6 +65,8 @@ import type {
   UserListParams,
   Venue,
   VenueInput,
+  SportUpdateResult,
+  VenueUpdateResult,
 } from './types';
 
 export interface RequestOpts {
@@ -249,7 +254,7 @@ export const deleteIdCardPhotos = (userId: string) =>
 
 /** [SA, RA] `GET /admin/blocks?venue_id=&from_date=&to_date=` */
 export const listBlocks = (params: BlockListParams = {}, opts?: RequestOpts) =>
-  apiFetch<Block[]>('/admin/blocks', { ...opts, query: { ...params } });
+  apiFetch<BlockList>('/admin/blocks', { ...opts, query: { ...params } }).then((r) => r.items);
 
 /** [SA, RA] `POST /admin/blocks/preview` — read-only: affected bookings + counts, `can_create`, overlaps. */
 export const previewBlock = (input: BlockInput) =>
@@ -257,7 +262,7 @@ export const previewBlock = (input: BlockInput) =>
 
 /** [SA, RA] `POST /admin/blocks` — 201; cancels every overlapping spot and emails each student. */
 export const createBlock = (input: BlockInput) =>
-  apiFetch<Block[]>('/admin/blocks', { method: 'POST', body: input });
+  apiFetch<BlockCreated>('/admin/blocks', { method: 'POST', body: input });
 
 /**
  * [SA, RA] `PATCH /admin/blocks/{id}?scope=single|series` with `confirm: false` — read-only preview of
@@ -283,8 +288,7 @@ export const updateBlock = (
   input: Omit<BlockUpdateInput, 'confirm'>,
   scope: BlockScope = 'single',
 ) =>
-  // TODO(contract): success body not in api-design.md ("returns success"); assumed the updated rows.
-  apiFetch<Block[]>(`/admin/blocks/${blockId}`, {
+  apiFetch<BlockUpdated>(`/admin/blocks/${blockId}`, {
     method: 'PATCH',
     body: { ...input, confirm: true },
     query: { scope },
@@ -292,7 +296,7 @@ export const updateBlock = (
 
 /** [SA, RA] `DELETE /admin/blocks/{id}?scope=single|series` */
 export const deleteBlock = (blockId: string, scope: BlockScope = 'single') =>
-  apiFetch<void>(`/admin/blocks/${blockId}`, { method: 'DELETE', query: { scope } });
+  apiFetch<BlockDeleted>(`/admin/blocks/${blockId}`, { method: 'DELETE', query: { scope } });
 
 /* ───────────────────────────── Admin: Booking Rules, Courts & Spots, Programmes ───────────────────────────── */
 
@@ -312,7 +316,7 @@ export const createSport = (input: SportInput) =>
 
 /** [SA] `PATCH /admin/sports/{id}` */
 export const updateSport = (sportId: number, input: Partial<SportInput>) =>
-  apiFetch<Sport>(`/admin/sports/${sportId}`, { method: 'PATCH', body: input });
+  apiFetch<SportUpdateResult>(`/admin/sports/${sportId}`, { method: 'PATCH', body: input });
 
 /** [SA] `POST /admin/venues` — 409 SPORT_INACTIVE when the parent sport is inactive. */
 export const createVenue = (input: VenueInput) =>
@@ -320,7 +324,7 @@ export const createVenue = (input: VenueInput) =>
 
 /** [SA] `PATCH /admin/venues/{id}` — rename, capacity (new bookings only), open/close. */
 export const updateVenue = (venueId: number, input: Partial<VenueInput>) =>
-  apiFetch<Venue>(`/admin/venues/${venueId}`, { method: 'PATCH', body: input });
+  apiFetch<VenueUpdateResult>(`/admin/venues/${venueId}`, { method: 'PATCH', body: input });
 
 /** [SA] `PATCH /admin/venues/{id}?preview=true` `{ is_active: false }` — what closing it would cancel (not saved). */
 export const previewVenueDeactivation = (venueId: number) =>

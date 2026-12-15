@@ -51,7 +51,7 @@ nginx is `http://localhost:8080`). Example, student pages real and Block courts 
 | `staffToday`     | `/admin/home`, `/admin/bookings/today`, `/admin/bookings/roster`, `/admin/bookings/*/override`                                        | #87 (done)      |
 | `idChecks`       | `/admin/users`, `/admin/users/{id}`, `/admin/users/{id}/status`, `/admin/users/{id}/id-card/{side}`, `POST /admin/users/bulk-approve` | #88, #41 (done) |
 | `idCheckTools`   | `PATCH /admin/users/{id}/verification`, `DELETE /admin/users/{id}/id-card`                                                            | #42, #44        |
-| `staffSetup`     | `/admin/blocks*`, `/admin/sports*`, `/admin/venues*`, `/admin/programs*`, `/admin/staff*`, `/admin/settings`                          | #89             |
+| `staffSetup`     | `/admin/blocks*`, `/admin/sports*`, `/admin/venues*`, `/admin/programs*`, `/admin/staff*`, `/admin/settings`                          | #89 (done)      |
 | `staffReports`   | `/admin/bookings/history`, `/admin/audit-logs`, `/admin/email-outbox*`                                                                | #90 (built)     |
 | `staffAnalytics` | `/admin/analytics` (no backend yet, #73)                                                                                              | #90             |
 
