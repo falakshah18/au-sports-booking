@@ -257,7 +257,6 @@ export const previewBlock = (input: BlockInput) =>
 
 /** [SA, RA] `POST /admin/blocks` — 201; cancels every overlapping spot and emails each student. */
 export const createBlock = (input: BlockInput) =>
-  // TODO(contract): response body not in api-design.md; assumed the created block rows.
   apiFetch<Block[]>('/admin/blocks', { method: 'POST', body: input });
 
 /**

@@ -19,12 +19,15 @@ import type { RosterCourt, RosterPlayer, RosterSlot } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
 import { formatTime } from '@/lib/time';
 import {
+  canUndoNoShow,
   courtLabel,
+  freeSpotsNote,
   isPast,
   isRunning,
   noShowAllowed,
   OUTSIDE_HOURS_LABEL,
   playerMeta,
+  playerName,
   playersLabel,
   slotTimeLine,
 } from './boardModel';
@@ -84,6 +87,7 @@ export function RosterView({ court, slot, nowMs, canManage, actions }: RosterVie
   const ended = isPast(slot, nowMs);
   const cancellable = slot.players.filter((p) => p.status === 'CONFIRMED');
   const noShowAfter = me?.settings.no_show_after_mins ?? 10;
+  const walkInCutoff = me?.settings.walk_in_cutoff_mins ?? 0;
 
   return (
     <div className="flex flex-col gap-3">
@@ -152,10 +156,7 @@ export function RosterView({ court, slot, nowMs, canManage, actions }: RosterVie
             strokeWidth={2}
             className="shrink-0 text-green"
           />
-          {/* Note: "can still book" still uses end > now. walk_in_cutoff_mins is now in GET /me
-              settings; applying it here (and wording the last minutes before the end) is still to do. */}
-          {slot.spots_left} spot{slot.spots_left === 1 ? '' : 's'} free
-          {ended ? ' — not used' : ' — students can still book'}
+          {freeSpotsNote(slot, nowMs, walkInCutoff)}
         </p>
       )}
 
@@ -214,17 +215,22 @@ function PlayerRow({ player, slot, nowMs, canManage, actions }: PlayerRowProps) 
   const pending = actions.pendingBookingId === player.booking_id;
   const undoRefused = actions.undoRefused.has(player.booking_id);
 
+  const readOnlyTag = noShow ? (
+    <Tag tone="danger" icon={UserX}>
+      No-show
+    </Tag>
+  ) : (
+    <Tag tone="green" icon={Check}>
+      Booked
+    </Tag>
+  );
+
   let trailing: ReactNode;
   if (!canManage) {
-    trailing = noShow ? (
-      <Tag tone="danger" icon={UserX}>
-        No-show
-      </Tag>
-    ) : (
-      <Tag tone="green" icon={Check}>
-        Booked
-      </Tag>
-    );
+    trailing = readOnlyTag;
+  } else if (noShow && !canUndoNoShow(slot, nowMs) && !undoRefused) {
+    // The game's day is over (a board left over from before midnight): nothing to undo any more.
+    trailing = readOnlyTag;
   } else if (noShow) {
     trailing = (
       <span className="flex flex-wrap items-center justify-end gap-x-1">
@@ -242,10 +248,10 @@ function PlayerRow({ player, slot, nowMs, canManage, actions }: PlayerRowProps) 
             size="sm"
             leadingIcon={Undo2}
             loading={pending}
-            aria-label={`Undo no-show, ${player.full_name}`}
-            onClick={() => void actions.undoNoShow(player)}
+            aria-label={`Undo no-show, ${playerName(player)}`}
+            onClick={() => void actions.undoNoShow(player, slot)}
           >
-            Undo
+            Undo no-show
           </Button>
         )}
       </span>
@@ -257,18 +263,21 @@ function PlayerRow({ player, slot, nowMs, canManage, actions }: PlayerRowProps) 
         size="sm"
         leadingIcon={UserX}
         loading={pending}
-        aria-label={`No-show, ${player.full_name}`}
-        onClick={() => void actions.markNoShow(player, slot)}
+        aria-label={`No-show, ${playerName(player)}`}
+        onClick={() => void actions.markNoShow(player, slot, nowMs)}
       >
         No-show
       </Button>
     );
-  } else {
+  } else if (nowMs < Date.parse(slot.no_show_allowed_from)) {
     trailing = (
       <span className="text-right text-sm text-slate">
         No-show from {formatTime(slot.no_show_allowed_from)}
       </span>
     );
+  } else {
+    // After midnight on a board left over from the old day: a no-show can't be marked any more.
+    trailing = readOnlyTag;
   }
 
   return (
@@ -278,9 +287,9 @@ function PlayerRow({ player, slot, nowMs, canManage, actions }: PlayerRowProps) 
         noShow ? 'border-danger/20 bg-danger-tint' : 'border-line bg-white',
       )}
     >
-      <Avatar name={player.full_name} tone="gold" />
+      <Avatar name={playerName(player)} tone="gold" />
       <span className="min-w-0 flex-1">
-        <span className="block font-semibold break-words text-ink">{player.full_name}</span>
+        <span className="block font-semibold break-words text-ink">{playerName(player)}</span>
         <span className="block text-sm text-slate">{playerMeta(player)}</span>
       </span>
       <span className="shrink-0">{trailing}</span>

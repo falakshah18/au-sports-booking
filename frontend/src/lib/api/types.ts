@@ -593,27 +593,33 @@ export interface Quota {
 export interface RosterPlayer {
   booking_id: string;
   user_id: string;
-  full_name: string;
+  full_name: string | null;
+  initials: string;
   email: string;
-  program: Program | null;
+  program: { id: number; name: string } | null;
   admission_year: number | null;
   /** Informational (13 Dec 2026); null for students who onboarded before it was asked. */
   graduation_year: number | null;
+  spot_no: number;
   status: 'CONFIRMED' | 'NO_SHOW';
   no_show_at: IsoDateTime | null;
+  no_show_by_name: string | null;
   created_at: IsoDateTime;
 }
 
-/** Slot fields shared by the Today board and the roster (api-design.md). */
+/** One slot of one court on the Today board (`TodaySlot`; roster slot fields minus the court). */
 export interface RosterSlot {
   start: IsoDateTime;
   end: IsoDateTime;
   capacity: number;
   booked_count: number;
   spots_left: number;
+  no_show_count: number;
   block_reason: string | null;
-  /** start + no_show_after_mins — show the No-show button only from this time. */
+  /** start + no_show_after_mins: show the No-show button only from this time. */
   no_show_allowed_from: IsoDateTime;
+  is_now: boolean;
+  is_past: boolean;
   /**
    * A booking kept after today's hours or slot length changed, overlapping no slot of the new
    * pattern (#190): this segment is the booking's own `[start, end)`. Shown in words.
@@ -624,27 +630,29 @@ export interface RosterSlot {
 
 /** `GET /admin/bookings/roster?venue_id=&start=` — one court and slot. */
 export interface SlotRoster extends RosterSlot {
-  venue_id: number; // TODO(contract): court identification fields not in api-design.md
-  name: string; // TODO(contract)
-  sport_name: string; // TODO(contract)
+  venue_id: number;
+  venue_name: string;
+  sport_id: number;
+  sport_name: string;
+  server_time: IsoDateTime;
 }
 
 export interface RosterCourt {
   venue_id: number;
-  name: string;
-  sport_id: number; // TODO(contract): not in api-design.md
-  sport_name: string; // TODO(contract): not in api-design.md
+  venue_name: string;
+  sport_id: number;
+  sport_name: string;
   capacity: number;
+  is_active: boolean;
   slots: RosterSlot[];
 }
 
-/**
- * `GET /admin/bookings/today?date=&sport_id=` — Today board, polled every ~10 s.
- * TODO(contract): wrapper not in api-design.md; assumed `{ date, server_time, venues }`.
- */
+/** `GET /admin/bookings/today?date=&sport_id=` — Today board, polled every 10 s. */
 export interface TodayBoard {
   date: IsoDate;
   server_time: IsoDateTime;
+  /** Start of the "Now" column; null outside opening hours or on another date. */
+  now_slot_start: IsoDateTime | null;
   venues: RosterCourt[];
 }
 
@@ -695,44 +703,62 @@ export interface ManualBookingInput {
 
 /* ───────────────────────────── Staff: Home ───────────────────────────── */
 
-/** A game in the next slot ("court, start, booked_count / capacity"). */
-export interface StartingSoonGame {
-  venue_id: number; // TODO(contract): court field names not in api-design.md
-  name: string; // TODO(contract)
-  sport_name: string; // TODO(contract)
-  start: IsoDateTime;
-  end: IsoDateTime; // TODO(contract)
-  booked_count: number;
+/** One court's open slot at `starting_soon.start`. */
+export interface StartingSoonSlot {
+  venue_id: number;
+  venue_name: string;
+  sport_id: number;
+  sport_name: string;
+  end: IsoDateTime;
   capacity: number;
+  booked_count: number;
+  spots_left: number;
 }
 
-/** One of "the next few blocks" ("courts, time, reason"). */
+/** The next slot start after now, today: every court's slot then, with totals. */
+export interface StartingSoon {
+  start: IsoDateTime;
+  games: number;
+  players: number;
+  spots_free: number;
+  slots: StartingSoonSlot[];
+}
+
+/** One block (several rows with the same date, times and reason show as one). */
 export interface UpcomingBlock {
-  id: string; // TODO(contract): field names not in api-design.md
-  venue_names: string[]; // TODO(contract)
-  start_time: IsoDateTime;
-  end_time: IsoDateTime;
+  block_ids: string[];
+  recurrence_group_id: string | null;
+  block_date: IsoDate;
+  start: IsoDateTime;
+  end: IsoDateTime;
   reason: string;
+  venue_names: string[];
+  students_notified: number;
 }
 
 /**
- * `GET /admin/home` — "Needs you now" cards + `today` numbers. Cards the caller's role can't act
- * on are left out: `ids_waiting` only for ID approvers, `upcoming_blocks` only for roles with `block_courts`.
+ * `GET /admin/home` — "Needs you now" cards + `today` numbers. Every key is always present; a card
+ * the caller's role can't act on is `null` (`ids_waiting` without REVIEW_IDS, `upcoming_blocks`
+ * without BLOCK_COURTS), and so is `starting_soon` when no slot starts later today.
  */
 export interface StaffHomeSummary {
-  ids_waiting?: number;
-  starting_soon: StartingSoonGame[];
-  upcoming_blocks?: UpcomingBlock[];
-  /** TODO(contract): api-design.md gives these as examples, not exact keys. */
+  date: IsoDate;
+  server_time: IsoDateTime;
+  ids_waiting: { count: number; oldest_waiting_since: IsoDateTime | null } | null;
+  starting_soon: StartingSoon | null;
+  upcoming_blocks: { count_next_7_days: number; items: UpcomingBlock[] } | null;
   today: {
     bookings_today: number;
+    bookings_same_weekday_last_week: number;
     players_on_court_now: number;
+    courts_in_use_now: number;
+    courts_active: number;
     no_shows_today: number;
+    cancellations_today: number;
+    spots_offered_today: number;
     spots_free_today: number;
+    access_ending_soon: number;
   };
-  server_time: IsoDateTime; // TODO(contract): not in api-design.md
-  /** When the longest-waiting student submitted ("Oldest has waited 5 hours"). ID approvers only. */
-  oldest_id_waiting_since?: IsoDateTime | null; // TODO(contract): not in api-design.md
 }
 
 /* ───────────────────────────── Staff: blocks ───────────────────────────── */
