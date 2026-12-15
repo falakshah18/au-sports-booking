@@ -10,7 +10,7 @@ import {
   ShieldOff,
   Trash2,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Permission } from '@/auth/permissions';
 import { useCan } from '@/auth/useSession';
 import {
@@ -105,7 +105,12 @@ export function ManagePanel({ student, today, layout }: ManagePanelProps) {
         ? 'Change end date'
         : 'Set end date';
 
+  // Set from a click until the request settles: `isPending` only arrives with the next render, so a
+  // double-click would otherwise send the same change twice (here and in the two sheets below).
+  const savingDate = useRef(false);
+
   async function saveDate() {
+    if (savingDate.current) return;
     if (!date) {
       setDateError('Pick the last day this student can book.');
       return;
@@ -119,6 +124,7 @@ export function ManagePanel({ student, today, layout }: ManagePanelProps) {
       setDateError(EXPIRY_OUT_OF_RANGE_MESSAGE);
       return;
     }
+    savingDate.current = true;
     try {
       await verification.mutateAsync({ userId: student.id, input: { verified_until: date } });
       toast.show({
@@ -128,6 +134,8 @@ export function ManagePanel({ student, today, layout }: ManagePanelProps) {
       setEditingDate(false);
     } catch (error) {
       setDateError(getErrorMessage(error));
+    } finally {
+      savingDate.current = false;
     }
   }
 
@@ -326,7 +334,10 @@ function RevokeSheet({ student, onClose }: { student: AdminStudent; onClose: () 
   const name = studentName(student);
   const first = firstName(name);
 
+  const sending = useRef(false);
+
   async function submit() {
+    if (sending.current) return;
     const message = cleanReason(reason);
     // R1: a reason is compulsory, counted like the API (5-300 visible characters).
     if (visibleLength(message) < REASON_MIN_LENGTH || [...message].length > REASON_MAX_LENGTH) {
@@ -335,6 +346,7 @@ function RevokeSheet({ student, onClose }: { student: AdminStudent; onClose: () 
       );
       return;
     }
+    sending.current = true;
     try {
       await update.mutateAsync({
         userId: student.id,
@@ -353,6 +365,8 @@ function RevokeSheet({ student, onClose }: { student: AdminStudent; onClose: () 
       onClose();
     } catch (e) {
       setError(getErrorMessage(e));
+    } finally {
+      sending.current = false;
     }
   }
 
@@ -443,7 +457,11 @@ function DeletePhotosSheet({ student, onClose }: { student: AdminStudent; onClos
   const status = student.verification_status;
   const endsAccess = status === 'APPROVED' || status === 'PENDING';
 
+  const sending = useRef(false);
+
   async function submit() {
+    if (sending.current) return;
+    sending.current = true;
     try {
       await remove.mutateAsync(student.id);
       toast.show({
@@ -455,6 +473,8 @@ function DeletePhotosSheet({ student, onClose }: { student: AdminStudent; onClos
       onClose();
     } catch (e) {
       setError(getErrorMessage(e));
+    } finally {
+      sending.current = false;
     }
   }
 
