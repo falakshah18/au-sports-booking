@@ -283,6 +283,10 @@ export const routes: RouteObject[] = [
                   screens: ['AD08'],
                 },
               ),
+              staffPage('rules', 'manage_setup', () => import('@/features/rules/RulesPage'), {
+                title: 'Rules & regulations',
+                screens: [],
+              }),
               staffPage('history', 'view_history', () => import('@/features/history/HistoryPage'), {
                 title: 'History & export',
                 screens: ['AD09'],

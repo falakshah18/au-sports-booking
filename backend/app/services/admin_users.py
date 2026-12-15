@@ -55,7 +55,7 @@ from app.services.notifications import (
     enqueue_verification_revoked,
 )
 from app.services.onboarding import validate_onboarding_details
-from app.services.terms import current_terms, terms_current
+from app.services.terms import load_current_terms, terms_current
 from app.services.verification import (
     INVALID_STATUS_TRANSITION_MESSAGE,
     ResolvedVerifiedUntil,
@@ -281,7 +281,7 @@ async def approve_locked_student(
     if not student.onboarding_complete:
         raise ApiError(400, ErrorCode.INVALID_ONBOARDING, ONBOARDING_INCOMPLETE_MESSAGE)
     renewal = current == VerificationStatus.EXPIRED
-    if not renewal and not terms_current(student, current_terms().version):
+    if not renewal and not terms_current(student, (await load_current_terms(session)).version):
         # A renewal at the desk goes ahead and owes a fresh acceptance instead (R6).
         raise ApiError(400, ErrorCode.INVALID_ONBOARDING, TERMS_NOT_ACCEPTED_MESSAGE)
     resolved = resolve_verified_until(

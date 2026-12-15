@@ -35,6 +35,7 @@ COURT = TargetInfo(label="Badminton Court 1", name="Badminton Court 1")
 SPORT = TargetInfo(label="Badminton", name="Badminton")
 PROGRAMME = TargetInfo(label="BTech", name="BTech")
 SETTINGS = TargetInfo(label="Booking rules", name="Booking rules")
+TERMS = TargetInfo(label="Rules & regulations", name="Rules & regulations")
 STAFF = TargetInfo(label="Ravi Kumar", name="Ravi Kumar")
 
 # One representative row per action: (target_type, target, details).
@@ -116,6 +117,11 @@ FIXTURES: dict[AuditAction, tuple[AuditTarget, TargetInfo, dict[str, Any]]] = {
             "after": {"opening_time": "09:00", "closing_time": "21:00"},
             "effective_at": "2026-12-11T09:00:00+05:30",
         },
+    ),
+    AuditAction.TERMS_PUBLISHED: (
+        AuditTarget.TERMS,
+        TERMS,
+        {"before": {"version": "2026-12-14"}, "after": {"version": "2026-12-15"}},
     ),
     AuditAction.SPORT_CREATED: (AuditTarget.SPORT, SPORT, {"after": {"name": "Badminton"}}),
     AuditAction.SPORT_UPDATED: (
@@ -292,6 +298,10 @@ def test_issue_examples() -> None:
         (
             AuditAction.BLOCK_DELETED,
             "Sonia Mehta removed the block on Badminton Court 1 on 12 Dec, 8:00 AM to 12:00 PM",
+        ),
+        (
+            AuditAction.TERMS_PUBLISHED,
+            "Sonia Mehta published new rules & regulations (version 2026-12-15)",
         ),
         (AuditAction.SPORT_CREATED, "Sonia Mehta added the sport Badminton"),
         (AuditAction.SPORT_UPDATED, "Sonia Mehta closed Badminton"),

@@ -72,3 +72,87 @@ def test_the_worker_mounts_the_id_card_volume_the_api_writes() -> None:
     mount = f"- id_cards:{AppConfig.model_fields['ID_CARD_STORAGE_DIR'].default.as_posix()}"
     assert mount in _service_block(text, "api")
     assert mount in _service_block(text, "worker")
+
+
+E2E_COMPOSE_FILE = COMPOSE_FILE.with_name("docker-compose.e2e.yml")
+
+
+def _code_lines(lines: list[str]) -> list[str]:
+    return [line for line in lines if line and not line.startswith("#")]
+
+
+def _e2e_anchor(text: str) -> list[str]:
+    """The stripped lines of the `x-e2e-environment` anchor (up to `services:`)."""
+    block = text.split("\nx-e2e-environment:", 1)[1].split("\nservices:\n", 1)[0]
+    return _code_lines([line.strip() for line in block.splitlines()])
+
+
+def _owner_url_lines(text: str, service: str) -> list[str]:
+    return [
+        line
+        for line in _code_lines(_service_block(text, service))
+        if "MIGRATION_DATABASE_URL" in line
+    ]
+
+
+def test_the_e2e_override_gives_the_owner_url_to_migrate_and_api_only() -> None:
+    # #91: `python -m app.e2e_fixtures reset` truncates tables as the owner role, so the api
+    # container gets MIGRATION_DATABASE_URL in the Playwright stack; the worker and nginx never.
+    text = E2E_COMPOSE_FILE.read_text(encoding="utf-8")
+    services = text.split("\nservices:\n", 1)[1]
+    names = re.findall(r"^  ([a-z]+):\s*$", services, flags=re.MULTILINE)
+
+    assert {"api", "worker", "nginx", "mailpit", "migrate"} <= set(names)
+    assert _owner_url_lines(text, "api") == ["MIGRATION_DATABASE_URL: *e2e-owner-url"]
+    assert _owner_url_lines(text, "migrate")[0].startswith(
+        "MIGRATION_DATABASE_URL: &e2e-owner-url "
+    )
+    for service in set(names) - {"api", "migrate"}:
+        assert _owner_url_lines(text, service) == [], service
+    assert not any("MIGRATION_DATABASE_URL" in line for line in _e2e_anchor(text))
+
+
+def test_the_e2e_stack_only_ever_uses_its_own_database() -> None:
+    # `reset` empties users and bookings: whatever DATABASE_URL / MIGRATION_DATABASE_URL say in
+    # .env (a shared or remote database), the e2e api, worker and migrate use the `db` service
+    # of their own Compose project.
+    text = E2E_COMPOSE_FILE.read_text(encoding="utf-8")
+    urls = [
+        line.split(":", 1)[1].strip()
+        for line in _e2e_anchor(text) + _owner_url_lines(text, "migrate")
+        if line.startswith(("DATABASE_URL:", "MIGRATION_DATABASE_URL:"))
+    ]
+
+    assert len(urls) == 2
+    for url in urls:
+        assert re.search(r"postgresql\+asyncpg://\S+@db:5432/\$\{POSTGRES_DB\}$", url), url
+
+
+def test_the_e2e_override_turns_on_test_sign_in_only_with_app_env_test() -> None:
+    anchor = _e2e_anchor(E2E_COMPOSE_FILE.read_text(encoding="utf-8"))
+
+    assert "APP_ENV: test" in anchor
+    assert 'AUTH_TEST_MODE: "true"' in anchor
+
+
+def test_every_e2e_only_service_runs_with_no_new_privileges() -> None:
+    # The base file's services keep theirs (merged); a service only the override defines needs
+    # its own (security review CFG-3, #101).
+    text = E2E_COMPOSE_FILE.read_text(encoding="utf-8")
+    base = COMPOSE_FILE.read_text(encoding="utf-8")
+    services = text.split("\nservices:\n", 1)[1]
+    for service in re.findall(r"^  ([a-z]+):\s*$", services, flags=re.MULTILINE):
+        if f"\n  {service}:\n" in base:
+            continue
+        assert "- no-new-privileges:true" in _service_block(text, service), service
+
+
+def test_the_e2e_stack_publishes_its_ports_on_this_machine_only() -> None:
+    # AUTH_TEST_MODE signs anyone in as anyone (even a Super admin): nobody else on the network
+    # (a CI runner's neighbours, campus Wi-Fi) may reach the e2e nginx or Mailpit.
+    text = E2E_COMPOSE_FILE.read_text(encoding="utf-8")
+
+    nginx = _code_lines(_service_block(text, "nginx"))
+    assert "ports: !override" in nginx  # replaces the base file's 0.0.0.0 port, not adds to it
+    assert '- "127.0.0.1:${NGINX_PORT:-8080}:8080"' in nginx
+    assert '- "127.0.0.1:${E2E_MAILPIT_PORT:-8025}:8025"' in _service_block(text, "mailpit")

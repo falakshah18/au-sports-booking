@@ -14,6 +14,8 @@ from urllib.parse import SplitResult, parse_qsl, unquote, urlsplit
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+from app.core.time import MAX_TEST_CLOCK_OFFSET_SECONDS
+
 _AU_EMAIL_DOMAIN = "@ahduni.edu.in"
 _GOOGLE_CLIENT_ID_SUFFIX = ".apps.googleusercontent.com"
 _PLACEHOLDER_MARKERS = ("change_me", "change-me", "changeme", "replace_me")
@@ -250,6 +252,10 @@ class AppConfig(BaseSettings):
         default=10080, ge=_MIN_JWT_EXPIRE_MINUTES, le=_MAX_JWT_EXPIRE_MINUTES
     )
     COOKIE_SECURE: bool = False
+    # Playwright stack only (#91): moves every "now" back this many seconds (app.core.time), so
+    # no journey crosses midnight. Never forward (session iat), at most a day; refused at start-up
+    # unless APP_ENV is test.
+    TEST_CLOCK_OFFSET_SECONDS: int = Field(default=0, ge=-MAX_TEST_CLOCK_OFFSET_SECONDS, le=0)
     # Set false only for load tests (#102); the app-level limits in app/core/rate_limit.py.
     RATE_LIMIT_ENABLED: bool = True
     APP_BASE_URL: str = "http://localhost:5173"  # links in emails
@@ -404,6 +410,8 @@ class AppConfig(BaseSettings):
 
         if self.AUTH_TEST_MODE and self.APP_ENV not in ("development", "test"):
             problems.append("AUTH_TEST_MODE can only be true when APP_ENV is development or test.")
+        if self.TEST_CLOCK_OFFSET_SECONDS and self.APP_ENV != "test":
+            problems.append("TEST_CLOCK_OFFSET_SECONDS is allowed only when APP_ENV is test.")
 
         if self.APP_ENV == "production":
             problems.extend(self._production_problems())
@@ -489,6 +497,7 @@ class AppConfig(BaseSettings):
             "JWT_EXPIRE_MINUTES": self.JWT_EXPIRE_MINUTES,
             "COOKIE_SECURE": self.COOKIE_SECURE,
             "AUTH_TEST_MODE": self.AUTH_TEST_MODE,
+            "TEST_CLOCK_OFFSET_SECONDS": self.TEST_CLOCK_OFFSET_SECONDS,
             "SUPER_ADMIN_EMAILS_COUNT": len(self.SUPER_ADMIN_EMAILS),
             "CORS_ORIGINS": list(self.CORS_ORIGINS),
             "ID_CARD_STORAGE_DIR": self.ID_CARD_STORAGE_DIR.as_posix(),
