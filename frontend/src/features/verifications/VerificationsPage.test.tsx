@@ -852,3 +852,68 @@ describe('ID checks — one-off end dates stay within 60 months (#88, decided 13
     });
   });
 });
+
+describe('ID checks — a double-click sends one request (browser-found)', () => {
+  afterEach(() => server.events.removeAllListeners());
+
+  function track(method: string) {
+    const sent: string[] = [];
+    server.events.on('request:start', ({ request }) => {
+      if (request.method === method) sent.push(new URL(request.url).pathname);
+    });
+    return sent;
+  }
+
+  it('Delete ID photos: a double-click on the confirm deletes once', async () => {
+    setViewport(1440);
+    const sent = track('DELETE');
+    const user = renderIdChecks('super_admin');
+    await reviewHeading('Riya Shah');
+    await user.click(screen.getByRole('button', { name: /^Expiring soon/ }));
+    expect(await reviewHeading('Farhan Qureshi')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Delete ID photos…' }));
+    const sheet = screen.getByRole('alertdialog', { name: "Delete Farhan's ID photos?" });
+    const confirm = within(sheet).getByRole('button', { name: 'Delete photos and end access' });
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    expect(await screen.findByText(/Farhan Qureshi's ID photos were deleted/)).toBeInTheDocument();
+    expect(sent).toHaveLength(1);
+  });
+
+  it('Revoke access: a double-click revokes once', async () => {
+    setViewport(1440);
+    const sent = track('PATCH');
+    const user = renderIdChecks('reception_admin');
+    await reviewHeading('Riya Shah');
+    await user.click(screen.getByRole('button', { name: /^Expiring soon/ }));
+    expect(await reviewHeading('Farhan Qureshi')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Revoke access…' }));
+    const sheet = screen.getByRole('alertdialog', { name: "Revoke Farhan's access?" });
+    fireEvent.change(within(sheet).getByLabelText(/Reason Farhan will see/), {
+      target: { value: 'You have graduated.' },
+    });
+    const confirm = within(sheet).getByRole('button', { name: 'Revoke access and tell Farhan' });
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    expect(await screen.findByText(/Farhan Qureshi's access was revoked/)).toBeInTheDocument();
+    expect(sent).toHaveLength(1);
+  });
+
+  it('Save date: a double-click saves once', async () => {
+    setViewport(1440);
+    const sent = track('PATCH');
+    const user = renderIdChecks('reception_admin');
+    await reviewHeading('Riya Shah');
+    await user.click(screen.getByRole('button', { name: /^Expired/ }));
+    expect(await reviewHeading('Vikram Nair')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Extend access' }));
+    fireEvent.change(screen.getByLabelText('Last day this student can book'), {
+      target: { value: addDays(mockToday(), 30) },
+    });
+    const save = screen.getByRole('button', { name: 'Save date' });
+    fireEvent.click(save);
+    fireEvent.click(save);
+    expect(await screen.findByText(/Vikram Nair can book until/)).toBeInTheDocument();
+    expect(sent).toHaveLength(1);
+  });
+});
