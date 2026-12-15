@@ -142,7 +142,7 @@ export function slotTimeLine(slot: { start: string; end: string }, nowMs: number
 /** The words for a segment kept outside today's hours (#190); never colour alone. */
 export const OUTSIDE_HOURS_LABEL = "Outside today's hours";
 
-/** Accessible name for a board cell ("Badminton Court 1, 2 PM: 3 of 4 players booked, 1 no-show"). */
+/** Accessible name for a board cell ("Badminton Court 1, 2 PM: 3/4, 3 of 4 players booked, 1 no-show"). */
 export function cellAccessibleName(court: RosterCourt, slot: RosterSlot, isNow: boolean): string {
   const outside = slot.outside_hours ? ", outside today's hours" : '';
   const where = `${court.sport_name} ${court.venue_name}, ${formatTimeShort(slot.start)}${isNow ? ' (now)' : ''}`;

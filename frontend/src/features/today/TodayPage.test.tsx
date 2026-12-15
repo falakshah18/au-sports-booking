@@ -106,7 +106,7 @@ describe('Today — desktop board (AD02)', () => {
     const user = renderToday('reception_admin');
     await user.click(
       await screen.findByRole('button', {
-        name: 'Badminton Court 1, 1 PM: 1 of 4 players booked, 1 no-show',
+        name: 'Badminton Court 1, 1 PM: 1/4, 1 of 4 players booked, 1 no-show',
       }),
     );
     const noShow = db.bookings.find(
@@ -224,7 +224,7 @@ describe('Today — desktop board (AD02)', () => {
     await user.click(await screen.findByRole('button', { name: 'Show earlier times' }));
     await user.click(
       screen.getByRole('button', {
-        name: 'Badminton Court 1, 1 PM: 1 of 4 players booked, 1 no-show',
+        name: 'Badminton Court 1, 1 PM: 1/4, 1 of 4 players booked, 1 no-show',
       }),
     );
     const panel = rosterPanel();
@@ -467,7 +467,7 @@ describe('Today — View only (AD11, AM12)', () => {
     const user = renderToday('view_only');
     await user.click(
       await screen.findByRole('button', {
-        name: 'Badminton Court 1, 1 PM: 1 of 4 players booked, 1 no-show',
+        name: 'Badminton Court 1, 1 PM: 1/4, 1 of 4 players booked, 1 no-show',
       }),
     );
     const panel = rosterPanel();
