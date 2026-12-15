@@ -22,6 +22,7 @@ __all__ = [
     "SETTINGS_LABEL",
     "SYSTEM_ACTOR",
     "TEMPLATES",
+    "TERMS_LABEL",
     "SummaryContext",
     "TargetInfo",
     "day_month",
@@ -36,6 +37,7 @@ logger = logging.getLogger(__name__)
 SYSTEM_ACTOR: Final = "System"
 # The label of the singleton ``system_settings`` row (the Booking rules page).
 SETTINGS_LABEL: Final = "Booking rules"
+TERMS_LABEL: Final = "Rules & regulations"
 
 _MONTHS: Final = (
     "Jan",
@@ -389,6 +391,11 @@ def _settings_updated(ctx: SummaryContext) -> str:
     return f"{ctx.actor} changed booking rules{suffix}"
 
 
+def _terms_published(ctx: SummaryContext) -> str:
+    version = _text(ctx.after.get("version")) or ctx.target.subject
+    return f"{ctx.actor} published new rules & regulations (version {version})"
+
+
 def _sport_created(ctx: SummaryContext) -> str:
     return f"{ctx.actor} added the sport {ctx.target.subject}"
 
@@ -526,6 +533,7 @@ TEMPLATES: Final[Mapping[AuditAction, Template]] = {
     AuditAction.BLOCK_UPDATED: _block_updated,
     AuditAction.BLOCK_DELETED: _block_deleted,
     AuditAction.SETTINGS_UPDATED: _settings_updated,
+    AuditAction.TERMS_PUBLISHED: _terms_published,
     AuditAction.SPORT_CREATED: _sport_created,
     AuditAction.SPORT_UPDATED: _sport_updated,
     AuditAction.VENUE_CREATED: _venue_created,

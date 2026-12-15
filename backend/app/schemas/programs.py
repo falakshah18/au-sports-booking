@@ -18,6 +18,7 @@ __all__ = [
     "ProgramOut",
     "UpdateProgramRequest",
     "clean_program_name",
+    "clean_text_line",
     "program_name_key",
 ]
 
@@ -50,6 +51,20 @@ def _trim(text: str) -> str:
     while end > start and (text[end - 1].isspace() or _is_invisible(text[end - 1])):
         end -= 1
     return text[start:end]
+
+
+def clean_text_line(value: str) -> str:
+    """``value`` composed (NFC) and trimmed, as plain single-line-safe text, possibly empty.
+
+    The checks of ``clean_program_name`` without its length rules: lone surrogates and direction
+    controls anywhere, and control characters left inside, raise ``ValueError``.
+    """
+    if any(unicodedata.category(ch) == "Cs" or ch in _DIRECTION_CONTROLS for ch in value):
+        raise ValueError(NAME_PLAIN_TEXT_MESSAGE)
+    text = _trim(unicodedata.normalize("NFC", value))
+    if any(unicodedata.category(ch) == "Cc" for ch in text):
+        raise ValueError(NAME_PLAIN_TEXT_MESSAGE)
+    return text
 
 
 def clean_program_name(value: str) -> str:

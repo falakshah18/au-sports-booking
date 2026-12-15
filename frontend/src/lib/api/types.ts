@@ -150,6 +150,13 @@ export interface Terms {
   rules: string[];
 }
 
+/** `GET`/`POST /admin/terms` (R3, #89): the rules students agree to now, and who published them. */
+export interface AdminTerms extends Terms {
+  /** `null` for the built-in first version (nobody has published yet). */
+  published_at: IsoDateTime | null;
+  published_by_name: string | null;
+}
+
 export interface MeRejection {
   reason_code: 'PHOTO_UNCLEAR' | 'NOT_AU_ID' | 'NAME_MISMATCH' | 'PROGRAM_YEAR_MISMATCH' | 'OTHER';
   message: string;

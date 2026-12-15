@@ -13,6 +13,7 @@ from app.models.program import Program
 from app.models.rate_limit_counter import RateLimitCounter
 from app.models.sport import Sport, Venue
 from app.models.system_settings import SystemSettings
+from app.models.terms_version import TermsVersion
 from app.models.user import User
 
 __all__ = [
@@ -25,6 +26,7 @@ __all__ = [
     "RateLimitCounter",
     "Sport",
     "SystemSettings",
+    "TermsVersion",
     "User",
     "Venue",
 ]

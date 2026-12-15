@@ -111,6 +111,8 @@ class AuditAction(StrEnum):
     BLOCK_UPDATED = "BLOCK_UPDATED"
     BLOCK_DELETED = "BLOCK_DELETED"
     SETTINGS_UPDATED = "SETTINGS_UPDATED"
+    # A Super admin published new rules & regulations: a new terms version (R3, #89).
+    TERMS_PUBLISHED = "TERMS_PUBLISHED"
     SPORT_CREATED = "SPORT_CREATED"
     SPORT_UPDATED = "SPORT_UPDATED"
     VENUE_CREATED = "VENUE_CREATED"
@@ -142,6 +144,8 @@ class AuditTarget(StrEnum):
     BLOCK_SERIES = "block_series"
     # The singleton row: target_id is "1".
     SYSTEM_SETTINGS = "system_settings"
+    # A published terms version (rules & regulations): target_id is the version.
+    TERMS = "terms"
     SPORT = "sport"
     VENUE = "venue"
     PROGRAM = "program"

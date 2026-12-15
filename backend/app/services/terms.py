@@ -5,21 +5,25 @@ privacy notice that the page adds, #103) with its own checkbox, separate from th
 consent, stored as ``users.terms_accepted_at`` + ``users.terms_version`` and accepted again at each
 renewal (decision #46).
 
-The text and its version are hard-coded here for now. R3 (14 Dec 2026, a later PR) lets Super
-admins publish the rules from the app: every reader goes through ``current_terms()``, so only that
-function changes. An acceptance is stored per version: publishing changed rules means a new
-version, and acceptances of an older one stop counting.
+The built-in text below is the first version. R3 (14 Dec 2026, #89) lets Super admins publish
+new rules from the app (``app.services.admin_terms``): they are stored in ``terms_versions`` and
+every reader goes through ``load_current_terms(session)``, which falls back to the built-in text
+while nothing is published. An acceptance is stored per version: publishing changed rules means
+a new version, and acceptances of an older one stop counting.
 
-Plain functions over a ``User`` row, like ``app.services.verification``: no database access, no
-commit.
+Apart from ``load_current_terms`` (one read), plain functions over a ``User`` row, like
+``app.services.verification``: no commit.
 """
 
 from dataclasses import dataclass
 from datetime import date
 from typing import Final
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.models.enums import VerificationStatus
 from app.models.user import User
+from app.repositories import terms_versions as terms_repo
 from app.services.verification import effective_status
 
 __all__ = [
@@ -28,6 +32,7 @@ __all__ = [
     "TERMS_VERSION_MAX_LENGTH",
     "Terms",
     "current_terms",
+    "load_current_terms",
     "terms_acceptance_due",
     "terms_current",
 ]
@@ -69,8 +74,19 @@ _CURRENT: Final = Terms(version=TERMS_VERSION, rules=TERMS_RULES)
 
 
 def current_terms() -> Terms:
-    """The version students accept now (hard-coded until R3 reads the published rules)."""
+    """The built-in first version, current until a Super admin publishes one (R3).
+
+    Code that serves or checks what students accept must use ``load_current_terms`` instead.
+    """
     return _CURRENT
+
+
+async def load_current_terms(session: AsyncSession) -> Terms:
+    """The version students accept now: the latest published one, else the built-in text."""
+    row = await terms_repo.latest(session)
+    if row is None:
+        return _CURRENT
+    return Terms(version=row.version, rules=tuple(row.rules))
 
 
 def terms_current(user: User, version: str) -> bool:
