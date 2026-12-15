@@ -55,7 +55,13 @@ export function BlockCard({ group, now, opening, closing, onEdit, onRemove }: Bl
           {group.isSeries && <span className="sr-only">Repeating block:</span>}
           {when}
         </p>
-        <Tag tone={reasonTone(group.reason)}>{group.reason}</Tag>
+        {/* Up to 120 characters (H22): it wraps instead of running out of the card. */}
+        <Tag
+          tone={reasonTone(group.reason)}
+          className="max-w-full rounded-2xl! text-left whitespace-normal! [overflow-wrap:anywhere]"
+        >
+          {group.reason}
+        </Tag>
       </div>
       <p className="mt-1.5 flex items-start gap-2 text-slate">
         <MapPin aria-hidden="true" size={18} strokeWidth={2} className="mt-0.5 shrink-0" />

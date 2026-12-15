@@ -1,11 +1,11 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { http, HttpResponse } from 'msw';
+import { delay, http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Booking, Me, MyBookings } from '@/lib/api/types';
 import { addMinutes } from '@/lib/time';
 import { mockNow } from '@/mocks/clock';
-import { resetDb } from '@/mocks/db';
+import { db, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { api, ensureMockCsrfCookie } from '@/mocks/utils';
 import { createTestQueryClient, makeMe, makeSession, renderRoutes } from '@/test/utils';
@@ -98,6 +98,8 @@ describe('MyBookingsPage — Upcoming (S09)', () => {
   });
 
   it('with a cutoff of 0 says "any time before it starts"', async () => {
+    // Both sides agree, as they do after staff save the rule: the server's cancel_until wins (#86).
+    db.settings.self_cancel_cutoff_mins = 0;
     const me = makeMe();
     renderPage({ ...me, settings: { ...me.settings, self_cancel_cutoff_mins: 0 } });
     expect(
@@ -184,6 +186,25 @@ describe('MyBookingsPage — cancel your spot (S10)', () => {
     expect(await screen.findByText('Your 5:00 PM spot is cancelled.')).toBeInTheDocument();
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     expect(await screen.findByText('Upcoming (0)')).toBeInTheDocument();
+  });
+
+  it('Escape while the cancel is being sent keeps the sheet open until the answer comes', async () => {
+    // Found in the browser against the real API (#86): Escape closed the sheet mid-request, the
+    // cancel still went through, and the student, who meant "keep my spot", was never told.
+    server.use(
+      http.post(api('/bookings/:id/cancel'), async () => {
+        await delay(300);
+        return undefined; // fall through to the mock backend's real cancel
+      }),
+    );
+    const { user } = renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Cancel spot' }));
+    const sheet = await screen.findByRole('alertdialog');
+    await user.click(within(sheet).getByRole('button', { name: 'Yes, cancel my spot' }));
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    expect(await screen.findByText('Your 5:00 PM spot is cancelled.')).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
 
   it('"Keep my spot" closes without cancelling', async () => {
