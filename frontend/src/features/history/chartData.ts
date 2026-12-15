@@ -125,6 +125,12 @@ export interface CourtPoint {
   bookings: number;
   /** 0-100, rounded to whole numbers for display */
   usePct: number;
+  /** "12%", or "under 1%" when some time was booked but it rounds to 0 (a year of few bookings) */
+  useLabel: string;
+  /** `utilization_pct` clamped to 0-100 (unrounded) */
+  pct: number;
+  /** Some of the court's open time was booked (`utilization_pct > 0`). */
+  used: boolean;
 }
 
 /** Courts, most used first. */
@@ -135,15 +141,21 @@ export function courtSeries(courts: readonly AnalyticsCourt[]): CourtPoint[] {
       const venue = c.venue_name?.trim() ?? '';
       const name =
         sport && !venue.toLowerCase().includes(sport.toLowerCase()) ? `${sport} · ${venue}` : venue;
-      const pct = Number.isFinite(c.utilization_pct) ? c.utilization_pct : 0;
+      const pct = Number.isFinite(c.utilization_pct)
+        ? Math.min(100, Math.max(0, c.utilization_pct))
+        : 0;
+      const usePct = Math.round(pct);
       return {
         venueId: c.venue_id,
         name,
         bookings: safeCount(c.bookings),
-        usePct: Math.min(100, Math.max(0, Math.round(pct))),
+        usePct,
+        useLabel: pct > 0 && usePct === 0 ? 'under 1%' : `${usePct}%`,
+        used: pct > 0,
+        pct,
       };
     })
-    .sort((a, b) => b.usePct - a.usePct || b.bookings - a.bookings || a.name.localeCompare(b.name));
+    .sort((a, b) => b.pct - a.pct || b.bookings - a.bookings || a.name.localeCompare(b.name));
 }
 
 function safeCount(value: number | undefined): number {

@@ -462,6 +462,51 @@ describe('History & export: decisions and attacks (#90 audit)', () => {
     expect(screen.getByText(/Most used: Badminton · Court 1 \(25%\)/)).toBeInTheDocument();
   });
 
+  it('never says "No court has been used yet" when courts were booked for under 1% of the year', async () => {
+    server.use(
+      http.get(api('/admin/analytics'), ({ request }) => {
+        const p = new URL(request.url).searchParams;
+        const court = (venue_id: number, venue_name: string, bookings: number, pct: number) => ({
+          venue_id,
+          venue_name,
+          sport_name: 'Badminton',
+          capacity: 1,
+          bookings,
+          booked_minutes: bookings * 60,
+          available_minutes: 251_280,
+          utilization_pct: pct,
+        });
+        return HttpResponse.json({
+          from_date: p.get('from_date'),
+          to_date: p.get('to_date'),
+          pending_approvals_count: 0,
+          totals: { bookings: 21, played: 21, cancellations: 0, no_shows: 0 },
+          monthly: [],
+          by_court: [
+            court(1, 'Court 1', 0, 0),
+            court(2, 'Court 2', 14, 0.3),
+            court(3, 'Court 3', 7, 0.2),
+          ],
+          by_hour: [{ hour: 17, bookings: 21 }],
+          by_weekday: [],
+          peak_hours: [17],
+          low_usage_hours: [17],
+          utilization_pct: 0.2,
+          active_users: 3,
+          new_users: 0,
+        });
+      }),
+    );
+    renderApp('/admin/history', { persona: 'view_only' });
+    const courts = (await screen.findByRole('heading', { name: 'Use by court' })).closest(
+      'figure',
+    )!;
+    expect(within(courts).queryByText(/No court has been used yet/)).not.toBeInTheDocument();
+    expect(within(courts).getByText(/Most used: Badminton · Court 2 \(under 1%\)/)).toBeVisible();
+    const row = within(within(courts).getByRole('table')).getByRole('row', { name: /Court 2/ });
+    expect(within(row).getByRole('cell', { name: 'under 1%' })).toBeInTheDocument();
+  });
+
   it('caps the search at 100 characters, as the API does (a longer one is a 422)', async () => {
     const urls = historyRequests();
     const { user } = await open();

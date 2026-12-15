@@ -82,7 +82,7 @@ function BarRow({
   strong?: boolean;
 }) {
   return (
-    <li className="grid grid-cols-[minmax(6rem,11rem)_minmax(0,1fr)_3.5rem] items-center gap-3">
+    <li className="grid grid-cols-[minmax(6rem,11rem)_minmax(0,1fr)_4.75rem] items-center gap-3">
       <span className="truncate text-[0.9375rem] text-ink">{label}</span>
       <span className="h-2.5 overflow-hidden rounded-full bg-line">
         <span
@@ -136,7 +136,7 @@ export function HistoryCharts({ today }: { today: IsoDate }) {
     const busiestMonth = months.find((m) => m.bookings === monthMax && monthMax > 0);
 
     const courts = courtSeries(data.by_court ?? []);
-    const topCourt = courts.find((c) => c.usePct > 0);
+    const topCourt = courts.find((c) => c.used);
 
     const hours = hourSeries(data.by_hour ?? []);
     const hourMax = Math.max(0, ...hours.map((h) => h.bookings));
@@ -211,7 +211,7 @@ export function HistoryCharts({ today }: { today: IsoDate }) {
             title="Use by court"
             summary={
               topCourt
-                ? `Share of open court time that was booked (blocked times left out). Most used: ${topCourt.name} (${topCourt.usePct}%).`
+                ? `Share of open court time that was booked (blocked times left out). Most used: ${topCourt.name} (${topCourt.useLabel}).`
                 : 'Share of open court time that was booked (blocked times left out). No court has been used yet.'
             }
             bars={
@@ -221,8 +221,8 @@ export function HistoryCharts({ today }: { today: IsoDate }) {
                     <BarRow
                       key={c.venueId}
                       label={c.name}
-                      pct={barPercent(c.usePct, 100)}
-                      value={`${c.usePct}%`}
+                      pct={barPercent(c.pct, 100)}
+                      value={c.useLabel}
                     />
                   ))}
                 </ul>
@@ -260,7 +260,7 @@ export function HistoryCharts({ today }: { today: IsoDate }) {
                           {c.name}
                         </th>
                         <td className={td}>{formatCount(c.bookings)}</td>
-                        <td className={td}>{c.usePct}%</td>
+                        <td className={td}>{c.useLabel}</td>
                       </tr>
                     ))
                   )}
