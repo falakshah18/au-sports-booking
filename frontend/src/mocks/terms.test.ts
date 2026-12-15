@@ -13,9 +13,7 @@ describe('publishMockTerms', () => {
 
   it('numbers every later publication of the same IST day and never repeats a version', () => {
     const at = new Date('2026-12-15T05:00:00Z');
-    const versions = [1, 2, 3, 4].map(
-      (n) => publishMockTerms([`Rule ${n}.`], 'Meera', at).version,
-    );
+    const versions = [1, 2, 3, 4].map((n) => publishMockTerms([`Rule ${n}.`], 'Meera', at).version);
     expect(versions).toEqual(['2026-12-15', '2026-12-15.2', '2026-12-15.3', '2026-12-15.4']);
     expect(currentMockTerms().rules).toEqual(['Rule 4.']);
   });
