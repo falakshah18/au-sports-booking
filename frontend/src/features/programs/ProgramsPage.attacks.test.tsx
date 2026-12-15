@@ -100,7 +100,10 @@ describe('Programmes — hostile names', () => {
     const sheet = await openAddSheet(user);
     await user.type(sheet.getByLabelText(/Programme name/), '  bTeCh ');
     await user.click(sheet.getByRole('button', { name: 'Add programme' }));
-    expect(await sheet.findByText('There is already a programme called "bTeCh".')).toBeVisible();
+    // The API names the programme that already has the name, as stored (#67).
+    expect(
+      await sheet.findByText('There is already a programme called "BTech". Pick a different name.'),
+    ).toBeVisible();
     expect(seen.filter((r) => r.method === 'POST')).toHaveLength(1);
     expect(db.programs.filter((p) => p.name.toLowerCase() === 'btech')).toHaveLength(1);
     // Editing the name clears the error.
@@ -231,7 +234,9 @@ describe('Programmes — double submit and stale data', () => {
     const input = sheet.getByLabelText(/Programme name/);
     await user.clear(input);
     await user.type(input, ' bba {Enter}');
-    expect(await sheet.findByText('There is already a programme called "bba".')).toBeVisible();
+    expect(
+      await sheet.findByText('There is already a programme called "BBA". Pick a different name.'),
+    ).toBeVisible();
     expect(db.programs.find((p) => p.id === 5)!.name).toBe('BCom');
   });
 

@@ -1,76 +1,143 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { POLL_STAFF_LIVE_MS } from '@/lib/constants';
 import { getTodayBoard, overrideBooking } from '@/lib/api/endpoints';
 import { queryKeys } from '@/lib/api/queryKeys';
-import type { BookingOverrideInput, TodayBoard } from '@/lib/api/types';
-import { applyOverride, serverNowMs } from './boardModel';
+import type { BookingOverrideInput, RosterSlot, TodayBoard } from '@/lib/api/types';
 
-/** The board plus the device time it arrived at, to keep "now" on the server's clock. */
-export type TodayBoardView = TodayBoard & { received_at?: number };
+/**
+ * No-shows and undos sent but not answered yet, per query client. An entry is added when the
+ * request starts and removed as soon as it succeeds or fails, before the board is refetched (a
+ * mutation still counts as "pending" in TanStack while its onSettled runs, so its status can't be
+ * used: a refused no-show would be put back on the refetched board).
+ */
+const inFlightOverrides = new WeakMap<QueryClient, Map<object, OverrideVariables>>();
+
+function inFlightFor(queryClient: QueryClient): Map<object, OverrideVariables> {
+  let map = inFlightOverrides.get(queryClient);
+  if (!map) {
+    map = new Map();
+    inFlightOverrides.set(queryClient, map);
+  }
+  return map;
+}
 
 /**
  * Today board for every sport (filtered by sport chip on the client so switching is instant).
- * Polls every 10 s (ADR-007) and pauses in a background tab; rosters are read from the same
- * response, so there is no separate roster request.
+ * Polls every 10 s (ADR-007, paused in background tabs); rosters are read from the same data, so
+ * they stay in step. A poll that lands while a no-show or undo is still on its way keeps that
+ * change (the server may not have saved it yet), so the row doesn't flick back and forth.
  */
 export function useTodayBoard() {
+  const queryClient = useQueryClient();
   return useQuery({
     queryKey: queryKeys.admin.today(),
-    queryFn: async ({ signal }): Promise<TodayBoardView> => ({
-      ...(await getTodayBoard({}, { signal })),
-      received_at: Date.now(),
-    }),
+    queryFn: async ({ signal }) => {
+      const board = await getTodayBoard({}, { signal });
+      return withPendingOverrides(board, [...inFlightFor(queryClient).values()]);
+    },
     refetchInterval: POLL_STAFF_LIVE_MS,
-    refetchIntervalInBackground: false,
     staleTime: 5_000,
   });
 }
 
-/** "Now" on the server's clock (`server_time` + time since the response), re-read every 5 s. */
-export function useServerNow(board: TodayBoardView | undefined): number | undefined {
-  const [deviceNow, setDeviceNow] = useState(() => Date.now());
-  const [seen, setSeen] = useState(board?.received_at);
-  // A fresh response restarts the count from its own arrival time (adjusting state while rendering).
-  if (board?.received_at !== seen) {
-    setSeen(board?.received_at);
-    if (board?.received_at !== undefined) setDeviceNow(board.received_at);
-  }
+/**
+ * The server's "now": `server_time` of the last response plus the time elapsed since it arrived,
+ * so a stale device clock never decides whether No-show is allowed. Re-renders every `tickMs`.
+ */
+export function useServerNow(
+  serverTime: string | undefined,
+  receivedAt: number,
+  tickMs = 5_000,
+): number {
+  const [tick, setTick] = useState(() => Date.now());
   useEffect(() => {
-    const id = setInterval(() => setDeviceNow(Date.now()), 5_000);
+    const id = setInterval(() => setTick(Date.now()), tickMs);
     return () => clearInterval(id);
-  }, []);
-  return board ? serverNowMs(board.server_time, board.received_at, deviceNow) : undefined;
+  }, [tickMs]);
+  if (!serverTime) return 0;
+  return Date.parse(serverTime) + Math.max(0, tick - receivedAt);
 }
 
 export type OverrideVariables = BookingOverrideInput & { bookingId: string };
 
 /**
- * NO_SHOW / UNDO_NO_SHOW / CANCEL. Updates the cached board at once, cancelling in-flight polls so
- * an old answer can't overwrite it, and puts the old board back if the server refuses. Always
- * refetches the board, Home numbers and history afterwards (also covers 404 NOT_FOUND).
+ * Moves one player between CONFIRMED and NO_SHOW in a cached board (the optimistic update).
+ * Idempotent: a player already in the target state is left alone, so the counts never drift.
+ */
+export function applyNoShow(board: TodayBoard, bookingId: string, noShow: boolean): TodayBoard {
+  const delta = noShow ? 1 : -1;
+  const target = noShow ? 'NO_SHOW' : 'CONFIRMED';
+  const patch = (slot: RosterSlot): RosterSlot => {
+    const player = slot.players.find((p) => p.booking_id === bookingId);
+    if (!player || player.status === target) return slot;
+    const booked = slot.booked_count - delta;
+    return {
+      ...slot,
+      booked_count: booked,
+      spots_left: Math.max(slot.capacity - booked, 0),
+      no_show_count: slot.no_show_count + delta,
+      players: slot.players.map((p) =>
+        p.booking_id === bookingId
+          ? {
+              ...p,
+              status: noShow ? 'NO_SHOW' : 'CONFIRMED',
+              no_show_at: noShow ? board.server_time : null,
+            }
+          : p,
+      ),
+    };
+  };
+  return {
+    ...board,
+    venues: board.venues.map((v) => ({ ...v, slots: v.slots.map(patch) })),
+  };
+}
+
+/** A fresh board with the no-shows and undos still in flight applied on top (see `useTodayBoard`). */
+export function withPendingOverrides(
+  board: TodayBoard,
+  pending: ReadonlyArray<OverrideVariables | undefined>,
+): TodayBoard {
+  return pending.reduce(
+    (current, variables) =>
+      variables && variables.action !== 'CANCEL'
+        ? applyNoShow(current, variables.bookingId, variables.action === 'NO_SHOW')
+        : current,
+    board,
+  );
+}
+
+/**
+ * NO_SHOW / UNDO_NO_SHOW / CANCEL. No-show and undo update the board at once and roll back on
+ * error; polls in flight are cancelled first so a stale response can't undo the change.
+ * Every outcome refreshes the board, Home numbers and history.
  */
 export function useOverrideBooking() {
   const queryClient = useQueryClient();
+  const inFlight = inFlightFor(queryClient);
   return useMutation({
     mutationFn: ({ bookingId, ...input }: OverrideVariables) => overrideBooking(bookingId, input),
-    onMutate: async ({ bookingId, action }) => {
-      const key = queryKeys.admin.today();
+    onMutate: async (variables) => {
+      const { bookingId, action } = variables;
+      const token = {};
+      if (action === 'CANCEL') return { previous: [], token };
+      inFlight.set(token, variables);
       await queryClient.cancelQueries({ queryKey: queryKeys.admin.bookingsAll });
-      await queryClient.cancelQueries({ queryKey: queryKeys.admin.home });
-      const previous = queryClient.getQueryData<TodayBoardView>(key);
-      if (previous) {
-        const nowIso = new Date(
-          serverNowMs(previous.server_time, previous.received_at, Date.now()),
-        ).toISOString();
-        queryClient.setQueryData<TodayBoardView>(key, {
-          ...applyOverride(previous, bookingId, action, nowIso),
-        });
-      }
-      return { previous };
+      const previous = queryClient.getQueriesData<TodayBoard>({
+        queryKey: queryKeys.admin.today(),
+      });
+      queryClient.setQueriesData<TodayBoard>({ queryKey: queryKeys.admin.today() }, (board) =>
+        board ? applyNoShow(board, bookingId, action === 'NO_SHOW') : board,
+      );
+      return { previous, token };
+    },
+    onSuccess: (_result, _variables, context) => {
+      inFlight.delete(context.token);
     },
     onError: (_error, _variables, context) => {
-      if (context?.previous) queryClient.setQueryData(queryKeys.admin.today(), context.previous);
+      if (context) inFlight.delete(context.token);
+      for (const [key, data] of context?.previous ?? []) queryClient.setQueryData(key, data);
     },
     onSettled: () =>
       Promise.all([

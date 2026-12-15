@@ -2,14 +2,16 @@
  * Pure helpers for the Today board (desktop) and game list (mobile). "Now" always comes from the
  * server (`server_time` in the board response), never from the device clock.
  */
-import type {
-  BookingOverrideAction,
-  RosterCourt,
-  RosterPlayer,
-  RosterSlot,
-  TodayBoard,
-} from '@/lib/api/types';
-import { formatTime, formatTimeRange, formatTimeShort, minutesBetween } from '@/lib/time';
+import type { RosterCourt, RosterPlayer, RosterSlot } from '@/lib/api/types';
+import {
+  addDays,
+  formatTime,
+  formatTimeRange,
+  formatTimeShort,
+  istDateTime,
+  minutesBetween,
+  toIstDateString,
+} from '@/lib/time';
 import { cleanReason, visibleLength } from '@/features/verifications/verificationModel';
 
 /**
@@ -102,6 +104,11 @@ export function playersLabel(booked: number, capacity: number): string {
   return `${booked} of ${capacity} player${capacity === 1 ? '' : 's'}`;
 }
 
+/** The player's name, or their initials when the account has none. */
+export function playerName(player: Pick<RosterPlayer, 'full_name' | 'initials'>): string {
+  return player.full_name ?? player.initials;
+}
+
 export function firstName(fullName: string): string {
   return fullName.trim().split(/\s+/)[0] || fullName;
 }
@@ -148,72 +155,47 @@ export function cellAccessibleName(court: RosterCourt, slot: RosterSlot, isNow: 
   return `${where}: ${booked}${noShows > 0 ? `, ${noShows} no-show` : ''}`;
 }
 
-/** Can a no-show be marked yet? (server rule: from start + no_show_after_mins, same day). */
-export function noShowAllowed(slot: RosterSlot, nowMs: number): boolean {
-  return nowMs >= ts(slot.no_show_allowed_from);
+/**
+ * Midnight IST at the end of the game's day (the IST date of its start). The board can still show
+ * the old day for a moment after midnight, until the next poll brings the new one.
+ */
+export function gameDayEndMs(slot: { start: string }): number {
+  return ts(istDateTime(addDays(toIstDateString(slot.start), 1), '00:00'));
+}
+
+/**
+ * Can a no-show be marked now? Server rule: a game of today, from start + no_show_after_mins
+ * (`no_show_allowed_from`), so not after midnight on a board left over from the old day.
+ */
+export function noShowAllowed(
+  slot: Pick<RosterSlot, 'start' | 'no_show_allowed_from'>,
+  nowMs: number,
+): boolean {
+  return nowMs >= ts(slot.no_show_allowed_from) && nowMs < gameDayEndMs(slot);
+}
+
+/** G17: a no-show can be undone until midnight IST of the game's day, after the game too. */
+export function canUndoNoShow(slot: { start: string }, nowMs: number): boolean {
+  return nowMs < gameDayEndMs(slot);
+}
+
+/**
+ * The "N spots free" row (F18, business rule 3): students can book a free spot only while at
+ * least `walk_in_cutoff_mins` of the slot are left, and a slot is always over at its end.
+ */
+export function freeSpotsNote(
+  slot: Pick<RosterSlot, 'end' | 'spots_left'>,
+  nowMs: number,
+  walkInCutoffMins: number,
+): string {
+  const spots = `${slot.spots_left} spot${slot.spots_left === 1 ? '' : 's'} free`;
+  const leftMs = ts(slot.end) - nowMs;
+  if (leftMs <= 0) return `${spots} — not used`;
+  if (leftMs < walkInCutoffMins * 60_000) return `${spots} — too late to book now`;
+  return `${spots} — students can still book`;
 }
 
 /** "Practice" → "practice" (for "Closed · practice"). */
 export function lowerFirstChar(text: string): string {
   return text ? text.charAt(0).toLowerCase() + text.slice(1) : text;
-}
-
-/** The board's counts after `slot.players` changed: booked = CONFIRMED, as the API counts them. */
-function withPlayers(slot: RosterSlot, players: RosterPlayer[]): RosterSlot {
-  const booked = players.filter((p) => p.status === 'CONFIRMED').length;
-  return {
-    ...slot,
-    players,
-    booked_count: booked,
-    spots_left: Math.max(slot.capacity - booked, 0),
-    no_show_count: players.length - booked,
-  };
-}
-
-/**
- * Optimistic result of a staff override on the cached board (the server's answer replaces it on
- * the next refetch): NO_SHOW moves the player to "No-show" and frees the spot (1/1 becomes 0/1),
- * UNDO_NO_SHOW takes it back, CANCEL removes the player. Returns the same object when the booking
- * isn't on the board.
- */
-export function applyOverride(
-  board: TodayBoard,
-  bookingId: string,
-  action: BookingOverrideAction,
-  nowIso: string,
-): TodayBoard {
-  let changed = false;
-  const venues = board.venues.map((venue) => ({
-    ...venue,
-    slots: venue.slots.map((slot) => {
-      if (!slot.players.some((p) => p.booking_id === bookingId)) return slot;
-      changed = true;
-      const players =
-        action === 'CANCEL'
-          ? slot.players.filter((p) => p.booking_id !== bookingId)
-          : slot.players.map((p) =>
-              p.booking_id !== bookingId
-                ? p
-                : action === 'NO_SHOW'
-                  ? { ...p, status: 'NO_SHOW' as const, no_show_at: nowIso }
-                  : { ...p, status: 'CONFIRMED' as const, no_show_at: null, no_show_by_name: null },
-            );
-      return withPlayers(slot, players);
-    }),
-  }));
-  return changed ? { ...board, venues } : board;
-}
-
-/**
- * "Now" by the server's clock: the `server_time` of the response plus the time that has passed
- * since it arrived, so a wrong device clock can't show the No-show button early or late.
- */
-export function serverNowMs(
-  serverTime: string,
-  receivedAtMs: number | undefined,
-  deviceNowMs: number,
-): number {
-  return (
-    ts(serverTime) + (receivedAtMs === undefined ? 0 : Math.max(0, deviceNowMs - receivedAtMs))
-  );
 }

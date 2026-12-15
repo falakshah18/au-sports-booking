@@ -13,7 +13,7 @@ import type {
   UpdateVerificationInput,
   UserListParams,
 } from '@/lib/api/types';
-import { POLL_STAFF_SUMMARY_MS } from '@/lib/constants';
+import { POLL_STAFF_QUEUE_MS } from '@/lib/constants';
 import { FILTERS, paramsFor } from './verificationModel';
 
 function userListOptions(params: UserListParams) {
@@ -23,7 +23,7 @@ function userListOptions(params: UserListParams) {
     staleTime: 10_000,
     // The waiting queue refetches every 30 s so new students show up without a reload
     // (it is also refetched after every decision, see `useInvalidateUsers`).
-    refetchInterval: params.status === 'PENDING' ? POLL_STAFF_SUMMARY_MS : undefined,
+    refetchInterval: params.status === 'PENDING' ? POLL_STAFF_QUEUE_MS : undefined,
   };
 }
 

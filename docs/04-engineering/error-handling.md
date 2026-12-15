@@ -46,8 +46,6 @@ The UI never shows the raw `error_code`. It shows one plain sentence that says w
 | :--- | :--- | :--- |
 | `SLOT_FULL` (booking) | "Sorry, that spot just went." | Closes the confirm sheet, refetches `GET /slots`, and keeps the student on the same screen (same sport and date) with the grid updated, so they can pick another time. No restart. |
 | `SLOT_FULL` (undo no-show) | "That spot has been taken, so the no-show can't be undone." | Refetches the roster. |
-| `ALREADY_BOOKED_THIS_SLOT` (undo no-show) | "This player already has a spot at this time, so the no-show can't be undone." | Refetches the roster. |
-| `INVALID_OVERRIDE` (undo no-show) | "This no-show can no longer be undone." | After midnight IST of the game's day (or a student whose access ended). Refetches the roster. |
 | `ALREADY_BOOKED_THIS_SLOT` | "You already have a spot at this time." | Refetches `GET /slots` (the slot now shows "You're in") and offers My bookings. |
 | `QUOTA_EXCEEDED` | "You've used all your bookings for today." | Refetches quota and slots; the slots show "Limit reached". |
 | `SLOT_UNAVAILABLE` | "This time is closed now." (adds the block reason when there is one) | Refetches `GET /slots`. |
