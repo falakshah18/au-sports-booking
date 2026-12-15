@@ -52,7 +52,10 @@ const MESSAGES: Record<KnownApiErrorCode, string> = {
 
 /** Context variants where error-handling.md words the same code differently. */
 export interface ErrorContext {
-  /** `undoNoShow`: SLOT_FULL when undoing a no-show. `blockSave`: SLOT_UNAVAILABLE when saving a block. */
+  /**
+   * `undoNoShow`: a refused "Undo no-show" (SLOT_FULL, ALREADY_BOOKED_THIS_SLOT, SLOT_UNAVAILABLE,
+   * and INVALID_OVERRIDE after midnight IST). `blockSave`: SLOT_UNAVAILABLE when saving a block.
+   */
   context?: 'undoNoShow' | 'blockSave';
   /** SLOT_UNAVAILABLE: the block reason, when there is one. */
   blockReason?: string | null;
@@ -69,10 +72,32 @@ function isKnown(code: string): code is KnownApiErrorCode {
   return Object.hasOwn(MESSAGES, code);
 }
 
+/**
+ * A refused UNDO_NO_SHOW (error-handling.md "(undo no-show)" rows). INVALID_OVERRIDE gets the
+ * after-midnight sentence (G17); during the day the caller shows the API's own sentence instead.
+ */
+function undoNoShowMessage(code: KnownApiErrorCode, blockReason?: string | null): string | null {
+  switch (code) {
+    case 'SLOT_FULL':
+      return "That spot has been taken, so the no-show can't be undone.";
+    case 'ALREADY_BOOKED_THIS_SLOT':
+      return "This player already has another spot at this time, so the no-show can't be undone.";
+    case 'SLOT_UNAVAILABLE':
+      return blockReason
+        ? `That time is closed now (${blockReason}), so the no-show can't be undone.`
+        : "That court is closed now, so the no-show can't be undone.";
+    case 'INVALID_OVERRIDE':
+      return 'This no-show can no longer be undone.';
+    default:
+      return null;
+  }
+}
+
 /** The fixed plain-English message for a code (ignores the server's message). */
 export function messageForCode(code: KnownApiErrorCode, ctx: ErrorContext = {}): string {
-  if (code === 'SLOT_FULL' && ctx.context === 'undoNoShow') {
-    return "That spot has been taken, so the no-show can't be undone.";
+  if (ctx.context === 'undoNoShow') {
+    const undo = undoNoShowMessage(code, ctx.blockReason);
+    if (undo) return undo;
   }
   if (code === 'SLOT_UNAVAILABLE') {
     if (ctx.context === 'blockSave') {

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import doc from '../../../../docs/04-engineering/error-handling.md?raw';
 import { ApiError } from '@/lib/api/client';
+import type { KnownApiErrorCode } from '@/lib/api/types';
 import {
   UNDO_ALREADY_BOOKED_MESSAGE,
   UNDO_DAY_OVER_MESSAGE,
@@ -59,4 +61,28 @@ describe('undoRefusedMessage', () => {
     );
     expect(undoRefusedMessage(new TypeError('Failed to fetch'), false)).not.toBe('');
   });
+});
+
+/* The "(undo no-show)" rows of error-handling.md are what staff actually read (#87). */
+describe('undo refusals vs error-handling.md', () => {
+  const rows = [...doc.matchAll(/^\| `([A-Z_]+)` \(undo no-show\) \| "([^"]+)"/gm)].map((m) => ({
+    code: m[1] as KnownApiErrorCode,
+    sentence: m[2],
+  }));
+
+  it('documents every refusal the API gives an undo', () => {
+    expect(rows.map((r) => r.code).sort()).toEqual([
+      'ALREADY_BOOKED_THIS_SLOT',
+      'INVALID_OVERRIDE',
+      'SLOT_FULL',
+      'SLOT_UNAVAILABLE',
+    ]);
+  });
+
+  it.each(rows.map((r) => [r.code, r.sentence] as const))(
+    '%s says the documented sentence (INVALID_OVERRIDE: after midnight)',
+    (code, sentence) => {
+      expect(undoRefusedMessage(new ApiError(400, code, 'raw server words'), true)).toBe(sentence);
+    },
+  );
 });
