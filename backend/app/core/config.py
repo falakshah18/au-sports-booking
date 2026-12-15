@@ -244,14 +244,14 @@ class AppConfig(BaseSettings):
     MIGRATION_DATABASE_URL: SecretStr | None = None
 
     GOOGLE_CLIENT_ID: str = ""
+    # Developer / E2E sign-in: POST /auth/google also accepts "test:<email>:<Full Name>" and skips
+    # only Google's signature check. Refused at start-up outside development and test.
+    AUTH_TEST_MODE: bool = False
     JWT_SECRET: SecretStr
     JWT_EXPIRE_MINUTES: int = Field(
         default=10080, ge=_MIN_JWT_EXPIRE_MINUTES, le=_MAX_JWT_EXPIRE_MINUTES
     )
     COOKIE_SECURE: bool = False
-    # Developer / E2E sign-in: POST /auth/google also takes "test:<email>:<name>" (no Google check).
-    # Refused at start-up unless APP_ENV is development or test.
-    AUTH_TEST_MODE: bool = False
     # Playwright stack only (#91): moves every "now" back this many seconds (app.core.time), so
     # no journey crosses midnight. Never forward (session iat), at most a day; refused at start-up
     # unless APP_ENV is test.
@@ -409,7 +409,7 @@ class AppConfig(BaseSettings):
             problems.append("JWT_SECRET must be at least 32 characters.")
 
         if self.AUTH_TEST_MODE and self.APP_ENV not in ("development", "test"):
-            problems.append("AUTH_TEST_MODE is allowed only when APP_ENV is development or test.")
+            problems.append("AUTH_TEST_MODE can only be true when APP_ENV is development or test.")
         if self.TEST_CLOCK_OFFSET_SECONDS and self.APP_ENV != "test":
             problems.append("TEST_CLOCK_OFFSET_SECONDS is allowed only when APP_ENV is test.")
 

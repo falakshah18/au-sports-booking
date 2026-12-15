@@ -1,34 +1,96 @@
-"""AUTH_TEST_MODE (#91): allowed only with APP_ENV development or test, and only skips Google."""
+"""AUTH_TEST_MODE (#83): ``test:<email>:<Full Name>`` tokens skip only Google's signature check."""
 
-from datetime import datetime
+import logging
+import subprocess
+import sys
 
 import pytest
-from pydantic import ValidationError
 
-from app.auth.google import InvalidGoogleTokenError
+import app.auth.google as google_module
+from app.auth.google import GoogleIdTokenVerifier, InvalidGoogleTokenError
 from app.auth.test_mode import TestModeVerifier
-from app.core.time import IST
-from app.e2e_fixtures import main, pick_slot
 from app.main import create_app
-from app.seed.slots import day_slots
-from tests.conftest import make_prod_config, make_test_config
+from tests.conftest import BACKEND_DIR, make_prod_config, make_test_config
 from tests.fake_google import FakeGoogleVerifier, au_identity
 
 
-@pytest.mark.parametrize("env", ["development", "test"])
-def test_test_mode_is_allowed_in_development_and_test(env: str) -> None:
-    assert make_test_config(APP_ENV=env, AUTH_TEST_MODE=True).AUTH_TEST_MODE is True
+def _verifier() -> TestModeVerifier:
+    return TestModeVerifier(FakeGoogleVerifier(InvalidGoogleTokenError("real verifier")))
 
 
-def test_test_mode_defaults_to_off() -> None:
-    assert make_test_config().AUTH_TEST_MODE is False
+async def test_a_test_token_gives_a_verified_au_identity() -> None:
+    fallback = FakeGoogleVerifier()
+    identity = await TestModeVerifier(fallback).verify("test:Asha.B@ahduni.edu.in:Asha Bose")
+
+    assert identity.email == "Asha.B@ahduni.edu.in"  # sign-in lowercases it, as for Google's
+    assert identity.name == "Asha Bose"
+    assert identity.email_verified is True
+    assert identity.hosted_domain == "ahduni.edu.in"
+    assert fallback.tokens == []
 
 
-def test_production_refuses_test_mode_at_start_up() -> None:
-    with pytest.raises(ValidationError) as exc_info:
-        make_prod_config(AUTH_TEST_MODE=True)
+async def test_an_upper_case_au_domain_still_gets_hd() -> None:
+    identity = await _verifier().verify("test:A.B@AHDUNI.EDU.IN:A B")
 
-    assert "AUTH_TEST_MODE" in str(exc_info.value)
+    assert identity.hosted_domain == "ahduni.edu.in"
+
+
+@pytest.mark.parametrize(
+    "email",
+    [
+        "someone@gmail.com",
+        "x@sub.ahduni.edu.in",
+        "x@ahduni.edu.in.evil.com",
+        "x@ahduni.edu.in@gmail.com",
+        "@",
+    ],
+)
+async def test_any_other_domain_gets_no_hd(email: str) -> None:
+    identity = await _verifier().verify(f"test:{email}:Some One")
+
+    assert identity.hosted_domain is None  # the normal domain check answers DOMAIN_RESTRICTED
+
+
+@pytest.mark.parametrize(
+    ("token", "name"),
+    [
+        ("test:a@ahduni.edu.in:Asha: the 2nd", "Asha: the 2nd"),  # the name keeps its colons
+        ("test:a@ahduni.edu.in:  Ānanya Ñ 😀 ", "Ānanya Ñ 😀"),
+        ("test:a@ahduni.edu.in:عائشة", "عائشة"),
+        ("test:a@ahduni.edu.in:", None),  # sign-in falls back to the email's local part
+        ("test:a@ahduni.edu.in:   ", None),
+        ("test:a@ahduni.edu.in", None),
+    ],
+)
+async def test_the_name_is_everything_after_the_email(token: str, name: str | None) -> None:
+    identity = await _verifier().verify(token)
+
+    assert identity.email == "a@ahduni.edu.in"
+    assert identity.name == name
+
+
+async def test_spaces_around_the_email_are_trimmed() -> None:
+    identity = await _verifier().verify("test:  a@ahduni.edu.in  :A")
+
+    assert identity.email == "a@ahduni.edu.in"
+
+
+@pytest.mark.parametrize("token", ["test:", "test::Nobody", "test:nobody:Name", "test: :x"])
+async def test_a_test_token_without_an_email_is_invalid(token: str) -> None:
+    with pytest.raises(InvalidGoogleTokenError):
+        await _verifier().verify(token)
+
+
+@pytest.mark.parametrize(
+    "token", ["header.payload.signature", "TEST:a@ahduni.edu.in:A", " test:a@ahduni.edu.in:A", "t"]
+)
+async def test_other_tokens_go_to_the_real_verifier(token: str) -> None:
+    fallback = FakeGoogleVerifier(au_identity(email="real@ahduni.edu.in"))
+
+    identity = await TestModeVerifier(fallback).verify(token)
+
+    assert identity.email == "real@ahduni.edu.in"
+    assert fallback.tokens == [token]
 
 
 def test_the_app_uses_the_test_verifier_only_when_the_flag_is_on() -> None:
@@ -36,60 +98,44 @@ def test_the_app_uses_the_test_verifier_only_when_the_flag_is_on() -> None:
     off = create_app(make_test_config())
 
     assert isinstance(on.state.google_verifier, TestModeVerifier)
-    assert not isinstance(off.state.google_verifier, TestModeVerifier)
+    assert isinstance(off.state.google_verifier, GoogleIdTokenVerifier)
 
 
-async def test_a_test_token_gives_the_email_and_name() -> None:
-    identity = await TestModeVerifier(FakeGoogleVerifier()).verify("test:a.b@ahduni.edu.in:Ab Cd")
+@pytest.mark.parametrize("app_env", ["development", "test"])
+def test_turning_it_on_logs_a_warning(app_env: str, caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level(logging.WARNING, logger="app.main"):
+        create_app(make_test_config(APP_ENV=app_env, AUTH_TEST_MODE=True))
 
-    assert (identity.email, identity.name) == ("a.b@ahduni.edu.in", "Ab Cd")
-    assert identity.email_verified and identity.hosted_domain == "ahduni.edu.in"
-
-
-async def test_a_test_token_for_another_domain_keeps_that_domain() -> None:
-    identity = await TestModeVerifier(FakeGoogleVerifier()).verify("test:x@gmail.com:X")
-
-    assert identity.hosted_domain == "gmail.com"  # the normal domain check refuses it
+    assert any("AUTH_TEST_MODE is on" in record.getMessage() for record in caplog.records)
 
 
-async def test_a_test_token_without_an_email_is_invalid() -> None:
-    with pytest.raises(InvalidGoogleTokenError):
-        await TestModeVerifier(FakeGoogleVerifier()).verify("test:nobody:Name")
+def test_create_app_refuses_it_in_production_even_without_config_validation() -> None:
+    # model_copy(update=...) skips the validator that normally refuses this combination.
+    unchecked = make_prod_config().model_copy(update={"AUTH_TEST_MODE": True})
+
+    with pytest.raises(RuntimeError, match="AUTH_TEST_MODE"):
+        create_app(unchecked)
 
 
-async def test_other_tokens_go_to_the_real_verifier() -> None:
-    fallback = FakeGoogleVerifier(au_identity(email="real@ahduni.edu.in"))
-
-    identity = await TestModeVerifier(fallback).verify("eyJ.real.token")
-
-    assert identity.email == "real@ahduni.edu.in" and fallback.tokens == ["eyJ.real.token"]
+def test_the_test_verifier_is_not_in_the_google_module() -> None:
+    assert not hasattr(google_module, "TestModeVerifier")
+    assert "TestModeVerifier" not in google_module.__all__
 
 
-def test_fixtures_refuse_outside_app_env_test(monkeypatch: pytest.MonkeyPatch) -> None:
-    for env in ("development", "production", ""):
-        monkeypatch.setenv("APP_ENV", env)
-        assert main(["reset"]) == 2
-    monkeypatch.delenv("APP_ENV")
-    assert (
-        main(["seed-booking", "--student", "a@ahduni.edu.in", "--venue", "V", "--slot", "next"])
-        == 2
+def test_an_app_without_the_flag_never_imports_the_test_verifier() -> None:
+    code = (
+        "import sys\n"
+        "from app.main import create_app\n"
+        "from tests.conftest import make_test_config\n"
+        "create_app(make_test_config())\n"
+        "print('app.auth.test_mode' in sys.modules)\n"
+    )
+    result = subprocess.run(  # noqa: S603 (fixed interpreter and code)
+        [sys.executable, "-c", code],
+        cwd=BACKEND_DIR,
+        capture_output=True,
+        text=True,
+        check=True,
     )
 
-
-def test_pick_slot_finds_current_next_and_tomorrow() -> None:
-    now = datetime(2026, 12, 14, 10, 30, tzinfo=IST)
-    slots = [
-        slot
-        for day in (now.date(), now.date().replace(day=15))
-        for slot in day_slots(
-            day,
-            opening=datetime.min.time(),
-            closing=datetime.max.time().replace(microsecond=0),
-            slot_mins=60,
-            walk_in_cutoff_mins=0,
-        )
-    ]
-
-    assert pick_slot(slots, "current", now).start.hour == 10
-    assert pick_slot(slots, "next", now).start.hour == 11
-    assert pick_slot(slots, "tomorrow-10:00", now).start == datetime(2026, 12, 15, 10, tzinfo=IST)
+    assert result.stdout.strip() == "False"

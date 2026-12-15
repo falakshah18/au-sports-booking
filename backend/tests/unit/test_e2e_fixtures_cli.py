@@ -14,7 +14,8 @@ from app.seed.slots import Slot, day_slots
 
 
 @pytest.mark.parametrize(
-    "env", ["production", "PRODUCTION", "development", "Test", "TEST", " test", "test ", "staging"]
+    "env",
+    ["production", "PRODUCTION", "development", "", "Test", "TEST", " test", "test ", "staging"],
 )
 @pytest.mark.parametrize(
     "argv",
@@ -112,3 +113,12 @@ def test_no_current_slot_in_the_gap_before_midnight_is_a_clear_error() -> None:
 
     with pytest.raises(ValueError, match="current"):
         pick_slot(_slots(2, now), "current", now)
+
+
+def test_pick_slot_finds_current_next_and_tomorrow_at_ten() -> None:
+    now = datetime(2026, 12, 14, 10, 30, tzinfo=IST)
+    slots = _slots(2, now)
+
+    assert pick_slot(slots, "current", now).start.hour == 10
+    assert pick_slot(slots, "next", now).start.hour == 11
+    assert pick_slot(slots, "tomorrow-10:00", now).start == datetime(2026, 12, 15, 10, tzinfo=IST)
