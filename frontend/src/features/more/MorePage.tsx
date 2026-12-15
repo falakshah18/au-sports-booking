@@ -14,6 +14,7 @@ const DESCRIPTIONS: Partial<Record<StaffNavId, string>> = {
   programs: 'What students pick at sign-up',
   staff: 'Who can use this panel',
   settings: 'Hours, limits, cancel time',
+  rules: 'What students agree to before booking',
   audit: 'Who changed what, and when',
   help: '2-minute guides for each task',
 };

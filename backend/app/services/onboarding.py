@@ -23,7 +23,7 @@ from app.repositories import programs as programs_repo
 from app.repositories import users as users_repo
 from app.services.audit import record_audit
 from app.services.id_card_images import process_id_card_async
-from app.services.terms import Terms, current_terms, terms_acceptance_due
+from app.services.terms import Terms, load_current_terms, terms_acceptance_due
 from app.services.verification import assert_transition, effective_status
 from app.storage.id_cards import delete_id_card, write_id_card
 
@@ -156,7 +156,7 @@ async def accept_terms(session: AsyncSession, user: User, *, version: str) -> Us
     acceptance, as a tick sent anyway with the photos does. It never changes the verification
     status: an ``EXPIRED`` student is still asked again when sending photos (every renewal, G27).
     """
-    terms = current_terms()
+    terms = await load_current_terms(session)
     if version != terms.version:
         raise InvalidOnboardingError(TERMS_CHANGED_MESSAGE)
     locked = await users_repo.get_for_update(session, user.id)
@@ -223,7 +223,7 @@ async def submit_onboarding(
         consent=consent,
         require_consent=True,
     )
-    terms = current_terms()
+    terms = await load_current_terms(session)
     terms_to_record(user, accepted=terms_accepted, version=terms_version, terms=terms)
     # validate_onboarding_details raised unless all three are set; narrow the types for mypy.
     if program_id is None or admission_year is None or graduation_year is None:

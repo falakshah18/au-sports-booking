@@ -59,7 +59,7 @@ import {
   slotWindows,
   toAdminStudent,
 } from '../rules';
-import { MOCK_TERMS } from '../terms';
+import { currentMockTerms } from '../terms';
 import { api, apiError, checkCsrf, paginate, readJson, requireStaff } from '../utils';
 import { ADMISSION_YEAR_LOOKBACK, GRADUATION_YEAR_LOOKAHEAD } from './student';
 
@@ -67,7 +67,7 @@ const ts = (iso: string) => Date.parse(iso);
 
 /** `terms_current` (backend/app/services/terms.py): approval needs the current version (#150). */
 const acceptedCurrentTerms = (student: DbUser) =>
-  student.terms_accepted_at !== null && student.terms_version === MOCK_TERMS.version;
+  student.terms_accepted_at !== null && student.terms_version === currentMockTerms().version;
 const TERMS_NOT_ACCEPTED_MESSAGE =
   "This student hasn't accepted the current terms and conditions. Ask them to send their details and photos again.";
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;

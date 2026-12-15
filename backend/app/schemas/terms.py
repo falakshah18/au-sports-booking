@@ -1,12 +1,38 @@
 """``GET /terms`` response body: the current version of the terms and conditions (#150, G27)."""
 
-from typing import Annotated, Literal
+import unicodedata
+from datetime import datetime
+from typing import Annotated, Final, Literal
 
-from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictStr,
+    StringConstraints,
+    field_validator,
+)
 
+from app.schemas.programs import clean_text_line
 from app.services.terms import TERMS_VERSION_MAX_LENGTH
 
-__all__ = ["AcceptTermsRequest", "TermsResponse"]
+__all__ = [
+    "TERMS_RULES_MAX_COUNT",
+    "TERMS_RULE_MAX_LENGTH",
+    "AcceptTermsRequest",
+    "AdminTerms",
+    "PublishTermsRequest",
+    "TermsResponse",
+]
+
+TERMS_RULE_MAX_LENGTH: Final = 500
+"""Longest single rule (sentence), after trimming."""
+TERMS_RULES_MAX_COUNT: Final = 40
+"""Most rules in one version (a typo guard; the page is a short list)."""
+RULE_REQUIRED_MESSAGE: Final = "Write each rule as a sentence, or remove the empty line."
+RULE_TOO_LONG_MESSAGE: Final = f"Keep each rule to {TERMS_RULE_MAX_LENGTH} characters or fewer."
+RULE_PLAIN_TEXT_MESSAGE: Final = "Write the rules as plain text."
 
 
 class TermsResponse(BaseModel):
@@ -46,3 +72,46 @@ class AcceptTermsRequest(BaseModel):
         if value is not True:
             raise ValueError("Tick the box to accept the terms and conditions.")
         return value
+
+
+def clean_rule(value: str) -> str:
+    """One rule as stored: composed (NFC), trimmed, 1-500 characters of plain text.
+
+    Same text hygiene as a programme name (lone surrogates, direction controls and control
+    characters are refused; invisible characters at the ends are trimmed), with a longer limit.
+    Raises ``ValueError`` (``422 VALIDATION_ERROR``) with a sentence the editor can show.
+    """
+    try:
+        text = clean_text_line(value)
+    except ValueError as exc:
+        raise ValueError(RULE_PLAIN_TEXT_MESSAGE) from exc
+    if not text:
+        raise ValueError(RULE_REQUIRED_MESSAGE)
+    if len(text) > TERMS_RULE_MAX_LENGTH:
+        raise ValueError(RULE_TOO_LONG_MESSAGE)
+    return unicodedata.normalize("NFC", text)
+
+
+class PublishTermsRequest(BaseModel):
+    """Body of ``POST /admin/terms``: the full list of rules to publish as a new version."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    rules: Annotated[
+        list[Annotated[StrictStr, AfterValidator(clean_rule)]],
+        Field(min_length=1, max_length=TERMS_RULES_MAX_COUNT),
+    ]
+
+
+class AdminTerms(BaseModel):
+    """The rules students agree to now, for ``GET``/``POST /admin/terms``.
+
+    ``published_at`` and ``published_by_name`` are ``null`` for the built-in first version.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    version: str
+    rules: list[str]
+    published_at: datetime | None
+    published_by_name: str | None

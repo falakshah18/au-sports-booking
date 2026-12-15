@@ -35,7 +35,7 @@ import {
 } from '@/lib/time';
 import { mockNow, mockToday } from './clock';
 import { db, type DbBlock, type DbBooking, type DbSport, type DbUser } from './db';
-import { MOCK_TERMS } from './terms';
+import { currentMockTerms } from './terms';
 
 const ts = (iso: string) => Date.parse(iso);
 
@@ -417,7 +417,7 @@ export function toMe(user: DbUser): Me {
     terms: staff
       ? null
       : {
-          current_version: MOCK_TERMS.version,
+          current_version: currentMockTerms().version,
           accepted_version: user.terms_version,
           accepted_at: toIst(user.terms_accepted_at),
           must_accept: termsDue(user),
@@ -454,7 +454,7 @@ function expiryFields(user: DbUser, staff: boolean) {
  */
 export function termsDue(user: DbUser): boolean {
   if (isStaffRole(user.role)) return false;
-  if (!user.terms_accepted_at || user.terms_version !== MOCK_TERMS.version) return true;
+  if (!user.terms_accepted_at || user.terms_version !== currentMockTerms().version) return true;
   const status = effectiveStatus(user);
   if (status === 'APPROVED') return false;
   if (status === 'EXPIRED') return true;

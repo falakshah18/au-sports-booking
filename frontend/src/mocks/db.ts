@@ -21,7 +21,7 @@ import type {
 import { VERIFICATION_EXPIRED } from '@/lib/cancellationReason';
 import { addDays, addMinutes, istDateTime, istWeekday } from '@/lib/time';
 import { mockToday } from './clock';
-import { MOCK_TERMS } from './terms';
+import { MOCK_TERMS, resetMockTerms } from './terms';
 
 /* ───────────────────────────── Row types ───────────────────────────── */
 
@@ -894,6 +894,7 @@ export const db: MockDb = createSeed();
 
 /** Rebuild the seed (used by tests). */
 export function resetDb(): void {
+  resetMockTerms();
   Object.assign(db, createSeed());
 }
 

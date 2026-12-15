@@ -7,7 +7,7 @@ import type { IdCardSide } from '@/lib/api/types';
 import { mockNow, mockToday } from '../clock';
 import { db, logAudit } from '../db';
 import { effectiveStatus, termsDue, toIstIso, toMe } from '../rules';
-import { MOCK_TERMS } from '../terms';
+import { currentMockTerms } from '../terms';
 import { api, apiError, checkCsrf, requireStudent, requireUser } from '../utils';
 
 /** api-design.md: JPEG / PNG / WebP, plus HEIC / HEIF as a server-side fallback; max 5 MB each. */
@@ -109,7 +109,7 @@ export const studentHandlers = [
   http.get(api('/terms'), () => {
     const user = requireUser();
     if (user instanceof Response) return user;
-    return HttpResponse.json(MOCK_TERMS, { headers: { 'Cache-Control': 'no-store' } });
+    return HttpResponse.json(currentMockTerms(), { headers: { 'Cache-Control': 'no-store' } });
   }),
 
   /**
@@ -135,11 +135,11 @@ export const studentHandlers = [
     ) {
       return apiError(422, 'VALIDATION_ERROR', 'Some details are not valid.');
     }
-    if (version !== MOCK_TERMS.version) {
+    if (version !== currentMockTerms().version) {
       return apiError(400, 'INVALID_ONBOARDING', TERMS_CHANGED_MESSAGE);
     }
     user.terms_accepted_at = toIstIso(mockNow());
-    user.terms_version = MOCK_TERMS.version;
+    user.terms_version = currentMockTerms().version;
     return HttpResponse.json(toMe(user));
   }),
 
@@ -212,7 +212,7 @@ export const studentHandlers = [
     // `terms_to_record` (services/onboarding.py): a tick must name the current version; no tick is
     // fine only when the student already accepted it for this approval period.
     const ticked = lastValue(form, 'terms_accepted') === 'true';
-    if (ticked && lastValue(form, 'terms_version') !== MOCK_TERMS.version) {
+    if (ticked && lastValue(form, 'terms_version') !== currentMockTerms().version) {
       return apiError(400, 'INVALID_ONBOARDING', TERMS_CHANGED_MESSAGE);
     }
     if (!ticked && termsDue(user)) {
@@ -238,7 +238,7 @@ export const studentHandlers = [
     if (ticked) {
       const before = user.terms_version;
       user.terms_accepted_at = toIstIso(now);
-      user.terms_version = MOCK_TERMS.version;
+      user.terms_version = currentMockTerms().version;
       // The student's own action (actor = the student), as the API writes it.
       logAudit({
         actor_id: user.id,
@@ -248,7 +248,7 @@ export const studentHandlers = [
         target_id: user.id,
         details: {
           before: { terms_version: before },
-          after: { terms_version: MOCK_TERMS.version },
+          after: { terms_version: currentMockTerms().version },
         },
         summary: `${user.full_name ?? user.email} accepted the terms and conditions`,
       });
