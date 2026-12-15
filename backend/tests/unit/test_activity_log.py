@@ -154,7 +154,7 @@ def _filters(
 ) -> AuditLogFilters:
     return activity_log._filters(
         actor_id=None,
-        action_type=None,
+        action_types=(),
         target_type=None,
         target_id=target_id,
         from_date=from_date,

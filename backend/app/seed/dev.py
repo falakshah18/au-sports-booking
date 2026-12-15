@@ -453,6 +453,7 @@ async def _ensure_students(
             await add_audit_log(
                 session,
                 actor_id=approver.id,
+                actor_role=approver.role,
                 action=AuditAction.ID_APPROVED,
                 target_type=AuditTarget.USER,
                 target_id=user.id,
@@ -578,6 +579,7 @@ async def _ensure_blocks(
         await add_audit_log(
             session,
             actor_id=creator.id,
+            actor_role=creator.role,
             action=AuditAction.BLOCK_CREATED,
             target_type=AuditTarget.ADMIN_BLOCK,
             target_id=block.id,
@@ -627,6 +629,7 @@ async def _ensure_blocks(
     await add_audit_log(
         session,
         actor_id=creator.id,
+        actor_role=creator.role,
         action=AuditAction.BLOCK_CREATED,
         target_type=AuditTarget.BLOCK_SERIES,
         target_id=group_id,
@@ -837,6 +840,7 @@ async def _ensure_bookings(
         await add_audit_log(
             session,
             actor_id=no_show_staff.id,
+            actor_role=no_show_staff.role,
             action=AuditAction.BOOKING_NO_SHOW,
             target_type=AuditTarget.BOOKING,
             target_id=no_show.id,

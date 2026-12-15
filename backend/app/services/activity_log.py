@@ -17,7 +17,7 @@ Nothing here logs ``details``, names or the search text.
 import re
 import uuid
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from datetime import date, datetime, time, timedelta
 from typing import Any, Final
 
@@ -300,7 +300,7 @@ def _actor_words(row: AuditLogRow) -> str:
 def _filters(
     *,
     actor_id: uuid.UUID | None,
-    action_type: AuditAction | None,
+    action_types: Sequence[AuditAction],
     target_type: AuditTarget | None,
     target_id: str | None,
     from_date: date | None,
@@ -335,7 +335,7 @@ def _filters(
             created_before = datetime.combine(to_date + timedelta(days=1), time.min, tzinfo=IST)
     return AuditLogFilters(
         actor_id=actor_id,
-        action_type=action_type.value if action_type is not None else None,
+        action_types=tuple(sorted({AuditAction(a).value for a in action_types})) or None,
         target_type=target_type.value if target_type is not None else None,
         target_id=target_id,
         # Dates are whole IST days, both ends inclusive.
@@ -351,7 +351,7 @@ async def list_activity(
     session: AsyncSession,
     *,
     actor_id: uuid.UUID | None = None,
-    action_type: AuditAction | None = None,
+    action_types: Sequence[AuditAction] = (),
     target_type: AuditTarget | None = None,
     target_id: str | None = None,
     from_date: date | None = None,
@@ -364,12 +364,13 @@ async def list_activity(
 
     ``from_date`` / ``to_date`` are inclusive IST dates (``422 VALIDATION_ERROR`` if reversed);
     ``q`` is trimmed and needs 2-100 characters; ``q`` and ``target_id`` may not contain a NUL
-    (``422`` otherwise). The router bounds ``page`` and ``page_size`` and validates
-    ``action_type`` / ``target_type`` against the enums.
+    (``422`` otherwise). ``action_types`` match any of them (decision G33; none means every
+    action). The router bounds ``page``, ``page_size`` and the number of action types and
+    validates them and ``target_type`` against the enums.
     """
     filters = _filters(
         actor_id=actor_id,
-        action_type=action_type,
+        action_types=action_types,
         target_type=target_type,
         target_id=target_id,
         from_date=from_date,
