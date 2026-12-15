@@ -19,8 +19,9 @@ import { createTestQueryClient } from '@/test/utils';
  * of the latest mutate() call, the student saw that failure instead of the success that really
  * happened. Found in the browser against the real API (#86, PR #261).
  */
-vi.setConfig({ testTimeout: 20_000 });
-configure({ asyncUtilTimeout: 5_000 });
+// Generous waits: a loaded CI runner took 6 s to render "You're in!" once (15 Dec 2026).
+vi.setConfig({ testTimeout: 40_000 });
+configure({ asyncUtilTimeout: 15_000 });
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => {
   server.resetHandlers();
