@@ -22,23 +22,30 @@ x-e2e-environment: &e2e-environment
   SMTP_SECURITY: none
   EMAIL_POLL_INTERVAL_SECONDS: "1"
   TEST_CLOCK_OFFSET_SECONDS: ${TEST_CLOCK_OFFSET_SECONDS:-0}
+  # Always this stack's own database (the `db` service, in this project's volume), whatever
+  # DATABASE_URL in .env points at: `reset` must never reach another database.
+  DATABASE_URL: postgresql+asyncpg://${DB_APP_USER}:${DB_APP_PASSWORD}@db:5432/${POSTGRES_DB}
 
 services:
   mailpit:
     image: axllent/mailpit:v1.27
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
     ports:
       - "127.0.0.1:${E2E_MAILPIT_PORT:-8025}:8025"
 
   migrate:
     image: au-sports-backend:e2e
+    environment:
+      MIGRATION_DATABASE_URL: &e2e-owner-url postgresql+asyncpg://${DB_OWNER_USER}:${DB_OWNER_PASSWORD}@db:5432/${POSTGRES_DB}
 
   api:
     image: au-sports-backend:e2e
     environment:
       <<: *e2e-environment
       # python -m app.e2e_fixtures reset truncates tables, which the app role cannot do.
-      MIGRATION_DATABASE_URL: ${MIGRATION_DATABASE_URL}
+      MIGRATION_DATABASE_URL: *e2e-owner-url
 
   worker:
     image: au-sports-backend:e2e
@@ -46,3 +53,14 @@ services:
     depends_on:
       mailpit:
         condition: service_started
+
+  nginx:
+    # Only this machine may sign in with test tokens (the base file publishes on every interface).
+    ports: !override
+      - "127.0.0.1:${NGINX_PORT:-8080}:8080"
+    build:
+      args:
+        # Made up, so /login mounts Google's button and requests its script (the GSI check in
+        # e2e/sign-in-google-script.spec.ts); the browsers block every Google host and no spec
+        # signs in through Google.
+        VITE_GOOGLE_CLIENT_ID: e2e-not-a-real-client.apps.googleusercontent.com
