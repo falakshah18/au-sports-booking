@@ -8,6 +8,7 @@ import {
   blockErrorText,
   compactHhmmRange,
   longShortDate,
+  reasonCounter,
   weekdaysPhrase,
   type BlockRules,
 } from './blockModel';
@@ -140,8 +141,8 @@ function Wizard({ sports, rules, venueName, venueShortName, onClose }: NewBlockW
             <Input
               label="Reason students will see"
               value={draft.reason}
-              maxLength={120}
               placeholder="For example: Team training"
+              hint={reasonCounter(draft.reason)}
               onChange={(e) => block.update({ reason: e.target.value })}
               error={tried[3] ? errors.reason : undefined}
               required

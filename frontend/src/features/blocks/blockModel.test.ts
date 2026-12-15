@@ -6,6 +6,7 @@ import { mergeUpdatePreviews } from './queries';
 const conflict = (id: string, reason: string): BlockConflict => ({
   block_id: id,
   venue_id: 1,
+  venue_name: 'Court 1',
   block_date: '2026-12-11',
   start_time: '2026-12-11T18:00:00+05:30',
   end_time: '2026-12-11T19:00:00+05:30',
@@ -13,9 +14,13 @@ const conflict = (id: string, reason: string): BlockConflict => ({
 });
 
 const preview = (over: Partial<BlockPreview>): BlockPreview => ({
+  dates: [],
+  blocks_count: 1,
   affected_bookings_count: 0,
   affected_students_count: 0,
+  affected_dates: [],
   bookings: [],
+  bookings_truncated: false,
   can_create: true,
   block_conflicts: [],
   ...over,
@@ -47,12 +52,19 @@ describe('block clash labels', () => {
     const booking = {
       booking_id: 'b1',
       user_id: 'u1',
-      full_name: 'A',
+      student_name: 'A',
+      student_short_name: 'A',
       venue_id: 1,
+      venue_name: 'Court 1',
+      sport_name: 'Badminton',
       start_time: '2026-12-11T16:00:00+05:30',
       end_time: '2026-12-11T17:00:00+05:30',
     };
     const part = (over: Partial<BlockUpdatePreview>): BlockUpdatePreview => ({
+      dates: ['2026-12-11'],
+      blocks_count: 1,
+      affected_dates: ['2026-12-11'],
+      bookings_truncated: false,
       affected_bookings_count: 1,
       affected_students_count: 1,
       bookings: [booking],

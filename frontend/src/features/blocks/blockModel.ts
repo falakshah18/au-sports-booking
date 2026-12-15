@@ -10,8 +10,10 @@ import type {
   BlockInput,
   BlockPreview,
   BlockScope,
+  BlockUpdateInput,
   Weekday,
 } from '@/lib/api/types';
+import { charLength, cleanReason, visibleLength } from '@/lib/text';
 import {
   addDays,
   formatTime,
@@ -19,6 +21,7 @@ import {
   istDateTime,
   istWeekday,
   minutesToHhmm,
+  toIstDateString,
   toIstTimeString,
 } from '@/lib/time';
 
@@ -159,6 +162,52 @@ export function seriesLimitLabel(days: number): string {
   return `${days} days`;
 }
 
+/* ───────────────────────────── Reason ───────────────────────────── */
+
+/**
+ * Longest block reason (backend `BLOCK_REASON_MAX_LENGTH`, decision H22): it is shown in tight
+ * spaces (the slot, the card tag, the email subject line), so it stays short.
+ */
+export const BLOCK_REASON_MAX_LENGTH = 120;
+
+/**
+ * The reason exactly as the API stores it (backend `clean_block_reason`): Unicode line and
+ * paragraph separators break a line like a newline, then `cleanReason` (runs of line breaks and
+ * tabs become one space, direction and control characters go, spaces and invisible characters are
+ * trimmed from both ends).
+ */
+export function cleanBlockReason(text: string): string {
+  return cleanReason(text.replace(/[\u2028\u2029]/gu, '\n'));
+}
+
+/**
+ * What is wrong with a block reason, in the API's terms (R1: a reason is required), or undefined.
+ * Counted like the server: characters (code points) after cleaning, so an emoji counts once and
+ * spaces at the ends don't count; a reason must have at least one character a student can see.
+ */
+export function blockReasonError(text: string): string | undefined {
+  if (/\p{Cs}/u.test(text)) return 'Write the reason as plain text.';
+  const reason = cleanBlockReason(text);
+  if (visibleLength(reason) === 0) return 'Write the reason students will see.';
+  if (charLength(reason) > BLOCK_REASON_MAX_LENGTH) {
+    return `Keep the reason to ${BLOCK_REASON_MAX_LENGTH} characters or fewer.`;
+  }
+  return undefined;
+}
+
+/** "37 of 120 characters", counted like the server. */
+export function reasonCounter(text: string): string {
+  return `${charLength(cleanBlockReason(text))} of ${BLOCK_REASON_MAX_LENGTH} characters`;
+}
+
+/**
+ * Sent as the reason of a clash check (`POST /admin/blocks/preview`). The API validates the
+ * preview body like a create, so a blank reason would be refused (`400 INVALID_BLOCK_RANGE` on
+ * `reason`), but the reason never changes who is affected and the preview stores nothing. The
+ * typed reason is checked on its own, before saving.
+ */
+export const PREVIEW_REASON = 'Clash check';
+
 /* ───────────────────────────── Draft ───────────────────────────── */
 
 export interface BlockDraft {
@@ -180,18 +229,29 @@ export interface BlockRules {
   closing: string;
 }
 
-export function initialDraft(rules: BlockRules): BlockDraft {
+/**
+ * A new block starts today at 4 PM for an hour (clamped to opening hours). When `now` (the
+ * server's time) is already past that hour today, it starts tomorrow instead: the API refuses a
+ * block that has ended ("That block has already ended today.").
+ */
+export function initialDraft(rules: BlockRules, now?: string): BlockDraft {
   const open = hhmmToMinutes(rules.opening);
   const close = hhmmToMinutes(rules.closing);
   const start = Math.min(Math.max(16 * 60, open), Math.max(open, close - 60));
+  const end = Math.min(start + 60, close);
+  const ended =
+    now !== undefined &&
+    toIstDateString(now) === rules.today &&
+    hhmmToMinutes(toIstTimeString(now)) >= end;
+  const firstDay = ended ? addDays(rules.today, 1) : rules.today;
   return {
     venueIds: [],
-    firstDay: rules.today,
+    firstDay,
     start: minutesToHhmm(start),
-    end: minutesToHhmm(Math.min(start + 60, close)),
+    end: minutesToHhmm(end),
     repeat: false,
-    weekdays: [weekdayOf(rules.today)],
-    until: addDays(rules.today, 27),
+    weekdays: [weekdayOf(firstDay)],
+    until: addDays(firstDay, 27),
     reason: '',
   };
 }
@@ -233,7 +293,8 @@ export function validateDraft(draft: BlockDraft, rules: BlockRules): DraftErrors
       errors.until = `Up to ${seriesLimitLabel(rules.maxSeriesDays)} ahead. Pick an earlier day.`;
     }
   }
-  if (!draft.reason.trim()) errors.reason = 'Write the reason students will see.';
+  const reasonError = blockReasonError(draft.reason);
+  if (reasonError) errors.reason = reasonError;
   return errors;
 }
 
@@ -247,7 +308,7 @@ export function toBlockInput(draft: BlockDraft): BlockInput {
     venue_ids: [...draft.venueIds].sort((a, b) => a - b),
     start_time: draft.start,
     end_time: draft.end,
-    reason: draft.reason.trim(),
+    reason: cleanBlockReason(draft.reason),
   };
   return draft.repeat
     ? {
@@ -259,6 +320,11 @@ export function toBlockInput(draft: BlockDraft): BlockInput {
         },
       }
     : { ...base, dates: [draft.firstDay] };
+}
+
+/** The clash check body: the same as saving, with `PREVIEW_REASON` (see there) as the reason. */
+export function toPreviewInput(draft: BlockDraft): BlockInput {
+  return { ...toBlockInput(draft), reason: PREVIEW_REASON };
 }
 
 /* ───────────────────────────── Grouping rows into cards ───────────────────────────── */
@@ -282,18 +348,43 @@ export interface BlockGroup {
 }
 
 /**
- * One card per recurrence group (or per one-off block), split further if a single day of the
- * series was edited to a different time or reason.
+ * One card per recurrence group, split further if a single day of the series was edited to a
+ * different time or reason. A one-off block on several courts has no `recurrence_group_id` (the
+ * API gives one to repeating blocks only), so its rows are one card when one save made them: the
+ * same date, time and reason, created within `ONE_SAVE_MS` of each other. The API stamps each
+ * row as it inserts it (`created_at` differs by microseconds within one save), so equal
+ * timestamps can't be required.
  */
+/** Rows of one save are inserted within this long of each other (in practice microseconds). */
+const ONE_SAVE_MS = 2_000;
+
 export function groupBlocks(blocks: readonly Block[]): BlockGroup[] {
   const groups = new Map<string, Block[]>();
+  const add = (key: string, block: Block) => groups.set(key, [...(groups.get(key) ?? []), block]);
+  const oneOffs = new Map<string, Block[]>();
   for (const block of blocks) {
     const start = toIstTimeString(block.start_time);
     const end = toIstTimeString(block.end_time);
-    const key = block.recurrence_group_id
-      ? `${block.recurrence_group_id}|${start}|${end}|${block.reason}`
-      : block.id;
-    groups.set(key, [...(groups.get(key) ?? []), block]);
+    if (block.recurrence_group_id) {
+      add(`${block.recurrence_group_id}|${start}|${end}|${block.reason}`, block);
+    } else {
+      const same = `${block.block_date}|${start}|${end}|${block.reason}`;
+      oneOffs.set(same, [...(oneOffs.get(same) ?? []), block]);
+    }
+  }
+  // Same day, time and reason: split into saves wherever the rows are further apart in time.
+  for (const [same, rows] of oneOffs) {
+    const byCreation = [...rows].sort(
+      (a, b) => Date.parse(a.created_at) - Date.parse(b.created_at),
+    );
+    let key = '';
+    let previous = Number.NEGATIVE_INFINITY;
+    for (const block of byCreation) {
+      const at = Date.parse(block.created_at);
+      if (!key || at - previous > ONE_SAVE_MS) key = `once|${block.created_at}|${same}`;
+      previous = at;
+      add(key, block);
+    }
   }
   return [...groups.entries()]
     .map(([key, rows]) => {
@@ -306,7 +397,7 @@ export function groupBlocks(blocks: readonly Block[]): BlockGroup[] {
         courts.set(r.venue_id, { venueId: r.venue_id, sport: r.sport_name, name: r.venue_name });
       }
       const counts = sorted
-        .map((r) => r.cancelled_students_count)
+        .map((r) => r.students_notified)
         .filter((n): n is number => n !== undefined);
       return {
         key,
@@ -339,18 +430,38 @@ export function courtsLabel(courts: BlockGroup['courts']): string {
 /* ───────────────────────────── Errors ───────────────────────────── */
 
 /**
- * Error text for block requests. The server's copy is already plain for overlaps (409
- * SLOT_UNAVAILABLE), bad ranges and validation; the generic copy would lose the detail.
+ * Error text for block requests. An overlap (409 SLOT_UNAVAILABLE) gets the error-handling.md
+ * sentence; the server's copy is already plain for bad ranges and validation, and the generic
+ * copy would lose that detail.
  */
 export function blockErrorText(error: unknown): string {
+  if (isApiError(error, 'SLOT_UNAVAILABLE')) {
+    return getErrorMessage(error, { context: 'blockSave' });
+  }
   if (
     isApiError(error) &&
-    ['SLOT_UNAVAILABLE', 'INVALID_BLOCK_RANGE', 'VALIDATION_ERROR'].includes(error.code) &&
+    ['INVALID_BLOCK_RANGE', 'VALIDATION_ERROR'].includes(error.code) &&
     error.message
   ) {
     return error.message;
   }
   return getErrorMessage(error);
+}
+
+/**
+ * The body of an edit: only the fields that differ from the card. The API keeps each row's own
+ * value for a field left out, so renaming a series never moves a day that was moved on its own.
+ */
+export function editChanges(
+  group: Pick<BlockGroup, 'start' | 'end' | 'reason'>,
+  edit: { start: string; end: string; reason: string },
+): Omit<BlockUpdateInput, 'confirm'> {
+  const changes: Omit<BlockUpdateInput, 'confirm'> = {};
+  if (edit.start !== group.start) changes.start_time = edit.start;
+  if (edit.end !== group.end) changes.end_time = edit.end;
+  const reason = cleanBlockReason(edit.reason);
+  if (reason !== group.reason) changes.reason = reason;
+  return changes;
 }
 
 /** Which rows/scope an edit or a removal sends for a card (see blockModel.groupBlocks). */
