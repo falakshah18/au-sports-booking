@@ -1459,8 +1459,9 @@ export const staffAdminHandlers = [
     if (clashes.length > 0) return overlapError(clashes);
 
     const groupId = plan.recurrence ? newId('rg') : null;
-    const createdAt = mockNow().toISOString();
-    const rows: DbBlock[] = planned.map((r) => ({
+    // Like the API, each row gets its own insert time (a few microseconds apart in one save).
+    const createdAt = mockNow().getTime();
+    const rows: DbBlock[] = planned.map((r, index) => ({
       id: newId('blk'),
       venue_id: r.venue_id,
       recurrence_group_id: groupId,
@@ -1470,7 +1471,7 @@ export const staffAdminHandlers = [
       end_time: r.end_time,
       reason: plan.reason,
       created_by_name: nameOf(user),
-      created_at: createdAt,
+      created_at: new Date(createdAt + index).toISOString(),
     }));
     const affected = bookingsUnder(planned);
     const cancelled = cancelByOffice(affected, plan.reason);

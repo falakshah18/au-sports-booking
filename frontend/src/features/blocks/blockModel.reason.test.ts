@@ -125,6 +125,17 @@ describe('one-off blocks on several courts (the API gives them no recurrence_gro
     expect(targetsFor(groups[0], 'all')).toEqual({ ids: ['a', 'b'], scope: 'single' });
   });
 
+  it('shows one save as one card although the API stamps each row a few microseconds apart', () => {
+    // The real API (`CreatedAt` default `now_utc`) gives every inserted row its own timestamp:
+    // seen in the browser as …04.065013 and …04.065041 for the two courts of one save.
+    const groups = groupBlocks([
+      row({ id: 'a', venue_id: 1, created_at: '2026-12-15T17:55:04.065013+05:30' }),
+      row({ id: 'b', venue_id: 4, created_at: '2026-12-15T17:55:04.065041+05:30' }),
+      row({ id: 'c', venue_id: 5, created_at: '2026-12-15T17:55:04.998000+05:30' }),
+    ]);
+    expect(groups.map((g) => g.rows.map((r) => r.id))).toEqual([['a', 'b', 'c']]);
+  });
+
   it('keeps one-off blocks on different days or times apart', () => {
     const groups = groupBlocks([
       row({ id: 'a' }),

@@ -339,17 +339,40 @@ export interface BlockGroup {
  * One card per recurrence group, split further if a single day of the series was edited to a
  * different time or reason. A one-off block on several courts has no `recurrence_group_id` (the
  * API gives one to repeating blocks only), so its rows are one card when one save made them: the
- * same date, time and reason and the same `created_at` (the transaction time).
+ * same date, time and reason, created within `ONE_SAVE_MS` of each other. The API stamps each
+ * row as it inserts it (`created_at` differs by microseconds within one save), so equal
+ * timestamps can't be required.
  */
+/** Rows of one save are inserted within this long of each other (in practice microseconds). */
+const ONE_SAVE_MS = 2_000;
+
 export function groupBlocks(blocks: readonly Block[]): BlockGroup[] {
   const groups = new Map<string, Block[]>();
+  const add = (key: string, block: Block) => groups.set(key, [...(groups.get(key) ?? []), block]);
+  const oneOffs = new Map<string, Block[]>();
   for (const block of blocks) {
     const start = toIstTimeString(block.start_time);
     const end = toIstTimeString(block.end_time);
-    const key = block.recurrence_group_id
-      ? `${block.recurrence_group_id}|${start}|${end}|${block.reason}`
-      : `once|${block.created_at}|${block.block_date}|${start}|${end}|${block.reason}`;
-    groups.set(key, [...(groups.get(key) ?? []), block]);
+    if (block.recurrence_group_id) {
+      add(`${block.recurrence_group_id}|${start}|${end}|${block.reason}`, block);
+    } else {
+      const same = `${block.block_date}|${start}|${end}|${block.reason}`;
+      oneOffs.set(same, [...(oneOffs.get(same) ?? []), block]);
+    }
+  }
+  // Same day, time and reason: split into saves wherever the rows are further apart in time.
+  for (const [same, rows] of oneOffs) {
+    const byCreation = [...rows].sort(
+      (a, b) => Date.parse(a.created_at) - Date.parse(b.created_at),
+    );
+    let key = '';
+    let previous = Number.NEGATIVE_INFINITY;
+    for (const block of byCreation) {
+      const at = Date.parse(block.created_at);
+      if (!key || at - previous > ONE_SAVE_MS) key = `once|${block.created_at}|${same}`;
+      previous = at;
+      add(key, block);
+    }
   }
   return [...groups.entries()]
     .map(([key, rows]) => {
