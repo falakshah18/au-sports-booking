@@ -193,13 +193,17 @@ function rosterSlots(venue: Venue, date: string): RosterSlot[] {
   ].sort((a, b) => ts(a.start) - ts(b.start));
 }
 
-/** Active courts, plus closed courts that still hold bookings on `date` (closing never cancels). */
+/**
+ * Like the API's `list_board_courts`: every open court of an open sport, plus any other court
+ * (closed itself, or under a closed sport) that holds bookings on `date` (closing never cancels
+ * games already played), ordered by sport name, then court name, ids breaking ties.
+ */
 function boardVenues(date: string, sportId: number | null): Venue[] {
+  const sportOf = (v: Venue) => findSport(v.sport_id);
   return db.venues
     .filter((v) => sportId === null || v.sport_id === sportId)
     .filter((v) => {
-      if (!findSport(v.sport_id)?.is_active) return false;
-      if (v.is_active) return true;
+      if (v.is_active && sportOf(v)?.is_active) return true;
       return db.bookings.some(
         (b) =>
           b.venue_id === v.id &&
@@ -207,7 +211,13 @@ function boardVenues(date: string, sportId: number | null): Venue[] {
           (b.status === 'CONFIRMED' || b.status === 'NO_SHOW'),
       );
     })
-    .sort((a, b) => a.sport_id - b.sport_id || a.name.localeCompare(b.name) || a.id - b.id);
+    .sort(
+      (a, b) =>
+        sportOf(a)!.name.localeCompare(sportOf(b)!.name) ||
+        a.sport_id - b.sport_id ||
+        a.name.localeCompare(b.name) ||
+        a.id - b.id,
+    );
 }
 
 function rosterCourt(venue: Venue, date: string): RosterCourt {
@@ -218,7 +228,7 @@ function rosterCourt(venue: Venue, date: string): RosterCourt {
     sport_id: sport.id,
     sport_name: sport.name,
     capacity: venue.capacity,
-    is_active: venue.is_active,
+    is_active: venue.is_active && sport.is_active,
     slots: rosterSlots(venue, date),
   };
 }
@@ -369,11 +379,20 @@ export const staffOpsHandlers = [
     const date = url.searchParams.get('date') || mockToday();
     const sportParam = url.searchParams.get('sport_id');
     const sportId = sportParam ? Number(sportParam) : null;
+    if (sportId !== null && !findSport(sportId)) {
+      return apiError(404, 'NOT_FOUND', "We couldn't find that sport.");
+    }
     const venues = boardVenues(date, sportId).map((v) => rosterCourt(v, date));
     const board: TodayBoard = {
       date,
       server_time: toIstIso(mockNow()),
-      now_slot_start: venues.flatMap((v) => v.slots).find((slot) => slot.is_now)?.start ?? null,
+      // The earliest start of a slot being played now (an outside-hours segment can be earlier).
+      now_slot_start:
+        venues
+          .flatMap((v) => v.slots)
+          .filter((slot) => slot.is_now)
+          .map((slot) => slot.start)
+          .sort((a, b) => ts(a) - ts(b))[0] ?? null,
       venues,
     };
     return HttpResponse.json(board);

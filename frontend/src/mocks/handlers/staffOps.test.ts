@@ -56,6 +56,35 @@ function court1Players(hhmm: string) {
   );
 }
 
+describe('GET /admin/bookings/today: the courts listed, as the API (list_board_courts)', () => {
+  it("keeps a closed sport's courts that had games today, with is_active false, by sport name", async () => {
+    as('reception_admin');
+    db.sports.find((s) => s.id === 1)!.is_active = false; // Badminton closed after its games
+    const board = await getTodayBoard();
+    const badminton = board.venues.filter((v) => v.sport_id === 1);
+    expect(badminton.length).toBeGreaterThan(0);
+    for (const court of badminton) {
+      expect(court.is_active).toBe(false); // the court is open, its sport is not
+      expect(court.slots.some((slot) => slot.players.length > 0)).toBe(true);
+    }
+    // Ordered by sport name, then court name (not by id).
+    db.sports.find((s) => s.id === 3)!.name = 'Archery';
+    const renamed = await getTodayBoard();
+    const order = renamed.venues.map((v) => v.sport_name);
+    expect(order).toEqual([...order].sort((a, b) => a.localeCompare(b)));
+    expect(order[0]).toBe('Archery');
+  });
+
+  it('answers an unknown sport_id with 404 NOT_FOUND', async () => {
+    as('view_only');
+    await expect(errorOf(getTodayBoard({ sport_id: 999 }))).resolves.toEqual({
+      status: 404,
+      code: 'NOT_FOUND',
+    });
+    expect((await getTodayBoard({ sport_id: 2 })).venues.every((v) => v.sport_id === 2)).toBe(true);
+  });
+});
+
 describe('Today board and roster', () => {
   it('lists every active court with slots, players and no_show_allowed_from (all staff)', async () => {
     as('view_only');
