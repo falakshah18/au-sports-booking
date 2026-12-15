@@ -14,8 +14,8 @@ import { api, apiError, checkCsrf, requireStudent, requireUser } from '../utils'
 const ID_CARD_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'];
 const ID_CARD_MAX_BYTES = 5 * 1024 * 1024;
 
-/** Same as the API (`admission_year_range()`): the current IST year or up to 10 years before it. */
-export const ADMISSION_YEAR_LOOKBACK = 10;
+/** Same as the API (`admission_year_range()`): the current IST year or up to 50 years before it. */
+export const ADMISSION_YEAR_LOOKBACK = 50;
 /** Same as the API (`graduation_year_range()`): the admission year to this IST year + 10. */
 export const GRADUATION_YEAR_LOOKAHEAD = 10;
 

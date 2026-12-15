@@ -16,7 +16,7 @@ export interface CorrectDetailsFormProps {
 /**
  * Correct the programme, admission year and graduation year the student picked
  * (PATCH /admin/users/{id}/verification). The year lists are exactly the ranges onboarding (and
- * the API) accept: admission from this year back 10 years, graduation from the admission year to
+ * the API) accept: admission from this year back 50 years, graduation from the admission year to
  * this year + 10. Correcting never moves the end date (ADR-012). A student who onboarded before
  * the graduation year was asked may keep it empty.
  */

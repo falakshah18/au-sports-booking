@@ -130,7 +130,7 @@ async def test_correcting_the_year_of_an_approved_student_keeps_verified_until(
     "body",
     [
         {"program_id": 99_999},
-        {"admission_year": 1990},
+        {"admission_year": 1970},  # more than 50 years back (#88)
         {"admission_year": 2999},
     ],
 )

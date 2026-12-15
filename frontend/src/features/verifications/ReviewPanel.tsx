@@ -17,6 +17,8 @@ import {
   programmeYear,
   sentLine,
   SOMEONE_ELSE_MESSAGE,
+  EXPIRY_OUT_OF_RANGE_MESSAGE,
+  verifiedUntilOutOfRange,
   waitedShort,
 } from './verificationModel';
 
@@ -104,6 +106,14 @@ export function ReviewPanel({
 
   async function approve() {
     if (deciding.current) return;
+    if (expiry && verifiedUntilOutOfRange(expiry, today)) {
+      // Before today or more than 60 months ahead (#88): the server would refuse it, so say it at
+      // the field now and send nothing.
+      setExpiryError(EXPIRY_OUT_OF_RANGE_MESSAGE);
+      setEditingExpiry(true);
+      setFocusExpiry((n) => n + 1);
+      return;
+    }
     deciding.current = true;
     onDeciding(student.id);
     try {
@@ -127,7 +137,7 @@ export function ReviewPanel({
       if (isApiError(error, 'INVALID_STATUS_TRANSITION')) {
         handleStale();
       } else if (isApiError(error, 'VERIFICATION_EXPIRY_REQUIRED')) {
-        // The server refused the picked end date (before today or over 5 years ahead).
+        // The server refused the picked end date (before today or over 60 months ahead).
         setExpiryError(getErrorMessage(error));
         setEditingExpiry(true);
         setFocusExpiry((n) => n + 1);
