@@ -2,8 +2,9 @@
 
 ``GoogleTokenVerifier`` is the interface the sign-in service uses. The app holds one real
 ``GoogleIdTokenVerifier`` on ``app.state`` and hands it out through ``get_google_verifier``, so
-tests replace it with ``app.dependency_overrides[get_google_verifier]``. There is no test-only
-verifier in production code.
+tests replace it with ``app.dependency_overrides[get_google_verifier]``. The only other verifier is
+``TestModeVerifier`` (``AUTH_TEST_MODE``, development and test only; the config refuses to start
+with it anywhere else).
 
 The verifier only proves the token is genuine and returns the claims sign-in uses. The AU rules
 (``email_verified``, the ``@ahduni.edu.in`` address and the ``hd`` claim) live in
@@ -33,6 +34,7 @@ __all__ = [
     "GoogleTokenVerifier",
     "GoogleUnavailableError",
     "InvalidGoogleTokenError",
+    "TestModeVerifier",
     "get_google_verifier",
     "identity_from_claims",
 ]
@@ -234,6 +236,49 @@ class GoogleIdTokenVerifier:
     def close(self) -> None:
         """Close the pooled HTTP connections (app shutdown)."""
         self._request.session.close()
+
+
+TEST_TOKEN_PREFIX: Final = "test:"
+
+
+class TestModeVerifier:
+    """``AUTH_TEST_MODE``: accept ``test:<email>:<Full Name>`` tokens, hand anything else to the
+    real verifier.
+
+    Only Google's signature check is skipped. The identity is reported as a verified AU account
+    (``hd=ahduni.edu.in``) only when the email is on that domain, so the domain check, user
+    find-or-create, ``SUPER_ADMIN_EMAILS`` and the cookies run the normal code path. A
+    non-AU email gets no ``hd``, so it is refused with ``DOMAIN_RESTRICTED`` as in production.
+    """
+
+    __test__ = False  # not a pytest class
+
+    def __init__(self, real: GoogleTokenVerifier) -> None:
+        self._real = real
+
+    async def verify(self, token: str) -> GoogleIdentity:
+        """See ``GoogleTokenVerifier.verify``."""
+        if not token.startswith(TEST_TOKEN_PREFIX):
+            return await self._real.verify(token)
+        _, _, rest = token.partition(":")
+        email, _, name = rest.partition(":")
+        email = email.strip()
+        name = name.strip()
+        if not email or "@" not in email:
+            raise InvalidGoogleTokenError("The test token has no email.")
+        domain = email.rsplit("@", 1)[1].lower()
+        return GoogleIdentity(
+            email=email,
+            email_verified=True,
+            hosted_domain=domain if domain == "ahduni.edu.in" else None,
+            name=name or None,
+        )
+
+    def close(self) -> None:
+        """Close the wrapped verifier's connections, if it has any."""
+        close = getattr(self._real, "close", None)
+        if close is not None:
+            close()
 
 
 def get_google_verifier(request: Request) -> GoogleTokenVerifier:

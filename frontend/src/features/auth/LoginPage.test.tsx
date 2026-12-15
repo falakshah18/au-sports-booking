@@ -21,6 +21,7 @@ const envMock = vi.hoisted(() => ({
   useMocks: false,
   authMocked: false,
   googleClientId: 'test-client-id.apps.googleusercontent.com',
+  devLogin: false,
   isDev: true,
 }));
 vi.mock('@/lib/env', () => ({ env: envMock }));
@@ -55,12 +56,30 @@ const loginRoute = [{ path: '/login', element: <LoginPage /> }];
 
 beforeEach(() => {
   envMock.authMocked = false;
+  envMock.devLogin = false;
   envMock.googleClientId = 'test-client-id.apps.googleusercontent.com';
   google.renderNothing = false;
   vi.mocked(signInWithGoogle).mockReset();
 });
 
 describe('LoginPage (S01)', () => {
+  it('hides the developer sign-in unless VITE_DEV_LOGIN is on', async () => {
+    renderRoutes(loginRoute, { initialPath: '/login' });
+    await screen.findByRole('button', { name: 'Google OK' });
+    expect(screen.queryByText('Developer sign-in')).not.toBeInTheDocument();
+  });
+
+  it('developer sign-in posts a test token', async () => {
+    envMock.devLogin = true;
+    const user = userEvent.setup();
+    vi.mocked(signInWithGoogle).mockResolvedValue(makeMe());
+    renderRoutes(loginRoute, { initialPath: '/login' });
+    await user.type(await screen.findByLabelText(/email/i), 'a.b@ahduni.edu.in');
+    await user.type(screen.getByLabelText(/full name/i), 'Asha Bose');
+    await user.click(screen.getByRole('button', { name: 'Sign in as this user' }));
+    expect(signInWithGoogle).toHaveBeenCalledWith('test:a.b@ahduni.edu.in:Asha Bose');
+  });
+
   it('explains how the app works and keeps the AU-only line', async () => {
     renderRoutes(loginRoute, { initialPath: '/login' });
     expect(
