@@ -1,6 +1,7 @@
 import path from 'node:path';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { expectNoSeriousA11yIssues, knownUntilAudit } from './helpers/a11y';
+import { myBookings } from './helpers/api';
 import { signInAs } from './helpers/auth';
 import { people, resetData } from './helpers/fixtures';
 import { mailpit } from './helpers/mailpit';
@@ -98,6 +99,9 @@ test.describe.serial('student books a court', () => {
 
     await student.getByRole('button', { name: 'Done' }).click();
     await expect(slotButton(student, 'Badminton Court 1')).toContainText("You're in");
+    expect(await myBookings(student, 'Badminton Court 1')).toEqual([
+      expect.objectContaining({ start_time: `${serverDay()}T23:00:00+05:30`, status: 'CONFIRMED' }),
+    ]);
 
     // In-app navigation keeps the Undo toast alive.
     await student.locator('a[href="/my-bookings"]:visible').first().click();
@@ -110,6 +114,9 @@ test.describe.serial('student books a court', () => {
     await student.getByRole('button', { name: 'Undo', exact: true }).click();
     await expect(student.getByText('Booking undone. Your spot is free again.')).toBeVisible();
     await expect(slotButton(student, 'Badminton Court 1')).toContainText('Available');
+    expect(await myBookings(student, 'Badminton Court 1')).toEqual([
+      expect.objectContaining({ status: 'CANCELLED_BY_USER' }),
+    ]);
   });
 
   // V1 courts are whole courts (capacity 1), so the app hides "Invite friends" (no spot is left
@@ -153,6 +160,11 @@ test.describe.serial('student books a court', () => {
     await second.page.getByRole('button', { name: 'Book my spot' }).click();
     await expect(second.page.getByText('Sorry, that spot just went')).toBeVisible();
     await expect(slotButton(second.page, 'Table tennis Table 1')).toContainText('Booked');
+    // The server kept the first booking only.
+    expect(await myBookings(first.page, 'Table tennis Table 1')).toEqual([
+      expect.objectContaining({ status: 'CONFIRMED' }),
+    ]);
+    expect(await myBookings(second.page, 'Table tennis Table 1')).toEqual([]);
     await expectNoSeriousA11yIssues(second.page, knownUntilAudit.bookGrid);
     await first.context.close();
     await second.context.close();
