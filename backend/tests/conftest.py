@@ -95,6 +95,8 @@ def make_prod_config(**overrides: object) -> AppConfig:
         "APP_BASE_URL": "https://sports.ahduni.edu.in",
         "CORS_ORIGINS": ["https://sports.ahduni.edu.in"],
         "SMTP_SECURITY": "starttls",
+        # Production refuses the placeholder default sender (#154).
+        "SMTP_FROM": "AU Sports Booking <sports-booking@ahduni.edu.in>",
     }
     defaults.update(overrides)
     return AppConfig(_env_file=None, **defaults)  # type: ignore[arg-type]
