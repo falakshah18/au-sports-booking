@@ -32,6 +32,12 @@ export function CancelSpotSheet({ booking, onClose }: CancelSpotSheetProps) {
     onClose();
   }
 
+  /** Escape / backdrop: ignored while the cancel is being sent, so its result is always shown. */
+  function dismiss() {
+    if (inFlight.current) return;
+    close();
+  }
+
   if (!booking) return null;
   const time = formatTime(booking.start_time);
   const left = remainingFor(quotaQuery.data, booking);
@@ -65,7 +71,7 @@ export function CancelSpotSheet({ booking, onClose }: CancelSpotSheetProps) {
   return (
     <Sheet
       open
-      onClose={close}
+      onClose={dismiss}
       role="alertdialog"
       size="sm"
       initialFocusRef={keepRef}
