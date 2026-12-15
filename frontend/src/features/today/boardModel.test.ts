@@ -7,6 +7,7 @@ import {
   canUndoNoShow,
   capacityLabel,
   cellAccessibleName,
+  OUTSIDE_HOURS_LABEL,
   cellKind,
   courtLabel,
   currentColumnIndex,
@@ -59,6 +60,7 @@ function slot(start: string, end: string, overrides: Partial<RosterSlot> = {}): 
     is_past: false,
     block_reason: null,
     no_show_allowed_from: at(start.replace(/:00$/, ':10')),
+    outside_hours: false,
     players: [],
     ...overrides,
   };
@@ -139,6 +141,19 @@ describe('cells', () => {
       'Badminton Court 1, 2:30 PM: 1 of 1 player booked',
     );
   });
+
+  it("says in words when a booking was kept outside today's hours (#190)", () => {
+    const kept = slot('19:00', '20:00', {
+      outside_hours: true,
+      booked_count: 1,
+      spots_left: 3,
+      players: [player()],
+    });
+    expect(cellAccessibleName(court([]), kept, false)).toBe(
+      "Badminton Court 1, 7 PM, outside today's hours: 1 of 4 players booked",
+    );
+    expect(OUTSIDE_HOURS_LABEL).toBe("Outside today's hours");
+  });
 });
 
 describe('timing (server clock)', () => {
@@ -195,7 +210,7 @@ describe('across IST midnight (the board is still the old day until the next pol
   const late = slot('22:00', '23:00');
   const nextDay = Date.parse('2026-12-12T00:00:00+05:30');
 
-  it('G17: a no-show can be undone until midnight IST of the game\'s day, after the game too', () => {
+  it("G17: a no-show can be undone until midnight IST of the game's day, after the game too", () => {
     expect(canUndoNoShow(late, ms('22:30'))).toBe(true);
     expect(canUndoNoShow(late, ms('23:00'))).toBe(true); // the game ended: still the same day
     expect(canUndoNoShow(late, nextDay - 1)).toBe(true);
@@ -205,7 +220,7 @@ describe('across IST midnight (the board is still the old day until the next pol
     expect(canUndoNoShow({ start: '2026-12-11T16:30:00Z' }, nextDay)).toBe(false);
   });
 
-  it('No-show is only for today\'s games: not after midnight, even on a stale board', () => {
+  it("No-show is only for today's games: not after midnight, even on a stale board", () => {
     expect(noShowAllowed(late, ms('22:10'))).toBe(true);
     expect(noShowAllowed(late, nextDay - 1)).toBe(true);
     expect(noShowAllowed(late, nextDay)).toBe(false);

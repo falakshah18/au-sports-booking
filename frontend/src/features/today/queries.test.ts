@@ -35,6 +35,7 @@ function board(players: RosterPlayer[]): TodayBoard {
     no_show_allowed_from: at('14:10'),
     is_now: true,
     is_past: false,
+    outside_hours: false,
     players,
   };
   return {
@@ -78,8 +79,14 @@ describe('applyNoShow (the optimistic update)', () => {
     expect(applyNoShow(start, 'nobody', true)).toEqual(start);
   });
 
-  it('an undo after the game can put the slot over capacity (G17), never below zero spots', () => {
-    const full = board([player('a', 'NO_SHOW'), player('b'), player('c'), player('d'), player('e')]);
+  it('an optimistic undo into an over-full slot never shows below zero spots (the API answers SLOT_FULL)', () => {
+    const full = board([
+      player('a', 'NO_SHOW'),
+      player('b'),
+      player('c'),
+      player('d'),
+      player('e'),
+    ]);
     const undone = applyNoShow(full, 'a', false);
     expect(slotOf(undone)).toMatchObject({ booked_count: 5, spots_left: 0, no_show_count: 0 });
   });

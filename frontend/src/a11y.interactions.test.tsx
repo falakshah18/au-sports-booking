@@ -66,7 +66,8 @@ describe('axe with sheets, menus, errors and toasts open', () => {
     ).toEqual(
       expect.arrayContaining([
         expect.stringContaining('Pick whose booking to cancel.'),
-        expect.stringContaining('Write the reason the student will see.'),
+        // R1/H22: the reason must have 5 to 500 characters the student can see.
+        expect.stringContaining('Write the reason the student will see (5 to 500 characters).'),
       ]),
     );
     expect(within(sheet).getByRole('textbox')).toHaveAccessibleDescription(

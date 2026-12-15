@@ -757,6 +757,174 @@ def test_smtp_from_attacks_are_refused(smtp_from: str) -> None:
     assert "SMTP_FROM" in str(exc_info.value)
 
 
+# --- SMTP_FROM / SMTP_REPLY_TO: one rule for both headers (#154, #231) -----------------------
+# Each value below used to pass the start-up check and then fail on every email (the message
+# could not be built, or the server refused a non-ASCII sender), or go out malformed. The app
+# must refuse to start instead, naming the variable.
+
+_HEADER_ATTACKS = [
+    pytest.param("AU Sports\u2028 <team@example.test>", id="unicode-line-separator"),
+    pytest.param("AU Sports\u2029 <team@example.test>", id="unicode-paragraph-separator"),
+    pytest.param("AU Sports\x85 <team@example.test>", id="next-line-NEL"),
+    pytest.param("AU Sports\x0b <team@example.test>", id="vertical-tab"),
+    pytest.param("AU Sports\x0c <team@example.test>", id="form-feed"),
+    pytest.param("AU Sports\x1c <team@example.test>", id="file-separator"),
+    pytest.param("AU Sports\x00 <team@example.test>", id="NUL"),
+    pytest.param("AU Sports\x7f <team@example.test>", id="DEL"),
+    pytest.param("AU Sports\t<team@example.test>", id="tab"),
+    pytest.param("\u202eAU Sports <team@example.test>", id="direction-override"),
+    pytest.param("AU \u2066Sports\u2069 <team@example.test>", id="direction-isolate"),
+    pytest.param("AU Sports \udc80 <team@example.test>", id="lone-surrogate"),
+    pytest.param("AU Sports: Booking <team@example.test>", id="unquoted-colon-is-a-group"),
+    pytest.param("Team: team@example.test;", id="group-syntax"),
+    pytest.param("AU Sports <team@example.test", id="unclosed-angle-bracket"),
+    pytest.param("AU Sports, Booking <team@example.test>", id="unquoted-comma-two-names"),
+    pytest.param("team@example.test, other@example.test", id="two-addresses"),
+    pytest.param("AU Sports <team@example.test> trailing", id="trailing-text"),
+    pytest.param("AU Sports <team@example.test>,", id="trailing-comma"),
+    pytest.param("AU <ñoreply@example.test>", id="non-ascii-local-part"),
+    pytest.param("AU <team@exämple.test>", id="non-ascii-domain"),
+    pytest.param("AU <team@[127.0.0.1]>", id="domain-literal"),
+    # RFC 5321: a local part of at most 64 octets, a path of at most 256 (254 for the address);
+    # a longer sender is refused by the server on every email.
+    pytest.param(f"AU <{'a' * 65}@example.test>", id="local-part-over-64"),
+    pytest.param(f"AU <a@{'b' * 62}.{'c' * 62}.{'d' * 62}.{'e' * 62}.test>", id="address-over-254"),
+    pytest.param("", id="empty"),
+    pytest.param("   ", id="blank"),
+]
+
+
+@pytest.mark.parametrize("field", ["SMTP_FROM", "SMTP_REPLY_TO"])
+@pytest.mark.parametrize("value", _HEADER_ATTACKS)
+def test_sender_headers_every_email_would_fail_on_are_refused_at_start_up(
+    field: str, value: str
+) -> None:
+    if field == "SMTP_REPLY_TO" and not value.strip():
+        # An empty reply-to means "none" (F6 footer: "Please don't reply"), not an error.
+        assert make_test_config(SMTP_REPLY_TO=value).SMTP_REPLY_TO is None
+        return
+    with pytest.raises(ValidationError) as exc_info:
+        make_test_config(**{field: value})
+
+    assert field in str(exc_info.value)
+
+
+_GOOD_SENDERS = [
+    ("AU Sports Booking <team@example.test>", "AU Sports Booking", "team@example.test"),
+    ('"AU Sports, Booking" <team@example.test>', "AU Sports, Booking", "team@example.test"),
+    ('"Sports: Booking" <team@example.test>', "Sports: Booking", "team@example.test"),
+    # Devanagari and Gujarati display names (the Gujarati one has a zero-width joiner).
+    (
+        "AU स्पोर्ट्स <team@example.test>",
+        "AU स्पोर्ट्स",
+        "team@example.test",
+    ),
+    (
+        "સ્\u200dપોર્ટ્સ <team@example.test>",
+        "સ્\u200dપોર્ટ્સ",
+        "team@example.test",
+    ),
+    ("<team@example.test>", "", "team@example.test"),
+    ("team@example.test", "", "team@example.test"),
+    (f"{'a' * 64}@example.test", "", f"{'a' * 64}@example.test"),
+    ("  AU Sports Booking <team@example.test>  ", "AU Sports Booking", "team@example.test"),
+]
+
+
+@pytest.mark.parametrize("field", ["SMTP_FROM", "SMTP_REPLY_TO"])
+@pytest.mark.parametrize(("value", "name", "address"), _GOOD_SENDERS)
+def test_every_sender_header_the_config_accepts_builds_one_mailbox(
+    field: str, value: str, name: str, address: str
+) -> None:
+    from app.services.email.render import RenderedEmail
+    from app.services.email.smtp import SmtpSettings, build_message
+
+    cfg = make_test_config(**{field: value})
+    message = build_message(
+        SmtpSettings.from_config(cfg), "student@example.test", RenderedEmail("Subject", "Body")
+    )
+    header = message["From" if field == "SMTP_FROM" else "Reply-To"]
+    (mailbox,) = header.addresses
+    assert (mailbox.display_name, mailbox.addr_spec) == (name, address)
+    assert header.defects == ()
+
+
+def test_the_smtp_from_default_is_a_neutral_reserved_placeholder() -> None:
+    default = AppConfig.model_fields["SMTP_FROM"].default
+    assert default == "AU Sports Booking <noreply@example.com>"
+    assert default == make_test_config().SMTP_FROM
+    assert "ahduni" not in default.lower()
+
+
+@pytest.mark.parametrize(
+    "smtp_from",
+    [
+        AppConfig.model_fields["SMTP_FROM"].default,
+        "AU Sports Booking <NoReply@Example.COM>",
+        "team@example.net",
+        "team@example.org",
+        "team@mail.example.com",
+        "team@sports.example",
+        "team@mailer.test",
+        "team@nowhere.invalid",
+        "team@box.localhost",
+    ],
+)
+def test_production_refuses_a_placeholder_sender(smtp_from: str) -> None:
+    # A deployment that forgets SMTP_FROM must not start and send every email from a placeholder.
+    with pytest.raises(ValidationError) as exc_info:
+        make_prod_config(SMTP_FROM=smtp_from)
+
+    assert "SMTP_FROM" in str(exc_info.value)
+    assert "placeholder" in str(exc_info.value)
+
+
+def test_production_refuses_a_placeholder_reply_to_but_allows_none() -> None:
+    assert make_prod_config(SMTP_REPLY_TO=None).SMTP_REPLY_TO is None
+    with pytest.raises(ValidationError) as exc_info:
+        make_prod_config(SMTP_REPLY_TO="office@example.com")
+    assert "SMTP_REPLY_TO" in str(exc_info.value)
+
+
+@pytest.mark.parametrize(
+    "smtp_from",
+    [
+        "AU Sports Booking <au.sports.booking@gmail.com>",
+        "AU Sports Booking <sports.office@ahduni.edu.in>",
+        # Lookalikes of the reserved names are real domains and must not be refused.
+        "team@example.com.au",
+        "team@notexample.com",
+        "team@testing.in",
+    ],
+)
+def test_production_accepts_a_real_sending_mailbox(smtp_from: str) -> None:
+    assert smtp_from == make_prod_config(SMTP_FROM=smtp_from).SMTP_FROM
+
+
+def test_env_example_and_security_doc_agree_with_the_sender_defaults(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # #154 acceptance: "defaults and docs agree" for the sender and the daily limit.
+    for field_name in AppConfig.model_fields:
+        monkeypatch.delenv(field_name, raising=False)
+    repo_root = Path(__file__).resolve().parents[3]
+    cfg = AppConfig(_env_file=repo_root / ".env.example")
+    smtp_from_default = AppConfig.model_fields["SMTP_FROM"].default
+    daily_default = AppConfig.model_fields["EMAIL_DAILY_LIMIT"].default
+    assert smtp_from_default == cfg.SMTP_FROM
+    assert cfg.EMAIL_DAILY_LIMIT == daily_default == 400
+    assert cfg.SMTP_REPLY_TO is None  # F6: unset until the sports office gives an inbox it reads
+
+    security = (repo_root / "docs" / "04-engineering" / "security.md").read_text(encoding="utf-8")
+    assert f"| `SMTP_FROM` | `str` (default `{smtp_from_default}`)" in security
+    assert f"| `EMAIL_DAILY_LIMIT` | `int` (default `{daily_default}`)" in security
+    # Main names the login SMTP_USERNAME (#145); the old SMTP_USER name must not come back.
+    for doc in (repo_root / ".env.example", repo_root / "docs" / "04-engineering" / "security.md"):
+        text = doc.read_text(encoding="utf-8")
+        assert "SMTP_USER=" not in text
+        assert "`SMTP_USER`" not in text
+
+
 def test_get_config_is_cached_and_read_from_the_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

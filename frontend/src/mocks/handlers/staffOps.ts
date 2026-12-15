@@ -11,9 +11,9 @@
 import { http, HttpResponse } from 'msw';
 import type {
   BookingOverrideInput,
+  BookingOverrideResult,
   BulkApproveInput,
   BulkApproveResult,
-  BookingOverrideResult,
   RosterCourt,
   RosterPlayer,
   RosterSlot,
@@ -21,7 +21,6 @@ import type {
   TodayBoard,
   AdminStudentList,
   StudentListStatus,
-  UpdateVerificationInput,
   RejectionCode,
   Venue,
   VerificationStatus,
@@ -35,11 +34,7 @@ import {
   toIstDateString,
   toIstTimeString,
 } from '@/lib/time';
-import {
-  cleanReason,
-  REJECT_REASONS,
-  visibleLength,
-} from '@/features/verifications/verificationModel';
+import { cleanReason, visibleLength } from '@/features/verifications/verificationModel';
 import {
   CANCEL_REASON_MAX_LENGTH,
   CANCEL_REASON_MIN_LENGTH,
@@ -67,6 +62,7 @@ import {
 } from '../rules';
 import { MOCK_TERMS } from '../terms';
 import { api, apiError, checkCsrf, paginate, readJson, requireStaff } from '../utils';
+import { ADMISSION_YEAR_LOOKBACK, GRADUATION_YEAR_LOOKAHEAD } from './student';
 
 const ts = (iso: string) => Date.parse(iso);
 
@@ -150,7 +146,7 @@ function toRosterPlayer(booking: DbBooking): RosterPlayer {
   };
 }
 
-function rosterSlot(venue: Venue, start: string, end: string): RosterSlot {
+function rosterSlot(venue: Venue, start: string, end: string, outsideHours = false): RosterSlot {
   const booked = confirmedInSlot(venue.id, start).length;
   const block = blockFor(venue.id, start, end);
   const players = playersInSlot(venue.id, start).map(toRosterPlayer);
@@ -166,8 +162,35 @@ function rosterSlot(venue: Venue, start: string, end: string): RosterSlot {
     no_show_allowed_from: toIstIso(addMinutes(start, db.settings.no_show_after_mins)),
     is_now: ts(start) <= nowMs && nowMs < ts(end),
     is_past: ts(end) <= nowMs,
+    outside_hours: outsideHours,
     players,
   };
+}
+
+/**
+ * Like the API (#190): a CONFIRMED or NO_SHOW booking that overlaps no slot of today's pattern
+ * (kept after the hours or the slot length changed) gets its own segment, one per start, ending at
+ * the latest end among them, flagged `outside_hours`.
+ */
+function rosterSlots(venue: Venue, date: string): RosterSlot[] {
+  const windows = slotWindows(date, findSport(venue.sport_id)!);
+  const kept = new Map<number, { start: string; end: string }>();
+  for (const b of db.bookings) {
+    if (b.venue_id !== venue.id || b.booking_date !== date) continue;
+    if (b.status !== 'CONFIRMED' && b.status !== 'NO_SHOW') continue;
+    const overlaps = windows.some(
+      (w) => ts(b.start_time) < ts(w.end) && ts(b.end_time) > ts(w.start),
+    );
+    if (overlaps) continue;
+    const seen = kept.get(ts(b.start_time));
+    if (!seen || ts(b.end_time) > ts(seen.end)) {
+      kept.set(ts(b.start_time), { start: b.start_time, end: b.end_time });
+    }
+  }
+  return [
+    ...windows.map(({ start, end }) => rosterSlot(venue, start, end)),
+    ...[...kept.values()].map(({ start, end }) => rosterSlot(venue, start, end, true)),
+  ].sort((a, b) => ts(a.start) - ts(b.start));
 }
 
 /** Active courts, plus closed courts that still hold bookings on `date` (closing never cancels). */
@@ -196,7 +219,7 @@ function rosterCourt(venue: Venue, date: string): RosterCourt {
     sport_name: sport.name,
     capacity: venue.capacity,
     is_active: venue.is_active,
-    slots: slotWindows(date, sport).map(({ start, end }) => rosterSlot(venue, start, end)),
+    slots: rosterSlots(venue, date),
   };
 }
 
@@ -211,9 +234,9 @@ function rosterCourt(venue: Venue, date: string): RosterCourt {
  * | GET /admin/users/{id}/id-card/{side}          | on main (#161)                    |
  * | PATCH /admin/users/{id}/status APPROVED       | on main (#162)                    |
  * | PATCH /admin/users/{id}/status REVOKED reject | PR #163 (waiting students only)   |
- * | PATCH .../status REVOKED, stop access         | not built (#42): mock only        |
+ * | PATCH .../status REVOKED, stop access         | built (#42)                       |
  * | POST /admin/users/bulk-approve                | built (#41)                       |
- * | PATCH /admin/users/{id}/verification          | not built (#42): mock only        |
+ * | PATCH /admin/users/{id}/verification          | built (#42)                       |
  * | DELETE /admin/users/{id}/id-card              | not built (#44): mock only        |
  */
 
@@ -266,6 +289,7 @@ function approveStudent(student: DbUser, until: string, actor: DbUser): void {
   student.rejection_code = null;
   student.rejected_at = null;
   student.rejected_by_name = null;
+  student.allow_reupload = true;
   student.is_resubmission = false;
   logAudit({
     actor_id: actor.id,
@@ -280,6 +304,15 @@ function approveStudent(student: DbUser, until: string, actor: DbUser): void {
 }
 
 const notAStudent = () => apiError(404, 'NOT_FOUND', 'Student not found.');
+
+/**
+ * `_use_up_terms` (services/admin_users.py, decision R6): a renewal at the desk clears the stored
+ * acceptance, so `GET /me` `terms.must_accept` is true and booking waits for `POST /me/terms`.
+ */
+function useUpTerms(student: DbUser): void {
+  student.terms_accepted_at = null;
+  student.terms_version = null;
+}
 const invalid = (message: string) => apiError(422, 'VALIDATION_ERROR', message);
 
 /** An ISO 8601 date-time with a UTC offset (`Z` or `+05:30`), as Pydantic's `AwareDatetime`. */
@@ -355,12 +388,12 @@ export const staffOpsHandlers = [
     const start = url.searchParams.get('start') ?? '';
     if (!venue) return apiError(404, 'NOT_FOUND', 'Court not found.');
     const sport = findSport(venue.sport_id)!;
-    const window = Number.isNaN(ts(start))
+    const slot = Number.isNaN(ts(start))
       ? undefined
-      : slotWindows(toIstDateString(start), sport).find((w) => ts(w.start) === ts(start));
-    if (!window) return apiError(404, 'NOT_FOUND', 'There is no slot at that time.');
+      : rosterSlots(venue, toIstDateString(start)).find((s) => ts(s.start) === ts(start));
+    if (!slot) return apiError(404, 'NOT_FOUND', 'There is no slot at that time.');
     const roster: SlotRoster = {
-      ...rosterSlot(venue, window.start, window.end),
+      ...slot,
       venue_id: venue.id,
       venue_name: venue.name,
       sport_id: sport.id,
@@ -456,7 +489,7 @@ export const staffOpsHandlers = [
         if (booking.status !== 'NO_SHOW') {
           return apiError(400, 'INVALID_OVERRIDE', "This booking isn't marked as a no-show.");
         }
-        // G17: until midnight IST of the game's day; after the game no free spot is needed.
+        // G17: until midnight IST of the game's day; after the game only a free spot is needed.
         if (booking.booking_date !== mockToday()) {
           return apiError(
             400,
@@ -493,17 +526,16 @@ export const staffOpsHandlers = [
             'This player already has another spot at this time.',
           );
         }
-        const free = nextSpotNo(venue.id, booking.start_time, venue.capacity);
-        if (free === null && running) {
+        // Before or after the game: refused once the freed spot was taken and the slot is full
+        // (one spot never holds two bookings).
+        const spot = nextSpotNo(venue.id, booking.start_time, venue.capacity);
+        if (spot === null) {
           return apiError(
             409,
             'SLOT_FULL',
             "That spot has been taken, so the no-show can't be undone.",
           );
         }
-        const taken = new Set(confirmedInSlot(venue.id, booking.start_time).map((b) => b.spot_no));
-        let spot = free ?? venue.capacity + 1;
-        while (taken.has(spot)) spot += 1;
         booking.status = 'CONFIRMED';
         booking.spot_no = spot;
         booking.no_show_at = null;
@@ -740,8 +772,9 @@ export const staffOpsHandlers = [
   /**
    * [ID approvers] APPROVED (optional verified_until), or REVOKED. REVOKED on a waiting student is
    * the reject flow of #40 (`reason_code`, `reason`; the default message when `reason` is left out);
-   * REVOKED on an approved student is "stop access" (#42, `reason`), which only exists in the mock.
-   * `expected_status` mismatch -> 409 INVALID_STATUS_TRANSITION.
+   * REVOKED on an approved or expired student is "stop access" (#42), which always needs `reason`
+   * (R1). `allow_reupload` (H16): a JSON boolean, default true for a rejection and false for
+   * stopping access. `expected_status` mismatch -> 409 INVALID_STATUS_TRANSITION.
    */
   http.patch(api('/admin/users/:id/status'), async ({ request, params }) => {
     const csrf = checkCsrf(request);
@@ -757,6 +790,7 @@ export const staffOpsHandlers = [
       reason?: string | null;
       expected_status?: VerificationStatus | null;
       expected_id_card_uploaded_at?: string | null;
+      allow_reupload?: unknown;
     }>(request);
 
     // A stale click is 409, always against the effective status (an approval past
@@ -771,6 +805,8 @@ export const staffOpsHandlers = [
     if (body.expected_status && body.expected_status !== current) return stale();
 
     if (body.status === 'APPROVED') {
+      // ApproveStudentRequest forbids unknown fields (extra="forbid").
+      if (body.allow_reupload !== undefined) return invalid('Unknown field: allow_reupload.');
       if (current === 'APPROVED') return stale();
       if (photosChanged(student, body.expected_id_card_uploaded_at)) {
         return apiError(
@@ -782,7 +818,10 @@ export const staffOpsHandlers = [
       if (!student.onboarding_complete) {
         return apiError(400, 'INVALID_ONBOARDING', "This student hasn't sent ID photos yet.");
       }
-      if (!acceptedCurrentTerms(student)) {
+      // R6: approving an EXPIRED student is a renewal at the desk — it never waits for the terms
+      // and leaves the student owing a fresh acceptance; other approvals need the current one.
+      const deskRenewal = current === 'EXPIRED';
+      if (!deskRenewal && !acceptedCurrentTerms(student)) {
         return apiError(400, 'INVALID_ONBOARDING', TERMS_NOT_ACCEPTED_MESSAGE);
       }
       // backend resolve_verified_until (#148): a picked date must be today .. today + 60 months;
@@ -792,20 +831,23 @@ export const staffOpsHandlers = [
       if (outOfRange) return outOfRange;
       const until = picked ?? proposedVerifiedUntil().date;
       approveStudent(student, until, user);
+      if (deskRenewal) useUpTerms(student);
       return HttpResponse.json(toAdminStudent(student));
     }
 
     if (body.status === 'REVOKED') {
-      // #163: `reason` is cleaned (control characters out, trimmed) and must be 5-300 characters;
-      // left out, the code's default message is stored, except for OTHER. Rejecting a waiting student is #163; stopping an approved one's access is #42
-      // (not built: mock only).
+      // `reason` is cleaned (control characters out, trimmed) and must be 5-300 visible
+      // characters; R1 (14 Dec 2026): compulsory for every code, rejection and stop access alike.
       const code: RejectionCode = body.reason_code ?? 'OTHER';
       const cleaned = typeof body.reason === 'string' ? cleanReason(body.reason) : null;
-      if (cleaned === null && code === 'OTHER') {
-        return invalid('Write the message the student will see.');
-      }
-      if (cleaned !== null && (visibleLength(cleaned) < 5 || [...cleaned].length > 300)) {
+      if (cleaned === null) return invalid('Write the message the student will see.');
+      if (visibleLength(cleaned) < 5 || [...cleaned].length > 300) {
         return invalid('Write a message of 5 to 300 characters.');
+      }
+      // Strict boolean, as the API's Field(strict=True): "false", 0 or 1 are 422.
+      const allow = body.allow_reupload;
+      if (allow !== undefined && allow !== null && typeof allow !== 'boolean') {
+        return invalid('allow_reupload must be true, false or null.');
       }
       if (current === 'REVOKED') return stale();
       // Decision of 13 Dec 2026: like approve, reject needs a student who has sent everything.
@@ -816,7 +858,7 @@ export const staffOpsHandlers = [
           "This student hasn't sent their details and photos yet.",
         );
       }
-      const reason = cleaned ?? REJECT_REASONS.find((r) => r.code === code)!.message!;
+      const reason = cleaned;
       const wasPending = current === 'PENDING';
       const before = { verification_status: current };
       student.verification_status = 'REVOKED';
@@ -824,6 +866,8 @@ export const staffOpsHandlers = [
       student.rejection_code = code;
       student.rejected_at = toIstIso(mockNow());
       student.rejected_by_name = actorName(user);
+      const allowReupload = typeof allow === 'boolean' ? allow : wasPending;
+      student.allow_reupload = allowReupload;
       const now = mockNow().getTime();
       // Bookings that haven't ended (incl. one in progress) are cancelled with a reason naming the
       // revocation; the real API queues the revocation email and the cancellation emails.
@@ -846,6 +890,7 @@ export const staffOpsHandlers = [
         details: {
           reason_code: code,
           reason,
+          allow_reupload: allowReupload,
           before,
           after: { verification_status: 'REVOKED' },
           cancelled_bookings: cancelled,
@@ -858,7 +903,15 @@ export const staffOpsHandlers = [
     return invalid('Status must be APPROVED or REVOKED.');
   }),
 
-  /** [ID approvers] Correct programme / year and/or set or extend verified_until. */
+  /**
+   * [ID approvers] Correct programme / years and/or set, extend or shorten verified_until (#42),
+   * with the API's checks in the API's order: at least one field (422); the programme and both
+   * years together as at onboarding (400 INVALID_ONBOARDING; the admission year stands in for a
+   * graduation year never given); a date from today to 60 months ahead (400
+   * VERIFICATION_EXPIRY_REQUIRED), only for APPROVED / EXPIRED students (409), and an EXPIRED one
+   * needs both photos (400). Correcting a year never moves verified_until (ADR-012); an earlier
+   * date cancels the bookings after it as VERIFICATION_EXPIRED.
+   */
   http.patch(api('/admin/users/:id/verification'), async ({ request, params }) => {
     const csrf = checkCsrf(request);
     if (csrf) return csrf;
@@ -866,70 +919,135 @@ export const staffOpsHandlers = [
     if (user instanceof Response) return user;
     const student = findStudent(params.id);
     if (!student) return notAStudent();
-    const body = await readJson<UpdateVerificationInput>(request);
+    const body = await readJson<Record<string, unknown>>(request);
     const today = mockToday();
+    const thisYear = Number(today.slice(0, 4));
+    const allowed = new Set(['program_id', 'admission_year', 'graduation_year', 'verified_until']);
+    if (
+      typeof body !== 'object' ||
+      body === null ||
+      Object.keys(body).some((k) => !allowed.has(k))
+    ) {
+      return invalid('Send a programme, a year or an expiry date.');
+    }
+    const whole = (v: unknown) => v === undefined || v === null || Number.isInteger(v);
+    if (
+      !whole(body.program_id) ||
+      !whole(body.admission_year) ||
+      !whole(body.graduation_year) ||
+      typeof body.program_id === 'boolean'
+    ) {
+      return invalid('Years and the programme are whole numbers.');
+    }
+    if (body.verified_until !== undefined && body.verified_until !== null) {
+      if (!isRealDate(body.verified_until)) return invalid('Use a YYYY-MM-DD date.');
+    }
+    const given = (v: unknown): v is number => typeof v === 'number';
+    const programId = given(body.program_id) ? body.program_id : null;
+    const admission = given(body.admission_year) ? body.admission_year : null;
+    const graduation = given(body.graduation_year) ? body.graduation_year : null;
+    const until = typeof body.verified_until === 'string' ? body.verified_until : null;
+    if (programId === null && admission === null && graduation === null && until === null) {
+      return invalid('Send a programme, a year or an expiry date.');
+    }
+    const current = effectiveStatus(student);
     const before = {
       program_id: student.program_id,
       admission_year: student.admission_year,
+      graduation_year: student.graduation_year,
       verified_until: student.verified_until,
       verification_status: student.verification_status,
     };
 
-    if (body.program_id !== undefined) {
-      const program = db.programs.find((p) => p.id === body.program_id && p.is_active !== false);
-      if (!program) return invalid('Pick an active programme.');
-    }
-    if (body.admission_year !== undefined) {
-      const year = Number(body.admission_year);
-      const thisYear = Number(today.slice(0, 4));
-      if (!Number.isInteger(year) || year < thisYear - 10 || year > thisYear + 1) {
-        return invalid('Pick a real admission year.');
+    let newProgram = student.program_id;
+    let newYear = student.admission_year;
+    let newGraduation = student.graduation_year;
+    if (programId !== null || admission !== null || graduation !== null) {
+      newProgram = programId ?? student.program_id;
+      newYear = admission ?? student.admission_year;
+      newGraduation = graduation ?? student.graduation_year;
+      // validate_onboarding_details: programme, admission year, graduation year, in that order.
+      const program = db.programs.find((p) => p.id === newProgram && p.is_active);
+      if (!program)
+        return apiError(400, 'INVALID_ONBOARDING', 'Choose your programme from the list.');
+      if (newYear === null || newYear > thisYear || newYear < thisYear - ADMISSION_YEAR_LOOKBACK) {
+        return apiError(400, 'INVALID_ONBOARDING', 'Choose the year you joined AU.');
+      }
+      const checked = newGraduation ?? newYear;
+      if (checked < newYear || checked > thisYear + GRADUATION_YEAR_LOOKAHEAD) {
+        return apiError(
+          400,
+          'INVALID_ONBOARDING',
+          `Pick your graduation year: from your enrolment year to ${thisYear + GRADUATION_YEAR_LOOKAHEAD}.`,
+        );
       }
     }
-    if (body.verified_until !== undefined) {
-      if (body.verified_until === null || !DATE_RE.test(body.verified_until)) {
-        return invalid('Pick the date until which this student can book.');
+    let newStatus = student.verification_status;
+    if (until !== null) {
+      const outOfRange = expiryOutOfRange(until);
+      if (outOfRange) return outOfRange;
+      if (current !== 'APPROVED' && current !== 'EXPIRED') {
+        return apiError(
+          409,
+          'INVALID_STATUS_TRANSITION',
+          "This student's status has just changed. Please refresh.",
+        );
+      }
+      if (current === 'EXPIRED') {
+        if (!student.onboarding_complete) {
+          return apiError(
+            400,
+            'INVALID_ONBOARDING',
+            "This student hasn't sent their details and photos yet.",
+          );
+        }
+        newStatus = 'APPROVED';
       }
     }
+    // R6: "Extend access" on an EXPIRED student is a renewal at the desk.
+    if (until !== null && current === 'EXPIRED') useUpTerms(student);
 
-    if (body.program_id !== undefined) student.program_id = body.program_id;
-    if (body.admission_year !== undefined) student.admission_year = Number(body.admission_year);
-
-    // ADR-012: correcting the programme or year no longer changes verified_until.
-    const until = body.verified_until ?? undefined;
-    if (until !== undefined) {
-      const newUntil = until;
-      student.verified_until = newUntil;
-      if (student.verification_status === 'EXPIRED' && newUntil >= today) {
-        student.verification_status = 'APPROVED';
-      } else if (student.verification_status === 'APPROVED' && newUntil < today) {
-        student.verification_status = 'EXPIRED';
-      }
+    student.program_id = newProgram;
+    student.admission_year = newYear;
+    student.graduation_year = newGraduation;
+    const oldUntil = student.verified_until;
+    if (until !== null) {
+      student.verified_until = until;
+      student.verification_status = newStatus;
       // Shortening verified_until cancels bookings dated after it (booking-engine.md §5).
-      cancelStudentBookings(
-        student.id,
-        (b) => b.booking_date > newUntil,
-        OFFICE_CANCEL_REASON.verificationExpired,
-      );
+      if (oldUntil !== null && until < oldUntil) {
+        cancelStudentBookings(
+          student.id,
+          (b) => b.booking_date > until,
+          OFFICE_CANCEL_REASON.verificationExpired,
+        );
+      }
     }
 
-    logAudit({
-      actor_id: user.id,
-      actor_name: actorName(user),
-      action_type: 'VERIFICATION_UPDATED',
-      target_type: 'user',
-      target_id: student.id,
-      summary: `${actorName(user)} updated ${student.full_name}'s ID check details.`,
-      details: {
-        before,
-        after: {
-          program_id: student.program_id,
-          admission_year: student.admission_year,
-          verified_until: student.verified_until,
-          verification_status: student.verification_status,
+    const after = {
+      program_id: student.program_id,
+      admission_year: student.admission_year,
+      graduation_year: student.graduation_year,
+      verified_until: student.verified_until,
+      verification_status: student.verification_status,
+    };
+    const changed = (Object.keys(before) as (keyof typeof before)[]).filter(
+      (k) => before[k] !== after[k],
+    );
+    if (changed.length > 0) {
+      logAudit({
+        actor_id: user.id,
+        actor_name: actorName(user),
+        action_type: 'VERIFICATION_UPDATED',
+        target_type: 'user',
+        target_id: student.id,
+        summary: `${actorName(user)} updated ${student.full_name}'s ID check details.`,
+        details: {
+          before: Object.fromEntries(changed.map((k) => [k, before[k]])),
+          after: Object.fromEntries(changed.map((k) => [k, after[k]])),
         },
-      },
-    });
+      });
+    }
     return HttpResponse.json(toAdminStudent(student));
   }),
 

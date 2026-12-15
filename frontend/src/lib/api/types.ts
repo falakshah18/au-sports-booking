@@ -108,11 +108,12 @@ export interface Me {
   /** The student's acceptance of the terms and conditions (#150); always null for staff. */
   terms: MeTerms | null;
   /**
-   * Re-verify page (S13). TODO(contract): added to `GET /me` by #43; not on `main` yet, so both
-   * may be absent. Until then the page falls back to `verified_until` and hides the cancelled count.
+   * Re-verify page (S13, #43): the date access ended (`verified_until` while the effective status
+   * is EXPIRED, also before the nightly sweep), else null; always null for staff.
    */
-  expired_on?: IsoDate | null;
-  cancelled_after_expiry_count?: number | null;
+  expired_on: IsoDate | null;
+  /** Bookings cancelled as `VERIFICATION_EXPIRED` dated after `expired_on`; 0 when not expired. */
+  cancelled_after_expiry_count: number;
 }
 
 /**
@@ -132,6 +133,15 @@ export interface MeTerms {
   must_accept: boolean;
 }
 
+/**
+ * `POST /me/terms` body (#150, R6): the student ticked "I have read and agree" on `/terms`.
+ * `terms_version` is the version shown (`GET /terms`); another one is 400 INVALID_ONBOARDING.
+ */
+export interface AcceptTermsInput {
+  terms_accepted: true;
+  terms_version: string;
+}
+
 /** `GET /terms` — the current terms and conditions: plain sentences, never HTML. */
 export interface Terms {
   version: string;
@@ -142,6 +152,11 @@ export interface MeRejection {
   reason_code: 'PHOTO_UNCLEAR' | 'NOT_AU_ID' | 'NAME_MISMATCH' | 'PROGRAM_YEAR_MISMATCH' | 'OTHER';
   message: string;
   rejected_at: IsoDateTime | null;
+  /**
+   * Whether the student may send new photos themselves (decision H16, 14 Dec 2026). False: they
+   * are told to visit the sports office, and `POST /me/onboarding` refuses new photos.
+   */
+  allow_reupload: boolean;
 }
 
 /** Why an ID was rejected (`reason_code`); the server stores a default message per code. */
@@ -191,6 +206,11 @@ export interface AdminStudent {
   approved_by: StaffRef | null;
   /** Set only while `REVOKED`. */
   rejection: StudentRejection | null;
+  /**
+   * Set only while PENDING after a rejection or stopped access (the student re-applied): that
+   * earlier reason, read-only ("Last time: …", decision G16). Cleared by an approval.
+   */
+  previous_rejection: StudentRejection | null;
   /** The end date approving now would store: today + `verification_validity_months` (ADR-012). */
   proposed_verified_until: IsoDate;
   proposed_verified_until_source: ProposedUntilSource;
@@ -241,14 +261,20 @@ export interface ApproveUserInput {
 }
 
 /**
- * … or reject a waiting student's ID (#40) / stop access. `reason` is the exact text the student
- * reads (5-300 characters); it may be left out for any `reason_code` except OTHER.
+ * … or reject a waiting student's ID (#40) / stop an approved or expired student's access (#42).
+ * `reason` is the exact text the student reads (5-300 visible characters), compulsory for every
+ * `reason_code` (decision R1): the page sends the text it previewed.
  */
 export interface RejectUserInput {
   status: 'REVOKED';
   reason_code?: RejectionCode | null;
   reason?: string | null;
   expected_status?: VerificationStatus | null;
+  /**
+   * May the student send new photos themselves (H16)? Left out or null: yes for a rejection, no
+   * for stopping access (they are told to visit the sports office).
+   */
+  allow_reupload?: boolean | null;
 }
 
 export type UpdateUserStatusInput = ApproveUserInput | RejectUserInput;
@@ -292,10 +318,16 @@ export interface BulkApproveResult {
   approved_count: number;
 }
 
-/** `PATCH /admin/users/{id}/verification` */
+/**
+ * `PATCH /admin/users/{id}/verification` (#42): at least one field. The years are checked as at
+ * onboarding (graduation from the admission year to this year + 10); correcting the programme or
+ * a year never moves `verified_until` (ADR-012). A date is today to 60 months ahead, only for
+ * APPROVED / EXPIRED students; an earlier one cancels the bookings after it.
+ */
 export interface UpdateVerificationInput {
   program_id?: number;
   admission_year?: number;
+  graduation_year?: number;
   verified_until?: IsoDate | null;
 }
 
@@ -523,19 +555,21 @@ export interface CancelBookingInput {
 }
 
 /**
- * `GET /me/bookings` — active and historical bookings.
- * TODO(contract): wrapper not in api-design.md; assumed `{ upcoming, past }`.
+ * `GET /me/bookings?past_limit=` (#53) — the caller's own bookings: `upcoming` (CONFIRMED, not
+ * ended, soonest first) and `past` (everything else, newest first, at most `past_limit`, default
+ * 50). Staff get empty lists.
  */
 export interface MyBookings {
   upcoming: Booking[];
   past: Booking[];
-  /** Server clock, so "Free cancellation until …" never trusts the device clock. */
-  server_time?: IsoDateTime; // TODO(contract): not in api-design.md
+  /** Server clock (IST), so "Free cancellation until …" never trusts the device clock. */
+  server_time: IsoDateTime;
 }
 
 /**
- * `GET /me/quota/today?date=` — "used vs. available quotas".
- * TODO(contract): shape not in api-design.md; assumed below.
+ * `GET /me/quota/today?date=` (#53) — "used vs. available quotas". `sports` has one row per open
+ * sport in both scopes (its `limit` is the daily quota, per court in `per_court`); `venues` one
+ * row per open court, only in `per_court`, where those rows decide what is left.
  */
 export interface Quota {
   date: IsoDate;
@@ -586,8 +620,11 @@ export interface RosterSlot {
   no_show_allowed_from: IsoDateTime;
   is_now: boolean;
   is_past: boolean;
-  /** True for a segment made from bookings kept outside today's hours (#190); absent before it. */
-  outside_hours?: boolean;
+  /**
+   * A booking kept after today's hours or slot length changed, overlapping no slot of the new
+   * pattern (#190): this segment is the booking's own `[start, end)`. Shown in words.
+   */
+  outside_hours: boolean;
   players: RosterPlayer[];
 }
 

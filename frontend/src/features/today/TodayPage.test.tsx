@@ -101,6 +101,32 @@ describe('Today — desktop board (AD02)', () => {
     expect(booking!.status).toBe('CONFIRMED');
   });
 
+  it('undoes a no-show after the game ended, until midnight (G17)', async () => {
+    setViewport(1440);
+    const user = renderToday('reception_admin');
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'Badminton Court 1, 1 PM: 1 of 4 players booked, 1 no-show',
+      }),
+    );
+    const noShow = db.bookings.find(
+      (b) =>
+        b.venue_id === 1 &&
+        b.status === 'NO_SHOW' &&
+        b.start_time === istDateTime(mockToday(), '13:00'),
+    )!;
+    const name = findUser(noShow.user_id)!.full_name!;
+    expect(within(rosterPanel()).getByText(/can be undone until midnight/)).toBeInTheDocument();
+    await user.click(
+      await within(rosterPanel()).findByRole('button', { name: `Undo no-show, ${name}` }),
+    );
+
+    expect(
+      await screen.findByText(`No-show undone. ${name} has their spot back.`),
+    ).toBeInTheDocument();
+    expect(noShow.status).toBe('CONFIRMED');
+  });
+
   it('cancels one booking only with a reason (quieter action)', async () => {
     setViewport(1440);
     const user = renderToday('super_admin');
@@ -153,7 +179,12 @@ describe('Today — desktop board (AD02)', () => {
 
     // 4 characters, and zero-width or blank characters that draw nothing, are refused before
     // sending; the error is tied to the field for screen readers.
-    for (const value of ['abcd', '  ab\u200b\u200bcd  ', '\u202e\u202eab', '\u2800\u3164\u200b\u200b\u200b']) {
+    for (const value of [
+      'abcd',
+      '  ab\u200b\u200bcd  ',
+      '\u202e\u202eab',
+      '\u2800\u3164\u200b\u200b\u200b',
+    ]) {
       fireEvent.change(field, { target: { value } });
       await user.click(submit);
       expect(
@@ -175,32 +206,6 @@ describe('Today — desktop board (AD02)', () => {
       1,
     );
     server.events.removeAllListeners();
-  });
-
-  it('undoes a no-show after the game ended, until midnight (G17)', async () => {
-    setViewport(1440);
-    const user = renderToday('reception_admin');
-    await user.click(
-      await screen.findByRole('button', {
-        name: 'Badminton Court 1, 1 PM: 1 of 4 players booked, 1 no-show',
-      }),
-    );
-    const noShow = db.bookings.find(
-      (b) =>
-        b.venue_id === 1 &&
-        b.status === 'NO_SHOW' &&
-        b.start_time === istDateTime(mockToday(), '13:00'),
-    )!;
-    const name = findUser(noShow.user_id)!.full_name!;
-    expect(within(rosterPanel()).getByText(/can be undone until midnight/)).toBeInTheDocument();
-    await user.click(
-      await within(rosterPanel()).findByRole('button', { name: `Undo no-show, ${name}` }),
-    );
-
-    expect(
-      await screen.findByText(`No-show undone. ${name} has their spot back.`),
-    ).toBeInTheDocument();
-    expect(noShow.status).toBe('CONFIRMED');
   });
 
   it('a board left over from yesterday offers no No-show and no Undo after midnight', async () => {
@@ -226,7 +231,9 @@ describe('Today — desktop board (AD02)', () => {
     expect(within(panel).queryByRole('button', { name: /^Undo no-show/ })).not.toBeInTheDocument();
     expect(within(panel).queryByRole('button', { name: /^No-show, / })).not.toBeInTheDocument();
     expect(within(panel).queryByText(/^No-show from/)).not.toBeInTheDocument();
-    expect(within(panel).queryByRole('button', { name: 'Cancel a booking…' })).not.toBeInTheDocument();
+    expect(
+      within(panel).queryByRole('button', { name: 'Cancel a booking…' }),
+    ).not.toBeInTheDocument();
     expect(within(panel).getByText('Booked')).toBeInTheDocument();
     expect(within(panel).getByText('No-show')).toBeInTheDocument();
   });
@@ -241,7 +248,9 @@ describe('Today — desktop board (AD02)', () => {
         name: /^Badminton Court 1, 2 PM \(now\): 3 of 4 players booked/,
       }),
     );
-    expect(within(rosterPanel()).getByText('1 spot free — too late to book now')).toBeInTheDocument();
+    expect(
+      within(rosterPanel()).getByText('1 spot free — too late to book now'),
+    ).toBeInTheDocument();
   });
 
   it('tells staff to refresh when the student cancelled first (INVALID_OVERRIDE)', async () => {
@@ -337,7 +346,9 @@ describe('Today — no-show: optimistic update, rollback and errors', () => {
     const cached = queryClient.getQueryData<TodayBoard>(queryKeys.admin.today())!;
     const twoPm = cached.venues
       .find((v) => v.venue_id === 1)!
-      .slots.find((slot) => Date.parse(slot.start) === Date.parse(istDateTime(mockToday(), '14:00')))!;
+      .slots.find(
+        (slot) => Date.parse(slot.start) === Date.parse(istDateTime(mockToday(), '14:00')),
+      )!;
     expect(twoPm).toMatchObject({ booked_count: 2, no_show_count: 1 });
     expect(twoPm.players.find((p) => p.full_name === name)?.status).toBe('NO_SHOW');
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -420,6 +431,33 @@ describe('Today — states', () => {
     db.bookings.length = 0;
     renderToday('reception_admin');
     expect(await screen.findByText('No games booked yet today.')).toBeInTheDocument();
+  });
+});
+
+describe("Today — bookings kept outside today's hours (#190)", () => {
+  it('shows the kept 4 PM game after closing moved to 3 PM, in words, and opens its roster', async () => {
+    setViewport(1440);
+    db.settings.closing_time = '15:00';
+    const user = renderToday('reception_admin');
+
+    const cell = await screen.findByRole('button', {
+      name: /^Badminton Court 1, 4 PM, outside today's hours: 1 of 4 players booked/,
+    });
+    expect(within(cell).getByText('Outside hours')).toBeInTheDocument();
+    await user.click(cell);
+    const panel = rosterPanel();
+    expect(within(panel).getByText(/^Outside today's hours\./)).toBeInTheDocument();
+    expect(within(panel).getByText('1 of 4 players booked')).toBeInTheDocument();
+  });
+
+  it('mobile: the kept game card says so too', async () => {
+    setViewport(390);
+    db.settings.closing_time = '15:00';
+    const user = renderToday('reception_admin');
+    // Next is the kept 3 PM game (Court 1 is full then): closing moved to 3 PM after booking.
+    await user.click(await screen.findByRole('radio', { name: /Next · 3 PM/ }));
+    const card = gameCard('Badminton · Court 1');
+    expect(within(card).getByText("Outside today's hours")).toBeInTheDocument();
   });
 });
 

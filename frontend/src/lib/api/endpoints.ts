@@ -5,6 +5,7 @@
  */
 import { apiFetch, apiUrl, isApiError } from './client';
 import type {
+  AcceptTermsInput,
   AddStaffInput,
   AdminStudent,
   AdminStudentList,
@@ -103,6 +104,10 @@ const PHOTO_EXTENSIONS: Record<string, string> = {
   'image/heif': 'heif',
 };
 
+/** `POST /me/terms` — students only; the rules gate: accept the current terms without photos (R6). */
+export const acceptTerms = (input: AcceptTermsInput) =>
+  apiFetch<Me>('/me/terms', { method: 'POST', body: input });
+
 /** `POST /me/onboarding` — students only; multipart details + consent + terms + front/back photos. */
 export function submitOnboarding(input: OnboardingInput) {
   const form = new FormData();
@@ -189,8 +194,8 @@ export const markNoShow = (bookingId: string, reason?: string) =>
   });
 
 /**
- * Undo a no-show until midnight IST of the game's day (G17). While the game is on, 409 SLOT_FULL
- * if the freed spot was re-booked; after it, no free spot is needed.
+ * Undo a no-show until midnight IST of the game's day (G17): 409 SLOT_FULL, during or after the
+ * game, if the freed spot was re-booked and the slot is full.
  */
 export const undoNoShow = (bookingId: string) =>
   overrideBooking(bookingId, { action: 'UNDO_NO_SHOW' });
@@ -220,7 +225,7 @@ export const getAdminStudent = (userId: string, opts?: RequestOpts) =>
 export const bulkApproveUsers = (input: BulkApproveInput) =>
   apiFetch<BulkApproveResult>('/admin/users/bulk-approve', { method: 'POST', body: input });
 
-/** [ID approvers] `PATCH /admin/users/{id}/status` — APPROVED (optional verified_until) or REVOKED (reject: reason_code + reason; stop access: reason). */
+/** [ID approvers] `PATCH /admin/users/{id}/status` — APPROVED (optional verified_until) or REVOKED (reject: reason_code + reason; stop access: reason, always) with allow_reupload. */
 export const updateUserStatus = (userId: string, input: UpdateUserStatusInput) =>
   apiFetch<AdminStudent>(`/admin/users/${userId}/status`, { method: 'PATCH', body: input });
 

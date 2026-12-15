@@ -246,7 +246,11 @@ function BoardCell({
             )}
             {slot.booked_count}/{slot.capacity}
           </span>
-          <SpotsBar capacity={slot.capacity} booked={slot.booked_count} tone={barTone} />
+          {slot.outside_hours ? (
+            <span className="text-xs font-semibold">Outside hours</span>
+          ) : (
+            <SpotsBar capacity={slot.capacity} booked={slot.booked_count} tone={barTone} />
+          )}
         </>
       )}
     </button>

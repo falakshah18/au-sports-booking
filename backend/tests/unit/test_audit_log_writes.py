@@ -69,6 +69,24 @@ def test_add_audit_log_is_called_only_by_the_helper_and_the_seed() -> None:
     assert offenders == []
 
 
+def test_every_add_audit_log_call_in_the_app_passes_the_actors_role() -> None:
+    """Decision G32 (#146): every new row stores the actor's role at the time, the dev seed's too.
+
+    A row written with an actor but no role would show the actor's *current* role, the fallback
+    meant only for rows from before migration 0022.
+    """
+    offenders = [
+        f"{name}:{node.lineno}"
+        for name, tree, _ in _sources()
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and _called_name(node) == "add_audit_log"
+        and "actor_role" not in {keyword.arg for keyword in node.keywords}
+    ]
+
+    assert offenders == []
+
+
 def test_no_core_insert_update_or_delete_on_the_model() -> None:
     offenders = [
         f"{name}:{node.lineno}"

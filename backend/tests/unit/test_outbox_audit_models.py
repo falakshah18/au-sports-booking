@@ -84,9 +84,12 @@ def test_email_outbox_check_values_match_the_enum(constraint: str, enum_cls: typ
     assert listed == {member.value for member in enum_cls}
 
 
-def test_audit_logs_has_no_checks() -> None:
-    """New actions and targets must not need a migration."""
-    assert _checks(AuditLog) == {}
+def test_audit_logs_has_no_checks_on_values() -> None:
+    """New actions, targets and roles must not need a migration: the one CHECK (#146) only keeps
+    a role off system rows."""
+    assert _checks(AuditLog) == {
+        "ck_audit_logs_actor_role_needs_actor": "actor_role IS NULL OR actor_id IS NOT NULL"
+    }
 
 
 def test_index_definitions() -> None:
