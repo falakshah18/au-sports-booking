@@ -35,3 +35,13 @@ def test_bad_rules_are_refused(bad: str) -> None:
 
 def test_a_rule_at_the_limit_passes() -> None:
     assert len(clean_rule("x" * TERMS_RULE_MAX_LENGTH)) == TERMS_RULE_MAX_LENGTH
+
+
+def test_a_hundredth_publication_on_one_day_still_gets_a_version() -> None:
+    """No cap that turns into a ``500``: ``.100`` and beyond still fit ``VARCHAR(20)``."""
+    taken = {"2026-12-15"} | {f"2026-12-15.{n}" for n in range(2, 100)}
+
+    version = next_version(taken, "2026-12-15")
+
+    assert version == "2026-12-15.100"
+    assert len(version) <= TERMS_VERSION_MAX_LENGTH

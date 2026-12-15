@@ -8,8 +8,6 @@ version logic of #150). Rules identical to the current ones publish nothing (``2
 row), so a double click never makes everyone accept twice.
 """
 
-from typing import Final
-
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.time import today_ist
@@ -22,19 +20,17 @@ from app.services.terms import current_terms
 
 __all__ = ["get_admin_terms", "next_version", "publish_terms"]
 
-_MAX_SAME_DAY: Final = 99
-
 
 def next_version(taken: set[str], on_date: str) -> str:
     """The version for a publication on ``on_date`` (``YYYY-MM-DD`` in IST): the date itself, or
-    ``<date>.2``, ``<date>.3``... when that date's version exists. Fits ``VARCHAR(20)``."""
+    ``<date>.2``, ``<date>.3``... when that date's version exists. No daily cap (a cap would be a
+    ``500``): ten characters, a dot and up to nine digits fit ``VARCHAR(20)``."""
     if on_date not in taken:
         return on_date
-    for number in range(2, _MAX_SAME_DAY + 1):
-        candidate = f"{on_date}.{number}"
-        if candidate not in taken:
-            return candidate
-    raise ValueError("too many terms versions published on one day")  # pragma: no cover
+    number = 2
+    while f"{on_date}.{number}" in taken:
+        number += 1
+    return f"{on_date}.{number}"
 
 
 async def get_admin_terms(session: AsyncSession) -> AdminTerms:
