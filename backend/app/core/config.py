@@ -488,6 +488,7 @@ class AppConfig(BaseSettings):
             "GOOGLE_CLIENT_ID": self.GOOGLE_CLIENT_ID,
             "JWT_EXPIRE_MINUTES": self.JWT_EXPIRE_MINUTES,
             "COOKIE_SECURE": self.COOKIE_SECURE,
+            "AUTH_TEST_MODE": self.AUTH_TEST_MODE,
             "SUPER_ADMIN_EMAILS_COUNT": len(self.SUPER_ADMIN_EMAILS),
             "CORS_ORIGINS": list(self.CORS_ORIGINS),
             "ID_CARD_STORAGE_DIR": self.ID_CARD_STORAGE_DIR.as_posix(),
