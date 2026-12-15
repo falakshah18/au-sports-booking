@@ -150,7 +150,7 @@ describe('cells', () => {
       players: [player()],
     });
     expect(cellAccessibleName(court([]), kept, false)).toBe(
-      "Badminton Court 1, 7 PM: 1/4 Outside hours, 1 of 4 players booked",
+      'Badminton Court 1, 7 PM: 1/4 Outside hours, 1 of 4 players booked',
     );
     expect(OUTSIDE_HOURS_LABEL).toBe("Outside today's hours");
   });
