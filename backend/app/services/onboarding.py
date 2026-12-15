@@ -145,8 +145,46 @@ def terms_to_record(user: User, *, accepted: bool, version: str | None, terms: T
     return False
 
 
+async def accept_terms(session: AsyncSession, user: User, *, version: str) -> User:
+    """``POST /me/terms``: record that the student accepted ``version`` of the terms (#150, R6).
+
+    The rules gate: a student whose acceptance was used up by a renewal at the desk (R6), or who
+    never accepted the current version, accepts here without sending photos. ``version`` must be
+    the current one (``400 INVALID_ONBOARDING`` "The terms and conditions have changed..."). Locks
+    the user row ``FOR NO KEY UPDATE``, stamps ``terms_accepted_at`` and ``terms_version``, adds a
+    ``TERMS_ACCEPTED`` audit row (the student is the actor) and commits; a repeat records a fresh
+    acceptance, as a tick sent anyway with the photos does. It never changes the verification
+    status: an ``EXPIRED`` student is still asked again when sending photos (every renewal, G27).
+    """
+    terms = current_terms()
+    if version != terms.version:
+        raise InvalidOnboardingError(TERMS_CHANGED_MESSAGE)
+    locked = await users_repo.get_for_update(session, user.id)
+    if locked is None:
+        raise ApiError(401, ErrorCode.UNAUTHENTICATED, SESSION_ENDED_MESSAGE)
+    previous = locked.terms_version
+    locked.terms_accepted_at = now_utc()
+    locked.terms_version = terms.version
+    await session.flush()
+    await record_audit(
+        session,
+        actor=locked,
+        action=AuditAction.TERMS_ACCEPTED,
+        target_type=AuditTarget.USER,
+        target_id=locked.id,
+        before={"terms_version": previous},
+        after={"terms_version": terms.version},
+    )
+    await session.commit()
+    return locked
+
+
 SESSION_ENDED_MESSAGE: Final = "Your session has ended. Please sign in again."
 ALREADY_APPROVED_MESSAGE: Final = "Your ID is already approved."
+# Staff rejected the ID or stopped access with ``allow_reupload = false`` (decision H16).
+REUPLOAD_NOT_ALLOWED_MESSAGE: Final = (
+    "You can't send new photos yourself this time. Please visit the sports office."
+)
 logger = logging.getLogger(__name__)
 
 
@@ -252,6 +290,12 @@ async def submit_onboarding(
 
 
 def _assert_can_upload(user: User) -> None:
-    """``PENDING``, ``REVOKED`` and (effectively) ``EXPIRED`` may upload; ``APPROVED`` may not."""
-    if effective_status(user) == VerificationStatus.APPROVED:
+    """``PENDING``, ``REVOKED`` and (effectively) ``EXPIRED`` may upload; ``APPROVED`` may not,
+    nor a ``REVOKED`` student whom staff told to visit the sports office (``allow_reupload`` false,
+    decision H16). Called before the work and again on the locked row, so a rejection committed
+    in between is seen."""
+    status = effective_status(user)
+    if status == VerificationStatus.APPROVED:
         raise InvalidOnboardingError(ALREADY_APPROVED_MESSAGE)
+    if status == VerificationStatus.REVOKED and not user.allow_reupload:
+        raise InvalidOnboardingError(REUPLOAD_NOT_ALLOWED_MESSAGE)

@@ -1,1 +1,1 @@
-"""Operations scripts, run from /app with ``python -m scripts.<name>``."""
+"""Operations scripts run inside the api container (``python -m scripts.<name>``)."""

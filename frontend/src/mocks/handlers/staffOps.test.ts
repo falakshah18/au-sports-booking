@@ -5,6 +5,7 @@ import {
   cancelPlayerBooking,
   deleteIdCardPhotos,
   getSlotRoster,
+  getStaffHome,
   getTodayBoard,
   listUsers,
   markNoShow,
@@ -12,12 +13,13 @@ import {
   updateUserStatus,
   updateUserVerification,
 } from '@/lib/api/endpoints';
-import type { BulkApproveInput } from '@/lib/api/types';
+import type { BookingOverrideResult, BulkApproveInput } from '@/lib/api/types';
 import { VERIFICATION_EXPIRED } from '@/lib/cancellationReason';
+import { apiFetch } from '@/lib/api/client';
 import { addDays, istDateTime } from '@/lib/time';
-import { mockToday } from '../clock';
+import { mockNow, mockToday } from '../clock';
 import { db, newId, resetDb } from '../db';
-import { addMonths, OFFICE_CANCEL_REASON, runExpirySweep } from '../rules';
+import { addMonths, effectiveStatus, OFFICE_CANCEL_REASON, runExpirySweep } from '../rules';
 import { server } from '../node';
 import { setPersonaId, type PersonaId } from '../personas';
 import { ensureMockCsrfCookie } from '../utils';
@@ -54,12 +56,43 @@ function court1Players(hhmm: string) {
   );
 }
 
+describe('GET /admin/bookings/today: the courts listed, as the API (list_board_courts)', () => {
+  it("keeps a closed sport's courts that had games today, with is_active false, by sport name", async () => {
+    as('reception_admin');
+    db.sports.find((s) => s.id === 1)!.is_active = false; // Badminton closed after its games
+    const board = await getTodayBoard();
+    const badminton = board.venues.filter((v) => v.sport_id === 1);
+    expect(badminton.length).toBeGreaterThan(0);
+    for (const court of badminton) {
+      expect(court.is_active).toBe(false); // the court is open, its sport is not
+      expect(court.slots.some((slot) => slot.players.length > 0)).toBe(true);
+    }
+    // Ordered by sport name, then court name (not by id).
+    db.sports.find((s) => s.id === 3)!.name = 'Archery';
+    const renamed = await getTodayBoard();
+    const order = renamed.venues.map((v) => v.sport_name);
+    expect(order).toEqual([...order].sort((a, b) => a.localeCompare(b)));
+    expect(order[0]).toBe('Archery');
+  });
+
+  it('answers an unknown sport_id with 404 NOT_FOUND', async () => {
+    as('view_only');
+    await expect(errorOf(getTodayBoard({ sport_id: 999 }))).resolves.toEqual({
+      status: 404,
+      code: 'NOT_FOUND',
+    });
+    expect((await getTodayBoard({ sport_id: 2 })).venues.every((v) => v.sport_id === 2)).toBe(true);
+  });
+});
+
 describe('Today board and roster', () => {
   it('lists every active court with slots, players and no_show_allowed_from (all staff)', async () => {
     as('view_only');
     const board = await getTodayBoard();
-    expect(board.venues.map((v) => `${v.sport_name} ${v.name}`)).toContain('Badminton Court 1');
-    expect(board.venues.some((v) => v.name === 'Court 5')).toBe(false); // closed, no bookings
+    expect(board.venues.map((v) => `${v.sport_name} ${v.venue_name}`)).toContain(
+      'Badminton Court 1',
+    );
+    expect(board.venues.some((v) => v.venue_name === 'Court 5')).toBe(false); // closed, no bookings
     const court1 = board.venues.find((v) => v.venue_id === 1)!;
     const twoPm = court1.slots.find((s) => Date.parse(s.start) === Date.parse(at('14:00')))!;
     expect(twoPm).toMatchObject({ capacity: 4, booked_count: 3, spots_left: 1 });
@@ -72,7 +105,11 @@ describe('Today board and roster', () => {
   it('returns one roster, and 404 for an unknown court', async () => {
     as('reception_admin');
     const roster = await getSlotRoster({ venue_id: 1, start: at('14:00') });
-    expect(roster).toMatchObject({ name: 'Court 1', sport_name: 'Badminton', booked_count: 3 });
+    expect(roster).toMatchObject({
+      venue_name: 'Court 1',
+      sport_name: 'Badminton',
+      booked_count: 3,
+    });
     await expect(errorOf(getSlotRoster({ venue_id: 999, start: at('14:00') }))).resolves.toEqual({
       status: 404,
       code: 'NOT_FOUND',
@@ -86,7 +123,13 @@ describe('POST /admin/bookings/{id}/override', () => {
     const [player] = court1Players('14:00');
     const updated = await markNoShow(player.id);
     expect(updated.booking.status).toBe('NO_SHOW');
-    expect(updated.slot).toMatchObject({ venue_id: 1, capacity: 4, booked_count: 2 });
+    expect(updated.slot).toMatchObject({
+      venue_id: 1,
+      capacity: 4,
+      booked_count: 2,
+      spots_left: 2,
+      no_show_count: 1,
+    });
     expect(court1Players('14:00')).toHaveLength(2); // the spot is free again
 
     const [later] = court1Players('15:00');
@@ -130,8 +173,11 @@ describe('POST /admin/bookings/{id}/override', () => {
       status: 400,
       code: 'INVALID_OVERRIDE',
     });
-    const cancelled = await cancelPlayerBooking(player.id, 'Court needs repair');
-    // The real API's shape (api-design.md): the booking and its slot's counts.
+    const cancelled: BookingOverrideResult = await cancelPlayerBooking(
+      player.id,
+      'Court needs repair',
+    );
+    // The real API's shape (api-design.md): the booking and its slot's counts, for CANCEL too.
     expect(Object.keys(cancelled).sort()).toEqual(['booking', 'slot']);
     expect(cancelled.booking).toEqual({
       id: player.id,
@@ -157,7 +203,15 @@ describe('POST /admin/bookings/{id}/override', () => {
     as('super_admin');
     const players = court1Players('16:00').concat(court1Players('15:00'));
     const auditBefore = db.audit.length;
-    const refused = ['abcd', '  ab\u200b\u200dcd ', '\u202e\u202dab', '\u0000abc', 'x'.repeat(501)];
+    const refused = [
+      'abcd',
+      '  ab\u200b\u200dcd ',
+      '\u202e\u202dab',
+      '\u0000abc',
+      'x'.repeat(501),
+      `${'\u{1F3F8}'.repeat(500)}x`,
+      'ab\ud800cde', // a lone surrogate is a 400, never a 500
+    ];
     for (const reason of refused) {
       await expect(errorOf(cancelPlayerBooking(players[0].id, reason))).resolves.toEqual({
         status: 400,
@@ -165,10 +219,41 @@ describe('POST /admin/bookings/{id}/override', () => {
       });
     }
     expect(db.audit).toHaveLength(auditBefore);
-    const ok = await cancelPlayerBooking(players[0].id, 'x'.repeat(500));
-    expect(ok.booking.cancellation_reason).toHaveLength(500);
+    const ok = await cancelPlayerBooking(players[0].id, '\u{1F3F8}'.repeat(500));
+    expect([...ok.booking.cancellation_reason!]).toHaveLength(500);
     const cleaned = await cancelPlayerBooking(players[1].id, ' Court\n\nlights\tout \u200b');
     expect(cleaned.booking.cancellation_reason).toBe('Court lights out');
+  });
+
+  it('answers a malformed body with 422 and an unknown booking with 404, like the API', async () => {
+    as('reception_admin');
+    const [player] = court1Players('16:00');
+    const post = (id: string, body: unknown) =>
+      apiFetch(`/admin/bookings/${id}/override`, { method: 'POST', body });
+    for (const body of [
+      { action: 'DELETE' },
+      { action: 'no_show' },
+      {},
+      { action: 'CANCEL', reason: 42 },
+      { action: 'CANCEL', reason: 'Court needs repair', extra: true },
+    ]) {
+      await expect(errorOf(post(player.id, body))).resolves.toEqual({
+        status: 422,
+        code: 'VALIDATION_ERROR',
+      });
+    }
+    await expect(errorOf(post('b-nope', { action: 'NO_SHOW' }))).resolves.toEqual({
+      status: 404,
+      code: 'NOT_FOUND',
+    });
+    // The optional no-show note is at most 500 characters (else 400, nothing written).
+    const [onCourt] = court1Players('14:00');
+    await expect(errorOf(markNoShow(onCourt.id, 'n'.repeat(501)))).resolves.toEqual({
+      status: 400,
+      code: 'INVALID_OVERRIDE',
+    });
+    expect(db.bookings.find((b) => b.id === onCourt.id)!.status).toBe('CONFIRMED');
+    expect(db.bookings.find((b) => b.id === player.id)!.status).toBe('CONFIRMED');
   });
 
   it('accepts an optional no-show note, and refuses the loser of a race with INVALID_OVERRIDE', async () => {
@@ -284,6 +369,191 @@ describe('POST /admin/bookings/{id}/override', () => {
     await expect(errorOf(markNoShow(player.id))).resolves.toEqual({
       status: 403,
       code: 'FORBIDDEN_ROLE',
+    });
+  });
+});
+
+describe('GET /admin/home (the real StaffHomeOut, api-design.md "Home & Numbers")', () => {
+  const TODAY_KEYS = [
+    'access_ending_soon',
+    'bookings_same_weekday_last_week',
+    'bookings_today',
+    'cancellations_today',
+    'courts_active',
+    'courts_in_use_now',
+    'no_shows_today',
+    'players_on_court_now',
+    'spots_free_today',
+    'spots_offered_today',
+  ];
+
+  it('has every key, IST times, and numbers that agree with the Today board', async () => {
+    as('super_admin');
+    const home = await getStaffHome();
+    const board = await getTodayBoard();
+    expect(Object.keys(home).sort()).toEqual([
+      'date',
+      'ids_waiting',
+      'server_time',
+      'starting_soon',
+      'today',
+      'upcoming_blocks',
+    ]);
+    expect(home.date).toBe(mockToday());
+    expect(home.server_time).toMatch(/\+05:30$/);
+    expect(Object.keys(home.today).sort()).toEqual(TODAY_KEYS);
+
+    const now = mockNow().getTime();
+    const open = board.venues.filter((v) => v.is_active);
+    const openSlots = open.flatMap((v) => v.slots.filter((s) => !s.block_reason));
+    // Offered: capacity x open slots of the WHOLE day, past ones included.
+    expect(home.today.spots_offered_today).toBe(openSlots.reduce((sum, s) => sum + s.capacity, 0));
+    // Free: spots left in open slots that students can still book (walk-in cut-off).
+    const cutoffMs = db.settings.walk_in_cutoff_mins * 60_000;
+    const bookable = openSlots.filter((s) => {
+      const left = Date.parse(s.end) - now;
+      return left > 0 && left >= cutoffMs;
+    });
+    expect(home.today.spots_free_today).toBe(bookable.reduce((sum, s) => sum + s.spots_left, 0));
+    const nowSlots = open.flatMap((v) => v.slots.filter((s) => s.is_now));
+    expect(home.today.players_on_court_now).toBe(
+      nowSlots.reduce((sum, s) => sum + s.booked_count, 0),
+    );
+    expect(home.today.courts_in_use_now).toBe(
+      open.filter((v) => v.slots.some((s) => s.is_now && s.booked_count > 0)).length,
+    );
+    expect(home.today.courts_in_use_now).toBeGreaterThan(0);
+    expect(home.today.courts_active).toBe(open.length);
+
+    const lastWeek = addDays(mockToday(), -7);
+    const played = (b: { status: string }) => b.status === 'CONFIRMED' || b.status === 'NO_SHOW';
+    expect(home.today.bookings_same_weekday_last_week).toBe(
+      db.bookings.filter((b) => b.booking_date === lastWeek && played(b)).length,
+    );
+    expect(home.today.bookings_same_weekday_last_week).toBeGreaterThan(0);
+    expect(home.today.cancellations_today).toBe(
+      db.bookings.filter(
+        (b) =>
+          b.booking_date === mockToday() &&
+          (b.status === 'CANCELLED_BY_USER' || b.status === 'CANCELLED_BY_ADMIN'),
+      ).length,
+    );
+    const lastDay = addDays(mockToday(), db.settings.expiry_reminder_days);
+    expect(home.today.access_ending_soon).toBe(
+      db.users.filter(
+        (u) =>
+          u.role === 'student' &&
+          effectiveStatus(u) === 'APPROVED' &&
+          u.verified_until !== null &&
+          u.verified_until >= mockToday() &&
+          u.verified_until <= lastDay,
+      ).length,
+    );
+  });
+
+  it('ids_waiting is the same queue as GET /admin/users', async () => {
+    as('reception_admin');
+    const home = await getStaffHome();
+    const queue = await listUsers({ status: 'PENDING' });
+    expect(home.ids_waiting).toEqual({
+      count: queue.waiting_count,
+      oldest_waiting_since: queue.oldest_waiting_since,
+    });
+  });
+
+  it('starting_soon lists every open court slot at the next start, by sport then court', async () => {
+    as('view_only');
+    const { starting_soon: soon } = await getStaffHome();
+    expect(Date.parse(soon!.start)).toBe(Date.parse(at('15:00')));
+    const labels = soon!.slots.map((s) => `${s.sport_name} ${s.venue_name}`);
+    expect(labels).toEqual([...labels].sort((a, b) => a.localeCompare(b)));
+    expect(soon!.games).toBe(soon!.slots.filter((s) => s.booked_count > 0).length);
+    expect(soon!.players).toBe(soon!.slots.reduce((sum, s) => sum + s.booked_count, 0));
+    expect(soon!.spots_free).toBe(soon!.slots.reduce((sum, s) => sum + s.spots_left, 0));
+  });
+
+  it('upcoming_blocks: one item per date, times and reason across courts, the next 7 days only', async () => {
+    as('super_admin');
+    const tomorrow = addDays(mockToday(), 1);
+    // A one-off block saved on two courts at once (two rows, no shared series).
+    for (const venueId of [4, 3]) {
+      db.blocks.push({
+        id: newId('blk'),
+        venue_id: venueId,
+        recurrence_group_id: null,
+        recurrence: null,
+        block_date: tomorrow,
+        start_time: istDateTime(tomorrow, '10:00'),
+        end_time: istDateTime(tomorrow, '11:00'),
+        reason: 'Coaching camp',
+        created_by_name: 'Sonia Mehta',
+        created_at: mockNow().toISOString(),
+      });
+    }
+    const { upcoming_blocks: blocks } = await getStaffHome();
+    // Today 6 PM practice, tomorrow 8 AM tournament, tomorrow 10 AM camp, and the blocks in
+    // 2 and 4 days; the practice a week today at 6 PM starts after now + 7 days.
+    const inWindow = db.blocks.filter(
+      (b) =>
+        Date.parse(b.end_time) > mockNow().getTime() &&
+        Date.parse(b.start_time) < mockNow().getTime() + 7 * 86_400_000,
+    );
+    const items = new Set(inWindow.map((b) => `${b.block_date}|${b.start_time}|${b.reason}`));
+    expect(blocks!.count_next_7_days).toBe(items.size);
+    expect(blocks!.items).toHaveLength(3);
+    const [practice, , camp] = blocks!.items;
+    expect(practice).toMatchObject({
+      reason: 'Practice',
+      recurrence_group_id: 'rg-practice',
+      venue_names: ['Badminton · Court 1', 'Badminton · Court 2'],
+      students_notified: 0,
+    });
+    expect(practice.block_ids).toHaveLength(2);
+    expect(camp).toMatchObject({
+      reason: 'Coaching camp',
+      block_date: tomorrow,
+      recurrence_group_id: null,
+      venue_names: ['Badminton · Court 3', 'Badminton · Court 4'],
+    });
+    expect(camp.block_ids).toHaveLength(2);
+    expect(camp.start).toMatch(/\+05:30$/);
+  });
+
+  it("students_notified counts distinct students the item's blocks cancelled (G39), not words", async () => {
+    as('reception_admin');
+    const practiceRows = db.blocks.filter(
+      (b) => b.reason === 'Practice' && b.block_date === mockToday(),
+    );
+    const template = db.bookings.find((b) => b.venue_id === 1 && b.booking_date === mockToday())!;
+    const cancelledBy = (
+      userId: string,
+      row: (typeof practiceRows)[number],
+      blockId: string | null,
+    ) =>
+      db.bookings.push({
+        ...template,
+        id: newId('b'),
+        user_id: userId,
+        venue_id: row.venue_id,
+        start_time: row.start_time,
+        end_time: row.end_time,
+        status: 'CANCELLED_BY_ADMIN',
+        cancellation_reason: 'Practice',
+        cancelled_by_block_id: blockId,
+      });
+    // u-p100 lost a spot on both courts (counted once), u-p101 on one; u-p102 was cancelled by
+    // staff with the same words (not by the block, so not counted).
+    cancelledBy('u-p100', practiceRows[0], practiceRows[0].id);
+    cancelledBy('u-p100', practiceRows[1], practiceRows[1].id);
+    cancelledBy('u-p101', practiceRows[1], practiceRows[1].id);
+    cancelledBy('u-p102', practiceRows[0], null);
+    const { upcoming_blocks: blocks } = await getStaffHome();
+    expect(blocks!.items[0]).toMatchObject({ reason: 'Practice', students_notified: 2 });
+    // The seeded block in two days (the third item) told 3 students.
+    expect(blocks!.items[2]).toMatchObject({
+      reason: 'Inter-college practice',
+      venue_names: ['Badminton · Court 2'],
+      students_notified: 3,
     });
   });
 });
@@ -431,14 +701,17 @@ describe('ID checks', () => {
     expect(db.audit[0].action_type).toBe('ID_REJECTED');
   });
 
-  it("stores the code's default message when no reason is sent, but OTHER needs one", async () => {
+  it('needs a typed reason for every code (R1), and stores the one sent', async () => {
     as('reception_admin');
-    await expect(
-      errorOf(updateUserStatus('u-kabir', { status: 'REVOKED', reason_code: 'OTHER' })),
-    ).resolves.toEqual({ status: 422, code: 'VALIDATION_ERROR' });
+    for (const code of ['OTHER', 'NOT_AU_ID', 'PHOTO_UNCLEAR'] as const) {
+      await expect(
+        errorOf(updateUserStatus('u-kabir', { status: 'REVOKED', reason_code: code })),
+      ).resolves.toEqual({ status: 422, code: 'VALIDATION_ERROR' });
+    }
     const rejected = await updateUserStatus('u-kabir', {
       status: 'REVOKED',
       reason_code: 'NOT_AU_ID',
+      reason: "This doesn't look like an Ahmedabad University ID card.",
     });
     expect(rejected.rejection?.message).toMatch(/^This doesn't look like an Ahmedabad University/);
   });
@@ -467,7 +740,13 @@ describe('ID checks', () => {
     expect(rejected.rejection).toMatchObject({ reason_code: 'OTHER', message: 'Send both sides.' });
     // Rejecting again is a stale click.
     await expect(
-      errorOf(updateUserStatus('u-kabir', { status: 'REVOKED', reason_code: 'NOT_AU_ID' })),
+      errorOf(
+        updateUserStatus('u-kabir', {
+          status: 'REVOKED',
+          reason_code: 'NOT_AU_ID',
+          reason: 'Not an AU ID card.',
+        }),
+      ),
     ).resolves.toEqual({ status: 409, code: 'INVALID_STATUS_TRANSITION' });
   });
 
@@ -492,7 +771,11 @@ describe('ID checks', () => {
     as('reception_admin');
     await expect(
       errorOf(
-        updateUserStatus('u-student-new', { status: 'REVOKED', reason_code: 'PHOTO_UNCLEAR' }),
+        updateUserStatus('u-student-new', {
+          status: 'REVOKED',
+          reason_code: 'PHOTO_UNCLEAR',
+          reason: 'Please retake the photo.',
+        }),
       ),
     ).resolves.toEqual({ status: 400, code: 'INVALID_ONBOARDING' });
     expect(db.users.find((u) => u.id === 'u-student-new')!.verification_status).toBe('PENDING');
@@ -564,15 +847,27 @@ describe('ID checks', () => {
 
   it('shortening verified_until cancels later bookings as VERIFICATION_EXPIRED', async () => {
     as('reception_admin');
-    const yesterday = addDays(mockToday(), -1);
-    await updateUserVerification('u-student-approved', { verified_until: yesterday });
+    // The API refuses a past date: shorten to today, which cancels tomorrow's game only.
+    const tomorrow = addDays(mockToday(), 1);
     const today = db.bookings.find(
       (b) => b.user_id === 'u-student-approved' && b.booking_date === mockToday(),
     )!;
-    expect(today).toMatchObject({
+    db.bookings.push({
+      ...today,
+      id: newId('b'),
+      booking_date: tomorrow,
+      start_time: istDateTime(tomorrow, '17:00'),
+      end_time: istDateTime(tomorrow, '18:00'),
+    });
+    await updateUserVerification('u-student-approved', { verified_until: mockToday() });
+    const later = db.bookings.find(
+      (b) => b.user_id === 'u-student-approved' && b.booking_date === tomorrow,
+    )!;
+    expect(later).toMatchObject({
       status: 'CANCELLED_BY_ADMIN',
       cancellation_reason: VERIFICATION_EXPIRED,
     });
+    expect(today.status).toBe('CONFIRMED');
   });
 
   it('the expiry sweep expires students and cancels later bookings as VERIFICATION_EXPIRED', () => {

@@ -119,6 +119,10 @@ export default function BookPage() {
 
   const createBooking = useCreateBooking();
   const cancelBooking = useCancelBooking();
+  // A double-click lands both clicks before the button re-renders as busy; these refs make the
+  // second one a no-op so the student never sees the duplicate request's 409/400 (#86).
+  const bookingInFlight = useRef(false);
+  const undoInFlight = useRef(false);
   // 429: "Book my spot" comes back after Retry-After seconds (default 5).
   const bookingCoolingDown = useRetryAfter(createBooking.error);
   const [selection, setSelection] = useState<{ venueId: number; start: string } | null>(null);
@@ -204,12 +208,16 @@ export default function BookPage() {
   }
 
   async function undo(booking: Booking) {
+    if (undoInFlight.current) return;
+    undoInFlight.current = true;
     try {
       await cancelBooking.mutateAsync({ bookingId: booking.id });
       toast.show({ message: 'Booking undone. Your spot is free again.', icon: Undo2 });
       setSuccess((current) => (current?.id === booking.id ? null : current));
     } catch (error) {
       toast.show({ message: cancelErrorMessage(error), icon: CircleAlert, tone: 'danger' });
+    } finally {
+      undoInFlight.current = false;
     }
   }
 
@@ -226,7 +234,8 @@ export default function BookPage() {
   }
 
   function confirmBooking() {
-    if (!selected) return;
+    if (!selected || bookingInFlight.current) return;
+    bookingInFlight.current = true;
     const { court, slot } = selected;
     createBooking.mutate(
       { venue_id: court.venue_id, start_time: slot.start, end_time: slot.end },
@@ -247,6 +256,9 @@ export default function BookPage() {
           setSelection(null);
           setNotice(why);
           clearLinkParams();
+        },
+        onSettled: () => {
+          bookingInFlight.current = false;
         },
       },
     );

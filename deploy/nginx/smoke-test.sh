@@ -157,10 +157,10 @@ assert_header_contains "$other_hdr" "Cache-Control" "no-store"
 grep -q '"error_code":"VALIDATION_ERROR"' "$other_body" || fail "2 MB /api/ 413 body unexpected: $(cat "$other_body")"
 pass "Body size limits return documented 413 JSON envelopes with Cache-Control: no-store"
 
-# 6. Hammer /api/v1/health/live past burst=60 -> 429 RATE_LIMITED JSON envelope.
+# 6. Hammer /api/v1/health/live past burst=200 -> 429 RATE_LIMITED JSON envelope.
 rate_dir="$TMP_DIR/rate"
 mkdir -p "$rate_dir"
-for i in $(seq 1 150); do
+for i in $(seq 1 450); do
   if ((i > 1)); then
     printf 'next\n' >> "$rate_dir/curl.cfg"
   fi

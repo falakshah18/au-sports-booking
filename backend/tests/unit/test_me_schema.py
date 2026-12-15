@@ -37,12 +37,14 @@ ME_KEYS = [
     "onboarding_complete",
     "id_card_uploaded_at",
     "rejection",
+    "expired_on",
+    "cancelled_after_expiry_count",
     "terms",
     "permissions",
     "settings",
 ]
 PROGRAM_KEYS = ["id", "name"]
-REJECTION_KEYS = ["reason_code", "message", "rejected_at"]
+REJECTION_KEYS = ["reason_code", "message", "rejected_at", "allow_reupload"]
 TERMS_KEYS = ["current_version", "accepted_version", "accepted_at", "must_accept"]
 SETTINGS_KEYS = [
     "opening_time",
@@ -147,7 +149,10 @@ def test_a_full_body_round_trips_unchanged() -> None:
             "reason_code": "PHOTO_UNCLEAR",
             "message": "Your photo is blurry.",
             "rejected_at": "2026-12-11T15:02:00+05:30",
+            "allow_reupload": True,
         },
+        "expired_on": None,
+        "cancelled_after_expiry_count": 0,
         "terms": {
             "current_version": "2026-12-14",
             "accepted_version": "2026-12-14",
@@ -176,6 +181,8 @@ def test_nested_objects_refuse_extra_keys(nested: str) -> None:
         "onboarding_complete": True,
         "id_card_uploaded_at": None,
         "rejection": None,
+        "expired_on": None,
+        "cancelled_after_expiry_count": 0,
         "terms": None,
         "permissions": ["view_bookings", "view_dashboard", "view_history"],
         "settings": {**DEFAULT_SETTINGS_JSON},
@@ -184,6 +191,7 @@ def test_nested_objects_refuse_extra_keys(nested: str) -> None:
         "reason_code": "OTHER",
         "message": "Please resend.",
         "rejected_at": None,
+        "allow_reupload": False,
     }
     example["terms"] = {
         "current_version": "2026-12-14",

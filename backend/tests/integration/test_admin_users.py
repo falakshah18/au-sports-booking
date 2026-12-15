@@ -330,6 +330,7 @@ async def test_the_item_has_exactly_the_documented_fields_and_no_file_paths(
         "approved_at",
         "approved_by",
         "rejection",
+        "previous_rejection",
         "proposed_verified_until",
         "proposed_verified_until_source",
     }

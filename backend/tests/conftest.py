@@ -73,6 +73,8 @@ def make_test_config(**overrides: object) -> AppConfig:
         "LOG_LEVEL": "INFO",
         "DATABASE_URL": SecretStr(TEST_DATABASE_URL),
         "JWT_SECRET": SecretStr(TEST_JWT_SECRET),
+        # Off by default so unrelated tests never count; test_rate_limit.py turns it on.
+        "RATE_LIMIT_ENABLED": False,
         # The lifespan checks that this directory is writable (the default /data/id-cards is not).
         "ID_CARD_STORAGE_DIR": TEST_ID_CARD_DIR,
     }
@@ -93,6 +95,8 @@ def make_prod_config(**overrides: object) -> AppConfig:
         "APP_BASE_URL": "https://sports.ahduni.edu.in",
         "CORS_ORIGINS": ["https://sports.ahduni.edu.in"],
         "SMTP_SECURITY": "starttls",
+        # Production refuses the placeholder default sender (#154).
+        "SMTP_FROM": "AU Sports Booking <sports-booking@ahduni.edu.in>",
     }
     defaults.update(overrides)
     return AppConfig(_env_file=None, **defaults)  # type: ignore[arg-type]

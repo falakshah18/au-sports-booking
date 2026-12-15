@@ -17,6 +17,7 @@ from app.models.enums import (
     AuditAction,
     BookingStatus,
     EmailTemplate,
+    RejectionCode,
     Role,
     VerificationStatus,
 )
@@ -474,3 +475,28 @@ async def test_after_deletion_the_student_cannot_book_or_be_approved(
     assert approve.status_code in (400, 409), approve.text
     await db_session.refresh(student)
     assert student.verification_status == VerificationStatus.PENDING
+
+
+async def test_deleting_the_photos_of_a_student_told_to_visit_the_office_lets_them_resend(
+    db_session: AsyncSession, client_as: ClientAs, storage: Path
+) -> None:
+    """H16 dead end: a REVOKED student with ``allow_reupload`` false and no photos could neither
+    be approved (no photos) nor re-upload; deleting the photos resets ``allow_reupload``."""
+    admin = await make_staff(db_session, role=Role.SUPER_ADMIN)
+    student, _, _ = await student_with_files(
+        db_session,
+        storage,
+        status=VerificationStatus.REVOKED,
+        rejection_code=RejectionCode.OTHER,
+        rejection_message="Please visit the sports office.",
+        allow_reupload=False,
+    )
+
+    resp = await client_as(admin).delete(url(student.id))
+
+    assert resp.status_code == 204, resp.text
+    await db_session.refresh(student)
+    assert student.verification_status == VerificationStatus.REVOKED
+    assert student.allow_reupload is True
+    me = (await client_as(student).get("/api/v1/me")).json()
+    assert me["rejection"]["allow_reupload"] is True

@@ -6,7 +6,7 @@ import type { Sport } from '@/lib/api/types';
 import { toIstDateString } from '@/lib/time';
 import type { BlockRules } from './blockModel';
 
-const DEBOUNCE_MS = import.meta.env.MODE === 'test' ? 0 : 400;
+const DEBOUNCE_MS = import.meta.env.MODE === 'test' ? 0 : 500;
 
 /** `value` after it has stopped changing for a moment (compared by content). */
 export function useDebouncedValue<T>(value: T, delay = DEBOUNCE_MS): T {
@@ -61,7 +61,7 @@ export function useBlockRules(): BlockRules & { serverTime: string | undefined }
 export function useCourts() {
   const sports = useSports();
   // GET /sports lists active sports and courts only, so mark them active for the staff form.
-  // TODO(#89): read GET /admin/sports instead.
+  // Reception admins can't call GET /admin/sports, so the public list is used on purpose.
   const list = useMemo<Sport[]>(
     () =>
       (sports.data ?? []).map((sport) => ({

@@ -5,6 +5,7 @@
  */
 import { apiFetch, apiUrl, isApiError } from './client';
 import type {
+  AcceptTermsInput,
   AddStaffInput,
   AdminStudent,
   AdminStudentList,
@@ -12,11 +13,14 @@ import type {
   AuditEntry,
   AuditParams,
   BookableSport,
-  Block,
+  BlockCreated,
+  BlockDeleted,
   BlockInput,
+  BlockList,
   BlockListParams,
   BlockPreview,
   BlockScope,
+  BlockUpdated,
   BlockUpdateInput,
   BlockUpdatePreview,
   Booking,
@@ -48,6 +52,7 @@ import type {
   Sport,
   SportInput,
   StaffHomeSummary,
+  StaffList,
   StaffMember,
   Terms,
   TodayBoard,
@@ -57,6 +62,8 @@ import type {
   UserListParams,
   Venue,
   VenueInput,
+  SportUpdateResult,
+  VenueUpdateResult,
 } from './types';
 
 export interface RequestOpts {
@@ -102,6 +109,10 @@ const PHOTO_EXTENSIONS: Record<string, string> = {
   'image/heic': 'heic',
   'image/heif': 'heif',
 };
+
+/** `POST /me/terms` — students only; the rules gate: accept the current terms without photos (R6). */
+export const acceptTerms = (input: AcceptTermsInput) =>
+  apiFetch<Me>('/me/terms', { method: 'POST', body: input });
 
 /** `POST /me/onboarding` — students only; multipart details + consent + terms + front/back photos. */
 export function submitOnboarding(input: OnboardingInput) {
@@ -220,7 +231,7 @@ export const getAdminStudent = (userId: string, opts?: RequestOpts) =>
 export const bulkApproveUsers = (input: BulkApproveInput) =>
   apiFetch<BulkApproveResult>('/admin/users/bulk-approve', { method: 'POST', body: input });
 
-/** [ID approvers] `PATCH /admin/users/{id}/status` — APPROVED (optional verified_until) or REVOKED (reject: reason_code + reason; stop access: reason). */
+/** [ID approvers] `PATCH /admin/users/{id}/status` — APPROVED (optional verified_until) or REVOKED (reject: reason_code + reason; stop access: reason, always) with allow_reupload. */
 export const updateUserStatus = (userId: string, input: UpdateUserStatusInput) =>
   apiFetch<AdminStudent>(`/admin/users/${userId}/status`, { method: 'PATCH', body: input });
 
@@ -240,7 +251,7 @@ export const deleteIdCardPhotos = (userId: string) =>
 
 /** [SA, RA] `GET /admin/blocks?venue_id=&from_date=&to_date=` */
 export const listBlocks = (params: BlockListParams = {}, opts?: RequestOpts) =>
-  apiFetch<Block[]>('/admin/blocks', { ...opts, query: { ...params } });
+  apiFetch<BlockList>('/admin/blocks', { ...opts, query: { ...params } }).then((r) => r.items);
 
 /** [SA, RA] `POST /admin/blocks/preview` — read-only: affected bookings + counts, `can_create`, overlaps. */
 export const previewBlock = (input: BlockInput) =>
@@ -248,8 +259,7 @@ export const previewBlock = (input: BlockInput) =>
 
 /** [SA, RA] `POST /admin/blocks` — 201; cancels every overlapping spot and emails each student. */
 export const createBlock = (input: BlockInput) =>
-  // TODO(contract): response body not in api-design.md; assumed the created block rows.
-  apiFetch<Block[]>('/admin/blocks', { method: 'POST', body: input });
+  apiFetch<BlockCreated>('/admin/blocks', { method: 'POST', body: input });
 
 /**
  * [SA, RA] `PATCH /admin/blocks/{id}?scope=single|series` with `confirm: false` — read-only preview of
@@ -275,8 +285,7 @@ export const updateBlock = (
   input: Omit<BlockUpdateInput, 'confirm'>,
   scope: BlockScope = 'single',
 ) =>
-  // TODO(contract): success body not in api-design.md ("returns success"); assumed the updated rows.
-  apiFetch<Block[]>(`/admin/blocks/${blockId}`, {
+  apiFetch<BlockUpdated>(`/admin/blocks/${blockId}`, {
     method: 'PATCH',
     body: { ...input, confirm: true },
     query: { scope },
@@ -284,7 +293,7 @@ export const updateBlock = (
 
 /** [SA, RA] `DELETE /admin/blocks/{id}?scope=single|series` */
 export const deleteBlock = (blockId: string, scope: BlockScope = 'single') =>
-  apiFetch<void>(`/admin/blocks/${blockId}`, { method: 'DELETE', query: { scope } });
+  apiFetch<BlockDeleted>(`/admin/blocks/${blockId}`, { method: 'DELETE', query: { scope } });
 
 /* ───────────────────────────── Admin: Booking Rules, Courts & Spots, Programmes ───────────────────────────── */
 
@@ -304,7 +313,7 @@ export const createSport = (input: SportInput) =>
 
 /** [SA] `PATCH /admin/sports/{id}` */
 export const updateSport = (sportId: number, input: Partial<SportInput>) =>
-  apiFetch<Sport>(`/admin/sports/${sportId}`, { method: 'PATCH', body: input });
+  apiFetch<SportUpdateResult>(`/admin/sports/${sportId}`, { method: 'PATCH', body: input });
 
 /** [SA] `POST /admin/venues` — 409 SPORT_INACTIVE when the parent sport is inactive. */
 export const createVenue = (input: VenueInput) =>
@@ -312,7 +321,7 @@ export const createVenue = (input: VenueInput) =>
 
 /** [SA] `PATCH /admin/venues/{id}` — rename, capacity (new bookings only), open/close. */
 export const updateVenue = (venueId: number, input: Partial<VenueInput>) =>
-  apiFetch<Venue>(`/admin/venues/${venueId}`, { method: 'PATCH', body: input });
+  apiFetch<VenueUpdateResult>(`/admin/venues/${venueId}`, { method: 'PATCH', body: input });
 
 /** [SA] `PATCH /admin/venues/{id}?preview=true` `{ is_active: false }` — what closing it would cancel (not saved). */
 export const previewVenueDeactivation = (venueId: number) =>
@@ -345,7 +354,8 @@ export const updateProgram = (programId: number, input: Partial<Omit<Program, 'i
 /* ───────────────────────────── Admin: Staff & Roles ───────────────────────────── */
 
 /** [SA] `GET /admin/staff` */
-export const listStaff = (opts?: RequestOpts) => apiFetch<StaffMember[]>('/admin/staff', opts);
+export const listStaff = (opts?: RequestOpts) =>
+  apiFetch<StaffList>('/admin/staff', opts).then((r) => r.items);
 
 /** [SA] `POST /admin/staff` — 201; 409 ALREADY_STAFF; 403 DOMAIN_RESTRICTED for non-AU emails. */
 export const addStaff = (input: AddStaffInput) =>

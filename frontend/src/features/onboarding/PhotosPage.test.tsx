@@ -230,6 +230,7 @@ describe('PhotosPage (S03)', () => {
           reason_code: 'PHOTO_UNCLEAR',
           message: 'The photo is blurry.',
           rejected_at: '2026-12-10T16:40:00+05:30',
+          allow_reupload: true,
         },
       }),
     );
