@@ -385,23 +385,126 @@ describe('History & export: decisions and attacks (#90 audit)', () => {
     expect(await screen.findByRole('table', { name: /Bookings this week/ })).toBeInTheDocument();
   });
 
-  it('says plainly that the charts are not ready while GET /admin/analytics does not exist (#73)', async () => {
-    // What the real API answers today for the unbuilt route (backend 404 envelope).
+  it('treats any failure of the built GET /admin/analytics (#73) as a chart error with a retry', async () => {
+    let calls = 0;
     server.use(
-      http.get(api('/admin/analytics'), () =>
-        HttpResponse.json(
+      http.get(api('/admin/analytics'), () => {
+        calls += 1;
+        return HttpResponse.json(
           { error_code: 'NOT_FOUND', message: "We couldn't find that." },
           { status: 404 },
-        ),
-      ),
+        );
+      }),
+    );
+    const { user } = renderApp('/admin/history', { persona: 'view_only' });
+    expect(await screen.findByText("We couldn't load the charts")).toBeVisible();
+    expect(screen.queryByText(/aren't ready yet/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('figure')).not.toBeInTheDocument();
+    const before = calls;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(calls).toBeGreaterThan(before));
+  });
+
+  it('draws the real response: opening hours with zero bookings stay in Busiest hours', async () => {
+    server.use(
+      http.get(api('/admin/analytics'), ({ request }) => {
+        const p = new URL(request.url).searchParams;
+        return HttpResponse.json(
+          {
+            from_date: p.get('from_date'),
+            to_date: p.get('to_date'),
+            pending_approvals_count: 0,
+            totals: { bookings: 3, played: 3, cancellations: 1, no_shows: 0 },
+            monthly: [
+              {
+                month: '2026-11',
+                bookings: 3,
+                cancellations: 1,
+                no_shows: 0,
+                active_users: 2,
+                new_users: 0,
+              },
+            ],
+            by_court: [
+              {
+                venue_id: 1,
+                venue_name: 'Court 1',
+                sport_name: 'Badminton',
+                capacity: 1,
+                bookings: 3,
+                booked_minutes: 180,
+                available_minutes: 720,
+                utilization_pct: 25.0,
+              },
+            ],
+            by_hour: Array.from({ length: 12 }, (_, i) => ({
+              hour: 8 + i,
+              bookings: i === 9 ? 3 : 0,
+            })),
+            by_weekday: [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, bookings: 0 })),
+            peak_hours: [17],
+            low_usage_hours: [8, 9, 10],
+            utilization_pct: 25.0,
+            active_users: 2,
+            new_users: 0,
+          },
+          { headers: { 'Cache-Control': 'no-store' } },
+        );
+      }),
     );
     renderApp('/admin/history', { persona: 'view_only' });
-    expect(
-      await screen.findByText("The charts aren't ready yet. The bookings above are up to date."),
-    ).toBeVisible();
-    expect(screen.queryByText("We couldn't load the charts")).not.toBeInTheDocument();
-    expect(screen.queryByText(/cancelled or removed/)).not.toBeInTheDocument();
-    expect(screen.queryByRole('figure')).not.toBeInTheDocument();
+    const hoursFigure = (await screen.findByRole('heading', { name: 'Busiest hours' })).closest(
+      'figure',
+    )!;
+    const rows = within(within(hoursFigure).getByRole('table')).getAllByRole('row');
+    expect(rows).toHaveLength(1 + 12);
+    expect(within(hoursFigure).getByText(/Busiest: 5–6 PM\./)).toBeInTheDocument();
+    expect(screen.getByText(/Most used: Badminton · Court 1 \(25%\)/)).toBeInTheDocument();
+  });
+
+  it('never says "No court has been used yet" when courts were booked for under 1% of the year', async () => {
+    server.use(
+      http.get(api('/admin/analytics'), ({ request }) => {
+        const p = new URL(request.url).searchParams;
+        const court = (venue_id: number, venue_name: string, bookings: number, pct: number) => ({
+          venue_id,
+          venue_name,
+          sport_name: 'Badminton',
+          capacity: 1,
+          bookings,
+          booked_minutes: bookings * 60,
+          available_minutes: 251_280,
+          utilization_pct: pct,
+        });
+        return HttpResponse.json({
+          from_date: p.get('from_date'),
+          to_date: p.get('to_date'),
+          pending_approvals_count: 0,
+          totals: { bookings: 21, played: 21, cancellations: 0, no_shows: 0 },
+          monthly: [],
+          by_court: [
+            court(1, 'Court 1', 0, 0),
+            court(2, 'Court 2', 14, 0.3),
+            court(3, 'Court 3', 7, 0.2),
+          ],
+          by_hour: [{ hour: 17, bookings: 21 }],
+          by_weekday: [],
+          peak_hours: [17],
+          low_usage_hours: [17],
+          utilization_pct: 0.2,
+          active_users: 3,
+          new_users: 0,
+        });
+      }),
+    );
+    renderApp('/admin/history', { persona: 'view_only' });
+    const courts = (await screen.findByRole('heading', { name: 'Use by court' })).closest(
+      'figure',
+    )!;
+    expect(within(courts).queryByText(/No court has been used yet/)).not.toBeInTheDocument();
+    expect(within(courts).getByText(/Most used: Badminton · Court 2 \(under 1%\)/)).toBeVisible();
+    const row = within(within(courts).getByRole('table')).getByRole('row', { name: /Court 2/ });
+    expect(within(row).getByRole('cell', { name: 'under 1%' })).toBeInTheDocument();
   });
 
   it('caps the search at 100 characters, as the API does (a longer one is a 422)', async () => {
