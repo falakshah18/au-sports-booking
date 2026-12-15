@@ -291,8 +291,19 @@ export function cancelInfo(
   const start = ts(booking.start_time);
   const end = ts(booking.end_time);
   const enabled = settings.enable_self_cancellation;
-  const cancelUntil = enabled ? start - settings.self_cancel_cutoff_mins * MINUTE_MS : null;
-  const undoUntil = Math.min(ts(booking.created_at) + SELF_CANCEL_GRACE_MINS * MINUTE_MS, end);
+  // The server's own window (#52, #53) wins: the cached /me settings go stale when staff change
+  // the cutoff mid-day. The settings are only the fallback for responses without it.
+  const cancelUntil = !enabled
+    ? null
+    : booking.cancel_until
+      ? ts(booking.cancel_until)
+      : start - settings.self_cancel_cutoff_mins * MINUTE_MS;
+  const undoUntil = Math.min(
+    booking.undo_until
+      ? ts(booking.undo_until)
+      : ts(booking.created_at) + SELF_CANCEL_GRACE_MINS * MINUTE_MS,
+    end,
+  );
   const byCutoff = cancelUntil !== null && serverNow < start && serverNow <= cancelUntil;
   const byGrace = serverNow <= undoUntil && serverNow < end;
   const canCancel = enabled && booking.status === 'CONFIRMED' && (byCutoff || byGrace);
@@ -300,7 +311,7 @@ export function cancelInfo(
     canCancel,
     enabled,
     cancelUntil,
-    untilStart: enabled && settings.self_cancel_cutoff_mins === 0,
+    untilStart: cancelUntil !== null && cancelUntil === start,
     undoUntil,
     graceOnly: canCancel && !byCutoff,
   };

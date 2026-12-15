@@ -47,11 +47,11 @@ nginx is `http://localhost:8080`). Example, student pages real and Block courts 
 | `auth`         | `/auth/*`, `GET /me`                                                                                                                  | #83             |
 | `onboarding`   | `/programs`, `/me/onboarding`                                                                                                         | #85 (done)      |
 | `booking`      | `/sports`, `/slots`, `POST /bookings`                                                                                                 | #86 (done)      |
-| `myBookings`   | `POST /bookings/{id}/cancel`, `/me/bookings`, `/me/quota/*`                                                                           | #52, #53        |
-| `staffToday`   | `/admin/home`, `/admin/bookings/today`, `/admin/bookings/roster`, `/admin/bookings/*/override`                                        | #87             |
+| `myBookings`   | `POST /bookings/{id}/cancel`, `/me/bookings`, `/me/quota/*`                                                                           | #52, #53 (done) |
+| `staffToday`   | `/admin/home`, `/admin/bookings/today`, `/admin/bookings/roster`, `/admin/bookings/*/override`                                        | #87 (done)      |
 | `idChecks`     | `/admin/users`, `/admin/users/{id}`, `/admin/users/{id}/status`, `/admin/users/{id}/id-card/{side}`, `POST /admin/users/bulk-approve` | #88, #41 (done) |
 | `idCheckTools` | `PATCH /admin/users/{id}/verification`, `DELETE /admin/users/{id}/id-card`                                                            | #42, #44        |
-| `staffSetup`   | `/admin/blocks*`, `/admin/sports*`, `/admin/venues*`, `/admin/programs*`, `/admin/staff*`, `/admin/settings`                          | #89             |
+| `staffSetup`   | `/admin/blocks*`, `/admin/sports*`, `/admin/venues*`, `/admin/programs*`, `/admin/staff*`, `/admin/settings`                          | #89 (done)      |
 | `staffReports` | `/admin/bookings/history`, `/admin/analytics`, `/admin/audit-logs`, `/admin/email-outbox*`                                            | #90             |
 
 "Stop access" for an approved student (#42) uses the built `PATCH /admin/users/{id}/status`, so with

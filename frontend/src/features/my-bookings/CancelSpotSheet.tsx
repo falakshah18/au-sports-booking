@@ -24,10 +24,18 @@ export function CancelSpotSheet({ booking, onClose }: CancelSpotSheetProps) {
   const cancel = useCancelBooking();
   const quotaQuery = useQuota();
   const keepRef = useRef<HTMLButtonElement>(null);
+  // Both clicks of a double-click arrive before the button re-renders as busy: send one cancel.
+  const inFlight = useRef(false);
 
   function close() {
     cancel.reset();
     onClose();
+  }
+
+  /** Escape / backdrop: ignored while the cancel is being sent, so its result is always shown. */
+  function dismiss() {
+    if (inFlight.current) return;
+    close();
   }
 
   if (!booking) return null;
@@ -38,6 +46,8 @@ export function CancelSpotSheet({ booking, onClose }: CancelSpotSheetProps) {
     : `You get the booking back for ${formatDate(booking.booking_date)}.`;
 
   function confirm(target: Booking) {
+    if (inFlight.current) return;
+    inFlight.current = true;
     cancel.mutate(
       { bookingId: target.id },
       {
@@ -51,6 +61,9 @@ export function CancelSpotSheet({ booking, onClose }: CancelSpotSheetProps) {
             close();
           }
         },
+        onSettled: () => {
+          inFlight.current = false;
+        },
       },
     );
   }
@@ -58,7 +71,7 @@ export function CancelSpotSheet({ booking, onClose }: CancelSpotSheetProps) {
   return (
     <Sheet
       open
-      onClose={close}
+      onClose={dismiss}
       role="alertdialog"
       size="sm"
       initialFocusRef={keepRef}

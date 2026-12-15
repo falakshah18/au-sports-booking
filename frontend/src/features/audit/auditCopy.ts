@@ -17,7 +17,7 @@ export const ACTION_LABELS: Record<string, string> = {
   BOOKING_CANCELLED_BY_STAFF: 'Booking cancelled by staff',
   BLOCK_CREATED: 'Block added',
   BLOCK_UPDATED: 'Block changed',
-  BLOCK_REMOVED: 'Block removed',
+  BLOCK_DELETED: 'Block removed',
   VENUE_CREATED: 'Court added',
   VENUE_UPDATED: 'Court changed',
   SPORT_CREATED: 'Sport added',
