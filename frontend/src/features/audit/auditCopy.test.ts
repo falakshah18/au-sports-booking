@@ -167,3 +167,25 @@ describe('auditCopy', () => {
     expect(auditWhen('2026-12-29T10:00:00+05:30', newYear)).toBe('Tue 29 Dec 2026, 10:00 AM');
   });
 });
+
+describe('auditCopy: an email sent again (EMAIL_RETRIED, #234) reads in words', () => {
+  it('names the email and its queue status, never the template code or ID-check wording', () => {
+    // The row the real API writes for POST /admin/email-outbox/{id}/retry.
+    const lines = detailLines({
+      before: { status: 'FAILED', attempts: 5 },
+      after: { status: 'PENDING', attempts: 0 },
+      template: 'BOOKING_CANCELLED_BY_ADMIN',
+      request_id: '431cec99f23e484395181a0bd74d8341',
+    }).map(lineText);
+    expect(lines).toEqual([
+      "Status: Couldn't be sent → Waiting to be sent",
+      'Tries: 5 → 0',
+      'Email: Booking cancelled',
+      'Reference: 431cec99',
+    ]);
+    expect(lines.join(' ')).not.toMatch(/BOOKING_CANCELLED_BY_ADMIN|Waiting for a check/);
+    // A student's ID check keeps its own words (the backend stores it as verification_status).
+    expect(valueWords('verification_status', 'PENDING')).toBe('Waiting for a check');
+    expect(valueWords('template', 'SOMETHING_NEW')).toBe('Email');
+  });
+});

@@ -4,6 +4,7 @@ import type { AuditEntry, Role } from '@/lib/api/types';
 import { isStaffRole } from '@/lib/api/types';
 import { isDeletedUserEmail, withoutDeletedUserEmails } from '@/lib/deletedUser';
 import { formatDate, formatDayHeading, formatTime, toIstDateString } from '@/lib/time';
+import { templateLabel } from './emailCopy';
 
 /**
  * Plain words for Activity log rows (R4: no raw codes, no JSON). `action_type` values are the
@@ -136,6 +137,7 @@ const FIELD_LABELS: Record<string, string> = {
   verification_validity_months: 'Approved access lasts',
   expiry_reminder_days: 'Reminder before access ends',
   weekdays: 'Days',
+  template: 'Email',
 };
 
 export function fieldLabel(key: string): string {
@@ -222,6 +224,9 @@ export function valueWords(key: string, value: unknown, depth = 0): string {
   if (typeof value === 'string') {
     const role = roleWords(value);
     if (role) return role;
+    // Only an email is PENDING under plain `status` (a student's check is `verification_status`).
+    if (key === 'status' && value === 'PENDING') return 'Waiting to be sent';
+    if (key === 'template') return templateLabel(value);
     if ((key.endsWith('status') || key === 'status') && STATUS_WORDS[value]) {
       return STATUS_WORDS[value];
     }
