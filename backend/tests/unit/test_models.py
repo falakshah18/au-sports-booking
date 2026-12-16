@@ -20,8 +20,7 @@ def test_unflushed_venue_without_capacity_is_a_whole_court() -> None:
     [
         (Role.STUDENT, False),
         (Role.SUPER_ADMIN, True),
-        (Role.RECEPTION_ADMIN, True),
-        (Role.VIEW_ONLY, True),
+        (Role.ADMIN, True),
     ],
 )
 def test_user_is_staff_and_is_student(role: Role, is_staff: bool) -> None:

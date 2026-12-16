@@ -4,7 +4,7 @@ Each factory takes the session first (like a repository), adds one row, flushes 
 ORM object. Keyword arguments override any column, and the defaults pass every CHECK in the
 migrations, so a test spells out only what it is about::
 
-    student = await make_student(db_session)  # APPROVED, onboarded, both ID photos
+    student = await make_student(db_session)  # APPROVED, onboarded, terms accepted
     court = await make_venue(db_session, capacity=4)  # on a new sport
     first = await make_booking(db_session, student, court, start)  # spot 1
 
@@ -69,7 +69,7 @@ async def make_program(
     is_active: bool = True,
     **fields: Any,
 ) -> Program:
-    """An active programme with a unique name (programmes are names only, ADR-012)."""
+    """An active programme with a unique name (a legacy table: nothing uses it since 0014)."""
     values: dict[str, Any] = {
         "name": name or f"Programme {_unique()}",
         "is_active": is_active,
@@ -127,26 +127,24 @@ async def make_student(
     status: VerificationStatus = VerificationStatus.APPROVED,
     verified_until: date | Unset | None = UNSET,
     with_id_card: bool = True,
-    program: Program | Unset | None = UNSET,
-    admission_year: int | Unset | None = UNSET,
+    terms_accepted_at: datetime | Unset | None = UNSET,
     **fields: Any,
 ) -> User:
     """A signed-in student; by default ``APPROVED`` and able to book.
 
     ``verified_until`` defaults by status: 180 days from today for ``APPROVED``, yesterday for
     ``EXPIRED``, otherwise ``NULL``. With ``with_id_card`` (the default) onboarding is complete:
-    a new programme, an admission year, recorded consent and both ID photo paths (random, in the
-    stored format; no files are written). Without it the student has no programme, admission year
-    or photos, like a student who has just signed in. An explicit ``None`` for
-    ``verified_until``, ``program`` or ``admission_year`` stores ``NULL`` (so an ``APPROVED``
-    student with ``verified_until=None`` fails ``ck_users_approved_student_has_expiry``).
+    recorded consent and both ID photo paths (random, in the stored format; no files are written).
+    Without it the student has no photos, like a student who has just signed in. An ``APPROVED``
+    student has accepted the terms (``terms_accepted_at`` now) unless ``terms_accepted_at=None``
+    is passed, which leaves them to accept (``must_accept_terms``). An explicit ``None`` for
+    ``verified_until`` stores ``NULL`` (so an ``APPROVED`` student with ``verified_until=None``
+    fails ``ck_users_approved_student_has_expiry``).
     """
     if verified_until is UNSET:
         verified_until = _default_verified_until(status)
-    if program is UNSET:
-        program = await make_program(session) if with_id_card else None
-    if admission_year is UNSET:
-        admission_year = today_ist().year - 1 if with_id_card else None
+    if terms_accepted_at is UNSET:
+        terms_accepted_at = now_utc() if status is VerificationStatus.APPROVED else None
     n = _unique()
     values: dict[str, Any] = {
         "email": f"student.{n}@ahduni.edu.in",
@@ -154,8 +152,7 @@ async def make_student(
         "role": Role.STUDENT,
         "verification_status": status,
         "verified_until": verified_until,
-        "program_id": program.id if program is not None else None,
-        "admission_year": admission_year,
+        "terms_accepted_at": terms_accepted_at,
         "last_sign_in_at": now_utc(),
     }
     if with_id_card:
@@ -213,8 +210,8 @@ async def make_booking(
     ``spot_no`` is given it is the lowest spot in ``1..capacity`` not held by a ``CONFIRMED``
     booking overlapping the slot, so consecutive calls for one slot get 1, 2, 3, ...; a
     ``CONFIRMED`` booking on a full slot raises ``ValueError`` (pass ``spot_no`` to overfill on
-    purpose). A ``NO_SHOW`` gets ``no_show_at`` and a ``CANCELLED_BY_ADMIN`` gets a reason, as
-    the CHECKs require. No business rule (quota, verification, blocks) is checked.
+    purpose). A ``CANCELLED_BY_ADMIN`` gets a reason, as the CHECK requires. No business rule
+    (quota, verification, blocks) is checked.
     """
     end = end or start + DEFAULT_SLOT_LENGTH
     booking_date = to_ist(start).date()  # also rejects a naive start
@@ -237,8 +234,6 @@ async def make_booking(
         "spot_no": spot_no,
         "status": status,
     }
-    if status is BookingStatus.NO_SHOW:
-        values["no_show_at"] = now_utc()
     if status is BookingStatus.CANCELLED_BY_ADMIN:
         values["cancellation_reason"] = DEFAULT_ADMIN_CANCEL_REASON
     values.update(fields)

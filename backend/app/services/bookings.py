@@ -1,8 +1,8 @@
 """``POST /bookings``: book exactly one spot in one slot (booking-engine.md section 2; #51).
 
-``book_spot`` is the single booking-write function. The staff manual booking and undo no-show
-reuse it (coding-standards.md "Backend layering"), so the lock order, the re-checks under the
-locks and the ``spot_no`` rule live here and nowhere else. It owns the transaction: it takes the
+``book_spot`` is the single booking-write function. The staff manual booking will reuse it
+(coding-standards.md "Backend layering"), so the lock order, the re-checks under the locks and the
+``spot_no`` rule live here and nowhere else. It owns the transaction: it takes the
 row locks ``users`` (``FOR NO KEY UPDATE``) -> ``sports`` (``FOR SHARE``) -> ``venues``
 (``FOR UPDATE``), runs the steps below in that order, inserts the booking and commits.
 
@@ -12,7 +12,8 @@ the venue lock keeps another booking for this court from committing before ours 
 raised before the commit leaves nothing behind: ``get_session`` rolls the transaction back.
 
 Steps (the error each raises in brackets): 1 window shape [400 INVALID_WINDOW]; 2 locks [404
-NOT_FOUND]; 3 verified student [403 ACCOUNT_UNVERIFIED]; 4 court active and not blocked [409
+NOT_FOUND]; 3 verified student [403 ACCOUNT_UNVERIFIED], then terms and conditions accepted since
+the last approval [403 TERMS_NOT_ACCEPTED]; 4 court active and not blocked [409
 SLOT_UNAVAILABLE]; 5 time [400 INVALID_WINDOW]; 6 one spot per student [409
 ALREADY_BOOKED_THIS_SLOT]; 7 quota [409 QUOTA_EXCEEDED]; 8 capacity [409 SLOT_FULL]; 9 spot
 number; 10 insert and commit; 11 unique-index backstop [409 ALREADY_BOOKED_THIS_SLOT / SLOT_FULL].
@@ -50,7 +51,7 @@ from app.services.slots import (
     find_bookable_segment,
     is_past,
 )
-from app.services.verification import assert_can_book
+from app.services.verification import assert_can_book, assert_terms_accepted
 
 logger = logging.getLogger(__name__)
 
@@ -124,8 +125,10 @@ async def book_spot(
         raise ApiError(409, ErrorCode.SLOT_UNAVAILABLE, COURT_CLOSED_MESSAGE)
     settings = await get_system_settings(session)
 
-    # Step 3. First check after the locks: a concurrent revoke or shortened verified_until is seen.
+    # Step 3. First check after the locks: a concurrent revoke or shortened verified_until is seen,
+    # and so is an approval or renewal that asks for the terms again.
     assert_can_book(user, booking_date, now.date())
+    assert_terms_accepted(user, now.date())
 
     # Step 4. Court and sport still active, no block overlapping the window.
     if not (sport.is_active and venue.is_active):

@@ -27,7 +27,7 @@ S = VerificationStatus
 
 @pytest.fixture(autouse=True)
 async def _default_settings(db_session: AsyncSession) -> None:
-    """The ``system_settings`` row (``id_approver_roles`` = Super admin + Reception admin)."""
+    """The ``system_settings`` row with its defaults."""
     await make_settings(db_session)
 
 
@@ -279,7 +279,7 @@ async def test_staff_are_never_listed(
     db_session: AsyncSession, client_as: ClientAs, tag: str
 ) -> None:
     admin = await make_staff(db_session)
-    await make_staff(db_session, role=Role.VIEW_ONLY, full_name=f"Staffer {tag}")
+    await make_staff(db_session, role=Role.ADMIN, full_name=f"Staffer {tag}")
 
     for status in ("ALL", "APPROVED", "PENDING"):
         assert (await _list(client_as, admin, tag, status=status))["items"] == []
@@ -289,16 +289,19 @@ async def test_the_item_has_exactly_the_documented_fields_and_no_file_paths(
     db_session: AsyncSession, client_as: ClientAs, tag: str
 ) -> None:
     admin = await make_staff(db_session, full_name="Approver Ann")
+    # A legacy programme and year stored before 14 Dec 2026 are never sent.
     program = await make_program(db_session, name=f"B.Tech {tag}")
     student = await _student(
         db_session,
         tag,
         "Aarav",
         status=S.APPROVED,
-        program=program,
-        admission_year=2024,
         approved_by=admin.id,
         approved_at=now_utc(),
+    )
+    await db_session.execute(
+        text("UPDATE users SET program_id = :p, admission_year = 2024 WHERE id = :u"),
+        {"p": program.id, "u": student.id},
     )
 
     body = await _list(client_as, admin, tag, status="APPROVED")
@@ -316,8 +319,6 @@ async def test_the_item_has_exactly_the_documented_fields_and_no_file_paths(
         "id",
         "email",
         "full_name",
-        "program",
-        "admission_year",
         "verification_status",
         "verified_until",
         "id_card_uploaded_at",
@@ -331,8 +332,7 @@ async def test_the_item_has_exactly_the_documented_fields_and_no_file_paths(
         "proposed_verified_until",
         "proposed_verified_until_source",
     }
-    assert item["program"] == {"id": program.id, "name": program.name}
-    assert item["admission_year"] == 2024
+    assert program.name not in str(body)
     assert item["has_front_photo"] is True
     assert item["has_back_photo"] is True
     assert item["front_photo_url"] == f"/api/v1/admin/users/{student.id}/id-card/front"
@@ -369,7 +369,7 @@ async def test_detail_returns_the_student_and_404s_for_staff_and_unknown_ids(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     admin = await make_staff(db_session)
-    other_staff = await make_staff(db_session, role=Role.RECEPTION_ADMIN)
+    other_staff = await make_staff(db_session, role=Role.ADMIN)
     student = await make_student(db_session, status=S.PENDING)
     client = client_as(admin)
 
@@ -401,7 +401,7 @@ async def test_detail_shows_an_incomplete_student_without_photo_links(
     assert item["front_photo_url"] is None
     assert item["back_photo_url"] is None
     assert item["id_card_uploaded_at"] is None
-    assert item["program"] is None
+    assert "program" not in item
 
 
 @pytest.mark.parametrize("path", ["", f"/{uuid.uuid4()}"])
@@ -409,36 +409,34 @@ async def test_the_role_matrix(db_session: AsyncSession, client_as: ClientAs, pa
     student = await make_student(db_session)
     allowed = {
         Role.SUPER_ADMIN: await make_staff(db_session, role=Role.SUPER_ADMIN),
-        Role.RECEPTION_ADMIN: await make_staff(db_session, role=Role.RECEPTION_ADMIN),
+        Role.ADMIN: await make_staff(db_session, role=Role.ADMIN),
     }
-    view_only = await make_staff(db_session, role=Role.VIEW_ONLY)
     url = LIST_URL + path
     expected_ok = 200 if path == "" else 404
 
+    # Both staff roles review IDs (no setting can take it away since migration 0014).
     for user in allowed.values():
         assert (await client_as(user).get(url)).status_code == expected_ok
 
-    denied = await client_as(view_only).get(url)
-    assert denied.status_code == 403
-    assert denied.json()["error_code"] == "FORBIDDEN_ROLE"
     refused = await client_as(student).get(url)
     assert refused.status_code == 403
     assert refused.json()["error_code"] == "FORBIDDEN"
 
 
 @pytest.mark.parametrize("path", ["", f"/{uuid.uuid4()}"])
-async def test_a_reception_admin_removed_from_id_approver_roles_is_refused(
+async def test_an_admin_removed_from_staff_is_refused(
     db_session: AsyncSession, client_as: ClientAs, path: str
 ) -> None:
-    reception = await make_staff(db_session, role=Role.RECEPTION_ADMIN)
-    superadmin = await make_staff(db_session, role=Role.SUPER_ADMIN)
-    await db_session.execute(text("UPDATE system_settings SET id_approver_roles = '{super_admin}'"))
+    admin = await make_staff(db_session, role=Role.ADMIN)
+    await db_session.execute(
+        text("UPDATE users SET role = 'student', verification_status = 'PENDING' WHERE id = :id"),
+        {"id": admin.id},
+    )
 
-    resp = await client_as(reception).get(LIST_URL + path)
+    resp = await client_as(admin).get(LIST_URL + path)
 
     assert resp.status_code == 403
-    assert resp.json()["error_code"] == "FORBIDDEN_ROLE"
-    assert (await client_as(superadmin).get(LIST_URL + path)).status_code in (200, 404)
+    assert resp.json()["error_code"] == "FORBIDDEN"
 
 
 async def test_the_list_is_not_cacheable(db_session: AsyncSession, client_as: ClientAs) -> None:

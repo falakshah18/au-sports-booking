@@ -33,8 +33,8 @@ class SeedTimes:
     # The first two slots that have not started yet, today or (when fewer than two are left
     # today) tomorrow.
     upcoming: tuple[Slot, Slot]
-    # The latest slot that started at least no_show_after_mins ago, today or else yesterday.
-    no_show: Slot
+    # The latest slot that has started, today or else yesterday's last.
+    started: Slot
     # The latest slot that has ended, today or else yesterday.
     ended: Slot
 
@@ -81,7 +81,6 @@ def plan_seed_times(
     closing: time,
     slot_mins: int,
     walk_in_cutoff_mins: int,
-    no_show_after_mins: int,
 ) -> SeedTimes | None:
     """Pick the dev seed's slots around ``now``; ``None`` if the hours give no usable slots.
 
@@ -108,12 +107,11 @@ def plan_seed_times(
     if len(upcoming) < 2 or not yesterday_slots:
         return None
 
-    no_show_cutoff = now - timedelta(minutes=no_show_after_mins)
-    started = [slot for slot in today_slots if slot.start <= no_show_cutoff]
+    started = [slot for slot in today_slots if slot.start <= now]
     ended = [slot for slot in today_slots if slot.end <= now]
     return SeedTimes(
         today=today,
         upcoming=(upcoming[0], upcoming[1]),
-        no_show=started[-1] if started else yesterday_slots[-1],
+        started=started[-1] if started else yesterday_slots[-1],
         ended=ended[-1] if ended else yesterday_slots[-1],
     )

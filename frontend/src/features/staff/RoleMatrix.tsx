@@ -1,4 +1,4 @@
-import { CircleCheck, Eye, KeyRound, Minus } from 'lucide-react';
+import { CircleCheck, KeyRound, Minus } from 'lucide-react';
 import { Card } from '@/components/ui';
 import { ROLE_ORDER, roleMatrix, type Access } from './roleCopy';
 import { StaffRoleTag } from './StaffRoleTag';
@@ -12,14 +12,6 @@ function Cell({ access }: { access: Access }) {
       </span>
     );
   }
-  if (access === 'see') {
-    return (
-      <span className="inline-flex items-center gap-1.5 text-slate">
-        <Eye aria-hidden="true" size={18} strokeWidth={2} />
-        Can see only
-      </span>
-    );
-  }
   return (
     <span className="inline-flex items-center gap-1.5 text-slate">
       <Minus aria-hidden="true" size={18} strokeWidth={2} />
@@ -29,8 +21,8 @@ function Cell({ access }: { access: Access }) {
 }
 
 /** "What each role can do" — the permission matrix in words (AD05). */
-export function RoleMatrix({ receptionApprovesIds }: { receptionApprovesIds: boolean }) {
-  const rows = roleMatrix(receptionApprovesIds);
+export function RoleMatrix() {
+  const rows = roleMatrix();
   return (
     <Card as="section" padding="none" className="overflow-hidden" aria-labelledby="role-matrix">
       <h2
@@ -41,7 +33,7 @@ export function RoleMatrix({ receptionApprovesIds }: { receptionApprovesIds: boo
         What each role can do
       </h2>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[40rem] text-left">
+        <table className="w-full min-w-[32rem] text-left">
           <thead className="bg-offwhite">
             <tr>
               <th scope="col" className="px-4 py-2.5 md:px-5">
@@ -70,11 +62,6 @@ export function RoleMatrix({ receptionApprovesIds }: { receptionApprovesIds: boo
           </tbody>
         </table>
       </div>
-      {!receptionApprovesIds && (
-        <p className="border-t border-line px-4 py-3 text-[0.9375rem] text-slate md:px-5">
-          Reception admins don&apos;t approve IDs right now — you can change that in Booking rules.
-        </p>
-      )}
     </Card>
   );
 }

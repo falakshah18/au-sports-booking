@@ -1,18 +1,15 @@
 import { type ComponentProps } from 'react';
 import type { SlotState } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
-import { slotAccessibleName, slotStatus, type SlotDisplayState } from './slotStatus';
-import { SpotsMeter } from './SpotsMeter';
+import { SLOT_STYLES, slotAccessibleName, slotStatus } from './slotStatus';
 
 export interface SlotButtonProps extends Omit<ComponentProps<'button'>, 'children'> {
   /** Server state from `GET /slots`. */
   state: SlotState;
-  /** Tapped, confirm pending (only applies to open/last). */
+  /** Tapped, confirm pending (only applies to open). */
   selected?: boolean;
   /** Visible time label, e.g. "2:00 PM" (use `formatTime(slot.start)`). */
   time: string;
-  capacity: number;
-  spotsLeft: number;
   blockReason?: string | null;
   /** Extra words for screen readers, e.g. the court name ("Court 1"). */
   contextLabel?: string;
@@ -20,29 +17,15 @@ export interface SlotButtonProps extends Omit<ComponentProps<'button'>, 'childre
   hideTime?: boolean;
 }
 
-/** Visual per state — wireframe A01 "Court slots — what students see". */
-const styles: Record<SlotDisplayState, string> = {
-  open: 'border-green-line bg-green-tint text-green hover:border-green',
-  last: 'border-green bg-green-tint text-green ring-1 ring-green ring-inset [&_[data-status]]:font-bold',
-  full: 'border-booked bg-booked text-slate',
-  mine: 'border-au-red bg-au-red text-white hover:bg-au-red-dark',
-  blocked: 'border-dashed border-blocked-line bg-blocked text-slate',
-  limit: 'border-amber-line bg-amber-tint text-amber',
-  past: 'border-line bg-canvas text-grey',
-  selected: 'border-au-red bg-white text-au-red ring-1 ring-au-red ring-inset',
-};
-
 /**
- * One time slot in the student grid. States: open · last · full · mine · blocked · limit · past
- * (+ `selected`). Always words + icon/dots. Non-bookable states are disabled; "mine" stays
+ * One time slot in the student grid. States: open · full · mine · blocked · limit · past
+ * (+ `selected`). Always words + an icon. Non-bookable states are disabled; "mine" stays
  * clickable so the student can open their booking.
  */
 export function SlotButton({
   state,
   selected = false,
   time,
-  capacity,
-  spotsLeft,
   blockReason,
   contextLabel,
   hideTime = false,
@@ -50,9 +33,8 @@ export function SlotButton({
   type = 'button',
   ...props
 }: SlotButtonProps) {
-  const status = slotStatus({ state, selected, capacity, spotsLeft, blockReason });
+  const status = slotStatus({ state, selected, blockReason });
   const Icon = status.icon;
-  const taken = Math.max(0, capacity - spotsLeft);
 
   return (
     <button
@@ -64,7 +46,7 @@ export function SlotButton({
       className={cn(
         'flex min-h-14 w-full flex-col items-center justify-center gap-0.5 rounded-lg border px-2 py-2 text-center transition-colors',
         'disabled:cursor-not-allowed',
-        styles[status.display],
+        SLOT_STYLES[status.display],
         className,
       )}
       {...props}
@@ -76,8 +58,7 @@ export function SlotButton({
         data-status
         className="flex max-w-full items-center gap-1.5 text-sm leading-tight font-semibold"
       >
-        {status.showMeter && <SpotsMeter capacity={capacity} taken={taken} size="sm" decorative />}
-        {Icon && <Icon aria-hidden="true" size={15} strokeWidth={2} className="shrink-0" />}
+        <Icon aria-hidden="true" size={15} strokeWidth={2} className="shrink-0" />
         <span className="truncate">{status.text}</span>
       </span>
     </button>

@@ -11,19 +11,21 @@ import { RoleCards } from './RoleCards';
 import { SuperAdminConfirm } from './SuperAdminConfirm';
 
 /**
- * AD06 — Add staff member: AU email + one of 3 role cards. View only is pre-selected (least
- * privilege), the button repeats the choice, and Super admin asks once more.
+ * AD06 — Add staff member: AU email + a role. Admin is pre-selected (least privilege), the
+ * button repeats the choice, and Super admin asks once more. An Admin can only add Admins, so
+ * they see no role choice (the API refuses anything else).
  */
 export function AddStaffSheet({
   onClose,
-  receptionApprovesIds,
+  canChooseRole,
 }: {
   onClose: () => void;
-  receptionApprovesIds: boolean;
+  /** Only Super admins may add a Super admin. */
+  canChooseRole: boolean;
 }) {
   const toast = useToast();
   const [email, setEmail] = useState('');
-  const [role, setRole] = useState<StaffRole>('view_only');
+  const [role, setRole] = useState<StaffRole>('admin');
   const [tried, setTried] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const add = useAddStaff();
@@ -108,13 +110,19 @@ export function AddStaffSheet({
             error={emailError}
             required
           />
-          <RoleCards
-            name="new-staff-role"
-            legend="What should they be able to do?"
-            value={role}
-            onChange={setRole}
-            receptionApprovesIds={receptionApprovesIds}
-          />
+          {canChooseRole ? (
+            <RoleCards
+              name="new-staff-role"
+              legend="What should they be able to do?"
+              value={role}
+              onChange={setRole}
+            />
+          ) : (
+            <p className="rounded-xl bg-offwhite px-4 py-3 text-[0.9375rem] text-ink">
+              They join as an <strong>Admin</strong>: they can do everything except change the
+              booking rules. Only a Super admin can add another Super admin.
+            </p>
+          )}
           {otherError ? <Banner tone="danger" text={getErrorMessage(otherError)} /> : null}
         </form>
       </Sheet>

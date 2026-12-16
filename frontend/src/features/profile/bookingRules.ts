@@ -1,16 +1,15 @@
 /**
  * "How booking works" (S12) as plain sentences built from the live settings — never hard-coded
  * numbers. Sources: `me.settings` (GET /me), the daily limits from GET /me/quota/today and the
- * courts' `capacity` from GET /sports.
+ * per-sport booking lengths from GET /sports.
  */
 import type { BookableSport, PublicSettings, Quota } from '@/lib/api/types';
 import { formatTime, istDateTime } from '@/lib/time';
 
-export type RuleId =
-  'quota' | 'courts' | 'duration' | 'hours' | 'cancel' | 'arrive' | 'players' | 'whole-court';
+export type RuleId = 'quota' | 'courts' | 'duration' | 'hours' | 'cancel' | 'whole-court';
 
 export interface BookingRule {
-  /** Unique key (one `players`/`whole-court` rule per sport). */
+  /** Unique key. */
   key: string;
   id: RuleId;
   text: string;
@@ -68,36 +67,12 @@ function cancelRule(settings: PublicSettings): BookingRule {
   return { key: 'cancel', id: 'cancel', text };
 }
 
-function arriveRule(settings: PublicSettings): BookingRule {
-  const mins = settings.no_show_after_mins;
-  return {
-    key: 'arrive',
-    id: 'arrive',
-    text: mins === 0 ? 'Arrive by the start time' : `Arrive within ${mins} min of the start`,
-  };
-}
-
-function capacityRules(sports: BookableSport[] | undefined): BookingRule[] {
-  return (sports ?? [])
-    .filter((sport) => sport.venues.length > 0)
-    .map((sport): BookingRule => {
-      const capacities = sport.venues.map((v) => v.capacity);
-      const max = Math.max(...capacities);
-      if (max <= 1) {
-        return {
-          key: `capacity-${sport.id}`,
-          id: 'whole-court',
-          text: `${sport.name}: you book the whole court`,
-        };
-      }
-      const upTo = capacities.every((c) => c === max) ? '' : 'up to ';
-      return {
-        key: `capacity-${sport.id}`,
-        id: 'players',
-        text: `${sport.name} courts fit ${upTo}${max} players`,
-      };
-    });
-}
+/** One booking is one whole court for the student and their group. */
+const WHOLE_COURT_RULE: BookingRule = {
+  key: 'whole-court',
+  id: 'whole-court',
+  text: 'You book the whole court for your group, then invite your friends',
+};
 
 export function bookingRules({
   settings,
@@ -119,8 +94,7 @@ export function bookingRules({
       : null,
     durationRule(settings, sports),
     cancelRule(settings),
-    arriveRule(settings),
-    ...capacityRules(sports),
+    WHOLE_COURT_RULE,
     hoursRule(settings),
   ];
   return rules.filter((rule): rule is BookingRule => rule !== null);

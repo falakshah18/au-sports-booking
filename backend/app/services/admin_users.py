@@ -28,7 +28,6 @@ from app.repositories.email_outbox import enqueue_email
 from app.repositories.system_settings import get_system_settings
 from app.repositories.users import StudentListStatus
 from app.schemas.admin_users import AdminStudent, AdminStudentList, StaffRef, StudentRejection
-from app.schemas.me import MeProgram
 from app.services.audit import record_audit
 from app.services.verification import (
     DEFAULT_REJECTION_MESSAGES,
@@ -74,14 +73,13 @@ def _photo_url(user: User, side: str, present: bool) -> str | None:
 
 
 def build_student_item(student: User, today: date, proposal: VerifiedUntilProposal) -> AdminStudent:
-    """The response item for ``student``, whose programme, approver and rejecter must be loaded.
+    """The response item for ``student``, whose approver and rejecter must be loaded.
 
     Uses the effective status on ``today`` (IST), so an approval past ``verified_until`` reads
     ``EXPIRED``. ``proposal`` (``compute_verified_until`` for ``today``) fills
     ``proposed_verified_until`` and its source, which are never null (ADR-012).
     """
     status = effective_status(student, today)
-    program = student.program
     rejection = None
     if status == VerificationStatus.REVOKED:
         rejection = StudentRejection(
@@ -96,8 +94,6 @@ def build_student_item(student: User, today: date, proposal: VerifiedUntilPropos
         id=student.id,
         email=student.email,
         full_name=student.full_name,
-        program=None if program is None else MeProgram(id=program.id, name=program.name),
-        admission_year=student.admission_year,
         verification_status=status,
         verified_until=student.verified_until,
         id_card_uploaded_at=(
@@ -193,7 +189,8 @@ async def approve_locked_student(
     so any UTC offset works), complete onboarding including both ID photos
     (``400 INVALID_ONBOARDING``) and a typed date (``400 VERIFICATION_EXPIRY_REQUIRED`` unless
     from today to 10 years ahead; with none, today + the renewal period is stored), then sets
-    the approval columns, clears the rejection and the reminder stamp, and adds the
+    the approval columns, clears the rejection, the reminder stamp and ``terms_accepted_at``
+    (every approval or renewal asks the student to accept the terms again), and adds the
     ``ID_APPROVED`` audit row and the ``VERIFICATION_APPROVED`` email to ``session``. Does not
     commit; the caller commits (or rolls everything back). Bulk approval (#41) calls it per
     student and lists a student refused with ``ID_PHOTOS_CHANGED`` as skipped, so one student's
@@ -220,6 +217,7 @@ async def approve_locked_student(
     student.rejected_at = None
     student.rejected_by = None
     student.expiry_reminder_sent_at = None
+    student.terms_accepted_at = None
     await session.flush()
     await record_audit(
         session,

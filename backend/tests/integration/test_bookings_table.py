@@ -1,4 +1,8 @@
-"""bookings table: spot numbers, partial unique indexes, status CHECKs, no EXCLUDE (#15)."""
+"""bookings table: spot numbers, partial unique indexes, status CHECKs, no EXCLUDE (#15).
+
+Since migration 0014 there is no ``NO_SHOW`` status, no ``no_show_at`` / ``no_show_by`` column and
+the quota index covers ``CONFIRMED`` only.
+"""
 
 import asyncio
 import re
@@ -12,9 +16,9 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.core.time import IST, now_utc, to_ist
+from app.core.time import IST, to_ist
 from app.models import Booking, Sport, User, Venue
-from app.models.enums import BookingStatus, Role, VerificationStatus
+from app.models.enums import BookingStatus
 from tests.conftest import make_alembic_config
 from tests.integration.helpers import expect_violation
 
@@ -24,7 +28,6 @@ SLOT_START = datetime(2026, 12, 14, 17, 0, tzinfo=IST)
 NOT_CONFIRMED = [
     BookingStatus.CANCELLED_BY_USER,
     BookingStatus.CANCELLED_BY_ADMIN,
-    BookingStatus.NO_SHOW,
 ]
 BOOKING_INDEXES = [
     "uq_bookings_venue_start_user",
@@ -60,9 +63,7 @@ def _booking(
     status: BookingStatus = BookingStatus.CONFIRMED,
     **fields: Any,
 ) -> Booking:
-    """A valid booking for a one-hour slot; NO_SHOW and CANCELLED_BY_ADMIN get their columns."""
-    if status is BookingStatus.NO_SHOW:
-        fields.setdefault("no_show_at", now_utc())
+    """A valid booking for a one-hour slot; CANCELLED_BY_ADMIN gets its reason."""
     if status is BookingStatus.CANCELLED_BY_ADMIN:
         fields.setdefault("cancellation_reason", "Practice")
     return Booking(
@@ -186,18 +187,17 @@ async def test_lowering_capacity_keeps_higher_spot_numbers(db_session: AsyncSess
     assert list(spots) == [1, 2, 3, 4]
 
 
-async def test_undo_no_show_cannot_reclaim_a_spot_someone_else_took(
+async def test_restoring_a_cancelled_booking_cannot_reclaim_a_spot_someone_else_took(
     db_session: AsyncSession,
 ) -> None:
-    """The spot index also guards UPDATEs back to CONFIRMED (the undo no-show backstop)."""
+    """The spot index also guards UPDATEs back to CONFIRMED."""
     (first, second), (court,) = await _setup(db_session)
-    no_show = _booking(first, court, spot_no=1, status=BookingStatus.NO_SHOW)
-    db_session.add_all([no_show, _booking(second, court, spot_no=1)])
+    cancelled = _booking(first, court, spot_no=1, status=BookingStatus.CANCELLED_BY_ADMIN)
+    db_session.add_all([cancelled, _booking(second, court, spot_no=1)])
     await db_session.commit()
 
     async with expect_violation(db_session, "uq_bookings_venue_start_spot"):
-        no_show.status = BookingStatus.CONFIRMED
-        no_show.no_show_at = None
+        cancelled.status = BookingStatus.CONFIRMED
 
 
 # --- CHECK constraints --------------------------------------------------------------------
@@ -211,50 +211,38 @@ async def test_spot_number_below_one_is_rejected(db_session: AsyncSession, spot_
         db_session.add(_booking(student, court, spot_no=spot_no))
 
 
-async def test_no_show_without_no_show_at_is_rejected(db_session: AsyncSession) -> None:
+async def test_the_retired_no_show_status_is_rejected(db_session: AsyncSession) -> None:
     (student, _), (court,) = await _setup(db_session)
 
-    async with expect_violation(db_session, "ck_bookings_no_show_at"):
-        db_session.add(_booking(student, court, status=BookingStatus.NO_SHOW, no_show_at=None))
+    async with expect_violation(db_session, "ck_bookings_status"):
+        await db_session.execute(
+            text(
+                "INSERT INTO bookings (user_id, venue_id, sport_id, booking_date, start_time, "
+                "end_time, spot_no, status) VALUES (:user_id, :venue_id, :sport_id, "
+                ":booking_date, :start, :end, 1, 'NO_SHOW')"
+            ),
+            {
+                "user_id": student.id,
+                "venue_id": court.id,
+                "sport_id": court.sport_id,
+                "booking_date": SLOT_START.date(),
+                "start": SLOT_START,
+                "end": SLOT_START + timedelta(hours=1),
+            },
+        )
 
 
-@pytest.mark.parametrize(
-    "status",
-    [
-        BookingStatus.CONFIRMED,
-        BookingStatus.CANCELLED_BY_USER,
-        BookingStatus.CANCELLED_BY_ADMIN,
-    ],
-)
-async def test_no_show_at_on_a_booking_that_is_not_a_no_show_is_rejected(
-    db_session: AsyncSession, status: BookingStatus
-) -> None:
-    (student, _), (court,) = await _setup(db_session)
+async def test_the_no_show_columns_are_gone(db_session: AsyncSession) -> None:
+    columns = (
+        await db_session.execute(
+            text(
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_schema = 'public' AND table_name = 'bookings'"
+            )
+        )
+    ).scalars()
 
-    async with expect_violation(db_session, "ck_bookings_no_show_at"):
-        db_session.add(_booking(student, court, status=status, no_show_at=now_utc()))
-
-
-async def test_marking_and_undoing_a_no_show(db_session: AsyncSession) -> None:
-    (student, _), (court,) = await _setup(db_session)
-    staff = User(
-        email="ravi.kumar@ahduni.edu.in",
-        role=Role.RECEPTION_ADMIN,
-        verification_status=VerificationStatus.APPROVED,
-    )
-    booking = _booking(student, court)
-    db_session.add_all([staff, booking])
-    await db_session.flush()
-
-    booking.status = BookingStatus.NO_SHOW
-    booking.no_show_at = now_utc()
-    booking.no_show_by = staff.id
-    await db_session.flush()
-
-    booking.status = BookingStatus.CONFIRMED
-    booking.no_show_at = None
-    booking.no_show_by = None
-    await db_session.flush()
+    assert {"no_show_at", "no_show_by"}.isdisjoint(set(columns))
 
 
 @pytest.mark.parametrize("length", [timedelta(0), timedelta(minutes=-15)])
@@ -346,7 +334,6 @@ async def test_check_constraint_names(db_session: AsyncSession) -> None:
     assert set(names) == {
         "ck_bookings_spot_no_min",
         "ck_bookings_status",
-        "ck_bookings_no_show_at",
         "ck_bookings_time_order",
         "ck_bookings_admin_cancel_has_reason",
     }
@@ -370,7 +357,6 @@ async def test_foreign_keys_and_delete_rules(db_session: AsyncSession) -> None:
         "fk_bookings_user_id_users": ("users", "r"),
         "fk_bookings_venue_id_venues": ("venues", "r"),
         "fk_bookings_sport_id_sports": ("sports", "a"),
-        "fk_bookings_no_show_by_users": ("users", "a"),
     }
 
 
@@ -421,8 +407,6 @@ async def test_raw_insert_defaults(db_session: AsyncSession) -> None:
     assert booking.created_at.tzinfo is not None
     assert booking.start_time == SLOT_START
     assert booking.cancellation_reason is None
-    assert booking.no_show_at is None
-    assert booking.no_show_by is None
 
 
 async def test_orm_booking_defaults_to_confirmed(db_session: AsyncSession) -> None:
@@ -445,16 +429,9 @@ async def test_orm_booking_defaults_to_confirmed(db_session: AsyncSession) -> No
 
 async def test_relationships(db_session: AsyncSession) -> None:
     (student, _), (court,) = await _setup(db_session)
-    staff = User(
-        email="ravi.kumar@ahduni.edu.in",
-        role=Role.RECEPTION_ADMIN,
-        verification_status=VerificationStatus.APPROVED,
-    )
-    db_session.add(staff)
-    await db_session.flush()
     db_session.add_all(
         [
-            _booking(student, court, status=BookingStatus.NO_SHOW, no_show_by=staff.id),
+            _booking(student, court, status=BookingStatus.CANCELLED_BY_ADMIN),
             _booking(
                 student,
                 court,
@@ -472,19 +449,16 @@ async def test_relationships(db_session: AsyncSession) -> None:
             selectinload(Booking.user),
             selectinload(Booking.venue),
             selectinload(Booking.sport),
-            selectinload(Booking.no_show_staff),
         )
         .order_by(Booking.start_time)
     )
-    no_show, confirmed = result.scalars().all()
+    cancelled, confirmed = result.scalars().all()
 
-    assert no_show.user.email == "student1@ahduni.edu.in"
-    assert no_show.venue.name == "Court 1"
-    assert no_show.sport.name == "Badminton"
-    assert no_show.no_show_staff is not None
-    assert no_show.no_show_staff.email == "ravi.kumar@ahduni.edu.in"
+    assert cancelled.user.email == "student1@ahduni.edu.in"
+    assert cancelled.venue.name == "Court 1"
+    assert cancelled.sport.name == "Badminton"
     assert confirmed.user.email == "student1@ahduni.edu.in"
-    assert confirmed.no_show_staff is None
+    assert not hasattr(Booking, "no_show_staff")
 
 
 # --- Indexes, no EXCLUDE, migration -------------------------------------------------------
@@ -530,7 +504,7 @@ async def test_quota_index(db_session: AsyncSession) -> None:
     assert "USING btree user_id, booking_date, sport_id WHERE " in normalized
     predicate = indexdef.split(" WHERE ", 1)[1]
     assert "status" in predicate
-    assert set(re.findall(r"'([^']*)'", predicate)) == {"CONFIRMED", "NO_SHOW"}
+    assert set(re.findall(r"'([^']*)'", predicate)) == {"CONFIRMED"}
 
 
 async def test_today_board_index(db_session: AsyncSession) -> None:

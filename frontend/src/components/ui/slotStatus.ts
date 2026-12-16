@@ -2,110 +2,59 @@ import { Ban, Check, CircleCheck, Clock, Lock, Users, type LucideIcon } from 'lu
 import type { SlotState } from '@/lib/api/types';
 
 /** What a slot looks like to the student: the server state, or "selected" while confirming. */
-export type SlotDisplayState = SlotState | 'selected';
+export type SlotDisplayState = Exclude<SlotState, 'last'> | 'selected';
 
 export interface SlotStatusInput {
   state: SlotState;
   selected?: boolean;
-  capacity: number;
-  spotsLeft: number;
   blockReason?: string | null;
 }
 
 export interface SlotStatus {
   display: SlotDisplayState;
-  /** Visible short text ("2 left", "Full", "You're in", "Practice"). */
+  /** Visible short text ("Free", "Booked", "You booked", "Practice"). */
   text: string;
   /** Extra words for screen readers (appended to the accessible name). */
   srExtra: string | null;
-  /** Icon shown before the text (null when the dot meter is shown instead). */
-  icon: LucideIcon | null;
-  /** Show the dot meter (shared courts: open / last / selected). */
-  showMeter: boolean;
-  wholeCourt: boolean;
+  icon: LucideIcon;
   actionable: boolean;
 }
 
 /**
- * Single source of the slot wording (brief §1, wireframe A01): always words + an icon or the dot
- * meter, never colour alone. Whole-court venues (capacity 1) say Available / Booked instead of
- * counts. "Last spot" is only shown when exactly 1 spot is really left (no fake urgency).
+ * Single source of the slot wording (brief §1, wireframe A01): always words + an icon, never
+ * colour alone. One booking is the whole court (decision #61), so a time is Free, Booked by
+ * someone else, yours, closed, over your limit or over — never a count of spots.
  */
-export function slotStatus({
-  state,
-  selected = false,
-  capacity,
-  spotsLeft,
-  blockReason,
-}: SlotStatusInput): SlotStatus {
-  const wholeCourt = capacity <= 1;
-  const taken = Math.max(0, capacity - spotsLeft);
+export function slotStatus({ state, selected = false, blockReason }: SlotStatusInput): SlotStatus {
   const bookable = state === 'open' || state === 'last';
-  const base = { wholeCourt, srExtra: null, showMeter: false, actionable: false } as const;
+  const base = { srExtra: null, actionable: false } as const;
 
   if (selected && bookable) {
-    return wholeCourt
-      ? {
-          ...base,
-          display: 'selected',
-          text: 'Available',
-          srExtra: 'selected',
-          icon: Check,
-          actionable: true,
-        }
-      : {
-          ...base,
-          display: 'selected',
-          text: `${spotsLeft} left`,
-          srExtra: `selected, ${taken} of ${capacity} spots booked`,
-          icon: null,
-          showMeter: true,
-          actionable: true,
-        };
+    return {
+      ...base,
+      display: 'selected',
+      text: 'Free',
+      srExtra: 'selected',
+      icon: Check,
+      actionable: true,
+    };
   }
 
   switch (state) {
     case 'open':
     case 'last':
-      if (wholeCourt) {
-        return {
-          ...base,
-          display: 'open',
-          text: 'Available',
-          srExtra: 'whole court',
-          icon: CircleCheck,
-          actionable: true,
-        };
-      }
-      return state === 'last' && spotsLeft === 1
-        ? {
-            ...base,
-            display: 'last',
-            text: '1 left',
-            srExtra: 'last spot',
-            icon: null,
-            showMeter: true,
-            actionable: true,
-          }
-        : {
-            ...base,
-            display: 'open',
-            text: `${spotsLeft} left`,
-            srExtra: `${taken} of ${capacity} spots booked`,
-            icon: null,
-            showMeter: true,
-            actionable: true,
-          };
-    case 'full':
       return {
         ...base,
-        display: 'full',
-        text: wholeCourt ? 'Booked' : 'Full',
-        srExtra: wholeCourt ? null : `all ${capacity} spots booked`,
-        icon: Users,
+        display: 'open',
+        text: 'Free',
+        srExtra: 'book the whole court',
+        icon: CircleCheck,
+        actionable: true,
       };
+    case 'full':
+      return { ...base, display: 'full', text: 'Booked', srExtra: 'by someone else', icon: Users };
     case 'mine':
-      return { ...base, display: 'mine', text: "You're in", icon: Check, actionable: true };
+      return { ...base, display: 'mine', text: 'You booked', icon: Check, actionable: true };
     case 'blocked':
       return {
         ...base,
@@ -128,7 +77,7 @@ export function slotStatus({
   }
 }
 
-/** Accessible name for a slot: "2:00 PM, Court 1, 2 left, 2 of 4 spots booked". */
+/** Accessible name for a slot: "2:00 PM, Court 1, Free, book the whole court". */
 export function slotAccessibleName(
   time: string,
   status: SlotStatus,
@@ -136,3 +85,31 @@ export function slotAccessibleName(
 ): string {
   return [time, contextLabel, status.text, status.srExtra].filter(Boolean).join(', ');
 }
+
+/** Visual per state — wireframe A01 "Court slots — what students see". Also the colour key. */
+export const SLOT_STYLES: Record<SlotDisplayState, string> = {
+  open: 'border-green-line bg-green-tint text-green hover:border-green',
+  full: 'border-booked bg-booked text-slate',
+  mine: 'border-au-red bg-au-red text-white hover:bg-au-red-dark',
+  blocked: 'border-dashed border-blocked-line bg-blocked text-slate',
+  limit: 'border-amber-line bg-amber-tint text-amber',
+  past: 'border-line bg-canvas text-grey',
+  selected: 'border-au-red bg-white text-au-red ring-1 ring-au-red ring-inset',
+};
+
+/**
+ * The colour key shown beside the student board (SD01): one swatch per state, in the same
+ * classes as the slot buttons, with the meaning in words.
+ */
+export const SLOT_KEY: ReadonlyArray<{
+  display: SlotDisplayState;
+  label: string;
+  meaning: string;
+}> = [
+  { display: 'open', label: 'Free', meaning: 'tap to book the whole court' },
+  { display: 'mine', label: 'Yours', meaning: 'you booked it' },
+  { display: 'full', label: 'Booked', meaning: 'someone else has it' },
+  { display: 'blocked', label: 'Closed', meaning: 'by the sports office (reason shown)' },
+  { display: 'limit', label: 'Limit reached', meaning: "you've used today's bookings" },
+  { display: 'past', label: 'Over', meaning: 'the time has passed' },
+];

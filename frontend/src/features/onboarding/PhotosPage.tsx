@@ -1,19 +1,12 @@
 import { Info, MessageCircle, Send } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { Navigate, useNavigate } from 'react-router';
+import { useNavigate } from 'react-router';
 import { useSession } from '@/auth/useSession';
 import { Banner, Button, Checkbox, PageHeader } from '@/components/ui';
 import type { IdCardSide, Me } from '@/lib/api/types';
 import { ActionBar } from './ActionBar';
-import {
-  clearOnboardingDraft,
-  completeDetails,
-  loadPhotoDraft,
-  savePhotoDraft,
-  type OnboardingDetails,
-  type PhotoSet,
-} from './draft';
+import { clearOnboardingDraft, loadPhotoDraft, savePhotoDraft, type PhotoSet } from './draft';
 import { IdPhotoTile } from './IdPhotoTile';
 import { PhotoTipsRow } from './PhotoTips';
 import { PhotoError, prepareIdPhoto, UNREADABLE_MESSAGE } from './imagePipeline';
@@ -33,19 +26,17 @@ export const CONSENT_TEXT =
 export const RETENTION_TEXT =
   'We keep the photos so staff can re-check your ID, until you ask the sports office to delete them.';
 
-/** S03 — ID card photos (step 2 of 2). Needs step 1 (draft or the details the server has). */
+/** S03 — ID card photos: front and back of the AU ID card plus the storage consent. */
 export default function PhotosPage() {
   const { me } = useSession();
   if (!me) return null;
-  const details = completeDetails(me);
-  if (!details) return <Navigate to="/onboarding/details" replace />;
-  return <PhotosForm me={me} details={details} />;
+  return <PhotosForm me={me} />;
 }
 
 type SideFlags = Record<IdCardSide, boolean>;
 type SideErrors = Partial<Record<IdCardSide, string>>;
 
-function PhotosForm({ me, details }: { me: Me; details: OnboardingDetails }) {
+function PhotosForm({ me }: { me: Me }) {
   const navigate = useNavigate();
   const submit = useSubmitOnboarding();
   const [photos, setPhotos] = useState<PhotoSet>(() => loadPhotoDraft(me.id));
@@ -123,8 +114,6 @@ function PhotosForm({ me, details }: { me: Me; details: OnboardingDetails }) {
     sending.current = true;
     submit.mutate(
       {
-        program_id: details.program_id,
-        admission_year: details.admission_year,
         consent: true,
         front_image: photos.front!,
         back_image: photos.back!,
@@ -136,9 +125,7 @@ function PhotosForm({ me, details }: { me: Me; details: OnboardingDetails }) {
         },
         onError: (error) => {
           const failure = mapSubmitError(error);
-          if (failure.kind === 'details') {
-            void navigate('/onboarding/details', { state: { notice: failure.message } });
-          } else if (failure.kind === 'photos') {
+          if (failure.kind === 'photos') {
             setPhotoErrors((current) => ({
               ...current,
               ...Object.fromEntries(failure.sides.map((side) => [side, failure.message])),

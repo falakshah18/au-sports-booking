@@ -37,8 +37,8 @@ function renderBlocksRoute(me: ReturnType<typeof makeMe>) {
 }
 
 describe('/admin/blocks route guard', () => {
-  it('renders the Block courts page for a Reception admin with block_courts in server permissions', async () => {
-    setPersonaId('reception_admin');
+  it('renders the Block courts page for an Admin with block_courts in server permissions', async () => {
+    setPersonaId('admin');
     const paths: string[] = [];
     server.events.on('request:start', ({ request }) => {
       paths.push(new URL(request.url).pathname);
@@ -47,7 +47,7 @@ describe('/admin/blocks route guard', () => {
     renderBlocksRoute(
       makeMe({
         id: 'u-ravi',
-        role: 'reception_admin',
+        role: 'admin',
         full_name: 'Ravi Kumar',
         verified_until: null,
         permissions: [
@@ -68,12 +68,12 @@ describe('/admin/blocks route guard', () => {
     expect(paths).not.toContain('/api/v1/admin/settings');
   });
 
-  it('shows NoAccess when server permissions omit block_courts for a Reception admin', async () => {
-    setPersonaId('reception_admin');
+  it('shows NoAccess when server permissions omit block_courts for an Admin', async () => {
+    setPersonaId('admin');
     renderBlocksRoute(
       makeMe({
         id: 'u-ravi',
-        role: 'reception_admin',
+        role: 'admin',
         full_name: 'Ravi Kumar',
         verified_until: null,
         permissions: ['view_dashboard', 'view_bookings', 'manage_bookings', 'view_history'],
@@ -87,22 +87,14 @@ describe('/admin/blocks route guard', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('shows NoAccess for a View only staff member', async () => {
-    setPersonaId('view_only');
+  it('renders the page for an Admin with the default permissions from GET /me', async () => {
+    setPersonaId('admin');
     renderBlocksRoute(
-      makeMe({
-        id: 'u-amit',
-        role: 'view_only',
-        full_name: 'Amit Trivedi',
-        verified_until: null,
-        permissions: ['view_dashboard', 'view_bookings', 'view_history'],
-      }),
+      makeMe({ id: 'u-ravi', role: 'admin', full_name: 'Ravi Kumar', verified_until: null }),
     );
-
-    expect(await screen.findByText("You don't have access to this page")).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Go to Home' })).toHaveAttribute('href', '/admin');
     expect(
-      screen.queryByRole('heading', { level: 1, name: 'Block courts' }),
-    ).not.toBeInTheDocument();
+      await screen.findByRole('heading', { level: 1, name: 'Block courts' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("You don't have access to this page")).not.toBeInTheDocument();
   });
 });

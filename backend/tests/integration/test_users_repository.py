@@ -102,7 +102,7 @@ async def test_add_staff_user_with_an_existing_email_raises(db_session: AsyncSes
     student = await make_student(db_session, email=_email())
 
     with pytest.raises(IntegrityError) as excinfo:
-        await users_repo.add_staff_user(db_session, email=student.email, role=Role.VIEW_ONLY)
+        await users_repo.add_staff_user(db_session, email=student.email, role=Role.ADMIN)
 
     assert constraint_name(excinfo.value) == "uq_users_email"
     await db_session.rollback()
@@ -135,7 +135,7 @@ async def test_get_for_update_returns_staff_too_and_none_for_unknown(
 async def test_status_filters_never_return_staff(db_session: AsyncSession) -> None:
     tag = uuid.uuid4().hex[:10]
     await make_staff(db_session, full_name=f"Staff {tag}")
-    await make_staff(db_session, role=Role.VIEW_ONLY, full_name=f"Viewer {tag}")
+    await make_staff(db_session, role=Role.ADMIN, full_name=f"Viewer {tag}")
 
     for status in StudentListStatus:
         page = await users_repo.list_students(db_session, status=status, today=today_ist(), q=tag)
@@ -188,10 +188,13 @@ async def test_replace_id_card_queues_the_check_and_clears_only_the_rejection(
     rejecter = await make_staff(db_session)
     program = await make_program(db_session)
     lapsed = date(2026, 1, 31)
+    # A programme and year stored before migration 0014 are left as they are, never written.
     student = await make_student(
         db_session,
         status=S.REVOKED,
         verified_until=lapsed,
+        program_id=program.id,
+        admission_year=2023,
         rejection_code=RejectionCode.NOT_AU_ID,
         rejection_message="Not an AU card",
         rejected_at=now_utc(),
@@ -202,8 +205,6 @@ async def test_replace_id_card_queues_the_check_and_clears_only_the_rejection(
     await users_repo.replace_id_card(
         db_session,
         student,
-        program_id=program.id,
-        admission_year=2024,
         front_path=front,
         back_path=back,
         now=now,
@@ -213,7 +214,7 @@ async def test_replace_id_card_queues_the_check_and_clears_only_the_rejection(
     assert student.verification_status == S.PENDING
     assert (student.id_card_front_path, student.id_card_back_path) == (front, back)
     assert student.id_card_uploaded_at == student.id_card_consent_at == now
-    assert (student.program_id, student.admission_year) == (program.id, 2024)
+    assert (student.program_id, student.admission_year) == (program.id, 2023)
     assert student.rejection_code is None
     assert student.rejection_message is None
     assert student.rejected_at is None
@@ -224,15 +225,12 @@ async def test_replace_id_card_queues_the_check_and_clears_only_the_rejection(
 async def test_replace_id_card_refuses_a_path_outside_the_stored_format(
     db_session: AsyncSession,
 ) -> None:
-    program = await make_program(db_session)
     student = await make_student(db_session, status=S.PENDING, with_id_card=False)
 
     with pytest.raises(IntegrityError) as excinfo:
         await users_repo.replace_id_card(
             db_session,
             student,
-            program_id=program.id,
-            admission_year=2024,
             front_path="../../etc/passwd",
             back_path=new_relative_path(),
             now=now_utc(),

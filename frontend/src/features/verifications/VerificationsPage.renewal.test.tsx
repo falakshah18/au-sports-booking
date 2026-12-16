@@ -59,7 +59,7 @@ function track() {
 }
 
 async function openQueue() {
-  const app = renderApp('/admin/verifications', { persona: 'reception_admin' });
+  const app = renderApp('/admin/verifications', { persona: 'admin' });
   expect(await screen.findByRole('heading', { level: 2, name: 'Riya Shah' })).toBeInTheDocument();
   return app;
 }
@@ -194,7 +194,7 @@ describe('ID checks — shortcuts while busy', () => {
 describe('ID checks — approve several at once when the server skips students', () => {
   async function openBulk(names: string[]) {
     const app = await openQueue();
-    await app.user.click(screen.getByRole('button', { name: 'Approve several at once' }));
+    await app.user.click(screen.getByRole('button', { name: 'Select several' }));
     for (const name of names) {
       await app.user.click(screen.getByRole('checkbox', { name: `Select ${name}` }));
     }
@@ -300,7 +300,7 @@ describe('ID checks — approve several at once when the server skips students',
 describe('ID checks — bulk approve against the #41 response shape', () => {
   async function openBulk(names: string[]) {
     const app = await openQueue();
-    await app.user.click(screen.getByRole('button', { name: 'Approve several at once' }));
+    await app.user.click(screen.getByRole('button', { name: 'Select several' }));
     for (const name of names) {
       await app.user.click(screen.getByRole('checkbox', { name: `Select ${name}` }));
     }

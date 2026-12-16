@@ -29,27 +29,18 @@ export interface Page<T> {
 
 /* ───────────────────────────── Users, roles & auth ───────────────────────────── */
 
-export type StaffRole = 'super_admin' | 'reception_admin' | 'view_only';
+/** Two staff roles: Super admin, and Admin (everything except the Booking rules page). */
+export type StaffRole = 'super_admin' | 'admin';
 export type Role = 'student' | StaffRole;
 
-export const STAFF_ROLES: readonly StaffRole[] = ['super_admin', 'reception_admin', 'view_only'];
+export const STAFF_ROLES: readonly StaffRole[] = ['super_admin', 'admin'];
 
 export function isStaffRole(role: Role | null | undefined): role is StaffRole {
-  return role === 'super_admin' || role === 'reception_admin' || role === 'view_only';
+  return role === 'super_admin' || role === 'admin';
 }
 
 /** Staff rows are always `APPROVED` with `verified_until = null` (staff never expire). */
 export type VerificationStatus = 'PENDING' | 'APPROVED' | 'REVOKED' | 'EXPIRED';
-
-/**
- * `GET /programs` returns `id`, `name`; `/admin/programs` adds `is_active`. Programmes are only a
- * list of names: expiry never depends on programme length (ADR-012).
- */
-export interface Program {
-  id: number;
-  name: string;
-  is_active?: boolean;
-}
 
 /**
  * `settings` embedded in `GET /me` — exactly the api-design.md list. `max_block_series_days` is
@@ -70,10 +61,10 @@ export type PublicSettings = Partial<Pick<Settings, 'max_block_series_days'>> &
     | 'enable_self_cancellation'
     | 'self_cancel_cutoff_mins'
     | 'advance_booking_days'
-    | 'no_show_after_mins'
     | 'default_daily_quota'
     | 'walk_in_cutoff_mins'
     | 'verification_validity_months'
+    | 'terms_text'
   >;
 
 /** `GET /me` — the signed-in user. */
@@ -85,12 +76,16 @@ export interface Me {
   role: Role;
   verification_status: VerificationStatus;
   verified_until: IsoDate | null;
-  program: Program | null;
-  admission_year: number | null;
   onboarding_complete: boolean;
+  /**
+   * True for an approved student who has not yet accepted the terms since their latest approval
+   * or renewal. The app shows the terms first, and `POST /bookings` answers 403
+   * TERMS_NOT_ACCEPTED until `POST /me/terms/accept`.
+   */
+  must_accept_terms: boolean;
   settings: PublicSettings;
   /**
-   * Effective permissions computed by the server from the role matrix and `id_approver_roles`,
+   * Effective permissions computed by the server from the role matrix,
    * as sorted lowercase values ("view_dashboard", "block_courts", …) — see `Permission` in
    * auth/permissions.ts. Students get `[]`. Read through `can()` / `useCan()`.
    */
@@ -108,7 +103,7 @@ export interface Me {
 }
 
 export interface MeRejection {
-  reason_code: 'PHOTO_UNCLEAR' | 'NOT_AU_ID' | 'NAME_MISMATCH' | 'PROGRAM_YEAR_MISMATCH' | 'OTHER';
+  reason_code: 'PHOTO_UNCLEAR' | 'NOT_AU_ID' | 'NAME_MISMATCH' | 'OTHER';
   message: string;
   rejected_at: IsoDateTime | null;
 }
@@ -142,8 +137,6 @@ export interface AdminStudent {
   id: string;
   email: string;
   full_name: string | null;
-  program: Program | null;
-  admission_year: number | null;
   /** Effective status: an approval past `verified_until` reads `EXPIRED`. */
   verification_status: VerificationStatus;
   verified_until: IsoDate | null;
@@ -175,10 +168,8 @@ export interface AdminStudentList extends Page<AdminStudent> {
 
 export type IdCardSide = 'front' | 'back';
 
-/** `POST /me/onboarding` multipart fields. */
+/** `POST /me/onboarding` multipart fields: the storage consent and both ID card photos. */
 export interface OnboardingInput {
-  program_id: number;
-  admission_year: number;
   consent: true;
   front_image: Blob;
   back_image: Blob;
@@ -251,10 +242,27 @@ export interface BulkApproveResult {
   approved_count: number;
 }
 
-/** `PATCH /admin/users/{id}/verification` */
+/**
+ * `POST /admin/users/bulk-reject`: 1-100 waiting students, each once, all rejected for the same
+ * reason. Like bulk approve, each carries the `id_card_uploaded_at` of the photos the approver
+ * looked at; a student who sent new photos since is skipped (`PHOTOS_CHANGED`).
+ */
+export interface BulkRejectInput {
+  students: { user_id: string; expected_id_card_uploaded_at: IsoDateTime }[];
+  reason_code: RejectionCode;
+  /** The text every student reads (5-300 characters); required for OTHER. */
+  reason?: string | null;
+}
+
+/** `POST /admin/users/bulk-reject` response (`200` even when some are skipped). */
+export interface BulkRejectResult {
+  rejected: { id: string; full_name: string | null }[];
+  skipped: { id: string; reason: BulkSkipReason }[];
+  rejected_count: number;
+}
+
+/** `PATCH /admin/users/{id}/verification`: set or extend the date a student can book until. */
 export interface UpdateVerificationInput {
-  program_id?: number;
-  admission_year?: number;
   verified_until?: IsoDate | null;
 }
 
@@ -292,13 +300,14 @@ export interface Settings {
   enable_self_cancellation: boolean;
   self_cancel_cutoff_mins: number;
   advance_booking_days: number;
-  /** Staff can mark a no-show only this many minutes after the slot starts (>= 0). */
-  no_show_after_mins: number;
-  /** Staff roles that may use ID checks. Must contain 'super_admin'; may add 'reception_admin'. */
-  id_approver_roles: Array<'super_admin' | 'reception_admin'>;
   /** How long an approval lasts before everyone renews (ADR-012; 6 by default). */
   verification_validity_months: number;
   expiry_reminder_days: number;
+  /**
+   * The terms and conditions every student accepts after each ID approval or renewal (plain
+   * text, 1-20000 characters; blank lines separate paragraphs). Edited by Super admins only.
+   */
+  terms_text: string;
   updated_at: IsoDateTime | null;
   updated_by_name?: string | null; // TODO(contract): DB stores updated_by (UUID); name not in api-design.md
 }
@@ -319,20 +328,11 @@ export interface Venue {
   id: number;
   sport_id: number;
   name: string;
-  /** Players per time slot. 1 = whole court, >1 = shared spots. */
+  /** Always 1: one booking is the whole court (decision #61; the column is kept, #153). */
   capacity: number;
   is_active: boolean;
   /** Short staff note shown next to a closed court ("Net repair"). */
   maintenance_note?: string | null; // TODO(contract): not in api-design.md / database.md
-}
-
-/**
- * `PATCH /admin/venues/{id}?preview=true` (and `/admin/sports/{id}?preview=true`) with
- * `{ "is_active": false }`: what closing it would auto-cancel, without saving.
- */
-export interface DeactivationPreview {
-  affected_bookings_count: number;
-  affected_students_count: number;
 }
 
 /** A court in `GET /sports` (active courts only): exactly `{ id, name, capacity }`. */
@@ -360,22 +360,6 @@ export interface Sport {
   slot_duration_override: number | null;
   /** Active courts (`GET /sports`) or all courts (`GET /admin/sports`). */
   venues: Venue[]; // TODO(contract): key name not in api-design.md ("their active courts")
-}
-
-export interface SportInput {
-  name: string;
-  daily_quota_override?: number | null;
-  slot_duration_override?: number | null;
-  is_active?: boolean;
-}
-
-export interface VenueInput {
-  sport_id: number;
-  name: string;
-  /** Integer >= 1; 1 = whole court. Applies to new bookings only. */
-  capacity: number;
-  is_active?: boolean;
-  maintenance_note?: string | null; // TODO(contract): not in api-design.md
 }
 
 /**
@@ -420,7 +404,7 @@ export interface SlotGrid {
 
 /* ───────────────────────────── Bookings & quota ───────────────────────────── */
 
-export type BookingStatus = 'CONFIRMED' | 'CANCELLED_BY_USER' | 'CANCELLED_BY_ADMIN' | 'NO_SHOW';
+export type BookingStatus = 'CONFIRMED' | 'CANCELLED_BY_USER' | 'CANCELLED_BY_ADMIN';
 
 /**
  * A booking (one player's spot) as returned by `POST /bookings` and `GET /me/bookings`
@@ -444,8 +428,6 @@ export interface Booking {
    * Show it through `officeReasonForStudent()` (lib/cancellationReason.ts).
    */
   cancellation_reason: string | null;
-  /** Not in `BookingOut` (#51): present only on staff mock responses. */
-  no_show_at?: IsoDateTime | null;
   created_at: IsoDateTime;
   booked_count: number;
   capacity: number;
@@ -511,10 +493,6 @@ export interface RosterPlayer {
   user_id: string;
   full_name: string;
   email: string;
-  program: Program | null;
-  admission_year: number | null;
-  status: 'CONFIRMED' | 'NO_SHOW';
-  no_show_at: IsoDateTime | null;
   created_at: IsoDateTime;
 }
 
@@ -526,8 +504,6 @@ export interface RosterSlot {
   booked_count: number;
   spots_left: number;
   block_reason: string | null;
-  /** start + no_show_after_mins — show the No-show button only from this time. */
-  no_show_allowed_from: IsoDateTime;
   players: RosterPlayer[];
 }
 
@@ -557,13 +533,13 @@ export interface TodayBoard {
   venues: RosterCourt[];
 }
 
-export type BookingOverrideAction = 'CANCEL' | 'NO_SHOW' | 'UNDO_NO_SHOW';
+export type BookingOverrideAction = 'CANCEL';
 
 /**
- * `POST /admin/bookings/{id}/override` body. `reason` must be non-blank for CANCEL (else
- * 400 INVALID_OVERRIDE; it becomes the booking's `cancellation_reason` and is emailed), is
- * optional for NO_SHOW and unused for UNDO_NO_SHOW. If a student's self-cancel or another staff
- * action changed the booking first, the override returns 400 INVALID_OVERRIDE.
+ * `POST /admin/bookings/{id}/override` body. `reason` must be non-blank (else 400
+ * INVALID_OVERRIDE; it becomes the booking's `cancellation_reason` and is emailed). If a
+ * student's self-cancel or another staff action changed the booking first, the override returns
+ * 400 INVALID_OVERRIDE.
  */
 export interface BookingOverrideInput {
   action: BookingOverrideAction;
@@ -613,7 +589,6 @@ export interface StaffHomeSummary {
   today: {
     bookings_today: number;
     players_on_court_now: number;
-    no_shows_today: number;
     spots_free_today: number;
   };
   server_time: IsoDateTime; // TODO(contract): not in api-design.md
@@ -738,7 +713,7 @@ export interface StaffMember {
   created_at: IsoDateTime;
 }
 
-/** `POST /admin/staff` — role defaults to view_only (least privilege). */
+/** `POST /admin/staff` — role defaults to admin (least privilege). */
 export interface AddStaffInput {
   email: string;
   role?: StaffRole;
@@ -752,8 +727,8 @@ export interface UpdateStaffInput {
 /* ───────────────────────────── Staff: history & audit ───────────────────────────── */
 
 /**
- * A row of `GET /admin/bookings/history`. api-design.md names `status`, `cancellation_reason`
- * and "when and by whom a no-show was marked"; the other column names are
+ * A row of `GET /admin/bookings/history`. api-design.md names `status` and
+ * `cancellation_reason`; the other column names are
  * TODO(contract): not in api-design.md.
  */
 export interface HistoryRow {
@@ -768,12 +743,8 @@ export interface HistoryRow {
   user_id: string;
   full_name: string;
   email: string;
-  program: Program | null;
-  admission_year: number | null;
   status: BookingStatus;
   cancellation_reason: string | null;
-  no_show_at: IsoDateTime | null;
-  no_show_by_name: string | null;
   created_at: IsoDateTime;
 }
 
@@ -795,7 +766,6 @@ export interface HistoryParams {
 export interface HistoryUserSummary {
   bookings: number;
   cancellations: number;
-  no_shows: number;
 }
 
 export interface HistoryPage extends Page<HistoryRow> {
@@ -843,7 +813,7 @@ export interface AuditParams {
  */
 export interface Analytics {
   pending_approvals_count: number;
-  monthly_totals: Array<{ month: string; bookings: number; no_shows: number }>;
+  monthly_totals: Array<{ month: string; bookings: number }>;
   by_court: Array<{ venue_id: number; name: string; bookings: number; utilization_pct: number }>;
   by_hour: Array<{ hour: number; bookings: number }>;
   by_weekday: Array<{ weekday: Weekday; bookings: number }>;
@@ -870,7 +840,6 @@ export type KnownApiErrorCode =
   | 'INVALID_WINDOW'
   | 'CANCELLATION_WINDOW_CLOSED'
   | 'INVALID_OVERRIDE'
-  | 'NO_SHOW_TOO_EARLY'
   | 'INVALID_SETTINGS'
   | 'INVALID_ONBOARDING'
   | 'VERIFICATION_EXPIRY_REQUIRED'
@@ -885,6 +854,7 @@ export type KnownApiErrorCode =
   | 'LAST_SUPER_ADMIN'
   | 'INVALID_STATUS_TRANSITION'
   | 'ID_PHOTOS_CHANGED'
+  | 'TERMS_NOT_ACCEPTED'
   | 'DUPLICATE_RESOURCE'
   | 'RATE_LIMITED'
   /* framework-level codes (error-handling.md) */

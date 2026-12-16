@@ -5,7 +5,6 @@ import {
   Download,
   History as HistoryIcon,
   Search,
-  UserX,
   X,
   type LucideIcon,
 } from 'lucide-react';
@@ -24,7 +23,6 @@ import {
   useToast,
   type TagTone,
 } from '@/components/ui';
-import { shortName } from '@/features/blocks/blockModel';
 import { useDebouncedValue } from '@/features/blocks/hooks';
 import { getErrorMessage } from '@/lib/api/errors';
 import { useSports, useStaffHomeSummary } from '@/lib/api/queries';
@@ -35,20 +33,18 @@ import { monthStart, serverToday, weekStart, whenLabel } from './dates';
 import { MonthNumbers } from './MonthNumbers';
 import { downloadHistoryCsv, useHistory } from './queries';
 
-type StatusFilter = 'all' | 'played' | 'no_show' | 'cancelled';
+type StatusFilter = 'all' | 'played' | 'cancelled';
 type RangePreset = 'today' | 'week' | 'last7' | 'month' | 'last30' | 'custom';
 
 const STATUS_CHIPS: ReadonlyArray<{ value: StatusFilter; label: string }> = [
   { value: 'all', label: 'All' },
   { value: 'played', label: 'Played' },
-  { value: 'no_show', label: 'No-show' },
   { value: 'cancelled', label: 'Cancelled' },
 ];
 
 const STATUS_PARAM: Record<StatusFilter, HistoryParams['status']> = {
   all: undefined,
   played: 'CONFIRMED',
-  no_show: 'NO_SHOW',
   cancelled: ['CANCELLED_BY_USER', 'CANCELLED_BY_ADMIN'],
 };
 
@@ -78,11 +74,7 @@ function rangeDates(preset: RangePreset, today: string, custom: { from: string; 
   }
 }
 
-function firstNameInitial(name: string | null) {
-  return name?.trim() ? shortName(name) : null;
-}
-
-/** "What happened" tag + extra words (who marked a no-show, why it was cancelled). */
+/** "What happened" tag + extra words (why it was cancelled). */
 function outcome(
   row: HistoryRow,
   nowMs: number | undefined,
@@ -93,10 +85,6 @@ function outcome(
     return over
       ? { label: 'Played', tone: 'green', icon: CircleCheck, extra: null }
       : { label: 'Booked', tone: 'blue', icon: CalendarCheck, extra: null };
-  }
-  if (status === 'NO_SHOW') {
-    const by = firstNameInitial(row.no_show_by_name);
-    return { label: 'No-show', tone: 'danger', icon: UserX, extra: by ? `by ${by}` : null };
   }
   if (status === 'CANCELLED_BY_USER') {
     return {
@@ -174,7 +162,7 @@ export default function HistoryPage() {
     <div>
       <PageHeader
         title="History & export"
-        subtitle="Every booking, no-show and cancellation. Download for reports."
+        subtitle="Every booking and cancellation. Download for reports."
         actions={
           <Button
             variant="secondary"
@@ -278,8 +266,7 @@ export default function HistoryPage() {
           {userSummary && (
             <p className="text-[0.9375rem] text-charcoal">
               {userSummary.bookings} {userSummary.bookings === 1 ? 'booking' : 'bookings'} ·{' '}
-              {userSummary.cancellations} cancelled · {userSummary.no_shows}{' '}
-              {userSummary.no_shows === 1 ? 'no-show' : 'no-shows'} {RANGE_LABEL[preset]}
+              {userSummary.cancellations} cancelled {RANGE_LABEL[preset]}
             </p>
           )}
           <Button
@@ -361,12 +348,6 @@ export default function HistoryPage() {
                         {row.full_name}
                         <span className="sr-only">: show only their bookings</span>
                       </button>
-                      {row.program && (
-                        <span className="block text-sm text-slate">
-                          {row.program.name}
-                          {row.admission_year ? ` · ${row.admission_year}` : ''}
-                        </span>
-                      )}
                     </td>
                     <td
                       className={`${cell} md:border-r max-md:p-0 max-md:pt-1 ${last ? 'md:rounded-br-xl' : ''}`}

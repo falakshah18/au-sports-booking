@@ -28,10 +28,9 @@ describe('auditCopy', () => {
     // does not know reads as the tidied key and the plain number, never a crash.
     expect(fieldLabel('legacy_length_years')).toBe('Legacy length years');
     expect(valueWords('legacy_length_years', 4)).toBe('4');
-    expect(valueWords('role', 'reception_admin')).toBe('Reception admin');
-    expect(valueWords('id_approver_roles', ['super_admin', 'reception_admin'])).toBe(
-      'Super admin and Reception admin',
-    );
+    expect(valueWords('role', 'admin')).toBe('Admin');
+    expect(valueWords('role', 'super_admin')).toBe('Super admin');
+    expect(valueWords('roles', ['super_admin', 'admin'])).toBe('Super admin and Admin');
     expect(valueWords('name', '')).toBe('Not set');
     expect(valueWords('verified_until', null)).toBe('Not set');
     expect(valueWords('name', 'कोर्ट १ 🏸')).toBe('कोर्ट १ 🏸');
@@ -45,6 +44,20 @@ describe('auditCopy', () => {
       }),
     ).toEqual(['Players per time slot: 2 spots → 4 spots', 'Staff note was Net', 'Open: Open']);
     expect(changeLines({})).toEqual([]);
+  });
+
+  it('keeps words for old rows of removed features (no-show, programmes, courts)', () => {
+    expect(actionLabel('BOOKING_NO_SHOW')).toBe('Marked a no-show');
+    expect(actionLabel('BOOKING_NO_SHOW_UNDONE')).toBe('No-show undone');
+    expect(actionLabel('VENUE_UPDATED')).toBe('Court changed');
+    expect(fieldLabel('no_show_after_mins')).toBe('No-show can be marked after');
+  });
+
+  it('names the terms and conditions in a Booking rules change', () => {
+    expect(actionLabel('SETTINGS_UPDATED')).toBe('Booking rules changed');
+    expect(changeLines({ before: { terms_text: 'Old' }, after: { terms_text: 'New' } })).toEqual([
+      'Terms and conditions: Old → New',
+    ]);
   });
 
   it('describes programme and renewal changes without any programme length (ADR-012)', () => {

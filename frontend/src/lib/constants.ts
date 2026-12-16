@@ -8,3 +8,6 @@ export const POLL_STAFF_SUMMARY_MS = 30_000;
 
 /** Only AU Google accounts can sign in. */
 export const AU_EMAIL_DOMAIN = 'ahduni.edu.in';
+
+/** Longest terms and conditions text a Super admin can save (mirrors the API). */
+export const TERMS_MAX_LENGTH = 20_000;

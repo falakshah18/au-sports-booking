@@ -1,4 +1,13 @@
-"""Staff & roles management: list, add by AU email, change role, remove (#68)."""
+"""Staff & roles management: list, add by AU email, change role, remove (#68).
+
+Two staff roles since the sports office's decision of 14 Dec 2026, and both hold ``MANAGE_STAFF``.
+A Super admin may add, change and remove anyone on the list. An Admin may only add Admins, change
+an Admin's role to Admin and remove Admins: granting the Super admin role, or changing or removing
+a Super admin, is ``403 FORBIDDEN_ROLE`` (``ADMIN_SCOPE_MESSAGE``). Otherwise an Admin could make
+themselves, or anyone, a Super admin and reach the Booking rules. The scope is checked against the
+caller's role as re-read under the locks, never the role the request started with, so an actor
+demoted mid-request is held to their new role.
+"""
 
 import uuid
 from collections.abc import Collection, Sequence
@@ -7,7 +16,12 @@ from typing import Final
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.permissions import FORBIDDEN_MESSAGE, FORBIDDEN_ROLE_MESSAGE
+from app.auth.permissions import (
+    FORBIDDEN_MESSAGE,
+    FORBIDDEN_ROLE_MESSAGE,
+    ROLE_PERMISSIONS,
+    Permission,
+)
 from app.core.errors import ApiError, ErrorCode
 from app.core.time import now_utc, to_ist
 from app.db.errors import map_integrity_error
@@ -21,6 +35,7 @@ from app.services.bookings import cancel_student_bookings
 from app.services.notifications import CancellationCause, enqueue_booking_cancelled
 
 __all__ = [
+    "ADMIN_SCOPE_MESSAGE",
     "ALREADY_STAFF_MESSAGE",
     "DOMAIN_RESTRICTED_STAFF_MESSAGE",
     "LAST_SUPER_ADMIN_MESSAGE",
@@ -40,17 +55,39 @@ NOT_FOUND_MESSAGE: Final = "We couldn't find that staff member."
 # The cancellation_reason (and email reason) of bookings a removed staff member kept from their
 # student days (decision of 13 Dec 2026), worded like a revocation's.
 STAFF_REMOVED_BOOKING_REASON: Final = "Your staff access was removed by the sports office."
+STAFF_MANAGER_ROLES: Final = frozenset(
+    role for role, granted in ROLE_PERMISSIONS.items() if Permission.MANAGE_STAFF in granted
+)
+"""The roles that hold ``MANAGE_STAFF``: Super admins and Admins."""
 LAST_SUPER_ADMIN_MESSAGE: Final = (
     "You can't remove the last Super admin. Make someone else a Super admin first."
 )
+ADMIN_SCOPE_MESSAGE: Final = "Only a Super admin can add, change or remove Super admins."
 
 
 def _as_staff_role(role: Role) -> StaffRole:
     match role:
-        case Role.SUPER_ADMIN | Role.RECEPTION_ADMIN | Role.VIEW_ONLY:
+        case Role.SUPER_ADMIN | Role.ADMIN:
             return role
         case _:
             raise ValueError(f"Expected a staff role, got {role!r}.")
+
+
+def _assert_in_scope(
+    actor: User, *, grants: Role | None = None, target: User | None = None
+) -> None:
+    """Refuse an Admin anything beyond Admins: ``403 FORBIDDEN_ROLE`` (``ADMIN_SCOPE_MESSAGE``).
+
+    ``actor`` must be the caller as re-read under the locks. A Super admin may do anything here.
+    An Admin may only grant the ``admin`` role (``grants``) and only act on an ``admin`` row
+    (``target``), whatever the request asks.
+    """
+    if actor.role == Role.SUPER_ADMIN:
+        return
+    if (grants is not None and grants != Role.ADMIN) or (
+        target is not None and target.role != Role.ADMIN
+    ):
+        raise ApiError(403, ErrorCode.FORBIDDEN_ROLE, ADMIN_SCOPE_MESSAGE)
 
 
 def signed_in_super_admin_count(users: Sequence[User]) -> int:
@@ -83,14 +120,20 @@ def build_staff_member(
     )
 
 
-async def _assert_still_super_admin(
+async def _assert_still_staff_manager(
     session: AsyncSession,
     actor_id: uuid.UUID,
     *,
     lock_actor: bool = False,
     last_admin_conflict: bool = False,
 ) -> User:
-    """Re-read the caller; PATCH and DELETE already hold the Super admin locks."""
+    """Re-read the caller, who must still hold ``MANAGE_STAFF``; return the fresh row.
+
+    PATCH and DELETE already hold the Super admin locks. ``last_admin_conflict``: the caller was
+    a Super admin when the request started and is demoting the only other signed-in Super
+    admin; if the caller has meanwhile lost the Super admin role (both of a mutual demotion
+    passed the route guard), the loser must not write and gets ``409 LAST_SUPER_ADMIN``.
+    """
     current = (
         await users_repo.get_staff_by_id_for_no_key_update(session, actor_id)
         if lock_actor
@@ -98,11 +141,9 @@ async def _assert_still_super_admin(
     )
     if current is None or not current.is_staff:
         raise ApiError(403, ErrorCode.FORBIDDEN, FORBIDDEN_MESSAGE)
-    if current.role != Role.SUPER_ADMIN:
-        # Both mutual demotions passed the route guard. The loser must not write;
-        # report the more specific conflict when its target is now the last admin.
-        if last_admin_conflict:
-            raise ApiError(409, ErrorCode.LAST_SUPER_ADMIN, LAST_SUPER_ADMIN_MESSAGE)
+    if last_admin_conflict and current.role != Role.SUPER_ADMIN:
+        raise ApiError(409, ErrorCode.LAST_SUPER_ADMIN, LAST_SUPER_ADMIN_MESSAGE)
+    if current.role not in STAFF_MANAGER_ROLES:
         raise ApiError(403, ErrorCode.FORBIDDEN_ROLE, FORBIDDEN_ROLE_MESSAGE)
     return current
 
@@ -129,7 +170,7 @@ async def _commit_mapped(session: AsyncSession) -> None:
 
 
 async def list_staff(session: AsyncSession, *, actor: User) -> StaffList:
-    """Return every staff member ordered SA -> RA -> VO, then name/email."""
+    """Return every staff member, Super admins then Admins, then name/email."""
     staff = await users_repo.list_staff(session)
     signed_in_sa = signed_in_super_admin_count(staff)
     return StaffList(
@@ -141,15 +182,18 @@ async def list_staff(session: AsyncSession, *, actor: User) -> StaffList:
 
 
 async def add_staff(session: AsyncSession, *, actor: User, email: str, role: Role) -> StaffMember:
-    """Add a pre-created staff account or promote an existing student in one transaction."""
+    """Add a pre-created staff account or promote an existing student in one transaction.
+
+    An Admin may only add Admins (``403 FORBIDDEN_ROLE``).
+    """
     _as_staff_role(role)
     normalized = normalize_email(email)
     if not is_au_account(normalized, AU_EMAIL_DOMAIN):
         raise ApiError(403, ErrorCode.DOMAIN_RESTRICTED, DOMAIN_RESTRICTED_STAFF_MESSAGE)
 
-    # Reject a stale caller before attempting an insert. This is not the final
+    # Reject a stale or out-of-scope caller before attempting an insert. This is not the final
     # authorization check: the email upsert can wait on another transaction.
-    await _assert_still_super_admin(session, actor.id)
+    _assert_in_scope(await _assert_still_staff_manager(session, actor.id), grants=role)
     new_id = await users_repo.insert_user_if_absent(
         session,
         email=normalized,
@@ -169,7 +213,8 @@ async def add_staff(session: AsyncSession, *, actor: User, email: str, role: Rol
     # Serialize the grant with revocation. A new row is private until commit;
     # for promotions, lock the actor first and then recheck the student under
     # lock. Never acquire a second admin lock here (including after a race).
-    current_actor = await _assert_still_super_admin(session, actor.id, lock_actor=True)
+    current_actor = await _assert_still_staff_manager(session, actor.id, lock_actor=True)
+    _assert_in_scope(current_actor, grants=role)
     before: dict[str, object] | None = None
     if new_id is None:
         student = await users_repo.get_student_for_no_key_update(session, staff_user.id)
@@ -202,21 +247,26 @@ async def add_staff(session: AsyncSession, *, actor: User, email: str, role: Rol
 async def change_staff_role(
     session: AsyncSession, *, actor: User, user_id: uuid.UUID, role: Role
 ) -> StaffMember:
-    """Change a staff member's role; no-op without audit if already at ``role``."""
+    """Change a staff member's role; no-op without audit if already at ``role``.
+
+    An Admin may only change an Admin, to Admin (``403 FORBIDDEN_ROLE``), checked before the
+    no-op shortcut so asking for Super admin is always refused.
+    """
     _as_staff_role(role)
-    authorized_at_entry = actor.role == Role.SUPER_ADMIN
+    was_super_admin = actor.role == Role.SUPER_ADMIN
     super_admins = await users_repo.lock_super_admins_for_no_key_update(session)
     signed_in_ids = {admin.id for admin in super_admins if admin.last_sign_in_at is not None}
-    current_actor = await _assert_still_super_admin(
+    current_actor = await _assert_still_staff_manager(
         session,
         actor.id,
         last_admin_conflict=(
-            authorized_at_entry and role != Role.SUPER_ADMIN and signed_in_ids == {user_id}
+            was_super_admin and role != Role.SUPER_ADMIN and signed_in_ids == {user_id}
         ),
     )
     target = await users_repo.get_staff_by_id_for_no_key_update(session, user_id)
     if target is None:
         raise ApiError(404, ErrorCode.NOT_FOUND, NOT_FOUND_MESSAGE)
+    _assert_in_scope(current_actor, grants=role, target=target)
 
     old_role = target.role
     if old_role == role:
@@ -253,13 +303,15 @@ async def remove_staff(
 
     Demoting is a loss of verification, so the bookings the member kept from their student days
     that have not ended are cancelled in the same transaction, listed in the audit row and in one
-    ``BOOKING_CANCELLED_BY_ADMIN`` email (cause ``STAFF_REMOVED``), as a revocation does.
+    ``BOOKING_CANCELLED_BY_ADMIN`` email (cause ``STAFF_REMOVED``), as a revocation does. An
+    Admin may only remove Admins (``403 FORBIDDEN_ROLE``).
     """
     super_admins = await users_repo.lock_super_admins_for_no_key_update(session)
-    current_actor = await _assert_still_super_admin(session, actor.id)
+    current_actor = await _assert_still_staff_manager(session, actor.id)
     target = await users_repo.get_staff_by_id_for_no_key_update(session, user_id)
     if target is None:
         raise ApiError(404, ErrorCode.NOT_FOUND, NOT_FOUND_MESSAGE)
+    _assert_in_scope(current_actor, target=target)
 
     old_role = target.role
     if old_role == Role.SUPER_ADMIN:

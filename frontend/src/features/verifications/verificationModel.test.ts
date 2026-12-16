@@ -29,14 +29,13 @@ function serverDefaults(): Record<string, string> {
 }
 
 describe('reject reasons', () => {
-  it('offers the five codes with the same default messages as the server', () => {
+  it('offers the four codes with the same default messages as the server (no programme/year)', () => {
     const defaults = serverDefaults();
     expect(Object.keys(defaults).sort()).toEqual([
       'NAME_MISMATCH',
       'NOT_AU_ID',
       'OTHER',
       'PHOTO_UNCLEAR',
-      'PROGRAM_YEAR_MISMATCH',
     ]);
     expect(REJECT_REASONS.map((r) => r.code).sort()).toEqual(Object.keys(defaults).sort());
     for (const reason of REJECT_REASONS) {
@@ -106,7 +105,9 @@ describe('reject message: cleanReason and visibleLength (same rules as the API)'
 
   it('removes direction controls and trims invisible ends, but keeps joiners inside text', () => {
     expect(cleanReason('Retake \u202ethe photo\u202c please')).toBe('Retake the photo please');
-    expect(cleanReason('\u2066Retake\u2069 \u202a\u202b\u202d it\u2067\u2068.')).toBe('Retake  it.');
+    expect(cleanReason('\u2066Retake\u2069 \u202a\u202b\u202d it\u2067\u2068.')).toBe(
+      'Retake  it.',
+    );
     expect(cleanReason('\u200b\ufeff Retake it. \u2060\u3164')).toBe('Retake it.');
     expect(cleanReason('blurry.\r\n\tRetake\u0000')).toBe('blurry. Retake');
     expect(cleanReason('क्\u200dष photo')).toBe('क्\u200dष photo');

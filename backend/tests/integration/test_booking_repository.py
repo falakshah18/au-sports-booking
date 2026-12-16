@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.time import IST, now_utc, to_ist
+from app.core.time import IST, to_ist
 from app.models import Booking, Sport, User, Venue
 from app.models.enums import BookingStatus
 from app.repositories.bookings import (
@@ -53,7 +53,6 @@ def _booking(
         spot_no=spot_no,
         status=status,
         cancellation_reason="Practice" if status is BookingStatus.CANCELLED_BY_ADMIN else None,
-        no_show_at=now_utc() if status is BookingStatus.NO_SHOW else None,
     )
 
 
@@ -90,11 +89,10 @@ async def test_touching_bookings_are_not_counted(db_session: AsyncSession) -> No
 
 
 async def test_bookings_that_are_not_confirmed_are_not_counted(db_session: AsyncSession) -> None:
-    students, (court,) = await _setup(db_session, students=4)
+    students, (court,) = await _setup(db_session, students=3)
     statuses = [
         BookingStatus.CANCELLED_BY_USER,
         BookingStatus.CANCELLED_BY_ADMIN,
-        BookingStatus.NO_SHOW,
         BookingStatus.CONFIRMED,
     ]
     db_session.add_all(
@@ -105,7 +103,7 @@ async def test_bookings_that_are_not_confirmed_are_not_counted(db_session: Async
     )
     await db_session.flush()
 
-    assert await _taken(db_session, court) == (1, {4})
+    assert await _taken(db_session, court) == (1, {3})
 
 
 async def test_other_courts_are_not_counted(db_session: AsyncSession) -> None:

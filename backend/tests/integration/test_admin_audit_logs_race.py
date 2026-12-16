@@ -35,7 +35,7 @@ async def _invite(committed_db: CommittedDb, race: Race) -> tuple[Any, str]:
         admin = await make_staff(session, full_name="Sonia Mehta")
         await session.commit()
     async with race.client(admin) as client:
-        added = await client.post("/api/v1/admin/staff", json={"email": EMAIL, "role": "view_only"})
+        added = await client.post("/api/v1/admin/staff", json={"email": EMAIL, "role": "admin"})
     assert added.status_code == 201, added.text
     return admin, added.json()["id"]
 
@@ -95,4 +95,4 @@ async def test_an_invitation_removed_mid_read_is_still_labelled_with_its_email(
     # The page query ran before the removal committed: only STAFF_ADDED is on it.
     assert [item["action_type"] for item in body["items"]] == ["STAFF_ADDED"]
     assert body["items"][0]["target_label"] == EMAIL
-    assert body["items"][0]["summary"] == f"Sonia Mehta added {EMAIL} to staff as View only"
+    assert body["items"][0]["summary"] == f"Sonia Mehta added {EMAIL} to staff as Admin"

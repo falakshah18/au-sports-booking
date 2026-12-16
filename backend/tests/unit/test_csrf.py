@@ -574,7 +574,7 @@ async def test_multipart_post_is_checked_and_reaches_the_endpoint_intact(
     calls: list[str] = []
     cookies, csrf = _session_cookies(test_config)
     files = {"front_image": ("front.webp", b"RIFF\x00\x00\x00\x00WEBPVP8 " + b"\x00" * 64)}
-    data = {"program_id": "1", "admission_year": "2025", "consent": "true"}
+    data = {"consent": "true"}
 
     async with _client(_make_app(test_config, calls), cookies) as client:
         no_token = await client.post(

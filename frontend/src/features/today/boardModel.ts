@@ -15,7 +15,8 @@ export interface BoardColumn {
   end: string;
 }
 
-export type CellKind = 'closed' | 'empty' | 'partial' | 'full';
+/** One booking is one whole court: a slot is closed, free, or booked by one student. */
+export type CellKind = 'closed' | 'free' | 'booked';
 
 const ts = (iso: string) => Date.parse(iso);
 
@@ -48,13 +49,12 @@ export function firstOpenColumnIndex(columns: BoardColumn[], nowMs: number): num
 
 export function cellKind(slot: RosterSlot): CellKind {
   if (slot.block_reason) return 'closed';
-  if (slot.spots_left === 0) return 'full';
-  if (slot.players.length === 0) return 'empty';
-  return 'partial';
+  return slot.players.length > 0 ? 'booked' : 'free';
 }
 
-export function noShowCount(slot: RosterSlot): number {
-  return slot.players.filter((p) => p.status === 'NO_SHOW').length;
+/** The student who booked the court for this time, if anyone. */
+export function booker(slot: RosterSlot): RosterPlayer | null {
+  return slot.players[0] ?? null;
 }
 
 export function isPast(slot: { end: string }, nowMs: number): boolean {
@@ -69,21 +69,15 @@ export function courtLabel(court: Pick<RosterCourt, 'sport_name' | 'name'>): str
   return `${court.sport_name} · ${court.name}`;
 }
 
-/** "4 players" / "2 players" / "Whole court". */
-export function capacityLabel(capacity: number): string {
-  return capacity <= 1 ? 'Whole court' : `${capacity} players`;
-}
-
-export function playersLabel(booked: number, capacity: number): string {
-  return `${booked} of ${capacity} player${capacity === 1 ? '' : 's'}`;
-}
-
 export function firstName(fullName: string): string {
   return fullName.trim().split(/\s+/)[0] || fullName;
 }
 
-export function playerMeta(player: Pick<RosterPlayer, 'program' | 'admission_year'>): string {
-  return `${player.program?.name ?? 'Programme not given'} · ${player.admission_year ?? 'year not given'}`;
+/** "Aisha V." — short enough for a board cell. */
+export function shortName(fullName: string): string {
+  const parts = fullName.trim().split(/\s+/);
+  if (parts.length < 2) return parts[0] || fullName;
+  return `${parts[0]} ${parts[parts.length - 1].charAt(0)}.`;
 }
 
 /** "started 5 min ago" / "starts in 40 min" / "ended at 3:00 PM". */
@@ -104,21 +98,12 @@ export function slotTimeLine(slot: { start: string; end: string }, nowMs: number
   return `${formatTimeRange(slot.start, slot.end)} · ${slotTiming(slot, nowMs)}`;
 }
 
-/** Accessible name for a board cell ("Badminton Court 1, 2 PM: 3 of 4 players booked, 1 no-show"). */
+/** Accessible name for a board cell ("Badminton Court 1, 2 PM: booked by Aisha Verma"). */
 export function cellAccessibleName(court: RosterCourt, slot: RosterSlot, isNow: boolean): string {
   const where = `${court.sport_name} ${court.name}, ${formatTimeShort(slot.start)}${isNow ? ' (now)' : ''}`;
   if (slot.block_reason) return `${where}: closed, ${slot.block_reason}`;
-  const noShows = noShowCount(slot);
-  const booked =
-    slot.players.length === 0
-      ? 'no players booked'
-      : `${slot.booked_count} of ${slot.capacity} player${slot.capacity === 1 ? '' : 's'} booked`;
-  return `${where}: ${booked}${noShows > 0 ? `, ${noShows} no-show` : ''}`;
-}
-
-/** Can a no-show be marked yet? (server rule: from start + no_show_after_mins, same day). */
-export function noShowAllowed(slot: RosterSlot, nowMs: number): boolean {
-  return nowMs >= ts(slot.no_show_allowed_from);
+  const who = booker(slot);
+  return who ? `${where}: booked by ${who.full_name}` : `${where}: free`;
 }
 
 /** "Practice" → "practice" (for "Closed · practice"). */

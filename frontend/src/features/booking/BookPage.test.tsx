@@ -15,7 +15,8 @@ import BookPage from './BookPage';
 
 /*
  * Runs against the real mock backend (MSW): persona "Student – approved" (Ananya), mock clock
- * 2:20 PM IST. Badminton Court 1 today: 2 PM 1 left · 3 PM Full · 4 PM 3 left · 6 PM Practice.
+ * 2:20 PM IST. One booking takes the whole court. Badminton Court 1 today: 2 PM Booked ·
+ * 3 PM Booked · 4 PM Free · 5 PM Booked · 6 PM Practice · 7 PM Booked.
  */
 // Multi-step flows against the mock backend; give them room when the whole suite runs in parallel.
 vi.setConfig({ testTimeout: 20_000 });
@@ -48,20 +49,29 @@ describe('BookPage — slot states (S05)', () => {
   it('shows every state in words, folds earlier times and writes the quota in plain words', async () => {
     const { user } = renderBook();
 
-    expect(await slotButton('2:00 PM, Court 1, 1 left, last spot')).toBeEnabled();
+    expect(await slotButton('2:00 PM, Court 1, Booked, by someone else')).toBeDisabled();
     expect(
-      screen.getByRole('button', { name: '3:00 PM, Court 1, Full, all 4 spots booked' }),
+      screen.getByRole('button', { name: '3:00 PM, Court 1, Booked, by someone else' }),
     ).toBeDisabled();
     expect(
-      screen.getByRole('button', { name: '4:00 PM, Court 1, 3 left, 1 of 4 spots booked' }),
+      screen.getByRole('button', { name: '4:00 PM, Court 1, Free, book the whole court' }),
+    ).toBeEnabled();
+    // A walk-in time that has started but is still bookable reads plain "Free".
+    expect(
+      screen.getByRole('button', { name: '2:00 PM, Court 4, Free, book the whole court' }),
     ).toBeEnabled();
     expect(
       screen.getByRole('button', { name: '6:00 PM, Court 1, Practice, court closed' }),
     ).toBeDisabled();
     expect(screen.getByText('You can book 1 more today')).toBeInTheDocument();
     expect(
-      screen.getByText('Each court fits 4 players. Tap a time to book 1 spot.'),
+      screen.getByText('Tap a free time to book the whole court for your group.'),
     ).toBeInTheDocument();
+    // Whole-court bookings: no spot counts or player numbers anywhere on the grid.
+    expect(document.body.textContent).not.toMatch(/spots?\b|\d+ left|\d+ of \d+|players?/i);
+    for (const button of screen.getAllByRole('button')) {
+      expect(button.getAttribute('aria-label') ?? '').not.toMatch(/spot|left|last/i);
+    }
     expect(screen.getByText(/^Today · /)).toBeInTheDocument();
 
     // Past times are folded per court.
@@ -74,7 +84,7 @@ describe('BookPage — slot states (S05)', () => {
 
     // Table tennis: Ananya already has 5 PM on Table 1, so the rest says "Limit reached".
     await user.click(screen.getByRole('button', { name: 'Table tennis' }));
-    expect(await slotButton("5:00 PM, Table 1, You're in")).toBeEnabled();
+    expect(await slotButton('5:00 PM, Table 1, You booked')).toBeEnabled();
     expect(
       screen.getByRole('button', {
         name: "4:00 PM, Table 2, Limit reached, you've used your bookings for today",
@@ -82,41 +92,76 @@ describe('BookPage — slot states (S05)', () => {
     ).toBeDisabled();
     expect(screen.getByText("You've used your 1 booking today")).toBeInTheDocument();
   });
+
+  it('shows the colour key under the board on phones', async () => {
+    renderBook();
+    await slotButton('4:00 PM, Court 1, Free, book the whole court');
+    const key = screen.getByRole('region', { name: 'Colour key' });
+    expect(
+      within(key)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual([
+      'Free — tap to book the whole court',
+      'Yours — you booked it',
+      'Booked — someone else has it',
+      'Closed — by the sports office (reason shown)',
+      "Limit reached — you've used today's bookings",
+      'Over — the time has passed',
+    ]);
+    // After the last court on the board.
+    const courts = screen.getAllByRole('region', { name: /^Court \d$/ });
+    const lastCourt = courts[courts.length - 1];
+    expect(lastCourt.compareDocumentPosition(key) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByText('What the times mean')).not.toBeInTheDocument();
+    expect(screen.queryByText('Good to know')).not.toBeInTheDocument();
+  });
 });
 
 describe('BookPage — booking (S06, S07)', () => {
   it('confirms with pre-computed times, shows "You\'re in!" and undoes within the grace window', async () => {
     const { user } = renderBook();
-    await user.click(await slotButton('4:00 PM, Court 1, 3 left, 1 of 4 spots booked'));
+    await user.click(await slotButton('4:00 PM, Court 1, Free, book the whole court'));
 
-    const dialog = await screen.findByRole('dialog', { name: 'Book your spot?' });
+    const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
     expect(within(dialog).getByText('Badminton · Court 1')).toBeInTheDocument();
     expect(within(dialog).getByText('Today, 4:00 – 5:00 PM')).toBeInTheDocument();
-    expect(within(dialog).getByText('1 of 4 booked')).toBeInTheDocument();
-    expect(within(dialog).queryByText("You'll take the last spot.")).not.toBeInTheDocument();
     expect(
-      within(dialog).getByText('Arrive by 4:10 PM, or staff may give your spot to someone else.'),
+      within(dialog).getByText('The whole court, for you and your friends'),
     ).toBeInTheDocument();
+    expect(within(dialog).queryByText(/already started/)).not.toBeInTheDocument();
+    expect(dialog.textContent).not.toMatch(/spot|arrive|\d+ of \d+/i);
     expect(
       within(dialog).getByText('Changed your mind? Cancel free until 3:30 PM.'),
     ).toBeInTheDocument();
     expect(within(dialog).getByText('This uses your 1 booking today.')).toBeInTheDocument();
 
-    await user.click(within(dialog).getByRole('button', { name: 'Book my spot' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Book the court' }));
     expect(await screen.findByRole('heading', { name: "You're in!" })).toHaveFocus();
-    expect(screen.getByText('You + 1 other · 2 spots left')).toBeInTheDocument();
+    expect(screen.getByText('The whole court is yours')).toBeInTheDocument();
     expect(screen.getByText('Booked. Undo within 3 min')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Playing with friends?' })).toBeInTheDocument();
 
-    // Invite friends: no Web Share API in jsdom, so the link is copied.
+    // Invite friends: a card and a message, no link (no Web Share API in jsdom, so Copy message).
+    vi.spyOn(console, 'error').mockImplementation(() => {}); // jsdom has no canvas
     await user.click(screen.getByRole('button', { name: 'Invite friends' }));
-    expect(await screen.findByText('Link copied')).toBeInTheDocument();
+    const invite = await screen.findByRole('dialog', { name: 'Invite friends' });
+    expect(
+      within(invite).getByRole('figure', { name: /^Invite card: Badminton, Court 1, / }),
+    ).toBeInTheDocument();
+    await user.click(await within(invite).findByRole('button', { name: 'Copy message' }));
+    expect(await screen.findByText('Message copied')).toBeInTheDocument();
     const copied = await navigator.clipboard.readText();
-    expect(copied).toContain('/book?sport=1&venue=1&start=');
-    expect(decodeURIComponent(copied)).toContain(`${mockToday()}T16:00:00+05:30`);
+    expect(copied).toBe(
+      "Let's play Badminton! I've booked Court 1 for Friday 11 December, 4:00 – 5:00 PM. See you there.",
+    );
+    expect(copied).not.toMatch(/https?:|\/book|\?sport=/);
+    await user.click(within(invite).getByRole('button', { name: 'Close' }));
+    vi.mocked(console.error).mockRestore();
 
     await user.click(screen.getByRole('button', { name: 'Undo' }));
-    expect(await screen.findByText('Booking undone. Your spot is free again.')).toBeInTheDocument();
-    expect(await slotButton('4:00 PM, Court 1, 3 left, 1 of 4 spots booked')).toBeEnabled();
+    expect(await screen.findByText('Booking undone. The court is free again.')).toBeInTheDocument();
+    expect(await slotButton('4:00 PM, Court 1, Free, book the whole court')).toBeEnabled();
   });
 
   it('hides Undo when self-cancellation is turned off', async () => {
@@ -125,17 +170,17 @@ describe('BookPage — booking (S06, S07)', () => {
       ...me,
       settings: { ...me.settings, enable_self_cancellation: false },
     });
-    await user.click(await slotButton('4:00 PM, Court 1, 3 left, 1 of 4 spots booked'));
-    const dialog = await screen.findByRole('dialog', { name: 'Book your spot?' });
+    await user.click(await slotButton('4:00 PM, Court 1, Free, book the whole court'));
+    const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
     expect(within(dialog).getByText(/Cancelling is turned off/)).toBeInTheDocument();
-    await user.click(within(dialog).getByRole('button', { name: 'Book my spot' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Book the court' }));
     expect(await screen.findByRole('heading', { name: "You're in!" })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
   });
 });
 
-describe('BookPage — someone took the last spot (S08)', () => {
-  it('shows "Sorry, that spot just went", refetches the grid and stays on the page', async () => {
+describe('BookPage — someone booked the court first (S08)', () => {
+  it('shows "Sorry, someone just booked that court.", refetches the grid and stays on the page', async () => {
     setSimulateRace(true);
     const slotRequests = vi.fn();
     server.events.on('request:start', ({ request }) => {
@@ -143,16 +188,19 @@ describe('BookPage — someone took the last spot (S08)', () => {
     });
     const { user } = renderBook();
 
-    await user.click(await slotButton('2:00 PM, Court 1, 1 left, last spot'));
-    const dialog = await screen.findByRole('dialog', { name: 'Book your spot?' });
-    expect(within(dialog).getByText("You'll take the last spot.")).toBeInTheDocument();
+    await user.click(await slotButton('4:00 PM, Court 1, Free, book the whole court'));
+    const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
     const before = slotRequests.mock.calls.length;
-    await user.click(within(dialog).getByRole('button', { name: 'Book my spot' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Book the court' }));
 
-    expect(await screen.findByText('Sorry, that spot just went.')).toBeInTheDocument();
-    expect(screen.getByText(/Someone booked the last 2:00 PM spot on Court 1/)).toBeInTheDocument();
+    expect(await screen.findByText('Sorry, someone just booked that court.')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Someone booked Court 1 at 4:00 PM a moment ago. The times below are up to date — pick another one.',
+      ),
+    ).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(await slotButton('2:00 PM, Court 1, Full, all 4 spots booked')).toBeDisabled();
+    expect(await slotButton('4:00 PM, Court 1, Booked, by someone else')).toBeDisabled();
     expect(slotRequests.mock.calls.length).toBeGreaterThan(before);
     expect(screen.getByRole('heading', { name: 'Book a court' })).toBeInTheDocument();
     server.events.removeAllListeners();
@@ -163,9 +211,9 @@ describe('BookPage — other booking errors keep the student on the grid', () =>
   async function bookFourPm(code: string, status: number, details?: unknown) {
     server.use(http.post(api('/bookings'), () => apiError(status, code, 'x', details)));
     const view = renderBook();
-    await view.user.click(await slotButton('4:00 PM, Court 1, 3 left, 1 of 4 spots booked'));
-    const dialog = await screen.findByRole('dialog', { name: 'Book your spot?' });
-    await view.user.click(within(dialog).getByRole('button', { name: 'Book my spot' }));
+    await view.user.click(await slotButton('4:00 PM, Court 1, Free, book the whole court'));
+    const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
+    await view.user.click(within(dialog).getByRole('button', { name: 'Book the court' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(screen.getByRole('heading', { name: 'Book a court' })).toBeInTheDocument();
     return view;
@@ -173,7 +221,7 @@ describe('BookPage — other booking errors keep the student on the grid', () =>
 
   it('ALREADY_BOOKED_THIS_SLOT offers My bookings', async () => {
     await bookFourPm('ALREADY_BOOKED_THIS_SLOT', 409);
-    expect(screen.getByText('You already have a spot at this time.')).toBeInTheDocument();
+    expect(screen.getByText('You already booked a court at this time.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'See my bookings' })).toHaveAttribute(
       'href',
       '/my-bookings',
@@ -196,6 +244,24 @@ describe('BookPage — other booking errors keep the student on the grid', () =>
     expect(screen.getByText('That time can no longer be booked.')).toBeInTheDocument();
   });
 
+  it('TERMS_NOT_ACCEPTED keeps the sheet open and asks the student to accept the terms', async () => {
+    const invalidate = vi.spyOn(QueryClient.prototype, 'invalidateQueries');
+    server.use(http.post(api('/bookings'), () => apiError(403, 'TERMS_NOT_ACCEPTED', 'x')));
+    const { user } = renderBook();
+    await user.click(await slotButton('4:00 PM, Court 1, Free, book the whole court'));
+    const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Book the court' }));
+    expect(
+      await within(dialog).findByText(
+        'Please read and accept the terms and conditions before you book.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: "You're in!" })).not.toBeInTheDocument();
+    // /me is fetched again so the route guard can move the student to /terms.
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.me });
+    invalidate.mockRestore();
+  });
+
   it('ACCOUNT_UNVERIFIED refetches /me so the guard can move the student', async () => {
     const invalidate = vi.spyOn(QueryClient.prototype, 'invalidateQueries');
     await bookFourPm('ACCOUNT_UNVERIFIED', 403);
@@ -207,7 +273,7 @@ describe('BookPage — other booking errors keep the student on the grid', () =>
 describe('BookPage — states', () => {
   it('keeps the grid and offers Try again when a poll fails', async () => {
     const { user, queryClient } = renderBook();
-    await slotButton('2:00 PM, Court 1, 1 left, last spot');
+    await slotButton('4:00 PM, Court 1, Free, book the whole court');
     server.use(http.get(api('/slots'), () => apiError(500, 'SERVER_ERROR', 'x')));
     await act(() => queryClient.refetchQueries({ queryKey: queryKeys.slots.all }));
 
@@ -215,7 +281,7 @@ describe('BookPage — states', () => {
       await screen.findByText(/Couldn't refresh — showing times from 2:20 PM/),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: '2:00 PM, Court 1, 1 left, last spot' }),
+      screen.getByRole('button', { name: '4:00 PM, Court 1, Free, book the whole court' }),
     ).toBeEnabled();
     server.resetHandlers();
     await user.click(screen.getByRole('button', { name: 'Try again' }));
@@ -224,7 +290,7 @@ describe('BookPage — states', () => {
 
   it('shows a read-only grid and a status banner for a student who is not approved', async () => {
     renderBook('/book', makeMe({ verification_status: 'PENDING' }));
-    const slot = await slotButton('4:00 PM, Court 1, 3 left, 1 of 4 spots booked');
+    const slot = await slotButton('4:00 PM, Court 1, Free, book the whole court');
     expect(slot).toBeDisabled();
     expect(screen.getByRole('link', { name: 'See my status' })).toHaveAttribute('href', '/pending');
   });
@@ -238,14 +304,16 @@ describe('BookPage — states', () => {
 
 describe('BookPage — Invite friends deep link', () => {
   it('selects the sport, highlights and focuses the slot, and never books by itself', async () => {
-    // A raw "+" in the offset (as pasted from a chat app) still works.
-    renderBook(`/book?sport=1&venue=4&start=${mockToday()}T17:00:00+05:30`);
+    // Old links keep working. A raw "+" in the offset (as pasted from a chat app) still works.
+    renderBook(`/book?sport=1&venue=2&start=${mockToday()}T15:00:00+05:30`);
 
-    const linked = await screen.findByRole('button', { name: /^5:00 PM, Court 4, 1 left/ });
+    const linked = await screen.findByRole('button', {
+      name: '3:00 PM, Court 2, Free, book the whole court',
+    });
     await waitFor(() => expect(linked).toHaveFocus());
     expect(linked.closest('[data-highlighted]')).not.toBeNull();
-    expect(linked).toHaveAccessibleDescription("Your friend's game");
-    expect(linked).toHaveAttribute('data-state', 'last');
+    expect(linked).toHaveAccessibleDescription('The time from your link');
+    expect(linked).toHaveAttribute('data-state', 'open');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
@@ -270,9 +338,19 @@ describe('BookPage — Invite friends deep link', () => {
     expect(linked.closest('[data-highlighted]')).not.toBeNull();
   });
 
-  it('switches to the linked sport and says when you are already in', async () => {
+  it('says "Someone booked this court" for a linked time that is taken', async () => {
+    renderBook(`/book?sport=1&venue=4&start=${at('17:00')}`);
+    expect(await screen.findByText('Someone booked this court')).toBeInTheDocument();
+    expect(
+      screen.getByText('Court 4 at 5:00 PM is already booked. Pick another time below.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('switches to the linked sport and says when you booked it yourself', async () => {
     renderBook(`/book?sport=2&venue=5&start=${at('17:00')}`);
-    expect(await screen.findByText("You're already in this game")).toBeInTheDocument();
+    expect(await screen.findByText('You booked this court')).toBeInTheDocument();
+    expect(screen.getByText('Table 1 at 5:00 PM is yours.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Table tennis' })).toHaveAttribute(
       'aria-pressed',
       'true',
@@ -310,21 +388,29 @@ describe('BookPage — desktop (SD01)', () => {
     const board = await screen.findByRole('table', { name: /Badminton: courts and times/ });
     expect(within(board).getByRole('rowheader', { name: /Court 1/ })).toBeInTheDocument();
     expect(
-      within(board).getByRole('button', { name: '2:00 PM, Court 1, 1 left, last spot' }),
+      within(board).getByRole('button', { name: '2:00 PM, Court 1, Booked, by someone else' }),
+    ).toBeDisabled();
+    expect(
+      within(board).getByRole('button', { name: '4:00 PM, Court 1, Free, book the whole court' }),
     ).toBeEnabled();
+    expect(
+      screen.getByText('Click a free time to book the whole court for your group.'),
+    ).toBeInTheDocument();
     expect(within(board).queryByRole('columnheader', { name: '8:00 AM' })).not.toBeInTheDocument();
     await user.click(within(board).getByRole('button', { name: /Earlier/ }));
     expect(within(board).getByRole('columnheader', { name: '8:00 AM' })).toBeInTheDocument();
 
-    const rail = screen.getByRole('complementary', { name: 'Your day and the rules' });
+    const rail = screen.getByRole('complementary', { name: 'Your day and the colour key' });
     expect(await within(rail).findByText('5:00 – 6:00 PM · Table 1')).toBeInTheDocument();
+    expect(within(rail).getByText('Table tennis · Whole court')).toBeInTheDocument();
     expect(within(rail).getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
-    expect(within(rail).getByText('What the times mean')).toBeInTheDocument();
-    expect(within(rail).getByText('Up to 1 booking a day')).toBeInTheDocument();
-    expect(within(rail).getByText('Cancel free up to 30 min before the start')).toBeInTheDocument();
-    expect(
-      within(rail).getByText("Booked by mistake? Undo within 3 min, even once it's started"),
-    ).toBeInTheDocument();
-    expect(within(rail).getByText('Arrive within 10 min of the start')).toBeInTheDocument();
+    expect(within(rail).getByRole('button', { name: 'Invite friends' })).toBeInTheDocument();
+    const key = within(rail).getByRole('region', { name: 'Colour key' });
+    expect(within(key).getAllByRole('listitem')).toHaveLength(6);
+    // Only one colour key on desktop (the rail's), and the rules now live on Profile.
+    expect(screen.getAllByRole('region', { name: 'Colour key' })).toHaveLength(1);
+    expect(within(rail).queryByText('What the times mean')).not.toBeInTheDocument();
+    expect(within(rail).queryByText('Good to know')).not.toBeInTheDocument();
+    expect(within(rail).queryByText(/Arrive within/)).not.toBeInTheDocument();
   });
 });

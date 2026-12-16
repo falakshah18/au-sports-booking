@@ -66,15 +66,14 @@ export function requireStudent(): DbUser | Response {
 }
 
 /**
- * Staff with (optionally) a permission constant (permissions.md §4), REVIEW_IDS following the
- * id_approver_roles setting. Anyone else gets `403 FORBIDDEN_ROLE`, like the real API.
+ * Staff with (optionally) a permission constant (permissions.md §4). Anyone else gets `403 FORBIDDEN_ROLE`, like the real API.
  */
 export function requireStaff(permission?: Permission): DbUser | Response {
   const user = requireUser();
   if (user instanceof Response) return user;
   // Students (non-staff) get the generic FORBIDDEN; a staff role lacking the permission gets FORBIDDEN_ROLE.
   if (!isStaffRole(user.role)) return apiError(403, 'FORBIDDEN', "You don't have access to this.");
-  if (permission && !rolePermissions(user.role, db.settings.id_approver_roles).has(permission))
+  if (permission && !rolePermissions(user.role).has(permission))
     return apiError(403, 'FORBIDDEN_ROLE', "You don't have permission to do this.");
   return user;
 }

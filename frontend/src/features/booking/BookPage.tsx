@@ -1,4 +1,4 @@
-import { CalendarDays, CalendarX2, CircleAlert, CircleCheck, Undo2, Users } from 'lucide-react';
+import { CalendarDays, CalendarX2, CircleAlert, CircleCheck, LandPlot, Undo2 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
@@ -28,12 +28,12 @@ import {
 } from '@/lib/api';
 import type { BookableSport, Booking, CourtSlots, IsoDate, Slot } from '@/lib/api/types';
 import { formatTime, toIstDateString } from '@/lib/time';
-import { BookingRail } from './BookingRail';
+import { BookingRail, SlotLegend } from './BookingRail';
 import { BookingSuccess } from './BookingSuccess';
 import {
   bookingErrorNotice,
   cancelErrorMessage,
-  capacityHint,
+  bookingHint,
   closedText,
   findSlot,
   formatLongDay,
@@ -119,7 +119,7 @@ export default function BookPage() {
 
   const createBooking = useCreateBooking();
   const cancelBooking = useCancelBooking();
-  // 429: "Book my spot" comes back after Retry-After seconds (default 5).
+  // 429: "Book the court" comes back after Retry-After seconds (default 5).
   const bookingCoolingDown = useRetryAfter(createBooking.error);
   const [selection, setSelection] = useState<{ venueId: number; start: string } | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -206,7 +206,7 @@ export default function BookPage() {
   async function undo(booking: Booking) {
     try {
       await cancelBooking.mutateAsync({ bookingId: booking.id });
-      toast.show({ message: 'Booking undone. Your spot is free again.', icon: Undo2 });
+      toast.show({ message: 'Booking undone. The court is free again.', icon: Undo2 });
       setSuccess((current) => (current?.id === booking.id ? null : current));
     } catch (error) {
       toast.show({ message: cancelErrorMessage(error), icon: CircleAlert, tone: 'danger' });
@@ -399,8 +399,8 @@ export default function BookPage() {
       )}
       {courts.length > 0 && (
         <p className="mb-4 flex items-start gap-2 text-[0.9375rem] text-slate">
-          <Users aria-hidden="true" size={20} strokeWidth={2} className="mt-px shrink-0" />
-          {capacityHint(courts, isDesktop)}
+          <LandPlot aria-hidden="true" size={20} strokeWidth={2} className="mt-px shrink-0" />
+          {bookingHint(isDesktop)}
         </p>
       )}
       {couldntRefresh(slotsQuery) && grid && (
@@ -424,7 +424,7 @@ export default function BookPage() {
   const unavailableText =
     selected && !isBookable(selected.slot.state)
       ? selected.slot.state === 'full'
-        ? 'That time just became full. Pick another time.'
+        ? 'Someone just booked that court. Pick another time.'
         : "This time can't be booked any more. Pick another time."
       : undefined;
 
@@ -458,12 +458,14 @@ export default function BookPage() {
                 loading={myBookingsQuery.isPending}
                 settings={settings}
                 serverNow={serverNow}
-                quota={quota}
               />
             )}
           </div>
         ) : (
-          controls
+          <>
+            {controls}
+            {grid && <SlotLegend className="mt-6" />}
+          </>
         )}
 
         {selected && settings && serverNow !== undefined && sport && (

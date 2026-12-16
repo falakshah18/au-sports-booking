@@ -181,8 +181,8 @@ async def test_upgrade_on_an_empty_database_and_a_new_row_gets_six(
         await _migrate(engine, "upgrade", "head")
 
     assert rows == [{"verification_validity_months": 6}]
-    # 0012 is the renewal migration; 0013 is the ID approver CHECK migration.
-    assert await _revision(engine) == "0013"
+    # 0012 is the renewal migration; 0013 the ID approver CHECK; 0014 the sports office feedback.
+    assert await _revision(engine) == "0014"
 
 
 async def test_downgrade_with_programmes_added_after_0012_fills_a_valid_length(

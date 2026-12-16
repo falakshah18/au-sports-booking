@@ -16,8 +16,9 @@ export interface CancelSpotSheetProps {
 const FINAL_ERRORS = ['CANCELLATION_WINDOW_CLOSED', 'FEATURE_DISABLED', 'NOT_FOUND'] as const;
 
 /**
- * S10 "Cancel your 2:00 PM spot?" — says what happens next (the spot goes back to other students,
- * the booking goes back to today's limit). "Yes, cancel my spot" / "Keep my spot" (focused first).
+ * S10 "Cancel your 2:00 PM booking?" — says what happens next (the court goes back to other
+ * students, the booking goes back to today's limit). "Yes, cancel it" / "Keep my booking" (focused
+ * first).
  */
 export function CancelSpotSheet({ booking, onClose }: CancelSpotSheetProps) {
   const toast = useToast();
@@ -42,7 +43,7 @@ export function CancelSpotSheet({ booking, onClose }: CancelSpotSheetProps) {
       { bookingId: target.id },
       {
         onSuccess: () => {
-          toast.show({ message: `Your ${time} spot is cancelled.`, icon: CircleCheck });
+          toast.show({ message: `Your ${time} booking is cancelled.`, icon: CircleCheck });
           close();
         },
         onError: (error) => {
@@ -67,16 +68,18 @@ export function CancelSpotSheet({ booking, onClose }: CancelSpotSheetProps) {
           <span className="mb-4 flex size-14 items-center justify-center rounded-full bg-au-red-tint text-danger">
             <CalendarX2 aria-hidden="true" size={28} strokeWidth={2} />
           </span>
-          <span className="font-display text-2xl md:text-[1.75rem]">Cancel your {time} spot?</span>
+          <span className="font-display text-2xl md:text-[1.75rem]">
+            Cancel your {time} booking?
+          </span>
         </>
       }
       footer={
         <>
           <Button variant="danger" loading={cancel.isPending} onClick={() => confirm(booking)}>
-            Yes, cancel my spot
+            Yes, cancel it
           </Button>
           <Button ref={keepRef} variant="secondary" onClick={close} disabled={cancel.isPending}>
-            Keep my spot
+            Keep my booking
           </Button>
         </>
       }
@@ -89,9 +92,7 @@ export function CancelSpotSheet({ booking, onClose }: CancelSpotSheetProps) {
             strokeWidth={2}
             className="mt-px shrink-0 text-slate"
           />
-          {booking.capacity > 1
-            ? 'Your spot goes back to other students.'
-            : 'The court goes back to other students.'}
+          The court goes back to other students.
         </li>
         <li className="flex items-start gap-3">
           <CalendarCheck

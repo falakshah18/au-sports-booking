@@ -17,14 +17,14 @@ from app.services.staff import build_staff_member, signed_in_super_admin_count
 from tests.conftest import TEST_BASE_URL, make_test_config
 
 
-def test_add_staff_request_trims_lowercases_and_defaults_to_view_only() -> None:
+def test_add_staff_request_trims_lowercases_and_defaults_to_admin() -> None:
     req = AddStaffRequest(email="  Ravi.Kumar@AhDuni.EDU.IN  ")
 
     assert req.email == "ravi.kumar@ahduni.edu.in"
-    assert req.role == Role.VIEW_ONLY
+    assert req.role == Role.ADMIN
 
 
-@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.RECEPTION_ADMIN, Role.VIEW_ONLY])
+@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.ADMIN])
 def test_add_staff_request_accepts_every_staff_role(role: Role) -> None:
     req = AddStaffRequest(email="staff@ahduni.edu.in", role=role)
     assert req.role == role
@@ -77,7 +77,13 @@ def test_add_and_update_staff_reject_student_role_and_extra_fields() -> None:
     with pytest.raises(ValidationError):
         UpdateStaffRequest.model_validate({"role": "student"})
     with pytest.raises(ValidationError):
-        UpdateStaffRequest.model_validate({"role": "view_only", "extra_field": "x"})
+        UpdateStaffRequest.model_validate({"role": "admin", "extra_field": "x"})
+    # The roles retired in migration 0014, and wrong spellings, are refused.
+    for retired in ("view_only", "reception_admin", "Admin", "ADMIN"):
+        with pytest.raises(ValidationError):
+            UpdateStaffRequest.model_validate({"role": retired})
+        with pytest.raises(ValidationError):
+            AddStaffRequest.model_validate({"email": "a@ahduni.edu.in", "role": retired})
 
 
 def test_build_staff_member_maps_ist_timestamps_and_flags() -> None:
@@ -125,7 +131,7 @@ def test_build_staff_member_maps_ist_timestamps_and_flags() -> None:
     ("method", "path", "body"),
     [
         ("POST", "/api/v1/admin/staff", {"email": "new@ahduni.edu.in"}),
-        ("PATCH", f"/api/v1/admin/staff/{uuid.uuid4()}", {"role": "view_only"}),
+        ("PATCH", f"/api/v1/admin/staff/{uuid.uuid4()}", {"role": "admin"}),
         ("DELETE", f"/api/v1/admin/staff/{uuid.uuid4()}", None),
     ],
 )

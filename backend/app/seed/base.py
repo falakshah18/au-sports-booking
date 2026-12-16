@@ -15,11 +15,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.sport import Sport, Venue
 from app.models.system_settings import SETTINGS_ID
 
-# Placeholders until the sports office confirms the real list and capacities (open item 6, #61).
-# Capacity 1 = whole court; > 1 = shared spots (ADR-008).
+# Placeholders until the sports office confirms the real list (open item 6). Every court has
+# capacity 1: one student books the whole court for their group (decision #61, #153; migration
+# 0014). The schema still allows shared spots (ADR-008).
 PLACEHOLDER_SPORTS: Final[tuple[tuple[str, tuple[tuple[str, int], ...]], ...]] = (
-    ("Badminton", (("Badminton Court 1", 4), ("Badminton Court 2", 4), ("Badminton Court 3", 4))),
-    ("Table Tennis", (("Table 1", 2), ("Table 2", 2))),
+    ("Badminton", (("Badminton Court 1", 1), ("Badminton Court 2", 1), ("Badminton Court 3", 1))),
+    ("Table Tennis", (("Table 1", 1), ("Table 2", 1))),
     ("Tennis", (("Tennis Court", 1),)),
     ("Basketball", (("Basketball Court", 1),)),
     ("Football", (("Football Ground", 1),)),

@@ -1,7 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { VIEW_ONLY_SENTENCE } from '@/auth/roles';
 import { istDateTime } from '@/lib/time';
 import { mockToday } from '@/mocks/clock';
 import { db, resetDb } from '@/mocks/db';
@@ -13,8 +12,9 @@ import { createTestQueryClient, makeSession, renderRoutes } from '@/test/utils';
 import TodayPage from './TodayPage';
 
 /*
- * Against the mock backend at the mock clock's 2:20 PM: Badminton Court 1 at 2 PM has 3 of 4
- * players (game started 20 min ago, so No-show is allowed), and a seeded no-show at 1 PM.
+ * Against the mock backend at the mock clock's 2:20 PM. One booking is one whole court:
+ * Badminton Court 1 is booked at 1 PM (over), 2 PM (now) and 3 PM, free at 4 PM and closed for
+ * "Practice" at 6 PM.
  */
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 afterEach(() => server.resetHandlers());
@@ -50,152 +50,206 @@ function renderToday(persona: PersonaId) {
   return user;
 }
 
-/** A mobile game card (its accessible name also holds the player count). */
+const startOf = (hhmm: string) => Date.parse(istDateTime(mockToday(), hhmm));
+
+/** The CONFIRMED booking on Badminton Court 1 at `hhmm` today. */
+function court1Booking(hhmm: string) {
+  return db.bookings.find(
+    (b) =>
+      b.venue_id === 1 && Date.parse(b.start_time) === startOf(hhmm) && b.status === 'CONFIRMED',
+  );
+}
+
+/** Give Court 1's `hhmm` booking to a new student "Aisha Verma" (the only one with that name). */
+function bookedByAisha(hhmm: string) {
+  for (const u of db.users) if (u.full_name === 'Aisha Verma') u.full_name = 'Seeded Student';
+  const booking = court1Booking(hhmm)!;
+  db.users.push({
+    ...findUser(booking.user_id)!,
+    id: 'u-aisha',
+    full_name: 'Aisha Verma',
+    email: 'aisha.verma@ahduni.edu.in',
+  });
+  booking.user_id = 'u-aisha';
+  return booking;
+}
+
+/** A mobile game card (a button holding the court name). */
 const gameCard = (court: string) => screen.getByText(court).closest('button')!;
 
 const rosterPanel = () => screen.getByRole('region', { name: 'Badminton · Court 1' });
 
 describe('Today — desktop board (AD02)', () => {
-  it('marks a no-show with an Undo toast, and Undo gives the spot back', async () => {
+  it('shows who booked each court, free, closed and past cells, without player counts', async () => {
     setViewport(1440);
-    const user = renderToday('reception_admin');
+    bookedByAisha('14:00');
+    const user = renderToday('admin');
 
     expect(await screen.findByRole('columnheader', { name: /Now/ })).toBeInTheDocument();
-    await user.click(
-      screen.getByRole('button', {
-        name: /^Badminton Court 1, 2 PM \(now\): 3 of 4 players booked/,
-      }),
+    const now = screen.getByRole('button', {
+      name: 'Badminton Court 1, 2 PM (now): booked by Aisha Verma',
+    });
+    expect(now).toHaveTextContent(/^Aisha V\.$/);
+    expect(screen.getByRole('button', { name: 'Badminton Court 1, 4 PM: free' })).toHaveTextContent(
+      /^Free$/,
     );
-    const panel = rosterPanel();
-    expect(within(panel).getByText('3 of 4 players booked')).toBeInTheDocument();
-    expect(within(panel).getByText(/1 spot free — students can still book/)).toBeInTheDocument();
-    expect(within(panel).getByText(/started 20 min ago/)).toBeInTheDocument();
+    const closed = screen.getByRole('button', {
+      name: 'Badminton Court 1, 6 PM: closed, Practice',
+    });
+    expect(closed).toHaveTextContent(/^Closed$/);
 
-    const noShowButtons = within(panel).getAllByRole('button', { name: /^No-show, / });
-    expect(noShowButtons).toHaveLength(3);
-    const name = noShowButtons[0].getAttribute('aria-label')!.replace('No-show, ', '');
-    await user.click(noShowButtons[0]);
-
-    expect(await screen.findByText(`${name} marked as no-show`)).toBeInTheDocument();
-    expect(
-      await within(rosterPanel()).findByRole('button', { name: `Undo no-show, ${name}` }),
-    ).toBeInTheDocument();
-    expect(within(rosterPanel()).getByText('2 of 4 players booked')).toBeInTheDocument();
-    const booking = db.bookings.find(
-      (b) => findUser(b.user_id)?.full_name === name && b.venue_id === 1 && b.status === 'NO_SHOW',
+    // Earlier hours are folded away until asked for; a free court that is over says so.
+    await user.click(screen.getByRole('button', { name: 'Show earlier times' }));
+    expect(screen.getByRole('button', { name: 'Badminton Court 4, 8 AM: free' })).toHaveTextContent(
+      /^Not booked$/,
     );
-    expect(booking).toBeDefined();
 
-    // The toast's Undo (not the row's "Undo no-show, …").
-    await user.click(screen.getByRole('button', { name: 'Undo' }));
-    expect(
-      await screen.findByText(`No-show undone. ${name} has their spot back.`),
-    ).toBeInTheDocument();
-    expect(
-      await within(rosterPanel()).findByRole('button', { name: `No-show, ${name}` }),
-    ).toBeInTheDocument();
-    expect(booking!.status).toBe('CONFIRMED');
+    // No spot counts or player numbers anywhere on the board.
+    expect(document.body).not.toHaveTextContent(/players?\b/i);
+    expect(document.body).not.toHaveTextContent(/\d+ of \d+/);
+    expect(document.body).not.toHaveTextContent(/spots? (left|free)/i);
+    expect(document.body).not.toHaveTextContent(/no-show/i);
   });
 
-  it('cancels one booking only with a reason (quieter action)', async () => {
+  it.each<PersonaId>(['admin', 'super_admin'])(
+    'the booking panel names the one booker, with "Cancel this booking…" (%s)',
+    async (persona) => {
+      setViewport(1440);
+      bookedByAisha('14:00');
+      const user = renderToday(persona);
+      await user.click(
+        await screen.findByRole('button', { name: /^Badminton Court 1, 2 PM \(now\): booked by/ }),
+      );
+      const panel = rosterPanel();
+      expect(within(panel).getByText('Booked by')).toBeInTheDocument();
+      expect(within(panel).getByText('Aisha Verma')).toBeInTheDocument();
+      expect(within(panel).getByText('aisha.verma@ahduni.edu.in')).toBeInTheDocument();
+      expect(within(panel).getByText(/started 20 min ago/)).toBeInTheDocument();
+      expect(
+        within(panel)
+          .getAllByRole('button')
+          .map((b) => b.getAttribute('aria-label') ?? b.textContent),
+      ).toEqual(['Close', 'Cancel this booking…']);
+      expect(panel).not.toHaveTextContent(/no-show|players?\b|spot/i);
+    },
+  );
+
+  it('a free court says students can still book it; a past booking has no cancel button', async () => {
     setViewport(1440);
     const user = renderToday('super_admin');
-    await user.click(
-      await screen.findByRole('button', {
-        name: /^Badminton Court 1, 4 PM: 1 of 4 players booked/,
-      }),
-    );
-    expect(within(rosterPanel()).getByText(/No-show from 4:10 PM/)).toBeInTheDocument();
-    await user.click(within(rosterPanel()).getByRole('button', { name: 'Cancel a booking…' }));
+    await user.click(await screen.findByRole('button', { name: 'Badminton Court 1, 4 PM: free' }));
+    expect(
+      within(rosterPanel()).getByText('Free — students can still book this court.'),
+    ).toBeInTheDocument();
 
-    const sheet = screen.getByRole('alertdialog', { name: 'Cancel a booking' });
-    const submit = within(sheet).getByRole('button', { name: /^Cancel .+'s booking$/ });
+    await user.click(screen.getByRole('button', { name: 'Show earlier times' }));
+    await user.click(screen.getByRole('button', { name: /^Badminton Court 1, 1 PM: booked by/ }));
+    const panel = rosterPanel();
+    expect(within(panel).getByText('Booked by')).toBeInTheDocument();
+    expect(within(panel).getByText(/ended at 2:00 PM/)).toBeInTheDocument();
+    expect(
+      within(panel).queryByRole('button', { name: 'Cancel this booking…' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('cancels the booking only with a reason, and the court shows free again', async () => {
+    setViewport(1440);
+    const booking = bookedByAisha('15:00');
+    const user = renderToday('super_admin');
+    await user.click(
+      await screen.findByRole('button', { name: 'Badminton Court 1, 3 PM: booked by Aisha Verma' }),
+    );
+    await user.click(within(rosterPanel()).getByRole('button', { name: 'Cancel this booking…' }));
+
+    const sheet = screen.getByRole('alertdialog', { name: "Cancel Aisha's booking?" });
+    expect(sheet).toHaveTextContent(/Aisha Verma gets an email with your reason/);
+    const submit = within(sheet).getByRole('button', { name: "Cancel Aisha's booking" });
     await user.click(submit);
     expect(within(sheet).getByText('Write the reason the student will see.')).toBeInTheDocument();
+    expect(booking.status).toBe('CONFIRMED');
     fireEvent.change(within(sheet).getByLabelText(/Reason the student will see/), {
       target: { value: 'Court needs repair' },
     });
     await user.click(submit);
 
     expect(
-      await screen.findByText(/booking was cancelled\. We've emailed them/),
+      await screen.findByText(
+        "Aisha Verma's booking was cancelled. We've emailed them the reason.",
+      ),
     ).toBeInTheDocument();
-    const cancelled = db.bookings.filter(
-      (b) => b.status === 'CANCELLED_BY_ADMIN' && b.cancellation_reason === 'Court needs repair',
-    );
-    expect(cancelled).toHaveLength(1);
+    expect(booking).toMatchObject({
+      status: 'CANCELLED_BY_ADMIN',
+      cancellation_reason: 'Court needs repair',
+    });
+    expect(
+      await screen.findByRole('button', { name: 'Badminton Court 1, 3 PM: free' }),
+    ).toBeInTheDocument();
   });
 
-  it('tells staff to refresh when the student cancelled first (INVALID_OVERRIDE)', async () => {
-    setViewport(1440);
-    const user = renderToday('super_admin');
+  /** Open the cancel sheet for Aisha's 3 PM booking, then let the student cancel it first. */
+  async function loseRaceToStudent(persona: PersonaId) {
+    const booking = bookedByAisha('15:00');
+    const user = renderToday(persona);
     await user.click(
-      await screen.findByRole('button', {
-        name: /^Badminton Court 1, 4 PM: 1 of 4 players booked/,
-      }),
+      await screen.findByRole('button', { name: 'Badminton Court 1, 3 PM: booked by Aisha Verma' }),
     );
-    await user.click(within(rosterPanel()).getByRole('button', { name: 'Cancel a booking…' }));
-    const sheet = screen.getByRole('alertdialog', { name: 'Cancel a booking' });
+    await user.click(within(rosterPanel()).getByRole('button', { name: 'Cancel this booking…' }));
+    const sheet = screen.getByRole('alertdialog', { name: "Cancel Aisha's booking?" });
     fireEvent.change(within(sheet).getByLabelText(/Reason the student will see/), {
       target: { value: 'Court needs repair' },
     });
     // The student's self-cancel wins the race just before staff submit.
-    const start = Date.parse(istDateTime(mockToday(), '16:00'));
-    for (const b of db.bookings) {
-      if (b.venue_id === 1 && Date.parse(b.start_time) === start && b.status === 'CONFIRMED') {
-        b.status = 'CANCELLED_BY_USER';
-      }
-    }
-    await user.click(within(sheet).getByRole('button', { name: /^Cancel .+'s booking$/ }));
+    booking.status = 'CANCELLED_BY_USER';
+    await user.click(within(sheet).getByRole('button', { name: "Cancel Aisha's booking" }));
+    return { booking, sheet };
+  }
+
+  it('a cancel that loses the race to the student changes nothing and shows the court free', async () => {
+    setViewport(1440);
+    const { booking } = await loseRaceToStudent('admin');
     expect(
-      await within(sheet).findByText(
+      await within(rosterPanel()).findByText('Free — students can still book this court.'),
+    ).toBeInTheDocument();
+    expect(booking.status).toBe('CANCELLED_BY_USER');
+    expect(db.bookings.some((b) => b.cancellation_reason === 'Court needs repair')).toBe(false);
+  });
+
+  // The refetch after the failed override empties the slot; the cancel sheet must stay open with
+  // the INVALID_OVERRIDE explanation (RosterView keeps the player it was opened for).
+  it('tells staff to refresh when the student cancelled first (INVALID_OVERRIDE)', async () => {
+    setViewport(1440);
+    await loseRaceToStudent('admin');
+    expect(
+      await screen.findByText(
         'This booking has already changed — the student or another staff member may have just acted. Refresh to see the latest.',
       ),
     ).toBeInTheDocument();
-    expect(db.bookings.some((b) => b.cancellation_reason === 'Court needs repair')).toBe(false);
-  });
-});
-
-describe('Today — View only (AD11, AM12)', () => {
-  it('shows the same rosters with read-only tags and no action buttons', async () => {
-    setViewport(1440);
-    const user = renderToday('view_only');
-    await user.click(
-      await screen.findByRole('button', {
-        name: 'Badminton Court 1, 1 PM: 1 of 4 players booked, 1 no-show',
-      }),
-    );
-    const panel = rosterPanel();
-    expect(
-      within(panel)
-        .getAllByRole('button')
-        .map((b) => b.getAttribute('aria-label') ?? b.textContent),
-    ).toEqual(['Close roster']);
-    expect(within(panel).getAllByText('Booked')).toHaveLength(1);
-    expect(within(panel).getByText('No-show')).toBeInTheDocument();
-    expect(within(panel).getByText(VIEW_ONLY_SENTENCE)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Cancel a booking/ })).not.toBeInTheDocument();
-  });
-
-  it('mobile: game cards for "Now" open a bottom-sheet roster without buttons', async () => {
-    const user = renderToday('view_only');
-    expect(await screen.findByRole('radio', { name: /Now · 2 PM/ })).toBeChecked();
-    await user.click(gameCard('Badminton · Court 1'));
-    const sheet = screen.getByRole('dialog', { name: 'Badminton · Court 1' });
-    expect(within(sheet).queryByRole('button', { name: /No-show/ })).not.toBeInTheDocument();
-    expect(within(sheet).getAllByText('Booked')).toHaveLength(3);
   });
 });
 
 describe('Today — mobile (AM02, AM03)', () => {
-  it('lists the next hour and shows the closed court as Closed · practice', async () => {
-    const user = renderToday('reception_admin');
-    await screen.findByRole('radio', { name: /Now · 2 PM/ });
-    await user.click(screen.getByRole('radio', { name: 'Later' }));
-    await waitFor(() => expect(screen.getAllByText('Closed · practice')).toHaveLength(2));
-    await user.click(screen.getByRole('radio', { name: /Now · 2 PM/ }));
+  it('lists the courts for Now with who booked them, and opens the booking in a sheet', async () => {
+    bookedByAisha('14:00');
+    const user = renderToday('admin');
+    expect(await screen.findByRole('radio', { name: /Now · 2 PM/ })).toBeChecked();
+    expect(gameCard('Badminton · Court 1')).toHaveTextContent('Booked by Aisha Verma');
+    expect(document.body).not.toHaveTextContent(/players?\b|\d+ of \d+|no-show/i);
+
     await user.click(gameCard('Badminton · Court 1'));
     const sheet = screen.getByRole('dialog', { name: 'Badminton · Court 1' });
-    expect(within(sheet).getAllByRole('button', { name: /^No-show, / })).toHaveLength(3);
+    expect(within(sheet).getByText('Booked by')).toBeInTheDocument();
+    expect(within(sheet).getByText('Aisha Verma')).toBeInTheDocument();
+    expect(within(sheet).getByRole('button', { name: 'Cancel this booking…' })).toBeInTheDocument();
+    expect(within(sheet).queryByRole('button', { name: /No-show/i })).not.toBeInTheDocument();
+  });
+
+  it('shows free courts as Free and the closed court as Closed · practice', async () => {
+    const user = renderToday('super_admin');
+    await screen.findByRole('radio', { name: /Now · 2 PM/ });
+    await user.click(screen.getByRole('radio', { name: /Next · 3 PM/ }));
+    // Court 1 is free at 4 PM, not 3 PM; at 3 PM Badminton Court 2 is free.
+    await waitFor(() => expect(gameCard('Badminton · Court 2')).toHaveTextContent('Free'));
+    await user.click(screen.getByRole('radio', { name: 'Later' }));
+    await waitFor(() => expect(screen.getAllByText('Closed · practice')).toHaveLength(2));
   });
 });

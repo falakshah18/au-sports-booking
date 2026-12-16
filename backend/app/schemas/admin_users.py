@@ -16,7 +16,7 @@ from typing import Annotated, Literal, Self
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models.enums import RejectionCode, VerificationStatus
-from app.schemas.me import MeProgram, MeRejection
+from app.schemas.me import MeRejection
 
 __all__ = [
     "REASON_MAX_LENGTH",
@@ -167,8 +167,6 @@ class AdminStudent(_ResponseModel):
     id: uuid.UUID
     email: str
     full_name: str | None
-    program: MeProgram | None
-    admission_year: int | None
     verification_status: VerificationStatus
     verified_until: date | None
     # ISO 8601 in IST; null until the student sent both photos.

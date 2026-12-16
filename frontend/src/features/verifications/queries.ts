@@ -1,6 +1,7 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   bulkApproveUsers,
+  bulkRejectUsers,
   deleteIdCardPhotos,
   listUsers,
   updateUserStatus,
@@ -9,6 +10,7 @@ import {
 import { queryKeys } from '@/lib/api/queryKeys';
 import type {
   BulkApproveInput,
+  BulkRejectInput,
   UpdateUserStatusInput,
   UpdateVerificationInput,
   UserListParams,
@@ -77,6 +79,14 @@ export function useBulkApprove() {
   const invalidate = useInvalidateUsers();
   return useMutation({
     mutationFn: (input: BulkApproveInput) => bulkApproveUsers(input),
+    onSettled: invalidate,
+  });
+}
+
+export function useBulkReject() {
+  const invalidate = useInvalidateUsers();
+  return useMutation({
+    mutationFn: (input: BulkRejectInput) => bulkRejectUsers(input),
     onSettled: invalidate,
   });
 }

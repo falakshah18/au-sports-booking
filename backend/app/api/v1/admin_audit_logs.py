@@ -1,6 +1,6 @@
 """Activity log endpoint ``GET /admin/audit-logs`` (api-design.md "History & Activity Log"; #71).
 
-Super admins only (``VIEW_AUDIT_LOG``). Read-only on purpose: audit rows are written only by
+Super admins and Admins (``VIEW_AUDIT_LOG``). Read-only on purpose: audit rows are written only by
 ``record_audit()`` inside the service that makes a change, and the table is append-only.
 """
 
@@ -50,7 +50,10 @@ async def list_audit_logs(
     page: Annotated[int, Query(ge=1, le=100_000)] = 1,
     page_size: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = 25,
 ) -> AuditLogList:
-    """Filter by actor, action, target, IST date range (inclusive) and ``q``. Super admins only."""
+    """Filter by actor, action, target, IST date range (inclusive) and ``q``.
+
+    Staff with ``VIEW_AUDIT_LOG`` (Super admins and Admins).
+    """
     response.headers["Cache-Control"] = NO_STORE
     return await activity_log.list_activity(
         session,

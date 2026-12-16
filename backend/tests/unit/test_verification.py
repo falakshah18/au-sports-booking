@@ -66,8 +66,6 @@ def _student(**fields: Any) -> User:
         "role": Role.STUDENT,
         "verification_status": A,
         "verified_until": date(2027, 6, 30),
-        "program_id": 1,
-        "admission_year": 2024,
         "id_card_consent_at": now_utc(),
         "id_card_front_path": new_relative_path(),
         "id_card_back_path": new_relative_path(),
@@ -127,7 +125,7 @@ def test_other_statuses_are_reported_as_stored(status: VerificationStatus) -> No
 
 
 def test_staff_never_expire() -> None:
-    user = User(email="s@ahduni.edu.in", role=Role.RECEPTION_ADMIN, verification_status=A)
+    user = User(email="s@ahduni.edu.in", role=Role.ADMIN, verification_status=A)
 
     assert effective_status(user, TODAY) == A
 
@@ -142,21 +140,21 @@ def test_the_default_day_is_today_in_ist() -> None:
 
 @pytest.mark.parametrize(
     "missing",
-    [
-        "program_id",
-        "admission_year",
-        "id_card_consent_at",
-        "id_card_front_path",
-        "id_card_back_path",
-    ],
+    ["id_card_consent_at", "id_card_front_path", "id_card_back_path"],
 )
-def test_onboarding_needs_all_five_fields(missing: str) -> None:
+def test_onboarding_needs_consent_and_both_photos(missing: str) -> None:
     assert onboarding_complete(_student()) is True
     assert onboarding_complete(_student(**{missing: None})) is False
 
 
+def test_onboarding_never_needs_a_programme_or_year() -> None:
+    # Not collected since migration 0014; a legacy value stored earlier changes nothing either.
+    assert onboarding_complete(_student(program_id=None, admission_year=None)) is True
+    assert onboarding_complete(_student(program_id=3, admission_year=2024)) is True
+
+
 def test_staff_are_always_complete() -> None:
-    assert onboarding_complete(User(email="s@ahduni.edu.in", role=Role.VIEW_ONLY)) is True
+    assert onboarding_complete(User(email="s@ahduni.edu.in", role=Role.ADMIN)) is True
 
 
 # --- the booking guard ----------------------------------------------------------------------
@@ -221,7 +219,7 @@ def test_an_expired_student_without_a_date_gets_the_generic_message() -> None:
 
 @pytest.mark.parametrize(
     "missing",
-    ["program_id", "admission_year", "id_card_consent_at", "id_card_front_path"],
+    ["id_card_consent_at", "id_card_front_path"],
 )
 def test_an_incomplete_student_is_refused(missing: str) -> None:
     user = _student(**{missing: None})

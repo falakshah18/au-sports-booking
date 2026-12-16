@@ -5,12 +5,9 @@ import {
   CalendarRange,
   CircleHelp,
   Clock,
-  GraduationCap,
   LandPlot,
   LogOut,
-  Timer,
   Undo2,
-  Users,
   type LucideIcon,
 } from 'lucide-react';
 import { useSession } from '@/auth/useSession';
@@ -27,8 +24,6 @@ const RULE_ICONS: Record<RuleId, LucideIcon> = {
   duration: Clock,
   hours: CalendarRange,
   cancel: Undo2,
-  arrive: Timer,
-  players: Users,
   'whole-court': LandPlot,
 };
 
@@ -95,17 +90,6 @@ function IdCheckCard({ me }: { me: Me }) {
             ) : (
               'No end date'
             )}
-          </dd>
-        </div>
-        <div className="flex items-center justify-between gap-4">
-          <dt className="flex items-center gap-2.5 text-slate">
-            <GraduationCap aria-hidden="true" size={22} strokeWidth={2} className="shrink-0" />
-            Programme
-          </dt>
-          <dd className="text-right font-semibold text-ink">
-            {[me.program?.name, me.admission_year ? `joined ${me.admission_year}` : null]
-              .filter(Boolean)
-              .join(' · ') || '—'}
           </dd>
         </div>
       </dl>

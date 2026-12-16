@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.time import IST, to_ist
 from app.db.errors import constraint_name
-from app.models import AdminBlock, Booking, Program, Sport, SystemSettings, User, Venue
+from app.models import AdminBlock, Booking, Sport, SystemSettings, User, Venue
 from app.models.enums import BookingStatus, QuotaScope, Role, VerificationStatus
 from app.seed import cli
 from app.seed.base import seed_base
@@ -80,9 +80,14 @@ def _assert_booking_rules(bookings: list[Booking]) -> None:
     counted = Counter(
         (b.user_id, b.sport_id, b.booking_date)
         for b in bookings
-        if b.status in (BookingStatus.CONFIRMED, BookingStatus.NO_SHOW)
+        if b.status is BookingStatus.CONFIRMED
     )
     assert not counted or max(counted.values()) == 1
+    # Whole courts: never two CONFIRMED bookings in one slot of a court.
+    per_slot = Counter(
+        (b.venue_id, b.start_time) for b in bookings if b.status is BookingStatus.CONFIRMED
+    )
+    assert not per_slot or max(per_slot.values()) == 1
 
 
 # --- Super admin edits are never overwritten -------------------------------------------------
@@ -114,9 +119,8 @@ async def test_base_seed_keeps_a_settings_row_with_every_column_edited(
             enable_self_cancellation=False,
             self_cancel_cutoff_mins=0,
             advance_booking_days=7,
-            no_show_after_mins=0,
-            id_approver_roles=["super_admin"],
             verification_validity_months=12,
+            terms_text="Edited terms",
             expiry_reminder_days=0,
             updated_by=admin.id,
         )
@@ -136,16 +140,18 @@ async def test_a_dev_seed_rerun_after_super_admin_edits_changes_none_of_them(
     await seed_dev(db_session, tmp_path, NOW)
     court_1 = await _court(db_session, "Badminton", "Badminton Court 1")
     table_1 = await _court(db_session, "Table Tennis", "Table 1")
-    # A day of Super admin work: close a court, shrink another, change the hours and quota,
-    # rename a programme, revoke a student, change a staff role, rename a staff member.
+    # A day of Super admin work: close a court, give another more spots, change the hours, quota
+    # and terms, revoke a student, change a staff role, rename a staff member.
     court_1.is_active = False
-    table_1.capacity = 1
+    table_1.capacity = 3
     await db_session.execute(
         update(SystemSettings).values(
-            opening_time=time(9, 0), closing_time=time(18, 0), default_daily_quota=3
+            opening_time=time(9, 0),
+            closing_time=time(18, 0),
+            default_daily_quota=3,
+            terms_text="Edited terms",
         )
     )
-    await db_session.execute(update(Program).where(Program.name == "BTech").values(name="B.Tech"))
     await db_session.execute(
         update(User)
         .where(User.email == _student(6))
@@ -153,8 +159,8 @@ async def test_a_dev_seed_rerun_after_super_admin_edits_changes_none_of_them(
     )
     await db_session.execute(
         update(User)
-        .where(User.email == "devseed.reception@ahduni.edu.in")
-        .values(role=Role.VIEW_ONLY, full_name="Renamed by an admin")
+        .where(User.email == "devseed.admin@ahduni.edu.in")
+        .values(role=Role.SUPER_ADMIN, full_name="Renamed by an admin")
     )
     await db_session.flush()
     court_1_id, table_1_id = court_1.id, table_1.id
@@ -168,12 +174,9 @@ async def test_a_dev_seed_rerun_after_super_admin_edits_changes_none_of_them(
     for table in EDITABLE_TABLES:
         for row_id, row in before[table].items():
             assert after[table][row_id] == row, (table, row_id)
-    # Create-if-missing by name: the renamed programme comes back as a new row; nothing else.
-    assert again.programs_created == 1
+    # Nothing is created again, and no programme ever (decision of 14 Dec 2026).
     assert again.students_created == again.staff_created == 0
-    assert [
-        row["name"] for row in after["programs"].values() if row["id"] not in before["programs"]
-    ] == ["BTech"]
+    assert after["programs"] == {}
     # Tomorrow's new bookings respect every edit.
     revoked = await db_session.scalar(select(User.id).where(User.email == _student(6)))
     new = list(await db_session.scalars(select(Booking).where(Booking.booking_date == tomorrow)))
@@ -188,12 +191,13 @@ async def test_a_dev_seed_rerun_after_super_admin_edits_changes_none_of_them(
     _assert_booking_rules(list(await db_session.scalars(select(Booking))))
 
 
-async def test_a_capacity_lowered_before_the_dev_seed_caps_its_bookings(
+async def test_a_court_with_more_spots_still_gets_one_booking_per_slot(
     db_session: AsyncSession, tmp_path: Path
 ) -> None:
+    # A court left at capacity 4 (e.g. edited back after migration 0014) is still booked whole.
     await seed_base(db_session)
     court_1 = await _court(db_session, "Badminton", "Badminton Court 1")
-    court_1.capacity = 2
+    court_1.capacity = 4
     await db_session.flush()
 
     result = await seed_dev(db_session, tmp_path, NOW)
@@ -202,14 +206,8 @@ async def test_a_capacity_lowered_before_the_dev_seed_caps_its_bookings(
         (b.start_time, b.spot_no)
         for b in await db_session.scalars(select(Booking).where(Booking.venue_id == court_1.id))
     )
-    # 3 + 4 planned, 2 + 2 fit; the rest are skipped, never overfilled.
-    assert sorted(spots) == [
-        (_at(TODAY, 15), 1),
-        (_at(TODAY, 15), 2),
-        (_at(TODAY, 16), 1),
-        (_at(TODAY, 16), 2),
-    ]
-    assert result.bookings_created == 33 - 3
+    assert sorted(spots) == [(_at(TODAY, 15), 1), (_at(TODAY, 16), 1)]
+    assert result.bookings_created == 31
 
 
 async def test_dev_students_that_already_exist_unapproved_get_no_bookings(
@@ -282,7 +280,7 @@ async def test_a_missing_court_skips_only_what_uses_it(
         result = await seed_dev(db_session, tmp_path, NOW)
 
     assert result.blocks_created == 0  # neither the WSP block nor the series
-    assert result.bookings_created == 33
+    assert result.bookings_created == 31
     assert (await db_session.scalar(select(AdminBlock.id).limit(1))) is None
     assert "'Table 2'" in caplog.text
     assert "'Badminton Court 3'" in caplog.text
@@ -348,7 +346,7 @@ async def test_dev_seed_at_ist_midnight_keeps_every_rule(
     result = await seed_dev(db_session, tmp_path, now)
 
     assert result.booking_day == booking_day
-    assert result.bookings_created == 33
+    assert result.bookings_created == 31
     _assert_booking_rules(list(await db_session.scalars(select(Booking))))
     await _assert_dates_are_ist(db_session)
 
@@ -406,7 +404,8 @@ async def test_cli_dev_seed_commits_logs_counts_only_and_reruns_as_a_no_op(
     second = caplog.text
 
     assert "base seed: created 1 settings row, 6 sports, 9 courts" in first
-    assert "dev seed: created 8 programmes, 4 staff, 15 students, 28 ID photos" in first
+    assert "dev seed: created 4 staff, 15 students, 28 ID photos" in first
+    assert "programme" not in first
     assert "base seed: nothing to do" in second
     assert "dev seed: nothing to do" in second
     for logged in (first, second):
@@ -415,7 +414,7 @@ async def test_cli_dev_seed_commits_logs_counts_only_and_reruns_as_a_no_op(
         assert "id-cards" not in logged
     async with committed_db.session() as check:
         assert await check.scalar(text("SELECT count(*) FROM users")) == 19
-        assert await check.scalar(text("SELECT count(*) FROM bookings")) == 33
+        assert await check.scalar(text("SELECT count(*) FROM bookings")) == 31
     assert len([path for path in storage.rglob("*") if path.is_file()]) == 28
 
 
@@ -433,7 +432,7 @@ async def test_a_failed_commit_leaves_no_rows_and_no_photo_files(
     async with engine.begin() as conn:
         await conn.execute(
             text(
-                f"ALTER TABLE programs ADD CONSTRAINT {probe} UNIQUE (is_active) "
+                f"ALTER TABLE users ADD CONSTRAINT {probe} UNIQUE (role) "
                 "DEFERRABLE INITIALLY DEFERRED"
             )
         )
@@ -443,7 +442,7 @@ async def test_a_failed_commit_leaves_no_rows_and_no_photo_files(
         assert constraint_name(excinfo.value) == probe
     finally:
         async with engine.begin() as conn:
-            await conn.execute(text(f"ALTER TABLE programs DROP CONSTRAINT {probe}"))
+            await conn.execute(text(f"ALTER TABLE users DROP CONSTRAINT {probe}"))
 
     async with committed_db.session() as check:
         for table in ("system_settings", "sports", "programs", "users", "bookings"):

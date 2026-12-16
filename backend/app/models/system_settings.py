@@ -10,12 +10,12 @@ import uuid
 from datetime import datetime, time
 
 from sqlalchemy import CheckConstraint, ForeignKey, Text, func, text
-from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.terms import DEFAULT_TERMS_TEXT, TERMS_TEXT_MAX_LENGTH
 from app.core.time import now_utc
 from app.db.base import Base, enum_column
-from app.models.enums import QuotaScope, Role
+from app.models.enums import QuotaScope
 from app.models.user import User
 
 # Primary key of the one row (ck_system_settings_singleton).
@@ -34,17 +34,6 @@ class SystemSettings(Base):
         # CHECK names get the "ck_system_settings_" prefix from the naming convention.
         CheckConstraint("id = 1", name="singleton"),
         CheckConstraint("quota_scope IN ('per_sport', 'per_court')", name="quota_scope"),
-        # ID checks always keep a Super admin approver; view_only and student can never be added;
-        # each role is listed once (migration 0013). The same rule as
-        # app.services.settings_rules.validate_id_approver_roles (400 INVALID_SETTINGS).
-        CheckConstraint(
-            "array_ndims(id_approver_roles) = 1 "
-            "AND id_approver_roles @> ARRAY['super_admin']::text[] "
-            "AND id_approver_roles <@ ARRAY['super_admin', 'reception_admin']::text[] "
-            "AND cardinality(id_approver_roles) "
-            "= CASE WHEN 'reception_admin' = ANY (id_approver_roles) THEN 2 ELSE 1 END",
-            name="id_approver_roles_valid",
-        ),
         # Backstops for rules the settings API enforces with 400 INVALID_SETTINGS (#69).
         CheckConstraint("opening_time < closing_time", name="hours_order"),
         CheckConstraint(
@@ -53,8 +42,7 @@ class SystemSettings(Base):
         ),
         CheckConstraint(
             "walk_in_cutoff_mins >= 0 AND self_cancel_cutoff_mins >= 0 "
-            "AND advance_booking_days >= 0 AND no_show_after_mins >= 0 "
-            "AND expiry_reminder_days >= 0",
+            "AND advance_booking_days >= 0 AND expiry_reminder_days >= 0",
             name="non_negative",
         ),
         CheckConstraint(
@@ -65,10 +53,15 @@ class SystemSettings(Base):
         CheckConstraint(
             "verification_validity_months BETWEEN 1 AND 60", name="validity_months_range"
         ),
+        # Terms and conditions students accept after each approval (migration 0014).
+        CheckConstraint(
+            f"char_length(terms_text) BETWEEN 1 AND {TERMS_TEXT_MAX_LENGTH}",
+            name="terms_text_length",
+        ),
     )
 
-    # Server defaults are written exactly as in migrations 0007, 0012 and 0013. PostgreSQL reports
-    # the TIME and TEXT[] defaults normalised ('08:00:00'::time without time zone); Alembic's
+    # Server defaults are written exactly as in migrations 0007, 0012 and 0014. PostgreSQL reports
+    # the TIME and TEXT defaults normalised ('08:00:00'::time without time zone); Alembic's
     # PostgreSQL comparison asks the server whether the two are equal, so `alembic check` stays
     # clean.
 
@@ -97,19 +90,13 @@ class SystemSettings(Base):
     self_cancel_cutoff_mins: Mapped[int] = mapped_column(server_default=text("30"))
     # 0 = same day only.
     advance_booking_days: Mapped[int] = mapped_column(server_default=text("0"))
-    # Staff can mark a no-show only this many minutes after the slot starts.
-    no_show_after_mins: Mapped[int] = mapped_column(server_default=text("10"))
-    # Staff roles that may use ID checks (permissions.md §3). Assign a new list to change it
-    # (in-place changes to the list are not tracked by the ORM), validated first with
-    # app.services.settings_rules.validate_id_approver_roles.
-    id_approver_roles: Mapped[list[str]] = mapped_column(
-        ARRAY(Text),
-        server_default=text("'{super_admin,reception_admin}'"),
-    )
     # Approval date + this many calendar months = verified_until (ADR-012: everyone renews every
     # 6 months; never derived from programme length or an academic year end).
     verification_validity_months: Mapped[int] = mapped_column(server_default=text("6"))
     expiry_reminder_days: Mapped[int] = mapped_column(server_default=text("30"))
+    # Plain text every approved student accepts once after each approval or renewal before they
+    # can book (GET /me must_accept_terms). A placeholder until the sports office writes them.
+    terms_text: Mapped[str] = mapped_column(Text, server_default=text(f"'{DEFAULT_TERMS_TEXT}'"))
     # The last Super admin who saved.
     updated_by: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", name="fk_system_settings_updated_by_users")
@@ -121,13 +108,3 @@ class SystemSettings(Base):
     )
 
     updater: Mapped[User | None] = relationship()
-
-    @property
-    def approver_roles(self) -> frozenset[Role]:
-        """``id_approver_roles`` as ``Role`` members; raises ``ValueError`` on an unknown value.
-
-        Permission checks must not use this: they use
-        ``app.auth.permissions.effective_id_approver_roles``, which always counts ``super_admin``
-        and ignores unknown values.
-        """
-        return frozenset(Role(role) for role in self.id_approver_roles)

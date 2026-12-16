@@ -1,7 +1,9 @@
 """ID checks endpoints under ``/admin/users`` (api-design.md "ID Checks"; #38).
 
-Every route needs ``REVIEW_IDS`` (ID approvers: Super admin, plus Reception admin while listed in
-``id_approver_roles``). #39 adds approve, #40 reject; #41 adds bulk approve here.
+Every route needs ``REVIEW_IDS`` (Super admins and Admins: Admins always review IDs since
+migration 0014). #39 adds approve, #40 reject; #41 adds bulk approve here. Every approval, and
+any future renewal or ``verified_until`` extension (#41, #42), must clear ``terms_accepted_at``
+(``app.services.admin_users.approve_locked_student`` does).
 """
 
 import uuid

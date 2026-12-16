@@ -19,7 +19,7 @@ export function useTodayBoard() {
 
 export type OverrideVariables = BookingOverrideInput & { bookingId: string };
 
-/** NO_SHOW / UNDO_NO_SHOW / CANCEL. Refreshes the board, rosters, Home numbers and history. */
+/** Staff cancel with a reason. Refreshes the board, rosters, Home numbers and history. */
 export function useOverrideBooking() {
   const queryClient = useQueryClient();
   return useMutation({

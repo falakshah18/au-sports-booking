@@ -25,7 +25,7 @@ from app.services.onboarding import submit_onboarding
 from app.storage.id_cards import write_id_card
 from tests import imaging
 from tests.conftest import CommittedDb, run_concurrently
-from tests.factories import make_program, make_settings, make_staff, make_student
+from tests.factories import make_settings, make_staff, make_student
 
 pytestmark = [pytest.mark.db, pytest.mark.slow]
 
@@ -47,19 +47,16 @@ def stored(root: Path) -> set[str]:
 
 async def _setup(
     committed_db: CommittedDb, storage: Path, **student_fields: Any
-) -> tuple[uuid.UUID, uuid.UUID, int]:
+) -> tuple[uuid.UUID, uuid.UUID]:
     async with committed_db.session() as session:
         await make_settings(session, verification_validity_months=6)
-        program = await make_program(session)
         approver = await make_staff(session)
-        student = await make_student(session, program=program, **student_fields)
+        student = await make_student(session, **student_fields)
         await session.commit()
-        return student.id, approver.id, program.id
+        return student.id, approver.id
 
 
-async def _upload(
-    committed_db: CommittedDb, storage: Path, student_id: uuid.UUID, program_id: int
-) -> User:
+async def _upload(committed_db: CommittedDb, storage: Path, student_id: uuid.UUID) -> User:
     async with committed_db.session() as session:
         user = await session.get(User, student_id)
         assert user is not None
@@ -67,8 +64,6 @@ async def _upload(
             session,
             user,
             storage_root=storage,
-            program_id=program_id,
-            admission_year=today_ist().year - 1,
             consent=True,
             front=imaging.encode((64, 48), "JPEG"),
             back=imaging.encode((64, 48), "PNG"),
@@ -140,14 +135,12 @@ async def _count(engine: AsyncEngine, model: type[Any], **where: Any) -> int:
 async def test_a_double_submission_keeps_exactly_one_pair_of_photos(
     committed_db: CommittedDb, storage: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    student_id, _, program_id = await _setup(
-        committed_db, storage, status=S.PENDING, with_id_card=False
-    )
+    student_id, _ = await _setup(committed_db, storage, status=S.PENDING, with_id_card=False)
     _barrier_before(monkeypatch, "get_for_update", 2)
 
     results = await run_concurrently(
-        _upload(committed_db, storage, student_id, program_id),
-        _upload(committed_db, storage, student_id, program_id),
+        _upload(committed_db, storage, student_id),
+        _upload(committed_db, storage, student_id),
     )
 
     assert all(isinstance(r, User) for r in results), results
@@ -161,12 +154,11 @@ async def test_an_upload_waiting_on_an_approval_is_refused_and_cleans_up(
     committed_db: CommittedDb, storage: Path
 ) -> None:
     old = (write_id_card(b"old-front", storage), write_id_card(b"old-back", storage))
-    student_id, approver_id, program_id = await _setup(
+    student_id, approver_id = await _setup(
         committed_db,
         storage,
         status=S.PENDING,
         with_id_card=False,
-        admission_year=today_ist().year - 1,
         id_card_front_path=old[0],
         id_card_back_path=old[1],
         id_card_uploaded_at=now_utc(),
@@ -176,7 +168,7 @@ async def test_an_upload_waiting_on_an_approval_is_refused_and_cleans_up(
     async with committed_db.session() as approver_session:
         locked = await users_repo.get_student_for_no_key_update(approver_session, student_id)
         assert locked is not None
-        upload = asyncio.create_task(_upload(committed_db, storage, student_id, program_id))
+        upload = asyncio.create_task(_upload(committed_db, storage, student_id))
         await _wait_for_a_lock_wait(committed_db.engine)
         # The upload has written its two new files and now waits for the row.
         assert len(stored(storage)) == 4
@@ -204,7 +196,7 @@ async def test_an_upload_waiting_on_an_approval_is_refused_and_cleans_up(
 async def test_two_approvers_at_once_approve_exactly_once(
     committed_db: CommittedDb, storage: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    student_id, approver_id, _ = await _setup(committed_db, storage, status=S.PENDING)
+    student_id, approver_id = await _setup(committed_db, storage, status=S.PENDING)
     async with committed_db.session() as session:
         second = await make_staff(session)
         await session.commit()
@@ -232,9 +224,9 @@ async def test_two_approvers_at_once_approve_exactly_once(
 async def test_an_approval_is_refused_when_the_photos_changed_after_they_were_viewed(
     committed_db: CommittedDb, storage: Path
 ) -> None:
-    student_id, approver_id, program_id = await _setup(committed_db, storage, status=S.PENDING)
+    student_id, approver_id = await _setup(committed_db, storage, status=S.PENDING)
     seen = await _row(committed_db.engine, student_id)
-    await _upload(committed_db, storage, student_id, program_id)  # replaced after viewing
+    await _upload(committed_db, storage, student_id)  # replaced after viewing
 
     with pytest.raises(ApiError) as excinfo:
         await _approve(

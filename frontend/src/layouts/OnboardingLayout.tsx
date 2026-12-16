@@ -7,7 +7,8 @@ import { UserMenu } from './components/UserMenu';
 import { useRouteHandle } from './routeHandle';
 
 /**
- * Shell for sign-up steps and status pages (/onboarding/*, /pending, /rejected, /reverify).
+ * Shell for sign-up steps and status pages (/onboarding/*, /pending, /rejected, /reverify,
+ * /terms).
  * Red bar with the title ("Set up your account"), "Step X of Y", a gold progress bar and a back
  * button — all driven by the route `handle` ({ title, step, totalSteps, backTo }).
  */

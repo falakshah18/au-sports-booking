@@ -47,7 +47,7 @@ async def _setup(session: AsyncSession) -> _Rows:
     staff = User(
         email="ravi.kumar@ahduni.edu.in",
         full_name="Ravi Kumar",
-        role=Role.RECEPTION_ADMIN,
+        role=Role.ADMIN,
         verification_status=VerificationStatus.APPROVED,
     )
     student = User(email="aarav@ahduni.edu.in", full_name="Aarav Patel")

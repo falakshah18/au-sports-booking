@@ -10,8 +10,6 @@ export const CONNECTION_MESSAGE =
 export type SubmitFailure =
   /** Error on the tile(s); the photos stay so the student only retakes the bad one. */
   | { kind: 'photos'; sides: IdCardSide[]; message: string }
-  /** Back to step 1 with the server's message. */
-  | { kind: 'details'; message: string }
   /** Timeout or no network: nothing wrong with the photos, try again. */
   | { kind: 'connection'; message: string }
   | { kind: 'other'; message: string };
@@ -35,7 +33,7 @@ export function mapSubmitError(error: unknown): SubmitFailure {
     return { kind: 'photos', sides: ['front', 'back'], message: TOO_BIG_MESSAGE };
   }
   if (isApiError(error, 'INVALID_ONBOARDING')) {
-    return { kind: 'details', message: error.message || getErrorMessage(error) };
+    return { kind: 'other', message: error.message || getErrorMessage(error) };
   }
   if (isApiError(error, 'TIMEOUT') || isApiError(error, 'NETWORK_ERROR')) {
     return { kind: 'connection', message: CONNECTION_MESSAGE };

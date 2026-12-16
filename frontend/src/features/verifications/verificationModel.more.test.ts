@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
-  admissionYears,
   FILTERS,
   firstName,
+  REJECT_REASONS,
+  studentName,
   paramsFor,
-  programmeYear,
   renewalLabel,
   sentLine,
   waitedLong,
@@ -64,19 +64,19 @@ describe('waiting times', () => {
 
 describe('labels', () => {
   it('copes with missing details', () => {
-    expect(programmeYear({ program: { id: 1, name: 'BTech' }, admission_year: 2024 })).toBe(
-      'BTech · 2024',
-    );
-    expect(programmeYear({ program: null, admission_year: null })).toBe('No programme · no year');
     expect(firstName(' Neha Sharma')).toBe('Neha');
+    expect(studentName({ full_name: null, email: 'neha.s@ahduni.edu.in' })).toBe(
+      'neha.s@ahduni.edu.in',
+    );
+    expect(studentName({ full_name: 'Neha Sharma', email: 'neha.s@ahduni.edu.in' })).toBe(
+      'Neha Sharma',
+    );
     expect(renewalLabel('2027-06-11', '2026-12-11')).toBe('6 months from today');
     expect(renewalLabel('2027-06-11', undefined)).toBe('the usual renewal');
   });
 
-  it('offers ten admission years from next year down', () => {
-    const years = admissionYears(2026);
-    expect(years[0]).toBe(2027);
-    expect(years.at(-1)).toBe(2018);
-    expect(years).toHaveLength(10);
+  it('has no programme/year reject reason any more', () => {
+    expect(REJECT_REASONS.map((r) => r.code)).not.toContain('PROGRAM_YEAR_MISMATCH');
+    expect(REJECT_REASONS.map((r) => r.label).join(' ')).not.toMatch(/programme|year/i);
   });
 });

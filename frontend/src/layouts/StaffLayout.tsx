@@ -1,7 +1,6 @@
-import { Eye, LogOut } from 'lucide-react';
+import { LogOut } from 'lucide-react';
 import { Link, NavLink, Outlet } from 'react-router';
 import { can } from '@/auth/permissions';
-import { VIEW_ONLY_SHORT } from '@/auth/roles';
 import { useSession } from '@/auth/useSession';
 import { Logo } from '@/components/brand/Logo';
 import { RoleTag } from '@/components/RoleTag';
@@ -11,28 +10,20 @@ import { cn } from '@/lib/cn';
 import { BottomTabs } from './components/BottomTabs';
 import { UserMenu } from './components/UserMenu';
 import { useRouteHandle } from './routeHandle';
-import {
-  MOBILE_TABS,
-  MORE_NAV,
-  PRIMARY_NAV,
-  STAFF_NAV,
-  visibleNavItems,
-  type StaffNavItem,
-} from './staffNav';
+import { MOBILE_TABS, MORE_NAV, PRIMARY_NAV, visibleNavItems, type StaffNavItem } from './staffNav';
 
 /**
- * Staff shell (Super admin / Reception admin / View only).
+ * Staff shell (Super admin / Admin).
  * Desktop (>=1024px): red top bar (white logo | "Sports office" | gold role tag | avatar) and a
- * white 248px sidebar with role-filtered items; Help & Sign out pinned at the bottom.
+ * white 248px sidebar with role-filtered items; Sign out pinned at the bottom.
  * Mobile: red app bar (white mark, page title, role tag) and role-specific bottom tabs.
  * Items a role can't use are hidden, not disabled.
  */
 export function StaffLayout() {
   const { me, signOut } = useSession();
   const { title } = useRouteHandle();
-  const role: StaffRole = me && isStaffRole(me.role) ? me.role : 'view_only';
+  const role: StaffRole = me && isStaffRole(me.role) ? me.role : 'admin';
   const canReviewIds = can(me, 'review_ids');
-  const isViewOnly = role === 'view_only';
 
   const { data: summary } = useStaffHomeSummary({ enabled: canReviewIds });
   const idsWaiting = canReviewIds ? summary?.ids_waiting : undefined;
@@ -107,7 +98,6 @@ export function StaffLayout() {
         </nav>
         <div className="border-t border-line px-3 py-3">
           <ul className="flex flex-col gap-0.5">
-            <SidebarLink item={STAFF_NAV.help} />
             <li>
               <button
                 type="button"
@@ -125,10 +115,7 @@ export function StaffLayout() {
       <main
         id="main"
         className={cn(
-          'px-4 pt-5 lg:pt-[calc(4rem+2rem)] lg:pr-8 lg:pb-12 lg:pl-[calc(var(--spacing-sidebar)+2rem)]',
-          isViewOnly
-            ? 'pb-[calc(var(--spacing-tabbar)+6.5rem)]'
-            : 'pb-[calc(var(--spacing-tabbar)+2rem)]',
+          'px-4 pt-5 pb-[calc(var(--spacing-tabbar)+2rem)] lg:pt-[calc(4rem+2rem)] lg:pr-8 lg:pb-12 lg:pl-[calc(var(--spacing-sidebar)+2rem)]',
         )}
       >
         <div className="mx-auto max-w-7xl">
@@ -136,13 +123,6 @@ export function StaffLayout() {
         </div>
       </main>
 
-      {/* Mobile: View only banner above the tabs, then the tabs */}
-      {isViewOnly && (
-        <p className="fixed inset-x-3 bottom-[calc(var(--spacing-tabbar)+0.5rem+env(safe-area-inset-bottom))] z-30 flex items-start gap-3 rounded-xl bg-gold-tint px-4 py-3 text-[0.9375rem] text-ink shadow-sm lg:hidden">
-          <Eye aria-hidden="true" size={22} strokeWidth={2} className="shrink-0 text-gold-dark" />
-          {VIEW_ONLY_SHORT}
-        </p>
-      )}
       <BottomTabs tabs={tabs} label="Staff tabs" className="lg:hidden" />
     </div>
   );

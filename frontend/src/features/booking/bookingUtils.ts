@@ -1,6 +1,6 @@
 /**
  * Pure helpers for the student booking screens (S05–S10, SD01–SD02): wording, pre-computed
- * times, quota lines, the Invite friends deep link and self-cancel rules. No React in here.
+ * times, quota lines, old Invite friends links and self-cancel rules. No React in here.
  * "Now" always comes from the server (`server_time` + elapsed), never the device clock alone.
  */
 import { isApiError, type ApiError } from '@/lib/api/client';
@@ -82,46 +82,9 @@ export function findSlot(
   return court && slot ? { court, slot } : null;
 }
 
-/** Helper line under the sport chips ("Each court fits 4 players. Tap a time to book 1 spot."). */
-export function capacityHint(courts: CourtSlots[], desktop: boolean): string {
-  const tap = desktop ? 'Click' : 'Tap';
-  const capacities = [...new Set(courts.map((c) => c.capacity))];
-  if (capacities.length === 0) return '';
-  if (capacities.length > 1) {
-    return `Courts fit different numbers of players. ${tap} a time to book 1 spot.`;
-  }
-  const [capacity] = capacities;
-  if (capacity <= 1) {
-    return `Each court is booked as a whole — one booking takes the court. ${tap} a time to book it.`;
-  }
-  return desktop
-    ? `Each court fits ${capacity} players. Click a time to book 1 spot. Dots show how many players have booked.`
-    : `Each court fits ${capacity} players. Tap a time to book 1 spot.`;
-}
-
-/** "2 of 4 booked" (shared spots) or "Whole court" (capacity 1). */
-export function fullnessText(bookedCount: number, capacity: number): string {
-  return capacity <= 1 ? 'Whole court' : `${bookedCount} of ${capacity} booked`;
-}
-
-/** "You + 2 others · 1 spot left" — counts only, never names (Rule 8, privacy). */
-export function playersText(
-  bookedCount: number,
-  capacity: number,
-  { withSpotsLeft = false }: { withSpotsLeft?: boolean } = {},
-): string {
-  if (capacity <= 1) return 'Whole court';
-  const others = Math.max(0, bookedCount - 1);
-  const base =
-    others === 0 ? 'Just you so far' : `You + ${others} ${others === 1 ? 'other' : 'others'}`;
-  if (!withSpotsLeft) return base;
-  const left = Math.max(0, capacity - bookedCount);
-  return `${base} · ${left === 0 ? 'full' : `${plural(left, 'spot')} left`}`;
-}
-
-/** Spots still open in a booking's slot (0 for whole courts). */
-export function spotsLeftOf(booking: Pick<Booking, 'booked_count' | 'capacity'>): number {
-  return Math.max(0, booking.capacity - booking.booked_count);
+/** Helper line under the sport chips. One booking is the whole court (decision #61). */
+export function bookingHint(desktop: boolean): string {
+  return `${desktop ? 'Click' : 'Tap'} a free time to book the whole court for your group.`;
 }
 
 /* ───────────────────────────── Quota ───────────────────────────── */
@@ -180,23 +143,15 @@ export function quotaLine(summary: QuotaSummary, when: string): string {
       : `You've used your ${plural(summary.limit, 'booking')} ${when}`;
   }
   return summary.scope === 'per_court'
-    ? `You can book ${plural(summary.limit, 'spot')} per court ${when}`
+    ? `You can book each court ${plural(summary.limit, 'time')} ${when}`
     : `You can book ${summary.remaining} more ${when}`;
-}
-
-/** "Up to 2 bookings a day" (Good to know, SD01). */
-export function dailyLimitRule(summary: QuotaSummary): string {
-  return summary.scope === 'per_court'
-    ? `Up to ${plural(summary.limit, 'booking')} per court a day`
-    : `Up to ${plural(summary.limit, 'booking')} a day`;
 }
 
 /* ───────────────────────────── Confirm sheet lines (S06 / SD02) ───────────────────────────── */
 
 export interface ConfirmLines {
-  /** "You'll take the last spot." — only when literally true. */
-  lastSpot: boolean;
-  arrive: string;
+  /** Set when the time has already started (walk-in): go to the court straight away. */
+  started: string | null;
   cancel: string;
   quota: string | null;
 }
@@ -217,14 +172,8 @@ export function confirmLines({
   when: string;
 }): ConfirmLines {
   const start = ts(slot.start);
-  // Staff can mark a no-show (and so free the spot) from start + no_show_after_mins (Rule 9).
-  // "Arrive by" uses no_show_after_mins on purpose, not walk_in_cutoff_mins (which only limits
-  // late booking); the S06/SD01 numbers show the same (2:00 slot → 2:10 PM).
-  const arriveBy = start + settings.no_show_after_mins * MINUTE_MS;
-  const arrive =
-    serverNow < arriveBy
-      ? `Arrive by ${formatTime(arriveBy)}, or staff may give your spot to someone else.`
-      : 'This game has already started — go to the court straight away.';
+  const started =
+    serverNow >= start ? 'This time has already started, so go to the court straight away.' : null;
 
   let cancel: string;
   if (!settings.enable_self_cancellation) {
@@ -250,8 +199,7 @@ export function confirmLines({
   }
 
   return {
-    lastSpot: slot.state === 'last' && slot.capacity > 1 && slot.spots_left === 1,
-    arrive,
+    started,
     cancel,
     quota: quotaText,
   };
@@ -317,7 +265,7 @@ export function undoWindowMs(booking: Booking): number {
   return Math.max(0, until - created);
 }
 
-/* ───────────────────────────── Invite friends deep link ───────────────────────────── */
+/* ─────────────── Old Invite friends links (/book?sport=&venue=&start=) ─────────────── */
 
 export interface DeepLink {
   sportId: number;
@@ -381,20 +329,6 @@ export function parseDeepLink(params: URLSearchParams): DeepLink | null {
   };
 }
 
-export function invitePath(sportId: number, venueId: number, start: string): string {
-  const params = new URLSearchParams({ sport: String(sportId), venue: String(venueId), start });
-  return `/book?${params.toString()}`;
-}
-
-/**
- * Share text: "I booked Badminton · Court 2 for Fri 11 Dec at 5:00 PM. Book your own spot:" (the
- * link follows). The day is written out, never "today", because friends may read it on another
- * day, and the sport is named because many apps drop the share title.
- */
-export function inviteText(sportName: string, courtName: string, start: string): string {
-  return `I booked ${sportName} · ${courtName} for ${formatDate(start)} at ${formatTime(start)}. Book your own spot:`;
-}
-
 /* ───────────────────────────── Notices (banner above the grid) ───────────────────────────── */
 
 export interface Notice {
@@ -426,19 +360,16 @@ export function linkNotice(
       return {
         ...base,
         tone: 'success',
-        title: "You're already in this game",
-        text: `You have a spot on ${at}.`,
+        title: 'You booked this court',
+        text: `${at} is yours.`,
         myBookingsLink: true,
       };
     case 'full':
       return {
         ...base,
         tone: 'warn',
-        title: 'This time is full now',
-        text:
-          court.capacity <= 1
-            ? `${at} is already booked. Pick another time below.`
-            : `All ${court.capacity} spots on ${at} are booked. Pick another time below.`,
+        title: 'Someone booked this court',
+        text: `${at} is already booked. Pick another time below.`,
       };
     case 'blocked':
       return {
@@ -485,10 +416,7 @@ export function bookingErrorNotice(error: unknown, court: CourtSlots, slot: Slot
         ...base,
         tone: 'warn',
         title: messageForCode('SLOT_FULL'),
-        text:
-          court.capacity > 1
-            ? `Someone booked the last ${time} spot on ${court.name} a moment ago. The times below are up to date — pick another one.`
-            : `Someone booked ${court.name} at ${time} a moment ago. The times below are up to date — pick another one.`,
+        text: `Someone booked ${court.name} at ${time} a moment ago. The times below are up to date — pick another one.`,
       };
     case 'SLOT_UNAVAILABLE':
       return {

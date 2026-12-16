@@ -366,6 +366,42 @@ def test_settings_words_cover_exactly_the_current_settings() -> None:
     assert set(audit_summaries.SETTING_WORDS) == set(SETTINGS_DEFAULTS)
 
 
+def test_rows_from_before_migration_0014_keep_their_words() -> None:
+    # Audit rows are append-only: the retired roles, settings and rejection code still read
+    # plainly, while new rows use Admin and the terms.
+    assert (
+        _summary(
+            AuditAction.STAFF_ROLE_CHANGED,
+            {"before": {"role": "view_only"}, "after": {"role": "reception_admin"}},
+        )
+        == "Sonia Mehta changed Ravi Kumar's role from View only to Reception admin"
+    )
+    assert (
+        _summary(
+            AuditAction.STAFF_ROLE_CHANGED,
+            {"before": {"role": "admin"}, "after": {"role": "super_admin"}},
+        )
+        == "Sonia Mehta changed Ravi Kumar's role from Admin to Super admin"
+    )
+    assert (
+        _summary(
+            AuditAction.SETTINGS_UPDATED,
+            {
+                "before": {"no_show_after_mins": 10, "id_approver_roles": ["super_admin"]},
+                "after": {"no_show_after_mins": 15, "id_approver_roles": []},
+            },
+        )
+        == "Sonia Mehta changed booking rules: no-show wait and who approves IDs"
+    )
+    assert (
+        _summary(
+            AuditAction.SETTINGS_UPDATED,
+            {"before": {"terms_text": "Old"}, "after": {"terms_text": "New"}},
+        )
+        == "Sonia Mehta changed booking rules: terms and conditions"
+    )
+
+
 def test_a_key_of_a_removed_column_still_reads_plainly() -> None:
     # Rows are immutable: an old SETTINGS_UPDATED / PROGRAM_UPDATED row can name a column that no
     # longer exists. It still renders, in humanised words, without raising.

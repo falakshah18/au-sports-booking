@@ -1,19 +1,18 @@
-import { Ban, Radio, UserX, Users } from 'lucide-react';
+import { Ban, Radio } from 'lucide-react';
 import { useRef, useState, type KeyboardEvent } from 'react';
 import type { RosterCourt, RosterSlot } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
 import { formatTimeShort } from '@/lib/time';
 import {
-  capacityLabel,
+  booker,
   cellAccessibleName,
   cellKind,
   isPast,
-  noShowCount,
   sameSlot,
+  shortName,
   type BoardColumn,
   type SelectedSlot,
 } from './boardModel';
-import { SpotsBar } from './SpotsBar';
 
 export interface CourtsHoursBoardProps {
   courts: RosterCourt[];
@@ -30,8 +29,8 @@ const ts = (iso: string) => Date.parse(iso);
 
 /**
  * Desktop Today board (AD02, AD11): courts as rows (grouped by sport), hours as columns, the
- * current hour labelled "Now". Each cell says "3/4" with a segmented bar (or Empty / Closed) and
- * opens the roster. Keyboard: Tab enters the grid once, arrow keys / Home / End move between
+ * current hour labelled "Now". One booking is one whole court, so each cell names who booked it
+ * (or says Free / Closed) and opens the booking details. Keyboard: Tab enters the grid once, arrow keys / Home / End move between
  * cells, Enter or Space opens the roster.
  */
 export function CourtsHoursBoard({
@@ -88,8 +87,8 @@ export function CourtsHoursBoard({
     <div className="overflow-x-auto rounded-xl border border-line bg-white">
       <table ref={tableRef} className="w-full border-collapse">
         <caption className="sr-only">
-          Courts and hours today. Each cell shows how many players are booked. Use the arrow keys to
-          move between cells and Enter to see who is playing.
+          Courts and hours today. Each cell shows who booked the court. Use the arrow keys to move
+          between cells and Enter to see the booking.
         </caption>
         <thead>
           <tr className="border-b border-line bg-offwhite/60">
@@ -133,9 +132,6 @@ export function CourtsHoursBoard({
                 <tr key={court.venue_id} className="border-b border-line last:border-b-0">
                   <th scope="row" className="px-4 py-2 text-left align-middle">
                     <span className="block font-semibold text-ink">{court.name}</span>
-                    <span className="block text-sm font-normal text-slate">
-                      {capacityLabel(court.capacity)}
-                    </span>
                   </th>
                   {columns.map((column, c) => {
                     const slot = court.slots.find((s) => ts(s.start) === ts(column.start));
@@ -201,16 +197,12 @@ function BoardCell({
   onSelect,
 }: BoardCellProps) {
   const kind = cellKind(slot);
-  const noShows = noShowCount(slot);
+  const who = booker(slot);
   const styles = {
     closed: 'border-dashed border-blocked-line bg-blocked text-slate',
-    full: past ? 'border-line bg-offwhite text-slate' : 'border-transparent bg-booked text-ink',
-    partial: past
-      ? 'border-line bg-offwhite text-slate'
-      : 'border-green-line bg-green-tint text-green',
-    empty: past ? 'border-line bg-offwhite text-grey' : 'border-line bg-white text-slate',
+    booked: past ? 'border-line bg-offwhite text-slate' : 'border-transparent bg-booked text-ink',
+    free: past ? 'border-line bg-offwhite text-grey' : 'border-green-line bg-green-tint text-green',
   }[kind];
-  const barTone = past ? 'slate' : kind === 'full' ? 'ink' : 'green';
 
   return (
     <button
@@ -236,39 +228,32 @@ function BoardCell({
           <Ban aria-hidden="true" size={16} strokeWidth={2} />
           <span className="text-xs font-semibold">Closed</span>
         </>
-      ) : kind === 'empty' ? (
-        <span className="text-[0.9375rem] font-semibold">Empty</span>
+      ) : who ? (
+        <span className="w-full truncate text-center text-[0.9375rem] font-semibold">
+          {shortName(who.full_name)}
+        </span>
       ) : (
-        <>
-          <span className="flex items-center gap-1 text-[0.9375rem] font-bold tabular-nums">
-            {noShows > 0 && (
-              <UserX aria-hidden="true" size={15} strokeWidth={2} className="text-danger" />
-            )}
-            {slot.booked_count}/{slot.capacity}
-          </span>
-          <SpotsBar capacity={slot.capacity} booked={slot.booked_count} tone={barTone} />
-        </>
+        <span className="text-[0.9375rem] font-semibold">{past ? 'Not booked' : 'Free'}</span>
       )}
     </button>
   );
 }
 
-/** Key below the board (AD02). */
+/** Colour key below the board (AD02). */
 export function BoardKey() {
+  const items = [
+    { swatch: 'border-green-line bg-green-tint', label: 'Free — students can book' },
+    { swatch: 'border-transparent bg-booked', label: 'Booked — shows who booked the court' },
+    { swatch: 'border-dashed border-blocked-line bg-blocked', label: 'Closed by the office' },
+  ];
   return (
     <ul className="mt-3 flex flex-wrap gap-x-6 gap-y-2 text-sm text-slate" aria-label="Key">
-      <li className="flex items-center gap-1.5">
-        <Users aria-hidden="true" size={16} strokeWidth={2} />
-        3/4 = players booked
-      </li>
-      <li className="flex items-center gap-1.5">
-        <UserX aria-hidden="true" size={16} strokeWidth={2} className="text-danger" />
-        someone marked no-show
-      </li>
-      <li className="flex items-center gap-1.5">
-        <Ban aria-hidden="true" size={16} strokeWidth={2} />
-        court closed
-      </li>
+      {items.map((item) => (
+        <li key={item.label} className="flex items-center gap-2">
+          <span aria-hidden="true" className={cn('size-4 shrink-0 rounded border', item.swatch)} />
+          {item.label}
+        </li>
+      ))}
     </ul>
   );
 }

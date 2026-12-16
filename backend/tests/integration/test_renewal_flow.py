@@ -1,9 +1,9 @@
 """The 6-month renewal end to end (ADR-012, #148): EXPIRED -> re-upload -> PENDING -> approved.
 
-Business rules Rule 5 "Renewal": an ``EXPIRED`` student re-sends their ID photos through the
-pre-filled onboarding flow (programme and year from ``GET /me``), returns to ``PENDING`` and an ID
-approver (Reception admin or Super admin) approves them again for today + 6 months. Accepting the
-terms again at each renewal is #150 and not built yet.
+Business rules Rule 5 "Renewal": an ``EXPIRED`` student re-sends their ID photos (consent and two
+photos; no programme or year since migration 0014), returns to ``PENDING`` and staff (an Admin or a
+Super admin) approve them again for today + 6 months. Each renewal asks them to accept the terms
+again before their next booking (#150).
 """
 
 from datetime import date, timedelta
@@ -12,19 +12,18 @@ from typing import Any
 
 import httpx
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import AppConfig
 from app.core.time import now_utc
 from app.models import AuditLog, EmailOutbox
 from app.models.enums import Role, VerificationStatus
-from app.models.program import Program
 from app.models.user import User
 from app.services.verification import assert_can_book
 from tests import imaging
 from tests.conftest import ClientAs, FreezeTime, make_test_config
-from tests.factories import make_program, make_settings, make_staff, make_student
+from tests.factories import make_settings, make_staff, make_student
 
 pytestmark = pytest.mark.db
 
@@ -54,22 +53,14 @@ def _photos() -> dict[str, tuple[str, bytes, str]]:
     }
 
 
-async def _resend_from_me(client: httpx.AsyncClient) -> httpx.Response:
-    """What the re-verify screen does: pre-fill programme and year from ``GET /me``."""
-    me = (await client.get("/api/v1/me")).json()
-    data = {
-        "program_id": str(me["program"]["id"]),
-        "admission_year": str(me["admission_year"]),
-        "consent": "true",
-    }
-    return await client.post(ONBOARDING, data=data, files=_photos())
+async def _resend(client: httpx.AsyncClient) -> httpx.Response:
+    """What the re-verify screen sends: consent and the two photos."""
+    return await client.post(ONBOARDING, data={"consent": "true"}, files=_photos())
 
 
-async def _expired_student(db: AsyncSession, program: Program, **fields: Any) -> User:
+async def _expired_student(db: AsyncSession, **fields: Any) -> User:
     values: dict[str, Any] = {
         "status": S.EXPIRED,
-        "program": program,
-        "admission_year": 2024,
         "verified_until": TODAY - timedelta(days=3),
         "expiry_reminder_sent_at": now_utc() - timedelta(days=40),
     }
@@ -87,7 +78,7 @@ async def _emails(db: AsyncSession, student: User) -> list[EmailOutbox]:
     return list((await db.scalars(stmt)).all())
 
 
-@pytest.mark.parametrize("approver_role", [Role.RECEPTION_ADMIN, Role.SUPER_ADMIN])
+@pytest.mark.parametrize("approver_role", [Role.ADMIN, Role.SUPER_ADMIN])
 @pytest.mark.parametrize(
     "lapsed",
     [
@@ -100,21 +91,19 @@ async def _emails(db: AsyncSession, student: User) -> list[EmailOutbox]:
 async def test_an_expired_student_renews_and_is_approved_for_six_more_months(
     db_session: AsyncSession, client_as: ClientAs, approver_role: Role, lapsed: dict[str, Any]
 ) -> None:
-    program = await make_program(db_session, name="BTech renewal")
     approver = await make_staff(db_session, role=approver_role)
-    student = await _expired_student(db_session, program, **lapsed)
+    student = await _expired_student(db_session, **lapsed)
     me_client = client_as(student)
 
     before = (await me_client.get("/api/v1/me")).json()
-    sent = await _resend_from_me(me_client)
+    sent = await _resend(me_client)
     after = (await me_client.get("/api/v1/me")).json()
 
     assert before["verification_status"] == "EXPIRED"
     assert sent.status_code == 200, sent.text
     assert after["verification_status"] == "PENDING"
     assert after["onboarding_complete"] is True
-    assert after["program"] == {"id": program.id, "name": "BTech renewal"}
-    assert after["admission_year"] == 2024
+    assert after["must_accept_terms"] is False
 
     staff = client_as(approver)
     queue = (await staff.get("/api/v1/admin/users", params={"q": student.email})).json()
@@ -154,15 +143,19 @@ async def test_an_expired_student_renews_and_is_approved_for_six_more_months(
     ]
     me = (await me_client.get("/api/v1/me")).json()
     assert (me["verification_status"], me["verified_until"]) == ("APPROVED", "2027-06-12")
+    # The renewal asks for the terms again (#150).
+    assert student.terms_accepted_at is None
+    assert me["must_accept_terms"] is True
+    accepted = await me_client.post("/api/v1/me/terms/accept")
+    assert (accepted.status_code, accepted.json()["must_accept_terms"]) == (200, False)
 
 
 async def test_a_renewed_student_lapses_again_after_the_new_date(
     db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime
 ) -> None:
-    program = await make_program(db_session)
-    approver = await make_staff(db_session, role=Role.RECEPTION_ADMIN)
-    student = await _expired_student(db_session, program)
-    assert (await _resend_from_me(client_as(student))).status_code == 200
+    approver = await make_staff(db_session, role=Role.ADMIN)
+    student = await _expired_student(db_session)
+    assert (await _resend(client_as(student))).status_code == 200
     resp = await client_as(approver).patch(
         f"/api/v1/admin/users/{student.id}/status", json={"status": "APPROVED"}
     )
@@ -177,82 +170,43 @@ async def test_a_renewed_student_lapses_again_after_the_new_date(
     assert next_day["verification_status"] == "EXPIRED"
 
 
-@pytest.mark.parametrize("role", [Role.VIEW_ONLY, Role.STUDENT])
-async def test_only_an_id_approver_can_re_approve(
-    db_session: AsyncSession, client_as: ClientAs, role: Role
-) -> None:
-    program = await make_program(db_session)
-    student = await _expired_student(db_session, program)
-    assert (await _resend_from_me(client_as(student))).status_code == 200
-    caller = (
-        await make_student(db_session)
-        if role == Role.STUDENT
-        else await make_staff(db_session, role=role)
-    )
+async def test_a_student_cannot_re_approve(db_session: AsyncSession, client_as: ClientAs) -> None:
+    student = await _expired_student(db_session)
+    assert (await _resend(client_as(student))).status_code == 200
+    caller = await make_student(db_session)
 
     resp = await client_as(caller).patch(
         f"/api/v1/admin/users/{student.id}/status", json={"status": "APPROVED"}
     )
 
-    assert resp.status_code == 403
+    assert (resp.status_code, resp.json()["error_code"]) == (403, "FORBIDDEN")
     await db_session.refresh(student)
     assert student.verification_status == S.PENDING
 
 
-async def test_a_reception_admin_outside_id_approver_roles_cannot_re_approve(
+async def test_a_programme_stored_before_0014_is_kept_but_never_asked_for(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
-    await make_settings(db_session, id_approver_roles=["super_admin"])
-    program = await make_program(db_session)
-    student = await _expired_student(db_session, program)
-    assert (await _resend_from_me(client_as(student))).status_code == 200
-    reception = await make_staff(db_session, role=Role.RECEPTION_ADMIN)
-    super_admin = await make_staff(db_session, role=Role.SUPER_ADMIN)
-
-    refused = await client_as(reception).patch(
-        f"/api/v1/admin/users/{student.id}/status", json={"status": "APPROVED"}
+    """Renewal no longer re-checks a programme: a closed one stored long ago changes nothing."""
+    await db_session.execute(
+        text("INSERT INTO programs (id, name, is_active) VALUES (77, 'Closed', false)")
     )
-    approved = await client_as(super_admin).patch(
-        f"/api/v1/admin/users/{student.id}/status", json={"status": "APPROVED"}
-    )
+    student = await _expired_student(db_session, program_id=77, admission_year=2021)
 
-    assert refused.status_code == 403
-    assert approved.status_code == 200, approved.text
+    sent = await _resend(client_as(student))
 
-
-async def test_a_pre_filled_programme_that_was_closed_must_be_changed(
-    db_session: AsyncSession, client_as: ClientAs
-) -> None:
-    """The pre-filled programme is re-checked: a closed one is refused and nothing changes."""
-    closed = await make_program(db_session, is_active=False)
-    open_programme = await make_program(db_session)
-    student = await _expired_student(db_session, closed)
-    client = client_as(student)
-
-    refused = await _resend_from_me(client)
+    assert sent.status_code == 200, sent.text
+    assert sent.json()["verification_status"] == "PENDING"
     await db_session.refresh(student)
-    status_after_refusal = student.verification_status
-    picked = await client.post(
-        ONBOARDING,
-        data={"program_id": str(open_programme.id), "admission_year": "2024", "consent": "true"},
-        files=_photos(),
-    )
-
-    assert refused.status_code == 400
-    assert refused.json()["error_code"] == "INVALID_ONBOARDING"
-    assert status_after_refusal == S.EXPIRED
-    assert picked.status_code == 200, picked.text
-    assert picked.json()["verification_status"] == "PENDING"
-    assert picked.json()["program"] == {"id": open_programme.id, "name": open_programme.name}
+    assert (student.program_id, student.admission_year) == (77, 2021)
 
 
 async def test_the_approver_can_still_pick_a_one_off_date_at_renewal(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
-    program = await make_program(db_session)
-    approver = await make_staff(db_session, role=Role.RECEPTION_ADMIN)
-    student = await _expired_student(db_session, program)
-    assert (await _resend_from_me(client_as(student))).status_code == 200
+    approver = await make_staff(db_session, role=Role.ADMIN)
+    student = await _expired_student(db_session)
+    assert (await _resend(client_as(student))).status_code == 200
 
     resp = await client_as(approver).patch(
         f"/api/v1/admin/users/{student.id}/status",

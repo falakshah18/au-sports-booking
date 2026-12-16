@@ -21,7 +21,7 @@ const historyRequests = () => {
   return urls;
 };
 
-async function open(persona: 'view_only' | 'super_admin' = 'view_only') {
+async function open(persona: 'admin' | 'super_admin' = 'admin') {
   const app = renderApp('/admin/history', { persona });
   const table = await screen.findByRole('table');
   return { ...app, table };
@@ -32,9 +32,9 @@ const bodyRows = (table: HTMLElement) => within(table).getAllByRole('row').slice
 describe('History & export', () => {
   afterEach(() => server.events.removeAllListeners());
 
-  it('lists this week by default with counts only from the server, and View only can use it', async () => {
+  it('lists this week by default with counts only from the server, for an Admin', async () => {
     const urls = historyRequests();
-    const { table } = await open('view_only');
+    const { table } = await open('admin');
     expect(
       within(table).getByText('Bookings this week', { selector: 'caption' }),
     ).toBeInTheDocument();
@@ -46,16 +46,15 @@ describe('History & export', () => {
     expect(await screen.findByRole('heading', { name: 'December in numbers' })).toBeVisible();
   });
 
-  it('filters by what happened (No-show) and sends both cancel statuses for "Cancelled"', async () => {
+  it('filters by Played or Cancelled (no No-show filter) and sends both cancel statuses', async () => {
     const urls = historyRequests();
     const { user } = await open();
-    await user.click(screen.getByRole('button', { name: 'No-show' }));
-    await waitFor(() => expect(urls.at(-1)!.searchParams.getAll('status')).toEqual(['NO_SHOW']));
-    await waitFor(() =>
-      bodyRows(screen.getByRole('table')).forEach((row) =>
-        expect(within(row).getByText('No-show')).toBeInTheDocument(),
-      ),
-    );
+    const chips = within(screen.getByRole('group', { name: 'What happened' }))
+      .getAllByRole('button')
+      .map((b) => b.textContent);
+    expect(chips).toEqual(['All', 'Played', 'Cancelled']);
+    await user.click(screen.getByRole('button', { name: 'Played' }));
+    await waitFor(() => expect(urls.at(-1)!.searchParams.getAll('status')).toEqual(['CONFIRMED']));
     await user.click(screen.getByRole('button', { name: 'Cancelled' }));
     await waitFor(() =>
       expect(urls.at(-1)!.searchParams.getAll('status')).toEqual([
@@ -63,20 +62,19 @@ describe('History & export', () => {
         'CANCELLED_BY_ADMIN',
       ]),
     );
+    await waitFor(() =>
+      bodyRows(screen.getByRole('table')).forEach((row) =>
+        expect(row).toHaveTextContent(/Cancelled by (student|office)/),
+      ),
+    );
   });
 
-  it('writes who marked a no-show as "First L.", whatever spaces or characters the name has', async () => {
-    const noShows = db.bookings.filter(
-      (b) => b.status === 'NO_SHOW' && b.booking_date >= '2026-12-07',
-    );
-    expect(noShows.length).toBeGreaterThanOrEqual(2);
-    noShows[0].no_show_by_name = '  Ravi   Kumar ';
-    noShows[1].no_show_by_name = 'Ravi 😀Kumar';
-    const { user } = await open();
-    await user.click(screen.getByRole('button', { name: 'No-show' }));
-    expect(await screen.findAllByText('by Ravi K.')).not.toHaveLength(0);
-    expect(screen.getByText('by Ravi 😀.')).toBeInTheDocument();
-    expect(screen.queryByText(/by\s+\./)).not.toBeInTheDocument();
+  it('rows show when, court, student and what happened: no no-show or programme line', async () => {
+    const { table } = await open('super_admin');
+    for (const row of bodyRows(table)) {
+      expect(row).toHaveTextContent(/Played|Booked|Cancelled by (student|office)/);
+      expect(row).not.toHaveTextContent(/no-show|programme|BTech|admission|year/i);
+    }
   });
 
   it('searches (debounced, trimmed) and says "Nothing found" for no match', async () => {
@@ -96,7 +94,8 @@ describe('History & export', () => {
     });
     const name = nameButton.textContent.replace(': show only their bookings', '');
     await user.click(nameButton);
-    expect(await screen.findByText(new RegExp(`booking.* cancelled · \\d+ no-show`))).toBeVisible();
+    expect(await screen.findByText(/^\d+ bookings? · \d+ cancelled this week$/)).toBeVisible();
+    expect(screen.queryByText(/no-show/i)).not.toBeInTheDocument();
     expect(screen.getAllByText(name).length).toBeGreaterThan(0);
     await user.click(screen.getByRole('button', { name: 'Show everyone' }));
     expect(screen.queryByRole('button', { name: 'Show everyone' })).not.toBeInTheDocument();
@@ -130,11 +129,11 @@ describe('History & export', () => {
     URL.createObjectURL = createUrl;
     URL.revokeObjectURL = vi.fn();
     const { user } = await open();
-    await user.click(screen.getByRole('button', { name: 'No-show' }));
+    await user.click(screen.getByRole('button', { name: 'Played' }));
     await user.click(screen.getByRole('button', { name: 'Download spreadsheet' }));
     expect(await screen.findByText('Spreadsheet downloaded.')).toBeVisible();
     const csv = urls.find((u) => u.searchParams.get('format') === 'csv')!;
-    expect(csv.searchParams.getAll('status')).toEqual(['NO_SHOW']);
+    expect(csv.searchParams.getAll('status')).toEqual(['CONFIRMED']);
     expect(csv.searchParams.get('from_date')).toBe('2026-12-07');
     expect(csv.searchParams.has('page')).toBe(false);
     expect(click).toHaveBeenCalledTimes(1);
@@ -149,10 +148,22 @@ describe('History & export', () => {
         ),
       ),
     );
-    renderApp('/admin/history', { persona: 'view_only' });
+    renderApp('/admin/history', { persona: 'admin' });
     expect(await screen.findByText("We couldn't load the history")).toBeVisible();
     expect(screen.getByText('Something went wrong on our side. Please try again.')).toBeVisible();
     expect(screen.queryByText(/psycopg/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+  });
+
+  it('the month numbers have three tiles and no No-shows', async () => {
+    await open();
+    const section = (await screen.findByRole('heading', { name: 'December in numbers' })).closest(
+      'section',
+    )!;
+    expect(await within(section).findByText('Bookings')).toBeInTheDocument();
+    expect(within(section).getByText('Students who booked')).toBeInTheDocument();
+    expect(within(section).getByText('Busiest time')).toBeInTheDocument();
+    expect(within(section).getByText('Courts booked in December')).toBeInTheDocument();
+    expect(section).not.toHaveTextContent(/no-show/i);
   });
 });

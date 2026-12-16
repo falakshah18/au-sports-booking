@@ -14,7 +14,7 @@
 | :--- | :--- | :--- |
 | `au-red` | `#801214` | Primary. App header background, primary buttons, selected sport chip, active nav item, selected slot border. White text on AU Red is 10.4:1. |
 | `au-charcoal` | `#434747` | Logo wordmark colour; strong secondary text and dark icons (9.4:1 on white). |
-| `au-gold` | `#AE9562` | Accent only: "View only" role tag, small highlights. **Never use gold for text on white** (2.9:1); put ink text on gold instead (5.6:1). |
+| `au-gold` | `#AE9562` | Accent only: small highlights (it was the "View only" role tag until that role was retired on 14 Dec 2026). **Never use gold for text on white** (2.9:1); put ink text on gold instead (5.6:1). |
 | `au-grey` | `#939598` | Decorative only (illustration strokes, separators). Not for text (3.0:1 on white). |
 | `au-offwhite` | `#F2EFEC` | Light brand surface; secondary text on the AU-red header (9.1:1). |
 
@@ -28,18 +28,18 @@
 | `canvas` | `#F7F5F2` | Page background. |
 | `surface` | `#FFFFFF` | Cards, sheets, dialogs, tables. |
 | `line` | `#E4E0DB` | Dividers, card outlines, table rules. |
-| `line-strong` | `#CCC6BF` | Stronger dividers, empty dots in the spots meter, segmented-control track edges. Not for input borders. |
+| `line-strong` | `#CCC6BF` | Stronger dividers, segmented-control track edges. Not for input borders. |
 | `red-tint` | `#F8ECEC` | Selected slot and selected row background; active nav background. |
-| `gold-tint` | `#F6F1E7` | Hint cards ("New here?") and the rules box. |
+| `gold-tint` | `#F6F1E7` | Hint cards and the rules box. |
 
 ### 2.3 Status colours (always with an icon and a word)
 | Status | Text / icon | Tint (fill) | Line (border) | Typical use |
 | :--- | :--- | :--- | :--- | :--- |
 | Success (green) | `#166534` | `#EEF9F1` | `#93D3A8` | Open slots, "Approved", "Approve ID" button (white on green 7.1:1) |
-| Warning (amber) | `#8A5300` | `#FFF5DC` | `#EDC872` | Last spot, expiring-soon notices ("Ends in 12 days") |
+| Warning (amber) | `#8A5300` | `#FFF5DC` | `#EDC872` | Limit reached, expiring-soon notices ("Ends in 12 days") |
 | Danger | `#B42318` | `#FEF1F0` | — | Errors, destructive buttons (white on danger 6.6:1), "Rejected" |
 | Info (blue) | `#1D4ED8` | `#EEF3FF` | — | "You're in" (your own booking), information banners, focus ring |
-| Booked / full | — | `#E9E6E2` | — | Full slots (slate text 4.8:1, ink text 12.9:1) |
+| Booked / full | — | `#E9E6E2` | — | Booked slots (slate text 4.8:1, ink text 12.9:1) |
 | Blocked / closed | — | `#EEF0F2` | `#9AA1A8` **dashed** | Admin blocks ("Closed · Practice") |
 
 Contrast ratios above were checked against WCAG 2.2 AA (4.5:1 for normal text, 3:1 for large text and UI parts).
@@ -51,7 +51,7 @@ Contrast ratios above were checked against WCAG 2.2 AA (4.5:1 for normal text, 3
 | Section heading | Source Sans 3 | 700 | 18/24 | |
 | Body | **Source Sans 3** (stand-in for Bliss 2) | 400 | 16/24 | Minimum 15 px for dense staff tables. |
 | Labels, buttons, tabs | Source Sans 3 | 600 | 16/20 | Buttons start with a verb. |
-| Emphasis, numbers | Source Sans 3 | 700 | as context | Stat tiles, "1 left". |
+| Emphasis, numbers | Source Sans 3 | 700 | as context | Stat tiles. |
 | Caption | Source Sans 3 | 400 | 14/20 | Secondary metadata only; never the only place important information appears. |
 
 - **Times and counts** use `font-variant-numeric: tabular-nums` so columns line up. Times are written 12-hour with AM/PM ("2:10 PM"), in IST.
@@ -70,20 +70,22 @@ Contrast ratios above were checked against WCAG 2.2 AA (4.5:1 for normal text, 3
 | My bookings | `calendar-check` | Invite friends | `share-2` |
 | Profile | `circle-user` | Whole court | `land-plot` |
 | Home | `house` | Super admin | `shield-check` |
-| Today | `calendar-clock` | Reception admin | `user-check` |
-| ID checks | `id-card` | View only | `eye` |
+| Today | `calendar-clock` | Admin | `user-check` |
+| ID checks | `id-card` | — | — |
 | Block courts | `ban` | Booking rules | `sliders-horizontal` |
 | Players | `users` | History & export | `history` |
-| No-show | `user-x` | Activity log | `list-checks` |
-| Warning | `triangle-alert` | Programmes | `graduation-cap` |
+| — | — | Activity log | `list-checks` |
+| Warning | `triangle-alert` | — | — |
 | Success | `circle-check` | Time | `clock` |
 | Court | `map-pin` | Photo | `camera` |
 
-Other icons used: `lock` (limit reached), `ellipsis` (More), `circle-help` (Help & how-to), `log-out` (Sign out), `download` (export), `info` (information banner), `x` (close).
+Retired on 14 Dec 2026 ([ADR-013](../05-decisions/ADR-013-sports-office-feedback-dec-2026.md)): `eye` (View only), `user-x` (No-show), `graduation-cap` (Programmes), `circle-help` (Help & how-to).
+
+Other icons used: `lock` (limit reached), `ellipsis` (More), `log-out` (Sign out), `download` (export), `info` (information banner), `x` (close).
 
 ## 5. Logo & Header
 - **Files:** official vector logos extracted from the AU brand guidelines PDF (pages 4–7) — see [`assets/brand/README.md`](./assets/brand/README.md).
-- **Header:** AU-red bar with the **white** horizontal logo on the left, the app name ("Sports Booking") in off-white, and the user's avatar on the right. Staff headers also show their role tag; View only users always see the gold "View only" tag.
+- **Header:** AU-red bar with the **white** horizontal logo on the left, the app name ("Sports Booking") in off-white, and the user's avatar on the right. Staff headers also show their role tag.
 - **Minimum size on web:** horizontal logo **125 px wide**; vertical logo **75 px wide**. Below that, use the vertical lock-up or the mark only (`au-mark`) for very small spaces such as the favicon.
 - **Colours:** full-colour logo (mark `#801214`, wordmark `#434747`) on white or off-white; the official white version on AU Red. Nothing else.
 - **Don't:** add shadows or outlines, place it on photos or patterns, stretch or squash it, rotate it, recolour it (other than the official white reversal), rebuild it from text, or crowd it with buttons. Leave clear space around it as the AU guidelines show.
@@ -91,36 +93,33 @@ Other icons used: `lock` (limit reached), `ellipsis` (More), `circle-help` (Help
 ## 6. Slot States
 
 ### 6.1 Student slot button (`<SlotButton>`, see [components.md](./components.md))
-Driven by the slots API `state` field. Each state has a word; most also have an icon or the dot meter.
+Driven by the slots API `state` field. One booking is the whole court ([ADR-013](../05-decisions/ADR-013-sports-office-feedback-dec-2026.md)), so there are no spot counts, no dot meter and no "last spot". Each state has a word and an icon. The single source of the wording and styles is `frontend/src/components/ui/slotStatus.ts`.
 
-| State | API `state` | Text shown | Icon / graphic | Look | Can tap? |
+| State | API `state` | Text shown | Icon | Look | Can tap? |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| Open | `open` | Time + "N left" (e.g. "3 left") | Dot meter: one dot per spot, filled = taken | Green tint, green line, green text | Yes |
-| Last spot | `last` | "1 left", bold | Dot meter, one empty dot | Amber tint, amber line, amber text | Yes. Shown **only when exactly one spot is really free** — never as fake urgency (India's 2023 dark-pattern guidelines). |
-| Full | `full` | "Full" | Dot meter, all filled | Booked/full fill `#E9E6E2`, slate text | No |
-| You're in | `mine` | "You're in" | `circle-check` | Blue tint, blue border, blue text | Yes — opens your booking (Invite friends, Cancel) |
-| Closed | `blocked` | "Closed" + block reason ("Practice") | `ban` | Blocked fill `#EEF0F2`, dashed `#9AA1A8` border, slate text | No |
-| Limit reached | `limit` | "Limit reached" | `lock` | Canvas fill, line border, slate text | No — the quota line above the grid says why ("You've used your 2 bookings today") |
-| Over | `past` | "Over" | — | Muted (canvas, slate text); folded away under "Show earlier times" | No |
-| Selected | client-side | "Selected" | — | 2 px AU-red border, red-tint fill, AU-red text | Confirm sheet/dialog is open |
+| Free | `open` (and `last`, which looks the same) | "Free" | `circle-check` | Green tint, green line, green text | Yes |
+| Booked | `full` | "Booked" (screen readers add "by someone else") | `users` | Booked fill `#E9E6E2`, slate text | No |
+| You booked | `mine` | "You booked" | `check` | AU-red fill, white text | Yes — opens your booking (Invite friends, Cancel) |
+| Closed | `blocked` | Block reason ("Practice"), or "Closed" | `ban` | Blocked fill `#EEF0F2`, dashed `#9AA1A8` border, slate text | No |
+| Limit reached | `limit` | "Limit reached" | `lock` | Amber tint, amber line, amber text | No — the quota line above the grid says why ("You've used your 2 bookings today") |
+| Over | `past` | "Over" | `clock` | Canvas fill, grey text; folded away under "Show earlier times" | No |
+| Selected | client-side | "Free" (screen readers add "selected") | `check` | White fill, AU-red border and text | Confirm sheet/dialog is open |
 
-- **Whole-court venues** (`capacity = 1`) show **"Available"** (`land-plot` icon, green) instead of "1 left", and **"Booked"** instead of "Full". No dot meter.
-- Students only ever see **counts** ("2 of 4 booked", "You + 2 others"), never other students' names.
-- Non-tappable states are real disabled buttons (`aria-disabled`) so screen readers still announce them, e.g. "Court 2, 4 PM, Full".
+- Students never see who booked another court.
+- Non-tappable states are real disabled buttons so screen readers still announce them, e.g. "4:00 PM, Court 2, Booked, by someone else".
+- *Until 14 Dec 2026 this table had "N left" with a dot meter, an amber "Last spot" state and whole-court "Available". They were removed with shared courts.*
 
 ### 6.2 Staff "Today" board cell
 | Cell | Shows | Look |
 | :--- | :--- | :--- |
-| Has players | "3/4" + a segmented bar (one segment per spot, filled = booked) | White surface, charcoal filled segments, `line` empty segments |
-| Full | "4/4" + full bar + "Full" | Booked/full fill |
-| Empty | "0/4" | White surface, empty bar |
-| Whole court | "Booked" (with the player's name) or "Free" | As above |
+| Booked | The booker's short name ("Aisha V.") | Booked fill |
+| Free | "Free" | Green tint, green line |
 | Blocked | `ban` + reason ("Practice") | Blocked fill, dashed border |
 | Current hour | Column header labelled **"Now"** | AU-red header marker |
-| Past hours | Counts in slate | Muted |
+| Past hours | Muted | Muted |
 | Selected | Roster panel open for this cell | 2 px AU-red border |
 
-A no-show frees the spot, so the count drops (e.g. "3/4" → "2/4") and the roster shows "1 spot free".
+The board key (`<BoardKey>`) reads "Free — students can book", "Booked — shows who booked the court" and "Closed by the office". There are no player counts, bars or no-shows (removed 14 Dec 2026).
 
 ## 7. Spacing, Radius & Elevation
 - **Spacing:** 4 px base (Tailwind's default `--spacing: 0.25rem`). Common steps: 4, 8, 12, 16, 24, 32, 48. Mobile screen padding 16 px; card padding 16 px; desktop page padding 32 px.

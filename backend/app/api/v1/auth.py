@@ -99,7 +99,7 @@ async def google_sign_in(
     user = await sign_in_with_google(session, verifier, body.id_token, config.SUPER_ADMIN_EMAILS)
     # Read after the sign-in commit, so a refused attempt never touches the database.
     settings = await get_system_settings(session)
-    me = await build_me_response(user, settings, session)
+    me = build_me_response(user, settings)
     # Always a new session JWT (new jti) and CSRF token, replacing any previous cookies.
     issue_session(response, user, config)
     response.headers["Cache-Control"] = NO_STORE

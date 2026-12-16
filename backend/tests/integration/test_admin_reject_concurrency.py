@@ -48,7 +48,7 @@ async def _setup(committed_db: CommittedDb) -> tuple[uuid.UUID, uuid.UUID, uuid.
     async with committed_db.session() as session:
         await make_settings(session, verification_validity_months=6)
         first = await make_staff(session)
-        second = await make_staff(session, role=Role.RECEPTION_ADMIN)
+        second = await make_staff(session, role=Role.ADMIN)
         student = await make_student(session, status=VerificationStatus.PENDING)
         await session.commit()
         return first.id, second.id, student.id

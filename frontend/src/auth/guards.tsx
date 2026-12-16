@@ -33,7 +33,7 @@ function useSessionGate() {
 export interface RequireStudentProps {
   /**
    * Student stages allowed on this route (default: approved only). Any other stage is sent to
-   * its own page: not onboarded → /onboarding/details, PENDING → /pending, rejected → /rejected,
+   * its own page: not onboarded → /onboarding/photos, PENDING → /pending, rejected → /rejected,
    * EXPIRED → /reverify, approved → /book. Staff are sent to /admin.
    */
   allow?: readonly StudentStage[];

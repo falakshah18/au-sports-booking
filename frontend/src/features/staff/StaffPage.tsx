@@ -13,7 +13,6 @@ import {
 } from '@/components/ui';
 import { lastActiveLabel } from '@/features/history/dates';
 import { getErrorMessage } from '@/lib/api/errors';
-import { useSettings } from '@/lib/api/queries';
 import type { StaffMember } from '@/lib/api/types';
 import { AddStaffSheet } from './AddStaffSheet';
 import { ChangeRoleSheet } from './ChangeRoleSheet';
@@ -22,16 +21,16 @@ import { RoleMatrix } from './RoleMatrix';
 import { StaffRoleTag } from './StaffRoleTag';
 
 /**
- * AD05, AD06 — Staff & roles (Super admin). Staff list with role tags and "Change role",
- * "What each role can do" in words, and "Add staff member" (role picker).
+ * AD05, AD06 — Staff & roles. Staff list with role tags and "Change role", "What each role can
+ * do" in words, and "Add staff member". Super admins manage everyone; Admins add and remove
+ * Admins only (the API enforces it), so Super admin rows have no button for them.
  */
 export default function StaffPage() {
   const { me } = useSession();
   const staff = useStaff();
-  const { data: settings } = useSettings();
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<StaffMember | null>(null);
-  const receptionApprovesIds = settings?.id_approver_roles.includes('reception_admin') ?? true;
+  const isSuperAdmin = me?.role === 'super_admin';
   const list = staff.data ?? [];
 
   return (
@@ -107,14 +106,18 @@ export default function StaffPage() {
                     <span className="md:sr-only">Last active: </span>
                     {lastActiveLabel(member.last_sign_in_at)}
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => setEditing(member)}
-                    aria-label={`Change role for ${name}`}
-                    className="col-start-2 row-start-2 min-h-11 w-28 rounded-lg px-2 text-right font-semibold text-au-red hover:bg-au-red-tint md:col-start-auto md:row-start-auto"
-                  >
-                    Change role
-                  </button>
+                  {isSuperAdmin || member.role === 'admin' ? (
+                    <button
+                      type="button"
+                      onClick={() => setEditing(member)}
+                      aria-label={`${isSuperAdmin ? 'Change role for' : 'Manage'} ${name}`}
+                      className="col-start-2 row-start-2 min-h-11 w-28 rounded-lg px-2 text-right font-semibold text-au-red hover:bg-au-red-tint md:col-start-auto md:row-start-auto"
+                    >
+                      {isSuperAdmin ? 'Change role' : 'Manage'}
+                    </button>
+                  ) : (
+                    <span className="w-28" aria-hidden="true" />
+                  )}
                 </li>
               );
             })}
@@ -122,18 +125,13 @@ export default function StaffPage() {
         </Card>
       )}
 
-      <RoleMatrix receptionApprovesIds={receptionApprovesIds} />
+      <RoleMatrix />
 
-      {adding && (
-        <AddStaffSheet
-          receptionApprovesIds={receptionApprovesIds}
-          onClose={() => setAdding(false)}
-        />
-      )}
+      {adding && <AddStaffSheet canChooseRole={isSuperAdmin} onClose={() => setAdding(false)} />}
       {editing && (
         <ChangeRoleSheet
           member={editing}
-          receptionApprovesIds={receptionApprovesIds}
+          canChooseRole={isSuperAdmin}
           onClose={() => setEditing(null)}
         />
       )}

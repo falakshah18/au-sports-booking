@@ -3,7 +3,7 @@
 Most tests use ``FakeGoogleVerifier`` (the token checks themselves are in
 ``tests/unit/test_google_verifier.py``); one end-to-end test runs the real google-auth path with a
 locally signed token and stubbed certificates. Expected permissions are written by hand from
-permissions.md §4 (default ``id_approver_roles``), never imported from app code.
+permissions.md §4 (fixed per role since migration 0014), never imported from app code.
 """
 
 import logging
@@ -26,6 +26,7 @@ from app.auth.session import (
     verify_csrf_token,
 )
 from app.core.config import AppConfig
+from app.core.terms import DEFAULT_TERMS_TEXT
 from app.db.session import get_session
 from app.main import create_app
 from app.models.enums import Role, VerificationStatus
@@ -60,10 +61,10 @@ DEFAULT_SETTINGS = {
     "enable_self_cancellation": True,
     "self_cancel_cutoff_mins": 30,
     "advance_booking_days": 0,
-    "no_show_after_mins": 10,
     "default_daily_quota": 1,
     "walk_in_cutoff_mins": 15,
     "verification_validity_months": 6,
+    "terms_text": DEFAULT_TERMS_TEXT,
 }
 STAFF_PERMISSIONS = {
     Role.SUPER_ADMIN: [
@@ -78,15 +79,17 @@ STAFF_PERMISSIONS = {
         "view_dashboard",
         "view_history",
     ],
-    Role.RECEPTION_ADMIN: [
+    Role.ADMIN: [
         "block_courts",
+        "delete_id_photos",
         "manage_bookings",
+        "manage_staff",
         "review_ids",
+        "view_audit_log",
         "view_bookings",
         "view_dashboard",
         "view_history",
     ],
-    Role.VIEW_ONLY: ["view_bookings", "view_dashboard", "view_history"],
 }
 LONG_AGO = datetime(2026, 1, 5, 4, 30, tzinfo=UTC)
 
@@ -155,9 +158,8 @@ def _expected_body(user: User, **overrides: Any) -> dict[str, Any]:
         "role": "student",
         "verification_status": "PENDING",
         "verified_until": None,
-        "program": None,
-        "admission_year": None,
         "onboarding_complete": False,
+        "must_accept_terms": False,
         "id_card_uploaded_at": None,
         "rejection": None,
         "permissions": [],
@@ -313,7 +315,7 @@ async def test_returning_revoked_student_stays_revoked(
     assert resp.json()["verification_status"] == "REVOKED"
 
 
-@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.RECEPTION_ADMIN, Role.VIEW_ONLY])
+@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.ADMIN])
 async def test_pre_created_staff_row_keeps_its_role_and_gets_a_name(
     client: httpx.AsyncClient,
     db_session: AsyncSession,

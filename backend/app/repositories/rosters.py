@@ -11,16 +11,11 @@ from typing import NamedTuple
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased
 
 from app.models.booking import Booking
 from app.models.enums import BookingStatus
-from app.models.program import Program
 from app.models.sport import Sport, Venue
 from app.models.user import User
-
-ROSTER_STATUSES = (BookingStatus.CONFIRMED, BookingStatus.NO_SHOW)
-"""The bookings a roster lists; cancelled ones are only in History."""
 
 
 class RosterCourt(NamedTuple):
@@ -35,7 +30,7 @@ class RosterCourt(NamedTuple):
 
 
 class RosterBooking(NamedTuple):
-    """One ``CONFIRMED`` or ``NO_SHOW`` booking with its player and the no-show marker's name."""
+    """One ``CONFIRMED`` booking with its player's name and email."""
 
     booking_id: uuid.UUID
     venue_id: int
@@ -43,15 +38,9 @@ class RosterBooking(NamedTuple):
     start_time: datetime
     end_time: datetime
     spot_no: int
-    status: BookingStatus
-    no_show_at: datetime | None
     created_at: datetime
     full_name: str | None
     email: str
-    admission_year: int | None
-    program_id: int | None
-    program_name: str | None
-    no_show_by_name: str | None
 
 
 async def list_courts(session: AsyncSession, venue_ids: Collection[int]) -> list[RosterCourt]:
@@ -78,13 +67,11 @@ async def list_courts(session: AsyncSession, venue_ids: Collection[int]) -> list
 async def list_roster_bookings(
     session: AsyncSession, venue_ids: Collection[int], booking_date: date
 ) -> list[RosterBooking]:
-    """``CONFIRMED`` and ``NO_SHOW`` bookings on the courts for one IST date, in one query.
+    """``CONFIRMED`` bookings on the courts for one IST date, in one query.
 
-    Joined with the player (name, email, admission year), the player's programme (outer join: it
-    may be unset) and the staff member in ``no_show_by`` (outer join). Uses
+    Cancelled bookings are only in History. Joined with the player (name and email). Uses
     ``idx_bookings_venue_date``. Ordered by court, start time, then booking id.
     """
-    marker = aliased(User, name="no_show_marker")
     stmt = (
         select(
             Booking.id,
@@ -93,25 +80,17 @@ async def list_roster_bookings(
             Booking.start_time,
             Booking.end_time,
             Booking.spot_no,
-            Booking.status,
-            Booking.no_show_at,
             Booking.created_at,
             User.full_name,
             User.email,
-            User.admission_year,
-            Program.id,
-            Program.name,
-            marker.full_name,
         )
         .join(User, User.id == Booking.user_id)
-        .outerjoin(Program, Program.id == User.program_id)
-        .outerjoin(marker, marker.id == Booking.no_show_by)
         .where(
             Booking.venue_id.in_(list(venue_ids)),
             Booking.booking_date == booking_date,
-            Booking.status.in_(ROSTER_STATUSES),
+            Booking.status == BookingStatus.CONFIRMED,
         )
         .order_by(Booking.venue_id, Booking.start_time, Booking.id)
     )
-    # _make: a 15-column select is past the arity SQLAlchemy's Row types spell out.
+    # _make: a 9-column select is past the arity SQLAlchemy's Row types spell out.
     return [RosterBooking._make(row) for row in await session.execute(stmt)]

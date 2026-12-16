@@ -9,15 +9,14 @@ export interface RoleCardsProps {
   legend: string;
   value: StaffRole;
   onChange: (role: StaffRole) => void;
-  receptionApprovesIds: boolean;
 }
 
-/** `<RolePickerCards>`: 3 radio cards with "Best for / Can / Can't" (AD06). */
-export function RoleCards({ name, legend, value, onChange, receptionApprovesIds }: RoleCardsProps) {
+/** `<RolePickerCards>`: 2 radio cards with "Best for / Can / Can't" (AD06). Super admins only. */
+export function RoleCards({ name, legend, value, onChange }: RoleCardsProps) {
   return (
     <RadioGroup legend={legend}>
       {ROLE_ORDER.map((role) => {
-        const copy = roleCopy(role, receptionApprovesIds);
+        const copy = roleCopy(role);
         return (
           <RadioCard
             key={role}

@@ -1,20 +1,15 @@
 /**
- * Super-admin configuration (api-design.md "Block Courts", "Booking Rules, Courts & Spots,
- * Programmes", "Staff & Roles", "Activity Log"). Owner: the blocks / venues / programs / staff /
- * settings / audit pages.
+ * Staff configuration (api-design.md "Block Courts", "Booking Rules", "Staff & Roles", "Activity
+ * Log"). Owner: the blocks / staff / settings / audit pages.
  *
  * Guards: requireStaff('<PERMISSION>') → 403 FORBIDDEN_ROLE, checkCsrf(request) on mutations,
  * an Activity log row (with before/after in `details`) after every mutation.
  *
  * Decisions from the docs being merged (api-design.md "theirs"):
- * - Closing a court or a sport (is_active=false) auto-cancels its future CONFIRMED bookings
- *   (CANCELLED_BY_ADMIN with a reason naming the closure) and emails those students.
- * - Adding a court under an inactive sport is refused (409 SPORT_INACTIVE).
  * - Block previews (POST /admin/blocks/preview, PATCH /admin/blocks/{id} with confirm=false)
  *   write nothing and report overlapping blocks (`can_create` / `can_update`, `block_conflicts`).
  * - A block that overlaps another block on the same court is refused (409 SLOT_UNAVAILABLE —
  *   the real DB has an exclusion constraint).
- * - Duplicate sport / court / programme names → 409 DUPLICATE_RESOURCE.
  */
 import { http, HttpResponse } from 'msw';
 import type {
@@ -27,17 +22,12 @@ import type {
   BlockPreview,
   BlockUpdateInput,
   BlockUpdatePreview,
-  DeactivationPreview,
-  Program,
   Settings,
   SettingsPatch,
-  Sport,
-  SportInput,
   StaffMember,
   StaffRole,
   UpdateStaffInput,
   Venue,
-  VenueInput,
   Weekday,
 } from '@/lib/api/types';
 import { isStaffRole, STAFF_ROLES } from '@/lib/api/types';
@@ -53,37 +43,21 @@ import {
   toIstTimeString,
 } from '@/lib/time';
 import { mockNow, mockToday } from '../clock';
-import {
-  db,
-  logAudit,
-  newId,
-  type DbBlock,
-  type DbBooking,
-  type DbSport,
-  type DbUser,
-} from '../db';
-import {
-  cancelByOffice,
-  findProgram,
-  findSport,
-  findUser,
-  findVenue,
-  OFFICE_CANCEL_REASON,
-} from '../rules';
+import { db, logAudit, newId, type DbBlock, type DbBooking, type DbUser } from '../db';
+import { cancelByOffice, findSport, findUser, findVenue } from '../rules';
 import { api, apiError, checkCsrf, paginate, readJson } from '../utils';
+import { TERMS_MAX_LENGTH } from '@/lib/constants';
 import { requireAdmin as requireStaff } from './adminGuard';
 
 /* ───────────────────────────── Helpers ───────────────────────────── */
 
 const ts = (iso: string) => Date.parse(iso);
 const nowMs = () => mockNow().getTime();
-const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const ROLE_LABEL: Record<StaffRole, string> = {
   super_admin: 'Super admin',
-  reception_admin: 'Reception admin',
-  view_only: 'View only',
+  admin: 'Admin',
 };
 const WEEKDAY_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -117,45 +91,8 @@ function venueLabel(venue: Venue): string {
   return `${findSport(venue.sport_id)?.name ?? 'Unknown sport'} ${venue.name}`;
 }
 
-/** Future CONFIRMED bookings on a court (what closing it would cancel). */
-function upcomingBookings(venueId: number): DbBooking[] {
-  const now = nowMs();
-  return db.bookings.filter(
-    (b) => b.venue_id === venueId && b.status === 'CONFIRMED' && ts(b.end_time) > now,
-  );
-}
-
-function toAdminVenue(venue: Venue): Venue {
-  return { ...venue, maintenance_note: venue.maintenance_note ?? null };
-}
-
-/** `?preview=true` answer: what closing would auto-cancel, nothing saved. */
-function deactivationPreview(bookings: DbBooking[]): DeactivationPreview {
-  return {
-    affected_bookings_count: bookings.length,
-    affected_students_count: new Set(bookings.map((b) => b.user_id)).size,
-  };
-}
-
-const isPreview = (request: Request) => new URL(request.url).searchParams.get('preview') === 'true';
-
-function toAdminSport(sport: DbSport): Sport {
-  return {
-    ...sport,
-    venues: db.venues.filter((v) => v.sport_id === sport.id).map(toAdminVenue),
-  };
-}
-
 function plural(n: number, one: string, many = `${one}s`) {
   return `${n} ${n === 1 ? one : many}`;
-}
-
-function optionalCount(value: unknown, field: string): Response | null {
-  if (value === undefined || value === null) return null;
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
-    return validation(`${field} must be a whole number of 1 or more.`);
-  }
-  return null;
 }
 
 /* ───────────────────────────── Blocks ───────────────────────────── */
@@ -403,6 +340,14 @@ function isLastSuperAdmin(target: DbUser): boolean {
   );
 }
 
+function onlySuperAdmin() {
+  return apiError(
+    403,
+    'FORBIDDEN_ROLE',
+    'Only a Super admin can add, change or remove a Super admin.',
+  );
+}
+
 function lastSuperAdminError() {
   return apiError(
     409,
@@ -426,8 +371,7 @@ const SETTING_LABELS: Partial<Record<keyof Settings, string>> = {
   enable_self_cancellation: 'Students can cancel',
   self_cancel_cutoff_mins: 'Free cancel until',
   advance_booking_days: 'Days ahead students can book',
-  no_show_after_mins: 'No-show can be marked after',
-  id_approver_roles: 'Who approves new students',
+  terms_text: 'Terms and conditions',
   verification_validity_months: 'Approved access lasts',
   expiry_reminder_days: 'Reminder before access ends',
 };
@@ -453,20 +397,16 @@ function settingsError(next: Settings): string | null {
   if (next.max_courts_per_day !== null && !intIn(next.max_courts_per_day, 1, 20))
     return 'The courts-per-day limit must be 1 or more (or no limit).';
   if (!intIn(next.walk_in_cutoff_mins, 0, next.slot_duration_mins))
-    return 'The late booking cutoff must be shorter than a booking.';
+    return "The late booking cutoff can't be longer than a booking.";
   if (!intIn(next.self_cancel_cutoff_mins, 0, 24 * 60)) return 'Cancel times cannot be negative.';
   if (!intIn(next.advance_booking_days, 0, 14)) return 'Students can book 0 to 14 days ahead.';
-  if (!intIn(next.no_show_after_mins, 0, next.slot_duration_mins - 1))
-    return 'A no-show must be markable before the booking ends.';
   if (!intIn(next.verification_validity_months, 1, 60))
     return 'Approved access must last 1 to 60 months.';
   if (!intIn(next.expiry_reminder_days, 1, 120)) return 'Reminders can go 1 to 120 days ahead.';
-  if (
-    !Array.isArray(next.id_approver_roles) ||
-    !next.id_approver_roles.includes('super_admin') ||
-    next.id_approver_roles.some((r) => r !== 'super_admin' && r !== 'reception_admin')
-  )
-    return 'ID approvers must include Super admin and may add Reception admin.';
+  if (typeof next.terms_text !== 'string' || !next.terms_text.trim())
+    return 'Write the terms and conditions students must accept.';
+  if ([...next.terms_text].length > TERMS_MAX_LENGTH)
+    return `The terms can be at most ${TERMS_MAX_LENGTH} characters.`;
   return null;
 }
 
@@ -544,340 +484,6 @@ export const staffAdminHandlers = [
       { before, after, ...(scheduleChanged ? { effective_at: mockNow().toISOString() } : {}) },
     );
     return HttpResponse.json({ ...db.settings, warnings });
-  }),
-
-  /* ── Courts & spots (owner: venues page · AD07, AM11) ─────────────────────────────────── */
-  /** [SA] All sports with all courts (incl. closed), plus what closing each would cancel. */
-  http.get(api('/admin/sports'), () => {
-    const user = requireStaff('manage_setup');
-    if (user instanceof Response) return user;
-    return HttpResponse.json(db.sports.map(toAdminSport));
-  }),
-
-  http.post(api('/admin/sports'), async ({ request }) => {
-    const csrf = checkCsrf(request);
-    if (csrf) return csrf;
-    const user = requireStaff('manage_setup');
-    if (user instanceof Response) return user;
-    const input = await readJson<Partial<SportInput>>(request);
-    const name = input.name?.trim() ?? '';
-    if (!name) return validation('Give the sport a name.');
-    if (db.sports.some((s) => sameName(s.name, name))) {
-      return apiError(409, 'DUPLICATE_RESOURCE', `There is already a sport called "${name}".`);
-    }
-    const bad =
-      optionalCount(input.daily_quota_override, 'The daily limit') ??
-      optionalCount(input.slot_duration_override, 'The booking length');
-    if (bad) return bad;
-    const sport: DbSport = {
-      id: Math.max(0, ...db.sports.map((s) => s.id)) + 1,
-      name,
-      is_active: input.is_active ?? true,
-      daily_quota_override: input.daily_quota_override ?? null,
-      slot_duration_override: input.slot_duration_override ?? null,
-    };
-    db.sports.push(sport);
-    audit(user, 'SPORT_CREATED', 'sport', sport.id, `${nameOf(user)} added the sport ${name}.`, {
-      after: { name, is_active: sport.is_active },
-    });
-    return HttpResponse.json(toAdminSport(sport), { status: 201 });
-  }),
-
-  /** [SA] Rename / overrides / open-close. Closing auto-cancels future bookings on all its courts. */
-  http.patch(api('/admin/sports/:id'), async ({ request, params }) => {
-    const csrf = checkCsrf(request);
-    if (csrf) return csrf;
-    const user = requireStaff('manage_setup');
-    if (user instanceof Response) return user;
-    const sport = findSport(Number(params.id));
-    if (!sport) return apiError(404, 'NOT_FOUND', "We couldn't find that sport.");
-    const input = await readJson<Partial<SportInput>>(request);
-    const sportBookings = () =>
-      db.venues.filter((v) => v.sport_id === sport.id).flatMap((v) => upcomingBookings(v.id));
-    if (isPreview(request)) {
-      return HttpResponse.json(
-        deactivationPreview(sport.is_active && input.is_active === false ? sportBookings() : []),
-      );
-    }
-    if (input.name !== undefined) {
-      const name = input.name.trim();
-      if (!name) return validation('Give the sport a name.');
-      if (db.sports.some((s) => s.id !== sport.id && sameName(s.name, name))) {
-        return apiError(409, 'DUPLICATE_RESOURCE', `There is already a sport called "${name}".`);
-      }
-    }
-    const bad =
-      optionalCount(input.daily_quota_override, 'The daily limit') ??
-      optionalCount(input.slot_duration_override, 'The booking length');
-    if (bad) return bad;
-
-    const before: Record<string, unknown> = {};
-    const after: Record<string, unknown> = {};
-    for (const key of [
-      'name',
-      'daily_quota_override',
-      'slot_duration_override',
-      'is_active',
-    ] as const) {
-      if (input[key] === undefined) continue;
-      const value = key === 'name' ? input.name!.trim() : input[key];
-      if (sport[key] !== value) {
-        before[key] = sport[key];
-        after[key] = value;
-      }
-    }
-    let cancelled = { bookings: 0, students: 0 };
-    if (sport.is_active && input.is_active === false) {
-      cancelled = cancelByOffice(sportBookings(), OFFICE_CANCEL_REASON.sportClosed(sport.name));
-    }
-    Object.assign(sport, after);
-    if (Object.keys(after).length) {
-      const summary =
-        after.is_active === false
-          ? `${nameOf(user)} closed ${sport.name} for new bookings (${plural(cancelled.bookings, 'booking')} cancelled, ${plural(cancelled.students, 'student')} emailed).`
-          : after.is_active === true
-            ? `${nameOf(user)} opened ${sport.name} for bookings.`
-            : `${nameOf(user)} changed the sport ${sport.name}.`;
-      audit(user, 'SPORT_UPDATED', 'sport', sport.id, summary, {
-        before,
-        after,
-        ...(cancelled.bookings ? { cancelled_bookings: cancelled.bookings } : {}),
-      });
-    }
-    return HttpResponse.json(toAdminSport(sport));
-  }),
-
-  http.post(api('/admin/venues'), async ({ request }) => {
-    const csrf = checkCsrf(request);
-    if (csrf) return csrf;
-    const user = requireStaff('manage_setup');
-    if (user instanceof Response) return user;
-    const input = await readJson<Partial<VenueInput>>(request);
-    const sport = findSport(Number(input.sport_id));
-    if (!sport) return validation('Pick the sport this court is for.');
-    if (!sport.is_active) {
-      return apiError(
-        409,
-        'SPORT_INACTIVE',
-        'This sport is closed. Open the sport first, then add or reopen its courts.',
-      );
-    }
-    const name = input.name?.trim() ?? '';
-    if (!name) return validation('Give the court a name.');
-    if (db.venues.some((v) => v.sport_id === sport.id && sameName(v.name, name))) {
-      return apiError(
-        409,
-        'DUPLICATE_RESOURCE',
-        `There is already a court called "${name}" in ${sport.name}.`,
-      );
-    }
-    const capacity = Number(input.capacity ?? 1);
-    if (!Number.isInteger(capacity) || capacity < 1) {
-      return validation('Players per time slot must be a whole number of 1 or more.');
-    }
-    const venue: Venue = {
-      id: Math.max(0, ...db.venues.map((v) => v.id)) + 1,
-      sport_id: sport.id,
-      name,
-      capacity,
-      is_active: input.is_active ?? true,
-      maintenance_note: input.maintenance_note?.trim() || null,
-    };
-    db.venues.push(venue);
-    audit(
-      user,
-      'VENUE_CREATED',
-      'venue',
-      venue.id,
-      `${nameOf(user)} added ${venueLabel(venue)} (${capacity === 1 ? 'whole court' : `${capacity} spots`}).`,
-      { after: { name, capacity, is_active: venue.is_active } },
-    );
-    return HttpResponse.json(toAdminVenue(venue), { status: 201 });
-  }),
-
-  /** [SA] Rename, capacity (new bookings only), note, open/close (closing auto-cancels + emails). */
-  http.patch(api('/admin/venues/:id'), async ({ request, params }) => {
-    const csrf = checkCsrf(request);
-    if (csrf) return csrf;
-    const user = requireStaff('manage_setup');
-    if (user instanceof Response) return user;
-    const venue = findVenue(Number(params.id));
-    if (!venue) return apiError(404, 'NOT_FOUND', "We couldn't find that court.");
-    const input = await readJson<Partial<VenueInput>>(request);
-    if (isPreview(request)) {
-      return HttpResponse.json(
-        deactivationPreview(
-          venue.is_active && input.is_active === false ? upcomingBookings(venue.id) : [],
-        ),
-      );
-    }
-    const next: Venue = { ...venue };
-    if (input.name !== undefined) {
-      const name = input.name.trim();
-      if (!name) return validation('Give the court a name.');
-      if (
-        db.venues.some(
-          (v) => v.id !== venue.id && v.sport_id === venue.sport_id && sameName(v.name, name),
-        )
-      ) {
-        return apiError(
-          409,
-          'DUPLICATE_RESOURCE',
-          `There is already a court called "${name}" in ${findSport(venue.sport_id)?.name ?? 'this sport'}.`,
-        );
-      }
-      next.name = name;
-    }
-    if (input.capacity !== undefined) {
-      if (!Number.isInteger(input.capacity) || input.capacity < 1) {
-        return validation('Players per time slot must be a whole number of 1 or more.');
-      }
-      next.capacity = input.capacity;
-    }
-    if (input.is_active !== undefined) next.is_active = input.is_active;
-    if (input.maintenance_note !== undefined) {
-      next.maintenance_note = input.maintenance_note?.trim().slice(0, 60) || null;
-    }
-
-    const before: Record<string, unknown> = {};
-    const after: Record<string, unknown> = {};
-    for (const key of ['name', 'capacity', 'is_active', 'maintenance_note'] as const) {
-      if ((venue[key] ?? null) !== (next[key] ?? null)) {
-        before[key] = venue[key] ?? null;
-        after[key] = next[key] ?? null;
-      }
-    }
-    const label = venueLabel(venue);
-    let cancelled = { bookings: 0, students: 0 };
-    if (venue.is_active && next.is_active === false) {
-      cancelled = cancelByOffice(
-        upcomingBookings(venue.id),
-        OFFICE_CANCEL_REASON.courtClosed(label),
-      );
-    }
-    Object.assign(venue, next);
-
-    if (Object.keys(after).length) {
-      const parts: string[] = [];
-      if ('name' in after) parts.push(`renamed ${label} to ${venue.name}`);
-      if ('capacity' in after) {
-        const words = (n: unknown) => (n === 1 ? 'a whole court' : `${String(n)} spots`);
-        parts.push(`changed ${label} from ${words(before.capacity)} to ${words(after.capacity)}`);
-      }
-      if (after.is_active === false) {
-        parts.push(
-          `closed ${label} for new bookings (${plural(cancelled.bookings, 'booking')} cancelled, ${plural(cancelled.students, 'student')} emailed)`,
-        );
-      }
-      if (after.is_active === true) parts.push(`opened ${label} for bookings`);
-      if ('maintenance_note' in after) {
-        const note = next.maintenance_note;
-        parts.push(note ? `noted "${note}" on ${label}` : `cleared the note on ${label}`);
-      }
-      audit(user, 'VENUE_UPDATED', 'venue', venue.id, `${nameOf(user)} ${parts.join(' and ')}.`, {
-        before,
-        after,
-        ...(cancelled.bookings ? { cancelled_bookings: cancelled.bookings } : {}),
-      });
-    }
-    return HttpResponse.json(toAdminVenue(venue));
-  }),
-
-  /* ── Programmes (owner: programs page) ──────────────────────────────────────────────── */
-  http.get(api('/admin/programs'), () => {
-    const user = requireStaff('manage_setup');
-    if (user instanceof Response) return user;
-    return HttpResponse.json(db.programs);
-  }),
-
-  http.post(api('/admin/programs'), async ({ request }) => {
-    const csrf = checkCsrf(request);
-    if (csrf) return csrf;
-    const user = requireStaff('manage_setup');
-    if (user instanceof Response) return user;
-    const input = await readJson<Partial<Program>>(request);
-    // As the API's request model: a string name and, if sent, a true/false is_active (else 422).
-    if (input.name !== undefined && typeof input.name !== 'string') {
-      return validation('Give the programme a name.');
-    }
-    if (input.is_active !== undefined && typeof input.is_active !== 'boolean') {
-      return validation('Shown at sign-up must be true or false.');
-    }
-    const name = input.name?.trim() ?? '';
-    if (!name) return validation('Give the programme a name.');
-    if (db.programs.some((p) => sameName(p.name, name))) {
-      return apiError(409, 'DUPLICATE_RESOURCE', `There is already a programme called "${name}".`);
-    }
-    const program: Program = {
-      id: Math.max(0, ...db.programs.map((p) => p.id)) + 1,
-      name,
-      is_active: input.is_active ?? true,
-    };
-    db.programs.push(program);
-    audit(
-      user,
-      'PROGRAM_CREATED',
-      'program',
-      program.id,
-      `${nameOf(user)} added the programme ${name}.`,
-      {
-        after: { name },
-      },
-    );
-    return HttpResponse.json(program, { status: 201 });
-  }),
-
-  http.patch(api('/admin/programs/:id'), async ({ request, params }) => {
-    const csrf = checkCsrf(request);
-    if (csrf) return csrf;
-    const user = requireStaff('manage_setup');
-    if (user instanceof Response) return user;
-    const program = findProgram(Number(params.id));
-    if (!program) return apiError(404, 'NOT_FOUND', "We couldn't find that programme.");
-    const input = await readJson<Partial<Program>>(request);
-    if (input.name !== undefined && typeof input.name !== 'string') {
-      return validation('Give the programme a name.');
-    }
-    if (input.is_active !== undefined && typeof input.is_active !== 'boolean') {
-      return validation('Shown at sign-up must be true or false.');
-    }
-    const next: Program = { ...program };
-    if (input.name !== undefined) {
-      const name = input.name.trim();
-      if (!name) return validation('Give the programme a name.');
-      if (db.programs.some((p) => p.id !== program.id && sameName(p.name, name))) {
-        return apiError(
-          409,
-          'DUPLICATE_RESOURCE',
-          `There is already a programme called "${name}".`,
-        );
-      }
-      next.name = name;
-    }
-    if (input.is_active !== undefined) next.is_active = input.is_active;
-    const before: Record<string, unknown> = {};
-    const after: Record<string, unknown> = {};
-    for (const key of ['name', 'is_active'] as const) {
-      if (program[key] !== next[key]) {
-        before[key] = program[key];
-        after[key] = next[key];
-      }
-    }
-    Object.assign(program, next);
-    if (Object.keys(after).length) {
-      audit(
-        user,
-        'PROGRAM_UPDATED',
-        'program',
-        program.id,
-        `${nameOf(user)} changed the programme ${program.name}.`,
-        {
-          before,
-          after,
-        },
-      );
-    }
-    return HttpResponse.json(program);
   }),
 
   /* ── Block courts (owner: blocks page · AD04, AM07, AM08, AM09) ─────────────────────── */
@@ -1127,7 +733,7 @@ export const staffAdminHandlers = [
     return HttpResponse.json(staff.map(toStaffMember));
   }),
 
-  /** [SA] Add by AU email; role defaults to View only. 403 DOMAIN_RESTRICTED, 409 ALREADY_STAFF. */
+  /** [SA; Admins add Admins] Add by AU email; role defaults to Admin. 403 DOMAIN_RESTRICTED, 409 ALREADY_STAFF. */
   http.post(api('/admin/staff'), async ({ request }) => {
     const csrf = checkCsrf(request);
     if (csrf) return csrf;
@@ -1139,8 +745,9 @@ export const staffAdminHandlers = [
     if (!email.endsWith(`@${AU_EMAIL_DOMAIN}`)) {
       return apiError(403, 'DOMAIN_RESTRICTED', `Only @${AU_EMAIL_DOMAIN} accounts can be added.`);
     }
-    const role = input.role ?? 'view_only';
-    if (!STAFF_ROLES.includes(role)) return validation('Pick one of the three roles.');
+    const role = input.role ?? 'admin';
+    if (!STAFF_ROLES.includes(role)) return validation('Pick Super admin or Admin.');
+    if (role !== 'admin' && user.role !== 'super_admin') return onlySuperAdmin();
     const existing = db.users.find((u) => u.email.toLowerCase() === email);
     if (existing && isStaffRole(existing.role)) {
       return apiError(409, 'ALREADY_STAFF', `${email} is already on the staff list.`);
@@ -1157,8 +764,6 @@ export const staffAdminHandlers = [
         role,
         verification_status: 'APPROVED',
         onboarding_complete: true,
-        program_id: null,
-        admission_year: null,
         verified_until: null,
         rejection_reason: null,
         rejected_at: null,
@@ -1167,6 +772,7 @@ export const staffAdminHandlers = [
         is_resubmission: false,
         approved_by_name: null,
         approved_at: null,
+        terms_accepted_at: null,
         created_at: mockNow().toISOString(),
         last_sign_in_at: null,
       };
@@ -1185,7 +791,7 @@ export const staffAdminHandlers = [
     return HttpResponse.json(toStaffMember(member), { status: 201 });
   }),
 
-  /** [SA] Change role. 409 LAST_SUPER_ADMIN if no signed-in Super admin would remain. */
+  /** [SA; Admin for Admins] Change role. 409 LAST_SUPER_ADMIN if no signed-in Super admin would remain. */
   http.patch(api('/admin/staff/:id'), async ({ request, params }) => {
     const csrf = checkCsrf(request);
     if (csrf) return csrf;
@@ -1197,7 +803,11 @@ export const staffAdminHandlers = [
     }
     const input = await readJson<Partial<UpdateStaffInput>>(request);
     if (!input.role || !STAFF_ROLES.includes(input.role))
-      return validation('Pick one of the three roles.');
+      return validation('Pick Super admin or Admin.');
+    // An Admin manages Admins only: no Super admin can be made, changed or removed by one.
+    if (user.role !== 'super_admin' && (target.role !== 'admin' || input.role !== 'admin')) {
+      return onlySuperAdmin();
+    }
     const before = target.role;
     if (before === input.role) return HttpResponse.json(toStaffMember(target));
     if (input.role !== 'super_admin' && isLastSuperAdmin(target)) return lastSuperAdminError();
@@ -1213,7 +823,7 @@ export const staffAdminHandlers = [
     return HttpResponse.json(toStaffMember(target));
   }),
 
-  /** [SA] Remove staff access (back to a student account; unused pre-created rows are deleted). */
+  /** [SA; Admins remove Admins] Remove staff access (back to a student account; unused pre-created rows are deleted). */
   http.delete(api('/admin/staff/:id'), ({ request, params }) => {
     const csrf = checkCsrf(request);
     if (csrf) return csrf;
@@ -1223,6 +833,7 @@ export const staffAdminHandlers = [
     if (!target || !isStaffRole(target.role)) {
       return apiError(404, 'NOT_FOUND', "We couldn't find that staff member.");
     }
+    if (user.role !== 'super_admin' && target.role !== 'admin') return onlySuperAdmin();
     if (isLastSuperAdmin(target)) return lastSuperAdminError();
     const before = target.role;
     if (target.last_sign_in_at === null) {

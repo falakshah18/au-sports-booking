@@ -1,6 +1,6 @@
 """Student verification rules in one place (business-rules.md Rule 5; ADR-002, ADR-003, ADR-012).
 
-This module owns four things and nothing else owns them:
+This module owns five things and nothing else owns them:
 
 * the allowed ``verification_status`` changes (``TRANSITIONS``, ``assert_transition``), which every
   endpoint or job that writes the status calls before it writes;
@@ -8,7 +8,9 @@ This module owns four things and nothing else owns them:
 * the status a student has *today*, including an expiry the nightly sweep has not recorded yet
   (``effective_status``);
 * the "approved and not expired" guard for booking (``assert_verified_student``,
-  ``assert_can_book`` and, for routes, ``app.auth.verified.require_verified_student``).
+  ``assert_can_book`` and, for routes, ``app.auth.verified.require_verified_student``);
+* whether an approved student still has to accept the terms and conditions before booking
+  (``must_accept_terms``, ``assert_terms_accepted``; migration 0014).
 
 It is plain functions over a ``User`` row: no database access, no commit, no clock except the
 ``today`` default, so it is cheap to call under a row lock and easy to test. Writing the
@@ -38,16 +40,19 @@ __all__ = [
     "INVALID_STATUS_TRANSITION_MESSAGE",
     "MANUAL_SOURCE",
     "MAX_VERIFIED_UNTIL_YEARS",
+    "TERMS_NOT_ACCEPTED_MESSAGE",
     "TRANSITIONS",
     "ResolvedVerifiedUntil",
     "VerifiedUntilProposal",
     "add_months",
     "assert_can_book",
+    "assert_terms_accepted",
     "assert_transition",
     "assert_verified_student",
     "compute_verified_until",
     "effective_status",
     "is_allowed_transition",
+    "must_accept_terms",
     "onboarding_complete",
     "rejection_message",
     "resolve_verified_until",
@@ -57,14 +62,15 @@ S = VerificationStatus
 
 INVALID_STATUS_TRANSITION_MESSAGE: Final = "This student's status has just changed. Please refresh."
 ACCOUNT_UNVERIFIED_MESSAGE: Final = "Your ID check isn't approved yet."
+TERMS_NOT_ACCEPTED_MESSAGE: Final = "Please read and accept the terms and conditions first."
 
 TRANSITIONS: Final[Mapping[VerificationStatus, frozenset[VerificationStatus]]] = MappingProxyType(
     {
         # (new) -> PENDING is an insert (#24), not a transition.
         # PENDING: re-send details and photos (#35), approve (#39, #41), reject (#40).
         S.PENDING: frozenset({S.PENDING, S.APPROVED, S.REVOKED}),
-        # APPROVED: correct programme/year or change verified_until (#42); the nightly sweep, or a
-        # correction that moves verified_until into the past, expires them (#79, #42); revoke
+        # APPROVED: change verified_until (#42); the nightly sweep, or a correction that moves
+        # verified_until into the past, expires them (#79, #42); revoke
         # (#42); a Super admin deleting the ID photos, or a staff member being removed, resets
         # them to PENDING (#44, #68).
         S.APPROVED: frozenset({S.APPROVED, S.EXPIRED, S.REVOKED, S.PENDING}),
@@ -97,10 +103,6 @@ DEFAULT_REJECTION_MESSAGES: Final[Mapping[RejectionCode, str]] = MappingProxyTyp
             "The name on the ID card doesn't match your AU account. Please send photos of your "
             "own AU ID card."
         ),
-        RejectionCode.PROGRAM_YEAR_MISMATCH: (
-            "Your programme or admission year doesn't match your ID card. Please check your "
-            "details and send your photos again."
-        ),
         RejectionCode.OTHER: "Your ID photos weren't accepted. Please send them again.",
     }
 )
@@ -125,7 +127,7 @@ def assert_transition(current: VerificationStatus, target: VerificationStatus) -
 
 
 def onboarding_complete(user: User) -> bool:
-    """Programme, admission year, storage consent and both ID photos are all stored.
+    """The storage consent and both ID photos are stored (no programme or year since 0014).
 
     Always true for staff, who never onboard. This is ``User.onboarding_complete``, exposed here
     so every verification rule is importable from one module.
@@ -213,6 +215,31 @@ def assert_can_book(user: User, booking_date: date, today: date | None = None) -
             ErrorCode.ACCOUNT_UNVERIFIED,
             f"Your access ends{until}, so you can't book after that.",
         )
+
+
+def must_accept_terms(user: User, today: date | None = None) -> bool:
+    """``GET /me`` ``must_accept_terms``: an approved student who has not accepted the terms.
+
+    True only for a student whose *effective* status is ``APPROVED`` (so not for one past
+    ``verified_until``) and whose ``terms_accepted_at`` is ``NULL``. Every approval or renewal
+    clears ``terms_accepted_at``, so the terms are accepted again after each one. Never true for
+    staff.
+    """
+    return (
+        user.is_student
+        and effective_status(user, today) == VerificationStatus.APPROVED
+        and user.terms_accepted_at is None
+    )
+
+
+def assert_terms_accepted(user: User, today: date | None = None) -> None:
+    """Raise ``403 TERMS_NOT_ACCEPTED`` while ``must_accept_terms(user)`` is true.
+
+    ``POST /bookings`` calls it after ``assert_can_book``, under the ``users`` row lock, so an
+    approval that lands while the student books is seen.
+    """
+    if must_accept_terms(user, today):
+        raise ApiError(403, ErrorCode.TERMS_NOT_ACCEPTED, TERMS_NOT_ACCEPTED_MESSAGE)
 
 
 MANUAL_SOURCE: Final = "manual"

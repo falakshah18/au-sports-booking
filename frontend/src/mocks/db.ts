@@ -1,7 +1,7 @@
 /**
  * In-memory mock database with a realistic seed for TODAY (IST, mock clock).
  * Rebuilt on every page load; mutations last until reload. Shapes mirror
- * docs/03-architecture/database.md plus the v2 brief (venue capacity, spot_no, staff roles).
+ * docs/03-architecture/database.md. One booking takes the whole court (capacity 1, decision #61).
  *
  * Page agents: read/write `db.*` from your handlers; add seed rows here if your screen needs them.
  */
@@ -9,7 +9,6 @@ import type {
   AuditEntry,
   BlockRecurrence,
   BookingStatus,
-  Program,
   RejectionCode,
   Role,
   Settings,
@@ -21,6 +20,7 @@ import type {
 import { VERIFICATION_EXPIRED } from '@/lib/cancellationReason';
 import { addDays, addMinutes, istDateTime, istWeekday } from '@/lib/time';
 import { mockToday } from './clock';
+import { DEFAULT_TERMS_TEXT } from './terms';
 
 /* ───────────────────────────── Row types ───────────────────────────── */
 
@@ -32,8 +32,6 @@ export interface DbUser {
   role: Role;
   verification_status: VerificationStatus;
   onboarding_complete: boolean;
-  program_id: number | null;
-  admission_year: number | null;
   verified_until: string | null;
   /** Reason the student reads after a rejection (status REVOKED). */
   rejection_reason: string | null;
@@ -52,6 +50,8 @@ export interface DbUser {
   is_resubmission: boolean;
   approved_by_name: string | null;
   approved_at: string | null;
+  /** When the student last accepted the terms; cleared on every approval or renewal. */
+  terms_accepted_at: string | null;
   created_at: string;
   /** NULL = never signed in (e.g. staff added by email). */
   last_sign_in_at: string | null;
@@ -67,11 +67,9 @@ export interface DbBooking {
   end_time: string;
   status: BookingStatus;
   cancellation_reason: string | null;
-  /** Internal 1..capacity, chosen by the server. */
+  /** Always 1: one booking takes the whole court. */
   spot_no: number;
   created_at: string;
-  no_show_at: string | null;
-  no_show_by_name: string | null;
 }
 
 export interface DbBlock {
@@ -92,7 +90,6 @@ export type DbSport = Omit<Sport, 'venues'>;
 
 export interface MockDb {
   settings: Settings;
-  programs: Program[];
   sports: DbSport[];
   venues: Venue[];
   users: DbUser[];
@@ -135,8 +132,6 @@ function baseUser(partial: Partial<DbUser> & Pick<DbUser, 'id' | 'full_name' | '
     email: partial.full_name ? emailFor(partial.full_name) : '',
     verification_status: 'APPROVED',
     onboarding_complete: true,
-    program_id: null,
-    admission_year: null,
     verified_until: null,
     rejection_reason: null,
     rejected_at: null,
@@ -145,6 +140,7 @@ function baseUser(partial: Partial<DbUser> & Pick<DbUser, 'id' | 'full_name' | '
     is_resubmission: false,
     approved_by_name: null,
     approved_at: null,
+    terms_accepted_at: null,
     created_at: '2026-07-20T10:00:00+05:30',
     last_sign_in_at: '2026-12-01T09:00:00+05:30',
     ...partial,
@@ -169,22 +165,10 @@ const SETTINGS_DEFAULTS: Settings = {
   // ADR-012: everyone renews every 6 months (the seed writes 6, editable on Booking rules).
   verification_validity_months: 6,
   expiry_reminder_days: 30,
-  no_show_after_mins: 10,
-  id_approver_roles: ['super_admin', 'reception_admin'],
+  terms_text: DEFAULT_TERMS_TEXT,
   updated_by_name: 'Sonia Mehta',
   updated_at: '2026-12-01T11:30:00+05:30',
 };
-
-const PROGRAMS: Program[] = [
-  { id: 1, name: 'BTech', is_active: true },
-  { id: 2, name: 'BSc', is_active: true },
-  { id: 3, name: 'BA', is_active: true },
-  { id: 4, name: 'BBA', is_active: true },
-  { id: 5, name: 'BCom', is_active: true },
-  { id: 6, name: 'IMBA', is_active: true },
-  { id: 7, name: 'IMBTech', is_active: true },
-  { id: 8, name: 'Life Sciences', is_active: true },
-];
 
 const SPORTS: DbSport[] = [
   {
@@ -211,35 +195,36 @@ const SPORTS: DbSport[] = [
 ];
 
 const VENUES: Venue[] = [
-  { id: 1, sport_id: 1, name: 'Court 1', capacity: 4, is_active: true },
-  { id: 2, sport_id: 1, name: 'Court 2', capacity: 4, is_active: true },
-  { id: 3, sport_id: 1, name: 'Court 3', capacity: 4, is_active: true },
-  { id: 4, sport_id: 1, name: 'Court 4', capacity: 4, is_active: true },
+  { id: 1, sport_id: 1, name: 'Court 1', capacity: 1, is_active: true },
+  { id: 2, sport_id: 1, name: 'Court 2', capacity: 1, is_active: true },
+  { id: 3, sport_id: 1, name: 'Court 3', capacity: 1, is_active: true },
+  { id: 4, sport_id: 1, name: 'Court 4', capacity: 1, is_active: true },
   {
     id: 8,
     sport_id: 1,
     name: 'Court 5',
-    capacity: 4,
+    capacity: 1,
     is_active: false,
     maintenance_note: 'Net repair',
   },
-  { id: 5, sport_id: 2, name: 'Table 1', capacity: 2, is_active: true },
-  { id: 6, sport_id: 2, name: 'Table 2', capacity: 2, is_active: true },
+  { id: 5, sport_id: 2, name: 'Table 1', capacity: 1, is_active: true },
+  { id: 6, sport_id: 2, name: 'Table 2', capacity: 1, is_active: true },
   { id: 7, sport_id: 3, name: 'Court 1', capacity: 1, is_active: true },
 ];
 
 /**
- * Booked players per hourly slot today (index 0 = 8:00 … 11 = 19:00). With the default mock
- * clock (2:20 PM) slots 0–5 are over and 6–11 show open / last spot / full / closed.
- * null = covered by the "Practice" block (no bookings).
+ * Booked (1) or free (0) per hourly slot today (index 0 = 8:00 … 11 = 19:00). With the default
+ * mock clock (2:20 PM) slots 0–5 are over and 6–11 show free / booked / closed.
+ * null = covered by the "Practice" block (no bookings). Table 1 at 5 PM (index 9) is left free
+ * for the approved persona's own booking.
  */
-const TODAY_PATTERN: Record<number, (number | null)[]> = {
-  1: [2, 4, 3, 1, 0, 2, 3, 4, 1, 2, null, 3],
-  2: [4, 4, 2, 0, 1, 3, 4, 2, 0, 3, null, 1],
-  3: [1, 2, 0, 3, 4, 1, 2, 3, 4, 1, 2, 0],
-  4: [0, 1, 4, 2, 3, 0, 1, 2, 3, 3, 4, 2],
-  5: [1, 2, 0, 1, 2, 0, 1, 2, 1, 0, 2, 1],
-  6: [2, 0, 1, 2, 1, 1, 2, 1, 0, 2, 0, 1],
+const TODAY_PATTERN: Record<number, (0 | 1 | null)[]> = {
+  1: [1, 1, 1, 0, 0, 1, 1, 1, 0, 1, null, 1],
+  2: [1, 1, 1, 0, 1, 1, 1, 0, 0, 1, null, 0],
+  3: [0, 1, 0, 1, 1, 0, 1, 1, 1, 0, 1, 0],
+  4: [0, 0, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1],
+  5: [1, 1, 0, 1, 1, 0, 1, 1, 0, 0, 1, 0],
+  6: [1, 0, 1, 1, 0, 1, 1, 0, 0, 1, 0, 1],
   7: [1, 0, 1, 1, 0, 1, 1, 0, 0, 1, 0, 1],
 };
 
@@ -277,20 +262,14 @@ const FIRST_NAMES = [
 ];
 const LAST_NAMES = ['Reddy', 'Nair', 'Verma', 'Kulkarni', 'Malhotra', 'Bhatt', 'Agarwal', 'Jain'];
 
-const WAITING_STUDENTS: Array<{
-  id: string;
-  name: string;
-  program: number;
-  year: number;
-  hoursAgo: number;
-}> = [
-  { id: 'u-aarav', name: 'Aarav Patel', program: 1, year: 2025, hoursAgo: 5 },
-  { id: 'u-neha', name: 'Neha Sharma', program: 4, year: 2024, hoursAgo: 7 },
-  { id: 'u-kabir', name: 'Kabir Mehta', program: 6, year: 2026, hoursAgo: 20 },
-  { id: 'u-ishaan', name: 'Ishaan Rao', program: 2, year: 2023, hoursAgo: 22 },
-  { id: 'u-diya', name: 'Diya Joshi', program: 3, year: 2025, hoursAgo: 26 },
-  { id: 'u-meera', name: 'Meera Vora', program: 8, year: 2024, hoursAgo: 30 },
-  { id: 'u-riya', name: 'Riya Shah', program: 5, year: 2026, hoursAgo: 49 },
+const WAITING_STUDENTS: Array<{ id: string; name: string; hoursAgo: number }> = [
+  { id: 'u-aarav', name: 'Aarav Patel', hoursAgo: 5 },
+  { id: 'u-neha', name: 'Neha Sharma', hoursAgo: 7 },
+  { id: 'u-kabir', name: 'Kabir Mehta', hoursAgo: 20 },
+  { id: 'u-ishaan', name: 'Ishaan Rao', hoursAgo: 22 },
+  { id: 'u-diya', name: 'Diya Joshi', hoursAgo: 26 },
+  { id: 'u-meera', name: 'Meera Vora', hoursAgo: 30 },
+  { id: 'u-riya', name: 'Riya Shah', hoursAgo: 49 },
 ];
 
 function createSeed(): MockDb {
@@ -312,26 +291,20 @@ function createSeed(): MockDb {
     baseUser({
       id: 'u-ravi',
       full_name: 'Ravi Kumar',
-      role: 'reception_admin',
+      role: 'admin',
       last_sign_in_at: at(today, '07:58'),
     }),
     baseUser({
       id: 'u-pooja',
       full_name: 'Pooja Desai',
-      role: 'reception_admin',
+      role: 'admin',
       last_sign_in_at: at(yesterday, '17:10'),
-    }),
-    baseUser({
-      id: 'u-amit',
-      full_name: 'Amit Trivedi',
-      role: 'view_only',
-      last_sign_in_at: at(addDays(today, -3), '12:00'),
     }),
     baseUser({
       id: 'u-kunal',
       full_name: null,
       email: 'kunal.shah@ahduni.edu.in',
-      role: 'view_only',
+      role: 'admin',
       created_at: at(addDays(today, -2), '15:20'),
       last_sign_in_at: null,
     }),
@@ -352,8 +325,6 @@ function createSeed(): MockDb {
       full_name: 'Rohan Gupta',
       role: 'student',
       verification_status: 'REVOKED',
-      program_id: 7,
-      admission_year: 2025,
       id_card_uploaded_at: at(addDays(today, -2), '19:30'),
       rejection_reason:
         'The photo is blurry or too dark to read. Retake it in good light with all 4 corners showing.',
@@ -364,20 +335,28 @@ function createSeed(): MockDb {
       id: 'u-student-approved',
       full_name: 'Ananya Iyer',
       role: 'student',
-      program_id: 1,
-      admission_year: 2024,
       verified_until: '2027-05-31',
       id_card_uploaded_at: '2026-08-02T10:15:00+05:30',
       approved_by_name: 'Ravi Kumar',
       approved_at: '2026-08-02T15:00:00+05:30',
+      terms_accepted_at: '2026-08-02T15:20:00+05:30',
+    }),
+    // Just approved: sees the terms and conditions before booking.
+    baseUser({
+      id: 'u-student-terms',
+      full_name: 'Meher Shah',
+      role: 'student',
+      verified_until: '2027-06-17',
+      id_card_uploaded_at: at(today, '09:10'),
+      approved_by_name: 'Ravi Kumar',
+      approved_at: at(today, '11:05'),
+      terms_accepted_at: null,
     }),
     baseUser({
       id: 'u-student-expired',
       full_name: 'Vikram Nair',
       role: 'student',
       verification_status: 'EXPIRED',
-      program_id: 4,
-      admission_year: 2022,
       verified_until: yesterday,
       id_card_uploaded_at: '2026-01-10T09:00:00+05:30',
       approved_by_name: 'Ravi Kumar',
@@ -394,8 +373,6 @@ function createSeed(): MockDb {
         full_name: w.name,
         role: 'student',
         verification_status: 'PENDING',
-        program_id: w.program,
-        admission_year: w.year,
         id_card_uploaded_at: submitted,
         created_at: submitted,
         is_resubmission: w.id === 'u-ishaan',
@@ -404,21 +381,20 @@ function createSeed(): MockDb {
   }
 
   // Approved students whose access ends within 30 days (ID checks → "Expiring soon").
-  for (const [id, name, program, year, days] of [
-    ['u-expiring-1', 'Farhan Qureshi', 4, 2022, 9],
-    ['u-expiring-2', 'Lavanya Pillai', 2, 2022, 23],
+  for (const [id, name, days] of [
+    ['u-expiring-1', 'Farhan Qureshi', 9],
+    ['u-expiring-2', 'Lavanya Pillai', 23],
   ] as const) {
     users.push(
       baseUser({
         id,
         full_name: name,
         role: 'student',
-        program_id: program,
-        admission_year: year,
         verified_until: addDays(today, days),
         id_card_uploaded_at: '2026-06-20T11:00:00+05:30',
         approved_by_name: 'Ravi Kumar',
         approved_at: '2026-06-20T15:30:00+05:30',
+        terms_accepted_at: '2026-06-20T16:00:00+05:30',
       }),
     );
   }
@@ -434,11 +410,10 @@ function createSeed(): MockDb {
           id: `u-p${pool.length + 1}`,
           full_name: `${first} ${last}`,
           role: 'student',
-          program_id: 1 + Math.floor(rand() * PROGRAMS.length),
-          admission_year: 2022 + Math.floor(rand() * 5),
           verified_until: '2027-05-31',
           approved_by_name: rand() > 0.5 ? 'Ravi Kumar' : 'Pooja Desai',
           approved_at: '2026-08-05T12:00:00+05:30',
+          terms_accepted_at: '2026-08-05T13:00:00+05:30',
         }),
       );
     });
@@ -450,50 +425,33 @@ function createSeed(): MockDb {
   const sportOf = (venueId: number) => VENUES.find((v) => v.id === venueId)!.sport_id;
   const sportCursor: Record<number, number> = { 1: 0, 2: 40, 3: 80 };
 
-  function addBooking(
-    b: Omit<DbBooking, 'id' | 'sport_id' | 'no_show_at' | 'no_show_by_name'> & Partial<DbBooking>,
-  ) {
-    bookings.push({
-      id: newId('b'),
-      sport_id: sportOf(b.venue_id),
-      no_show_at: null,
-      no_show_by_name: null,
-      ...b,
-    });
+  function addBooking(b: Omit<DbBooking, 'id' | 'sport_id' | 'spot_no'> & Partial<DbBooking>) {
+    bookings.push({ id: newId('b'), sport_id: sportOf(b.venue_id), spot_no: 1, ...b });
   }
 
   // Today
   for (const [venueKey, pattern] of Object.entries(TODAY_PATTERN)) {
     const venueId = Number(venueKey);
     const sportId = sportOf(venueId);
-    pattern.forEach((count, index) => {
-      if (!count) return;
+    pattern.forEach((booked, index) => {
+      if (!booked) return;
       const start = at(today, `${String(8 + index).padStart(2, '0')}:00`);
       const end = at(today, `${String(9 + index).padStart(2, '0')}:00`);
-      for (let spot = 1; spot <= count; spot += 1) {
-        const student = pool[sportCursor[sportId] % pool.length];
-        sportCursor[sportId] += 1;
-        // A couple of earlier games today had a no-show.
-        const noShow =
-          (venueId === 1 && index === 5 && spot === 2) ||
-          (venueId === 5 && index === 3 && spot === 1);
-        addBooking({
-          user_id: student.id,
-          venue_id: venueId,
-          booking_date: today,
-          start_time: start,
-          end_time: end,
-          status: noShow ? 'NO_SHOW' : 'CONFIRMED',
-          cancellation_reason: null,
-          spot_no: spot,
-          created_at: addMinutes(start, -90 - spot * 7).toISOString(),
-          no_show_at: noShow ? addMinutes(start, 14).toISOString() : null,
-          no_show_by_name: noShow ? 'Ravi Kumar' : null,
-        });
-      }
+      const student = pool[sportCursor[sportId] % pool.length];
+      sportCursor[sportId] += 1;
+      addBooking({
+        user_id: student.id,
+        venue_id: venueId,
+        booking_date: today,
+        start_time: start,
+        end_time: end,
+        status: 'CONFIRMED',
+        cancellation_reason: null,
+        created_at: addMinutes(start, -90 - (index % 4) * 7).toISOString(),
+      });
     });
   }
-  // A self-cancelled spot today (does not count as booked).
+  // A self-cancelled booking today (does not count as booked).
   addBooking({
     user_id: pool[7].id,
     venue_id: 3,
@@ -502,11 +460,10 @@ function createSeed(): MockDb {
     end_time: at(today, '17:00'),
     status: 'CANCELLED_BY_USER',
     cancellation_reason: null,
-    spot_no: 1,
     created_at: at(today, '09:30'),
   });
 
-  // The approved persona: one spot today (Table tennis, Table 1, 5 PM) + some history.
+  // The approved persona: one court today (Table tennis, Table 1, 5 PM) + some history.
   const ananya = 'u-student-approved';
   addBooking({
     user_id: ananya,
@@ -516,7 +473,6 @@ function createSeed(): MockDb {
     end_time: at(today, '18:00'),
     status: 'CONFIRMED',
     cancellation_reason: null,
-    spot_no: 1,
     created_at: at(today, '10:05'),
   });
   addBooking({
@@ -527,7 +483,6 @@ function createSeed(): MockDb {
     end_time: at(addDays(today, -3), '19:00'),
     status: 'CONFIRMED',
     cancellation_reason: null,
-    spot_no: 3,
     created_at: at(addDays(today, -3), '12:10'),
   });
   addBooking({
@@ -538,7 +493,6 @@ function createSeed(): MockDb {
     end_time: at(addDays(today, -5), '09:00'),
     status: 'CANCELLED_BY_USER',
     cancellation_reason: null,
-    spot_no: 1,
     created_at: at(addDays(today, -5), '07:20'),
   });
   addBooking({
@@ -549,7 +503,6 @@ function createSeed(): MockDb {
     end_time: at(addDays(today, -8), '19:00'),
     status: 'CANCELLED_BY_ADMIN',
     cancellation_reason: 'Practice',
-    spot_no: 2,
     created_at: at(addDays(today, -8), '11:00'),
   });
   // Yesterday's game cancelled by the office (S09 "Cancelled by office" card with the reason).
@@ -561,7 +514,6 @@ function createSeed(): MockDb {
     end_time: at(yesterday, '19:00'),
     status: 'CANCELLED_BY_ADMIN',
     cancellation_reason: 'Court closed for inter-college practice. Sorry!',
-    spot_no: 4,
     created_at: at(yesterday, '09:40'),
   });
 
@@ -574,7 +526,6 @@ function createSeed(): MockDb {
     end_time: at(today, '20:00'),
     status: 'CANCELLED_BY_ADMIN',
     cancellation_reason: VERIFICATION_EXPIRED,
-    spot_no: 1,
     created_at: at(addDays(today, -2), '18:30'),
   });
 
@@ -584,33 +535,22 @@ function createSeed(): MockDb {
     const date = addDays(today, -daysAgo);
     for (const venue of VENUES.filter((v) => v.is_active)) {
       for (let hour = 8; hour < 20; hour += 1) {
-        const count = Math.floor(histRand() * (venue.capacity + 1));
-        for (let spot = 1; spot <= count; spot += 1) {
-          const roll = histRand();
-          const status: BookingStatus =
-            roll < 0.8
-              ? 'CONFIRMED'
-              : roll < 0.88
-                ? 'CANCELLED_BY_USER'
-                : roll < 0.93
-                  ? 'CANCELLED_BY_ADMIN'
-                  : 'NO_SHOW';
-          const student = pool[Math.floor(histRand() * pool.length)];
-          const start = at(date, `${String(hour).padStart(2, '0')}:00`);
-          addBooking({
-            user_id: student.id,
-            venue_id: venue.id,
-            booking_date: date,
-            start_time: start,
-            end_time: at(date, `${String(hour + 1).padStart(2, '0')}:00`),
-            status,
-            cancellation_reason: status === 'CANCELLED_BY_ADMIN' ? 'Court maintenance' : null,
-            spot_no: spot,
-            created_at: addMinutes(start, -120).toISOString(),
-            no_show_at: status === 'NO_SHOW' ? addMinutes(start, 15).toISOString() : null,
-            no_show_by_name: status === 'NO_SHOW' ? 'Ravi Kumar' : null,
-          });
-        }
+        if (histRand() < 0.4) continue; // court left free
+        const roll = histRand();
+        const status: BookingStatus =
+          roll < 0.85 ? 'CONFIRMED' : roll < 0.94 ? 'CANCELLED_BY_USER' : 'CANCELLED_BY_ADMIN';
+        const student = pool[Math.floor(histRand() * pool.length)];
+        const start = at(date, `${String(hour).padStart(2, '0')}:00`);
+        addBooking({
+          user_id: student.id,
+          venue_id: venue.id,
+          booking_date: date,
+          start_time: start,
+          end_time: at(date, `${String(hour + 1).padStart(2, '0')}:00`),
+          status,
+          cancellation_reason: status === 'CANCELLED_BY_ADMIN' ? 'Court maintenance' : null,
+          created_at: addMinutes(start, -120).toISOString(),
+        });
       }
     }
   }
@@ -657,7 +597,7 @@ function createSeed(): MockDb {
     created_by_name: 'Sonia Mehta',
     created_at: at(today, '09:00'),
   });
-  // Blocks page: a block in 2 days that cancelled 3 students' spots ("3 students told by email").
+  // Blocks page: a block in 2 days that cancelled 2 students' bookings ("2 students told by email").
   const inTwoDays = addDays(today, 2);
   blocks.push({
     id: newId('blk'),
@@ -671,34 +611,21 @@ function createSeed(): MockDb {
     created_by_name: 'Sonia Mehta',
     created_at: at(today, '10:15'),
   });
-  for (let spot = 1; spot <= 3; spot += 1) {
+  for (const [index, hour] of [16, 17].entries()) {
     addBooking({
-      user_id: pool[20 + spot].id,
+      user_id: pool[21 + index].id,
       venue_id: 2,
       booking_date: inTwoDays,
-      start_time: at(inTwoDays, spot === 3 ? '17:00' : '16:00'),
-      end_time: at(inTwoDays, spot === 3 ? '18:00' : '17:00'),
+      start_time: at(inTwoDays, `${hour}:00`),
+      end_time: at(inTwoDays, `${hour + 1}:00`),
       status: 'CANCELLED_BY_ADMIN',
       cancellation_reason: 'Inter-college practice',
-      spot_no: spot,
       created_at: at(today, '08:30'),
     });
   }
 
   /* Activity log ---------------------------------------------------------- */
   const audit: AuditEntry[] = [
-    entry(
-      'u-ravi',
-      'Ravi Kumar',
-      'reception_admin',
-      'BOOKING_NO_SHOW',
-      'booking',
-      'b-noshow-1',
-      'Badminton · Court 1, 1 PM',
-      'Ravi Kumar marked a player as no-show on Badminton Court 1 (1 PM).',
-      {},
-      at(today, '13:14'),
-    ),
     entry(
       'u-sonia',
       'Sonia Mehta',
@@ -714,7 +641,7 @@ function createSeed(): MockDb {
     entry(
       'u-ravi',
       'Ravi Kumar',
-      'reception_admin',
+      'admin',
       'ID_APPROVED',
       'user',
       'u-p12',
@@ -726,7 +653,7 @@ function createSeed(): MockDb {
     entry(
       'u-pooja',
       'Pooja Desai',
-      'reception_admin',
+      'admin',
       'ID_REJECTED',
       'user',
       'u-student-rejected',
@@ -738,7 +665,7 @@ function createSeed(): MockDb {
     entry(
       'u-pooja',
       'Pooja Desai',
-      'reception_admin',
+      'admin',
       'BOOKING_CANCELLED_BY_STAFF',
       'booking',
       'b-cancel-1',
@@ -755,21 +682,9 @@ function createSeed(): MockDb {
       'staff',
       'u-kunal',
       'kunal.shah@ahduni.edu.in',
-      'Sonia Mehta added kunal.shah@ahduni.edu.in as View only.',
-      { after: { role: 'view_only' } },
+      'Sonia Mehta added kunal.shah@ahduni.edu.in as Admin.',
+      { after: { role: 'admin' } },
       at(addDays(today, -2), '15:20'),
-    ),
-    entry(
-      'u-sonia',
-      'Sonia Mehta',
-      'super_admin',
-      'VENUE_UPDATED',
-      'venue',
-      '4',
-      'Badminton · Court 4',
-      'Sonia Mehta changed Badminton Court 4 from 2 to 4 spots.',
-      { before: { capacity: 2 }, after: { capacity: 4 } },
-      at(addDays(today, -4), '11:45'),
     ),
     entry(
       'u-sonia',
@@ -791,8 +706,8 @@ function createSeed(): MockDb {
       'settings',
       '1',
       'Booking rules',
-      'Sonia Mehta changed "No-show can be marked after" from 15 to 10 minutes.',
-      { before: { no_show_after_mins: 15 }, after: { no_show_after_mins: 10 } },
+      'Sonia Mehta changed "Students can cancel up to" from 60 to 30 minutes.',
+      { before: { self_cancel_cutoff_mins: 60 }, after: { self_cancel_cutoff_mins: 30 } },
       '2026-12-01T11:30:00+05:30',
     ),
     entry(
@@ -813,17 +728,16 @@ function createSeed(): MockDb {
       'super_admin',
       'STAFF_ADDED',
       'staff',
-      'u-amit',
-      'Amit Trivedi',
-      'Sonia Mehta added amit.trivedi@ahduni.edu.in as View only.',
-      { after: { role: 'view_only' } },
+      'u-pooja',
+      'Pooja Desai',
+      'Sonia Mehta added pooja.desai@ahduni.edu.in as Admin.',
+      { after: { role: 'admin' } },
       '2026-09-01T10:00:00+05:30',
     ),
   ];
 
   return {
     settings: { ...SETTINGS_DEFAULTS },
-    programs: PROGRAMS.map((p) => ({ ...p })),
     sports: SPORTS.map((s) => ({ ...s })),
     venues: VENUES.map((v) => ({ ...v })),
     users,
@@ -880,16 +794,15 @@ export function logAudit(
 
 /**
  * Placeholder ID-card image (SVG) for `GET /admin/users/{id}/id-card/{side}`.
- * Draws the student's name/programme so staff screens have something realistic to compare.
+ * Draws the student's name so staff screens have something realistic to compare.
  */
 export function idCardSvg(user: DbUser, side: 'front' | 'back'): string {
-  const program = PROGRAMS.find((p) => p.id === user.program_id)?.name ?? '-';
   const name = user.full_name ?? 'Unknown';
   const body =
     side === 'front'
       ? `<rect x="24" y="64" width="96" height="120" rx="6" fill="#E4E0DB"/>
          <text x="140" y="96" font-size="22" font-weight="700" fill="#1E2222">${name}</text>
-         <text x="140" y="128" font-size="16" fill="#5F6566">${program} · Batch ${user.admission_year ?? '—'}</text>
+         <text x="140" y="128" font-size="16" fill="#5F6566">Ahmedabad University</text>
          <text x="140" y="156" font-size="14" fill="#5F6566">Student</text>`
       : `<text x="24" y="96" font-size="16" fill="#5F6566">If found, please return to</text>
          <text x="24" y="122" font-size="16" fill="#5F6566">Ahmedabad University, Navrangpura</text>

@@ -50,8 +50,6 @@ function addMyBooking(venueId: number, start: string, end: string) {
     cancellation_reason: null,
     spot_no: 1,
     created_at: at('08:00'),
-    no_show_at: null,
-    no_show_by_name: null,
   });
 }
 
@@ -98,7 +96,7 @@ describe('GET /slots (#165)', () => {
   });
 
   it('lists courts by name, then id', async () => {
-    db.venues.push({ id: 99, sport_id: 1, name: 'Court 0', capacity: 4, is_active: true });
+    db.venues.push({ id: 99, sport_id: 1, name: 'Court 0', capacity: 1, is_active: true });
     const grid = await getSlots(1);
     expect(grid.venues.map((v) => v.name)).toEqual([
       'Court 0',
@@ -109,7 +107,7 @@ describe('GET /slots (#165)', () => {
     ]);
   });
 
-  it('state precedence is blocked > mine > past > full > limit > last > open', async () => {
+  it('state precedence is blocked > mine > past > full > limit > open (never last)', async () => {
     addBlock(3, at('10:00'), at('11:00'), 'Coaching'); // over and blocked
     addMyBooking(4, at('10:00'), at('11:00')); // over and mine
     addMyBooking(1, at('18:00'), at('19:00')); // mine and blocked (Practice)
@@ -118,6 +116,25 @@ describe('GET /slots (#165)', () => {
     expect(slotAt(court(3), '10:00')).toMatchObject({ state: 'blocked', block_reason: 'Coaching' });
     expect(slotAt(court(4), '10:00')).toMatchObject({ state: 'mine', is_mine: true });
     expect(slotAt(court(1), '18:00')).toMatchObject({ state: 'blocked', is_mine: true });
+    // Over and booked by someone else reads past; booked and still to come reads full, even
+    // though the 10 AM booking above used today's Badminton limit (free times read limit).
+    expect(slotAt(court(1), '08:00')).toMatchObject({ state: 'past', booked_count: 1 });
+    expect(slotAt(court(1), '15:00')).toMatchObject({ state: 'full', booked_count: 1 });
+    expect(slotAt(court(1), '16:00')).toMatchObject({ state: 'limit', booked_count: 0 });
+    for (const venue of grid.venues) {
+      for (const slot of venue.slots) expect(slot.state).not.toBe('last');
+    }
+  });
+
+  it('every court has capacity 1: a free slot has 1 left, a booked one 0', async () => {
+    const grid = await getSlots(1);
+    for (const venue of grid.venues) {
+      expect(venue.capacity).toBe(1);
+      for (const slot of venue.slots) {
+        expect(slot.capacity).toBe(1);
+        expect(slot.spots_left).toBe(slot.booked_count === 0 ? 1 : 0);
+      }
+    }
   });
 
   it.each([
@@ -179,7 +196,13 @@ describe('POST /bookings (#169)', () => {
         'venue_name',
       ].sort(),
     );
-    expect(booking).toMatchObject({ booking_date: today(), spot_no: 2, status: 'CONFIRMED' });
+    expect(booking).toMatchObject({
+      booking_date: today(),
+      spot_no: 1,
+      status: 'CONFIRMED',
+      capacity: 1,
+      booked_count: 1,
+    });
     for (const key of ['start_time', 'end_time', 'created_at'] as const) {
       expect(booking[key]).toMatch(IST);
     }
@@ -233,6 +256,27 @@ describe('POST /bookings (#169)', () => {
       status: 403,
       code: 'ACCOUNT_UNVERIFIED',
     });
+  });
+
+  it('terms are checked after verification and before the court', async () => {
+    const ananya = db.users.find((u) => u.id === 'u-student-approved')!;
+    ananya.terms_accepted_at = null;
+    db.venues.find((v) => v.id === 1)!.is_active = false;
+    expect(await failure(createBooking(fourPm()))).toMatchObject({
+      status: 403,
+      code: 'TERMS_NOT_ACCEPTED',
+    });
+    ananya.verified_until = '2001-01-01';
+    expect(await failure(createBooking(fourPm()))).toMatchObject({
+      status: 403,
+      code: 'ACCOUNT_UNVERIFIED',
+    });
+  });
+
+  it('a court someone else booked is 409 SLOT_FULL (the whole court is taken)', async () => {
+    expect(
+      await failure(createBooking({ venue_id: 1, start_time: at('15:00'), end_time: at('16:00') })),
+    ).toMatchObject({ status: 409, code: 'SLOT_FULL' });
   });
 
   it.each([

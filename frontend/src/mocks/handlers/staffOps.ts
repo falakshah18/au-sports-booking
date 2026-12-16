@@ -13,6 +13,8 @@ import type {
   BookingOverrideInput,
   BulkApproveInput,
   BulkApproveResult,
+  BulkRejectInput,
+  BulkRejectResult,
   RosterCourt,
   RosterPlayer,
   RosterSlot,
@@ -27,7 +29,6 @@ import type {
 } from '@/lib/api/types';
 import {
   addDays,
-  addMinutes,
   formatLongDate,
   formatTime,
   istDateTime,
@@ -47,11 +48,9 @@ import {
   cancelByOffice,
   confirmedInSlot,
   effectiveStatus,
-  findProgram,
   findSport,
   findUser,
   findVenue,
-  nextSpotNo,
   OFFICE_CANCEL_REASON,
   proposedVerifiedUntil,
   slotWindows,
@@ -74,17 +73,9 @@ function actorName(user: DbUser): string {
 
 /* ───────────────────────────── Today board helpers ───────────────────────────── */
 
-/** CONFIRMED + NO_SHOW bookings in a slot, in booking order (cancelled ones are not listed). */
+/** The CONFIRMED booking(s) in a slot, in booking order (cancelled ones are not listed). */
 function playersInSlot(venueId: number, start: string): DbBooking[] {
-  const t = ts(start);
-  return db.bookings
-    .filter(
-      (b) =>
-        b.venue_id === venueId &&
-        ts(b.start_time) === t &&
-        (b.status === 'CONFIRMED' || b.status === 'NO_SHOW'),
-    )
-    .sort((a, b) => ts(a.created_at) - ts(b.created_at));
+  return confirmedInSlot(venueId, start).sort((a, b) => ts(a.created_at) - ts(b.created_at));
 }
 
 function toRosterPlayer(booking: DbBooking): RosterPlayer {
@@ -94,10 +85,6 @@ function toRosterPlayer(booking: DbBooking): RosterPlayer {
     user_id: booking.user_id,
     full_name: student?.full_name ?? student?.email ?? 'Unknown student',
     email: student?.email ?? '',
-    program: findProgram(student?.program_id ?? null),
-    admission_year: student?.admission_year ?? null,
-    status: booking.status === 'NO_SHOW' ? 'NO_SHOW' : 'CONFIRMED',
-    no_show_at: booking.no_show_at,
     created_at: booking.created_at,
   };
 }
@@ -112,7 +99,6 @@ function rosterSlot(venue: Venue, start: string, end: string): RosterSlot {
     booked_count: booked,
     spots_left: Math.max(0, venue.capacity - booked),
     block_reason: block?.reason ?? null,
-    no_show_allowed_from: toIstIso(addMinutes(start, db.settings.no_show_after_mins)),
     players: playersInSlot(venue.id, start).map(toRosterPlayer),
   };
 }
@@ -125,10 +111,7 @@ function boardVenues(date: string, sportId: number | null): Venue[] {
       if (!findSport(v.sport_id)?.is_active) return false;
       if (v.is_active) return true;
       return db.bookings.some(
-        (b) =>
-          b.venue_id === v.id &&
-          b.booking_date === date &&
-          (b.status === 'CONFIRMED' || b.status === 'NO_SHOW'),
+        (b) => b.venue_id === v.id && b.booking_date === date && b.status === 'CONFIRMED',
       );
     })
     .sort((a, b) => a.sport_id - b.sport_id || a.name.localeCompare(b.name) || a.id - b.id);
@@ -213,6 +196,8 @@ function approveStudent(student: DbUser, until: string, actor: DbUser): void {
   student.rejected_at = null;
   student.rejected_by_name = null;
   student.is_resubmission = false;
+  // Every approval or renewal shows the terms and conditions again before the next booking.
+  student.terms_accepted_at = null;
   logAudit({
     actor_id: actor.id,
     actor_name: actorName(actor),
@@ -302,7 +287,7 @@ export const staffOpsHandlers = [
     return HttpResponse.json(roster);
   }),
 
-  /** [SA, RA] NO_SHOW | UNDO_NO_SHOW | CANCEL (booking-engine.md §4). */
+  /** [SA, Admin] CANCEL with a reason (booking-engine.md §4). There is no no-show. */
   http.post(api('/admin/bookings/:id/override'), async ({ request, params }) => {
     const csrf = checkCsrf(request);
     if (csrf) return csrf;
@@ -322,82 +307,6 @@ export const staffOpsHandlers = [
     // Each action rechecks the booking's status (the real API locks the row): if a student's
     // self-cancel or another staff action got there first, the loser gets 400 INVALID_OVERRIDE.
     switch (body.action) {
-      case 'NO_SHOW': {
-        if (booking.status !== 'CONFIRMED' || booking.booking_date !== mockToday()) {
-          return apiError(
-            400,
-            'INVALID_OVERRIDE',
-            "Only today's confirmed bookings can be marked as no-show. Refresh to see the latest.",
-          );
-        }
-        const note = typeof body.reason === 'string' ? body.reason.trim() : '';
-        const allowedFrom = addMinutes(booking.start_time, db.settings.no_show_after_mins);
-        if (now < allowedFrom) {
-          return apiError(
-            400,
-            'NO_SHOW_TOO_EARLY',
-            `A no-show can be marked from ${formatTime(allowedFrom)}.`,
-            { no_show_allowed_from: toIstIso(allowedFrom) },
-          );
-        }
-        booking.status = 'NO_SHOW';
-        booking.no_show_at = toIstIso(now);
-        booking.no_show_by_name = actor;
-        logAudit({
-          actor_id: user.id,
-          actor_name: actor,
-          action_type: 'BOOKING_NO_SHOW',
-          target_type: 'booking',
-          target_id: booking.id,
-          summary: `${actor} marked ${studentName} as no-show on ${where}.`,
-          details: {
-            ...(note ? { reason: note } : {}),
-            before: { status: 'CONFIRMED' },
-            after: { status: 'NO_SHOW' },
-          },
-        });
-        break;
-      }
-      case 'UNDO_NO_SHOW': {
-        if (booking.status !== 'NO_SHOW' || now >= new Date(booking.end_time)) {
-          return apiError(
-            400,
-            'INVALID_OVERRIDE',
-            'A no-show can only be undone while the game is still running.',
-          );
-        }
-        if (
-          confirmedInSlot(venue.id, booking.start_time).some((b) => b.user_id === booking.user_id)
-        ) {
-          return apiError(
-            409,
-            'ALREADY_BOOKED_THIS_SLOT',
-            'This player already has another spot at this time.',
-          );
-        }
-        const spot = nextSpotNo(venue.id, booking.start_time, venue.capacity);
-        if (spot === null) {
-          return apiError(
-            409,
-            'SLOT_FULL',
-            "That spot has been taken, so the no-show can't be undone.",
-          );
-        }
-        booking.status = 'CONFIRMED';
-        booking.spot_no = spot;
-        booking.no_show_at = null;
-        booking.no_show_by_name = null;
-        logAudit({
-          actor_id: user.id,
-          actor_name: actor,
-          action_type: 'BOOKING_NO_SHOW_UNDONE',
-          target_type: 'booking',
-          target_id: booking.id,
-          summary: `${actor} undid the no-show for ${studentName} on ${where}.`,
-          details: { before: { status: 'NO_SHOW' }, after: { status: 'CONFIRMED' } },
-        });
-        break;
-      }
       case 'CANCEL': {
         const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
         if (!reason) {
@@ -610,6 +519,100 @@ export const staffOpsHandlers = [
   }),
 
   /**
+   * [ID approvers] Reject several waiting students at once with the same reason (Dec 14 feedback):
+   * 1-100 students, each once, each with `expected_id_card_uploaded_at`. The reason follows the
+   * single reject: `reason` 5-300 characters, required for OTHER, else the code's default message.
+   * Partial success is a normal 200.
+   */
+  http.post(api('/admin/users/bulk-reject'), async ({ request }) => {
+    const csrf = checkCsrf(request);
+    if (csrf) return csrf;
+    const user = requireStaff('review_ids');
+    if (user instanceof Response) return user;
+    const body = await readJson<Partial<BulkRejectInput>>(request);
+    if (!Array.isArray(body.students) || body.students.length === 0) {
+      return invalid('Pick at least one student.');
+    }
+    if (body.students.length > 100) return invalid('Reject at most 100 students at once.');
+    if (
+      body.students.some(
+        (s: unknown) =>
+          typeof s !== 'object' ||
+          s === null ||
+          typeof (s as { user_id?: unknown }).user_id !== 'string',
+      )
+    ) {
+      return invalid('Pick at least one student.');
+    }
+    if (new Set(body.students.map((s) => s.user_id)).size !== body.students.length) {
+      return invalid('List each student only once.');
+    }
+    if (
+      body.students.some(
+        (s) =>
+          typeof s.expected_id_card_uploaded_at !== 'string' ||
+          Number.isNaN(Date.parse(s.expected_id_card_uploaded_at)),
+      )
+    ) {
+      return invalid('Send the upload time of the photos you looked at for each student.');
+    }
+    const code = body.reason_code;
+    const known = REJECT_REASONS.find((r) => r.code === code);
+    if (!known) return invalid('Pick a reason.');
+    const cleaned = typeof body.reason === 'string' ? cleanReason(body.reason) : null;
+    if (cleaned === null && known.code === 'OTHER') {
+      return invalid('Write the message the students will see.');
+    }
+    if (cleaned !== null && (visibleLength(cleaned) < 5 || [...cleaned].length > 300)) {
+      return invalid('Write a message of 5 to 300 characters.');
+    }
+    const reason = cleaned ?? known.message!;
+    const actor = actorName(user);
+    const result: BulkRejectResult = { rejected: [], skipped: [], rejected_count: 0 };
+    for (const { user_id: id, expected_id_card_uploaded_at: seen } of body.students) {
+      const student = findStudent(id);
+      if (!student) {
+        result.skipped.push({ id, reason: 'NOT_FOUND' });
+        continue;
+      }
+      if (effectiveStatus(student) !== 'PENDING') {
+        result.skipped.push({ id, reason: 'NOT_PENDING' });
+        continue;
+      }
+      if (photosChanged(student, seen)) {
+        result.skipped.push({ id, reason: 'PHOTOS_CHANGED' });
+        continue;
+      }
+      if (!student.onboarding_complete) {
+        result.skipped.push({ id, reason: 'INCOMPLETE' });
+        continue;
+      }
+      student.verification_status = 'REVOKED';
+      student.rejection_reason = reason;
+      student.rejection_code = known.code;
+      student.rejected_at = toIstIso(mockNow());
+      student.rejected_by_name = actor;
+      logAudit({
+        actor_id: user.id,
+        actor_name: actor,
+        action_type: 'ID_REJECTED',
+        target_type: 'user',
+        target_id: student.id,
+        summary: `${actor} rejected ${student.full_name}'s ID photos.`,
+        details: {
+          reason_code: known.code,
+          reason,
+          before: { verification_status: 'PENDING' },
+          after: { verification_status: 'REVOKED' },
+        },
+      });
+      result.rejected.push({ id: student.id, full_name: student.full_name });
+    }
+    result.rejected_count = result.rejected.length;
+    return HttpResponse.json(result);
+  }),
+
+  /**
    * [ID approvers] APPROVED (optional verified_until), or REVOKED. REVOKED on a waiting student is
    * the reject flow of #40 (`reason_code`, `reason`; the default message when `reason` is left out);
    * REVOKED on an approved student is "stop access" (#42, `reason`), which only exists in the mock.
@@ -679,11 +682,7 @@ export const staffOpsHandlers = [
       if (current === 'REVOKED') return stale();
       // Decision of 13 Dec 2026: like approve, reject needs a student who has sent everything.
       if (current === 'PENDING' && !student.onboarding_complete) {
-        return apiError(
-          400,
-          'INVALID_ONBOARDING',
-          "This student hasn't sent their details and photos yet.",
-        );
+        return apiError(400, 'INVALID_ONBOARDING', "This student hasn't sent their photos yet.");
       }
       const reason = cleaned ?? REJECT_REASONS.find((r) => r.code === code)!.message!;
       const wasPending = current === 'PENDING';
@@ -727,7 +726,10 @@ export const staffOpsHandlers = [
     return invalid('Status must be APPROVED or REVOKED.');
   }),
 
-  /** [ID approvers] Correct programme / year and/or set or extend verified_until. */
+  /**
+   * [ID approvers] Set or extend verified_until. Extending it is a renewal, so the student sees
+   * the terms and conditions again before their next booking.
+   */
   http.patch(api('/admin/users/:id/verification'), async ({ request, params }) => {
     const csrf = checkCsrf(request);
     if (csrf) return csrf;
@@ -738,36 +740,22 @@ export const staffOpsHandlers = [
     const body = await readJson<UpdateVerificationInput>(request);
     const today = mockToday();
     const before = {
-      program_id: student.program_id,
-      admission_year: student.admission_year,
       verified_until: student.verified_until,
       verification_status: student.verification_status,
     };
 
-    if (body.program_id !== undefined) {
-      const program = db.programs.find((p) => p.id === body.program_id && p.is_active !== false);
-      if (!program) return invalid('Pick an active programme.');
-    }
-    if (body.admission_year !== undefined) {
-      const year = Number(body.admission_year);
-      const thisYear = Number(today.slice(0, 4));
-      if (!Number.isInteger(year) || year < thisYear - 10 || year > thisYear + 1) {
-        return invalid('Pick a real admission year.');
-      }
-    }
     if (body.verified_until !== undefined) {
       if (body.verified_until === null || !DATE_RE.test(body.verified_until)) {
         return invalid('Pick the date until which this student can book.');
       }
     }
 
-    if (body.program_id !== undefined) student.program_id = body.program_id;
-    if (body.admission_year !== undefined) student.admission_year = Number(body.admission_year);
-
-    // ADR-012: correcting the programme or year no longer changes verified_until.
     const until = body.verified_until ?? undefined;
     if (until !== undefined) {
       const newUntil = until;
+      if (student.verified_until === null || newUntil > student.verified_until) {
+        student.terms_accepted_at = null;
+      }
       student.verified_until = newUntil;
       if (student.verification_status === 'EXPIRED' && newUntil >= today) {
         student.verification_status = 'APPROVED';
@@ -792,8 +780,6 @@ export const staffOpsHandlers = [
       details: {
         before,
         after: {
-          program_id: student.program_id,
-          admission_year: student.admission_year,
           verified_until: student.verified_until,
           verification_status: student.verification_status,
         },

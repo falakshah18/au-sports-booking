@@ -1,10 +1,12 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { queryKeys } from '@/lib/api/queryKeys';
+import { TERMS_MAX_LENGTH } from '@/lib/constants';
 import { db, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { setPersonaId } from '@/mocks/personas';
+import { DEFAULT_TERMS_TEXT } from '@/mocks/terms';
 import { ensureMockCsrfCookie } from '@/mocks/utils';
 import { createTestQueryClient, makeMe, makeSession, renderWithProviders } from '@/test/utils';
 import SettingsPage, { HOURS_HELP, RENEWAL_HELP } from './SettingsPage';
@@ -46,7 +48,10 @@ describe('SettingsPage — Booking rules', () => {
     expect(saveBar()).not.toBeInTheDocument();
 
     await user.selectOptions(length, '90');
-    await user.selectOptions(screen.getByRole('combobox', { name: /No-show can be marked/ }), '15');
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'How far ahead students can book' }),
+      '2',
+    );
     expect(saveBar()).toHaveTextContent('You changed 2 rules');
     await user.click(screen.getByRole('button', { name: 'Discard' }));
     expect(saveBar()).not.toBeInTheDocument();
@@ -75,14 +80,73 @@ describe('SettingsPage — Booking rules', () => {
   it('shows the API validation error plainly', async () => {
     const user = userEvent.setup();
     renderPage();
-    const noShow = await screen.findByRole('combobox', { name: /No-show can be marked/ });
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Each booking lasts' }), '30');
-    await user.selectOptions(noShow, '30');
+    const terms = await screen.findByRole('textbox', { name: /Terms students accept/ });
+    // Pasted text longer than the API allows (the textarea's maxLength is only a hint).
+    fireEvent.change(terms, { target: { value: 'a'.repeat(TERMS_MAX_LENGTH + 1) } });
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     expect(
-      await screen.findByText('A no-show must be markable before the booking ends.'),
+      await screen.findByText(`The terms can be at most ${TERMS_MAX_LENGTH} characters.`),
     ).toBeInTheDocument();
+    expect(screen.getByText('Not saved')).toBeInTheDocument();
     expect(saveBar()).toBeInTheDocument();
+    expect(db.settings.terms_text).toBe(DEFAULT_TERMS_TEXT);
+  });
+
+  it('has no no-show rule any more', async () => {
+    renderPage();
+    await screen.findByRole('combobox', { name: 'Each booking lasts' });
+    expect(screen.queryByText(/no-show/i)).not.toBeInTheDocument();
+  });
+});
+
+describe('SettingsPage — Terms and conditions', () => {
+  const TERMS = 'Wear non-marking shoes.\n\nLeave the court on time for the next group.';
+
+  it('shows the current terms in their own section', async () => {
+    db.settings.terms_text = TERMS;
+    renderPage();
+    const section = await screen.findByRole('region', { name: 'Terms and conditions' });
+    const terms = within(section).getByRole('textbox', { name: /Terms students accept/ });
+    expect(terms).toHaveValue(TERMS);
+    expect(terms).toHaveAttribute('maxlength', String(TERMS_MAX_LENGTH));
+    expect(
+      within(section).getByText(/Every student reads and accepts these after their ID is approved/),
+    ).toBeInTheDocument();
+  });
+
+  it('blank terms show an error and are never sent', async () => {
+    let patches = 0;
+    server.events.on('request:start', ({ request }) => {
+      if (request.method === 'PATCH') patches += 1;
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const terms = await screen.findByRole('textbox', { name: /Terms students accept/ });
+    await user.clear(terms);
+    await user.type(terms, '   ');
+    expect(screen.getByText('Write the terms students must accept.')).toBeInTheDocument();
+    expect(saveBar()).toHaveTextContent('You changed 1 rule');
+
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(patches).toBe(0);
+    expect(screen.queryByText(/Booking rules saved/)).not.toBeInTheDocument();
+    expect(db.settings.terms_text).toBe(DEFAULT_TERMS_TEXT);
+    server.events.removeAllListeners();
+  });
+
+  it('saves new terms (students re-accept at their next approval or renewal)', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const terms = await screen.findByRole('textbox', { name: /Terms students accept/ });
+    await user.clear(terms);
+    await user.type(terms, 'Book only for your own group.');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText(/Booking rules saved/)).toBeInTheDocument();
+    expect(db.settings.terms_text).toBe('Book only for your own group.');
+    expect(db.audit[0].details.after).toEqual({ terms_text: 'Book only for your own group.' });
+    // Like the API: changing the text alone doesn't ask approved students again.
+    expect(db.users.find((u) => u.id === 'u-student-approved')?.terms_accepted_at).not.toBeNull();
   });
 });
 

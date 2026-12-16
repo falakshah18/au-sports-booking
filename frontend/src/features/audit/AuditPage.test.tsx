@@ -72,20 +72,37 @@ describe('Activity log', () => {
     expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument();
   });
 
-  it('filters by person, change and dates, and offers to clear when nothing matches', async () => {
+  it('filters by person and dates, and offers to clear when nothing matches', async () => {
     const urls = auditRequests();
     const { user } = open();
     await screen.findByRole('list', { name: 'Changes, newest first' });
-    await user.selectOptions(screen.getByRole('combobox', { name: 'What' }), 'STAFF_REMOVED');
+    const who = screen.getByRole('combobox', { name: 'Who' });
+    await within(who).findByRole('option', { name: 'Ravi Kumar' });
+    await user.selectOptions(who, 'u-ravi');
     await user.type(screen.getByLabelText('From'), '2030-01-01');
     expect(await screen.findByText('Nothing matches these filters')).toBeVisible();
     const last = urls.at(-1)!;
-    expect(last.searchParams.get('action_type')).toBe('STAFF_REMOVED');
+    expect(last.searchParams.get('actor_id')).toBe('u-ravi');
     expect(last.searchParams.get('from_date')).toBe('2030-01-01');
+    expect(last.searchParams.has('action_type')).toBe(false);
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
     expect(await screen.findByRole('list', { name: 'Changes, newest first' })).toBeVisible();
-    expect(screen.getByRole('combobox', { name: 'What' })).toHaveValue('');
+    expect(screen.getByRole('combobox', { name: 'Who' })).toHaveValue('');
     expect(screen.getByLabelText('From')).toHaveValue('');
+  });
+
+  it('has no "What" (kind of change) filter', async () => {
+    open();
+    await screen.findByRole('list', { name: 'Changes, newest first' });
+    expect(screen.queryByRole('combobox', { name: 'What' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('What')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('combobox')).toHaveLength(1);
+  });
+
+  it('is open to an Admin too', async () => {
+    renderApp('/admin/audit', { persona: 'admin' });
+    expect(await screen.findByRole('list', { name: 'Changes, newest first' })).toBeVisible();
+    expect(screen.queryByText("You don't have access to this page")).not.toBeInTheDocument();
   });
 
   it('says "No changes yet" on an empty log, without a clear button', async () => {

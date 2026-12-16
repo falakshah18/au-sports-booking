@@ -1,4 +1,6 @@
 # ADR-012: Verification by 6-Month Renewal (Replaces the Expiry Logic in ADR-003)
+> **Note, 14 Dec 2026 ([ADR-013](./ADR-013-sports-office-feedback-dec-2026.md)):** programme and admission year are no longer collected, and the terms are accepted on a separate screen after each approval or renewal. The 6-month renewal itself is unchanged.
+
 - **Status:** Accepted (2026-12-12). Replaces the `verified_until` computation in [ADR-003](./ADR-003-verification-expiry.md). Decisions #46; #47 is obsolete.
 - **Context:** ADR-003 computed `verified_until` as the earliest of `approval date + verification_validity_months` and the end of the academic year `admission_year + program.duration_years`, with every input left unset until the sports department decided. The team has now decided that the system does not try to know when a student graduates.
 - **Decision:**

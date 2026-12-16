@@ -12,7 +12,10 @@ import {
 } from './verificationModel';
 
 export interface RejectSheetProps {
+  /** One student's name, or (with `count`) a description such as "4 students". */
   studentName: string;
+  /** Rejecting several students at once: the same reason goes to each of them. */
+  count?: number;
   submitting: boolean;
   /** Called with the reason code and the exact message the student will read (sent as `reason`). */
   onReject: (reasonCode: RejectionCode, message: string) => void;
@@ -20,14 +23,22 @@ export interface RejectSheetProps {
 }
 
 /**
- * AM05 "Why are you rejecting it?": five one-tap reasons, a short message for "Other", a preview
+ * AM05 "Why are you rejecting it?": four one-tap reasons, a short message for "Other", a preview
  * of exactly what the student will read, and a button that names the outcome.
  */
-export function RejectSheet({ studentName, submitting, onReject, onClose }: RejectSheetProps) {
+export function RejectSheet({
+  studentName,
+  count,
+  submitting,
+  onReject,
+  onClose,
+}: RejectSheetProps) {
   const [reasonId, setReasonId] = useState<RejectionCode>('PHOTO_UNCLEAR');
   const [other, setOther] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const first = firstName(studentName);
+  const several = count !== undefined;
+  const first = several ? 'each student' : firstName(studentName);
+  const First = several ? 'Each student' : first;
   const reason = REJECT_REASONS.find((r) => r.code === reasonId)!;
   const message = reason.message ?? cleanReason(other);
 
@@ -46,11 +57,15 @@ export function RejectSheet({ studentName, submitting, onReject, onClose }: Reje
       open
       onClose={onClose}
       role="alertdialog"
-      title="Why are you rejecting it?"
-      description="Pick one. The student sees this message and can send new photos."
+      title={several ? `Why are you rejecting ${studentName}?` : 'Why are you rejecting it?'}
+      description={
+        several
+          ? 'Pick one. Every selected student gets this message and can send new photos.'
+          : 'Pick one. The student sees this message and can send new photos.'
+      }
       footer={
         <Button variant="danger" fullWidth loading={submitting} onClick={submit}>
-          Reject and tell {first}
+          {several ? `Reject ${studentName}` : `Reject and tell ${first}`}
         </Button>
       }
     >
@@ -73,7 +88,7 @@ export function RejectSheet({ studentName, submitting, onReject, onClose }: Reje
         </RadioGroup>
         {reasonId === 'OTHER' && (
           <Textarea
-            label={`Message for ${first}`}
+            label={several ? 'Message for the students' : `Message for ${first}`}
             hint="One or two short sentences: what's wrong and what to do."
             value={other}
             maxLength={REASON_MAX_LENGTH}
@@ -93,7 +108,7 @@ export function RejectSheet({ studentName, submitting, onReject, onClose }: Reje
             className="mt-0.5 shrink-0 text-slate"
           />
           <span className={message ? undefined : 'text-slate'}>
-            {message ? `${first} will see: “${message}”` : `${first} will see: your message`}
+            {message ? `${First} will see: “${message}”` : `${First} will see: your message`}
           </span>
         </p>
       </div>

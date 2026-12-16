@@ -305,7 +305,7 @@ async def test_staff_can_read_the_grid_and_never_see_limit(
 ) -> None:
     await make_settings(db_session)
     venue = await court(db_session)
-    staff = await make_staff(db_session, role=Role.VIEW_ONLY)
+    staff = await make_staff(db_session, role=Role.ADMIN)
     await make_booking(db_session, staff, venue, at(9))  # as if booked: still no quota for staff
 
     body = await grid(client_as(staff), await db_session.get_one(Sport, venue.sport_id))
@@ -476,11 +476,7 @@ async def test_only_confirmed_bookings_count(db_session: AsyncSession, client_as
     await make_settings(db_session)
     venue = await court(db_session, capacity=4)
     await make_booking(db_session, await make_student(db_session), venue, at(17))
-    for status in (
-        BookingStatus.CANCELLED_BY_USER,
-        BookingStatus.CANCELLED_BY_ADMIN,
-        BookingStatus.NO_SHOW,
-    ):
+    for status in (BookingStatus.CANCELLED_BY_USER, BookingStatus.CANCELLED_BY_ADMIN):
         await make_booking(db_session, await make_student(db_session), venue, at(17), status=status)
     client = client_as(await make_student(db_session))
 
@@ -490,13 +486,18 @@ async def test_only_confirmed_bookings_count(db_session: AsyncSession, client_as
     assert slot_at(body, venue, 17)["spots_left"] == 3
 
 
-async def test_no_show_frees_the_spot_until_the_cutoff_then_past(
+async def test_a_staff_cancellation_frees_the_spot_until_the_cutoff_then_past(
     db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime
 ) -> None:
+    # What a no-show became in migration 0014: a cancelled booking frees the whole court.
     await make_settings(db_session)
     venue = await court(db_session, capacity=1)
     await make_booking(
-        db_session, await make_student(db_session), venue, at(9), status=BookingStatus.NO_SHOW
+        db_session,
+        await make_student(db_session),
+        venue,
+        at(9),
+        status=BookingStatus.CANCELLED_BY_ADMIN,
     )
     client = client_as(await make_student(db_session))
     sport = await db_session.get_one(Sport, venue.sport_id)
@@ -658,14 +659,15 @@ async def test_sport_quota_override_is_used(db_session: AsyncSession, client_as:
     assert slot_at(body, venue, 10)["state"] == "open"
 
 
-async def test_cancelled_bookings_do_not_count_but_no_shows_do(
+async def test_cancelled_bookings_do_not_count_but_confirmed_ones_do(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     sport, first, _second, me = await quota_setup(db_session)
     await make_booking(db_session, me, first, at(9), status=BookingStatus.CANCELLED_BY_USER)
+    await make_booking(db_session, me, first, at(8), status=BookingStatus.CANCELLED_BY_ADMIN)
     assert slot_at(await grid(client_as(me), sport), first, 10)["state"] == "open"
 
-    await make_booking(db_session, me, first, at(11), status=BookingStatus.NO_SHOW)
+    await make_booking(db_session, me, first, at(11))
 
     assert slot_at(await grid(client_as(me), sport), first, 10)["state"] == "limit"
 
@@ -1078,7 +1080,7 @@ async def test_every_id_in_the_body_is_one_of_the_callers_own_bookings(
         str((await make_booking(db_session, me, whole, at(12))).id),
     }
     await make_booking(db_session, me, shared, at(13), status=BookingStatus.CANCELLED_BY_USER)
-    await make_booking(db_session, me, shared, at(14), status=BookingStatus.NO_SHOW)
+    await make_booking(db_session, me, shared, at(14), status=BookingStatus.CANCELLED_BY_ADMIN)
 
     resp = await client_as(me).get(SLOTS, params={"sport_id": sport.id})
 
@@ -1086,12 +1088,12 @@ async def test_every_id_in_the_body_is_one_of_the_callers_own_bookings(
     body = resp.json()
     assert slot_at(body, shared, 9)["is_mine"] is False
     assert slot_at(body, whole, 10)["state"] == "open"  # my 10:00 is on Court 1, not Court 2
-    for hour in (13, 14):  # my cancelled and no-show bookings are not "mine"
+    for hour in (13, 14):  # my cancelled bookings are not "mine"
         slot = slot_at(body, shared, hour)
         assert (slot["is_mine"], slot["my_booking_id"], slot["booked_count"]) == (False, None, 0)
 
 
-@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.RECEPTION_ADMIN, Role.VIEW_ONLY])
+@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.ADMIN])
 async def test_staff_see_counts_but_no_booking_ids(
     db_session: AsyncSession, client_as: ClientAs, role: Role
 ) -> None:

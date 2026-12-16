@@ -9,8 +9,9 @@
 | [ADR-005](./ADR-005-email-outbox.md) | PostgreSQL Email Outbox + Worker Instead of `BackgroundTasks` | Accepted, sender amended 2026-12-12 |
 | [ADR-006](./ADR-006-id-card-storage.md) | Retain ID Card Photos as Server-Encoded WebP Files | Accepted, retention amended by ADR-011 |
 | [ADR-007](./ADR-007-polling-tanstack-query.md) | Live Views Poll Every 10–15 s via TanStack Query | Accepted |
-| [ADR-008](./ADR-008-shared-capacity-courts.md) | Shared-Capacity Courts (One Spot per Student per Slot) | Accepted; every venue uses capacity 1 for now |
-| [ADR-009](./ADR-009-staff-roles.md) | Three Fixed Staff Roles (Super admin, Reception admin, View only) | Accepted, amended 2026-12-12 (Reception admins may block courts) |
+| [ADR-008](./ADR-008-shared-capacity-courts.md) | Shared-Capacity Courts (One Spot per Student per Slot) | Superseded by ADR-013 (whole-court bookings only) |
+| [ADR-009](./ADR-009-staff-roles.md) | Three Fixed Staff Roles (Super admin, Reception admin, View only) | Superseded by ADR-013 (two roles: Super admin, Admin) |
 | [ADR-010](./ADR-010-brand-assets-fonts-icons.md) | Extracted AU Logo, Self-Hosted Stand-In Fonts and Lucide Icons | Accepted |
 | [ADR-011](./ADR-011-data-retention.md) | Delete Personal Data 6 Months After a Student Stops Using the System | Accepted (amends ADR-006) |
-| [ADR-012](./ADR-012-six-month-renewal.md) | Verification by 6-Month Renewal | Accepted (replaces ADR-003's expiry logic) |
+| [ADR-012](./ADR-012-six-month-renewal.md) | Verification by 6-Month Renewal | Accepted (replaces ADR-003's expiry logic), amended by ADR-013 |
+| [ADR-013](./ADR-013-sports-office-feedback-dec-2026.md) | Sports Office Feedback of 14 Dec 2026 (Whole Courts, Two Staff Roles, Terms After Approval) | Accepted (supersedes ADR-008 and ADR-009) |

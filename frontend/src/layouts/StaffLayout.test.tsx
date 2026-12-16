@@ -8,7 +8,7 @@ import { StaffLayout } from './StaffLayout';
 const SUMMARY: StaffHomeSummary = {
   ids_waiting: 7,
   starting_soon: [],
-  today: { bookings_today: 0, players_on_court_now: 0, no_shows_today: 0, spots_free_today: 0 },
+  today: { bookings_today: 0, players_on_court_now: 0, spots_free_today: 0 },
   server_time: '2026-12-11T14:20:00+05:30',
 };
 
@@ -17,7 +17,7 @@ function renderAs(role: StaffRole) {
   queryClient.setQueryData(queryKeys.admin.home, SUMMARY);
   // makeMe gives staff the server's permission list for the role (as GET /me does).
   const me = makeMe({ role, full_name: 'Sonia Mehta', verified_until: null });
-  renderRoutes(
+  return renderRoutes(
     [
       {
         path: '/admin',
@@ -55,8 +55,6 @@ describe('StaffLayout navigation by role (hidden, not disabled)', () => {
       'ID checks',
       'Block courts',
       'History & export',
-      'Courts & spots',
-      'Programmes',
       'Staff & roles',
       'Booking rules',
       'Activity log',
@@ -65,39 +63,41 @@ describe('StaffLayout navigation by role (hidden, not disabled)', () => {
     expect(screen.getAllByText('Super admin').length).toBeGreaterThan(0);
   });
 
-  it('Reception admin has Block courts but no settings, staff or activity log', () => {
-    renderAs('reception_admin');
+  it('Admin sees everything except Booking rules', () => {
+    renderAs('admin');
     expect(sidebarLabels()).toEqual([
       'Home',
       'Today',
       'ID checks',
       'Block courts',
       'History & export',
+      'Staff & roles',
+      'Activity log',
     ]);
     expect(tabLabels()).toEqual(['Home', 'Today', 'IDs', 'Block', 'More']);
-    expect(screen.getByRole('link', { name: /Block courts/ })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Booking rules/ })).not.toBeInTheDocument();
+    expect(screen.getAllByText('Admin').length).toBeGreaterThan(0);
   });
 
-  it('View only sees Home, Today and History plus the view-only notice', () => {
-    renderAs('view_only');
-    expect(sidebarLabels()).toEqual(['Home', 'Today', 'History & export']);
-    expect(tabLabels()).toEqual(['Home', 'Today', 'History', 'More']);
-    expect(screen.queryByRole('link', { name: /ID checks/ })).not.toBeInTheDocument();
-    expect(
-      screen.getByText("View only — you can view bookings and reports but can't make changes."),
-    ).toBeInTheDocument();
+  it('never shows removed pages or a view-only notice', () => {
+    for (const role of ['super_admin', 'admin'] as const) {
+      const { unmount } = renderAs(role);
+      for (const name of [/Courts & spots/, /Programmes/, /Help & how-to/]) {
+        expect(screen.queryByRole('link', { name })).not.toBeInTheDocument();
+      }
+      expect(screen.queryByText(/View only/)).not.toBeInTheDocument();
+      unmount();
+    }
   });
 
   it('shows the IDs-waiting badge (with words for screen readers) to ID approvers', () => {
-    renderAs('reception_admin');
+    renderAs('admin');
     expect(screen.getByRole('link', { name: 'ID checks, 7 waiting' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'IDs, 7 waiting' })).toBeInTheDocument();
   });
 
-  it('always offers Help & how-to and Sign out', () => {
-    renderAs('view_only');
-    expect(screen.getByRole('link', { name: 'Help & how-to' })).toBeInTheDocument();
+  it('always offers Sign out', () => {
+    renderAs('admin');
     expect(screen.getAllByRole('button', { name: 'Sign out' }).length).toBeGreaterThan(0);
   });
 });
@@ -107,7 +107,7 @@ describe('StaffLayout with server permissions from GET /me', () => {
     const queryClient = createTestQueryClient();
     queryClient.setQueryData(queryKeys.admin.home, SUMMARY);
     const me = makeMe({
-      role: 'reception_admin',
+      role: 'admin',
       verified_until: null,
       permissions,
     });
@@ -143,7 +143,7 @@ describe('StaffLayout with server permissions from GET /me', () => {
     expect(screen.getByRole('link', { name: /Block courts/ })).toBeInTheDocument();
   });
 
-  it('hides ID checks when the server says the Reception admin is not an ID approver', () => {
+  it('hides ID checks when the server says the Admin may not review IDs', () => {
     renderWithPermissions(['view_dashboard', 'view_bookings', 'manage_bookings', 'view_history']);
     expect(sidebarLabels()).toEqual(['Home', 'Today', 'History & export']);
     expect(tabLabels()).toEqual(['Home', 'Today', 'More']);

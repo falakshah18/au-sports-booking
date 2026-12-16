@@ -15,8 +15,8 @@ const SPORTS: Sport[] = [
     daily_quota_override: null,
     slot_duration_override: null,
     venues: [
-      { id: 1, sport_id: 1, name: 'Court 1', capacity: 4, is_active: true },
-      { id: 2, sport_id: 1, name: 'Court 2', capacity: 4, is_active: true },
+      { id: 1, sport_id: 1, name: 'Court 1', capacity: 1, is_active: true },
+      { id: 2, sport_id: 1, name: 'Court 2', capacity: 1, is_active: true },
     ],
   },
   {
@@ -47,14 +47,11 @@ const quota = (limits: number[]): Quota => ({
 const ME = makeMe({
   full_name: 'Aarav Patel',
   email: 'aarav.patel@ahduni.edu.in',
-  program: { id: 1, name: 'BTech' },
-  admission_year: 2024,
   verified_until: '2027-06-30',
   settings: {
     ...makeMe().settings,
     slot_duration_mins: 45,
     self_cancel_cutoff_mins: 20,
-    no_show_after_mins: 15,
   },
 });
 
@@ -74,7 +71,8 @@ describe('ProfilePage (S12)', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Aarav Patel');
     expect(screen.getByText('ID approved')).toBeInTheDocument();
     expect(screen.getByText('30 June 2027')).toBeInTheDocument();
-    expect(screen.getByText('BTech · joined 2024')).toBeInTheDocument();
+    // The programme and admission year are no longer collected.
+    expect(screen.queryByText(/joined \d{4}|BTech|programme/i)).not.toBeInTheDocument();
     // ADR-012: the same 6-month renewal for everyone, not the end of the programme.
     expect(
       screen.getByText(
@@ -89,9 +87,7 @@ describe('ProfilePage (S12)', () => {
       'Up to 2 bookings a day for each sport',
       'Each booking is 45 minutes (Tennis: 90 minutes)',
       'Cancel free up to 20 min before',
-      'Arrive within 15 min of the start',
-      'Badminton courts fit 4 players',
-      'Tennis: you book the whole court',
+      'You book the whole court for your group, then invite your friends',
       'Open 8:00 AM – 8:00 PM, book for today only',
     ]);
 
@@ -155,7 +151,6 @@ describe('bookingRules', () => {
     const settings = {
       ...ME.settings,
       enable_self_cancellation: false,
-      no_show_after_mins: 0,
       max_courts_per_day: 2,
       advance_booking_days: 3,
       quota_scope: 'per_court' as const,
@@ -166,7 +161,7 @@ describe('bookingRules', () => {
       'Up to 2 different courts a day',
       'Each booking is 45 minutes',
       'To cancel a booking, ask the sports office',
-      'Arrive by the start time',
+      'You book the whole court for your group, then invite your friends',
       'Open 8:00 AM – 8:00 PM, book up to 3 days ahead',
     ]);
   });

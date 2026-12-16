@@ -20,7 +20,6 @@ import {
   findSport,
   findVenue,
   isLimitReached,
-  nextSpotNo,
   slotWindows,
   toBooking,
 } from '../rules';
@@ -49,7 +48,7 @@ export const bookingHandlers = [
     );
   }),
 
-  /** Slot grid with capacity, spots left and the state for the current user. */
+  /** Slot grid with the state of each court for the current user (one booking = whole court). */
   http.get(api('/slots'), ({ request }) => {
     const user = requireUser();
     if (user instanceof Response) return user;
@@ -95,9 +94,9 @@ export const bookingHandlers = [
   }),
 
   /**
-   * Book ONE spot, with the checks of the real `book_spot` (#169) in the same order: body (422) →
-   * window shape (400) → court exists (404) → verified student, date within verified_until (403)
-   * → court and sport open, no block (409 SLOT_UNAVAILABLE, `details.block_reason` for a block) →
+   * Book the whole court, with the checks of the real `book_spot` (#169) in the same order: body
+   * (422) → window shape (400) → court exists (404) → verified student, date within verified_until
+   * (403) → terms accepted (403 TERMS_NOT_ACCEPTED) → court and sport open, no block (409 SLOT_UNAVAILABLE, `details.block_reason` for a block) →
    * booking window, exact slot, not over (400 INVALID_WINDOW) → not already in the slot → quota →
    * capacity (409 SLOT_FULL).
    */
@@ -130,6 +129,13 @@ export const bookingHandlers = [
         "Your access ends before then, so you can't book it.",
       );
     }
+    if (!user.terms_accepted_at) {
+      return apiError(
+        403,
+        'TERMS_NOT_ACCEPTED',
+        'Please read and accept the terms and conditions first.',
+      );
+    }
     if (!sport.is_active || !venue.is_active) {
       return apiError(409, 'SLOT_UNAVAILABLE', "That court isn't available right now.");
     }
@@ -157,14 +163,14 @@ export const bookingHandlers = [
     }
     const confirmed = confirmedInSlot(venue.id, window.start);
     if (confirmed.some((b) => b.user_id === user.id)) {
-      return apiError(409, 'ALREADY_BOOKED_THIS_SLOT', 'You already have a spot at this time.');
+      return apiError(409, 'ALREADY_BOOKED_THIS_SLOT', 'You already booked a court at this time.');
     }
     if (isLimitReached(user, venue.id, date)) {
       return apiError(409, 'QUOTA_EXCEEDED', "You've used all your bookings for today.");
     }
 
-    // Dev toggle: someone else grabs the last spot just before you (screen S08).
-    if (getSimulateRace() && venue.capacity - confirmed.length === 1) {
+    // Dev toggle: someone else books the court just before you (screen S08).
+    if (getSimulateRace() && confirmed.length === 0) {
       setSimulateRace(false);
       const other = db.users.find(
         (u) =>
@@ -173,22 +179,14 @@ export const bookingHandlers = [
           u.id !== user.id &&
           !confirmed.some((b) => b.user_id === u.id),
       )!;
-      db.bookings.push(
-        newBooking(
-          other.id,
-          venue.id,
-          sport.id,
-          date,
-          window,
-          nextSpotNo(venue.id, window.start, venue.capacity)!,
-        ),
-      );
-      return apiError(409, 'SLOT_FULL', 'Sorry, that spot just went.');
+      db.bookings.push(newBooking(other.id, venue.id, sport.id, date, window));
+      return apiError(409, 'SLOT_FULL', 'Sorry, someone just booked that court.');
     }
 
-    const spot = nextSpotNo(venue.id, window.start, venue.capacity);
-    if (spot === null) return apiError(409, 'SLOT_FULL', 'Sorry, that spot just went.');
-    const booking = newBooking(user.id, venue.id, sport.id, date, window, spot);
+    if (confirmed.length > 0) {
+      return apiError(409, 'SLOT_FULL', 'Sorry, someone just booked that court.');
+    }
+    const booking = newBooking(user.id, venue.id, sport.id, date, window);
     db.bookings.push(booking);
     return HttpResponse.json(toBooking(booking), { status: 201 });
   }),
@@ -213,7 +211,7 @@ export const bookingHandlers = [
   /**
    * Self-cancel (rules.cancelWindow): while now < start and start − now >= cutoff (cutoff 0 = any
    * time strictly before the start), or within 3 minutes of created_at while now < end_time.
-   * A booking staff already cancelled / marked no-show → 400 CANCELLATION_WINDOW_CLOSED.
+   * A booking staff already cancelled → 400 CANCELLATION_WINDOW_CLOSED.
    */
   http.post(api('/bookings/:id/cancel'), async ({ request, params }) => {
     const csrf = checkCsrf(request);
@@ -259,7 +257,6 @@ function newBooking(
   sportId: number,
   date: string,
   window: { start: string; end: string },
-  spot: number,
 ): DbBooking {
   return {
     id: newId('b'),
@@ -271,10 +268,8 @@ function newBooking(
     end_time: window.end,
     status: 'CONFIRMED',
     cancellation_reason: null,
-    spot_no: spot,
+    spot_no: 1,
     created_at: mockNow().toISOString(),
-    no_show_at: null,
-    no_show_by_name: null,
   };
 }
 

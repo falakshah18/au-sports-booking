@@ -23,9 +23,10 @@ import type {
   BookingOverrideInput,
   BulkApproveInput,
   BulkApproveResult,
+  BulkRejectInput,
+  BulkRejectResult,
   CancelBookingInput,
   CreateBookingInput,
-  DeactivationPreview,
   ExportFormat,
   HistoryPage,
   HistoryParams,
@@ -37,15 +38,12 @@ import type {
   MyBookings,
   OnboardingInput,
   Page,
-  Program,
   Quota,
   Settings,
   SettingsPatch,
   SettingsPatchResult,
   SlotGrid,
   SlotRoster,
-  Sport,
-  SportInput,
   StaffHomeSummary,
   StaffMember,
   TodayBoard,
@@ -53,8 +51,6 @@ import type {
   UpdateUserStatusInput,
   UpdateVerificationInput,
   UserListParams,
-  Venue,
-  VenueInput,
 } from './types';
 
 export interface RequestOpts {
@@ -87,8 +83,11 @@ export async function getMe(opts?: RequestOpts): Promise<Me | null> {
   }
 }
 
-/** `GET /programs` — active programmes (onboarding dropdown, correcting a student's programme). */
-export const getPrograms = (opts?: RequestOpts) => apiFetch<Program[]>('/programs', opts);
+/**
+ * `POST /me/terms/accept` — an approved student accepts the terms and conditions shown after each
+ * ID approval or renewal; returns the `GET /me` body (now `must_accept_terms: false`).
+ */
+export const acceptTerms = () => apiFetch<Me>('/me/terms/accept', { method: 'POST' });
 
 const PHOTO_EXTENSIONS: Record<string, string> = {
   'image/jpeg': 'jpg',
@@ -98,11 +97,9 @@ const PHOTO_EXTENSIONS: Record<string, string> = {
   'image/heif': 'heif',
 };
 
-/** `POST /me/onboarding` — students only; multipart details + consent + front/back photos. */
+/** `POST /me/onboarding` — students only; multipart consent + front/back ID card photos. */
 export function submitOnboarding(input: OnboardingInput) {
   const form = new FormData();
-  form.append('program_id', String(input.program_id));
-  form.append('admission_year', String(input.admission_year));
   form.append('consent', 'true');
   for (const side of ['front', 'back'] as const) {
     const blob = input[`${side}_image`];
@@ -116,7 +113,7 @@ export function submitOnboarding(input: OnboardingInput) {
 /** `GET /sports` — active sports and their active courts with `capacity`. */
 export const getSports = (opts?: RequestOpts) => apiFetch<BookableSport[]>('/sports', opts);
 
-/** `GET /slots?sport_id=&date=` — per-court slots with capacity, spots left and your state. */
+/** `GET /slots?sport_id=&date=` — per-court slots and your state (one booking takes the whole court). */
 export const getSlots = (sportId: number, date?: IsoDate, opts?: RequestOpts) =>
   apiFetch<SlotGrid>('/slots', { ...opts, query: { sport_id: sportId, date } });
 
@@ -124,7 +121,7 @@ export const getSlots = (sportId: number, date?: IsoDate, opts?: RequestOpts) =>
 export const getQuota = (date?: IsoDate, opts?: RequestOpts) =>
   apiFetch<Quota>('/me/quota/today', { ...opts, query: { date } });
 
-/** `POST /bookings` — students only; books ONE spot. 409 SLOT_FULL if the last spot just went. */
+/** `POST /bookings` — students only; books the whole court. 409 SLOT_FULL if someone just booked it. */
 export const createBooking = (input: CreateBookingInput) =>
   apiFetch<Booking>('/bookings', { method: 'POST', body: input });
 
@@ -160,26 +157,12 @@ export const getSlotRoster = (
   opts?: RequestOpts,
 ) => apiFetch<SlotRoster>('/admin/bookings/roster', { ...opts, query: params });
 
-/** [SA, RA] `POST /admin/bookings/{id}/override` — NO_SHOW | UNDO_NO_SHOW | CANCEL (reason required). */
+/** [SA, Admin] `POST /admin/bookings/{id}/override` — CANCEL (reason required). */
 export const overrideBooking = (bookingId: string, input: BookingOverrideInput) =>
   // TODO(contract): response body not in api-design.md; assumed the updated booking.
   apiFetch<Booking>(`/admin/bookings/${bookingId}/override`, { method: 'POST', body: input });
 
-/**
- * Mark one player as no-show (from `no_show_allowed_from`, else 400 NO_SHOW_TOO_EARLY). The
- * `reason` is optional for NO_SHOW and is only sent when it has text.
- */
-export const markNoShow = (bookingId: string, reason?: string) =>
-  overrideBooking(bookingId, {
-    action: 'NO_SHOW',
-    ...(reason?.trim() ? { reason: reason.trim() } : {}),
-  });
-
-/** Undo a no-show while the slot is running (409 SLOT_FULL if the spot was re-booked). */
-export const undoNoShow = (bookingId: string) =>
-  overrideBooking(bookingId, { action: 'UNDO_NO_SHOW' });
-
-/** Cancel one player's booking; the (non-blank) reason is stored, shown to the student and emailed. */
+/** Cancel a booking; the (non-blank) reason is stored, shown to the student and emailed. */
 export const cancelPlayerBooking = (bookingId: string, reason: string) =>
   overrideBooking(bookingId, { action: 'CANCEL', reason });
 
@@ -203,6 +186,10 @@ export const getAdminStudent = (userId: string, opts?: RequestOpts) =>
 /** [ID approvers] `POST /admin/users/bulk-approve` */
 export const bulkApproveUsers = (input: BulkApproveInput) =>
   apiFetch<BulkApproveResult>('/admin/users/bulk-approve', { method: 'POST', body: input });
+
+/** [ID approvers] `POST /admin/users/bulk-reject` — one reason for every selected student. */
+export const bulkRejectUsers = (input: BulkRejectInput) =>
+  apiFetch<BulkRejectResult>('/admin/users/bulk-reject', { method: 'POST', body: input });
 
 /** [ID approvers] `PATCH /admin/users/{id}/status` — APPROVED (optional verified_until) or REVOKED (reject: reason_code + reason; stop access: reason). */
 export const updateUserStatus = (userId: string, input: UpdateUserStatusInput) =>
@@ -278,53 +265,6 @@ export const getAdminSettings = (opts?: RequestOpts) => apiFetch<Settings>('/adm
 /** [SA] `PATCH /admin/settings` */
 export const updateAdminSettings = (patch: SettingsPatch) =>
   apiFetch<SettingsPatchResult>('/admin/settings', { method: 'PATCH', body: patch });
-
-/** [SA] `GET /admin/sports` — all sports with all courts (incl. inactive). */
-export const listAdminSports = (opts?: RequestOpts) => apiFetch<Sport[]>('/admin/sports', opts);
-
-/** [SA] `POST /admin/sports` */
-export const createSport = (input: SportInput) =>
-  apiFetch<Sport>('/admin/sports', { method: 'POST', body: input });
-
-/** [SA] `PATCH /admin/sports/{id}` */
-export const updateSport = (sportId: number, input: Partial<SportInput>) =>
-  apiFetch<Sport>(`/admin/sports/${sportId}`, { method: 'PATCH', body: input });
-
-/** [SA] `POST /admin/venues` — 409 SPORT_INACTIVE when the parent sport is inactive. */
-export const createVenue = (input: VenueInput) =>
-  apiFetch<Venue>('/admin/venues', { method: 'POST', body: input });
-
-/** [SA] `PATCH /admin/venues/{id}` — rename, capacity (new bookings only), open/close. */
-export const updateVenue = (venueId: number, input: Partial<VenueInput>) =>
-  apiFetch<Venue>(`/admin/venues/${venueId}`, { method: 'PATCH', body: input });
-
-/** [SA] `PATCH /admin/venues/{id}?preview=true` `{ is_active: false }` — what closing it would cancel (not saved). */
-export const previewVenueDeactivation = (venueId: number) =>
-  apiFetch<DeactivationPreview>(`/admin/venues/${venueId}`, {
-    method: 'PATCH',
-    body: { is_active: false },
-    query: { preview: true },
-  });
-
-/** [SA] `PATCH /admin/sports/{id}?preview=true` `{ is_active: false }` — what closing the sport would cancel. */
-export const previewSportDeactivation = (sportId: number) =>
-  apiFetch<DeactivationPreview>(`/admin/sports/${sportId}`, {
-    method: 'PATCH',
-    body: { is_active: false },
-    query: { preview: true },
-  });
-
-/** [SA] `GET /admin/programs` */
-export const listAdminPrograms = (opts?: RequestOpts) =>
-  apiFetch<Program[]>('/admin/programs', opts);
-
-/** [SA] `POST /admin/programs` — a name only (no programme length, ADR-012). */
-export const createProgram = (input: { name: string; is_active?: boolean }) =>
-  apiFetch<Program>('/admin/programs', { method: 'POST', body: input });
-
-/** [SA] `PATCH /admin/programs/{id}` */
-export const updateProgram = (programId: number, input: Partial<Omit<Program, 'id'>>) =>
-  apiFetch<Program>(`/admin/programs/${programId}`, { method: 'PATCH', body: input });
 
 /* ───────────────────────────── Admin: Staff & Roles ───────────────────────────── */
 

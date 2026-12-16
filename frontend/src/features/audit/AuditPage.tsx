@@ -18,20 +18,18 @@ import { getAuditLogs } from '@/lib/api/endpoints';
 import { getErrorMessage } from '@/lib/api/errors';
 import { queryKeys } from '@/lib/api/queryKeys';
 import type { AuditParams } from '@/lib/api/types';
-import { ACTION_LABELS, actionLabel, changeLines } from './auditCopy';
+import { actionLabel, changeLines } from './auditCopy';
 
 const PAGE_SIZE = 25;
 
-/** Activity log (Super admin): who changed what and when, with before / after in plain words. */
+/** Activity log (all staff): who changed what and when, with before / after in plain words. */
 export default function AuditPage() {
   const staff = useStaff();
   const [actor, setActor] = useState('');
-  const [action, setAction] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const params: AuditParams = {
     actor_id: actor || undefined,
-    action_type: action || undefined,
     from_date: from || undefined,
     to_date: to || undefined,
   };
@@ -46,7 +44,7 @@ export default function AuditPage() {
   });
   const rows = log.data?.pages.flatMap((p) => p.items) ?? [];
   const total = log.data?.pages[0]?.total ?? 0;
-  const filtered = Boolean(actor || action || from || to);
+  const filtered = Boolean(actor || from || to);
 
   return (
     <div>
@@ -55,7 +53,7 @@ export default function AuditPage() {
         subtitle="Every change made by staff: who did what, and when."
       />
 
-      <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="mb-5 grid gap-3 sm:grid-cols-3">
         <Select
           label="Who"
           value={actor}
@@ -63,15 +61,6 @@ export default function AuditPage() {
           options={[
             { value: '', label: 'Everyone' },
             ...(staff.data ?? []).map((m) => ({ value: m.id, label: m.full_name ?? m.email })),
-          ]}
-        />
-        <Select
-          label="What"
-          value={action}
-          onChange={(e) => setAction(e.target.value)}
-          options={[
-            { value: '', label: 'All changes' },
-            ...Object.entries(ACTION_LABELS).map(([value, label]) => ({ value, label })),
           ]}
         />
         <Input label="From" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
@@ -107,7 +96,6 @@ export default function AuditPage() {
                 variant="secondary"
                 onClick={() => {
                   setActor('');
-                  setAction('');
                   setFrom('');
                   setTo('');
                 }}

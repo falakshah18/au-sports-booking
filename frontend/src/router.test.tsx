@@ -30,14 +30,14 @@ async function expectPage(
 describe('landing pages per user', () => {
   it.each<[PersonaId, string, string]>([
     ['signed_out', '/login', 'Sign in'],
-    ['student_new', '/onboarding/details', 'Your details'],
+    ['student_new', '/onboarding/photos', 'ID card photos'],
     ['student_pending', '/pending', 'Waiting for approval'],
     ['student_rejected', '/rejected', 'Photos not accepted'],
     ['student_expired', '/reverify', 'Access ended'],
+    ['student_terms', '/terms', 'Terms and conditions'],
     ['student_approved', '/book', 'Book a court'],
     ['super_admin', '/admin', 'Home'],
-    ['reception_admin', '/admin', 'Home'],
-    ['view_only', '/admin', 'Home'],
+    ['admin', '/admin', 'Home'],
   ])('%s opening / lands on %s', async (persona, path, title) => {
     const { router } = renderApp('/', { persona });
     await expectPage(router, path, title);
@@ -64,14 +64,57 @@ describe('landing pages per user', () => {
   });
 
   it('sends staff away from student pages to /admin', async () => {
-    const { router } = renderApp('/my-bookings', { persona: 'reception_admin' });
+    const { router } = renderApp('/my-bookings', { persona: 'admin' });
     await expectPage(router, '/admin', 'Home');
   });
+
+  it.each(['/onboarding', '/onboarding/details'])(
+    'sends old links to the removed programme step (%s) to the ID photos',
+    async (path) => {
+      const { router } = renderApp(path, { persona: 'student_new' });
+      await expectPage(router, '/onboarding/photos', 'ID card photos');
+    },
+  );
 
   it('shows a plain not-found page for an unknown path, with a way home', async () => {
     renderApp('/no/such/page', { persona: 'student_approved' });
     expect(await screen.findByText("We can't find that page")).toBeVisible();
     expect(screen.getByRole('link', { name: 'Go to home' })).toHaveAttribute('href', '/');
+  });
+});
+
+describe('terms and conditions (approved, terms not accepted yet)', () => {
+  it.each(['/book', '/my-bookings', '/profile', '/book?sport=2'])(
+    'a student who must accept the terms opening %s lands on /terms',
+    async (path) => {
+      const { router } = renderApp(path, { persona: 'student_terms' });
+      await expectPage(router, '/terms', 'Terms and conditions');
+      expect(await screen.findByRole('button', { name: 'Accept and continue' })).toBeVisible();
+    },
+  );
+
+  it('an approved student who already accepted is sent from /terms to /book', async () => {
+    const { router } = renderApp('/terms', { persona: 'student_approved' });
+    await expectPage(router, '/book', 'Book a court');
+  });
+
+  it('keeps students at other stages and staff off /terms', async () => {
+    const pending = renderApp('/terms', { persona: 'student_pending' });
+    await expectPage(pending.router, '/pending', 'Waiting for approval');
+    pending.unmount();
+    const staff = renderApp('/terms', { persona: 'admin' });
+    await expectPage(staff.router, '/admin', 'Home');
+  });
+
+  it('accepting the terms opens booking', async () => {
+    const { router, user } = renderApp('/terms', { persona: 'student_terms' });
+    await user.click(
+      await screen.findByRole('checkbox', {
+        name: 'I have read and agree to the terms and conditions',
+      }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Accept and continue' }));
+    await expectPage(router, '/book', 'Book a court');
   });
 });
 
@@ -90,73 +133,48 @@ describe('/login after signing in (open-redirect attempts)', () => {
 });
 
 /** Staff pages a role may open (permissions.md §4/§6). Others show "no access" and are hidden. */
-const STAFF_PAGES: Array<
-  [string, string, Record<'super_admin' | 'reception_admin' | 'view_only', boolean>]
-> = [
-  ['/admin/today', 'Today', { super_admin: true, reception_admin: true, view_only: true }],
-  [
-    '/admin/verifications',
-    'ID checks',
-    { super_admin: true, reception_admin: true, view_only: false },
-  ],
-  [
-    '/admin/blocks',
-    'Block courts',
-    // Decided (#72): Reception admins block courts too (#146, #147).
-    { super_admin: true, reception_admin: true, view_only: false },
-  ],
-  [
-    '/admin/venues',
-    'Courts & spots',
-    { super_admin: true, reception_admin: false, view_only: false },
-  ],
-  [
-    '/admin/programs',
-    'Programmes',
-    { super_admin: true, reception_admin: false, view_only: false },
-  ],
-  [
-    '/admin/staff',
-    'Staff & roles',
-    { super_admin: true, reception_admin: false, view_only: false },
-  ],
-  [
-    '/admin/settings',
-    'Booking rules',
-    { super_admin: true, reception_admin: false, view_only: false },
-  ],
-  [
-    '/admin/history',
-    'History & export',
-    { super_admin: true, reception_admin: true, view_only: true },
-  ],
-  ['/admin/audit', 'Activity log', { super_admin: true, reception_admin: false, view_only: false }],
-  ['/admin/more', 'More', { super_admin: true, reception_admin: true, view_only: true }],
-  ['/admin/help', 'Help & how-to', { super_admin: true, reception_admin: true, view_only: true }],
+const STAFF_PAGES: Array<[string, string, Record<'super_admin' | 'admin', boolean>]> = [
+  ['/admin/today', 'Today', { super_admin: true, admin: true }],
+  ['/admin/verifications', 'ID checks', { super_admin: true, admin: true }],
+  ['/admin/blocks', 'Block courts', { super_admin: true, admin: true }],
+  // An Admin manages Admins (the API refuses anything touching a Super admin).
+  ['/admin/staff', 'Staff & roles', { super_admin: true, admin: true }],
+  // Dec 14: the Booking rules page (manage_setup) is the only one an Admin can't open.
+  ['/admin/settings', 'Booking rules', { super_admin: true, admin: false }],
+  ['/admin/history', 'History & export', { super_admin: true, admin: true }],
+  ['/admin/audit', 'Activity log', { super_admin: true, admin: true }],
+  ['/admin/more', 'More', { super_admin: true, admin: true }],
 ];
 
-describe.each(['super_admin', 'reception_admin', 'view_only'] as const)(
-  '%s on every staff page',
-  (role) => {
-    it.each(STAFF_PAGES)('%s (%s)', async (path, title, allowed) => {
-      const { router } = renderApp(path, { persona: role });
-      await expectPage(router, path, title);
-      const noAccess = "You don't have access to this page";
-      if (allowed[role]) {
-        // The page itself rendered (its heading; no error boundary, no refusal).
-        expect(await screen.findByRole('heading', { level: 1, name: title })).toBeInTheDocument();
-        expect(screen.queryByText(noAccess)).not.toBeInTheDocument();
-        expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument();
-      } else {
-        expect(await screen.findByText(noAccess)).toBeInTheDocument();
-        expect(screen.getByRole('link', { name: 'Go to Home' })).toHaveAttribute('href', '/admin');
-        // …and the page is hidden from the staff navigation (not shown disabled).
-        const nav = screen.getByRole('navigation', { name: 'Staff' });
-        expect(within(nav).queryByRole('link', { name: new RegExp(`^${title}`) })).toBeNull();
-      }
-    });
-  },
-);
+describe('removed staff pages', () => {
+  it.each(['/admin/venues', '/admin/programs', '/admin/help'])(
+    '%s is gone (plain not-found page)',
+    async (path) => {
+      renderApp(path, { persona: 'super_admin' });
+      expect(await screen.findByText("We can't find that page")).toBeVisible();
+    },
+  );
+});
+
+describe.each(['super_admin', 'admin'] as const)('%s on every staff page', (role) => {
+  it.each(STAFF_PAGES)('%s (%s)', async (path, title, allowed) => {
+    const { router } = renderApp(path, { persona: role });
+    await expectPage(router, path, title);
+    const noAccess = "You don't have access to this page";
+    if (allowed[role]) {
+      // The page itself rendered (its heading; no error boundary, no refusal).
+      expect(await screen.findByRole('heading', { level: 1, name: title })).toBeInTheDocument();
+      expect(screen.queryByText(noAccess)).not.toBeInTheDocument();
+      expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument();
+    } else {
+      expect(await screen.findByText(noAccess)).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Go to Home' })).toHaveAttribute('href', '/admin');
+      // …and the page is hidden from the staff navigation (not shown disabled).
+      const nav = screen.getByRole('navigation', { name: 'Staff' });
+      expect(within(nav).queryByRole('link', { name: new RegExp(`^${title}`) })).toBeNull();
+    }
+  });
+});
 
 describe('session and network failures', () => {
   it('a 401 mid-session clears the session and lands on sign-in with a plain message', async () => {
@@ -209,7 +227,7 @@ describe('session and network failures', () => {
   });
 
   it('signing out clears the session and returns to /login', async () => {
-    const { router, user } = renderApp('/admin/more', { persona: 'view_only' });
+    const { router, user } = renderApp('/admin/more', { persona: 'admin' });
     const main = await screen.findByRole('main');
     await user.click(await within(main).findByRole('button', { name: 'Sign out' }));
     await expectPage(router, '/login', 'Sign in');

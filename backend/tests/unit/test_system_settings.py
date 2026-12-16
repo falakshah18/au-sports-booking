@@ -20,9 +20,10 @@ from sqlalchemy.schema import CreateTable
 
 from app.api.deps import get_session, get_settings
 from app.core.settings_defaults import SETTINGS_DEFAULTS, settings_defaults
+from app.core.terms import DEFAULT_TERMS_TEXT, TERMS_TEXT_MAX_LENGTH
 from app.db.base import Base
 from app.models import SystemSettings
-from app.models.enums import QuotaScope, Role
+from app.models.enums import QuotaScope
 from app.models.system_settings import SETTINGS_ID
 from app.repositories.system_settings import (
     MISSING_ROW_MESSAGE,
@@ -44,19 +45,18 @@ CHECK_NAMES = {
     for suffix in (
         "singleton",
         "quota_scope",
-        "id_approver_roles_valid",
         "hours_order",
         "positive_durations",
         "non_negative",
         "quota_positive",
         "validity_months_range",
+        "terms_text_length",
     )
 }
 # frontend/src/lib/api/types.ts: `export type QuotaScope = 'per_sport' | 'per_court';`
 FRONTEND_QUOTA_SCOPE = {"per_sport", "per_court"}
-# frontend/src/lib/api/types.ts, Settings:
-# `id_approver_roles: Array<'super_admin' | 'reception_admin'>;`
-FRONTEND_APPROVER_ROLES = {"super_admin", "reception_admin"}
+# Dropped in migration 0014 (sports office decisions of 14 Dec 2026).
+RETIRED_SETTINGS = {"no_show_after_mins", "id_approver_roles"}
 
 
 def _ddl() -> str:
@@ -111,9 +111,8 @@ def test_undecided_values_have_no_default() -> None:
 
 
 def test_documented_values() -> None:
-    assert SETTINGS_DEFAULTS["no_show_after_mins"] == 10
-    assert SETTINGS_DEFAULTS["id_approver_roles"] == ["super_admin", "reception_admin"]
     assert SETTINGS_DEFAULTS["quota_scope"] == "per_sport"
+    assert SETTINGS_DEFAULTS["terms_text"] == DEFAULT_TERMS_TEXT
     assert SETTINGS_DEFAULTS["opening_time"] == time(8, 0)
     assert SETTINGS_DEFAULTS["closing_time"] == time(20, 0)
     assert SETTINGS_DEFAULTS["verification_validity_months"] == 6  # ADR-012
@@ -127,13 +126,24 @@ def test_expiry_settings_are_only_the_renewal_period_and_the_reminder() -> None:
     assert set(Base.metadata.tables["programs"].c.keys()) == {"id", "name", "is_active"}
 
 
+def test_retired_settings_are_gone() -> None:
+    assert RETIRED_SETTINGS.isdisjoint(SETTINGS_DEFAULTS)
+    assert RETIRED_SETTINGS.isdisjoint(TABLE.columns.keys())
+
+
+def test_the_placeholder_terms_fit_the_check() -> None:
+    assert 1 <= len(DEFAULT_TERMS_TEXT) <= TERMS_TEXT_MAX_LENGTH
+    assert "'" not in DEFAULT_TERMS_TEXT  # written as a plain SQL literal server default
+    assert _check_sql("terms_text_length") == "char_length(terms_text) BETWEEN 1 AND 20000"
+
+
 def test_settings_defaults_mapping_is_read_only() -> None:
     mapping = cast(dict[str, object], SETTINGS_DEFAULTS)
     with pytest.raises(TypeError):
-        mapping["no_show_after_mins"] = 0
+        mapping["walk_in_cutoff_mins"] = 0
     with pytest.raises(TypeError):
-        del mapping["no_show_after_mins"]
-    assert SETTINGS_DEFAULTS["no_show_after_mins"] == 10
+        del mapping["walk_in_cutoff_mins"]
+    assert SETTINGS_DEFAULTS["walk_in_cutoff_mins"] == 15
 
 
 def test_settings_defaults_returns_an_independent_copy() -> None:
@@ -143,25 +153,12 @@ def test_settings_defaults_returns_an_independent_copy() -> None:
     assert first == second == SETTINGS_DEFAULTS
     assert type(first) is dict
     assert first is not second
-    assert first["id_approver_roles"] is not SETTINGS_DEFAULTS["id_approver_roles"]
-    assert first["id_approver_roles"] is not second["id_approver_roles"]
 
-    first["no_show_after_mins"] = 0
-    roles = first["id_approver_roles"]
-    assert isinstance(roles, list)
-    roles.append("view_only")
+    first["walk_in_cutoff_mins"] = 0
+    first["terms_text"] = "changed"
 
     assert settings_defaults() == SETTINGS_DEFAULTS
-    assert SETTINGS_DEFAULTS["no_show_after_mins"] == 10
-    assert SETTINGS_DEFAULTS["id_approver_roles"] == ["super_admin", "reception_admin"]
-
-
-def test_a_model_built_from_the_defaults_does_not_share_their_list() -> None:
-    settings = SystemSettings(id=SETTINGS_ID, **settings_defaults())
-    settings.id_approver_roles.remove("reception_admin")
-
-    assert settings.id_approver_roles == ["super_admin"]
-    assert SETTINGS_DEFAULTS["id_approver_roles"] == ["super_admin", "reception_admin"]
+    assert SETTINGS_DEFAULTS["walk_in_cutoff_mins"] == 15
 
 
 # --- Table definition ---------------------------------------------------------------------
@@ -177,7 +174,8 @@ def test_ddl() -> None:
     assert "id INTEGER NOT NULL," in ddl  # a plain key, no SERIAL
     assert "opening_time TIME WITHOUT TIME ZONE DEFAULT '08:00' NOT NULL" in ddl
     assert "quota_scope VARCHAR(10) DEFAULT 'per_sport' NOT NULL" in ddl
-    assert "id_approver_roles TEXT[] DEFAULT '{super_admin,reception_admin}' NOT NULL" in ddl
+    assert "terms_text TEXT DEFAULT '" in ddl
+    assert "id_approver_roles" not in ddl and "no_show" not in ddl
     assert "verification_validity_months INTEGER DEFAULT 6 NOT NULL" in ddl
     assert "year" not in ddl
     assert "updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL" in ddl
@@ -193,35 +191,15 @@ def test_quota_scope_matches_the_frontend_and_the_check() -> None:
     assert set(re.findall(r"'([^']*)'", _check_sql("quota_scope"))) == FRONTEND_QUOTA_SCOPE
 
 
-def test_approver_roles_check_allows_only_the_frontend_roles() -> None:
-    allowed = set(re.findall(r"'([^']*)'", _check_sql("id_approver_roles_valid")))
-    assert allowed == FRONTEND_APPROVER_ROLES
-    assert allowed == {Role.SUPER_ADMIN.value, Role.RECEPTION_ADMIN.value}
-
-
-def test_approver_roles_check_matches_migration_0013() -> None:
-    """Autogenerate (``alembic check``) never compares CHECK text, so pin the model's CHECK to the
-    one migration 0013 creates."""
+def test_the_non_negative_check_matches_migration_0014() -> None:
+    """Autogenerate (``alembic check``) never compares CHECK text, so pin the model's CHECKs to
+    the ones migration 0014 creates."""
     script = ScriptDirectory.from_config(make_alembic_config("postgresql+asyncpg://unused/x_test"))
-    revision = script.get_revision("0013")
+    revision = script.get_revision("0014")
     assert revision is not None
-    assert _check_sql("id_approver_roles_valid") == revision.module.NEW_CHECK
-
-
-# --- Model helpers ------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("stored", "expected"),
-    [
-        (["super_admin", "reception_admin"], {Role.SUPER_ADMIN, Role.RECEPTION_ADMIN}),
-        (["super_admin"], {Role.SUPER_ADMIN}),
-    ],
-)
-def test_approver_roles(stored: list[str], expected: set[Role]) -> None:
-    settings = SystemSettings(id_approver_roles=stored)
-    assert settings.approver_roles == frozenset(expected)
-    assert Role.VIEW_ONLY not in settings.approver_roles
+    assert _check_sql("non_negative") == revision.module.NON_NEGATIVE_CHECK
+    assert _check_sql("terms_text_length") == revision.module.TERMS_CHECK
+    assert revision.module.DEFAULT_TERMS_TEXT == DEFAULT_TERMS_TEXT
 
 
 def test_validity_months_check_is_one_to_sixty() -> None:
@@ -297,8 +275,8 @@ async def test_get_system_settings_without_a_row_names_the_seed() -> None:
 async def test_get_settings_queries_the_database_for_every_request() -> None:
     rows: Iterator[SystemSettings] = iter(
         [
-            SystemSettings(id=SETTINGS_ID, no_show_after_mins=10),
-            SystemSettings(id=SETTINGS_ID, no_show_after_mins=25),
+            SystemSettings(id=SETTINGS_ID, walk_in_cutoff_mins=10),
+            SystemSettings(id=SETTINGS_ID, walk_in_cutoff_mins=25),
         ]
     )
     sessions: list[_FakeSession] = []
@@ -314,7 +292,7 @@ async def test_get_settings_queries_the_database_for_every_request() -> None:
     async def probe(
         settings: Annotated[SystemSettings, Depends(get_settings)],
     ) -> dict[str, int]:
-        return {"no_show_after_mins": settings.no_show_after_mins}
+        return {"walk_in_cutoff_mins": settings.walk_in_cutoff_mins}
 
     app.dependency_overrides[get_session] = fake_get_session
     async with httpx.AsyncClient(
@@ -323,6 +301,6 @@ async def test_get_settings_queries_the_database_for_every_request() -> None:
         first = await client.get("/probe")
         second = await client.get("/probe")
 
-    assert first.json() == {"no_show_after_mins": 10}
-    assert second.json() == {"no_show_after_mins": 25}
+    assert first.json() == {"walk_in_cutoff_mins": 10}
+    assert second.json() == {"walk_in_cutoff_mins": 25}
     assert [len(session.statements) for session in sessions] == [1, 1]

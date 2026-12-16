@@ -10,7 +10,7 @@ import { isStaffRole } from '@/lib/api/types';
 
 /**
  * A realistic `Me` for tests; override any field. Like `GET /me`, `permissions` is the server's
- * list for the role (default `id_approver_roles`), and `[]` for students.
+ * list for the role, and `[]` for students.
  */
 export function makeMe(overrides: Partial<Me> = {}): Me {
   const role = overrides.role ?? 'student';
@@ -22,11 +22,10 @@ export function makeMe(overrides: Partial<Me> = {}): Me {
     role: 'student',
     verification_status: 'APPROVED',
     onboarding_complete: true,
-    program: { id: 1, name: 'BTech', is_active: true },
-    admission_year: 2024,
     verified_until: '2027-05-31',
     id_card_uploaded_at: '2026-08-01T10:00:00+05:30',
     rejection: null,
+    must_accept_terms: false,
     settings: {
       opening_time: '08:00',
       closing_time: '20:00',
@@ -37,7 +36,7 @@ export function makeMe(overrides: Partial<Me> = {}): Me {
       enable_self_cancellation: true,
       self_cancel_cutoff_mins: 30,
       advance_booking_days: 0,
-      no_show_after_mins: 10,
+      terms_text: 'Play fair and look after the courts.',
       default_daily_quota: 1,
       walk_in_cutoff_mins: 15,
       verification_validity_months: 6,

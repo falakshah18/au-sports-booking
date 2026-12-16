@@ -202,7 +202,7 @@ async def test_a_student_cannot_be_approved_by_naming_a_staff_or_own_id(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     admin = await make_staff(db_session)
-    reception = await make_staff(db_session, role=Role.RECEPTION_ADMIN)
+    reception = await make_staff(db_session, role=Role.ADMIN)
 
     for target in (admin.id, reception.id, uuid.UUID(int=0)):
         resp = await client_as(reception).patch(_url(target), json={"status": "APPROVED"})

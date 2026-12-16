@@ -1,7 +1,7 @@
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiFetch, isApiError } from '@/lib/api/client';
-import { getMe, submitOnboarding } from '@/lib/api/endpoints';
+import { acceptTerms, getMe, submitOnboarding } from '@/lib/api/endpoints';
 import type { Me, OnboardingInput } from '@/lib/api/types';
 import { db, resetDb } from '../db';
 import { server } from '../node';
@@ -36,8 +36,6 @@ const photo = (type = 'image/jpeg', bytes = 2048) =>
 
 function input(overrides: Partial<OnboardingInput> = {}): OnboardingInput {
   return {
-    program_id: 1,
-    admission_year: 2025,
     consent: true,
     front_image: photo(),
     back_image: photo(),
@@ -76,9 +74,11 @@ describe('POST /me/onboarding', () => {
     expect(me).toMatchObject({
       onboarding_complete: true,
       verification_status: 'PENDING',
-      admission_year: 2025,
-      program: { id: 1, name: 'BTech' },
+      must_accept_terms: false,
     });
+    // The programme and admission year are no longer collected.
+    expect(me).not.toHaveProperty('program');
+    expect(me).not.toHaveProperty('admission_year');
     const user = db.users.find((u) => u.id === 'u-student-new')!;
     expect(user.id_card_photos?.front.size).toBe(2048);
     expect(user.is_resubmission).toBe(false);
@@ -87,7 +87,7 @@ describe('POST /me/onboarding', () => {
 
   it('lets a rejected student resubmit and clears the old reason', async () => {
     as('student_rejected');
-    const me = await submitOnboarding(input({ program_id: 7 }));
+    const me = await submitOnboarding(input());
     expect(me.verification_status).toBe('PENDING');
     expect(me.rejection).toBeNull();
     expect(db.users.find((u) => u.id === 'u-student-rejected')!.is_resubmission).toBe(true);
@@ -95,7 +95,7 @@ describe('POST /me/onboarding', () => {
 
   it('lets an expired student re-verify', async () => {
     as('student_expired');
-    const me = await submitOnboarding(input({ program_id: 4, admission_year: 2022 }));
+    const me = await submitOnboarding(input());
     expect(me.verification_status).toBe('PENDING');
   });
 
@@ -105,23 +105,15 @@ describe('POST /me/onboarding', () => {
       status: 400,
       code: 'INVALID_ONBOARDING',
     });
-    as('reception_admin');
+    as('admin');
     await expect(errorOf(submitOnboarding(input()))).resolves.toEqual({
       status: 403,
       code: 'FORBIDDEN_ROLE',
     });
   });
 
-  it('validates the programme, the year and the photo files', async () => {
+  it('validates the photo files', async () => {
     as('student_new');
-    await expect(errorOf(submitOnboarding(input({ program_id: 999 })))).resolves.toEqual({
-      status: 400,
-      code: 'INVALID_ONBOARDING',
-    });
-    await expect(errorOf(submitOnboarding(input({ admission_year: 1990 })))).resolves.toEqual({
-      status: 400,
-      code: 'INVALID_ONBOARDING',
-    });
     await expect(
       errorOf(submitOnboarding(input({ back_image: photo('image/gif') }))),
     ).resolves.toEqual({ status: 400, code: 'INVALID_ID_CARD_FILE' });
@@ -139,8 +131,6 @@ describe('POST /me/onboarding', () => {
     function rawForm(omit: string[] = []) {
       const form = new FormData();
       const fields: Record<string, string | Blob> = {
-        program_id: '1',
-        admission_year: '2025',
         consent: 'true',
         front_image: photo(),
         back_image: photo(),
@@ -159,12 +149,6 @@ describe('POST /me/onboarding', () => {
     );
     await expect(rawForm(['consent'])).resolves.toBe(
       'INVALID_ONBOARDING: Please tick the box to agree to us keeping your photos.',
-    );
-    await expect(messageOf(submitOnboarding(input({ program_id: 999 })))).resolves.toBe(
-      'INVALID_ONBOARDING: Choose your programme from the list.',
-    );
-    await expect(messageOf(submitOnboarding(input({ admission_year: 1990 })))).resolves.toBe(
-      'INVALID_ONBOARDING: Choose the year you joined AU.',
     );
     await expect(
       messageOf(submitOnboarding(input({ front_image: photo('image/jpeg', 0) }))),
@@ -198,13 +182,7 @@ describe('POST /me/onboarding', () => {
         for (const key of ['front_image', 'back_image']) {
           names[key] = (form.get(key) as File).name;
         }
-        expect([...form.keys()].sort()).toEqual([
-          'admission_year',
-          'back_image',
-          'consent',
-          'front_image',
-          'program_id',
-        ]);
+        expect([...form.keys()].sort()).toEqual(['back_image', 'consent', 'front_image']);
         expect(form.get('consent')).toBe('true');
         return HttpResponse.json(toMe(db.users.find((u) => u.id === 'u-student-new')!));
       }),
@@ -215,6 +193,86 @@ describe('POST /me/onboarding', () => {
       input({ front_image: photo('image/png'), back_image: photo('image/webp') }),
     );
     expect(names).toEqual({ front_image: 'front.png', back_image: 'back.webp' });
+  });
+});
+
+describe('POST /me/onboarding without programme details', () => {
+  function formWith(extra: Record<string, string>) {
+    const form = new FormData();
+    form.append('consent', 'true');
+    form.append('front_image', photo(), 'front.jpg');
+    form.append('back_image', photo(), 'back.jpg');
+    for (const [key, value] of Object.entries(extra)) form.append(key, value);
+    return apiFetch<Me>('/me/onboarding', { method: 'POST', body: form });
+  }
+
+  it('needs only consent and the two photos', async () => {
+    as('student_new');
+    const me = await formWith({});
+    expect(me.verification_status).toBe('PENDING');
+  });
+
+  it('ignores old programme fields, even junk ones, and stores none of them', async () => {
+    as('student_new');
+    const me = await formWith({ program_id: '999', admission_year: '1990' });
+    expect(me.verification_status).toBe('PENDING');
+    expect(me).not.toHaveProperty('program');
+    expect(me).not.toHaveProperty('admission_year');
+    const user = db.users.find((u) => u.id === 'u-student-new')!;
+    expect(user).not.toHaveProperty('program_id');
+    expect(user).not.toHaveProperty('admission_year');
+  });
+});
+
+describe('POST /me/terms/accept', () => {
+  it('records the acceptance: must_accept_terms becomes false', async () => {
+    as('student_terms');
+    expect((await getMe())!.must_accept_terms).toBe(true);
+    const me = await acceptTerms();
+    expect(me).toMatchObject({ must_accept_terms: false, verification_status: 'APPROVED' });
+    expect((await getMe())!.must_accept_terms).toBe(false);
+    expect(db.users.find((u) => u.id === 'u-student-terms')!.terms_accepted_at).not.toBeNull();
+  });
+
+  it('accepting again is harmless and keeps the first time', async () => {
+    as('student_approved');
+    const first = db.users.find((u) => u.id === 'u-student-approved')!.terms_accepted_at;
+    const me = await acceptTerms();
+    expect(me.must_accept_terms).toBe(false);
+    expect(db.users.find((u) => u.id === 'u-student-approved')!.terms_accepted_at).toBe(first);
+  });
+
+  it.each(['student_pending', 'student_new', 'student_rejected', 'student_expired'] as const)(
+    'refuses a %s student (409, like the API) and records nothing',
+    async (persona) => {
+      as(persona);
+      const before = db.users.map((u) => u.terms_accepted_at);
+      await expect(errorOf(acceptTerms())).resolves.toEqual({
+        status: 409,
+        code: 'INVALID_STATUS_TRANSITION',
+      });
+      expect(db.users.map((u) => u.terms_accepted_at)).toEqual(before);
+    },
+  );
+
+  it('refuses staff', async () => {
+    as('admin');
+    await expect(errorOf(acceptTerms())).resolves.toEqual({ status: 403, code: 'FORBIDDEN_ROLE' });
+  });
+
+  it('refuses a signed-out caller', async () => {
+    as('signed_out');
+    await expect(errorOf(acceptTerms())).resolves.toEqual({
+      status: 401,
+      code: 'UNAUTHENTICATED',
+    });
+  });
+
+  it('after an approval the terms are asked for again', async () => {
+    as('student_approved');
+    expect((await getMe())!.must_accept_terms).toBe(false);
+    db.users.find((u) => u.id === 'u-student-approved')!.terms_accepted_at = null;
+    expect((await getMe())!.must_accept_terms).toBe(true);
   });
 });
 

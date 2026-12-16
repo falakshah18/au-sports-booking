@@ -29,6 +29,12 @@ export const ACTION_LABELS: Record<string, string> = {
   STAFF_REMOVED: 'Staff member removed',
 };
 
+/** Old role wire values seen in history rows (`reception_admin` was renamed to `admin`). */
+const LEGACY_ROLE_LABELS: Record<string, string> = {
+  reception_admin: 'Admin',
+  view_only: 'View only',
+};
+
 export function actionLabel(action: string): string {
   if (ACTION_LABELS[action]) return ACTION_LABELS[action];
   const words = action.toLowerCase().replace(/_/g, ' ');
@@ -63,6 +69,7 @@ const FIELD_LABELS: Record<string, string> = {
   id_approver_roles: 'Who approves new students',
   verification_validity_months: 'Approved access lasts',
   expiry_reminder_days: 'Reminder before access ends',
+  terms_text: 'Terms and conditions',
   weekdays: 'Days',
 };
 
@@ -104,12 +111,18 @@ export function valueWords(key: string, value: unknown): string {
   if (typeof value === 'string' && isStaffRole(value as never)) {
     return ROLE_META[value as keyof typeof ROLE_META].label;
   }
+  // Rows written before the Dec 2026 role change keep the old wire values.
+  if (typeof value === 'string' && Object.hasOwn(LEGACY_ROLE_LABELS, value)) {
+    return LEGACY_ROLE_LABELS[value];
+  }
   if (Array.isArray(value)) {
     return value
       .map((v) =>
         typeof v === 'string' && isStaffRole(v as never)
           ? ROLE_META[v as keyof typeof ROLE_META].label
-          : String(v),
+          : Object.hasOwn(LEGACY_ROLE_LABELS, String(v))
+            ? LEGACY_ROLE_LABELS[String(v)]
+            : String(v),
       )
       .join(' and ');
   }

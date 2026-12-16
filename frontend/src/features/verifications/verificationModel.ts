@@ -103,7 +103,7 @@ export function visibleLength(text: string): number {
 }
 
 /**
- * The five one-tap reasons (AM05), their `reason_code`, and exactly what the student reads for
+ * The four one-tap reasons (AM05), their `reason_code`, and exactly what the student reads for
  * each. `message` mirrors `DEFAULT_REJECTION_MESSAGES` in backend/app/services/verification.py
  * word for word (a test compares them); the preview shows it and it is sent as `reason`, so the
  * stored and emailed text is what the approver saw.
@@ -130,12 +130,6 @@ export const REJECT_REASONS: ReadonlyArray<{
     message:
       "The name on the ID card doesn't match your AU account. Please send photos of your own AU ID card.",
   },
-  {
-    code: 'PROGRAM_YEAR_MISMATCH',
-    label: "Programme or year doesn't match",
-    message:
-      "Your programme or admission year doesn't match your ID card. Please check your details and send your photos again.",
-  },
   { code: 'OTHER', label: 'Other — write a short message', message: null },
 ];
 
@@ -149,11 +143,6 @@ export function studentName(student: Pick<AdminStudent, 'full_name' | 'email'>):
 
 export function firstName(fullName: string): string {
   return fullName.trim().split(/\s+/)[0] || fullName;
-}
-
-/** "BTech · 2024" */
-export function programmeYear(student: Pick<AdminStudent, 'program' | 'admission_year'>) {
-  return `${student.program?.name ?? 'No programme'} · ${student.admission_year ?? 'no year'}`;
 }
 
 /** "5 h", "40 min", "2 d" — compact waiting time for the queue. */
@@ -198,9 +187,4 @@ export function renewalLabel(until: string, today: string | undefined): string {
     (Number(until.slice(5, 7)) - Number(today.slice(5, 7)));
   if (months < 1 || addMonths(today, months) !== until) return 'the usual renewal';
   return `${months} ${months === 1 ? 'month' : 'months'} from today`;
-}
-
-/** Admission years to offer when correcting a student's details (newest first). */
-export function admissionYears(thisYear: number): number[] {
-  return Array.from({ length: 10 }, (_, i) => thisYear + 1 - i);
 }

@@ -1,8 +1,9 @@
 """Staff booking views under ``/admin/bookings`` (api-design.md "Today & Bookings").
 
-``GET /admin/bookings/roster`` (#55). The Today board (#63), the overrides (#56, #57) and the
-manual booking add their routes here; each route declares its own permission, because the views
-need ``VIEW_BOOKINGS`` and the actions ``MANAGE_BOOKINGS``.
+``GET /admin/bookings/roster`` (#55). The Today board (#63), the staff cancel (#57) and the
+manual booking add their routes here (there is no no-show since migration 0014); each route
+declares its own permission, because the views need ``VIEW_BOOKINGS`` and the actions
+``MANAGE_BOOKINGS``.
 """
 
 from datetime import datetime
@@ -46,10 +47,10 @@ async def read_roster(
         Query(description="Slot start in ISO 8601 with a UTC offset: 2026-12-11T16:00:00+05:30."),
     ],
 ) -> RosterSlot:
-    """All staff (``VIEW_BOOKINGS``); View only gets the same data as the admins.
+    """All staff (``VIEW_BOOKINGS``).
 
-    Players are the slot's ``CONFIRMED`` and ``NO_SHOW`` bookings with name, email, programme
-    and admission year. ``start`` must be a slot (or blocked segment) start on that court.
+    Players are the slot's ``CONFIRMED`` bookings with name and email. ``start`` must be a slot
+    (or blocked segment) start on that court.
     """
     response.headers["Cache-Control"] = NO_STORE
     return await get_roster(session, venue_id, start, now, settings=settings)

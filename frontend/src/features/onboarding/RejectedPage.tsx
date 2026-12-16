@@ -7,7 +7,7 @@ import { StatusHero } from './StatusHero';
 
 /**
  * S11 — Photos not accepted: quotes the staff reason, fix tips, one button back to the photos
- * step (programme and year are kept from the earlier submission).
+ * page.
  */
 export default function RejectedPage() {
   const { me } = useSession();

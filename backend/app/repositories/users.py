@@ -136,14 +136,13 @@ async def add_staff_user(session: AsyncSession, *, email: str, role: Role) -> Us
 def _staff_role_order() -> ColumnElement[int]:
     return case(
         (User.role == Role.SUPER_ADMIN, 0),
-        (User.role == Role.RECEPTION_ADMIN, 1),
-        (User.role == Role.VIEW_ONLY, 2),
-        else_=3,
+        (User.role == Role.ADMIN, 1),
+        else_=2,
     )
 
 
 async def list_staff(session: AsyncSession) -> list[User]:
-    """All staff rows (``role <> 'student'``), ordered SA -> RA -> VO, then name/email."""
+    """All staff rows (``role <> 'student'``), Super admins then Admins, then name/email."""
     stmt = (
         select(User)
         .where(User.role != Role.STUDENT)
@@ -204,7 +203,6 @@ async def has_user_references(session: AsyncSession, user_id: uuid.UUID) -> bool
             select(AuditLog.id).where(AuditLog.actor_id == user_id).exists(),
             select(AdminBlock.id).where(AdminBlock.created_by == user_id).exists(),
             select(Booking.id).where(Booking.user_id == user_id).exists(),
-            select(Booking.id).where(Booking.no_show_by == user_id).exists(),
             select(User.id).where(User.approved_by == user_id).exists(),
             select(User.id).where(User.rejected_by == user_id).exists(),
             select(SystemSettings.id).where(SystemSettings.updated_by == user_id).exists(),
@@ -257,10 +255,8 @@ def _is_student() -> ColumnElement[bool]:
 
 
 def _onboarded() -> ColumnElement[bool]:
-    """SQL twin of ``User.onboarding_complete`` for a student."""
+    """SQL twin of ``User.onboarding_complete`` for a student: consent and both photos."""
     return and_(
-        User.program_id.is_not(None),
-        User.admission_year.is_not(None),
         User.id_card_consent_at.is_not(None),
         User.id_card_front_path.is_not(None),
         User.id_card_back_path.is_not(None),
@@ -334,7 +330,7 @@ async def list_students(
     between ``today`` and ``today + N`` (inclusive) and applies to ``APPROVED`` only (the service
     refuses it for other statuses). ``q`` is a case-insensitive substring of the name or email,
     matched literally (``%`` and ``_`` are escaped); a bound parameter, never part of the SQL text.
-    Programme, approver and rejecter are loaded with the rows. The caller bounds ``page_size``.
+    Approver and rejecter are loaded with the rows. The caller bounds ``page_size``.
     """
     conditions = [_status_condition(status, today)]
     if expiring_within_days is not None:
@@ -354,11 +350,7 @@ async def list_students(
     stmt = (
         select(User)
         .where(*conditions)
-        .options(
-            selectinload(User.program),
-            selectinload(User.approver),
-            selectinload(User.rejecter),
-        )
+        .options(selectinload(User.approver), selectinload(User.rejecter))
         .order_by(*_order_by(status))
         .offset((page - 1) * page_size)
         .limit(page_size)
@@ -368,18 +360,14 @@ async def list_students(
 
 
 async def get_student(session: AsyncSession, user_id: uuid.UUID) -> User | None:
-    """The student with ``user_id`` (programme, approver and rejecter loaded), else ``None``.
+    """The student with ``user_id`` (approver and rejecter loaded), else ``None``.
 
     ``None`` for staff and unknown ids alike. Re-reads the row even if the session holds it.
     """
     stmt = (
         select(User)
         .where(User.id == user_id, _is_student())
-        .options(
-            selectinload(User.program),
-            selectinload(User.approver),
-            selectinload(User.rejecter),
-        )
+        .options(selectinload(User.approver), selectinload(User.rejecter))
         .execution_options(populate_existing=True)
     )
     return (await session.execute(stmt)).scalar_one_or_none()
@@ -395,11 +383,7 @@ async def get_student_for_no_key_update(session: AsyncSession, user_id: uuid.UUI
     stmt = (
         select(User)
         .where(User.id == user_id, _is_student())
-        .options(
-            selectinload(User.program),
-            selectinload(User.approver),
-            selectinload(User.rejecter),
-        )
+        .options(selectinload(User.approver), selectinload(User.rejecter))
         .with_for_update(key_share=True)
         .execution_options(populate_existing=True)
     )
@@ -433,19 +417,16 @@ async def replace_id_card(
     session: AsyncSession,
     user: User,
     *,
-    program_id: int,
-    admission_year: int,
     front_path: str,
     back_path: str,
     now: datetime,
 ) -> None:
-    """Store new onboarding details and photo paths and put the student in the ID queue.
+    """Store new photo paths and consent and put the student in the ID queue.
 
-    Sets ``PENDING`` and clears the last rejection; ``verified_until`` is left as it was. Flushes
-    so a constraint violation surfaces here; the caller commits.
+    Sets ``PENDING`` and clears the last rejection; ``verified_until`` is left as it was, and so
+    are the legacy ``program_id`` / ``admission_year`` (never written since migration 0014).
+    Flushes so a constraint violation surfaces here; the caller commits.
     """
-    user.program_id = program_id
-    user.admission_year = admission_year
     user.id_card_front_path = front_path
     user.id_card_back_path = back_path
     user.id_card_uploaded_at = now

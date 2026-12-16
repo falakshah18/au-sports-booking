@@ -1,27 +1,24 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { isApiError } from '@/lib/api/client';
 import {
+  acceptTerms,
   addStaff,
   createBlock,
   deleteBlock,
-  createProgram,
-  createVenue,
+  getAdminSettings,
   getHistory,
-  listAdminSports,
+  getMe,
   listBlocks,
   listStaff,
   previewBlock,
   previewBlockUpdate,
-  previewVenueDeactivation,
   removeStaff,
   updateAdminSettings,
   updateBlock,
-  updateProgram,
-  updateSport,
   updateStaffRole,
-  updateVenue,
 } from '@/lib/api/endpoints';
-import type { BlockInput } from '@/lib/api/types';
+import { TERMS_MAX_LENGTH } from '@/lib/constants';
+import type { BlockInput, Me } from '@/lib/api/types';
 import { addDays, istDateTime } from '@/lib/time';
 import { mockToday } from '../clock';
 import { db, newId, resetDb } from '../db';
@@ -48,28 +45,37 @@ async function errorOf(promise: Promise<unknown>) {
   throw new Error('expected the request to fail');
 }
 
-/** Three future CONFIRMED spots on Badminton Court 3, the day after tomorrow, 10–11 AM. */
+/**
+ * Three future whole-court bookings on Badminton Court 3, the day after tomorrow: 9–10 AM (u-p1),
+ * 10–11 AM (u-p2) and 11 AM–12 PM (u-p3). One booking per court and time (capacity 1).
+ */
 function seedFutureBookings() {
   const date = addDays(mockToday(), 2);
-  for (const [i, userId] of ['u-p1', 'u-p2', 'u-p3'].entries()) {
+  for (const [userId, start, end] of [
+    ['u-p1', '09:00', '10:00'],
+    ['u-p2', '10:00', '11:00'],
+    ['u-p3', '11:00', '12:00'],
+  ] as const) {
     db.bookings.push({
       id: newId('b'),
       user_id: userId,
       venue_id: 3,
       sport_id: 1,
       booking_date: date,
-      start_time: istDateTime(date, '10:00'),
-      end_time: istDateTime(date, '11:00'),
+      start_time: istDateTime(date, start),
+      end_time: istDateTime(date, end),
       status: 'CONFIRMED',
       cancellation_reason: null,
-      spot_no: i + 1,
+      spot_no: 1,
       created_at: istDateTime(mockToday(), '09:00'),
-      no_show_at: null,
-      no_show_by_name: null,
     });
   }
   return date;
 }
+
+/** The seeded bookings on Court 3 that day, by user. */
+const seeded = (date: string, userId: string) =>
+  db.bookings.find((b) => b.booking_date === date && b.venue_id === 3 && b.user_id === userId)!;
 
 describe('blocks', () => {
   it('previews the clash, then cancels every overlapping spot', async () => {
@@ -83,8 +89,8 @@ describe('blocks', () => {
     };
     const blocksBefore = db.blocks.length;
     const preview = await previewBlock(input);
-    expect(preview.affected_bookings_count).toBe(3);
-    expect(preview.affected_students_count).toBe(3);
+    expect(preview.affected_bookings_count).toBe(2);
+    expect(preview.affected_students_count).toBe(2);
     expect(preview).toMatchObject({ can_create: true, block_conflicts: [] });
     // The preview is read-only.
     expect(db.blocks).toHaveLength(blocksBefore);
@@ -94,10 +100,13 @@ describe('blocks', () => {
 
     const rows = await createBlock(input);
     expect(rows).toHaveLength(1);
-    expect(rows[0].cancelled_students_count).toBe(3);
-    const cancelled = db.bookings.filter((b) => b.booking_date === date && b.venue_id === 3);
-    expect(cancelled.every((b) => b.status === 'CANCELLED_BY_ADMIN')).toBe(true);
-    expect(cancelled[0].cancellation_reason).toBe('Team training');
+    expect(rows[0].cancelled_students_count).toBe(2);
+    for (const userId of ['u-p1', 'u-p2']) {
+      expect(seeded(date, userId).status).toBe('CANCELLED_BY_ADMIN');
+      expect(seeded(date, userId).cancellation_reason).toBe('Team training');
+    }
+    // 11 AM is outside the block and stays booked.
+    expect(seeded(date, 'u-p3').status).toBe('CONFIRMED');
   });
 
   it('refuses a block that overlaps another block on the same court', async () => {
@@ -148,8 +157,8 @@ describe('blocks', () => {
     expect(preview).toMatchObject({
       can_update: true,
       block_conflicts: [],
-      affected_bookings_count: 3,
-      affected_students_count: 3,
+      affected_bookings_count: 2,
+      affected_students_count: 2,
     });
     // Nothing changed yet.
     expect(db.blocks.find((b) => b.id === id)?.end_time).toBe(istDateTime(date, '08:00'));
@@ -159,9 +168,11 @@ describe('blocks', () => {
 
     await updateBlock(id, { start_time: '08:00', end_time: '10:30' });
     expect(db.blocks.find((b) => b.id === id)?.end_time).toBe(istDateTime(date, '10:30'));
-    const cancelled = db.bookings.filter((b) => b.booking_date === date && b.venue_id === 3);
-    expect(cancelled.every((b) => b.status === 'CANCELLED_BY_ADMIN')).toBe(true);
-    expect(cancelled[0].cancellation_reason).toBe('Early drills');
+    for (const userId of ['u-p1', 'u-p2']) {
+      expect(seeded(date, userId).status).toBe('CANCELLED_BY_ADMIN');
+      expect(seeded(date, userId).cancellation_reason).toBe('Early drills');
+    }
+    expect(seeded(date, 'u-p3').status).toBe('CONFIRMED');
   });
 
   it('reports block_conflicts and can_update=false when an edit would overlap another block', async () => {
@@ -199,8 +210,8 @@ describe('blocks', () => {
     ).resolves.toEqual({ status: 400, code: 'INVALID_BLOCK_RANGE' });
   });
 
-  it('allows Reception admins to list, preview, create, edit and delete blocks; denies View only and students', async () => {
-    setPersonaId('reception_admin');
+  it('allows Admins to list, preview, create, edit and delete blocks; denies students', async () => {
+    setPersonaId('admin');
     expect((await listBlocks()).length).toBeGreaterThan(0);
 
     const date = seedFutureBookings();
@@ -214,12 +225,12 @@ describe('blocks', () => {
     const preview = await previewBlock(input);
     expect(preview).toMatchObject({
       can_create: true,
-      affected_bookings_count: 3,
-      affected_students_count: 3,
+      affected_bookings_count: 2,
+      affected_students_count: 2,
     });
 
     const [created] = await createBlock(input);
-    expect(created.cancelled_students_count).toBe(3);
+    expect(created.cancelled_students_count).toBe(2);
 
     const editPreview = await previewBlockUpdate(created.id, { reason: 'Varsity practice' });
     expect(editPreview).toMatchObject({ can_update: true });
@@ -230,51 +241,13 @@ describe('blocks', () => {
     await deleteBlock(created.id);
     expect(db.blocks.some((b) => b.id === created.id)).toBe(false);
 
-    setPersonaId('view_only');
-    await expect(errorOf(listBlocks())).resolves.toEqual({ status: 403, code: 'FORBIDDEN_ROLE' });
-    await expect(errorOf(createBlock(input))).resolves.toEqual({
-      status: 403,
-      code: 'FORBIDDEN_ROLE',
-    });
-
     setPersonaId('student_approved');
     await expect(errorOf(listBlocks())).resolves.toEqual({ status: 403, code: 'FORBIDDEN' });
+    await expect(errorOf(createBlock(input))).resolves.toEqual({ status: 403, code: 'FORBIDDEN' });
   });
 });
 
-describe('courts & spots', () => {
-  it('counts what closing a court would cancel, and closing cancels it', async () => {
-    const date = seedFutureBookings();
-    const preview = await previewVenueDeactivation(3);
-    expect(preview.affected_bookings_count).toBeGreaterThanOrEqual(3);
-    // The preview saves nothing.
-    expect(
-      (await listAdminSports()).flatMap((s) => s.venues).find((v) => v.id === 3)!.is_active,
-    ).toBe(true);
-
-    const closed = await updateVenue(3, { is_active: false });
-    expect(closed.is_active).toBe(false);
-    const mine = db.bookings.filter((b) => b.venue_id === 3 && b.booking_date === date);
-    expect(mine.every((b) => b.status === 'CANCELLED_BY_ADMIN')).toBe(true);
-    expect((await previewVenueDeactivation(3)).affected_bookings_count).toBe(0);
-    expect(db.audit[0].action_type).toBe('VENUE_UPDATED');
-  });
-
-  it('closing a sport cancels its bookings with a reason naming the closure', async () => {
-    const date = seedFutureBookings();
-    await updateSport(1, { is_active: false });
-    const cancelled = db.bookings.filter((b) => b.booking_date === date && b.venue_id === 3);
-    expect(cancelled.every((b) => b.status === 'CANCELLED_BY_ADMIN')).toBe(true);
-    expect(cancelled[0].cancellation_reason).toBe('The sports office closed Badminton.');
-  });
-
-  it('refuses a court under an inactive sport with 409 SPORT_INACTIVE', async () => {
-    await updateSport(3, { is_active: false });
-    await expect(
-      errorOf(createVenue({ sport_id: 3, name: 'Court 2', capacity: 1 })),
-    ).resolves.toEqual({ status: 409, code: 'SPORT_INACTIVE' });
-  });
-
+describe('booking rules', () => {
   it('records the full operating hours and effective_at when hours change', async () => {
     await updateAdminSettings({ closing_time: '21:00' });
     const entry = db.audit[0];
@@ -294,12 +267,6 @@ describe('courts & spots', () => {
     ).resolves.toEqual({ status: 400, code: 'INVALID_SETTINGS' });
     const saved = await updateAdminSettings({ verification_validity_months: 12 });
     expect(saved.verification_validity_months).toBe(12);
-  });
-
-  it('adds a programme by name only', async () => {
-    const added = await createProgram({ name: 'BDes' });
-    expect(added).toEqual({ id: expect.any(Number) as number, name: 'BDes', is_active: true });
-    expect(db.audit[0].details.after).toEqual({ name: 'BDes' });
   });
 
   it.each([
@@ -325,59 +292,87 @@ describe('courts & spots', () => {
     expect(db.settings.verification_validity_months).toBe(6);
   });
 
-  it('stores only name and is_active for a programme, ignoring any other field', async () => {
-    const added = await createProgram({ name: 'BDes', length_years: 4 } as never);
-    expect(added).toEqual({ id: expect.any(Number) as number, name: 'BDes', is_active: true });
-    const renamed = await updateProgram(added.id, { name: ' B.Des ', length_years: 5 } as never);
-    expect(renamed).toEqual({ id: added.id, name: 'B.Des', is_active: true });
-    expect(db.audit[0].details).toEqual({ before: { name: 'BDes' }, after: { name: 'B.Des' } });
+  it('has no no-show or ID-approver settings any more', async () => {
+    const settings = await getAdminSettings();
+    expect(settings).not.toHaveProperty('no_show_after_mins');
+    expect(settings).not.toHaveProperty('id_approver_roles');
+    expect(typeof settings.terms_text).toBe('string');
   });
 
-  it.each([
-    ['a number', 123],
-    ['null', null],
-    ['an array', ['BDes']],
-    ['an object', { name: 'BDes' }],
-  ])('refuses a programme name that is %s with 422 (never a 500)', async (_l, name) => {
-    await expect(errorOf(createProgram({ name } as never))).resolves.toEqual({
-      status: 422,
-      code: 'VALIDATION_ERROR',
+  it('is for Super admins only: an Admin gets 403 FORBIDDEN_ROLE (manage_setup)', async () => {
+    setPersonaId('admin');
+    await expect(errorOf(getAdminSettings())).resolves.toEqual({
+      status: 403,
+      code: 'FORBIDDEN_ROLE',
     });
-    await expect(errorOf(updateProgram(1, { name } as never))).resolves.toEqual({
-      status: 422,
-      code: 'VALIDATION_ERROR',
+    await expect(errorOf(updateAdminSettings({ terms_text: 'Hacked' }))).resolves.toEqual({
+      status: 403,
+      code: 'FORBIDDEN_ROLE',
     });
-    expect(db.programs.find((p) => p.id === 1)!.name).toBe('BTech');
+    expect(db.settings.terms_text).not.toBe('Hacked');
   });
+});
 
+describe('booking rules: terms and conditions', () => {
   it.each([
-    ['a string', 'false'],
-    ['a number', 0],
+    ['empty', ''],
+    ['only spaces and new lines', '  \n\n  '],
     ['null', null],
-  ])('refuses is_active that is %s with 422 and stores nothing', async (_l, isActive) => {
-    await expect(errorOf(updateProgram(1, { is_active: isActive } as never))).resolves.toEqual({
-      status: 422,
-      code: 'VALIDATION_ERROR',
-    });
+    ['a number', 42],
+  ])(
+    'refuses terms that are %s (400 INVALID_SETTINGS) and keeps the old ones',
+    async (_l, text) => {
+      const before = db.settings.terms_text;
+      await expect(
+        errorOf(updateAdminSettings({ terms_text: text as unknown as string })),
+      ).resolves.toEqual({ status: 400, code: 'INVALID_SETTINGS' });
+      expect(db.settings.terms_text).toBe(before);
+    },
+  );
+
+  it(`refuses terms longer than ${TERMS_MAX_LENGTH} characters, accepts exactly that many`, async () => {
     await expect(
-      errorOf(createProgram({ name: 'BDes', is_active: isActive } as never)),
-    ).resolves.toEqual({ status: 422, code: 'VALIDATION_ERROR' });
-    expect(db.programs.find((p) => p.id === 1)!.is_active).toBe(true);
-    expect(db.programs.some((p) => p.name === 'BDes')).toBe(false);
+      errorOf(updateAdminSettings({ terms_text: 'a'.repeat(TERMS_MAX_LENGTH + 1) })),
+    ).resolves.toEqual({ status: 400, code: 'INVALID_SETTINGS' });
+    const saved = await updateAdminSettings({ terms_text: 'a'.repeat(TERMS_MAX_LENGTH) });
+    expect(saved.terms_text).toHaveLength(TERMS_MAX_LENGTH);
   });
 
-  it('refuses duplicate programme names', async () => {
-    await expect(errorOf(createProgram({ name: 'btech' }))).resolves.toEqual({
-      status: 409,
-      code: 'DUPLICATE_RESOURCE',
+  it('saving new terms shows the new text; acceptance resets only on approval or renewal', async () => {
+    setPersonaId('student_approved');
+    expect(((await getMe()) as Me).must_accept_terms).toBe(false);
+
+    setPersonaId('super_admin');
+    const saved = await updateAdminSettings({ terms_text: 'New rule: book for your group only.' });
+    expect(saved.terms_text).toBe('New rule: book for your group only.');
+    expect(db.audit[0].details).toMatchObject({
+      after: { terms_text: 'New rule: book for your group only.' },
     });
+    setPersonaId('student_approved');
+    const me = (await getMe()) as Me;
+    expect(me.must_accept_terms).toBe(false);
+    expect(me.settings.terms_text).toBe('New rule: book for your group only.');
+
+    // A just-approved student reads the new text on the terms screen.
+    setPersonaId('student_terms');
+    const fresh = (await getMe()) as Me;
+    expect(fresh.must_accept_terms).toBe(true);
+    expect(fresh.settings.terms_text).toBe('New rule: book for your group only.');
+    expect((await acceptTerms()).must_accept_terms).toBe(false);
+  });
+
+  it('saving the same terms again (or other rules) does not ask students again', async () => {
+    await updateAdminSettings({ terms_text: db.settings.terms_text });
+    await updateAdminSettings({ advance_booking_days: 2 });
+    setPersonaId('student_approved');
+    expect(((await getMe()) as Me).must_accept_terms).toBe(false);
   });
 });
 
 describe('staff & roles', () => {
-  it('adds as View only by default and refuses duplicates', async () => {
+  it('adds as Admin by default and refuses duplicates', async () => {
     const added = await addStaff({ email: 'new.coach@ahduni.edu.in' });
-    expect(added.role).toBe('view_only');
+    expect(added.role).toBe('admin');
     expect(added.full_name).toBeNull();
     await expect(errorOf(addStaff({ email: 'new.coach@ahduni.edu.in' }))).resolves.toEqual({
       status: 409,
@@ -389,8 +384,26 @@ describe('staff & roles', () => {
     });
   });
 
+  it('refuses the removed roles', async () => {
+    for (const role of ['view_only', 'reception_admin']) {
+      await expect(
+        errorOf(addStaff({ email: 'x.y@ahduni.edu.in', role: role as never })),
+      ).resolves.toMatchObject({ status: 422 });
+      await expect(
+        errorOf(updateStaffRole('u-ravi', { role: role as never })),
+      ).resolves.toMatchObject({ status: 422 });
+    }
+    expect(db.users.find((u) => u.id === 'u-ravi')?.role).toBe('admin');
+  });
+
+  it('lists only Super admins and Admins, Super admins first', async () => {
+    const staff = await listStaff();
+    expect(staff.map((m) => m.role)).toEqual(['super_admin', 'admin', 'admin', 'admin']);
+    expect(staff[0].full_name).toBe('Sonia Mehta');
+  });
+
   it('protects the last Super admin', async () => {
-    await expect(errorOf(updateStaffRole('u-sonia', { role: 'view_only' }))).resolves.toEqual({
+    await expect(errorOf(updateStaffRole('u-sonia', { role: 'admin' }))).resolves.toEqual({
       status: 409,
       code: 'LAST_SUPER_ADMIN',
     });
@@ -399,10 +412,67 @@ describe('staff & roles', () => {
       code: 'LAST_SUPER_ADMIN',
     });
     await updateStaffRole('u-ravi', { role: 'super_admin' });
-    await updateStaffRole('u-sonia', { role: 'reception_admin' });
-    const staff = await listStaff().catch(() => null);
-    // Sonia is no longer a Super admin, so she can't list staff any more.
-    expect(staff).toBeNull();
+    await updateStaffRole('u-sonia', { role: 'admin' });
+    // Sonia is an Admin now: she still manages staff, but not the booking rules.
+    expect((await listStaff()).length).toBeGreaterThan(0);
+    await expect(errorOf(getAdminSettings())).resolves.toEqual({
+      status: 403,
+      code: 'FORBIDDEN_ROLE',
+    });
+  });
+});
+
+describe('staff & roles: an Admin manages Admins only', () => {
+  beforeEach(() => setPersonaId('admin')); // Ravi Kumar
+
+  const forbidden = { status: 403, code: 'FORBIDDEN_ROLE' };
+
+  it('cannot add a Super admin', async () => {
+    await expect(
+      errorOf(addStaff({ email: 'boss@ahduni.edu.in', role: 'super_admin' })),
+    ).resolves.toEqual(forbidden);
+    expect(db.users.some((u) => u.email === 'boss@ahduni.edu.in')).toBe(false);
+  });
+
+  it('cannot make anyone a Super admin, themselves included', async () => {
+    for (const id of ['u-pooja', 'u-ravi', 'u-kunal']) {
+      await expect(errorOf(updateStaffRole(id, { role: 'super_admin' }))).resolves.toEqual(
+        forbidden,
+      );
+      expect(db.users.find((u) => u.id === id)?.role).toBe('admin');
+    }
+  });
+
+  it('cannot change or remove a Super admin', async () => {
+    await expect(errorOf(updateStaffRole('u-sonia', { role: 'admin' }))).resolves.toEqual(
+      forbidden,
+    );
+    await expect(errorOf(updateStaffRole('u-sonia', { role: 'super_admin' }))).resolves.toEqual(
+      forbidden,
+    );
+    await expect(errorOf(removeStaff('u-sonia'))).resolves.toEqual(forbidden);
+    expect(db.users.find((u) => u.id === 'u-sonia')?.role).toBe('super_admin');
+  });
+
+  it('can add an Admin (by default or by name) and remove one', async () => {
+    const byDefault = await addStaff({ email: 'desk.one@ahduni.edu.in' });
+    expect(byDefault.role).toBe('admin');
+    const named = await addStaff({ email: 'desk.two@ahduni.edu.in', role: 'admin' });
+    expect(named.role).toBe('admin');
+    expect(db.audit[0]).toMatchObject({ action_type: 'STAFF_ADDED', actor_id: 'u-ravi' });
+
+    // Never signed in: the invitation is deleted.
+    await removeStaff(named.id);
+    expect(db.users.some((u) => u.id === named.id)).toBe(false);
+    // Signed in before: back to a student account.
+    await removeStaff('u-pooja');
+    expect(db.users.find((u) => u.id === 'u-pooja')?.role).toBe('student');
+    expect(db.audit[0]).toMatchObject({ action_type: 'STAFF_REMOVED', actor_id: 'u-ravi' });
+  });
+
+  it('keeping an Admin as Admin is allowed (no change)', async () => {
+    const same = await updateStaffRole('u-pooja', { role: 'admin' });
+    expect(same.role).toBe('admin');
   });
 });
 
@@ -418,9 +488,8 @@ describe('history', () => {
     const mine = await getHistory({ user_id: 'u-student-approved' });
     const rows = db.bookings.filter((b) => b.user_id === 'u-student-approved');
     expect(mine.user_summary).toEqual({
-      bookings: rows.filter((b) => b.status === 'CONFIRMED' || b.status === 'NO_SHOW').length,
+      bookings: rows.filter((b) => b.status === 'CONFIRMED').length,
       cancellations: rows.filter((b) => b.status.startsWith('CANCELLED')).length,
-      no_shows: rows.filter((b) => b.status === 'NO_SHOW').length,
     });
   });
 });

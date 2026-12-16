@@ -18,7 +18,6 @@ import {
   getAdminSettings,
   getMe,
   getMyBookings,
-  getPrograms,
   getQuota,
   getSlots,
   getSports,
@@ -82,14 +81,6 @@ export function useVenues(sportId?: number) {
 }
 
 /** Active programmes (onboarding dropdown). */
-export function usePrograms() {
-  return useQuery({
-    queryKey: queryKeys.programs,
-    queryFn: ({ signal }) => getPrograms({ signal }),
-    staleTime: 10 * 60_000,
-  });
-}
-
 /* ───────────────────────────── Booking ───────────────────────────── */
 
 /** Slot grid for one sport and day; polls every 15 s (ADR-007). Disabled until a sport is picked. */
@@ -134,18 +125,22 @@ export function invalidateBookingData(queryClient: QueryClient) {
 
 /**
  * Errors that mean the student's account or the office's settings changed: refetch `/me` so the
- * route guard moves them to their status page (`ACCOUNT_UNVERIFIED`) or Cancel disappears
- * (`FEATURE_DISABLED`).
+ * route guard moves them to their status page (`ACCOUNT_UNVERIFIED`), to the terms
+ * (`TERMS_NOT_ACCEPTED`), or Cancel disappears (`FEATURE_DISABLED`).
  */
 function refreshSessionOnError(queryClient: QueryClient, error: unknown) {
-  if (isApiError(error, 'ACCOUNT_UNVERIFIED') || isApiError(error, 'FEATURE_DISABLED')) {
+  if (
+    isApiError(error, 'ACCOUNT_UNVERIFIED') ||
+    isApiError(error, 'TERMS_NOT_ACCEPTED') ||
+    isApiError(error, 'FEATURE_DISABLED')
+  ) {
     void queryClient.invalidateQueries({ queryKey: queryKeys.me });
   }
 }
 
 /**
- * Book one spot. Always refreshes slots/quota/my bookings afterwards — including on
- * `409 SLOT_FULL`, so the grid shows the slot as Full while the student stays on the screen.
+ * Book a court (the whole court). Always refreshes slots/quota/my bookings afterwards — including on
+ * `409 SLOT_FULL`, so the grid shows the court as Booked while the student stays on the screen.
  */
 export function useCreateBooking() {
   const queryClient = useQueryClient();

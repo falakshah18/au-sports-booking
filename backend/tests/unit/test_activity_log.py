@@ -23,7 +23,7 @@ JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl"
 
 def test_ordinary_details_pass_through() -> None:
     details = {
-        "before": {"role": "view_only", "capacity": 2, "is_active": True, "note": None},
+        "before": {"role": "admin", "capacity": 2, "is_active": True, "note": None},
         "after": {"email": "ravi.k@ahduni.edu.in", "weekdays": [0, 2]},
         "reason": "Court flooded",
         "request_id": "req-0123456789",

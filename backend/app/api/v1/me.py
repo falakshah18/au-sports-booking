@@ -1,7 +1,8 @@
 """The signed-in user's own endpoints under ``/me`` (api-design.md "Health & Auth").
 
-``POST /me/onboarding`` (#35) takes the programme, admission year, consent and the two ID card
-photos as ``multipart/form-data``.
+``POST /me/onboarding`` (#35) takes the storage consent and the two ID card photos as
+``multipart/form-data`` (no programme or admission year since migration 0014).
+``POST /me/terms/accept`` records that an approved student accepted the terms and conditions.
 """
 
 from typing import Annotated, Any, Final
@@ -23,7 +24,7 @@ from app.models.system_settings import SystemSettings
 from app.models.user import User
 from app.schemas.me import MeResponse
 from app.services.id_card_images import MAX_FILE_BYTES
-from app.services.me import build_me_response
+from app.services.me import accept_terms, build_me_response
 from app.services.onboarding import submit_onboarding
 
 router = APIRouter(prefix="/me", tags=["me"])
@@ -63,7 +64,6 @@ async def read_me(
     # First, so a request without a session gets 401 before anything else is read.
     user: CurrentUser,
     settings: Annotated[SystemSettings, Depends(get_settings)],
-    session: Annotated[AsyncSession, Depends(get_session)],
     config: Annotated[AppConfig, Depends(get_app_config)],
     request: Request,
     response: Response,
@@ -77,28 +77,43 @@ async def read_me(
     """
     response.headers["Cache-Control"] = NO_STORE
     ensure_csrf_cookie(request, response, config)
-    return await build_me_response(user, settings, session)
+    return build_me_response(user, settings)
+
+
+@router.post(
+    "/terms/accept",
+    response_model=MeResponse,
+    responses=UNAUTHENTICATED_RESPONSE
+    | {
+        403: {"description": "`FORBIDDEN_ROLE` (staff) or `CSRF_FAILED`."},
+        409: {"description": "`INVALID_STATUS_TRANSITION`: the student's ID is not approved."},
+    },
+    summary="Accept the terms and conditions after an ID approval or renewal",
+)
+async def post_accept_terms(
+    user: Annotated[User, Depends(require_roles(Role.STUDENT))],
+    settings: Annotated[SystemSettings, Depends(get_settings)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    response: Response,
+) -> MeResponse:
+    """Students only (staff: ``403 FORBIDDEN_ROLE``); no body. Returns the ``GET /me`` body.
+
+    Sets ``terms_accepted_at`` (kept if already set since the last approval), so
+    ``must_accept_terms`` becomes ``false`` and ``POST /bookings`` stops answering
+    ``403 TERMS_NOT_ACCEPTED``. ``409 INVALID_STATUS_TRANSITION`` unless the student's effective
+    status is ``APPROVED``. Like every mutation it needs the ``X-CSRF-Token`` header.
+    """
+    response.headers["Cache-Control"] = NO_STORE
+    updated = await accept_terms(session, user)
+    return build_me_response(updated, settings)
 
 
 # nginx allows 15 MB (client_max_body_size); two 5 MB photos plus form fields fit well inside.
 MAX_BODY_BYTES: Final = 2 * MAX_FILE_BYTES + 1024 * 1024
 UNREADABLE_FORM_MESSAGE: Final = "We couldn't read that form. Please try again."
-
-
-# Nine digits always fit PostgreSQL's 4-byte ``integer`` (max 2,147,483,647). A longer value is
-# treated as invalid (400), never sent to the database (a DataError, 500) or to ``int()`` (which
-# refuses strings of more than about 4,300 digits).
-MAX_INT_FIELD_DIGITS: Final = 9
-
-
-def _int_field(value: object) -> int | None:
-    """A form field as an int; ``None`` when absent, not plain digits or longer than 9 digits."""
-    if not isinstance(value, str):
-        return None
-    text = value.strip()
-    if text.isascii() and text.isdecimal() and len(text) <= MAX_INT_FIELD_DIGITS:
-        return int(text)
-    return None
+# consent, plus room for the retired program_id and admission_year that an SPA loaded before
+# migration 0014 still sends: they are read past and never stored.
+MAX_FORM_FIELDS: Final = 3
 
 
 async def _read_photo(value: object, side: str) -> bytes:
@@ -113,7 +128,7 @@ async def _read_photo(value: object, side: str) -> bytes:
 @router.post(
     "/onboarding",
     response_model=MeResponse,
-    summary="Send programme, admission year, consent and the two ID card photos",
+    summary="Send the storage consent and the two ID card photos",
 )
 async def post_onboarding(
     request: Request,
@@ -125,10 +140,11 @@ async def post_onboarding(
 ) -> MeResponse:
     """Students only (staff: ``403 FORBIDDEN_ROLE``). Returns the ``GET /me`` body.
 
-    ``multipart/form-data`` with ``program_id``, ``admission_year``, ``consent`` (``true``),
-    ``front_image`` and ``back_image``. At most 2 files and 5 fields are parsed. The photos are
-    sniffed, re-encoded to WebP and stored privately; the student then waits in the ID queue
-    (``PENDING``). ``400 INVALID_ID_CARD_FILE`` / ``400 INVALID_ONBOARDING`` otherwise.
+    ``multipart/form-data`` with ``consent`` (``true``), ``front_image`` and ``back_image``. At
+    most 2 files and 3 other fields are parsed; any other field (a retired ``program_id`` or
+    ``admission_year`` included) is ignored and never stored. The photos are sniffed, re-encoded
+    to WebP and stored privately; the student then waits in the ID queue (``PENDING``).
+    ``400 INVALID_ID_CARD_FILE`` / ``400 INVALID_ONBOARDING`` otherwise.
     """
     response.headers["Cache-Control"] = NO_STORE
     declared = request.headers.get("content-length", "")
@@ -139,7 +155,7 @@ async def post_onboarding(
             "Your photos are too big. Please use photos under 5 MB each.",
         )
     try:
-        form = await request.form(max_files=2, max_fields=5)
+        form = await request.form(max_files=2, max_fields=MAX_FORM_FIELDS)
     except (MultiPartException, StarletteHTTPException):
         raise ApiError(400, ErrorCode.INVALID_ONBOARDING, UNREADABLE_FORM_MESSAGE) from None
     try:
@@ -149,12 +165,10 @@ async def post_onboarding(
             session,
             user,
             storage_root=config.ID_CARD_STORAGE_DIR,
-            program_id=_int_field(form.get("program_id")),
-            admission_year=_int_field(form.get("admission_year")),
             consent=form.get("consent") == "true",
             front=front,
             back=back,
         )
     finally:
         await form.close()
-    return await build_me_response(updated, settings, session)
+    return build_me_response(updated, settings)

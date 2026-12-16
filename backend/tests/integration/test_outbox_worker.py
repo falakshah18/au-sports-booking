@@ -468,12 +468,15 @@ async def test_logs_never_contain_the_recipient_or_the_payload(
     committed_db: CommittedDb, caplog: pytest.LogCaptureFixture
 ) -> None:
     async with committed_db.session() as session:
-        await enqueue_email(
+        email = await enqueue_email(
             session,
             to_email="Private.Person@ahduni.edu.in",
             template=EmailTemplate.VERIFICATION_APPROVED,
             payload={"first_name": "Privatename"},
         )
+        # Due at the fake clock's start, as `_queue` does (real time would be after T0).
+        email.next_attempt_at = T0
+        email.created_at = T0
         await session.commit()
     sender = FakeEmailSender([TemporaryEmailError("x", smtp_code=451), None])
     clock = FakeClock(T0)

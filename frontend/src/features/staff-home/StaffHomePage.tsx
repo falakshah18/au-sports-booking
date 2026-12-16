@@ -9,16 +9,14 @@ import {
   CirclePlus,
   IdCard,
   RotateCw,
-  UserX,
-  Users,
+  LandPlot,
 } from 'lucide-react';
 import { Link } from 'react-router';
 import { Permission } from '@/auth/permissions';
-import { VIEW_ONLY_SENTENCE } from '@/auth/roles';
 import { useCan, useSession } from '@/auth/useSession';
 import { Banner, Button, Card, PageHeader, Skeleton } from '@/components/ui';
 import { useStaffHomeSummary } from '@/lib/api/queries';
-import type { Me, StaffHomeSummary, StartingSoonGame } from '@/lib/api/types';
+import type { StaffHomeSummary, StartingSoonGame } from '@/lib/api/types';
 import {
   formatDayHeading,
   formatTime,
@@ -36,20 +34,18 @@ import {
   startsIn,
   waitedLong,
 } from './homeCopy';
-import { NewHereHint } from './NewHereHint';
 import { StatTile } from './StatTile';
 import { TaskCard, type TaskCardProps } from './TaskCard';
 
 /**
- * AD01 (Super admin), AD10 (Reception admin), AM01 (mobile) — Home.
+ * AD01 (Super admin), AD10 (Admin), AM01 (mobile) — Home.
  * Task-first: "Needs you now" cards (each with one button), then today's numbers with plain
- * subtitles, the next hour's games and a one-time "New here?" hint. Every staff role gets the same
- * layout; cards and sentences a role can't act on are left out (the API leaves them out too).
+ * subtitles and the next hour's games. Every staff role gets the same layout; cards a role can't
+ * act on are left out (the API leaves them out too). One booking is one whole court.
  */
 export default function StaffHomePage() {
   const { me } = useSession();
   const canReviewIds = useCan(Permission.REVIEW_IDS);
-  const canManageBookings = useCan(Permission.MANAGE_BOOKINGS);
   const canBlock = useCan(Permission.BLOCK_COURTS);
   const { data: summary, isPending, isError, refetch, isRefetching } = useStaffHomeSummary();
 
@@ -81,23 +77,18 @@ export default function StaffHomePage() {
     );
   }
 
-  const tasks = buildTasks(summary, { canReviewIds, canManageBookings, canBlock });
+  const tasks = buildTasks(summary, { canReviewIds, canBlock });
   const { opening_time, closing_time } = me.settings;
   const today = toIstDateString(summary.server_time);
   const hours = `${formatTime(istDateTime(today, opening_time))} – ${formatTime(istDateTime(today, closing_time))}`;
 
   return (
     <div className="flex flex-col gap-6 md:gap-8">
-      <div>
-        <PageHeader
-          className="mb-0 md:mb-0"
-          title={`${greetingFor(summary.server_time)}, ${firstName(me.full_name)}`}
-          subtitle={`${formatDayHeading(summary.server_time)} · Courts open ${hours}`}
-        />
-        {me.role === 'view_only' && (
-          <Banner tone="gold" className="mt-5 hidden lg:flex" text={VIEW_ONLY_SENTENCE} />
-        )}
-      </div>
+      <PageHeader
+        className="mb-0 md:mb-0"
+        title={`${greetingFor(summary.server_time)}, ${firstName(me.full_name)}`}
+        subtitle={`${formatDayHeading(summary.server_time)} · Courts open ${hours}`}
+      />
 
       <section aria-labelledby="home-needs-you">
         <h2 id="home-needs-you" className="mb-3 flex items-center gap-2 text-lg font-bold text-ink">
@@ -134,12 +125,12 @@ export default function StaffHomePage() {
           <Activity aria-hidden="true" size={20} strokeWidth={2} className="text-au-red" />
           Right now
         </h2>
-        <ul className="grid grid-cols-2 gap-3 md:gap-4 lg:grid-cols-4">
+        <ul className="grid grid-cols-2 gap-3 md:gap-4 lg:grid-cols-3">
           <StatTile
-            icon={Users}
-            label="Players on court"
+            icon={LandPlot}
+            label="Courts in use"
             value={summary.today.players_on_court_now}
-            subtitle="playing right now"
+            subtitle="being played on now"
           />
           <StatTile
             icon={CalendarCheck}
@@ -148,14 +139,8 @@ export default function StaffHomePage() {
             subtitle="across all courts"
           />
           <StatTile
-            icon={UserX}
-            label="No-shows today"
-            value={summary.today.no_shows_today}
-            subtitle="spots freed for others"
-          />
-          <StatTile
             icon={CirclePlus}
-            label="Spots free"
+            label="Free times"
             value={summary.today.spots_free_today}
             subtitle="still free to book today"
           />
@@ -163,15 +148,13 @@ export default function StaffHomePage() {
       </section>
 
       {summary.starting_soon.length > 0 && <NextHour games={summary.starting_soon} />}
-
-      <NewHereHint userId={me.id} text={newHereText(me, { canReviewIds, canManageBookings })} />
     </div>
   );
 }
 
 function buildTasks(
   summary: StaffHomeSummary,
-  can: { canReviewIds: boolean; canManageBookings: boolean; canBlock: boolean },
+  can: { canReviewIds: boolean; canBlock: boolean },
 ): TaskCardProps[] {
   const tasks: TaskCardProps[] = [];
   const now = summary.server_time;
@@ -193,14 +176,11 @@ function buildTasks(
   const games = summary.starting_soon;
   if (games.length > 0) {
     const start = games[0].start;
-    const players = games.reduce((sum, g) => sum + g.booked_count, 0);
     tasks.push({
       icon: CalendarClock,
       tone: 'green',
       title: `${formatTime(start)} games start ${startsIn(minutesBetween(now, start))}`,
-      text:
-        `${players} player${players === 1 ? '' : 's'} on ${games.length} court${games.length === 1 ? '' : 's'}.` +
-        (can.canManageBookings ? " Mark anyone who doesn't turn up." : ''),
+      text: `${games.length} court${games.length === 1 ? '' : 's'} booked.`,
       action: { label: 'Open Today', to: '/admin/today' },
     });
   }
@@ -223,17 +203,6 @@ function buildTasks(
   return tasks;
 }
 
-function newHereText(me: Me, can: { canReviewIds: boolean; canManageBookings: boolean }): string {
-  if (me.role === 'view_only' || !can.canManageBookings) {
-    return '"Today" shows who is playing on each court, and "History & export" has past bookings to download. You can see everything but can\'t make changes.';
-  }
-  const start = can.canReviewIds
-    ? 'Start with "ID checks" each morning, then keep "Today" open at the desk.'
-    : 'Keep "Today" open at the desk to see who is playing.';
-  const extra = me.role === 'super_admin' ? ' Set the booking rules once in "Booking rules".' : '';
-  return `${start} Anything you mark can be undone for a few seconds.${extra}`;
-}
-
 function NextHour({ games }: { games: StartingSoonGame[] }) {
   return (
     <Card as="section" padding="none" aria-labelledby="home-next-hour">
@@ -250,26 +219,20 @@ function NextHour({ games }: { games: StartingSoonGame[] }) {
         </Link>
       </div>
       <ul>
-        {games.map((game) => {
-          const full = game.booked_count >= game.capacity;
-          return (
-            <li
-              key={`${game.venue_id}-${game.start}`}
-              className="flex items-center gap-4 border-b border-line px-4 py-3 last:border-b-0 md:px-5"
-            >
-              <time dateTime={game.start} className="w-20 shrink-0 font-semibold text-ink">
-                {formatTime(game.start)}
-              </time>
-              <span className="min-w-0 flex-1 text-ink">
-                {game.sport_name} · {game.name}
-              </span>
-              <span className="shrink-0 text-[0.9375rem] text-slate tabular-nums">
-                {game.booked_count} of {game.capacity} player{game.capacity === 1 ? '' : 's'}
-                {full && ' · full'}
-              </span>
-            </li>
-          );
-        })}
+        {games.map((game) => (
+          <li
+            key={`${game.venue_id}-${game.start}`}
+            className="flex items-center gap-4 border-b border-line px-4 py-3 last:border-b-0 md:px-5"
+          >
+            <time dateTime={game.start} className="w-20 shrink-0 font-semibold text-ink">
+              {formatTime(game.start)}
+            </time>
+            <span className="min-w-0 flex-1 text-ink">
+              {game.sport_name} · {game.name}
+            </span>
+            <span className="shrink-0 text-[0.9375rem] text-slate">Booked</span>
+          </li>
+        ))}
       </ul>
     </Card>
   );
@@ -290,8 +253,8 @@ function HomeSkeleton() {
           <Skeleton key={i} className="h-44 rounded-xl" />
         ))}
       </div>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {[0, 1, 2, 3].map((i) => (
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+        {[0, 1, 2].map((i) => (
           <Skeleton key={i} className="h-28 rounded-xl" />
         ))}
       </div>

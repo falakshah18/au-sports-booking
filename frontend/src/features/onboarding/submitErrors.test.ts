@@ -22,10 +22,10 @@ describe('mapSubmitError', () => {
     });
   });
 
-  it('sends INVALID_ONBOARDING back to step 1 with the server message', () => {
+  it('shows INVALID_ONBOARDING on the photos page with the server message (no details step)', () => {
     expect(
-      mapSubmitError(new ApiError(400, 'INVALID_ONBOARDING', 'Choose the year you joined AU.')),
-    ).toEqual({ kind: 'details', message: 'Choose the year you joined AU.' });
+      mapSubmitError(new ApiError(400, 'INVALID_ONBOARDING', 'Your ID is already approved.')),
+    ).toEqual({ kind: 'other', message: 'Your ID is already approved.' });
   });
 
   it('treats a timeout or no network as a connection problem', () => {
@@ -88,7 +88,7 @@ describe('mapSubmitError', () => {
 
   it("falls back to the code's copy when INVALID_ONBOARDING has no message", () => {
     expect(mapSubmitError(new ApiError(400, 'INVALID_ONBOARDING', ''))).toEqual({
-      kind: 'details',
+      kind: 'other',
       message: 'Some of your details are missing or not valid.',
     });
   });

@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { apiFetch, isApiError } from '@/lib/api/client';
-import { createBooking, getMe, getSlots, getStaffHome } from '@/lib/api/endpoints';
+import { acceptTerms, createBooking, getMe, getSlots, getStaffHome } from '@/lib/api/endpoints';
 import type { Me, SlotGrid } from '@/lib/api/types';
 import { resetDb } from './db';
 import { server } from './node';
@@ -37,18 +37,41 @@ describe('GET /me', () => {
     expect(student.role).toBe('student');
     expect(student.permissions).toEqual([]);
 
-    as('reception_admin');
-    const reception = (await getMe()) as Me;
-    expect(reception.permissions).toEqual(
-      expect.arrayContaining([
+    as('admin');
+    const admin = (await getMe()) as Me;
+    expect(admin.role).toBe('admin');
+    expect([...admin.permissions].sort()).toEqual(
+      [
         'view_dashboard',
         'view_bookings',
         'manage_bookings',
         'review_ids',
-        'view_history',
+        'delete_id_photos',
         'block_courts',
-      ]),
+        'manage_staff',
+        'view_history',
+        'view_audit_log',
+      ].sort(),
     );
+
+    as('super_admin');
+    const sa = (await getMe()) as Me;
+    expect(sa.permissions).toContain('manage_setup');
+    expect(sa.permissions).toHaveLength(10);
+  });
+
+  it('asks a just-approved student to accept the terms, and nobody else', async () => {
+    as('student_terms');
+    const meher = (await getMe()) as Me;
+    expect(meher.full_name).toBe('Meher Shah');
+    expect(meher.verification_status).toBe('APPROVED');
+    expect(meher.must_accept_terms).toBe(true);
+    expect(meher.settings.terms_text.trim()).not.toBe('');
+
+    as('student_approved');
+    expect(((await getMe()) as Me).must_accept_terms).toBe(false);
+    as('admin');
+    expect(((await getMe()) as Me).must_accept_terms).toBe(false);
   });
 
   it('returns null when signed out', async () => {
@@ -77,59 +100,85 @@ describe('student booking', () => {
     await expect(response.json()).resolves.toMatchObject({ error_code: 'CSRF_FAILED' });
   });
 
-  it('books one spot, then refuses a second spot in the same slot', async () => {
+  it('never shows a court as partly booked (capacity 1: no "last" state)', async () => {
+    as('student_approved');
+    for (const sportId of [1, 2]) {
+      const grid = await getSlots(sportId);
+      const states = grid.venues.flatMap((court) => court.slots.map((slot) => slot.state));
+      expect(states).not.toContain('last');
+    }
+  });
+
+  it('books the whole court, then refuses the same court and time again', async () => {
     as('student_approved');
     const grid = await getSlots(1);
     const court = grid.venues[0];
-    const open = court.slots.find((slot) => slot.state === 'open' || slot.state === 'last')!;
+    const open = court.slots.find((slot) => slot.state === 'open')!;
     const booking = await createBooking({
       venue_id: court.venue_id,
       start_time: open.start,
       end_time: open.end,
     });
     expect(booking.status).toBe('CONFIRMED');
-    expect(booking.capacity).toBe(4);
+    expect(booking.capacity).toBe(1);
+    expect(booking.spot_no).toBe(1);
     await expect(
       errorOf(
         createBooking({ venue_id: court.venue_id, start_time: open.start, end_time: open.end }),
       ),
     ).resolves.toEqual({ status: 409, code: 'ALREADY_BOOKED_THIS_SLOT' });
+    const after = await getSlots(1);
+    const slot = after.venues[0].slots.find((s) => s.start === open.start)!;
+    expect(slot.state).toBe('mine');
   });
 
-  it('answers 409 SLOT_FULL when the last spot goes first (dev race toggle)', async () => {
+  it('answers 409 SLOT_FULL when someone books the court first (dev race toggle)', async () => {
     as('student_approved');
     setSimulateRace(true);
     const grid = await getSlots(1);
-    const court = grid.venues.find((c) => c.slots.some((s) => s.state === 'last'))!;
-    const last = court.slots.find((slot) => slot.state === 'last')!;
+    const court = grid.venues.find((c) => c.slots.some((s) => s.state === 'open'))!;
+    const open = court.slots.find((slot) => slot.state === 'open')!;
     await expect(
       errorOf(
-        createBooking({ venue_id: court.venue_id, start_time: last.start, end_time: last.end }),
+        createBooking({ venue_id: court.venue_id, start_time: open.start, end_time: open.end }),
       ),
     ).resolves.toEqual({ status: 409, code: 'SLOT_FULL' });
+    const after = await getSlots(1);
+    const slot = after.venues
+      .find((c) => c.venue_id === court.venue_id)!
+      .slots.find((s) => s.start === open.start)!;
+    expect(slot.state).toBe('full');
+  });
+
+  it('refuses to book (403 TERMS_NOT_ACCEPTED) until the terms are accepted', async () => {
+    as('student_terms');
+    const grid = await getSlots(1);
+    const court = grid.venues.find((c) => c.slots.some((s) => s.state === 'open'))!;
+    const open = court.slots.find((slot) => slot.state === 'open')!;
+    const input = { venue_id: court.venue_id, start_time: open.start, end_time: open.end };
+    await expect(errorOf(createBooking(input))).resolves.toEqual({
+      status: 403,
+      code: 'TERMS_NOT_ACCEPTED',
+    });
+    const me = await acceptTerms();
+    expect(me.must_accept_terms).toBe(false);
+    expect((await createBooking(input)).status).toBe('CONFIRMED');
   });
 });
 
 describe('staff', () => {
-  it('leaves Home cards out by role', async () => {
-    as('super_admin');
-    const sa = await getStaffHome();
-    expect(sa.ids_waiting).toBe(7);
-    expect(sa.upcoming_blocks).toBeDefined();
-
-    as('reception_admin');
-    const ra = await getStaffHome();
-    expect(ra.ids_waiting).toBe(7);
-    expect(ra.upcoming_blocks).toBeDefined(); // #147: reception blocks courts, so the card data is included
-
-    as('view_only');
-    const vo = await getStaffHome();
-    expect(vo.ids_waiting).toBeUndefined();
-    expect(vo.today).toBeDefined();
+  it('gives both staff roles every Home card (both review IDs and block courts)', async () => {
+    for (const persona of ['super_admin', 'admin'] as const) {
+      as(persona);
+      const home = await getStaffHome();
+      expect(home.ids_waiting).toBe(7);
+      expect(home.upcoming_blocks).toBeDefined();
+      expect(home.today).toBeDefined();
+    }
   });
 
   it('refuses staff without the permission (FORBIDDEN_ROLE) and students (FORBIDDEN)', async () => {
-    as('reception_admin');
+    as('admin');
     await expect(errorOf(apiFetch('/admin/settings'))).resolves.toEqual({
       status: 403,
       code: 'FORBIDDEN_ROLE',

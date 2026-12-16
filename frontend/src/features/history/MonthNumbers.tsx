@@ -34,20 +34,14 @@ export function MonthNumbers({
 
   const data = analytics.data;
   const bookings = data.monthly_totals.reduce((sum, m) => sum + m.bookings, 0);
-  const noShows = data.monthly_totals.reduce((sum, m) => sum + m.no_shows, 0);
   const players = data.active_users_per_month.reduce((sum, m) => Math.max(sum, m.users), 0);
   const busiest = [...data.by_hour].sort((a, b) => b.bookings - a.bookings)[0];
   const courts = [...data.by_court].sort((a, b) => b.utilization_pct - a.utilization_pct);
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Tile value={String(bookings)} label="Bookings" sub={`Spots booked in ${monthName}`} />
-        <Tile
-          value={String(noShows)}
-          label="No-shows"
-          sub={bookings ? `${Math.round((noShows / bookings) * 100)}% of bookings` : 'None yet'}
-        />
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Tile value={String(bookings)} label="Bookings" sub={`Courts booked in ${monthName}`} />
         <Tile
           value={String(players)}
           label="Students who booked"
@@ -65,7 +59,7 @@ export function MonthNumbers({
             Court use in {monthName}
           </h3>
           <p className="mb-3 text-[0.9375rem] text-slate">
-            Share of spots that were booked while the court was open (blocked times left out).
+            Share of times the court was booked while it was open (blocked times left out).
           </p>
           <ul className="flex flex-col gap-2.5">
             {courts.map((court) => (

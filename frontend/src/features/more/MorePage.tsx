@@ -1,27 +1,23 @@
 import { ChevronRight, LogOut } from 'lucide-react';
 import { Link } from 'react-router';
-import { VIEW_ONLY_SENTENCE } from '@/auth/roles';
 import { useSession } from '@/auth/useSession';
 import { Avatar, Button, Card, PageHeader } from '@/components/ui';
 import { StaffRoleTag } from '@/features/staff/StaffRoleTag';
-import { MORE_NAV, STAFF_NAV, visibleNavItems, type StaffNavId } from '@/layouts/staffNav';
+import { MORE_NAV, visibleNavItems, type StaffNavId } from '@/layouts/staffNav';
 import { isStaffRole } from '@/lib/api/types';
 
 /** One line under each menu item (AM10). */
 const DESCRIPTIONS: Partial<Record<StaffNavId, string>> = {
-  history: 'Past bookings, no-shows, download',
-  venues: 'Players per court, open or closed',
-  programs: 'What students pick at sign-up',
+  history: 'Past bookings and downloads',
   staff: 'Who can use this panel',
-  settings: 'Hours, limits, cancel time',
+  settings: 'Hours, limits, terms and conditions',
   audit: 'Who changed what, and when',
-  help: '2-minute guides for each task',
 };
 
 /** AM10 — More: profile card, the "More" pages this role can use (hidden otherwise), Sign out. */
 export default function MorePage() {
   const { me, signOut } = useSession();
-  const items = [...visibleNavItems(me, MORE_NAV), STAFF_NAV.help];
+  const items = visibleNavItems(me, MORE_NAV);
   const role = me && isStaffRole(me.role) ? me.role : null;
 
   return (
@@ -37,12 +33,6 @@ export default function MorePage() {
           </div>
           {role && <StaffRoleTag role={role} className="shrink-0" />}
         </Card>
-      )}
-
-      {role === 'view_only' && (
-        <p className="mb-4 rounded-xl bg-gold-tint px-4 py-3 text-[0.9375rem] text-ink lg:block">
-          {VIEW_ONLY_SENTENCE}
-        </p>
       )}
 
       <Card padding="none" className="mb-4 overflow-hidden">

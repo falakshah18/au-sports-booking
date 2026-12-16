@@ -135,7 +135,7 @@ export default function PersonaSwitcher() {
                 }}
                 className="mt-0.5 size-4 accent-au-red"
               />
-              Next &quot;last spot&quot; booking fails with SLOT_FULL (screen S08)
+              Next booking fails with SLOT_FULL (someone else got the court) (screen S08)
             </label>
           </div>
         </div>

@@ -14,7 +14,8 @@ from app.db.base import Base
 from app.models.enums import BookingStatus
 
 # frontend/src/lib/api/types.ts: `export type BookingStatus = 'CONFIRMED' | ...`
-FRONTEND_BOOKING_STATUS = {"CONFIRMED", "CANCELLED_BY_USER", "CANCELLED_BY_ADMIN", "NO_SHOW"}
+# NO_SHOW was removed in migration 0014 (old rows became CANCELLED_BY_ADMIN).
+FRONTEND_BOOKING_STATUS = {"CONFIRMED", "CANCELLED_BY_USER", "CANCELLED_BY_ADMIN"}
 
 _TABLE = Base.metadata.tables["bookings"]
 _PG = postgresql.dialect()  # type: ignore[no-untyped-call]
@@ -29,7 +30,6 @@ def test_check_constraint_names() -> None:
     assert names == {
         "ck_bookings_spot_no_min",
         "ck_bookings_status",
-        "ck_bookings_no_show_at",
         "ck_bookings_time_order",
         "ck_bookings_admin_cancel_has_reason",
     }
@@ -59,7 +59,7 @@ def test_indexes() -> None:
         ),
         "idx_bookings_user_date_sport": (
             "CREATE INDEX idx_bookings_user_date_sport ON bookings "
-            "(user_id, booking_date, sport_id) WHERE status IN ('CONFIRMED', 'NO_SHOW')"
+            "(user_id, booking_date, sport_id) WHERE status = 'CONFIRMED'"
         ),
         "idx_bookings_venue_date": (
             "CREATE INDEX idx_bookings_venue_date ON bookings (venue_id, booking_date, status)"

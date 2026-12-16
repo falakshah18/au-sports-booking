@@ -37,14 +37,16 @@ describe('BlocksPage — New block (desktop panel)', () => {
     ).toBeInTheDocument();
     expect(within(panel).getByRole('button', { name: 'Block court' })).toBeInTheDocument();
 
-    // Badminton Court 3 has 4 players booked at 4 PM.
+    // Badminton Courts 3 and 4 are each booked (whole court, one student) at 4 PM.
+    await user.click(within(panel).getByRole('button', { name: 'Tennis Court 1' }));
     await user.click(within(panel).getByRole('button', { name: 'Badminton Court 3' }));
+    await user.click(within(panel).getByRole('button', { name: 'Badminton Court 4' }));
     const button = await within(panel).findByRole(
       'button',
-      { name: 'Block & cancel 4 bookings' },
+      { name: 'Block & cancel 2 bookings' },
       { timeout: 3000 },
     );
-    expect(within(panel).getByText('4 students have booked these times')).toBeInTheDocument();
+    expect(within(panel).getByText('2 students have booked these times')).toBeInTheDocument();
 
     // Saving needs the reason students will see.
     await user.click(button);
@@ -53,9 +55,9 @@ describe('BlocksPage — New block (desktop panel)', () => {
       within(panel).getByRole('textbox', { name: 'Reason students will see' }),
       'Team training',
     );
-    await user.click(within(panel).getByRole('button', { name: 'Block & cancel 4 bookings' }));
+    await user.click(within(panel).getByRole('button', { name: 'Block & cancel 2 bookings' }));
     expect(
-      await screen.findByText('Courts blocked. 4 students get an email with your reason.'),
+      await screen.findByText('Courts blocked. 2 students get an email with your reason.'),
     ).toBeInTheDocument();
   });
 
@@ -136,13 +138,13 @@ describe('BlocksPage — Edit block', () => {
   });
 });
 
-describe('BlocksPage — Reception admin (#147)', () => {
+describe('BlocksPage — Admin (#147)', () => {
   it("uses the Super admin's series limit from /me and never asks for Booking rules", async () => {
-    setPersonaId('reception_admin');
+    setPersonaId('admin');
     db.settings.max_block_series_days = 30;
     const paths: string[] = [];
     server.events.on('request:start', ({ request }) => paths.push(new URL(request.url).pathname));
-    const base = makeMe({ id: 'u-ravi', role: 'reception_admin', full_name: 'Ravi Kumar' });
+    const base = makeMe({ id: 'u-ravi', role: 'admin', full_name: 'Ravi Kumar' });
     const me = { ...base, settings: { ...base.settings, max_block_series_days: 30 } };
     renderWithProviders(<BlocksPage />, { session: makeSession(me) });
     const user = userEvent.setup();

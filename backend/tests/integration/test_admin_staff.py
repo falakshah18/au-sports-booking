@@ -68,31 +68,31 @@ async def test_list_staff_orders_by_role_then_name_and_marks_flags(
     )
     ra_b = await make_staff(
         db_session,
-        role=Role.RECEPTION_ADMIN,
+        role=Role.ADMIN,
         full_name="Zoya Khan",
         email="zoya.k@ahduni.edu.in",
     )
     ra_a = await make_staff(
         db_session,
-        role=Role.RECEPTION_ADMIN,
+        role=Role.ADMIN,
         full_name="aman Patel",
         email="aman.p@ahduni.edu.in",
     )
     vo_pending_b = await make_staff(
         db_session,
-        role=Role.VIEW_ONLY,
+        role=Role.ADMIN,
         signed_in=False,
         email="b.vo@ahduni.edu.in",
     )
     vo_pending_a = await make_staff(
         db_session,
-        role=Role.VIEW_ONLY,
+        role=Role.ADMIN,
         signed_in=False,
         email="a.vo@ahduni.edu.in",
     )
     vo_named = await make_staff(
         db_session,
-        role=Role.VIEW_ONLY,
+        role=Role.ADMIN,
         full_name="Meera Joshi",
         email="meera.j@ahduni.edu.in",
     )
@@ -107,8 +107,8 @@ async def test_list_staff_orders_by_role_then_name_and_marks_flags(
         str(actor.id),
         str(pending_sa.id),
         str(ra_a.id),
-        str(ra_b.id),
         str(vo_named.id),
+        str(ra_b.id),
         str(vo_pending_a.id),
         str(vo_pending_b.id),
     ]
@@ -145,7 +145,7 @@ async def test_is_last_super_admin_is_false_when_two_signed_in_exist(
 # --- POST /api/v1/admin/staff ---------------------------------------------------------------
 
 
-async def test_add_staff_defaults_to_view_only_and_normalizes_email(
+async def test_add_staff_defaults_to_admin_and_normalizes_email(
     db_session: AsyncSession, client_as: ClientAs, caplog: pytest.LogCaptureFixture
 ) -> None:
     actor = await make_staff(db_session, role=Role.SUPER_ADMIN)
@@ -159,7 +159,7 @@ async def test_add_staff_defaults_to_view_only_and_normalizes_email(
     body = resp.json()
     assert body["email"] == "ravi.k@ahduni.edu.in"
     assert body["full_name"] is None
-    assert body["role"] == "view_only"
+    assert body["role"] == "admin"
     assert body["last_sign_in_at"] is None
     assert body["pending_first_sign_in"] is True
     assert body["is_self"] is False
@@ -167,7 +167,7 @@ async def test_add_staff_defaults_to_view_only_and_normalizes_email(
 
     created = await db_session.get(User, uuid.UUID(body["id"]))
     assert created is not None
-    assert created.role == Role.VIEW_ONLY
+    assert created.role == Role.ADMIN
     assert created.verification_status == VerificationStatus.APPROVED
     assert created.verified_until is None
 
@@ -179,7 +179,7 @@ async def test_add_staff_defaults_to_view_only_and_normalizes_email(
     assert audits[0].details["before"] is None
     assert audits[0].details["after"] == {
         "email": "ravi.k@ahduni.edu.in",
-        "role": "view_only",
+        "role": "admin",
     }
     assert "ravi.k@ahduni.edu.in" not in caplog.text.lower()
 
@@ -189,7 +189,7 @@ async def test_pre_created_staff_keeps_role_on_first_google_sign_in(
 ) -> None:
     actor = await make_staff(db_session, role=Role.SUPER_ADMIN)
     resp = await client_as(actor).post(
-        STAFF_PATH, json={"email": "coach.n@ahduni.edu.in", "role": "reception_admin"}
+        STAFF_PATH, json={"email": "coach.n@ahduni.edu.in", "role": "admin"}
     )
     assert resp.status_code == 201
     staff_id = uuid.UUID(resp.json()["id"])
@@ -209,7 +209,7 @@ async def test_pre_created_staff_keeps_role_on_first_google_sign_in(
     me = login.json()
     assert me["id"] == str(staff_id)
     assert me["full_name"] == "Coach Nayan"
-    assert me["role"] == "reception_admin"
+    assert me["role"] == "admin"
     assert me["verification_status"] == "APPROVED"
     assert me["verified_until"] is None
     assert me["onboarding_complete"] is True
@@ -257,18 +257,16 @@ async def test_add_staff_rejects_existing_staff_with_already_staff(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     actor = await make_staff(db_session, role=Role.SUPER_ADMIN)
-    existing = await make_staff(
-        db_session, role=Role.VIEW_ONLY, email="existing.staff@ahduni.edu.in"
-    )
+    existing = await make_staff(db_session, role=Role.ADMIN, email="existing.staff@ahduni.edu.in")
 
     resp = await client_as(actor).post(
-        STAFF_PATH, json={"email": "Existing.Staff@AhDuni.edu.in", "role": "reception_admin"}
+        STAFF_PATH, json={"email": "Existing.Staff@AhDuni.edu.in", "role": "admin"}
     )
 
     assert resp.status_code == 409
     assert resp.json()["error_code"] == "ALREADY_STAFF"
     await db_session.refresh(existing)
-    assert existing.role == Role.VIEW_ONLY
+    assert existing.role == Role.ADMIN
     assert await _all_audits(db_session) == []
 
 
@@ -288,19 +286,17 @@ async def test_add_staff_promotes_existing_student_clears_expiry_and_keeps_booki
         db_session, student, court, datetime(2026, 12, 20, 17, 0, tzinfo=UTC)
     )
 
-    resp = await client_as(actor).post(
-        STAFF_PATH, json={"email": student.email, "role": "reception_admin"}
-    )
+    resp = await client_as(actor).post(STAFF_PATH, json={"email": student.email, "role": "admin"})
 
     assert resp.status_code == 201, resp.text
     body = resp.json()
     assert body["id"] == str(student.id)
-    assert body["role"] == "reception_admin"
+    assert body["role"] == "admin"
     assert body["pending_first_sign_in"] is False
 
     await db_session.refresh(student)
     await db_session.refresh(booking)
-    assert student.role == Role.RECEPTION_ADMIN
+    assert student.role == Role.ADMIN
     assert student.verification_status == VerificationStatus.APPROVED
     assert student.verified_until is None
     assert student.expiry_reminder_sent_at is None
@@ -312,7 +308,7 @@ async def test_add_staff_promotes_existing_student_clears_expiry_and_keeps_booki
     assert audits[0].details["before"] == {"role": "student"}
     assert audits[0].details["after"] == {
         "email": student.email,
-        "role": "reception_admin",
+        "role": "admin",
     }
 
 
@@ -323,37 +319,37 @@ async def test_change_staff_role_updates_role_writes_audit_and_applies_immediate
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     actor = await make_staff(db_session, role=Role.SUPER_ADMIN)
-    target = await make_staff(db_session, role=Role.VIEW_ONLY)
+    target = await make_staff(db_session, role=Role.ADMIN)
 
     before_me = await client_as(target).get("/api/v1/me")
-    assert "manage_bookings" not in before_me.json()["permissions"]
+    assert "manage_setup" not in before_me.json()["permissions"]
 
-    resp = await client_as(actor).patch(_staff_url(target), json={"role": "reception_admin"})
+    resp = await client_as(actor).patch(_staff_url(target), json={"role": "super_admin"})
 
     assert resp.status_code == 200, resp.text
-    assert resp.json()["role"] == "reception_admin"
+    assert resp.json()["role"] == "super_admin"
 
     after_me = await client_as(target).get("/api/v1/me")
-    assert after_me.json()["role"] == "reception_admin"
-    assert "manage_bookings" in after_me.json()["permissions"]
+    assert after_me.json()["role"] == "super_admin"
+    assert "manage_setup" in after_me.json()["permissions"]
 
     audits = await _audits_for(db_session, target.id)
     assert len(audits) == 1
     assert audits[0].action_type == AuditAction.STAFF_ROLE_CHANGED.value
-    assert audits[0].details["before"] == {"role": "view_only"}
-    assert audits[0].details["after"] == {"role": "reception_admin"}
+    assert audits[0].details["before"] == {"role": "admin"}
+    assert audits[0].details["after"] == {"role": "super_admin"}
 
 
 async def test_change_staff_role_same_role_is_noop_without_audit(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     actor = await make_staff(db_session, role=Role.SUPER_ADMIN)
-    target = await make_staff(db_session, role=Role.RECEPTION_ADMIN)
+    target = await make_staff(db_session, role=Role.ADMIN)
 
-    resp = await client_as(actor).patch(_staff_url(target), json={"role": "reception_admin"})
+    resp = await client_as(actor).patch(_staff_url(target), json={"role": "admin"})
 
     assert resp.status_code == 200
-    assert resp.json()["role"] == "reception_admin"
+    assert resp.json()["role"] == "admin"
     assert await _audits_for(db_session, target.id) == []
 
 
@@ -364,7 +360,7 @@ async def test_change_staff_role_404_for_student_and_unknown_id(
     student = await make_student(db_session)
 
     for target_id in (student.id, uuid.uuid4()):
-        resp = await client_as(actor).patch(_staff_url(target_id), json={"role": "view_only"})
+        resp = await client_as(actor).patch(_staff_url(target_id), json={"role": "admin"})
         assert resp.status_code == 404
         assert resp.json()["error_code"] == "NOT_FOUND"
 
@@ -373,7 +369,7 @@ async def test_change_staff_role_refuses_student_role_with_validation_error(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     actor = await make_staff(db_session, role=Role.SUPER_ADMIN)
-    target = await make_staff(db_session, role=Role.VIEW_ONLY)
+    target = await make_staff(db_session, role=Role.ADMIN)
 
     resp = await client_as(actor).patch(_staff_url(target), json={"role": "student"})
 
@@ -391,7 +387,7 @@ async def test_last_signed_in_super_admin_cannot_demote_or_remove_self(
     # A second Super admin who has never signed in does NOT satisfy the requirement.
     pending_sa = await make_staff(db_session, role=Role.SUPER_ADMIN, signed_in=False)
 
-    demote = await client_as(actor).patch(_staff_url(actor), json={"role": "view_only"})
+    demote = await client_as(actor).patch(_staff_url(actor), json={"role": "admin"})
     remove = await client_as(actor).delete(_staff_url(actor))
 
     assert demote.status_code == 409
@@ -401,9 +397,7 @@ async def test_last_signed_in_super_admin_cannot_demote_or_remove_self(
     assert await _all_audits(db_session) == []
 
     # Demoting or removing the pending Super admin IS allowed because the signed-in one remains.
-    demote_pending = await client_as(actor).patch(
-        _staff_url(pending_sa), json={"role": "view_only"}
-    )
+    demote_pending = await client_as(actor).patch(_staff_url(pending_sa), json={"role": "admin"})
     assert demote_pending.status_code == 200
 
 
@@ -413,9 +407,9 @@ async def test_super_admin_can_demote_or_remove_self_when_second_signed_in_exist
     first = await make_staff(db_session, role=Role.SUPER_ADMIN)
     second = await make_staff(db_session, role=Role.SUPER_ADMIN)
 
-    demote = await client_as(first).patch(_staff_url(first), json={"role": "reception_admin"})
+    demote = await client_as(first).patch(_staff_url(first), json={"role": "admin"})
     assert demote.status_code == 200
-    assert demote.json()["role"] == "reception_admin"
+    assert demote.json()["role"] == "admin"
 
     # Now second is the last signed-in Super admin, so second cannot remove self.
     blocked = await client_as(second).delete(_staff_url(second))
@@ -430,7 +424,7 @@ async def test_delete_unused_pre_created_row_deletes_from_users(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     actor = await make_staff(db_session, role=Role.SUPER_ADMIN)
-    pending = await make_staff(db_session, role=Role.VIEW_ONLY, signed_in=False)
+    pending = await make_staff(db_session, role=Role.ADMIN, signed_in=False)
     pending_email = pending.email
 
     resp = await client_as(actor).delete(_staff_url(pending))
@@ -443,7 +437,7 @@ async def test_delete_unused_pre_created_row_deletes_from_users(
     audits = await _audits_for(db_session, pending.id)
     assert len(audits) == 1
     assert audits[0].action_type == AuditAction.STAFF_REMOVED.value
-    assert audits[0].details["before"] == {"role": "view_only"}
+    assert audits[0].details["before"] == {"role": "admin"}
     assert audits[0].details["deleted"] is True
     # The row is gone, so the Activity log label is stored with the audit row (#71).
     assert audits[0].details["target_label"] == pending_email
@@ -453,7 +447,7 @@ async def test_delete_referenced_pre_created_row_reverts_instead_of_deleting(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     actor = await make_staff(db_session, role=Role.SUPER_ADMIN)
-    pending_with_ref = await make_staff(db_session, role=Role.RECEPTION_ADMIN, signed_in=False)
+    pending_with_ref = await make_staff(db_session, role=Role.ADMIN, signed_in=False)
     student = await make_student(db_session, status=VerificationStatus.PENDING)
     await record_audit(
         db_session,
@@ -478,7 +472,7 @@ async def test_delete_signed_in_staff_reverts_to_pending_student_and_takes_effec
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     actor = await make_staff(db_session, role=Role.SUPER_ADMIN)
-    signed_in_staff = await make_staff(db_session, role=Role.RECEPTION_ADMIN, signed_in=True)
+    signed_in_staff = await make_staff(db_session, role=Role.ADMIN, signed_in=True)
 
     resp = await client_as(actor).delete(_staff_url(signed_in_staff))
 
@@ -506,7 +500,7 @@ async def test_delete_signed_in_staff_reverts_to_pending_student_and_takes_effec
     audits = await _audits_for(db_session, signed_in_staff.id)
     assert len(audits) == 1
     assert audits[0].action_type == AuditAction.STAFF_REMOVED.value
-    assert audits[0].details["before"] == {"role": "reception_admin"}
+    assert audits[0].details["before"] == {"role": "admin"}
     assert audits[0].details["after"] == {"role": "student"}
 
 
@@ -523,7 +517,7 @@ async def test_former_student_with_photos_and_expiry_round_trips_into_pending_qu
     )
 
     add_resp = await client_as(actor).post(
-        STAFF_PATH, json={"email": student.email, "role": "reception_admin"}
+        STAFF_PATH, json={"email": student.email, "role": "admin"}
     )
     assert add_resp.status_code == 201
 

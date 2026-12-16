@@ -6,6 +6,7 @@ import { mockNow, mockToday } from '../clock';
 import { db, resetDb } from '../db';
 import { cancelWindow } from '../rules';
 import { server } from '../node';
+import { setPersonaId } from '../personas';
 import { ensureMockCsrfCookie } from '../utils';
 
 /** Booking mock rules (persona "Student – approved", clock 2:20 PM). */
@@ -17,6 +18,16 @@ beforeEach(() => {
   ensureMockCsrfCookie();
 });
 
+async function errorOf(promise: Promise<unknown>) {
+  try {
+    await promise;
+  } catch (error) {
+    if (isApiError(error)) return { status: error.status, code: error.code };
+    throw error;
+  }
+  throw new Error('expected the request to fail');
+}
+
 async function errorCode(promise: Promise<unknown>) {
   try {
     await promise;
@@ -27,12 +38,22 @@ async function errorCode(promise: Promise<unknown>) {
   throw new Error('expected the request to fail');
 }
 
-/** Book Badminton Court 1 at 2 PM — already running at 2:20 PM (a walk-in). */
+/** Book Badminton Court 4 at 2 PM — free, and already running at 2:20 PM (a walk-in). */
 async function bookWalkIn() {
   const grid = await getSlots(1);
-  const slot = grid.venues[0].slots.find((s) => s.start.includes('T14:00'))!;
-  expect(slot.state).toBe('last');
-  return createBooking({ venue_id: 1, start_time: slot.start, end_time: slot.end });
+  const court = grid.venues.find((v) => v.venue_id === 4)!;
+  const slot = court.slots.find((s) => s.start.includes('T14:00'))!;
+  expect(slot.state).toBe('open');
+  return createBooking({ venue_id: 4, start_time: slot.start, end_time: slot.end });
+}
+
+/** Badminton Court 1 at 4 PM today: free in the seed. */
+async function fourPmCourt1() {
+  const grid = await getSlots(1);
+  const slot = grid.venues
+    .find((v) => v.venue_id === 1)!
+    .slots.find((s) => s.start.includes('T16:00'))!;
+  return { venue_id: 1, start_time: slot.start, end_time: slot.end, state: slot.state };
 }
 
 describe('self-cancel grace window (Rule 6: 3 minutes while now < end_time)', () => {
@@ -75,7 +96,7 @@ describe('self-cancel grace window (Rule 6: 3 minutes while now < end_time)', ()
 
   it('refuses with CANCELLATION_WINDOW_CLOSED when staff already changed the booking', async () => {
     const booking = await bookWalkIn();
-    db.bookings.find((b) => b.id === booking.id)!.status = 'NO_SHOW';
+    db.bookings.find((b) => b.id === booking.id)!.status = 'CANCELLED_BY_ADMIN';
     await expect(errorCode(cancelBooking(booking.id))).resolves.toBe('CANCELLATION_WINDOW_CLOSED');
   });
 
@@ -100,5 +121,111 @@ describe('booking window and My bookings', () => {
     expect(mine.upcoming.map((b) => b.venue_name)).toEqual(['Table 1']);
     expect(mine.past.some((b) => b.status === 'CANCELLED_BY_ADMIN')).toBe(true);
     expect(mine.server_time).toEqual(expect.any(String));
+  });
+});
+
+describe('whole-court bookings (one booking takes the court)', () => {
+  it('GET /slots never says "last" and every court and slot has capacity 1', async () => {
+    db.settings.advance_booking_days = 1;
+    for (const sport of db.sports.filter((s) => s.is_active)) {
+      for (const date of [mockToday(), addDays(mockToday(), 1)]) {
+        const grid = await getSlots(sport.id, date);
+        expect(grid.venues.length).toBeGreaterThan(0);
+        for (const court of grid.venues) {
+          expect(court.capacity).toBe(1);
+          for (const slot of court.slots) {
+            expect(slot.state).not.toBe('last');
+            expect(slot.capacity).toBe(1);
+            expect([0, 1]).toContain(slot.booked_count);
+            expect(slot.spots_left).toBe(1 - slot.booked_count);
+          }
+        }
+      }
+    }
+  });
+
+  it('a booked court reads "full" to everyone else and "mine" to the booker', async () => {
+    const { state, ...input } = await fourPmCourt1();
+    expect(state).toBe('open');
+    const booking = await createBooking(input);
+    expect(booking).toMatchObject({ capacity: 1, booked_count: 1, status: 'CONFIRMED' });
+
+    const mine = (await getSlots(1)).venues
+      .find((v) => v.venue_id === 1)!
+      .slots.find((s) => s.start === input.start_time)!;
+    expect(mine).toMatchObject({ state: 'mine', is_mine: true, my_booking_id: booking.id });
+
+    setPersonaId('student_terms');
+    db.users.find((u) => u.id === 'u-student-terms')!.terms_accepted_at = mockNow().toISOString();
+    const theirs = (await getSlots(1)).venues
+      .find((v) => v.venue_id === 1)!
+      .slots.find((s) => s.start === input.start_time)!;
+    expect(theirs).toMatchObject({ state: 'full', is_mine: false, booked_count: 1, spots_left: 0 });
+  });
+
+  it('a second student booking the same court and time gets 409 SLOT_FULL', async () => {
+    const { state: _state, ...input } = await fourPmCourt1();
+    await createBooking(input);
+
+    setPersonaId('student_terms');
+    db.users.find((u) => u.id === 'u-student-terms')!.terms_accepted_at = mockNow().toISOString();
+    const before = db.bookings.length;
+    await expect(errorOf(createBooking(input))).resolves.toEqual({
+      status: 409,
+      code: 'SLOT_FULL',
+    });
+    expect(db.bookings.length).toBe(before);
+  });
+
+  it('a court booked in the seed is SLOT_FULL for the approved student too', async () => {
+    const grid = await getSlots(1);
+    const slot = grid.venues
+      .find((v) => v.venue_id === 1)!
+      .slots.find((s) => s.start.includes('T15:00'))!;
+    expect(slot.state).toBe('full');
+    await expect(
+      errorOf(createBooking({ venue_id: 1, start_time: slot.start, end_time: slot.end })),
+    ).resolves.toEqual({ status: 409, code: 'SLOT_FULL' });
+  });
+
+  it('booking the same slot twice is ALREADY_BOOKED_THIS_SLOT, not a second spot', async () => {
+    const { state: _state, ...input } = await fourPmCourt1();
+    await createBooking(input);
+    await expect(errorCode(createBooking(input))).resolves.toBe('ALREADY_BOOKED_THIS_SLOT');
+  });
+});
+
+describe('terms and conditions before booking', () => {
+  it('POST /bookings answers 403 TERMS_NOT_ACCEPTED while the terms are not accepted', async () => {
+    const { state: _state, ...input } = await fourPmCourt1();
+    db.users.find((u) => u.id === 'u-student-approved')!.terms_accepted_at = null;
+    const before = db.bookings.length;
+    await expect(errorOf(createBooking(input))).resolves.toEqual({
+      status: 403,
+      code: 'TERMS_NOT_ACCEPTED',
+    });
+    expect(db.bookings.length).toBe(before);
+  });
+
+  it('the just-approved persona cannot book until they accept', async () => {
+    const { state: _state, ...input } = await fourPmCourt1();
+    setPersonaId('student_terms');
+    await expect(errorOf(createBooking(input))).resolves.toEqual({
+      status: 403,
+      code: 'TERMS_NOT_ACCEPTED',
+    });
+    db.users.find((u) => u.id === 'u-student-terms')!.terms_accepted_at = mockNow().toISOString();
+    await expect(createBooking(input)).resolves.toMatchObject({ status: 'CONFIRMED' });
+  });
+
+  it('checks the terms before the court (a closed time still says TERMS_NOT_ACCEPTED)', async () => {
+    db.users.find((u) => u.id === 'u-student-approved')!.terms_accepted_at = null;
+    const grid = await getSlots(1);
+    const closed = grid.venues
+      .find((v) => v.venue_id === 1)!
+      .slots.find((s) => s.state === 'blocked')!;
+    await expect(
+      errorCode(createBooking({ venue_id: 1, start_time: closed.start, end_time: closed.end })),
+    ).resolves.toBe('TERMS_NOT_ACCEPTED');
   });
 });

@@ -44,8 +44,6 @@ const ts = (iso: string) => Date.parse(iso);
 export const findUser = (id: string) => db.users.find((u) => u.id === id);
 export const findVenue = (id: number) => db.venues.find((v) => v.id === id);
 export const findSport = (id: number) => db.sports.find((s) => s.id === id);
-export const findProgram = (id: number | null) =>
-  id === null ? null : (db.programs.find((p) => p.id === id) ?? null);
 
 /** `GET /sports` item exactly as #50 sends it: active sports with active `{ id, name, capacity }` courts. */
 export function bookableSport(sport: DbSport): BookableSport {
@@ -102,7 +100,7 @@ export function slotWindows(date: string, sport: DbSport): Array<{ start: string
   return windows;
 }
 
-/** CONFIRMED bookings occupying a venue slot (no-shows and cancellations free the spot). */
+/** CONFIRMED bookings occupying a venue slot (cancellations free the court). */
 export function confirmedInSlot(venueId: number, start: string): DbBooking[] {
   const t = ts(start);
   return db.bookings.filter(
@@ -119,22 +117,12 @@ export function blockFor(venueId: number, start: string, end: string): DbBlock |
   );
 }
 
-/** Lowest free spot number 1..capacity, or null when full. */
-export function nextSpotNo(venueId: number, start: string, capacity: number): number | null {
-  const taken = new Set(confirmedInSlot(venueId, start).map((b) => b.spot_no));
-  for (let spot = 1; spot <= capacity; spot += 1) if (!taken.has(spot)) return spot;
-  return null;
-}
-
 /* ───────────────────────────── Quota ───────────────────────────── */
 
-/** Bookings that count toward quota: CONFIRMED and NO_SHOW (business rule 2). */
+/** Bookings that count toward quota: CONFIRMED only (business rule 2). */
 function countingBookings(userId: string, date: string): DbBooking[] {
   return db.bookings.filter(
-    (b) =>
-      b.user_id === userId &&
-      b.booking_date === date &&
-      (b.status === 'CONFIRMED' || b.status === 'NO_SHOW'),
+    (b) => b.user_id === userId && b.booking_date === date && b.status === 'CONFIRMED',
   );
 }
 
@@ -244,14 +232,13 @@ export function buildSlotGrid(user: DbUser | null, sportId: number, date: string
         const minutesLeft = minutesBetween(now, end);
 
         // The API's order (booking-engine.md §1, #165): blocked > mine > past > full > limit >
-        // last > open.
+        // open. Capacity is always 1, so 'last' never appears.
         let state: SlotState;
         if (block) state = 'blocked';
         else if (myBooking) state = 'mine';
         else if (minutesLeft < db.settings.walk_in_cutoff_mins) state = 'past';
         else if (spotsLeft === 0) state = 'full';
         else if (isStudent && isLimitReached(user, venue.id, date)) state = 'limit';
-        else if (spotsLeft === 1 && venue.capacity > 1) state = 'last';
         else state = 'open';
 
         return {
@@ -278,7 +265,7 @@ export function buildSlotGrid(user: DbUser | null, sportId: number, date: string
  *     "any time strictly before the start" — exactly at the start is too late), OR
  *   - within the 3-minute grace after `created_at` (`now − created_at <= 3 min`) while
  *     `now < end_time`, so a walk-in booking made mid-slot can still be undone.
- * `undoUntil` = created_at + 3 min, capped at end_time. A NO_SHOW (or any non-CONFIRMED) booking
+ * `undoUntil` = created_at + 3 min, capped at end_time. A cancelled (non-CONFIRMED) booking
  * can't be cancelled — the server answers 400 CANCELLATION_WINDOW_CLOSED.
  */
 export function cancelWindow(booking: DbBooking) {
@@ -352,14 +339,13 @@ export function runExpirySweep(): number {
  */
 export function permissionsFor(user: DbUser): string[] {
   if (!isStaffRole(user.role)) return [];
-  return [...rolePermissions(user.role, db.settings.id_approver_roles)].sort();
+  return [...rolePermissions(user.role)].sort();
 }
 
 /** `GET /me` (and `POST /auth/google`) body, shaped as in api-design.md. */
 export function toMe(user: DbUser): Me {
   const s = db.settings;
   const staff = isStaffRole(user.role);
-  const program = findProgram(user.program_id);
   return {
     id: user.id,
     email: user.email,
@@ -368,9 +354,6 @@ export function toMe(user: DbUser): Me {
     // The effective status: an approval past verified_until reads EXPIRED before the sweep runs.
     verification_status: staff ? user.verification_status : effectiveStatus(user),
     verified_until: staff ? null : user.verified_until,
-    // Only these two keys: GET /me does not send `is_active`.
-    program: program ? { id: program.id, name: program.name } : null,
-    admission_year: user.admission_year,
     onboarding_complete: staff ? true : user.onboarding_complete,
     settings: {
       opening_time: s.opening_time,
@@ -383,13 +366,16 @@ export function toMe(user: DbUser): Me {
       enable_self_cancellation: s.enable_self_cancellation,
       self_cancel_cutoff_mins: s.self_cancel_cutoff_mins,
       advance_booking_days: s.advance_booking_days,
-      no_show_after_mins: s.no_show_after_mins,
+      terms_text: s.terms_text,
       default_daily_quota: s.default_daily_quota,
       walk_in_cutoff_mins: s.walk_in_cutoff_mins,
       verification_validity_months: s.verification_validity_months,
     },
     // Every key is always present (MeResponse); students get [] and null for staff-only values.
     permissions: permissionsFor(user),
+    // Shown after every approval or renewal until the student accepts (approval clears it).
+    must_accept_terms:
+      !staff && effectiveStatus(user) === 'APPROVED' && user.terms_accepted_at === null,
     id_card_uploaded_at: staff ? null : toIst(user.id_card_uploaded_at),
     rejection:
       !staff && user.verification_status === 'REVOKED'
@@ -407,7 +393,7 @@ export function toBooking(booking: DbBooking): Booking {
   const venue = findVenue(booking.venue_id)!;
   const sport = findSport(booking.sport_id)!;
   // Exactly the fields of the real `BookingOut` (#169), times in IST: no `cancel_until` /
-  // `undo_until` / `no_show_at`.
+  // `undo_until`.
   return {
     id: booking.id,
     user_id: booking.user_id,
@@ -464,14 +450,11 @@ export function toAdminStudent(user: DbUser): AdminStudent {
   const hasPhotos = user.id_card_uploaded_at !== null;
   const photoUrl = (side: 'front' | 'back') =>
     hasPhotos ? `/api/v1/admin/users/${user.id}/id-card/${side}` : null;
-  const program = findProgram(user.program_id);
   const proposal = proposedVerifiedUntil();
   return {
     id: user.id,
     email: user.email,
     full_name: user.full_name,
-    program: program ? { id: program.id, name: program.name } : null,
-    admission_year: user.admission_year,
     verification_status: status,
     verified_until: user.verified_until,
     id_card_uploaded_at: toIst(user.id_card_uploaded_at),
@@ -505,9 +488,7 @@ export function buildStaffHomeSummary(user: DbUser): StaffHomeSummary {
   const now = mockNow();
   const today = mockToday();
   const activeVenues = db.venues.filter((v) => v.is_active);
-  const perms = isStaffRole(user.role)
-    ? rolePermissions(user.role, db.settings.id_approver_roles)
-    : new Set();
+  const perms = isStaffRole(user.role) ? rolePermissions(user.role) : new Set();
 
   let spotsTotal = 0;
   let spotsBooked = 0;
@@ -551,10 +532,8 @@ export function buildStaffHomeSummary(user: DbUser): StaffHomeSummary {
   const summary: StaffHomeSummary = {
     starting_soon: startingSoon,
     today: {
-      bookings_today: todays.filter((b) => b.status === 'CONFIRMED' || b.status === 'NO_SHOW')
-        .length,
+      bookings_today: todays.filter((b) => b.status === 'CONFIRMED').length,
       players_on_court_now: playingNow,
-      no_shows_today: todays.filter((b) => b.status === 'NO_SHOW').length,
       spots_free_today: Math.max(0, spotsTotal - spotsBooked),
     },
     server_time: now.toISOString(),

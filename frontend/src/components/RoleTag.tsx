@@ -9,7 +9,7 @@ export interface RoleTagProps {
   className?: string;
 }
 
-/** Gold role tag: Super admin (shield-check) / Reception admin (user-check) / View only (eye). */
+/** Gold role tag: Super admin (shield-check) / Admin (user-check). */
 export function RoleTag({ role, variant = 'default', className }: RoleTagProps) {
   const { label, icon: Icon } = ROLE_META[role];
   return (

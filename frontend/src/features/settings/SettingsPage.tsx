@@ -1,11 +1,20 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Ban, CalendarCheck, CircleCheck, IdCard, Undo2, type LucideIcon } from 'lucide-react';
+import {
+  Ban,
+  CalendarCheck,
+  CircleCheck,
+  FileText,
+  IdCard,
+  Undo2,
+  type LucideIcon,
+} from 'lucide-react';
 import { useState, type ReactNode } from 'react';
-import { Banner, Button, Card, PageHeader, Skeleton, useToast } from '@/components/ui';
+import { Banner, Button, Card, PageHeader, Skeleton, Textarea, useToast } from '@/components/ui';
 import { isApiError } from '@/lib/api/client';
 import { updateAdminSettings } from '@/lib/api/endpoints';
 import { getErrorMessage } from '@/lib/api/errors';
 import { useSettings } from '@/lib/api/queries';
+import { TERMS_MAX_LENGTH } from '@/lib/constants';
 import { queryKeys } from '@/lib/api/queryKeys';
 import type { Settings, SettingsPatch } from '@/lib/api/types';
 import { formatLongDate, hhmmToMinutes } from '@/lib/time';
@@ -75,9 +84,11 @@ function Section({
 export const HOURS_HELP =
   'New hours count from the moment you save. Usage numbers on History keep the hours that applied on each day.';
 
-/** Under "Approved access lasts" (ADR-012: the same period for everyone, no programme end date). */
+/** Under "Approved access lasts" (ADR-012: the same period for everyone). */
 export const RENEWAL_HELP =
-  'Then everyone renews their ID check: they send new ID photos and staff check they are still at AU. The programme makes no difference. Staff can pick a different end date for one student when approving.';
+  'Then everyone renews their ID check: they send new ID photos and staff check they are still at AU. Staff can pick a different end date for one student when approving.';
+
+/** The longest terms text the API accepts. */
 
 export default function SettingsPage() {
   const settings = useSettings();
@@ -154,8 +165,10 @@ export default function SettingsPage() {
       ? 'Opening time must be before closing time.'
       : undefined;
 
+  const termsError = value.terms_text.trim() ? undefined : 'Write the terms students must accept.';
+
   function onSave() {
-    if (hoursError) return;
+    if (hoursError || termsError) return;
     const patch = Object.fromEntries(changedKeys.map((k) => [k, value[k]])) as SettingsPatch;
     save.mutate(patch);
   }
@@ -171,8 +184,6 @@ export default function SettingsPage() {
           : 'A shorter last slot is added if time is left over.')
       : undefined;
   const lateExample = `Example: a ${clock(14 * 60)}–${clock(14 * 60 + slot)} PM game can still be booked until ${clock(14 * 60 + slot - value.walk_in_cutoff_mins)} PM.`;
-  const minutes = (n: number) => (n === 0 ? 'right' : plural(n, 'minute'));
-  const approverValue = value.id_approver_roles.includes('reception_admin') ? 'both' : 'super';
 
   return (
     <div>
@@ -260,7 +271,7 @@ export default function SettingsPage() {
             />
           </RuleSentence>
 
-          <RuleSentence help="A sport can have its own limit — set it on Courts & spots.">
+          <RuleSentence>
             <span>Each student can book up to</span>
             <PillSelect
               label="Bookings per student per day"
@@ -316,7 +327,7 @@ export default function SettingsPage() {
           </RuleSentence>
         </Section>
 
-        <Section icon={Undo2} title="Cancelling and no-shows">
+        <Section icon={Undo2} title="Cancelling">
           <RuleSentence>
             <span>Students</span>
             <PillSelect
@@ -354,40 +365,9 @@ export default function SettingsPage() {
               <span>before the start</span>
             </RuleSentence>
           )}
-
-          <RuleSentence help="The spot then opens up for someone else.">
-            <span>Staff can mark a player as no-show</span>
-            <PillSelect
-              label="No-show can be marked this long after the start"
-              value={String(value.no_show_after_mins)}
-              options={numberOptions([0, 5, 10, 15, 20, 30], value.no_show_after_mins, minutes)}
-              onChange={(v) => set('no_show_after_mins', Number(v))}
-              changed={isChanged('no_show_after_mins')}
-            />
-            <span>after the start</span>
-          </RuleSentence>
         </Section>
 
         <Section icon={IdCard} title="ID approval">
-          <RuleSentence help="Super admins can always approve IDs. View only staff never can.">
-            <span>New students are approved by</span>
-            <PillSelect
-              label="Who approves new students"
-              value={approverValue}
-              options={[
-                { value: 'both', label: 'Reception or Super admin' },
-                { value: 'super', label: 'Super admin only' },
-              ]}
-              onChange={(v) =>
-                set(
-                  'id_approver_roles',
-                  v === 'both' ? ['super_admin', 'reception_admin'] : ['super_admin'],
-                )
-              }
-              changed={isChanged('id_approver_roles')}
-            />
-          </RuleSentence>
-
           <RuleSentence help={RENEWAL_HELP}>
             <span>Approved access lasts</span>
             <PillSelect
@@ -416,6 +396,23 @@ export default function SettingsPage() {
             />
             <span>before their access ends</span>
           </RuleSentence>
+        </Section>
+
+        <Section icon={FileText} title="Terms and conditions">
+          <p className="mb-4 text-[0.9375rem] text-charcoal">
+            Every student reads and accepts these after their ID is approved, and again each time it
+            is renewed. They can&apos;t book until they accept.
+          </p>
+          <Textarea
+            label="Terms students accept"
+            hint="Plain text. Leave a blank line between paragraphs."
+            value={value.terms_text}
+            rows={10}
+            maxLength={TERMS_MAX_LENGTH}
+            onChange={(event) => set('terms_text', event.target.value)}
+            error={termsError}
+            required
+          />
         </Section>
 
         <Section icon={Ban} title="Blocking courts">

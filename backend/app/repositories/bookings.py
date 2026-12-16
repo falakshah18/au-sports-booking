@@ -153,7 +153,7 @@ async def list_confirmed_for_venues_on_day(
 async def list_quota_bookings_for_user_on_day(
     session: AsyncSession, user_id: uuid.UUID, booking_date: date
 ) -> list[DayBooking]:
-    """The user's ``CONFIRMED`` and ``NO_SHOW`` bookings (the ones that use quota) on one date.
+    """The user's ``CONFIRMED`` bookings (the ones that use quota) on one date.
 
     Uses ``idx_bookings_user_date_sport``. Cancelled bookings are not returned.
     """
@@ -170,7 +170,7 @@ async def list_quota_bookings_for_user_on_day(
         .where(
             Booking.user_id == user_id,
             Booking.booking_date == booking_date,
-            Booking.status.in_((BookingStatus.CONFIRMED, BookingStatus.NO_SHOW)),
+            Booking.status == BookingStatus.CONFIRMED,
         )
         .order_by(Booking.start_time, Booking.id)
     )

@@ -8,20 +8,21 @@ renaming a key fails here until the model, that example and these lists agree. T
 
 import json
 import re
-from datetime import time
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 from uuid import uuid4
 
 import pytest
 from pydantic import BaseModel, ValidationError
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.settings_defaults import settings_defaults
+from app.core.terms import DEFAULT_TERMS_TEXT
+from app.core.time import today_ist
 from app.models.enums import Role, VerificationStatus
 from app.models.system_settings import SETTINGS_ID, SystemSettings
 from app.models.user import User
-from app.schemas.me import MeProgram, MeRejection, MeResponse, MeSettings
+from app.schemas.me import MeRejection, MeResponse, MeSettings
 from app.services.me import build_me_response, build_me_settings
 
 ME_KEYS = [
@@ -31,15 +32,13 @@ ME_KEYS = [
     "role",
     "verification_status",
     "verified_until",
-    "program",
-    "admission_year",
     "onboarding_complete",
+    "must_accept_terms",
     "id_card_uploaded_at",
     "rejection",
     "permissions",
     "settings",
 ]
-PROGRAM_KEYS = ["id", "name"]
 REJECTION_KEYS = ["reason_code", "message", "rejected_at"]
 SETTINGS_KEYS = [
     "opening_time",
@@ -52,10 +51,10 @@ SETTINGS_KEYS = [
     "enable_self_cancellation",
     "self_cancel_cutoff_mins",
     "advance_booking_days",
-    "no_show_after_mins",
     "default_daily_quota",
     "walk_in_cutoff_mins",
     "verification_validity_months",
+    "terms_text",
 ]
 DEFAULT_SETTINGS_JSON = {
     "opening_time": "08:00",
@@ -68,15 +67,14 @@ DEFAULT_SETTINGS_JSON = {
     "enable_self_cancellation": True,
     "self_cancel_cutoff_mins": 30,
     "advance_booking_days": 0,
-    "no_show_after_mins": 10,
     "default_daily_quota": 1,
     "walk_in_cutoff_mins": 15,
     "verification_validity_months": 6,
+    "terms_text": DEFAULT_TERMS_TEXT,
 }
 
 MODELS = [
     pytest.param(MeResponse, ME_KEYS, id="MeResponse"),
-    pytest.param(MeProgram, PROGRAM_KEYS, id="MeProgram"),
     pytest.param(MeRejection, REJECTION_KEYS, id="MeRejection"),
     pytest.param(MeSettings, SETTINGS_KEYS, id="MeSettings"),
 ]
@@ -114,7 +112,6 @@ def test_the_api_design_example_has_the_model_keys() -> None:
     example = _documented_me_example()
 
     assert list(example) == list(MeResponse.model_fields)
-    assert list(example["program"]) == list(MeProgram.model_fields)
     assert list(example["settings"]) == list(MeSettings.model_fields)
 
 
@@ -133,9 +130,8 @@ def test_a_full_body_round_trips_unchanged() -> None:
         "role": "student",
         "verification_status": "PENDING",
         "verified_until": None,
-        "program": {"id": 3, "name": "B.Tech"},
-        "admission_year": 2024,
         "onboarding_complete": False,
+        "must_accept_terms": False,
         "id_card_uploaded_at": "2026-12-11T10:42:00+05:30",
         "rejection": {
             "reason_code": "PHOTO_UNCLEAR",
@@ -149,18 +145,17 @@ def test_a_full_body_round_trips_unchanged() -> None:
     assert MeResponse.model_validate(example).model_dump(mode="json") == example
 
 
-@pytest.mark.parametrize("nested", ["program", "settings", "rejection"])
+@pytest.mark.parametrize("nested", ["settings", "rejection"])
 def test_nested_objects_refuse_extra_keys(nested: str) -> None:
     example: dict[str, Any] = {
         "id": "2b6f0c1e-7f1a-4c1e-9a43-1d2f3e4a5b6c",
         "email": "aarav.p@ahduni.edu.in",
         "full_name": None,
-        "role": "view_only",
+        "role": "admin",
         "verification_status": "APPROVED",
         "verified_until": None,
-        "program": {"id": 3, "name": "B.Tech"},
-        "admission_year": None,
         "onboarding_complete": True,
+        "must_accept_terms": False,
         "id_card_uploaded_at": None,
         "rejection": None,
         "permissions": ["view_bookings", "view_dashboard", "view_history"],
@@ -178,7 +173,7 @@ def test_nested_objects_refuse_extra_keys(nested: str) -> None:
 
 
 def test_the_response_never_carries_id_card_paths() -> None:
-    every_key = ME_KEYS + PROGRAM_KEYS + REJECTION_KEYS + SETTINGS_KEYS
+    every_key = ME_KEYS + REJECTION_KEYS + SETTINGS_KEYS
     # id_card_uploaded_at is a timestamp, not a path.
     assert [key for key in every_key if "path" in key] == []
 
@@ -207,46 +202,98 @@ def test_settings_refuse_a_time_that_is_not_hh_mm(value: str) -> None:
         MeSettings.model_validate(fields)
 
 
-def test_unknown_fields_are_refused() -> None:
+@pytest.mark.parametrize(
+    "retired",
+    [
+        {"program": {"id": 1, "name": "BTech"}},
+        {"admission_year": 2024},
+    ],
+)
+def test_retired_student_fields_are_refused(retired: dict[str, Any]) -> None:
+    body: dict[str, Any] = {
+        "id": str(uuid4()),
+        "email": "a@ahduni.edu.in",
+        "full_name": None,
+        "role": "student",
+        "verification_status": "PENDING",
+        "verified_until": None,
+        "onboarding_complete": False,
+        "must_accept_terms": False,
+        "id_card_uploaded_at": None,
+        "rejection": None,
+        "permissions": [],
+        "settings": DEFAULT_SETTINGS_JSON,
+    }
+    MeResponse.model_validate(body)
     with pytest.raises(ValidationError):
-        MeProgram.model_validate({"id": 1, "name": "BTech", "is_active": True})
+        MeResponse.model_validate({**body, **retired})
+    with pytest.raises(ValidationError):
+        MeSettings.model_validate({**DEFAULT_SETTINGS_JSON, "no_show_after_mins": 10})
 
 
-async def test_reception_admin_me_response_includes_block_courts() -> None:
+def test_an_admin_me_response_has_everything_but_booking_rules() -> None:
     user = User(
         id=uuid4(),
         email="reception@ahduni.edu.in",
         full_name="Ravi Shah",
-        role=Role.RECEPTION_ADMIN,
+        role=Role.ADMIN,
         verification_status=VerificationStatus.APPROVED,
     )
-    default_settings = SystemSettings(id=SETTINGS_ID, **settings_defaults())
-    no_reception_approver = SystemSettings(
-        id=SETTINGS_ID, **{**settings_defaults(), "id_approver_roles": ["super_admin"]}
-    )
-    session = cast(AsyncSession, object())
+    settings = SystemSettings(id=SETTINGS_ID, **settings_defaults())
 
-    with_default = await build_me_response(user, default_settings, session)
-    without_review_ids = await build_me_response(user, no_reception_approver, session)
+    me = build_me_response(user, settings)
 
-    assert with_default.settings.max_block_series_days == 183
-    assert without_review_ids.settings.max_block_series_days == 183
-    assert "block_courts" in with_default.permissions
-    assert with_default.permissions == [
+    assert me.settings.max_block_series_days == 183
+    assert me.must_accept_terms is False
+    assert me.permissions == [
         "block_courts",
+        "delete_id_photos",
         "manage_bookings",
+        "manage_staff",
         "review_ids",
+        "view_audit_log",
         "view_bookings",
         "view_dashboard",
         "view_history",
     ]
-    assert without_review_ids.permissions == [
-        "block_courts",
-        "manage_bookings",
-        "view_bookings",
-        "view_dashboard",
-        "view_history",
-    ]
+
+
+def _student(**fields: Any) -> User:
+    values: dict[str, Any] = {
+        "id": uuid4(),
+        "email": "aarav.p@ahduni.edu.in",
+        "role": Role.STUDENT,
+        "verification_status": VerificationStatus.APPROVED,
+        "verified_until": today_ist() + timedelta(days=30),
+        "terms_accepted_at": None,
+    }
+    values.update(fields)
+    return User(**values)
+
+
+@pytest.mark.parametrize(
+    ("fields", "expected"),
+    [
+        ({}, True),
+        ({"terms_accepted_at": datetime(2026, 12, 1, tzinfo=UTC)}, False),
+        ({"verification_status": VerificationStatus.PENDING, "verified_until": None}, False),
+        ({"verification_status": VerificationStatus.REVOKED, "verified_until": None}, False),
+        ({"verified_until": date(2000, 1, 1)}, False),  # effectively EXPIRED
+        ({"role": Role.ADMIN, "verified_until": None}, False),
+        ({"role": Role.SUPER_ADMIN, "verified_until": None}, False),
+    ],
+)
+def test_must_accept_terms(fields: dict[str, Any], expected: bool) -> None:
+    settings = SystemSettings(id=SETTINGS_ID, **settings_defaults())
+
+    assert build_me_response(_student(**fields), settings).must_accept_terms is expected
+
+
+def test_the_terms_text_is_sent_exactly_as_stored() -> None:
+    terms = "1. <b>Play</b> safe\n\n2. 🏸"
+    settings = SystemSettings(id=SETTINGS_ID, **{**settings_defaults(), "terms_text": terms})
+
+    assert build_me_settings(settings).terms_text == terms
 
 
 def test_build_me_settings_carries_custom_max_block_series_days() -> None:

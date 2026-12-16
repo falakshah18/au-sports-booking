@@ -18,7 +18,7 @@ import type {
 import { addDays, hhmmToMinutes, istWeekday, toIstDateString, toIstTimeString } from '@/lib/time';
 import { mockNow, mockToday } from '../clock';
 import { db, type DbBooking } from '../db';
-import { findProgram, findSport, findUser, findVenue } from '../rules';
+import { findSport, findUser, findVenue } from '../rules';
 import { api, apiError, paginate } from '../utils';
 import { requireAdmin as requireStaff } from './adminGuard';
 
@@ -27,7 +27,6 @@ const BOOKING_STATUSES: readonly BookingStatus[] = [
   'CONFIRMED',
   'CANCELLED_BY_USER',
   'CANCELLED_BY_ADMIN',
-  'NO_SHOW',
 ];
 
 function toHistoryRow(booking: DbBooking): HistoryRow {
@@ -46,12 +45,8 @@ function toHistoryRow(booking: DbBooking): HistoryRow {
     user_id: booking.user_id,
     full_name: user?.full_name ?? user?.email ?? 'Unknown student',
     email: user?.email ?? '',
-    program: findProgram(user?.program_id ?? null),
-    admission_year: user?.admission_year ?? null,
     status: booking.status,
     cancellation_reason: booking.cancellation_reason,
-    no_show_at: booking.no_show_at,
-    no_show_by_name: booking.no_show_by_name,
     created_at: booking.created_at,
   };
 }
@@ -89,13 +84,11 @@ function filteredBookings(url: URL): DbBooking[] {
     );
 }
 
-/** Plain words for the spreadsheet ("Played", "No-show", …). */
+/** Plain words for the spreadsheet ("Played", "Cancelled by student", …). */
 function whatHappened(row: HistoryRow): string {
   switch (row.status) {
     case 'CONFIRMED':
       return ts(row.end_time) <= mockNow().getTime() ? 'Played' : 'Booked';
-    case 'NO_SHOW':
-      return 'No-show';
     case 'CANCELLED_BY_USER':
       return 'Cancelled by student';
     case 'CANCELLED_BY_ADMIN':
@@ -117,13 +110,9 @@ function toCsv(rows: HistoryRow[]): string {
     'Court',
     'Student',
     'Email',
-    'Programme',
-    'Admission year',
     'What happened',
     'Status',
     'Cancellation reason',
-    'No-show marked at',
-    'No-show marked by',
     'Booked at',
   ];
   const lines = rows.map((r) =>
@@ -135,13 +124,9 @@ function toCsv(rows: HistoryRow[]): string {
       r.venue_name,
       r.full_name,
       r.email,
-      r.program?.name ?? '',
-      r.admission_year,
       whatHappened(r),
       r.status,
       r.cancellation_reason,
-      r.no_show_at ? `${toIstDateString(r.no_show_at)} ${toIstTimeString(r.no_show_at)}` : '',
-      r.no_show_by_name,
       `${toIstDateString(r.created_at)} ${toIstTimeString(r.created_at)}`,
     ]
       .map(csvCell)
@@ -153,11 +138,10 @@ function toCsv(rows: HistoryRow[]): string {
 
 function userSummary(bookings: DbBooking[]): HistoryUserSummary {
   return {
-    bookings: bookings.filter((b) => b.status === 'CONFIRMED' || b.status === 'NO_SHOW').length,
+    bookings: bookings.filter((b) => b.status === 'CONFIRMED').length,
     cancellations: bookings.filter(
       (b) => b.status === 'CANCELLED_BY_USER' || b.status === 'CANCELLED_BY_ADMIN',
     ).length,
-    no_shows: bookings.filter((b) => b.status === 'NO_SHOW').length,
   };
 }
 
@@ -170,21 +154,14 @@ function datesBetween(from: string, to: string): string[] {
 function buildAnalytics(from: string, to: string): Analytics {
   const now = mockNow().getTime();
   const counted = db.bookings.filter(
-    (b) =>
-      b.booking_date >= from &&
-      b.booking_date <= to &&
-      (b.status === 'CONFIRMED' || b.status === 'NO_SHOW'),
+    (b) => b.booking_date >= from && b.booking_date <= to && b.status === 'CONFIRMED',
   );
   const month = (date: string) => date.slice(0, 7);
   const months = [...new Set(datesBetween(from, to).map(month))];
 
   const monthly_totals = months.map((m) => {
     const inMonth = counted.filter((b) => month(b.booking_date) === m);
-    return {
-      month: m,
-      bookings: inMonth.length,
-      no_shows: inMonth.filter((b) => b.status === 'NO_SHOW').length,
-    };
+    return { month: m, bookings: inMonth.length };
   });
 
   const { opening_time, closing_time } = db.settings;
@@ -195,7 +172,7 @@ function buildAnalytics(from: string, to: string): Analytics {
     .map((venue) => {
       const mine = counted.filter((b) => b.venue_id === venue.id);
       const bookedMins = mine
-        .filter((b) => b.status === 'CONFIRMED' && ts(b.start_time) < now)
+        .filter((b) => ts(b.start_time) < now)
         .reduce((sum, b) => sum + (ts(b.end_time) - ts(b.start_time)) / 60_000, 0);
       const blockedMins = db.blocks
         .filter((bl) => bl.venue_id === venue.id && pastDays.includes(bl.block_date))
