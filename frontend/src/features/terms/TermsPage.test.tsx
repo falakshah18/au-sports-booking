@@ -95,6 +95,15 @@ describe('Terms and conditions page (/terms, #150)', () => {
 });
 
 describe('the first-sign-in rules gate (#86, S-14)', () => {
+  it('names it as a first step, not as "keep booking" (a new student has never booked)', async () => {
+    renderApp('/onboarding/details', { persona: 'student_new' });
+
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'Agree to the rules to get started' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Please agree to keep booking')).not.toBeInTheDocument();
+  });
+
   it('an expired student whose photos were deleted is not trapped on /terms (the API asks every renewal on the photos step)', async () => {
     // Staff deleted the ID photos of an EXPIRED student (#44): status stays EXPIRED, onboarding is
     // incomplete again, and `terms.must_accept` stays true even after `POST /me/terms`.

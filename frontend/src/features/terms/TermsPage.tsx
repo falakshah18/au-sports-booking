@@ -129,7 +129,11 @@ function AcceptTerms({
       className="mt-6 flex flex-col gap-3 rounded-xl border border-line bg-white p-4"
     >
       <h2 id="accept-terms-title" className="text-lg font-bold text-ink">
-        {waiting ? 'Agree to the new rules' : 'Please agree to keep booking'}
+        {firstTime
+          ? 'Agree to the rules to get started'
+          : waiting
+            ? 'Agree to the new rules'
+            : 'Please agree to keep booking'}
       </h2>
       <p className="text-[0.9375rem] text-slate">
         {firstTime
