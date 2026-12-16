@@ -46,6 +46,12 @@ uv run mypy
 uv run pytest
 ```
 
+The concurrency suite (`backend/tests/concurrency`, #59) has two sizes. Pull requests run the fast
+subset, `uv run pytest -m concurrency_fast` (under two minutes; mark new important race tests
+`@pytest.mark.concurrency_fast`). The nightly workflow runs `uv run pytest -m concurrency` with
+`CONCURRENCY_ATTEMPTS=5` and the full soak sizes (`CONCURRENCY_SOAK_*`, see
+`docs/04-engineering/testing-strategy.md`); you can start it by hand from the Actions tab.
+
 Frontend (from `frontend/`):
 
 ```bash

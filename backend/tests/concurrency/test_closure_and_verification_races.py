@@ -29,6 +29,7 @@ from tests.concurrency.harness import (
     Race,
     assert_invariants,
     at,
+    attempts,
     outcome,
     wait_until_lock_waiters,
 )
@@ -44,7 +45,7 @@ from tests.factories import (
 
 pytestmark = [pytest.mark.db, pytest.mark.slow, pytest.mark.concurrency]
 
-ATTEMPTS = range(5)
+ATTEMPTS = attempts()
 CREATED = (201, None)
 UNAVAILABLE = (409, ErrorCode.SLOT_UNAVAILABLE)
 USER_FOR_UPDATE = text("SELECT id FROM users WHERE id = :id FOR UPDATE")
@@ -181,6 +182,7 @@ async def test_shortening_verified_until_racing_a_booking(
 
 
 @pytest.mark.parametrize("attempt", ATTEMPTS)
+@pytest.mark.concurrency_fast
 async def test_block_racing_a_booking_refuses_or_cancels_it(
     race: Race, committed_db: CommittedDb, migrated_engine: AsyncEngine, attempt: int
 ) -> None:

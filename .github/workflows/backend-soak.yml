@@ -1,9 +1,10 @@
 name: backend-soak
 
-# #59, decision of 16 Dec 2026: the long seeded-random soak runs (tests marked `soak`) run on
-# every push to main, nightly and on demand; pull requests run the quick concurrency races only
-# (backend.yml's test job deselects `soak`). A pull request that edits this workflow or the soak
-# tests runs it too.
+# #59, decision of 16 Dec 2026: the long seeded-random soak runs (tests marked `soak`) run at full
+# size on every push to main and on demand; pull requests run the fast concurrency subset only
+# (backend.yml's test job runs `concurrency_fast` and deselects `soak`), and
+# backend-nightly.yml runs the whole suite, soak included, every night. A pull request that edits
+# this workflow or the soak tests runs it too.
 on:
   pull_request:
     paths:
@@ -16,9 +17,6 @@ on:
     paths:
       - "backend/**"
       - ".github/workflows/backend-soak.yml"
-  schedule:
-    # 03:00 IST (21:30 UTC) every night.
-    - cron: "30 21 * * *"
   workflow_dispatch:
 
 permissions:
@@ -56,6 +54,11 @@ jobs:
       TEST_DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/au_sports_test
       DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/au_sports_test
       JWT_SECRET: ci-only-not-a-real-secret-0123456789abcdef
+      # Full soak size (the defaults are the small ones of the per-PR run).
+      CONCURRENCY_SOAK_ATTEMPTS: "2"
+      CONCURRENCY_SOAK_WAVES: "4"
+      CONCURRENCY_SOAK_WAVE_SIZE: "50"
+      CONCURRENCY_MIXED_WAVE_SIZE: "40"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2

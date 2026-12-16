@@ -24,7 +24,7 @@ from app.core.errors import ErrorCode
 from app.core.time import now_ist
 from app.models.enums import BookingStatus, Role
 from app.models.user import User
-from tests.concurrency.harness import Race, assert_invariants, at, outcome
+from tests.concurrency.harness import Race, assert_invariants, at, env_int, outcome
 from tests.conftest import CommittedDb, FreezeTime
 from tests.factories import make_booking, make_settings, make_staff, make_student, make_venue
 
@@ -32,8 +32,8 @@ from tests.factories import make_booking, make_settings, make_staff, make_studen
 pytestmark = [pytest.mark.db, pytest.mark.slow, pytest.mark.concurrency, pytest.mark.soak]
 
 SOAK_NOW = "2026-12-14T12:20:00+05:30"
-WAVES = 4
-WAVE_SIZE = 40
+WAVES = env_int("CONCURRENCY_SOAK_WAVES", 2)  # nightly 4
+WAVE_SIZE = env_int("CONCURRENCY_MIXED_WAVE_SIZE", 20)  # nightly 40
 PAST_HOURS = (10, 11, 12)  # started: no-show and undo targets
 FUTURE_HOURS = (13, 14, 15, 16, 17)  # bookable, cancellable, blockable
 OK = {(200, None), (201, None)}
@@ -91,7 +91,7 @@ async def _deadlocks(engine: AsyncEngine) -> int:
     )
 
 
-@pytest.mark.parametrize("attempt", range(2))
+@pytest.mark.parametrize("attempt", range(env_int("CONCURRENCY_SOAK_ATTEMPTS", 1)))
 async def test_mixed_operations_keep_the_invariants_without_a_5xx(
     race: Race,
     committed_db: CommittedDb,

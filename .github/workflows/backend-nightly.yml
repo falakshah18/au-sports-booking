@@ -1,0 +1,63 @@
+name: backend-nightly
+
+# #59, decision of 16 Dec 2026: the whole concurrency suite (marker `concurrency`, soak included)
+# runs every night and on demand with the full settings (each race 5 times, soak at full size).
+# Pull requests run only the fast subset (marker `concurrency_fast`, see backend.yml).
+on:
+  schedule:
+    # 03:00 IST (21:30 UTC) every night.
+    - cron: "30 21 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-nightly-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  concurrency-full:
+    name: concurrency (full)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: au_sports_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      CI: "true"
+      APP_ENV: test
+      TEST_DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/au_sports_test
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/au_sports_test
+      JWT_SECRET: ci-only-not-a-real-secret-0123456789abcdef
+      # Full repeat count and soak size (the defaults are the small ones of the per-PR run).
+      CONCURRENCY_ATTEMPTS: "5"
+      CONCURRENCY_SOAK_ATTEMPTS: "2"
+      CONCURRENCY_SOAK_WAVES: "4"
+      CONCURRENCY_SOAK_WAVE_SIZE: "50"
+      CONCURRENCY_MIXED_WAVE_SIZE: "40"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          python-version: "3.13"
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --locked
+      # The fixtures migrate the test database themselves (`migrated_engine`).
+      - name: Full concurrency suite (5 repeats, full soak)
+        run: uv run pytest -q -m concurrency --durations=15

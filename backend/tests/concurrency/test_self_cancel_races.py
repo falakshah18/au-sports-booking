@@ -24,6 +24,7 @@ from tests.concurrency.harness import (
     Race,
     assert_invariants,
     at,
+    attempts,
     tally,
     wait_until_lock_waiters,
 )
@@ -32,7 +33,7 @@ from tests.factories import make_booking, make_settings, make_staff, make_studen
 
 pytestmark = [pytest.mark.db, pytest.mark.slow, pytest.mark.concurrency]
 
-ATTEMPTS = range(3)
+ATTEMPTS = attempts()
 CLOSED = (400, ErrorCode.CANCELLATION_WINDOW_CLOSED)
 
 
@@ -50,6 +51,7 @@ async def _status(engine: AsyncEngine, booking_id: object) -> str:
 
 
 @pytest.mark.parametrize("attempt", ATTEMPTS)
+@pytest.mark.concurrency_fast
 async def test_two_tabs_cancelling_one_spot_cancel_it_once(
     race: Race, committed_db: CommittedDb, migrated_engine: AsyncEngine, attempt: int
 ) -> None:
