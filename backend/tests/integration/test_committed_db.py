@@ -139,3 +139,53 @@ async def test_identities_restart_after_cleanup(committed_db: CommittedDb) -> No
 
     assert court.id == 1
     assert court.sport_id == 1
+
+
+async def _relfilenode(engine: AsyncEngine, table: str) -> int:
+    async with engine.connect() as conn:
+        query = text("SELECT relfilenode FROM pg_class WHERE oid = CAST(:table AS regclass)")
+        return int((await conn.execute(query, {"table": table})).scalar_one())
+
+
+async def test_cleanup_restarts_sequences_of_tables_left_empty(committed_db: CommittedDb) -> None:
+    """A rolled-back insert advanced the sequence of a table that stays empty: ids still restart.
+
+    Cleanup truncates only the tables holding rows (#59), so sequences are reset on their own.
+    """
+    async with committed_db.session() as session:
+        court = await make_venue(session)
+        await session.commit()
+    async with committed_db.engine.begin() as conn:
+        await conn.execute(text("SELECT nextval('programs_id_seq')"))
+        await conn.execute(text("SELECT nextval('programs_id_seq')"))
+
+    await truncate_all_tables(committed_db.engine)
+
+    async with committed_db.engine.connect() as conn:
+        program_id = (await conn.execute(text("SELECT nextval('programs_id_seq')"))).scalar()
+    assert program_id == 1
+    async with committed_db.session() as session:
+        again = await make_venue(session)
+        await session.commit()
+    assert (court.id, again.id, again.sport_id) == (1, 1, 1)
+
+
+async def test_cleanup_rewrites_only_the_tables_that_hold_rows(
+    committed_db: CommittedDb,
+) -> None:
+    """Filled tables are emptied; an empty table keeps its files (no TRUNCATE, the speed-up)."""
+    async with committed_db.session() as session:
+        student = await make_student(session)
+        court = await make_venue(session)
+        await make_booking(session, student, court, SLOT)
+        await session.commit()
+    empty_before = await _relfilenode(committed_db.engine, "email_outbox")
+    users_before = await _relfilenode(committed_db.engine, "users")
+
+    await truncate_all_tables(committed_db.engine)
+
+    assert await _count(committed_db.engine, Booking) == 0
+    assert await _count(committed_db.engine, Venue) == 0
+    assert await _count(committed_db.engine, User) == 0
+    assert await _relfilenode(committed_db.engine, "email_outbox") == empty_before
+    assert await _relfilenode(committed_db.engine, "users") != users_before
