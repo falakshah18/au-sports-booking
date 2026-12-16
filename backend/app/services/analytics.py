@@ -1,7 +1,9 @@
 """``GET /admin/analytics``: usage numbers for History & export (#73).
 
-Counts are SQL aggregates (``app.repositories.analytics``); utilisation is interval arithmetic
-over the rows of the range (``app.services.analytics_utilization``). Read-only. Aggregates only.
+Counts and utilisation are SQL aggregates (``app.repositories.analytics``; the utilisation's
+interval arithmetic uses ``generate_series`` and window functions, and
+``app.services.analytics_utilization.court_minutes`` is the pure-Python reference it must equal).
+Read-only. Aggregates only.
 
 Choices the docs leave open:
 * The schedule timeline comes from ``SETTINGS_UPDATED`` audit rows with ``effective_at``: before
@@ -36,12 +38,11 @@ from app.schemas.analytics import (
     AnalyticsWeekdayOut,
 )
 from app.services.analytics_utilization import (
+    SECONDS_PER_MINUTE,
+    CourtMinutes,
     Hours,
-    Interval,
     ScheduleChange,
     ScheduleTimeline,
-    court_minutes,
-    days_between,
     utilization_pct,
 )
 
@@ -147,14 +148,16 @@ async def get_analytics(
     peak, low = top_hours(hour_counts, listed)
     weekday_counts = await repo.bookings_by_weekday(session, first, last)
 
-    days = days_between(first, last)
     per_venue = await repo.bookings_by_venue(session, first, last)
-    booking_ivs: dict[int, list[Interval]] = {}
-    for venue_id, start, end in await repo.confirmed_intervals(session, first, last):
-        booking_ivs.setdefault(venue_id, []).append((to_ist(start), to_ist(end)))
-    block_ivs: dict[int, list[Interval]] = {}
-    for venue_id, start, end in await repo.block_intervals(session, first, last):
-        block_ivs.setdefault(venue_id, []).append((to_ist(start), to_ist(end)))
+    seconds = await repo.court_utilization(
+        session,
+        first,
+        last,
+        [
+            (since, until, hours.opening, hours.closing)
+            for since, until, hours in timeline.periods()
+        ],
+    )
 
     by_court: list[AnalyticsCourtOut] = []
     total_booked = 0.0
@@ -162,12 +165,10 @@ async def get_analytics(
     for venue, sport in await repo.courts(session):
         if not (venue.is_active and sport.is_active) and venue.id not in per_venue:
             continue
-        result = court_minutes(
-            days=days,
-            capacity=venue.capacity,
-            timeline=timeline,
-            bookings=booking_ivs.get(venue.id, ()),
-            blocks=block_ivs.get(venue.id, ()),
+        court = seconds.get(venue.id, repo.CourtSeconds(0.0, 0.0))
+        result = CourtMinutes(
+            booked=court.booked / SECONDS_PER_MINUTE,
+            available=court.available / SECONDS_PER_MINUTE,
         )
         total_booked += result.booked
         total_available += result.available

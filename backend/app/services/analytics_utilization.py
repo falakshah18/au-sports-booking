@@ -1,7 +1,9 @@
 """Court utilisation for ``GET /admin/analytics`` (#73; booking-engine.md section 1).
 
-Pure interval arithmetic, no database: the service loads the rows and the audit history and this
-module turns them into minutes.
+Pure interval arithmetic, no database. Production computes this in SQL
+(``app.repositories.analytics.court_utilization``); ``court_minutes`` here is the readable
+reference implementation that the SQL is tested against, and the timeline/formula helpers the
+service still uses.
 
 ``utilization_pct = sum CONFIRMED booked minutes / sum over courts (capacity x (operating minutes -
 merged, clipped block minutes)) x 100``, ``0.0`` when the denominator is ``<= 0``.

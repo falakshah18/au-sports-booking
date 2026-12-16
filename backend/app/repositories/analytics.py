@@ -1,19 +1,19 @@
 """Read-only aggregates for ``GET /admin/analytics`` (#73).
 
 All counts are grouped in SQL by IST ``booking_date``. ``bookings`` means ``CONFIRMED`` +
-``NO_SHOW``. The interval rows the utilisation needs (``CONFIRMED`` bookings and blocks, a few
-columns each) are returned raw for ``app.services.analytics_utilization``.
+``NO_SHOW``. Court utilisation is one SQL statement (``court_utilization``) that does the interval
+arithmetic of ``app.services.analytics_utilization`` with ``generate_series`` and window functions.
 """
 
+import json
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, time
 from typing import Any
 
-from sqlalchemy import Date, Integer, cast, distinct, extract, func, select
+from sqlalchemy import Date, Integer, cast, distinct, extract, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.time import IST
-from app.models.admin_block import AdminBlock
 from app.models.audit_log import AuditLog
 from app.models.booking import Booking
 from app.models.enums import AuditAction, BookingStatus, Role
@@ -117,22 +117,140 @@ async def courts(session: AsyncSession) -> list[tuple[Venue, Sport]]:
     return [(v, s) for v, s in (await session.execute(stmt)).all()]
 
 
-async def confirmed_intervals(
-    session: AsyncSession, first: date, last: date
-) -> list[tuple[int, datetime, datetime]]:
-    stmt = select(Booking.venue_id, Booking.start_time, Booking.end_time).where(
-        Booking.booking_date.between(first, last), Booking.status == BookingStatus.CONFIRMED
-    )
-    return [(v, s, e) for v, s, e in (await session.execute(stmt)).all()]
+# Union length of a set of intervals per (venue, day): sort by start, start a new island whenever
+# an interval begins after everything before it ended (touching intervals join), and add up the
+# islands. ``{src}`` is a CTE with ``venue_id, day, s, e`` (timestamptz).
+def _union_seconds(name: str, src: str) -> str:
+    return f"""
+    {name}_flag AS (
+        SELECT venue_id, day, s, e,
+               CASE WHEN s > max(e) OVER (
+                        PARTITION BY venue_id, day ORDER BY s, e
+                        ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+                    ) THEN 1 ELSE 0 END AS breaks
+        FROM {src}
+        WHERE s < e
+    ),
+    {name}_grp AS (
+        SELECT venue_id, day, s, e,
+               sum(breaks)
+                   OVER (PARTITION BY venue_id, day ORDER BY s, e) AS island
+        FROM {name}_flag
+    ),
+    {name} AS (
+        SELECT venue_id, day, sum(extract(epoch FROM hi - lo)) AS secs
+        FROM (
+            SELECT venue_id, day, island, min(s) AS lo, max(e) AS hi
+            FROM {name}_grp GROUP BY venue_id, day, island
+        ) islands
+        GROUP BY venue_id, day
+    )"""  # noqa: S608 - only module constants are interpolated
 
 
-async def block_intervals(
-    session: AsyncSession, first: date, last: date
-) -> list[tuple[int, datetime, datetime]]:
-    stmt = select(AdminBlock.venue_id, AdminBlock.start_time, AdminBlock.end_time).where(
-        AdminBlock.block_date.between(first, last)
+# Utilisation in SQL (#73). Dates are bound as ISO text because asyncpg turns date.max into
+# 'infinity'. Per court and IST day:
+#   operating O = union(opening windows in force, CONFIRMED bookings); blocks B = union(blocks)
+#   booked    = sum of CONFIRMED booking lengths (every one lies inside O by construction)
+#   available = capacity * (|O| - |B clipped to O|) = capacity * (|O u B| - |B|)
+# which is exactly ``app.services.analytics_utilization.court_minutes`` (kept as the oracle).
+_UTILISATION_SQL = f"""
+WITH days AS (
+    SELECT CAST(CAST(:first AS text) AS date) + n AS day
+    FROM generate_series(
+        0, CAST(CAST(:last AS text) AS date) - CAST(CAST(:first AS text) AS date)
+    ) AS n
+),
+periods AS (
+    SELECT CAST(p->>'o' AS time) AS opening, CAST(p->>'c' AS time) AS closing,
+           coalesce(CAST(p->>'s' AS timestamptz), '-infinity') AS since,
+           coalesce(CAST(p->>'u' AS timestamptz), 'infinity') AS until
+    FROM jsonb_array_elements(CAST(:periods AS jsonb)) AS p
+),
+windows AS (
+    SELECT v.id AS venue_id, d.day,
+           greatest((d.day + p.opening) AT TIME ZONE 'Asia/Kolkata', p.since) AS s,
+           least((d.day + p.closing) AT TIME ZONE 'Asia/Kolkata', p.until) AS e
+    FROM venues v CROSS JOIN days d CROSS JOIN periods p
+),
+bk AS (
+    SELECT venue_id, booking_date AS day, start_time AS s, end_time AS e
+    FROM bookings
+    WHERE booking_date BETWEEN CAST(CAST(:first AS text) AS date)
+          AND CAST(CAST(:last AS text) AS date) AND status = 'CONFIRMED'
+),
+blk AS (
+    SELECT venue_id, block_date AS day, start_time AS s, end_time AS e
+    FROM admin_blocks
+    WHERE block_date BETWEEN CAST(CAST(:first AS text) AS date)
+          AND CAST(CAST(:last AS text) AS date)
+),
+-- Spots of one slot share an interval: one row per distinct interval is enough for the unions.
+op_src AS (SELECT * FROM windows UNION ALL SELECT DISTINCT venue_id, day, s, e FROM bk),
+all_src AS (SELECT * FROM op_src UNION ALL SELECT * FROM blk),
+{_union_seconds("blocked", "blk")},
+{_union_seconds("operating_blocked", "all_src")},
+booked AS (
+    SELECT venue_id, sum(extract(epoch FROM e - s)) AS secs FROM bk GROUP BY venue_id
+),
+available AS (
+    SELECT ob.venue_id, sum(ob.secs - coalesce(b.secs, 0)) AS secs
+    FROM operating_blocked ob
+    LEFT JOIN blocked b ON b.venue_id = ob.venue_id AND b.day = ob.day
+    GROUP BY ob.venue_id
+)
+SELECT v.id AS venue_id,
+       coalesce(bo.secs, 0) AS booked_seconds,
+       v.capacity * coalesce(av.secs, 0) AS available_seconds
+FROM venues v
+LEFT JOIN booked bo ON bo.venue_id = v.id
+LEFT JOIN available av ON av.venue_id = v.id
+"""  # noqa: S608 - only module constants are interpolated
+
+
+@dataclass(frozen=True, slots=True)
+class CourtSeconds:
+    booked: float
+    available: float
+
+
+async def court_utilization(
+    session: AsyncSession,
+    first: date,
+    last: date,
+    periods: list[tuple[datetime | None, datetime | None, time, time]],
+) -> dict[int, CourtSeconds]:
+    """``{venue_id: booked and available seconds}`` over the range, computed in SQL.
+
+    ``periods`` is the schedule timeline as ``(from, until, opening, closing)`` (``None`` =
+    unbounded): the global opening hours in force, which the SQL cuts to each IST day.
+    """
+    payload = json.dumps(
+        [
+            {
+                "o": opening.isoformat(),
+                "c": closing.isoformat(),
+                "s": since.isoformat() if since else None,
+                "u": until.isoformat() if until else None,
+            }
+            for since, until, opening, closing in periods
+        ]
     )
-    return [(v, s, e) for v, s, e in (await session.execute(stmt)).all()]
+    # No JIT for this statement: the planner multiplies venues x days x jsonb_array_elements (100
+    # rows by default), and autovacuum never ANALYZEs a table as small as venues, so a year is
+    # estimated at tens of millions of rows and PostgreSQL spent 5-12 s compiling a statement
+    # that runs in milliseconds. SET LOCAL ends with the transaction; DEFAULT restores it sooner.
+    await session.execute(text("SET LOCAL jit = off"))
+    rows = (
+        await session.execute(
+            text(_UTILISATION_SQL),
+            {"first": first.isoformat(), "last": last.isoformat(), "periods": payload},
+        )
+    ).all()
+    await session.execute(text("SET LOCAL jit TO DEFAULT"))
+    return {
+        venue_id: CourtSeconds(float(booked), float(available))
+        for venue_id, booked, available in rows
+    }
 
 
 async def schedule_audit_details(session: AsyncSession) -> list[tuple[datetime, dict[str, Any]]]:
@@ -150,12 +268,12 @@ async def schedule_audit_details(session: AsyncSession) -> list[tuple[datetime, 
 
 
 __all__ = [
+    "CourtSeconds",
     "MonthCounts",
-    "block_intervals",
     "bookings_by_hour",
     "bookings_by_venue",
     "bookings_by_weekday",
-    "confirmed_intervals",
+    "court_utilization",
     "courts",
     "month_counts",
     "new_users_by_month",
