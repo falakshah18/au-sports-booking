@@ -1,12 +1,14 @@
 import { fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { delay, http, HttpResponse } from 'msw';
 import { istDateTime } from '@/lib/time';
 import { mockToday } from '@/mocks/clock';
 import { db, newId, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { setPersonaId } from '@/mocks/personas';
-import { ensureMockCsrfCookie } from '@/mocks/utils';
+import { buildStaffHomeSummary } from '@/mocks/rules';
+import { api, ensureMockCsrfCookie } from '@/mocks/utils';
 import { makeMe, makeSession, renderWithProviders } from '@/test/utils';
 import BlocksPage from './BlocksPage';
 
@@ -65,6 +67,30 @@ describe('BlocksPage — New block (desktop panel)', () => {
     expect(
       await screen.findByText('Courts blocked. 4 students will get an email.'),
     ).toBeInTheDocument();
+  });
+
+  it("waits for the server's time before choosing the hour (not this device's clock)", async () => {
+    // The device says 2:20 PM; the server, answering late, says 7:59 PM: 8–9 PM today.
+    const sonia = db.users.find((u) => u.role === 'super_admin')!;
+    server.use(
+      http.get(api('/admin/home'), async () => {
+        await delay(300);
+        const summary = buildStaffHomeSummary(sonia);
+        return HttpResponse.json({ ...summary, server_time: istDateTime(mockToday(), '19:59') });
+      }),
+    );
+    renderPage();
+    const panel = await screen.findByRole('region', { name: 'New block' });
+    expect(within(panel).getByLabelText<HTMLInputElement>('Starts').value).toBe('20:00');
+    expect(within(panel).getByLabelText<HTMLInputElement>('Ends').value).toBe('21:00');
+  });
+
+  it("falls back to this device's clock when Home can't tell the server's time", async () => {
+    server.use(http.get(api('/admin/home'), () => new HttpResponse(null, { status: 500 })));
+    renderPage();
+    const panel = await screen.findByRole('region', { name: 'New block' }, { timeout: 5000 });
+    // The device's 2:20 PM: 3–4 PM today.
+    expect(within(panel).getByLabelText<HTMLInputElement>('Starts').value).toBe('15:00');
   });
 
   it('shows an overlapping block from the clash check, on the button too, and the refusal', async () => {
