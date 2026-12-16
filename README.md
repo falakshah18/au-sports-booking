@@ -107,7 +107,7 @@ Browser
 | Setting | Default |
 |---|---|
 | Booking window | Same-day only |
-| Operating hours | 08:00–20:00 IST |
+| Operating hours | 08:00–21:00 IST, every day |
 | Slot duration | 60 minutes |
 | Daily quota | 1 booking per sport per student |
 | Quota scope | Per sport |

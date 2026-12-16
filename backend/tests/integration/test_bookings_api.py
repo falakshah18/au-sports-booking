@@ -324,7 +324,8 @@ async def test_walk_in_cutoff(
 async def test_short_final_slot_and_sub_slot_after_a_block_are_bookable_and_count(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
-    await make_settings(db_session, opening_time=time(8, 10))
+    # 08:10-20:00 (closing pinned: the default is 21:00) ends with a short 19:10-20:00 slot.
+    await make_settings(db_session, opening_time=time(8, 10), closing_time=time(20, 0))
     sport = await make_sport(db_session)
     venue = await court(db_session, sport=sport)
     await make_block(db_session, venue, at(8, 10), at(9, 40))

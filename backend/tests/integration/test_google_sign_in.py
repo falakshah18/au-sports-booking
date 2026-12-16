@@ -51,7 +51,7 @@ TOKEN = "header.payload.signature"  # noqa: S105 (the fake verifier ignores it)
 
 DEFAULT_SETTINGS = {
     "opening_time": "08:00",
-    "closing_time": "20:00",
+    "closing_time": "21:00",
     "slot_duration_mins": 60,
     "block_granularity_mins": 15,
     "max_block_series_days": 183,

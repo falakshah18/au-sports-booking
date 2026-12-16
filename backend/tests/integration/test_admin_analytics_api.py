@@ -27,6 +27,11 @@ from tests.factories import (
 
 pytestmark = pytest.mark.db
 
+# Built on an 08:00-20:00 day, the default closing time before migration 0024 (16 Dec 2026
+# decision: 21:00). Pinned so the hand-computed slots and numbers below stay as written.
+CLOSING_TIME = time(20, 0)
+
+
 URL = "/api/v1/admin/analytics"
 NOW = "2026-12-11T15:50:00+05:30"
 NO_SHOW = BookingStatus.NO_SHOW
@@ -50,7 +55,7 @@ async def get(client_as: ClientAs, user: User, **params: str) -> Any:
 async def test_every_staff_role_gets_200(
     db_session: AsyncSession, client_as: ClientAs, role: Role
 ) -> None:
-    await make_settings(db_session)
+    await make_settings(db_session, closing_time=CLOSING_TIME)
     staff = await make_staff(db_session, role=role)
     resp = await get(client_as, staff, from_date="2026-11-01", to_date="2026-11-30")
     assert resp.status_code == 200, resp.text
@@ -63,7 +68,7 @@ async def test_every_staff_role_gets_200(
 
 
 async def test_student_is_forbidden(db_session: AsyncSession, client_as: ClientAs) -> None:
-    await make_settings(db_session)
+    await make_settings(db_session, closing_time=CLOSING_TIME)
     student = await make_student(db_session)
     resp = await get(client_as, student, from_date="2026-11-01", to_date="2026-11-30")
     assert resp.status_code == 403
@@ -84,7 +89,7 @@ async def test_student_is_forbidden(db_session: AsyncSession, client_as: ClientA
 async def test_bad_range_is_a_validation_error(
     db_session: AsyncSession, client_as: ClientAs, params: dict[str, str]
 ) -> None:
-    await make_settings(db_session)
+    await make_settings(db_session, closing_time=CLOSING_TIME)
     staff = await make_staff(db_session, role=Role.VIEW_ONLY)
     resp = await get(client_as, staff, **params)
     assert resp.status_code == 422
@@ -92,7 +97,7 @@ async def test_bad_range_is_a_validation_error(
 
 
 async def test_366_day_range_is_allowed(db_session: AsyncSession, client_as: ClientAs) -> None:
-    await make_settings(db_session)
+    await make_settings(db_session, closing_time=CLOSING_TIME)
     staff = await make_staff(db_session, role=Role.VIEW_ONLY)
     resp = await get(client_as, staff, from_date="2025-12-12", to_date="2026-12-12")
     assert resp.status_code == 200
@@ -108,7 +113,7 @@ async def test_fixture_month_matches_hand_computed_numbers(
     no-show and rebooked by someone else (60 min, counted once). Court 2 (whole court): a
     90-minute block on 3 Nov, a one-hour booking on 3 Nov 15-16, and a cancelled one (excluded).
     """
-    await make_settings(db_session)
+    await make_settings(db_session, closing_time=CLOSING_TIME)
     badminton = await make_sport(db_session, name="Badminton")
     c1 = await make_venue(db_session, badminton, name="Court 1", capacity=4)
     c2 = await make_venue(db_session, badminton, name="Court 2", capacity=1)
@@ -173,7 +178,7 @@ async def test_fixture_month_matches_hand_computed_numbers(
 async def test_court_blocked_all_day_on_a_one_day_range_is_zero(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
-    await make_settings(db_session)
+    await make_settings(db_session, closing_time=CLOSING_TIME)
     court = await make_venue(db_session, await make_sport(db_session), capacity=1)
     staff = await make_staff(db_session, role=Role.SUPER_ADMIN)
     await make_block(db_session, court, at(7), at(21), created_by=staff)
@@ -233,7 +238,7 @@ async def test_hours_change_mid_month_and_kept_booking(
 async def test_malformed_or_oversized_ranges_are_422(
     db_session: AsyncSession, client_as: ClientAs, params: dict[str, str]
 ) -> None:
-    await make_settings(db_session)
+    await make_settings(db_session, closing_time=CLOSING_TIME)
     staff = await make_staff(db_session, role=Role.RECEPTION_ADMIN)
     resp = await get(client_as, staff, **params)
     assert resp.status_code == 422, resp.text
@@ -246,7 +251,7 @@ async def test_malformed_or_oversized_ranges_are_422(
 async def test_calendar_edges_answer_200_with_zeros(
     db_session: AsyncSession, client_as: ClientAs, first: str, last: str
 ) -> None:
-    await make_settings(db_session)
+    await make_settings(db_session, closing_time=CLOSING_TIME)
     await make_venue(db_session, await make_sport(db_session), capacity=1)
     staff = await make_staff(db_session, role=Role.VIEW_ONLY)
     resp = await get(client_as, staff, from_date=first, to_date=last)
@@ -264,7 +269,7 @@ async def test_signed_out_is_401(client: Any) -> None:
 
 
 async def test_wrong_method_is_405(db_session: AsyncSession, client_as: ClientAs) -> None:
-    await make_settings(db_session)
+    await make_settings(db_session, closing_time=CLOSING_TIME)
     staff = await make_staff(db_session, role=Role.SUPER_ADMIN)
     resp = await client_as(staff).post(URL, json={})
     assert resp.status_code in (403, 405)
@@ -273,7 +278,7 @@ async def test_wrong_method_is_405(db_session: AsyncSession, client_as: ClientAs
 async def test_empty_range_has_every_month_and_weekday_as_zero(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
-    await make_settings(db_session)
+    await make_settings(db_session, closing_time=CLOSING_TIME)
     staff = await make_staff(db_session, role=Role.VIEW_ONLY)
     resp = await get(client_as, staff, from_date="2026-01-15", to_date="2026-12-11")
     body = resp.json()
@@ -291,7 +296,7 @@ async def test_ist_midnight_and_month_boundaries(
 ) -> None:
     """A booking at 00:30 IST on 1 Dec (19:00 UTC on 30 Nov) is December, hour 0, a Tuesday; a
     student created at 23:59 IST on 30 Nov is November's, one at 00:01 IST on 1 Dec December's."""
-    await make_settings(db_session)
+    await make_settings(db_session, closing_time=CLOSING_TIME)
     court = await make_venue(db_session, await make_sport(db_session), capacity=1)
     staff = await make_staff(db_session, role=Role.VIEW_ONLY)
     nov = await make_student(db_session, created_at=at(23, 59, day=30))
@@ -322,7 +327,7 @@ async def test_ist_midnight_and_month_boundaries(
 
 
 async def test_no_student_detail_leaks(db_session: AsyncSession, client_as: ClientAs) -> None:
-    await make_settings(db_session)
+    await make_settings(db_session, closing_time=CLOSING_TIME)
     court = await make_venue(db_session, await make_sport(db_session), capacity=1)
     staff = await make_staff(db_session, role=Role.VIEW_ONLY)
     student = await make_student(db_session, full_name="Zed Secretname", email="zed@ahduni.edu.in")
@@ -335,7 +340,7 @@ async def test_no_student_detail_leaks(db_session: AsyncSession, client_as: Clie
 async def test_many_rows_are_counted_exactly(db_session: AsyncSession, client_as: ClientAs) -> None:
     """A full month of a capacity-4 court, every opening hour booked on every spot (30 x 12 x 4
     = 1,440 bookings): 100.0 %, never more."""
-    await make_settings(db_session)
+    await make_settings(db_session, closing_time=CLOSING_TIME)
     court = await make_venue(db_session, await make_sport(db_session), capacity=4)
     staff = await make_staff(db_session, role=Role.VIEW_ONLY)
     players = [await make_student(db_session) for _ in range(4)]

@@ -47,7 +47,7 @@ Each tag is backed by a permission constant from [permissions.md §4](./permissi
     },
     "permissions": [],
     "settings": {
-      "opening_time": "08:00", "closing_time": "20:00",
+      "opening_time": "08:00", "closing_time": "21:00",
       "slot_duration_mins": 60, "block_granularity_mins": 15, "max_block_series_days": 183,
       "quota_scope": "per_sport", "max_courts_per_day": null,
       "enable_self_cancellation": true, "self_cancel_cutoff_mins": 30,
@@ -134,7 +134,7 @@ Each tag is backed by a permission constant from [permissions.md §4](./permissi
   - `players[]` = the roster's player objects for that slot with every field, in the same order and with the same values (`CONFIRMED` by `spot_no`, then `NO_SHOW` by `no_show_at`): `booking_id`, `user_id`, `full_name`, `initials`, `email`, `program` (`{ id, name }` or `null`), `admission_year`, `graduation_year` (`null` for students who onboarded before 13 Dec 2026), `spot_no`, `status` (`CONFIRMED` | `NO_SHOW`), `no_show_at`, `no_show_by_name` and `created_at`, as described for the roster below. The roster panel and the "Who's playing" sheet read them from this response.
   - At most five SQL statements per request, however many courts, slots and bookings: the session user, `system_settings`, the courts (one query that also checks `sport_id`), their blocks for the date, and their `CONFIRMED` / `NO_SHOW` bookings joined with the players, programmes and no-show markers. Size: the server enforces no limit, and responses under `/api` are not gzipped. #63's ~150 KB is a target for representative data on V1's whole courts (#61, #152; decided 2026-12-13, with the full player objects and no gzip), not a worst-case guarantee: a board of 10 courts × 12 slots × 1 player with realistic names, emails and programme measures about 75 KB (77,295 bytes, including `graduation_year`). Shared courts make it larger: the same board with 4 players a slot measures about 211 KB (215,886 bytes, ~385 bytes a player, including `graduation_year`), so the target is to be revisited if shared courts are used (#153). Worst case, measured with every text field at its column's length (200-character player and no-show-marker names, 320-character emails, a 100-character programme, 100-character court and 50-character sport names) and every player a marked no-show: about 172 KB (175,939 bytes) for whole courts and about 592 KB (606,499 bytes) for 4-player courts in plain ASCII, and about 1.9 MB (1,959,289 bytes) for 4-player courts when those fields hold the characters that cost most in JSON (a control character is written as 6 bytes, a backslash in an email as 2; names are stored as Google gives them). Block reasons (not length-capped yet) and no-shows whose spots were rebooked (a slot then lists more players than its capacity) can add more.
 
-  Example (one court, one of its twelve slots):
+  Example (one court, one of its thirteen slots):
   ```json
   { "date": "2026-12-11", "server_time": "2026-12-11T16:05:00+05:30",
     "now_slot_start": "2026-12-11T16:00:00+05:30",

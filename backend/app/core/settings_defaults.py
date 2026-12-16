@@ -1,8 +1,9 @@
 """Documented default of every ``system_settings`` value (database.md, business-rules.md).
 
-Migration 0007 writes these as server defaults, so ``INSERT INTO system_settings (id) VALUES (1)``
-yields exactly this mapping; the seed (#20) and the tests rely on that. Keys are the setting
-columns; ``id``, ``updated_by`` and ``updated_at`` are row bookkeeping, not settings.
+The migrations (0007 onwards; 0024 moved closing to 21:00) write these as server defaults, so
+``INSERT INTO system_settings (id) VALUES (1)`` yields exactly this mapping; the seed (#20) and the
+tests rely on that. Keys are the setting columns; ``id``, ``updated_by`` and ``updated_at`` are row
+bookkeeping, not settings.
 
 ``None`` means "no default": only ``max_courts_per_day`` has none, and there ``NULL`` means
 unlimited. Never replace it with a guess.
@@ -22,7 +23,7 @@ from app.models.enums import QuotaScope, Role
 SETTINGS_DEFAULTS: Mapping[str, object] = MappingProxyType(
     {
         "opening_time": time(8, 0),
-        "closing_time": time(20, 0),
+        "closing_time": time(21, 0),  # 16 Dec 2026 decision: 08:00-21:00 every day
         "slot_duration_mins": 60,
         "block_granularity_mins": 15,
         "max_block_series_days": 183,

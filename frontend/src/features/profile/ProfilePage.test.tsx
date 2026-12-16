@@ -93,7 +93,7 @@ describe('ProfilePage (S12)', () => {
       'Arrive within 15 min of the start',
       'Badminton courts fit 4 players',
       'Tennis: you book the whole court',
-      'Open 8:00 AM – 8:00 PM, book for today only',
+      'Open 8:00 AM – 9:00 PM, book for today only',
     ]);
 
     await user.click(screen.getByRole('button', { name: 'Sign out' }));
@@ -168,7 +168,7 @@ describe('bookingRules', () => {
       'Each booking is 45 minutes',
       'To cancel a booking, ask the sports office',
       'Arrive by the start time',
-      'Open 8:00 AM – 8:00 PM, book up to 3 days ahead',
+      'Open 8:00 AM – 9:00 PM, book up to 3 days ahead',
     ]);
   });
 });

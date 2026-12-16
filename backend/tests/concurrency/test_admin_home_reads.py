@@ -8,6 +8,7 @@ must stay within what the committed rows allow. The numbers that come from one q
 """
 
 import asyncio
+from datetime import time
 
 import httpx
 import pytest
@@ -30,6 +31,11 @@ from tests.factories import (
 
 pytestmark = [pytest.mark.db, pytest.mark.slow, pytest.mark.concurrency]
 
+# Built on an 08:00-20:00 day, the default closing time before migration 0024 (16 Dec 2026
+# decision: 21:00). Pinned so the hand-computed slots and numbers below stay as written.
+CLOSING_TIME = time(20, 0)
+
+
 HOME = "/api/v1/admin/home"
 CAPACITY = 4
 SLOTS = 12  # 08:00-20:00, hourly
@@ -45,7 +51,7 @@ async def test_home_reads_racing_bookings_never_wait_and_stay_within_bounds(
     race: Race, committed_db: CommittedDb, attempt: int
 ) -> None:
     async with committed_db.session() as setup:
-        await make_settings(setup)
+        await make_settings(setup, closing_time=CLOSING_TIME)
         court = await make_venue(setup, capacity=CAPACITY)
         await make_booking(setup, await make_student(setup), court, at(10))
         await make_booking(
@@ -95,7 +101,7 @@ async def test_home_never_waits_for_rows_locked_by_other_transactions(
     """A booking, a block save, a court close and a staff change in flight hold these locks;
     Home reads every one of those rows and must answer at once."""
     async with committed_db.session() as setup:
-        await make_settings(setup)
+        await make_settings(setup, closing_time=CLOSING_TIME)
         court = await make_venue(setup, capacity=CAPACITY)
         await make_booking(setup, await make_student(setup), court, at(10))
         await make_block(setup, court, at(9, day=15), at(10, day=15))
