@@ -43,40 +43,37 @@ _CAN_REBOOK = {
     CancellationCause.BLOCK,
     CancellationCause.COURT_CLOSED,
 }
-_SINGLE_INTRO = {
-    CancellationCause.STAFF_CANCEL: "The sports office cancelled your booking:",
+# The intro line of each cause: (one booking, several bookings). ``{date}`` is the new end date of
+# a shortened ID check and ``{court}`` the closed court. These are the words of the "Cancellation
+# email wording" table in docs/03-architecture/booking-engine.md; a unit test compares the two.
+CANCELLATION_INTROS: dict[CancellationCause, tuple[str, str]] = {
+    CancellationCause.STAFF_CANCEL: (
+        "The sports office cancelled your booking:",
+        "The sports office cancelled these bookings:",
+    ),
     CancellationCause.BLOCK: (
-        "The sports office blocked a court you had booked, so your booking was cancelled:"
+        "The sports office blocked a court you had booked, so your booking was cancelled:",
+        "The sports office blocked a court you had booked, so these bookings were cancelled:",
     ),
     CancellationCause.VERIFICATION_SHORTENED: (
-        "Your ID check now ends on {until}, so your booking was cancelled:"
+        "Your ID check now ends on {date}, so your booking was cancelled:",
+        "Your ID check now ends on {date}, so these bookings were cancelled:",
+    ),
+    CancellationCause.COURT_CLOSED: (
+        "The sports office has closed {court} for bookings, so your booking was cancelled:",
+        "The sports office has closed {court} for bookings, so these bookings were cancelled:",
     ),
     CancellationCause.ID_PHOTOS_DELETED: (
-        "Your ID photos were deleted, so your booking was cancelled:"
+        "Your ID photos were deleted, so your booking was cancelled:",
+        "Your ID photos were deleted, so these bookings were cancelled:",
     ),
     CancellationCause.ACCESS_REVOKED: (
-        "The sports office stopped your access, so your booking was cancelled:"
+        "The sports office stopped your access, so your booking was cancelled:",
+        "The sports office stopped your access, so these bookings were cancelled:",
     ),
     CancellationCause.STAFF_REMOVED: (
-        "Your staff access was removed by the sports office, so your booking was cancelled:"
-    ),
-}
-_PLURAL_INTRO = {
-    CancellationCause.STAFF_CANCEL: "The sports office cancelled these bookings:",
-    CancellationCause.BLOCK: (
-        "The sports office blocked a court you had booked, so these bookings were cancelled:"
-    ),
-    CancellationCause.VERIFICATION_SHORTENED: (
-        "Your ID check end date was changed, so these bookings were cancelled:"
-    ),
-    CancellationCause.ID_PHOTOS_DELETED: (
-        "Your ID photos were deleted, so these bookings were cancelled:"
-    ),
-    CancellationCause.ACCESS_REVOKED: (
-        "The sports office stopped your access, so these bookings were cancelled:"
-    ),
-    CancellationCause.STAFF_REMOVED: (
-        "Your staff access was removed by the sports office, so these bookings were cancelled:"
+        "Your staff access was removed by the sports office, so your booking was cancelled:",
+        "Your staff access was removed by the sports office, so these bookings were cancelled:",
     ),
 }
 
@@ -122,21 +119,17 @@ def _line(b: CancelledBookingItem) -> str:
 
 
 def _intro(data: BookingCancelledByAdminPayload) -> str:
-    many = len(data.bookings) > 1
+    one, several = CANCELLATION_INTROS[data.cause]
+    until = ""
     if data.cause == CancellationCause.VERIFICATION_SHORTENED:
         if data.verified_until is None:
             raise EmailRenderError("Invalid payload for BookingCancelledByAdminPayload.")
         until = format_short_date(data.verified_until)
-        if many:
-            return f"Your ID check now ends on {until}, so these bookings were cancelled:"
-        return _SINGLE_INTRO[data.cause].format(until=until)
-    if data.cause == CancellationCause.COURT_CLOSED:
-        venues = {b.venue_name for b in data.bookings}
-        court = one_line(next(iter(venues))) if len(venues) == 1 else "a court"
-        return f"The sports office has closed {court} for bookings, so " + (
-            "these bookings were cancelled:" if many else "your booking was cancelled:"
-        )
-    return (_PLURAL_INTRO if many else {**_PLURAL_INTRO, **_SINGLE_INTRO})[data.cause]
+    venues = {b.venue_name for b in data.bookings}
+    court = one_line(next(iter(venues))) if len(venues) == 1 else "a court"
+    # ``str.replace``, not ``format``: a court name with braces must come out as typed.
+    line = one if len(data.bookings) == 1 else several
+    return line.replace("{date}", until).replace("{court}", court)
 
 
 @register_renderer(EmailTemplate.BOOKING_CANCELLED_BY_ADMIN)
