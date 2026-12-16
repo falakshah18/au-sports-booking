@@ -17,9 +17,9 @@ Playwright browsers copy so the page and the API agree on the time.
 """
 
 import argparse
-import re
 import asyncio
 import os
+import re
 import sys
 from collections.abc import Sequence
 from datetime import datetime, time, timedelta
