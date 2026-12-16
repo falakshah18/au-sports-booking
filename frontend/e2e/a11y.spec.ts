@@ -91,9 +91,10 @@ test.describe('axe: every route for every role', () => {
     await expect(page.getByRole('button', { name: 'Book my spot' })).toBeHidden();
   });
 
-  test('Reception admin: an ID check open', async ({ page }) => {
+  test('Reception admin: an ID check open', async ({ page, isMobile }) => {
     await signInAs(page, people.reception, '/admin/verifications');
     await pageReady(page);
+    if (isMobile) await page.getByRole('button', { name: 'All students' }).click();
     await page.getByText(people.pendingStudent.name).first().click();
     await expect(page.getByRole('button', { name: /^Approve( ID)?$/ })).toBeVisible();
     await expectNoSeriousA11yIssues(page);
