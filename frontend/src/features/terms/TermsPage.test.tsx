@@ -95,6 +95,14 @@ describe('Terms and conditions page (/terms, #150)', () => {
 });
 
 describe('the first-sign-in rules gate (#86, S-14)', () => {
+  it('has no dead Back arrow (it led to the photos step, which sends them straight back here), but keeps Sign out', async () => {
+    renderApp('/terms', { persona: 'student_new' });
+
+    await screen.findByRole('button', { name: 'Agree and continue' });
+    expect(screen.queryByRole('link', { name: 'Back' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
+  });
+
   it('names it as a first step, not as "keep booking" (a new student has never booked)', async () => {
     renderApp('/onboarding/details', { persona: 'student_new' });
 
