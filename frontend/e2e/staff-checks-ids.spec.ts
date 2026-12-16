@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { signInAs } from './helpers/auth';
 import { people, resetData } from './helpers/fixtures';
 import { mailpit } from './helpers/mailpit';
-import { asSuperAdmin, emailQueueDrained } from './helpers/outbox';
+import { asSuperAdmin, expectOnlyEmailTo } from './helpers/outbox';
 import { expect, test } from './helpers/test';
 
 const OTHER_MESSAGE = 'Your card photo is cut off at the top. Please send the whole card.';
@@ -30,13 +30,6 @@ test.describe.serial('staff check IDs and the student gets one email', () => {
   const rejectButton = (page: Page) =>
     page.getByRole('button', { name: 'Reject…' }).locator('visible=true').first();
 
-  /** Waits for the queue to send everything, then: exactly one email, and it was to `to`. */
-  async function expectOnlyEmailTo(to: string) {
-    await asSuperAdmin(emailQueueDrained);
-    expect(await mailpit.find(to)).toHaveLength(1);
-    expect(await mailpit.total()).toBe(1);
-  }
-
   test('Approve: the approval email', async ({ page, isMobile }) => {
     await openStudent(page, people.pendingDev, isMobile);
     await page.getByRole('button', { name: /^Approve( ID)?$/ }).click();
@@ -50,7 +43,7 @@ test.describe.serial('staff check IDs and the student gets one email', () => {
     expect(email.text).toContain('Hi Dev,');
     expect(email.text).toContain('the sports office has checked your ID card');
     expect(email.text).toMatch(/Your access lasts until .+\. We'll email you before it ends\./);
-    await expectOnlyEmailTo(people.pendingDev.email);
+    await asSuperAdmin((api) => expectOnlyEmailTo(api, people.pendingDev.email));
   });
 
   test('Reject with a written reason, new photos allowed: the "send again" email', async ({
@@ -75,7 +68,7 @@ test.describe.serial('staff check IDs and the student gets one email', () => {
     expect(email.text).toContain(`Message from the sports office:\n"${OTHER_MESSAGE}"`);
     expect(email.text).toContain('Sending new photos takes about a minute');
     expect(email.text).not.toContain('Please visit the sports office');
-    await expectOnlyEmailTo(people.pendingIsha.email);
+    await asSuperAdmin((api) => expectOnlyEmailTo(api, people.pendingIsha.email));
   });
 
   test('Reject with a set reason, no new photos: the "visit the sports office" email', async ({
@@ -99,6 +92,6 @@ test.describe.serial('staff check IDs and the student gets one email', () => {
     expect(email.text).toContain(`Message from the sports office:\n"${BLURRY_MESSAGE}"`);
     expect(email.text).toContain('Please visit the sports office to sort this out.');
     expect(email.text).not.toContain('Sending new photos takes about a minute');
-    await expectOnlyEmailTo(people.pendingStudent.email);
+    await asSuperAdmin((api) => expectOnlyEmailTo(api, people.pendingStudent.email));
   });
 });

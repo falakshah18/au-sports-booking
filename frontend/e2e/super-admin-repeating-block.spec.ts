@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { signInAs } from './helpers/auth';
 import { people, resetData, seedBooking, venues } from './helpers/fixtures';
 import { mailpit } from './helpers/mailpit';
-import { emailQueueDrained, outboxTotal } from './helpers/outbox';
+import { emailQueueDrained, expectOnlyEmailTo, outboxTotal } from './helpers/outbox';
 import { expect, serverDay, test } from './helpers/test';
 
 const REASON = 'Inter-university badminton trials';
@@ -79,9 +79,7 @@ test.describe.serial('super admin blocks a court every week', () => {
     );
     expect(created.text.match(/Badminton · Badminton Court 1 · /g)).toHaveLength(2);
     expect(created.text).toContain(`Reason: “${REASON}”`);
-    await emailQueueDrained(page.request);
-    expect(await mailpit.find(people.ananya.email)).toHaveLength(1);
-    expect(await mailpit.total()).toBe(1);
+    await expectOnlyEmailTo(page.request, people.ananya.email);
 
     // Edit the whole series to end at 13:00: only Rohan's new 12:00 booking is cancelled.
     seedBooking(people.rohan.email, venues.badminton, 'tomorrow-12:00');
@@ -102,9 +100,7 @@ test.describe.serial('super admin blocks a court every week', () => {
     expect(edited.subject).toMatch(/^Your Badminton booking on .* at 12:00 PM was cancelled$/);
     expect(edited.text).toContain('Hi Rohan,');
     expect(edited.text).toContain(`Reason: “${REASON}”`);
-    await emailQueueDrained(page.request);
-    expect(await mailpit.find(people.rohan.email)).toHaveLength(1);
-    expect(await mailpit.total()).toBe(1); // nothing new for Ananya
+    await expectOnlyEmailTo(page.request, people.rohan.email); // nothing new for Ananya
 
     // Remove the whole series: nothing is queued, the bookings it cancelled stay cancelled.
     await mailpit.clear();

@@ -25,7 +25,9 @@ test.describe.serial('super admin retires a court', () => {
       .getByRole('button', { name: 'Permanently retire court Tennis Tennis Court' })
       .click();
 
-    const sheet = page.getByRole('alertdialog', { name: 'Permanently retire Tennis Tennis Court?' });
+    const sheet = page.getByRole('alertdialog', {
+      name: 'Permanently retire Tennis Tennis Court?',
+    });
     await expect(
       sheet.getByText(
         'Retiring Tennis Tennis Court cancels 2 bookings (including any game still on) and emails those 2 students.',

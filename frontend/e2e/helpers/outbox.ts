@@ -1,5 +1,6 @@
 import { expect, request, test, type APIRequestContext } from '@playwright/test';
 import { people } from './fixtures';
+import { mailpit } from './mailpit';
 
 /**
  * The email outbox as a Super admin sees it (GET /admin/email-outbox, #81). Every email is queued
@@ -40,6 +41,13 @@ export async function outboxTotal(api: APIRequestContext): Promise<number> {
   const response = await api.get('/api/v1/admin/email-outbox?page_size=1');
   expect(response.status(), 'GET /admin/email-outbox').toBe(200);
   return ((await response.json()) as { total: number }).total;
+}
+
+/** Waits for the queue to send everything, then: exactly one email, and it was to `to`. */
+export async function expectOnlyEmailTo(api: APIRequestContext, to: string): Promise<void> {
+  await emailQueueDrained(api);
+  expect(await mailpit.find(to)).toHaveLength(1);
+  expect(await mailpit.total()).toBe(1);
 }
 
 /** Runs `check` with a Super admin's API session that is closed afterwards. */

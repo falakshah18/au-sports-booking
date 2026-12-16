@@ -4,7 +4,7 @@ import { currentSlotStart, rosterPlayers } from './helpers/api';
 import { signInAs } from './helpers/auth';
 import { people, resetData, seedBooking, venues } from './helpers/fixtures';
 import { mailpit } from './helpers/mailpit';
-import { asSuperAdmin, emailQueueDrained } from './helpers/outbox';
+import { asSuperAdmin, emailQueueDrained, expectOnlyEmailTo } from './helpers/outbox';
 import { expect, test, waitForSlotHeadroom } from './helpers/test';
 
 const CANCEL_REASON = 'The court floor is being repaired';
@@ -18,7 +18,11 @@ test.describe.serial('staff marks a no-show', () => {
     resetData();
     seedBooking(people.ananya.email, venues.badminton, 'current');
   });
-  test.beforeEach(() => mailpit.clear());
+  test.beforeEach(async () => {
+    // Let anything the previous test queued arrive first, so it cannot land after the clear.
+    await asSuperAdmin(emailQueueDrained);
+    await mailpit.clear();
+  });
 
   // Desktop: the "now" cell of the board. Mobile: the Badminton game in the "Now" list.
   const currentCell = (page: Page, isMobile: boolean) =>
@@ -100,9 +104,7 @@ test.describe.serial('staff marks a no-show', () => {
     expect(email.text).toContain('Badminton Court 1');
     expect(email.text).toContain(`Reason: “${CANCEL_REASON}”`);
     // Everything queued has been sent: one email in all, to Rohan only.
-    await asSuperAdmin(emailQueueDrained);
-    expect(await mailpit.find(people.rohan.email)).toHaveLength(1);
-    expect(await mailpit.total()).toBe(1);
+    await asSuperAdmin((api) => expectOnlyEmailTo(api, people.rohan.email));
   });
 
   test('View only sees the roster with no buttons', async ({ page, isMobile }) => {

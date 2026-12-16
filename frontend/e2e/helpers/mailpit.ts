@@ -19,6 +19,7 @@ export const mailpit = {
   /** Every message Mailpit holds, to anyone. */
   async total(): Promise<number> {
     const response = await fetch(`${base}/api/v1/messages?limit=1`);
+    expect(response.ok, 'Mailpit GET /messages').toBe(true);
     return ((await response.json()) as { total: number }).total;
   },
 
@@ -26,6 +27,7 @@ export const mailpit = {
   async find(to: string, subjectContains = ''): Promise<Summary[]> {
     const query = `to:${to}${subjectContains ? ` subject:"${subjectContains}"` : ''}`;
     const response = await fetch(`${base}/api/v1/search?query=${encodeURIComponent(query)}`);
+    expect(response.ok, 'Mailpit GET /search').toBe(true);
     const body = (await response.json()) as { messages?: Summary[] };
     return body.messages ?? [];
   },

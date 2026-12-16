@@ -216,7 +216,7 @@ async def seed_failed_email(session: AsyncSession, *, to_email: str, now: dateti
     the payload is a real one, so **Try again** sends it.
     """
     student = await session.scalar(select(User).where(User.email == to_email.strip().lower()))
-    if student is None:
+    if student is None or student.role is not Role.STUDENT:
         raise LookupError("Unknown student.")
     if student.verified_until is None:
         raise ValueError("The student has no ID check end date to put in the email.")

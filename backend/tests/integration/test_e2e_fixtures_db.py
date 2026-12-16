@@ -193,6 +193,6 @@ async def test_seed_failed_email_refuses_an_unknown_or_staff_address(
     staff = next(email for email, _, role, _ in USERS if role is not Role.STUDENT)
 
     for to_email in ("nobody@ahduni.edu.in", staff):
-        with pytest.raises((LookupError, ValueError)):
+        with pytest.raises(LookupError):
             await seed_failed_email(db_session, to_email=to_email, now=NOW)
     assert await _count(db_session, "email_outbox") == 0
