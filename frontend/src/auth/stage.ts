@@ -38,13 +38,24 @@ export function maySendPhotos(me: Me): boolean {
  * A student who owes an acceptance of the current terms (`terms.must_accept`) and must see the
  * rules gate (`/terms`) first (#86, decided 14 Dec 2026): a new student, before they send their
  * details and ID card, or an approved student after a renewal at the desk (decision R6) or a new
- * version. The API refuses bookings until they accept (`POST /me/terms`). Pending, rejected and
- * expired students keep ticking the terms on the photos step.
+ * version. The API refuses bookings until they accept (`POST /me/terms`). Rejected and expired
+ * students keep ticking the terms on the photos step; a waiting student: `waitingOwesTerms`.
  */
 export function owesTerms(me: Me): boolean {
   if (me.terms?.must_accept !== true) return false;
   return studentStage(me) === 'needs_onboarding' || me.verification_status === 'APPROVED';
 }
+
+/**
+ * A student waiting for their ID check who owes the current terms (new rules were published after
+ * they sent). Decided 16 Dec 2026 (#86): they only agree on `/terms` (`POST /me/terms`), with no
+ * new details or photos, and keep their place in the queue. Not forced like `owesTerms`: /pending
+ * links to /terms, and staff approve them once they have agreed.
+ */
+export function waitingOwesTerms(me: Me): boolean {
+  return studentStage(me) === 'pending' && me.terms?.must_accept === true;
+}
+
 /** Stages `RequireStudent` lets in when `allow` is not given. */
 export const DEFAULT_STUDENT_STAGES: readonly StudentStage[] = ['approved'];
 

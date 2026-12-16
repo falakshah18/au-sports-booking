@@ -462,11 +462,18 @@ TRUNCATE_LOCK_TIMEOUT = "10s"
 
 
 async def truncate_all_tables(engine: AsyncEngine) -> None:
-    """Empty every table in ``public`` except ``alembic_version`` (``RESTART IDENTITY CASCADE``).
+    """Empty every table in ``public`` except ``alembic_version`` and restart every sequence.
 
     Runs as the test database URL's role, which owns the schema (``migrated_engine`` recreates
     it). ``TRUNCATE`` fires no row triggers, so the append-only ``audit_logs`` trigger, which
     rejects ``DELETE``, does not stop it; the app role has no ``TRUNCATE`` privilege (#11).
+
+    Only the tables that hold rows are truncated (``CASCADE`` adds any table referencing them):
+    a ``TRUNCATE`` writes new files for each table and index, about half a second for the whole
+    schema, and ``committed_db`` cleans up before and after every test, mostly finding nothing
+    left (#59: this was most of the concurrency suite's run time). Every sequence that was used
+    is then set back to 1, so ids restart even on a table that is empty but whose sequence a
+    rolled-back insert advanced, exactly as ``TRUNCATE ... RESTART IDENTITY`` of every table did.
     """
     _require_test_database_name(engine.url)
     async with engine.begin() as conn:
@@ -480,10 +487,24 @@ async def truncate_all_tables(engine: AsyncEngine) -> None:
             )
         ).scalars()
         quote = conn.dialect.identifier_preparer.quote
-        names = ", ".join(f"public.{quote(table)}" for table in tables)
-        if names:
-            # Table names come from the catalog, not from input.
-            await conn.execute(text(f"TRUNCATE TABLE {names} RESTART IDENTITY CASCADE"))
+        qualified = [f"public.{quote(table)}" for table in tables]
+        if not qualified:
+            return
+        # Table names come from the catalog, not from input.
+        probe = " UNION ALL ".join(
+            f"SELECT {index} WHERE EXISTS (SELECT FROM {name})"  # noqa: S608 - catalog names
+            for index, name in enumerate(qualified)
+        )
+        filled = [qualified[index] for index in (await conn.execute(text(probe))).scalars()]
+        if filled:
+            await conn.execute(text(f"TRUNCATE TABLE {', '.join(filled)} RESTART IDENTITY CASCADE"))
+        await conn.execute(
+            text(
+                "SELECT setval((quote_ident(schemaname) || '.' || quote_ident(sequencename))"
+                "::regclass, 1, false) FROM pg_sequences WHERE schemaname = 'public' "
+                "AND last_value IS NOT NULL"
+            )
+        )
 
 
 class CommittedDb:

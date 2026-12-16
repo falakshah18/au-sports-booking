@@ -28,7 +28,8 @@ from tests.concurrency.harness import Race, assert_invariants, at, outcome
 from tests.conftest import CommittedDb, FreezeTime
 from tests.factories import make_booking, make_settings, make_staff, make_student, make_venue
 
-pytestmark = [pytest.mark.db, pytest.mark.slow, pytest.mark.concurrency]
+# `soak`: CI runs it on main, nightly and on demand, not on pull requests (#59, 16 Dec 2026).
+pytestmark = [pytest.mark.db, pytest.mark.slow, pytest.mark.concurrency, pytest.mark.soak]
 
 SOAK_NOW = "2026-12-14T12:20:00+05:30"
 WAVES = 4

@@ -45,11 +45,15 @@ async def publish_admin_terms(
     actor: Annotated[User, Depends(get_current_user)],
     response: Response,
 ) -> AdminTerms:
-    """Super admins only. The body is the complete list of rules. ``201`` with the new version;
-    rules identical to the current ones are a ``200`` no-op (nothing published, no audit row).
+    """Super admins only. The body is the complete list of editable rules (the locked eligibility
+    rule is always kept first) and ``based_on_version``, the version the editor was opened on.
+    ``201`` with the new version; rules identical to the current ones are a ``200`` no-op (nothing
+    published, no audit row); ``409 TERMS_VERSION_CHANGED`` when someone else published since.
     Every student then accepts the new version at their next sign-in."""
     response.headers["Cache-Control"] = NO_STORE
-    terms, created = await terms_service.publish_terms(session, actor=actor, rules=body.rules)
+    terms, created = await terms_service.publish_terms(
+        session, actor=actor, rules=body.rules, based_on_version=body.based_on_version
+    )
     if not created:
         response.status_code = status.HTTP_200_OK
     return terms

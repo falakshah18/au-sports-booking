@@ -968,7 +968,7 @@ describe('ID checks', () => {
         isApiError(error) ? `${error.code}: ${error.message}` : 'other',
       ),
     ).resolves.toBe(
-      "INVALID_ONBOARDING: This student hasn't accepted the current terms and conditions. Ask them to send their details and photos again.",
+      "INVALID_ONBOARDING: This student hasn't agreed to the current terms and conditions yet. The app asks them to agree when they next open it; you can approve them after that.",
     );
     const result = await bulkApproveUsers({
       students: seenNow('u-aarav', 'u-neha'),

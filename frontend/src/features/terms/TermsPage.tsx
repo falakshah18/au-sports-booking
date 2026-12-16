@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Check } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { homePathFor, owesTerms, studentStage } from '@/auth/stage';
+import { homePathFor, owesTerms, studentStage, waitingOwesTerms } from '@/auth/stage';
 import { useSession } from '@/auth/useSession';
 import { Banner, Button, Checkbox, PageHeader, Skeleton } from '@/components/ui';
 import { acceptTerms } from '@/lib/api/endpoints';
@@ -20,12 +20,15 @@ export const PRIVACY_NOTICE_PATH = '/privacy';
  * can publish them, R3), shown as plain text, never HTML; the student ticks "I have read and agree"
  * on the photos step. It is also the rules gate (R6): an approved student who owes the current
  * terms (e.g. after a renewal at the desk) is sent here, ticks the box and agrees
- * (`POST /me/terms`) before they can book again.
+ * (`POST /me/terms`) before they can book again. A student still waiting for their ID check when
+ * new rules are published agrees here too, without new photos (decided 16 Dec 2026, #86), and goes
+ * back to /pending.
  */
 export default function TermsPage() {
   const terms = useTerms();
   const { me } = useSession();
   const gate = me ? owesTerms(me) : false;
+  const waiting = me ? waitingOwesTerms(me) : false;
   const firstTime = me ? studentStage(me) === 'needs_onboarding' : false;
 
   return (
@@ -81,15 +84,29 @@ export default function TermsPage() {
             </Link>
             .
           </p>
-          {gate && <AcceptTerms version={terms.data.version} firstTime={firstTime} />}
+          {(gate || waiting) && (
+            <AcceptTerms version={terms.data.version} waiting={waiting} firstTime={firstTime} />
+          )}
         </>
       )}
     </div>
   );
 }
 
-/** The rules gate (R6): tick, agree, and go back to booking. */
-function AcceptTerms({ version, firstTime }: { version: string; firstTime: boolean }) {
+/**
+ * The rules gate (R6): tick, agree, and go back to booking; a waiting student (#86) goes back to
+ * /pending with their photos and place in the queue kept; a new student (#86) goes on to Your
+ * details.
+ */
+function AcceptTerms({
+  version,
+  waiting,
+  firstTime,
+}: {
+  version: string;
+  waiting: boolean;
+  firstTime: boolean;
+}) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [ticked, setTicked] = useState(false);
@@ -112,12 +129,14 @@ function AcceptTerms({ version, firstTime }: { version: string; firstTime: boole
       className="mt-6 flex flex-col gap-3 rounded-xl border border-line bg-white p-4"
     >
       <h2 id="accept-terms-title" className="text-lg font-bold text-ink">
-        Please agree to keep booking
+        {waiting ? 'Agree to the new rules' : 'Please agree to keep booking'}
       </h2>
       <p className="text-[0.9375rem] text-slate">
         {firstTime
           ? 'Read the rules above and agree before you send your details and ID card.'
-          : 'Your access was renewed, or the rules have changed. Read them above and agree before your next booking.'}
+          : waiting
+            ? "The rules have changed since you sent your ID. Read them above and agree, so the sports office can approve you. You don't need to send your photos again, and you keep your place in the queue."
+            : 'Your access was renewed, or the rules have changed. Read them above and agree before your next booking.'}
       </p>
       {error && <Banner tone="danger" text={error} />}
       <Checkbox
