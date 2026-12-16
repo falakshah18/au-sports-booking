@@ -15,7 +15,14 @@ import { renderApp } from '@/test/app';
  * rules gate on /terms). They send no new details or photos and keep their place in the ID-check
  * queue; staff can approve them once they have agreed.
  */
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
+beforeAll(async () => {
+  server.listen({ onUnhandledFrame: 'error' });
+  // Load the lazy pages up front: under a busy full run the import alone can outlast findBy*.
+  await Promise.all([
+    import('@/features/onboarding/PendingPage'),
+    import('@/features/terms/TermsPage'),
+  ]);
+});
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 beforeEach(() => {
