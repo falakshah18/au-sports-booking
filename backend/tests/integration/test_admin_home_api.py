@@ -36,6 +36,11 @@ from tests.factories import (
 
 pytestmark = pytest.mark.db
 
+# Built on an 08:00-20:00 day, the default closing time before migration 0024 (16 Dec 2026
+# decision: 21:00). Pinned so the hand-computed slots and numbers below stay as written.
+CLOSING_TIME = time(20, 0)
+
+
 HOME = "/api/v1/admin/home"
 NOW = "2026-12-11T15:50:00+05:30"
 
@@ -75,7 +80,7 @@ def clock(frozen_time: FreezeTime) -> FrozenClock:
 @pytest.fixture
 async def staff(db_session: AsyncSession, clock: FrozenClock) -> dict[Role, User]:
     """The settings row with its defaults and one signed-in member of each staff role."""
-    await make_settings(db_session)
+    await make_settings(db_session, closing_time=CLOSING_TIME)
     return {
         role: await make_staff(db_session, role=role)
         for role in (Role.SUPER_ADMIN, Role.RECEPTION_ADMIN, Role.VIEW_ONLY)
@@ -381,7 +386,7 @@ async def test_reception_admin_loses_the_ids_card_on_the_next_request(
         "oldest_waiting_since": iso(10, 48),
     }
 
-    await make_settings(db_session, id_approver_roles=["super_admin"])
+    await make_settings(db_session, closing_time=CLOSING_TIME, id_approver_roles=["super_admin"])
 
     body = await home_as(reception)
     assert body["ids_waiting"] is None
@@ -393,7 +398,7 @@ async def test_reception_admin_loses_the_ids_card_on_the_next_request(
 async def test_students_and_signed_out_callers_are_refused(
     db_session: AsyncSession, client_as: ClientAs, client: httpx.AsyncClient, clock: FrozenClock
 ) -> None:
-    await make_settings(db_session)
+    await make_settings(db_session, closing_time=CLOSING_TIME)
     student = await make_student(db_session)
 
     resp = await client_as(student).get(HOME)
@@ -475,7 +480,7 @@ async def test_starting_soon_is_null_after_the_short_last_slot_has_started(
     db_session: AsyncSession, client_as: ClientAs, staff: dict[Role, User], clock: FrozenClock
 ) -> None:
     """Opening 08:10: eleven full slots and a short last slot 19:10-20:00."""
-    await make_settings(db_session, opening_time=time(8, 10))
+    await make_settings(db_session, closing_time=CLOSING_TIME, opening_time=time(8, 10))
     court = await make_venue(db_session, await make_sport(db_session), capacity=2)
     viewer = staff[Role.VIEW_ONLY]
 
@@ -589,11 +594,11 @@ async def test_access_ending_soon_follows_expiry_reminder_days(
     viewer = staff[Role.VIEW_ONLY]
 
     for days, expected in ((0, 1), (1, 2), (6, 2), (7, 3)):
-        await make_settings(db_session, expiry_reminder_days=days)
+        await make_settings(db_session, closing_time=CLOSING_TIME, expiry_reminder_days=days)
         assert (await home(client_as, viewer))["today"]["access_ending_soon"] == expected
 
     # A huge setting never overflows the date range.
-    await make_settings(db_session, expiry_reminder_days=10**8)
+    await make_settings(db_session, closing_time=CLOSING_TIME, expiry_reminder_days=10**8)
     assert (await home(client_as, viewer))["today"]["access_ending_soon"] == 3
 
 

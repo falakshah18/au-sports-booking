@@ -59,7 +59,7 @@ FRONTEND_SETTINGS_KEYS = {
 # The documented defaults as the API shows them (database.md, business-rules.md).
 DEFAULTS_JSON: dict[str, Any] = {
     "opening_time": "08:00",
-    "closing_time": "20:00",
+    "closing_time": "21:00",
     "slot_duration_mins": 60,
     "block_granularity_mins": 15,
     "max_block_series_days": 183,
@@ -229,8 +229,8 @@ INVALID_CHANGES: list[tuple[str, object]] = [
     ("opening_time", "24:00"),
     ("opening_time", 800),
     ("opening_time", None),
-    ("opening_time", "20:00"),  # == closing
-    ("opening_time", "21:00"),  # after closing
+    ("opening_time", "21:00"),  # == closing
+    ("opening_time", "21:30"),  # after closing
     ("closing_time", "07:59"),
     ("closing_time", "20:60"),
     ("closing_time", None),
@@ -552,17 +552,17 @@ async def test_the_audit_row_holds_only_the_changed_settings(
     [
         (
             {"opening_time": "08:30"},
-            {"opening_time": "08:00", "closing_time": "20:00"},
-            {"opening_time": "08:30", "closing_time": "20:00"},
+            {"opening_time": "08:00", "closing_time": "21:00"},
+            {"opening_time": "08:30", "closing_time": "21:00"},
         ),
         (
-            {"closing_time": "21:00", "slot_duration_mins": 45},
-            {"opening_time": "08:00", "closing_time": "20:00", "slot_duration_mins": 60},
-            {"opening_time": "08:00", "closing_time": "21:00", "slot_duration_mins": 45},
+            {"closing_time": "22:00", "slot_duration_mins": 45},
+            {"opening_time": "08:00", "closing_time": "21:00", "slot_duration_mins": 60},
+            {"opening_time": "08:00", "closing_time": "22:00", "slot_duration_mins": 45},
         ),
         (
             {"opening_time": "07:00", "closing_time": "22:00", "default_daily_quota": 2},
-            {"opening_time": "08:00", "closing_time": "20:00", "default_daily_quota": 1},
+            {"opening_time": "08:00", "closing_time": "21:00", "default_daily_quota": 1},
             {"opening_time": "07:00", "closing_time": "22:00", "default_daily_quota": 2},
         ),
     ],
@@ -611,7 +611,7 @@ async def test_one_audit_row_per_effective_change(
 @pytest.mark.parametrize(
     ("body", "sentence"),
     [
-        ({"closing_time": "21:00"}, "closing time"),
+        ({"closing_time": "22:00"}, "closing time"),
         ({"opening_time": "08:30"}, "opening time"),
         # In the order of the Booking rules page (and logging.md), not of the JSONB keys.
         ({"opening_time": "07:00", "closing_time": "22:00"}, "opening time and closing time"),
@@ -619,7 +619,7 @@ async def test_one_audit_row_per_effective_change(
             {"no_show_after_mins": 20, "opening_time": "07:00", "default_daily_quota": 2},
             "opening time, bookings per student per day and no-show wait",
         ),
-        ({"closing_time": "21:00", "slot_duration_mins": 45}, "closing time and booking length"),
+        ({"closing_time": "22:00", "slot_duration_mins": 45}, "closing time and booking length"),
     ],
 )
 async def test_the_activity_log_names_only_the_settings_that_changed(
@@ -683,15 +683,15 @@ async def test_changing_hours_mid_day_keeps_bookings_and_warns(
         await db_session.refresh(booking)
         assert (booking.status, booking.start_time, booking.end_time) == kept[booking.id]
 
-    # The next GET /slots uses the new hours: 08:30, 09:30, ... and a short 19:30-20:00 slot.
+    # The next GET /slots uses the new hours: 08:30, 09:30, ... and a short 20:30-21:00 slot.
     student = client_as(await make_student(db_session))
     resp = await student.get(SLOTS, params={"sport_id": venue.sport_id})
     assert resp.status_code == 200, resp.text
     (grid,) = resp.json()["venues"]
     starts = [slot["start"][11:16] for slot in grid["slots"]]
     assert starts[0] == "08:30"
-    assert starts[-1] == "19:30"
-    assert grid["slots"][-1]["end"][11:16] == "20:00"
+    assert starts[-1] == "20:30"
+    assert grid["slots"][-1]["end"][11:16] == "21:00"
 
 
 async def test_hours_not_divisible_by_the_slot_length_give_a_short_final_slot(
@@ -706,8 +706,8 @@ async def test_hours_not_divisible_by_the_slot_length_give_a_short_final_slot(
     (grid,) = resp.json()["venues"]
     last = grid["slots"][-1]
     assert (last["start"], last["end"]) == (
-        "2026-12-14T19:10:00+05:30",
-        "2026-12-14T20:00:00+05:30",
+        "2026-12-14T20:10:00+05:30",
+        "2026-12-14T21:00:00+05:30",
     )
 
 
@@ -730,7 +730,7 @@ async def test_bookings_on_later_days_are_upcoming(
     await make_booking(db_session, await make_student(db_session), venue, at(19))
     await make_booking(db_session, await make_student(db_session), venue, at(10, day=16))
 
-    result = await patch_ok(admin, {"closing_time": "21:00"})
+    result = await patch_ok(admin, {"closing_time": "22:00"})
 
     assert result["warnings"] == ["2 upcoming bookings keep their original times."]
 

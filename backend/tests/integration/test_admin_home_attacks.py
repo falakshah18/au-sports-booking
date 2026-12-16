@@ -39,6 +39,11 @@ from tests.factories import (
 
 pytestmark = pytest.mark.db
 
+# Built on an 08:00-20:00 day, the default closing time before migration 0024 (16 Dec 2026
+# decision: 21:00). Pinned so the hand-computed slots and numbers below stay as written.
+CLOSING_TIME = time(20, 0)
+
+
 HOME = "/api/v1/admin/home"
 NOW = "2026-12-11T15:50:00+05:30"
 BOTH_APPROVERS = ["super_admin", "reception_admin"]
@@ -65,7 +70,7 @@ def clock(frozen_time: FreezeTime) -> FrozenClock:
 
 @pytest.fixture
 async def staff(db_session: AsyncSession, clock: FrozenClock) -> dict[Role, User]:
-    await make_settings(db_session)
+    await make_settings(db_session, closing_time=CLOSING_TIME)
     return {
         role: await make_staff(db_session, role=role)
         for role in (Role.SUPER_ADMIN, Role.RECEPTION_ADMIN, Role.VIEW_ONLY)
@@ -115,7 +120,7 @@ async def test_each_role_gets_only_the_cards_it_can_act_on(
     sees_blocks: bool,
 ) -> None:
     await small_world(db_session)
-    await make_settings(db_session, id_approver_roles=approvers)
+    await make_settings(db_session, closing_time=CLOSING_TIME, id_approver_roles=approvers)
     full = await home(client_as, staff[Role.SUPER_ADMIN])
     assert full["ids_waiting"]["count"] == 1
     assert full["upcoming_blocks"]["count_next_7_days"] == 1
@@ -337,7 +342,7 @@ async def test_the_no_show_cut_off_never_turns_a_game_into_a_no_show_by_itself(
 ) -> None:
     """Only staff mark no-shows (from ``start + no_show_after_mins``); the clock alone changes
     no count, and a marked no-show frees its spot at once while enough of the slot is left."""
-    await make_settings(db_session, no_show_after_mins=10)
+    await make_settings(db_session, closing_time=CLOSING_TIME, no_show_after_mins=10)
     court = await make_venue(db_session, await make_sport(db_session), capacity=4)
     bookings = [
         await make_booking(db_session, await make_student(db_session), court, at(16))
@@ -439,7 +444,7 @@ async def test_numbers_match_get_slots_at_every_moment(
     """Opening 08:10: hourly slots end with a short 19:10-20:00 slot; the 90-minute sport ends
     with 18:40-20:00. A mid-slot block, a whole court, a no-show, cancellations, a closed court
     and a closed sport are all in play."""
-    await make_settings(db_session, opening_time=time(8, 10))
+    await make_settings(db_session, closing_time=CLOSING_TIME, opening_time=time(8, 10))
     badminton = await make_sport(db_session, name="Badminton")
     squash = await make_sport(db_session, name="Squash", slot_duration_override=90)
     closed_sport = await make_sport(db_session, name="Hockey", is_active=False)
@@ -487,7 +492,10 @@ async def test_access_ending_soon_matches_the_id_checks_expiring_filter(
         await make_student(db_session, status=status, verified_until=today + timedelta(days=3))
     await make_student(db_session, status=VerificationStatus.PENDING)
     await make_settings(
-        db_session, expiry_reminder_days=reminder_days, verification_validity_months=6
+        db_session,
+        closing_time=CLOSING_TIME,
+        expiry_reminder_days=reminder_days,
+        verification_validity_months=6,
     )
     admin = staff[Role.SUPER_ADMIN]
 

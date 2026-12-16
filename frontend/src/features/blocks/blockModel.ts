@@ -230,20 +230,32 @@ export interface BlockRules {
 }
 
 /**
- * A new block starts today at 4 PM for an hour (clamped to opening hours). When `now` (the
- * server's time) is already past that hour today, it starts tomorrow instead: the API refuses a
- * block that has ended ("That block has already ended today.").
+ * Minutes since midnight of `now` on the server's `today` (IST): -1 when unknown or on an earlier
+ * day (before opening), a whole day when on a later day (after closing).
+ */
+function minutesIntoToday(today: string, now: string | undefined): number {
+  if (now === undefined || toIstDateString(now) < today) return -1;
+  if (toIstDateString(now) > today) return 24 * 60;
+  return hhmmToMinutes(toIstTimeString(now));
+}
+
+/**
+ * A new block is one hour long, at the next whole hour that has not started yet today within the
+ * opening hours (12:20 → 1–2 PM; before opening, at opening time). When no such hour is left
+ * before closing it starts tomorrow at opening time (16 Dec 2026 decision), so the form never
+ * opens on a block that has started or ended. `now` is the server's time. Opening hours shorter
+ * than an hour give the whole day.
  */
 export function initialDraft(rules: BlockRules, now?: string): BlockDraft {
   const open = hhmmToMinutes(rules.opening);
   const close = hhmmToMinutes(rules.closing);
-  const start = Math.min(Math.max(16 * 60, open), Math.max(open, close - 60));
-  const end = Math.min(start + 60, close);
-  const ended =
-    now !== undefined &&
-    toIstDateString(now) === rules.today &&
-    hhmmToMinutes(toIstTimeString(now)) >= end;
-  const firstDay = ended ? addDays(rules.today, 1) : rules.today;
+  const length = Math.min(60, close - open);
+  const clock = minutesIntoToday(rules.today, now);
+  const nextHour = clock < open ? open : (Math.floor(clock / 60) + 1) * 60;
+  const fitsToday = nextHour + length <= close;
+  const firstDay = fitsToday ? rules.today : addDays(rules.today, 1);
+  const start = fitsToday ? nextHour : open;
+  const end = start + length;
   return {
     venueIds: [],
     firstDay,

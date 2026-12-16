@@ -12,15 +12,18 @@ import {
   type BlockDraft,
   type BlockRules,
 } from './blockModel';
-import { useDebouncedValue } from './hooks';
+import { serverNowIso, useDebouncedValue, type ServerClock } from './hooks';
 import { useBlockPreview, useCreateBlock } from './queries';
 
 /** Draft, clash check and save for a new block — shared by the desktop panel and the wizard. */
-export function useNewBlock(rules: BlockRules & { serverTime?: string }, onDone: () => void) {
+export function useNewBlock(rules: BlockRules & Partial<ServerClock>, onDone: () => void) {
   const toast = useToast();
-  // The server's time when Home has told it, else this device's clock.
+  // The server's time now (its last answer plus the time since), else this device's clock.
   const [draft, setDraft] = useState<BlockDraft>(() =>
-    initialDraft(rules, rules.serverTime ?? new Date().toISOString()),
+    initialDraft(
+      rules,
+      serverNowIso(rules.serverTime, rules.serverTimeReceivedAt ?? 0) ?? new Date().toISOString(),
+    ),
   );
   const errors = validateDraft(draft, rules);
   const previewable = canPreview(errors);

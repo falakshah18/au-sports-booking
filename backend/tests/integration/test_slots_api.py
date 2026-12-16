@@ -1,6 +1,6 @@
 """``GET /api/v1/sports`` and ``GET /api/v1/slots`` (#50) against PostgreSQL with a frozen clock.
 
-Clock: Monday 2026-12-14 07:00 IST; default hours 08:00-20:00, 60-minute slots, walk-in cutoff 15.
+Clock: Monday 2026-12-14 07:00 IST; default hours 08:00-21:00, 60-minute slots, walk-in cutoff 15.
 """
 
 import json
@@ -149,10 +149,10 @@ async def test_grid_shape_and_defaults(db_session: AsyncSession, client_as: Clie
         4,
     )
     slots = court_out["slots"]
-    assert len(slots) == 12
+    assert len(slots) == 13
     assert slots[0]["start"] == "2026-12-14T08:00:00+05:30"
     assert slots[0]["end"] == "2026-12-14T09:00:00+05:30"
-    assert slots[-1]["end"] == "2026-12-14T20:00:00+05:30"
+    assert slots[-1]["end"] == "2026-12-14T21:00:00+05:30"
     assert all(set(s) == SLOT_KEYS for s in slots)
     canonical = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+05:30")
     assert all(canonical.fullmatch(s[k]) for s in slots for k in ("start", "end"))
@@ -592,7 +592,7 @@ async def test_sport_slot_duration_override_changes_the_windows(
 
     slots = body["venues"][0]["slots"]
     assert slots[0]["end"] == "2026-12-14T09:30:00+05:30"
-    assert len(slots) == 8
+    assert len(slots) == 9  # 08:00-21:00: 8 slots of 90 minutes and a 60-minute last one
 
 
 # --- GET /slots: quota ---------------------------------------------------------------------
@@ -975,7 +975,7 @@ async def test_round_the_clock_hours_and_the_cutoff_to_the_microsecond(
 async def test_short_final_slot_counts_bookings_and_kept_bookings(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
-    await make_settings(db_session, opening_time=time(8, 10))
+    await make_settings(db_session, opening_time=time(8, 10), closing_time=time(20, 0))
     venue = await court(db_session, capacity=2)
     # Kept from before the opening moved from 08:00 to 08:10: overlaps 18:10-19:10 and 19:10-20:00.
     await make_booking(db_session, await make_student(db_session), venue, at(19), end=at(20))

@@ -33,7 +33,7 @@ NOW = "2026-12-14T14:20:00+05:30"
 
 DEFAULTS_JSON: dict[str, Any] = {
     "opening_time": "08:00",
-    "closing_time": "20:00",
+    "closing_time": "21:00",
     "slot_duration_mins": 60,
     "block_granularity_mins": 15,
     "max_block_series_days": 183,
@@ -486,7 +486,9 @@ async def test_a_leftover_shorter_than_the_cutoff_gives_no_final_slot_on_the_nex
 ) -> None:
     venue = await make_venue(db_session, capacity=1)
     # 08:10-20:00 in 60-minute slots leaves 50 minutes; a 55-minute cutoff drops that leftover.
-    resp = await admin.patch(SETTINGS, json={"opening_time": "08:10", "walk_in_cutoff_mins": 55})
+    resp = await admin.patch(
+        SETTINGS, json={"opening_time": "08:10", "closing_time": "20:00", "walk_in_cutoff_mins": 55}
+    )
     assert resp.status_code == 200, resp.text
 
     student = client_as(await make_student(db_session))
@@ -572,12 +574,12 @@ async def test_a_booking_that_ends_this_second_no_longer_counts(
     await make_booking(db_session, await make_student(db_session), venue, at(15))  # ends 16:00
     await make_booking(db_session, await make_student(db_session), venue, at(16))  # 16:00-17:00
     clock.move_to(at(15, 59) + timedelta(seconds=59))
-    warned = await admin.patch(SETTINGS, json={"closing_time": "21:00"})
+    warned = await admin.patch(SETTINGS, json={"closing_time": "20:00"})
     assert warned.status_code == 200, warned.text
     assert warned.json()["warnings"] == ["2 bookings later today keep their original times."]
 
     clock.move_to(at(16))
-    resp = await admin.patch(SETTINGS, json={"closing_time": "20:00"})
+    resp = await admin.patch(SETTINGS, json={"closing_time": "21:00"})
 
     assert resp.status_code == 200, resp.text
     assert resp.json()["warnings"] == ["1 booking later today keeps its original times."]
