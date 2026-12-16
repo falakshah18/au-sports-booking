@@ -25,7 +25,7 @@ Staff roles do **not** book courts, do **not** upload ID cards or need verificat
 
 How existing actions map onto the matrix:
 - **ID row** also covers revoking a student and viewing ID card photos. "No" means View only users can't see the ID checks page or ID photos at all. Deleting a student's stored photos on request is permanent, so it is kept to Super admins (`DELETE_ID_PHOTOS` below).
-- **Manage bookings row** also covers the optional staff manual booking on behalf of a student. "Can see only" means View only users can open Today and every roster, with no action buttons.
+- **Manage bookings row** also covers the staff manual booking on behalf of a student (`POST /admin/bookings/manual`, #284). "Can see only" means View only users can open Today and every roster, with no action buttons.
 - **Booking rules row** covers all `system_settings` (including `id_approver_roles`), sports, courts and their `capacity` and open/closed status (closing a sport or court cancels its future bookings — [booking-engine.md §3](./booking-engine.md)), and programmes.
 
 ## 3. Who Approves IDs (`id_approver_roles`)
@@ -42,7 +42,7 @@ How existing actions map onto the matrix:
 |---|---|---|
 | `VIEW_DASHBOARD` | all staff | Home and today's numbers (`GET /admin/home`), analytics (`GET /admin/analytics`) |
 | `VIEW_BOOKINGS` | all staff | Today board and per-slot rosters (`GET /admin/bookings/today`, `GET /admin/bookings/roster`) |
-| `MANAGE_BOOKINGS` | `super_admin`, `reception_admin` | Mark no-show, undo no-show, cancel a player's booking with reason (`POST /admin/bookings/{id}/override` with `NO_SHOW`, `UNDO_NO_SHOW`, `CANCEL`), optional manual booking (`POST /admin/bookings/manual`) |
+| `MANAGE_BOOKINGS` | `super_admin`, `reception_admin` | Mark no-show, undo no-show, cancel a player's booking with reason (`POST /admin/bookings/{id}/override` with `NO_SHOW`, `UNDO_NO_SHOW`, `CANCEL`), manual booking on behalf of a student (`POST /admin/bookings/manual`) |
 | `REVIEW_IDS` | roles in `id_approver_roles` | Approve, bulk approve, reject/revoke (choosing whether the student may send new photos), correct programme/years, set, extend or shorten `verified_until`, view ID photos (`GET /admin/users`, `POST /admin/users/bulk-approve`, `PATCH /admin/users/{id}/status`, `PATCH /admin/users/{id}/verification`, `GET /admin/users/{id}/id-card/{side}`) |
 | `DELETE_ID_PHOTOS` | `super_admin` | Delete a student's stored ID photos on request (`DELETE /admin/users/{id}/id-card`) |
 | `BLOCK_COURTS` | `super_admin`, `reception_admin` | `/admin/blocks*` (list, preview, create, edit, delete, single or series) |
