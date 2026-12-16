@@ -233,6 +233,11 @@ async def test_hours_change_mid_month_and_kept_booking(
         {"from_date": "", "to_date": "2026-11-30"},
         {"from_date": "0001-01-01", "to_date": "9999-12-31"},
         {"from_date": "20261101", "to_date": "20261130"},
+        # #272 casts the dates to SQL dates itself: PostgreSQL's special values never reach it.
+        {"from_date": "infinity", "to_date": "infinity"},
+        {"from_date": "-infinity", "to_date": "2026-11-30"},
+        {"from_date": "0000-12-31", "to_date": "0001-01-01"},
+        {"from_date": "9999-12-31", "to_date": "10000-01-01"},
     ],
 )
 async def test_malformed_or_oversized_ranges_are_422(
