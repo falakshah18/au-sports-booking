@@ -115,7 +115,8 @@ def test_documented_values() -> None:
     assert SETTINGS_DEFAULTS["id_approver_roles"] == ["super_admin", "reception_admin"]
     assert SETTINGS_DEFAULTS["quota_scope"] == "per_sport"
     assert SETTINGS_DEFAULTS["opening_time"] == time(8, 0)
-    assert SETTINGS_DEFAULTS["closing_time"] == time(20, 0)
+    # 16 Dec 2026 decision: "everyday 8am-9pm is the operating hours generally for every sport".
+    assert SETTINGS_DEFAULTS["closing_time"] == time(21, 0)
     assert SETTINGS_DEFAULTS["verification_validity_months"] == 6  # ADR-012
 
 

@@ -62,7 +62,7 @@ describe('bookingRules (S12, built from live settings)', () => {
       'Arrive within 10 min of the start',
       'Badminton courts fit 4 players',
       'Squash: you book the whole court',
-      'Open 8:00 AM – 8:00 PM, book for today only',
+      'Open 8:00 AM – 9:00 PM, book for today only',
     ]);
   });
 
@@ -108,7 +108,7 @@ describe('bookingRules (S12, built from live settings)', () => {
     });
     expect(rules).toContain('Bookings a day: Badminton 1, Table tennis 3');
     expect(rules).toContain('Cancel free any time before the start');
-    expect(rules).toContain('Open 8:00 AM – 8:00 PM, book up to 7 days ahead');
+    expect(rules).toContain('Open 8:00 AM – 9:00 PM, book up to 7 days ahead');
     expect(
       texts({
         settings: SETTINGS,

@@ -8,6 +8,7 @@ query), whichever bookings it saw.
 """
 
 import asyncio
+from datetime import time
 from typing import Any
 
 import httpx
@@ -23,6 +24,11 @@ from tests.conftest import CommittedDb, run_concurrently
 from tests.factories import make_booking, make_settings, make_staff, make_student, make_venue
 
 pytestmark = [pytest.mark.db, pytest.mark.slow, pytest.mark.concurrency]
+
+# Built on an 08:00-20:00 day, the default closing time before migration 0024 (16 Dec 2026
+# decision: 21:00). Pinned so the hand-computed slots and numbers below stay as written.
+CLOSING_TIME = time(20, 0)
+
 
 TODAY = "/api/v1/admin/bookings/today"
 CAPACITY = 4
@@ -59,7 +65,7 @@ async def test_board_polls_racing_bookings_are_consistent_and_never_wait(
     race: Race, committed_db: CommittedDb, migrated_engine: AsyncEngine, attempt: int
 ) -> None:
     async with committed_db.session() as setup:
-        await make_settings(setup)
+        await make_settings(setup, closing_time=CLOSING_TIME)
         court = await make_venue(setup, capacity=CAPACITY)
         await make_booking(setup, await make_student(setup), court, at(10))
         await make_booking(

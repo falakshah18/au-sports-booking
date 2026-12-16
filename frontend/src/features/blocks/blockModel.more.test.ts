@@ -29,11 +29,13 @@ const RULES: BlockRules = {
   maxSeriesDays: 183,
   granularity: 15,
   opening: '08:00',
-  closing: '20:00',
+  closing: '21:00',
 };
 
 const draft = (over: Partial<BlockDraft> = {}): BlockDraft => ({
   ...initialDraft(RULES),
+  start: '16:00',
+  end: '17:00',
   venueIds: [2, 1],
   reason: ' Practice ',
   ...over,
@@ -99,35 +101,76 @@ describe('names and ranges', () => {
 });
 
 describe('the block draft', () => {
-  it('starts at 4 PM for an hour, clamped to opening hours', () => {
-    expect(initialDraft(RULES)).toMatchObject({
+  // The server's time (IST); the server's today is Friday 11 Dec.
+  const at = (hhmm: string, date = '2026-12-11') => `${date}T${hhmm}:00+05:30`;
+  const times = (d: BlockDraft) => `${d.firstDay} ${d.start}–${d.end}`;
+
+  it('pre-fills the next whole hour that has not started yet today, one hour long', () => {
+    expect(initialDraft(RULES, at('12:20'))).toMatchObject({
       firstDay: '2026-12-11',
-      start: '16:00',
-      end: '17:00',
+      start: '13:00',
+      end: '14:00',
       repeat: false,
       weekdays: [4],
       until: '2027-01-07',
     });
-    const short = initialDraft({ ...RULES, opening: '06:00', closing: '10:30' });
-    expect([short.start, short.end]).toEqual(['09:30', '10:30']);
-    const late = initialDraft({ ...RULES, opening: '17:00', closing: '22:00' });
-    expect([late.start, late.end]).toEqual(['17:00', '18:00']);
+    // The hour that starts right now has started: the next one.
+    expect(times(initialDraft(RULES, at('12:00')))).toBe('2026-12-11 13:00–14:00');
+    expect(times(initialDraft(RULES, at('08:00')))).toBe('2026-12-11 09:00–10:00');
+    expect(times(initialDraft(RULES, at('19:59')))).toBe('2026-12-11 20:00–21:00');
+    // Seconds don't matter: 12:59:59 is still before 13:00.
+    expect(times(initialDraft(RULES, '2026-12-11T12:59:59+05:30'))).toBe('2026-12-11 13:00–14:00');
+    // The server sends UTC or IST; both are read in IST.
+    expect(times(initialDraft(RULES, '2026-12-11T06:50:00Z'))).toBe('2026-12-11 13:00–14:00');
   });
 
-  it('starts tomorrow once the 4 PM default has ended today (the API refuses an ended block)', () => {
-    // 5:58 PM IST on the server's today: today 4–5 PM would be "That block has already ended today."
-    expect(initialDraft(RULES, '2026-12-11T12:28:00Z')).toMatchObject({
+  it('before opening, starts today at opening time', () => {
+    expect(times(initialDraft(RULES, at('06:30')))).toBe('2026-12-11 08:00–09:00');
+    expect(times(initialDraft(RULES, at('07:59')))).toBe('2026-12-11 08:00–09:00');
+    // IST midnight: 18:30 UTC on 10 Dec is 00:00 on 11 Dec in IST.
+    expect(times(initialDraft(RULES, '2026-12-10T18:30:00Z'))).toBe('2026-12-11 08:00–09:00');
+  });
+
+  it('starts tomorrow at opening time once no full hour is left before closing', () => {
+    expect(initialDraft(RULES, at('20:01'))).toMatchObject({
       firstDay: '2026-12-12',
-      start: '16:00',
-      end: '17:00',
+      start: '08:00',
+      end: '09:00',
       weekdays: [5],
       until: '2027-01-08',
     });
-    // Exactly at the end is ended too; a minute before is still today.
-    expect(initialDraft(RULES, '2026-12-11T17:00:00+05:30').firstDay).toBe('2026-12-12');
-    expect(initialDraft(RULES, '2026-12-11T16:59:00+05:30').firstDay).toBe('2026-12-11');
-    // A clock on another day (the device's, before the server time loads) changes nothing.
-    expect(initialDraft(RULES, '2026-12-10T19:00:00+05:30').firstDay).toBe('2026-12-11');
+    expect(times(initialDraft(RULES, at('20:00')))).toBe('2026-12-12 08:00–09:00');
+    expect(times(initialDraft(RULES, at('21:00')))).toBe('2026-12-12 08:00–09:00');
+    expect(times(initialDraft(RULES, at('23:59')))).toBe('2026-12-12 08:00–09:00');
+    // One minute before IST midnight is still the 11th: tomorrow is the 12th.
+    expect(times(initialDraft(RULES, '2026-12-11T18:29:00Z'))).toBe('2026-12-12 08:00–09:00');
+  });
+
+  it('uses the real opening hours, also when they are not on the hour', () => {
+    const halfPast = { ...RULES, opening: '08:30', closing: '20:30' };
+    expect(times(initialDraft(halfPast, at('07:00')))).toBe('2026-12-11 08:30–09:30');
+    expect(times(initialDraft(halfPast, at('08:40')))).toBe('2026-12-11 09:00–10:00');
+    expect(times(initialDraft(halfPast, at('18:59')))).toBe('2026-12-11 19:00–20:00');
+    // 20:00–21:00 would run past 20:30: no whole hour is left today.
+    expect(times(initialDraft(halfPast, at('19:00')))).toBe('2026-12-12 08:30–09:30');
+    const late = { ...RULES, opening: '17:00', closing: '22:00' };
+    expect(times(initialDraft(late, at('12:20')))).toBe('2026-12-11 17:00–18:00');
+    expect(times(initialDraft(late, at('20:45')))).toBe('2026-12-11 21:00–22:00');
+    expect(times(initialDraft(late, at('21:00')))).toBe('2026-12-12 17:00–18:00');
+  });
+
+  it('fills the whole day when the courts are open for less than an hour', () => {
+    const short = { ...RULES, opening: '06:00', closing: '06:30' };
+    expect(times(initialDraft(short, at('05:10')))).toBe('2026-12-11 06:00–06:30');
+    expect(times(initialDraft(short, at('06:10')))).toBe('2026-12-12 06:00–06:30');
+  });
+
+  it("goes by the server's today when the clock is on another day", () => {
+    // A clock behind the server's today (or none yet): today at opening time.
+    expect(times(initialDraft(RULES, at('19:00', '2026-12-10')))).toBe('2026-12-11 08:00–09:00');
+    expect(times(initialDraft(RULES))).toBe('2026-12-11 08:00–09:00');
+    // A clock ahead of it: every hour of the server's today has passed.
+    expect(times(initialDraft(RULES, at('09:00', '2026-12-12')))).toBe('2026-12-12 08:00–09:00');
   });
 
   it('validates every field with a plain sentence', () => {

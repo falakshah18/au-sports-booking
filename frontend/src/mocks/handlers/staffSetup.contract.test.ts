@@ -549,7 +549,7 @@ describe('Booking rules mocks answer like the API (#69, G24)', () => {
   });
 
   it('warns in the API wording when the hours change while bookings are still to come', async () => {
-    const result = await updateAdminSettings({ closing_time: '21:00' });
+    const result = await updateAdminSettings({ closing_time: '22:00' });
     expect(result.warnings).toHaveLength(1);
     expect(result.warnings[0]).toMatch(
       /^\d+ (bookings later today keep their|booking later today keeps its|upcoming bookings keep their|upcoming booking keeps its) original times\.$/,

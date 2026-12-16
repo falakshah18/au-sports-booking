@@ -185,7 +185,7 @@ function baseUser(partial: Partial<DbUser> & Pick<DbUser, 'id' | 'full_name' | '
 
 const SETTINGS_DEFAULTS: Settings = {
   opening_time: '08:00',
-  closing_time: '20:00',
+  closing_time: '21:00',
   slot_duration_mins: 60,
   block_granularity_mins: 15,
   max_block_series_days: 183,
