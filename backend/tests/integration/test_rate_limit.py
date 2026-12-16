@@ -56,6 +56,7 @@ pytestmark = pytest.mark.db
 ORIGIN = {"Origin": "http://localhost:5173"}
 BODY = {"id_token": "header.payload.signature"}
 NOW = "2026-12-14T10:00:30+05:30"
+MANUAL = "/api/v1/admin/bookings/manual"
 ENVELOPE = {
     "error_code": "RATE_LIMITED",
     "message": "Too many tries. Please wait a few seconds and try again.",
@@ -394,6 +395,36 @@ async def test_the_real_override_route_counts_per_booking_and_never_for_view_onl
     assert other.status_code == 404
 
 
+async def test_the_real_manual_booking_route_counts_every_try_per_staff_member(
+    db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime
+) -> None:
+    """#284's route carries ``staff_manual_booking`` (60 a minute per staff member, whatever the
+    outcome: here ``404``, an unknown student), then ``429``. Another staff member is not
+    affected, and a student, refused by the permission check, counts nothing."""
+    frozen_time(NOW)
+    await make_settings(db_session)
+    first = client_as(await make_staff(db_session, role=Role.RECEPTION_ADMIN))
+    second = client_as(await make_staff(db_session, role=Role.SUPER_ADMIN))
+    student = client_as(await make_student(db_session))
+    body = {
+        "user_id": str(uuid.uuid4()),
+        "venue_id": 1,
+        "start_time": "2026-12-20T09:00:00+05:30",
+        "end_time": "2026-12-20T10:00:00+05:30",
+    }
+
+    for _ in range(12):
+        assert (await student.post(MANUAL, json=body)).json()["error_code"] == "FORBIDDEN"
+    assert await _counter_rows(db_session) == 0
+    statuses = {(await first.post(MANUAL, json=body)).status_code for _ in range(60)}
+    limited = await first.post(MANUAL, json=body)
+    other = await second.post(MANUAL, json=body)
+
+    assert statuses == {404}
+    _assert_limited(limited, retry_after="30")
+    assert other.status_code == 404
+
+
 @pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.RECEPTION_ADMIN, Role.VIEW_ONLY])
 async def test_staff_refused_by_the_role_check_never_burn_a_counter(
     db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime, role: Role
@@ -550,6 +581,7 @@ EXPECTED_LIMITS: dict[tuple[str, str], set[str]] = {
     ("POST", "/bookings"): {"booking_create"},
     ("POST", "/bookings/{booking_id}/cancel"): {"booking_cancel"},
     ("POST", "/admin/bookings/{booking_id}/override"): {"staff_override", "staff_override_booking"},
+    ("POST", "/admin/bookings/manual"): {"staff_manual_booking"},
 }
 NEVER_LIMITED = {"/slots", "/admin/bookings/today", "/admin/home", "/me", "/sports"}
 
@@ -595,6 +627,7 @@ def test_the_limits_follow_issue_30s_table() -> None:
         "booking_cancel": (10, 60),
         "staff_override": (60, 60),
         "staff_override_booking": (10, 60),
+        "staff_manual_booking": (60, 60),
     }
 
 

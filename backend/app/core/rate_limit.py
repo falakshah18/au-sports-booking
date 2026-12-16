@@ -67,6 +67,7 @@ LIMITS: Final[dict[str, Limit]] = {
     "booking_cancel": Limit(10, 60, "user"),
     "staff_override": Limit(60, 60, "user"),
     "staff_override_booking": Limit(10, 60, "booking_id"),
+    "staff_manual_booking": Limit(60, 60, "user"),
 }
 
 # Which limit each dependency made by ``rate_limit`` counts (read by ``limits_of``).

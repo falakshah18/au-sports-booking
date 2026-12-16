@@ -2,8 +2,8 @@
 
 ``GET /admin/bookings/today`` (#63), ``GET /admin/bookings/roster`` (#55) and
 ``GET /admin/bookings/history`` (#70). The overrides
-(#56, #57) and the manual booking add their routes here; each route declares its own permission,
-because the views need ``VIEW_BOOKINGS`` and the actions ``MANAGE_BOOKINGS``.
+(#56, #57) and the manual booking (#284) add their routes here; each route declares its own
+permission, because the views need ``VIEW_BOOKINGS`` and the actions ``MANAGE_BOOKINGS``.
 """
 
 import uuid
@@ -11,6 +11,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Path, Query, Response
+from fastapi import status as http_status
 from fastapi.responses import StreamingResponse
 from pydantic import AwareDatetime
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -24,14 +25,16 @@ from app.core.rate_limit import rate_limit
 from app.models.enums import AuditAction
 from app.models.system_settings import SystemSettings
 from app.models.user import User
-from app.schemas.booking import INT4_MAX, INT4_MIN
+from app.schemas.booking import INT4_MAX, INT4_MIN, BookingOut
 from app.schemas.booking_override import BookingOverrideRequest, BookingOverrideResult
 from app.schemas.dates import IsoDate
 from app.schemas.history import HistoryOutcome, HistoryPage, HistoryStatus
+from app.schemas.manual_booking import ManualBookingCreate
 from app.schemas.roster import RosterSlot
 from app.schemas.today_board import TodayBoard
 from app.services import booking_history
 from app.services.booking_overrides import override_booking
+from app.services.manual_booking import manual_book
 from app.services.roster import get_roster
 from app.services.today_board import get_today_board
 
@@ -157,6 +160,64 @@ async def override_booking_route(
     response.headers["Cache-Control"] = NO_STORE
     return await override_booking(
         session, actor=actor, booking_id=booking_id, action=body.action, reason=body.reason, now=now
+    )
+
+
+@router.post(
+    "/manual",
+    response_model=BookingOut,
+    status_code=http_status.HTTP_201_CREATED,
+    responses=UNAUTHENTICATED_RESPONSE
+    | {
+        400: {
+            "description": "`INVALID_WINDOW`: not an exact slot, a past day, or too close to the "
+            "slot's end (the walk-in cutoff applies to staff too)."
+        },
+        403: {
+            "description": "`FORBIDDEN_ROLE` (a staff role without the permission), `FORBIDDEN` "
+            "(a student), `CSRF_FAILED`, or `ACCOUNT_UNVERIFIED` (the student's ID check is not "
+            "approved, their access ends before that day, or they have not accepted the current "
+            "terms)."
+        },
+        404: {"description": "`NOT_FOUND`: unknown court, unknown student, or `user_id` is staff."},
+        409: {
+            "description": "`SLOT_FULL`, `ALREADY_BOOKED_THIS_SLOT`, `SLOT_UNAVAILABLE` (court or "
+            "sport closed, or blocked) or `QUOTA_EXCEEDED` (unless `bypass_quota`)."
+        },
+        429: {
+            "description": "`RATE_LIMITED`: more than 60 manual bookings by this staff member in "
+            "a minute; `Retry-After` gives the seconds to wait."
+        },
+    },
+    dependencies=[Depends(rate_limit("staff_manual_booking", requires=MANAGE_BOOKINGS))],
+    summary="Staff book one spot for a student, on any future day up to their access end",
+    openapi_extra=audit_actions(AuditAction.BOOKING_MANUAL_CREATED),
+)
+async def create_manual_booking(
+    body: ManualBookingCreate,
+    actor: Annotated[User, Depends(MANAGE_BOOKINGS)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    now: Annotated[datetime, Depends(get_now)],
+    response: Response,
+) -> BookingOut:
+    """Super admin or Reception admin (``MANAGE_BOOKINGS``); booking-engine.md §3.
+
+    The same transaction as ``POST /bookings``, for ``user_id`` (an approved student): any day from
+    today up to the student's ``verified_until`` (``advance_booking_days`` does not apply), but a
+    slot with less than ``walk_in_cutoff_mins`` left is refused for staff too. The quota is
+    enforced unless ``bypass_quota`` is ``true``. One audit row, no email. ``201`` with the
+    booking, as ``POST /bookings``.
+    """
+    response.headers["Cache-Control"] = NO_STORE
+    return await manual_book(
+        session,
+        actor=actor,
+        user_id=body.user_id,
+        venue_id=body.venue_id,
+        start=body.start_time,
+        end=body.end_time,
+        bypass_quota=body.bypass_quota,
+        now=now,
     )
 
 

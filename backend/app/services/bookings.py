@@ -19,11 +19,13 @@ student [409 ALREADY_BOOKED_THIS_SLOT]; 7 quota [409 QUOTA_EXCEEDED]; 8 capacity
 SLOT_FULL].
 
 No audit row and no email: a student's own booking is not a staff mutation (audit_logs) and has
-no email trigger (business-rules.md Rule 7).
+no email trigger (business-rules.md Rule 7). The staff manual booking (``app/services/
+manual_booking.py``) adds its audit row through ``before_commit``; it sends no email either.
 """
 
 import logging
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import date, datetime
 
 from sqlalchemy.exc import IntegrityError
@@ -90,6 +92,7 @@ async def book_spot(
     now: datetime,
     enforce_window: bool = True,
     enforce_quota: bool = True,
+    before_commit: Callable[[Booking], Awaitable[None]] | None = None,
 ) -> BookingOut:
     """Book one spot for ``student`` in ``[start, end)`` on ``venue_id`` and commit.
 
@@ -99,6 +102,9 @@ async def book_spot(
     start today or later, match a generated slot exactly and have at least
     ``walk_in_cutoff_mins`` left (decided 13 Dec 2026: staff book further ahead, never later).
     ``enforce_quota=False`` skips step 7 (``bypass_quota``).
+    ``before_commit`` (the staff manual booking's audit row, #284) runs once with the new booking,
+    after the insert and before the commit, so what it writes commits or rolls back with the
+    booking; it is never called for a refused booking.
 
     Raises ``ApiError`` with the documented code for each failed step; see the module docstring.
     """
@@ -204,6 +210,8 @@ async def book_spot(
             spot_no=spot_no,
             created_at=now,
         )
+        if before_commit is not None:
+            await before_commit(booking)
         await session.commit()
     except IntegrityError as exc:
         mapped = map_integrity_error(exc)
