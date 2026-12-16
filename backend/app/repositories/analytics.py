@@ -235,13 +235,21 @@ async def court_utilization(
             for since, until, opening, closing in periods
         ]
     )
-    rows = await session.execute(
-        text(_UTILISATION_SQL),
-        {"first": first.isoformat(), "last": last.isoformat(), "periods": payload},
-    )
+    # No JIT for this statement: the planner multiplies venues x days x jsonb_array_elements (100
+    # rows by default), and autovacuum never ANALYZEs a table as small as venues, so a year is
+    # estimated at tens of millions of rows and PostgreSQL spent 5-12 s compiling a statement
+    # that runs in milliseconds. SET LOCAL ends with the transaction; DEFAULT restores it sooner.
+    await session.execute(text("SET LOCAL jit = off"))
+    rows = (
+        await session.execute(
+            text(_UTILISATION_SQL),
+            {"first": first.isoformat(), "last": last.isoformat(), "periods": payload},
+        )
+    ).all()
+    await session.execute(text("SET LOCAL jit TO DEFAULT"))
     return {
         venue_id: CourtSeconds(float(booked), float(available))
-        for venue_id, booked, available in rows.all()
+        for venue_id, booked, available in rows
     }
 
 

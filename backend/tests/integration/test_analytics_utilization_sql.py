@@ -7,9 +7,10 @@ and schedule changes (one mid-day) are loaded, and both must give the same secon
 
 import random
 from datetime import date, datetime, time, timedelta
+from typing import Any
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import event, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.time import IST, to_ist
@@ -116,3 +117,37 @@ async def test_sql_matches_the_python_reference(db_session: AsyncSession, seed: 
         assert got[venue.id].booked == pytest.approx(expected.booked * 60)
         assert got[venue.id].available == pytest.approx(expected.available * 60)
         assert expected.available > 0 and expected.booked > 0
+
+
+async def test_the_statement_runs_without_jit(db_session: AsyncSession) -> None:
+    """The planner multiplies venues x days x ``jsonb_array_elements`` (100 rows by default).
+    ``venues`` is a tiny table autovacuum never ANALYZEs, so for a year the estimate reaches tens
+    of millions of rows and PostgreSQL 16 (``jit = on`` by default, LLVM in postgres:16-alpine)
+    spent 5-12 s JIT-compiling a statement that runs in ~20 ms. It must run with JIT off, and the
+    setting must come back for the rest of the transaction."""
+    await db_session.execute(text("SET LOCAL jit = on"))
+    statements: list[str] = []
+
+    def capture(
+        conn: Any, cursor: Any, statement: str, params: Any, context: Any, many: bool
+    ) -> None:
+        statements.append(" ".join(statement.split()))
+
+    connection = (await db_session.connection()).sync_connection
+    assert connection is not None
+    event.listen(connection, "before_cursor_execute", capture)
+    try:
+        await repo.court_utilization(
+            db_session, date(2025, 12, 16), date(2026, 12, 15), [(None, None, time(8), time(21))]
+        )
+    finally:
+        event.remove(connection, "before_cursor_execute", capture)
+
+    main = next(n for n, sql in enumerate(statements) if sql.startswith("WITH days AS"))
+    assert main > 0 and statements[main - 1] == "SET LOCAL jit = off"
+    jit, default = (
+        await db_session.execute(
+            text("SELECT setting, reset_val FROM pg_settings WHERE name = 'jit'")
+        )
+    ).one()
+    assert jit == default
