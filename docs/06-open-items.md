@@ -24,6 +24,18 @@ Decisions still pending from the team or AU. Anything here is deliberately **not
 - **Admin roles** — three fixed roles from the intern's wireframes ([ADR-009](./05-decisions/ADR-009-staff-roles.md)).
 - **Architecture diagrams** (was item 12) — the ER, sequence and class diagrams were redrawn from Mermaid sources (`docs/03-architecture/assets/*.mmd`, [#22](https://github.com/falakshah18/au-sports-booking/issues/22)) and now show programmes, verification expiry, the email outbox, shared-capacity courts (`spot_no`, partial unique indexes) and the three staff roles. How to re-export them: [system-architecture.md](./03-architecture/system-architecture.md#how-to-update-the-diagrams). Item numbers are unchanged.
 
+## Decisions recorded 16 Dec 2026
+
+Product decisions by the project owner.
+
+- **Concurrency suite split ([#59](https://github.com/falakshah18/au-sports-booking/issues/59)).** A fast subset (about 2 minutes) runs on every PR; the full suite (5x repeats, soak) runs nightly. The "< 2 minutes" criterion in #59 now applies to the fast subset.
+- **Scenario 16 of #59.** A staff manual-booking endpoint is built now, in its own issue ([#284](https://github.com/falakshah18/au-sports-booking/issues/284)); scenario 16 is added to the concurrency tests afterwards.
+- **Sports rules / SOP in the default rules text ([#86](https://github.com/falakshah18/au-sports-booking/issues/86)).** The sentences "wear sportswear" and "you're responsible for your own equipment" become part of the default rules text. Super admins can still edit it.
+- **Pending students and changed rules.** A pending (waiting for approval) student who must accept changed rules only accepts. They keep their photos and queue place and are not asked to re-send photos.
+- **Alumni sentence ([#89](https://github.com/falakshah18/au-sports-booking/issues/89)).** Removed from the default rules text.
+- **Two Super admins editing rules at once (#89).** Saving is refused with a reload message when someone else published since the editor was opened. No silent last-publish-wins.
+- **Accessibility follow-ups ([#92](https://github.com/falakshah18/au-sports-booking/issues/92)).** The six follow-up issues are filed: [#278](https://github.com/falakshah18/au-sports-booking/issues/278), [#279](https://github.com/falakshah18/au-sports-booking/issues/279), [#280](https://github.com/falakshah18/au-sports-booking/issues/280), [#281](https://github.com/falakshah18/au-sports-booking/issues/281), [#282](https://github.com/falakshah18/au-sports-booking/issues/282), [#283](https://github.com/falakshah18/au-sports-booking/issues/283) (audit items 2, 3, 4, 7, 8, 9).
+
 ## New open questions (added 2026-12-12)
 
 These came out of applying the team decisions. Each has a **stated default** that the docs follow — it is a default, not a decision.
