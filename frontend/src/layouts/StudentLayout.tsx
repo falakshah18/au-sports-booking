@@ -19,7 +19,8 @@ export function StudentLayout() {
     <div className="flex min-h-dvh flex-col">
       <header className="on-dark sticky top-0 z-30 bg-au-red text-white">
         <div className="mx-auto flex h-appbar max-w-6xl items-center gap-5 px-4 lg:h-[72px] lg:px-6">
-          <Link to="/book" className="shrink-0 rounded-md">
+          {/* min-h-11: a 44 px touch target (#92); the 41 px logo is centred in it. */}
+          <Link to="/book" className="inline-flex min-h-11 shrink-0 items-center rounded-md">
             <Logo variant="horizontal" tone="white" height={41} />
           </Link>
           <span aria-hidden="true" className="hidden h-8 w-px bg-white/30 lg:block" />

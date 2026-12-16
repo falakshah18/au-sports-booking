@@ -117,6 +117,25 @@ describe('StaffLayout navigation by role (hidden, not disabled)', () => {
   });
 });
 
+describe('StaffLayout logo link (#92 finding 4)', () => {
+  it('is a 44 px touch target in the desktop and the mobile header, with the logo unchanged', () => {
+    renderAs('view_only');
+    const [desktop, mobile] = screen.getAllByRole('link', { name: 'Ahmedabad University' });
+    // Desktop: the 125x41 horizontal logo, centred in a link at least 44 px tall.
+    expect(desktop).toHaveClass('inline-flex', 'min-h-11', 'items-center');
+    expect(within(desktop).getByRole('img')).toHaveStyle({ width: '125px', height: '41px' });
+    // Mobile: the 32 px mark centred in a 44 px square; -mx-1.5 keeps it where it was.
+    expect(mobile).toHaveClass(
+      'inline-flex',
+      'size-11',
+      'items-center',
+      'justify-center',
+      '-mx-1.5',
+    );
+    expect(within(mobile).getByRole('img')).toHaveStyle({ width: '32px', height: '32px' });
+  });
+});
+
 describe('StaffLayout with server permissions from GET /me', () => {
   function renderWithPermissions(permissions: string[]) {
     const queryClient = createTestQueryClient();
