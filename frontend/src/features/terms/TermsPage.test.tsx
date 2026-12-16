@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { resetDb } from '@/mocks/db';
@@ -115,5 +115,50 @@ describe('the first-sign-in rules gate (#86, S-14)', () => {
       await screen.findByLabelText('Your programme', undefined, { timeout: 5_000 }),
     ).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/onboarding/details');
+  });
+});
+
+describe('the agree button (double tap)', () => {
+  it('a double tap on "Agree and continue" records one acceptance, not two audit rows', async () => {
+    let posts = 0;
+    server.events.on('request:start', ({ request }) => {
+      if (request.method === 'POST' && new URL(request.url).pathname.endsWith('/me/terms')) posts++;
+    });
+    const { user, router } = renderApp('/terms', { persona: 'student_new' });
+    await user.click(await screen.findByRole('checkbox', { name: /I have read and agree/ }));
+    const agree = screen.getByRole('button', { name: 'Agree and continue' });
+    fireEvent.click(agree);
+    fireEvent.click(agree);
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/onboarding/details'));
+    server.events.removeAllListeners();
+    expect(posts).toBe(1);
+  });
+
+  it('can agree again after a refusal (the guard is released on error)', async () => {
+    let calls = 0;
+    server.use(
+      http.post(api('/me/terms'), () => {
+        calls++;
+        if (calls > 1) return undefined; // falls through to the mock API
+        return HttpResponse.json(
+          {
+            error: {
+              code: 'SERVER_ERROR',
+              message: 'Something went wrong on our side. Please try again.',
+            },
+          },
+          { status: 500 },
+        );
+      }),
+    );
+    const { user, router } = renderApp('/terms', { persona: 'student_new' });
+    await user.click(await screen.findByRole('checkbox', { name: /I have read and agree/ }));
+    await user.click(screen.getByRole('button', { name: 'Agree and continue' }));
+    expect(await screen.findByText(/Something went wrong/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Agree and continue' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/onboarding/details'));
+    expect(calls).toBe(2);
   });
 });

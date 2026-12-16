@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Check } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { homePathFor, owesTerms, studentStage, waitingOwesTerms } from '@/auth/stage';
 import { useSession } from '@/auth/useSession';
@@ -111,6 +111,8 @@ function AcceptTerms({
   const navigate = useNavigate();
   const [ticked, setTicked] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A double tap lands before `isPending` re-renders the button: one POST, one audit row.
+  const sending = useRef(false);
   const accept = useMutation({
     mutationFn: () => acceptTerms({ terms_accepted: true, terms_version: version }),
     onSuccess: (me: Me) => {
@@ -118,10 +120,17 @@ function AcceptTerms({
       void navigate(homePathFor(me), { replace: true });
     },
     onError: (e) => {
+      sending.current = false;
       setError(getErrorMessage(e));
       void queryClient.invalidateQueries({ queryKey: queryKeys.terms });
     },
   });
+
+  const send = () => {
+    if (sending.current) return;
+    sending.current = true;
+    accept.mutate();
+  };
 
   return (
     <section
@@ -152,7 +161,7 @@ function AcceptTerms({
         }}
       />
       <div>
-        <Button disabled={!ticked} loading={accept.isPending} onClick={() => accept.mutate()}>
+        <Button disabled={!ticked} loading={accept.isPending} onClick={send}>
           Agree and continue
         </Button>
       </div>
