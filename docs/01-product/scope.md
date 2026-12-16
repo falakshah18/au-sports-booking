@@ -3,7 +3,7 @@
 ## In Scope
 - Google sign-in (GCP OAuth, no Firebase) restricted to `@ahduni.edu.in`
 - Student verification workflow (Pending -> Approved) with program & admission year capture, bulk-approve tools, reject reasons shown to the student, and a **6-month renewal for everyone** with the terms and conditions accepted again at each renewal (ADR-012). Faculty and staff use the same flow
-- Same-day student venue booking (default `08:00–20:00` IST, dynamically configurable via `system_settings`) across multiple sports and courts, with a shorter final slot when hours don't divide evenly
+- Same-day student venue booking (default `08:00–21:00` IST, dynamically configurable via `system_settings`) across multiple sports and courts, with a shorter final slot when hours don't divide evenly
 - **Per-player capacity (shared courts):** each court has a `capacity` (players per slot); capacity `1` = whole court, higher = shared spots. Each student books one spot per slot, sees only counts (never other students' names), and can **invite friends** with a link to the same slot so each friend books their own spot
 - Automated enforcement of configurable daily quota (default 1 hr/sport/day) and mid-slot walk-in cutoff (default 15 mins remaining)
 - Configurable student self-cancellation (default 30 mins before start, plus a 3-minute `created_at` grace window while `now_ist < end_time`)

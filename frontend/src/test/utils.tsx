@@ -46,7 +46,7 @@ export function makeMe(overrides: Partial<Me> = {}): Me {
     cancelled_after_expiry_count: 0,
     settings: {
       opening_time: '08:00',
-      closing_time: '20:00',
+      closing_time: '21:00',
       slot_duration_mins: 60,
       block_granularity_mins: 15,
       quota_scope: 'per_sport',

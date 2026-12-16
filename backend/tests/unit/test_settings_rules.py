@@ -197,9 +197,9 @@ def test_a_bad_value_is_reported_with_its_sentence(key: str, value: object) -> N
 
 def test_opening_must_be_before_closing() -> None:
     expected = {"opening_time": HOURS_ORDER_MESSAGE, "closing_time": HOURS_ORDER_MESSAGE}
-    assert _errors(opening_time=time(20, 0)) == expected
-    assert _errors(opening_time=time(21, 0)) == expected
-    assert _errors(opening_time=time(19, 0)) == {}
+    assert _errors(opening_time=time(21, 0)) == expected  # the default closing time
+    assert _errors(opening_time=time(21, 30)) == expected
+    assert _errors(opening_time=time(20, 0)) == {}
 
 
 def test_one_booking_must_fit_in_the_opening_hours() -> None:

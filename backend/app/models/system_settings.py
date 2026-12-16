@@ -67,16 +67,16 @@ class SystemSettings(Base):
         ),
     )
 
-    # Server defaults are written exactly as in migrations 0007, 0012 and 0013. PostgreSQL reports
-    # the TIME and TEXT[] defaults normalised ('08:00:00'::time without time zone); Alembic's
-    # PostgreSQL comparison asks the server whether the two are equal, so `alembic check` stays
-    # clean.
+    # Server defaults are written exactly as in migrations 0007, 0012, 0013 and 0024 (closing
+    # 21:00, the 16 Dec 2026 decision). PostgreSQL reports the TIME and TEXT[] defaults normalised
+    # ('08:00:00'::time without time zone); Alembic's PostgreSQL comparison asks the server
+    # whether the two are equal, so `alembic check` stays clean.
 
     # Always SETTINGS_ID; a plain INTEGER key with no sequence.
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
     # Operating hours in IST: first slot start and last slot end.
     opening_time: Mapped[time] = mapped_column(server_default=text("'08:00'"))
-    closing_time: Mapped[time] = mapped_column(server_default=text("'20:00'"))
+    closing_time: Mapped[time] = mapped_column(server_default=text("'21:00'"))
     slot_duration_mins: Mapped[int] = mapped_column(server_default=text("60"))
     # Step for block start and end times.
     block_granularity_mins: Mapped[int] = mapped_column(server_default=text("15"))

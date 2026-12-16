@@ -9,7 +9,7 @@ import { server } from '@/mocks/node';
 import { setPersonaId } from '@/mocks/personas';
 import { findUser, toMe } from '@/mocks/rules';
 import { createTestQueryClient, makeSession } from '@/test/utils';
-import { useBlockRules } from './hooks';
+import { serverNowIso, useBlockRules } from './hooks';
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => server.resetHandlers());
@@ -75,5 +75,29 @@ describe('useBlockRules: the longest repeating block', () => {
     await waitFor(() => expect(result.current.serverTime).toBeDefined());
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(result.current.maxSeriesDays).toBe(183);
+  });
+});
+
+describe("serverNowIso: the server's time now", () => {
+  const at = Date.parse('2026-12-11T14:20:00+05:30');
+
+  it('adds the time since Home answered to what it said', () => {
+    // Home said 7:59:30 PM a minute ago: 8:00:30 PM now, so the 8 PM hour has started.
+    expect(serverNowIso('2026-12-11T19:59:30+05:30', at - 60_000, at)).toBe(
+      '2026-12-11T14:30:30.000Z',
+    );
+  });
+
+  it('never goes back when this device clock jumps backwards, and is unknown without an answer', () => {
+    expect(serverNowIso('2026-12-11T19:59:00+05:30', at + 5_000, at)).toBe(
+      '2026-12-11T14:29:00.000Z',
+    );
+    expect(serverNowIso(undefined, 0, at)).toBeUndefined();
+  });
+
+  it('settles when Home answers or fails', async () => {
+    const { result } = rulesFor('super_admin');
+    await waitFor(() => expect(result.current.serverTimeSettled).toBe(true));
+    expect(result.current.serverTimeReceivedAt).toBeGreaterThan(0);
   });
 });
