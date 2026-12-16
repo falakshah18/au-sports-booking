@@ -110,6 +110,8 @@ async def test_unique_indexes_map_to_409_when_the_locks_are_gone(
     await assert_invariants(migrated_engine, now=now_ist())
 
 
+# `soak`: CI runs it on main, nightly and on demand, not on pull requests (#59, 16 Dec 2026).
+@pytest.mark.soak
 @pytest.mark.parametrize("attempt", range(2))
 async def test_soak_has_no_deadlock_and_keeps_the_invariants(
     race: Race,

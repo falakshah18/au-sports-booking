@@ -6,9 +6,20 @@ import {
   rulesProblem,
   sameRules,
   textFromRules,
+  withoutLocked,
 } from './rulesModel';
 
 describe('rulesModel', () => {
+  it('leaves out a typed copy of a locked rule, like the API (16 Dec 2026)', () => {
+    const locked = ['Alumni may not play.'];
+    expect(withoutLocked(['Be kind.', 'Alumni may not play.', 'Wear kit.'], locked)).toEqual([
+      'Be kind.',
+      'Wear kit.',
+    ]);
+    // Only the exact sentence: a changed copy is an ordinary rule.
+    expect(withoutLocked(['Alumni may not play'], locked)).toEqual(['Alumni may not play']);
+  });
+
   it('reads one rule per line, trimmed, without blank lines', () => {
     expect(rulesFromText('  Wear sportswear. \r\n\n\n Bring your ID.\n   \n')).toEqual([
       'Wear sportswear.',

@@ -42,6 +42,17 @@ export function maySendPhotos(me: Me): boolean {
 export function owesTerms(me: Me): boolean {
   return me.verification_status === 'APPROVED' && me.terms?.must_accept === true;
 }
+
+/**
+ * A student waiting for their ID check who owes the current terms (new rules were published after
+ * they sent). Decided 16 Dec 2026 (#86): they only agree on `/terms` (`POST /me/terms`), with no
+ * new details or photos, and keep their place in the queue. Not forced like `owesTerms`: /pending
+ * links to /terms, and staff approve them once they have agreed.
+ */
+export function waitingOwesTerms(me: Me): boolean {
+  return studentStage(me) === 'pending' && me.terms?.must_accept === true;
+}
+
 /** Stages `RequireStudent` lets in when `allow` is not given. */
 export const DEFAULT_STUDENT_STAGES: readonly StudentStage[] = ['approved'];
 

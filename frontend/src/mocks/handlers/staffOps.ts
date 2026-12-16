@@ -70,7 +70,7 @@ const ts = (iso: string) => Date.parse(iso);
 const acceptedCurrentTerms = (student: DbUser) =>
   student.terms_accepted_at !== null && student.terms_version === currentMockTerms().version;
 const TERMS_NOT_ACCEPTED_MESSAGE =
-  "This student hasn't accepted the current terms and conditions. Ask them to send their details and photos again.";
+  "This student hasn't agreed to the current terms and conditions yet. The app asks them to agree when they next open it; you can approve them after that.";
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** ISO timestamp with the IST offset (same style as the seed: `2026-12-11T14:10:00+05:30`). */

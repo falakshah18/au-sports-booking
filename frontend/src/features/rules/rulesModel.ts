@@ -39,6 +39,14 @@ export function rulesProblem(rules: readonly string[]): string | null {
   return null;
 }
 
+/**
+ * `rules` without any exact copy of a locked rule (the eligibility rule, decided 16 Dec 2026):
+ * the API leaves them out too and always puts the locked rules first.
+ */
+export function withoutLocked(rules: readonly string[], locked: readonly string[]): string[] {
+  return rules.filter((rule) => !locked.includes(rule));
+}
+
 export function sameRules(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((rule, index) => rule === b[index]);
 }

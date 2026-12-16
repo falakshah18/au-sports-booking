@@ -70,22 +70,37 @@ export function BulkApprovePanel({ students, today, layout, onClose }: BulkAppro
       }
       // Only a student whose photos changed after they were looked at is left out (#41).
       const changed = result.skipped.filter((s) => s.reason === 'PHOTOS_CHANGED').map((s) => s.id);
+      // Not ready (#86, 16 Dec 2026): typically a waiting student who hasn't agreed to newly
+      // published rules yet; the app asks them, and they can be approved once they have.
+      const incomplete = result.skipped.filter((s) => s.reason === 'INCOMPLETE').map((s) => s.id);
+      const namesOf = (ids: string[]) =>
+        students
+          .filter((s) => ids.includes(s.id))
+          .map((s) => studentName(s))
+          .join(', ');
+      const problems: string[] = [];
       if (changed.length > 0) {
-        const names = students.filter((s) => changed.includes(s.id)).map((s) => studentName(s));
-        setProblem(
-          `${names.join(', ')} sent new photos after you looked, so they were not approved. Tap the name to check the new photos.`,
+        problems.push(
+          `${namesOf(changed)} sent new photos after you looked, so they were not approved. Tap the name to check the new photos.`,
         );
       }
+      if (incomplete.length > 0) {
+        problems.push(
+          `${namesOf(incomplete)} can't be approved yet: they still have to agree to the current terms and conditions (the app asks them) or send their details.`,
+        );
+      }
+      if (problems.length > 0) setProblem(problems.join(' '));
+      const kept = [...changed, ...incomplete];
       // Everyone ticked was already decided by someone else (#41): say so instead of closing silently.
-      if (result.approved_count === 0 && changed.length === 0) {
+      if (result.approved_count === 0 && kept.length === 0) {
         toast.show({
           message: 'Nobody was approved: they were already decided.',
           icon: X,
           tone: 'neutral',
         });
       }
-      if (changed.length > 0) {
-        setSelected(new Set(changed));
+      if (kept.length > 0) {
+        setSelected(new Set(kept));
       } else {
         onClose();
       }

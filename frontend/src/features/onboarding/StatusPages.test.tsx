@@ -182,7 +182,7 @@ describe('PendingPage (S04)', () => {
     );
   });
 
-  it('asks a waiting student to send again when the terms changed since they sent (#150)', () => {
+  it('asks a waiting student only to agree when the terms changed since they sent (#86)', () => {
     renderAt(
       '/pending',
       <PendingPage />,
@@ -199,12 +199,12 @@ describe('PendingPage (S04)', () => {
     expect(screen.getByText('The terms and conditions have changed')).toBeInTheDocument();
     expect(
       screen.getByText(
-        'The sports office can approve you once you agree to the new version. Send your details again and tick the box.',
+        "The sports office can approve you once you agree to the new version. You keep your place in the queue and don't need to send your photos again.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Agree to the new terms' })).toHaveAttribute(
       'href',
-      '/onboarding/details',
+      '/terms',
     );
   });
 

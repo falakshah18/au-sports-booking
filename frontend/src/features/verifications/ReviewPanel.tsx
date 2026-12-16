@@ -145,6 +145,10 @@ export function ReviewPanel({
         // Stay on this student: the list refetches, so the new photos show here.
         toast.show({ message: getErrorMessage(error), tone: 'danger' });
         onKeep();
+      } else if (isApiError(error, 'INVALID_ONBOARDING') && error.message) {
+        // Staff-facing reasons the generic student copy would hide: the student hasn't sent their
+        // details and photos yet, or hasn't agreed to newly published rules (#86, 16 Dec 2026).
+        toast.show({ message: error.message, tone: 'danger' });
       } else {
         toast.show({ message: getErrorMessage(error), tone: 'danger' });
       }
