@@ -128,6 +128,27 @@ verified_until = admin_override or (approval_date_ist + verification_validity_mo
 - `PATCH /api/v1/admin/users/{id}/verification` must lock the `users` row (`SELECT ... FOR NO KEY UPDATE`) to serialize against concurrent bookings (which lock the same row first — §2). Whenever `verified_until` changes, clear `expiry_reminder_sent_at`. If `verified_until` is shortened (correcting `program_id` / `admission_year` / `graduation_year` never changes it, ADR-012), immediately transition the student's `CONFIRMED` bookings dated after the new `verified_until` to `CANCELLED_BY_ADMIN` with `cancellation_reason = 'VERIFICATION_EXPIRED'`, restore quota, and queue one cancellation email (cause `VERIFICATION_SHORTENED`) that names the new end date. A typed date is always from today (IST) to 60 months ahead, so a shortening never expires the student on the spot; the last day stays bookable.
 - Revoking access and deleting a student's ID photos also lock the `users` row first (`FOR NO KEY UPDATE`), then cancel the student's `CONFIRMED` bookings with `end_time > now_ist` in the same transaction, selected `ORDER BY id FOR UPDATE` (§4; [api-design.md](./api-design.md)). Deleting the photos of an `APPROVED` (or `PENDING`) student resets them to `PENDING`; a `REVOKED` or `EXPIRED` student keeps their status and just loses the photos, because they must re-upload on `/onboarding` before they can be approved again.
 
+### Cancellation email wording (#77)
+The sports office reviews this wording in UAT (decision F7, with the preview command below); a unit test (`tests/unit/test_email_wording_77.py`) renders every row and compares it with this table, so the code, the text snapshots and this table change together. A cancellation email opens with the intro of its `cause`: the first column when one booking was cancelled, the second when there are several. `{date}` is the new end date of the ID check (the payload's `verified_until`, written "31 Dec 2026") and `{court}` is the court's name ("a court" when the bookings were on different courts). The quota line "These bookings don't count towards your daily limit, so you can book another time." shows only where the student can book again, and the button is "Book another time" (`/book`) for those causes and "See my bookings" (`/my-bookings`) for the others. After the list comes `Reason: “…”`, left out only for the stored code `VERIFICATION_EXPIRED` (the intro already says why).
+
+| Cause | One booking | Several bookings | Quota line | Button |
+|---|---|---|---|---|
+| `STAFF_CANCEL` | “The sports office cancelled your booking:” | “The sports office cancelled these bookings:” | yes | Book another time |
+| `BLOCK` | “The sports office blocked a court you had booked, so your booking was cancelled:” | “The sports office blocked a court you had booked, so these bookings were cancelled:” | yes | Book another time |
+| `VERIFICATION_SHORTENED` | “Your ID check now ends on {date}, so your booking was cancelled:” | “Your ID check now ends on {date}, so these bookings were cancelled:” | no | See my bookings |
+| `COURT_CLOSED` | “The sports office has closed {court} for bookings, so your booking was cancelled:” | “The sports office has closed {court} for bookings, so these bookings were cancelled:” | yes | Book another time |
+| `ID_PHOTOS_DELETED` | “Your ID photos were deleted, so your booking was cancelled:” | “Your ID photos were deleted, so these bookings were cancelled:” | no | See my bookings |
+| `ACCESS_REVOKED` | “The sports office stopped your access, so your booking was cancelled:” | “The sports office stopped your access, so these bookings were cancelled:” | no | See my bookings |
+| `STAFF_REMOVED` | “Your staff access was removed by the sports office, so your booking was cancelled:” | “Your staff access was removed by the sports office, so these bookings were cancelled:” | no | See my bookings |
+
+The access-ending reminder says when with `days_left`:
+
+| `days_left` | When |
+|---|---|
+| `days_left 0` | that's today |
+| `days_left 1` | that's tomorrow |
+| `days_left 2 or more` | in {days_left} days |
+
 ## 6. Scheduled Jobs (worker container, IST)
 Run by the single `worker` process ([system-architecture.md](./system-architecture.md)); each job is idempotent and takes a PostgreSQL advisory lock so it never runs twice concurrently.
 - **Scheduler (`app/worker/scheduler.py`, #78).** *Decision:* an in-process asyncio scheduler inside the worker, with no new dependency, running next to the outbox loop. Rejected: APScheduler (an extra dependency with an in-memory job store; we would still need advisory locks and our own catch-up rules), host cron or a cron container (one more moving part, VM timezone setup, harder to test), and `pg_cron` (a PostgreSQL extension AU's database may not allow, and the logic would move into SQL).

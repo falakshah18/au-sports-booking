@@ -5,6 +5,7 @@ these never go through the locale's own names).
 """
 
 import re
+import unicodedata
 from datetime import date, datetime
 
 from app.core.time import to_ist
@@ -67,8 +68,10 @@ def format_slot(start: datetime, end: datetime) -> str:
 
 
 def one_line(text: str) -> str:
-    """Collapse every run of whitespace (line breaks included) to one space and trim."""
-    return re.sub(r"\s+", " ", text).strip()
+    """Drop control characters (NUL, escape ...), collapse every run of whitespace (line breaks
+    included) to one space and trim, so a value is one line of printable text."""
+    printable = "".join(ch for ch in text if ch.isspace() or unicodedata.category(ch) != "Cc")
+    return re.sub(r"\s+", " ", printable).strip()
 
 
 def first_name(full_name: str | None) -> str:
