@@ -79,7 +79,8 @@ def _html(subject: str, paragraphs: list[str], label: str, url: str, footer: lis
         f"<title>{escape(subject)}</title>\n</head>\n"
         f'<body style="margin:0;padding:0;background:{OFF_WHITE}">\n'
         '<table role="presentation" lang="en" dir="ltr" width="100%" cellpadding="0" '
-        f'cellspacing="0" border="0" style="background:{OFF_WHITE}"><tr><td align="center" style="padding:24px 12px">\n'
+        f'cellspacing="0" border="0" style="background:{OFF_WHITE}"><tr>'
+        '<td align="center" style="padding:24px 12px">\n'
         '<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" '
         'style="width:100%;max-width:600px;background:#FFFFFF;border-collapse:collapse">\n'
         f'<tr><td style="background:{AU_RED};padding:20px 24px">'
