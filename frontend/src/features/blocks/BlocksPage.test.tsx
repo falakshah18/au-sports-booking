@@ -32,7 +32,13 @@ describe('BlocksPage — New block (desktop panel)', () => {
     renderPage();
     const panel = await screen.findByRole('region', { name: 'New block' });
 
-    // Default time is today 4–5 PM (mock clock 2:20 PM). Tennis Court 1 is empty then.
+    // The time starts on the next whole hour today, 3–4 PM (mock clock 2:20 PM; 16 Dec decision).
+    expect(within(panel).getByLabelText<HTMLInputElement>('Starts').value).toBe('15:00');
+    expect(within(panel).getByLabelText<HTMLInputElement>('Ends').value).toBe('16:00');
+    expect(within(panel).getByLabelText<HTMLInputElement>(/^First day/).value).toBe(mockToday());
+    // 4–5 PM today: Tennis Court 1 is empty then.
+    fireEvent.change(within(panel).getByLabelText('Starts'), { target: { value: '16:00' } });
+    fireEvent.change(within(panel).getByLabelText('Ends'), { target: { value: '17:00' } });
     await user.click(await within(panel).findByRole('button', { name: 'Tennis Court 1' }));
     expect(
       await within(panel).findByText('No one has booked these times', {}, { timeout: 3000 }),
@@ -97,7 +103,7 @@ describe('BlocksPage — New block (desktop panel)', () => {
     const user = userEvent.setup();
     renderPage();
     const panel = await screen.findByRole('region', { name: 'New block' });
-    // Today 4–5 PM on Tennis Court 1: nothing booked, nothing blocked yet.
+    // Today 3–4 PM (the default at 2:20 PM) on Tennis Court 1: nothing booked or blocked yet.
     await user.click(await within(panel).findByRole('button', { name: 'Tennis Court 1' }));
     await user.type(
       within(panel).getByRole('textbox', { name: 'Reason students will see' }),
@@ -115,8 +121,8 @@ describe('BlocksPage — New block (desktop panel)', () => {
       recurrence_group_id: null,
       recurrence: null,
       block_date: today,
-      start_time: istDateTime(today, '16:00'),
-      end_time: istDateTime(today, '17:00'),
+      start_time: istDateTime(today, '15:00'),
+      end_time: istDateTime(today, '16:00'),
       reason: 'Race winner',
       created_by_name: 'Arjun Rao',
       created_at: istDateTime(today, '14:19'),
@@ -281,7 +287,7 @@ describe('BlocksPage — the contract of the real API (#232, #235)', () => {
       within(panel).getByRole('textbox', { name: 'Reason students will see' }),
       'Coaching',
     );
-    // Ananya books Tennis Court 1 at 4 PM after the clash check said nobody had.
+    // Ananya books Tennis Court 1 at 3 PM (the default hour) after the clash check said nobody had.
     const today = mockToday();
     db.bookings.push({
       id: newId('b'),
@@ -289,8 +295,8 @@ describe('BlocksPage — the contract of the real API (#232, #235)', () => {
       venue_id: 7,
       sport_id: 3,
       booking_date: today,
-      start_time: istDateTime(today, '16:00'),
-      end_time: istDateTime(today, '17:00'),
+      start_time: istDateTime(today, '15:00'),
+      end_time: istDateTime(today, '16:00'),
       status: 'CONFIRMED',
       cancellation_reason: null,
       spot_no: 1,
