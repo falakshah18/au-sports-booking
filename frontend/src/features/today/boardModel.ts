@@ -3,6 +3,7 @@
  * server (`server_time` in the board response), never from the device clock.
  */
 import type { RosterCourt, RosterPlayer, RosterSlot } from '@/lib/api/types';
+import { withoutDirectionControls } from '@/lib/names';
 import {
   addDays,
   formatTime,
@@ -106,12 +107,11 @@ export function playersLabel(booked: number, capacity: number): string {
 
 /** The player's name, or their initials when the account has none. */
 export function playerName(player: Pick<RosterPlayer, 'full_name' | 'initials'>): string {
-  return player.full_name ?? player.initials;
+  const name = player.full_name === null ? null : withoutDirectionControls(player.full_name);
+  return name?.trim() ? name : player.initials;
 }
 
-export function firstName(fullName: string): string {
-  return fullName.trim().split(/\s+/)[0] || fullName;
-}
+export { firstName } from '@/lib/names';
 
 /** "BTech · 2024 · graduating 2028"; the graduation part only when it is on file (13 Dec 2026). */
 export function playerMeta(

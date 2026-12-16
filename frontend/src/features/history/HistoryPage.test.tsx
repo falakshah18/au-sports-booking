@@ -87,6 +87,25 @@ describe('History & export', () => {
     expect(within(table).getAllByText(/ · 20\d\d$/).length).toBeGreaterThan(0);
   });
 
+  it('gives each student-name button a 44 px touch target without making the row taller (#92 finding 3)', async () => {
+    const { table } = await open();
+    const buttons = within(table).getAllByRole('button', { name: /: show only their bookings$/ });
+    expect(buttons.length).toBeGreaterThan(0);
+    for (const button of buttons) {
+      // The text line is 24 px; an invisible ::before reaches 10 px above and below it (inside
+      // the cell's 12 px padding), as the small Button does. At least 44 px wide for short names.
+      expect(button).toHaveClass(
+        'relative',
+        'min-w-11',
+        'before:absolute',
+        'before:inset-x-0',
+        'before:-inset-y-2.5',
+        "before:content-['']",
+      );
+      expect(button).not.toHaveClass('min-h-11');
+    }
+  });
+
   it('writes who marked a no-show as "First L.", whatever spaces or characters the name has', async () => {
     const noShows = db.bookings.filter(
       (b) => b.status === 'NO_SHOW' && b.booking_date >= '2026-12-07',

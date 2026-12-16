@@ -183,7 +183,7 @@ def test_the_html_is_the_branded_single_column_layout() -> None:
     for mail in _all_variants():
         html = _html(mail)
         assert html.startswith("<!DOCTYPE html>")
-        assert '<html lang="en">' in html
+        assert '<html lang="en" dir="ltr">' in html
         assert 'role="presentation"' in html
         assert "max-width:600px" in html
         assert "font-family:Arial,Helvetica,sans-serif" in html

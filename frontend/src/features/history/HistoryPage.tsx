@@ -403,7 +403,9 @@ export default function HistoryPage() {
                       <button
                         type="button"
                         onClick={() => setStudent({ id: row.user_id, name: studentName(row) })}
-                        className="rounded text-left font-semibold text-ink underline-offset-2 hover:text-au-red hover:underline"
+                        // 44 px touch target (#92): the 24 px line plus an invisible ::before 10 px
+                        // above and below, inside the cell padding, so the row keeps its height.
+                        className="relative min-w-11 rounded text-left font-semibold text-ink underline-offset-2 before:absolute before:inset-x-0 before:-inset-y-2.5 before:content-[''] hover:text-au-red hover:underline"
                       >
                         {studentName(row)}
                         <span className="sr-only">: show only their bookings</span>
