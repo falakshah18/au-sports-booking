@@ -24,6 +24,7 @@ from tests.concurrency.harness import (
     Race,
     assert_invariants,
     at,
+    attempts,
     confirmed_spots,
     outcome,
     wait_until_lock_waiters,
@@ -40,7 +41,7 @@ from tests.factories import (
 
 pytestmark = [pytest.mark.db, pytest.mark.slow, pytest.mark.concurrency]
 
-ATTEMPTS = range(5)
+ATTEMPTS = attempts()
 NOT_GRANTED = "could not obtain lock"
 LOCK_SPORT_SHARE = "SELECT id FROM sports WHERE id = :id FOR SHARE NOWAIT"
 LOCK_SPORT_UPDATE = "SELECT id FROM sports WHERE id = :id FOR UPDATE NOWAIT"

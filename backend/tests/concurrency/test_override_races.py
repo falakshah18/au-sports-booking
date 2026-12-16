@@ -25,6 +25,7 @@ from tests.concurrency.harness import (
     Race,
     assert_invariants,
     at,
+    attempts,
     confirmed_spots,
     outcome,
     tally,
@@ -34,7 +35,7 @@ from tests.factories import make_booking, make_settings, make_staff, make_studen
 
 pytestmark = [pytest.mark.db, pytest.mark.slow, pytest.mark.concurrency]
 
-ATTEMPTS = range(5)
+ATTEMPTS = attempts()
 GAME_RUNNING = "2026-12-14T16:20:00+05:30"
 OK = (200, None)
 INVALID_OVERRIDE = (400, ErrorCode.INVALID_OVERRIDE)
@@ -73,6 +74,7 @@ async def _status(engine: AsyncEngine, booking_id: object) -> str:
 
 
 @pytest.mark.parametrize("attempt", ATTEMPTS)
+@pytest.mark.concurrency_fast
 async def test_undo_no_show_racing_a_booking_of_the_freed_spot_has_one_winner(
     race: Race,
     committed_db: CommittedDb,
@@ -107,6 +109,7 @@ async def test_undo_no_show_racing_a_booking_of_the_freed_spot_has_one_winner(
 
 
 @pytest.mark.parametrize("attempt", ATTEMPTS)
+@pytest.mark.concurrency_fast
 async def test_two_undos_for_one_free_spot_give_one_200_and_one_slot_full(
     race: Race,
     committed_db: CommittedDb,
@@ -167,6 +170,7 @@ async def test_two_staff_marking_the_same_no_show_give_one_200_and_one_400(
 
 
 @pytest.mark.parametrize("attempt", ATTEMPTS)
+@pytest.mark.concurrency_fast
 async def test_student_cancel_racing_staff_cancel_has_one_winner(
     race: Race,
     committed_db: CommittedDb,

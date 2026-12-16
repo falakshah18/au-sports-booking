@@ -17,6 +17,7 @@ reports the waiter; there are no sleeps used as synchronisation.
 """
 
 import asyncio
+import os
 from collections import Counter
 from collections.abc import AsyncIterator, Awaitable, Sequence
 from datetime import datetime, timedelta
@@ -42,6 +43,27 @@ from tests.conftest import (
 NOW = "2026-12-14T07:00:00+05:30"
 URL = "/api/v1/bookings"
 LOCK_WAIT_TIMEOUT_SECONDS = 10.0
+
+
+def env_int(name: str, default: int) -> int:
+    """A positive integer from the environment variable ``name``, else ``default`` (#59).
+
+    The defaults are the small values of the fast per-PR run. The nightly workflow
+    (``backend-nightly.yml``) and ``backend-soak.yml`` set the full values; see ``CONTRIBUTING.md``.
+    """
+    raw = os.environ.get(name)
+    if raw is None or raw == "":
+        return default
+    value = int(raw)
+    if value < 1:
+        raise ValueError(f"{name} must be at least 1, got {raw!r}")
+    return value
+
+
+def attempts() -> range:
+    """Repeats per racing scenario: ``CONCURRENCY_ATTEMPTS``, default 2 (nightly 5)."""
+    return range(env_int("CONCURRENCY_ATTEMPTS", 2))
+
 
 Attempt = tuple[User, int, datetime]
 """A request to make: the student, the court id and the slot start."""

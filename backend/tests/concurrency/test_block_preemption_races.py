@@ -67,6 +67,7 @@ async def _save_block(
     return blocks, result
 
 
+@pytest.mark.concurrency_fast
 async def test_booking_waits_for_the_block_then_is_refused(
     race: Race, committed_db: CommittedDb, migrated_engine: AsyncEngine
 ) -> None:
