@@ -27,6 +27,8 @@ from app.repositories import terms_versions as terms_repo
 from app.services.verification import effective_status
 
 __all__ = [
+    "ELIGIBILITY_RULE",
+    "LOCKED_RULES",
     "TERMS_RULES",
     "TERMS_VERSION",
     "TERMS_VERSION_MAX_LENGTH",
@@ -43,12 +45,21 @@ TERMS_VERSION_MAX_LENGTH: Final = 20
 TERMS_VERSION: Final = "2026-12-14"
 """The version of ``TERMS_RULES``. Change it with the rules, so everyone accepts again."""
 
+ELIGIBILITY_RULE: Final = (
+    "Alumni, past students and past faculty are not allowed to play; outside members and family "
+    "are not allowed to play."
+)
+"""R3, word for word. Locked (decided 16 Dec 2026, #89): alumni can't book, only current students
+(and current faculty and staff, through the student flow). Super admins can't edit or remove it:
+every published version starts with it (``app.services.admin_terms``)."""
+
+LOCKED_RULES: Final[tuple[str, ...]] = (ELIGIBILITY_RULE,)
+"""Rules every published version starts with, in this order; not part of the editable list."""
+
 TERMS_RULES: Final[tuple[str, ...]] = (
     "Only current Ahmedabad University students, faculty and staff whose ID check is approved "
     "may book and play.",
-    # R3, word for word.
-    "Alumni, past students and past faculty are not allowed to play; outside members and family "
-    "are not allowed to play.",
+    ELIGIBILITY_RULE,
     "Book only for yourself, and bring your AU ID card: staff may ask to see it at the court.",
     "Keep to the booking rules shown in the app: how many bookings a day, when you can book and "
     "until when you can cancel.",

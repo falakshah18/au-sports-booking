@@ -67,6 +67,12 @@ def test_the_terms_say_who_may_not_play_word_for_word() -> None:
     assert ALUMNI_RULE in current_terms().rules
 
 
+def test_the_eligibility_rule_is_the_one_locked_rule() -> None:
+    """Decided 16 Dec 2026 (#89): Super admins can't remove or edit it; publishing keeps it."""
+    assert terms.ELIGIBILITY_RULE == ALUMNI_RULE
+    assert terms.LOCKED_RULES == (ALUMNI_RULE,)
+
+
 def test_the_terms_are_separate_from_the_photo_consent() -> None:
     """G27: the consent sentence (#103, word for word on the photos step) is not in the terms."""
     joined = " ".join(current_terms().rules)

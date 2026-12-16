@@ -15,7 +15,7 @@ from pydantic import (
 
 from app.schemas.dates import IstDateTime
 from app.schemas.programs import clean_text_line
-from app.services.terms import TERMS_VERSION_MAX_LENGTH
+from app.services.terms import LOCKED_RULES, TERMS_VERSION_MAX_LENGTH
 
 __all__ = [
     "TERMS_RULES_MAX_COUNT",
@@ -33,6 +33,10 @@ TERMS_RULES_MAX_COUNT: Final = 40
 RULE_REQUIRED_MESSAGE: Final = "Write each rule as a sentence, or remove the empty line."
 RULE_TOO_LONG_MESSAGE: Final = f"Keep each rule to {TERMS_RULE_MAX_LENGTH} characters or fewer."
 RULE_PLAIN_TEXT_MESSAGE: Final = "Write the rules as plain text."
+ONLY_LOCKED_RULES_MESSAGE: Final = (
+    "Write at least one rule besides the eligibility rule (alumni, past students and outside "
+    "members), which every version keeps."
+)
 
 
 class TermsResponse(BaseModel):
@@ -92,26 +96,45 @@ def clean_rule(value: str) -> str:
     return unicodedata.normalize("NFC", text)
 
 
+def without_locked_rules(rules: list[str]) -> list[str]:
+    """The editable rules: ``rules`` without any copy of a locked rule (decided 16 Dec 2026).
+
+    The locked rules are not part of the editable list; the server puts them first in every
+    version, so a client that sends one (anywhere, or twice) changes nothing. Only the exact
+    sentence (after cleaning) is a copy: a changed one is an ordinary rule. Raises ``ValueError``
+    when nothing else is left.
+    """
+    editable = [rule for rule in rules if rule not in LOCKED_RULES]
+    if not editable:
+        raise ValueError(ONLY_LOCKED_RULES_MESSAGE)
+    return editable
+
+
 class PublishTermsRequest(BaseModel):
-    """Body of ``POST /admin/terms``: the full list of rules to publish as a new version."""
+    """Body of ``POST /admin/terms``: the full list of editable rules to publish as a new version
+    (the locked eligibility rule is added first by the server)."""
 
     model_config = ConfigDict(extra="forbid")
 
     rules: Annotated[
         list[Annotated[StrictStr, AfterValidator(clean_rule)]],
         Field(min_length=1, max_length=TERMS_RULES_MAX_COUNT),
+        AfterValidator(without_locked_rules),
     ]
 
 
 class AdminTerms(BaseModel):
     """The rules students agree to now, for ``GET``/``POST /admin/terms``.
 
-    ``published_at`` and ``published_by_name`` are ``null`` for the built-in first version.
+    ``locked_rules`` (the eligibility rule) come first for students and can't be edited;
+    ``rules`` are the editable ones, in order. ``published_at`` and ``published_by_name`` are
+    ``null`` for the built-in first version.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     version: str
+    locked_rules: list[str]
     rules: list[str]
     published_at: IstDateTime | None
     published_by_name: str | None

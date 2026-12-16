@@ -79,7 +79,7 @@ import {
 } from '../rules';
 import { api, apiError, checkCsrf, paginate, readJson } from '../utils';
 import { requireAdmin as requireStaff } from './adminGuard';
-import { adminMockTerms, publishMockTerms } from '../terms';
+import { adminMockTerms, currentMockTerms, editableMockRules, publishMockTerms } from '../terms';
 
 /* ───────────────────────────── Helpers ───────────────────────────── */
 
@@ -147,6 +147,10 @@ const nameOf = (user: DbUser) => user.full_name ?? user.email;
 function validation(message: string) {
   return apiError(422, 'VALIDATION_ERROR', message);
 }
+
+/** Backend `ONLY_LOCKED_RULES_MESSAGE` (app/schemas/terms.py). */
+const ONLY_LOCKED_RULES_MESSAGE =
+  'Write at least one rule besides the eligibility rule (alumni, past students and outside members), which every version keeps.';
 
 /** `POST /admin/terms` rules (backend `clean_rule`): 1 to 40 rules of plain text, 1 to 500 characters each. */
 function termsRulesProblem(rules: unknown): Response | null {
@@ -1421,8 +1425,11 @@ export const staffAdminHandlers = [
     const input = await readJson<Record<string, unknown>>(request);
     const bad = strictBody(input, ['rules']) ?? termsRulesProblem(input.rules);
     if (bad) return bad;
-    const rules = (input.rules as string[]).map((rule) => cleanName(rule));
+    // The locked eligibility rule is never part of the list (16 Dec 2026): a copy is dropped.
+    const rules = editableMockRules((input.rules as string[]).map((rule) => cleanName(rule)));
+    if (rules.length === 0) return validation(ONLY_LOCKED_RULES_MESSAGE);
     const before = adminMockTerms();
+    const beforeRules = currentMockTerms().rules;
     if (JSON.stringify(rules) === JSON.stringify(before.rules)) return HttpResponse.json(before);
     const next = publishMockTerms(rules, user.full_name, mockNow());
     audit(
@@ -1432,8 +1439,8 @@ export const staffAdminHandlers = [
       next.version,
       `${nameOf(user)} published new rules & regulations (version ${next.version}).`,
       {
-        before: { version: before.version, rules: before.rules },
-        after: { version: next.version, rules },
+        before: { version: before.version, rules: beforeRules },
+        after: { version: next.version, rules: currentMockTerms().rules },
       },
     );
     return HttpResponse.json(next, { status: 201 });

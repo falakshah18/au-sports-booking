@@ -1,4 +1,4 @@
-import { Check } from 'lucide-react';
+import { Check, Lock } from 'lucide-react';
 import { useRef, useState } from 'react';
 import {
   Banner,
@@ -13,13 +13,14 @@ import {
 import { getErrorMessage } from '@/lib/api/errors';
 import { formatShortDate } from '@/lib/time';
 import { useAdminTerms, usePublishTerms } from './queries';
-import { rulesFromText, rulesProblem, sameRules, textFromRules } from './rulesModel';
+import { rulesFromText, rulesProblem, sameRules, textFromRules, withoutLocked } from './rulesModel';
 
 /**
  * Rules & regulations (Super admin; R3, decided 14 Dec 2026): the text every student agrees to,
  * one rule per line, with a preview of what students read. Publishing a change makes a new version,
  * so every student sees the agreement again at their next sign-in (and cannot book until they
- * agree).
+ * agree). The eligibility rule is locked (decided 16 Dec 2026, #89): shown first, outside the editor,
+ * and kept by the API in every version.
  */
 export default function RulesPage() {
   const toast = useToast();
@@ -61,8 +62,9 @@ export default function RulesPage() {
 
   const current = terms.data;
   const text = draft ?? textFromRules(current.rules);
-  const rules = rulesFromText(text);
-  const problem = rulesProblem(rules);
+  const lines = rulesFromText(text);
+  const rules = withoutLocked(lines, current.locked_rules);
+  const problem = rulesProblem(lines) ?? rulesProblem(rules);
   const unchanged = sameRules(rules, current.rules);
 
   function submit() {
@@ -113,6 +115,26 @@ export default function RulesPage() {
           <h2 id="rules-edit-title" className="mb-2 text-lg font-bold text-ink">
             Edit
           </h2>
+          {current.locked_rules.length > 0 ? (
+            <div className="mb-4 rounded-xl border border-line bg-canvas p-4">
+              <p className="font-semibold text-ink">
+                Always shown first. You can't edit or remove it.
+              </p>
+              <ul aria-label="Rules that are always kept" className="mt-2 flex flex-col gap-2">
+                {current.locked_rules.map((rule) => (
+                  <li key={rule} className="flex items-start gap-2 text-ink">
+                    <Lock
+                      aria-hidden="true"
+                      size={18}
+                      strokeWidth={2.25}
+                      className="mt-1 shrink-0 text-slate"
+                    />
+                    <span>{rule}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
           <Textarea
             label="The rules"
             hint="One rule on each line. Plain text only."
@@ -147,7 +169,7 @@ export default function RulesPage() {
           <Card>
             <p className="text-ink">To book and play on AU courts, you agree that:</p>
             <ul aria-label="Preview of the rules" className="mt-3 flex flex-col gap-3">
-              {rules.map((rule, index) => (
+              {[...current.locked_rules, ...rules].map((rule, index) => (
                 <li key={`${index}-${rule}`} className="flex items-start gap-3 text-ink">
                   <Check
                     aria-hidden="true"

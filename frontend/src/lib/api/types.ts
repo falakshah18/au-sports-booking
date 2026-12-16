@@ -150,8 +150,13 @@ export interface Terms {
   rules: string[];
 }
 
-/** `GET`/`POST /admin/terms` (R3, #89): the rules students agree to now, and who published them. */
+/**
+ * `GET`/`POST /admin/terms` (R3, #89): the rules students agree to now, and who published them.
+ * `locked_rules` (the eligibility rule, decided 16 Dec 2026) come first for students and can't be
+ * edited or removed; `rules` are the editable ones.
+ */
 export interface AdminTerms extends Terms {
+  locked_rules: string[];
   /** `null` for the built-in first version (nobody has published yet). */
   published_at: IsoDateTime | null;
   published_by_name: string | null;
