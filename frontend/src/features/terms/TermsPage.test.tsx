@@ -3,6 +3,7 @@ import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
+import { findUser } from '@/mocks/rules';
 import { MOCK_TERMS } from '@/mocks/terms';
 import { api } from '@/mocks/utils';
 import { renderApp } from '@/test/app';
@@ -89,6 +90,21 @@ describe('Terms and conditions page (/terms, #150)', () => {
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/onboarding/details'));
     await router.navigate('/onboarding/details');
+    expect(router.state.location.pathname).toBe('/onboarding/details');
+  });
+});
+
+describe('the first-sign-in rules gate (#86, S-14)', () => {
+  it('an expired student whose photos were deleted is not trapped on /terms (the API asks every renewal on the photos step)', async () => {
+    // Staff deleted the ID photos of an EXPIRED student (#44): status stays EXPIRED, onboarding is
+    // incomplete again, and `terms.must_accept` stays true even after `POST /me/terms`.
+    const expired = findUser('u-student-expired')!;
+    expired.onboarding_complete = false;
+    const { router } = renderApp('/onboarding/details', { persona: 'student_expired' });
+
+    expect(
+      await screen.findByLabelText('Your programme', undefined, { timeout: 5_000 }),
+    ).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/onboarding/details');
   });
 });

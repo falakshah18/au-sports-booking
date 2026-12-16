@@ -43,7 +43,10 @@ export function maySendPhotos(me: Me): boolean {
  */
 export function owesTerms(me: Me): boolean {
   if (me.terms?.must_accept !== true) return false;
-  return studentStage(me) === 'needs_onboarding' || me.verification_status === 'APPROVED';
+  if (me.verification_status === 'APPROVED') return true;
+  // Not an EXPIRED student whose photos were deleted (onboarding incomplete again): the API asks
+  // them on the photos step at every renewal, and `POST /me/terms` never clears it for them.
+  return studentStage(me) === 'needs_onboarding' && me.verification_status !== 'EXPIRED';
 }
 
 /**
