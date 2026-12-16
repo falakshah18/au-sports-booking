@@ -71,4 +71,24 @@ describe('Terms and conditions page (/terms, #150)', () => {
     const { router } = renderApp('/terms', { persona: 'super_admin' });
     await waitFor(() => expect(router.state.location.pathname).toBe('/admin'));
   });
+
+  it('first sign-in: a new student must agree before Your details, then is not asked again', async () => {
+    const { user, router } = renderApp('/onboarding/details', { persona: 'student_new' });
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/terms'));
+    expect(
+      await screen.findByText(
+        'Read the rules above and agree before you send your details and ID card.',
+      ),
+    ).toBeInTheDocument();
+    const agree = await screen.findByRole('button', { name: 'Agree and continue' });
+    expect(agree).toBeDisabled();
+
+    await user.click(screen.getByRole('checkbox', { name: /I have read and agree/ }));
+    await user.click(agree);
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/onboarding/details'));
+    await router.navigate('/onboarding/details');
+    expect(router.state.location.pathname).toBe('/onboarding/details');
+  });
 });

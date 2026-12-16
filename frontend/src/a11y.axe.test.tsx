@@ -1,3 +1,5 @@
+import { findUser } from '@/mocks/rules';
+import { MOCK_TERMS } from '@/mocks/terms';
 import { waitFor } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { saveDetailsDraft } from '@/features/onboarding/draft';
@@ -33,9 +35,18 @@ beforeEach(() => {
  * a new student has them only as the draft step 1 saves. A route that redirects without its state
  * fails the "stays on the page" check below, so it can't be skipped silently.
  */
+const acceptTermsFirst = () => {
+  // The rules gate (#86) comes before the onboarding steps: a new student has agreed by then.
+  const student = findUser('u-student-new')!;
+  student.terms_version = MOCK_TERMS.version;
+  student.terms_accepted_at = new Date().toISOString();
+};
 const PRECONDITIONS: Record<string, () => void> = {
-  '/onboarding/photos': () =>
-    saveDetailsDraft({ program_id: 1, admission_year: 2025, graduation_year: 2029 }),
+  '/onboarding/details': acceptTermsFirst,
+  '/onboarding/photos': () => {
+    acceptTermsFirst();
+    saveDetailsDraft({ program_id: 1, admission_year: 2025, graduation_year: 2029 });
+  },
 };
 
 /** A path for the not-found page. */

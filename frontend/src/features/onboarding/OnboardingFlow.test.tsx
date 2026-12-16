@@ -14,6 +14,7 @@ import { ToastProvider } from '@/components/ui/toast/ToastProvider';
 import { db, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { setPersonaId, type PersonaId } from '@/mocks/personas';
+import TermsPage from '@/features/terms/TermsPage';
 import { MOCK_TERMS } from '@/mocks/terms';
 import { API_BASE, ensureMockCsrfCookie } from '@/mocks/utils';
 import { createTestQueryClient } from '@/test/utils';
@@ -96,6 +97,15 @@ function renderApp(persona: PersonaId, path: string) {
             children: [{ path: '/pending', element: <PendingPage /> }],
           },
           {
+            element: (
+              <RequireStudent
+                allow={['needs_onboarding', 'pending', 'rejected', 'expired', 'approved']}
+                termsGate
+              />
+            ),
+            children: [{ path: '/terms', element: <TermsPage /> }],
+          },
+          {
             element: <RequireStudent />,
             children: [{ path: '/book', element: <p>Book page</p> }],
           },
@@ -132,6 +142,13 @@ async function addPhotosAndSend(user: ReturnType<typeof userEvent.setup>, backTy
   await user.click(screen.getByRole('button', { name: 'Send for approval' }));
 }
 
+/** The rules gate (#86) comes before the steps; skip it where a test starts on the photos step. */
+const acceptTerms = () => {
+  const student = db.users.find((u) => u.id === 'u-student-new')!;
+  student.terms_version = MOCK_TERMS.version;
+  student.terms_accepted_at = new Date().toISOString();
+};
+
 /** Each step waits for the mock API; a loaded CI runner needs more than the 1 s default. */
 const WAIT = { timeout: 5_000 };
 
@@ -140,6 +157,10 @@ describe('onboarding against the mock API', { timeout: 30_000 }, () => {
   it('takes a new student from step 1 to the waiting page', async () => {
     const user = userEvent.setup();
     renderApp('student_new', '/onboarding/details');
+
+    // The rules gate comes first (#86): read, agree, then Your details.
+    await user.click(await screen.findByRole('checkbox', { name: /I have read and agree/ }, WAIT));
+    await user.click(screen.getByRole('button', { name: 'Agree and continue' }));
 
     await user.selectOptions(
       await screen.findByLabelText('Your programme', undefined, WAIT),
@@ -181,6 +202,7 @@ describe('onboarding against the mock API', { timeout: 30_000 }, () => {
       'onboarding-draft',
       JSON.stringify({ program_id: 1, admission_year: 2024, graduation_year: 2020 }),
     );
+    acceptTerms();
     renderApp('student_new', '/onboarding/photos');
     await screen.findByRole('heading', { name: 'Photograph your AU ID card' }, WAIT);
 
@@ -203,6 +225,7 @@ describe('onboarding against the mock API', { timeout: 30_000 }, () => {
       'onboarding-draft',
       JSON.stringify({ program_id: 1, admission_year: 2024, graduation_year: 2028 }),
     );
+    acceptTerms();
     renderApp('student_new', '/onboarding/photos');
     await screen.findByRole('heading', { name: 'Photograph your AU ID card' }, WAIT);
 

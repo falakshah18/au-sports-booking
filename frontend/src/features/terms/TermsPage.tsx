@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Check } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { owesTerms } from '@/auth/stage';
+import { homePathFor, owesTerms, studentStage } from '@/auth/stage';
 import { useSession } from '@/auth/useSession';
 import { Banner, Button, Checkbox, PageHeader, Skeleton } from '@/components/ui';
 import { acceptTerms } from '@/lib/api/endpoints';
@@ -26,6 +26,7 @@ export default function TermsPage() {
   const terms = useTerms();
   const { me } = useSession();
   const gate = me ? owesTerms(me) : false;
+  const firstTime = me ? studentStage(me) === 'needs_onboarding' : false;
 
   return (
     <div>
@@ -80,7 +81,7 @@ export default function TermsPage() {
             </Link>
             .
           </p>
-          {gate && <AcceptTerms version={terms.data.version} />}
+          {gate && <AcceptTerms version={terms.data.version} firstTime={firstTime} />}
         </>
       )}
     </div>
@@ -88,7 +89,7 @@ export default function TermsPage() {
 }
 
 /** The rules gate (R6): tick, agree, and go back to booking. */
-function AcceptTerms({ version }: { version: string }) {
+function AcceptTerms({ version, firstTime }: { version: string; firstTime: boolean }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [ticked, setTicked] = useState(false);
@@ -97,7 +98,7 @@ function AcceptTerms({ version }: { version: string }) {
     mutationFn: () => acceptTerms({ terms_accepted: true, terms_version: version }),
     onSuccess: (me: Me) => {
       queryClient.setQueryData(queryKeys.me, me);
-      void navigate('/book', { replace: true });
+      void navigate(homePathFor(me), { replace: true });
     },
     onError: (e) => {
       setError(getErrorMessage(e));
@@ -114,8 +115,9 @@ function AcceptTerms({ version }: { version: string }) {
         Please agree to keep booking
       </h2>
       <p className="text-[0.9375rem] text-slate">
-        Your access was renewed, or the rules have changed. Read them above and agree before your
-        next booking.
+        {firstTime
+          ? 'Read the rules above and agree before you send your details and ID card.'
+          : 'Your access was renewed, or the rules have changed. Read them above and agree before your next booking.'}
       </p>
       {error && <Banner tone="danger" text={error} />}
       <Checkbox
