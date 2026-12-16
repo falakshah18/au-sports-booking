@@ -112,9 +112,15 @@ def without_locked_rules(rules: list[str]) -> list[str]:
 
 class PublishTermsRequest(BaseModel):
     """Body of ``POST /admin/terms``: the full list of editable rules to publish as a new version
-    (the locked eligibility rule is added first by the server)."""
+    (the locked eligibility rule is added first by the server), and ``based_on_version``: the
+    version the editor was opened on. When another version was published since, the publication
+    is refused (``409 TERMS_VERSION_CHANGED``, decided 16 Dec 2026)."""
 
     model_config = ConfigDict(extra="forbid")
+
+    based_on_version: Annotated[
+        str, StringConstraints(strict=True, min_length=1, max_length=TERMS_VERSION_MAX_LENGTH)
+    ]
 
     rules: Annotated[
         list[Annotated[StrictStr, AfterValidator(clean_rule)]],

@@ -12,8 +12,11 @@ The eligibility rule is locked (decided 16 Dec 2026, #89): it is not part of the
 sends.
 """
 
+from typing import Final
+
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.errors import ApiError, ErrorCode
 from app.core.time import today_ist
 from app.models.enums import AuditAction, AuditTarget
 from app.models.terms_version import TermsVersion
@@ -23,7 +26,18 @@ from app.schemas.terms import AdminTerms
 from app.services.audit import record_audit
 from app.services.terms import LOCKED_RULES, Terms, current_terms
 
-__all__ = ["editable_rules", "get_admin_terms", "next_version", "publish_terms"]
+__all__ = [
+    "TERMS_VERSION_CHANGED_MESSAGE",
+    "editable_rules",
+    "get_admin_terms",
+    "next_version",
+    "publish_terms",
+]
+
+TERMS_VERSION_CHANGED_MESSAGE: Final = (
+    "Someone else published new rules since you opened this page. Reload to see them; your "
+    "changes stay in the editor."
+)
 
 
 def editable_rules(rules: list[str] | tuple[str, ...]) -> list[str]:
@@ -69,7 +83,7 @@ async def get_admin_terms(session: AsyncSession) -> AdminTerms:
 
 
 async def publish_terms(
-    session: AsyncSession, *, actor: User, rules: list[str]
+    session: AsyncSession, *, actor: User, rules: list[str], based_on_version: str
 ) -> tuple[AdminTerms, bool]:
     """Publish the editable ``rules`` (cleaned by the schema, locked ones already left out) as the
     new current version, which stores the locked rules first and then ``rules``.
@@ -79,6 +93,12 @@ async def publish_terms(
     written). One transaction under the publish lock writes the version and one
     ``TERMS_PUBLISHED`` audit row (target ``terms``, the version; before and after hold the
     version and every rule students read) and commits.
+
+    Concurrent edits (decided 16 Dec 2026, #89): when the current version is not
+    ``based_on_version`` (the one the editor was opened on), someone else published since, and the
+    publication is refused with ``409 TERMS_VERSION_CHANGED`` and nothing written, so nobody's
+    rules are silently replaced. Identical rules are still the ``200`` no-op whatever the base (a
+    retry after a lost response replaces nothing).
     """
     await terms_repo.lock_publishing(session)
     latest = await terms_repo.latest(session)
@@ -86,6 +106,8 @@ async def publish_terms(
     has_locked = all(rule in current.rules for rule in LOCKED_RULES)
     if rules == editable_rules(current.rules) and has_locked:
         return await _admin_view(session, latest), False
+    if current.version != based_on_version:
+        raise ApiError(409, ErrorCode.TERMS_VERSION_CHANGED, TERMS_VERSION_CHANGED_MESSAGE)
     published = [*LOCKED_RULES, *rules]
     taken = await terms_repo.all_versions(session) | {current_terms().version}
     version = next_version(taken, today_ist().isoformat())

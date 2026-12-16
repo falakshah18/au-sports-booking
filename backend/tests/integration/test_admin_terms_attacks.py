@@ -46,6 +46,14 @@ async def admin(db_session: AsyncSession, client_as: ClientAs) -> httpx.AsyncCli
     return client_as(await make_staff(db_session, full_name="Sonia Mehta"))
 
 
+async def _body(client: httpx.AsyncClient, rules: object) -> dict[str, object]:
+    """A publish body based on the version the caller reads now (the built-in one when the caller
+    may not read it), as the editor sends it (decided 16 Dec 2026)."""
+    current = await client.get(PATH)
+    version = current.json().get("version", TERMS_VERSION) if current.status_code == 200 else None
+    return {"rules": rules, "based_on_version": version or TERMS_VERSION}
+
+
 async def _version_count(db: AsyncSession) -> int:
     return int(await db.scalar(select(func.count()).select_from(TermsVersion)) or 0)
 
@@ -76,7 +84,7 @@ async def _me_terms(client: httpx.AsyncClient) -> dict[str, Any]:
 
 
 async def _publish(admin: httpx.AsyncClient, rules: list[str] = NEW_RULES) -> str:
-    resp = await admin.post(PATH, json={"rules": rules})
+    resp = await admin.post(PATH, json=await _body(admin, rules))
     assert resp.status_code == 201, resp.text
     version: str = resp.json()["version"]
     return version
@@ -221,7 +229,7 @@ async def test_the_limits_themselves_publish(
 ) -> None:
     rules = [f"{n:02d}" + "x" * (TERMS_RULE_MAX_LENGTH - 2) for n in range(TERMS_RULES_MAX_COUNT)]
 
-    resp = await admin.post(PATH, json={"rules": rules})
+    resp = await admin.post(PATH, json=await _body(admin, rules))
 
     assert resp.status_code == 201, resp.text
     assert resp.json()["rules"] == rules
@@ -243,7 +251,7 @@ async def test_a_changed_copy_of_the_eligibility_rule_never_replaces_it(
 ) -> None:
     """Only the exact sentence is the locked one: a changed copy is an ordinary rule, and the
     locked sentence still comes first, word for word."""
-    resp = await admin.post(PATH, json={"rules": [lookalike]})
+    resp = await admin.post(PATH, json=await _body(admin, [lookalike]))
 
     assert resp.status_code == 201, resp.text
     student = client_as(await make_student(db_session))
@@ -264,7 +272,7 @@ async def test_a_changed_copy_of_the_eligibility_rule_never_replaces_it(
 async def test_unicode_and_markup_are_stored_as_written(
     db_session: AsyncSession, client_as: ClientAs, admin: httpx.AsyncClient, rule: str
 ) -> None:
-    resp = await admin.post(PATH, json={"rules": [rule]})
+    resp = await admin.post(PATH, json=await _body(admin, [rule]))
 
     assert resp.status_code == 201, resp.text
     student = client_as(await make_student(db_session))
@@ -296,7 +304,8 @@ async def test_unicode_and_markup_are_stored_as_written(
 async def test_odd_bodies_are_422_and_publish_nothing(
     db_session: AsyncSession, admin: httpx.AsyncClient, body: object
 ) -> None:
-    resp = await admin.post(PATH, json=body)
+    sent = {"based_on_version": TERMS_VERSION, **body} if isinstance(body, dict) else body
+    resp = await admin.post(PATH, json=sent)
 
     assert (resp.status_code, resp.json()["error_code"]) == (422, "VALIDATION_ERROR"), resp.text
     assert await _version_count(db_session) == 0
@@ -306,7 +315,9 @@ async def test_a_lone_surrogate_in_raw_json_is_422(
     db_session: AsyncSession, admin: httpx.AsyncClient
 ) -> None:
     resp = await admin.post(
-        PATH, content=b'{"rules": ["a\\ud800b"]}', headers={"Content-Type": "application/json"}
+        PATH,
+        content=b'{"based_on_version": "2026-12-14", "rules": ["a\\ud800b"]}',
+        headers={"Content-Type": "application/json"},
     )
 
     assert resp.status_code == 422, resp.text
@@ -319,7 +330,7 @@ async def test_rules_that_differ_only_in_composition_or_spaces_publish_nothing(
     """A double click, or the same text pasted again, never makes every student agree twice."""
     await _publish(admin, ["Caf\u00e9 rules."])
 
-    again = await admin.post(PATH, json={"rules": ["  Cafe\u0301 rules.\u200b "]})
+    again = await admin.post(PATH, json=await _body(admin, ["  Cafe\u0301 rules.\u200b "]))
 
     assert again.status_code == 200, again.text
     assert await _version_count(db_session) == 1
@@ -330,13 +341,13 @@ async def test_reordering_the_rules_is_a_new_version(
 ) -> None:
     await _publish(admin)
 
-    assert (await admin.post(PATH, json={"rules": NEW_RULES[::-1]})).status_code == 201
+    assert (await admin.post(PATH, json=await _body(admin, NEW_RULES[::-1]))).status_code == 201
     assert await _version_count(db_session) == 2
 
 
 async def test_both_answers_are_never_cached(admin: httpx.AsyncClient) -> None:
-    created = await admin.post(PATH, json={"rules": NEW_RULES})
-    unchanged = await admin.post(PATH, json={"rules": NEW_RULES})
+    created = await admin.post(PATH, json=await _body(admin, NEW_RULES))
+    unchanged = await admin.post(PATH, json=await _body(admin, NEW_RULES))
 
     assert (created.status_code, unchanged.status_code) == (201, 200)
     assert created.headers["cache-control"] == "no-store"
@@ -394,7 +405,7 @@ async def test_signed_out_callers_are_refused(
 ) -> None:
     """A read is ``401``; a write without a session never gets past the CSRF check (``403``)."""
     assert (await client.get(PATH)).status_code == 401
-    resp = await client.post(PATH, json={"rules": NEW_RULES})
+    resp = await client.post(PATH, json=await _body(client, NEW_RULES))
     assert (resp.status_code, resp.json()["error_code"]) == (403, "CSRF_FAILED")
     assert await _version_count(db_session) == 0
 
@@ -416,7 +427,7 @@ async def test_a_demoted_super_admin_cannot_publish_with_the_same_cookie(
     super_admin.role = Role.VIEW_ONLY
     await db_session.flush()
 
-    resp = await client.post(PATH, json={"rules": NEW_RULES})
+    resp = await client.post(PATH, json=await _body(client, NEW_RULES))
 
     assert (resp.status_code, resp.json()["error_code"]) == (403, "FORBIDDEN_ROLE")
     assert await _version_count(db_session) == 0
@@ -426,7 +437,7 @@ async def test_a_demoted_super_admin_cannot_publish_with_the_same_cookie(
 async def test_a_foreign_origin_is_refused(
     db_session: AsyncSession, admin: httpx.AsyncClient, origin: str
 ) -> None:
-    resp = await admin.post(PATH, json={"rules": NEW_RULES}, headers={"Origin": origin})
+    resp = await admin.post(PATH, json=await _body(admin, NEW_RULES), headers={"Origin": origin})
 
     assert (resp.status_code, resp.json()["error_code"]) == (403, "CSRF_FAILED")
     assert await _version_count(db_session) == 0
@@ -436,9 +447,11 @@ async def test_a_missing_or_foreign_csrf_token_is_refused(
     db_session: AsyncSession, client_as: ClientAs, admin: httpx.AsyncClient
 ) -> None:
     other = client_as(await make_staff(db_session))
-    missing = await admin.post(PATH, json={"rules": NEW_RULES}, headers={"X-CSRF-Token": ""})
+    missing = await admin.post(
+        PATH, json=await _body(admin, NEW_RULES), headers={"X-CSRF-Token": ""}
+    )
     admin.headers["X-CSRF-Token"] = other.headers["X-CSRF-Token"]
-    foreign = await admin.post(PATH, json={"rules": NEW_RULES})
+    foreign = await admin.post(PATH, json=await _body(admin, NEW_RULES))
 
     for resp in (missing, foreign):
         assert (resp.status_code, resp.json()["error_code"]) == (403, "CSRF_FAILED")
@@ -449,7 +462,7 @@ async def test_a_missing_or_foreign_csrf_token_is_refused(
 async def test_other_methods_are_not_allowed(
     db_session: AsyncSession, admin: httpx.AsyncClient, method: str
 ) -> None:
-    resp = await admin.request(method, PATH, json={"rules": NEW_RULES})
+    resp = await admin.request(method, PATH, json=await _body(admin, NEW_RULES))
 
     assert resp.status_code == 405
     assert await _version_count(db_session) == 0

@@ -3,7 +3,14 @@
  * Paths are relative to `VITE_API_BASE_URL` (default `/api/v1`). GET helpers accept an optional
  * `{ signal }` so TanStack Query can cancel requests. Role tags are from api-design.md.
  */
-import { apiDownload, apiFetch, apiUrl, isApiError, type DownloadedFile } from './client';
+import {
+  apiDownload,
+  apiFetch,
+  apiFetchWithStatus,
+  apiUrl,
+  isApiError,
+  type DownloadedFile,
+} from './client';
 import type {
   AcceptTermsInput,
   AddStaffInput,
@@ -118,11 +125,23 @@ const PHOTO_EXTENSIONS: Record<string, string> = {
 export const getAdminTerms = (opts?: RequestOpts) => apiFetch<AdminTerms>('/admin/terms', opts);
 
 /**
- * `POST /admin/terms` — Super admins: publish the full list of rules as a new version (`201`);
- * the same rules as now publish nothing (`200`). Every student then agrees again at next sign-in.
+ * `POST /admin/terms` — Super admins: publish the full list of editable rules as a new version
+ * (`201`, `created: true`); the same rules as now publish nothing (`200`, `created: false`, the
+ * current version comes back).
+ * `basedOnVersion` is the version the editor was opened on: `409 TERMS_VERSION_CHANGED` when
+ * someone else published since (decided 16 Dec 2026). Every student then agrees again at next
+ * sign-in.
  */
-export const publishAdminTerms = (rules: string[]) =>
-  apiFetch<AdminTerms>('/admin/terms', { method: 'POST', body: { rules } });
+export async function publishAdminTerms(
+  rules: string[],
+  basedOnVersion: string,
+): Promise<{ terms: AdminTerms; created: boolean }> {
+  const { status, data } = await apiFetchWithStatus<AdminTerms>('/admin/terms', {
+    method: 'POST',
+    body: { rules, based_on_version: basedOnVersion },
+  });
+  return { terms: data, created: status === 201 };
+}
 
 /** `POST /me/terms` — students only; the rules gate: accept the current terms without photos (R6). */
 export const acceptTerms = (input: AcceptTermsInput) =>

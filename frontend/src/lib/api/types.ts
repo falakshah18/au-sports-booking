@@ -1228,6 +1228,7 @@ export type KnownApiErrorCode =
   | 'LAST_SUPER_ADMIN'
   | 'INVALID_STATUS_TRANSITION'
   | 'ID_PHOTOS_CHANGED'
+  | 'TERMS_VERSION_CHANGED'
   | 'DUPLICATE_RESOURCE'
   | 'RATE_LIMITED'
   /* framework-level codes (error-handling.md) */

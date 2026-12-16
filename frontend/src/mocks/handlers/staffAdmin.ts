@@ -148,6 +148,10 @@ function validation(message: string) {
   return apiError(422, 'VALIDATION_ERROR', message);
 }
 
+/** Backend `TERMS_VERSION_CHANGED_MESSAGE` (app/services/admin_terms.py). */
+const TERMS_VERSION_CHANGED_MESSAGE =
+  'Someone else published new rules since you opened this page. Reload to see them; your changes stay in the editor.';
+
 /** Backend `ONLY_LOCKED_RULES_MESSAGE` (app/schemas/terms.py). */
 const ONLY_LOCKED_RULES_MESSAGE =
   'Write at least one rule besides the eligibility rule (alumni, past students and outside members), which every version keeps.';
@@ -1423,14 +1427,22 @@ export const staffAdminHandlers = [
     const user = requireStaff('manage_setup');
     if (user instanceof Response) return user;
     const input = await readJson<Record<string, unknown>>(request);
-    const bad = strictBody(input, ['rules']) ?? termsRulesProblem(input.rules);
+    const bad = strictBody(input, ['rules', 'based_on_version']) ?? termsRulesProblem(input.rules);
     if (bad) return bad;
+    const basedOn = input.based_on_version;
+    if (typeof basedOn !== 'string' || basedOn.length < 1 || basedOn.length > 20) {
+      return validation('Send the version the rules were based on.');
+    }
     // The locked eligibility rule is never part of the list (16 Dec 2026): a copy is dropped.
     const rules = editableMockRules((input.rules as string[]).map((rule) => cleanName(rule)));
     if (rules.length === 0) return validation(ONLY_LOCKED_RULES_MESSAGE);
     const before = adminMockTerms();
     const beforeRules = currentMockTerms().rules;
     if (JSON.stringify(rules) === JSON.stringify(before.rules)) return HttpResponse.json(before);
+    // Someone else published since this editor opened (decided 16 Dec 2026): nothing is replaced.
+    if (before.version !== basedOn) {
+      return apiError(409, 'TERMS_VERSION_CHANGED', TERMS_VERSION_CHANGED_MESSAGE);
+    }
     const next = publishMockTerms(rules, user.full_name, mockNow());
     audit(
       user,

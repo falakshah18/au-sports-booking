@@ -256,7 +256,7 @@ describe('staff setup endpoints use the real contract', () => {
     });
   });
 
-  it('reads the rules & regulations and publishes a full list of rules', async () => {
+  it('reads the rules & regulations and publishes a full list of rules on a version', async () => {
     const terms = {
       version: '2026-12-15',
       locked_rules: ['Alumni may not play.'],
@@ -268,11 +268,23 @@ describe('staff setup endpoints use the real contract', () => {
     await expect(getAdminTerms()).resolves.toEqual(terms);
     expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/admin/terms');
     fetchMock.mockResolvedValueOnce(json(terms, 201));
-    await publishAdminTerms(['A.']);
+    await expect(publishAdminTerms(['A.'], '2026-12-15')).resolves.toEqual({
+      terms,
+      created: true,
+    });
     const [url, init] = fetchMock.mock.calls[1];
     expect(url).toBe('/api/v1/admin/terms');
     expect(init?.method).toBe('POST');
-    expect(JSON.parse(init?.body as string)).toEqual({ rules: ['A.'] });
+    expect(JSON.parse(init?.body as string)).toEqual({
+      rules: ['A.'],
+      based_on_version: '2026-12-15',
+    });
+    // 200: the same rules as now, nothing published.
+    fetchMock.mockResolvedValueOnce(json(terms, 200));
+    await expect(publishAdminTerms(['A.'], '2026-12-15')).resolves.toEqual({
+      terms,
+      created: false,
+    });
   });
 
   it('words the staff and block error codes with the documented sentences', () => {

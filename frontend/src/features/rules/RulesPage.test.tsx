@@ -1,14 +1,18 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { db, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
-import { MOCK_TERMS } from '@/mocks/terms';
+import { adminMockTerms, MOCK_TERMS, publishMockTerms, resetMockTerms } from '@/mocks/terms';
+import { api } from '@/mocks/utils';
+import { mockNow } from '@/mocks/clock';
 import { renderApp } from '@/test/app';
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => {
   server.resetHandlers();
   server.events.removeAllListeners();
+  resetMockTerms();
 });
 afterAll(() => server.close());
 beforeEach(() => resetDb());
@@ -78,7 +82,7 @@ describe('Rules & regulations', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Publish new version' }));
 
     expect(await screen.findByText(/Published version 20\d\d-\d\d-\d\d/)).toBeVisible();
-    expect(bodies).toEqual([{ rules: ['Wear sportswear.'] }]);
+    expect(bodies).toEqual([{ rules: ['Wear sportswear.'], based_on_version: '2026-12-14' }]);
     expect(db.audit.some((entry) => entry.action_type === 'TERMS_PUBLISHED')).toBe(true);
     const served = await fetch('/api/v1/terms');
     expect(((await served.json()) as { rules: string[] }).rules).toEqual([
@@ -173,7 +177,7 @@ describe('Rules & regulations', () => {
     );
 
     expect(await screen.findByText(/Published version 20\d\d-\d\d-\d\d/)).toBeVisible();
-    expect(bodies).toEqual([{ rules: ['Be kind.'] }]);
+    expect(bodies).toEqual([{ rules: ['Be kind.'], based_on_version: '2026-12-14' }]);
   });
 
   it('names a rule pasted with a tab instead of sending it to be refused', async () => {
@@ -213,5 +217,98 @@ describe('Rules & regulations', () => {
 
     expect(await screen.findByText(/Published version 20\d\d-\d\d-\d\d/)).toBeVisible();
     expect(posts).toHaveLength(1);
+  });
+
+  it('says someone else published first, keeps the draft and publishes it after a reload', async () => {
+    const bodies: unknown[] = [];
+    server.events.on('request:start', ({ request }) => {
+      if (request.method === 'POST' && new URL(request.url).pathname.endsWith('/admin/terms')) {
+        void request
+          .clone()
+          .json()
+          .then((body) => bodies.push(body));
+      }
+    });
+    const { user } = open();
+    const editor = await screen.findByRole('textbox', { name: /The rules/ });
+    await user.clear(editor);
+    await user.type(editor, 'My draft rule.');
+    // Another Super admin publishes from a second tab while this draft is open.
+    const other = publishMockTerms(['Their rule.'], 'Sonia Mehta', mockNow());
+
+    await user.click(screen.getByRole('button', { name: 'Publish new version' }));
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Publish new version',
+      }),
+    );
+
+    const warning = await screen.findByText(
+      'Someone else published new rules since you opened this page. Reload to see them; your changes stay in the editor.',
+    );
+    expect(warning).toBeVisible();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Published version/)).toBeNull();
+    expect((editor as HTMLTextAreaElement).value).toBe('My draft rule.');
+    expect(adminMockTerms().rules).toEqual(['Their rule.']);
+
+    await user.click(screen.getByRole('button', { name: 'Reload the rules' }));
+
+    expect(
+      await screen.findByText(new RegExp(`Version ${other.version}, published .* by Sonia Mehta`)),
+    ).toBeVisible();
+    expect((editor as HTMLTextAreaElement).value).toBe('My draft rule.');
+    expect(
+      screen.queryByText(/Someone else published new rules since you opened this page/),
+    ).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Publish new version' }));
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Publish new version',
+      }),
+    );
+    expect(await screen.findByText(/Published version 20\d\d-\d\d-\d\d/)).toBeVisible();
+    expect(bodies).toEqual([
+      { rules: ['My draft rule.'], based_on_version: '2026-12-14' },
+      { rules: ['My draft rule.'], based_on_version: other.version },
+    ]);
+  });
+
+  it('says the rules are unchanged when another tab already published the same text', async () => {
+    const { user } = open();
+    const editor = await screen.findByRole('textbox', { name: /The rules/ });
+    await user.clear(editor);
+    await user.type(editor, 'Same rule.');
+    publishMockTerms(['Same rule.'], 'Sonia Mehta', mockNow());
+    await user.click(screen.getByRole('button', { name: 'Publish new version' }));
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Publish new version',
+      }),
+    );
+
+    expect(
+      await screen.findByText('The rules are unchanged, so nothing was published.'),
+    ).toBeVisible();
+    expect(screen.queryByText(/Published version/)).toBeNull();
+  });
+
+  it('says the rules are unchanged when the API published nothing (200)', async () => {
+    // e.g. text that differs only in Unicode form from the published rules.
+    server.use(http.post(api('/admin/terms'), () => HttpResponse.json(adminMockTerms())));
+    const { user } = open();
+    const editor = await screen.findByRole('textbox', { name: /The rules/ });
+    await user.type(editor, '{Enter}Extra rule.');
+    await user.click(screen.getByRole('button', { name: 'Publish new version' }));
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Publish new version',
+      }),
+    );
+
+    expect(
+      await screen.findByText('The rules are unchanged, so nothing was published.'),
+    ).toBeVisible();
+    expect(screen.queryByText(/Published version/)).toBeNull();
   });
 });

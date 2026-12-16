@@ -6,6 +6,7 @@ Publishing creates a new terms version: students must accept it again (``GET /me
 
 from typing import Any
 
+import httpx
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -28,12 +29,24 @@ NEW_RULES = ["Wear sportswear.", "You are responsible for your own equipment."]
 # The eligibility rule is locked (decided 16 Dec 2026, #89): always first, never edited.
 PUBLISHED = [ALUMNI, *NEW_RULES]
 BUILT_IN_EDITABLE = [rule for rule in current_terms().rules if rule != ALUMNI]
+STALE = (
+    "Someone else published new rules since you opened this page. Reload to see them; your "
+    "changes stay in the editor."
+)
 
 
 @pytest.fixture(autouse=True)
 async def _settings_and_clock(db_session: AsyncSession, frozen_time: FreezeTime) -> None:
     frozen_time(NOW)
     await make_settings(db_session)
+
+
+async def _body(client: httpx.AsyncClient, rules: object) -> dict[str, object]:
+    """A publish body based on the version the caller reads now (the built-in one when the caller
+    may not read it), as the editor sends it (decided 16 Dec 2026)."""
+    current = await client.get(PATH)
+    version = current.json().get("version", TERMS_VERSION) if current.status_code == 200 else None
+    return {"rules": rules, "based_on_version": version or TERMS_VERSION}
 
 
 async def _versions(db: AsyncSession) -> list[TermsVersion]:
@@ -71,7 +84,7 @@ async def test_publishing_creates_a_new_version_students_then_see(
     student.terms_version = TERMS_VERSION
     await db_session.commit()
 
-    resp = await client_as(admin).post(PATH, json={"rules": NEW_RULES})
+    resp = await client_as(admin).post(PATH, json=await _body(client_as(admin), NEW_RULES))
 
     assert resp.status_code == 201, resp.text
     body = resp.json()
@@ -99,7 +112,7 @@ async def test_publishing_writes_one_audit_row_with_before_and_after(
 ) -> None:
     admin = await make_staff(db_session)
 
-    await client_as(admin).post(PATH, json={"rules": NEW_RULES})
+    await client_as(admin).post(PATH, json=await _body(client_as(admin), NEW_RULES))
 
     (audit,) = await _audits(db_session)
     assert audit.actor_id == admin.id
@@ -118,9 +131,9 @@ async def test_the_same_rules_again_publish_nothing(
 ) -> None:
     admin = await make_staff(db_session)
     client = client_as(admin)
-    assert (await client.post(PATH, json={"rules": NEW_RULES})).status_code == 201
+    assert (await client.post(PATH, json=await _body(client, NEW_RULES))).status_code == 201
 
-    again = await client.post(PATH, json={"rules": NEW_RULES})
+    again = await client.post(PATH, json=await _body(client, NEW_RULES))
 
     assert again.status_code == 200, again.text
     assert again.json()["version"] == "2026-12-15"
@@ -137,7 +150,7 @@ async def test_publishing_the_built_in_rules_unchanged_is_a_no_op(
 
     # As the editor sends them (without the locked line), or with it: both change nothing.
     for rules in (BUILT_IN_EDITABLE, list(current_terms().rules)):
-        resp = await client.post(PATH, json={"rules": rules})
+        resp = await client.post(PATH, json=await _body(client, rules))
         assert resp.status_code == 200, resp.text
         assert resp.json()["rules"] == BUILT_IN_EDITABLE
     assert await _versions(db_session) == []
@@ -148,9 +161,9 @@ async def test_a_second_change_on_the_same_day_gets_a_numbered_version(
 ) -> None:
     admin = await make_staff(db_session)
     client = client_as(admin)
-    await client.post(PATH, json={"rules": NEW_RULES})
+    await client.post(PATH, json=await _body(client, NEW_RULES))
 
-    resp = await client.post(PATH, json={"rules": [*NEW_RULES, "Be kind."]})
+    resp = await client.post(PATH, json=await _body(client, [*NEW_RULES, "Be kind."]))
 
     assert resp.status_code == 201, resp.text
     assert resp.json()["version"] == "2026-12-15.2"
@@ -165,7 +178,7 @@ async def test_a_version_never_repeats_the_built_in_version(
     frozen_time("2026-12-14T10:00:00+05:30")  # the built-in version's date
     admin = await make_staff(db_session)
 
-    resp = await client_as(admin).post(PATH, json={"rules": NEW_RULES})
+    resp = await client_as(admin).post(PATH, json=await _body(client_as(admin), NEW_RULES))
 
     assert resp.status_code == 201, resp.text
     assert resp.json()["version"] == f"{TERMS_VERSION}.2"
@@ -183,7 +196,7 @@ async def test_the_eligibility_rule_is_always_first_and_never_dropped(
         (["Wear sportswear."], "2026-12-15"),
         (["Be kind.", f"  {ALUMNI}\u200b ", "Wear sportswear.", ALUMNI], "2026-12-15.2"),
     ):
-        resp = await client.post(PATH, json={"rules": rules})
+        resp = await client.post(PATH, json=await _body(client, rules))
         assert resp.status_code == 201, resp.text
         assert resp.json()["version"] == version
         assert resp.json()["locked_rules"] == [ALUMNI]
@@ -202,7 +215,7 @@ async def test_only_the_eligibility_rule_is_refused_with_a_message_naming_it(
 ) -> None:
     admin = await make_staff(db_session)
 
-    resp = await client_as(admin).post(PATH, json={"rules": [ALUMNI]})
+    resp = await client_as(admin).post(PATH, json=await _body(client_as(admin), [ALUMNI]))
 
     assert resp.status_code == 422, resp.text
     assert resp.json()["error_code"] == "VALIDATION_ERROR"
@@ -231,7 +244,7 @@ async def test_bad_bodies_are_refused_and_nothing_is_saved(
 ) -> None:
     admin = await make_staff(db_session)
 
-    resp = await client_as(admin).post(PATH, json=body)
+    resp = await client_as(admin).post(PATH, json={"based_on_version": TERMS_VERSION, **body})
 
     assert resp.status_code == 422, resp.text
     assert resp.json()["error_code"] == "VALIDATION_ERROR"
@@ -244,7 +257,9 @@ async def test_rules_are_trimmed_and_keep_their_order(
 ) -> None:
     admin = await make_staff(db_session)
 
-    resp = await client_as(admin).post(PATH, json={"rules": ["  Second  ", "First\u200b"]})
+    resp = await client_as(admin).post(
+        PATH, json=await _body(client_as(admin), ["  Second  ", "First\u200b"])
+    )
 
     assert resp.json()["rules"] == ["Second", "First"]
 
@@ -256,7 +271,10 @@ async def test_other_staff_roles_are_refused(
     staff = await make_staff(db_session, role=role)
     client = client_as(staff)
 
-    for resp in (await client.get(PATH), await client.post(PATH, json={"rules": NEW_RULES})):
+    for resp in (
+        await client.get(PATH),
+        await client.post(PATH, json=await _body(client, NEW_RULES)),
+    ):
         assert resp.status_code == 403, resp.text
         assert resp.json()["error_code"] == "FORBIDDEN_ROLE"
     assert await _versions(db_session) == []
@@ -267,8 +285,97 @@ async def test_students_and_signed_out_callers_are_refused(
 ) -> None:
     student = await make_student(db_session, status=VerificationStatus.APPROVED)
 
-    resp = await client_as(student).post(PATH, json={"rules": NEW_RULES})
+    resp = await client_as(student).post(PATH, json=await _body(client_as(student), NEW_RULES))
 
     assert resp.status_code == 403, resp.text
     count = await db_session.scalar(select(func.count()).select_from(TermsVersion))
     assert count == 0
+
+
+# --- concurrent edits: based_on_version (decided 16 Dec 2026, #89) ------------------------------
+
+
+async def test_publishing_based_on_an_older_version_is_refused_and_publishes_nothing(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    """Two Super admins open the editor on the same version; the second to publish is told that
+    someone else published first, instead of silently replacing their rules."""
+    first = client_as(await make_staff(db_session))
+    second = client_as(await make_staff(db_session))
+    opened = {"based_on_version": TERMS_VERSION}
+    assert (await first.post(PATH, json={**opened, "rules": NEW_RULES})).status_code == 201
+
+    resp = await second.post(PATH, json={**opened, "rules": ["Bring your own racket."]})
+
+    assert resp.status_code == 409, resp.text
+    assert resp.json() == {"error_code": "TERMS_VERSION_CHANGED", "message": STALE}
+    assert resp.headers["cache-control"] == "no-store"
+    assert [v.version for v in await _versions(db_session)] == ["2026-12-15"]
+    assert len(await _audits(db_session)) == 1
+    # After reloading, the same draft publishes on top of the new version.
+    again = await second.post(
+        PATH, json={"based_on_version": "2026-12-15", "rules": ["Bring your own racket."]}
+    )
+    assert again.status_code == 201, again.text
+    assert again.json()["version"] == "2026-12-15.2"
+
+
+async def test_a_version_that_never_existed_is_refused_as_changed(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    admin = await make_staff(db_session)
+
+    resp = await client_as(admin).post(
+        PATH, json={"based_on_version": "1999-01-01", "rules": NEW_RULES}
+    )
+
+    assert (resp.status_code, resp.json()["error_code"]) == (409, "TERMS_VERSION_CHANGED")
+    assert await _versions(db_session) == []
+
+
+async def test_the_same_rules_again_from_an_older_version_still_change_nothing(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    """A retry after a lost response (or the other admin published exactly this): nothing would
+    be overwritten, so it is the usual ``200`` no-op, not a ``409``."""
+    admin = client_as(await make_staff(db_session))
+    body = {"based_on_version": TERMS_VERSION, "rules": NEW_RULES}
+    assert (await admin.post(PATH, json=body)).status_code == 201
+
+    resp = await admin.post(PATH, json=body)
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["version"] == "2026-12-15"
+    assert len(await _versions(db_session)) == 1
+
+
+@pytest.mark.parametrize(
+    "based_on",
+    [
+        pytest.param(None, id="null"),
+        pytest.param(20261214, id="number"),
+        pytest.param("", id="empty"),
+        pytest.param("x" * 21, id="longer-than-a-version"),
+        pytest.param(["2026-12-14"], id="list"),
+    ],
+)
+async def test_a_bad_based_on_version_is_422(
+    db_session: AsyncSession, client_as: ClientAs, based_on: object
+) -> None:
+    admin = await make_staff(db_session)
+
+    resp = await client_as(admin).post(
+        PATH, json={"based_on_version": based_on, "rules": NEW_RULES}
+    )
+
+    assert (resp.status_code, resp.json()["error_code"]) == (422, "VALIDATION_ERROR")
+    assert await _versions(db_session) == []
+
+
+async def test_based_on_version_is_required(db_session: AsyncSession, client_as: ClientAs) -> None:
+    admin = await make_staff(db_session)
+
+    resp = await client_as(admin).post(PATH, json={"rules": NEW_RULES})
+
+    assert (resp.status_code, resp.json()["error_code"]) == (422, "VALIDATION_ERROR")
+    assert await _versions(db_session) == []

@@ -10,6 +10,7 @@ import {
   Textarea,
   useToast,
 } from '@/components/ui';
+import { isApiError } from '@/lib/api/client';
 import { getErrorMessage } from '@/lib/api/errors';
 import { formatShortDate } from '@/lib/time';
 import { useAdminTerms, usePublishTerms } from './queries';
@@ -20,13 +21,18 @@ import { rulesFromText, rulesProblem, sameRules, textFromRules, withoutLocked } 
  * one rule per line, with a preview of what students read. Publishing a change makes a new version,
  * so every student sees the agreement again at their next sign-in (and cannot book until they
  * agree). The eligibility rule is locked (decided 16 Dec 2026, #89): shown first, outside the editor,
- * and kept by the API in every version.
+ * and kept by the API in every version. Each publication names the version the draft was started
+ * on: when someone else published since, the API refuses it (`409 TERMS_VERSION_CHANGED`) and the
+ * page keeps the draft and offers to reload (decided 16 Dec 2026).
  */
 export default function RulesPage() {
   const toast = useToast();
   const terms = useAdminTerms();
   const publish = usePublishTerms();
   const [draft, setDraft] = useState<string | null>(null);
+  /** The version the draft was started on (a refetch while editing must not move it). */
+  const [draftBase, setDraftBase] = useState<string | null>(null);
+  const [reloading, setReloading] = useState(false);
   const [confirming, setConfirming] = useState(false);
   /**
    * Set from the first tap until the request settles: `publish.isPending` (and the loading button)
@@ -66,24 +72,54 @@ export default function RulesPage() {
   const rules = withoutLocked(lines, current.locked_rules);
   const problem = rulesProblem(lines) ?? rulesProblem(rules);
   const unchanged = sameRules(rules, current.rules);
+  const basedOn = draft !== null && draftBase !== null ? draftBase : current.version;
+  /** Someone else published since this draft was started: refused by the API, or seen on a refetch. */
+  const stale = isApiError(publish.error, 'TERMS_VERSION_CHANGED') || basedOn !== current.version;
+
+  function edit(text: string | null) {
+    publish.reset();
+    if (text !== null && draft === null) setDraftBase(current.version);
+    if (text === null) setDraftBase(null);
+    setDraft(text);
+  }
+
+  async function reload() {
+    setReloading(true);
+    const fresh = await terms.refetch();
+    setReloading(false);
+    if (fresh.data) {
+      publish.reset();
+      // The draft stays; it is now based on the version just loaded.
+      setDraftBase(draft !== null ? fresh.data.version : null);
+    }
+  }
 
   function submit() {
     if (sending.current) return;
     sending.current = true;
-    publish.mutate(rules, {
-      onSettled: () => {
-        sending.current = false;
+    publish.mutate(
+      { rules, basedOn },
+      {
+        onSettled: () => {
+          sending.current = false;
+        },
+        onSuccess: ({ terms: published, created }) => {
+          setConfirming(false);
+          setDraft(null);
+          setDraftBase(null);
+          // A 200 means the API found the rules identical to the current ones: nothing published.
+          toast.show(
+            created
+              ? {
+                  tone: 'success',
+                  message: `Published version ${published.version}. Students will agree to it at their next sign-in.`,
+                }
+              : { tone: 'neutral', message: 'The rules are unchanged, so nothing was published.' },
+          );
+        },
+        onError: () => setConfirming(false),
       },
-      onSuccess: (published) => {
-        setConfirming(false);
-        setDraft(null);
-        toast.show({
-          tone: 'success',
-          message: `Published version ${published.version}. Students will agree to it at their next sign-in.`,
-        });
-      },
-      onError: () => setConfirming(false),
-    });
+    );
   }
 
   return (
@@ -101,7 +137,19 @@ export default function RulesPage() {
           : ' (the first version)'}
         .
       </p>
-      {publish.error && !confirming ? (
+      {stale ? (
+        <Banner
+          tone="warn"
+          className="mb-5"
+          title="Not published"
+          text="Someone else published new rules since you opened this page. Reload to see them; your changes stay in the editor."
+          action={
+            <Button size="sm" variant="secondary" loading={reloading} onClick={() => void reload()}>
+              Reload the rules
+            </Button>
+          }
+        />
+      ) : publish.error && !confirming ? (
         <Banner
           tone="danger"
           className="mb-5"
@@ -141,14 +189,11 @@ export default function RulesPage() {
             rows={14}
             value={text}
             error={draft !== null ? (problem ?? undefined) : undefined}
-            onChange={(event) => {
-              publish.reset();
-              setDraft(event.target.value);
-            }}
+            onChange={(event) => edit(event.target.value)}
           />
           <div className="mt-4 flex flex-wrap gap-3">
             <Button
-              disabled={problem !== null || unchanged}
+              disabled={problem !== null || unchanged || stale}
               onClick={() => {
                 publish.reset();
                 setConfirming(true);
@@ -156,7 +201,7 @@ export default function RulesPage() {
             >
               Publish new version
             </Button>
-            <Button variant="secondary" disabled={draft === null} onClick={() => setDraft(null)}>
+            <Button variant="secondary" disabled={draft === null} onClick={() => edit(null)}>
               Discard changes
             </Button>
           </div>
