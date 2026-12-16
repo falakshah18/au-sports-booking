@@ -74,4 +74,5 @@ markers = [
     "db: tests that require a live PostgreSQL database",
     "slow: slow-running tests",
     "concurrency: real parallel-transaction race tests (tests/concurrency)",
+    "soak: long seeded-random soak runs (#59); CI runs them on main and nightly, not on PRs",
 ]
