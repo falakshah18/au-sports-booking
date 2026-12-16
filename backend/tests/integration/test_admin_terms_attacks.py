@@ -125,19 +125,34 @@ async def test_a_publication_locks_booking_until_the_student_accepts_the_new_ver
 async def test_a_waiting_student_who_accepted_the_old_version_is_approved_after_accepting(
     db_session: AsyncSession, client_as: ClientAs, admin: httpx.AsyncClient
 ) -> None:
-    """Approval asks for the current version; the student accepts it without new photos."""
+    """Approval asks for the current version; the student accepts it without new photos and keeps
+    their place in the ID-check queue (decided 16 Dec 2026, #86): staff are told to wait for the
+    acceptance, never to ask for new photos."""
     desk = client_as(await make_staff(db_session, role=Role.RECEPTION_ADMIN))
     waiting = await make_student(db_session, status=S.PENDING)
+    photos = (waiting.id_card_front_path, waiting.id_card_back_path, waiting.id_card_uploaded_at)
     student = client_as(waiting)
     version = await _publish(admin)
     approve = f"/api/v1/admin/users/{waiting.id}/status"
 
     refused = await desk.patch(approve, json={"status": "APPROVED"})
     assert (refused.status_code, refused.json()["error_code"]) == (400, "INVALID_ONBOARDING")
+    assert "photo" not in refused.json()["message"].lower()
+    assert "agree" in refused.json()["message"]
     assert (await _me_terms(student))["must_accept"] is True
 
-    assert (await _accept(student, version)).status_code == 200
+    accepted = await _accept(student, version)
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["verification_status"] == "PENDING"
     assert (await _me_terms(student))["must_accept"] is False
+    await db_session.refresh(waiting)
+    assert (
+        waiting.id_card_front_path,
+        waiting.id_card_back_path,
+        waiting.id_card_uploaded_at,
+    ) == photos
+    queue = await desk.get("/api/v1/admin/users", params={"status": "PENDING"})
+    assert [item["id"] for item in queue.json()["items"]] == [str(waiting.id)]
     approved = await desk.patch(approve, json={"status": "APPROVED"})
     assert approved.status_code == 200, approved.text
 

@@ -96,9 +96,11 @@ VERIFICATION_EXPIRED_BOOKING_REASON: Final = "VERIFICATION_EXPIRED"
 """``cancellation_reason`` of bookings cancelled because ``verified_until`` was shortened."""
 ACCESS_REVOKED_BOOKING_REASON: Final = "Your access was stopped by the sports office."
 """``cancellation_reason`` (and email reason) of bookings cancelled by a revocation."""
+# A waiting student only agrees to the new version (``POST /me/terms``): no new details or photos,
+# and they keep their place in the queue (decided 16 Dec 2026, #86).
 TERMS_NOT_ACCEPTED_MESSAGE = (
-    "This student hasn't accepted the current terms and conditions. Ask them to send their "
-    "details and photos again."
+    "This student hasn't agreed to the current terms and conditions yet. The app asks them to "
+    "agree when they next open it; you can approve them after that."
 )
 
 
