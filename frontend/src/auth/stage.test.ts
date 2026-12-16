@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Me, VerificationStatus } from '@/lib/api/types';
 import { makeMe } from '@/test/utils';
-import { homePathFor, STAGE_HOME, studentStage } from './stage';
+import { homePathFor, owesTerms, STAGE_HOME, studentStage, waitingOwesTerms } from './stage';
 
 describe('studentStage / homePathFor', () => {
   it.each<[VerificationStatus, boolean, string]>([
@@ -39,5 +39,33 @@ describe('studentStage / homePathFor', () => {
         expect(homePathFor(me)).not.toMatch(/^\/admin/);
       }
     }
+  });
+});
+
+describe('waitingOwesTerms (#86, 16 Dec 2026)', () => {
+  const owing = {
+    current_version: '2026-12-16',
+    accepted_version: '2026-12-14',
+    accepted_at: '2026-12-11T10:42:00+05:30',
+    must_accept: true,
+  };
+  it('is true only for a waiting student who sent their ID and owes the current terms', () => {
+    expect(waitingOwesTerms(makeMe({ verification_status: 'PENDING', terms: owing }))).toBe(true);
+    expect(
+      waitingOwesTerms(
+        makeMe({ verification_status: 'PENDING', terms: { ...owing, must_accept: false } }),
+      ),
+    ).toBe(false);
+    // Not sent yet: they tick the box with their photos instead.
+    expect(
+      waitingOwesTerms(
+        makeMe({ verification_status: 'PENDING', onboarding_complete: false, terms: owing }),
+      ),
+    ).toBe(false);
+    for (const status of ['APPROVED', 'REVOKED', 'EXPIRED'] as const) {
+      expect(waitingOwesTerms(makeMe({ verification_status: status, terms: owing }))).toBe(false);
+    }
+    // The approved rules gate stays separate (and forced).
+    expect(owesTerms(makeMe({ verification_status: 'PENDING', terms: owing }))).toBe(false);
   });
 });

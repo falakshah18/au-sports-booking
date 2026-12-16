@@ -325,12 +325,24 @@ function networkError(): ApiError {
  *   need the session to react (FORBIDDEN, FORBIDDEN_ROLE, ACCOUNT_UNVERIFIED).
  */
 export async function apiFetch<T>(path: string, options: ApiFetchOptions = {}): Promise<T> {
+  return (await apiFetchWithStatus<T>(path, options)).data;
+}
+
+/**
+ * `apiFetch` that also returns the success status, for the few endpoints whose `200` and `201`
+ * mean different things (e.g. `POST /admin/terms`: `200` = nothing was published).
+ */
+export async function apiFetchWithStatus<T>(
+  path: string,
+  options: ApiFetchOptions = {},
+): Promise<{ status: number; data: T }> {
   const response = await request(path, options);
-  if (response.status === 204) return undefined as T;
+  const { status } = response;
+  if (status === 204) return { status, data: undefined as T };
   const text = await response.text();
-  if (!text) return undefined as T;
+  if (!text) return { status, data: undefined as T };
   const contentType = response.headers.get('Content-Type') ?? '';
-  return (contentType.includes('json') ? JSON.parse(text) : text) as T;
+  return { status, data: (contentType.includes('json') ? JSON.parse(text) : text) as T };
 }
 
 /** A downloaded file and the name the server gave it (`Content-Disposition`), if any. */

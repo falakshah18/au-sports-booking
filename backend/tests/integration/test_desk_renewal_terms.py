@@ -31,9 +31,10 @@ pytestmark = pytest.mark.db
 S = VerificationStatus
 NOW = "2026-12-14T07:00:00+05:30"
 TERMS_FIRST = "Please accept the current terms and conditions before you book."
+# A waiting student only agrees again (POST /me/terms), keeping their photos (16 Dec 2026, #86).
 NOT_ACCEPTED = (
-    "This student hasn't accepted the current terms and conditions. Ask them to send their "
-    "details and photos again."
+    "This student hasn't agreed to the current terms and conditions yet. The app asks them to "
+    "agree when they next open it; you can approve them after that."
 )
 
 

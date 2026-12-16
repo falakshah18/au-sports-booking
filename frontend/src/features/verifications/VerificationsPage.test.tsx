@@ -466,6 +466,23 @@ describe('ID checks — attacks that must hold', () => {
     expect(findUser('u-riya')!.verification_status).toBe('PENDING');
   });
 
+  it('says a waiting student must agree to the new rules first, never to resend photos (#86)', async () => {
+    // New rules were published after Riya sent her ID (decided 16 Dec 2026): approval waits for
+    // her to agree, and the desk is told so in the API's words, not a generic sentence.
+    setViewport(1440);
+    findUser('u-riya')!.terms_version = '2026-01-01';
+    const user = renderIdChecks();
+    expect(await reviewHeading('Riya Shah')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Approve ID' }));
+    expect(
+      await screen.findByText(
+        "This student hasn't agreed to the current terms and conditions yet. The app asks them to agree when they next open it; you can approve them after that.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Some of your details are missing or not valid.')).toBeNull();
+    expect(findUser('u-riya')!.verification_status).toBe('PENDING');
+  });
+
   it('shows a rejection message with markup as plain text', async () => {
     setViewport(1440);
     findUser('u-student-rejected')!.rejection_reason = '<img src=x onerror=alert(1)> Retake it.';
@@ -548,6 +565,28 @@ describe('ID checks — approve several at once (AM06)', () => {
     expect(
       await screen.findByText('Nobody was approved: they were already decided.'),
     ).toBeInTheDocument();
+  });
+
+  it('names a ticked student who must agree to new rules first, instead of dropping them (#86)', async () => {
+    setViewport(1440);
+    // New rules were published after Riya sent her ID (decided 16 Dec 2026).
+    findUser('u-riya')!.terms_version = '2026-01-01';
+    const user = renderIdChecks();
+    await user.click(await screen.findByRole('button', { name: 'Approve several at once' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Select Riya Shah' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Select Meera Vora' }));
+
+    await user.click(screen.getByRole('button', { name: 'Approve 2 students' }));
+
+    expect(await screen.findByText('Approved 1 student')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Riya Shah can't be approved yet: they still have to agree to the current terms and conditions (the app asks them) or send their details.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Select Riya Shah' })).toBeChecked();
+    expect(findUser('u-riya')!.verification_status).toBe('PENDING');
+    expect(findUser('u-meera')!.verification_status).toBe('APPROVED');
   });
 
   it('skips only a student whose photos changed after they were looked at; the rest are approved', async () => {

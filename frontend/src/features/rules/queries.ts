@@ -14,8 +14,9 @@ export function useAdminTerms() {
 export function usePublishTerms() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (rules: string[]) => publishAdminTerms(rules),
-    onSuccess: (terms) => {
+    mutationFn: ({ rules, basedOn }: { rules: string[]; basedOn: string }) =>
+      publishAdminTerms(rules, basedOn),
+    onSuccess: ({ terms }) => {
       queryClient.setQueryData(queryKeys.admin.terms, terms);
       return Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.terms }),
