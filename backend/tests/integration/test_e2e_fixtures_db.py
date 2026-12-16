@@ -12,11 +12,21 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.time import IST
-from app.e2e_fixtures import COURTS, USERS, reset, seed_booking
-from app.models import Booking, Program, User, Venue
-from app.models.enums import BookingStatus, Role, VerificationStatus
+from app.e2e_fixtures import COURTS, USERS, reset, seed_booking, seed_failed_email
+from app.models import Booking, EmailOutbox, Program, User, Venue
+from app.models.enums import (
+    BookingStatus,
+    EmailStatus,
+    EmailTemplate,
+    Role,
+    VerificationStatus,
+)
 from app.models.rate_limit_counter import RateLimitCounter
 from app.repositories.system_settings import get_system_settings
+from app.services.email import templates as _templates  # noqa: F401  (registers the renderers)
+from app.services.email.formatting import first_name
+from app.services.email.render import render as render_email
+from app.services.email_outbox_admin import get_summary, summarize_error
 from tests.factories import make_settings
 
 pytestmark = pytest.mark.db
@@ -120,6 +130,7 @@ async def test_reset_clears_the_rate_limit_counters(
         ("current", datetime(2026, 12, 15, 10, tzinfo=IST)),
         ("next", datetime(2026, 12, 15, 11, tzinfo=IST)),
         ("tomorrow-10:00", datetime(2026, 12, 16, 10, tzinfo=IST)),
+        ("tomorrow-12:00", datetime(2026, 12, 16, 12, tzinfo=IST)),
     ],
 )
 async def test_seed_booking_books_spot_one_through_the_booking_service(
@@ -152,3 +163,36 @@ async def test_seed_booking_refuses_an_unknown_student_or_court(
                 db_session, student_email=student, venue_name=court, slot_name="next", now=NOW
             )
     assert await _count(db_session, "bookings") == 0
+
+
+async def test_seed_failed_email_leaves_one_failed_approval_email_for_the_student(
+    db_session: AsyncSession, tmp_path: Path
+) -> None:
+    await reset(db_session, tmp_path, NOW)
+    email, full_name, *_ = USERS[0]
+
+    await seed_failed_email(db_session, to_email=email.upper(), now=NOW)
+
+    row = (await db_session.scalars(select(EmailOutbox))).one()
+    assert row.to_email == email
+    assert row.template is EmailTemplate.VERIFICATION_APPROVED
+    assert row.status is EmailStatus.FAILED
+    assert row.attempts >= 1 and row.sent_at is None
+    # The Activity log shows a plain sentence for it, and the worker can render it on retry.
+    assert summarize_error(row.last_error) == "Couldn't reach the mail server"
+    rendered = render_email(row.template, row.payload)
+    assert first_name(full_name) in rendered.text
+    summary = await get_summary(db_session, now=NOW, daily_limit=100)
+    assert summary.failed_last_7_days == 1
+
+
+async def test_seed_failed_email_refuses_an_unknown_or_staff_address(
+    db_session: AsyncSession, tmp_path: Path
+) -> None:
+    await reset(db_session, tmp_path, NOW)
+    staff = next(email for email, _, role, _ in USERS if role is not Role.STUDENT)
+
+    for to_email in ("nobody@ahduni.edu.in", staff):
+        with pytest.raises((LookupError, ValueError)):
+            await seed_failed_email(db_session, to_email=to_email, now=NOW)
+    assert await _count(db_session, "email_outbox") == 0

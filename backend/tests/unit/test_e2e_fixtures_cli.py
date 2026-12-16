@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from app.core.time import IST
-from app.e2e_fixtures import EXIT_OK, EXIT_REFUSED, main, pick_slot
+from app.e2e_fixtures import EXIT_OK, EXIT_REFUSED, build_parser, main, pick_slot
 from app.seed.slots import Slot, day_slots
 
 
@@ -23,6 +23,7 @@ from app.seed.slots import Slot, day_slots
         ["reset"],
         ["clock"],
         ["seed-booking", "--student", "a@ahduni.edu.in", "--venue", "V", "--slot", "next"],
+        ["seed-failed-email", "--to", "a@ahduni.edu.in"],
     ],
 )
 def test_every_command_is_refused_unless_app_env_is_exactly_test(
@@ -61,6 +62,12 @@ def test_unknown_commands_and_slots_are_usage_errors(monkeypatch: pytest.MonkeyP
         ["drop-everything"],
         ["seed-booking", "--student", "a@ahduni.edu.in", "--venue", "V", "--slot", "yesterday"],
         ["seed-booking", "--venue", "V", "--slot", "next"],
+        # tomorrow-HH:MM needs a real 24-hour time with two-digit hours and minutes
+        ["seed-booking", "--student", "a@ahduni.edu.in", "--venue", "V", "--slot", "tomorrow-24:00"],
+        ["seed-booking", "--student", "a@ahduni.edu.in", "--venue", "V", "--slot", "tomorrow-9:00"],
+        ["seed-booking", "--student", "a@ahduni.edu.in", "--venue", "V", "--slot", "tomorrow-10:60"],
+        ["seed-booking", "--student", "a@ahduni.edu.in", "--venue", "V", "--slot", "today-10:00"],
+        ["seed-failed-email"],
     ):
         with pytest.raises(SystemExit) as exc_info:
             main(argv)
@@ -122,3 +129,29 @@ def test_pick_slot_finds_current_next_and_tomorrow_at_ten() -> None:
     assert pick_slot(slots, "current", now).start.hour == 10
     assert pick_slot(slots, "next", now).start.hour == 11
     assert pick_slot(slots, "tomorrow-10:00", now).start == datetime(2026, 12, 15, 10, tzinfo=IST)
+
+
+@pytest.mark.parametrize("hhmm", ["00:00", "11:00", "23:00"])
+def test_pick_slot_finds_any_slot_start_tomorrow(hhmm: str) -> None:
+    now = datetime(2026, 12, 14, 10, 30, tzinfo=IST)
+    hour = int(hhmm[:2])
+
+    slot = pick_slot(_slots(2, now), f"tomorrow-{hhmm}", now)
+
+    assert slot.start == datetime(2026, 12, 15, hour, tzinfo=IST)
+
+
+def test_tomorrow_at_a_time_no_slot_starts_is_a_clear_error() -> None:
+    now = datetime(2026, 12, 14, 10, 30, tzinfo=IST)
+
+    with pytest.raises(ValueError, match="tomorrow 10:30"):
+        pick_slot(_slots(2, now), "tomorrow-10:30", now)
+
+
+@pytest.mark.parametrize("slot", ["current", "next", "tomorrow-00:00", "tomorrow-23:59"])
+def test_seed_booking_accepts_current_next_and_any_tomorrow_time(slot: str) -> None:
+    args = build_parser().parse_args(
+        ["seed-booking", "--student", "a@ahduni.edu.in", "--venue", "V", "--slot", slot]
+    )
+
+    assert args.slot == slot

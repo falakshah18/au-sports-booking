@@ -1,4 +1,5 @@
-"""Test data for the Playwright suite (#91): ``python -m app.e2e_fixtures reset | seed-booking``.
+"""Test data for the Playwright suite (#91): ``python -m app.e2e_fixtures reset | seed-booking |
+seed-failed-email | clock``.
 
 Run inside the stack: ``docker compose exec -T api python -m app.e2e_fixtures reset``. Refuses to
 do anything unless ``APP_ENV=test`` (checked before it connects). Fixture people have made-up
@@ -6,14 +7,17 @@ names; no real student data.
 
 ``reset`` empties bookings, blocks, outbox, audit logs, rate-limit counters, users, courts and
 programmes (as the owner role: ``audit_logs`` is append-only for the app role), then seeds three
-whole courts, one programme, settings that do not depend on the time of day, and the ten
+whole courts, one programme, settings that do not depend on the time of day, and the twelve
 fixture users.
 ``seed-booking`` books through the booking service, so ``spot_no`` and quotas stay correct.
+``seed-failed-email`` leaves one ``FAILED`` "You can now book" email for a fixture student, for the
+Activity log's email problems banner and its Try again (#90).
 ``clock`` prints the server's "now" (moved back by ``TEST_CLOCK_OFFSET_SECONDS``), which the
 Playwright browsers copy so the page and the API agree on the time.
 """
 
 import argparse
+import re
 import asyncio
 import os
 import sys
@@ -29,11 +33,12 @@ from sqlalchemy.pool import NullPool
 from app.core.time import IST, now_ist, now_utc
 from app.db.migration_url import migration_database_url, normalize_async_url
 from app.models import Program, Sport, User, Venue
-from app.models.enums import RejectionCode, Role, VerificationStatus
+from app.models.enums import EmailStatus, RejectionCode, Role, VerificationStatus
 from app.repositories.system_settings import get_system_settings
 from app.seed.photos import placeholder_id_card
 from app.seed.slots import Slot, day_slots
 from app.services.bookings import book_spot
+from app.services.notifications import enqueue_verification_approved
 from app.services.terms import TERMS_VERSION
 from app.services.verification import set_verified_until
 from app.storage.id_cards import write_id_card
@@ -52,13 +57,16 @@ EMAIL_DOMAIN: Final = "@ahduni.edu.in"
 
 # (email, full name, role, state): students are "approved", "new" (signed up, nothing sent), or
 # "pending", "rejected", "expired" (photos sent, then waiting / not accepted / access ended); the
-# last three exist for the accessibility scan of every student page (#92).
+# last three exist for the accessibility scan of every student page (#92); the two extra pending
+# students are approved or rejected by the ID check email spec (#88).
 USERS: Final = (
     ("ananya.shah@ahduni.edu.in", "Ananya Shah", Role.STUDENT, "approved"),
     ("rohan.mehta@ahduni.edu.in", "Rohan Mehta", Role.STUDENT, "approved"),
     ("kavya.nair@ahduni.edu.in", "Kavya Nair", Role.STUDENT, "approved"),
     ("neel.desai@ahduni.edu.in", "Neel Desai", Role.STUDENT, "new"),
     ("meera.joshi@ahduni.edu.in", "Meera Joshi", Role.STUDENT, "pending"),
+    ("dev.patel@ahduni.edu.in", "Dev Patel", Role.STUDENT, "pending"),
+    ("isha.kapoor@ahduni.edu.in", "Isha Kapoor", Role.STUDENT, "pending"),
     ("farhan.ali@ahduni.edu.in", "Farhan Ali", Role.STUDENT, "rejected"),
     ("tara.menon@ahduni.edu.in", "Tara Menon", Role.STUDENT, "expired"),
     ("sunita.rao@ahduni.edu.in", "Sunita Rao", Role.SUPER_ADMIN, "staff"),
@@ -72,6 +80,9 @@ USERS: Final = (
 # specs sign the same people in again and again: counts left by earlier specs or runs give 429.
 _TRUNCATE = "bookings, admin_blocks, email_outbox, audit_logs, rate_limit_counters"
 _DELETE = ("users", "venues", "sports", "programs")
+_TOMORROW_AT = re.compile(r"tomorrow-([01]\d|2[0-3]):[0-5]\d")
+# What a send that never reached the mail server leaves in ``last_error`` (the worker's format).
+SEEDED_EMAIL_ERROR: Final = "TemporaryEmailError: connection refused (seeded by e2e_fixtures)"
 
 
 def refuse_unless_test_env() -> None:
@@ -80,15 +91,23 @@ def refuse_unless_test_env() -> None:
         raise PermissionError("e2e_fixtures runs only with APP_ENV=test.")
 
 
+def slot_arg(value: str) -> str:
+    """argparse type of ``--slot``: ``current``, ``next`` or ``tomorrow-HH:MM`` (24-hour)."""
+    if value in ("current", "next") or _TOMORROW_AT.fullmatch(value):
+        return value
+    raise argparse.ArgumentTypeError("use current, next or tomorrow-HH:MM (00:00 to 23:59)")
+
+
 def pick_slot(slots: Sequence[Slot], which: str, now: datetime) -> Slot:
     """``current`` (contains ``now``), ``next`` (the one after) or ``tomorrow-HH:MM``."""
-    if which == "tomorrow-10:00":
-        hour, minute = map(int, which.removeprefix("tomorrow-").split(":"))
+    if which.startswith("tomorrow-"):
+        hhmm = which.removeprefix("tomorrow-")
+        hour, minute = map(int, hhmm.split(":"))
         wanted = datetime.combine(now.date() + timedelta(days=1), time(hour, minute), tzinfo=IST)
         for slot in slots:
             if slot.start == wanted:
                 return slot
-        raise ValueError("No slot starts at tomorrow 10:00.")
+        raise ValueError(f"No slot starts at tomorrow {hhmm}.")
     for index, slot in enumerate(slots):
         if slot.start <= now < slot.end:
             if which == "current":
@@ -189,6 +208,26 @@ async def seed_booking(
     )
 
 
+async def seed_failed_email(session: AsyncSession, *, to_email: str, now: datetime) -> None:
+    """Queue the "You can now book" email for a fixture student and leave it ``FAILED`` as the
+    worker does after a send that never reached the mail server (commits).
+
+    Created ``now``, so it counts in the summary's ``failed_last_7_days`` (the Activity log banner);
+    the payload is a real one, so **Try again** sends it.
+    """
+    student = await session.scalar(select(User).where(User.email == to_email.strip().lower()))
+    if student is None:
+        raise LookupError("Unknown student.")
+    if student.verified_until is None:
+        raise ValueError("The student has no ID check end date to put in the email.")
+    email = await enqueue_verification_approved(session, student, student.verified_until)
+    email.created_at = now
+    email.status = EmailStatus.FAILED
+    email.attempts = 1
+    email.last_error = SEEDED_EMAIL_ERROR
+    await session.commit()
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Command line of ``python -m app.e2e_fixtures``."""
     parser = argparse.ArgumentParser(prog="python -m app.e2e_fixtures")
@@ -198,13 +237,19 @@ def build_parser() -> argparse.ArgumentParser:
     book = commands.add_parser("seed-booking", help="create one CONFIRMED booking")
     book.add_argument("--student", required=True, help="the student's email")
     book.add_argument("--venue", required=True, help="the court's name")
-    book.add_argument("--slot", required=True, choices=("current", "next", "tomorrow-10:00"))
+    book.add_argument(
+        "--slot", required=True, type=slot_arg, help="current, next or tomorrow-HH:MM (24-hour)"
+    )
+    failed = commands.add_parser(
+        "seed-failed-email", help="leave one FAILED approval email for a fixture student"
+    )
+    failed.add_argument("--to", required=True, help="the student's email")
     return parser
 
 
 async def _run(args: argparse.Namespace) -> None:
     storage_dir = Path(os.environ.get("ID_CARD_STORAGE_DIR", "/data/id-cards"))
-    # reset truncates, which the app role may not do; seed-booking runs as the app role.
+    # reset truncates, which the app role may not do; the seed commands run as the app role.
     if args.command == "reset":
         url = migration_database_url(purpose="resetting the E2E data")
     else:
@@ -214,6 +259,8 @@ async def _run(args: argparse.Namespace) -> None:
         async with async_sessionmaker(engine, expire_on_commit=False)() as session:
             if args.command == "reset":
                 await reset(session, storage_dir, now_ist())
+            elif args.command == "seed-failed-email":
+                await seed_failed_email(session, to_email=args.to, now=now_utc())
             else:
                 await seed_booking(
                     session,
