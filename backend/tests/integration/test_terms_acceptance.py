@@ -37,9 +37,10 @@ TODAY = date(2026, 12, 14)
 ONBOARDING = "/api/v1/me/onboarding"
 TERMS_REQUIRED = "Please tick the box to accept the terms and conditions."
 TERMS_CHANGED = "The terms and conditions have changed. Please read them again and tick the box."
+# A waiting student only agrees again (POST /me/terms), keeping their photos (16 Dec 2026, #86).
 NOT_ACCEPTED = (
-    "This student hasn't accepted the current terms and conditions. Ask them to send their "
-    "details and photos again."
+    "This student hasn't agreed to the current terms and conditions yet. The app asks them to "
+    "agree when they next open it; you can approve them after that."
 )
 # The approval that started the student's last access period (well before NOW).
 APPROVED_AT = datetime.fromisoformat("2026-06-10T10:00:00+05:30")

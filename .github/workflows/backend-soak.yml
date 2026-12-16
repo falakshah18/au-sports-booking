@@ -1,0 +1,69 @@
+name: backend-soak
+
+# #59, decision of 16 Dec 2026: the long seeded-random soak runs (tests marked `soak`) run on
+# every push to main, nightly and on demand; pull requests run the quick concurrency races only
+# (backend.yml's test job deselects `soak`). A pull request that edits this workflow or the soak
+# tests runs it too.
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/backend-soak.yml"
+      - "backend/tests/concurrency/harness.py"
+      - "backend/tests/concurrency/test_backstops_and_soak.py"
+      - "backend/tests/concurrency/test_mixed_soak.py"
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend-soak.yml"
+  schedule:
+    # 03:00 IST (21:30 UTC) every night.
+    - cron: "30 21 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-soak-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  soak:
+    name: soak
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: au_sports_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      CI: "true"
+      APP_ENV: test
+      TEST_DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/au_sports_test
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/au_sports_test
+      JWT_SECRET: ci-only-not-a-real-secret-0123456789abcdef
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          python-version: "3.13"
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --locked
+      # The fixtures migrate the test database themselves (`migrated_engine`).
+      - name: Soak runs (pytest -m soak)
+        run: uv run pytest -q -m soak --durations=10

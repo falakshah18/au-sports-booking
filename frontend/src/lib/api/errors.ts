@@ -38,6 +38,8 @@ const MESSAGES: Record<KnownApiErrorCode, string> = {
   LAST_SUPER_ADMIN: "You can't remove the last Super admin. Make someone else a Super admin first.",
   INVALID_STATUS_TRANSITION: "This student's status has just changed. Refreshing the list.",
   ID_PHOTOS_CHANGED: 'This student has sent new photos since you opened them. Please look again.',
+  TERMS_VERSION_CHANGED:
+    'Someone else published new rules since you opened this page. Reload to see them; your changes stay in the editor.',
   DUPLICATE_RESOURCE: 'That name is already used. Pick a different name.',
   RATE_LIMITED: 'Too many tries. Please wait a few seconds and try again.',
   METHOD_NOT_ALLOWED: 'That action is not available. Please reload the page and try again.',

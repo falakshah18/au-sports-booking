@@ -4,7 +4,9 @@ Two Super admins publishing at the same moment must never pick the same version 
 ``uq_terms_versions_version``), never both publish the same text (every student would agree
 twice) and never lose an audit row. The publish advisory lock serialises them; each request is
 held after reading the current version until the other has read too, which without the lock
-would let both read the same "current" state.
+would let both read the same "current" state. Since 16 Dec 2026 every publication names the version
+its editor was based on (``based_on_version``): of two different publications based on the same
+version, one is published and the other is refused with ``409 TERMS_VERSION_CHANGED``.
 """
 
 import asyncio
@@ -25,6 +27,7 @@ from app.main import create_app
 from app.models import AuditLog, TermsVersion, User
 from app.models.enums import AuditAction, Role
 from app.repositories import terms_versions as terms_repo
+from app.services.terms import TERMS_VERSION
 from tests.conftest import (
     TEST_BASE_URL,
     TEST_COOKIE_DOMAIN,
@@ -114,10 +117,11 @@ def _responses(outcomes: list[httpx.Response | BaseException]) -> list[httpx.Res
 
 async def _publish(app: FastAPI, caller: User, rules: list[str]) -> httpx.Response:
     async with _client_for(caller, app) as client:
-        return await client.post(PATH, json={"rules": rules})
+        # Both editors were opened on the built-in version (decided 16 Dec 2026: based_on_version).
+        return await client.post(PATH, json={"rules": rules, "based_on_version": TERMS_VERSION})
 
 
-async def test_two_different_publications_at_once_get_two_versions_in_order(
+async def test_two_different_publications_based_on_the_same_version_publish_one(
     committed_db: CommittedDb,
     test_config: AppConfig,
     monkeypatch: pytest.MonkeyPatch,
@@ -135,11 +139,14 @@ async def test_two_different_publications_at_once_get_two_versions_in_order(
         )
     )
 
-    assert [r.status_code for r in resps] == [201, 201], [r.text for r in resps]
-    assert sorted(r.json()["version"] for r in resps) == ["2026-12-15", "2026-12-15.2"]
+    # The second (in lock order) is based on a version that is no longer current: 409, never a
+    # silent overwrite of the first admin's rules (decided 16 Dec 2026, #89).
+    assert sorted(r.status_code for r in resps) == [201, 409], [r.text for r in resps]
+    (refused,) = [r for r in resps if r.status_code == 409]
+    assert refused.json()["error_code"] == "TERMS_VERSION_CHANGED"
     versions, audits = await _versions_and_audits(committed_db)
-    assert versions == ["2026-12-15", "2026-12-15.2"]
-    assert audits == 2
+    assert versions == ["2026-12-15"]
+    assert audits == 1
 
 
 async def test_the_same_publication_twice_at_once_publishes_once(
@@ -166,7 +173,7 @@ async def test_the_same_publication_twice_at_once_publishes_once(
     assert audits == 1
 
 
-async def test_ten_publications_at_once_never_answer_500(
+async def test_ten_publications_from_the_same_version_publish_one_and_never_answer_500(
     committed_db: CommittedDb, test_config: AppConfig, frozen_time: FreezeTime
 ) -> None:
     frozen_time("2026-12-15T10:00:00+05:30")
@@ -179,7 +186,7 @@ async def test_ten_publications_at_once_never_answer_500(
         )
     )
 
-    assert [r.status_code for r in resps] == [201] * 10, [r.text for r in resps]
+    assert sorted(r.status_code for r in resps) == [201] + [409] * 9, [r.text for r in resps]
     versions, audits = await _versions_and_audits(committed_db)
-    assert versions == ["2026-12-15"] + [f"2026-12-15.{n}" for n in range(2, 11)]
-    assert audits == 10
+    assert versions == ["2026-12-15"]
+    assert audits == 1
