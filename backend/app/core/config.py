@@ -169,11 +169,11 @@ def _validate_mailbox_header(value: str, name: str) -> str:
     """Check one sender header value (``SMTP_FROM``, ``SMTP_REPLY_TO``) the way it is sent.
 
     Accepted: exactly one address, optionally with a display name; a display name with a comma,
-    colon or semicolon must be in double quotes, and non-ASCII letters in it are fine (they go out
-    RFC 2047 encoded). Refused: anything the email package cannot put in a header or would read as
-    several addresses or a group, and a non-ASCII address (``smtplib`` cannot send it without
-    SMTPUTF8), so a value that would fail on every email stops the app at start-up instead.
-    Messages name the variable, never the value.
+    colon, semicolon or parenthesis must be in double quotes, and non-ASCII letters in it are fine
+    (they go out RFC 2047 encoded). Refused: anything the email package cannot put in a header or
+    would read as several addresses or a group, and a non-ASCII address (``smtplib`` cannot send
+    it without SMTPUTF8), so a value that would fail on every email stops the app at start-up
+    instead. Messages name the variable, never the value.
     """
     if any(
         unicodedata.category(ch) in _HEADER_FORBIDDEN_CATEGORIES or ch in _HEADER_DIRECTION_CONTROLS
@@ -197,11 +197,13 @@ def _validate_mailbox_header(value: str, name: str) -> str:
         raise ValueError(f"{name} must use an address with ASCII characters only.")
     # Outside a quoted display name, a comma or semicolon starts another address or ends a group
     # (a trailing "," parses without a defect but is not one mailbox).
+    # An unquoted (comment) is dropped when the header is written, so what is sent would differ
+    # from what was set, and it can hold text that reads like another sender.
     unquoted = _QUOTED_STRING.sub("", stripped)
-    if len(mailboxes) > 1 or defects or "," in unquoted or ";" in unquoted:
+    if len(mailboxes) > 1 or defects or any(ch in unquoted for ch in ",;()"):
         raise ValueError(
             f"{name} must be one email address, optionally with a display name; put a display "
-            "name that has a comma, colon or semicolon in double quotes."
+            "name that has a comma, colon, semicolon or parenthesis in double quotes."
         )
     _, addr = parseaddr(stripped)
     if not _is_valid_email_address(addr) or mailboxes != [(None, addr)]:
