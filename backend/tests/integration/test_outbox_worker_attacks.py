@@ -384,7 +384,12 @@ async def test_a_worker_killed_mid_send_releases_the_row_to_another_worker(
     assert dying.recipients == ["student0@ahduni.edu.in"]
 
 
-async def test_a_hung_send_holds_only_its_own_row(committed_db: CommittedDb) -> None:
+async def test_a_send_in_flight_makes_the_other_worker_wait_and_loses_nothing(
+    committed_db: CommittedDb,
+) -> None:
+    # Sends are one at a time across workers (#154: the daily limit must hold with several
+    # workers), so the other worker waits for the send in flight instead of sending past it; the
+    # row the hung send holds is never sent twice.
     addresses = await _queue(committed_db, count=4)
     clock = FakeClock(T0)
     hung = FakeEmailSender()
@@ -393,11 +398,16 @@ async def test_a_hung_send_holds_only_its_own_row(committed_db: CommittedDb) -> 
     await asyncio.wait_for(hung.started.wait(), timeout=10)
 
     other = FakeEmailSender()
-    result = await _worker(committed_db, other, clock).tick()
+    other_tick = asyncio.create_task(_worker(committed_db, other, clock).tick())
+    await asyncio.sleep(0.5)
+    assert not other_tick.done()
+    assert other.sent == []
 
-    assert result.processed == 3  # the other worker skipped the held row, not waited for it
     hung.gate.set()
     await hung_tick
+    result = await asyncio.wait_for(other_tick, timeout=10)
+
+    assert result.processed == 3  # the row the first worker held was already sent
     assert sorted(hung.recipients + other.recipients) == sorted(addresses)
     assert {row.status for row in await _rows(committed_db)} == {EmailStatus.SENT}
 
