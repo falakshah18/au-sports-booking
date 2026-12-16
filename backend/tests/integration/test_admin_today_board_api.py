@@ -33,6 +33,11 @@ from tests.factories import (
 
 pytestmark = pytest.mark.db
 
+# Built on an 08:00-20:00 day, the default closing time before migration 0024 (16 Dec 2026
+# decision: 21:00). Pinned so the hand-computed slots and numbers below stay as written.
+CLOSING_TIME = time(20, 0)
+
+
 NOW = "2026-12-14T16:20:00+05:30"
 TODAY = "/api/v1/admin/bookings/today"
 ROSTER = "/api/v1/admin/bookings/roster"
@@ -84,7 +89,7 @@ def _clock(frozen_time: FreezeTime) -> None:
 
 @pytest.fixture
 async def staff(db_session: AsyncSession) -> User:
-    await make_settings(db_session)
+    await make_settings(db_session, closing_time=CLOSING_TIME)
     return await make_staff(db_session, role=Role.VIEW_ONLY)
 
 
@@ -502,7 +507,7 @@ async def test_an_unknown_sport_is_404(
 async def test_all_three_staff_roles_get_the_same_response(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
-    await make_settings(db_session)
+    await make_settings(db_session, closing_time=CLOSING_TIME)
     venue = await court(db_session, capacity=4)
     await make_booking(db_session, await make_student(db_session), venue, at(16))
     await make_booking(
@@ -519,7 +524,7 @@ async def test_all_three_staff_roles_get_the_same_response(
 
 
 async def test_a_student_gets_403_forbidden(db_session: AsyncSession, client_as: ClientAs) -> None:
-    await make_settings(db_session)
+    await make_settings(db_session, closing_time=CLOSING_TIME)
     venue = await court(db_session)
     student = await make_student(db_session)
     await make_booking(db_session, student, venue, at(16))
@@ -539,7 +544,7 @@ async def test_a_student_gets_403_forbidden(db_session: AsyncSession, client_as:
 
 
 async def test_signed_out_gets_401(db_session: AsyncSession, client: httpx.AsyncClient) -> None:
-    await make_settings(db_session)
+    await make_settings(db_session, closing_time=CLOSING_TIME)
 
     resp = await client.get(TODAY)
 

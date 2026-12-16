@@ -316,11 +316,11 @@ describe('courts & spots', () => {
   });
 
   it('records the full operating hours and effective_at when hours change', async () => {
-    await updateAdminSettings({ closing_time: '21:00' });
+    await updateAdminSettings({ closing_time: '22:00' });
     const entry = db.audit[0];
     expect(entry.action_type).toBe('SETTINGS_UPDATED');
-    expect(entry.details.before).toMatchObject({ opening_time: '08:00', closing_time: '20:00' });
-    expect(entry.details.after).toMatchObject({ opening_time: '08:00', closing_time: '21:00' });
+    expect(entry.details.before).toMatchObject({ opening_time: '08:00', closing_time: '21:00' });
+    expect(entry.details.after).toMatchObject({ opening_time: '08:00', closing_time: '22:00' });
     expect(typeof entry.details.effective_at).toBe('string');
   });
 
@@ -594,11 +594,11 @@ describe('reports mocks follow the real contracts', () => {
   it('analytics answers like the real GET /admin/analytics (#73, #266)', async () => {
     const hours = (from: number, to: number) =>
       Array.from({ length: to - from }, (_, i) => from + i);
-    // by_hour: every opening hour (08:00-20:00 here) plus any booked hour, zeros included, in order.
+    // by_hour: every opening hour (08:00-21:00 here) plus any booked hour, zeros included, in order.
     const year = await getAnalytics({ from_date: '2026-01-01', to_date: mockToday() });
     const listed = year.by_hour.map((h) => h.hour);
     expect(listed).toEqual([...listed].sort((a, b) => a - b));
-    expect(listed).toEqual(expect.arrayContaining(hours(8, 20)));
+    expect(listed).toEqual(expect.arrayContaining(hours(8, 21)));
     const count = new Map(year.by_hour.map((h) => [h.hour, h.bookings]));
     const byFewest = [...listed].sort((a, b) => count.get(a)! - count.get(b)! || a - b);
     expect(year.low_usage_hours).toEqual(byFewest.slice(0, 3));
@@ -606,7 +606,7 @@ describe('reports mocks follow the real contracts', () => {
     // A day with no bookings: the opening hours as zeros, no peak or quiet hours, and the whole
     // day open on every open court (future days count too).
     const empty = await getAnalytics({ from_date: '2027-03-01', to_date: '2027-03-01' });
-    expect(empty.by_hour).toEqual(hours(8, 20).map((hour) => ({ hour, bookings: 0 })));
+    expect(empty.by_hour).toEqual(hours(8, 21).map((hour) => ({ hour, bookings: 0 })));
     expect(empty.peak_hours).toEqual([]);
     expect(empty.low_usage_hours).toEqual([]);
     const openCourts = db.venues.filter(
@@ -616,7 +616,7 @@ describe('reports mocks follow the real contracts', () => {
       openCourts.map((v) => v.id).sort(),
     );
     for (const court of empty.by_court) {
-      expect(court.available_minutes).toBe(court.capacity * 720);
+      expect(court.available_minutes).toBe(court.capacity * 780); // 08:00-21:00
     }
 
     // A closed court is listed only when it had bookings in the range.

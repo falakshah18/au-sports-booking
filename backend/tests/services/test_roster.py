@@ -30,6 +30,11 @@ from tests.factories import (
 
 pytestmark = pytest.mark.db
 
+# Built on an 08:00-20:00 day, the default closing time before migration 0024 (16 Dec 2026
+# decision: 21:00). Pinned so the hand-computed slots and numbers below stay as written.
+CLOSING_TIME = time(20, 0)
+
+
 NOW = datetime(2026, 12, 14, 16, 20, tzinfo=IST)
 DAY = date(2026, 12, 14)
 
@@ -41,7 +46,7 @@ def at(h: int, m: int = 0, day: int = 14) -> datetime:
 @pytest.fixture(autouse=True)
 async def _setup(frozen_time: FreezeTime, db_session: AsyncSession) -> None:
     frozen_time(NOW)
-    await make_settings(db_session)
+    await make_settings(db_session, closing_time=CLOSING_TIME)
 
 
 @pytest.fixture
@@ -317,7 +322,7 @@ async def test_booking_left_outside_hours_gets_its_own_marked_segment(
 async def test_slot_length_change_leaves_no_booking_unlisted(db_session: AsyncSession) -> None:
     venue = await make_venue(db_session, capacity=4)
     kept = await make_booking(db_session, await make_student(db_session), venue, at(10))
-    await make_settings(db_session, slot_duration_mins=45)
+    await make_settings(db_session, closing_time=CLOSING_TIME, slot_duration_mins=45)
 
     rosters = await build_rosters(db_session, [venue.id], DAY, NOW)
 

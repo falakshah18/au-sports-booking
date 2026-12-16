@@ -45,8 +45,9 @@ export default function BlocksPage() {
   const close = () => setMode({ kind: 'list' });
   const panelOpen = isDesktop && mode.kind !== 'list';
 
+  // A new block's hour comes from the server's clock, so the form waits for Home's answer.
   const newForm =
-    mode.kind === 'new' && courts.sports.length > 0 ? (
+    mode.kind === 'new' && courts.sports.length > 0 && rules.serverTimeSettled ? (
       isDesktop ? (
         <BlockPanel title="New block" onClose={close}>
           <NewBlockForm

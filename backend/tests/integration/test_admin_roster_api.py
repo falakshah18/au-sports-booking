@@ -340,7 +340,7 @@ async def test_segments_of_a_partly_blocked_slot_each_have_a_roster(
         "2026-12-14T16:30:00+05:30",  # inside a slot
         "2026-12-14T16:00:00.000001+05:30",
         "2026-12-14T07:00:00+05:30",  # before opening
-        "2026-12-14T20:00:00+05:30",  # closing time
+        "2026-12-14T21:00:00+05:30",  # closing time
         "2026-12-14T23:00:00+05:30",
         "2026-12-14T16:00:00+05:00",  # 16:30 IST
         "0001-01-01T00:00:00+14:00",  # its IST time is before year 1
