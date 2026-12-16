@@ -3,6 +3,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { saveDetailsDraft } from '@/features/onboarding/draft';
 import { resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
+import { findUser } from '@/mocks/rules';
+import { MOCK_TERMS } from '@/mocks/terms';
 import { axeViolations, clearViewport, DESKTOP, PHONE, setViewport } from '@/test/a11y';
 import { renderApp } from '@/test/app';
 
@@ -108,7 +110,7 @@ describe('axe with sheets, menus, errors and toasts open', () => {
   it('the photos step with every problem showing, terms tick included', async () => {
     setViewport(PHONE);
     saveDetailsDraft({ program_id: 1, admission_year: 2025, graduation_year: 2029 });
-    const { user } = renderApp('/onboarding/photos', { persona: 'student_new' });
+    const { user } = renderApp('/onboarding/photos', { persona: 'student_expired' });
     await user.click(await screen.findByRole('button', { name: 'Send for approval' }));
     await screen.findByText('Add a photo of the front of your ID card.');
     expect(await axeViolations()).toEqual([]);
@@ -116,6 +118,9 @@ describe('axe with sheets, menus, errors and toasts open', () => {
 
   it('the details step with every problem showing', async () => {
     setViewport(PHONE);
+    const student = findUser('u-student-new')!; // the rules gate comes first (#86)
+    student.terms_version = MOCK_TERMS.version;
+    student.terms_accepted_at = new Date().toISOString();
     const { user } = renderApp('/onboarding/details', { persona: 'student_new' });
     await screen.findByRole('combobox', { name: /programme/i });
     await user.click(screen.getByRole('button', { name: /Next/ }));

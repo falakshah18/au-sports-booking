@@ -187,3 +187,20 @@ describe('ProfilePage — graduation year (13 Dec 2026)', () => {
     expect(screen.queryByText(/graduating/)).not.toBeInTheDocument();
   });
 });
+
+describe('ProfilePage — the rules and regulations (#86)', () => {
+  it('links to the rules the student agreed to (/terms, the same text as the gate)', () => {
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(queryKeys.quota.byDate(), quota([2, 2]));
+    queryClient.setQueryData(queryKeys.sports, SPORTS);
+    renderRoutes([{ path: '/profile', element: <ProfilePage /> }], {
+      initialPath: '/profile',
+      session: makeSession(ME),
+      queryClient,
+    });
+
+    expect(
+      screen.getByRole('link', { name: 'Rules and regulations you agreed to' }),
+    ).toHaveAttribute('href', '/terms');
+  });
+});

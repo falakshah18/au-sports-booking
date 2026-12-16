@@ -42,6 +42,11 @@ test.describe.serial('student books a court', () => {
     baseURL,
   }) => {
     await signInAs(page, people.newStudent);
+    // First sign-in: the rules gate comes before Your details (#86).
+    await expect(page).toHaveURL(/\/terms/);
+    await expectNoSeriousA11yIssues(page);
+    await page.getByLabel('I have read and agree to the terms and conditions.').check();
+    await page.getByRole('button', { name: 'Agree and continue' }).click();
     await expect(page).toHaveURL(/\/onboarding\/details/);
     await expectNoSeriousA11yIssues(page);
 
@@ -59,7 +64,6 @@ test.describe.serial('student books a court', () => {
       .getByLabel('Back photo of your ID card')
       .setInputFiles(path.join(fixtures, 'id-back.jpg'));
     await page.getByLabel(/I agree that AU sports staff can keep these photos/).check();
-    await page.getByLabel('I have read and agree to the terms and conditions.').check();
     await expectNoSeriousA11yIssues(page);
     await page.getByRole('button', { name: 'Send for approval' }).click();
     await expect(page).toHaveURL(/\/pending/);

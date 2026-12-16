@@ -65,7 +65,17 @@ export default function ProfilePage() {
         {HELP_LINE}
       </p>
 
+      {/* #86: the same rules and regulations the student agreed to on the gate. */}
       <p className="mt-4">
+        <Link
+          to="/terms"
+          className="inline-flex min-h-11 items-center font-semibold text-au-red underline"
+        >
+          Rules and regulations you agreed to
+        </Link>
+      </p>
+
+      <p>
         <Link
           to="/privacy"
           className="inline-flex min-h-11 items-center font-semibold text-au-red underline"

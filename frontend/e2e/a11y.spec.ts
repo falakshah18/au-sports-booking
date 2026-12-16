@@ -33,7 +33,7 @@ const STAFF_PAGES = [
 ];
 
 const STUDENTS = [
-  { state: 'new', person: people.newStudent, paths: ['/onboarding/details'] },
+  { state: 'new', person: people.newStudent, paths: ['/terms'] },
   { state: 'pending', person: people.pendingStudent, paths: ['/pending', '/book', '/terms'] },
   { state: 'rejected', person: people.rejectedStudent, paths: ['/rejected', '/book', '/terms'] },
   { state: 'expired', person: people.expiredStudent, paths: ['/reverify', '/book', '/terms'] },

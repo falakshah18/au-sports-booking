@@ -35,12 +35,18 @@ export function maySendPhotos(me: Me): boolean {
 }
 
 /**
- * An approved student who owes an acceptance of the current terms (`terms.must_accept`): after a
- * renewal at the desk (decision R6) or a new version. The rules gate (`/terms`) asks first; the
- * API refuses bookings until they accept (`POST /me/terms`).
+ * A student who owes an acceptance of the current terms (`terms.must_accept`) and must see the
+ * rules gate (`/terms`) first (#86, decided 14 Dec 2026): a new student, before they send their
+ * details and ID card, or an approved student after a renewal at the desk (decision R6) or a new
+ * version. The API refuses bookings until they accept (`POST /me/terms`). Rejected and expired
+ * students keep ticking the terms on the photos step; a waiting student: `waitingOwesTerms`.
  */
 export function owesTerms(me: Me): boolean {
-  return me.verification_status === 'APPROVED' && me.terms?.must_accept === true;
+  if (me.terms?.must_accept !== true) return false;
+  if (me.verification_status === 'APPROVED') return true;
+  // Not an EXPIRED student whose photos were deleted (onboarding incomplete again): the API asks
+  // them on the photos step at every renewal, and `POST /me/terms` never clears it for them.
+  return studentStage(me) === 'needs_onboarding' && me.verification_status !== 'EXPIRED';
 }
 
 /**

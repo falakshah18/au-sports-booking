@@ -69,3 +69,26 @@ describe('waitingOwesTerms (#86, 16 Dec 2026)', () => {
     expect(owesTerms(makeMe({ verification_status: 'PENDING', terms: owing }))).toBe(false);
   });
 });
+
+describe('owesTerms: the forced rules gate (#86 first sign-in, R6)', () => {
+  const owing = {
+    current_version: '2026-12-14',
+    accepted_version: null,
+    accepted_at: null,
+    must_accept: true,
+  };
+  it('sends a new student to the gate before Your details, and only while they owe the terms', () => {
+    const fresh = { verification_status: 'PENDING', onboarding_complete: false } as const;
+    expect(owesTerms(makeMe({ ...fresh, terms: owing }))).toBe(true);
+    expect(owesTerms(makeMe({ ...fresh, terms: { ...owing, must_accept: false } }))).toBe(false);
+    expect(owesTerms(makeMe({ verification_status: 'APPROVED', terms: owing }))).toBe(true);
+  });
+
+  it('never gates an expired student, even one whose photos were deleted (they are asked on the photos step every renewal, and POST /me/terms never clears it)', () => {
+    for (const onboarding_complete of [true, false]) {
+      expect(
+        owesTerms(makeMe({ verification_status: 'EXPIRED', onboarding_complete, terms: owing })),
+      ).toBe(false);
+    }
+  });
+});

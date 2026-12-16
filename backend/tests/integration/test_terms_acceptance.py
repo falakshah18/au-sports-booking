@@ -646,3 +646,65 @@ async def test_an_approver_can_renew_at_the_desk_with_the_current_version_on_fil
     )
 
     assert resp.status_code == 200, resp.text
+
+
+# --- The first-sign-in rules gate (#86, S-14) -------------------------------------------------
+
+
+async def test_a_new_student_who_agreed_at_the_gate_is_not_asked_again_with_their_photos(
+    db_session: AsyncSession, client_as: ClientAs, program: Program
+) -> None:
+    """The frontend's gate (/terms, ``POST /me/terms``) comes before Your details: the photos step
+    then sends no tick, and the API must accept that without a second acceptance or audit row."""
+    student = await make_student(db_session, status=S.PENDING, with_id_card=False)
+    client = client_as(student)
+    body = {"terms_accepted": True, "terms_version": TERMS_VERSION}
+
+    agreed = await client.post("/api/v1/me/terms", json=body)
+
+    assert agreed.status_code == 200, agreed.text
+    assert agreed.json()["onboarding_complete"] is False
+    assert agreed.json()["terms"]["must_accept"] is False
+    sent = await client.post(ONBOARDING, data=_form(program, terms=False), files=_photos())
+    assert sent.status_code == 200, sent.text
+    assert sent.json()["terms"]["must_accept"] is False
+    assert len(await _terms_audits(db_session, student)) == 1
+
+
+async def test_a_new_student_who_skipped_the_gate_must_still_tick_with_their_photos(
+    db_session: AsyncSession, client_as: ClientAs, program: Program, storage: Path
+) -> None:
+    """Deep-linking past the gate (or calling the API directly) skips nothing: no acceptance on
+    file means the photos are refused until the terms are ticked."""
+    student = await make_student(db_session, status=S.PENDING, with_id_card=False)
+
+    resp = await client_as(student).post(
+        ONBOARDING, data=_form(program, terms=False), files=_photos()
+    )
+
+    _assert_refused(resp, TERMS_REQUIRED)
+    assert _stored(storage) == []
+
+
+async def test_an_expired_student_without_photos_still_owes_the_terms_after_agreeing(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    """Why the frontend never gates an EXPIRED student (photos deleted, onboarding incomplete):
+    every renewal asks on the photos step, so ``POST /me/terms`` leaves ``must_accept`` true and a
+    gate before Your details would send them back to itself forever."""
+    student = await make_student(
+        db_session,
+        status=S.EXPIRED,
+        with_id_card=False,
+        verified_until=TODAY - timedelta(days=4),
+        approved_at=APPROVED_AT,
+    )
+    client = client_as(student)
+
+    agreed = await client.post(
+        "/api/v1/me/terms", json={"terms_accepted": True, "terms_version": TERMS_VERSION}
+    )
+
+    assert agreed.status_code == 200, agreed.text
+    assert agreed.json()["onboarding_complete"] is False
+    assert agreed.json()["terms"]["must_accept"] is True

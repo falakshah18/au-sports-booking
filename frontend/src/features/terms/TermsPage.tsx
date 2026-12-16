@@ -1,8 +1,8 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Check } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { homePathFor, owesTerms, waitingOwesTerms } from '@/auth/stage';
+import { homePathFor, owesTerms, studentStage, waitingOwesTerms } from '@/auth/stage';
 import { useSession } from '@/auth/useSession';
 import { Banner, Button, Checkbox, PageHeader, Skeleton } from '@/components/ui';
 import { acceptTerms } from '@/lib/api/endpoints';
@@ -29,6 +29,7 @@ export default function TermsPage() {
   const { me } = useSession();
   const gate = me ? owesTerms(me) : false;
   const waiting = me ? waitingOwesTerms(me) : false;
+  const firstTime = me ? studentStage(me) === 'needs_onboarding' : false;
 
   return (
     <div>
@@ -83,7 +84,9 @@ export default function TermsPage() {
             </Link>
             .
           </p>
-          {(gate || waiting) && <AcceptTerms version={terms.data.version} waiting={waiting} />}
+          {(gate || waiting) && (
+            <AcceptTerms version={terms.data.version} waiting={waiting} firstTime={firstTime} />
+          )}
         </>
       )}
     </div>
@@ -92,13 +95,24 @@ export default function TermsPage() {
 
 /**
  * The rules gate (R6): tick, agree, and go back to booking; a waiting student (#86) goes back to
- * /pending with their photos and place in the queue kept.
+ * /pending with their photos and place in the queue kept; a new student (#86) goes on to Your
+ * details.
  */
-function AcceptTerms({ version, waiting }: { version: string; waiting: boolean }) {
+function AcceptTerms({
+  version,
+  waiting,
+  firstTime,
+}: {
+  version: string;
+  waiting: boolean;
+  firstTime: boolean;
+}) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [ticked, setTicked] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A double tap lands before `isPending` re-renders the button: one POST, one audit row.
+  const sending = useRef(false);
   const accept = useMutation({
     mutationFn: () => acceptTerms({ terms_accepted: true, terms_version: version }),
     onSuccess: (me: Me) => {
@@ -106,10 +120,17 @@ function AcceptTerms({ version, waiting }: { version: string; waiting: boolean }
       void navigate(homePathFor(me), { replace: true });
     },
     onError: (e) => {
+      sending.current = false;
       setError(getErrorMessage(e));
       void queryClient.invalidateQueries({ queryKey: queryKeys.terms });
     },
   });
+
+  const send = () => {
+    if (sending.current) return;
+    sending.current = true;
+    accept.mutate();
+  };
 
   return (
     <section
@@ -117,12 +138,18 @@ function AcceptTerms({ version, waiting }: { version: string; waiting: boolean }
       className="mt-6 flex flex-col gap-3 rounded-xl border border-line bg-white p-4"
     >
       <h2 id="accept-terms-title" className="text-lg font-bold text-ink">
-        {waiting ? 'Agree to the new rules' : 'Please agree to keep booking'}
+        {firstTime
+          ? 'Agree to the rules to get started'
+          : waiting
+            ? 'Agree to the new rules'
+            : 'Please agree to keep booking'}
       </h2>
       <p className="text-[0.9375rem] text-slate">
-        {waiting
-          ? "The rules have changed since you sent your ID. Read them above and agree, so the sports office can approve you. You don't need to send your photos again, and you keep your place in the queue."
-          : 'Your access was renewed, or the rules have changed. Read them above and agree before your next booking.'}
+        {firstTime
+          ? 'Read the rules above and agree before you send your details and ID card.'
+          : waiting
+            ? "The rules have changed since you sent your ID. Read them above and agree, so the sports office can approve you. You don't need to send your photos again, and you keep your place in the queue."
+            : 'Your access was renewed, or the rules have changed. Read them above and agree before your next booking.'}
       </p>
       {error && <Banner tone="danger" text={error} />}
       <Checkbox
@@ -134,7 +161,7 @@ function AcceptTerms({ version, waiting }: { version: string; waiting: boolean }
         }}
       />
       <div>
-        <Button disabled={!ticked} loading={accept.isPending} onClick={() => accept.mutate()}>
+        <Button disabled={!ticked} loading={accept.isPending} onClick={send}>
           Agree and continue
         </Button>
       </div>
