@@ -1,4 +1,5 @@
 import type { AdminStudent, RejectionCode, UserListParams } from '@/lib/api/types';
+import { withoutDirectionControls } from '@/lib/names';
 import { addMonths, formatDate, formatTime, minutesBetween, toIstDateString } from '@/lib/time';
 
 /** "Expiring soon" window. TODO(contract): could default to the expiry_reminder_days setting. */
@@ -110,12 +111,10 @@ export const SOMEONE_ELSE_MESSAGE = 'Someone else already checked this student.'
 
 /** The name to show: `full_name` can be null (or blank), so fall back to the AU email. */
 export function studentName(student: Pick<AdminStudent, 'full_name' | 'email'>): string {
-  return student.full_name?.trim() || student.email;
+  return withoutDirectionControls(student.full_name ?? '').trim() || student.email;
 }
 
-export function firstName(fullName: string): string {
-  return fullName.trim().split(/\s+/)[0] || fullName;
-}
+export { firstName } from '@/lib/names';
 
 /** "BTech · 2024 · graduating 2028"; the graduation part only when it is on file (13 Dec 2026). */
 export function programmeYear(

@@ -8,9 +8,7 @@ export function greetingFor(serverTime: string): string {
   return 'Good evening';
 }
 
-export function firstName(fullName: string): string {
-  return fullName.trim().split(/\s+/)[0] || fullName;
-}
+export { firstName } from '@/lib/names';
 
 /** "5 hours", "40 minutes", "2 days" — how long someone has waited. */
 export function waitedLong(minutes: number): string {
