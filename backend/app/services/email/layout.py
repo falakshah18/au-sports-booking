@@ -8,6 +8,10 @@ band with the white AU logo as an inline (``cid:``) PNG and "Sports Booking", th
 10.4:1) and the footer. There are no external images, tracking pixels or link tracking; every
 link is ``APP_BASE_URL`` plus a path. Every value is HTML-escaped.
 
+Accessibility (#92): no text is smaller than 16 px (the header label and the footer too), the
+button label says where it goes, and ``lang="en" dir="ltr"`` is on ``<html>`` and again on the
+outer table, because Gmail and other webmail drop ``<html>`` and ``<head>``.
+
 Footer (decision F6, 13 Dec 2026): until the sports office gives an inbox it reads,
 ``SMTP_REPLY_TO`` stays unset and emails say "Please don't reply"; once it is set, they invite
 replies. The team's temporary Gmail is never the reply-to address.
@@ -69,19 +73,19 @@ def _html(subject: str, paragraphs: list[str], label: str, url: str, footer: lis
     foot = "".join(_paragraph(line, "margin:0 0 4px") for line in footer)
     href = escape(url, quote=True)
     return (
-        '<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
+        '<!DOCTYPE html>\n<html lang="en" dir="ltr">\n<head>\n<meta charset="utf-8">\n'
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
         '<meta name="color-scheme" content="light">\n'
         f"<title>{escape(subject)}</title>\n</head>\n"
         f'<body style="margin:0;padding:0;background:{OFF_WHITE}">\n'
-        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" '
-        f'style="background:{OFF_WHITE}"><tr><td align="center" style="padding:24px 12px">\n'
+        '<table role="presentation" lang="en" dir="ltr" width="100%" cellpadding="0" '
+        f'cellspacing="0" border="0" style="background:{OFF_WHITE}"><tr><td align="center" style="padding:24px 12px">\n'
         '<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" '
         'style="width:100%;max-width:600px;background:#FFFFFF;border-collapse:collapse">\n'
         f'<tr><td style="background:{AU_RED};padding:20px 24px">'
         f'<img src="cid:{LOGO_CONTENT_ID}" width="{_LOGO_WIDTH}" alt="Ahmedabad University" '
         f'style="display:block;width:{_LOGO_WIDTH}px;height:auto;border:0">'
-        f'<div style="{_FONT};font-size:14px;line-height:20px;color:{OFF_WHITE};'
+        f'<div style="{_FONT};font-size:16px;line-height:24px;color:{OFF_WHITE};'
         'padding-top:8px">Sports Booking</div></td></tr>\n'
         f'<tr><td style="padding:24px;{_FONT};font-size:16px;line-height:24px;color:{INK};'
         f'overflow-wrap:anywhere;word-break:break-word">{body}'
@@ -92,7 +96,7 @@ def _html(subject: str, paragraphs: list[str], label: str, url: str, footer: lis
         'font-size:16px;font-weight:bold;line-height:20px;color:#FFFFFF;text-decoration:none">'
         f"{escape(label)}</a></td></tr></table></td></tr>\n"
         f'<tr><td style="padding:16px 24px 24px;border-top:1px solid #E3DED8;{_FONT};'
-        f'font-size:13px;line-height:20px;color:{MUTED}">{foot}</td></tr>\n'
+        f'font-size:16px;line-height:24px;color:{MUTED}">{foot}</td></tr>\n'
         "</table>\n</td></tr></table>\n</body>\n</html>\n"
     )
 
