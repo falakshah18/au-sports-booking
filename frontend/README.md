@@ -117,7 +117,11 @@ src/
   main.tsx, App.tsx        entry: fonts, CSS, MSW (dev), QueryClient, toasts, router
   router.tsx               every route (lazy pages), guards and route `handle` metadata
   styles/index.css         Tailwind v4 `@theme` brand tokens (default palette switched off)
-  assets/brand/            official AU logo SVGs (colour / white; horizontal, vertical, mark)
+  assets/brand/            optimized AU logo SVGs (colour / white; horizontal, vertical, mark),
+                           icons/ (favicon, Apple touch and PWA PNGs) and manifest.json. All of it is
+                           generated from docs/02-design/assets/brand by `pnpm brand:build`; don't
+                           edit by hand. Vite hashes the URLs; the webManifest plugin emits
+                           /manifest.webmanifest.
   auth/                    SessionProvider, useSession/useCan, permissions, guards, student stages, role labels
   components/ui/           the UI kit (import from '@/components/ui')
   components/              Logo, RoleTag, PagePlaceholder, NoAccess, FullPageError

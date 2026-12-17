@@ -14,6 +14,8 @@ Official Ahmedabad University logo files, **extracted as vectors** from the AU b
 | [`au-mark.svg`](./au-mark.svg) | Mark only, no wordmark | `#801214` | Very small spaces on light backgrounds, e.g. favicon / app icon |
 | [`au-mark-white.svg`](./au-mark-white.svg) | Mark only, white reversal | `#FFFFFF` | Very small spaces on AU Red |
 
+The app does not load these files directly. `pnpm brand:build` (in `frontend/`) turns them into the optimized SVGs, favicon, Apple touch icon and PWA icons under `frontend/src/assets/brand/`; run it and commit the output whenever a logo here changes. The icons use the white mark on AU Red, as the usage rules below require.
+
 All files are plain SVG with a `viewBox`, so they scale cleanly. Set the width in CSS and keep the height `auto`.
 
 ## Usage Rules
