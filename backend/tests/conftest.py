@@ -324,7 +324,7 @@ def test_app(test_config: AppConfig, db_session: AsyncSession) -> FastAPI:
 async def client_as(test_app: FastAPI, test_config: AppConfig) -> AsyncIterator[ClientAs]:
     """Return a factory: ``client_as(user)`` is an ``httpx.AsyncClient`` signed in as ``user``.
 
-    The client sends a valid ``au_session`` cookie, the matching ``csrf_token`` cookie, the same
+    The client sends a valid ``__session`` cookie, the matching ``csrf_token`` cookie, the same
     token in ``X-CSRF-Token`` and an ``Origin`` from ``CORS_ORIGINS``. Clients close after the
     test.
     """

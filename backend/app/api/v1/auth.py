@@ -118,7 +118,9 @@ async def google_sign_in(
         # Only refused attempts count per IP (not 503: Google, not the caller), so one person
         # flooding junk tokens from the shared campus IP never locks out valid sign-ins.
         if refused.status_code in (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN):
-            await enforce(session, config, "auth_google_ip", client_ip(request), key_type="ip")
+            await enforce(
+                session, config, "auth_google_ip", client_ip(request, config), key_type="ip"
+            )
         raise
     # Read after the sign-in commit, so a refused attempt never touches the database.
     settings = await get_system_settings(session)
@@ -138,7 +140,7 @@ async def google_sign_in(
     summary="Sign out: clear the session and CSRF cookies",
 )
 async def logout(config: Annotated[AppConfig, Depends(get_app_config)]) -> Response:
-    """Expire the ``au_session`` and ``csrf_token`` cookies and return ``204``.
+    """Expire the ``__session`` and ``csrf_token`` cookies and return ``204``.
 
     Idempotent: it answers ``204`` with no session or an invalid one. The stateless JWT itself
     stays valid until ``exp``; staff removal still applies at once because roles come from the DB.

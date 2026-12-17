@@ -765,9 +765,9 @@ async def test_a_forged_session_cookie_is_401(
 ) -> None:
     await _log(db_session, actor=admin)
     client = client_as(admin)
-    token = client.cookies.get("au_session")
+    token = client.cookies.get("__session")
     assert token is not None
-    client.cookies.set("au_session", token[:-2] + "xx", domain="testserver.local")
+    client.cookies.set("__session", token[:-2] + "xx", domain="testserver.local")
 
     response = await _get(client)
 

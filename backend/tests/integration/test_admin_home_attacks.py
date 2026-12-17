@@ -200,9 +200,9 @@ async def test_a_forged_or_missing_session_is_401_and_not_cached(
     staff: dict[Role, User],
 ) -> None:
     forged = client_as(staff[Role.SUPER_ADMIN])
-    token = forged.cookies.get("au_session")
+    token = forged.cookies.get("__session")
     assert token is not None
-    forged.cookies.set("au_session", token[:-2] + "xx", domain="testserver.local")
+    forged.cookies.set("__session", token[:-2] + "xx", domain="testserver.local")
 
     for resp in (await forged.get(HOME), await client.get(HOME)):
         assert resp.status_code == 401

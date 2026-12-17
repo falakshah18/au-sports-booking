@@ -5,7 +5,7 @@ Decisions still pending from the team or AU. Anything here is deliberately **not
 | # | Item | Needed for | Owner / status | Issue |
 |---|---|---|---|---|
 | 1 | **Bootstrap Super admin email(s)** for `SUPER_ADMIN_EMAILS`, and who owns the GCP project / OAuth client in AU's Google Workspace | First staff sign-in | Team to provide | [#33](https://github.com/falakshah18/au-sports-booking/issues/33) |
-| 2 | **AU VM details:** public or campus-only, OS, Docker allowed, subdomain (e.g. `sports.ahduni.edu.in`), HTTPS via AU certificate or Let's Encrypt | Production deploy | AU IT | [#106](https://github.com/falakshah18/au-sports-booking/issues/106) |
+| 2 | **Hosting:** decided 17 Dec 2026, Firebase Hosting + Cloud Run + Cloud SQL in `sportsbooking-ahduni` ([ADR-013](05-decisions/ADR-013-firebase-hosting-cloud-run.md)). Still open: the **Blaze** plan upgrade, and later a custom domain (e.g. `sports.ahduni.edu.in`) | Production deploy | Team (billing) | [#296](https://github.com/falakshah18/au-sports-booking/issues/296) |
 | 8 | **Web licences for Zarah and Bliss 2** (AU brand fonts). If not available, ship with the free stand-ins Playfair Display + Source Sans 3 (ADR-010). | Final typography | AU branding / team | [#95](https://github.com/falakshah18/au-sports-booking/issues/95) |
 | 11 | **Confirm with AU's branding / communications office** that the vector logo extracted from the brand guidelines PDF may be used in the app | Launch | Team / AU | [#107](https://github.com/falakshah18/au-sports-booking/issues/107) |
 
