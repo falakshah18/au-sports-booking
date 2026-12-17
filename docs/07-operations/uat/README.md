@@ -125,7 +125,7 @@ These are not UAT scripts but must be done by people before or during UAT. Each 
 | AU legal gives an official legal/privacy email address as the grievance contact (not a person's own email) | #103 (decision H5) | PENDING |
 | Sports office manager and AU legal approve the privacy notice and consent text | #103, PR #244 (decision F5) | PENDING |
 | Supply the two Super admin email addresses | #33 (decision F2) | PENDING |
-| AU branding office approves the logo and the use of "Ahmedabad University" in the name and email sender | #107 (decision F4) | PENDING |
+| AU branding office approves the use of "Ahmedabad University" in the email sender name (the logo is not used: text wordmark, decision of 17 Dec 2026) | #107 (decision F4) | PENDING |
 | Rehearse the ID photo deletion procedure (script A-07) | `docs/07-operations/privacy-and-data.md` (PR #244; link works once it is merged) | PENDING |
 | Real-device checks on phones and desktops | `docs/07-operations/real-device-testing.md` (PR #250) | PENDING |
 | Screen-reader check | [accessibility-audit.md](../../04-engineering/accessibility-audit.md) (#92) | PENDING |

@@ -16,12 +16,14 @@ function renderLayout() {
   );
 }
 
-describe('StudentLayout logo link (#92 finding 4)', () => {
-  it('is a 44 px touch target, with the 125x41 logo unchanged and centred in it', () => {
+describe('StudentLayout wordmark link (#107)', () => {
+  it('is a 44 px touch target named once ("AU Sports Booking home"), with no image', () => {
     renderLayout();
-    const link = screen.getByRole('link', { name: 'Ahmedabad University' });
+    const link = screen.getByRole('link', { name: 'AU Sports Booking home' });
     expect(link).toHaveAttribute('href', '/book');
     expect(link).toHaveClass('inline-flex', 'min-h-11', 'items-center');
-    expect(within(link).getByRole('img')).toHaveStyle({ width: '125px', height: '41px' });
+    expect(within(link).getByText('AU Sports Booking')).toBeInTheDocument();
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+    expect(document.querySelector('img, svg[role="img"]')).toBeNull();
   });
 });

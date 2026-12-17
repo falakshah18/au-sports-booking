@@ -1,9 +1,9 @@
 /**
  * The Invite friends card: what it says (a pure model, shared by the on-screen preview and the
  * picture) and the 1080 × 1350 PNG drawn on a canvas for the share sheet / "Save image".
- * No dependencies: the canvas uses the app's own self-hosted fonts and the official white logo.
+ * No dependencies: the canvas uses the app's own self-hosted fonts and the text wordmark (the app has no logo, #107).
  */
-import logoWhite from '@/assets/brand/au-logo-horizontal-white.svg';
+import { WORDMARK_TEXT } from '@/components/brand/Wordmark';
 import type { Booking } from '@/lib/api/types';
 import { toIstDateString } from '@/lib/time';
 import { formatLongDay, formatSlotRange } from './bookingUtils';
@@ -71,16 +71,6 @@ const INK = '#1f1f1f';
 const DISPLAY = '"Playfair Display", Georgia, serif';
 const SANS = '"Source Sans 3", "Segoe UI", system-ui, sans-serif';
 
-function loadImage(src: string): Promise<HTMLImageElement | null> {
-  return new Promise((resolve) => {
-    const image = new Image();
-    image.decoding = 'async';
-    image.onload = () => resolve(image);
-    image.onerror = () => resolve(null);
-    image.src = src;
-  });
-}
-
 /** Largest font size (down to `min`) at which `text` fits `maxWidth`; ellipsised below that. */
 function fitText(
   ctx: CanvasRenderingContext2D,
@@ -126,7 +116,7 @@ function roundRect(
   ctx.closePath();
 }
 
-/** Faint court lines in the lower half, away from the logo's clear space. */
+/** Faint court lines in the lower half, away from the wordmark. */
 function drawCourtLines(ctx: CanvasRenderingContext2D) {
   ctx.save();
   ctx.strokeStyle = 'rgba(255,255,255,0.09)';
@@ -174,7 +164,6 @@ export async function renderInviteCard(model: InviteCardModel): Promise<File | n
     document.fonts?.load(`700 48px ${SANS}`),
     document.fonts?.load(`600 48px ${SANS}`),
   ]);
-  const logo = await loadImage(logoWhite);
 
   // Background: AU red, deepening towards the bottom right.
   const background = ctx.createLinearGradient(0, 0, CARD_WIDTH, CARD_HEIGHT);
@@ -188,10 +177,9 @@ export async function renderInviteCard(model: InviteCardModel): Promise<File | n
   const maxWidth = CARD_WIDTH - left * 2;
   ctx.textBaseline = 'alphabetic';
 
-  if (logo) {
-    const height = 96;
-    ctx.drawImage(logo, left, 96, height * (382.92 / 125.32), height);
-  }
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = `700 56px ${SANS}`;
+  ctx.fillText(WORDMARK_TEXT, left, 156);
 
   ctx.fillStyle = GOLD_LIGHT;
   ctx.font = `700 40px ${SANS}`;

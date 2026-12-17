@@ -28,9 +28,23 @@ function walk(dir) {
   }
 }
 walk(dist);
+// No AU logo may ship (#107): neither a file nor a reference to one.
+function logoFiles(dir) {
+  for (const name of readdirSync(dir)) {
+    const full = join(dir, name);
+    if (statSync(full).isDirectory()) logoFiles(full);
+    else if (/^au-(logo|mark)/i.test(name)) problems.push(`${full} is an AU logo file`);
+    else if (
+      /\.(js|html|css|webmanifest)$/.test(name) &&
+      /au-(logo|mark)/i.test(readFileSync(full, 'utf8'))
+    )
+      problems.push(`${full} refers to an AU logo file`);
+  }
+}
+logoFiles(dist);
 
 if (problems.length) {
-  console.error(`Mock backend leaked into the production build:\n- ${problems.join('\n- ')}`);
+  console.error(`The production build has problems:\n- ${problems.join('\n- ')}`);
   process.exit(1);
 }
 console.log('dist/ is clean: no mock worker, no MSW code.');

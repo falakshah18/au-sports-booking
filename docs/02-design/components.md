@@ -9,7 +9,7 @@
 ## 1. App Shell & Navigation
 | Component | Purpose | Key props / states | Used in |
 | :--- | :--- | :--- | :--- |
-| `<AppHeader>` | AU-red bar with the white AU logo, app name, avatar; staff also see their role tag. | `user`, `role` | All screens |
+| `<AppHeader>` | AU-red bar with the white text wordmark "AU Sports Booking", avatar; staff also see their role tag. | `user`, `role` | All screens |
 | `<StudentNav>` | Book (`calendar-plus`), My bookings (`calendar-check`), Profile (`circle-user`). Bottom tabs on mobile, top bar on desktop. | `active` | S5, S9, S12, SD1 |
 | `<StaffNav>` | Role-aware nav. **Desktop sidebar:** Home, Today, ID checks, Block courts, then a "More" group (History & export, Staff & roles, Booking rules, Activity log, Sign out). **Mobile bottom tabs (both roles):** Home, Today, IDs, Block, More. Booking rules is left out for an Admin. | `role`, `active` | AD1–AD10, AM1–AM11 |
 | `<RoleTag>` | Role name + icon: Super admin (`shield-check`), Admin (`user-check`). | `role` | Header, AD5, AD6 |

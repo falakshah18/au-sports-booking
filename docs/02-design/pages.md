@@ -19,7 +19,7 @@
 
 `/onboarding` and `/onboarding/details` redirect to `/onboarding/photos`. The old "Your details" step (S2: programme and admission year) was removed on 14 Dec 2026.
 
-1. **`/login` — Sign in:** AU logo, one sentence on what the app does, and **Continue with Google** (`@ahduni.edu.in` only).
+1. **`/login` — Sign in:** the "AU Sports Booking" wordmark, one sentence on what the app does, and **Continue with Google** (`@ahduni.edu.in` only).
 2. **`/onboarding/photos` — ID card photos:** the only onboarding step. Tips first (all 4 corners, text readable, no glare), front and back photo tiles with done / not-done states, client-side HEIC conversion and compression (if conversion fails, the server converts HEIC/HEIF itself), and the consent line: "I agree that AU sports staff can keep these photos to confirm who I am. They are never shown to other students." Name and email come from Google. Staff never see onboarding.
 3. **`/pending` — Waiting for approval:** timeline (Sent → Sports office checks, usually within a few days → You can book) and "We'll email you". A waiting student is never asked to accept the terms: they accept the current version right after approval.
 4. **`/rejected` — Photos not accepted:** quotes the staff reason, gives fix tips, and one button back to `/onboarding/photos`. When staff did not allow new photos (`rejection.allow_reupload` false, decided 14 Dec 2026), it says "Please visit the sports office" instead, with no upload button, and `/onboarding/photos` sends the student back here.

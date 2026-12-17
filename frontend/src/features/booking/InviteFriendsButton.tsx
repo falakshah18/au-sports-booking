@@ -1,7 +1,7 @@
 import { Check, Copy, Download, Share2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useSession } from '@/auth/useSession';
-import { Logo } from '@/components/brand/Logo';
+import { Wordmark } from '@/components/brand/Wordmark';
 import { Button, Sheet, useToast, type ButtonSize, type ButtonVariant } from '@/components/ui';
 import {
   inviteCardAlt,
@@ -162,7 +162,7 @@ export function InviteCardPreview({ model }: { model: InviteCardModel }) {
         <div className="absolute inset-y-0 left-1/2 border-l-2 border-white/10" />
       </div>
       <div className="relative flex h-full flex-col">
-        <Logo tone="white" height={26} />
+        <Wordmark />
         <p className="mt-auto text-[0.6875rem] font-bold tracking-wider text-[#dcc69b]">
           YOU&apos;RE INVITED TO PLAY
         </p>

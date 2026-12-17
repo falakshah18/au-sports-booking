@@ -114,22 +114,18 @@ describe('StaffLayout navigation by role (hidden, not disabled)', () => {
   });
 });
 
-describe('StaffLayout logo link (#92 finding 4)', () => {
-  it('is a 44 px touch target in the desktop and the mobile header, with the logo unchanged', () => {
+describe('StaffLayout wordmark link (#107)', () => {
+  it('is a 44 px touch target in the desktop and the mobile header, named once, with no image', () => {
     renderAs('admin');
-    const [desktop, mobile] = screen.getAllByRole('link', { name: 'Ahmedabad University' });
-    // Desktop: the 125x41 horizontal logo, centred in a link at least 44 px tall.
+    const [desktop, mobile] = screen.getAllByRole('link', { name: 'AU Sports Booking home' });
+    expect(desktop).toHaveAttribute('href', '/admin');
     expect(desktop).toHaveClass('inline-flex', 'min-h-11', 'items-center');
-    expect(within(desktop).getByRole('img')).toHaveStyle({ width: '125px', height: '41px' });
-    // Mobile: the 32 px mark centred in a 44 px square; -mx-1.5 keeps it where it was.
-    expect(mobile).toHaveClass(
-      'inline-flex',
-      'size-11',
-      'items-center',
-      'justify-center',
-      '-mx-1.5',
-    );
-    expect(within(mobile).getByRole('img')).toHaveStyle({ width: '32px', height: '32px' });
+    expect(mobile).toHaveClass('inline-flex', 'min-h-11', 'min-w-11', 'justify-center');
+    // The link's name is its aria-label alone, so a screen reader does not read the text twice.
+    expect(screen.getAllByRole('link', { name: /AU Sports Booking/ })).toHaveLength(2);
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+    expect(within(desktop).getByText('AU Sports Booking')).toBeInTheDocument();
+    expect(mobile).toHaveTextContent('AU Sports Booking');
   });
 });
 
