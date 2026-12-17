@@ -121,7 +121,7 @@ class PublishTermsRequest(BaseModel):
 
     rules: Annotated[
         list[Annotated[StrictStr, AfterValidator(clean_rule)]],
-        Field(min_length=1, max_length=TERMS_RULES_MAX_COUNT),
+        Field(max_length=TERMS_RULES_MAX_COUNT),
         AfterValidator(without_locked_rules),
     ]
 
