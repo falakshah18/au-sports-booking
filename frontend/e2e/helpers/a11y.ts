@@ -1,0 +1,36 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, type Page } from '@playwright/test';
+
+/** The browser members expectNoSeriousA11yIssues reads (the e2e tsconfig has no DOM lib). */
+interface AnimatedDocument {
+  getAnimations(): Array<{
+    playState: string;
+    effect: { getTiming(): { iterations?: number } } | null;
+  }>;
+}
+
+/** Fails on serious or critical axe issues on the current page; no rule is skipped (#92). */
+export async function expectNoSeriousA11yIssues(page: Page): Promise<void> {
+  // axe reads colour contrast from computed styles, so a sheet still sliding up or fading in
+  // (animate-sheet-up / animate-fade-in) reads as low contrast and the scan flakes. Wait for every
+  // finite animation to finish first; endless ones (spinners, skeleton pulses) are ignored.
+  // A function, not a string: the app's CSP refuses string evaluation. The e2e tsconfig has no
+  // DOM types, so the few browser members used here are typed locally.
+  await page.waitForFunction(
+    () => {
+      const doc = (globalThis as unknown as { document: AnimatedDocument }).document;
+      return doc
+        .getAnimations()
+        .every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity);
+    },
+    undefined,
+    { timeout: 5_000 },
+  );
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  const serious = violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
+  expect(
+    serious.map(
+      (v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,
+    ),
+  ).toEqual([]);
+}

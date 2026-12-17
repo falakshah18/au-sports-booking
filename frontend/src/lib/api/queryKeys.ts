@@ -14,7 +14,7 @@ import type {
  */
 export const queryKeys = {
   me: ['me'] as const,
-
+  terms: ['terms'] as const,
   sports: ['sports'] as const,
 
   slots: {
@@ -45,9 +45,11 @@ export const queryKeys = {
     sports: ['admin', 'sports'] as const,
 
     staff: ['admin', 'staff'] as const,
+    terms: ['admin', 'terms'] as const,
     history: (params: HistoryParams = {}) => ['admin', 'history', params] as const,
     historyAll: ['admin', 'history'] as const,
     audit: (params: AuditParams = {}) => ['admin', 'audit', params] as const,
     auditAll: ['admin', 'audit'] as const,
+    emailOutbox: ['admin', 'email-outbox'] as const,
   },
 } as const;

@@ -22,6 +22,7 @@ import {
   getSlots,
   getSports,
   getStaffHome,
+  getTerms,
 } from './endpoints';
 import { isApiError } from './client';
 import { queryKeys } from './queryKeys';
@@ -80,7 +81,18 @@ export function useVenues(sportId?: number) {
   });
 }
 
-/** Active programmes (onboarding dropdown). */
+/**
+ * The current terms and conditions (`GET /terms`, #150). Never cached by the server; re-read when
+ * the page opens so the version shown is the one the student accepts.
+ */
+export function useTerms() {
+  return useQuery({
+    queryKey: queryKeys.terms,
+    queryFn: ({ signal }) => getTerms({ signal }),
+    staleTime: 0,
+  });
+}
+
 /* ───────────────────────────── Booking ───────────────────────────── */
 
 /** Slot grid for one sport and day; polls every 15 s (ADR-007). Disabled until a sport is picked. */

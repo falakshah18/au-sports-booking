@@ -97,7 +97,7 @@ def permissions_for(user: User) -> frozenset[Permission]:
     """The effective permissions of ``user``, as sent in ``GET /me`` ``permissions``.
 
     The role's fixed permissions; students, and any role missing from ``ROLE_PERMISSIONS``, get
-    none. No setting changes them (``id_approver_roles`` was dropped in migration 0014).
+    none. No setting changes them (``id_approver_roles`` was dropped in migration 0025).
     """
     return ROLE_PERMISSIONS.get(user.role, frozenset())
 

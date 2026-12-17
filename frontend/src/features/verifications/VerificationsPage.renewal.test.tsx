@@ -14,7 +14,7 @@ import { renderApp } from '@/test/app';
  * gives, how it is described, calendar and clock edges, a misbehaving server, shortcuts while busy
  * and bulk approve when the server skips some or all students.
  */
-beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => {
   server.resetHandlers();
   server.events.removeAllListeners();
@@ -258,7 +258,7 @@ describe('ID checks — approve several at once when the server skips students',
   it.each([
     [500, 'SERVER_ERROR', /Something went wrong on our side/],
     [409, 'INVALID_STATUS_TRANSITION', /status has just changed/],
-    [400, 'VERIFICATION_EXPIRY_REQUIRED', /Pick an expiry date from today to 10 years ahead\./],
+    [400, 'VERIFICATION_EXPIRY_REQUIRED', /Pick an expiry date from today to 5 years ahead\./],
   ])('a %s %s keeps every tick and approves nobody', async (status, code, message) => {
     server.use(
       http.post(api('/admin/users/bulk-approve'), () =>
@@ -355,25 +355,50 @@ describe('ID checks — bulk approve against the #41 response shape', () => {
     expect(screen.queryByText(/not approved/)).not.toBeInTheDocument();
   });
 
-  // Product question (PR decision 3 makes non-photo skips silent): when every ticked student is
-  // skipped as NOT_PENDING, the panel closes with no toast and no message at all, so the approver
-  // is not told that nobody was approved. Expected here: a sentence saying so.
-  it.fails(
-    'all ticked students already decided by someone else: says nobody was approved',
-    async () => {
-      const { user } = await openBulk(['Riya Shah', 'Meera Vora']);
-      for (const id of ['u-riya', 'u-meera']) {
-        Object.assign(findUser(id)!, {
-          verification_status: 'APPROVED',
-          verified_until: addMonths(mockToday(), 6),
-        });
-      }
-      await user.click(screen.getByRole('button', { name: 'Approve 2 students' }));
-      expect(
-        await screen.findByText(/nobody was approved|were not approved/i, {}, { timeout: 1500 }),
-      ).toBeVisible();
-    },
-  );
+  // Decided 13 Dec 2026 (#88): other skips stay silent, but when every ticked student was already
+  // decided by someone else (NOT_PENDING) the approver is told that nobody was approved.
+  it('all ticked students already decided by someone else: says nobody was approved', async () => {
+    const { user } = await openBulk(['Riya Shah', 'Meera Vora']);
+    for (const id of ['u-riya', 'u-meera']) {
+      Object.assign(findUser(id)!, {
+        verification_status: 'APPROVED',
+        verified_until: addMonths(mockToday(), 6),
+      });
+    }
+    await user.click(screen.getByRole('button', { name: 'Approve 2 students' }));
+    expect(
+      await screen.findByText('Nobody was approved: they were already decided.'),
+    ).toBeVisible();
+    expect(screen.queryByText(/^Approved \d/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/sent new photos/)).not.toBeInTheDocument();
+  });
+
+  it('a mixed batch where someone else decided one student approves the rest silently', async () => {
+    respond({
+      approved: [approvedEntry('u-meera', 'Meera Vora')],
+      skipped: [{ id: 'u-riya', reason: 'NOT_PENDING' }],
+      approved_count: 1,
+    });
+    const { user } = await openBulk(['Riya Shah', 'Meera Vora']);
+    await user.click(screen.getByRole('button', { name: 'Approve 2 students' }));
+    expect(await screen.findByText('Approved 1 student')).toBeVisible();
+    expect(screen.queryByText(/Nobody was approved/)).not.toBeInTheDocument();
+  });
+
+  it('nobody approved because one sent new photos: the photo message, not "already decided"', async () => {
+    respond({
+      approved: [],
+      skipped: [
+        { id: 'u-riya', reason: 'PHOTOS_CHANGED' },
+        { id: 'u-meera', reason: 'NOT_PENDING' },
+      ],
+      approved_count: 0,
+    });
+    const { user } = await openBulk(['Riya Shah', 'Meera Vora']);
+    await user.click(screen.getByRole('button', { name: 'Approve 2 students' }));
+    expect(await screen.findByText(/sent new photos after you looked/)).toBeVisible();
+    expect(screen.queryByText(/Nobody was approved/)).not.toBeInTheDocument();
+  });
 
   it('a ticked student without a photo time is not sent; the others are approved', async () => {
     const { bulk } = track();

@@ -224,17 +224,11 @@ function firesSessionEvents(path: string): boolean {
 }
 
 /**
- * The one shared fetch wrapper (docs: coding-standards.md).
- * - Prefixes `VITE_API_BASE_URL` (default `/api/v1`), sends cookies (`credentials: 'include'`).
- * - JSON in/out; FormData passes through for uploads.
- * - Adds `X-CSRF-Token` from the `csrf_token` cookie on every non-GET request. On
- *   `403 CSRF_FAILED` it refetches `GET /me` (re-issues the cookie) and retries once.
- * - Times out after 20 s (60 s for uploads) with `ApiError('TIMEOUT')`.
- * - Throws `ApiError { status, code, message, details, requestId }` for any non-2xx.
- * - Fires `SESSION_EXPIRED_EVENT` on 401 and `ACCESS_DENIED_EVENT` on the 403 codes that
- *   need the session to react (FORBIDDEN, FORBIDDEN_ROLE, ACCOUNT_UNVERIFIED).
+ * Send one request with the shared rules (base URL, cookies, CSRF header and one retry on
+ * `403 CSRF_FAILED`, timeout, error parsing and the session events) and return the successful
+ * response. `apiFetch` reads it as JSON; `apiDownload` reads it as a file.
  */
-export async function apiFetch<T>(path: string, options: ApiFetchOptions = {}): Promise<T> {
+async function request(path: string, options: ApiFetchOptions): Promise<Response> {
   const {
     method = 'GET',
     body,
@@ -276,19 +270,9 @@ export async function apiFetch<T>(path: string, options: ApiFetchOptions = {}): 
         signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       });
     } catch (error) {
-      if (timeout.aborted && !signal?.aborted) {
-        throw new ApiError(
-          0,
-          'TIMEOUT',
-          'This is taking too long. Check your connection and try again.',
-        );
-      }
+      if (timeout.aborted && !signal?.aborted) throw timeoutError();
       if (error instanceof DOMException && error.name === 'AbortError') throw error;
-      throw new ApiError(
-        0,
-        'NETWORK_ERROR',
-        "We couldn't reach the server. Check your connection and try again.",
-      );
+      throw networkError();
     }
   }
 
@@ -310,12 +294,105 @@ export async function apiFetch<T>(path: string, options: ApiFetchOptions = {}): 
     notifySession(apiError, path, silent401);
     throw apiError;
   }
+  return response;
+}
 
-  if (response.status === 204) return undefined as T;
+function timeoutError(): ApiError {
+  return new ApiError(
+    0,
+    'TIMEOUT',
+    'This is taking too long. Check your connection and try again.',
+  );
+}
+
+function networkError(): ApiError {
+  return new ApiError(
+    0,
+    'NETWORK_ERROR',
+    "We couldn't reach the server. Check your connection and try again.",
+  );
+}
+
+/**
+ * The one shared fetch wrapper (docs: coding-standards.md).
+ * - Prefixes `VITE_API_BASE_URL` (default `/api/v1`), sends cookies (`credentials: 'include'`).
+ * - JSON in/out; FormData passes through for uploads.
+ * - Adds `X-CSRF-Token` from the `csrf_token` cookie on every non-GET request. On
+ *   `403 CSRF_FAILED` it refetches `GET /me` (re-issues the cookie) and retries once.
+ * - Times out after 20 s (60 s for uploads) with `ApiError('TIMEOUT')`.
+ * - Throws `ApiError { status, code, message, details, requestId }` for any non-2xx.
+ * - Fires `SESSION_EXPIRED_EVENT` on 401 and `ACCESS_DENIED_EVENT` on the 403 codes that
+ *   need the session to react (FORBIDDEN, FORBIDDEN_ROLE, ACCOUNT_UNVERIFIED).
+ */
+export async function apiFetch<T>(path: string, options: ApiFetchOptions = {}): Promise<T> {
+  return (await apiFetchWithStatus<T>(path, options)).data;
+}
+
+/**
+ * `apiFetch` that also returns the success status, for the few endpoints whose `200` and `201`
+ * mean different things (e.g. `POST /admin/terms`: `200` = nothing was published).
+ */
+export async function apiFetchWithStatus<T>(
+  path: string,
+  options: ApiFetchOptions = {},
+): Promise<{ status: number; data: T }> {
+  const response = await request(path, options);
+  const { status } = response;
+  if (status === 204) return { status, data: undefined as T };
   const text = await response.text();
-  if (!text) return undefined as T;
+  if (!text) return { status, data: undefined as T };
   const contentType = response.headers.get('Content-Type') ?? '';
-  return (contentType.includes('json') ? JSON.parse(text) : text) as T;
+  return { status, data: (contentType.includes('json') ? JSON.parse(text) : text) as T };
+}
+
+/** A downloaded file and the name the server gave it (`Content-Disposition`), if any. */
+export interface DownloadedFile {
+  blob: Blob;
+  filename: string | null;
+}
+
+/** Spreadsheet exports stream every matching row (up to 100,000), so they get longer than JSON. */
+export const DOWNLOAD_TIMEOUT_MS = 5 * 60_000;
+
+/** `filename="…"` (or the RFC 5987 `filename*=UTF-8''…`) from a `Content-Disposition` header. */
+export function filenameFromDisposition(header: string | null): string | null {
+  if (!header) return null;
+  const encoded = /filename\*\s*=\s*UTF-8''([^;]+)/i.exec(header)?.[1];
+  if (encoded) {
+    try {
+      return decodeURIComponent(encoded.trim().replace(/^"|"$/g, ''));
+    } catch {
+      // fall through to the plain form
+    }
+  }
+  const plain = /filename\s*=\s*"([^"]*)"|filename\s*=\s*([^;]+)/i.exec(header);
+  const name = (plain?.[1] ?? plain?.[2] ?? '').trim();
+  // Never let a header pick a folder: keep the last path part only.
+  const base = name.split(/[\\/]/).pop() ?? '';
+  return base || null;
+}
+
+/**
+ * A file download (`GET` only) with exactly the rules of `apiFetch`: a 401 signs the user out and
+ * a lost role sends them home (the session events), errors are `ApiError`s with the server's
+ * sentence, and a dropped connection or a stalled stream is a plain `NETWORK_ERROR` / `TIMEOUT`.
+ */
+export async function apiDownload(
+  path: string,
+  options: Pick<ApiFetchOptions, 'query' | 'signal' | 'timeoutMs'> = {},
+): Promise<DownloadedFile> {
+  const timeoutMs = options.timeoutMs ?? DOWNLOAD_TIMEOUT_MS;
+  const response = await request(path, { ...options, timeoutMs, headers: { Accept: '*/*' } });
+  let blob: Blob;
+  try {
+    blob = await response.blob();
+  } catch (error) {
+    if (options.signal?.aborted) throw error;
+    // The body stream is cut by the same timeout signal, or by a dropped connection.
+    if (error instanceof DOMException && error.name === 'TimeoutError') throw timeoutError();
+    throw networkError();
+  }
+  return { blob, filename: filenameFromDisposition(response.headers.get('Content-Disposition')) };
 }
 
 const ACCESS_DENIED_CODES = new Set<string>(['FORBIDDEN', 'FORBIDDEN_ROLE', 'ACCOUNT_UNVERIFIED']);

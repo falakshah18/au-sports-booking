@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { SlotState } from '@/lib/api/types';
+import { labelInNameMismatch } from '@/test/a11y';
 import { SlotButton } from './SlotButton';
 import { SLOT_STYLES } from './slotStatus';
 
@@ -20,7 +21,7 @@ const CASES: Case[] = [
   {
     state: 'open',
     text: 'Free',
-    name: '4:00 PM, Court 1, Free, book the whole court',
+    name: '4:00 PM, Free, Court 1, book the whole court',
     display: 'open',
     disabled: false,
   },
@@ -28,21 +29,21 @@ const CASES: Case[] = [
   {
     state: 'last',
     text: 'Free',
-    name: '4:00 PM, Court 1, Free, book the whole court',
+    name: '4:00 PM, Free, Court 1, book the whole court',
     display: 'open',
     disabled: false,
   },
   {
     state: 'full',
     text: 'Booked',
-    name: '4:00 PM, Court 1, Booked, by someone else',
+    name: '4:00 PM, Booked, Court 1, by someone else',
     display: 'full',
     disabled: true,
   },
   {
     state: 'mine',
     text: 'You booked',
-    name: '4:00 PM, Court 1, You booked',
+    name: '4:00 PM, You booked, Court 1',
     display: 'mine',
     disabled: false,
   },
@@ -50,28 +51,28 @@ const CASES: Case[] = [
     state: 'blocked',
     blockReason: 'Practice',
     text: 'Practice',
-    name: '4:00 PM, Court 1, Practice, court closed',
+    name: '4:00 PM, Practice, Court 1, court closed',
     display: 'blocked',
     disabled: true,
   },
   {
     state: 'blocked',
     text: 'Closed',
-    name: '4:00 PM, Court 1, Closed',
+    name: '4:00 PM, Closed, Court 1',
     display: 'blocked',
     disabled: true,
   },
   {
     state: 'limit',
     text: 'Limit reached',
-    name: "4:00 PM, Court 1, Limit reached, you've used your bookings for today",
+    name: "4:00 PM, Limit reached, Court 1, you've used your bookings for today",
     display: 'limit',
     disabled: true,
   },
   {
     state: 'past',
     text: 'Over',
-    name: '4:00 PM, Court 1, Over',
+    name: '4:00 PM, Over, Court 1',
     display: 'past',
     disabled: true,
   },
@@ -79,7 +80,7 @@ const CASES: Case[] = [
     state: 'open',
     selected: true,
     text: 'Free',
-    name: '4:00 PM, Court 1, Free, selected',
+    name: '4:00 PM, Free, Court 1, selected',
     display: 'selected',
     disabled: false,
   },
@@ -87,7 +88,7 @@ const CASES: Case[] = [
     state: 'last',
     selected: true,
     text: 'Free',
-    name: '4:00 PM, Court 1, Free, selected',
+    name: '4:00 PM, Free, Court 1, selected',
     display: 'selected',
     disabled: false,
   },
@@ -105,8 +106,10 @@ describe('SlotButton', () => {
       />,
     );
     const button = screen.getByRole('button', { name: c.name });
-    if (c.disabled) expect(button).toBeDisabled();
-    else expect(button).toBeEnabled();
+    // Unavailable slots stay focusable (aria-disabled, not disabled) so they can be reached.
+    expect(button).toBeEnabled();
+    if (c.disabled) expect(button).toHaveAttribute('aria-disabled', 'true');
+    else expect(button).not.toHaveAttribute('aria-disabled');
     expect(button).toHaveAttribute('data-state', c.display);
     expect(button.querySelector('[data-status]')).toHaveTextContent(c.text);
     for (const cls of SLOT_STYLES[c.display as keyof typeof SLOT_STYLES].split(' ')) {
@@ -134,6 +137,22 @@ describe('SlotButton', () => {
     const { container: last } = render(<SlotButton state="last" time="2:00 PM" />);
     expect(last.innerHTML).toBe(open.innerHTML);
   });
+
+  it.each(CASES)(
+    '$state (selected: $selected): the visible words are in the name (WCAG 2.5.3)',
+    (c) => {
+      render(
+        <SlotButton
+          state={c.state}
+          selected={c.selected}
+          time="4:00 PM"
+          contextLabel="Court 1"
+          blockReason={c.blockReason}
+        />,
+      );
+      expect(labelInNameMismatch(screen.getByRole('button'))).toBeNull();
+    },
+  );
 
   it('always shows words, not just colour', () => {
     render(<SlotButton state="blocked" time="6:00 PM" blockReason="Practice" />);

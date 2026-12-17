@@ -61,9 +61,9 @@ describe('slotStatus', () => {
 });
 
 describe('slotAccessibleName', () => {
-  it('joins time, context, text and extra words, skipping blanks', () => {
+  it('joins time, text, context and extra words, skipping blanks', () => {
     expect(slotAccessibleName('2:00 PM', slotStatus({ state: 'open' }), 'Court 1')).toBe(
-      '2:00 PM, Court 1, Free, book the whole court',
+      '2:00 PM, Free, Court 1, book the whole court',
     );
     expect(slotAccessibleName('2:00 PM', slotStatus({ state: 'past' }))).toBe('2:00 PM, Over');
   });

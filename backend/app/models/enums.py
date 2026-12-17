@@ -12,7 +12,7 @@ from enum import StrEnum
 class Role(StrEnum):
     """``users.role``: one student role and two fixed staff roles (ADR-009).
 
-    Since migration 0014 (sports office, 14 Dec 2026) an Admin can do everything a Super admin can
+    Since migration 0025 (sports office, 14 Dec 2026) an Admin can do everything a Super admin can
     except the Booking rules page; ``reception_admin`` became ``admin`` and ``view_only`` was
     retired. Old audit rows may still name the retired values.
     """
@@ -37,7 +37,7 @@ class VerificationStatus(StrEnum):
 class RejectionCode(StrEnum):
     """``users.rejection_code``: the four ID-card reject reasons (business-rules.md Rule 5).
 
-    ``PROGRAM_YEAR_MISMATCH`` was dropped with the programme and admission year (migration 0014
+    ``PROGRAM_YEAR_MISMATCH`` was dropped with the programme and admission year (migration 0025
     turned stored ones into ``OTHER``); old audit rows may still name it.
     """
 
@@ -50,7 +50,7 @@ class RejectionCode(StrEnum):
 class BookingStatus(StrEnum):
     """``bookings.status``: a booking is confirmed or cancelled.
 
-    There is no no-show (sports office, 14 Dec 2026): migration 0014 turned stored ``NO_SHOW``
+    There is no no-show (sports office, 14 Dec 2026): migration 0025 turned stored ``NO_SHOW``
     bookings into ``CANCELLED_BY_ADMIN``.
     """
 
@@ -86,6 +86,14 @@ class EmailStatus(StrEnum):
     FAILED = "FAILED"
 
 
+class JobRunStatus(StrEnum):
+    """``job_runs.status``: one row per daily job and IST day (#78)."""
+
+    RUNNING = "RUNNING"
+    SUCCEEDED = "SUCCEEDED"
+    FAILED = "FAILED"
+
+
 class AuditAction(StrEnum):
     """``audit_logs.action_type``: one value per kind of staff mutation (logging.md).
 
@@ -103,7 +111,9 @@ class AuditAction(StrEnum):
     # Revoking an approved student's access; rejecting a PENDING one is ID_REJECTED.
     ACCESS_REVOKED = "ACCESS_REVOKED"
     ID_PHOTOS_DELETED = "ID_PHOTOS_DELETED"
-    # Retired with the no-show (migration 0014); kept because old audit rows use them.
+    # A student's own action: they accepted the current terms and conditions after an approval.
+    TERMS_ACCEPTED = "TERMS_ACCEPTED"
+    # Retired with the no-show (migration 0025); kept because old audit rows use them.
     BOOKING_NO_SHOW = "BOOKING_NO_SHOW"
     BOOKING_NO_SHOW_UNDONE = "BOOKING_NO_SHOW_UNDONE"
     BOOKING_CANCELLED_BY_STAFF = "BOOKING_CANCELLED_BY_STAFF"
@@ -112,12 +122,14 @@ class AuditAction(StrEnum):
     BLOCK_UPDATED = "BLOCK_UPDATED"
     BLOCK_DELETED = "BLOCK_DELETED"
     SETTINGS_UPDATED = "SETTINGS_UPDATED"
+    # A Super admin published new rules & regulations: a new terms version (R3, #89).
+    TERMS_PUBLISHED = "TERMS_PUBLISHED"
     SPORT_CREATED = "SPORT_CREATED"
     SPORT_UPDATED = "SPORT_UPDATED"
     VENUE_CREATED = "VENUE_CREATED"
     # Includes capacity changes and opening or closing a court.
     VENUE_UPDATED = "VENUE_UPDATED"
-    # Programmes are no longer collected (migration 0014); kept because old audit rows use them.
+    # Programmes are no longer collected (migration 0025); kept because old audit rows use them.
     PROGRAM_CREATED = "PROGRAM_CREATED"
     PROGRAM_UPDATED = "PROGRAM_UPDATED"
     STAFF_ADDED = "STAFF_ADDED"
@@ -127,6 +139,11 @@ class AuditAction(StrEnum):
     # Super admin granted from the command line.
     STAFF_BOOTSTRAPPED = "STAFF_BOOTSTRAPPED"
     SUPER_ADMIN_GRANTED_CLI = "SUPER_ADMIN_GRANTED_CLI"
+    # System action (#151): one row per batch of the daily retention job, with counts only.
+    PERSONAL_DATA_DELETED = "PERSONAL_DATA_DELETED"
+    # A FAILED email put back to PENDING by a Super admin (target email_outbox) or, with
+    # actor_id NULL, by the outbox CLI (#81).
+    EMAIL_RETRIED = "EMAIL_RETRIED"
 
 
 class AuditTarget(StrEnum):
@@ -139,6 +156,12 @@ class AuditTarget(StrEnum):
     BLOCK_SERIES = "block_series"
     # The singleton row: target_id is "1".
     SYSTEM_SETTINGS = "system_settings"
+    # A published terms version (rules & regulations): target_id is the version.
+    TERMS = "terms"
     SPORT = "sport"
     VENUE = "venue"
     PROGRAM = "program"
+    # A daily worker job (#78): target_id is the job name, e.g. "purge_expired_personal_data".
+    DAILY_JOB = "daily_job"
+    # An email_outbox row (#81); target_id is its UUID.
+    EMAIL_OUTBOX = "email_outbox"

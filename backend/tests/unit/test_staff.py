@@ -78,7 +78,7 @@ def test_add_and_update_staff_reject_student_role_and_extra_fields() -> None:
         UpdateStaffRequest.model_validate({"role": "student"})
     with pytest.raises(ValidationError):
         UpdateStaffRequest.model_validate({"role": "admin", "extra_field": "x"})
-    # The roles retired in migration 0014, and wrong spellings, are refused.
+    # The roles retired in migration 0025, and wrong spellings, are refused.
     for retired in ("view_only", "reception_admin", "Admin", "ADMIN"):
         with pytest.raises(ValidationError):
             UpdateStaffRequest.model_validate({"role": retired})

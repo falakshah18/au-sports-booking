@@ -65,6 +65,7 @@ const booking = (over: Partial<Booking> = {}): Booking => ({
   sport_name: 'Badminton',
   cancel_until: null,
   undo_until: null,
+  can_cancel: false,
   ...over,
 });
 

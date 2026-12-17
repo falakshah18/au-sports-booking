@@ -106,7 +106,7 @@ Driven by the slots API `state` field. One booking is the whole court ([ADR-013]
 | Selected | client-side | "Free" (screen readers add "selected") | `check` | White fill, AU-red border and text | Confirm sheet/dialog is open |
 
 - Students never see who booked another court.
-- Non-tappable states are real disabled buttons so screen readers still announce them, e.g. "4:00 PM, Court 2, Booked, by someone else".
+- Non-tappable states are buttons with `aria-disabled="true"` (not `disabled`): they stay in the tab order, so keyboard and screen reader users reach them and hear why, e.g. "4:00 PM, Booked, Court 2"; a click or Enter does nothing. The name starts with the visible words (time, then status) so speech users can say what they see (WCAG 2.5.3).
 - *Until 14 Dec 2026 this table had "N left" with a dot meter, an amber "Last spot" state and whole-court "Available". They were removed with shared courts.*
 
 ### 6.2 Staff "Today" board cell
@@ -134,7 +134,7 @@ The board key (`<BoardKey>`) reads "Free — students can book", "Booked — sho
 - **Contrast:** 4.5:1 for normal text, 3:1 for large text, icons and input borders (see §2).
 - **Every icon has a visible text label** (see §4).
 - **Keyboard (desktop):** everything reachable with Tab, in a logical order; visible focus ring (3 px `#1D4ED8` outline with 2 px offset; white on the AU-red header). Sheets and dialogs trap focus, close with Esc and return focus to what opened them. ID checks also support **A** (approve), **R** (reject) and **→** (next student).
-- **Screen readers:** semantic HTML first (`button`, `nav`, `table`, headings in order). Grid refreshes and toasts are announced through a polite live region; errors through an assertive one.
+- **Screen readers:** semantic HTML first (`button`, `nav`, `table`, headings in order). Grid refreshes and toasts are announced through a polite live region; errors through an assertive one. Error toasts stay until dismissed. Field, checkbox and radio-group errors are `role="alert"` and in the control's `aria-describedby`. When a sheet closes, focus returns to what opened it, or to the page heading if that is gone.
 - **Time limits:** undo toasts are not the only way to undo — the same action stays available in the roster row or in My bookings while it is still allowed.
 - **Motion:** keep animation short; respect `prefers-reduced-motion`.
 

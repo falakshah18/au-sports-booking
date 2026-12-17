@@ -1,13 +1,15 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { AuditEntry } from '@/lib/api/types';
+import type { AuditEntry, EmailOutboxItem } from '@/lib/api/types';
 import { db, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { api } from '@/mocks/utils';
+import { mockNow } from '@/mocks/clock';
 import { renderApp } from '@/test/app';
 
-beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+/* Activity log (#71, #90; R4 review) at 2:20 PM IST on Fri 11 Dec 2026, through the real router. */
+beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => {
   server.resetHandlers();
   server.events.removeAllListeners();
@@ -15,9 +17,11 @@ afterEach(() => {
 afterAll(() => server.close());
 beforeEach(() => resetDb());
 
+let seq = 0;
 function row(over: Partial<AuditEntry> = {}): AuditEntry {
+  seq += 1;
   return {
-    id: `a-${Math.random()}`,
+    id: `a-${seq}`,
     actor_id: 'u-sonia',
     actor_name: 'Sonia Mehta',
     action_type: 'VENUE_UPDATED',
@@ -40,23 +44,36 @@ function auditRequests() {
 }
 
 const open = () => renderApp('/admin/audit', { persona: 'super_admin' });
+const changes = () => screen.findByRole('list', { name: 'Changes, newest first' });
+const items = (list: HTMLElement) => within(list).getAllByRole('listitem');
+/** A details line by its whole text (each value sits in a <bdi> of its own). */
+const line = (text: string) => (_: string, el: Element | null) =>
+  el?.tagName === 'LI' && el.textContent === text;
 
 describe('Activity log', () => {
-  it('shows who did what and when, with before → after in words', async () => {
+  it('shows who did what and when, with before → after in words behind "Show details"', async () => {
     db.audit = [
       row({ details: { before: { capacity: 2 }, after: { capacity: 4 }, reason: 'More players' } }),
     ];
-    open();
-    const list = await screen.findByRole('list', { name: 'Changes, newest first' });
+    const { user } = open();
+    const list = await changes();
     expect(within(list).getByText('Sonia Mehta changed Court 1.')).toBeVisible();
     expect(within(list).getByText('Today, 1:05 PM')).toBeVisible();
-    expect(within(list).getByText(/Court changed/)).toBeVisible();
-    expect(within(list).getByText('Players per time slot: 2 spots → 4 spots')).toBeVisible();
-    expect(within(list).getByText('Reason: More players')).toBeVisible();
-    expect(screen.getByText('Showing 1 of 1')).toBeInTheDocument();
+    expect(within(list).getByText('Court changed')).toBeVisible();
+    // Details are folded away until asked for, so a long log stays readable.
+    expect(within(list).queryByText(line('Players per time slot: 2 spots → 4 spots'))).toBeNull();
+    const toggle = within(list).getByRole('button', { name: /Show details/ });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(within(list).getByText(line('Players per time slot: 2 spots → 4 spots'))).toBeVisible();
+    expect(within(list).getByText(line('Reason: More players'))).toBeVisible();
+    await user.click(within(list).getByRole('button', { name: /Hide details/ }));
+    expect(within(list).queryByText(line('Reason: More players'))).toBeNull();
+    expect(screen.getByText('1 change')).toBeInTheDocument();
   });
 
-  it('shows a system action (no staff member, e.g. the expiry sweep) instead of crashing', async () => {
+  it('shows a system action (no staff member) as "System (automatic)" instead of crashing', async () => {
     db.audit = [
       row({
         actor_id: null,
@@ -67,17 +84,21 @@ describe('Activity log', () => {
       }),
     ];
     open();
-    expect(await screen.findByText('Access ended for 3 students.')).toBeVisible();
-    expect(screen.getByText(/Verification expired sweep/)).toBeVisible();
+    const list = await changes();
+    expect(within(list).getByText('Access ended for 3 students.')).toBeVisible();
+    expect(within(list).getByText('System (automatic)')).toBeVisible();
+    expect(within(list).getByText('Verification expired sweep')).toBeVisible();
+    // Nothing to unfold: no empty "Show details" button.
+    expect(within(list).queryByRole('button', { name: /Show details/ })).toBeNull();
     expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument();
   });
 
   it('filters by person and dates, and offers to clear when nothing matches', async () => {
     const urls = auditRequests();
     const { user } = open();
-    await screen.findByRole('list', { name: 'Changes, newest first' });
+    await changes();
     const who = screen.getByRole('combobox', { name: 'Who' });
-    await within(who).findByRole('option', { name: 'Ravi Kumar' });
+    await within(who).findByRole('option', { name: /Ravi Kumar/ });
     await user.selectOptions(who, 'u-ravi');
     await user.type(screen.getByLabelText('From'), '2030-01-01');
     expect(await screen.findByText('Nothing matches these filters')).toBeVisible();
@@ -86,22 +107,23 @@ describe('Activity log', () => {
     expect(last.searchParams.get('from_date')).toBe('2030-01-01');
     expect(last.searchParams.has('action_type')).toBe(false);
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
-    expect(await screen.findByRole('list', { name: 'Changes, newest first' })).toBeVisible();
+    expect(await changes()).toBeVisible();
     expect(screen.getByRole('combobox', { name: 'Who' })).toHaveValue('');
     expect(screen.getByLabelText('From')).toHaveValue('');
   });
 
   it('has no "What" (kind of change) filter', async () => {
     open();
-    await screen.findByRole('list', { name: 'Changes, newest first' });
+    await changes();
     expect(screen.queryByRole('combobox', { name: 'What' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('What')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /What:/ })).not.toBeInTheDocument();
     expect(screen.getAllByRole('combobox')).toHaveLength(1);
   });
 
   it('is open to an Admin too', async () => {
     renderApp('/admin/audit', { persona: 'admin' });
-    expect(await screen.findByRole('list', { name: 'Changes, newest first' })).toBeVisible();
+    expect(await changes()).toBeVisible();
     expect(screen.queryByText("You don't have access to this page")).not.toBeInTheDocument();
   });
 
@@ -112,7 +134,8 @@ describe('Activity log', () => {
     expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument();
   });
 
-  it('pages through a long log 25 at a time', async () => {
+  it('pages through a long log 25 at a time with Next and Previous', async () => {
+    const urls = auditRequests();
     db.audit = Array.from({ length: 60 }, (_, i) =>
       row({
         id: `a-${i}`,
@@ -121,24 +144,65 @@ describe('Activity log', () => {
       }),
     );
     const { user } = open();
-    expect(await screen.findByText('Showing 25 of 60')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Show more' }));
-    expect(await screen.findByText('Showing 50 of 60')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Show more' }));
-    expect(await screen.findByText('Showing 60 of 60')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument();
+    expect(await screen.findByText('Showing 1–25 of 60')).toBeInTheDocument();
+    expect(screen.getByText('Page 1 of 3')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Previous page' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Next page' }));
+    expect(await screen.findByText('Showing 26–50 of 60')).toBeInTheDocument();
+    expect(urls.at(-1)!.searchParams.get('page')).toBe('2');
+    expect(items(await changes())).toHaveLength(25);
+    await user.click(screen.getByRole('button', { name: 'Next page' }));
+    expect(await screen.findByText('Showing 51–60 of 60')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Previous page' }));
+    expect(await screen.findByText('Showing 26–50 of 60')).toBeInTheDocument();
   });
 
-  it('renders long, RTL and emoji names and summaries as plain text (no HTML)', async () => {
+  it('handles 10,000 rows: one page in the page, a readable total, and a new filter starts at page 1', async () => {
+    const urls = auditRequests();
+    server.use(
+      http.get(api('/admin/audit-logs'), ({ request }) => {
+        const p = new URL(request.url).searchParams;
+        const page = Number(p.get('page') ?? 1);
+        const size = Number(p.get('page_size') ?? 25);
+        return HttpResponse.json({
+          items: Array.from({ length: size }, (_, i) =>
+            row({ id: `big-${page}-${i}`, summary: `Big change ${(page - 1) * size + i}` }),
+          ),
+          total: 10_000,
+          page,
+          page_size: size,
+        });
+      }),
+    );
+    const { user } = open();
+    expect(await screen.findByText('Showing 1–25 of 10,000')).toBeInTheDocument();
+    expect(screen.getByText('Page 1 of 400')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Next page' }));
+    expect(await screen.findByText('Page 2 of 400')).toBeInTheDocument();
+    expect(items(await changes())).toHaveLength(25);
+    await user.type(screen.getByLabelText('From'), '2026-12-01');
+    await waitFor(() => expect(urls.at(-1)!.searchParams.get('from_date')).toBe('2026-12-01'));
+    expect(urls.at(-1)!.searchParams.get('page')).toBe('1');
+  });
+
+  it('renders long, RTL and emoji names and summaries as plain text (no HTML), in their own direction', async () => {
     const long = 'Z'.repeat(300);
     db.audit = [
-      row({ actor_name: 'زينب خان 🏸', summary: '<img src=x onerror=alert(1)> renamed a court' }),
+      row({
+        actor_name: 'زينب خان 🏸',
+        summary: '<img src=x onerror=alert(1)> renamed a court',
+        details: { reason: 'السبب: الملعب مغلق للصيانة' },
+      }),
       row({ actor_name: long, summary: long }),
     ];
-    open();
+    const { user } = open();
     expect(await screen.findByText('<img src=x onerror=alert(1)> renamed a court')).toBeVisible();
     expect(document.querySelector('img[src="x"]')).toBeNull();
     expect(screen.getAllByText(long).length).toBeGreaterThan(0);
+    expect(screen.getByText('زينب خان 🏸')).toHaveAttribute('dir', 'auto');
+    await user.click(screen.getAllByRole('button', { name: /Show details/ })[0]);
+    expect(screen.getByText('السبب: الملعب مغلق للصيانة')).toHaveAttribute('dir', 'auto');
   });
 
   it('keeps the page with a retry when the log fails to load', async () => {
@@ -150,5 +214,425 @@ describe('Activity log', () => {
     await waitFor(() =>
       expect(screen.getByRole('list', { name: 'Changes, newest first' })).toBeVisible(),
     );
+  });
+});
+
+describe('Activity log: who did it (G32 actor role) and readable rows (R4)', () => {
+  it("shows the actor's role at the time when the API sends it", async () => {
+    // Sonia is a Super admin now, but this row says she was a Reception admin then.
+    db.audit = [row({ actor_role: 'reception_admin' as never })];
+    open();
+    const list = await changes();
+    expect(within(list).getByText('Sonia Mehta')).toBeVisible();
+    expect(within(list).getByText('Reception admin')).toBeVisible();
+    expect(within(list).queryByText('Super admin')).toBeNull();
+  });
+
+  it("falls back to the actor's current role when the API sends none", async () => {
+    server.use(
+      http.get(api('/admin/audit-logs'), () =>
+        HttpResponse.json({
+          items: [
+            {
+              ...row({ actor_id: 'u-ravi', actor_name: 'Ravi Kumar' }),
+              actor_role: undefined,
+            },
+          ],
+          total: 1,
+          page: 1,
+          page_size: 25,
+        }),
+      ),
+    );
+    open();
+    const list = await changes();
+    expect(await within(list).findByText('Admin')).toBeVisible();
+  });
+
+  it('names a student acting for themselves (terms accepted) as a Student', async () => {
+    db.audit = [
+      row({
+        actor_id: 'u-student-approved',
+        actor_name: 'Aisha Khan',
+        actor_role: 'student',
+        action_type: 'TERMS_ACCEPTED',
+        summary: 'Aisha Khan accepted the terms and conditions',
+        details: { after: { terms_version: '2026-12-01' } },
+      }),
+    ];
+    open();
+    const list = await changes();
+    expect(within(list).getByText('Student')).toBeVisible();
+    expect(within(list).getByText('Terms accepted')).toBeVisible();
+  });
+
+  it('shows an anonymised (deleted) person as "Deleted user", never the tombstone address', async () => {
+    const tombstone = 'deleted-0b6f3c1e-9f2a-4c1d-8e7a-3b5d2c1a0f9e@invalid';
+    db.audit = [
+      row({
+        actor_id: 'u-gone',
+        actor_name: null,
+        actor_email: tombstone,
+        actor_role: 'student',
+        action_type: 'TERMS_ACCEPTED',
+        summary: `${tombstone} accepted the terms and conditions`,
+        details: {},
+      }),
+      row({ summary: `Sonia Mehta approved ${tombstone}'s ID`, target_label: tombstone }),
+    ];
+    open();
+    const list = await changes();
+    expect(within(list).getByText('Deleted user')).toBeVisible();
+    expect(
+      within(list).getByText('A deleted user accepted the terms and conditions'),
+    ).toBeVisible();
+    expect(within(list).getByText("Sonia Mehta approved a deleted user's ID")).toBeVisible();
+    expect(list.textContent).not.toContain('@invalid');
+  });
+
+  it('shows the email of a staff member who has not signed in yet (no name on file)', async () => {
+    db.audit = [
+      row({
+        actor_id: 'u-kunal',
+        actor_name: null,
+        actor_email: 'kunal.shah@ahduni.edu.in',
+        actor_role: 'view_only' as never,
+      }),
+    ];
+    open();
+    const list = await changes();
+    expect(within(list).getByText('kunal.shah@ahduni.edu.in')).toBeVisible();
+    expect(within(list).getByText('View only')).toBeVisible();
+  });
+
+  it('reads times in IST across midnight, and adds the year for older rows', async () => {
+    db.audit = [
+      // 18:45 UTC on the 10th is 12:15 AM IST on the 11th: today, not yesterday.
+      row({ id: 'a-midnight', summary: 'Just after midnight', created_at: '2026-12-10T18:45:00Z' }),
+      // 18:15 UTC on the 10th is 11:45 PM IST on the 10th.
+      row({ id: 'a-late', summary: 'Late last night', created_at: '2026-12-10T18:15:00Z' }),
+      row({ id: 'a-old', summary: 'Last year', created_at: '2025-11-03T10:00:00+05:30' }),
+    ];
+    open();
+    const list = await changes();
+    const [midnight, late, old] = items(list);
+    expect(within(midnight).getByText('Today, 12:15 AM')).toBeVisible();
+    expect(within(late).getByText('Yesterday, 11:45 PM')).toBeVisible();
+    expect(within(old).getByText('Mon 3 Nov 2025, 10:00 AM')).toBeVisible();
+    expect(within(old).getByText('Mon 3 Nov 2025, 10:00 AM').closest('time')).toHaveAttribute(
+      'title',
+      'Monday 3 November 2025, 10:00 AM IST',
+    );
+  });
+
+  it('writes details in words: dates, times, hidden values, nested values and ids, never JSON', async () => {
+    db.audit = [
+      row({
+        action_type: 'VERIFICATION_UPDATED',
+        summary: "Sonia Mehta updated Aarav Patel's access end date",
+        details: {
+          before: { verified_until: '2026-12-31' },
+          after: { verified_until: '2027-06-30' },
+          source: 'manual',
+          request_id: 'req-12345678abcdef',
+        },
+      }),
+      row({
+        action_type: 'SETTINGS_UPDATED',
+        summary: 'Sonia Mehta changed booking rules: opening time',
+        details: {
+          before: { opening_time: '08:00', closing_time: '20:00' },
+          after: { opening_time: '08:30', closing_time: '20:00' },
+          effective_at: '2026-12-11T14:20:00+05:30',
+        },
+      }),
+      row({
+        action_type: 'STAFF_REMOVED',
+        summary: 'Sonia Mehta removed Ravi Kumar from staff',
+        details: {
+          before: { role: 'reception_admin', secret_token: '[REDACTED]' },
+          after: { role: 'student' },
+          cancelled_booking_ids: ['b-1', 'b-2', 'b-3'],
+          odd: { nested: { deeper: 'value' } },
+        },
+      }),
+    ];
+    const { user } = open();
+    const list = await changes();
+    for (const button of within(list).getAllByRole('button', { name: /Show details/ })) {
+      await user.click(button);
+    }
+    expect(
+      within(list).getByText(line('Can book until: Thu 31 Dec 2026 → Wed 30 Jun 2027')),
+    ).toBeVisible();
+    expect(within(list).getByText(line('End date: set by hand'))).toBeVisible();
+    expect(within(list).getByText(line('Courts open from: 8:00 AM → 8:30 AM'))).toBeVisible();
+    expect(within(list).getByText(line('Courts close at: 8:00 PM (unchanged)'))).toBeVisible();
+    expect(within(list).getByText(line('Takes effect: Fri 11 Dec 2026, 2:20 PM'))).toBeVisible();
+    expect(within(list).getByText(line('Role: Reception admin → Student'))).toBeVisible();
+    expect(within(list).getByText(line('Secret token was hidden'))).toBeVisible();
+    expect(within(list).getByText(line('Bookings cancelled: 3'))).toBeVisible();
+    expect(within(list).getByText(line('Reference: req-1234'))).toBeVisible();
+    expect(list.textContent).not.toMatch(/[{}]|\[REDACTED\]|"/);
+  });
+
+  it('ignores before/after that are not objects (older or hand-written rows) instead of printing letters', async () => {
+    db.audit = [
+      row({
+        details: { before: 'abc' as never, after: ['x'] as never, reason: 'kept' },
+      }),
+    ];
+    const { user } = open();
+    const list = await changes();
+    await user.click(within(list).getByRole('button', { name: /Show details/ }));
+    expect(within(list).getByText(line('Reason: kept'))).toBeVisible();
+    expect(within(list).queryByText(/^0:|^1:/)).toBeNull();
+  });
+});
+
+describe('Activity log: filters that cannot go wrong (R4 attacks)', () => {
+  it('never sends a reversed date range: it says so beside the dates instead', async () => {
+    const urls = auditRequests();
+    const { user } = open();
+    await changes();
+    await user.type(screen.getByLabelText('From'), '2026-12-11');
+    await user.type(screen.getByLabelText('To'), '2026-12-01');
+    expect(await screen.findByText('The first date is after the last date.')).toBeVisible();
+    expect(
+      urls.some(
+        (u) =>
+          u.searchParams.get('from_date') === '2026-12-11' &&
+          u.searchParams.get('to_date') === '2026-12-01',
+      ),
+    ).toBe(false);
+    expect(screen.queryByText("We couldn't load the activity log")).toBeNull();
+  });
+
+  it('gives the dates half the filter row on a desktop, so the year is not cut off', async () => {
+    // Browser check at 1366 px: in a quarter of the row each date box was ~125 px wide and read
+    // "12/14/202", and the range error squeezed the To box below the From box. jsdom has no
+    // layout, so this pins the grid spans: Search | Who, then Dates, half the row.
+    open();
+    await changes();
+    const dates = screen.getByRole('group', { name: 'Dates' });
+    expect(dates).toContainElement(screen.getByLabelText('From'));
+    expect(dates).toContainElement(screen.getByLabelText('To'));
+    expect(dates.className).toMatch(/(^|\s)sm:col-span-2(\s|$)/);
+    expect(dates.className).not.toMatch(/lg:col-span-1/);
+    const who = screen.getByRole('combobox', { name: 'Who' }).closest('.sm\\:col-span-2');
+    expect(who).not.toBeNull();
+  });
+
+  it('searches from 2 characters (trimmed), and explains a 1-character search', async () => {
+    const urls = auditRequests();
+    const { user } = open();
+    await changes();
+    const search = screen.getByRole('searchbox', { name: 'Search' });
+    await user.type(search, ' R ');
+    expect(await screen.findByText('Type at least 2 characters to search.')).toBeVisible();
+    expect(urls.some((u) => u.searchParams.has('q'))).toBe(false);
+    await user.clear(search);
+    await user.type(search, '  Ravi ');
+    await waitFor(() => expect(urls.at(-1)!.searchParams.get('q')).toBe('Ravi'));
+    const list = await changes();
+    await waitFor(() => items(list).forEach((item) => expect(item.textContent).toMatch(/Ravi/)));
+  });
+
+  it('caps the search at 100 characters, as the API does', async () => {
+    const { user } = open();
+    await changes();
+    const search = screen.getByRole('searchbox', { name: 'Search' });
+    expect(search).toHaveAttribute('maxLength', '100');
+    await user.click(search);
+    await user.paste('a'.repeat(150));
+    expect((search as HTMLInputElement).value).toHaveLength(100);
+  });
+
+  it('lists staff in the "Who" filter by name with their role, and filters by actor', async () => {
+    const urls = auditRequests();
+    const { user } = open();
+    await changes();
+    const who = screen.getByRole('combobox', { name: 'Who' });
+    expect(within(who).getByRole('option', { name: 'Ravi Kumar (Admin)' })).toBeInTheDocument();
+    await user.selectOptions(who, 'u-ravi');
+    await waitFor(() => expect(urls.at(-1)!.searchParams.get('actor_id')).toBe('u-ravi'));
+  });
+
+  it('reads the real GET /admin/staff shape ({ items }) for "Who" instead of crashing', async () => {
+    // backend/app/schemas/staff.py StaffList: the API wraps the members in `items`.
+    server.use(
+      http.get(api('/admin/staff'), () =>
+        HttpResponse.json({
+          items: [
+            {
+              id: 'u-ravi',
+              email: 'ravi.k@ahduni.edu.in',
+              full_name: 'Ravi Kumar',
+              role: 'admin',
+              last_sign_in_at: null,
+              created_at: '2026-01-01T10:00:00+05:30',
+              pending_first_sign_in: false,
+              is_self: false,
+              is_last_super_admin: false,
+            },
+          ],
+        }),
+      ),
+    );
+    open();
+    await changes();
+    const who = screen.getByRole('combobox', { name: 'Who' });
+    expect(
+      await within(who).findByRole('option', { name: 'Ravi Kumar (Admin)' }),
+    ).toBeInTheDocument();
+  });
+
+  it('stays open for a Super admin who becomes an Admin mid-session (both staff roles read the log)', async () => {
+    const { user, router } = open();
+    await changes();
+    db.users.find((u) => u.id === 'u-sonia')!.role = 'admin';
+    await user.type(screen.getByLabelText('From'), '2026-12-01');
+    await changes();
+    expect(router.state.location.pathname).toBe('/admin/audit');
+  });
+
+  it('is not reachable by a student (hidden, and the API says 403)', async () => {
+    db.emailOutbox = [failedEmail()];
+    renderApp('/admin/audit', { persona: 'student_approved' });
+    await waitFor(() => expect(screen.queryByText('Activity log')).not.toBeInTheDocument());
+    expect(screen.queryByRole('list', { name: 'Changes, newest first' })).toBeNull();
+    expect(screen.queryByText(/couldn't be sent/)).not.toBeInTheDocument();
+  });
+});
+
+function failedEmail(over: Partial<EmailOutboxItem> = {}): EmailOutboxItem {
+  return {
+    id: 'e-1',
+    to_email: 'aarav@ahduni.edu.in',
+    template: 'VERIFICATION_APPROVED',
+    status: 'FAILED',
+    attempts: 5,
+    last_error_summary: 'The mail server refused the message.',
+    created_at: mockNow().toISOString(),
+    sent_at: null,
+    next_attempt_at: mockNow().toISOString(),
+    ...over,
+  };
+}
+
+describe('Email problems', () => {
+  it('stays hidden when nothing is wrong, but still lists each daily job', async () => {
+    db.jobRuns = [
+      {
+        job_name: 'expire_verifications',
+        last_run_date: '2026-12-11',
+        status: 'SUCCEEDED',
+        finished_at: '2026-12-11T00:05:00+05:30',
+        stats: null,
+      },
+    ];
+    open();
+    expect(await screen.findByText(/ID expiry check ran today at 12:05 AM/)).toBeVisible();
+    expect(screen.queryByText(/couldn't be sent/)).not.toBeInTheDocument();
+  });
+
+  it('writes older job runs with a capitalised day, flags a failed run, and names unknown jobs', async () => {
+    db.jobRuns = [
+      {
+        job_name: 'send_expiry_reminders',
+        last_run_date: '2026-12-09',
+        status: 'SUCCEEDED',
+        finished_at: '2026-12-09T00:06:00+05:30',
+        stats: { queued: 4 },
+      },
+      {
+        job_name: 'purge_old_outbox_rows',
+        last_run_date: '2026-12-11',
+        status: 'FAILED',
+        finished_at: '2026-12-11T00:01:00+05:30',
+        stats: null,
+      },
+      {
+        job_name: 'sweep_orphan_id_cards',
+        last_run_date: '2026-12-11',
+        status: 'RUNNING',
+        finished_at: null,
+        stats: null,
+      },
+      {
+        job_name: 'brand_new_job',
+        last_run_date: '2026-12-10',
+        status: 'SUCCEEDED',
+        finished_at: '2026-12-10T00:02:00+05:30',
+        stats: null,
+      },
+    ];
+    open();
+    const jobs = await screen.findByRole('list', { name: 'Daily jobs' });
+    expect(
+      within(jobs).getByText('ID expiry reminders ran on Wed 9 Dec at 12:06 AM'),
+    ).toBeVisible();
+    expect(within(jobs).getByText('Old email clean-up failed today at 12:01 AM')).toBeVisible();
+    expect(
+      within(jobs).getByText('ID photo clean-up started today and has not finished'),
+    ).toBeVisible();
+    expect(within(jobs).getByText('Brand new job ran yesterday at 12:02 AM')).toBeVisible();
+  });
+
+  it('warns about a FAILED email, lists it, and Try again clears the banner on refetch', async () => {
+    db.emailOutbox = [failedEmail()];
+    const { user } = open();
+    expect(await screen.findByText("1 email couldn't be sent")).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'See emails' }));
+    const list = await screen.findByRole('list', { name: "Emails that couldn't be sent" });
+    expect(within(list).getByText('ID approved')).toBeVisible();
+    expect(within(list).getAllByText(/aarav@ahduni.edu.in/).length).toBeGreaterThan(0);
+    expect(within(list).getByText(/mail server refused/)).toBeVisible();
+    await user.click(within(list).getByRole('button', { name: /Try again/ }));
+    await waitFor(() =>
+      expect(screen.queryByText("1 email couldn't be sent")).not.toBeInTheDocument(),
+    );
+    expect(db.emailOutbox[0].status).toBe('PENDING');
+  });
+
+  it('shows the retry in the Activity log right away (the API audits it as EMAIL_RETRIED)', async () => {
+    db.emailOutbox = [failedEmail()];
+    const { user } = open();
+    await changes();
+    await user.click(await screen.findByRole('button', { name: 'See emails' }));
+    const emails = await screen.findByRole('list', { name: "Emails that couldn't be sent" });
+    await user.click(within(emails).getByRole('button', { name: /Try again/ }));
+    const list = await changes();
+    expect(await within(list).findByText(/retried a failed email$/)).toBeVisible();
+    expect(within(list).getByText('Email sent again')).toBeVisible();
+    // One retry, one row: a second click on an email that is no longer FAILED writes nothing.
+    expect(db.audit.filter((r) => r.action_type === 'EMAIL_RETRIED')).toHaveLength(1);
+  });
+
+  it('says how many failed emails are not in the list when there are more than one page', async () => {
+    db.emailOutbox = Array.from({ length: 60 }, (_, i) => failedEmail({ id: `e-${i}` }));
+    const { user } = open();
+    expect(await screen.findByText("60 emails couldn't be sent")).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'See emails' }));
+    expect(await screen.findByText('Showing the newest 50 of 60.')).toBeVisible();
+  });
+
+  it('warns when the queue is delayed', async () => {
+    db.emailOutbox = [
+      failedEmail({
+        status: 'PENDING',
+        next_attempt_at: new Date(mockNow().getTime() - 40 * 60_000).toISOString(),
+      }),
+    ];
+    open();
+    expect(
+      await screen.findByText('Emails are delayed — the oldest has waited 40 minutes'),
+    ).toBeVisible();
+  });
+
+  it('is shown to an Admin too: both staff roles open the Activity log', async () => {
+    db.emailOutbox = [failedEmail()];
+    renderApp('/admin/audit', { persona: 'admin' });
+    expect(await screen.findByText(/couldn't be sent/)).toBeVisible();
   });
 });

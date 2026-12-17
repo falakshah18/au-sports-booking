@@ -1,8 +1,16 @@
-import { Ban, CalendarX2, CirclePlus, Radio, X } from 'lucide-react';
+import { Ban, CalendarX2, CirclePlus, Info, Radio, X } from 'lucide-react';
 import { useState } from 'react';
 import { Avatar, Button, IconButton } from '@/components/ui';
 import type { RosterCourt, RosterPlayer, RosterSlot } from '@/lib/api/types';
-import { booker, courtLabel, isPast, isRunning, slotTimeLine } from './boardModel';
+import {
+  booker,
+  courtLabel,
+  isPast,
+  isRunning,
+  OUTSIDE_HOURS_LABEL,
+  playerName,
+  slotTimeLine,
+} from './boardModel';
 import { CancelBookingSheet } from './CancelBookingSheet';
 import { type RosterActions } from './useRosterActions';
 
@@ -115,11 +123,25 @@ function RosterBody({
 
   return (
     <div className="flex flex-col gap-3">
+      {slot.outside_hours && (
+        <p className="flex items-start gap-3 rounded-xl border border-line bg-offwhite px-4 py-3 text-ink">
+          <Info
+            aria-hidden="true"
+            size={20}
+            strokeWidth={2}
+            className="mt-0.5 shrink-0 text-slate"
+          />
+          <span>
+            <span className="font-semibold">{OUTSIDE_HOURS_LABEL}.</span> The hours changed after
+            this was booked; the booking still stands.
+          </span>
+        </p>
+      )}
       <p className="text-sm font-semibold tracking-wide text-slate uppercase">Booked by</p>
       <div className="flex items-center gap-3 rounded-xl border border-line bg-white px-3 py-2.5">
-        <Avatar name={who.full_name} tone="gold" />
+        <Avatar name={playerName(who)} tone="gold" />
         <span className="min-w-0 flex-1">
-          <span className="block font-semibold break-words text-ink">{who.full_name}</span>
+          <span className="block font-semibold break-words text-ink">{playerName(who)}</span>
           <span className="block truncate text-sm text-slate">{who.email}</span>
         </span>
       </div>

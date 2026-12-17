@@ -70,8 +70,27 @@ describe('<ExpiryLine> (ADR-012: always a date, never "Not set yet")', () => {
   });
 
   it('shows the server error at the field', () => {
-    renderLine({ editing: true, error: 'Pick an expiry date from today to 10 years ahead.' });
-    expect(screen.getByText('Pick an expiry date from today to 10 years ahead.')).toBeVisible();
+    renderLine({ editing: true, error: 'Pick an expiry date from today to 5 years ahead.' });
+    expect(screen.getByText('Pick an expiry date from today to 5 years ahead.')).toBeVisible();
     expect(screen.getByLabelText(/Access lasts until/)).toHaveAttribute('aria-invalid', 'true');
+  });
+});
+
+describe('<ExpiryLine> one-off date range (#88, decided 13 Dec 2026: today to 60 months ahead)', () => {
+  it('offers dates from today to 60 months ahead', () => {
+    renderLine({ editing: true });
+    const field = screen.getByLabelText(/Access lasts until/);
+    expect(field).toHaveAttribute('min', '2026-12-11');
+    expect(field).toHaveAttribute('max', '2031-12-11');
+  });
+
+  it('clamps the last day to the month end, like the server (29 Feb -> 28 Feb five years on)', () => {
+    renderLine({ editing: true, minDate: '2028-02-29' });
+    expect(screen.getByLabelText(/Access lasts until/)).toHaveAttribute('max', '2033-02-28');
+  });
+
+  it('has no max before the server date is known', () => {
+    renderLine({ editing: true, minDate: undefined });
+    expect(screen.getByLabelText(/Access lasts until/)).not.toHaveAttribute('max');
   });
 });

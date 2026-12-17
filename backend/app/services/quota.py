@@ -2,7 +2,7 @@
 
 One implementation of booking-engine.md section 2 step 7, so the numbers on the grid, in the
 booking transaction and on the quota endpoint can never disagree. Each booking counts 1; only
-``CONFIRMED`` bookings use quota (there is no no-show since migration 0014), cancelled ones do
+``CONFIRMED`` bookings use quota (there is no no-show since migration 0025), cancelled ones do
 not.
 
 ``quota_blocker`` loads the caller's bookings for the day (one query). A caller that checks many

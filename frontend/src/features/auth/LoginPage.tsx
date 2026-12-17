@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
 import {
   CalendarCheck,
   IdCard,
@@ -8,6 +8,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { Logo } from '@/components/brand/Logo';
+import { Link } from 'react-router';
 import { Banner, Button } from '@/components/ui';
 import { AU_EMAIL_DOMAIN } from '@/lib/constants';
 import { env } from '@/lib/env';
@@ -20,6 +21,9 @@ import {
 } from './useGoogleSignIn';
 
 const GoogleSignInButton = lazy(() => import('./GoogleSignInButton'));
+// Dev server only: `import.meta.env.DEV` is a build-time false in production, so Rollup drops this
+// import (and the chunk). CI greps dist/ for "Developer sign-in" to keep it that way.
+const DevSignIn = import.meta.env.DEV ? lazy(() => import('./DevSignIn')) : null;
 
 const HOW_IT_WORKS: Array<{ icon: LucideIcon; text: string }> = [
   { icon: LogIn, text: 'Sign in with your AU Google account' },
@@ -31,6 +35,19 @@ const HOW_IT_WORKS: Array<{ icon: LucideIcon; text: string }> = [
 export default function LoginPage() {
   const signIn = useGoogleSignIn();
   const [notice, setNotice] = useState<string | null>(null);
+  // Set from the developer form's submit until the request settles: `isPending` only arrives with a
+  // later render, so a double-click would otherwise send two sign-ins.
+  const devSigningIn = useRef(false);
+  function devSignIn(token: string) {
+    if (devSigningIn.current) return;
+    devSigningIn.current = true;
+    setNotice(null);
+    signIn.mutate(token, {
+      onSettled: () => {
+        devSigningIn.current = false;
+      },
+    });
+  }
   const message = signIn.isError ? signInErrorMessage(signIn.error) : notice;
 
   return (
@@ -80,6 +97,12 @@ export default function LoginPage() {
             />
           )}
 
+          {DevSignIn && env.devLogin && (
+            <Suspense fallback={null}>
+              <DevSignIn disabled={signIn.isPending} onSubmit={devSignIn} />
+            </Suspense>
+          )}
+
           <div role="status" aria-live="polite" className="mt-3 text-center">
             {signIn.isPending && <p className="text-slate">Signing you in…</p>}
             {message && !signIn.isPending && (
@@ -116,6 +139,15 @@ export default function LoginPage() {
               </li>
             ))}
           </ol>
+
+          <p className="mt-6 text-[0.9375rem] text-slate">
+            <Link
+              to="/privacy"
+              className="inline-flex min-h-11 items-center font-semibold text-au-red underline"
+            >
+              How we use your data
+            </Link>
+          </p>
         </div>
       </div>
     </main>

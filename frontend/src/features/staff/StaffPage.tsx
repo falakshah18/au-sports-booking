@@ -89,14 +89,19 @@ export default function StaffPage() {
                     <Avatar name={member.full_name ?? member.email} tone="gold" />
                     <div className="min-w-0">
                       <p className="flex flex-wrap items-center gap-2 font-semibold text-ink">
-                        <span className="truncate">{member.full_name ?? 'Not signed in yet'}</span>
+                        <span className="min-w-0 wrap-anywhere">{name}</span>
+                        {member.pending_first_sign_in && (
+                          <Tag size="sm" tone="amber">
+                            Not signed in yet
+                          </Tag>
+                        )}
                         {isMe && (
                           <Tag size="sm" tone="neutral">
                             You
                           </Tag>
                         )}
                       </p>
-                      <p className="truncate text-[0.9375rem] text-slate">{member.email}</p>
+                      <p className="text-[0.9375rem] wrap-anywhere text-slate">{member.email}</p>
                     </div>
                   </div>
                   <div>

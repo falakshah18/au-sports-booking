@@ -15,7 +15,6 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.api.deps import get_session, get_settings
-from app.core.terms import DEFAULT_TERMS_TEXT
 from app.models import SystemSettings
 
 pytestmark = pytest.mark.db
@@ -35,7 +34,7 @@ def _make_app(connection: AsyncConnection) -> FastAPI:
     ) -> dict[str, object]:
         return {
             "walk_in_cutoff_mins": settings.walk_in_cutoff_mins,
-            "terms_text": settings.terms_text,
+            "slot_duration_mins": settings.slot_duration_mins,
         }
 
     @app.put("/rules/walk-in-cutoff/{minutes}")
@@ -92,12 +91,12 @@ async def test_a_change_made_outside_the_app_is_visible_in_the_next_request(
     client: httpx.AsyncClient, connection: AsyncConnection
 ) -> None:
     before = await client.get("/rules")
-    assert before.json() == {"walk_in_cutoff_mins": 15, "terms_text": DEFAULT_TERMS_TEXT}
+    assert before.json() == {"walk_in_cutoff_mins": 15, "slot_duration_mins": 60}
 
     # E.g. a Super admin saving Booking rules through another API worker.
     await connection.execute(
-        text("UPDATE system_settings SET walk_in_cutoff_mins = 0, terms_text = 'New terms'")
+        text("UPDATE system_settings SET walk_in_cutoff_mins = 0, slot_duration_mins = 30")
     )
 
     after = await client.get("/rules")
-    assert after.json() == {"walk_in_cutoff_mins": 0, "terms_text": "New terms"}
+    assert after.json() == {"walk_in_cutoff_mins": 0, "slot_duration_mins": 30}

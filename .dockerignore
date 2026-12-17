@@ -15,3 +15,5 @@ frontend/**/dist/
 !deploy/nginx/nginx.conf
 !deploy/nginx/conf.d/
 !deploy/nginx/conf.d/default.conf
+frontend/e2e/
+frontend/playwright.config.ts

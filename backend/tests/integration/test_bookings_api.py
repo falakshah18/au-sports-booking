@@ -51,6 +51,9 @@ BOOKING_KEYS = {
     "created_at",
     "capacity",
     "booked_count",
+    "cancel_until",
+    "undo_until",
+    "can_cancel",
 }
 
 
@@ -131,6 +134,25 @@ async def test_books_spot_one_then_two_with_counts_and_exact_keys(
     assert resp.json()["spot_no"] == 2
     assert resp.json()["booked_count"] == 2
     assert str(first.id) not in resp.text
+
+
+async def test_response_never_names_the_other_students_in_the_slot(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    """Co-players are counts only (#60, security review DATA-1): no name, email or id."""
+    venue = await court(db_session, capacity=4)
+    others = [await make_student(db_session) for _ in range(3)]
+    for other in others:
+        await make_booking(db_session, other, venue, at(9))
+    me = await make_student(db_session)
+
+    resp = await book(client_as(me), venue, at(9))
+
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["booked_count"] == 4
+    for other in others:
+        for secret in (str(other.id), other.email, other.full_name):
+            assert secret and secret not in resp.text
 
 
 async def test_client_cannot_send_server_derived_fields(
@@ -302,7 +324,8 @@ async def test_walk_in_cutoff(
 async def test_short_final_slot_and_sub_slot_after_a_block_are_bookable_and_count(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
-    await make_settings(db_session, opening_time=time(8, 10))
+    # 08:10-20:00 (closing pinned: the default is 21:00) ends with a short 19:10-20:00 slot.
+    await make_settings(db_session, opening_time=time(8, 10), closing_time=time(20, 0))
     sport = await make_sport(db_session)
     venue = await court(db_session, sport=sport)
     await make_block(db_session, venue, at(8, 10), at(9, 40))
@@ -969,3 +992,34 @@ async def test_refused_bookings_write_nothing(
     assert set(body) <= {"error_code", "message", "details"}
     assert str(holder.id) not in str(body) and holder.email not in str(body)
     assert await confirmed_count(db_session, venue) == 1
+
+
+# --- Canonical times in the response (#54 invite deep link) ----------------------------------
+
+
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [
+        ("2026-12-14T03:30:00Z", "2026-12-14T04:30:00Z"),
+        ("2026-12-14T03:30:00+00:00", "2026-12-14T04:30:00+00:00"),
+        ("2026-12-13T22:30:00-05:00", "2026-12-13T23:30:00-05:00"),
+        ("2026-12-14T09:00:00.000000+05:30", "2026-12-14T10:00:00.000+05:30"),
+    ],
+)
+async def test_the_response_times_are_ist_whatever_offset_the_request_used(
+    db_session: AsyncSession, client_as: ClientAs, start: str, end: str
+) -> None:
+    venue = await court(db_session)
+    student = await make_student(db_session)
+
+    resp = await client_as(student).post(
+        URL, json={"venue_id": venue.id, "start_time": start, "end_time": end}
+    )
+
+    assert resp.status_code == 201, resp.text
+    body = resp.json()
+    assert (body["start_time"], body["end_time"]) == (
+        "2026-12-14T09:00:00+05:30",
+        "2026-12-14T10:00:00+05:30",
+    )
+    assert body["booking_date"] == "2026-12-14"

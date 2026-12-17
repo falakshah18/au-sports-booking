@@ -7,7 +7,8 @@ export default mergeConfig(
     test: {
       environment: 'jsdom',
       setupFiles: ['./src/test/setup.ts'],
-      include: ['src/**/*.test.{ts,tsx}'],
+      // e2e/*.test.ts: the E2E suite's pure helpers (no stack); the Playwright specs are *.spec.ts.
+      include: ['src/**/*.test.{ts,tsx}', 'e2e/**/*.test.ts'],
       css: false,
       restoreMocks: true,
       unstubGlobals: true,

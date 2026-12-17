@@ -175,8 +175,8 @@ async def test_a_manual_date_shorter_than_the_period_approves(
     assert (await _audit_rows(db_session, student))[0].details["source"] == "manual"
 
 
-def _ten_years() -> date:
-    return add_months(today_ist(), 120)
+def _sixty_months() -> date:
+    return add_months(today_ist(), 60)
 
 
 @pytest.mark.parametrize(
@@ -184,14 +184,23 @@ def _ten_years() -> date:
     [
         (lambda: today_ist(), True),
         (lambda: today_ist() - timedelta(days=1), False),
-        (lambda: _ten_years(), True),
-        (lambda: _ten_years() + timedelta(days=1), False),
+        (lambda: _sixty_months(), True),
+        (lambda: _sixty_months() + timedelta(days=1), False),
+        (lambda: add_months(today_ist(), 120), False),  # the old ten-year limit (13 Dec 2026)
         (lambda: date(9999, 12, 31), False),
         (lambda: date(1, 1, 1), False),
     ],
-    ids=["today", "yesterday", "ten-years", "ten-years-plus-a-day", "year-9999", "year-1"],
+    ids=[
+        "today",
+        "yesterday",
+        "60-months",
+        "60-months-plus-a-day",
+        "ten-years",
+        "year-9999",
+        "year-1",
+    ],
 )
-async def test_a_manual_date_must_be_from_today_to_ten_years_ahead(
+async def test_a_manual_date_must_be_from_today_to_60_months_ahead(
     db_session: AsyncSession, client_as: ClientAs, requested: Callable[[], date], ok: bool
 ) -> None:
     admin = await make_staff(db_session)
@@ -206,7 +215,7 @@ async def test_a_manual_date_must_be_from_today_to_ten_years_ahead(
         return
     assert resp.status_code == 400
     assert resp.json()["error_code"] == "VERIFICATION_EXPIRY_REQUIRED"
-    assert resp.json()["message"] == "Pick an expiry date from today to 10 years ahead."
+    assert resp.json()["message"] == "Pick an expiry date from today to 5 years ahead."
     await _unchanged(db_session, student, S.PENDING)
 
 
@@ -429,7 +438,7 @@ async def test_students_are_forbidden(db_session: AsyncSession, client_as: Clien
 async def test_every_staff_role_approves_ids(
     db_session: AsyncSession, client_as: ClientAs, role: Role
 ) -> None:
-    """No setting limits ID review since migration 0014: Admins always review IDs."""
+    """No setting limits ID review since migration 0025: Admins always review IDs."""
     staff = await make_staff(db_session, role=role)
     student = await make_student(db_session, status=S.PENDING)
 
@@ -446,17 +455,19 @@ async def test_an_approval_asks_the_student_to_accept_the_terms_again(
     """Every approval (a first one, a renewal or a re-approval) sets a new ``verified_until`` and
     clears the acceptance, so the student must accept the terms before their next booking."""
     admin = await make_staff(db_session)
-    student = await make_student(db_session, status=before, terms_accepted_at=None)
-    student.terms_accepted_at = datetime.now(UTC) - timedelta(days=30)
-    await db_session.flush()
+    student = await make_student(
+        db_session, status=before, terms_accepted_at=datetime.now(UTC) - timedelta(days=30)
+    )
+    assert student.terms_version is not None
     resp = await client_as(admin).patch(_url(student), json=_body())
 
     assert resp.status_code == 200, resp.text
     await db_session.refresh(student)
     assert student.verification_status == S.APPROVED
     assert student.terms_accepted_at is None
+    assert student.terms_version is None
     me = await client_as(student).get("/api/v1/me")
-    assert me.json()["must_accept_terms"] is True
+    assert me.json()["terms"]["must_accept"] is True
 
 
 async def test_the_list_and_detail_carry_the_proposed_date(

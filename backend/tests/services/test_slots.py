@@ -277,6 +277,17 @@ def test_is_past_boundary() -> None:
         is_past(seg, NAIVE, settings)
 
 
+def test_with_no_cutoff_a_slot_is_over_at_its_end() -> None:
+    """walk_in_cutoff_mins = 0 (allowed, 0..120): a slot is bookable until its last moment, but
+    never once it has ended. At exactly its end no time is left, so it is over (found by the
+    13 Dec 2026 attack pass on staff bookings, which now always apply the cut-off)."""
+    settings = snap(cutoff=0)
+    seg = Segment(at(16), at(17), "bookable")
+    assert not is_past(seg, at(17) - timedelta(microseconds=1), settings)
+    assert is_past(seg, at(17), settings)
+    assert is_past(seg, at(17) + timedelta(minutes=1), settings)
+
+
 def test_counts() -> None:
     segs = resolve([block(8, 0, 10, 0)])
     assert count_bookable(segs) == 10

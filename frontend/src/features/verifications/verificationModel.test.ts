@@ -110,6 +110,9 @@ describe('reject message: cleanReason and visibleLength (same rules as the API)'
     );
     expect(cleanReason('\u200b\ufeff Retake it. \u2060\u3164')).toBe('Retake it.');
     expect(cleanReason('blurry.\r\n\tRetake\u0000')).toBe('blurry. Retake');
+    // Line and paragraph separators break a line too: one space, like the API.
+    expect(cleanReason('Retake\u2028the\u2029photo.\u2028')).toBe('Retake the photo.');
+    expect(cleanReason('Retake\u2028\n\u2029it.')).toBe('Retake it.');
     expect(cleanReason('क्\u200dष photo')).toBe('क्\u200dष photo');
     expect(cleanReason('Not an ID 👨\u200d👩\u200d👧')).toBe('Not an ID 👨\u200d👩\u200d👧');
   });

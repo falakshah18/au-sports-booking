@@ -1,6 +1,7 @@
 import { CircleCheck } from 'lucide-react';
 import { useToast } from '@/components/ui';
 import type { RosterPlayer } from '@/lib/api/types';
+import { firstName, playerName } from './boardModel';
 import { useOverrideBooking } from './queries';
 
 /**
@@ -15,7 +16,7 @@ export function useRosterActions() {
   async function cancelBooking(player: RosterPlayer, reason: string) {
     await override.mutateAsync({ bookingId: player.booking_id, action: 'CANCEL', reason });
     toast.show({
-      message: `${player.full_name}'s booking was cancelled. We've emailed them the reason.`,
+      message: `Booking cancelled. ${firstName(playerName(player))} will get an email.`,
       icon: CircleCheck,
       tone: 'success',
     });

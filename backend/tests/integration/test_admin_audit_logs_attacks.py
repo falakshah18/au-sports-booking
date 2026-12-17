@@ -310,17 +310,30 @@ async def test_odd_paging_values_are_422(
 async def test_a_repeated_parameter_uses_its_last_value(
     db_session: AsyncSession, client_as: ClientAs, admin: User
 ) -> None:
+    """Single-value filters keep the last of repeated values; ``action_type`` is the exception
+    (decision G33: repeated values match any of them)."""
     created = await _log(db_session, actor=admin, action=AuditAction.SPORT_CREATED)
     updated = await _log(db_session, actor=admin, action=AuditAction.SPORT_UPDATED)
+    court = await _log(
+        db_session,
+        actor=admin,
+        action=AuditAction.VENUE_CREATED,
+        target_type=AuditTarget.VENUE,
+        target_id=1,
+    )
     client = client_as(admin)
 
+    by_target = await _get(client, [("target_type", "venue"), ("target_type", "sport")])
+    assert sorted(_ids(by_target)) == sorted([str(created.id), str(updated.id)])
     by_action = await _get(
         client, [("action_type", "SPORT_UPDATED"), ("action_type", "SPORT_CREATED")]
     )
-    assert _ids(by_action) == [str(created.id)]
+    assert sorted(_ids(by_action)) == sorted([str(created.id), str(updated.id)])
+    assert str(court.id) not in _ids(by_action)
     by_page = _ok(await _get(client, [("page", "1"), ("page", "2"), ("page_size", "1")]))
     assert by_page["page"] == 2
-    assert [item["id"] for item in by_page["items"]] in ([str(created.id)], [str(updated.id)])
+    assert len(by_page["items"]) == 1
+    assert by_page["items"][0]["id"] in {str(created.id), str(updated.id), str(court.id)}
     # A bad value repeated after a good one still fails validation.
     _assert_422(await _get(client, [("action_type", "SPORT_CREATED"), ("action_type", "NOPE")]))
 
@@ -726,7 +739,7 @@ async def test_there_is_no_single_row_route(
 async def test_an_admin_gets_the_same_validation_as_a_super_admin(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
-    # Admins read the log since migration 0014; bad queries are 422 for them too, never a crash.
+    # Admins read the log since migration 0025; bad queries are 422 for them too, never a crash.
     user = await make_staff(db_session, role=Role.ADMIN)
 
     for params in ({"q": "\x00"}, {"page": -1}, {"action_type": "NOPE"}):
@@ -766,7 +779,7 @@ async def test_a_super_admin_removed_from_staff_loses_the_log_at_once(
 ) -> None:
     client = client_as(admin)
     assert (await _get(client)).status_code == 200
-    # Demoted to Admin: still reads the log (every staff role has view_audit_log since 0014).
+    # Demoted to Admin: still reads the log (every staff role has view_audit_log since 0025).
     admin.role = Role.ADMIN
     await db_session.flush()
     assert (await _get(client)).status_code == 200

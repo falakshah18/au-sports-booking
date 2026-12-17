@@ -52,7 +52,7 @@ def stored_files(root: Path) -> list[Path]:
 
 
 def fields(**overrides: str) -> dict[str, str]:
-    """The form fields: only ``consent`` since migration 0014 (no programme or year)."""
+    """The form fields: only ``consent`` since migration 0025 (no programme or year)."""
     values = {"consent": "true"}
     values.update(overrides)
     return values
@@ -72,7 +72,7 @@ def assert_error(resp: httpx.Response, status: int, code: str) -> dict[str, Any]
     return body
 
 
-# --- Retired fields (migration 0014) ------------------------------------------------------------
+# --- Retired fields (migration 0025) ------------------------------------------------------------
 
 
 @pytest.mark.parametrize(

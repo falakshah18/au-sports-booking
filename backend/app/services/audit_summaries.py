@@ -22,6 +22,7 @@ __all__ = [
     "SETTINGS_LABEL",
     "SYSTEM_ACTOR",
     "TEMPLATES",
+    "TERMS_LABEL",
     "SummaryContext",
     "TargetInfo",
     "day_month",
@@ -36,6 +37,7 @@ logger = logging.getLogger(__name__)
 SYSTEM_ACTOR: Final = "System"
 # The label of the singleton ``system_settings`` row (the Booking rules page).
 SETTINGS_LABEL: Final = "Booking rules"
+TERMS_LABEL: Final = "Rules & regulations"
 
 _MONTHS: Final = (
     "Jan",
@@ -56,7 +58,7 @@ ROLE_WORDS: Final[Mapping[str, str]] = {
     Role.SUPER_ADMIN: "Super admin",
     Role.ADMIN: "Admin",
     Role.STUDENT: "Student",
-    # Retired in migration 0014; older audit rows still name them.
+    # Retired in migration 0025; older audit rows still name them.
     "reception_admin": "Reception admin",
     "view_only": "View only",
 }
@@ -66,7 +68,7 @@ REJECTION_WORDS: Final[Mapping[str, str]] = {
     RejectionCode.NOT_AU_ID: "not an AU ID card",
     RejectionCode.NAME_MISMATCH: "name doesn't match",
     RejectionCode.OTHER: "other reason",
-    # Retired in migration 0014; older audit rows still name it.
+    # Retired in migration 0025; older audit rows still name it.
     "PROGRAM_YEAR_MISMATCH": "programme or year doesn't match",
 }
 
@@ -87,11 +89,11 @@ SETTING_WORDS: Final[Mapping[str, str]] = {
     "advance_booking_days": "days ahead students can book",
     "verification_validity_months": "how long approval lasts",
     "expiry_reminder_days": "expiry reminder",
-    "terms_text": "terms and conditions",
 }
 
-# Settings dropped in migration 0014, for the older SETTINGS_UPDATED rows that name them.
+# Settings dropped in migration 0025, for the older SETTINGS_UPDATED rows that name them.
 RETIRED_SETTING_WORDS: Final[Mapping[str, str]] = {
+    "terms_text": "terms and conditions",
     "no_show_after_mins": "no-show wait",
     "id_approver_roles": "who approves IDs",
 }
@@ -101,6 +103,8 @@ VERIFICATION_WORDS: Final[Mapping[str, str]] = {
     "program_id": "programme",
     "program": "programme",
     "admission_year": "admission year",
+    "graduation_year": "graduation year",
+    "terms_version": "terms version",
     "verification_status": "ID status",
 }
 
@@ -291,6 +295,9 @@ def _sentence(actor: str, clauses: list[str], default: str) -> str:
 
 
 def _id_approved(ctx: SummaryContext) -> str:
+    # Bulk approval (#41) writes ``ID_APPROVED`` per student with ``details.bulk = true``.
+    if ctx.details.get("bulk") is True:
+        return _id_bulk_approved(ctx)
     until = _date_words(ctx.after.get("verified_until"))
     suffix = f" (can book until {until})" if until else ""
     return f"{ctx.actor} approved {_possessive(ctx.target.subject)} ID{suffix}"
@@ -325,6 +332,10 @@ def _verification_updated(ctx: SummaryContext) -> str:
 
 def _id_photos_deleted(ctx: SummaryContext) -> str:
     return f"{ctx.actor} deleted {_possessive(ctx.target.subject)} ID photos"
+
+
+def _terms_accepted(ctx: SummaryContext) -> str:
+    return f"{ctx.target.subject} accepted the terms and conditions"
 
 
 def _no_show(ctx: SummaryContext) -> str:
@@ -364,10 +375,33 @@ def _block_deleted(ctx: SummaryContext) -> str:
     return f"{ctx.actor} removed the block on {_block_place(ctx)}"
 
 
+def _settings_changed_keys(ctx: SummaryContext) -> list[str]:
+    """Changed settings in the order of the Booking rules page (unknown keys last), leaving out a
+    key whose value is the same before and after.
+
+    A schedule change keeps both operating hours in ``before`` / ``after`` even if only one
+    changed (so utilisation can rebuild each day, #69); the sentence names only the one that did.
+    JSONB does not keep key order, so the page order keeps the sentence stable.
+    """
+    before, after = ctx.before, ctx.after
+    changed = [
+        key
+        for key in ctx.changed_keys()
+        if key not in before or key not in after or before[key] != after[key]
+    ]
+    page_order = {key: index for index, key in enumerate(SETTING_WORDS)}
+    return sorted(changed, key=lambda key: page_order.get(key, len(page_order)))
+
+
 def _settings_updated(ctx: SummaryContext) -> str:
-    fields = _field_words(ctx.changed_keys(), {**RETIRED_SETTING_WORDS, **SETTING_WORDS})
+    fields = _field_words(_settings_changed_keys(ctx), {**RETIRED_SETTING_WORDS, **SETTING_WORDS})
     suffix = f": {fields}" if fields else ""
     return f"{ctx.actor} changed booking rules{suffix}"
+
+
+def _terms_published(ctx: SummaryContext) -> str:
+    version = _text(ctx.after.get("version")) or ctx.target.subject
+    return f"{ctx.actor} published new rules & regulations (version {version})"
 
 
 def _sport_created(ctx: SummaryContext) -> str:
@@ -409,7 +443,9 @@ def _venue_updated(ctx: SummaryContext) -> str:
 
 
 def _program_created(ctx: SummaryContext) -> str:
-    return f"{ctx.actor} added the programme {ctx.target.subject}"
+    # A programme added switched off is not offered at sign-up (the Programmes page's words).
+    hidden = " (hidden from sign-up)" if ctx.after.get("is_active") is False else ""
+    return f"{ctx.actor} added the programme {ctx.target.subject}{hidden}"
 
 
 def _program_updated(ctx: SummaryContext) -> str:
@@ -461,6 +497,34 @@ def _super_admin_granted_cli(ctx: SummaryContext) -> str:
     return f"{ctx.target.subject} was made a Super admin from the command line"
 
 
+def _plural(count: int, noun: str) -> str:
+    return f"{count} {noun}{'' if count == 1 else 's'}"
+
+
+def _personal_data_deleted(ctx: SummaryContext) -> str:
+    # One row per batch of the retention job (#151), counts only.
+    users = _int(ctx.details.get("users"))
+    files = _int(ctx.details.get("files_deleted"))
+    failed = _int(ctx.details.get("files_failed"))
+    if users == 0 and files:
+        return (
+            f"{ctx.actor} deleted {_plural(files, 'ID photo')} left from earlier personal-data "
+            "deletions"
+        )
+    if not users:
+        return f"{ctx.actor} deleted personal data of students whose access ended over 6 months ago"
+    who = "student whose access" if users == 1 else "students whose access"
+    sentence = f"{ctx.actor} deleted the personal data of {users} {who} ended over 6 months ago"
+    if failed:
+        sentence += f" ({_plural(failed, 'ID photo')} could not be deleted yet and will be retried)"
+    return sentence
+
+
+def _email_retried(ctx: SummaryContext) -> str:
+    where = " from the command line" if ctx.details.get("source") == "cli" else ""
+    return f"{ctx.actor} retried a failed email{where}"
+
+
 TEMPLATES: Final[Mapping[AuditAction, Template]] = {
     AuditAction.ID_APPROVED: _id_approved,
     AuditAction.ID_BULK_APPROVED: _id_bulk_approved,
@@ -468,6 +532,7 @@ TEMPLATES: Final[Mapping[AuditAction, Template]] = {
     AuditAction.VERIFICATION_UPDATED: _verification_updated,
     AuditAction.ACCESS_REVOKED: _access_revoked,
     AuditAction.ID_PHOTOS_DELETED: _id_photos_deleted,
+    AuditAction.TERMS_ACCEPTED: _terms_accepted,
     AuditAction.BOOKING_NO_SHOW: _no_show,
     AuditAction.BOOKING_NO_SHOW_UNDONE: _no_show_undone,
     AuditAction.BOOKING_CANCELLED_BY_STAFF: _cancelled_by_staff,
@@ -476,6 +541,7 @@ TEMPLATES: Final[Mapping[AuditAction, Template]] = {
     AuditAction.BLOCK_UPDATED: _block_updated,
     AuditAction.BLOCK_DELETED: _block_deleted,
     AuditAction.SETTINGS_UPDATED: _settings_updated,
+    AuditAction.TERMS_PUBLISHED: _terms_published,
     AuditAction.SPORT_CREATED: _sport_created,
     AuditAction.SPORT_UPDATED: _sport_updated,
     AuditAction.VENUE_CREATED: _venue_created,
@@ -487,6 +553,8 @@ TEMPLATES: Final[Mapping[AuditAction, Template]] = {
     AuditAction.STAFF_REMOVED: _staff_removed,
     AuditAction.STAFF_BOOTSTRAPPED: _staff_bootstrapped,
     AuditAction.SUPER_ADMIN_GRANTED_CLI: _super_admin_granted_cli,
+    AuditAction.PERSONAL_DATA_DELETED: _personal_data_deleted,
+    AuditAction.EMAIL_RETRIED: _email_retried,
 }
 
 

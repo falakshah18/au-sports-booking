@@ -5,9 +5,25 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#801214" />
+    <!-- nginx writes the per-response CSP nonce here (src/lib/cspNonce.ts, #31). -->
+    <meta name="csp-nonce" content="__CSP_NONCE__" />
     <meta
       name="description"
       content="Book badminton, table tennis and tennis courts at Ahmedabad University."
+    />
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      crossorigin
+      href="/node_modules/@fontsource/source-sans-3/files/source-sans-3-latin-400-normal.woff2"
+    />
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      crossorigin
+      href="/node_modules/@fontsource/source-sans-3/files/source-sans-3-latin-600-normal.woff2"
     />
     <title>AU Sports Booking</title>
   </head>

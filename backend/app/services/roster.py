@@ -13,11 +13,13 @@ The number of SQL statements is fixed, whatever the number of courts, slots and 
 3. the courts' ``admin_blocks`` for the date,
 4. the courts' ``CONFIRMED`` bookings for the date, joined with the players.
 
-How the Today board is meant to call it::
+``build_rosters_for_courts`` does the same for courts the caller has already loaded, skipping
+statement 2. The Today board (``app.services.today_board``) loads its courts with
+``rosters_repo.list_board_courts`` and calls it::
 
-    rosters = await build_rosters(session, court_ids, day, now, settings=settings)
+    rosters = await build_rosters_for_courts(session, courts, day, now, settings=settings)
     for (venue_id, start), slot in rosters.items():
-        ...  # courts in the order of ``court_ids``, each court's slots in time order
+        ...  # courts in the order of ``courts``, each court's slots in time order
 
 ``get_roster`` is ``GET /admin/bookings/roster``: one court, one slot.
 
@@ -47,6 +49,7 @@ __all__ = [
     "UNKNOWN_SLOT_MESSAGE",
     "RosterKey",
     "build_rosters",
+    "build_rosters_for_courts",
     "get_roster",
     "initials_for",
 ]
@@ -99,9 +102,16 @@ def _slot(
     bookings: Sequence[RosterBooking],
     *,
     now: datetime,
+    kept: Sequence[RosterBooking] | None = None,
 ) -> RosterSlot:
-    """One segment of one court with its players; ``bookings`` are the court's for the day."""
-    confirmed = sorted((b for b in bookings if _overlaps(b, segment)), key=_confirmed_order)
+    """One segment of one court with its players; ``bookings`` are the court's for the day.
+
+    ``kept`` makes an ``outside_hours`` segment (#190): it holds exactly those bookings, the ones
+    left outside the day's slots that start at ``segment.start``, and no other.
+    """
+    outside_hours = kept is not None
+    taken = list(kept) if kept is not None else [b for b in bookings if _overlaps(b, segment)]
+    confirmed = sorted(taken, key=_confirmed_order)
     blocked = segment.kind == "blocked"
     return RosterSlot(
         venue_id=court.venue_id,
@@ -117,18 +127,26 @@ def _slot(
         is_now=segment.start <= now < segment.end,
         is_past=segment.end <= now,
         server_time=now,
+        outside_hours=outside_hours,
         players=[_player(b) for b in confirmed],
     )
 
 
-async def _rosters_for(
+async def build_rosters_for_courts(
     session: AsyncSession,
     courts: Sequence[RosterCourt],
     day: date,
     now: datetime,
-    settings: SystemSettings | None,
+    *,
+    settings: SystemSettings | None = None,
 ) -> dict[RosterKey, RosterSlot]:
-    """Rosters of already-loaded ``courts``: at most three more statements, whatever the size."""
+    """``build_rosters`` for courts the caller has already loaded, without the courts query.
+
+    ``courts`` come from ``rosters_repo.list_courts`` or ``list_board_courts``. Courts in the
+    order given, each court's slots in time order. At most three statements (settings unless
+    passed, blocks, bookings), however many courts, slots and bookings; none for an empty
+    ``courts``. Raises ``OverflowError`` as ``build_rosters`` does.
+    """
     if not courts:
         return {}
     now = to_ist(now)
@@ -148,12 +166,25 @@ async def _rosters_for(
         segments = build_day_segments(
             day, snapshot, court.slot_duration_override, blocks[court.venue_id]
         )
-        for segment in segments:
+        # Bookings kept after an hours or slot-length change that overlap no segment (#190),
+        # grouped by start: rosters are keyed by (court, start), so two kept bookings with one
+        # start and different ends (a 60- and a 30-minute one) share one segment that runs to
+        # the later end, and neither is lost.
+        kept: dict[datetime, list[RosterBooking]] = defaultdict(list)
+        for booking in bookings[court.venue_id]:
+            if not any(_overlaps(booking, segment) for segment in segments):
+                kept[to_ist(booking.start_time)].append(booking)
+        extra = {
+            Segment(start, to_ist(max(b.end_time for b in group)), "bookable"): group
+            for start, group in kept.items()
+        }
+        for segment in sorted([*segments, *extra], key=lambda seg: seg.start):
             rosters[(court.venue_id, segment.start)] = _slot(
                 court,
                 segment,
                 bookings[court.venue_id],
                 now=now,
+                kept=extra.get(segment),
             )
     return rosters
 
@@ -183,7 +214,7 @@ async def build_rosters(
         return {}
     by_id = {court.venue_id: court for court in await rosters_repo.list_courts(session, wanted)}
     courts = [by_id[venue_id] for venue_id in wanted if venue_id in by_id]
-    return await _rosters_for(session, courts, day, now, settings)
+    return await build_rosters_for_courts(session, courts, day, now, settings=settings)
 
 
 async def get_roster(
@@ -199,14 +230,17 @@ async def get_roster(
     ``start`` must be timezone-aware (any zone) and equal the start of a bookable or blocked
     segment that the slot generator makes for the court on ``start``'s IST date. ``404 NOT_FOUND``
     for an unknown court, and for any ``start`` that is not such a segment start (including one
-    that cannot be placed on the calendar at all). Inactive courts are answered.
+    that cannot be placed on the calendar at all). Also accepted: the start of a booking kept
+    outside the generated segments (``outside_hours``, #190). Inactive courts are answered.
     """
     courts = await rosters_repo.list_courts(session, [venue_id])
     if not courts:
         raise ApiError(404, ErrorCode.NOT_FOUND, UNKNOWN_COURT_MESSAGE)
     try:
         start_ist = to_ist(start)
-        rosters = await _rosters_for(session, courts, start_ist.date(), now, settings)
+        rosters = await build_rosters_for_courts(
+            session, courts, start_ist.date(), now, settings=settings
+        )
     except OverflowError:
         # A valid ISO timestamp at the very edge of the calendar (year 1 or 9999) whose IST time
         # leaves the datetime range: no slot can start there. Kept as a guard for any edge the

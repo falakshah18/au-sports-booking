@@ -1,57 +1,32 @@
-"""Migration 0014 (sports office feedback, 14 Dec 2026) on a populated database.
+"""Migration 0014 (13 Dec 2026 decision) on a populated database: upgrade -> downgrade -> upgrade.
 
-0014 renames ``reception_admin`` to ``admin`` and retires ``view_only`` (those members lose staff
-access as ``DELETE /admin/staff/{id}`` removes it), drops ``id_approver_roles``, turns ``NO_SHOW``
-bookings into ``CANCELLED_BY_ADMIN`` and drops the no-show columns and setting, turns
-``PROGRAM_YEAR_MISMATCH`` rejections into ``OTHER``, sets every court to ``capacity = 1`` and adds
-``system_settings.terms_text`` and ``users.terms_accepted_at``. Every test leaves the shared test
-database at head, whatever happens.
+0014 adds the nullable ``users.graduation_year`` (``SMALLINT``) and
+``ck_users_graduation_after_admission``: when both years are set, the graduation year is not
+before the admission year. Existing students get ``NULL`` (they were never asked). Every test
+leaves the shared test database at head, whatever happens.
 """
 
 import asyncio
-import json
-from datetime import datetime
 from typing import Any
 
 import pytest
 from alembic import command
 from alembic.config import Config
+from alembic.migration import MigrationContext
+from alembic.script import ScriptDirectory
 from sqlalchemy import inspect, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from app.core.terms import DEFAULT_TERMS_TEXT
-from app.core.time import IST
-from app.services.staff import STAFF_REMOVED_BOOKING_REASON
+from app.db.errors import constraint_name
 from tests.conftest import CommittedDb, make_alembic_config
 
 pytestmark = [pytest.mark.db, pytest.mark.slow]
 
 BEFORE = "0013"
 REVISION = "0014"
-
-SA = "00000000-0000-4000-8000-0000000000a1"
-RA = "00000000-0000-4000-8000-0000000000a2"
-VO = "00000000-0000-4000-8000-0000000000a3"
-VO_INVITE = "00000000-0000-4000-8000-0000000000a4"
-STUDENT = "00000000-0000-4000-8000-0000000000b1"
-MISMATCH = "00000000-0000-4000-8000-0000000000b2"
-MISMATCH_TEXT = "00000000-0000-4000-8000-0000000000b3"
-NAME_MISMATCH = "00000000-0000-4000-8000-0000000000b4"
-
-NO_SHOW = "00000000-0000-4000-8000-0000000000c1"
-NO_SHOW_WITH_REASON = "00000000-0000-4000-8000-0000000000c2"
-CONFIRMED_PAST = "00000000-0000-4000-8000-0000000000c3"
-VO_FUTURE = "00000000-0000-4000-8000-0000000000c4"
-VO_PAST = "00000000-0000-4000-8000-0000000000c5"
-VO_CANCELLED = "00000000-0000-4000-8000-0000000000c6"
-STUDENT_FUTURE = "00000000-0000-4000-8000-0000000000c7"
-VO_IN_PROGRESS = "00000000-0000-4000-8000-0000000000c8"
-
-
-def _ist(year: int, month: int, day: int, minute: int = 0) -> datetime:
-    return datetime(year, month, day, 10, minute, tzinfo=IST)
+CHECK = "ck_users_graduation_after_admission"
 
 
 def _config(engine: AsyncEngine) -> Config:
@@ -60,6 +35,13 @@ def _config(engine: AsyncEngine) -> Config:
 
 async def _migrate(engine: AsyncEngine, action: str, target: str) -> None:
     await asyncio.to_thread(getattr(command, action), _config(engine), target)
+
+
+async def _revision(engine: AsyncEngine) -> str | None:
+    async with engine.connect() as conn:
+        return await conn.run_sync(
+            lambda sync: MigrationContext.configure(sync).get_current_revision()
+        )
 
 
 async def _execute(engine: AsyncEngine, sql: str, params: dict[str, Any] | None = None) -> None:
@@ -72,338 +54,143 @@ async def _rows(engine: AsyncEngine, sql: str) -> list[dict[str, Any]]:
         return [dict(row) for row in (await conn.execute(text(sql))).mappings()]
 
 
-def _describe(sync: Connection, table: str) -> dict[str, Any]:
+def _describe(sync: Connection) -> dict[str, Any]:
     inspector = inspect(sync)
     return {
-        "columns": {column["name"]: column for column in inspector.get_columns(table)},
+        "columns": {column["name"]: column for column in inspector.get_columns("users")},
         "checks": {
-            str(check["name"]): check["sqltext"] for check in inspector.get_check_constraints(table)
+            str(check["name"]): check["sqltext"]
+            for check in inspector.get_check_constraints("users")
         },
-        "indexes": {
-            str(index["name"]): index.get("dialect_options", {})
-            for index in inspector.get_indexes(table)
-        },
-        "fks": {str(fk["name"]) for fk in inspector.get_foreign_keys(table)},
     }
 
 
-async def _table(engine: AsyncEngine, table: str) -> dict[str, Any]:
+async def _users_table(engine: AsyncEngine) -> dict[str, Any]:
     async with engine.connect() as conn:
-        return await conn.run_sync(_describe, table)
+        return await conn.run_sync(_describe)
 
 
 async def _populate_at_0013(engine: AsyncEngine) -> None:
-    """Rows as a pre-0014 install could hold them: four roles, no-shows, shared courts."""
+    """A student who onboarded before the decision, one who never onboarded, and a staff row."""
+    await _execute(engine, "INSERT INTO programs (name, is_active) VALUES ('BTech', true)")
     await _execute(
         engine,
-        "INSERT INTO system_settings (id, no_show_after_mins, id_approver_roles) "
-        "VALUES (1, 12, '{super_admin}')",
-    )
-    await _execute(engine, "INSERT INTO programs (name) VALUES ('BTech')")
-    await _execute(
-        engine,
-        "INSERT INTO users (id, email, full_name, role, verification_status, last_sign_in_at) "
-        "VALUES (:sa, 'mig.sa@ahduni.edu.in', 'SA', 'super_admin', 'APPROVED', now()), "
-        "(:ra, 'mig.ra@ahduni.edu.in', 'RA', 'reception_admin', 'APPROVED', now()), "
-        "(:vo, 'mig.vo@ahduni.edu.in', 'VO', 'view_only', 'APPROVED', now()), "
-        "(:invite, 'mig.invite@ahduni.edu.in', NULL, 'view_only', 'APPROVED', NULL)",
-        {"sa": SA, "ra": RA, "vo": VO, "invite": VO_INVITE},
+        "INSERT INTO users (email, role, verification_status, program_id, admission_year) "
+        "SELECT 'old.student@ahduni.edu.in', 'student', 'PENDING', id, 2024 FROM programs",
     )
     await _execute(
         engine,
-        "INSERT INTO users (id, email, full_name, role, verification_status, verified_until, "
-        "program_id, admission_year, rejection_code, rejection_message, rejected_at, rejected_by) "
-        "SELECT CAST(:student AS uuid), 'mig.student@ahduni.edu.in', 'Student', 'student', "
-        "'APPROVED', current_date + 30, p.id, 2024, NULL, NULL, NULL, NULL FROM programs p "
-        "UNION ALL SELECT CAST(:mismatch AS uuid), 'mig.mismatch@ahduni.edu.in', 'M1', "
-        "'student', 'REVOKED', NULL, p.id, 2023, 'PROGRAM_YEAR_MISMATCH', NULL, now(), "
-        "CAST(:ra AS uuid) FROM programs p "
-        "UNION ALL SELECT CAST(:mismatch_text AS uuid), 'mig.mismatch2@ahduni.edu.in', 'M2', "
-        "'student', 'REVOKED', NULL, NULL, NULL, 'PROGRAM_YEAR_MISMATCH', 'Your year is wrong.', "
-        "now(), CAST(:ra AS uuid) FROM programs p "
-        "UNION ALL SELECT CAST(:name AS uuid), 'mig.name@ahduni.edu.in', 'N', 'student', "
-        "'REVOKED', NULL, NULL, NULL, 'NAME_MISMATCH', NULL, now(), CAST(:ra AS uuid) "
-        "FROM programs p",
-        {
-            "student": STUDENT,
-            "mismatch": MISMATCH,
-            "mismatch_text": MISMATCH_TEXT,
-            "name": NAME_MISMATCH,
-            "ra": RA,
-        },
-    )
-    await _execute(
-        engine,
-        "INSERT INTO sports (id, name) VALUES (901, 'Badminton'), (902, 'Tennis')",
-    )
-    await _execute(
-        engine,
-        "INSERT INTO venues (id, sport_id, name, capacity) VALUES "
-        "(901, 901, 'Court 1', 4), (902, 901, 'Court 2', 2), (903, 902, 'Tennis', 1)",
-    )
-    booking = (
-        "INSERT INTO bookings (id, user_id, venue_id, sport_id, booking_date, start_time, "
-        "end_time, spot_no, status, cancellation_reason, no_show_at, no_show_by) VALUES "
-        "(:id, :user, 901, 901, CAST(:start AS timestamptz)::date, CAST(:start AS timestamptz), "
-        "CAST(:start AS timestamptz) + interval '1 hour', :spot, :status, :reason, :no_show_at, "
-        ":no_show_by)"
-    )
-    past, future = _ist(2026, 1, 10), _ist(2099, 1, 10)
-    rows: list[dict[str, Any]] = [
-        # A no-show without a reason, and one that somehow had one, both marked by the RA.
-        {"id": NO_SHOW, "user": STUDENT, "start": past, "spot": 1, "status": "NO_SHOW"},
-        {
-            "id": NO_SHOW_WITH_REASON,
-            "user": STUDENT,
-            "start": _ist(2026, 1, 11),
-            "spot": 1,
-            "status": "NO_SHOW",
-            "reason": "Left early",
-        },
-        {"id": CONFIRMED_PAST, "user": STUDENT, "start": past, "spot": 2, "status": "CONFIRMED"},
-        {"id": STUDENT_FUTURE, "user": STUDENT, "start": future, "spot": 1, "status": "CONFIRMED"},
-        # The View only member's bookings from their student days.
-        {"id": VO_FUTURE, "user": VO, "start": future, "spot": 2, "status": "CONFIRMED"},
-        {"id": VO_PAST, "user": VO, "start": past, "spot": 3, "status": "CONFIRMED"},
-        {
-            "id": VO_CANCELLED,
-            "user": VO,
-            "start": _ist(2099, 1, 11),
-            "spot": 1,
-            "status": "CANCELLED_BY_USER",
-        },
-    ]
-    for row in rows:
-        marked = row["status"] == "NO_SHOW"
-        await _execute(
-            engine,
-            booking,
-            {
-                "reason": None,
-                **row,
-                "no_show_at": _ist(2026, 1, 10, 15) if marked else None,
-                "no_show_by": RA if marked else None,
-            },
-        )
-    # In progress right now: it has not ended, so it is cancelled like a future one.
-    await _execute(
-        engine,
-        "INSERT INTO bookings (id, user_id, venue_id, sport_id, booking_date, start_time, "
-        "end_time, spot_no) VALUES (:id, :user, 903, 902, current_date, now() - interval '10 "
-        "minutes', now() + interval '50 minutes', 1)",
-        {"id": VO_IN_PROGRESS, "user": VO},
+        "INSERT INTO users (email, role, verification_status) VALUES "
+        "('new.student@ahduni.edu.in', 'student', 'PENDING'), "
+        "('staff@ahduni.edu.in', 'view_only', 'APPROVED')",
     )
 
 
-async def test_upgrade_converts_the_data_and_the_schema(committed_db: CommittedDb) -> None:
+async def test_upgrade_downgrade_upgrade_keeps_existing_rows(committed_db: CommittedDb) -> None:
     engine = committed_db.engine
     try:
         await _migrate(engine, "downgrade", BEFORE)
+        old_table = await _users_table(engine)
         await _populate_at_0013(engine)
-        await _migrate(engine, "upgrade", REVISION)
 
-        users = {
-            str(row["id"]): row
-            for row in await _rows(
-                engine,
-                "SELECT id, role, verification_status, verified_until, rejection_code, "
-                "rejection_message, program_id, admission_year, terms_accepted_at FROM users",
-            )
-        }
-        bookings = {
-            str(row["id"]): row
-            for row in await _rows(
-                engine, "SELECT id, status, cancellation_reason, spot_no FROM bookings"
-            )
-        }
-        capacities = await _rows(engine, "SELECT id, capacity FROM venues ORDER BY id")
-        settings = await _rows(engine, "SELECT * FROM system_settings")
-        audits = await _rows(
-            engine,
-            "SELECT actor_id, action_type, target_type, target_id, details FROM audit_logs",
+        await _migrate(engine, "upgrade", REVISION)
+        upgraded = await _rows(
+            engine, "SELECT email, admission_year, graduation_year FROM users ORDER BY email"
         )
-        users_table = await _table(engine, "users")
-        bookings_table = await _table(engine, "bookings")
-        settings_table = await _table(engine, "system_settings")
+        table = await _users_table(engine)
+        await _execute(
+            engine,
+            "UPDATE users SET graduation_year = 2028 WHERE email = 'old.student@ahduni.edu.in'",
+        )
+
+        await _migrate(engine, "downgrade", BEFORE)
+        downgraded = await _rows(engine, "SELECT email, admission_year FROM users ORDER BY email")
+        downgraded_table = await _users_table(engine)
+
+        await _migrate(engine, "upgrade", REVISION)
+        again = await _rows(
+            engine, "SELECT email, admission_year, graduation_year FROM users ORDER BY email"
+        )
     finally:
         await _migrate(engine, "upgrade", "head")
 
-    # Roles: reception_admin is admin; both View only rows are pending students now (the unused
-    # invitation is kept, never deleted, by the migration); the Super admin is untouched.
-    assert users[SA]["role"] == "super_admin"
-    assert users[RA]["role"] == "admin"
-    assert users[RA]["verification_status"] == "APPROVED"
-    for retired in (VO, VO_INVITE):
-        assert users[retired]["role"] == "student"
-        assert users[retired]["verification_status"] == "PENDING"
-        assert users[retired]["verified_until"] is None
+    assert "graduation_year" not in old_table["columns"]
 
-    # Their bookings that had not ended are cancelled with the staff-removal reason.
-    assert bookings[VO_FUTURE]["status"] == "CANCELLED_BY_ADMIN"
-    assert bookings[VO_FUTURE]["cancellation_reason"] == STAFF_REMOVED_BOOKING_REASON
-    assert bookings[VO_IN_PROGRESS]["status"] == "CANCELLED_BY_ADMIN"
-    assert bookings[VO_PAST]["status"] == "CONFIRMED"
-    assert bookings[VO_CANCELLED]["status"] == "CANCELLED_BY_USER"
-    assert bookings[STUDENT_FUTURE]["status"] == "CONFIRMED"
+    # After 0014: nobody has a graduation year yet; the column is nullable SMALLINT with a CHECK.
+    assert upgraded == [
+        {"email": "new.student@ahduni.edu.in", "admission_year": None, "graduation_year": None},
+        {"email": "old.student@ahduni.edu.in", "admission_year": 2024, "graduation_year": None},
+        {"email": "staff@ahduni.edu.in", "admission_year": None, "graduation_year": None},
+    ]
+    column = table["columns"]["graduation_year"]
+    assert column["nullable"] is True
+    assert column["default"] is None
+    assert str(column["type"]) == "SMALLINT"
+    assert CHECK in table["checks"]
 
-    # One system STAFF_REMOVED row per retired member, listing the cancelled bookings.
-    removed = {row["target_id"]: row for row in audits if row["action_type"] == "STAFF_REMOVED"}
-    assert set(removed) == {VO, VO_INVITE}
-    assert all(row["actor_id"] is None and row["target_type"] == "user" for row in removed.values())
-    details = removed[VO]["details"]
-    details = json.loads(details) if isinstance(details, str) else details
-    assert details["before"] == {"role": "view_only"}
-    assert details["after"] == {"role": "student"}
-    assert sorted(details["cancelled_booking_ids"]) == sorted([VO_FUTURE, VO_IN_PROGRESS])
-    invite_details = removed[VO_INVITE]["details"]
-    invite_details = (
-        json.loads(invite_details) if isinstance(invite_details, str) else invite_details
-    )
-    assert "cancelled_booking_ids" not in invite_details
-    assert len(audits) == 2
+    # The downgrade drops the column and its CHECK (the value is lost) and keeps every row.
+    assert [row["email"] for row in downgraded] == [row["email"] for row in upgraded]
+    assert downgraded[1]["admission_year"] == 2024
+    assert "graduation_year" not in downgraded_table["columns"]
+    assert CHECK not in downgraded_table["checks"]
+    assert downgraded_table["checks"] == old_table["checks"]
 
-    # No-shows are cancellations by staff; an existing reason is kept.
-    assert bookings[NO_SHOW]["status"] == "CANCELLED_BY_ADMIN"
-    assert bookings[NO_SHOW]["cancellation_reason"] == "Marked as a no-show"
-    assert bookings[NO_SHOW_WITH_REASON]["status"] == "CANCELLED_BY_ADMIN"
-    assert bookings[NO_SHOW_WITH_REASON]["cancellation_reason"] == "Left early"
-    assert bookings[CONFIRMED_PAST]["status"] == "CONFIRMED"
-    assert bookings[CONFIRMED_PAST]["spot_no"] == 2  # kept after the capacity cut
-
-    # Programme-or-year rejections are OTHER with a message; others and old data are untouched.
-    assert users[MISMATCH]["rejection_code"] == "OTHER"
-    assert users[MISMATCH]["rejection_message"] == "Programme or year did not match"
-    assert users[MISMATCH_TEXT]["rejection_code"] == "OTHER"
-    assert users[MISMATCH_TEXT]["rejection_message"] == "Your year is wrong."
-    assert users[NAME_MISMATCH]["rejection_code"] == "NAME_MISMATCH"
-    assert users[NAME_MISMATCH]["rejection_message"] is None
-    assert users[STUDENT]["program_id"] is not None
-    assert users[STUDENT]["admission_year"] == 2024
-
-    # Whole courts.
-    assert [row["capacity"] for row in capacities] == [1, 1, 1]
-
-    # Terms: the placeholder, and every approved student must accept them once.
-    (row,) = settings
-    assert row["terms_text"] == DEFAULT_TERMS_TEXT
-    assert "no_show_after_mins" not in row and "id_approver_roles" not in row
-    assert all(user["terms_accepted_at"] is None for user in users.values())
-
-    # Schema.
-    assert "terms_accepted_at" in users_table["columns"]
-    assert users_table["columns"]["terms_accepted_at"]["nullable"] is True
-    assert {"no_show_at", "no_show_by"}.isdisjoint(bookings_table["columns"])
-    assert "fk_bookings_no_show_by_users" not in bookings_table["fks"]
-    assert "ck_bookings_no_show_at" not in bookings_table["checks"]
-    assert "NO_SHOW" not in bookings_table["checks"]["ck_bookings_status"]
-    where = bookings_table["indexes"]["idx_bookings_user_date_sport"]["postgresql_where"]
-    assert "NO_SHOW" not in str(where) and "CONFIRMED" in str(where)
-    assert "view_only" not in users_table["checks"]["ck_users_role"]
-    assert "'admin'" in users_table["checks"]["ck_users_role"]
-    assert "PROGRAM_YEAR_MISMATCH" not in users_table["checks"]["ck_users_rejection_code"]
-    assert "ck_system_settings_id_approver_roles_valid" not in settings_table["checks"]
-    assert "no_show" not in settings_table["checks"]["ck_system_settings_non_negative"]
-    assert "ck_system_settings_terms_text_length" in settings_table["checks"]
-    assert settings_table["columns"]["terms_text"]["nullable"] is False
+    # Upgrading again works; the value removed by the downgrade is not invented back.
+    assert [row["graduation_year"] for row in again] == [None, None, None]
 
 
-async def test_downgrade_restores_the_old_schema_and_upgrades_again(
-    committed_db: CommittedDb,
+async def test_the_database_is_at_the_single_head_after_0014(committed_db: CommittedDb) -> None:
+    engine = committed_db.engine
+    script = ScriptDirectory.from_config(_config(engine))
+    assert len(script.get_heads()) == 1
+    assert await _revision(engine) == script.get_current_head()
+
+
+@pytest.mark.parametrize(
+    ("admission", "graduation", "allowed"),
+    [
+        (2024, 2028, True),
+        (2024, 2024, True),
+        (None, 2028, True),  # the CHECK applies only when both are set
+        (2024, None, True),
+        (None, None, True),
+        (2024, 2023, False),
+        (2024, -1, False),
+    ],
+)
+async def test_after_0014_the_check_refuses_graduation_before_admission(
+    committed_db: CommittedDb, admission: int | None, graduation: int | None, allowed: bool
 ) -> None:
     engine = committed_db.engine
-    try:
-        await _migrate(engine, "downgrade", BEFORE)
-        await _populate_at_0013(engine)
-        await _migrate(engine, "upgrade", REVISION)
-        await _execute(
-            engine, "UPDATE users SET terms_accepted_at = now() WHERE id = :id", {"id": STUDENT}
-        )
-        await _migrate(engine, "downgrade", BEFORE)
-        old_roles = {
-            str(row["id"]): row["role"] for row in await _rows(engine, "SELECT id, role FROM users")
-        }
-        old_settings = await _rows(
-            engine, "SELECT no_show_after_mins, id_approver_roles FROM system_settings"
-        )
-        old_users_table = await _table(engine, "users")
-        old_bookings_table = await _table(engine, "bookings")
-        old_settings_table = await _table(engine, "system_settings")
-        # The old schema accepts old values again.
-        await _execute(
-            engine,
-            "UPDATE bookings SET status = 'NO_SHOW', no_show_at = now(), no_show_by = :ra "
-            "WHERE id = :id",
-            {"ra": RA, "id": STUDENT_FUTURE},
-        )
-        await _migrate(engine, "upgrade", REVISION)
-        again = {
-            str(row["id"]): row
-            for row in await _rows(engine, "SELECT id, status, cancellation_reason FROM bookings")
-        }
-        roles_again = {
-            str(row["id"]): row["role"] for row in await _rows(engine, "SELECT id, role FROM users")
-        }
-    finally:
-        await _migrate(engine, "upgrade", "head")
-
-    # The admin is a Reception admin again; retired View only members stay students.
-    assert old_roles[RA] == "reception_admin"
-    assert old_roles[SA] == "super_admin"
-    assert old_roles[VO] == old_roles[VO_INVITE] == "student"
-    assert old_settings == [
-        {"no_show_after_mins": 10, "id_approver_roles": ["super_admin", "reception_admin"]}
-    ]
-    assert "terms_accepted_at" not in old_users_table["columns"]
-    assert "terms_text" not in old_settings_table["columns"]
-    assert {"no_show_at", "no_show_by"} <= set(old_bookings_table["columns"])
-    assert "fk_bookings_no_show_by_users" in old_bookings_table["fks"]
-    assert "ck_bookings_no_show_at" in old_bookings_table["checks"]
-    assert "ck_system_settings_id_approver_roles_valid" in old_settings_table["checks"]
-    assert "PROGRAM_YEAR_MISMATCH" in old_users_table["checks"]["ck_users_rejection_code"]
-
-    # Upgrading again converts what the old schema allowed.
-    assert roles_again[RA] == "admin"
-    assert again[STUDENT_FUTURE]["status"] == "CANCELLED_BY_ADMIN"
-    assert again[STUDENT_FUTURE]["cancellation_reason"] == "Marked as a no-show"
+    insert = (
+        "INSERT INTO users (email, role, verification_status, admission_year, graduation_year) "
+        "VALUES ('check@ahduni.edu.in', 'student', 'PENDING', :a, :g)"
+    )
+    params = {"a": admission, "g": graduation}
+    if allowed:
+        await _execute(engine, insert, params)
+        rows = await _rows(engine, "SELECT admission_year, graduation_year FROM users")
+        assert rows == [{"admission_year": admission, "graduation_year": graduation}]
+        return
+    with pytest.raises(IntegrityError) as excinfo:
+        await _execute(engine, insert, params)
+    assert getattr(excinfo.value.orig, "sqlstate", None) == "23514"
+    assert constraint_name(excinfo.value) == CHECK
 
 
-async def test_upgrade_on_an_empty_database_gives_the_placeholder_terms(
+async def test_after_0014_moving_the_admission_year_past_graduation_is_refused(
     committed_db: CommittedDb,
 ) -> None:
+    """The CHECK guards both columns: a later admission-year correction cannot slip past it."""
     engine = committed_db.engine
-    try:
-        await _migrate(engine, "downgrade", BEFORE)
-        await _migrate(engine, "upgrade", REVISION)
-        await _execute(engine, "INSERT INTO system_settings (id) VALUES (1)")
-        rows = await _rows(engine, "SELECT terms_text FROM system_settings")
-    finally:
-        await _migrate(engine, "upgrade", "head")
-
-    assert rows == [{"terms_text": DEFAULT_TERMS_TEXT}]
-
-
-async def test_after_0014_the_checks_refuse_retired_values(committed_db: CommittedDb) -> None:
-    engine = committed_db.engine
-    await _execute(engine, "INSERT INTO system_settings (id) VALUES (1)")
-
-    statements = [
-        "INSERT INTO users (email, role, verification_status) "
-        "VALUES ('x.vo@ahduni.edu.in', 'view_only', 'APPROVED')",
-        "INSERT INTO users (email, role, verification_status) "
-        "VALUES ('x.ra@ahduni.edu.in', 'reception_admin', 'APPROVED')",
-        "INSERT INTO users (email, verification_status, rejection_code, rejection_message) "
-        "VALUES ('x.st@ahduni.edu.in', 'REVOKED', 'PROGRAM_YEAR_MISMATCH', 'Wrong year')",
-        "UPDATE system_settings SET terms_text = ''",
-        "UPDATE system_settings SET terms_text = repeat('a', 20001)",
-    ]
-    for statement in statements:
-        with pytest.raises(IntegrityError) as excinfo:
-            await _execute(engine, statement)
-        assert getattr(excinfo.value.orig, "sqlstate", None) == "23514", statement
-
-    await _execute(engine, "UPDATE system_settings SET terms_text = repeat('a', 20000)")
     await _execute(
         engine,
-        "INSERT INTO users (email, role, verification_status) "
-        "VALUES ('x.admin@ahduni.edu.in', 'admin', 'APPROVED')",
+        "INSERT INTO users (email, role, verification_status, admission_year, graduation_year) "
+        "VALUES ('move@ahduni.edu.in', 'student', 'PENDING', 2024, 2026)",
     )
+
+    with pytest.raises(IntegrityError) as excinfo:
+        await _execute(engine, "UPDATE users SET admission_year = 2027")
+
+    assert constraint_name(excinfo.value) == CHECK
+    assert await _rows(engine, "SELECT admission_year FROM users") == [{"admission_year": 2024}]

@@ -43,7 +43,7 @@ class _Rows:
 
 
 async def _setup(session: AsyncSession) -> _Rows:
-    """Commit a Reception admin, a waiting student, and an approved student's confirmed spot."""
+    """Commit an Admin, a waiting student, and an approved student's confirmed spot."""
     staff = User(
         email="ravi.kumar@ahduni.edu.in",
         full_name="Ravi Kumar",
@@ -88,7 +88,7 @@ async def _approve_with_email_and_audit(session: AsyncSession, staff: User, stud
         session,
         to_email=student.email,
         template=EmailTemplate.VERIFICATION_APPROVED,
-        payload={"first_name": "Aarav", "verified_until": EXPIRY},
+        payload={"full_name": "Aarav Patel", "verified_until": EXPIRY},
     )
     await add_audit_log(
         session,
@@ -116,10 +116,18 @@ async def _cancel_with_email_and_audit(
         to_email=booked_student.email,
         template=EmailTemplate.BOOKING_CANCELLED_BY_ADMIN,
         payload={
-            "first_name": "Diya",
-            "court": "Badminton Court 1",
-            "start": SLOT_START,
+            "student_name": "Diya Shah",
+            "cause": "STAFF_CANCEL",
             "reason": CANCEL_REASON,
+            "bookings": [
+                {
+                    "booking_id": booking.id,
+                    "sport_name": "Badminton",
+                    "venue_name": "Court 1",
+                    "start_time": SLOT_START,
+                    "end_time": SLOT_START + timedelta(hours=1),
+                }
+            ],
         },
     )
     await add_audit_log(
@@ -223,16 +231,24 @@ async def test_commit_keeps_the_changes_their_emails_and_their_audit_rows(
             "diya@ahduni.edu.in",
             "BOOKING_CANCELLED_BY_ADMIN",
             {
-                "first_name": "Diya",
-                "court": "Badminton Court 1",
-                "start": "2026-12-14T17:00:00+05:30",
+                "student_name": "Diya Shah",
+                "cause": "STAFF_CANCEL",
                 "reason": CANCEL_REASON,
+                "bookings": [
+                    {
+                        "booking_id": str(booking_id),
+                        "sport_name": "Badminton",
+                        "venue_name": "Court 1",
+                        "start_time": "2026-12-14T17:00:00+05:30",
+                        "end_time": "2026-12-14T18:00:00+05:30",
+                    }
+                ],
             },
         ),
         (
             "aarav@ahduni.edu.in",
             "VERIFICATION_APPROVED",
-            {"first_name": "Aarav", "verified_until": "2027-06-30"},
+            {"full_name": "Aarav Patel", "verified_until": "2027-06-30"},
         ),
     ]
     audits = (

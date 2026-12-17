@@ -1,8 +1,8 @@
 """The signed-in user's own endpoints under ``/me`` (api-design.md "Health & Auth").
 
 ``POST /me/onboarding`` (#35) takes the storage consent and the two ID card photos as
-``multipart/form-data`` (no programme or admission year since migration 0014).
-``POST /me/terms/accept`` records that an approved student accepted the terms and conditions.
+``multipart/form-data`` (no programme, admission year or graduation year since migration 0025).
+``POST /me/terms`` records that an approved student accepted the current terms and conditions.
 """
 
 from typing import Annotated, Any, Final
@@ -19,15 +19,21 @@ from app.auth.permissions import require_roles
 from app.auth.session import ensure_csrf_cookie
 from app.core.config import AppConfig
 from app.core.errors import ApiError, ErrorCode
+from app.core.rate_limit import rate_limit
 from app.models.enums import Role
 from app.models.system_settings import SystemSettings
 from app.models.user import User
 from app.schemas.me import MeResponse
+from app.schemas.terms import AcceptTermsRequest
 from app.services.id_card_images import MAX_FILE_BYTES
-from app.services.me import accept_terms, build_me_response
-from app.services.onboarding import submit_onboarding
+from app.services.me import build_me_response
+from app.services.onboarding import accept_terms, submit_onboarding
 
 router = APIRouter(prefix="/me", tags=["me"])
+
+# One object for the route and its limit: the role check runs once and only students are counted
+# (#30, decision H9: uploads limited per signed-in student, never per IP).
+STUDENTS_ONLY = require_roles(Role.STUDENT)
 
 # OpenAPI only: the 401 body is the standard error envelope (error-handling.md).
 UNAUTHENTICATED_RESPONSE: Final[dict[int | str, dict[str, Any]]] = {
@@ -64,6 +70,7 @@ async def read_me(
     # First, so a request without a session gets 401 before anything else is read.
     user: CurrentUser,
     settings: Annotated[SystemSettings, Depends(get_settings)],
+    session: Annotated[AsyncSession, Depends(get_session)],
     config: Annotated[AppConfig, Depends(get_app_config)],
     request: Request,
     response: Response,
@@ -77,43 +84,48 @@ async def read_me(
     """
     response.headers["Cache-Control"] = NO_STORE
     ensure_csrf_cookie(request, response, config)
-    return build_me_response(user, settings)
+    return await build_me_response(user, settings, session)
 
 
 @router.post(
-    "/terms/accept",
+    "/terms",
     response_model=MeResponse,
     responses=UNAUTHENTICATED_RESPONSE
     | {
+        400: {"description": "`INVALID_ONBOARDING`: `terms_version` is not the current version."},
         403: {"description": "`FORBIDDEN_ROLE` (staff) or `CSRF_FAILED`."},
         409: {"description": "`INVALID_STATUS_TRANSITION`: the student's ID is not approved."},
     },
-    summary="Accept the terms and conditions after an ID approval or renewal",
+    summary="Accept the current terms and conditions after an ID approval or renewal",
 )
-async def post_accept_terms(
+async def post_terms(
+    body: AcceptTermsRequest,
     user: Annotated[User, Depends(require_roles(Role.STUDENT))],
     settings: Annotated[SystemSettings, Depends(get_settings)],
     session: Annotated[AsyncSession, Depends(get_session)],
     response: Response,
 ) -> MeResponse:
-    """Students only (staff: ``403 FORBIDDEN_ROLE``); no body. Returns the ``GET /me`` body.
+    """Students only (staff: ``403 FORBIDDEN_ROLE``). Returns the ``GET /me`` body.
 
-    Sets ``terms_accepted_at`` (kept if already set since the last approval), so
-    ``must_accept_terms`` becomes ``false`` and ``POST /bookings`` stops answering
-    ``403 TERMS_NOT_ACCEPTED``. ``409 INVALID_STATUS_TRANSITION`` unless the student's effective
-    status is ``APPROVED``. Like every mutation it needs the ``X-CSRF-Token`` header.
+    ``{"terms_accepted": true, "terms_version": "<GET /terms version>"}``: records an acceptance of
+    the current version. Every approval or renewal used the last one up (ADR-013), so the student
+    accepts here before ``POST /bookings`` stops answering ``403 TERMS_NOT_ACCEPTED``.
+    ``400 INVALID_ONBOARDING`` for a version that is not the current one; ``409
+    INVALID_STATUS_TRANSITION`` unless the student's effective status is ``APPROVED``;
+    ``422 VALIDATION_ERROR`` for any other body.
     """
     response.headers["Cache-Control"] = NO_STORE
-    updated = await accept_terms(session, user)
-    return build_me_response(updated, settings)
+    updated = await accept_terms(session, user, version=body.terms_version)
+    return await build_me_response(updated, settings, session)
 
 
 # nginx allows 15 MB (client_max_body_size); two 5 MB photos plus form fields fit well inside.
 MAX_BODY_BYTES: Final = 2 * MAX_FILE_BYTES + 1024 * 1024
 UNREADABLE_FORM_MESSAGE: Final = "We couldn't read that form. Please try again."
-# consent, plus room for the retired program_id and admission_year that an SPA loaded before
-# migration 0014 still sends: they are read past and never stored.
-MAX_FORM_FIELDS: Final = 3
+# consent, plus room for the retired program_id, admission_year, graduation_year, terms_accepted
+# and terms_version that an SPA loaded before migration 0025 still sends (and one repeated field):
+# they are read past and never stored.
+MAX_FORM_FIELDS: Final = 7
 
 
 async def _read_photo(value: object, side: str) -> bytes:
@@ -128,11 +140,18 @@ async def _read_photo(value: object, side: str) -> bytes:
 @router.post(
     "/onboarding",
     response_model=MeResponse,
+    responses={
+        429: {
+            "description": "`RATE_LIMITED`: more than 10 uploads by this student in an hour; "
+            "`Retry-After` gives the seconds to wait."
+        }
+    },
+    dependencies=[Depends(rate_limit("onboarding_upload", requires=STUDENTS_ONLY))],
     summary="Send the storage consent and the two ID card photos",
 )
 async def post_onboarding(
     request: Request,
-    user: Annotated[User, Depends(require_roles(Role.STUDENT))],
+    user: Annotated[User, Depends(STUDENTS_ONLY)],
     settings: Annotated[SystemSettings, Depends(get_settings)],
     session: Annotated[AsyncSession, Depends(get_session)],
     config: Annotated[AppConfig, Depends(get_app_config)],
@@ -141,10 +160,11 @@ async def post_onboarding(
     """Students only (staff: ``403 FORBIDDEN_ROLE``). Returns the ``GET /me`` body.
 
     ``multipart/form-data`` with ``consent`` (``true``), ``front_image`` and ``back_image``. At
-    most 2 files and 3 other fields are parsed; any other field (a retired ``program_id`` or
-    ``admission_year`` included) is ignored and never stored. The photos are sniffed, re-encoded
-    to WebP and stored privately; the student then waits in the ID queue (``PENDING``).
-    ``400 INVALID_ID_CARD_FILE`` / ``400 INVALID_ONBOARDING`` otherwise.
+    most 2 files and 7 other fields are parsed; any other field (a retired ``program_id``,
+    ``admission_year``, ``graduation_year`` or terms tick included) is ignored and never stored.
+    The photos are sniffed, re-encoded to WebP and stored privately; the student then waits in the
+    ID queue (``PENDING``). The terms are accepted after the approval (``POST /me/terms``), not
+    here. ``400 INVALID_ID_CARD_FILE`` / ``400 INVALID_ONBOARDING`` otherwise.
     """
     response.headers["Cache-Control"] = NO_STORE
     declared = request.headers.get("content-length", "")
@@ -171,4 +191,4 @@ async def post_onboarding(
         )
     finally:
         await form.close()
-    return build_me_response(updated, settings)
+    return await build_me_response(updated, settings, session)

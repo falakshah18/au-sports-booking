@@ -4,7 +4,7 @@ import { cn } from '@/lib/cn';
 export interface ActionBarProps {
   /** The screen's one main button. */
   children: ReactNode;
-  /** Small line under the button ("Usually approved within 1 working day"). */
+  /** Small line under the button ("Usually approved within a few days"). */
   note?: ReactNode;
 }
 

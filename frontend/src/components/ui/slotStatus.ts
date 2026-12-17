@@ -77,13 +77,17 @@ export function slotStatus({ state, selected = false, blockReason }: SlotStatusI
   }
 }
 
-/** Accessible name for a slot: "2:00 PM, Court 1, Free, book the whole court". */
+/**
+ * Accessible name for a slot: "2:00 PM, Free, Court 1, book the whole court". The visible words
+ * (time, then status) come first and together, so speech users can say what they see (WCAG 2.5.3
+ * label in name); the court and the extra detail follow.
+ */
 export function slotAccessibleName(
   time: string,
   status: SlotStatus,
   contextLabel?: string,
 ): string {
-  return [time, contextLabel, status.text, status.srExtra].filter(Boolean).join(', ');
+  return [time, status.text, contextLabel, status.srExtra].filter(Boolean).join(', ');
 }
 
 /** Visual per state — wireframe A01 "Court slots — what students see". Also the colour key. */
@@ -93,7 +97,7 @@ export const SLOT_STYLES: Record<SlotDisplayState, string> = {
   mine: 'border-au-red bg-au-red text-white hover:bg-au-red-dark',
   blocked: 'border-dashed border-blocked-line bg-blocked text-slate',
   limit: 'border-amber-line bg-amber-tint text-amber',
-  past: 'border-line bg-canvas text-grey',
+  past: 'border-line bg-canvas text-slate',
   selected: 'border-au-red bg-white text-au-red ring-1 ring-au-red ring-inset',
 };
 

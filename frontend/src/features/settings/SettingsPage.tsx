@@ -1,24 +1,16 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import {
-  Ban,
-  CalendarCheck,
-  CircleCheck,
-  FileText,
-  IdCard,
-  Undo2,
-  type LucideIcon,
-} from 'lucide-react';
+import { Ban, CalendarCheck, CircleCheck, IdCard, Undo2, type LucideIcon } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
-import { Banner, Button, Card, PageHeader, Skeleton, Textarea, useToast } from '@/components/ui';
+import { Banner, Button, Card, PageHeader, Skeleton, useToast } from '@/components/ui';
 import { isApiError } from '@/lib/api/client';
 import { updateAdminSettings } from '@/lib/api/endpoints';
 import { getErrorMessage } from '@/lib/api/errors';
 import { useSettings } from '@/lib/api/queries';
-import { TERMS_MAX_LENGTH } from '@/lib/constants';
 import { queryKeys } from '@/lib/api/queryKeys';
 import type { Settings, SettingsPatch } from '@/lib/api/types';
 import { formatLongDate, hhmmToMinutes } from '@/lib/time';
 import { PillSelect, PillTime, RuleSentence, type PillOption } from './RuleParts';
+import { changedSettings } from './settingsPatch';
 import { StickySaveBar } from './StickySaveBar';
 
 type Key = keyof SettingsPatch;
@@ -84,11 +76,9 @@ function Section({
 export const HOURS_HELP =
   'New hours count from the moment you save. Usage numbers on History keep the hours that applied on each day.';
 
-/** Under "Approved access lasts" (ADR-012: the same period for everyone). */
+/** Under "Approved access renews every" (ADR-012: the same period for everyone). */
 export const RENEWAL_HELP =
   'Then everyone renews their ID check: they send new ID photos and staff check they are still at AU. Staff can pick a different end date for one student when approving.';
-
-/** The longest terms text the API accepts. */
 
 export default function SettingsPage() {
   const settings = useSettings();
@@ -100,10 +90,9 @@ export default function SettingsPage() {
   const save = useMutation({
     mutationFn: (patch: SettingsPatch) => updateAdminSettings(patch),
     onSuccess: async (result) => {
-      const { warnings: serverWarnings = [], ...saved } = result;
-      queryClient.setQueryData<Settings>(queryKeys.admin.settings, saved);
+      queryClient.setQueryData<Settings>(queryKeys.admin.settings, result.settings);
       setEdits({});
-      setWarnings(serverWarnings);
+      setWarnings(result.warnings);
       toast.show({
         tone: 'success',
         icon: CircleCheck,
@@ -113,6 +102,7 @@ export default function SettingsPage() {
         queryClient.invalidateQueries({ queryKey: queryKeys.me }),
         queryClient.invalidateQueries({ queryKey: queryKeys.slots.all }),
         queryClient.invalidateQueries({ queryKey: queryKeys.admin.home }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.admin.bookingsAll }),
         queryClient.invalidateQueries({ queryKey: queryKeys.admin.auditAll }),
       ]);
     },
@@ -149,9 +139,7 @@ export default function SettingsPage() {
 
   const server = settings.data;
   const value: Settings = { ...server, ...edits };
-  const changedKeys = (Object.keys(edits) as Key[]).filter(
-    (key) => JSON.stringify(edits[key]) !== JSON.stringify(server[key]),
-  );
+  const changedKeys = Object.keys(changedSettings(server, edits)) as Key[];
   const changedRules = new Set(changedKeys.map((key) => RULE_OF[key] ?? key)).size;
   const isChanged = (...keys: Key[]) => keys.some((k) => changedKeys.includes(k));
 
@@ -165,12 +153,9 @@ export default function SettingsPage() {
       ? 'Opening time must be before closing time.'
       : undefined;
 
-  const termsError = value.terms_text.trim() ? undefined : 'Write the terms students must accept.';
-
   function onSave() {
-    if (hoursError || termsError) return;
-    const patch = Object.fromEntries(changedKeys.map((k) => [k, value[k]])) as SettingsPatch;
-    save.mutate(patch);
+    if (hoursError) return;
+    save.mutate(changedSettings(server, edits));
   }
 
   const open = hhmmToMinutes(value.opening_time);
@@ -369,9 +354,9 @@ export default function SettingsPage() {
 
         <Section icon={IdCard} title="ID approval">
           <RuleSentence help={RENEWAL_HELP}>
-            <span>Approved access lasts</span>
+            <span>Approved access renews every</span>
             <PillSelect
-              label="Approved access lasts"
+              label="Approved access renews every"
               value={String(value.verification_validity_months)}
               options={numberOptions(
                 [3, 6, 9, 12, 18, 24],
@@ -396,23 +381,6 @@ export default function SettingsPage() {
             />
             <span>before their access ends</span>
           </RuleSentence>
-        </Section>
-
-        <Section icon={FileText} title="Terms and conditions">
-          <p className="mb-4 text-[0.9375rem] text-charcoal">
-            Every student reads and accepts these after their ID is approved, and again each time it
-            is renewed. They can&apos;t book until they accept.
-          </p>
-          <Textarea
-            label="Terms students accept"
-            hint="Plain text. Leave a blank line between paragraphs."
-            value={value.terms_text}
-            rows={10}
-            maxLength={TERMS_MAX_LENGTH}
-            onChange={(event) => set('terms_text', event.target.value)}
-            error={termsError}
-            required
-          />
         </Section>
 
         <Section icon={Ban} title="Blocking courts">

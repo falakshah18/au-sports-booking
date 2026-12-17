@@ -1,10 +1,10 @@
 ﻿# Role-Based Access Control (RBAC)
 
-> Every user has exactly one `users.role`: `student`, `super_admin` or `admin`. Since the sports office's decisions of 14 Dec 2026 ([ADR-013](../05-decisions/ADR-013-sports-office-feedback-dec-2026.md), migration 0014) there are two staff roles and their permissions are fixed. Reception admin was renamed Admin, View only was retired, and the `id_approver_roles` setting was dropped. The API enforces every permission on every request; the UI only hides what a role can't use.
+> Every user has exactly one `users.role`: `student`, `super_admin` or `admin`. Since the sports office's decisions of 14 Dec 2026 ([ADR-013](../05-decisions/ADR-013-sports-office-feedback-dec-2026.md), migration 0025) there are two staff roles and their permissions are fixed. Reception admin was renamed Admin, View only was retired, and the `id_approver_roles` setting was dropped. The API enforces every permission on every request; the UI only hides what a role can't use.
 
 ## 1. Roles
 - **Student (`student`, `PENDING` / `REVOKED` / `EXPIRED`):** View the live slot grid (never who booked), profile, their status page (`/pending`, `/rejected` or `/reverify`), and onboarding (`/onboarding/photos`: storage consent and the ID card photos) only.
-- **Student (`student`, `APPROVED`):** Accept the terms and conditions after every approval (`/terms`, `POST /me/terms/accept`). Then view the grid, book **one whole court per slot** within `advance_booking_days`, `system_settings` quotas/cutoffs, and up to their `verified_until` date; share an invite card with friends; self-cancel when `enable_self_cancellation` is enabled (`now_ist < start_time` and `start_time - now_ist >= self_cancel_cutoff_mins`, or within the 3-minute `created_at` grace window while `now_ist < end_time`); and view personal booking history. Students never see who booked another court.
+- **Student (`student`, `APPROVED`):** Accept the terms and conditions after every approval (`/terms`, `POST /me/terms`). Then view the grid, book **one whole court per slot** within `advance_booking_days`, `system_settings` quotas/cutoffs, and up to their `verified_until` date; share an invite card with friends; self-cancel when `enable_self_cancellation` is enabled (`now_ist < start_time` and `start_time - now_ist >= self_cancel_cutoff_mins`, or within the 3-minute `created_at` grace window while `now_ist < end_time`); and view personal booking history. Students never see who booked another court.
 - **Super admin (`super_admin`):** The sports office manager. Everything in the staff matrix below.
 - **Admin (`admin`):** Front desk and sports staff. Everything except changing the **Booking rules** (including the terms and conditions). On Staff & roles an Admin may only add, change or remove Admins.
 - *Retired on 14 Dec 2026:* **View only** (`view_only`). Existing View only accounts became `PENDING` students, as if removed on Staff & roles (a system `STAFF_REMOVED` audit row, no email). Reception admins became Admins.
@@ -25,12 +25,13 @@ Staff roles do **not** book courts, do **not** upload ID cards or need verificat
 | Booking rules (all `system_settings`, including the terms and conditions text) | Can do | No |
 
 How existing actions map onto the matrix:
-- **ID row** also covers revoking a student, viewing ID card photos and deleting a student's stored photos on request (`DELETE_ID_PHOTOS`).
+- **ID row** also covers revoking a student, viewing ID card photos and deleting a student's stored photos on request (`DELETE_ID_PHOTOS`). Rejecting and stopping access always ask for a written reason and whether the student may send new photos (decision H16).
 - **Staff & roles row:** an Admin may add only Admins (whatever role is asked for, they can only grant `admin`), may not change anyone's role to or from Super admin, and may not remove a Super admin. The API answers `403 FORBIDDEN_ROLE` "Only a Super admin can add, change or remove Super admins." This check runs after the `404` lookup and before the `409 LAST_SUPER_ADMIN` check (`app/services/staff.py`). It is the only place where code compares roles instead of permissions.
-- **Booking rules row** covers `system_settings` only. Since 14 Dec 2026 there are no sports, courts or programmes pages: sports and courts come from the seed ([ADR-013](../05-decisions/ADR-013-sports-office-feedback-dec-2026.md)).
+- **Manage bookings row** also covers the staff manual booking on behalf of a student (`POST /admin/bookings/manual`, #284).
+- **Booking rules row** covers `system_settings` and the Rules & regulations text students accept (`/admin/terms`, R3), and retrying a failed email. It is the one thing only a Super admin can do. Since 14 Dec 2026 there are no sports, courts or programmes pages: sports and courts come from the seed ([ADR-013](../05-decisions/ADR-013-sports-office-feedback-dec-2026.md)).
 
 ## 3. Who Approves IDs (removed)
-*Until 14 Dec 2026 a `system_settings.id_approver_roles` list decided which staff roles held `REVIEW_IDS` (default `super_admin` + `reception_admin`, with a validator in `app/services/settings_rules.py` and the check `ck_system_settings_id_approver_roles_valid`). Migration 0014 dropped the column, the check and the validator. Both staff roles now always approve IDs.*
+*Until 14 Dec 2026 a `system_settings.id_approver_roles` list decided which staff roles held `REVIEW_IDS` (default `super_admin` + `reception_admin`, with a validator in `app/services/settings_rules.py` and the check `ck_system_settings_id_approver_roles_valid`). Migration 0025 dropped the column, the check and the validator. Both staff roles now always approve IDs.*
 
 ## 4. Server-Side Enforcement (FastAPI)
 - **Read from the database on every request.** The existing `get_current_user` dependency loads the user (role and `verification_status`) from PostgreSQL on every request — never from the JWT ([auth.md](./auth.md)) — so role changes and removals take effect immediately. No setting changes a role's permissions.
@@ -40,14 +41,14 @@ How existing actions map onto the matrix:
 |---|---|---|
 | `VIEW_DASHBOARD` | all staff | Home and today's numbers (`GET /admin/home`), analytics (`GET /admin/analytics`) |
 | `VIEW_BOOKINGS` | all staff | Today board and per-slot rosters (`GET /admin/bookings/today`, `GET /admin/bookings/roster`) |
-| `MANAGE_BOOKINGS` | all staff | Cancel a booking with a reason (`POST /admin/bookings/{id}/override` with `CANCEL`), optional manual booking (`POST /admin/bookings/manual`) |
-| `REVIEW_IDS` | all staff | Approve, approve or reject several at once, reject/revoke, set or extend `verified_until`, view ID photos (`GET /admin/users`, `GET /admin/users/{id}`, `POST /admin/users/bulk-approve`, `POST /admin/users/bulk-reject`, `PATCH /admin/users/{id}/status`, `PATCH /admin/users/{id}/verification`, `GET /admin/users/{id}/id-card/{side}`) |
+| `MANAGE_BOOKINGS` | all staff | Cancel a booking with a reason (`POST /admin/bookings/{id}/override` with `CANCEL`), manual booking on behalf of a student (`POST /admin/bookings/manual`) |
+| `REVIEW_IDS` | all staff | Approve, approve or reject several at once, reject/revoke (choosing whether the student may send new photos), set, extend or shorten `verified_until`, view ID photos (`GET /admin/users`, `GET /admin/users/{id}`, `POST /admin/users/bulk-approve`, `POST /admin/users/bulk-reject`, `PATCH /admin/users/{id}/status`, `PATCH /admin/users/{id}/verification`, `GET /admin/users/{id}/id-card/{side}`) |
 | `DELETE_ID_PHOTOS` | all staff | Delete a student's stored ID photos on request (`DELETE /admin/users/{id}/id-card`) |
 | `BLOCK_COURTS` | all staff | `/admin/blocks*` (list, preview, create, edit, delete, single or series) |
-| `MANAGE_SETUP` | `super_admin` | `/admin/settings` (Booking rules, including `terms_text`) |
+| `MANAGE_SETUP` | `super_admin` | `/admin/settings` (Booking rules), `/admin/terms` (rules & regulations, R3), `POST /admin/email-outbox/{id}/retry` |
 | `MANAGE_STAFF` | all staff | `/admin/staff*` (list, add by email, change role, remove); an Admin only for Admins (§2) |
 | `VIEW_HISTORY` | all staff | `GET /admin/bookings/history` (JSON, CSV, `.xlsx`) |
-| `VIEW_AUDIT_LOG` | all staff | `GET /admin/audit-logs` |
+| `VIEW_AUDIT_LOG` | all staff | `GET /admin/audit-logs`, `GET /admin/email-outbox/summary`, `GET /admin/email-outbox` (email problems, #81) |
 
 Wire values: each constant's lowercase value (`view_dashboard`, `view_bookings`, `manage_bookings`, `review_ids`, `delete_id_photos`, `block_courts`, `manage_setup`, `manage_staff`, `view_history`, `view_audit_log`) is what `GET /me` sends in `permissions`. Effective matrix:
 
@@ -112,7 +113,7 @@ async def create_block(
 
 - **Order of checks.** Not signed in → `401 UNAUTHENTICATED` (from `get_current_user`). FastAPI runs dependencies before it validates path, query and body parameters, so a refused caller with a well-formed request gets the `403`, not a `422`. Two exceptions: a body that is not valid JSON is rejected with `422` before any dependency runs, and dependencies declared before the permission dependency run (and can fail) first. So declare `require_permission(...)` in the route's or router's `dependencies=[...]` (those run first) or as the handler's first dependency.
 - **Deny by default.** Every route that can answer a URL under `/api/v1/admin` must have a `require_permission(...)` dependency — as a parameter, in the route's or its router's `dependencies=[...]`, or anywhere in its dependency tree. `create_app()` (and the app's startup, for routes added later) raises `RuntimeError` naming every route without one, so such an app never starts. The check follows included routers, looks inside mounts, sub-apps and hosts that could reach the prefix (a mount whose routes cannot be listed, such as static files, always fails it), and also catches paths whose parameters or catch-alls can match it (`/api/v1/{section}/home`, `/api/v1/admin{rest:path}`). Plain Starlette routes and websocket routes there always fail it, and `require_roles(...)` alone does not count for `/admin` routes.
-- **Student-only endpoints.** Booking, self-cancellation, onboarding and accepting the terms (`POST /bookings`, `POST /bookings/{id}/cancel`, `POST /me/onboarding`, `POST /me/terms/accept`) use `require_roles(Role.STUDENT)`, because staff never book courts, upload ID cards or accept the terms. Booking also needs verification (`403 ACCOUNT_UNVERIFIED`) and then accepted terms (`403 TERMS_NOT_ACCEPTED`).
+- **Student-only endpoints.** Booking, self-cancellation, onboarding and accepting the terms (`POST /bookings`, `POST /bookings/{id}/cancel`, `POST /me/onboarding`, `POST /me/terms`) use `require_roles(Role.STUDENT)`, because staff never book courts, upload ID cards or accept the terms. Booking also needs verification (`403 ACCOUNT_UNVERIFIED`) and then accepted terms (`403 TERMS_NOT_ACCEPTED`).
 - **Denied requests** return `403 FORBIDDEN_ROLE` when a staff role lacks the permission, and `403 FORBIDDEN` when a student calls any `/admin/*` endpoint, whatever the UI shows ([error-handling.md](../04-engineering/error-handling.md)).
 - **The UI asks, it doesn't guess.** `GET /me` returns the user's `role` and, for staff, their `permissions`; the React app uses that list to decide what to show.
 - **Frontend names.** `frontend/src/auth/permissions.ts` uses the same wire values, under the same upper-case names, for all ten permissions (including `DELETE_ID_PHOTOS` and `MANAGE_STAFF`). There is no separate export permission: viewing and downloading history both use `VIEW_HISTORY`. `can()` already prefers the `permissions` list from `GET /me` and falls back to the role table; what is left for #84 is a frontend test of that table against [role-permissions.json](./role-permissions.json).
@@ -151,6 +152,7 @@ async def create_block(
 | More → History & export | `/admin/history` | Yes | Yes |
 | More → Staff & roles | `/admin/staff` | Yes | Yes (Admins only) |
 | More → Booking rules | `/admin/settings` | Yes | — |
+| More → Rules & regulations | `/admin/rules` | Yes | — |
 | More → Activity log | `/admin/audit` | Yes | Yes |
 | More → Sign out | — | Yes | Yes |
 

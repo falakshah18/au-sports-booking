@@ -25,6 +25,7 @@ AUDIT_ACTIONS = {
     "VERIFICATION_UPDATED",
     "ACCESS_REVOKED",
     "ID_PHOTOS_DELETED",
+    "TERMS_ACCEPTED",
     "BOOKING_NO_SHOW",
     "BOOKING_NO_SHOW_UNDONE",
     "BOOKING_CANCELLED_BY_STAFF",
@@ -33,6 +34,7 @@ AUDIT_ACTIONS = {
     "BLOCK_UPDATED",
     "BLOCK_DELETED",
     "SETTINGS_UPDATED",
+    "TERMS_PUBLISHED",
     "SPORT_CREATED",
     "SPORT_UPDATED",
     "VENUE_CREATED",
@@ -44,6 +46,8 @@ AUDIT_ACTIONS = {
     "STAFF_REMOVED",
     "STAFF_BOOTSTRAPPED",
     "SUPER_ADMIN_GRANTED_CLI",
+    "PERSONAL_DATA_DELETED",
+    "EMAIL_RETRIED",
 }
 AUDIT_TARGETS = {
     "user",
@@ -51,9 +55,12 @@ AUDIT_TARGETS = {
     "admin_block",
     "block_series",
     "system_settings",
+    "terms",
     "sport",
     "venue",
     "program",
+    "daily_job",
+    "email_outbox",
 }
 
 # types.ts types AuditEntry.action_type and target_type as plain strings (TODO(contract)), so the
@@ -67,18 +74,10 @@ STAFF_OPS_MOCKS = FRONTEND_SRC / "mocks" / "handlers" / "staffOps.ts"
 # frontend is aligned when the Activity log is wired to the API (#71 / M7). Update these sets
 # whenever either side changes: the tests fail until they describe the drift exactly.
 #
-# ACTION_LABELS keys that are not AuditAction values: the frontend calls a deleted block
-# BLOCK_REMOVED (backend: BLOCK_DELETED).
-LABEL_ONLY_ACTIONS = {"BLOCK_REMOVED"}
-# AuditAction values with no ACTION_LABELS entry yet.
-UNLABELLED_ACTIONS = {
-    "ACCESS_REVOKED",
-    "BLOCK_DELETED",
-    "BOOKING_MANUAL_CREATED",
-    "ID_BULK_APPROVED",
-    "STAFF_BOOTSTRAPPED",
-    "SUPER_ADMIN_GRANTED_CLI",
-}
+# ACTION_LABELS keys that are not AuditAction values: none now (EMAIL_RETRIED, BLOCK_DELETED).
+LABEL_ONLY_ACTIONS: set[str] = set()
+# AuditAction values with no ACTION_LABELS entry yet: none now (PERSONAL_DATA_DELETED, #151, too).
+UNLABELLED_ACTIONS: set[str] = set()
 # Written by the mocks but neither labelled nor an AuditAction: none now (ACCESS_REVOKED became an
 # AuditAction in #32). The actions in mocks/handlers/staffAdmin.ts are all labelled.
 MOCK_ONLY_ACTIONS: set[str] = set()

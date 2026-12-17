@@ -17,7 +17,7 @@ import { useIsDesktop } from './useIsDesktop';
 type Mode = { kind: 'list' } | { kind: 'new' } | { kind: 'edit'; group: BlockGroup };
 
 /**
- * AD04, AM07, AM08, AM09 — Block courts (Super admin + Reception admin).
+ * AD04, AM07, AM08, AM09 — Block courts (Super admin and Admin).
  * Desktop: "Coming up" cards with the New block panel on the right. Mobile: the list with one
  * "New block" button that opens the 3-step wizard; editing opens a sheet.
  */
@@ -45,8 +45,9 @@ export default function BlocksPage() {
   const close = () => setMode({ kind: 'list' });
   const panelOpen = isDesktop && mode.kind !== 'list';
 
+  // A new block's hour comes from the server's clock, so the form waits for Home's answer.
   const newForm =
-    mode.kind === 'new' && courts.sports.length > 0 ? (
+    mode.kind === 'new' && courts.sports.length > 0 && rules.serverTimeSettled ? (
       isDesktop ? (
         <BlockPanel title="New block" onClose={close}>
           <NewBlockForm

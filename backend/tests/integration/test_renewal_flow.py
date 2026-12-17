@@ -1,9 +1,9 @@
 """The 6-month renewal end to end (ADR-012, #148): EXPIRED -> re-upload -> PENDING -> approved.
 
 Business rules Rule 5 "Renewal": an ``EXPIRED`` student re-sends their ID photos (consent and two
-photos; no programme or year since migration 0014), returns to ``PENDING`` and staff (an Admin or a
-Super admin) approve them again for today + 6 months. Each renewal asks them to accept the terms
-again before their next booking (#150).
+photos; no programme or year since migration 0025), returns to ``PENDING`` and staff (an Admin or a
+Super admin) approve them again for today + 6 months. Each approval asks them to accept the terms
+again before their next booking (ADR-013): nothing is asked while they wait.
 """
 
 from datetime import date, timedelta
@@ -20,6 +20,7 @@ from app.core.time import now_utc
 from app.models import AuditLog, EmailOutbox
 from app.models.enums import Role, VerificationStatus
 from app.models.user import User
+from app.services.terms import TERMS_VERSION
 from app.services.verification import assert_can_book
 from tests import imaging
 from tests.conftest import ClientAs, FreezeTime, make_test_config
@@ -103,7 +104,7 @@ async def test_an_expired_student_renews_and_is_approved_for_six_more_months(
     assert sent.status_code == 200, sent.text
     assert after["verification_status"] == "PENDING"
     assert after["onboarding_complete"] is True
-    assert after["must_accept_terms"] is False
+    assert after["terms"]["must_accept"] is False  # nothing to accept while they wait
 
     staff = client_as(approver)
     queue = (await staff.get("/api/v1/admin/users", params={"q": student.email})).json()
@@ -143,11 +144,14 @@ async def test_an_expired_student_renews_and_is_approved_for_six_more_months(
     ]
     me = (await me_client.get("/api/v1/me")).json()
     assert (me["verification_status"], me["verified_until"]) == ("APPROVED", "2027-06-12")
-    # The renewal asks for the terms again (#150).
-    assert student.terms_accepted_at is None
-    assert me["must_accept_terms"] is True
-    accepted = await me_client.post("/api/v1/me/terms/accept")
-    assert (accepted.status_code, accepted.json()["must_accept_terms"]) == (200, False)
+    # The approval asks for the terms again (ADR-013), whatever they accepted before.
+    assert (student.terms_accepted_at, student.terms_version) == (None, None)
+    assert me["terms"]["must_accept"] is True
+    accepted = await me_client.post(
+        "/api/v1/me/terms", json={"terms_accepted": True, "terms_version": TERMS_VERSION}
+    )
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["terms"]["must_accept"] is False
 
 
 async def test_a_renewed_student_lapses_again_after_the_new_date(
@@ -184,7 +188,7 @@ async def test_a_student_cannot_re_approve(db_session: AsyncSession, client_as: 
     assert student.verification_status == S.PENDING
 
 
-async def test_a_programme_stored_before_0014_is_kept_but_never_asked_for(
+async def test_a_programme_stored_before_0025_is_kept_but_never_asked_for(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     """Renewal no longer re-checks a programme: a closed one stored long ago changes nothing."""
@@ -219,3 +223,47 @@ async def test_the_approver_can_still_pick_a_one_off_date_at_renewal(
         row for row in await _audits(db_session, student) if row.action_type == "ID_APPROVED"
     ]
     assert audit.details["source"] == "manual"
+
+
+async def test_a_renewal_upload_neither_asks_for_nor_records_the_terms(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    student = await _expired_student(
+        db_session, terms_accepted_at=now_utc() - timedelta(days=190), terms_version="2026-01-01"
+    )
+    client = client_as(student)
+
+    sent = await _resend(client)
+
+    assert sent.status_code == 200, sent.text
+    await db_session.refresh(student)
+    # Nothing changes until an approval: the old acceptance stays, and no TERMS_ACCEPTED row.
+    assert (student.terms_version, student.verification_status) == ("2026-01-01", S.PENDING)
+    assert [
+        a for a in await _audits(db_session, student) if a.action_type == "TERMS_ACCEPTED"
+    ] == []
+    assert (await client.get("/api/v1/me")).json()["terms"]["must_accept"] is False
+
+
+async def test_a_renewed_student_is_asked_for_the_current_terms_again(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    approver = await make_staff(db_session, role=Role.ADMIN)
+    student = await _expired_student(
+        db_session, terms_accepted_at=now_utc() - timedelta(days=190), terms_version=TERMS_VERSION
+    )
+    client = client_as(student)
+    assert (await _resend(client)).status_code == 200
+    approved = await client_as(approver).patch(
+        f"/api/v1/admin/users/{student.id}/status", json={"status": "APPROVED"}
+    )
+    assert approved.status_code == 200, approved.text
+
+    me = (await client.get("/api/v1/me")).json()
+
+    assert me["terms"] == {
+        "current_version": TERMS_VERSION,
+        "accepted_version": None,
+        "accepted_at": None,
+        "must_accept": True,
+    }

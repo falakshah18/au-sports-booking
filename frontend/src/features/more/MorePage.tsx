@@ -10,7 +10,8 @@ import { isStaffRole } from '@/lib/api/types';
 const DESCRIPTIONS: Partial<Record<StaffNavId, string>> = {
   history: 'Past bookings and downloads',
   staff: 'Who can use this panel',
-  settings: 'Hours, limits, terms and conditions',
+  settings: 'Hours, limits, cancel time',
+  rules: 'What students agree to before booking',
   audit: 'Who changed what, and when',
 };
 
@@ -28,8 +29,8 @@ export default function MorePage() {
         <Card className="mb-4 flex items-center gap-4">
           <Avatar name={me.full_name} tone="gold" size="lg" />
           <div className="min-w-0 flex-1">
-            <p className="truncate text-lg font-semibold text-ink">{me.full_name}</p>
-            <p className="truncate text-[0.9375rem] text-slate">{me.email}</p>
+            <p className="text-lg font-semibold wrap-anywhere text-ink">{me.full_name}</p>
+            <p className="text-[0.9375rem] wrap-anywhere text-slate">{me.email}</p>
           </div>
           {role && <StaffRoleTag role={role} className="shrink-0" />}
         </Card>
@@ -70,6 +71,15 @@ export default function MorePage() {
           </ul>
         </nav>
       </Card>
+
+      <p className="mb-2">
+        <Link
+          to="/privacy"
+          className="inline-flex min-h-11 items-center font-semibold text-au-red underline"
+        >
+          How we use your data
+        </Link>
+      </p>
 
       <Button variant="secondary" fullWidth leadingIcon={LogOut} onClick={() => void signOut()}>
         Sign out

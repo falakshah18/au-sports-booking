@@ -16,7 +16,7 @@ import { Permission } from '@/auth/permissions';
 import { useCan, useSession } from '@/auth/useSession';
 import { Banner, Button, Card, PageHeader, Skeleton } from '@/components/ui';
 import { useStaffHomeSummary } from '@/lib/api/queries';
-import type { StaffHomeSummary, StartingSoonGame } from '@/lib/api/types';
+import type { StaffHomeSummary, StartingSoonSlot } from '@/lib/api/types';
 import {
   formatDayHeading,
   formatTime,
@@ -53,7 +53,7 @@ export default function StaffHomePage() {
 
   if (isPending) return <HomeSkeleton />;
 
-  if (isError) {
+  if (isError && !summary) {
     return (
       <>
         <PageHeader title={`Hello, ${firstName(me.full_name)}`} />
@@ -77,6 +77,7 @@ export default function StaffHomePage() {
     );
   }
 
+  const nextGames = summary.starting_soon?.slots.filter((g) => g.booked_count > 0) ?? [];
   const tasks = buildTasks(summary, { canReviewIds, canBlock });
   const { opening_time, closing_time } = me.settings;
   const today = toIstDateString(summary.server_time);
@@ -84,11 +85,33 @@ export default function StaffHomePage() {
 
   return (
     <div className="flex flex-col gap-6 md:gap-8">
-      <PageHeader
-        className="mb-0 md:mb-0"
-        title={`${greetingFor(summary.server_time)}, ${firstName(me.full_name)}`}
-        subtitle={`${formatDayHeading(summary.server_time)} · Courts open ${hours}`}
-      />
+      <div>
+        <PageHeader
+          className="mb-0 md:mb-0"
+          title={`${greetingFor(summary.server_time)}, ${firstName(me.full_name)}`}
+          subtitle={`${formatDayHeading(summary.server_time)} · Courts open ${hours}`}
+        />
+        {isError && (
+          // A failed poll keeps the last numbers on screen and says so (as Today does).
+          <Banner
+            tone="gold"
+            className="mt-5"
+            title="Couldn't refresh"
+            text="Showing the last numbers we got."
+            action={
+              <Button
+                variant="secondary"
+                size="sm"
+                leadingIcon={RotateCw}
+                loading={isRefetching}
+                onClick={() => void refetch()}
+              >
+                Try again
+              </Button>
+            }
+          />
+        )}
+      </div>
 
       <section aria-labelledby="home-needs-you">
         <h2 id="home-needs-you" className="mb-3 flex items-center gap-2 text-lg font-bold text-ink">
@@ -129,7 +152,7 @@ export default function StaffHomePage() {
           <StatTile
             icon={LandPlot}
             label="Courts in use"
-            value={summary.today.players_on_court_now}
+            value={summary.today.courts_in_use_now}
             subtitle="being played on now"
           />
           <StatTile
@@ -141,13 +164,13 @@ export default function StaffHomePage() {
           <StatTile
             icon={CirclePlus}
             label="Free times"
-            value={summary.today.spots_free_today}
+            value={summary.today.free_times_today}
             subtitle="still free to book today"
           />
         </ul>
       </section>
 
-      {summary.starting_soon.length > 0 && <NextHour games={summary.starting_soon} />}
+      {nextGames.length > 0 && <NextHour games={nextGames} start={summary.starting_soon!.start} />}
     </div>
   );
 }
@@ -159,42 +182,54 @@ function buildTasks(
   const tasks: TaskCardProps[] = [];
   const now = summary.server_time;
 
-  const waiting = summary.ids_waiting ?? 0;
-  if (can.canReviewIds && waiting > 0) {
-    const oldest = summary.oldest_id_waiting_since;
-    tasks.push({
-      icon: IdCard,
-      tone: 'red',
-      title: `${waiting} student${waiting === 1 ? '' : 's'} waiting for ID approval`,
-      text: oldest
-        ? `Oldest has waited ${waitedLong(minutesBetween(oldest, now))}. Most take under a minute.`
-        : 'Most take under a minute.',
-      action: { label: 'Start checking', to: '/admin/verifications', variant: 'primary' },
-    });
+  // The server leaves out (null) what this role can't act on, so a card shows only when present.
+  const ids = summary.ids_waiting;
+  if (can.canReviewIds && ids) {
+    const oldest = ids.oldest_waiting_since;
+    tasks.push(
+      ids.count > 0
+        ? {
+            icon: IdCard,
+            tone: 'red',
+            title: `${ids.count} student${ids.count === 1 ? '' : 's'} waiting for ID approval`,
+            text: oldest
+              ? `Oldest has waited ${waitedLong(minutesBetween(oldest, now))}. Most take under a minute.`
+              : 'Most take under a minute.',
+            action: { label: 'Start checking', to: '/admin/verifications', variant: 'primary' },
+          }
+        : {
+            icon: IdCard,
+            tone: 'green',
+            title: "No IDs waiting — you're all caught up",
+            text: 'New ID checks show up here.',
+            action: { label: 'Open ID checks', to: '/admin/verifications' },
+          },
+    );
   }
 
-  const games = summary.starting_soon;
-  if (games.length > 0) {
-    const start = games[0].start;
+  const soon = summary.starting_soon;
+  if (soon && soon.games > 0) {
+    const { start, games } = soon;
     tasks.push({
       icon: CalendarClock,
       tone: 'green',
       title: `${formatTime(start)} games start ${startsIn(minutesBetween(now, start))}`,
-      text: `${games.length} court${games.length === 1 ? '' : 's'} booked.`,
+      text: `${games} court${games === 1 ? '' : 's'} booked.`,
       action: { label: 'Open Today', to: '/admin/today' },
     });
   }
 
-  const blocks = summary.upcoming_blocks ?? [];
+  const blocks = summary.upcoming_blocks?.items ?? [];
   if (can.canBlock && blocks.length > 0) {
     const [next] = blocks;
-    const more = blocks.length - 1;
+    const more = (summary.upcoming_blocks?.count_next_7_days ?? blocks.length) - 1;
     tasks.push({
       icon: CalendarX2,
       tone: 'gold',
-      title: `${dayLabel(next.start_time, now)}: ${courtList(next.venue_names)} closed for ${lowerFirst(next.reason)}`,
+      title: `${dayLabel(next.start, now)}: ${courtList(next.venue_names)} closed for ${lowerFirst(next.reason)}`,
       text:
-        `${formatTimeRange(next.start_time, next.end_time)}. Students can't book these times.` +
+        `${formatTimeRange(next.start, next.end)}. Students can't book these times. ` +
+        `${studentsTold(next.students_notified)}.` +
         (more > 0 ? ` ${more} more block${more === 1 ? '' : 's'} coming up.` : ''),
       action: { label: 'See blocks', to: '/admin/blocks' },
     });
@@ -203,7 +238,13 @@ function buildTasks(
   return tasks;
 }
 
-function NextHour({ games }: { games: StartingSoonGame[] }) {
+/** A5: "3 students told by email" from `students_notified` (the block list says the same). */
+function studentsTold(count: number): string {
+  if (count <= 0) return 'No bookings affected';
+  return `${count} ${count === 1 ? 'student' : 'students'} told by email`;
+}
+
+function NextHour({ games, start }: { games: StartingSoonSlot[]; start: string }) {
   return (
     <Card as="section" padding="none" aria-labelledby="home-next-hour">
       <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3 md:px-5">
@@ -221,14 +262,14 @@ function NextHour({ games }: { games: StartingSoonGame[] }) {
       <ul>
         {games.map((game) => (
           <li
-            key={`${game.venue_id}-${game.start}`}
+            key={game.venue_id}
             className="flex items-center gap-4 border-b border-line px-4 py-3 last:border-b-0 md:px-5"
           >
-            <time dateTime={game.start} className="w-20 shrink-0 font-semibold text-ink">
-              {formatTime(game.start)}
+            <time dateTime={start} className="w-20 shrink-0 font-semibold text-ink">
+              {formatTime(start)}
             </time>
             <span className="min-w-0 flex-1 text-ink">
-              {game.sport_name} · {game.name}
+              {game.sport_name} · {game.venue_name}
             </span>
             <span className="shrink-0 text-[0.9375rem] text-slate">Booked</span>
           </li>

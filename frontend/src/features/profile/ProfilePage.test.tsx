@@ -88,7 +88,7 @@ describe('ProfilePage (S12)', () => {
       'Each booking is 45 minutes (Tennis: 90 minutes)',
       'Cancel free up to 20 min before',
       'You book the whole court for your group, then invite your friends',
-      'Open 8:00 AM – 8:00 PM, book for today only',
+      'Open 8:00 AM – 9:00 PM, book for today only',
     ]);
 
     await user.click(screen.getByRole('button', { name: 'Sign out' }));
@@ -162,7 +162,24 @@ describe('bookingRules', () => {
       'Each booking is 45 minutes',
       'To cancel a booking, ask the sports office',
       'You book the whole court for your group, then invite your friends',
-      'Open 8:00 AM – 8:00 PM, book up to 3 days ahead',
+      'Open 8:00 AM – 9:00 PM, book up to 3 days ahead',
     ]);
+  });
+});
+
+describe('ProfilePage — the rules and regulations (#86)', () => {
+  it('links to the rules the student agreed to (/terms, the same text as the gate)', () => {
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(queryKeys.quota.byDate(), quota([2, 2]));
+    queryClient.setQueryData(queryKeys.sports, SPORTS);
+    renderRoutes([{ path: '/profile', element: <ProfilePage /> }], {
+      initialPath: '/profile',
+      session: makeSession(ME),
+      queryClient,
+    });
+
+    expect(
+      screen.getByRole('link', { name: 'Rules and regulations you agreed to' }),
+    ).toHaveAttribute('href', '/terms');
   });
 });

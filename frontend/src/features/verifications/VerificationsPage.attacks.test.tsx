@@ -9,7 +9,7 @@ import { api } from '@/mocks/utils';
 import { clearCsrfCookie, renderApp } from '@/test/app';
 
 /* ID checks (AD03) attacks through the whole app: races with other staff and repeated shortcuts. */
-beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => {
   server.resetHandlers();
   server.events.removeAllListeners();
@@ -75,6 +75,19 @@ describe('ID checks under attack', () => {
     await screen.findByRole('heading', { level: 2, name: 'Meera Vora' });
     expect(patches).toHaveLength(1);
     expect(new URL(patches[0].url).pathname).toBe('/api/v1/admin/users/u-riya/status');
+  });
+
+  // #92 finding 8: a name stored before the API removed direction controls. U+202E would show
+  // the rest of the sentence backwards ("Rejected. Riya will get an email.").
+  it('a name with direction-override characters never reverses the toast or the sheet', async () => {
+    findUser('u-riya')!.full_name = '\u202eRiya\u2066 Shah\u2069\u202c';
+    const { user } = await openFirst();
+    await user.click(screen.getByRole('button', { name: 'Reject…' }));
+    const sheet = screen.getByRole('alertdialog', { name: 'Why are you rejecting it?' });
+    expect(within(sheet).getByRole('checkbox', { name: /Let Riya send new photos/ })).toBeVisible();
+    await user.click(within(sheet).getByRole('button', { name: 'Reject and tell Riya' }));
+    const toast = await screen.findByText('Rejected. Riya will get an email.');
+    expect(toast.textContent).not.toMatch(/[\u202a-\u202e\u2066-\u2069]/u);
   });
 
   it('a student never reaches ID checks, even by URL', async () => {
@@ -145,7 +158,12 @@ describe('ID checks under attack — reject several at once', () => {
     await user.click(screen.getByRole('button', { name: /^Rejected/ }));
     await user.click(await screen.findByRole('button', { name: /Riya Shah/ }));
     expect(await screen.findByRole('heading', { level: 2, name: 'Riya Shah' })).toBeVisible();
-    expect(screen.getByText(`Riya was told: “${cleaned}”`)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        (_, el) =>
+          el?.tagName === 'SPAN' && !!el.textContent?.startsWith(`Riya was told: “${cleaned}”`),
+      ),
+    ).toBeInTheDocument();
     expect(document.querySelector('img[src="x"]')).toBeNull();
     expect([...document.querySelectorAll('b')].some((b) => b.textContent === 'Retake')).toBe(false);
   });

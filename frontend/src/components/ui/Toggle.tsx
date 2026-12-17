@@ -58,7 +58,7 @@ export function Toggle({
           aria-hidden="true"
           className={cn(
             'relative inline-flex h-7 w-12 items-center rounded-full transition-colors',
-            checked ? 'bg-green' : 'bg-line-strong',
+            checked ? 'bg-green' : 'bg-control',
           )}
         >
           <span

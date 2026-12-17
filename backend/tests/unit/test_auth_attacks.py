@@ -135,6 +135,51 @@ def test_a_very_long_google_name_is_cut_to_the_column_width() -> None:
     assert name == "A" * 200
 
 
+# #92 finding 8: direction controls in a Google name would reverse the sentence around it
+# ("Rejected. <U+202E>Aarav will get an email." reads backwards from the name on).
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        pytest.param("\u202eAarav Patel", "Aarav Patel", id="rlo-first"),
+        pytest.param("Aarav \u202eletaP", "Aarav letaP", id="rlo-inside"),
+        pytest.param("\u202aAarav\u202c \u202bPatel\u202c", "Aarav Patel", id="embeddings"),
+        pytest.param("\u202dAarav Patel\u202c", "Aarav Patel", id="lro-pdf"),
+        pytest.param(
+            "\u2066Aarav\u2069 \u2067Patel\u2069 \u2068x\u2069", "Aarav Patel x", id="isolates"
+        ),
+        pytest.param("Aarav\tPatel\x07", "Aarav Patel", id="tab-and-bell"),
+        pytest.param("\u200b\u202e Aarav Patel \u2060", "Aarav Patel", id="invisible-ends"),
+        # Like reject reasons (E2), the plain marks U+200E / U+200F stay: they cannot override.
+        pytest.param("Aarav\u200f Pa\u200etel", "Aarav\u200f Pa\u200etel", id="lrm-rlm-kept"),
+        pytest.param("محمد علي", "محمد علي", id="arabic-kept"),
+        pytest.param("ધ્રુવ પટેલ", "ધ્રુવ પટેલ", id="gujarati-joiners-kept"),
+    ],
+)
+def test_direction_controls_are_removed_from_a_google_name(name: str, expected: str) -> None:
+    assert full_name_from_identity(au_identity(name=name)) == expected
+
+
+@pytest.mark.parametrize(
+    "name", ["\u202e", "\u202e\u2066\u2069\u202c", "\u200b\u202e\u200d", "\u202e \t\n"]
+)
+def test_a_google_name_of_only_direction_controls_falls_back_to_given_and_family(
+    name: str,
+) -> None:
+    assert full_name_from_identity(au_identity(name=name)) == "Aarav Patel"
+
+
+def test_direction_controls_in_given_and_family_names_are_removed_too() -> None:
+    identity = au_identity(name=None, given_name="\u202eAarav", family_name="Patel\u2066")
+
+    assert full_name_from_identity(identity) == "Aarav Patel"
+
+
+def test_a_long_name_with_direction_controls_is_cleaned_before_it_is_cut() -> None:
+    name = full_name_from_identity(au_identity(name="\u202e" * 50 + "A" * 199 + " \u202eB"))
+
+    assert name == "A" * 199
+
+
 # --- Session JWT: type confusion and seeded mutations ----------------------------------------
 
 

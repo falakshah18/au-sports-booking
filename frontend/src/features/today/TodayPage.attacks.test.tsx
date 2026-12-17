@@ -9,7 +9,7 @@ import { api } from '@/mocks/utils';
 import { clearCsrfCookie, renderApp } from '@/test/app';
 
 /* Today (AD02) error paths through the whole app, at 2:20 PM IST (Court 1's 3 PM booking is next). */
-beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => {
   server.resetHandlers();
   server.events.removeAllListeners();
@@ -33,7 +33,7 @@ beforeEach(() => {
 async function openCancelSheet(reason = 'Court needs repair') {
   const app = renderApp('/admin/today', { persona: 'admin' });
   await app.user.click(
-    await screen.findByRole('button', { name: /^Badminton Court 1, 3 PM: booked by / }),
+    await screen.findByRole('button', { name: /^Badminton Court 1, 3 PM: .+, booked by / }),
   );
   const panel = screen.getByRole('region', { name: 'Badminton · Court 1' });
   await app.user.click(within(panel).getByRole('button', { name: 'Cancel this booking…' }));
@@ -84,7 +84,7 @@ describe('Today — refusals in plain words', () => {
     });
     const { user, submit } = await openCancelSheet();
     await user.dblClick(submit);
-    expect(await screen.findByText(/booking was cancelled\. We've emailed them/)).toBeVisible();
+    expect(await screen.findByText(/Booking cancelled\. .+ will get an email\./)).toBeVisible();
     await waitFor(() => expect(posts).toHaveLength(1));
     expect(posts[0].headers.get('X-CSRF-Token')).toBe('mock-csrf-token');
     await expect(posts[0].json()).resolves.toEqual({
@@ -97,7 +97,7 @@ describe('Today — refusals in plain words', () => {
     const reason = '<img src=x onerror="alert(1)"> Court flooded';
     const { user, submit } = await openCancelSheet(reason);
     await user.click(submit);
-    expect(await screen.findByText(/booking was cancelled\. We've emailed them/)).toBeVisible();
+    expect(await screen.findByText(/Booking cancelled\. .+ will get an email\./)).toBeVisible();
     expect(db.bookings.some((b) => b.cancellation_reason === reason)).toBe(true);
     expect(document.querySelector('img[src="x"]')).toBeNull();
   });
@@ -114,7 +114,7 @@ describe('Today — refusals in plain words', () => {
     start.user_id = 'u-evil';
     const app = renderApp('/admin/today', { persona: 'super_admin' });
     const cell = await screen.findByRole('button', {
-      name: 'Badminton Court 1, 3 PM: booked by <b>Bold</b> Hacker',
+      name: 'Badminton Court 1, 3 PM: <b>Bold</b> H., booked by <b>Bold</b> Hacker',
     });
     expect(cell).toHaveTextContent('<b>Bold</b> H.');
     await app.user.click(cell);
@@ -124,5 +124,21 @@ describe('Today — refusals in plain words', () => {
       ),
     ).toBeInTheDocument();
     expect([...document.querySelectorAll('b')].some((el) => el.textContent === 'Bold')).toBe(false);
+  });
+});
+
+describe('Today — keyboard', () => {
+  it('keyboard only: a board cell opens the booking panel with Enter, and cancelling works with Space', async () => {
+    const app = renderApp('/admin/today', { persona: 'admin' });
+    const cell = await screen.findByRole('button', {
+      name: /^Badminton Court 1, 3 PM: .+, booked by /,
+    });
+    cell.focus();
+    await app.user.keyboard('{Enter}');
+    const panel = screen.getByRole('region', { name: 'Badminton · Court 1' });
+    const cancel = within(panel).getByRole('button', { name: 'Cancel this booking…' });
+    cancel.focus();
+    await app.user.keyboard(' ');
+    expect(screen.getByRole('alertdialog', { name: /^Cancel .+'s booking\?$/ })).toBeVisible();
   });
 });

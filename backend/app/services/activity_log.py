@@ -17,7 +17,7 @@ Nothing here logs ``details``, names or the search text.
 import re
 import uuid
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from datetime import date, datetime, time, timedelta
 from typing import Any, Final
 
@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import ApiError, ErrorCode
 from app.core.time import IST, to_ist
 from app.models.enums import AuditAction, AuditTarget
+from app.models.user import is_tombstone_email
 from app.repositories import audit_logs as audit_repo
 from app.repositories import audit_targets
 from app.repositories.audit_logs import (
@@ -39,6 +40,7 @@ from app.schemas.audit_logs import AuditLogItem, AuditLogList
 from app.services.audit_summaries import (
     SETTINGS_LABEL,
     SYSTEM_ACTOR,
+    TERMS_LABEL,
     SummaryContext,
     TargetInfo,
     day_month,
@@ -72,6 +74,10 @@ TRUNCATED: Final = "[TRUNCATED]"
 # the JSON response (a 500 on every page that shows it, for good: audit rows never change).
 MAX_DETAILS_DEPTH: Final = 32
 UNKNOWN_ACTOR: Final = "A former staff member"
+# A user whose personal data the retention job deleted (#151): never their tombstone address.
+DELETED_USER: Final = "Deleted user"
+# The target of a daily worker job's row (target_type daily_job, e.g. PERSONAL_DATA_DELETED).
+DAILY_JOB_LABEL: Final = "Daily job"
 
 # Same shape as the logging redaction filter (app/core/logging.py).
 _JWT_RE: Final = re.compile(r"eyJ[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){1,2}")
@@ -149,6 +155,8 @@ def court_label(court: CourtName) -> str:
 
 
 def _person(name: UserName) -> str | None:
+    if is_tombstone_email(name.email):
+        return DELETED_USER
     full_name = (name.full_name or "").strip()
     return full_name or (name.email or "").strip() or None
 
@@ -253,6 +261,10 @@ def _target_info(
     target_type, target_id = log_target
     if target_type == AuditTarget.SYSTEM_SETTINGS:
         return TargetInfo(label=SETTINGS_LABEL, name=SETTINGS_LABEL)
+    if target_type == AuditTarget.TERMS:
+        return TargetInfo(label=TERMS_LABEL, name=TERMS_LABEL)
+    if target_type == AuditTarget.DAILY_JOB:
+        return TargetInfo(label=DAILY_JOB_LABEL)
     return resolved.get(log_target) or TargetInfo(label=f"{target_type} {target_id}")
 
 
@@ -267,7 +279,8 @@ async def _labels_of_deleted_targets(
     missing = {
         (row.log.target_type, row.log.target_id)
         for row in rows
-        if row.log.target_type != AuditTarget.SYSTEM_SETTINGS
+        if row.log.target_type
+        not in (AuditTarget.SYSTEM_SETTINGS, AuditTarget.TERMS, AuditTarget.DAILY_JOB)
         and (row.log.target_type, row.log.target_id) not in resolved
         and _stored_label(row.log.details if isinstance(row.log.details, dict) else {}) is None
     }
@@ -279,6 +292,8 @@ async def _labels_of_deleted_targets(
 def _actor_words(row: AuditLogRow) -> str:
     if row.log.actor_id is None:
         return SYSTEM_ACTOR
+    if is_tombstone_email(row.actor_email):
+        return DELETED_USER
     name = (row.actor_name or "").strip()
     return name or (row.actor_email or "").strip() or UNKNOWN_ACTOR
 
@@ -289,7 +304,7 @@ def _actor_words(row: AuditLogRow) -> str:
 def _filters(
     *,
     actor_id: uuid.UUID | None,
-    action_type: AuditAction | None,
+    action_types: Sequence[AuditAction],
     target_type: AuditTarget | None,
     target_id: str | None,
     from_date: date | None,
@@ -324,7 +339,7 @@ def _filters(
             created_before = datetime.combine(to_date + timedelta(days=1), time.min, tzinfo=IST)
     return AuditLogFilters(
         actor_id=actor_id,
-        action_type=action_type.value if action_type is not None else None,
+        action_types=tuple(sorted({AuditAction(a).value for a in action_types})) or None,
         target_type=target_type.value if target_type is not None else None,
         target_id=target_id,
         # Dates are whole IST days, both ends inclusive.
@@ -340,7 +355,7 @@ async def list_activity(
     session: AsyncSession,
     *,
     actor_id: uuid.UUID | None = None,
-    action_type: AuditAction | None = None,
+    action_types: Sequence[AuditAction] = (),
     target_type: AuditTarget | None = None,
     target_id: str | None = None,
     from_date: date | None = None,
@@ -353,12 +368,13 @@ async def list_activity(
 
     ``from_date`` / ``to_date`` are inclusive IST dates (``422 VALIDATION_ERROR`` if reversed);
     ``q`` is trimmed and needs 2-100 characters; ``q`` and ``target_id`` may not contain a NUL
-    (``422`` otherwise). The router bounds ``page`` and ``page_size`` and validates
-    ``action_type`` / ``target_type`` against the enums.
+    (``422`` otherwise). ``action_types`` match any of them (decision G33; none means every
+    action). The router bounds ``page``, ``page_size`` and the number of action types and
+    validates them and ``target_type`` against the enums.
     """
     filters = _filters(
         actor_id=actor_id,
-        action_type=action_type,
+        action_types=action_types,
         target_type=target_type,
         target_id=target_id,
         from_date=from_date,

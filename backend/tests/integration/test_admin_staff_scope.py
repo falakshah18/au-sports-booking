@@ -1,4 +1,4 @@
-"""An Admin manages Admins only (sports office decision of 14 Dec 2026, migration 0014).
+"""An Admin manages Admins only (sports office decision of 14 Dec 2026, migration 0025).
 
 Admins hold ``MANAGE_STAFF``, but anything that grants Super admin or touches a Super admin row is
 ``403 FORBIDDEN_ROLE`` for them, and every refusal leaves ``users`` and ``audit_logs`` untouched.

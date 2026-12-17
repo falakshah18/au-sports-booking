@@ -120,7 +120,16 @@ export function BulkDecisionPanel({
           tone: 'success',
         });
       }
-      if (!keepChanged(result.skipped, 'approved')) onClose();
+      if (keepChanged(result.skipped, 'approved')) return;
+      // Everyone ticked was already decided by someone else (#41): say so instead of closing silently.
+      if (result.approved_count === 0) {
+        toast.show({
+          message: 'Nobody was approved: they were already decided.',
+          icon: X,
+          tone: 'neutral',
+        });
+      }
+      onClose();
     } catch (error) {
       setProblem(getErrorMessage(error));
     }

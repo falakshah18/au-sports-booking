@@ -28,7 +28,6 @@ import {
   addMonths,
   hhmmToMinutes,
   istDateTime,
-  minutesBetween,
   minutesToHhmm,
   toIstDateString,
   toIstTimeString,
@@ -36,6 +35,7 @@ import {
 } from '@/lib/time';
 import { mockNow, mockToday } from './clock';
 import { db, type DbBlock, type DbBooking, type DbSport, type DbUser } from './db';
+import { currentMockTerms } from './terms';
 
 const ts = (iso: string) => Date.parse(iso);
 
@@ -127,7 +127,8 @@ function countingBookings(userId: string, date: string): DbBooking[] {
 }
 
 export function buildQuota(user: DbUser, date: string): Quota {
-  const mine = countingBookings(user.id, date);
+  // Staff never have a quota (#53): a booking kept from student days is not counted.
+  const mine = isStaffRole(user.role) ? [] : countingBookings(user.id, date);
   const sports = db.sports
     .filter((s) => s.is_active)
     .map((sport) => {
@@ -191,6 +192,15 @@ export function isLimitReached(user: DbUser, venueId: number, date: string): boo
 /* ───────────────────────────── Slot grid (per-user state) ───────────────────────────── */
 
 /**
+ * The API's `is_past` (business rule 3): a slot is over once fewer than `cutoffMins` minutes are
+ * left before its end, and always at its end, even with a cut-off of 0.
+ */
+export function slotIsOver(now: Date | string, end: Date | string, cutoffMins: number): boolean {
+  const leftMs = new Date(end).getTime() - new Date(now).getTime();
+  return leftMs <= 0 || leftMs < cutoffMins * 60_000;
+}
+
+/**
  * Server-side state derivation (brief §1): mine → past → blocked → full → limit → last → open.
  * A slot is "past" once fewer than walk_in_cutoff_mins remain (business rule 3).
  */
@@ -217,7 +227,8 @@ export function buildSlotGrid(user: DbUser | null, sportId: number, date: string
 
   return {
     date,
-    server_time: toIstIso(now),
+    // Whole seconds, like the API's IstDateTime (#54).
+    server_time: toIstIso(new Date(Math.floor(now.getTime() / 1000) * 1000)),
     sport_id: sportId,
     venues: venues.map((venue) => ({
       venue_id: venue.id,
@@ -229,14 +240,13 @@ export function buildSlotGrid(user: DbUser | null, sportId: number, date: string
         const block = blockFor(venue.id, start, end);
         const bookedCount = confirmed.length;
         const spotsLeft = Math.max(0, venue.capacity - bookedCount);
-        const minutesLeft = minutesBetween(now, end);
 
         // The API's order (booking-engine.md §1, #165): blocked > mine > past > full > limit >
         // open. Capacity is always 1, so 'last' never appears.
         let state: SlotState;
         if (block) state = 'blocked';
         else if (myBooking) state = 'mine';
-        else if (minutesLeft < db.settings.walk_in_cutoff_mins) state = 'past';
+        else if (slotIsOver(now, end, db.settings.walk_in_cutoff_mins)) state = 'past';
         else if (spotsLeft === 0) state = 'full';
         else if (isStudent && isLimitReached(user, venue.id, date)) state = 'limit';
         else state = 'open';
@@ -291,10 +301,12 @@ export function cancelWindow(booking: DbBooking) {
  * API emails the same text), and verification expiry stores the code `VERIFICATION_EXPIRED`.
  */
 export const OFFICE_CANCEL_REASON = {
-  accessRevoked: 'Your access to book courts was removed by the sports office.',
+  // backend ACCESS_REVOKED_BOOKING_REASON (a backend test compares them).
+  accessRevoked: 'Your access was stopped by the sports office.',
   idPhotosDeleted: 'Your ID photos were deleted at your request. Send new photos to book again.',
-  sportClosed: (sportName: string) => `The sports office closed ${sportName}.`,
-  courtClosed: (courtLabel: string) => `The sports office closed ${courtLabel}.`,
+  /** As the API words a closure (#236): the sport's or the court's own name, before any rename. */
+  sportClosed: (sportName: string) => `The sports office has closed ${sportName} for bookings.`,
+  courtClosed: (courtName: string) => `The sports office has closed ${courtName} for bookings.`,
   verificationExpired: VERIFICATION_EXPIRED,
 } as const;
 
@@ -366,16 +378,12 @@ export function toMe(user: DbUser): Me {
       enable_self_cancellation: s.enable_self_cancellation,
       self_cancel_cutoff_mins: s.self_cancel_cutoff_mins,
       advance_booking_days: s.advance_booking_days,
-      terms_text: s.terms_text,
       default_daily_quota: s.default_daily_quota,
       walk_in_cutoff_mins: s.walk_in_cutoff_mins,
       verification_validity_months: s.verification_validity_months,
     },
     // Every key is always present (MeResponse); students get [] and null for staff-only values.
     permissions: permissionsFor(user),
-    // Shown after every approval or renewal until the student accepts (approval clears it).
-    must_accept_terms:
-      !staff && effectiveStatus(user) === 'APPROVED' && user.terms_accepted_at === null,
     id_card_uploaded_at: staff ? null : toIst(user.id_card_uploaded_at),
     rejection:
       !staff && user.verification_status === 'REVOKED'
@@ -384,16 +392,64 @@ export function toMe(user: DbUser): Me {
             reason_code: user.rejection_code ?? 'OTHER',
             message: user.rejection_reason ?? '',
             rejected_at: toIst(user.rejected_at),
+            allow_reupload: user.allow_reupload ?? true,
           }
         : null,
+    terms: staff
+      ? null
+      : {
+          current_version: currentMockTerms().version,
+          accepted_version: user.terms_version,
+          accepted_at: toIst(user.terms_accepted_at),
+          must_accept: mustAcceptTerms(user),
+        },
+    // #43: the re-verify page's date and count, as the API computes them.
+    ...expiryFields(user, staff),
   };
+}
+
+/** `expired_on` and `cancelled_after_expiry_count` of `GET /me` (#43). */
+function expiryFields(user: DbUser, staff: boolean) {
+  const expiredOn =
+    !staff && effectiveStatus(user) === 'EXPIRED' && user.verified_until !== null
+      ? user.verified_until
+      : null;
+  const cancelled =
+    expiredOn === null
+      ? 0
+      : db.bookings.filter(
+          (b) =>
+            b.user_id === user.id &&
+            b.status === 'CANCELLED_BY_ADMIN' &&
+            b.cancellation_reason === VERIFICATION_EXPIRED &&
+            b.booking_date > expiredOn,
+        ).length;
+  return { expired_on: expiredOn, cancelled_after_expiry_count: cancelled };
+}
+
+/**
+ * `terms.must_accept` (backend/app/services/terms.py, ADR-013): whether the student must
+ * accept the current terms before they can book. True only for a student whose effective status is
+ * APPROVED and who has not accepted the current version: every approval or renewal clears the
+ * acceptance, and publishing new rules makes the old version stale. Never for staff; waiting,
+ * rejected and expired students are asked after their next approval.
+ */
+export function mustAcceptTerms(user: DbUser): boolean {
+  return !isStaffRole(user.role) && effectiveStatus(user) === 'APPROVED' && !termsCurrent(user);
+}
+
+/** The student has accepted the current version of the terms (what booking needs). */
+export function termsCurrent(user: DbUser): boolean {
+  return user.terms_accepted_at !== null && user.terms_version === currentMockTerms().version;
 }
 
 export function toBooking(booking: DbBooking): Booking {
   const venue = findVenue(booking.venue_id)!;
   const sport = findSport(booking.sport_id)!;
-  // Exactly the fields of the real `BookingOut` (#169), times in IST: no `cancel_until` /
-  // `undo_until`.
+  // Exactly the fields of the real `BookingOut` (#169, #52), times in IST. The cancel window
+  // comes from cancelWindow(), the rule the cancel handler uses (like the API).
+  const window = cancelWindow(booking);
+  const enabled = db.settings.enable_self_cancellation;
   return {
     id: booking.id,
     user_id: booking.user_id,
@@ -410,6 +466,9 @@ export function toBooking(booking: DbBooking): Booking {
     created_at: toIstIso(booking.created_at),
     booked_count: confirmedInSlot(venue.id, booking.start_time).length,
     capacity: venue.capacity,
+    cancel_until: window.cancelUntil ? toIstIso(window.cancelUntil) : null,
+    undo_until: enabled ? toIstIso(window.undoUntil) : null,
+    can_cancel: window.canCancel,
   };
 }
 
@@ -447,6 +506,16 @@ const toIst = (iso: string | null) =>
 /** One student as `GET /admin/users` lists them (`AdminStudent`; never a stored file path). */
 export function toAdminStudent(user: DbUser): AdminStudent {
   const status = effectiveStatus(user);
+  // A re-upload keeps the last rejection (G16); only an approval clears it.
+  const stored = {
+    // Seeded rejections keep only the message; the API falls back to OTHER the same way.
+    reason_code: user.rejection_code ?? 'OTHER',
+    message: user.rejection_reason ?? '',
+    rejected_at: toIst(user.rejected_at),
+    rejected_by: staffRef(user.rejected_by_name),
+    allow_reupload: user.allow_reupload ?? true,
+  } as const;
+  const rejectedBefore = Boolean(user.rejection_code ?? user.rejection_reason);
   const hasPhotos = user.id_card_uploaded_at !== null;
   const photoUrl = (side: 'front' | 'back') =>
     hasPhotos ? `/api/v1/admin/users/${user.id}/id-card/${side}` : null;
@@ -464,16 +533,8 @@ export function toAdminStudent(user: DbUser): AdminStudent {
     back_photo_url: photoUrl('back'),
     approved_at: toIst(user.approved_at),
     approved_by: staffRef(user.approved_by_name),
-    rejection:
-      status === 'REVOKED'
-        ? {
-            // Seeded rejections keep only the message; the API falls back to OTHER the same way.
-            reason_code: user.rejection_code ?? 'OTHER',
-            message: user.rejection_reason ?? '',
-            rejected_at: toIst(user.rejected_at),
-            rejected_by: staffRef(user.rejected_by_name),
-          }
-        : null,
+    rejection: status === 'REVOKED' ? { ...stored } : null,
+    previous_rejection: status === 'PENDING' && rejectedBefore ? { ...stored } : null,
     proposed_verified_until: proposal.date,
     proposed_verified_until_source: proposal.source,
   };
@@ -483,93 +544,152 @@ export { initialsOf };
 
 /* ───────────────────────────── Staff Home summary ───────────────────────────── */
 
-/** `GET /admin/home` for `user`: cards the role can't act on are left out (api-design.md). */
+/** "Badminton · Court 2", as `upcoming_blocks.items[].venue_names` names a court. */
+const courtLabelOf = (venueId: number) => {
+  const venue = findVenue(venueId)!;
+  return `${findSport(venue.sport_id)!.name} · ${venue.name}`;
+};
+
+/**
+ * `GET /admin/home` for `user`, as `get_staff_home` builds it (api-design.md "Home & Numbers"):
+ * every key is present, a card the role can't act on is `null`, times are IST.
+ */
 export function buildStaffHomeSummary(user: DbUser): StaffHomeSummary {
   const now = mockNow();
+  const nowMs = now.getTime();
   const today = mockToday();
-  const activeVenues = db.venues.filter((v) => v.is_active);
   const perms = isStaffRole(user.role) ? rolePermissions(user.role) : new Set();
+  const byName = (a: string, b: string) => a.localeCompare(b);
 
-  let spotsTotal = 0;
-  let spotsBooked = 0;
-  let playingNow = 0;
-  for (const venue of activeVenues) {
-    const sport = findSport(venue.sport_id)!;
-    for (const { start, end } of slotWindows(today, sport)) {
-      if (blockFor(venue.id, start, end)) continue;
-      const booked = confirmedInSlot(venue.id, start).length;
-      if (ts(end) > now.getTime()) {
-        spotsTotal += venue.capacity;
-        spotsBooked += booked;
-      }
-      if (ts(start) <= now.getTime() && now.getTime() < ts(end)) playingNow += booked;
-    }
-  }
+  // Active courts of active sports, by sport name then court name, with today's open slots.
+  const courts = db.venues
+    .filter((v) => v.is_active && findSport(v.sport_id)?.is_active)
+    .map((venue) => ({ venue, sport: findSport(venue.sport_id)! }))
+    .sort((a, b) => byName(a.sport.name, b.sport.name) || byName(a.venue.name, b.venue.name));
+  const openSlots = courts.flatMap(({ venue, sport }) =>
+    slotWindows(today, sport)
+      .filter((w) => !blockFor(venue.id, w.start, w.end))
+      .map((w) => {
+        const booked = confirmedInSlot(venue.id, w.start).length;
+        return { venue, sport, ...w, booked, left: Math.max(0, venue.capacity - booked) };
+      }),
+  );
 
-  // "starting_soon" = games in the next slot (first slot start after now), across all courts.
-  const upcoming = activeVenues
-    .flatMap((venue) =>
-      slotWindows(today, findSport(venue.sport_id)!).map((w) => ({ venue, ...w })),
-    )
-    .filter((w) => ts(w.start) > now.getTime() && !blockFor(w.venue.id, w.start, w.end));
-  const nextStart = upcoming.map((w) => w.start).sort((a, b) => ts(a) - ts(b))[0];
-  const startingSoon = nextStart
-    ? upcoming
-        .filter((w) => ts(w.start) === ts(nextStart))
-        .map((w) => ({
-          venue_id: w.venue.id,
-          name: w.venue.name,
-          sport_name: findSport(w.venue.sport_id)!.name,
-          start: w.start,
-          end: w.end,
-          booked_count: confirmedInSlot(w.venue.id, w.start).length,
-          capacity: w.venue.capacity,
-        }))
-        .filter((g) => g.booked_count > 0)
-    : [];
+  // starting_soon: the earliest open slot start strictly after now, today, on every court.
+  const later = openSlots.filter((slot) => ts(slot.start) > nowMs);
+  const nextStart = later.map((slot) => slot.start).sort((a, b) => ts(a) - ts(b))[0];
+  const soon = nextStart ? later.filter((slot) => ts(slot.start) === ts(nextStart)) : [];
 
   const todays = db.bookings.filter((b) => b.booking_date === today);
+  const lastWeek = addDays(today, -7);
+  const played = (b: DbBooking) => b.status === 'CONFIRMED';
+  const onCourt = todays.filter(
+    (b) => b.status === 'CONFIRMED' && ts(b.start_time) <= nowMs && nowMs < ts(b.end_time),
+  );
+  const lastReminderDay = addDays(today, db.settings.expiry_reminder_days);
+
   const summary: StaffHomeSummary = {
-    starting_soon: startingSoon,
+    date: today,
+    server_time: toIstIso(now),
+    ids_waiting: null,
+    starting_soon: nextStart
+      ? {
+          start: toIstIso(nextStart),
+          games: soon.filter((slot) => slot.booked > 0).length,
+          courts_free: soon.filter((slot) => slot.booked === 0).length,
+          slots: soon.map((slot) => ({
+            venue_id: slot.venue.id,
+            venue_name: slot.venue.name,
+            sport_id: slot.sport.id,
+            sport_name: slot.sport.name,
+            end: toIstIso(slot.end),
+            capacity: slot.venue.capacity,
+            booked_count: slot.booked,
+            spots_left: slot.left,
+          })),
+        }
+      : null,
+    upcoming_blocks: null,
     today: {
-      bookings_today: todays.filter((b) => b.status === 'CONFIRMED').length,
-      players_on_court_now: playingNow,
-      spots_free_today: Math.max(0, spotsTotal - spotsBooked),
+      bookings_today: todays.filter(played).length,
+      bookings_same_weekday_last_week: db.bookings.filter(
+        (b) => b.booking_date === lastWeek && played(b),
+      ).length,
+      courts_in_use_now: new Set(onCourt.map((b) => b.venue_id)).size,
+      courts_active: courts.length,
+      cancellations_today: todays.filter(
+        (b) => b.status === 'CANCELLED_BY_USER' || b.status === 'CANCELLED_BY_ADMIN',
+      ).length,
+      // Open slots with no booking that students can still take (business rule 3: the walk-in
+      // cut-off).
+      free_times_today: openSlots.filter(
+        (slot) => slot.booked === 0 && !slotIsOver(now, slot.end, db.settings.walk_in_cutoff_mins),
+      ).length,
+      access_ending_soon: db.users.filter(
+        (u) =>
+          u.role === 'student' &&
+          effectiveStatus(u, today) === 'APPROVED' &&
+          u.verified_until !== null &&
+          u.verified_until >= today &&
+          u.verified_until <= lastReminderDay,
+      ).length,
     },
-    server_time: now.toISOString(),
   };
 
   if (perms.has('review_ids')) {
+    // The same queue as GET /admin/users: PENDING students who finished onboarding.
     const waiting = db.users.filter(
       (u) => u.role === 'student' && u.onboarding_complete && u.verification_status === 'PENDING',
     );
-    summary.ids_waiting = waiting.length;
-    summary.oldest_id_waiting_since =
-      waiting.map((u) => u.id_card_uploaded_at ?? u.created_at).sort()[0] ?? null;
+    const oldest = waiting.map((u) => u.id_card_uploaded_at!).sort((a, b) => ts(a) - ts(b))[0];
+    summary.ids_waiting = {
+      count: waiting.length,
+      oldest_waiting_since: oldest ? toIstIso(oldest) : null,
+    };
   }
 
   if (perms.has('block_courts')) {
-    // Group block rows that share a series/date/time into one "block" for the card.
+    // Blocks not ended that start within 7 days; rows with the same date, times and reason are
+    // one item (a block saved on several courts), ordered by start, then end and reason.
+    const horizon = nowMs + 7 * 24 * 60 * 60_000;
     const groups = new Map<string, DbBlock[]>();
-    for (const b of db.blocks.filter(
-      (b) => ts(b.end_time) > now.getTime() && b.block_date <= addDays(today, 7),
-    )) {
-      const key = `${b.recurrence_group_id ?? b.id}|${b.start_time}`;
-      groups.set(key, [...(groups.get(key) ?? []), b]);
+    for (const row of db.blocks) {
+      if (ts(row.end_time) <= nowMs || ts(row.start_time) >= horizon) continue;
+      const key = `${row.block_date}|${ts(row.start_time)}|${ts(row.end_time)}|${row.reason}`;
+      groups.set(key, [...(groups.get(key) ?? []), row]);
     }
-    summary.upcoming_blocks = [...groups.values()]
-      .sort((a, b) => ts(a[0].start_time) - ts(b[0].start_time))
-      .slice(0, 3)
-      .map((rows) => ({
-        id: rows[0].id,
-        venue_names: rows.map((r) => {
-          const v = findVenue(r.venue_id)!;
-          return `${findSport(v.sport_id)!.name} ${v.name}`;
-        }),
-        start_time: rows[0].start_time,
-        end_time: rows[0].end_time,
-        reason: rows[0].reason,
-      }));
+    const items = [...groups.values()]
+      .map((rows) =>
+        [...rows].sort((a, b) => byName(courtLabelOf(a.venue_id), courtLabelOf(b.venue_id))),
+      )
+      .sort(
+        (a, b) =>
+          ts(a[0].start_time) - ts(b[0].start_time) ||
+          ts(a[0].end_time) - ts(b[0].end_time) ||
+          byName(a[0].reason, b[0].reason),
+      );
+    summary.upcoming_blocks = {
+      count_next_7_days: items.length,
+      items: items.slice(0, 3).map((rows) => {
+        const ids = new Set(rows.map((r) => r.id));
+        const series = new Set(rows.map((r) => r.recurrence_group_id));
+        return {
+          block_ids: rows.map((r) => r.id),
+          recurrence_group_id: series.size === 1 ? [...series][0] : null,
+          block_date: rows[0].block_date,
+          start: toIstIso(rows[0].start_time),
+          end: toIstIso(rows[0].end_time),
+          reason: rows[0].reason,
+          venue_names: rows.map((r) => courtLabelOf(r.venue_id)),
+          // Distinct students these block rows cancelled (G39: by block, not by matching words).
+          students_notified: new Set(
+            db.bookings
+              .filter((b) => b.cancelled_by_block_id && ids.has(b.cancelled_by_block_id))
+              .map((b) => b.user_id),
+          ).size,
+        };
+      }),
+    };
   }
 
   return summary;

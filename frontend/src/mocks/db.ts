@@ -7,6 +7,8 @@
  */
 import type {
   AuditEntry,
+  EmailOutboxItem,
+  JobRunSummary,
   BlockRecurrence,
   BookingStatus,
   RejectionCode,
@@ -20,7 +22,7 @@ import type {
 import { VERIFICATION_EXPIRED } from '@/lib/cancellationReason';
 import { addDays, addMinutes, istDateTime, istWeekday } from '@/lib/time';
 import { mockToday } from './clock';
-import { DEFAULT_TERMS_TEXT } from './terms';
+import { MOCK_TERMS, resetMockTerms } from './terms';
 
 /* ───────────────────────────── Row types ───────────────────────────── */
 
@@ -39,6 +41,11 @@ export interface DbUser {
   rejection_code?: RejectionCode | null;
   rejected_at: string | null;
   rejected_by_name: string | null;
+  /**
+   * `users.allow_reupload` (H16): whether a REVOKED student may send new photos themselves.
+   * Undefined reads as true (the column defaults to true).
+   */
+  allow_reupload?: boolean;
   id_card_uploaded_at: string | null;
   /**
    * Mock-only: the photos sent with `POST /me/onboarding` (already compressed by the client).
@@ -47,11 +54,15 @@ export interface DbUser {
   id_card_photos?: { front: Blob; back: Blob };
   /** When the student ticked the storage consent (database.md `id_card_consent_at`). */
   id_card_consent_at?: string | null;
+  /**
+   * The last acceptance of the terms and its version (#150, ADR-013); both null until then and
+   * cleared on every approval or renewal: the student accepts after their ID is approved.
+   */
+  terms_accepted_at: string | null;
+  terms_version: string | null;
   is_resubmission: boolean;
   approved_by_name: string | null;
   approved_at: string | null;
-  /** When the student last accepted the terms; cleared on every approval or renewal. */
-  terms_accepted_at: string | null;
   created_at: string;
   /** NULL = never signed in (e.g. staff added by email). */
   last_sign_in_at: string | null;
@@ -70,6 +81,11 @@ export interface DbBooking {
   /** Always 1: one booking takes the whole court. */
   spot_no: number;
   created_at: string;
+  /**
+   * The block row whose save cancelled this booking (`bookings.cancelled_by_block_id`, #58, G39),
+   * so "N students told by email" stays right after the block's reason is edited.
+   */
+  cancelled_by_block_id?: string | null;
 }
 
 export interface DbBlock {
@@ -96,6 +112,9 @@ export interface MockDb {
   bookings: DbBooking[];
   blocks: DbBlock[];
   audit: AuditEntry[];
+  /** Email outbox rows (#81); empty by default, tests seed FAILED ones. */
+  emailOutbox: EmailOutboxItem[];
+  jobRuns: JobRunSummary[];
 }
 
 /* ───────────────────────────── Helpers ───────────────────────────── */
@@ -128,7 +147,7 @@ function emailFor(name: string): string {
 }
 
 function baseUser(partial: Partial<DbUser> & Pick<DbUser, 'id' | 'full_name' | 'role'>): DbUser {
-  return {
+  const user: DbUser = {
     email: partial.full_name ? emailFor(partial.full_name) : '',
     verification_status: 'APPROVED',
     onboarding_complete: true,
@@ -140,18 +159,30 @@ function baseUser(partial: Partial<DbUser> & Pick<DbUser, 'id' | 'full_name' | '
     is_resubmission: false,
     approved_by_name: null,
     approved_at: null,
-    terms_accepted_at: null,
     created_at: '2026-07-20T10:00:00+05:30',
     last_sign_in_at: '2026-12-01T09:00:00+05:30',
+    terms_accepted_at: null,
+    terms_version: null,
     ...partial,
   };
+  // An approved student has accepted the current terms (they do so after each approval, ADR-013)
+  // unless the seed says otherwise; everyone else, and staff, has accepted nothing.
+  if (user.role === 'student' && !('terms_version' in partial)) {
+    if ('terms_accepted_at' in partial) {
+      user.terms_version = user.terms_accepted_at ? MOCK_TERMS.version : null;
+    } else if (user.verification_status === 'APPROVED') {
+      user.terms_accepted_at = user.approved_at ?? user.created_at;
+      user.terms_version = MOCK_TERMS.version;
+    }
+  }
+  return user;
 }
 
 /* ───────────────────────────── Seed ───────────────────────────── */
 
 const SETTINGS_DEFAULTS: Settings = {
   opening_time: '08:00',
-  closing_time: '20:00',
+  closing_time: '21:00',
   slot_duration_mins: 60,
   block_granularity_mins: 15,
   max_block_series_days: 183,
@@ -165,7 +196,6 @@ const SETTINGS_DEFAULTS: Settings = {
   // ADR-012: everyone renews every 6 months (the seed writes 6, editable on Booking rules).
   verification_validity_months: 6,
   expiry_reminder_days: 30,
-  terms_text: DEFAULT_TERMS_TEXT,
   updated_by_name: 'Sonia Mehta',
   updated_at: '2026-12-01T11:30:00+05:30',
 };
@@ -194,19 +224,17 @@ const SPORTS: DbSport[] = [
   },
 ];
 
+/**
+ * Sample courts, not AU's. Every court is booked whole by one student (capacity 1, decision #61;
+ * the Courts & spots page is gone since the 14 Dec 2026 feedback).
+ */
 const VENUES: Venue[] = [
   { id: 1, sport_id: 1, name: 'Court 1', capacity: 1, is_active: true },
   { id: 2, sport_id: 1, name: 'Court 2', capacity: 1, is_active: true },
   { id: 3, sport_id: 1, name: 'Court 3', capacity: 1, is_active: true },
   { id: 4, sport_id: 1, name: 'Court 4', capacity: 1, is_active: true },
-  {
-    id: 8,
-    sport_id: 1,
-    name: 'Court 5',
-    capacity: 1,
-    is_active: false,
-    maintenance_note: 'Net repair',
-  },
+  // Retired (H23): never bookable again.
+  { id: 8, sport_id: 1, name: 'Court 5', capacity: 1, is_active: false },
   { id: 5, sport_id: 2, name: 'Table 1', capacity: 1, is_active: true },
   { id: 6, sport_id: 2, name: 'Table 2', capacity: 1, is_active: true },
   { id: 7, sport_id: 3, name: 'Court 1', capacity: 1, is_active: true },
@@ -599,8 +627,9 @@ function createSeed(): MockDb {
   });
   // Blocks page: a block in 2 days that cancelled 2 students' bookings ("2 students told by email").
   const inTwoDays = addDays(today, 2);
+  const practiceBlockId = newId('blk');
   blocks.push({
-    id: newId('blk'),
+    id: practiceBlockId,
     venue_id: 2,
     recurrence_group_id: null,
     recurrence: null,
@@ -620,6 +649,7 @@ function createSeed(): MockDb {
       end_time: at(inTwoDays, `${hour + 1}:00`),
       status: 'CANCELLED_BY_ADMIN',
       cancellation_reason: 'Inter-college practice',
+      cancelled_by_block_id: practiceBlockId,
       created_at: at(today, '08:30'),
     });
   }
@@ -744,17 +774,19 @@ function createSeed(): MockDb {
     bookings,
     blocks,
     audit,
+    emailOutbox: [],
+    jobRuns: [],
   };
 }
 
 function entry(
   actorId: string,
   actorName: string,
-  _actorRole: Role,
+  actorRole: Role,
   action: string,
   targetType: string,
   targetId: string,
-  _targetLabel: string,
+  targetLabel: string,
   summary: string,
   details: AuditEntry['details'],
   createdAt: string,
@@ -763,9 +795,12 @@ function entry(
     id: newId('a'),
     actor_id: actorId,
     actor_name: actorName,
+    // The role at the time (G32); the Activity log handler fills in email and current role.
+    actor_role: actorRole,
     action_type: action,
     target_type: targetType,
     target_id: targetId,
+    target_label: targetLabel,
     summary,
     details,
     created_at: createdAt,
@@ -776,6 +811,7 @@ export const db: MockDb = createSeed();
 
 /** Rebuild the seed (used by tests). */
 export function resetDb(): void {
+  resetMockTerms();
   Object.assign(db, createSeed());
 }
 

@@ -1,7 +1,7 @@
 """Role -> permission map, the RBAC dependencies and the deny-by-default startup check (#28).
 
 No database: the dependencies are called directly with in-memory ``User`` objects, and the
-startup check runs on apps built here. Since migration 0014 the permissions are fixed per role:
+startup check runs on apps built here. Since migration 0025 the permissions are fixed per role:
 no setting adds or removes any. The same behaviour on real requests is in
 tests/authz/.
 """
@@ -112,7 +112,7 @@ def test_the_matrix(role: Role) -> None:
 
 
 def test_an_unknown_role_has_no_permissions() -> None:
-    # A row that somehow holds a retired role (the CHECK forbids it since 0014) gets nothing.
+    # A row that somehow holds a retired role (the CHECK forbids it since 0025) gets nothing.
     for retired in ("view_only", "reception_admin"):
         assert permissions_for(User(role=retired)) == frozenset()
 

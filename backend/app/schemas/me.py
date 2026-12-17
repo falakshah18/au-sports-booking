@@ -7,7 +7,7 @@ automatically: a key change updates the models, api-design.md, that type and the
 PR. Built by ``app.services.me.build_me_response``.
 
 No ID card paths, ever: the client only learns ``onboarding_complete``. No programme or
-admission year either: they are no longer collected (migration 0014).
+admission or graduation year either: they are no longer collected (migration 0025).
 """
 
 import uuid
@@ -19,7 +19,14 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.auth.permissions import Permission
 from app.models.enums import QuotaScope, RejectionCode, Role, VerificationStatus
 
-__all__ = ["HHMM_PATTERN", "HhMm", "MeRejection", "MeResponse", "MeSettings"]
+__all__ = [
+    "HHMM_PATTERN",
+    "HhMm",
+    "MeRejection",
+    "MeResponse",
+    "MeSettings",
+    "MeTerms",
+]
 
 HHMM_PATTERN = r"^([01][0-9]|2[0-3]):[0-5][0-9]$"
 HhMm = Annotated[str, Field(pattern=HHMM_PATTERN, examples=["08:00"])]
@@ -42,6 +49,28 @@ class MeRejection(_ResponseModel):
     message: str
     # ISO 8601 in IST, e.g. "2026-12-11T15:02:00+05:30".
     rejected_at: datetime | None
+    # Whether the student may send new photos themselves (decision H16); false: "visit the
+    # sports office", and POST /me/onboarding refuses new photos.
+    allow_reupload: bool
+
+
+class MeTerms(_ResponseModel):
+    """The student's acceptance of the terms and conditions (#150, G27; ``GET /terms``).
+
+    ``must_accept`` says whether the student must accept ``current_version`` (``POST /me/terms``)
+    before they can book (``POST /bookings`` is ``403 TERMS_NOT_ACCEPTED`` until then): true only
+    while their effective status is ``APPROVED`` and they have not accepted the current version.
+    Every approval or renewal clears the acceptance, and publishing a new version makes the old
+    one stale (``app.services.terms.must_accept_terms``). Waiting, rejected, revoked and expired
+    students are not asked; they accept after their next approval.
+    """
+
+    current_version: str
+    # Null until the student first accepts (and for rows from before migration 0017).
+    accepted_version: str | None
+    # ISO 8601 in IST, e.g. "2026-12-14T11:00:00+05:30".
+    accepted_at: datetime | None
+    must_accept: bool
 
 
 class MeSettings(_ResponseModel):
@@ -50,8 +79,8 @@ class MeSettings(_ResponseModel):
     The api-design.md fields, including ``max_block_series_days`` (Block courts, for Admins who
     cannot read ``GET /admin/settings``), plus ``default_daily_quota`` (Profile & rules, S12),
     ``walk_in_cutoff_mins`` (Profile & rules and the confirm sheet),
-    ``verification_validity_months`` (the "renew every 6 months" copy on Profile and re-verify)
-    and ``terms_text`` (the terms and conditions screen; plain text, render it as text).
+    and ``verification_validity_months`` (the "renew every 6 months" copy on Profile and
+    re-verify). The terms and conditions are not a setting: ``GET /terms``.
     """
 
     opening_time: HhMm
@@ -71,8 +100,6 @@ class MeSettings(_ResponseModel):
     walk_in_cutoff_mins: int
     # Everyone renews their ID check every this many months (ADR-012; 6 by default).
     verification_validity_months: int
-    # The terms and conditions students accept after each approval (plain text, 1-20000 chars).
-    terms_text: str
 
 
 class MeResponse(_ResponseModel):
@@ -80,7 +107,8 @@ class MeResponse(_ResponseModel):
 
     ``verification_status`` is the *effective* status (``app.services.verification``): an
     ``APPROVED`` student past ``verified_until`` reads ``EXPIRED`` before the nightly sweep runs.
-    ``id_card_uploaded_at`` and ``rejection`` are student fields, always ``null`` for staff.
+    ``id_card_uploaded_at``, ``rejection`` and ``terms`` are student fields, always ``null`` for
+    staff.
     """
 
     id: uuid.UUID
@@ -94,15 +122,17 @@ class MeResponse(_ResponseModel):
     verified_until: date | None
     # Always true for staff (they never onboard).
     onboarding_complete: bool
-    # True only for a student whose (effective) status is APPROVED and who has not accepted the
-    # terms since their last approval or renewal: the app shows settings.terms_text and books
-    # nothing (POST /bookings is 403 TERMS_NOT_ACCEPTED) until POST /me/terms/accept. Always
-    # false for staff.
-    must_accept_terms: bool
     # When both ID photos were last sent (ISO 8601, IST; S04 "Sent"); null until then and for staff.
     id_card_uploaded_at: datetime | None
     # Set only while the student is REVOKED (S11); null otherwise and for staff.
     rejection: MeRejection | None
+    # Re-verify page (S13): the date access ended (= verified_until) while the effective status is
+    # EXPIRED, else null; always null for staff.
+    expired_on: date | None
+    # Bookings cancelled as VERIFICATION_EXPIRED and dated after expired_on; 0 when not expired.
+    cancelled_after_expiry_count: int
+    # Students only (#150); always null for staff, who never accept the terms.
+    terms: MeTerms | None
     # Staff: the effective permissions, sorted. Students: []. A UI hint only; every endpoint
     # still checks on the server.
     permissions: list[Permission]

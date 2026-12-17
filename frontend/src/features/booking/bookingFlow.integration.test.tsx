@@ -18,7 +18,7 @@ import { createTestQueryClient } from '@/test/utils';
  */
 vi.setConfig({ testTimeout: 20_000 });
 configure({ asyncUtilTimeout: 5_000 });
-beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 beforeEach(() => {
@@ -43,7 +43,7 @@ function renderApp(path: string) {
 
 async function openFourPm(user: ReturnType<typeof userEvent.setup>) {
   await user.click(
-    await screen.findByRole('button', { name: '4:00 PM, Court 1, Free, book the whole court' }),
+    await screen.findByRole('button', { name: '4:00 PM, Free, Court 1, book the whole court' }),
   );
   return screen.findByRole('dialog', { name: 'Book this court?' });
 }

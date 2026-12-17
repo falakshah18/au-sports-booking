@@ -18,3 +18,7 @@ coverage
 .vscode/*
 !.vscode/extensions.json
 .idea
+
+# Playwright output
+e2e/test-results
+e2e/report

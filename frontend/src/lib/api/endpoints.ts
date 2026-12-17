@@ -3,24 +3,39 @@
  * Paths are relative to `VITE_API_BASE_URL` (default `/api/v1`). GET helpers accept an optional
  * `{ signal }` so TanStack Query can cancel requests. Role tags are from api-design.md.
  */
-import { apiFetch, apiUrl, isApiError } from './client';
+import {
+  apiDownload,
+  apiFetch,
+  apiFetchWithStatus,
+  apiUrl,
+  isApiError,
+  type DownloadedFile,
+} from './client';
 import type {
+  AcceptTermsInput,
   AddStaffInput,
   AdminStudent,
   AdminStudentList,
   Analytics,
   AuditEntry,
   AuditParams,
+  EmailOutboxItem,
+  EmailOutboxParams,
+  EmailOutboxSummary,
   BookableSport,
-  Block,
+  BlockCreated,
+  BlockDeleted,
   BlockInput,
+  BlockList,
   BlockListParams,
   BlockPreview,
   BlockScope,
+  BlockUpdated,
   BlockUpdateInput,
   BlockUpdatePreview,
   Booking,
   BookingOverrideInput,
+  BookingOverrideResult,
   BulkApproveInput,
   BulkApproveResult,
   BulkRejectInput,
@@ -45,7 +60,10 @@ import type {
   SlotGrid,
   SlotRoster,
   StaffHomeSummary,
+  StaffList,
   StaffMember,
+  Terms,
+  AdminTerms,
   TodayBoard,
   UpdateStaffInput,
   UpdateUserStatusInput,
@@ -83,11 +101,8 @@ export async function getMe(opts?: RequestOpts): Promise<Me | null> {
   }
 }
 
-/**
- * `POST /me/terms/accept` — an approved student accepts the terms and conditions shown after each
- * ID approval or renewal; returns the `GET /me` body (now `must_accept_terms: false`).
- */
-export const acceptTerms = () => apiFetch<Me>('/me/terms/accept', { method: 'POST' });
+/** `GET /terms` — the current terms and conditions and their version (#150). */
+export const getTerms = (opts?: RequestOpts) => apiFetch<Terms>('/terms', opts);
 
 const PHOTO_EXTENSIONS: Record<string, string> = {
   'image/jpeg': 'jpg',
@@ -97,7 +112,36 @@ const PHOTO_EXTENSIONS: Record<string, string> = {
   'image/heif': 'heif',
 };
 
-/** `POST /me/onboarding` — students only; multipart consent + front/back ID card photos. */
+/** `GET /admin/terms` — Super admins: the rules & regulations students agree to now (R3, #89). */
+export const getAdminTerms = (opts?: RequestOpts) => apiFetch<AdminTerms>('/admin/terms', opts);
+
+/**
+ * `POST /admin/terms` — Super admins: publish the full list of editable rules as a new version
+ * (`201`, `created: true`); the same rules as now publish nothing (`200`, `created: false`, the
+ * current version comes back).
+ * `basedOnVersion` is the version the editor was opened on: `409 TERMS_VERSION_CHANGED` when
+ * someone else published since (decided 16 Dec 2026). Every approved student then agrees again before
+ * they book.
+ */
+export async function publishAdminTerms(
+  rules: string[],
+  basedOnVersion: string,
+): Promise<{ terms: AdminTerms; created: boolean }> {
+  const { status, data } = await apiFetchWithStatus<AdminTerms>('/admin/terms', {
+    method: 'POST',
+    body: { rules, based_on_version: basedOnVersion },
+  });
+  return { terms: data, created: status === 201 };
+}
+
+/**
+ * `POST /me/terms` — an approved student accepts the current terms and conditions shown after each
+ * ID approval or renewal (ADR-013); returns the `GET /me` body (now `terms.must_accept: false`).
+ */
+export const acceptTerms = (input: AcceptTermsInput) =>
+  apiFetch<Me>('/me/terms', { method: 'POST', body: input });
+
+/** `POST /me/onboarding` — students only; multipart storage consent + front/back ID card photos. */
 export function submitOnboarding(input: OnboardingInput) {
   const form = new FormData();
   form.append('consent', 'true');
@@ -159,14 +203,16 @@ export const getSlotRoster = (
 
 /** [SA, Admin] `POST /admin/bookings/{id}/override` — CANCEL (reason required). */
 export const overrideBooking = (bookingId: string, input: BookingOverrideInput) =>
-  // TODO(contract): response body not in api-design.md; assumed the updated booking.
-  apiFetch<Booking>(`/admin/bookings/${bookingId}/override`, { method: 'POST', body: input });
+  apiFetch<BookingOverrideResult>(`/admin/bookings/${bookingId}/override`, {
+    method: 'POST',
+    body: input,
+  });
 
-/** Cancel a booking; the (non-blank) reason is stored, shown to the student and emailed. */
+/** Cancel one player's booking; the reason (5-500 characters) is stored, shown to the student and emailed. */
 export const cancelPlayerBooking = (bookingId: string, reason: string) =>
   overrideBooking(bookingId, { action: 'CANCEL', reason });
 
-/** [SA, RA] `POST /admin/bookings/manual` — optional. */
+/** [SA, Admin] `POST /admin/bookings/manual` — optional. */
 export const createManualBooking = (input: ManualBookingInput) =>
   apiFetch<Booking>('/admin/bookings/manual', { method: 'POST', body: input });
 
@@ -191,7 +237,7 @@ export const bulkApproveUsers = (input: BulkApproveInput) =>
 export const bulkRejectUsers = (input: BulkRejectInput) =>
   apiFetch<BulkRejectResult>('/admin/users/bulk-reject', { method: 'POST', body: input });
 
-/** [ID approvers] `PATCH /admin/users/{id}/status` — APPROVED (optional verified_until) or REVOKED (reject: reason_code + reason; stop access: reason). */
+/** [ID approvers] `PATCH /admin/users/{id}/status` — APPROVED (optional verified_until) or REVOKED (reject: reason_code + reason; stop access: reason, always) with allow_reupload. */
 export const updateUserStatus = (userId: string, input: UpdateUserStatusInput) =>
   apiFetch<AdminStudent>(`/admin/users/${userId}/status`, { method: 'PATCH', body: input });
 
@@ -209,21 +255,20 @@ export const deleteIdCardPhotos = (userId: string) =>
 
 /* ───────────────────────────── Admin: Block Courts ───────────────────────────── */
 
-/** [SA, RA] `GET /admin/blocks?venue_id=&from_date=&to_date=` */
+/** [SA, Admin] `GET /admin/blocks?venue_id=&from_date=&to_date=` */
 export const listBlocks = (params: BlockListParams = {}, opts?: RequestOpts) =>
-  apiFetch<Block[]>('/admin/blocks', { ...opts, query: { ...params } });
+  apiFetch<BlockList>('/admin/blocks', { ...opts, query: { ...params } }).then((r) => r.items);
 
-/** [SA, RA] `POST /admin/blocks/preview` — read-only: affected bookings + counts, `can_create`, overlaps. */
+/** [SA, Admin] `POST /admin/blocks/preview` — read-only: affected bookings + counts, `can_create`, overlaps. */
 export const previewBlock = (input: BlockInput) =>
   apiFetch<BlockPreview>('/admin/blocks/preview', { method: 'POST', body: input });
 
-/** [SA, RA] `POST /admin/blocks` — 201; cancels every overlapping spot and emails each student. */
+/** [SA, Admin] `POST /admin/blocks` — 201; cancels every overlapping spot and emails each student. */
 export const createBlock = (input: BlockInput) =>
-  // TODO(contract): response body not in api-design.md; assumed the created block rows.
-  apiFetch<Block[]>('/admin/blocks', { method: 'POST', body: input });
+  apiFetch<BlockCreated>('/admin/blocks', { method: 'POST', body: input });
 
 /**
- * [SA, RA] `PATCH /admin/blocks/{id}?scope=single|series` with `confirm: false` — read-only preview of
+ * [SA, Admin] `PATCH /admin/blocks/{id}?scope=single|series` with `confirm: false` — read-only preview of
  * an edit (affected bookings, `can_update`, `block_conflicts`); nothing is saved.
  */
 export const previewBlockUpdate = (
@@ -238,7 +283,7 @@ export const previewBlockUpdate = (
   });
 
 /**
- * [SA, RA] `PATCH /admin/blocks/{id}?scope=single|series` with `confirm: true` — saves the edit and
+ * [SA, Admin] `PATCH /admin/blocks/{id}?scope=single|series` with `confirm: true` — saves the edit and
  * cancels (and emails) the affected bookings. 409 SLOT_UNAVAILABLE if it overlaps another block.
  */
 export const updateBlock = (
@@ -246,18 +291,17 @@ export const updateBlock = (
   input: Omit<BlockUpdateInput, 'confirm'>,
   scope: BlockScope = 'single',
 ) =>
-  // TODO(contract): success body not in api-design.md ("returns success"); assumed the updated rows.
-  apiFetch<Block[]>(`/admin/blocks/${blockId}`, {
+  apiFetch<BlockUpdated>(`/admin/blocks/${blockId}`, {
     method: 'PATCH',
     body: { ...input, confirm: true },
     query: { scope },
   });
 
-/** [SA, RA] `DELETE /admin/blocks/{id}?scope=single|series` */
+/** [SA, Admin] `DELETE /admin/blocks/{id}?scope=single|series` */
 export const deleteBlock = (blockId: string, scope: BlockScope = 'single') =>
-  apiFetch<void>(`/admin/blocks/${blockId}`, { method: 'DELETE', query: { scope } });
+  apiFetch<BlockDeleted>(`/admin/blocks/${blockId}`, { method: 'DELETE', query: { scope } });
 
-/* ───────────────────────────── Admin: Booking Rules, Courts & Spots, Programmes ───────────────────────────── */
+/* ───────────────────────────── Admin: Booking Rules ───────────────────────────── */
 
 /** [SA] `GET /admin/settings` */
 export const getAdminSettings = (opts?: RequestOpts) => apiFetch<Settings>('/admin/settings', opts);
@@ -269,7 +313,8 @@ export const updateAdminSettings = (patch: SettingsPatch) =>
 /* ───────────────────────────── Admin: Staff & Roles ───────────────────────────── */
 
 /** [SA] `GET /admin/staff` */
-export const listStaff = (opts?: RequestOpts) => apiFetch<StaffMember[]>('/admin/staff', opts);
+export const listStaff = (opts?: RequestOpts) =>
+  apiFetch<StaffList>('/admin/staff', opts).then((r) => r.items);
 
 /** [SA] `POST /admin/staff` — 201; 409 ALREADY_STAFF; 403 DOMAIN_RESTRICTED for non-AU emails. */
 export const addStaff = (input: AddStaffInput) =>
@@ -292,12 +337,46 @@ export const getHistory = (params: HistoryParams = {}, opts?: RequestOpts) =>
     query: { ...params, format: 'json' },
   });
 
-/** Download URL for `GET /admin/bookings/history?…&format=csv|xlsx` (use as `<a href download>`). */
-export function historyExportUrl(params: HistoryParams = {}, format: ExportFormat = 'csv'): string {
+/** The export's query: the list filters without paging, plus the format. */
+function historyExportQuery(params: HistoryParams, format: ExportFormat) {
   const { page: _page, page_size: _pageSize, ...filters } = params;
-  return apiUrl('/admin/bookings/history', { ...filters, format });
+  return { ...filters, format };
+}
+
+/** URL of `GET /admin/bookings/history?…&format=csv|xlsx` (the current filters, no paging). */
+export function historyExportUrl(params: HistoryParams = {}, format: ExportFormat = 'csv'): string {
+  return apiUrl('/admin/bookings/history', historyExportQuery(params, format));
+}
+
+/**
+ * [All staff] "Download spreadsheet" / "Download Excel": the file for the current filters, through
+ * the shared client so a 401 signs the user out and a lost role sends them home like any request
+ * (#233 sets the filename; a fallback name is used if it is missing).
+ */
+export async function downloadHistoryExport(
+  params: HistoryParams,
+  format: ExportFormat,
+): Promise<DownloadedFile & { filename: string }> {
+  const file = await apiDownload('/admin/bookings/history', {
+    query: historyExportQuery(params, format),
+  });
+  return { ...file, filename: file.filename ?? `au-sports-history.${format}` };
 }
 
 /** [SA] `GET /admin/audit-logs` (Activity log) */
 export const getAuditLogs = (params: AuditParams = {}, opts?: RequestOpts) =>
   apiFetch<Page<AuditEntry>>('/admin/audit-logs', { ...opts, query: { ...params } });
+
+/* ───────────────────────────── Admin: email problems (#81) ───────────────────────────── */
+
+/** [SA] `GET /admin/email-outbox/summary` */
+export const getEmailOutboxSummary = (opts?: RequestOpts) =>
+  apiFetch<EmailOutboxSummary>('/admin/email-outbox/summary', opts);
+
+/** [SA] `GET /admin/email-outbox` (newest first; no bodies) */
+export const listEmailOutbox = (params: EmailOutboxParams = {}, opts?: RequestOpts) =>
+  apiFetch<Page<EmailOutboxItem>>('/admin/email-outbox', { ...opts, query: { ...params } });
+
+/** [SA, MANAGE_SETUP] `POST /admin/email-outbox/{id}/retry`: a FAILED email goes back to PENDING. */
+export const retryEmail = (id: string) =>
+  apiFetch<EmailOutboxItem>(`/admin/email-outbox/${id}/retry`, { method: 'POST' });

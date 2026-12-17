@@ -1,4 +1,4 @@
-"""ID checks responses: ``GET /admin/users`` and ``GET /admin/users/{id}`` (api-design.md).
+"""ID checks bodies and responses: ``/admin/users`` and bulk approve (api-design.md).
 
 Staff-only student PII. No ID card file paths, ever: photos are reached through the
 ``front_photo_url`` / ``back_photo_url`` links (#36). ``verification_status`` is the *effective*
@@ -19,16 +19,25 @@ from app.models.enums import RejectionCode, VerificationStatus
 from app.schemas.me import MeRejection
 
 __all__ = [
+    "BULK_APPROVE_MAX_STUDENTS",
     "REASON_MAX_LENGTH",
     "REASON_MIN_LENGTH",
     "AdminStudent",
     "AdminStudentList",
     "ApproveStudentRequest",
+    "BulkApproveRequest",
+    "BulkApproveResult",
+    "BulkApproveStudent",
+    "BulkApprovedStudent",
+    "BulkSkipReason",
+    "BulkSkippedStudent",
     "ProposedUntilSource",
     "RejectStudentRequest",
     "StaffRef",
     "StatusChangeRequest",
     "StudentRejection",
+    "UpdateVerificationRequest",
+    "VerifiedUntilSource",
 ]
 
 
@@ -61,12 +70,95 @@ class ApproveStudentRequest(_ResponseModel):
     expected_id_card_uploaded_at: AwareDatetime | None = None
 
 
+BULK_APPROVE_MAX_STUDENTS = 100
+"""The most students one ``POST /admin/users/bulk-approve`` may name (the most on one page)."""
+
+
+class BulkApproveStudent(_ResponseModel):
+    """One student picked on "Approve several at once" and the photos the approver looked at.
+
+    ``expected_id_card_uploaded_at`` is the ``id_card_uploaded_at`` shown with those photos
+    (decided 12 Dec 2026: an approval is always based on the photos actually seen), so it is
+    required and must carry a UTC offset.
+    """
+
+    user_id: uuid.UUID
+    expected_id_card_uploaded_at: AwareDatetime
+
+
+class BulkApproveRequest(_ResponseModel):
+    """Body of ``POST /admin/users/bulk-approve`` (api-design.md "ID Checks"; #41).
+
+    1-100 students, each listed once (``422 VALIDATION_ERROR`` otherwise). ``verified_until``, if
+    given, is used for everyone approved and follows the single-approval range (today to 10
+    years ahead); ``null`` gives each of them approval date + 6 months (ADR-012).
+    """
+
+    students: list[BulkApproveStudent] = Field(min_length=1, max_length=BULK_APPROVE_MAX_STUDENTS)
+    verified_until: date | None = None
+
+    @field_validator("students")
+    @classmethod
+    def _each_student_once(cls, value: list[BulkApproveStudent]) -> list[BulkApproveStudent]:
+        if len({student.user_id for student in value}) != len(value):
+            raise ValueError("List each student only once.")
+        return value
+
+
+class BulkSkipReason(StrEnum):
+    """Why a student in a bulk approval was left out. Only that student is skipped."""
+
+    # Unknown id, or not a student (staff ids are not told apart from unknown ones).
+    NOT_FOUND = "NOT_FOUND"
+    # No longer waiting: someone else approved or rejected them, or they were never PENDING.
+    NOT_PENDING = "NOT_PENDING"
+    # Photos changed (new or deleted) since the approver looked: ``id_card_uploaded_at`` differs.
+    PHOTOS_CHANGED = "PHOTOS_CHANGED"
+    # Details or ID photos missing (not in the waiting queue).
+    INCOMPLETE = "INCOMPLETE"
+
+
+class VerifiedUntilSource(StrEnum):
+    """Where an approved ``verified_until`` came from (also the audit row's ``details.source``)."""
+
+    VALIDITY_MONTHS = "validity_months"
+    MANUAL = "manual"
+
+
+class BulkApprovedStudent(_ResponseModel):
+    """A student the bulk approval approved, with the date they can book until."""
+
+    id: uuid.UUID
+    full_name: str | None
+    verified_until: date
+    source: VerifiedUntilSource
+
+
+class BulkSkippedStudent(_ResponseModel):
+    """A student the bulk approval left as they were, and why."""
+
+    id: uuid.UUID
+    reason: BulkSkipReason
+
+
+class BulkApproveResult(_ResponseModel):
+    """Response of ``POST /admin/users/bulk-approve``: partial success is normal.
+
+    Every requested id is in exactly one of ``approved`` and ``skipped``, in request order.
+    """
+
+    approved: list[BulkApprovedStudent]
+    skipped: list[BulkSkippedStudent]
+    approved_count: int
+
+
 REASON_MIN_LENGTH = 5
 REASON_MAX_LENGTH = 300
 
 
 # Control characters that separate words: each run becomes one space, as the preview shows it.
-_LINE_BREAKS_AND_TABS = re.compile(r"[\t\n\x0b\x0c\r\x1c-\x1f\x85]+")
+# U+2028 / U+2029 (line and paragraph separators) too: they break a line like a newline.
+_LINE_BREAKS_AND_TABS = re.compile(r"[\t\n\x0b\x0c\r\x1c-\x1f\x85\u2028\u2029]+")
 
 # Direction controls (embeddings, overrides, isolates) can make part of the text display
 # backwards. A short plain-text message never needs them, so they are removed.
@@ -106,40 +198,108 @@ def clean_reason(value: str) -> str:
     return text[start:end]
 
 
+def checked_reason(value: str) -> str:
+    """The text a student reads as the reason, cleaned (``clean_reason``) and length-checked.
+
+    Raises ``ValueError`` (a ``422 VALIDATION_ERROR`` in a request body) for a lone surrogate, for
+    fewer than 5 visible characters or for more than 300 characters in all.
+    """
+    if any(unicodedata.category(ch) == "Cs" for ch in value):
+        # A lone surrogate (a JSON "\ud800" escape) cannot be stored as UTF-8 text.
+        raise ValueError("Write the message as plain text.")
+    cleaned = clean_reason(value)
+    if visible_length(cleaned) < REASON_MIN_LENGTH or len(cleaned) > REASON_MAX_LENGTH:
+        raise ValueError(
+            f"Write a message of {REASON_MIN_LENGTH} to {REASON_MAX_LENGTH} characters."
+        )
+    return cleaned
+
+
 class RejectStudentRequest(_ResponseModel):
-    """Body of ``PATCH /admin/users/{id}/status`` to reject an ID (api-design.md "ID Checks").
+    """Body of ``PATCH /admin/users/{id}/status`` to reject an ID or stop access (api-design.md
+    "ID Checks"; #40, #42).
 
     ``reason`` is the exact text the student reads, as ``clean_reason`` leaves it: at least 5
     characters the student can see (``visible_length``) and at most 300 in all. ``reason_code``
-    defaults to ``OTHER``. ``reason`` may be left out for any code but ``OTHER``; the server then
-    stores that code's default message.
+    defaults to ``OTHER``. ``reason`` is compulsory for every code, rejection and stop access alike
+    (decision R1, 14 Dec 2026): the ID checks page sends the text it previewed (the code's
+    suggested sentence or the staff member's own words). ``allow_reupload`` (a JSON boolean,
+    decision H16): whether the student may send new photos themselves; ``null`` or left out means
+    ``true`` for a rejection and ``false`` for stopping access.
     """
 
     status: Literal[VerificationStatus.REVOKED]
     reason_code: RejectionCode | None = None
     reason: str | None = None
     expected_status: VerificationStatus | None = None
+    allow_reupload: Annotated[bool, Field(strict=True)] | None = None
 
     @field_validator("reason")
     @classmethod
     def _clean_reason(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        if any(unicodedata.category(ch) == "Cs" for ch in value):
-            # A lone surrogate (a JSON "\ud800" escape) cannot be stored as UTF-8 text.
-            raise ValueError("Write the message as plain text.")
-        cleaned = clean_reason(value)
-        if visible_length(cleaned) < REASON_MIN_LENGTH or len(cleaned) > REASON_MAX_LENGTH:
-            raise ValueError(
-                f"Write a message of {REASON_MIN_LENGTH} to {REASON_MAX_LENGTH} characters."
-            )
-        return cleaned
+        return None if value is None else checked_reason(value)
 
     @model_validator(mode="after")
-    def _other_needs_a_message(self) -> Self:
-        if self.reason is None and self.reason_code in (None, RejectionCode.OTHER):
+    def _a_reason_is_compulsory(self) -> Self:
+        # R1 (14 Dec 2026): never optional, whatever the code; the page sends what it previewed.
+        if self.reason is None:
             raise ValueError("Write the message the student will see.")
         return self
+
+
+class UpdateVerificationRequest(_ResponseModel):
+    """Body of ``PATCH /admin/users/{id}/verification`` (api-design.md "ID Checks"; #42).
+
+    ``verified_until`` is required: the programme and the years are no longer collected or
+    corrected (migration 0025). The service checks the date range.
+    """
+
+    verified_until: date
+
+
+class BulkRejectRequest(_ResponseModel):
+    """Body of ``POST /admin/users/bulk-reject`` (api-design.md "ID Checks"; ADR-013).
+
+    1-100 waiting students, each listed once (``422 VALIDATION_ERROR`` otherwise), all rejected for
+    the same ``reason_code`` and ``reason``, which follow the single rejection rules (``reason``
+    compulsory, plain text of 5 visible to 300 characters; ``reason_code`` defaults to ``OTHER``;
+    ``allow_reupload`` is a JSON boolean, ``null`` meaning ``true`` for a rejection).
+    """
+
+    students: list[BulkApproveStudent] = Field(min_length=1, max_length=BULK_APPROVE_MAX_STUDENTS)
+    reason_code: RejectionCode | None = None
+    reason: str
+    allow_reupload: Annotated[bool, Field(strict=True)] | None = None
+
+    @field_validator("students")
+    @classmethod
+    def _each_student_once(cls, value: list[BulkApproveStudent]) -> list[BulkApproveStudent]:
+        if len({student.user_id for student in value}) != len(value):
+            raise ValueError("List each student only once.")
+        return value
+
+    @field_validator("reason")
+    @classmethod
+    def _clean_reason(cls, value: str) -> str:
+        return checked_reason(value)
+
+
+class BulkRejectedStudent(_ResponseModel):
+    """A student the bulk rejection rejected."""
+
+    id: uuid.UUID
+    full_name: str | None
+
+
+class BulkRejectResult(_ResponseModel):
+    """Response of ``POST /admin/users/bulk-reject``: partial success is normal.
+
+    Every requested id is in exactly one of ``rejected`` and ``skipped``, in request order.
+    """
+
+    rejected: list[BulkRejectedStudent]
+    skipped: list[BulkSkippedStudent]
+    rejected_count: int
 
 
 class StaffRef(_ResponseModel):
@@ -180,6 +340,10 @@ class AdminStudent(_ResponseModel):
     approved_by: StaffRef | None
     # Set only while the student is REVOKED.
     rejection: StudentRejection | None
+    # Set only while PENDING after a rejection or stopped access (the student re-applied): that
+    # earlier reason, read-only, for the approver ("Last time: ...", decision G16). Approving
+    # clears it; the student never sees it.
+    previous_rejection: StudentRejection | None
     # What approving now with no date would store: today (IST) + verification_validity_months
     # (``compute_verified_until``). Never null: the period always has a value (ADR-012).
     proposed_verified_until: date

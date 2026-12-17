@@ -239,8 +239,19 @@ export function cancelInfo(
   const start = ts(booking.start_time);
   const end = ts(booking.end_time);
   const enabled = settings.enable_self_cancellation;
-  const cancelUntil = enabled ? start - settings.self_cancel_cutoff_mins * MINUTE_MS : null;
-  const undoUntil = Math.min(ts(booking.created_at) + SELF_CANCEL_GRACE_MINS * MINUTE_MS, end);
+  // The server's own window (#52, #53) wins: the cached /me settings go stale when staff change
+  // the cutoff mid-day. The settings are only the fallback for responses without it.
+  const cancelUntil = !enabled
+    ? null
+    : booking.cancel_until
+      ? ts(booking.cancel_until)
+      : start - settings.self_cancel_cutoff_mins * MINUTE_MS;
+  const undoUntil = Math.min(
+    booking.undo_until
+      ? ts(booking.undo_until)
+      : ts(booking.created_at) + SELF_CANCEL_GRACE_MINS * MINUTE_MS,
+    end,
+  );
   const byCutoff = cancelUntil !== null && serverNow < start && serverNow <= cancelUntil;
   const byGrace = serverNow <= undoUntil && serverNow < end;
   const canCancel = enabled && booking.status === 'CONFIRMED' && (byCutoff || byGrace);
@@ -248,7 +259,7 @@ export function cancelInfo(
     canCancel,
     enabled,
     cancelUntil,
-    untilStart: enabled && settings.self_cancel_cutoff_mins === 0,
+    untilStart: cancelUntil !== null && cancelUntil === start,
     undoUntil,
     graceOnly: canCancel && !byCutoff,
   };
@@ -344,6 +355,22 @@ export interface Notice {
   closedSlot?: { venueId: number; start: string };
 }
 
+/** Invite link to a time that is over, on another day, or on a closed court. */
+export const LINK_GONE = "That time isn't available any more — here are today's times.";
+
+/**
+ * The banner title for each reason an Invite friends link can't be booked (also
+ * `INVITE_MISS_COPY` in inviteLink.ts). Plain words; the final copy is still open (item 40).
+ */
+export const LINK_MISS_TITLES = {
+  not_found: LINK_GONE,
+  past: LINK_GONE,
+  full: 'Someone booked this court',
+  mine: 'You booked this court',
+  blocked: 'This time is closed now.',
+  limit: "You've used your bookings for today",
+} as const satisfies Record<'not_found' | Exclude<SlotState, 'open' | 'last'>, string>;
+
 /** Why a linked slot can't be booked (an Invite friends link opened on a non-bookable slot). */
 export function linkNotice(
   court: CourtSlots,
@@ -360,7 +387,7 @@ export function linkNotice(
       return {
         ...base,
         tone: 'success',
-        title: 'You booked this court',
+        title: LINK_MISS_TITLES.mine,
         text: `${at} is yours.`,
         myBookingsLink: true,
       };
@@ -368,21 +395,21 @@ export function linkNotice(
       return {
         ...base,
         tone: 'warn',
-        title: 'Someone booked this court',
+        title: LINK_MISS_TITLES.full,
         text: `${at} is already booked. Pick another time below.`,
       };
     case 'blocked':
       return {
         ...base,
         tone: 'warn',
-        title: 'This time is closed now.',
+        title: LINK_MISS_TITLES.blocked,
         text: `The sports office closed ${at}${slot.block_reason ? ` for “${slot.block_reason}”` : ''}. Pick another time below.`,
       };
     case 'limit':
       return {
         ...base,
         tone: 'warn',
-        title: "You've used your bookings for today",
+        title: LINK_MISS_TITLES.limit,
         text:
           quota?.scope === 'per_court'
             ? `So you can't book ${at}. Try another court, or book again tomorrow.`
@@ -390,12 +417,9 @@ export function linkNotice(
       };
     case 'past':
     default:
-      return { ...base, tone: 'info', title: LINK_GONE };
+      return { ...base, tone: 'info', title: LINK_MISS_TITLES.past };
   }
 }
-
-/** Invite link to a time that is over, on another day, or on a closed court. */
-export const LINK_GONE = "That time isn't available any more — here are today's times.";
 
 let noticeCounter = 0;
 

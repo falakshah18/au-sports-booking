@@ -10,6 +10,7 @@ dependencies = [
     "cachecontrol>=0.15.0",
     "fastapi>=0.167",
     "google-auth>=2.63.5",
+    "openpyxl>=3.1",
     "pillow>=13.0.0",
     "pillow-heif>=1.0",
     "pydantic>=2",
@@ -53,7 +54,11 @@ known-third-party = ["alembic"]
 [tool.mypy]
 strict = true
 plugins = ["pydantic.mypy"]
-files = ["app", "tests"]
+files = ["app", "tests", "scripts"]
+
+[[tool.mypy.overrides]]
+module = "openpyxl.*"
+ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 module = "tests.*"
@@ -69,4 +74,6 @@ markers = [
     "db: tests that require a live PostgreSQL database",
     "slow: slow-running tests",
     "concurrency: real parallel-transaction race tests (tests/concurrency)",
+    "concurrency_fast: the important concurrency scenarios that run on every PR (#59): last spot, one spot per student, quota, undo/cancel/block winners, unique-index backstops; the rest of `concurrency` runs nightly",
+    "soak: long seeded-random soak runs (#59); CI runs them on main and nightly, not on PRs",
 ]

@@ -32,7 +32,7 @@ The older "v1 · …" pages (one booking = whole court, single admin role) are k
 | S1 | Sign in | AU logo, one line on what the app does, Continue with Google. | One action only; says up front that AU accounts are needed. |
 | S2 | Your details (step 1 of 2) | Progress bar; programme and admission-year dropdowns; name and email from Google. | Onboarding split in two short steps; choose from lists instead of typing; never ask for what Google already gave us. |
 | S3 | ID card photos (step 2 of 2) | Photo tips, front / back tiles with done / not-done states, consent line. | Tips **before** the camera (all 4 corners, readable, no glare) to cut rejections; consent in plain words. |
-| S4 | Waiting for approval | Timeline: Sent → Sports office checks (usually within 1 working day) → You can book; "We'll email you". | Sets expectations instead of a dead end. |
+| S4 | Waiting for approval | Timeline: Sent → Sports office checks (usually within a few days) → You can book; "We'll email you". | Sets expectations instead of a dead end. |
 | S5 | Book a court (home) | Sport chips, quota in words, court cards with a 3-column time grid, "N left" + dot meters, earlier times folded. | Counts only, never other students' names; "1 left" only when true; every state is a word, not just a colour. |
 | S6 | Book your spot? (confirm sheet) | Court, time, fullness, "Arrive by 2:10 PM…", "Cancel free until 1:30 PM", "This uses 1 of your 2 bookings today". | Pre-computed times so students don't have to work out the rules. |
 | S7 | You're in! | Success, Invite friends, 3-minute Undo toast. | Undo instead of "Are you sure?"; friends get a link and book their own spot. |
@@ -58,7 +58,7 @@ The older "v1 · …" pages (one booking = whole court, single admin role) are k
 | AD4 | Block courts (Super admin and Reception admin) | Three questions (which courts, when, reason) and a clash check. | Shows exactly who is affected before saving: "Block & cancel 5 bookings". |
 | AD5 | Staff & roles | Staff list with role tags; change role, remove. | Last Super admin can't be removed or demoted. |
 | AD6 | Add staff member (role picker) | AU email + 3 role cards ("Best for…", "Can…", "Can't…"). | Least privilege: View only pre-selected; button repeats the choice; Super admin asks once more. |
-| AD7 | Courts & spots | Courts per sport; Whole court / Shared spots; capacity stepper; open / closed. | Says that capacity changes apply to new bookings only. Not drawn yet: switching a court to Closed cancels its future bookings, so it must first warn how many bookings will be cancelled (like the block clash check — see [pages.md](./pages.md)). |
+| AD7 | Courts & spots | Courts per sport; Whole court / Shared spots; capacity stepper; open / closed. | The Whole court / Shared spots choice and the capacity stepper are hidden for now: every court is a whole court (#61, #152). Not drawn yet: the open / closed switch is for sports only; a court has **Permanently retire court** (H23), which cancels its future bookings, so it first warns with the bookings it cancels (like the block clash check — see [pages.md](./pages.md)); a retired court is listed as Retired and never reopened. |
 | AD8 | Booking rules | Rules as sentences with value pills; sticky save bar. | Settings readable as plain rules. |
 | AD9 | History & export | Filters, booking history, Download spreadsheet. | Export in one click for month-end counts. |
 | AD10 | Home — Reception admin | AD1 without what the role can't do (IDs, games starting soon, upcoming blocks; no Setup prompts). | Same layout for every role, minus hidden actions. |
@@ -77,7 +77,7 @@ The older "v1 · …" pages (one booking = whole court, single admin role) are k
 | AM8 | New block — step 2: when? | Start / end time, first day, repeat weekdays until a date. | One question per step. |
 | AM9 | New block — step 3: check & confirm | Reason and the clash count; "Block & cancel N bookings". | Impact shown on the button itself. |
 | AM10 | More — Super admin | The "More" group links for the role, plus Sign out. | Rare pages tucked away; frequent ones in the tabs. |
-| AM11 | Courts & spots — Super admin | Court list with capacity stepper. | Same rules as AD7. |
+| AM11 | Courts & spots — Super admin | Court list with capacity stepper. | Same rules as AD7 (the stepper is hidden for now). |
 | AM12 | Today — View only | AM2 with no buttons and the View-only notice. | Same as AD11. |
 
 ## 4. Key Screens

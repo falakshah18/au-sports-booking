@@ -322,7 +322,7 @@ async def test_a_role_change_applies_on_the_next_request(
 # --- Dependency behaviour on real requests --------------------------------------------------
 
 
-class _SportBody(BaseModel):
+class _RulesBody(BaseModel):
     name: str
 
 
@@ -330,15 +330,15 @@ class _SportBody(BaseModel):
 async def test_the_permission_check_runs_before_body_validation(
     test_app: FastAPI, clients_by_role: dict[str, httpx.AsyncClient]
 ) -> None:
-    endpoint = _endpoint("POST", "/admin/sports")
+    endpoint = _endpoint("POST", "/admin/terms")
 
-    async def create_sport(
-        body: _SportBody,
+    async def publish_rules(
+        body: _RulesBody,
         user: Annotated[User, Depends(require_permission(Permission.MANAGE_SETUP))],
     ) -> dict[str, bool]:
         return OK
 
-    test_app.add_api_route(endpoint.template, create_sport, methods=["POST"])
+    test_app.add_api_route(endpoint.template, publish_rules, methods=["POST"])
 
     for role, expected in ((ADMIN, FORBIDDEN_ROLE), (STUDENT, FORBIDDEN)):
         resp = await clients_by_role[role].post(endpoint.url, json={})

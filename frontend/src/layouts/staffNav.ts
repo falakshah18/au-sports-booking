@@ -2,6 +2,7 @@ import {
   Ban,
   CalendarClock,
   Ellipsis,
+  FileText,
   History,
   House,
   IdCard,
@@ -14,7 +15,16 @@ import { can, type Permission, type PermissionSubject } from '@/auth/permissions
 import type { StaffRole } from '@/lib/api/types';
 
 export type StaffNavId =
-  'home' | 'today' | 'ids' | 'blocks' | 'history' | 'staff' | 'settings' | 'audit' | 'more';
+  | 'home'
+  | 'today'
+  | 'ids'
+  | 'blocks'
+  | 'history'
+  | 'staff'
+  | 'settings'
+  | 'rules'
+  | 'audit'
+  | 'more';
 
 export interface StaffNavItem {
   id: StaffNavId;
@@ -88,6 +98,14 @@ export const STAFF_NAV: Record<StaffNavId, StaffNavItem> = {
     icon: SlidersHorizontal,
     permission: 'manage_setup',
   },
+  rules: {
+    id: 'rules',
+    label: 'Rules & regulations',
+    tabLabel: 'Regulations',
+    to: '/admin/rules',
+    icon: FileText,
+    permission: 'manage_setup',
+  },
   audit: {
     id: 'audit',
     label: 'Activity log',
@@ -109,7 +127,7 @@ export const STAFF_NAV: Record<StaffNavId, StaffNavItem> = {
 /** Sidebar top group. */
 export const PRIMARY_NAV: readonly StaffNavId[] = ['home', 'today', 'ids', 'blocks'];
 /** Sidebar "MORE" group (also the body of the mobile More page, plus Sign out). */
-export const MORE_NAV: readonly StaffNavId[] = ['history', 'staff', 'settings', 'audit'];
+export const MORE_NAV: readonly StaffNavId[] = ['history', 'staff', 'settings', 'rules', 'audit'];
 
 /** Mobile bottom tabs per role (permissions.md §6); items the user can't use are dropped. */
 export const MOBILE_TABS: Record<StaffRole, readonly StaffNavId[]> = {

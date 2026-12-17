@@ -84,9 +84,12 @@ def test_email_outbox_check_values_match_the_enum(constraint: str, enum_cls: typ
     assert listed == {member.value for member in enum_cls}
 
 
-def test_audit_logs_has_no_checks() -> None:
-    """New actions and targets must not need a migration."""
-    assert _checks(AuditLog) == {}
+def test_audit_logs_has_no_checks_on_values() -> None:
+    """New actions, targets and roles must not need a migration: the one CHECK (#146) only keeps
+    a role off system rows."""
+    assert _checks(AuditLog) == {
+        "ck_audit_logs_actor_role_needs_actor": "actor_role IS NULL OR actor_id IS NOT NULL"
+    }
 
 
 def test_index_definitions() -> None:
@@ -288,10 +291,18 @@ async def test_enqueue_email_flushes_one_pending_row_and_never_commits() -> None
         to_email="Aarav.P1@ahduni.edu.in",
         template=EmailTemplate.BOOKING_CANCELLED_BY_ADMIN,
         payload={
-            "first_name": "Aarav",
-            "court": "Badminton Court 1",
-            "start": datetime(2026, 12, 12, 9, 0, tzinfo=UTC),
+            "student_name": "Aarav Patel",
+            "cause": "STAFF_CANCEL",
             "reason": "Practice",
+            "bookings": [
+                {
+                    "booking_id": STUDENT_ID,
+                    "sport_name": "Badminton",
+                    "venue_name": "Court 1",
+                    "start_time": datetime(2026, 12, 12, 9, 0, tzinfo=UTC),
+                    "end_time": datetime(2026, 12, 12, 10, 0, tzinfo=UTC),
+                }
+            ],
         },
     )
 
@@ -300,11 +311,45 @@ async def test_enqueue_email_flushes_one_pending_row_and_never_commits() -> None
     assert email.to_email == "aarav.p1@ahduni.edu.in"
     assert email.template is EmailTemplate.BOOKING_CANCELLED_BY_ADMIN
     assert email.payload == {
-        "first_name": "Aarav",
-        "court": "Badminton Court 1",
-        "start": "2026-12-12T14:30:00+05:30",
+        "student_name": "Aarav Patel",
+        "cause": "STAFF_CANCEL",
         "reason": "Practice",
+        "bookings": [
+            {
+                "booking_id": str(STUDENT_ID),
+                "sport_name": "Badminton",
+                "venue_name": "Court 1",
+                "start_time": "2026-12-12T14:30:00+05:30",
+                "end_time": "2026-12-12T15:30:00+05:30",
+            }
+        ],
     }
+
+
+@pytest.mark.parametrize(
+    ("template", "payload"),
+    [
+        (EmailTemplate.VERIFICATION_APPROVED, {"full_name": SENSITIVE_VALUE}),
+        (EmailTemplate.VERIFICATION_REVOKED, {"full_name": SENSITIVE_VALUE, "reason": "x"}),
+        (EmailTemplate.VERIFICATION_EXPIRING, {"full_name": SENSITIVE_VALUE}),
+        (EmailTemplate.BOOKING_CANCELLED_BY_ADMIN, {"student_name": SENSITIVE_VALUE}),
+    ],
+)
+async def test_enqueue_email_rejects_invalid_typed_payload_without_echoing_values(
+    template: EmailTemplate, payload: dict[str, str]
+) -> None:
+    stub = _StubSession()
+    with pytest.raises(ValueError, match=f"Invalid payload for {template.value}") as caught:
+        await enqueue_email(
+            cast(AsyncSession, stub),
+            to_email="aarav@ahduni.edu.in",
+            template=template,
+            payload=payload,
+        )
+
+    assert SENSITIVE_VALUE not in str(caught.value)
+    assert stub.added == []
+    assert stub.flushes == 0
 
 
 async def test_enqueue_email_rejects_an_unknown_template() -> None:

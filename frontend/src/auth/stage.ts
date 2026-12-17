@@ -16,8 +16,9 @@ export function studentStage(me: Me): StudentStage {
   if (!me.onboarding_complete) return 'needs_onboarding';
   switch (me.verification_status) {
     case 'APPROVED':
-      // The terms appear every time the ID is approved or renewed (Dec 14 feedback).
-      return me.must_accept_terms ? 'needs_terms' : 'approved';
+      // The terms appear every time the ID is approved or renewed (ADR-013), and again when the
+      // Super admin publishes new rules: `terms.must_accept` is true only for an approved student.
+      return me.terms?.must_accept === true ? 'needs_terms' : 'approved';
     case 'REVOKED':
       return 'rejected';
     case 'EXPIRED':
@@ -27,6 +28,18 @@ export function studentStage(me: Me): StudentStage {
       return 'pending';
   }
 }
+
+/**
+ * False only for a rejected student whom staff told to visit the sports office instead of sending
+ * new photos (`rejection.allow_reupload`, decision H16): the API refuses their upload, so the
+ * onboarding steps send them back to /rejected.
+ */
+export function maySendPhotos(me: Me): boolean {
+  return !(me.verification_status === 'REVOKED' && me.rejection?.allow_reupload === false);
+}
+
+/** Stages `RequireStudent` lets in when `allow` is not given. */
+export const DEFAULT_STUDENT_STAGES: readonly StudentStage[] = ['approved'];
 
 export const STAGE_HOME: Record<StudentStage, string> = {
   needs_onboarding: '/onboarding/photos',

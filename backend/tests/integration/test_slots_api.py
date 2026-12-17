@@ -1,6 +1,6 @@
 """``GET /api/v1/sports`` and ``GET /api/v1/slots`` (#50) against PostgreSQL with a frozen clock.
 
-Clock: Monday 2026-12-14 07:00 IST; default hours 08:00-20:00, 60-minute slots, walk-in cutoff 15.
+Clock: Monday 2026-12-14 07:00 IST; default hours 08:00-21:00, 60-minute slots, walk-in cutoff 15.
 """
 
 import json
@@ -149,11 +149,13 @@ async def test_grid_shape_and_defaults(db_session: AsyncSession, client_as: Clie
         4,
     )
     slots = court_out["slots"]
-    assert len(slots) == 12
+    assert len(slots) == 13
     assert slots[0]["start"] == "2026-12-14T08:00:00+05:30"
     assert slots[0]["end"] == "2026-12-14T09:00:00+05:30"
-    assert slots[-1]["end"] == "2026-12-14T20:00:00+05:30"
+    assert slots[-1]["end"] == "2026-12-14T21:00:00+05:30"
     assert all(set(s) == SLOT_KEYS for s in slots)
+    canonical = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+05:30")
+    assert all(canonical.fullmatch(s[k]) for s in slots for k in ("start", "end"))
     assert slots[0] == {
         "start": "2026-12-14T08:00:00+05:30",
         "end": "2026-12-14T09:00:00+05:30",
@@ -227,7 +229,8 @@ async def test_tomorrow_is_400_when_booking_is_same_day_only(
 async def test_huge_advance_booking_days_does_not_crash_the_window_check(
     db_session: AsyncSession, client_as: ClientAs, days: int
 ) -> None:
-    # The column only checks >= 0; the settings API (#69) is not built yet.
+    # The column only checks >= 0. The settings API (#69) refuses more than 30 days, but a value
+    # written another way must still not crash the window check.
     await make_settings(db_session, advance_booking_days=days)
     venue = await court(db_session)
     client = client_as(await make_student(db_session))
@@ -590,7 +593,7 @@ async def test_sport_slot_duration_override_changes_the_windows(
 
     slots = body["venues"][0]["slots"]
     assert slots[0]["end"] == "2026-12-14T09:30:00+05:30"
-    assert len(slots) == 8
+    assert len(slots) == 9  # 08:00-21:00: 8 slots of 90 minutes and a 60-minute last one
 
 
 # --- GET /slots: quota ---------------------------------------------------------------------
@@ -917,7 +920,10 @@ async def test_today_is_the_ist_date(
     body = resp.json()
     assert body["date"] == today
     assert body["server_time"].endswith("+05:30")
-    assert datetime.fromisoformat(body["server_time"]) == datetime.fromisoformat(instant)
+    # The wire format has no fractional seconds (#54), so the clock is truncated to the second.
+    assert datetime.fromisoformat(body["server_time"]) == datetime.fromisoformat(instant).replace(
+        microsecond=0
+    )
     assert body["venues"][0]["slots"][0]["start"] == f"{today}T08:00:00+05:30"
     resp = await client.get(SLOTS, params={"sport_id": venue.sport_id, "date": yesterday})
     assert resp.status_code == 400
@@ -971,7 +977,7 @@ async def test_round_the_clock_hours_and_the_cutoff_to_the_microsecond(
 async def test_short_final_slot_counts_bookings_and_kept_bookings(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
-    await make_settings(db_session, opening_time=time(8, 10))
+    await make_settings(db_session, opening_time=time(8, 10), closing_time=time(20, 0))
     venue = await court(db_session, capacity=2)
     # Kept from before the opening moved from 08:00 to 08:10: overlaps 18:10-19:10 and 19:10-20:00.
     await make_booking(db_session, await make_student(db_session), venue, at(19), end=at(20))

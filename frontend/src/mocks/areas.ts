@@ -7,17 +7,20 @@ import { env, MOCK_AREAS, type MockArea } from '@/lib/env';
  */
 const AREA_PATHS: Record<MockArea, RegExp> = {
   auth: /^\/(auth\/[^?]*|me|health)$/,
-  onboarding: /^\/(me\/onboarding|me\/terms\/accept)$/,
+  onboarding: /^\/me\/onboarding$/,
   booking: /^\/(sports|slots|bookings)$/,
   // Not on the backend yet (#52 cancel, #53 My bookings + quota): stays mocked until they land.
   myBookings: /^\/(bookings\/[^?]+|me\/bookings|me\/quota\/[^?]*)$/,
   staffToday: /^\/admin\/(home|bookings\/(today|roster|[^/]+\/override))$/,
-  // Built (#172): the list, one student, the photos and approve / reject.
-  idChecks: /^\/admin\/users(\/(?!bulk-(approve|reject)$)[^/?]+(\/status|\/id-card\/[^/?]+)?)?$/,
-  // Not built yet: bulk approve (#41) and reject, corrections (#42), photo deletion (#44).
-  idCheckTools: /^\/admin\/users\/(bulk-(approve|reject)|[^/?]+\/verification|[^/?]+\/id-card)$/,
+  // Built (#172, #41): the list, one student, the photos, approve / reject and bulk approve.
+  idChecks: /^\/admin\/users(\/(?!bulk-reject$)[^/?]+(\/status|\/id-card\/[^/?]+)?)?$/,
+  // Not built yet: bulk reject, corrections (#42), photo deletion (#44).
+  idCheckTools: /^\/admin\/users\/(bulk-reject|[^/?]+\/verification|[^/?]+\/id-card)$/,
   staffSetup: /^\/admin\/((blocks|staff)(\/[^?]*)?|settings)$/,
-  staffReports: /^\/admin\/(bookings\/history|analytics|audit-logs|email-outbox(\/[^?]*)?)$/,
+  // Built (#70, #71, #81): history, the Activity log and email problems.
+  staffReports: /^\/admin\/(bookings\/history|audit-logs|email-outbox(\/[^?]*)?)$/,
+  // Built (#73): the monthly numbers behind the History charts.
+  staffAnalytics: /^\/admin\/analytics$/,
 };
 
 /** The area an API path (relative to the base, e.g. `/me/bookings`) belongs to, if any. */

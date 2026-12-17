@@ -8,7 +8,7 @@ import { ensureMockCsrfCookie } from '@/mocks/utils';
 import { makeMe, makeSession, renderWithProviders } from '@/test/utils';
 import StaffPage from './StaffPage';
 
-beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 beforeEach(() => {
@@ -191,5 +191,25 @@ describe('StaffPage — as an Admin', () => {
     expect(
       within(sheet).getByText("You are an Admin. Only a Super admin can change someone's role."),
     ).toBeInTheDocument();
+  });
+});
+
+describe('StaffPage — "Not signed in yet" (#89)', () => {
+  it('tags someone added who has not signed in yet, from pending_first_sign_in, and names them by email', async () => {
+    renderPage();
+    const list = await screen.findByRole('region', { name: 'Staff list' });
+    const kunal = within(list)
+      .getAllByRole('listitem')
+      .find((li) => li.textContent?.includes('kunal.shah@ahduni.edu.in'))!;
+    expect(within(kunal).getByText('Not signed in yet', { selector: 'span' })).toBeInTheDocument();
+    expect(
+      within(kunal).getByText('kunal.shah@ahduni.edu.in', { selector: 'span' }),
+    ).toBeInTheDocument();
+    const ravi = within(list)
+      .getAllByRole('listitem')
+      .find((li) => li.textContent?.includes('Ravi Kumar'))!;
+    expect(
+      within(ravi).queryByText('Not signed in yet', { selector: 'span' }),
+    ).not.toBeInTheDocument();
   });
 });

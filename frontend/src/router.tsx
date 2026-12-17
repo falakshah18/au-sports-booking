@@ -58,11 +58,23 @@ export const routes: RouteObject[] = [
         ],
       },
 
+      /* ── Privacy notice: public, works signed out ─────────────────────────── */
+      {
+        path: 'privacy',
+        lazy: page(() => import('@/features/privacy/PrivacyPage')),
+        handle: { title: 'How we use your data', screens: [] } satisfies RouteHandle,
+      },
+
       /* ── Student onboarding & status pages ───────────────────────────────── */
       {
         // 'pending' too: S04 "Change my photos" re-opens the photos page (the API only
         // refuses APPROVED students). TODO(contract): pages.md doesn't list pending students here.
-        element: <RequireStudent allow={['needs_onboarding', 'rejected', 'expired', 'pending']} />,
+        element: (
+          <RequireStudent
+            allow={['needs_onboarding', 'rejected', 'expired', 'pending']}
+            sendsPhotos
+          />
+        ),
         children: [
           {
             element: <OnboardingLayout />,
@@ -135,7 +147,22 @@ export const routes: RouteObject[] = [
       },
 
       {
-        element: <RequireStudent allow={['needs_terms']} />,
+        // The terms and conditions (#150, G27): every student stage may read them. An approved
+        // student who has not accepted the current version yet (`needs_terms`) is sent here before
+        // anything else and agrees on this page (`POST /me/terms`, ADR-013). Staff never accept
+        // them and are sent to /admin.
+        element: (
+          <RequireStudent
+            allow={[
+              'needs_onboarding',
+              'pending',
+              'rejected',
+              'expired',
+              'needs_terms',
+              'approved',
+            ]}
+          />
+        ),
         children: [
           {
             element: <OnboardingLayout />,
@@ -143,7 +170,10 @@ export const routes: RouteObject[] = [
               {
                 path: 'terms',
                 lazy: page(() => import('@/features/terms/TermsPage')),
-                handle: { title: 'Terms and conditions' } satisfies RouteHandle,
+                handle: {
+                  title: 'Terms and conditions',
+                  screens: [],
+                } satisfies RouteHandle,
               },
             ],
           },
@@ -236,6 +266,10 @@ export const routes: RouteObject[] = [
                   screens: ['AD08'],
                 },
               ),
+              staffPage('rules', 'manage_setup', () => import('@/features/rules/RulesPage'), {
+                title: 'Rules & regulations',
+                screens: [],
+              }),
               staffPage('history', 'view_history', () => import('@/features/history/HistoryPage'), {
                 title: 'History & export',
                 screens: ['AD09'],

@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import type { Me, VerificationStatus } from '@/lib/api/types';
+import type { Me, MeTerms, VerificationStatus } from '@/lib/api/types';
 import { makeMe } from '@/test/utils';
 import { homePathFor, STAGE_HOME, studentStage } from './stage';
+
+/** `GET /me` `terms` (ADR-013): `must_accept` is only ever true for an approved student. */
+const owing: MeTerms = {
+  current_version: '2026-12-17',
+  accepted_version: null,
+  accepted_at: null,
+  must_accept: true,
+};
 
 describe('studentStage / homePathFor', () => {
   it.each<[VerificationStatus, boolean, string]>([
@@ -19,26 +27,20 @@ describe('studentStage / homePathFor', () => {
   });
 
   it('sends an approved student who must accept the terms to /terms', () => {
-    const me = makeMe({ verification_status: 'APPROVED', must_accept_terms: true });
+    const me = makeMe({ verification_status: 'APPROVED', terms: owing });
     expect(studentStage(me)).toBe('needs_terms');
     expect(STAGE_HOME.needs_terms).toBe('/terms');
     expect(homePathFor(me)).toBe('/terms');
   });
 
   it('only shows the terms once the ID is approved (other stages win)', () => {
-    expect(studentStage(makeMe({ must_accept_terms: true, onboarding_complete: false }))).toBe(
+    expect(studentStage(makeMe({ terms: owing, onboarding_complete: false }))).toBe(
       'needs_onboarding',
     );
-    expect(studentStage(makeMe({ must_accept_terms: true, verification_status: 'PENDING' }))).toBe(
-      'pending',
-    );
-    expect(studentStage(makeMe({ must_accept_terms: true, verification_status: 'REVOKED' }))).toBe(
-      'rejected',
-    );
-    expect(studentStage(makeMe({ must_accept_terms: true, verification_status: 'EXPIRED' }))).toBe(
-      'expired',
-    );
-    expect(studentStage(makeMe({ must_accept_terms: false }))).toBe('approved');
+    expect(studentStage(makeMe({ terms: owing, verification_status: 'PENDING' }))).toBe('pending');
+    expect(studentStage(makeMe({ terms: owing, verification_status: 'REVOKED' }))).toBe('rejected');
+    expect(studentStage(makeMe({ terms: owing, verification_status: 'EXPIRED' }))).toBe('expired');
+    expect(studentStage(makeMe({ terms: { ...owing, must_accept: false } }))).toBe('approved');
   });
 
   it('treats an unknown status from a newer API as waiting, never as approved', () => {
@@ -49,7 +51,7 @@ describe('studentStage / homePathFor', () => {
   it('sends every staff role to /admin whatever their status, and nobody to /login', () => {
     for (const role of ['super_admin', 'admin'] as const) {
       expect(homePathFor(makeMe({ role, onboarding_complete: false }))).toBe('/admin');
-      expect(homePathFor(makeMe({ role, must_accept_terms: true }))).toBe('/admin');
+      expect(homePathFor(makeMe({ role, terms: owing }))).toBe('/admin');
     }
     expect(homePathFor(null)).toBe('/login');
     expect(homePathFor(undefined)).toBe('/login');
@@ -59,11 +61,11 @@ describe('studentStage / homePathFor', () => {
     const statuses: VerificationStatus[] = ['PENDING', 'APPROVED', 'REVOKED', 'EXPIRED'];
     for (const status of statuses) {
       for (const complete of [true, false]) {
-        for (const terms of [true, false]) {
+        for (const must_accept of [true, false]) {
           const me: Me = makeMe({
             verification_status: status,
             onboarding_complete: complete,
-            must_accept_terms: terms,
+            terms: { ...owing, must_accept },
           });
           expect(homePathFor(me)).not.toMatch(/^\/admin/);
         }

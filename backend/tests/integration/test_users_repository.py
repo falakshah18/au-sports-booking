@@ -182,13 +182,15 @@ async def test_pending_queue_counts_only_complete_pending_students(
     assert after.oldest_waiting_since == oldest
 
 
-async def test_replace_id_card_queues_the_check_and_clears_only_the_rejection(
+async def test_replace_id_card_queues_the_check_and_keeps_the_last_rejection(
     db_session: AsyncSession,
 ) -> None:
+    """The student no longer sees the rejection (``/me`` shows it only while ``REVOKED``), but
+    the approver does, as "Last time: ..." (decision G16), until an approval clears it."""
     rejecter = await make_staff(db_session)
     program = await make_program(db_session)
     lapsed = date(2026, 1, 31)
-    # A programme and year stored before migration 0014 are left as they are, never written.
+    # A programme and year stored before migration 0025 are left as they are, never written.
     student = await make_student(
         db_session,
         status=S.REVOKED,
@@ -215,10 +217,11 @@ async def test_replace_id_card_queues_the_check_and_clears_only_the_rejection(
     assert (student.id_card_front_path, student.id_card_back_path) == (front, back)
     assert student.id_card_uploaded_at == student.id_card_consent_at == now
     assert (student.program_id, student.admission_year) == (program.id, 2023)
-    assert student.rejection_code is None
-    assert student.rejection_message is None
-    assert student.rejected_at is None
-    assert student.rejected_by is None
+    assert (student.graduation_year, student.terms_accepted_at) == (None, None)
+    assert student.rejection_code == RejectionCode.NOT_AU_ID
+    assert student.rejection_message == "Not an AU card"
+    assert student.rejected_at is not None
+    assert student.rejected_by == rejecter.id
     assert student.verified_until == lapsed
 
 

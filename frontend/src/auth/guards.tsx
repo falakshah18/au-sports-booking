@@ -5,7 +5,14 @@ import { FullPageSpinner } from '@/components/ui';
 import { isStaffRole } from '@/lib/api/types';
 import { loginPathFor, safeNextPath } from './next';
 import { can, type Permission } from './permissions';
-import { homePathFor, STAGE_HOME, studentStage, type StudentStage } from './stage';
+import {
+  DEFAULT_STUDENT_STAGES,
+  homePathFor,
+  maySendPhotos,
+  STAGE_HOME,
+  studentStage,
+  type StudentStage,
+} from './stage';
 import { useSession } from './useSession';
 
 /** Shared handling of the loading / error / signed-out states. Returns null when signed in. */
@@ -37,14 +44,23 @@ export interface RequireStudentProps {
    * EXPIRED → /reverify, approved → /book. Staff are sent to /admin.
    */
   allow?: readonly StudentStage[];
+  /**
+   * The onboarding steps, which end in sending photos: a rejected student told to visit the
+   * sports office (`rejection.allow_reupload` false, H16) goes back to /rejected.
+   */
+  sendsPhotos?: boolean;
 }
 
-export function RequireStudent({ allow = ['approved'] }: RequireStudentProps) {
+export function RequireStudent({
+  allow = DEFAULT_STUDENT_STAGES,
+  sendsPhotos = false,
+}: RequireStudentProps) {
   const gate = useSessionGate();
   if (!gate.me) return gate.element;
   if (isStaffRole(gate.me.role)) return <Navigate to="/admin" replace />;
   const stage = studentStage(gate.me);
   if (!allow.includes(stage)) return <Navigate to={STAGE_HOME[stage]} replace />;
+  if (sendsPhotos && !maySendPhotos(gate.me)) return <Navigate to={STAGE_HOME[stage]} replace />;
   return <Outlet />;
 }
 

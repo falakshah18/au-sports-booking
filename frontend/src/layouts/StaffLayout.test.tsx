@@ -6,10 +6,20 @@ import { createTestQueryClient, makeMe, makeSession, renderRoutes } from '@/test
 import { StaffLayout } from './StaffLayout';
 
 const SUMMARY: StaffHomeSummary = {
-  ids_waiting: 7,
-  starting_soon: [],
-  today: { bookings_today: 0, players_on_court_now: 0, spots_free_today: 0 },
+  date: '2026-12-11',
   server_time: '2026-12-11T14:20:00+05:30',
+  ids_waiting: { count: 7, oldest_waiting_since: null },
+  starting_soon: null,
+  upcoming_blocks: null,
+  today: {
+    bookings_today: 0,
+    bookings_same_weekday_last_week: 0,
+    courts_in_use_now: 0,
+    courts_active: 0,
+    cancellations_today: 0,
+    free_times_today: 0,
+    access_ending_soon: 0,
+  },
 };
 
 function renderAs(role: StaffRole) {
@@ -57,6 +67,7 @@ describe('StaffLayout navigation by role (hidden, not disabled)', () => {
       'History & export',
       'Staff & roles',
       'Booking rules',
+      'Rules & regulations',
       'Activity log',
     ]);
     expect(tabLabels()).toEqual(['Home', 'Today', 'IDs', 'Block', 'More']);
@@ -76,6 +87,7 @@ describe('StaffLayout navigation by role (hidden, not disabled)', () => {
     ]);
     expect(tabLabels()).toEqual(['Home', 'Today', 'IDs', 'Block', 'More']);
     expect(screen.queryByRole('link', { name: /Booking rules/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Rules & regulations/ })).not.toBeInTheDocument();
     expect(screen.getAllByText('Admin').length).toBeGreaterThan(0);
   });
 
@@ -99,6 +111,25 @@ describe('StaffLayout navigation by role (hidden, not disabled)', () => {
   it('always offers Sign out', () => {
     renderAs('admin');
     expect(screen.getAllByRole('button', { name: 'Sign out' }).length).toBeGreaterThan(0);
+  });
+});
+
+describe('StaffLayout logo link (#92 finding 4)', () => {
+  it('is a 44 px touch target in the desktop and the mobile header, with the logo unchanged', () => {
+    renderAs('admin');
+    const [desktop, mobile] = screen.getAllByRole('link', { name: 'Ahmedabad University' });
+    // Desktop: the 125x41 horizontal logo, centred in a link at least 44 px tall.
+    expect(desktop).toHaveClass('inline-flex', 'min-h-11', 'items-center');
+    expect(within(desktop).getByRole('img')).toHaveStyle({ width: '125px', height: '41px' });
+    // Mobile: the 32 px mark centred in a 44 px square; -mx-1.5 keeps it where it was.
+    expect(mobile).toHaveClass(
+      'inline-flex',
+      'size-11',
+      'items-center',
+      'justify-center',
+      '-mx-1.5',
+    );
+    expect(within(mobile).getByRole('img')).toHaveStyle({ width: '32px', height: '32px' });
   });
 });
 

@@ -14,6 +14,7 @@ import { ToastProvider } from '@/components/ui/toast/ToastProvider';
 import { db, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { setPersonaId, type PersonaId } from '@/mocks/personas';
+import { MOCK_TERMS } from '@/mocks/terms';
 import { API_BASE, ensureMockCsrfCookie } from '@/mocks/utils';
 import { createTestQueryClient } from '@/test/utils';
 import type * as ImagePipeline from './imagePipeline';
@@ -44,7 +45,7 @@ vi.mock('./imagePipeline', async (importOriginal) => ({
   ),
 }));
 
-beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => {
   server.resetHandlers();
   vi.useRealTimers();
@@ -91,7 +92,18 @@ function renderApp(persona: PersonaId, path: string) {
             children: [{ path: '/pending', element: <PendingPage /> }],
           },
           {
-            element: <RequireStudent allow={['needs_terms']} />,
+            element: (
+              <RequireStudent
+                allow={[
+                  'needs_onboarding',
+                  'pending',
+                  'rejected',
+                  'expired',
+                  'needs_terms',
+                  'approved',
+                ]}
+              />
+            ),
             children: [{ path: '/terms', element: <p>Terms page</p> }],
           },
           {
@@ -151,6 +163,8 @@ describe('onboarding against the mock API', { timeout: 30_000 }, () => {
     expect(student).not.toHaveProperty('program_id');
     expect(student).not.toHaveProperty('admission_year');
     expect(student.id_card_photos?.front.size).toBe(2048);
+    // The terms are accepted after the approval, not with the photos (ADR-013).
+    expect(student.terms_version).toBeNull();
     expect(sessionStorage.getItem('onboarding-draft')).toBeNull();
   });
 
@@ -216,6 +230,7 @@ describe('onboarding against the mock API', { timeout: 30_000 }, () => {
     const aarav = db.users.find((u) => u.id === 'u-aarav')!;
     aarav.verification_status = 'APPROVED';
     aarav.terms_accepted_at = '2026-12-11T14:00:00+05:30';
+    aarav.terms_version = MOCK_TERMS.version;
     act(() => {
       focusManager.setFocused(false);
       focusManager.setFocused(true);
@@ -224,6 +239,7 @@ describe('onboarding against the mock API', { timeout: 30_000 }, () => {
     expect(await screen.findByText('Book page', undefined, WAIT)).toBeInTheDocument();
     act(() => focusManager.setFocused(undefined));
   });
+
   it('re-checks /me every 30 s on /pending without a reload', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     expect(PENDING_RECHECK_MS).toBe(30_000);

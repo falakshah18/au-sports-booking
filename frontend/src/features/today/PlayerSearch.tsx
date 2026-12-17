@@ -4,7 +4,7 @@ import { controlClasses } from '@/components/ui';
 import type { RosterCourt } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
 import { formatTimeShort } from '@/lib/time';
-import { courtLabel, type SelectedSlot } from './boardModel';
+import { courtLabel, playerName, type SelectedSlot } from './boardModel';
 
 export interface PlayerSearchProps {
   courts: RosterCourt[];
@@ -23,7 +23,7 @@ export function PlayerSearch({ courts, onPick }: PlayerSearchProps) {
           court.slots.flatMap((slot) =>
             slot.players
               .filter(
-                (p) => p.full_name.toLowerCase().includes(q) || p.email.toLowerCase().includes(q),
+                (p) => playerName(p).toLowerCase().includes(q) || p.email.toLowerCase().includes(q),
               )
               .map((player) => ({ court, slot, player })),
           ),
@@ -75,7 +75,7 @@ export function PlayerSearch({ courts, onPick }: PlayerSearchProps) {
                     }}
                     className="flex w-full flex-col items-start px-4 py-2.5 text-left hover:bg-offwhite"
                   >
-                    <span className="font-semibold text-ink">{player.full_name}</span>
+                    <span className="font-semibold text-ink">{playerName(player)}</span>
                     <span className="text-sm text-slate">
                       {courtLabel(court)} · {formatTimeShort(slot.start)}
                     </span>

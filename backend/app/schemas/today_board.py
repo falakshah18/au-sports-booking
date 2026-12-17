@@ -1,0 +1,69 @@
+"""The staff Today board: ``GET /admin/bookings/today`` (#63).
+
+Staff-only: players are named here, as on the roster (business-rules.md Rule 8 "Privacy"). The
+slots carry the roster's slot fields (``app.schemas.roster.RosterSlot``) except the court fields
+and ``server_time``, which the board gives once per court and once per response. ``players`` are
+the roster's own ``RosterPlayer`` objects with every field, because the board, the roster panel
+and the "Who's playing" sheet all read them from this one polled response (#87). Every field is
+declared and filled in one by one by ``app.services.today_board`` and ``app.services.roster``,
+never copied from an ORM row. All datetimes are IST (``+05:30``).
+"""
+
+from datetime import date, datetime
+
+from pydantic import BaseModel, ConfigDict
+
+from app.schemas.roster import RosterPlayer
+
+__all__ = ["TodayBoard", "TodaySlot", "TodayVenue"]
+
+
+class _ResponseModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class TodaySlot(_ResponseModel):
+    """One slot (bookable or blocked segment) of one court, as ``GET /admin/bookings/roster``.
+
+    The values, players included, equal the roster's for the same court and ``start``.
+    """
+
+    start: datetime
+    end: datetime
+    capacity: int
+    booked_count: int
+    spots_left: int
+    block_reason: str | None
+    is_now: bool
+    is_past: bool
+    outside_hours: bool  # a booking kept outside today's slots after an hours change (#190)
+    players: list[RosterPlayer]
+
+
+class TodayVenue(_ResponseModel):
+    """One court on the board with every slot of the date, in time order.
+
+    ``is_active`` is false when the court or its sport is closed (such a court is listed only
+    for games played before it closed).
+    """
+
+    venue_id: int
+    venue_name: str
+    sport_id: int
+    sport_name: str
+    capacity: int
+    is_active: bool
+    slots: list[TodaySlot]
+
+
+class TodayBoard(_ResponseModel):
+    """``GET /admin/bookings/today``: every court and slot of one IST date with its players.
+
+    ``now_slot_start`` is the earliest ``start`` of a slot with ``is_now`` (the "Now" column),
+    ``null`` outside opening hours, on another date or with no courts.
+    """
+
+    date: date
+    server_time: datetime
+    now_slot_start: datetime | None
+    venues: list[TodayVenue]

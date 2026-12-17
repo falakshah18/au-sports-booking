@@ -1,4 +1,5 @@
-import { Camera, IdCard, MessageCircle } from 'lucide-react';
+import { Camera, IdCard, MessageCircle, Building2 } from 'lucide-react';
+import { maySendPhotos } from '@/auth/stage';
 import { useSession } from '@/auth/useSession';
 import { ButtonLink } from '@/components/ui';
 import { ActionBar } from './ActionBar';
@@ -7,16 +8,26 @@ import { StatusHero } from './StatusHero';
 
 /**
  * S11 — Photos not accepted: quotes the staff reason, fix tips, one button back to the photos
- * page.
+ * page. When staff rejected the ID or stopped access without allowing new photos
+ * (`rejection.allow_reupload` false, decision H16), the page asks the student to visit the sports
+ * office instead and offers no upload.
  */
 export default function RejectedPage() {
   const { me } = useSession();
   if (!me) return null;
   const reason = me.rejection?.message.trim();
+  const canSend = maySendPhotos(me);
 
   return (
     <div>
-      <StatusHero icon={IdCard} tone="amber" title="Please send your ID photos again" />
+      {canSend ? (
+        <StatusHero icon={IdCard} tone="amber" title="Please send your ID photos again" />
+      ) : (
+        <StatusHero icon={Building2} tone="amber" title="Please visit the sports office">
+          You can&apos;t send new photos yourself this time. Bring your AU ID card to the sports
+          office and they will sort it out with you.
+        </StatusHero>
+      )}
 
       <section
         aria-labelledby="staff-message-title"
@@ -33,20 +44,26 @@ export default function RejectedPage() {
           <blockquote className="mt-2 text-[1.0625rem]">&ldquo;{reason}&rdquo;</blockquote>
         ) : (
           <p className="mt-2 text-[1.0625rem]">
-            We couldn&apos;t accept your ID card photos. Please take them again.
+            {canSend
+              ? "We couldn't accept your ID card photos. Please take them again."
+              : 'Your access to book courts was stopped.'}
           </p>
         )}
       </section>
 
-      <div className="mt-5">
-        <PhotoTipsList />
-      </div>
+      {canSend && (
+        <>
+          <div className="mt-5">
+            <PhotoTipsList />
+          </div>
 
-      <ActionBar>
-        <ButtonLink to="/onboarding/photos" fullWidth leadingIcon={Camera}>
-          Send new photos
-        </ButtonLink>
-      </ActionBar>
+          <ActionBar>
+            <ButtonLink to="/onboarding/photos" fullWidth leadingIcon={Camera}>
+              Send new photos
+            </ButtonLink>
+          </ActionBar>
+        </>
+      )}
     </div>
   );
 }

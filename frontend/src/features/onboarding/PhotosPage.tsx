@@ -20,11 +20,15 @@ export const CONSENT_TEXT =
   'I agree that AU sports staff can keep these photos to confirm who I am. They are never shown to other students.';
 
 /**
- * Retention in plain words (business-rules.md Rule 5 / ADR-006): photos are kept for staff
- * re-checks until a Super admin deletes them at the student's request — not for a fixed period.
+ * Retention in plain words (business-rules.md Rule 5, ADR-011, decisions A2/G28/G29): 6 months
+ * after access ends, or after the last upload or rejection if the ID is never approved.
  */
 export const RETENTION_TEXT =
-  'We keep the photos so staff can re-check your ID, until you ask the sports office to delete them.';
+  'We keep the photos so staff can re-check your ID, until 6 months after your access ends (or after your last upload or rejection, if your ID is never approved) or until you ask the sports office to delete them.';
+
+/** Decision H5: the consent covers students under 18 explicitly; the notice says what applies. */
+export const UNDER_18_TEXT =
+  'Students under 18: please read what this means for you before you agree.';
 
 /** S03 — ID card photos: front and back of the AU ID card plus the storage consent. */
 export default function PhotosPage() {
@@ -186,7 +190,7 @@ function PhotosForm({ me }: { me: Me }) {
         ref={consentRef}
         className="mt-5"
         label={CONSENT_TEXT}
-        aria-describedby="consent-retention"
+        aria-describedby="consent-retention consent-under-18"
         checked={consent}
         error={consentError}
         onChange={(event) => {
@@ -196,6 +200,32 @@ function PhotosForm({ me }: { me: Me }) {
       />
       <p id="consent-retention" className="pl-8 text-[0.9375rem] text-slate">
         {RETENTION_TEXT}
+      </p>
+      <p className="pl-8 text-[0.9375rem] text-slate">
+        <span id="consent-under-18">{UNDER_18_TEXT}</span>{' '}
+        {/* New tab, so the chosen photos aren't lost. */}
+        <a
+          href="/privacy#under-18"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex min-h-11 items-center font-semibold text-au-red underline"
+        >
+          If you are under 18 (opens in a new tab)
+        </a>
+      </p>
+      <p className="pl-8 text-[0.9375rem]">
+        <a
+          href="/privacy"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex min-h-11 items-center font-semibold text-au-red underline"
+        >
+          How we use your data (opens in a new tab)
+        </a>
+      </p>
+
+      <p className="mt-5 text-[0.9375rem] text-slate">
+        You read and accept the terms and conditions after your ID is approved, before you book.
       </p>
 
       {submit.isError && mapSubmitError(submit.error).kind !== 'photos' && (
@@ -212,7 +242,7 @@ function PhotosForm({ me }: { me: Me }) {
         note={
           <>
             <Info aria-hidden="true" size={18} strokeWidth={2} className="shrink-0" />
-            Usually approved within 1 working day
+            Usually approved within a few days
           </>
         }
       >

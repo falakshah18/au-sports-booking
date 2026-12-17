@@ -6,7 +6,7 @@ import type { Sport } from '@/lib/api/types';
 import { toIstDateString } from '@/lib/time';
 import type { BlockRules } from './blockModel';
 
-const DEBOUNCE_MS = import.meta.env.MODE === 'test' ? 0 : 400;
+const DEBOUNCE_MS = import.meta.env.MODE === 'test' ? 0 : 500;
 
 /** `value` after it has stopped changing for a moment (compared by content). */
 export function useDebouncedValue<T>(value: T, delay = DEBOUNCE_MS): T {
@@ -35,25 +35,47 @@ function serverToday(serverTime: string | undefined): string {
   return toIstDateString(serverTime ?? Date.now());
 }
 
+/** The server's clock as the Home summary last told it. */
+export interface ServerClock {
+  serverTime: string | undefined;
+  /** `Date.now()` when that answer arrived (0 while there is none). */
+  serverTimeReceivedAt: number;
+  /** Home has answered or failed, so a new block can choose its hour. */
+  serverTimeSettled: boolean;
+}
+
+/** The server's time now: its last answer plus the time since (`undefined` while unknown). */
+export function serverNowIso(
+  serverTime: string | undefined,
+  receivedAt: number,
+  now = Date.now(),
+): string | undefined {
+  if (serverTime === undefined) return undefined;
+  return new Date(Date.parse(serverTime) + Math.max(0, now - receivedAt)).toISOString();
+}
+
 /**
- * Rules the block form needs, from Booking rules (Super admins) or `me.settings` (Reception
- * admins, who can't call `GET /admin/settings`), with the docs' defaults as a fallback.
+ * Rules the block form needs, from Booking rules (Super admins) or `me.settings` (Admins,
+ * who can't call `GET /admin/settings`), with the docs' defaults as a fallback.
  */
-export function useBlockRules(): BlockRules & { serverTime: string | undefined } {
+export function useBlockRules(): BlockRules & ServerClock {
   const { me } = useSession();
   const canManageSetup = useCan(Permission.MANAGE_SETUP);
   const { data: settings } = useSettings({ enabled: canManageSetup });
-  const { data: summary } = useStaffHomeSummary();
+  const home = useStaffHomeSummary();
+  const summary = home.data;
   return {
     today: serverToday(summary?.server_time),
     serverTime: summary?.server_time,
+    serverTimeReceivedAt: home.dataUpdatedAt,
+    serverTimeSettled: summary !== undefined || home.isError,
     maxSeriesDays:
       seriesDays(settings?.max_block_series_days) ??
       seriesDays(me?.settings.max_block_series_days) ??
       DEFAULT_SERIES_DAYS,
     granularity: settings?.block_granularity_mins ?? me?.settings.block_granularity_mins ?? 15,
     opening: settings?.opening_time ?? me?.settings.opening_time ?? '08:00',
-    closing: settings?.closing_time ?? me?.settings.closing_time ?? '20:00',
+    closing: settings?.closing_time ?? me?.settings.closing_time ?? '21:00',
   };
 }
 
@@ -61,7 +83,7 @@ export function useBlockRules(): BlockRules & { serverTime: string | undefined }
 export function useCourts() {
   const sports = useSports();
   // GET /sports lists active sports and courts only, so mark them active for the staff form.
-  // TODO(#89): read GET /admin/sports instead.
+  // Admins can't call GET /admin/sports, so the public list is used on purpose.
   const list = useMemo<Sport[]>(
     () =>
       (sports.data ?? []).map((sport) => ({

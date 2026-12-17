@@ -15,7 +15,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.settings_defaults import SETTINGS_DEFAULTS, settings_defaults
-from app.core.terms import DEFAULT_TERMS_TEXT
 from app.db.error_info import sqlstate
 from app.models import SystemSettings, User
 from app.models.enums import QuotaScope, Role, VerificationStatus
@@ -57,8 +56,8 @@ async def test_inserting_only_the_id_yields_the_documented_defaults(
     assert {name: value for name, value in row.items() if name not in BOOKKEEPING} == (
         SETTINGS_DEFAULTS
     )
-    assert row["terms_text"] == DEFAULT_TERMS_TEXT
-    assert "id_approver_roles" not in row and "no_show_after_mins" not in row
+    # Retired by migration 0025 (no no-show, Admins review IDs); terms live in terms_versions.
+    assert not {"id_approver_roles", "no_show_after_mins", "terms_text"} & set(row)
     assert row["verification_validity_months"] == 6  # ADR-012: everyone renews every 6 months
     assert set(row) == set(SETTINGS_DEFAULTS) | BOOKKEEPING
     assert row["id"] == SETTINGS_ID
@@ -74,7 +73,6 @@ async def test_model_reads_the_default_row(db_session: AsyncSession) -> None:
     assert _settings_of(settings) == SETTINGS_DEFAULTS
     assert settings.quota_scope is QuotaScope.PER_SPORT
     assert settings.opening_time == time(8, 0)
-    assert settings.terms_text == DEFAULT_TERMS_TEXT
     assert settings.verification_validity_months == 6
     assert settings.updated_by is None
 
@@ -111,37 +109,6 @@ async def test_a_second_row_with_id_1_is_rejected(db_session: AsyncSession) -> N
 
     async with expect_violation(db_session, "pk_system_settings"):
         await db_session.execute(INSERT_DEFAULT_ROW)
-
-
-# --- Terms and conditions (migration 0014) -------------------------------------------------
-
-
-@pytest.mark.parametrize("length", [0, 20_001, 100_000])
-async def test_terms_outside_one_to_twenty_thousand_characters_are_rejected(
-    db_session: AsyncSession, length: int
-) -> None:
-    async with expect_violation(db_session, "ck_system_settings_terms_text_length"):
-        await _insert(db_session, terms_text="a" * length)
-
-
-@pytest.mark.parametrize("terms", ["x", "é" * 20_000, "1. Play safe.\n2. Be kind. 🏸", " "])
-async def test_terms_of_one_to_twenty_thousand_characters_are_accepted(
-    db_session: AsyncSession, terms: str
-) -> None:
-    # Counted in characters, not bytes: 20,000 two-byte characters fit.
-    await _insert(db_session, terms_text=terms)
-
-    assert (await get_system_settings(db_session)).terms_text == terms
-
-
-async def test_terms_cannot_be_null(db_session: AsyncSession) -> None:
-    with pytest.raises(IntegrityError) as excinfo:
-        await db_session.execute(
-            text("INSERT INTO system_settings (id, terms_text) VALUES (1, NULL)")
-        )
-    await db_session.rollback()
-
-    assert sqlstate(excinfo.value) == "23502"
 
 
 # --- Rule CHECKs (backstops for 400 INVALID_SETTINGS) -------------------------------------

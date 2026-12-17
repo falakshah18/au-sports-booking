@@ -12,17 +12,20 @@ the venue lock keeps another booking for this court from committing before ours 
 raised before the commit leaves nothing behind: ``get_session`` rolls the transaction back.
 
 Steps (the error each raises in brackets): 1 window shape [400 INVALID_WINDOW]; 2 locks [404
-NOT_FOUND]; 3 verified student [403 ACCOUNT_UNVERIFIED], then terms and conditions accepted since
+NOT_FOUND]; 3 verified student [403 ACCOUNT_UNVERIFIED], then the current terms accepted since
 the last approval [403 TERMS_NOT_ACCEPTED]; 4 court active and not blocked [409
 SLOT_UNAVAILABLE]; 5 time [400 INVALID_WINDOW]; 6 one spot per student [409
 ALREADY_BOOKED_THIS_SLOT]; 7 quota [409 QUOTA_EXCEEDED]; 8 capacity [409 SLOT_FULL]; 9 spot
 number; 10 insert and commit; 11 unique-index backstop [409 ALREADY_BOOKED_THIS_SLOT / SLOT_FULL].
 
 No audit row and no email: a student's own booking is not a staff mutation (audit_logs) and has
-no email trigger (business-rules.md Rule 7).
+no email trigger (business-rules.md Rule 7). The staff manual booking (``app/services/
+manual_booking.py``) adds its audit row through ``before_commit``; it sends no email either.
 """
 
 import logging
+import uuid
+from collections.abc import Awaitable, Callable
 from datetime import date, datetime
 
 from sqlalchemy.exc import IntegrityError
@@ -43,6 +46,7 @@ from app.repositories import sports as sports_repo
 from app.repositories import users as users_repo
 from app.repositories.system_settings import get_system_settings
 from app.schemas.booking import BookingOut
+from app.services.cancellation import self_cancel_window
 from app.services.quota import QuotaBlocker, quota_blocker
 from app.services.slots import (
     BlockSpan,
@@ -51,7 +55,8 @@ from app.services.slots import (
     find_bookable_segment,
     is_past,
 )
-from app.services.verification import assert_can_book, assert_terms_accepted
+from app.services.terms import load_current_terms, terms_current
+from app.services.verification import assert_can_book
 
 logger = logging.getLogger(__name__)
 
@@ -61,7 +66,11 @@ SLOT_OVER_MESSAGE = "That slot is over, or too close to its end to book."
 UNKNOWN_COURT_MESSAGE = "We couldn't find that court."
 COURT_CLOSED_MESSAGE = "That court isn't available right now."
 ALREADY_BOOKED_MESSAGE = "You already have a spot in this slot."
+UNKNOWN_BOOKING_MESSAGE = "We couldn't find that booking."
+CANCEL_DISABLED_MESSAGE = "Cancelling your own spot is turned off right now."
+CANCEL_CLOSED_MESSAGE = "This spot can't be cancelled any more."
 SLOT_FULL_MESSAGE = "Sorry, that spot just went."
+TERMS_FIRST_MESSAGE = "Please accept the current terms and conditions before you book."
 QUOTA_MESSAGES: dict[QuotaBlocker, str] = {
     "daily": "You've used your bookings for today.",
     "per_court": "You've used your bookings on this court for today.",
@@ -83,14 +92,19 @@ async def book_spot(
     now: datetime,
     enforce_window: bool = True,
     enforce_quota: bool = True,
+    before_commit: Callable[[Booking], Awaitable[None]] | None = None,
 ) -> BookingOut:
     """Book one spot for ``student`` in ``[start, end)`` on ``venue_id`` and commit.
 
     ``start`` and ``end`` must be timezone-aware (any zone); ``now`` is the server's IST clock.
     ``enforce_window=False`` (staff manual booking, which may book beyond
-    ``advance_booking_days``) skips the advance-window upper bound and the walk-in cutoff; the
-    window must still start today or later and still match a generated slot exactly.
+    ``advance_booking_days``) skips only the advance-window upper bound: the window must still
+    start today or later, match a generated slot exactly and have at least
+    ``walk_in_cutoff_mins`` left (decided 13 Dec 2026: staff book further ahead, never later).
     ``enforce_quota=False`` skips step 7 (``bypass_quota``).
+    ``before_commit`` (the staff manual booking's audit row, #284) runs once with the new booking,
+    after the insert and before the commit, so what it writes commits or rolls back with the
+    booking; it is never called for a refused booking.
 
     Raises ``ApiError`` with the documented code for each failed step; see the module docstring.
     """
@@ -125,10 +139,12 @@ async def book_spot(
         raise ApiError(409, ErrorCode.SLOT_UNAVAILABLE, COURT_CLOSED_MESSAGE)
     settings = await get_system_settings(session)
 
-    # Step 3. First check after the locks: a concurrent revoke or shortened verified_until is seen,
-    # and so is an approval or renewal that asks for the terms again.
+    # Step 3. First check after the locks: a concurrent revoke or shortened verified_until is seen.
     assert_can_book(user, booking_date, now.date())
-    assert_terms_accepted(user, now.date())
+    # ... and so is an approval or renewal that asks for the terms again (``terms_current``: a
+    # new approval used the student's acceptance up, so they accept the current version first).
+    if not terms_current(user, (await load_current_terms(session)).version):
+        raise ApiError(403, ErrorCode.TERMS_NOT_ACCEPTED, TERMS_FIRST_MESSAGE)
 
     # Step 4. Court and sport still active, no block overlapping the window.
     if not (sport.is_active and venue.is_active):
@@ -156,7 +172,7 @@ async def book_spot(
     segment = find_bookable_segment(segments, start_ist, end_ist)
     if segment is None:
         raise ApiError(400, ErrorCode.INVALID_WINDOW, NOT_A_SLOT_MESSAGE)
-    if enforce_window and is_past(segment, now, snapshot):
+    if is_past(segment, now, snapshot):
         raise ApiError(400, ErrorCode.INVALID_WINDOW, SLOT_OVER_MESSAGE)
 
     # Step 6. One spot per student on this court (checked per court, as documented).
@@ -194,6 +210,8 @@ async def book_spot(
             spot_no=spot_no,
             created_at=now,
         )
+        if before_commit is not None:
+            await before_commit(booking)
         await session.commit()
     except IntegrityError as exc:
         mapped = map_integrity_error(exc)
@@ -210,7 +228,7 @@ async def book_spot(
             "spot_no": spot_no,
         },
     )
-    return _booking_out(booking, venue, sport, booked_count=taken + 1)
+    return _booking_out(booking, venue, sport, settings, now, booked_count=taken + 1)
 
 
 def _check_time(
@@ -229,8 +247,17 @@ def _check_time(
         )
 
 
-def _booking_out(booking: Booking, venue: Venue, sport: Sport, *, booked_count: int) -> BookingOut:
-    """The response: the booking and its slot's counts, all times in IST."""
+def _booking_out(
+    booking: Booking,
+    venue: Venue,
+    sport: Sport,
+    settings: SystemSettings,
+    now: datetime,
+    *,
+    booked_count: int,
+) -> BookingOut:
+    """The response: the booking, its slot's counts and its cancel window, all times in IST."""
+    cancel_until, undo_until, can_cancel = self_cancel_window(booking, settings, now)
     return BookingOut(
         id=booking.id,
         user_id=booking.user_id,
@@ -247,26 +274,84 @@ def _booking_out(booking: Booking, venue: Venue, sport: Sport, *, booked_count: 
         created_at=to_ist(booking.created_at),
         capacity=venue.capacity,
         booked_count=booked_count,
+        cancel_until=to_ist(cancel_until) if cancel_until else None,
+        undo_until=to_ist(undo_until) if undo_until else None,
+        can_cancel=can_cancel,
     )
 
 
 async def cancel_student_bookings(
-    session: AsyncSession, user: User, *, after: datetime, reason: str
+    session: AsyncSession,
+    user: User,
+    *,
+    after: datetime,
+    reason: str,
+    dated_after: date | None = None,
 ) -> list[Booking]:
     """Cancel ``user``'s ``CONFIRMED`` bookings that end after ``after`` and return them.
 
     The shared cancellation for a student who loses access (#42): staff removal uses it now, and
     revocation (#42) and ID-photo deletion (#44) are meant to. Each returned booking becomes
     ``CANCELLED_BY_ADMIN`` with ``reason`` as its ``cancellation_reason`` (which restores the
-    quota, Rule 2); one in progress is included. Rows are locked in id order after the caller's
-    ``users`` lock, and only rows still ``CONFIRMED`` under the lock change, so a concurrent
-    self-cancel is never overwritten. No venue lock: freeing spots can't exceed capacity
+    quota, Rule 2); one in progress is included. ``dated_after`` narrows it to bookings whose
+    ``booking_date`` is later than that date (shortening ``verified_until``). Rows are locked
+    in id order after the caller's ``users`` lock, and only rows still ``CONFIRMED`` under the
+    lock change, so a concurrent self-cancel is never overwritten. No venue lock: freeing spots
+    can't exceed capacity
     (booking-engine.md §2). Does not commit, audit or email: the caller does, in its transaction
     (one email through ``notifications.enqueue_booking_cancelled``).
     """
-    bookings = await bookings_repo.lock_confirmed_for_user_ending_after(session, user.id, after)
+    bookings = await bookings_repo.lock_confirmed_for_user_ending_after(
+        session, user.id, after, dated_after=dated_after
+    )
     for booking in bookings:
         booking.status = BookingStatus.CANCELLED_BY_ADMIN
         booking.cancellation_reason = reason
     await session.flush()
     return bookings
+
+
+async def cancel_own_booking(
+    session: AsyncSession,
+    *,
+    student: User,
+    booking_id: uuid.UUID,
+    reason: str | None,
+    now: datetime,
+) -> BookingOut:
+    """``POST /bookings/{id}/cancel``: a student cancels their own spot (commits).
+
+    Order (booking-engine.md §2): feature flag [403 FEATURE_DISABLED]; the booking row locked
+    ``FOR UPDATE`` and filtered by ``user_id``, so another student's id is [404 NOT_FOUND]; then
+    ``self_cancel_window`` (the same function that sets ``can_cancel``) [400
+    CANCELLATION_WINDOW_CLOSED], which also covers a booking that is no longer ``CONFIRMED``.
+    No venue lock, audit row or email (Rules 6 and 7).
+    """
+    now = to_ist(now)
+    settings = await get_system_settings(session)
+    if not settings.enable_self_cancellation:
+        raise ApiError(403, ErrorCode.FEATURE_DISABLED, CANCEL_DISABLED_MESSAGE)
+    booking = await bookings_repo.lock_own_booking(session, booking_id, student.id)
+    if booking is None:
+        raise ApiError(404, ErrorCode.NOT_FOUND, UNKNOWN_BOOKING_MESSAGE)
+    if not self_cancel_window(booking, settings, now).can_cancel:
+        raise ApiError(400, ErrorCode.CANCELLATION_WINDOW_CLOSED, CANCEL_CLOSED_MESSAGE)
+    booking.status = BookingStatus.CANCELLED_BY_USER
+    booking.cancellation_reason = reason
+    await session.flush()
+    booked_count = await bookings_repo.count_confirmed_overlapping(
+        session, booking.venue_id, to_ist(booking.start_time), to_ist(booking.end_time)
+    )
+    out = _booking_out(
+        booking, booking.venue, booking.sport, settings, now, booked_count=booked_count
+    )
+    await session.commit()
+    logger.info(
+        "booking.cancelled_by_user",
+        extra={
+            "booking_id": str(booking.id),
+            "venue_id": booking.venue_id,
+            "user_id": str(student.id),
+        },
+    )
+    return out

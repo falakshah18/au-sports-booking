@@ -12,6 +12,7 @@ from app.models.enums import RejectionCode, Role, VerificationStatus
 from app.models.system_settings import SystemSettings
 from app.schemas.admin_users import ProposedUntilSource
 from app.services import verification
+from app.services.settings_rules import INT_RULES
 from app.services.verification import (
     DEFAULT_REJECTION_MESSAGES,
     TRANSITIONS,
@@ -257,7 +258,7 @@ def test_a_default_message_exists_for_every_reason(code: RejectionCode) -> None:
 
 # compute_verified_until / resolve_verified_until (#39; ADR-012 / #148: validity months only) ----
 
-OUT_OF_RANGE = "Pick an expiry date from today to 10 years ahead."
+OUT_OF_RANGE = "Pick an expiry date from today to 5 years ahead."
 
 
 def _settings(months: int) -> SystemSettings:
@@ -308,6 +309,15 @@ def test_the_out_of_range_message_names_both_ends() -> None:
     assert "EXPIRY_OUT_OF_RANGE_MESSAGE" in verification.__all__
 
 
+def test_a_manual_date_may_reach_as_far_as_the_longest_renewal_period() -> None:
+    """13 Dec 2026 (Falak): a one-off end date (e.g. a one-semester exchange student) is capped
+    at 60 months, the largest renewal period Booking rules allow, instead of 10 years."""
+    assert verification.MAX_VERIFIED_UNTIL_MONTHS == 60
+    assert INT_RULES["verification_validity_months"].high == verification.MAX_VERIFIED_UNTIL_MONTHS
+    assert "MAX_VERIFIED_UNTIL_MONTHS" in verification.__all__
+    assert not hasattr(verification, "MAX_VERIFIED_UNTIL_YEARS")
+
+
 def test_add_months_zero_is_the_same_day() -> None:
     assert add_months(date(2026, 3, 31), 0) == date(2026, 3, 31)
 
@@ -339,22 +349,23 @@ def test_resolve_a_manual_date_overrides_even_a_later_one() -> None:
     [
         (date(2026, 12, 12), date(2026, 12, 12), True),  # exactly today
         (date(2026, 12, 12), date(2026, 12, 11), False),  # one day before
-        (date(2026, 12, 12), date(2036, 12, 12), True),  # exactly ten years ahead
-        (date(2026, 12, 12), date(2036, 12, 13), False),  # one day after
-        # From 29 Feb, ten years ahead is clamped to 28 Feb (2038 is not a leap year).
-        (date(2028, 2, 29), date(2038, 2, 28), True),
-        (date(2028, 2, 29), date(2038, 3, 1), False),
+        (date(2026, 12, 12), date(2031, 12, 12), True),  # exactly 60 months ahead
+        (date(2026, 12, 12), date(2031, 12, 13), False),  # one day after
+        (date(2026, 12, 12), date(2036, 12, 12), False),  # the old ten-year limit (13 Dec 2026)
+        # From 29 Feb, 60 months ahead is clamped to 28 Feb (2033 is not a leap year).
+        (date(2028, 2, 29), date(2033, 2, 28), True),
+        (date(2028, 2, 29), date(2033, 3, 1), False),
         (date(2028, 2, 29), date(2028, 2, 28), False),
         # 31 Aug: today and the last allowed day.
-        (date(2026, 8, 31), date(2036, 8, 31), True),
-        (date(2026, 8, 31), date(2036, 9, 1), False),
+        (date(2026, 8, 31), date(2031, 8, 31), True),
+        (date(2026, 8, 31), date(2031, 9, 1), False),
         # Absurd but well-formed dates are refused, never a 500.
         (date(2026, 12, 12), date(1, 1, 1), False),
         (date(2026, 12, 12), date(9999, 12, 31), False),
         (date(2026, 12, 12), date(1999, 1, 1), False),
     ],
 )
-def test_resolve_accepts_a_manual_date_only_from_today_to_ten_years(
+def test_resolve_accepts_a_manual_date_only_from_today_to_60_months(
     today: date, requested: date, ok: bool
 ) -> None:
     proposal = compute_verified_until(_settings(6), today)

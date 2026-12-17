@@ -34,7 +34,7 @@ export function PillSelect({
         onChange={(e) => onChange(e.target.value)}
         className={cn(
           pill,
-          'appearance-none border-line-strong py-1.5 pr-9 pl-3',
+          'appearance-none border-control py-1.5 pr-9 pl-3',
           changed && 'ring-2 ring-gold ring-offset-1',
         )}
       >
@@ -80,7 +80,7 @@ export function PillTime({
       onChange={(e) => onChange(e.target.value)}
       className={cn(
         pill,
-        'border-line-strong px-3 py-1.5',
+        'border-control px-3 py-1.5',
         changed && 'ring-2 ring-gold ring-offset-1',
       )}
     />

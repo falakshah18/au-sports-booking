@@ -10,6 +10,7 @@ from app.repositories.audit_logs import AuditLogFilters
 from app.repositories.audit_targets import CourtName, UserName
 from app.services import activity_log
 from app.services.activity_log import (
+    DELETED_USER,
     MAX_DETAILS_DEPTH,
     REDACTED,
     TRUNCATED,
@@ -153,7 +154,7 @@ def _filters(
 ) -> AuditLogFilters:
     return activity_log._filters(
         actor_id=None,
-        action_type=None,
+        action_types=(),
         target_type=None,
         target_id=target_id,
         from_date=from_date,
@@ -212,6 +213,9 @@ def test_minimum_date_means_no_lower_bound_rather_than_a_year_0_timestamp() -> N
         (None, " riya@ahduni.edu.in ", "riya@ahduni.edu.in"),
         (None, "  ", None),
         (None, None, None),
+        # #151: an account whose personal data was deleted never shows its tombstone address.
+        (None, "deleted-0123456789abcdef0123456789abcdef@deleted.invalid", DELETED_USER),
+        ("Stale", "deleted-0123456789abcdef0123456789abcdef@deleted.invalid", DELETED_USER),
     ],
 )
 def test_a_person_reads_as_name_else_email(

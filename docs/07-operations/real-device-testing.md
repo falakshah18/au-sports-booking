@@ -1,0 +1,179 @@
+# Real-device test kit
+
+Issue #93. This is the plan and the recording sheet for testing on real phones and desktops. No device has been tested yet: every result below is PENDING. Do not fill a cell with anything you did not see yourself on that device.
+
+## Before you start
+
+- Google sign-in, Web Share and the clipboard API need HTTPS or `localhost`. Plain-HTTP LAN addresses (`http://192.168.x.x`) cannot test them.
+- Hosting is not chosen yet (decision F1, deferred 13 Dec 2026, #112), so there is no staging URL and this kit assumes no host or provider. Until there is, use a temporary HTTPS tunnel to a dev machine running the compose stack (any tunnel tool works), or run the other flows with the `AUTH_TEST_MODE` developer sign-in (#83). Write which one you used in the Notes column.
+- Use a build with real API wiring (`VITE_USE_MOCKS=false`) and seeded data: at least two sports, a venue with slots today, one approved student account, one new account that needs onboarding, one staff account per role you test.
+- Prepare two sources of ID photos: a camera photo taken in the test, and a gallery photo. On iPhone the camera photo is HEIC.
+- Have a second device (any phone or a laptop) signed in as a different student for the SLOT_FULL test.
+- Clear site data (cookies, storage, service workers) before each device's first flow.
+
+## Device matrix
+
+| # | Device | OS | Browser | Tester | Date | Build / URL | Result |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| D1 | Low-end Android, 2 to 3 GB RAM | | Chrome | | | | PENDING |
+| D2 | Mid-range Samsung | | Chrome | | | | PENDING |
+| D3 | Mid-range Samsung (same phone as D2) | | Samsung Internet | | | | PENDING |
+| D4 | iPhone SE or older iPhone | iOS 17 or later | Safari | | | | PENDING |
+| D5 | Recent iPhone | | Safari | | | | PENDING |
+| D6 | Reception PC, 1366x768 at 125 % scaling | Windows | Chrome | | | | PENDING |
+| D7 | Reception PC (same PC as D6) | Windows | Edge | | | | PENDING |
+| D8 | Desktop | any | Firefox | | | | PENDING |
+
+Fill in OS version, browser version and the tester when you start. Result is PENDING until every scenario row for that device is PASS, FAIL or N/A (with a reason).
+
+## Scenarios
+
+Each scenario has an ID. Phones run all scenarios marked P; desktops run those marked D. Do each on its own, in order within a flow.
+
+| ID | Scenario | P | D |
+| --- | --- | --- | --- |
+| S1 | Google sign-in | yes | yes |
+| S2 | Onboarding with a camera photo | yes | no |
+| S3 | Onboarding with a gallery photo | yes | yes |
+| S4 | Book a slot, then Undo | yes | yes |
+| S5 | SLOT_FULL when a second device takes the same court | yes | yes |
+| S6 | Invite friends | yes (share sheet) | yes (copy link) |
+| S7 | Cancel from My bookings | yes | yes |
+| S8 | Today: cancel a booking with a reason | yes | yes |
+| S9 | ID checks: Front and Back tabs, approve, reject | yes | yes |
+| S10 | Block courts: three-step wizard | yes | yes |
+| S11 | Rotate the screen on Book, Today and ID checks | yes | no |
+| S12 | Safe areas (notch and home bar) | yes | no |
+| S13 | Slow 4G | yes | yes |
+| S14 | Back button while a sheet is open | yes | yes |
+| S15 | Polling stops in a background tab | yes | yes |
+
+## Step-by-step scripts
+
+For every step, "Expected" is what must happen. If it does not, record a FAIL with the step number.
+
+### S1 Google sign-in
+
+1. Open the HTTPS URL in a fresh browser profile. Expected: `/login` shows with the Google button and no horizontal scrolling.
+2. Tap Sign in with Google and pick the test account. Expected: you land on the right screen for the account (onboarding, status page, or Book).
+3. Reload. Expected: you stay signed in.
+4. Sign out and sign in again. Expected: the same landing screen.
+
+### S2 Onboarding with a camera photo (phones, HEIC on iPhone)
+
+1. Sign in with the new-account user. Fill in the details step. Expected: keyboard does not hide the field being typed in or the Continue button.
+2. On the photos step choose the Front photo, then Take photo, and take a picture of the ID card. Expected: preview appears within about 3 seconds; on iPhone the HEIC photo converts without an error.
+3. Repeat for the Back photo. Expected: both previews show, each under the upload size limit.
+4. Tick the terms box, open Terms, come back with Back. Expected: choices are kept.
+5. Submit. Expected: you reach the Pending screen. Note how long the submit took.
+
+### S3 Onboarding with a gallery photo
+
+Same as S2 but choose Photo library or Choose file for both sides. Expected: same results; a very large photo is compressed rather than rejected.
+
+### S4 Book a slot, then Undo
+
+1. Sign in as the approved student. Open Book, pick a sport, a venue and a slot. Expected: the slot grid shows within 1 second on Wi-Fi and the buttons are large enough to tap without mis-taps.
+2. Book the slot. Expected: confirmation appears and the slot shows as yours.
+3. Tap Undo within the grace period. Expected: the booking is removed and the slot is free again.
+
+### S5 SLOT_FULL
+
+1. On device A open a court and time that is free. Do not book yet.
+2. On device B (second student) book that court and time.
+3. On device A book the same court and time. Expected: a clear "slot is full" message, the grid refreshes, no stuck spinner.
+
+### S6 Invite friends
+
+1. After booking, tap Invite friends. Phone expected: the system share sheet opens with a link. Desktop expected: the link is copied and a confirmation shows.
+2. Open the link on another device. Expected: it opens `/book` on the same slot.
+
+### S7 Cancel from My bookings
+
+1. Open My bookings, choose a booking, cancel it. Expected: a confirmation step, then the booking leaves the list. A booking inside the cutoff shows the rule instead of cancelling.
+
+### S8 Today: cancel a booking (staff, phone)
+
+1. Sign in as an Admin. Open Today and a booked court.
+2. Choose cancel for the booking. Expected: a bottom sheet opens. Tap the reason field so the on-screen keyboard opens. Expected: the reason field and the Confirm button stay visible above the keyboard.
+3. Submit with a reason. Expected: the booking is removed from the roster.
+
+### S9 ID checks (staff, phone)
+
+1. Open ID checks and a pending student. Expected: Front and Back tabs switch the photo without reloading.
+2. Pinch to zoom a photo. Expected: it is readable.
+3. Approve one student; reject another with a reason. Expected: both leave the queue.
+
+### S10 Block courts wizard (staff, phone)
+
+1. Open Block courts, start a block. Expected: three steps (what, when, review) with a visible progress indicator.
+2. Go back a step and forward again. Expected: entered values are kept.
+3. Finish. Expected: the block appears in the list; clash preview shows if bookings are affected.
+
+### S11 Rotation
+
+Rotate the phone on Book, Today and ID checks, both ways. Expected: no content cut off, no lost state, no horizontal scrolling, sheets stay usable.
+
+### S12 Safe areas
+
+On a phone with a notch or home bar, open Book and Today in portrait and landscape. Expected: the app bar is not under the notch; bottom navigation and sheet buttons are not under the home bar.
+
+### S13 Slow 4G
+
+Use the browser's network throttle (Chrome DevTools "Slow 4G" on desktop, or a real weak connection on a phone). Clear cache, open `/login` and then `/book`. Expected: a usable screen within about 5 seconds, loading indicators rather than a blank page. Record the seconds to usable. As staff, also open Today with all courts in use. Expected: the roster appears within about 5 seconds (the board is about 75 KB of JSON for 10 whole courts, target ~150 KB, decision E5). These timings are for this manual check only; CI never measures time.
+
+### S14 Back button with a sheet open
+
+Open any bottom sheet (cancel reason, booking details). Press the browser or system Back. Expected: the sheet closes and you stay on the page; a second Back leaves the page.
+
+### S15 Polling in a background tab
+
+1. Open Book and leave it visible for 30 seconds with the browser developer tools Network tab open (desktop) or a second device taking bookings (phone).
+2. Switch to another tab or app for 2 minutes. Expected: no `/slots` requests while hidden (desktop: check Network). On returning, the grid refreshes quickly.
+
+## Results table (copy per device)
+
+| Scenario | Result (PASS / FAIL / N/A / PENDING) | Seconds, if timed | Issue link | Notes |
+| --- | --- | --- | --- | --- |
+| S1 | PENDING | | | |
+| S2 | PENDING | | | |
+| S3 | PENDING | | | |
+| S4 | PENDING | | | |
+| S5 | PENDING | | | |
+| S6 | PENDING | | | |
+| S7 | PENDING | | | |
+| S8 | PENDING | | | |
+| S9 | PENDING | | | |
+| S10 | PENDING | | | |
+| S11 | PENDING | | | |
+| S12 | PENDING | | | |
+| S13 | PENDING | | | |
+| S14 | PENDING | | | |
+| S15 | PENDING | | | |
+
+## Reporting a problem
+
+Open a GitHub issue titled `[device] short description`, labelled `frontend` and `bug`, linked from the PR. Include:
+
+- Device, OS version, browser and version, screen size and scaling.
+- Scenario ID and step number.
+- Expected and actual behaviour.
+- A screenshot or screen recording.
+- Whether it repeats, and the severity from the table below.
+- For layout bugs on phones, the orientation and whether the keyboard was open.
+
+## Severity
+
+| Severity | Meaning | Example |
+| --- | --- | --- |
+| Blocker | A core flow cannot be completed, data is lost or wrong, or the app is unusable | Cannot sign in; booking button hidden under the keyboard; cancel confirms but nothing happens |
+| Major | The flow works but with a clear defect or a bad workaround | Photo preview blank on one browser; sheet needs two Back presses |
+| Minor | Cosmetic or rare, with an obvious workaround | Slight misalignment in landscape |
+
+## Exit criteria
+
+- Every device D1 to D8 has every applicable scenario recorded as PASS or N/A with a reason; none is PENDING.
+- No Blocker or Major issue is open on any listed device. Each Blocker or Major found is either fixed and retested, or a linked P1 follow-up issue exists (for big ones) with the PR reviewer agreeing it does not block launch.
+- Minor issues are filed and linked.
+- Lighthouse and API timing results are recorded in [performance-budget.md](performance-budget.md).
+- The device table and scenario results are pasted into the PR.

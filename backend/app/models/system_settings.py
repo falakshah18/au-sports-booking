@@ -9,10 +9,9 @@ request through ``app.api.deps.get_settings``; never cache it.
 import uuid
 from datetime import datetime, time
 
-from sqlalchemy import CheckConstraint, ForeignKey, Text, func, text
+from sqlalchemy import CheckConstraint, ForeignKey, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.core.terms import DEFAULT_TERMS_TEXT, TERMS_TEXT_MAX_LENGTH
 from app.core.time import now_utc
 from app.db.base import Base, enum_column
 from app.models.enums import QuotaScope
@@ -53,23 +52,18 @@ class SystemSettings(Base):
         CheckConstraint(
             "verification_validity_months BETWEEN 1 AND 60", name="validity_months_range"
         ),
-        # Terms and conditions students accept after each approval (migration 0014).
-        CheckConstraint(
-            f"char_length(terms_text) BETWEEN 1 AND {TERMS_TEXT_MAX_LENGTH}",
-            name="terms_text_length",
-        ),
     )
 
-    # Server defaults are written exactly as in migrations 0007, 0012 and 0014. PostgreSQL reports
-    # the TIME and TEXT defaults normalised ('08:00:00'::time without time zone); Alembic's
-    # PostgreSQL comparison asks the server whether the two are equal, so `alembic check` stays
-    # clean.
+    # Server defaults are written exactly as in migrations 0007, 0012 and 0024 (closing 21:00, the
+    # 16 Dec 2026 decision). PostgreSQL reports the TIME defaults normalised ('08:00:00'::time
+    # without time zone); Alembic's PostgreSQL comparison asks the server whether the two are
+    # equal, so `alembic check` stays clean.
 
     # Always SETTINGS_ID; a plain INTEGER key with no sequence.
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
     # Operating hours in IST: first slot start and last slot end.
     opening_time: Mapped[time] = mapped_column(server_default=text("'08:00'"))
-    closing_time: Mapped[time] = mapped_column(server_default=text("'20:00'"))
+    closing_time: Mapped[time] = mapped_column(server_default=text("'21:00'"))
     slot_duration_mins: Mapped[int] = mapped_column(server_default=text("60"))
     # Step for block start and end times.
     block_granularity_mins: Mapped[int] = mapped_column(server_default=text("15"))
@@ -94,9 +88,6 @@ class SystemSettings(Base):
     # 6 months; never derived from programme length or an academic year end).
     verification_validity_months: Mapped[int] = mapped_column(server_default=text("6"))
     expiry_reminder_days: Mapped[int] = mapped_column(server_default=text("30"))
-    # Plain text every approved student accepts once after each approval or renewal before they
-    # can book (GET /me must_accept_terms). A placeholder until the sports office writes them.
-    terms_text: Mapped[str] = mapped_column(Text, server_default=text(f"'{DEFAULT_TERMS_TEXT}'"))
     # The last Super admin who saved.
     updated_by: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", name="fk_system_settings_updated_by_users")

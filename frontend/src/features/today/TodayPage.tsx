@@ -26,7 +26,7 @@ import {
 import { BoardKey, CourtsHoursBoard } from './CourtsHoursBoard';
 import { GameList } from './GameList';
 import { PlayerSearch } from './PlayerSearch';
-import { useTodayBoard } from './queries';
+import { useServerNow, useTodayBoard } from './queries';
 import { RosterPanel, RosterTimeLine, RosterView } from './RosterView';
 import { useRosterActions } from './useRosterActions';
 
@@ -45,7 +45,8 @@ export default function TodayPage() {
   const canManage = useCan(Permission.MANAGE_BOOKINGS);
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
   const isWide = useMediaQuery(WIDE_QUERY);
-  const { data: board, isPending, isError, refetch, isRefetching } = useTodayBoard();
+  const { data: board, isPending, isError, refetch, isRefetching, dataUpdatedAt } = useTodayBoard();
+  const nowMs = useServerNow(board?.server_time, dataUpdatedAt);
   const actions = useRosterActions();
   const [sport, setSport] = useState<SportFilter>('all');
   const [selected, setSelected] = useState<SelectedSlot | null>(null);
@@ -53,7 +54,7 @@ export default function TodayPage() {
   const [showEarlier, setShowEarlier] = useState(false);
 
   if (isPending) return <TodaySkeleton />;
-  if (isError) {
+  if (isError && !board) {
     return (
       <>
         <PageHeader title="Today" />
@@ -77,7 +78,6 @@ export default function TodayPage() {
     );
   }
 
-  const nowMs = Date.parse(board.server_time);
   const sports = [...new Map(board.venues.map((v) => [v.sport_id, v.sport_name])).entries()];
   const courts = sport === 'all' ? board.venues : board.venues.filter((v) => v.sport_id === sport);
   const columns = boardColumns(courts);
@@ -115,6 +115,33 @@ export default function TodayPage() {
     </div>
   );
 
+  const noGames = board.venues.every((v) => v.slots.every((s) => s.players.length === 0));
+  // A failed poll keeps the last data on screen and says so (design: "Couldn't refresh").
+  const staleBanner = isError && (
+    <Banner
+      tone="gold"
+      className="mb-4"
+      title="Couldn't refresh"
+      text="Showing the last numbers we got."
+      action={
+        <Button
+          variant="secondary"
+          size="sm"
+          leadingIcon={RotateCw}
+          loading={isRefetching}
+          onClick={() => void refetch()}
+        >
+          Try again
+        </Button>
+      }
+    />
+  );
+  const emptyDay = noGames && (
+    <p className="mb-4 text-slate" role="status">
+      No games booked yet today.
+    </p>
+  );
+
   const header = (
     <PageHeader
       title="Today"
@@ -138,6 +165,8 @@ export default function TodayPage() {
     return (
       <>
         {header}
+        {staleBanner}
+        {emptyDay}
         <div
           className={
             roster && isWide ? 'grid grid-cols-[minmax(0,1fr)_21rem] items-start gap-5' : undefined
@@ -222,6 +251,8 @@ export default function TodayPage() {
   return (
     <>
       {header}
+      {staleBanner}
+      {emptyDay}
       <div className="flex flex-col gap-4">
         <Segmented
           options={hourOptions}

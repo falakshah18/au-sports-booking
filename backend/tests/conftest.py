@@ -73,6 +73,8 @@ def make_test_config(**overrides: object) -> AppConfig:
         "LOG_LEVEL": "INFO",
         "DATABASE_URL": SecretStr(TEST_DATABASE_URL),
         "JWT_SECRET": SecretStr(TEST_JWT_SECRET),
+        # Off by default so unrelated tests never count; test_rate_limit.py turns it on.
+        "RATE_LIMIT_ENABLED": False,
         # The lifespan checks that this directory is writable (the default /data/id-cards is not).
         "ID_CARD_STORAGE_DIR": TEST_ID_CARD_DIR,
     }
@@ -90,8 +92,11 @@ def make_prod_config(**overrides: object) -> AppConfig:
         "GOOGLE_CLIENT_ID": "1234567890-abcdef.apps.googleusercontent.com",
         "JWT_SECRET": SecretStr("9f2c8d1e4a7b6c0f3e5d2a8b1c4e7f90a2b3c4d5e6f7a8b9"),
         "COOKIE_SECURE": True,
+        "APP_BASE_URL": "https://sports.ahduni.edu.in",
         "CORS_ORIGINS": ["https://sports.ahduni.edu.in"],
         "SMTP_SECURITY": "starttls",
+        # Production refuses the placeholder default sender (#154).
+        "SMTP_FROM": "AU Sports Booking <sports-booking@ahduni.edu.in>",
     }
     defaults.update(overrides)
     return AppConfig(_env_file=None, **defaults)  # type: ignore[arg-type]
@@ -458,11 +463,18 @@ TRUNCATE_LOCK_TIMEOUT = "10s"
 
 
 async def truncate_all_tables(engine: AsyncEngine) -> None:
-    """Empty every table in ``public`` except ``alembic_version`` (``RESTART IDENTITY CASCADE``).
+    """Empty every table in ``public`` except ``alembic_version`` and restart every sequence.
 
     Runs as the test database URL's role, which owns the schema (``migrated_engine`` recreates
     it). ``TRUNCATE`` fires no row triggers, so the append-only ``audit_logs`` trigger, which
     rejects ``DELETE``, does not stop it; the app role has no ``TRUNCATE`` privilege (#11).
+
+    Only the tables that hold rows are truncated (``CASCADE`` adds any table referencing them):
+    a ``TRUNCATE`` writes new files for each table and index, about half a second for the whole
+    schema, and ``committed_db`` cleans up before and after every test, mostly finding nothing
+    left (#59: this was most of the concurrency suite's run time). Every sequence that was used
+    is then set back to 1, so ids restart even on a table that is empty but whose sequence a
+    rolled-back insert advanced, exactly as ``TRUNCATE ... RESTART IDENTITY`` of every table did.
     """
     _require_test_database_name(engine.url)
     async with engine.begin() as conn:
@@ -476,10 +488,24 @@ async def truncate_all_tables(engine: AsyncEngine) -> None:
             )
         ).scalars()
         quote = conn.dialect.identifier_preparer.quote
-        names = ", ".join(f"public.{quote(table)}" for table in tables)
-        if names:
-            # Table names come from the catalog, not from input.
-            await conn.execute(text(f"TRUNCATE TABLE {names} RESTART IDENTITY CASCADE"))
+        qualified = [f"public.{quote(table)}" for table in tables]
+        if not qualified:
+            return
+        # Table names come from the catalog, not from input.
+        probe = " UNION ALL ".join(
+            f"SELECT {index} WHERE EXISTS (SELECT FROM {name})"  # noqa: S608 - catalog names
+            for index, name in enumerate(qualified)
+        )
+        filled = [qualified[index] for index in (await conn.execute(text(probe))).scalars()]
+        if filled:
+            await conn.execute(text(f"TRUNCATE TABLE {', '.join(filled)} RESTART IDENTITY CASCADE"))
+        await conn.execute(
+            text(
+                "SELECT setval((quote_ident(schemaname) || '.' || quote_ident(sequencename))"
+                "::regclass, 1, false) FROM pg_sequences WHERE schemaname = 'public' "
+                "AND last_value IS NOT NULL"
+            )
+        )
 
 
 class CommittedDb:

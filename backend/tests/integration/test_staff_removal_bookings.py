@@ -173,6 +173,22 @@ async def test_one_email_lists_every_cancelled_booking_with_the_same_reason(
     )
 
 
+async def test_missing_student_name_never_falls_back_to_the_email_address(
+    db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime
+) -> None:
+    frozen_time(NOW)
+    actor = await make_staff(db_session)
+    member = await make_student(db_session, full_name=None)
+    await make_booking(db_session, member, await make_venue(db_session), _utc(11, 12))
+    await _promote(client_as, actor, member)
+
+    await _remove(client_as, actor, member)
+
+    [email] = await _emails(db_session, member)
+    assert email.payload["student_name"] == "there"
+    assert member.email not in str(email.payload)
+
+
 async def test_no_bookings_means_no_email_and_no_ids_in_the_audit(
     db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime
 ) -> None:

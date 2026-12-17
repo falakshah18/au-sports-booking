@@ -30,6 +30,7 @@ describe('RejectedPage (S11)', () => {
           message:
             "The back photo is blurry — we can't read your batch year. Please retake it in good light.",
           rejected_at: '2026-12-10T16:40:00+05:30',
+          allow_reupload: true,
         },
       }),
     );
@@ -58,7 +59,7 @@ describe('RejectedPage (S11)', () => {
       <RejectedPage />,
       makeMe({
         verification_status: 'REVOKED',
-        rejection: { reason_code: 'OTHER', message: '', rejected_at: null },
+        rejection: { reason_code: 'OTHER', message: '', rejected_at: null, allow_reupload: true },
       }),
     );
     expect(
@@ -80,6 +81,9 @@ describe('ReverifyPage (S13)', () => {
         /Everyone renews their ID check every 6 months, so courts stay for current AU students\./,
       ),
     ).toBeInTheDocument();
+    // 13 Dec 2026: the sports office hasn't committed to 1 working day.
+    expect(screen.getByText('Staff approve, usually within a few days')).toBeInTheDocument();
+    expect(screen.queryByText(/working day/)).not.toBeInTheDocument();
     // The cancelled count isn't on /me yet (or is 0): no claim about cancelled bookings.
     expect(screen.queryByText(/were cancelled/)).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Re-check my ID' })).toHaveAttribute(
@@ -166,7 +170,7 @@ describe('PendingPage (S04)', () => {
     expect(steps.map((step) => step.textContent)).toEqual([
       expect.stringContaining('Sent (Done)'),
       expect.stringContaining(
-        'Sports office checks your ID (In progress)Usually within 1 working day',
+        'Sports office checks your ID (In progress)Usually within a few days',
       ),
       expect.stringContaining("You can book courts (Not yet)We'll email you"),
     ]);
@@ -176,6 +180,37 @@ describe('PendingPage (S04)', () => {
       'href',
       '/onboarding/photos',
     );
+  });
+
+  it('asks a waiting student only to agree when the terms changed since they sent (#86)', () => {
+    renderAt(
+      '/pending',
+      <PendingPage />,
+      makeMe({
+        verification_status: 'PENDING',
+        terms: {
+          current_version: '2027-01-05',
+          accepted_version: '2026-12-14',
+          accepted_at: '2026-12-11T10:42:00+05:30',
+          must_accept: true,
+        },
+      }),
+    );
+    expect(screen.getByText('The terms and conditions have changed')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "The sports office can approve you once you agree to the new version. You keep your place in the queue and don't need to send your photos again.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Agree to the new terms' })).toHaveAttribute(
+      'href',
+      '/terms',
+    );
+  });
+
+  it('shows no terms message to a waiting student who agreed to the current version', () => {
+    renderAt('/pending', <PendingPage />, makeMe({ verification_status: 'PENDING' }));
+    expect(screen.queryByText('The terms and conditions have changed')).not.toBeInTheDocument();
   });
 
   it('formats when the photos were sent', () => {

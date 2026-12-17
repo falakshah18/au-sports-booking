@@ -4,8 +4,9 @@
  * booking-engine.md §1–2, incl. the 3-minute self-cancel grace while now < end_time (Rule 6).
  */
 import { http, HttpResponse } from 'msw';
-import type { CancelBookingInput, CreateBookingInput } from '@/lib/api/types';
-import { addDays, minutesBetween, toIstDateString } from '@/lib/time';
+import { isStaffRole, type CreateBookingInput } from '@/lib/api/types';
+import { cleanReason } from '@/features/verifications/verificationModel';
+import { addDays, toIstDateString } from '@/lib/time';
 import { mockNow, mockToday } from '../clock';
 import { db, newId, type DbBooking } from '../db';
 import { getSimulateRace, setSimulateRace } from '../personas';
@@ -20,8 +21,11 @@ import {
   findSport,
   findVenue,
   isLimitReached,
+  slotIsOver,
   slotWindows,
+  termsCurrent,
   toBooking,
+  toIstIso,
 } from '../rules';
 import {
   api,
@@ -30,7 +34,6 @@ import {
   currentUser,
   validationError,
   type ValidationIssue,
-  readJson,
   requireStudent,
   requireUser,
 } from '../utils';
@@ -86,10 +89,31 @@ export const bookingHandlers = [
     return HttpResponse.json(grid);
   }),
 
+  /**
+   * Any signed-in user, like the real endpoint (#53): staff get the rows with nothing used. The
+   * date is strict `YYYY-MM-DD` (422) inside `[today, today + advance_booking_days]` (400).
+   */
   http.get(api('/me/quota/today'), ({ request }) => {
-    const user = requireStudent();
+    const user = requireUser();
     if (user instanceof Response) return user;
-    const date = new URL(request.url).searchParams.get('date') ?? mockToday();
+    const raw = new URL(request.url).searchParams.get('date');
+    if (raw !== null && !isIsoDate(raw)) {
+      return validationError([
+        {
+          loc: ['query', 'date'],
+          msg: 'Value error, Use a date in the form YYYY-MM-DD.',
+          type: 'value_error',
+        },
+      ]);
+    }
+    const date = raw ?? mockToday();
+    if (!inBookingWindow(date)) {
+      return apiError(
+        400,
+        'INVALID_WINDOW',
+        `You can only check your bookings from today up to ${db.settings.advance_booking_days} day(s) ahead.`,
+      );
+    }
     return HttpResponse.json(buildQuota(user, date));
   }),
 
@@ -129,11 +153,13 @@ export const bookingHandlers = [
         "Your access ends before then, so you can't book it.",
       );
     }
-    if (!user.terms_accepted_at) {
+    // After every approval or renewal (and a new version of the rules) the student accepts the
+    // current terms first (`terms_current`).
+    if (!termsCurrent(user)) {
       return apiError(
         403,
         'TERMS_NOT_ACCEPTED',
-        'Please read and accept the terms and conditions first.',
+        'Please accept the current terms and conditions before you book.',
       );
     }
     if (!sport.is_active || !venue.is_active) {
@@ -158,7 +184,7 @@ export const bookingHandlers = [
         Date.parse(w.end) === Date.parse(input.end_time),
     );
     if (!window) return apiError(400, 'INVALID_WINDOW', NOT_A_SLOT_MESSAGE);
-    if (minutesBetween(mockNow(), window.end) < db.settings.walk_in_cutoff_mins) {
+    if (slotIsOver(mockNow(), window.end, db.settings.walk_in_cutoff_mins)) {
       return apiError(400, 'INVALID_WINDOW', 'That slot is over, or too close to its end to book.');
     }
     const confirmed = confirmedInSlot(venue.id, window.start);
@@ -191,52 +217,67 @@ export const bookingHandlers = [
     return HttpResponse.json(toBooking(booking), { status: 201 });
   }),
 
-  http.get(api('/me/bookings'), () => {
-    const user = requireStudent();
+  /**
+   * Any signed-in user, like the real endpoint (#53); staff get empty lists. `past_limit` is an
+   * integer 1-200 (default 50), else 422. `server_time` is the server's IST clock.
+   */
+  http.get(api('/me/bookings'), ({ request }) => {
+    const user = requireUser();
     if (user instanceof Response) return user;
+    const rawLimit = new URL(request.url).searchParams.get('past_limit');
+    const pastLimit = rawLimit === null ? 50 : int32(rawLimit);
+    if (pastLimit === null || pastLimit < 1 || pastLimit > 200) {
+      return validationError([
+        {
+          loc: ['query', 'past_limit'],
+          msg: 'Input should be a valid integer between 1 and 200',
+          type: 'int_parsing',
+        },
+      ]);
+    }
     const now = mockNow().getTime();
-    const mine = db.bookings
-      .filter((b) => b.user_id === user.id)
-      .sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time));
+    const mine = isStaffRole(user.role)
+      ? []
+      : db.bookings
+          .filter((b) => b.user_id === user.id)
+          .sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time));
     const upcoming = mine.filter((b) => b.status === 'CONFIRMED' && Date.parse(b.end_time) > now);
-    const past = mine.filter((b) => !upcoming.includes(b)).reverse();
+    const past = mine
+      .filter((b) => !upcoming.includes(b))
+      .reverse()
+      .slice(0, pastLimit);
     return HttpResponse.json({
       upcoming: upcoming.map(toBooking),
       past: past.map(toBooking),
-      // TODO(contract): server_time is not in api-design.md (lets the UI use the server clock).
-      server_time: mockNow().toISOString(),
+      server_time: toIstIso(mockNow()),
     });
   }),
 
   /**
    * Self-cancel (rules.cancelWindow): while now < start and start − now >= cutoff (cutoff 0 = any
    * time strictly before the start), or within 3 minutes of created_at while now < end_time.
-   * A booking staff already cancelled → 400 CANCELLATION_WINDOW_CLOSED.
+   * Checks in the order of the real `cancel_own_booking` (#52): body (422) → self-cancel off (403
+   * FEATURE_DISABLED, before the booking is looked up) → own booking (404) → window, or a booking
+   * staff already cancelled (400 CANCELLATION_WINDOW_CLOSED).
    */
   http.post(api('/bookings/:id/cancel'), async ({ request, params }) => {
     const csrf = checkCsrf(request);
     if (csrf) return csrf;
     const user = requireStudent();
     if (user instanceof Response) return user;
-    const booking = db.bookings.find((b) => b.id === params.id && b.user_id === user.id);
-    if (!booking) return apiError(404, 'NOT_FOUND', 'Booking not found.');
+    const text = await request.text();
+    const reason = parseCancelBody(text ? safeJson(text) : null);
+    if (reason instanceof Response) return reason;
     if (!db.settings.enable_self_cancellation) {
-      return apiError(
-        403,
-        'FEATURE_DISABLED',
-        'Cancelling is turned off by the sports office right now.',
-      );
+      return apiError(403, 'FEATURE_DISABLED', 'Cancelling your own spot is turned off right now.');
     }
+    const booking = db.bookings.find((b) => b.id === params.id && b.user_id === user.id);
+    if (!booking) return apiError(404, 'NOT_FOUND', "We couldn't find that booking.");
     if (!cancelWindow(booking).canCancel) {
-      return apiError(
-        400,
-        'CANCELLATION_WINDOW_CLOSED',
-        "This booking can't be cancelled any more.",
-      );
+      return apiError(400, 'CANCELLATION_WINDOW_CLOSED', "This spot can't be cancelled any more.");
     }
-    const { reason } = await readJson<CancelBookingInput>(request);
     booking.status = 'CANCELLED_BY_USER';
-    booking.cancellation_reason = reason ?? null;
+    booking.cancellation_reason = reason;
     return HttpResponse.json(toBooking(booking));
   }),
 ];
@@ -285,7 +326,8 @@ function int32(raw: string): number | null {
 /** `YYYY-MM-DD` that is a real calendar day. */
 function isIsoDate(raw: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return false;
-  return new Date(`${raw}T00:00:00Z`).toISOString().startsWith(raw);
+  const day = new Date(`${raw}T00:00:00Z`);
+  return !Number.isNaN(day.getTime()) && day.toISOString().startsWith(raw);
 }
 
 /** ISO 8601 date-time with a UTC offset (`AwareDatetime`); a naive one is refused. */
@@ -295,6 +337,64 @@ const AWARE_DATETIME = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-
  * `BookingCreate` (#169): exactly `{ venue_id: int, start_time, end_time }` with offsets, extra
  * keys forbidden. Anything else is the API's `422 VALIDATION_ERROR`.
  */
+const INVALID_JSON = Symbol('invalid JSON');
+
+function safeJson(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return INVALID_JSON;
+  }
+}
+
+/** `CANCEL_REASON_MAX_LENGTH` of the real `BookingCancel` (#52). */
+const CANCEL_REASON_MAX_LENGTH = 200;
+
+/**
+ * The optional `{ reason }` of a self-cancel, as the real `BookingCancel` reads it: no body or
+ * JSON null is no reason; no other key; the reason is text, cleaned like staff reasons
+ * (`cleanReason`), at most 200 characters after cleaning, and null when nothing visible is left.
+ */
+function parseCancelBody(raw: unknown): string | null | Response {
+  if (raw === null) return null;
+  if (raw === INVALID_JSON) {
+    return validationError([{ loc: ['body'], msg: 'JSON decode error', type: 'json_invalid' }]);
+  }
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    return validationError([
+      { loc: ['body'], msg: 'Input should be a valid dictionary', type: 'model_attributes_type' },
+    ]);
+  }
+  const body = raw as Record<string, unknown>;
+  const issues: ValidationIssue[] = Object.keys(body)
+    .filter((key) => key !== 'reason')
+    .map((key) => ({
+      loc: ['body', key],
+      msg: 'Extra inputs are not permitted',
+      type: 'extra_forbidden',
+    }));
+  const value = body.reason;
+  let reason: string | null = null;
+  if (typeof value === 'string') {
+    reason = cleanReason(value);
+    if ([...reason].length > CANCEL_REASON_MAX_LENGTH) {
+      issues.push({
+        loc: ['body', 'reason'],
+        msg: `Value error, Write at most ${CANCEL_REASON_MAX_LENGTH} characters.`,
+        type: 'value_error',
+      });
+    }
+  } else if (value !== undefined && value !== null) {
+    issues.push({
+      loc: ['body', 'reason'],
+      msg: 'Input should be a valid string',
+      type: 'string_type',
+    });
+  }
+  if (issues.length) return validationError(issues);
+  return reason || null;
+}
+
 function parseBookingBody(raw: unknown): CreateBookingInput | Response {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
     return validationError([

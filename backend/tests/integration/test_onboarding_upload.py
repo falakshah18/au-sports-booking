@@ -66,7 +66,7 @@ def any_named(directory: Path, fragment: str) -> bool:
 
 
 def fields(**overrides: str) -> dict[str, str]:
-    """The form fields: only ``consent`` since migration 0014 (no programme or year)."""
+    """The form fields: only ``consent`` since migration 0025 (no programme or year)."""
     values = {"consent": "true"}
     values.update(overrides)
     return values
@@ -232,7 +232,7 @@ async def test_an_effectively_expired_student_can_re_verify(
     assert row.verified_until == today_ist() - timedelta(days=1)  # kept as history
 
 
-async def test_re_upload_after_rejection_replaces_files_and_clears_the_rejection(
+async def test_re_upload_after_rejection_replaces_files_and_hides_the_rejection(
     db_session: AsyncSession,
     make_user: MakeUser,
     client_as: ClientAs,
@@ -259,8 +259,10 @@ async def test_re_upload_after_rejection_replaces_files_and_clears_the_rejection
     assert resp.json()["rejection"] is None
     row = await reload(db_session, student)
     assert row.verification_status == VerificationStatus.PENDING
-    assert (row.rejection_code, row.rejection_message) == (None, None)
-    assert (row.rejected_at, row.rejected_by) == (None, None)
+    # The student no longer sees it (/me above); the approver still does as previous_rejection
+    # until an approval clears it (decision G16).
+    assert (row.rejection_code, row.rejection_message) == (RejectionCode.PHOTO_UNCLEAR, "Blurry")
+    assert row.rejected_by == staff.id
     assert {row.id_card_front_path, row.id_card_back_path}.isdisjoint({old_front, old_back})
     assert not (storage / old_front).exists()
     assert not (storage / old_back).exists()
@@ -371,6 +373,8 @@ async def test_bad_details_are_refused_and_nothing_is_written(
         {"program_id": "999999", "admission_year": "abc"},
         {"program_id": "9" * 5000, "admission_year": "9" * 5000},
         {"program_id": "'; DROP TABLE programs; --"},
+        # Also retired: the graduation year and the terms tick that used to travel with the photos.
+        {"graduation_year": "abc", "terms_accepted": "true", "terms_version": "2026-12-14"},
     ],
 )
 async def test_a_programme_or_year_sent_anyway_is_ignored_and_never_stored(
@@ -380,7 +384,7 @@ async def test_a_programme_or_year_sent_anyway_is_ignored_and_never_stored(
     storage: Path,
     legacy: dict[str, str],
 ) -> None:
-    """An SPA loaded before migration 0014 still sends them: the upload works, nothing is kept."""
+    """An SPA loaded before migration 0025 still sends them: the upload works, nothing is kept."""
     await db_session.execute(text("INSERT INTO programs (id, name) VALUES (1, 'BTech')"))
     student = await make_user()
 
@@ -389,12 +393,13 @@ async def test_a_programme_or_year_sent_anyway_is_ignored_and_never_stored(
     assert resp.status_code == 200, resp.text
     assert "program" not in resp.json() and "2024" not in resp.text
     row = await reload(db_session, student)
-    assert (row.program_id, row.admission_year) == (None, None)
+    assert (row.program_id, row.admission_year, row.graduation_year) == (None, None, None)
+    assert (row.terms_accepted_at, row.terms_version) == (None, None)  # onboarding records no terms
     assert row.id_card_front_path is not None
     assert len(stored_files(storage)) == 2
 
 
-async def test_a_re_upload_never_touches_a_programme_stored_before_0014(
+async def test_a_re_upload_never_touches_a_programme_stored_before_0025(
     db_session: AsyncSession,
     make_user: MakeUser,
     client_as: ClientAs,
@@ -504,11 +509,11 @@ async def test_more_than_two_files_are_refused(
     assert stored_files(storage) == []
 
 
-async def test_more_than_three_fields_are_refused(
+async def test_more_than_seven_fields_are_refused(
     make_user: MakeUser, client_as: ClientAs, storage: Path
 ) -> None:
     client = client_as(await make_user())
-    data = fields(extra1="1", extra2="2", extra3="3")
+    data = fields(**{f"extra{n}": "x" for n in range(1, 8)})  # consent + 7 = over the 7 allowed
     resp = await client.post(PATH, data=data, files=photos())
     assert resp.status_code == 400
     assert stored_files(storage) == []

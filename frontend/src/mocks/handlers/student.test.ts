@@ -7,6 +7,7 @@ import { db, resetDb } from '../db';
 import { server } from '../node';
 import { setPersonaId, type PersonaId } from '../personas';
 import { toMe } from '../rules';
+import { MOCK_TERMS } from '../terms';
 import { api, ensureMockCsrfCookie } from '../utils';
 
 /**
@@ -20,7 +21,7 @@ const nodeBuffer = (
   }
 ).process.getBuiltinModule('node:buffer');
 
-beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 beforeEach(async () => {
@@ -74,7 +75,6 @@ describe('POST /me/onboarding', () => {
     expect(me).toMatchObject({
       onboarding_complete: true,
       verification_status: 'PENDING',
-      must_accept_terms: false,
     });
     // The programme and admission year are no longer collected.
     expect(me).not.toHaveProperty('program');
@@ -97,6 +97,10 @@ describe('POST /me/onboarding', () => {
     as('student_expired');
     const me = await submitOnboarding(input());
     expect(me.verification_status).toBe('PENDING');
+    // Informational only (ADR-012): the lapsed date is kept as it was.
+    expect(me.verified_until).toBe(
+      db.users.find((u) => u.id === 'u-student-expired')!.verified_until,
+    );
   });
 
   it('refuses APPROVED students and staff', async () => {
@@ -197,82 +201,58 @@ describe('POST /me/onboarding', () => {
 });
 
 describe('POST /me/onboarding without programme details', () => {
-  function formWith(extra: Record<string, string>) {
+  /** A raw multipart body: `fields` may repeat a name (each value is appended in order). */
+  function send(fields: Array<[string, string]>) {
     const form = new FormData();
-    form.append('consent', 'true');
+    for (const [key, value] of fields) form.append(key, value);
     form.append('front_image', photo(), 'front.jpg');
     form.append('back_image', photo(), 'back.jpg');
-    for (const [key, value] of Object.entries(extra)) form.append(key, value);
     return apiFetch<Me>('/me/onboarding', { method: 'POST', body: form });
   }
 
   it('needs only consent and the two photos', async () => {
     as('student_new');
-    const me = await formWith({});
+    const me = await send([['consent', 'true']]);
     expect(me.verification_status).toBe('PENDING');
   });
 
-  it('ignores old programme fields, even junk ones, and stores none of them', async () => {
+  it('ignores old programme and terms fields, even junk ones, and stores none of them', async () => {
     as('student_new');
-    const me = await formWith({ program_id: '999', admission_year: '1990' });
+    const me = await send([
+      ['consent', 'true'],
+      ['program_id', '999'],
+      ['admission_year', '1990'],
+      ['terms_accepted', 'true'],
+    ]);
     expect(me.verification_status).toBe('PENDING');
     expect(me).not.toHaveProperty('program');
     expect(me).not.toHaveProperty('admission_year');
+    expect(me).not.toHaveProperty('graduation_year');
     const user = db.users.find((u) => u.id === 'u-student-new')!;
     expect(user).not.toHaveProperty('program_id');
     expect(user).not.toHaveProperty('admission_year');
-  });
-});
-
-describe('POST /me/terms/accept', () => {
-  it('records the acceptance: must_accept_terms becomes false', async () => {
-    as('student_terms');
-    expect((await getMe())!.must_accept_terms).toBe(true);
-    const me = await acceptTerms();
-    expect(me).toMatchObject({ must_accept_terms: false, verification_status: 'APPROVED' });
-    expect((await getMe())!.must_accept_terms).toBe(false);
-    expect(db.users.find((u) => u.id === 'u-student-terms')!.terms_accepted_at).not.toBeNull();
+    // The terms are accepted after the approval, never at registration (ADR-013).
+    expect(user.terms_accepted_at).toBeNull();
+    expect(me.terms?.must_accept).toBe(false);
   });
 
-  it('accepting again is harmless and keeps the first time', async () => {
-    as('student_approved');
-    const first = db.users.find((u) => u.id === 'u-student-approved')!.terms_accepted_at;
-    const me = await acceptTerms();
-    expect(me.must_accept_terms).toBe(false);
-    expect(db.users.find((u) => u.id === 'u-student-approved')!.terms_accepted_at).toBe(first);
-  });
-
-  it.each(['student_pending', 'student_new', 'student_rejected', 'student_expired'] as const)(
-    'refuses a %s student (409, like the API) and records nothing',
-    async (persona) => {
-      as(persona);
-      const before = db.users.map((u) => u.terms_accepted_at);
-      await expect(errorOf(acceptTerms())).resolves.toEqual({
-        status: 409,
-        code: 'INVALID_STATUS_TRANSITION',
-      });
-      expect(db.users.map((u) => u.terms_accepted_at)).toEqual(before);
-    },
-  );
-
-  it('refuses staff', async () => {
-    as('admin');
-    await expect(errorOf(acceptTerms())).resolves.toEqual({ status: 403, code: 'FORBIDDEN_ROLE' });
-  });
-
-  it('refuses a signed-out caller', async () => {
-    as('signed_out');
-    await expect(errorOf(acceptTerms())).resolves.toEqual({
-      status: 401,
-      code: 'UNAUTHENTICATED',
-    });
-  });
-
-  it('after an approval the terms are asked for again', async () => {
-    as('student_approved');
-    expect((await getMe())!.must_accept_terms).toBe(false);
-    db.users.find((u) => u.id === 'u-student-approved')!.terms_accepted_at = null;
-    expect((await getMe())!.must_accept_terms).toBe(true);
+  // Starlette's FormData.get returns the LAST value of a repeated field; the browser's the first.
+  it('uses the last value of a repeated field, as the API does', async () => {
+    as('student_new');
+    await expect(
+      messageOf(
+        send([
+          ['consent', 'true'],
+          ['consent', 'false'],
+        ]),
+      ),
+    ).resolves.toBe('INVALID_ONBOARDING: Please tick the box to agree to us keeping your photos.');
+    await expect(
+      send([
+        ['consent', 'false'],
+        ['consent', 'true'],
+      ]),
+    ).resolves.toMatchObject({ verification_status: 'PENDING' });
   });
 });
 
@@ -313,5 +293,142 @@ describe('GET /me', () => {
     const me = (await getMe())!;
     expect(me).toMatchObject({ id_card_uploaded_at: null, rejection: null, verified_until: null });
     expect(me.permissions.length).toBeGreaterThan(0);
+  });
+});
+
+describe('terms and conditions (ADR-013), as the API answers', () => {
+  const user = (id: string) => db.users.find((u) => u.id === id)!;
+  const termsAudits = (id: string) =>
+    db.audit.filter((row) => row.action_type === 'TERMS_ACCEPTED' && row.target_id === id);
+  const accept = (version: string = MOCK_TERMS.version) =>
+    acceptTerms({ terms_accepted: true, terms_version: version });
+
+  it('serves the current terms to anyone signed in, and 401 when signed out', async () => {
+    for (const persona of ['student_new', 'student_approved', 'super_admin'] as const) {
+      as(persona);
+      await expect(apiFetch('/terms')).resolves.toEqual(MOCK_TERMS);
+    }
+    as('signed_out');
+    await expect(errorOf(apiFetch('/terms'))).resolves.toEqual({
+      status: 401,
+      code: 'UNAUTHENTICATED',
+    });
+  });
+
+  it('says in GET /me who must accept: only an approved student who has not accepted yet', async () => {
+    const mustAccept = async (persona: PersonaId) => {
+      as(persona);
+      return (await getMe())!.terms?.must_accept;
+    };
+    await expect(mustAccept('student_terms')).resolves.toBe(true);
+    await expect(mustAccept('student_new')).resolves.toBe(false);
+    await expect(mustAccept('student_pending')).resolves.toBe(false);
+    await expect(mustAccept('student_rejected')).resolves.toBe(false);
+    await expect(mustAccept('student_expired')).resolves.toBe(false);
+    await expect(mustAccept('student_approved')).resolves.toBe(false);
+    as('super_admin');
+    expect((await getMe())!.terms).toBeNull();
+    as('student_approved');
+    const me = (await getMe())!;
+    expect(me).not.toHaveProperty('must_accept_terms');
+    expect(me.terms).toMatchObject({
+      current_version: MOCK_TERMS.version,
+      accepted_version: MOCK_TERMS.version,
+    });
+  });
+
+  it('records the acceptance after the approval, with its version and one audit row', async () => {
+    as('student_terms');
+    const me = await accept();
+    expect(me.terms).toMatchObject({ accepted_version: MOCK_TERMS.version, must_accept: false });
+    expect(me.terms?.accepted_at).toMatch(/\+05:30$/);
+    expect(user('u-student-terms').terms_accepted_at).not.toBeNull();
+    const [row, ...rest] = termsAudits('u-student-terms');
+    expect(rest).toEqual([]);
+    expect(row).toMatchObject({
+      actor_id: 'u-student-terms',
+      details: { before: { terms_version: null }, after: { terms_version: MOCK_TERMS.version } },
+    });
+  });
+
+  it('refuses another version (400) and a body that is not a plain tick (422)', async () => {
+    as('student_terms');
+    await expect(messageOf(accept('2026-01-01'))).resolves.toBe(
+      'INVALID_ONBOARDING: The terms and conditions have changed. Please read them again and tick the box.',
+    );
+    const post = (body: unknown) => apiFetch('/me/terms', { method: 'POST', body });
+    for (const body of [
+      {},
+      { terms_accepted: false, terms_version: MOCK_TERMS.version },
+      { terms_accepted: 'true', terms_version: MOCK_TERMS.version },
+      { terms_accepted: true },
+      { terms_accepted: true, terms_version: MOCK_TERMS.version, extra: 1 },
+    ]) {
+      await expect(errorOf(post(body))).resolves.toEqual({
+        status: 422,
+        code: 'VALIDATION_ERROR',
+      });
+    }
+    expect(user('u-student-terms').terms_accepted_at).toBeNull();
+  });
+
+  it.each(['student_pending', 'student_new', 'student_rejected', 'student_expired'] as const)(
+    'refuses a %s student (409, like the API) and records nothing',
+    async (persona) => {
+      as(persona);
+      const before = db.users.map((u) => u.terms_accepted_at);
+      await expect(errorOf(accept())).resolves.toEqual({
+        status: 409,
+        code: 'INVALID_STATUS_TRANSITION',
+      });
+      expect(db.users.map((u) => u.terms_accepted_at)).toEqual(before);
+    },
+  );
+
+  it('refuses staff and a signed-out caller', async () => {
+    as('admin');
+    await expect(errorOf(accept())).resolves.toEqual({ status: 403, code: 'FORBIDDEN_ROLE' });
+    as('signed_out');
+    await expect(errorOf(accept())).resolves.toEqual({ status: 401, code: 'UNAUTHENTICATED' });
+  });
+
+  it('asks again after every approval and renewal, not before', async () => {
+    as('student_approved');
+    expect((await getMe())!.terms?.must_accept).toBe(false);
+    // A new approval (or a renewal, any route) clears the acceptance.
+    user('u-student-approved').terms_accepted_at = null;
+    user('u-student-approved').terms_version = null;
+    expect((await getMe())!.terms?.must_accept).toBe(true);
+  });
+
+  it('asks an approved student again when new rules are published', async () => {
+    as('student_approved');
+    user('u-student-approved').terms_version = '2025-01-01';
+    expect((await getMe())!.terms).toMatchObject({
+      accepted_version: '2025-01-01',
+      must_accept: true,
+    });
+  });
+
+  it('refuses a form with more than seven text fields, like the API', async () => {
+    as('student_new');
+    const form = new FormData();
+    for (const [key, value] of Object.entries({
+      consent: 'true',
+      a: '1',
+      b: '2',
+      c: '3',
+      d: '4',
+      e: '5',
+      f: '6',
+      g: '7',
+    })) {
+      form.append(key, value);
+    }
+    form.append('front_image', photo(), 'front.jpg');
+    form.append('back_image', photo(), 'back.jpg');
+    await expect(
+      messageOf(apiFetch('/me/onboarding', { method: 'POST', body: form })),
+    ).resolves.toBe("INVALID_ONBOARDING: We couldn't read that form. Please try again.");
   });
 });

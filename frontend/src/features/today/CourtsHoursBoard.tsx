@@ -8,6 +8,7 @@ import {
   cellAccessibleName,
   cellKind,
   isPast,
+  playerName,
   sameSlot,
   shortName,
   type BoardColumn,
@@ -131,7 +132,7 @@ export function CourtsHoursBoard({
               return (
                 <tr key={court.venue_id} className="border-b border-line last:border-b-0">
                   <th scope="row" className="px-4 py-2 text-left align-middle">
-                    <span className="block font-semibold text-ink">{court.name}</span>
+                    <span className="block font-semibold text-ink">{court.venue_name}</span>
                   </th>
                   {columns.map((column, c) => {
                     const slot = court.slots.find((s) => ts(s.start) === ts(column.start));
@@ -201,7 +202,9 @@ function BoardCell({
   const styles = {
     closed: 'border-dashed border-blocked-line bg-blocked text-slate',
     booked: past ? 'border-line bg-offwhite text-slate' : 'border-transparent bg-booked text-ink',
-    free: past ? 'border-line bg-offwhite text-grey' : 'border-green-line bg-green-tint text-green',
+    free: past
+      ? 'border-line bg-offwhite text-slate'
+      : 'border-green-line bg-green-tint text-green',
   }[kind];
 
   return (
@@ -211,7 +214,7 @@ function BoardCell({
       data-c={c}
       tabIndex={tabIndex}
       aria-pressed={selected}
-      aria-label={cellAccessibleName(court, slot, isNow)}
+      aria-label={cellAccessibleName(court, slot, isNow, past)}
       onFocus={onFocus}
       onKeyDown={onKeyDown}
       onClick={onSelect}
@@ -219,7 +222,6 @@ function BoardCell({
         'flex h-14 w-full min-w-[5.5rem] flex-col items-center justify-center gap-1.5 rounded-lg border px-2.5 transition-colors',
         'hover:border-au-red',
         styles,
-        past && kind === 'closed' && 'opacity-70',
         selected && 'border-2 border-au-red bg-white text-ink',
       )}
     >
@@ -229,9 +231,18 @@ function BoardCell({
           <span className="text-xs font-semibold">Closed</span>
         </>
       ) : who ? (
-        <span className="w-full truncate text-center text-[0.9375rem] font-semibold">
-          {shortName(who.full_name)}
-        </span>
+        <>
+          <span className="w-full truncate text-center text-[0.9375rem] font-semibold">
+            {shortName(playerName(who))}
+          </span>
+          {slot.outside_hours && (
+            // The space keeps the name and "Outside hours" apart in the text (WCAG 2.5.3).
+            <>
+              {' '}
+              <span className="text-xs font-semibold">Outside hours</span>
+            </>
+          )}
+        </>
       ) : (
         <span className="text-[0.9375rem] font-semibold">{past ? 'Not booked' : 'Free'}</span>
       )}

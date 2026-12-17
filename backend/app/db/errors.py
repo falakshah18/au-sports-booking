@@ -60,6 +60,11 @@ CALLER_HANDLED_CONSTRAINTS: Final[frozenset[str]] = frozenset(
         # Email collisions are not "that name is already used": sign-in inserts with
         # ON CONFLICT (email) DO NOTHING and adding staff answers 409 ALREADY_STAFF (#68).
         "uq_users_email",
+        # The scheduler's run-log insert catches this: another worker already ran the job (#78).
+        "uq_job_runs_job_name_run_date",
+        # Publications run under the publish advisory lock and pick an unused version
+        # (``publish_terms``, #89), so two never insert the same one; a clash would be a bug.
+        "uq_terms_versions_version",
     }
 )
 """Unique constraints whose callers decide the answer, so they are never mapped here."""

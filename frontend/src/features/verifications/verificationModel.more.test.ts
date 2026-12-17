@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   FILTERS,
   firstName,
+  latestVerifiedUntil,
+  MAX_VERIFIED_UNTIL_MONTHS,
   REJECT_REASONS,
   studentName,
   paramsFor,
   renewalLabel,
   sentLine,
+  verifiedUntilOutOfRange,
   waitedLong,
   waitedShort,
 } from './verificationModel';
@@ -74,9 +77,29 @@ describe('labels', () => {
     expect(renewalLabel('2027-06-11', '2026-12-11')).toBe('6 months from today');
     expect(renewalLabel('2027-06-11', undefined)).toBe('the usual renewal');
   });
+});
 
+describe('reject reasons', () => {
   it('has no programme/year reject reason any more', () => {
     expect(REJECT_REASONS.map((r) => r.code)).not.toContain('PROGRAM_YEAR_MISMATCH');
     expect(REJECT_REASONS.map((r) => r.label).join(' ')).not.toMatch(/programme|year/i);
+  });
+});
+
+describe('one-off end dates: today to 60 months ahead (#88, decided 13 Dec 2026)', () => {
+  it('the last allowed day is 60 months on, with the month-end clamp', () => {
+    expect(MAX_VERIFIED_UNTIL_MONTHS).toBe(60);
+    expect(latestVerifiedUntil('2026-12-15')).toBe('2031-12-15');
+    expect(latestVerifiedUntil('2028-02-29')).toBe('2033-02-28');
+    expect(latestVerifiedUntil(undefined)).toBeUndefined();
+  });
+
+  it('both ends are allowed; a day outside either end is out of range', () => {
+    expect(verifiedUntilOutOfRange('2026-12-15', '2026-12-15')).toBe(false);
+    expect(verifiedUntilOutOfRange('2031-12-15', '2026-12-15')).toBe(false);
+    expect(verifiedUntilOutOfRange('2026-12-14', '2026-12-15')).toBe(true);
+    expect(verifiedUntilOutOfRange('2031-12-16', '2026-12-15')).toBe(true);
+    // Before the server date is known, the server decides.
+    expect(verifiedUntilOutOfRange('2099-01-01', undefined)).toBe(false);
   });
 });

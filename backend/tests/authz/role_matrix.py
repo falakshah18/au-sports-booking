@@ -56,10 +56,9 @@ FORBIDDEN_ROLE: Final = {
     "message": "You don't have permission to do this.",
 }
 
-# Syntactically valid path parameters; no row with these ids exists. Users, bookings and blocks
-# have UUID ids; sports and venues integer ids (database.md).
+# A syntactically valid path parameter; no row with this id exists. Users, bookings and blocks
+# have UUID ids (database.md).
 _UUID: Final = "00000000-0000-4000-8000-000000000001"
-_INT: Final = "1"
 
 
 def route_key(path: str) -> str:
@@ -122,6 +121,7 @@ ENDPOINTS: Final[tuple[Endpoint, ...]] = (
     _row("GET", "/admin/users", "review_ids"),
     _row("GET", "/admin/users/{id}", "review_ids", id=_UUID),
     _row("POST", "/admin/users/bulk-approve", "review_ids"),
+    _row("POST", "/admin/users/bulk-reject", "review_ids"),
     _row("PATCH", "/admin/users/{id}/status", "review_ids", id=_UUID),
     _row("PATCH", "/admin/users/{id}/verification", "review_ids", id=_UUID),
     _row("GET", "/admin/users/{id}/id-card/{side}", "review_ids", id=_UUID, side="front"),
@@ -132,14 +132,11 @@ ENDPOINTS: Final[tuple[Endpoint, ...]] = (
     _row("POST", "/admin/blocks", "block_courts"),
     _row("PATCH", "/admin/blocks/{id}", "block_courts", id=_UUID),
     _row("DELETE", "/admin/blocks/{id}", "block_courts", id=_UUID),
-    # Booking rules, courts & spots [SA]
+    # Booking rules and the rules & regulations [SA]
     _row("GET", "/admin/settings", "manage_setup"),
     _row("PATCH", "/admin/settings", "manage_setup"),
-    _row("GET", "/admin/sports", "manage_setup"),
-    _row("POST", "/admin/sports", "manage_setup"),
-    _row("PATCH", "/admin/sports/{id}", "manage_setup", id=_INT),
-    _row("POST", "/admin/venues", "manage_setup"),
-    _row("PATCH", "/admin/venues/{id}", "manage_setup", id=_INT),
+    _row("GET", "/admin/terms", "manage_setup"),
+    _row("POST", "/admin/terms", "manage_setup"),
     # Staff & roles [All staff]: an Admin may only add, change or remove Admins (the staff scope,
     # tests/integration/test_admin_staff_scope.py), which needs a real target, not this table.
     _row("GET", "/admin/staff", "manage_staff"),
@@ -149,11 +146,16 @@ ENDPOINTS: Final[tuple[Endpoint, ...]] = (
     # History & activity log
     _row("GET", "/admin/bookings/history", "view_history"),
     _row("GET", "/admin/audit-logs", "view_audit_log"),
+    # Email problems (#81): reads like the Activity log, the retry like the setup pages.
+    _row("GET", "/admin/email-outbox/summary", "view_audit_log"),
+    _row("GET", "/admin/email-outbox", "view_audit_log"),
+    _row("POST", "/admin/email-outbox/{id}/retry", "manage_setup", id=_UUID),
     # Students only: staff never book courts or upload ID cards.
     _row("POST", "/bookings", STUDENTS_ONLY),
     _row("POST", "/bookings/{id}/cancel", STUDENTS_ONLY, id=_UUID),
     _row("POST", "/me/onboarding", STUDENTS_ONLY),
-    _row("POST", "/me/terms/accept", STUDENTS_ONLY),
+    # The rules gate: accept the current terms (#150, R6).
+    _row("POST", "/me/terms", STUDENTS_ONLY),
 )
 
 ENDPOINT_KEYS: Final = frozenset(endpoint.key for endpoint in ENDPOINTS)

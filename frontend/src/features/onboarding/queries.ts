@@ -48,7 +48,7 @@ export function useMeRecheck(intervalMs = PENDING_RECHECK_MS) {
       if (me?.verification_status === 'APPROVED' && !announced) {
         announced = true;
         toast.show({
-          message: me.must_accept_terms
+          message: me.terms?.must_accept
             ? "You're approved — accept the terms to start booking."
             : "You're approved — you can book now.",
           tone: 'success',

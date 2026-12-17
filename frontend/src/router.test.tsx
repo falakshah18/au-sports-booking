@@ -12,7 +12,7 @@ import { renderApp } from '@/test/app';
  * backend: where each kind of user lands, what each staff role can open, and what happens when
  * the session or the network goes away.
  */
-beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 beforeEach(() => resetDb());
@@ -83,25 +83,22 @@ describe('landing pages per user', () => {
   });
 });
 
-describe('terms and conditions (approved, terms not accepted yet)', () => {
+describe('terms and conditions (accepted after every ID approval, ADR-013)', () => {
   it.each(['/book', '/my-bookings', '/profile', '/book?sport=2'])(
-    'a student who must accept the terms opening %s lands on /terms',
+    'a just-approved student who must accept the terms opening %s lands on /terms',
     async (path) => {
       const { router } = renderApp(path, { persona: 'student_terms' });
       await expectPage(router, '/terms', 'Terms and conditions');
-      expect(await screen.findByRole('button', { name: 'Accept and continue' })).toBeVisible();
+      expect(await screen.findByRole('button', { name: 'Agree and continue' })).toBeVisible();
     },
   );
 
-  it('an approved student who already accepted is sent from /terms to /book', async () => {
-    const { router } = renderApp('/terms', { persona: 'student_approved' });
-    await expectPage(router, '/book', 'Book a court');
-  });
-
-  it('keeps students at other stages and staff off /terms', async () => {
-    const pending = renderApp('/terms', { persona: 'student_pending' });
-    await expectPage(pending.router, '/pending', 'Waiting for approval');
-    pending.unmount();
+  it('every other student can still read /terms, and staff are sent to /admin', async () => {
+    for (const persona of ['student_pending', 'student_approved'] as const) {
+      const view = renderApp('/terms', { persona });
+      await expectPage(view.router, '/terms', 'Terms and conditions');
+      view.unmount();
+    }
     const staff = renderApp('/terms', { persona: 'admin' });
     await expectPage(staff.router, '/admin', 'Home');
   });
@@ -110,10 +107,10 @@ describe('terms and conditions (approved, terms not accepted yet)', () => {
     const { router, user } = renderApp('/terms', { persona: 'student_terms' });
     await user.click(
       await screen.findByRole('checkbox', {
-        name: 'I have read and agree to the terms and conditions',
+        name: 'I have read and agree to the terms and conditions.',
       }),
     );
-    await user.click(screen.getByRole('button', { name: 'Accept and continue' }));
+    await user.click(screen.getByRole('button', { name: 'Agree and continue' }));
     await expectPage(router, '/book', 'Book a court');
   });
 });

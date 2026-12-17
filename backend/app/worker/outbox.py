@@ -25,6 +25,7 @@ from app.core.config import AppConfig
 from app.core.time import now_utc
 from app.models.email_outbox import EmailOutbox
 from app.repositories import email_outbox as outbox_repo
+from app.services.email import templates as _templates  # noqa: F401  (registers the renderers)
 from app.services.email.render import EmailRenderError, render
 from app.services.email.sender import (
     EmailSender,
@@ -106,6 +107,11 @@ def send_budget(settings: OutboxSettings, counts: outbox_repo.SentCounts) -> int
             settings.daily_limit - counts.last_24h,
         ),
     )
+
+
+def has_send_room(settings: OutboxSettings, counts: outbox_repo.SentCounts) -> bool:
+    """Whether one more email fits under the per-minute and the daily limit right now."""
+    return counts.last_minute < settings.max_per_minute and counts.last_24h < settings.daily_limit
 
 
 def format_last_error(exc: BaseException, *, redact: tuple[str, ...] = ()) -> str:
@@ -220,6 +226,11 @@ class OutboxWorker:
     async def _process_one(self) -> _Processed | None:
         """Claim, send and record one email in one transaction; ``None`` if nothing is due."""
         async with self._session_factory() as session, session.begin():
+            # Another worker may have used the last of the budget since this tick read it.
+            await outbox_repo.lock_send_budget(session)
+            counts = await outbox_repo.count_sent(session, now=self._clock())
+            if not has_send_room(self._settings, counts):
+                return None
             email = await outbox_repo.claim_next_due(session, now=self._clock())
             if email is None:
                 return None

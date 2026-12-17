@@ -336,6 +336,7 @@ async def test_check_constraint_names(db_session: AsyncSession) -> None:
         "ck_bookings_status",
         "ck_bookings_time_order",
         "ck_bookings_admin_cancel_has_reason",
+        "ck_bookings_block_cancel_is_admin_cancel",
     }
 
 
@@ -352,11 +353,12 @@ async def test_foreign_keys_and_delete_rules(db_session: AsyncSession) -> None:
         )
     ).all()
 
-    # confdeltype: 'r' = ON DELETE RESTRICT, 'a' = NO ACTION (the default)
+    # confdeltype: 'r' = ON DELETE RESTRICT, 'a' = NO ACTION (the default), 'n' = SET NULL
     assert {row[0]: (row[1], row[2]) for row in rows} == {
         "fk_bookings_user_id_users": ("users", "r"),
         "fk_bookings_venue_id_venues": ("venues", "r"),
         "fk_bookings_sport_id_sports": ("sports", "a"),
+        "fk_bookings_cancelled_by_block_id_admin_blocks": ("admin_blocks", "n"),
     }
 
 

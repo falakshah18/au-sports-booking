@@ -316,6 +316,51 @@ async def test_unicode_subject_and_body_arrive_unchanged(
     assert _text(received.get_content()) == body
 
 
+@pytest.mark.parametrize(
+    ("smtp_from", "display_name"),
+    [
+        ('"AU Sports, Booking" <sender@example.test>', "AU Sports, Booking"),
+        (
+            "AU स्पोर्ट्स <sender@example.test>",
+            "AU स्पोर्ट्स",
+        ),
+        ("sender@example.test", ""),
+    ],
+)
+async def test_a_configured_sender_goes_out_as_one_mailbox_with_a_bare_envelope_address(
+    smtp_server: FakeSmtpServer,  # noqa: F811
+    smtp_from: str,
+    display_name: str,
+) -> None:
+    # #154: a quoted comma or a non-ASCII display name in SMTP_FROM must not split the sender in
+    # two or reach the envelope; MAIL FROM is only the ASCII address.
+    config = make_test_config(
+        SMTP_FROM=smtp_from, SMTP_REPLY_TO="Sports Office <desk@example.test>"
+    )
+    settings = SmtpSettings.from_config(config)
+    sender = SmtpEmailSender(
+        SmtpSettings(
+            host="127.0.0.1",
+            port=smtp_server.port,
+            security="none",
+            from_address=settings.from_address,
+            username=GOOD_USERNAME,
+            password=GOOD_PASSWORD,
+            reply_to=settings.reply_to,
+            timeout=5,
+        )
+    )
+
+    await sender.send("student@example.test", MESSAGE)
+
+    assert smtp_server.envelopes == [("sender@example.test", ["student@example.test"])]
+    (received,) = smtp_server.messages
+    (mailbox,) = received["From"].addresses
+    assert (mailbox.display_name, mailbox.addr_spec) == (display_name, "sender@example.test")
+    (reply_to,) = received["Reply-To"].addresses
+    assert reply_to.addr_spec == "desk@example.test"
+
+
 def _text(content: object) -> str:
     """A received text part with the wire's CRLF line ends turned back into newlines."""
     return str(content).replace("\r\n", "\n")
@@ -340,7 +385,7 @@ def test_send_test_email_delivers_through_the_configured_server(
     finally:
         server.stop()
     assert code == EXIT_OK
-    assert server.envelopes == [("sports-noreply@ahduni.edu.in", ["me@example.test"])]
+    assert server.envelopes == [("noreply@example.com", ["me@example.test"])]
     assert "me@example.test" in capsys.readouterr().out
 
 

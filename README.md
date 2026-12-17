@@ -39,7 +39,7 @@ Students sign in with their `@ahduni.edu.in` Google account, get verified from t
 ```text
 Browser
   ├── Nginx ── React SPA
-  └── /api ── Nginx ── FastAPI ── PostgreSQL ── Worker ── SMTP (AU Workspace)
+  └── /api ── Nginx ── FastAPI ── PostgreSQL ── Worker ── SMTP (team mailbox for now)
                          │
                          └── ID card storage (WebP)
 ```
@@ -111,7 +111,7 @@ Browser
 | Setting | Default |
 |---|---|
 | Booking window | Same-day only |
-| Operating hours | 08:00–20:00 IST |
+| Operating hours | 08:00–21:00 IST, every day |
 | Slot duration | 60 minutes |
 | Daily quota | 1 booking per sport per student |
 | Quota scope | Per sport |
@@ -122,9 +122,9 @@ Browser
 | Recurring block span | Max 183 days |
 | Court capacity | 1 for every court: one booking takes the whole court |
 | Who approves IDs | Super admin and Admin (fixed) |
-| Terms and conditions | A placeholder until the sports office provides the text |
+| Terms and conditions | Accepted after every approval and renewal; placeholder text until the sports office provides it (versioned, edited by a Super admin) |
 
-Super admins change these values on the Booking rules page. Sports and courts come from the seed; there is no page to change them.
+Super admins change these values on the Booking rules page. Sports and courts are not entered in the app: there is no Courts & spots page (ADR-013), and the base seed creates none in production, so adding or changing real courts is a developer task for now (open item 6).
 
 ## Local development
 
@@ -158,6 +158,7 @@ docker compose run --rm migrate alembic current
 docker compose exec db psql -U postgres -c '\du'   # list the database roles
 docker compose down                   # stop; keeps the database and ID photos
 docker compose down -v                # stop and DELETE the database AND uploaded ID photos
+./deploy/nginx/smoke-test.sh          # verify Nginx SPA routing, caching, upload limits, and rate limits against http://localhost:8080
 ```
 
 Frontend-only work against the dockerised API (Vite proxies `/api` to `localhost:8000`):
@@ -168,10 +169,11 @@ cd frontend && VITE_USE_MOCKS=false pnpm dev
 
 ## Sample data
 
-Every start runs the seed in the `migrate` service. In every environment, `python -m app.seed` creates the booking-rules row with its defaults and, only while there are no sports yet, the placeholder sports and courts (Badminton Courts 1–3, Table Tennis Tables 1–2, and Tennis, Basketball, Football and Hockey, every one a whole court). It never creates users: the first Super admin comes from `SUPER_ADMIN_EMAILS` at first sign-in. Re-runs never overwrite what a Super admin changed.
+Every start runs the seed in the `migrate` service. In every environment, `python -m app.seed` creates the booking-rules row with its defaults, and nothing else: no sports or courts (sample courts are only in the development seed; real ones are a developer task until a later decision brings court setup back, decision #61, #152), no programmes and no users (the first Super admin comes from `SUPER_ADMIN_EMAILS` at first sign-in). Re-runs never overwrite what a Super admin changed.
 
 In development, `docker compose up` runs `python -m app.seed --dev` instead, which adds sample data so every screen has something to show:
 
+- Sports and courts, added only while there are no sports: Badminton Courts 1–3, Table Tennis Tables 1–2, and Tennis, Basketball, Football and Hockey, every one a whole court. They are samples, not AU's courts.
 - Staff: `devseed.superadmin@` and `devseed.superadmin2@` (Super admins, the second added but never signed in), `devseed.admin@` and `devseed.admin2@` (Admins), all `@ahduni.edu.in`. No programmes: they are no longer collected.
 - Students `devseed.student01@` … `devseed.student15@`: five waiting for an ID check (one re-uploaded after a rejection), seven approved (one expiring in 20 days; all have accepted the terms), one rejected, one expired and one who has not started onboarding. Their ID photos are generated grey cards saying "SAMPLE – NOT A REAL ID".
 - Bookings around the current time (tomorrow's slots late in the evening): several booked courts in the next two slots, one game in progress, and cancellations, plus a week of history. Every student stays within the default limit of one booking per sport per day.

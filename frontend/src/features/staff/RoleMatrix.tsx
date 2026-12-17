@@ -32,7 +32,14 @@ export function RoleMatrix() {
         <KeyRound aria-hidden="true" size={20} strokeWidth={2} className="text-charcoal" />
         What each role can do
       </h2>
-      <div className="overflow-x-auto">
+      {/* A sideways-scrolling region must be keyboard-focusable (WCAG 2.1.1, axe scrollable-region-focusable). */}
+      <div
+        className="overflow-x-auto"
+        role="region"
+        aria-label="Role permissions table, scrolls sideways"
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+        tabIndex={0}
+      >
         <table className="w-full min-w-[32rem] text-left">
           <thead className="bg-offwhite">
             <tr>

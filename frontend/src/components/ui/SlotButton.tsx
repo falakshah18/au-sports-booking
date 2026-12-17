@@ -19,8 +19,10 @@ export interface SlotButtonProps extends Omit<ComponentProps<'button'>, 'childre
 
 /**
  * One time slot in the student grid. States: open · full · mine · blocked · limit · past
- * (+ `selected`). Always words + an icon. Non-bookable states are disabled; "mine" stays
- * clickable so the student can open their booking.
+ * (+ `selected`). Always words + an icon. Non-bookable states (and `disabled`, the read-only
+ * grid) are `aria-disabled`, not `disabled`: they stay in the tab order so keyboard and screen
+ * reader users can reach them and hear why ("Booked", "Closed"), and clicks do nothing (#92).
+ * "mine" stays clickable so the student can open their booking.
  */
 export function SlotButton({
   state,
@@ -31,28 +33,42 @@ export function SlotButton({
   hideTime = false,
   className,
   type = 'button',
+  disabled = false,
+  onClick,
   ...props
 }: SlotButtonProps) {
   const status = slotStatus({ state, selected, blockReason });
   const Icon = status.icon;
+  const inactive = disabled || !status.actionable;
 
   return (
     <button
       type={type}
-      disabled={!status.actionable}
-      aria-pressed={status.actionable && state !== 'mine' ? selected : undefined}
+      aria-disabled={inactive || undefined}
+      aria-pressed={!inactive && state !== 'mine' ? selected : undefined}
       aria-label={slotAccessibleName(time, status, contextLabel)}
       data-state={status.display}
       className={cn(
         'flex min-h-14 w-full flex-col items-center justify-center gap-0.5 rounded-lg border px-2 py-2 text-center transition-colors',
-        'disabled:cursor-not-allowed',
+        'aria-disabled:cursor-not-allowed',
         SLOT_STYLES[status.display],
         className,
       )}
+      onClick={(event) => {
+        if (inactive) {
+          event.preventDefault();
+          return;
+        }
+        onClick?.(event);
+      }}
       {...props}
     >
+      {/* The space keeps "4:00 PM" and "Free" apart in the text a speech user reads (WCAG 2.5.3);
+          a flex container does not draw it. */}
       {!hideTime && (
-        <span className="text-[0.9375rem] leading-tight font-bold tabular-nums">{time}</span>
+        <>
+          <span className="text-[0.9375rem] leading-tight font-bold tabular-nums">{time}</span>{' '}
+        </>
       )}
       <span
         data-status

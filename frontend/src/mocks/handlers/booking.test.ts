@@ -7,16 +7,24 @@ import { db, resetDb } from '../db';
 import { cancelWindow } from '../rules';
 import { server } from '../node';
 import { setPersonaId } from '../personas';
+import { currentMockTerms } from '../terms';
 import { ensureMockCsrfCookie } from '../utils';
 
 /** Booking mock rules (persona "Student – approved", clock 2:20 PM). */
-beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 beforeEach(() => {
   resetDb();
   ensureMockCsrfCookie();
 });
+
+/** The student has accepted the current version of the terms (both stored fields, like the API). */
+function acceptTerms(userId: string) {
+  const user = db.users.find((u) => u.id === userId)!;
+  user.terms_accepted_at = mockNow().toISOString();
+  user.terms_version = currentMockTerms().version;
+}
 
 async function errorOf(promise: Promise<unknown>) {
   try {
@@ -59,9 +67,10 @@ async function fourPmCourt1() {
 describe('self-cancel grace window (Rule 6: 3 minutes while now < end_time)', () => {
   it('lets a walk-in booking made mid-slot be undone', async () => {
     const booking = await bookWalkIn();
-    // The real BookingOut has no undo_until: the window is created_at + 3 min (not capped at the
-    // start time), computed by the client and by the mock server.
-    expect(booking.undo_until).toBeUndefined();
+    // The real BookingOut sends undo_until (#52): created_at + 3 min, capped at the end time
+    // (not the start time), the same rule the client and the mock server use.
+    expect(Date.parse(booking.undo_until!)).toBe(addMinutes(booking.created_at, 3).getTime());
+    expect(booking.can_cancel).toBe(true);
     const stored = db.bookings.find((b) => b.id === booking.id)!;
     expect(cancelWindow(stored).undoUntil.getTime()).toBe(
       addMinutes(booking.created_at, 3).getTime(),
@@ -156,7 +165,7 @@ describe('whole-court bookings (one booking takes the court)', () => {
     expect(mine).toMatchObject({ state: 'mine', is_mine: true, my_booking_id: booking.id });
 
     setPersonaId('student_terms');
-    db.users.find((u) => u.id === 'u-student-terms')!.terms_accepted_at = mockNow().toISOString();
+    acceptTerms('u-student-terms');
     const theirs = (await getSlots(1)).venues
       .find((v) => v.venue_id === 1)!
       .slots.find((s) => s.start === input.start_time)!;
@@ -168,7 +177,7 @@ describe('whole-court bookings (one booking takes the court)', () => {
     await createBooking(input);
 
     setPersonaId('student_terms');
-    db.users.find((u) => u.id === 'u-student-terms')!.terms_accepted_at = mockNow().toISOString();
+    acceptTerms('u-student-terms');
     const before = db.bookings.length;
     await expect(errorOf(createBooking(input))).resolves.toEqual({
       status: 409,
@@ -214,7 +223,7 @@ describe('terms and conditions before booking', () => {
       status: 403,
       code: 'TERMS_NOT_ACCEPTED',
     });
-    db.users.find((u) => u.id === 'u-student-terms')!.terms_accepted_at = mockNow().toISOString();
+    acceptTerms('u-student-terms');
     await expect(createBooking(input)).resolves.toMatchObject({ status: 'CONFIRMED' });
   });
 

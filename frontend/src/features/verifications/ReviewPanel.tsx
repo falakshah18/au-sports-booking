@@ -6,6 +6,7 @@ import { getErrorMessage } from '@/lib/api/errors';
 import type { AdminStudent, IdCardSide, RejectionCode } from '@/lib/api/types';
 import { ExpiryLine } from './ExpiryLine';
 import { IdPhoto, IdZoomSheet } from './IdPhoto';
+import { PreviousRejectionNote } from './PreviousRejectionNote';
 import { useUpdateUserStatus } from './queries';
 import { RejectSheet } from './RejectSheet';
 import {
@@ -13,6 +14,8 @@ import {
   firstName,
   sentLine,
   SOMEONE_ELSE_MESSAGE,
+  EXPIRY_OUT_OF_RANGE_MESSAGE,
+  verifiedUntilOutOfRange,
   waitedShort,
 } from './verificationModel';
 
@@ -96,6 +99,14 @@ export function ReviewPanel({
 
   async function approve() {
     if (deciding.current) return;
+    if (expiry && verifiedUntilOutOfRange(expiry, today)) {
+      // Before today or more than 60 months ahead (#88): the server would refuse it, so say it at
+      // the field now and send nothing.
+      setExpiryError(EXPIRY_OUT_OF_RANGE_MESSAGE);
+      setEditingExpiry(true);
+      setFocusExpiry((n) => n + 1);
+      return;
+    }
     deciding.current = true;
     onDeciding(student.id);
     try {
@@ -119,7 +130,7 @@ export function ReviewPanel({
       if (isApiError(error, 'INVALID_STATUS_TRANSITION')) {
         handleStale();
       } else if (isApiError(error, 'VERIFICATION_EXPIRY_REQUIRED')) {
-        // The server refused the picked end date (before today or over 10 years ahead).
+        // The server refused the picked end date (before today or over 60 months ahead).
         setExpiryError(getErrorMessage(error));
         setEditingExpiry(true);
         setFocusExpiry((n) => n + 1);
@@ -127,6 +138,10 @@ export function ReviewPanel({
         // Stay on this student: the list refetches, so the new photos show here.
         toast.show({ message: getErrorMessage(error), tone: 'danger' });
         onKeep();
+      } else if (isApiError(error, 'INVALID_ONBOARDING') && error.message) {
+        // Staff-facing reasons the generic student copy would hide: the student hasn't sent their
+        // details and photos yet, or hasn't agreed to newly published rules (#86, 16 Dec 2026).
+        toast.show({ message: error.message, tone: 'danger' });
       } else {
         toast.show({ message: getErrorMessage(error), tone: 'danger' });
       }
@@ -135,7 +150,7 @@ export function ReviewPanel({
     }
   }
 
-  async function reject(reasonCode: RejectionCode, message: string) {
+  async function reject(reasonCode: RejectionCode, message: string, allowReupload: boolean) {
     if (deciding.current) return;
     deciding.current = true;
     onDeciding(student.id);
@@ -147,6 +162,7 @@ export function ReviewPanel({
           reason_code: reasonCode,
           reason: message,
           expected_status: 'PENDING',
+          allow_reupload: allowReupload,
         },
       });
       setRejectOpen(false);
@@ -211,7 +227,7 @@ export function ReviewPanel({
         <RejectSheet
           studentName={name}
           submitting={status.isPending}
-          onReject={(code, message) => void reject(code, message)}
+          onReject={(code, message, allowReupload) => void reject(code, message, allowReupload)}
           onClose={() => setRejectOpen(false)}
         />
       )}
@@ -255,6 +271,7 @@ export function ReviewPanel({
             </p>
           </div>
         </div>
+        <PreviousRejectionNote student={student} />
         <Segmented
           options={[
             { value: 'front', label: 'Front' },
@@ -335,6 +352,8 @@ export function ReviewPanel({
           />
         </div>
       </div>
+
+      <PreviousRejectionNote student={student} />
 
       <div className="grid grid-cols-2 gap-4">
         {(['front', 'back'] as const).map((side) => (

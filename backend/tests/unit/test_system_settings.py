@@ -20,7 +20,6 @@ from sqlalchemy.schema import CreateTable
 
 from app.api.deps import get_session, get_settings
 from app.core.settings_defaults import SETTINGS_DEFAULTS, settings_defaults
-from app.core.terms import DEFAULT_TERMS_TEXT, TERMS_TEXT_MAX_LENGTH
 from app.db.base import Base
 from app.models import SystemSettings
 from app.models.enums import QuotaScope
@@ -50,13 +49,13 @@ CHECK_NAMES = {
         "non_negative",
         "quota_positive",
         "validity_months_range",
-        "terms_text_length",
     )
 }
 # frontend/src/lib/api/types.ts: `export type QuotaScope = 'per_sport' | 'per_court';`
 FRONTEND_QUOTA_SCOPE = {"per_sport", "per_court"}
-# Dropped in migration 0014 (sports office decisions of 14 Dec 2026).
-RETIRED_SETTINGS = {"no_show_after_mins", "id_approver_roles"}
+# Dropped in migration 0025 (sports office decisions of 14 Dec 2026): there is no no-show, Admins
+# always review IDs, and the terms text lives in terms_versions.
+RETIRED_SETTINGS = {"no_show_after_mins", "id_approver_roles", "terms_text"}
 
 
 def _ddl() -> str:
@@ -112,14 +111,14 @@ def test_undecided_values_have_no_default() -> None:
 
 def test_documented_values() -> None:
     assert SETTINGS_DEFAULTS["quota_scope"] == "per_sport"
-    assert SETTINGS_DEFAULTS["terms_text"] == DEFAULT_TERMS_TEXT
     assert SETTINGS_DEFAULTS["opening_time"] == time(8, 0)
-    assert SETTINGS_DEFAULTS["closing_time"] == time(20, 0)
+    # 16 Dec 2026 decision: "everyday 8am-9pm is the operating hours generally for every sport".
+    assert SETTINGS_DEFAULTS["closing_time"] == time(21, 0)
     assert SETTINGS_DEFAULTS["verification_validity_months"] == 6  # ADR-012
 
 
 def test_expiry_settings_are_only_the_renewal_period_and_the_reminder() -> None:
-    """ADR-012 / #148: no academic year end; a programme is a name and an active flag."""
+    """ADR-012 / #148: no academic year end (the legacy programs table is kept, unused)."""
     assert {name for name in SETTINGS_DEFAULTS if "verification" in name or "year" in name} == {
         "verification_validity_months"
     }
@@ -129,12 +128,6 @@ def test_expiry_settings_are_only_the_renewal_period_and_the_reminder() -> None:
 def test_retired_settings_are_gone() -> None:
     assert RETIRED_SETTINGS.isdisjoint(SETTINGS_DEFAULTS)
     assert RETIRED_SETTINGS.isdisjoint(TABLE.columns.keys())
-
-
-def test_the_placeholder_terms_fit_the_check() -> None:
-    assert 1 <= len(DEFAULT_TERMS_TEXT) <= TERMS_TEXT_MAX_LENGTH
-    assert "'" not in DEFAULT_TERMS_TEXT  # written as a plain SQL literal server default
-    assert _check_sql("terms_text_length") == "char_length(terms_text) BETWEEN 1 AND 20000"
 
 
 def test_settings_defaults_mapping_is_read_only() -> None:
@@ -155,7 +148,7 @@ def test_settings_defaults_returns_an_independent_copy() -> None:
     assert first is not second
 
     first["walk_in_cutoff_mins"] = 0
-    first["terms_text"] = "changed"
+    first["slot_duration_mins"] = 30
 
     assert settings_defaults() == SETTINGS_DEFAULTS
     assert SETTINGS_DEFAULTS["walk_in_cutoff_mins"] == 15
@@ -174,8 +167,7 @@ def test_ddl() -> None:
     assert "id INTEGER NOT NULL," in ddl  # a plain key, no SERIAL
     assert "opening_time TIME WITHOUT TIME ZONE DEFAULT '08:00' NOT NULL" in ddl
     assert "quota_scope VARCHAR(10) DEFAULT 'per_sport' NOT NULL" in ddl
-    assert "terms_text TEXT DEFAULT '" in ddl
-    assert "id_approver_roles" not in ddl and "no_show" not in ddl
+    assert "terms_text" not in ddl and "id_approver_roles" not in ddl and "no_show" not in ddl
     assert "verification_validity_months INTEGER DEFAULT 6 NOT NULL" in ddl
     assert "year" not in ddl
     assert "updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL" in ddl
@@ -191,15 +183,13 @@ def test_quota_scope_matches_the_frontend_and_the_check() -> None:
     assert set(re.findall(r"'([^']*)'", _check_sql("quota_scope"))) == FRONTEND_QUOTA_SCOPE
 
 
-def test_the_non_negative_check_matches_migration_0014() -> None:
+def test_the_non_negative_check_matches_migration_0025() -> None:
     """Autogenerate (``alembic check``) never compares CHECK text, so pin the model's CHECKs to
-    the ones migration 0014 creates."""
+    the ones migration 0025 creates."""
     script = ScriptDirectory.from_config(make_alembic_config("postgresql+asyncpg://unused/x_test"))
-    revision = script.get_revision("0014")
+    revision = script.get_revision("0025")
     assert revision is not None
     assert _check_sql("non_negative") == revision.module.NON_NEGATIVE_CHECK
-    assert _check_sql("terms_text_length") == revision.module.TERMS_CHECK
-    assert revision.module.DEFAULT_TERMS_TEXT == DEFAULT_TERMS_TEXT
 
 
 def test_validity_months_check_is_one_to_sixty() -> None:

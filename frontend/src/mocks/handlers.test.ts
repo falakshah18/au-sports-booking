@@ -3,12 +3,13 @@ import { apiFetch, isApiError } from '@/lib/api/client';
 import { acceptTerms, createBooking, getMe, getSlots, getStaffHome } from '@/lib/api/endpoints';
 import type { Me, SlotGrid } from '@/lib/api/types';
 import { resetDb } from './db';
+import { MOCK_TERMS } from './terms';
 import { server } from './node';
 import { setPersonaId, setSimulateRace, type PersonaId } from './personas';
 import { ensureMockCsrfCookie } from './utils';
 
 /** Smoke tests for the foundation's mock backend (shared by every page agent). */
-beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 beforeEach(() => {
@@ -65,13 +66,13 @@ describe('GET /me', () => {
     const meher = (await getMe()) as Me;
     expect(meher.full_name).toBe('Meher Shah');
     expect(meher.verification_status).toBe('APPROVED');
-    expect(meher.must_accept_terms).toBe(true);
-    expect(meher.settings.terms_text.trim()).not.toBe('');
+    expect(meher.terms?.must_accept).toBe(true);
+    expect(meher).not.toHaveProperty('must_accept_terms');
 
     as('student_approved');
-    expect(((await getMe()) as Me).must_accept_terms).toBe(false);
+    expect(((await getMe()) as Me).terms?.must_accept).toBe(false);
     as('admin');
-    expect(((await getMe()) as Me).must_accept_terms).toBe(false);
+    expect(((await getMe()) as Me).terms).toBeNull();
   });
 
   it('returns null when signed out', async () => {
@@ -160,8 +161,8 @@ describe('student booking', () => {
       status: 403,
       code: 'TERMS_NOT_ACCEPTED',
     });
-    const me = await acceptTerms();
-    expect(me.must_accept_terms).toBe(false);
+    const me = await acceptTerms({ terms_accepted: true, terms_version: MOCK_TERMS.version });
+    expect(me.terms?.must_accept).toBe(false);
     expect((await createBooking(input)).status).toBe('CONFIRMED');
   });
 });
@@ -171,8 +172,8 @@ describe('staff', () => {
     for (const persona of ['super_admin', 'admin'] as const) {
       as(persona);
       const home = await getStaffHome();
-      expect(home.ids_waiting).toBe(7);
-      expect(home.upcoming_blocks).toBeDefined();
+      expect(home.ids_waiting?.count).toBe(7);
+      expect(home.upcoming_blocks).not.toBeNull();
       expect(home.today).toBeDefined();
     }
   });

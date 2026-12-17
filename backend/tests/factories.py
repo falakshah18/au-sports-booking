@@ -30,6 +30,7 @@ from app.models import AdminBlock, Booking, Program, Sport, SystemSettings, User
 from app.models.enums import STAFF_ROLES, BookingStatus, Role, VerificationStatus
 from app.models.system_settings import SETTINGS_ID
 from app.repositories.bookings import lowest_free_spot, taken_spot_numbers
+from app.services.terms import TERMS_VERSION
 from app.storage.id_cards import new_relative_path
 
 # An approved student's default verified_until, counted from today (IST).
@@ -69,7 +70,7 @@ async def make_program(
     is_active: bool = True,
     **fields: Any,
 ) -> Program:
-    """An active programme with a unique name (a legacy table: nothing uses it since 0014)."""
+    """An active programme with a unique name (a legacy table: nothing uses it since 0025)."""
     values: dict[str, Any] = {
         "name": name or f"Programme {_unique()}",
         "is_active": is_active,
@@ -136,8 +137,9 @@ async def make_student(
     ``EXPIRED``, otherwise ``NULL``. With ``with_id_card`` (the default) onboarding is complete:
     recorded consent and both ID photo paths (random, in the stored format; no files are written).
     Without it the student has no photos, like a student who has just signed in. An ``APPROVED``
-    student has accepted the terms (``terms_accepted_at`` now) unless ``terms_accepted_at=None``
-    is passed, which leaves them to accept (``must_accept_terms``). An explicit ``None`` for
+    student has accepted the terms (``terms_accepted_at`` now, ``terms_version`` the current one)
+    unless ``terms_accepted_at=None`` is passed, which leaves them to accept
+    (``terms.must_accept``); other students have accepted nothing. An explicit ``None`` for
     ``verified_until`` stores ``NULL`` (so an ``APPROVED`` student with ``verified_until=None``
     fails ``ck_users_approved_student_has_expiry``).
     """
@@ -153,6 +155,7 @@ async def make_student(
         "verification_status": status,
         "verified_until": verified_until,
         "terms_accepted_at": terms_accepted_at,
+        "terms_version": TERMS_VERSION if terms_accepted_at is not None else None,
         "last_sign_in_at": now_utc(),
     }
     if with_id_card:

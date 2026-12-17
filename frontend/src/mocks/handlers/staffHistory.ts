@@ -1,21 +1,32 @@
 /**
- * History & export + monthly numbers (api-design.md "History & Activity Log", "Home & Numbers").
+ * History & export + the three charts (api-design.md "History & Activity Log", "Home & Numbers").
  * Owner: history page (AD09).
  *
- *   GET /admin/bookings/history?user_id=&sport_id=&venue_id=&status=&from_date=&to_date=&q=
- *       &page=&page_size=&format=json|csv|xlsx                                     (view_history)
- *   GET /admin/analytics?from_date=&to_date=                                      (view_dashboard)
+ *   GET /admin/bookings/history?user_id=&sport_id=&venue_id=&status=&outcome=&from_date=&to_date=
+ *       &q=&page=&page_size=&format=json|csv|xlsx                                  (view_history)
+ *   Rows, filters, user_summary and CSV columns as the real API (#70); the xlsx is the CSV
+ *   with the Excel type and name (not a real workbook: enough for the download flow).
+ *   GET /admin/analytics?from_date=&to_date=   (view_dashboard; the real API's shape and rules, #73;
+ *       utilisation uses today's opening hours on every day: no schedule history)
  */
 import { http, HttpResponse } from 'msw';
 import type {
   Analytics,
   BookingStatus,
+  HistoryOutcome,
   HistoryPage,
   HistoryRow,
   HistoryUserSummary,
   Weekday,
 } from '@/lib/api/types';
-import { addDays, hhmmToMinutes, istWeekday, toIstDateString, toIstTimeString } from '@/lib/time';
+import {
+  addDays,
+  hhmmToMinutes,
+  istDateTime,
+  istWeekday,
+  toIstDateString,
+  toIstTimeString,
+} from '@/lib/time';
 import { mockNow, mockToday } from '../clock';
 import { db, type DbBooking } from '../db';
 import { findSport, findUser, findVenue } from '../rules';
@@ -28,7 +39,19 @@ const BOOKING_STATUSES: readonly BookingStatus[] = [
   'CANCELLED_BY_USER',
   'CANCELLED_BY_ADMIN',
 ];
+const CANCELLED: readonly BookingStatus[] = ['CANCELLED_BY_USER', 'CANCELLED_BY_ADMIN'];
+const OUTCOMES: readonly HistoryOutcome[] = ['played', 'upcoming', 'cancelled'];
+/** No dates at all means the last 30 days (IST), as the API. */
+const DEFAULT_RANGE_DAYS = 30;
 
+function outcomeOf(booking: DbBooking): HistoryOutcome {
+  if (booking.status === 'CONFIRMED') {
+    return ts(booking.end_time) <= mockNow().getTime() ? 'played' : 'upcoming';
+  }
+  return 'cancelled';
+}
+
+/** Exactly the keys of the API's `HistoryItem` (app/schemas/history.py). */
 function toHistoryRow(booking: DbBooking): HistoryRow {
   const user = findUser(booking.user_id);
   const venue = findVenue(booking.venue_id);
@@ -43,31 +66,58 @@ function toHistoryRow(booking: DbBooking): HistoryRow {
     venue_id: booking.venue_id,
     venue_name: venue?.name ?? 'Unknown court',
     user_id: booking.user_id,
-    full_name: user?.full_name ?? user?.email ?? 'Unknown student',
-    email: user?.email ?? '',
+    student_name: user?.full_name ?? null,
+    student_email: user?.email ?? '',
+    spot_no: booking.spot_no,
     status: booking.status,
+    outcome: outcomeOf(booking),
     cancellation_reason: booking.cancellation_reason,
     created_at: booking.created_at,
   };
 }
 
-function filteredBookings(url: URL): DbBooking[] {
+interface HistoryQuery {
+  bookings: DbBooking[];
+  from: string | null;
+  to: string | null;
+}
+
+/** The API's filters and checks (422 VALIDATION_ERROR for what FastAPI refuses). */
+function filteredBookings(url: URL): HistoryQuery | Response {
   const p = url.searchParams;
+  const invalid = (message: string) => apiError(422, 'VALIDATION_ERROR', message);
   const userId = p.get('user_id');
   const sportId = p.get('sport_id') ? Number(p.get('sport_id')) : null;
   const venueId = p.get('venue_id') ? Number(p.get('venue_id')) : null;
-  const statuses = p
-    .getAll('status')
-    .filter((s): s is BookingStatus => BOOKING_STATUSES.includes(s as BookingStatus));
-  const from = p.get('from_date');
-  const to = p.get('to_date');
+  const rawStatuses = p.getAll('status');
+  if (
+    rawStatuses.some((s) => s !== 'CANCELLED' && !BOOKING_STATUSES.includes(s as BookingStatus))
+  ) {
+    return invalid('Unknown status.');
+  }
+  const statuses = new Set<BookingStatus>(
+    rawStatuses.flatMap((s) => (s === 'CANCELLED' ? CANCELLED : [s as BookingStatus])),
+  );
+  const outcome = p.get('outcome');
+  if (outcome !== null && !OUTCOMES.includes(outcome as HistoryOutcome)) {
+    return invalid('Unknown outcome.');
+  }
+  let from = p.get('from_date');
+  let to = p.get('to_date');
+  if (from && to && from > to) return invalid('from_date must be on or before to_date.');
+  if (!from && !to) {
+    to = mockToday();
+    from = addDays(to, -(DEFAULT_RANGE_DAYS - 1));
+  }
   const q = p.get('q')?.trim().toLowerCase();
-  return db.bookings
+  if (q && q.length > 100) return invalid('Search must be no more than 100 characters.');
+  const bookings = db.bookings
     .filter((b) => {
       if (userId && b.user_id !== userId) return false;
       if (sportId !== null && b.sport_id !== sportId) return false;
       if (venueId !== null && b.venue_id !== venueId) return false;
-      if (statuses.length && !statuses.includes(b.status)) return false;
+      if (statuses.size && !statuses.has(b.status)) return false;
+      if (outcome && outcomeOf(b) !== outcome) return false;
       if (from && b.booking_date < from) return false;
       if (to && b.booking_date > to) return false;
       if (q) {
@@ -77,18 +127,16 @@ function filteredBookings(url: URL): DbBooking[] {
       }
       return true;
     })
-    .sort(
-      (a, b) =>
-        ts(b.start_time) - ts(a.start_time) ||
-        (findUser(a.user_id)?.full_name ?? '').localeCompare(findUser(b.user_id)?.full_name ?? ''),
-    );
+    // Newest start first, then newest booked first, as the API.
+    .sort((a, b) => ts(b.start_time) - ts(a.start_time) || ts(b.created_at) - ts(a.created_at));
+  return { bookings, from, to };
 }
 
-/** Plain words for the spreadsheet ("Played", "Cancelled by student", …). */
+/** "What happened" in the spreadsheet, as the API writes it. */
 function whatHappened(row: HistoryRow): string {
   switch (row.status) {
     case 'CONFIRMED':
-      return ts(row.end_time) <= mockNow().getTime() ? 'Played' : 'Booked';
+      return row.outcome === 'played' ? 'Played' : 'Upcoming';
     case 'CANCELLED_BY_USER':
       return 'Cancelled by student';
     case 'CANCELLED_BY_ADMIN':
@@ -96,38 +144,51 @@ function whatHappened(row: HistoryRow): string {
   }
 }
 
+/** The API's formula guard: a text cell starting with = + - @ tab or CR gets a leading "'". */
+function guard(text: string | null | undefined): string {
+  if (!text) return '';
+  return /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+}
+
 function csvCell(value: string | number | null | undefined): string {
   const text = value === null || value === undefined ? '' : String(value);
   return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
+const minute = (iso: string) => `${toIstDateString(iso)} ${toIstTimeString(iso)}`;
+
+/** The API's CSV: the same 13 columns in the same order, IST `YYYY-MM-DD HH:MM`. */
 function toCsv(rows: HistoryRow[]): string {
   const header = [
+    'Booking ID',
     'Date',
     'Start',
     'End',
     'Sport',
     'Court',
-    'Student',
-    'Email',
-    'What happened',
+    'Student name',
+    'Student email',
     'Status',
+    'What happened',
+    'Spot',
     'Cancellation reason',
     'Booked at',
   ];
   const lines = rows.map((r) =>
     [
+      r.booking_id,
       r.booking_date,
-      toIstTimeString(r.start_time),
-      toIstTimeString(r.end_time),
-      r.sport_name,
-      r.venue_name,
-      r.full_name,
-      r.email,
-      whatHappened(r),
+      minute(r.start_time),
+      minute(r.end_time),
+      guard(r.sport_name),
+      guard(r.venue_name),
+      guard(r.student_name),
+      guard(r.student_email),
       r.status,
-      r.cancellation_reason,
-      `${toIstDateString(r.created_at)} ${toIstTimeString(r.created_at)}`,
+      whatHappened(r),
+      r.spot_no,
+      guard(r.cancellation_reason),
+      minute(r.created_at),
     ]
       .map(csvCell)
       .join(','),
@@ -136,12 +197,12 @@ function toCsv(rows: HistoryRow[]): string {
   return `${String.fromCharCode(0xfeff)}${[header.join(','), ...lines].join('\r\n')}\r\n`;
 }
 
+/** As the API: every matching booking, then how many were played and cancelled. */
 function userSummary(bookings: DbBooking[]): HistoryUserSummary {
   return {
-    bookings: bookings.filter((b) => b.status === 'CONFIRMED').length,
-    cancellations: bookings.filter(
-      (b) => b.status === 'CANCELLED_BY_USER' || b.status === 'CANCELLED_BY_ADMIN',
-    ).length,
+    bookings: bookings.length,
+    played: bookings.filter((b) => outcomeOf(b) === 'played').length,
+    cancellations: bookings.filter((b) => CANCELLED.includes(b.status)).length,
   };
 }
 
@@ -151,38 +212,117 @@ function datesBetween(from: string, to: string): string[] {
   return dates;
 }
 
+type Interval = [number, number];
+
+/** Sorted, non-overlapping union (epoch ms); touching intervals join. */
+function mergeIntervals(intervals: Interval[]): Interval[] {
+  const merged: Interval[] = [];
+  for (const [start, end] of [...intervals].sort((a, b) => a[0] - b[0] || a[1] - b[1])) {
+    if (start >= end) continue;
+    const last = merged.at(-1);
+    if (last && start <= last[1]) last[1] = Math.max(last[1], end);
+    else merged.push([start, end]);
+  }
+  return merged;
+}
+
+/** The parts of `intervals` inside `bounds` (both merged). */
+function clipIntervals(intervals: Interval[], bounds: Interval[]): Interval[] {
+  const out: Interval[] = [];
+  for (const [start, end] of intervals) {
+    for (const [lo, hi] of bounds) {
+      if (Math.max(start, lo) < Math.min(end, hi)) {
+        out.push([Math.max(start, lo), Math.min(end, hi)]);
+      }
+    }
+  }
+  return mergeIntervals(out);
+}
+
+const intervalMinutes = (intervals: Interval[]) =>
+  intervals.reduce((sum, [start, end]) => sum + (end - start) / 60_000, 0);
+
 function buildAnalytics(from: string, to: string): Analytics {
   const now = mockNow().getTime();
-  const counted = db.bookings.filter(
-    (b) => b.booking_date >= from && b.booking_date <= to && b.status === 'CONFIRMED',
-  );
+  const inRange = db.bookings.filter((b) => b.booking_date >= from && b.booking_date <= to);
+  // `bookings` = CONFIRMED bookings (#73).
+  const counted = inRange.filter((b) => b.status === 'CONFIRMED');
   const month = (date: string) => date.slice(0, 7);
   const months = [...new Set(datesBetween(from, to).map(month))];
+  const students = (rows: DbBooking[]) => new Set(rows.map((b) => b.user_id)).size;
+  const newStudents = (m?: string) =>
+    db.users.filter((u) => {
+      if (u.role !== 'student') return false;
+      const created = toIstDateString(u.created_at);
+      return m ? month(created) === m : created >= from && created <= to;
+    }).length;
 
-  const monthly_totals = months.map((m) => {
-    const inMonth = counted.filter((b) => month(b.booking_date) === m);
-    return { month: m, bookings: inMonth.length };
+  const monthly = months.map((m) => {
+    const inMonth = inRange.filter((b) => month(b.booking_date) === m);
+    const countedInMonth = counted.filter((b) => month(b.booking_date) === m);
+    return {
+      month: m,
+      bookings: countedInMonth.length,
+      cancellations: inMonth.filter((b) => b.status.startsWith('CANCELLED')).length,
+      active_users: students(countedInMonth),
+      new_users: newStudents(m),
+    };
   });
 
+  // Utilisation as the real API (booking-engine.md §1), with today's hours on every day (the mock
+  // keeps no schedule history): per court and IST day, the open set is the opening hours plus any
+  // CONFIRMED booking outside them; booked = CONFIRMED minutes; available = capacity × (open
+  // minutes − blocked minutes inside the open set). Future days of the range count too.
   const { opening_time, closing_time } = db.settings;
-  const operatingMins = hhmmToMinutes(closing_time) - hhmmToMinutes(opening_time);
-  const pastDays = datesBetween(from, to < mockToday() ? to : mockToday());
+  const days = datesBetween(from, to);
+  const confirmed = inRange.filter((b) => b.status === 'CONFIRMED');
+  let bookedAll = 0;
+  let availableAll = 0;
   const by_court = db.venues
-    .filter((v) => v.is_active)
-    .map((venue) => {
-      const mine = counted.filter((b) => b.venue_id === venue.id);
-      const bookedMins = mine
-        .filter((b) => ts(b.start_time) < now)
-        .reduce((sum, b) => sum + (ts(b.end_time) - ts(b.start_time)) / 60_000, 0);
-      const blockedMins = db.blocks
-        .filter((bl) => bl.venue_id === venue.id && pastDays.includes(bl.block_date))
-        .reduce((sum, bl) => sum + (ts(bl.end_time) - ts(bl.start_time)) / 60_000, 0);
-      const available = venue.capacity * (operatingMins * pastDays.length - blockedMins);
-      const sport = findSport(venue.sport_id);
+    .filter(
+      (v) =>
+        (v.is_active && findSport(v.sport_id)?.is_active) ||
+        counted.some((b) => b.venue_id === v.id),
+    )
+    .map((venue) => ({ venue, sport: findSport(venue.sport_id)?.name ?? '' }))
+    .sort(
+      (a, b) =>
+        a.sport.localeCompare(b.sport) ||
+        a.venue.name.localeCompare(b.venue.name) ||
+        a.venue.id - b.venue.id,
+    )
+    .map(({ venue, sport }) => {
+      let bookedMins = 0;
+      let available = 0;
+      for (const day of days) {
+        const mine = confirmed
+          .filter((b) => b.venue_id === venue.id && b.booking_date === day)
+          .map((b): Interval => [ts(b.start_time), ts(b.end_time)]);
+        const open = mergeIntervals([
+          [ts(istDateTime(day, opening_time)), ts(istDateTime(day, closing_time))],
+          ...mine,
+        ]);
+        const blocked = clipIntervals(
+          mergeIntervals(
+            db.blocks
+              .filter((bl) => bl.venue_id === venue.id && bl.block_date === day)
+              .map((bl): Interval => [ts(bl.start_time), ts(bl.end_time)]),
+          ),
+          open,
+        );
+        bookedMins += intervalMinutes(mine);
+        available += venue.capacity * (intervalMinutes(open) - intervalMinutes(blocked));
+      }
+      bookedAll += bookedMins;
+      availableAll += available;
       return {
         venue_id: venue.id,
-        name: `${sport?.name ?? ''} · ${venue.name}`,
-        bookings: mine.length,
+        venue_name: venue.name,
+        sport_name: sport,
+        capacity: venue.capacity,
+        bookings: counted.filter((b) => b.venue_id === venue.id).length,
+        booked_minutes: Math.round(bookedMins),
+        available_minutes: Math.round(available),
         utilization_pct: available > 0 ? Math.round((bookedMins / available) * 1000) / 10 : 0,
       };
     });
@@ -195,32 +335,56 @@ function buildAnalytics(from: string, to: string): Analytics {
     const wd = istWeekday(b.start_time) as Weekday;
     weekdays.set(wd, (weekdays.get(wd) ?? 0) + 1);
   }
+  // Every opening hour plus any booked hour, zeros included, in order (as the real API).
+  const lastOpenHour = Math.ceil(hhmmToMinutes(closing_time) / 60);
+  for (let h = Math.floor(hhmmToMinutes(opening_time) / 60); h < lastOpenHour; h += 1) {
+    if (!hours.has(h)) hours.set(h, 0);
+  }
+  const by_hour = [...hours.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([hour, bookings]) => ({ hour, bookings }));
+  const anyBookings = counted.length > 0;
+  const peak_hours = anyBookings
+    ? by_hour
+        .filter((h) => h.bookings > 0)
+        .sort((a, b) => b.bookings - a.bookings || a.hour - b.hour)
+        .slice(0, 3)
+        .map((h) => h.hour)
+    : [];
+  const low_usage_hours = anyBookings
+    ? [...by_hour]
+        .sort((a, b) => a.bookings - b.bookings || a.hour - b.hour)
+        .slice(0, 3)
+        .map((h) => h.hour)
+    : [];
 
   return {
+    from_date: from,
+    to_date: to,
     pending_approvals_count: db.users.filter(
       (u) => u.role === 'student' && u.onboarding_complete && u.verification_status === 'PENDING',
     ).length,
-    monthly_totals,
+    totals: {
+      bookings: counted.length,
+      played: counted.filter((b) => b.status === 'CONFIRMED' && ts(b.end_time) <= now).length,
+      cancellations: inRange.filter((b) => b.status.startsWith('CANCELLED')).length,
+    },
+    monthly,
     by_court,
-    by_hour: [...hours.entries()]
-      .sort(([a], [b]) => a - b)
-      .map(([hour, bookings]) => ({ hour, bookings })),
+    by_hour,
     by_weekday: ([0, 1, 2, 3, 4, 5, 6] as Weekday[]).map((weekday) => ({
       weekday,
       bookings: weekdays.get(weekday) ?? 0,
     })),
-    active_users_per_month: months.map((m) => ({
-      month: m,
-      users: new Set(counted.filter((b) => month(b.booking_date) === m).map((b) => b.user_id)).size,
-    })),
-    new_users_per_month: months.map((m) => ({
-      month: m,
-      users: db.users.filter(
-        (u) => u.role === 'student' && month(toIstDateString(u.created_at)) === m,
-      ).length,
-    })),
+    peak_hours,
+    low_usage_hours,
+    utilization_pct: availableAll > 0 ? Math.round((bookedAll / availableAll) * 1000) / 10 : 0,
+    active_users: students(counted),
+    new_users: newStudents(),
   };
 }
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export const staffHistoryHandlers = [
   /** [All staff] Paginated history (json) or a spreadsheet download (csv). */
@@ -229,39 +393,60 @@ export const staffHistoryHandlers = [
     if (user instanceof Response) return user;
     const url = new URL(request.url);
     const format = url.searchParams.get('format') ?? 'json';
-    const bookings = filteredBookings(url);
+    if (!['json', 'csv', 'xlsx'].includes(format)) {
+      return apiError(422, 'VALIDATION_ERROR', 'Unknown format.');
+    }
+    const page = Number(url.searchParams.get('page') ?? 1);
+    const pageSize = Number(url.searchParams.get('page_size') ?? 25);
+    if (!Number.isInteger(page) || page < 1 || page > 100_000) {
+      return apiError(422, 'VALIDATION_ERROR', 'page must be 1 to 100000.');
+    }
+    if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) {
+      return apiError(422, 'VALIDATION_ERROR', 'page_size must be 1 to 100.');
+    }
+    const found = filteredBookings(url);
+    if (found instanceof Response) return found;
+    const { bookings, from, to } = found;
 
-    if (format === 'csv') {
-      const from = url.searchParams.get('from_date') ?? 'all';
-      const to = url.searchParams.get('to_date') ?? mockToday();
+    if (format !== 'json') {
       return new HttpResponse(toCsv(bookings.map(toHistoryRow)), {
         headers: {
-          'Content-Type': 'text/csv; charset=utf-8',
-          'Content-Disposition': `attachment; filename="au-sports-bookings-${from}-to-${to}.csv"`,
+          'Content-Type':
+            format === 'csv'
+              ? 'text/csv; charset=utf-8'
+              : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'Content-Disposition': `attachment; filename="au-sports-history_${from ?? 'start'}_${to ?? 'end'}.${format}"`,
+          'Cache-Control': 'no-store',
         },
       });
     }
-    if (format === 'xlsx') {
-      return apiError(501, 'NOT_IMPLEMENTED', 'The mock backend only makes CSV spreadsheets.');
-    }
 
-    const page = Math.max(1, Number(url.searchParams.get('page') ?? 1) || 1);
-    const pageSize = Math.min(100, Math.max(1, Number(url.searchParams.get('page_size') ?? 25)));
-    const result: HistoryPage = paginate(bookings.map(toHistoryRow), page, pageSize);
-    if (url.searchParams.get('user_id')) result.user_summary = userSummary(bookings);
-    return HttpResponse.json(result);
+    const result: HistoryPage = {
+      ...paginate(bookings.map(toHistoryRow), page, pageSize),
+      user_summary: url.searchParams.get('user_id') ? userSummary(bookings) : null,
+    };
+    return HttpResponse.json(result, { headers: { 'Cache-Control': 'no-store' } });
   }),
 
-  /** [All staff] Monthly numbers for History & export. */
+  /** [All staff] The numbers behind the three History & export charts. */
   http.get(api('/admin/analytics'), ({ request }) => {
     const user = requireStaff('view_dashboard');
     if (user instanceof Response) return user;
     const url = new URL(request.url);
-    const today = mockToday();
-    const from = url.searchParams.get('from_date') ?? `${today.slice(0, 7)}-01`;
-    const to = url.searchParams.get('to_date') ?? today;
-    if (from > to)
-      return apiError(422, 'VALIDATION_ERROR', 'The start date is after the end date.');
-    return HttpResponse.json(buildAnalytics(from, to));
+    const from = url.searchParams.get('from_date') ?? '';
+    const to = url.searchParams.get('to_date') ?? '';
+    // #73: both dates required, from <= to, at most 366 days (the real API's sentences).
+    if (!ISO_DATE.test(from) || !ISO_DATE.test(to)) {
+      return apiError(422, 'VALIDATION_ERROR', 'Choose a start and an end date.');
+    }
+    if (from > to) {
+      return apiError(422, 'VALIDATION_ERROR', 'from_date must be on or before to_date.');
+    }
+    if (datesBetween(from, to).length > 366) {
+      return apiError(422, 'VALIDATION_ERROR', 'The range can be at most 366 days.');
+    }
+    return HttpResponse.json(buildAnalytics(from, to), {
+      headers: { 'Cache-Control': 'no-store' },
+    });
   }),
 ];

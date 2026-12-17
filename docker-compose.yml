@@ -19,9 +19,13 @@ x-app-environment: &app-environment
   - LOG_LEVEL
   - DATABASE_URL
   - GOOGLE_CLIENT_ID
+  - AUTH_TEST_MODE
   - JWT_SECRET
   - JWT_EXPIRE_MINUTES
   - COOKIE_SECURE
+  - TEST_CLOCK_OFFSET_SECONDS
+  - RATE_LIMIT_ENABLED
+  - APP_BASE_URL
   - SUPER_ADMIN_EMAILS
   - CORS_ORIGINS
   - ID_CARD_STORAGE_DIR
@@ -40,12 +44,15 @@ x-app-environment: &app-environment
   - EMAIL_BACKOFF_BASE_SECONDS
   - EMAIL_BACKOFF_MAX_SECONDS
   - EMAIL_QUOTA_PAUSE_SECONDS
+  - EMAIL_OUTBOX_RETENTION_DAYS
 
 services:
   db:
     image: postgres:16-alpine
     restart: unless-stopped
     logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
     environment:
       - POSTGRES_DB
       - POSTGRES_USER
@@ -75,6 +82,8 @@ services:
     image: au-sports-backend:local
     restart: "no"
     logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
     command: ["sh", "-c", "alembic upgrade head && python -m app.seed"]
     environment:
       - APP_ENV
@@ -89,6 +98,8 @@ services:
     image: au-sports-backend:local
     restart: unless-stopped
     logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
     environment: *app-environment
     volumes:
       - id_cards:/data/id-cards
@@ -113,10 +124,22 @@ services:
     image: au-sports-backend:local
     restart: unless-stopped
     logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
     command: ["python", "-m", "app.worker"]
     # SIGTERM lets the email in flight finish (the worker exits within 15 s).
     stop_grace_period: 20s
     environment: *app-environment
+    # The nightly ID card orphan sweep (#119) deletes files the api left behind in this volume.
+    volumes:
+      - id_cards:/data/id-cards
+    healthcheck:
+      # The scheduler loop touches /tmp/worker-heartbeat every 30 s; unhealthy when it is over 120 s old.
+      test: ["CMD", "python", "-m", "app.worker.healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
     depends_on:
       db:
         condition: service_healthy
@@ -135,6 +158,8 @@ services:
         VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID:-}
     restart: unless-stopped
     logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
     ports:
       - "${NGINX_PORT:-8080}:8080"
     depends_on:

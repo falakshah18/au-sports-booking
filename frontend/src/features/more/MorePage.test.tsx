@@ -4,7 +4,7 @@ import { resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { renderApp } from '@/test/app';
 
-beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 beforeEach(() => resetDb());
@@ -22,10 +22,11 @@ describe('More (AM10)', () => {
       ['History & export', '/admin/history'],
       ['Staff & roles', '/admin/staff'],
       ['Booking rules', '/admin/settings'],
+      ['Rules & regulations', '/admin/rules'],
       ['Activity log', '/admin/audit'],
     ]);
     expect(screen.getByText('Who changed what, and when')).toBeInTheDocument();
-    expect(screen.getByText('Hours, limits, terms and conditions')).toBeInTheDocument();
+    expect(screen.getByText('Hours, limits, cancel time')).toBeInTheDocument();
     // Removed pages (Dec 14): no courts, programmes or help.
     expect(screen.queryByText(/Courts & spots|Programmes|Help & how-to/)).not.toBeInTheDocument();
     expect(screen.getByText('Sonia Mehta')).toBeInTheDocument();

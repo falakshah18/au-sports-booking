@@ -5,18 +5,37 @@
 import { http, HttpResponse } from 'msw';
 import type { IdCardSide } from '@/lib/api/types';
 import { mockNow } from '../clock';
-import { effectiveStatus, toMe } from '../rules';
-import { api, apiError, checkCsrf, requireStudent } from '../utils';
+import { logAudit } from '../db';
+import { effectiveStatus, toIstIso, toMe } from '../rules';
+import { currentMockTerms } from '../terms';
+import { api, apiError, checkCsrf, requireStudent, requireUser } from '../utils';
 
 /** api-design.md: JPEG / PNG / WebP, plus HEIC / HEIF as a server-side fallback; max 5 MB each. */
 const ID_CARD_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'];
 const ID_CARD_MAX_BYTES = 5 * 1024 * 1024;
 
+/**
+ * Starlette's `FormData.get` returns the LAST value of a repeated field; the browser's returns the
+ * first. Read every text field and photo through this so a repeated field means the same thing.
+ */
+function lastValue(form: FormData, key: string): FormDataEntryValue | null {
+  return form.getAll(key).at(-1) ?? null;
+}
+
 /* The API's messages (backend/app/api/v1/me.py, app/services/onboarding.py, id_card_images.py):
  * the pages show them and pick the tile from "front"/"back" in them. */
 const UNREADABLE_FORM_MESSAGE = "We couldn't read that form. Please try again.";
 const ALREADY_APPROVED_MESSAGE = 'Your ID is already approved.';
+/** Staff did not allow new photos (`allow_reupload` false, H16); a backend test compares it. */
+const REUPLOAD_NOT_ALLOWED_MESSAGE =
+  "You can't send new photos yourself this time. Please visit the sports office.";
 const CONSENT_REQUIRED_MESSAGE = 'Please tick the box to agree to us keeping your photos.';
+const TERMS_NOT_APPROVED_MESSAGE = 'You can accept the terms once your ID is approved.';
+const TERMS_CHANGED_MESSAGE =
+  'The terms and conditions have changed. Please read them again and tick the box.';
+/** `request.form(max_files=2, max_fields=7)` in me.py: more parts is an unreadable form. */
+const MAX_TEXT_FIELDS = 7;
+const MAX_FILES = 2;
 /** Names no side: the server finds the type from the bytes, before it knows anything else. */
 const INVALID_TYPE_MESSAGE = 'Please send a JPEG, PNG, WebP or HEIC photo.';
 
@@ -66,10 +85,67 @@ function checkIdCardFile(value: Blob, side: IdCardSide): Response | null {
 }
 
 export const studentHandlers = [
+  /** [Any signed-in user] `GET /terms` — the current terms and conditions (#150). */
+  http.get(api('/terms'), () => {
+    const user = requireUser();
+    if (user instanceof Response) return user;
+    return HttpResponse.json(currentMockTerms(), { headers: { 'Cache-Control': 'no-store' } });
+  }),
+
   /**
-   * [Students only] `POST /me/onboarding` — multipart: consent=true, front_image, back_image. Staff get 403 FORBIDDEN_ROLE; APPROVED students 400
-   * INVALID_ONBOARDING. On success the student is PENDING (again), the new photos replace any old
-   * ones and the updated `Me` is returned.
+   * [Students only] `POST /me/terms` (ADR-013): `{ terms_accepted: true, terms_version }` records
+   * that the student accepted the current version after an ID approval or renewal (each one
+   * cleared the acceptance). Another version is 400 INVALID_ONBOARDING; a student whose ID is not
+   * approved 409 INVALID_STATUS_TRANSITION; any other body 422. A repeat records a fresh acceptance.
+   */
+  http.post(api('/me/terms'), async ({ request }) => {
+    const user = requireStudent();
+    if (user instanceof Response) return user;
+    const csrf = checkCsrf(request);
+    if (csrf) return csrf;
+    const body: unknown = await request.json().catch(() => undefined);
+    const fields = typeof body === 'object' && body !== null ? Object.keys(body) : null;
+    const version = (body as { terms_version?: unknown } | null)?.terms_version;
+    if (
+      !fields ||
+      fields.some((k) => k !== 'terms_accepted' && k !== 'terms_version') ||
+      (body as { terms_accepted?: unknown }).terms_accepted !== true ||
+      typeof version !== 'string' ||
+      version.length < 1 ||
+      version.length > 20
+    ) {
+      return apiError(422, 'VALIDATION_ERROR', 'Some details are not valid.');
+    }
+    if (version !== currentMockTerms().version) {
+      return apiError(400, 'INVALID_ONBOARDING', TERMS_CHANGED_MESSAGE);
+    }
+    if (effectiveStatus(user) !== 'APPROVED') {
+      return apiError(409, 'INVALID_STATUS_TRANSITION', TERMS_NOT_APPROVED_MESSAGE);
+    }
+    const before = user.terms_version;
+    user.terms_accepted_at = toIstIso(mockNow());
+    user.terms_version = currentMockTerms().version;
+    // The student's own action (actor = the student), as the API writes it.
+    logAudit({
+      actor_id: user.id,
+      actor_name: user.full_name ?? user.email,
+      action_type: 'TERMS_ACCEPTED',
+      target_type: 'user',
+      target_id: user.id,
+      details: {
+        before: { terms_version: before },
+        after: { terms_version: currentMockTerms().version },
+      },
+      summary: `${user.full_name ?? user.email} accepted the terms and conditions`,
+    });
+    return HttpResponse.json(toMe(user));
+  }),
+
+  /**
+   * [Students only] `POST /me/onboarding` — multipart: consent=true, front_image, back_image (the
+   * terms are accepted after the approval, `POST /me/terms`, not here). Staff get 403
+   * FORBIDDEN_ROLE; APPROVED students 400 INVALID_ONBOARDING. On success the student is PENDING
+   * (again), the new photos replace any old ones and the updated `Me` is returned.
    */
   http.post(api('/me/onboarding'), async ({ request }) => {
     const user = requireStudent();
@@ -84,21 +160,28 @@ export const studentHandlers = [
     } catch {
       return apiError(400, 'INVALID_ONBOARDING', UNREADABLE_FORM_MESSAGE);
     }
+    const parts = [...form.values()];
+    const texts = parts.filter((part) => typeof part === 'string').length;
+    if (texts > MAX_TEXT_FIELDS || parts.length - texts > MAX_FILES) {
+      return apiError(400, 'INVALID_ONBOARDING', UNREADABLE_FORM_MESSAGE);
+    }
 
-    const front = checkIdCardPresent(form.get('front_image'), 'front');
+    const front = checkIdCardPresent(lastValue(form, 'front_image'), 'front');
     if (front instanceof Response) return front;
-    const back = checkIdCardPresent(form.get('back_image'), 'back');
+    const back = checkIdCardPresent(lastValue(form, 'back_image'), 'back');
     if (back instanceof Response) return back;
 
     // Like `_assert_can_upload`: an approval past verified_until already reads EXPIRED.
     if (effectiveStatus(user) === 'APPROVED') {
       return apiError(400, 'INVALID_ONBOARDING', ALREADY_APPROVED_MESSAGE);
     }
-
-    if (form.get('consent') !== 'true') {
-      return apiError(400, 'INVALID_ONBOARDING', CONSENT_REQUIRED_MESSAGE);
+    if (effectiveStatus(user) === 'REVOKED' && user.allow_reupload === false) {
+      return apiError(400, 'INVALID_ONBOARDING', REUPLOAD_NOT_ALLOWED_MESSAGE);
     }
 
+    if (lastValue(form, 'consent') !== 'true') {
+      return apiError(400, 'INVALID_ONBOARDING', CONSENT_REQUIRED_MESSAGE);
+    }
     const fileError = checkIdCardFile(front, 'front') ?? checkIdCardFile(back, 'back');
     if (fileError) return fileError;
 
@@ -110,31 +193,9 @@ export const studentHandlers = [
     user.id_card_uploaded_at = now;
     user.id_card_consent_at = now;
     user.id_card_photos = { front, back };
-    user.rejection_reason = null;
-    user.rejected_at = null;
-    user.rejected_by_name = null;
+    // The last rejection is kept for the approver ("Last time: …", G16); /me shows it only
+    // while REVOKED, so the student no longer sees it. An approval clears it.
 
-    return HttpResponse.json(toMe(user));
-  }),
-
-  /**
-   * [Students only] `POST /me/terms/accept` — records that the student accepted the current terms
-   * and conditions, like the API: only an effectively APPROVED student (else 409
-   * INVALID_STATUS_TRANSITION); accepting again keeps the first time. Returns the updated `Me`.
-   */
-  http.post(api('/me/terms/accept'), ({ request }) => {
-    const user = requireStudent();
-    if (user instanceof Response) return user;
-    const csrf = checkCsrf(request);
-    if (csrf) return csrf;
-    if (effectiveStatus(user) !== 'APPROVED') {
-      return apiError(
-        409,
-        'INVALID_STATUS_TRANSITION',
-        'You can accept the terms once your ID is approved.',
-      );
-    }
-    user.terms_accepted_at ??= mockNow().toISOString();
     return HttpResponse.json(toMe(user));
   }),
 ];

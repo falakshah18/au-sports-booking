@@ -1,8 +1,10 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { getStaffHome } from '@/lib/api/endpoints';
+import { queryKeys } from '@/lib/api/queryKeys';
+import type { StaffHomeSummary } from '@/lib/api/types';
 import { resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { PERSONAS, setPersonaId, type PersonaId } from '@/mocks/personas';
@@ -12,12 +14,12 @@ import { createTestQueryClient, makeSession, renderRoutes } from '@/test/utils';
 import StaffHomePage from './StaffHomePage';
 
 /* Mock backend at 2:20 PM: 7 IDs waiting, 3 PM games next, "Practice" block at 6 PM. */
-beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 beforeEach(() => resetDb());
 
-function renderHome(persona: PersonaId) {
+function renderHome(persona: PersonaId, queryClient = createTestQueryClient()) {
   setPersonaId(persona);
   const userId = PERSONAS.find((p) => p.id === persona)!.userId!;
   const me = toMe(findUser(userId)!);
@@ -25,7 +27,7 @@ function renderHome(persona: PersonaId) {
   const view = renderRoutes([{ path: '/admin', element: <StaffHomePage /> }], {
     initialPath: '/admin',
     session: makeSession(me),
-    queryClient: createTestQueryClient(),
+    queryClient,
   });
   return { user, ...view };
 }
@@ -81,7 +83,7 @@ describe('Staff Home — "Right now" tiles count courts, not players', () => {
     renderHome('super_admin');
     expect(await screen.findByText('Courts in use')).toBeInTheDocument();
     // At 2 PM every court but Badminton Court 4 is being played on.
-    expect(summary.today.players_on_court_now).toBe(6);
+    expect(summary.today.courts_in_use_now).toBe(6);
     expect(tile('Courts in use').getByText('6')).toBeInTheDocument();
     expect(tile('Courts in use').getByText('being played on now')).toBeInTheDocument();
     expect(
@@ -89,7 +91,7 @@ describe('Staff Home — "Right now" tiles count courts, not players', () => {
     ).toBeInTheDocument();
     expect(tile('Bookings today').getByText('across all courts')).toBeInTheDocument();
     expect(
-      tile('Free times').getByText(String(summary.today.spots_free_today)),
+      tile('Free times').getByText(String(summary.today.free_times_today)),
     ).toBeInTheDocument();
     expect(tile('Free times').getByText('still free to book today')).toBeInTheDocument();
     expect(screen.queryByText('Players on court')).not.toBeInTheDocument();
@@ -111,7 +113,7 @@ describe('Staff Home — the blocks card follows block_courts, not the response'
   it('a staff member whose server permissions lack block_courts gets no blocks card', async () => {
     setPersonaId('super_admin');
     const summaryForSuperAdmin = await getStaffHome();
-    expect(summaryForSuperAdmin.upcoming_blocks?.length).toBeGreaterThan(0);
+    expect(summaryForSuperAdmin.upcoming_blocks?.items.length).toBeGreaterThan(0);
     server.use(http.get(api('/admin/home'), () => HttpResponse.json(summaryForSuperAdmin)));
     setPersonaId('admin');
     const me = {
@@ -135,11 +137,194 @@ describe('Staff Home — the blocks card follows block_courts, not the response'
   });
 });
 
+describe('Staff Home — cards follow the response (null = left out)', () => {
+  it('shows the documented empty state when no IDs are waiting', async () => {
+    setPersonaId('super_admin');
+    const summary = await getStaffHome();
+    server.use(
+      http.get(api('/admin/home'), () =>
+        HttpResponse.json({
+          ...summary,
+          ids_waiting: { count: 0, oldest_waiting_since: null },
+          upcoming_blocks: null,
+          starting_soon: null,
+        }),
+      ),
+    );
+    renderHome('super_admin');
+    expect(
+      await screen.findByRole('heading', { name: "No IDs waiting — you're all caught up" }),
+    ).toBeInTheDocument();
+    expect(link('See blocks')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /games start in/ })).not.toBeInTheDocument();
+  });
+
+  it('shows no ID card when ids_waiting is null, whatever the role', async () => {
+    setPersonaId('admin');
+    const summary = await getStaffHome();
+    server.use(
+      http.get(api('/admin/home'), () => HttpResponse.json({ ...summary, ids_waiting: null })),
+    );
+    renderHome('admin');
+    expect(await screen.findByText('Good afternoon, Ravi')).toBeInTheDocument();
+    expect(link('Start checking')).not.toBeInTheDocument();
+  });
+});
+
+/** The example body of `GET /admin/home` in api-design.md, exactly as the real API sends it. */
+const API_DESIGN_EXAMPLE: StaffHomeSummary = {
+  date: '2026-12-11',
+  server_time: '2026-12-11T15:50:00+05:30',
+  ids_waiting: { count: 7, oldest_waiting_since: '2026-12-11T10:48:00+05:30' },
+  starting_soon: {
+    start: '2026-12-11T16:00:00+05:30',
+    games: 4,
+    courts_free: 1,
+    slots: [
+      {
+        venue_id: 3,
+        venue_name: 'Court 1',
+        sport_id: 1,
+        sport_name: 'Badminton',
+        end: '2026-12-11T17:00:00+05:30',
+        capacity: 1,
+        booked_count: 1,
+        spots_left: 0,
+      },
+    ],
+  },
+  upcoming_blocks: {
+    count_next_7_days: 2,
+    items: [
+      {
+        block_ids: ['3f1c2b7a-0000-4000-8000-000000000001'],
+        recurrence_group_id: null,
+        block_date: '2026-12-13',
+        start: '2026-12-13T16:00:00+05:30',
+        end: '2026-12-13T18:00:00+05:30',
+        reason: 'Inter-college practice',
+        venue_names: ['Badminton · Court 2'],
+        students_notified: 3,
+      },
+    ],
+  },
+  today: {
+    bookings_today: 64,
+    bookings_same_weekday_last_week: 52,
+    courts_in_use_now: 7,
+    courts_active: 10,
+    cancellations_today: 5,
+    free_times_today: 40,
+    access_ending_soon: 12,
+  },
+};
+
+describe('Staff Home — the real GET /admin/home body (api-design.md example)', () => {
+  it('renders every card and number from the documented shape', async () => {
+    server.use(http.get(api('/admin/home'), () => HttpResponse.json(API_DESIGN_EXAMPLE)));
+    renderHome('super_admin');
+    expect(
+      await screen.findByRole('heading', { name: '7 students waiting for ID approval' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Oldest has waited 5 hours\./)).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: '4:00 PM games start in 10 min' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('4 courts booked.')).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', {
+        name: 'Sunday: Badminton · Court 2 closed for inter-college practice',
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/3 students told by email\./)).toBeInTheDocument();
+    expect(screen.getByText(/1 more block coming up\./)).toBeInTheDocument();
+    expect(screen.getByText('64')).toBeInTheDocument();
+    expect(screen.getByText('7')).toBeInTheDocument();
+    expect(screen.getByText('40')).toBeInTheDocument();
+  });
+
+  it('A5: the blocks card says how many students were told, in plain words', async () => {
+    const withTold = (students_notified: number): StaffHomeSummary => ({
+      ...API_DESIGN_EXAMPLE,
+      upcoming_blocks: {
+        count_next_7_days: 1,
+        items: [{ ...API_DESIGN_EXAMPLE.upcoming_blocks!.items[0], students_notified }],
+      },
+    });
+    server.use(http.get(api('/admin/home'), () => HttpResponse.json(withTold(1))));
+    const { unmount } = renderHome('admin');
+    expect(await screen.findByText(/1 student told by email\./)).toBeInTheDocument();
+    expect(screen.queryByText(/more block/)).not.toBeInTheDocument();
+    unmount();
+
+    server.use(http.get(api('/admin/home'), () => HttpResponse.json(withTold(0))));
+    renderHome('admin');
+    expect(await screen.findByText(/No bookings affected\./)).toBeInTheDocument();
+    expect(screen.queryByText(/told by email/)).not.toBeInTheDocument();
+  });
+
+  it('a very long block reason and court name still render (no crash, full text)', async () => {
+    const long = 'Inter-college tournament finals with the visiting teams '.repeat(2).slice(0, 120);
+    server.use(
+      http.get(api('/admin/home'), () =>
+        HttpResponse.json({
+          ...API_DESIGN_EXAMPLE,
+          upcoming_blocks: {
+            count_next_7_days: 1,
+            items: [
+              {
+                ...API_DESIGN_EXAMPLE.upcoming_blocks!.items[0],
+                reason: long,
+                venue_names: [`Badminton · ${'C'.repeat(100)}`],
+              },
+            ],
+          },
+        }),
+      ),
+    );
+    renderHome('super_admin');
+    const heading = await screen.findByRole('heading', { name: /closed for inter-college/ });
+    expect(heading.textContent).toContain('C'.repeat(100));
+    expect(heading).toHaveClass('break-words');
+  });
+});
+
 describe('Staff Home — no "New here?" hint (Help page removed)', () => {
   it('never shows the hint or a link to the help page', async () => {
     renderHome('admin');
     expect(await screen.findByText('Good afternoon, Ravi')).toBeInTheDocument();
     expect(screen.queryByText('New here?')).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /help/i })).not.toBeInTheDocument();
+  });
+});
+
+describe('Staff Home — a failed poll (#87: keep data, "Couldn\'t refresh" and Try again)', () => {
+  it('keeps the cards and numbers on screen and offers Try again, then recovers', async () => {
+    const queryClient = createTestQueryClient();
+    const { user } = renderHome('admin', queryClient);
+    expect(await screen.findByText('Good afternoon, Ravi')).toBeInTheDocument();
+    expect(screen.getByText('Courts in use')).toBeInTheDocument();
+
+    // The 15-second poll fails (API down): the last numbers stay, with a quiet notice.
+    server.use(
+      http.get(api('/admin/home'), () =>
+        HttpResponse.json(
+          { error_code: 'SERVER_ERROR', message: 'Something went wrong. Please try again.' },
+          { status: 500 },
+        ),
+      ),
+    );
+    await queryClient.refetchQueries({ queryKey: queryKeys.admin.home });
+    expect(await screen.findByText("Couldn't refresh")).toBeInTheDocument();
+    expect(screen.getByText('Good afternoon, Ravi')).toBeInTheDocument();
+    expect(screen.getByText('Courts in use')).toBeInTheDocument();
+    expect(link('Start checking')).toBeInTheDocument();
+    expect(screen.queryByText("We couldn't load today's numbers.")).not.toBeInTheDocument();
+
+    // The API is back: Try again clears the notice.
+    server.resetHandlers();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByText("Couldn't refresh")).not.toBeInTheDocument());
+    expect(screen.getByText('Courts in use')).toBeInTheDocument();
   });
 });

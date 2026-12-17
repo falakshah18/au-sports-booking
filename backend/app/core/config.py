@@ -1,5 +1,10 @@
 """Typed application configuration loaded from environment variables."""
 
+import ipaddress
+import re
+import unicodedata
+from email import policy as email_policy
+from email.headerregistry import AddressHeader
 from email.utils import parseaddr
 from functools import lru_cache
 from pathlib import Path
@@ -8,6 +13,8 @@ from urllib.parse import SplitResult, parse_qsl, unquote, urlsplit
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+from app.core.time import MAX_TEST_CLOCK_OFFSET_SECONDS
 
 _AU_EMAIL_DOMAIN = "@ahduni.edu.in"
 _GOOGLE_CLIENT_ID_SUFFIX = ".apps.googleusercontent.com"
@@ -36,6 +43,33 @@ def _validate_url_port(parsed: SplitResult, error_message: str) -> None:
         raise ValueError(error_message) from exc
     if port == 0:
         raise ValueError(error_message)
+
+
+def _is_valid_production_app_base_url(value: str) -> bool:
+    """Require absolute HTTPS links to a host that is not a loopback address."""
+    if not value or value != value.strip() or any(ch.isspace() for ch in value):
+        return False
+    try:
+        parsed = urlsplit(value)
+        if (
+            parsed.scheme != "https"
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.query
+            or parsed.fragment
+        ):
+            return False
+        _validate_url_port(parsed, "APP_BASE_URL must have a valid port number.")
+        hostname = parsed.hostname.rstrip(".").lower()
+        if hostname == "localhost" or hostname.endswith(".localhost"):
+            return False
+        try:
+            return not ipaddress.ip_address(hostname).is_loopback
+        except ValueError:
+            return True
+    except ValueError:
+        return False
 
 
 def _validate_postgres_asyncpg_url(secret: SecretStr, var_name: str) -> SecretStr:
@@ -115,6 +149,81 @@ def _is_valid_email_address(address: str) -> bool:
     return not (domain.startswith(".") or domain.endswith(".") or ".." in domain)
 
 
+# SMTP_FROM / SMTP_REPLY_TO (#154, #231): characters refused anywhere in the value. Control
+# characters (tab, NUL, DEL and the line breaks the email package splits a header on, such as
+# NEL), U+2028 / U+2029, lone surrogates, and direction controls (embeddings, overrides,
+# isolates), which can make a sender name display as something else. Joiners stay allowed:
+# Gujarati and Hindi names need them.
+_HEADER_FORBIDDEN_CATEGORIES = frozenset({"Cc", "Cs", "Zl", "Zp"})
+_HEADER_DIRECTION_CONTROLS = frozenset("\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
+# Reserved names (RFC 2606, RFC 6761) that cannot be a real sending mailbox. The SMTP_FROM default
+# is one of them on purpose (#154): production refuses to start until it is set.
+_MAX_ADDRESS_CHARS = 254
+_MAX_LOCAL_PART_CHARS = 64
+_QUOTED_STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
+_PLACEHOLDER_MAIL_DOMAINS = ("example.com", "example.net", "example.org")
+_PLACEHOLDER_MAIL_TLDS = ("example", "test", "invalid", "localhost")
+
+
+def _validate_mailbox_header(value: str, name: str) -> str:
+    """Check one sender header value (``SMTP_FROM``, ``SMTP_REPLY_TO``) the way it is sent.
+
+    Accepted: exactly one address, optionally with a display name; a display name with a comma,
+    colon, semicolon or parenthesis must be in double quotes, and non-ASCII letters in it are fine
+    (they go out RFC 2047 encoded). Refused: anything the email package cannot put in a header or
+    would read as several addresses or a group, and a non-ASCII address (``smtplib`` cannot send
+    it without SMTPUTF8), so a value that would fail on every email stops the app at start-up
+    instead. Messages name the variable, never the value.
+    """
+    if any(
+        unicodedata.category(ch) in _HEADER_FORBIDDEN_CATEGORIES or ch in _HEADER_DIRECTION_CONTROLS
+        for ch in value
+    ):
+        raise ValueError(
+            f"{name} must not contain line breaks, control characters or direction controls."
+        )
+    stripped = value.strip()
+    # The parser EmailMessage uses for From / Reply-To, so this check matches what is sent.
+    header = email_policy.default.header_factory("From", stripped)
+    defects = header.defects
+    if not isinstance(header, AddressHeader):  # pragma: no cover - From always is one
+        raise TypeError("From is not parsed as an address header.")
+    mailboxes = [
+        (group.display_name, mailbox.addr_spec)
+        for group in header.groups
+        for mailbox in group.addresses
+    ]
+    if len(mailboxes) == 1 and not mailboxes[0][1].isascii():
+        raise ValueError(f"{name} must use an address with ASCII characters only.")
+    # Outside a quoted display name, a comma or semicolon starts another address or ends a group
+    # (a trailing "," parses without a defect but is not one mailbox).
+    # An unquoted (comment) is dropped when the header is written, so what is sent would differ
+    # from what was set, and it can hold text that reads like another sender.
+    unquoted = _QUOTED_STRING.sub("", stripped)
+    if len(mailboxes) > 1 or defects or any(ch in unquoted for ch in ",;()"):
+        raise ValueError(
+            f"{name} must be one email address, optionally with a display name; put a display "
+            "name that has a comma, colon, semicolon or parenthesis in double quotes."
+        )
+    _, addr = parseaddr(stripped)
+    if not _is_valid_email_address(addr) or mailboxes != [(None, addr)]:
+        raise ValueError(f"{name} must contain a valid email address.")
+    # RFC 5321 limits: servers refuse a longer sender on every email.
+    if len(addr) > _MAX_ADDRESS_CHARS or len(addr.partition("@")[0]) > _MAX_LOCAL_PART_CHARS:
+        raise ValueError(
+            f"{name} must have an address of at most 254 characters (64 before the @)."
+        )
+    return stripped
+
+
+def _is_placeholder_mail_domain(header_value: str) -> bool:
+    """Whether the address in ``header_value`` is at a reserved, never-real domain."""
+    domain = parseaddr(header_value)[1].rpartition("@")[2].lower()
+    return any(domain == d or domain.endswith(f".{d}") for d in _PLACEHOLDER_MAIL_DOMAINS) or (
+        domain.rpartition(".")[2] in _PLACEHOLDER_MAIL_TLDS
+    )
+
+
 _SMTP_IMPLICIT_TLS_PORT = 465
 _SMTP_PLAIN_GREETING_PORTS = frozenset({25, 587})
 
@@ -137,11 +246,21 @@ class AppConfig(BaseSettings):
     MIGRATION_DATABASE_URL: SecretStr | None = None
 
     GOOGLE_CLIENT_ID: str = ""
+    # Developer / E2E sign-in: POST /auth/google also accepts "test:<email>:<Full Name>" and skips
+    # only Google's signature check. Refused at start-up outside development and test.
+    AUTH_TEST_MODE: bool = False
     JWT_SECRET: SecretStr
     JWT_EXPIRE_MINUTES: int = Field(
         default=10080, ge=_MIN_JWT_EXPIRE_MINUTES, le=_MAX_JWT_EXPIRE_MINUTES
     )
     COOKIE_SECURE: bool = False
+    # Playwright stack only (#91): moves every "now" back this many seconds (app.core.time), so
+    # no journey crosses midnight. Never forward (session iat), at most a day; refused at start-up
+    # unless APP_ENV is test.
+    TEST_CLOCK_OFFSET_SECONDS: int = Field(default=0, ge=-MAX_TEST_CLOCK_OFFSET_SECONDS, le=0)
+    # Set false only for load tests (#102); the app-level limits in app/core/rate_limit.py.
+    RATE_LIMIT_ENABLED: bool = True
+    APP_BASE_URL: str = "http://localhost:5173"  # links in emails
 
     SUPER_ADMIN_EMAILS: Annotated[list[str], NoDecode] = Field(default_factory=list)
     CORS_ORIGINS: Annotated[list[str], NoDecode] = Field(
@@ -153,7 +272,7 @@ class AppConfig(BaseSettings):
     SMTP_PORT: int = Field(default=1025, ge=1, le=65535)
     SMTP_USERNAME: str | None = None
     SMTP_PASSWORD: SecretStr | None = None
-    SMTP_FROM: str = "AU Sports <sports-noreply@ahduni.edu.in>"
+    SMTP_FROM: str = "AU Sports Booking <noreply@example.com>"
     SMTP_REPLY_TO: str | None = None
     SMTP_SECURITY: Literal["starttls", "ssl", "none"] = "none"
 
@@ -166,6 +285,9 @@ class AppConfig(BaseSettings):
     EMAIL_BACKOFF_BASE_SECONDS: int = Field(default=30, ge=1)
     EMAIL_BACKOFF_MAX_SECONDS: int = Field(default=3600, ge=1)
     EMAIL_QUOTA_PAUSE_SECONDS: int = Field(default=3600, ge=1)
+    # Daily job (#78): SENT and FAILED outbox rows older than this are deleted (they hold names
+    # and addresses). PENDING rows are never deleted.
+    EMAIL_OUTBOX_RETENTION_DAYS: int = Field(default=90, ge=1)
 
     @field_validator("LOG_LEVEL", mode="before")
     @classmethod
@@ -252,24 +374,12 @@ class AppConfig(BaseSettings):
     @field_validator("SMTP_FROM")
     @classmethod
     def _validate_smtp_from(cls, value: str) -> str:
-        if "\r" in value or "\n" in value:
-            raise ValueError("SMTP_FROM must not contain newline characters.")
-        _, addr = parseaddr(value)
-        if not _is_valid_email_address(addr):
-            raise ValueError("SMTP_FROM must contain a valid email address.")
-        return value.strip()
+        return _validate_mailbox_header(value, "SMTP_FROM")
 
     @field_validator("SMTP_REPLY_TO")
     @classmethod
     def _validate_smtp_reply_to(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        if "\r" in value or "\n" in value:
-            raise ValueError("SMTP_REPLY_TO must not contain newline characters.")
-        _, addr = parseaddr(value)
-        if not _is_valid_email_address(addr):
-            raise ValueError("SMTP_REPLY_TO must contain a valid email address.")
-        return value.strip()
+        return None if value is None else _validate_mailbox_header(value, "SMTP_REPLY_TO")
 
     @model_validator(mode="after")
     def _validate_cross_field_rules(self) -> "AppConfig":
@@ -299,6 +409,11 @@ class AppConfig(BaseSettings):
             and len(self.JWT_SECRET.get_secret_value().strip()) < _MIN_JWT_SECRET_CHARS
         ):
             problems.append("JWT_SECRET must be at least 32 characters.")
+
+        if self.AUTH_TEST_MODE and self.APP_ENV not in ("development", "test"):
+            problems.append("AUTH_TEST_MODE can only be true when APP_ENV is development or test.")
+        if self.TEST_CLOCK_OFFSET_SECONDS and self.APP_ENV != "test":
+            problems.append("TEST_CLOCK_OFFSET_SECONDS is allowed only when APP_ENV is test.")
 
         if self.APP_ENV == "production":
             problems.extend(self._production_problems())
@@ -342,6 +457,11 @@ class AppConfig(BaseSettings):
             problems.append("JWT_SECRET must not use a placeholder value in production.")
         if not self.COOKIE_SECURE:
             problems.append("COOKIE_SECURE must be true in production.")
+        if not _is_valid_production_app_base_url(self.APP_BASE_URL):
+            problems.append(
+                "APP_BASE_URL must be an absolute HTTPS URL with a non-localhost host "
+                "in production."
+            )
         for origin in self.CORS_ORIGINS:
             try:
                 _validate_origin(origin, require_https=True)
@@ -350,6 +470,18 @@ class AppConfig(BaseSettings):
                 break
         if self.SMTP_SECURITY == "none":
             problems.append("SMTP_SECURITY must not be 'none' in production.")
+        # The default sender is a placeholder (#154): a deployment that forgot SMTP_FROM must not
+        # start and send every email from it.
+        if _is_placeholder_mail_domain(self.SMTP_FROM):
+            problems.append(
+                "SMTP_FROM must be the real sending mailbox in production, not a placeholder "
+                "(example.com, .test, .invalid, .localhost)."
+            )
+        if self.SMTP_REPLY_TO is not None and _is_placeholder_mail_domain(self.SMTP_REPLY_TO):
+            problems.append(
+                "SMTP_REPLY_TO must be a real inbox in production, not a placeholder "
+                "(example.com, .test, .invalid, .localhost)."
+            )
         return problems
 
     def safe_summary(self) -> dict[str, object]:
@@ -366,6 +498,8 @@ class AppConfig(BaseSettings):
             "GOOGLE_CLIENT_ID": self.GOOGLE_CLIENT_ID,
             "JWT_EXPIRE_MINUTES": self.JWT_EXPIRE_MINUTES,
             "COOKIE_SECURE": self.COOKIE_SECURE,
+            "AUTH_TEST_MODE": self.AUTH_TEST_MODE,
+            "TEST_CLOCK_OFFSET_SECONDS": self.TEST_CLOCK_OFFSET_SECONDS,
             "SUPER_ADMIN_EMAILS_COUNT": len(self.SUPER_ADMIN_EMAILS),
             "CORS_ORIGINS": list(self.CORS_ORIGINS),
             "ID_CARD_STORAGE_DIR": self.ID_CARD_STORAGE_DIR.as_posix(),
@@ -383,6 +517,7 @@ class AppConfig(BaseSettings):
             "EMAIL_BACKOFF_BASE_SECONDS": self.EMAIL_BACKOFF_BASE_SECONDS,
             "EMAIL_BACKOFF_MAX_SECONDS": self.EMAIL_BACKOFF_MAX_SECONDS,
             "EMAIL_QUOTA_PAUSE_SECONDS": self.EMAIL_QUOTA_PAUSE_SECONDS,
+            "EMAIL_OUTBOX_RETENTION_DAYS": self.EMAIL_OUTBOX_RETENTION_DAYS,
         }
 
 

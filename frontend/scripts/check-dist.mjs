@@ -1,4 +1,5 @@
-// CI guard: a production build must not contain the MSW mock backend or its service worker.
+// CI guard: a production build must not contain the MSW mock backend or its service worker, and
+// must fit the Content-Security-Policy nginx sends (#31, docs/04-engineering/security.md).
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,3 +34,64 @@ if (problems.length) {
   process.exit(1);
 }
 console.log('dist/ is clean: no mock worker, no MSW code.');
+
+// --- The CSP (script-src 'self' + Google; style-src 'self' + nonce; font-src 'self'; connect-src
+// 'self' + Google; no 'unsafe-inline' scripts, no 'unsafe-eval'). A violation here would be blocked
+// in the browser, usually without anyone noticing in development (Vite's dev server has no CSP).
+const csp = [];
+const html = readFileSync(join(dist, 'index.html'), 'utf8');
+for (const [, attrs, body] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+  if (!/\bsrc=/.test(attrs) || body.trim()) csp.push('index.html has an inline <script>');
+}
+if (/<style\b/i.test(html)) csp.push('index.html has an inline <style>');
+if (/\sstyle=/i.test(html)) csp.push('index.html has a style="" attribute');
+if (/\son[a-z]+=/i.test(html)) csp.push('index.html has an inline event handler');
+for (const [, url] of html.matchAll(/\b(?:src|href)="([^"]*)"/gi)) {
+  if (!url.startsWith('/') || url.startsWith('//'))
+    csp.push(`index.html loads ${url} (not 'self')`);
+}
+if ((html.match(/<meta name="csp-nonce" content="__CSP_NONCE__" \/>/g) ?? []).length !== 1)
+  csp.push(
+    'index.html needs exactly one <meta name="csp-nonce" content="__CSP_NONCE__" /> for nginx',
+  );
+
+const files = [];
+(function list(dir) {
+  for (const name of readdirSync(dir)) {
+    const full = join(dir, name);
+    if (statSync(full).isDirectory()) list(full);
+    else files.push(full);
+  }
+})(dist);
+const text = (f) => readFileSync(f, 'utf8');
+for (const file of files.filter((f) => f.endsWith('.css'))) {
+  const css = text(file);
+  if (/url\(\s*['"]?data:(?:font|application\/(?:x-)?font)/i.test(css))
+    csp.push(
+      `${file} inlines a font as data: (font-src is 'self' only; raise no assetsInlineLimit)`,
+    );
+  if (
+    /url\(\s*['"]?(?:https?:)?\/\//i.test(css) ||
+    /@import\s+(?:url\()?['"]?(?:https?:)?\/\//i.test(css)
+  )
+    csp.push(`${file} loads from another origin`);
+}
+const scripts = files.filter((f) => /\.(js|mjs)$/.test(f));
+// heic2any's Blob worker calls `new Function` and would hang under the CSP (imagePipeline.ts).
+if (scripts.some((f) => text(f).includes('__heic2any__worker')))
+  csp.push('heic2any is in the production bundle; its worker needs unsafe-eval and hangs');
+// browser-image-compression's worker loads its library from our /assets/, not from jsDelivr.
+const libUrl = scripts
+  .map((f) => /["'`](\/assets\/browser-image-compression-[\w-]+\.js)["'`]/.exec(text(f))?.[1])
+  .find(Boolean);
+if (!libUrl || !existsSync(join(dist, libUrl)))
+  csp.push('the self-hosted browser-image-compression library (libURL) is missing from /assets/');
+const apiBase = process.env.VITE_API_BASE_URL ?? '';
+if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(apiBase))
+  csp.push(`VITE_API_BASE_URL=${apiBase} is another origin; connect-src only allows 'self'`);
+
+if (csp.length) {
+  console.error(`The production build breaks the Content-Security-Policy:\n- ${csp.join('\n- ')}`);
+  process.exit(1);
+}
+console.log('dist/ fits the Content-Security-Policy.');

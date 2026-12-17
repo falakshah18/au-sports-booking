@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import AuditLog, User
 from app.models.enums import AuditAction, AuditTarget, Role, VerificationStatus
 from app.services.activity_log import REDACTED
+from app.services.audit import record_audit
 from tests.conftest import ClientAs
 from tests.factories import (
     make_block,
@@ -533,6 +534,9 @@ async def _target_for(
             venue = await make_venue(db, await make_sport(db, name="Badminton"), name="Court 1")
             block = await make_block(db, venue, BASE, BASE + timedelta(hours=1), created_by=admin)
             return block.id, "Badminton · Court 1"
+        case AuditTarget.TERMS:
+            # A version, not a row: the sentence names the version published.
+            return "2026-12-15", "rules & regulations (version 2026-12-15)"
         case AuditTarget.SYSTEM_SETTINGS:
             return 1, "booking rules"
         case AuditTarget.SPORT:
@@ -544,6 +548,11 @@ async def _target_for(
         case AuditTarget.PROGRAM:
             programme = await make_program(db, name="BTech")
             return programme.id, "BTech"
+        case AuditTarget.DAILY_JOB:
+            # A job is not a row: its sentence names what the job did (#151).
+            return "purge_expired_personal_data", "personal data"
+        case AuditTarget.EMAIL_OUTBOX:
+            return uuid.uuid4(), "failed email"
         case _:
             raise AssertionError(target_type)
 
@@ -728,7 +737,12 @@ async def test_id_checks_appear_with_summaries_and_no_copied_names(
     assert approved.status_code == 200, approved.text
     rejected = await reception.patch(
         f"/api/v1/admin/users/{aarav.id}/status",
-        json={"status": "REVOKED", "reason_code": "PHOTO_UNCLEAR", "expected_status": "PENDING"},
+        json={
+            "status": "REVOKED",
+            "reason_code": "PHOTO_UNCLEAR",
+            "reason": "Your photo is blurry or too dark. Please retake it in good light.",
+            "expected_status": "PENDING",
+        },
     )
     assert rejected.status_code == 200, rejected.text
     until = date.fromisoformat(approved.json()["verified_until"])
@@ -782,20 +796,17 @@ async def test_a_deleted_student_disappears_from_labels_and_search(
     assert (await _get(client, q="riya")).json()["total"] == 0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Product question (Decision 3): actor_role is the actor's current role because audit_logs "
-        "does not record the role at the time of the action, so a demoted staff member's past "
-        "actions read as done by a 'student'. Showing the role at the time needs it stored on "
-        "each row (record_audit) and a decision for the rows already written."
-    ),
-)
 async def test_actor_role_is_the_role_at_the_time_of_the_action(
     db_session: AsyncSession, client_as: ClientAs, admin: User
 ) -> None:
     former = await make_staff(db_session, role=Role.ADMIN, full_name="Pooja Desai")
-    await _log(db_session, actor=former)
+    await record_audit(
+        db_session,
+        actor=former,
+        action=AuditAction.SPORT_CREATED,
+        target_type=AuditTarget.SPORT,
+        target_id=1,
+    )
     former.role = Role.STUDENT
     former.verification_status = VerificationStatus.PENDING
     await db_session.flush()
@@ -805,15 +816,17 @@ async def test_actor_role_is_the_role_at_the_time_of_the_action(
     assert item["actor_role"] == "admin"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Product/contract question for #90: issue #71 specifies one action_type (the last of "
-        "repeated values wins), but the frontend mock handler filters by several repeated "
-        "action_type values (a multi-select). Decide which the Activity log UI needs."
-    ),
-)
-async def test_repeated_action_types_filter_by_any_of_them(
+async def test_row_without_a_stored_role_shows_the_actors_current_role(
+    db_session: AsyncSession, client_as: ClientAs, admin: User
+) -> None:
+    await _log(db_session, actor=admin)  # as written before actor_role existed
+
+    item = (await _get(client_as(admin))).json()["items"][0]
+
+    assert item["actor_role"] == "super_admin"
+
+
+async def test_repeated_action_types_filter_by_any_of_them(  # decision G33
     db_session: AsyncSession, client_as: ClientAs, admin: User
 ) -> None:
     created = await _log(db_session, actor=admin, action=AuditAction.SPORT_CREATED)
@@ -825,3 +838,31 @@ async def test_repeated_action_types_filter_by_any_of_them(
     )
 
     assert sorted(_ids(response)) == sorted([str(created.id), str(updated.id)])
+
+
+async def test_repeated_action_types_attacks(
+    db_session: AsyncSession, client_as: ClientAs, admin: User
+) -> None:
+    """G33: duplicates count once, one unknown value refuses the whole request, and the list is
+    bounded; an empty value is an unknown value, never "every action"."""
+    created = await _log(db_session, actor=admin, action=AuditAction.SPORT_CREATED)
+    await _log(db_session, actor=admin, action=AuditAction.VENUE_CREATED)
+    client = client_as(admin)
+
+    twice = await client.get(
+        PATH, params=[("action_type", "SPORT_CREATED"), ("action_type", "SPORT_CREATED")]
+    )
+    assert (_ids(twice), twice.json()["total"]) == ([str(created.id)], 1)
+    refused: tuple[list[tuple[str, str | int | float | bool | None]], ...] = (
+        [("action_type", "SPORT_CREATED"), ("action_type", "NOT_AN_ACTION")],
+        [("action_type", "SPORT_CREATED"), ("action_type", "")],
+        [("action_type", "SPORT_CREATED")] * 101,
+    )
+    for params in refused:
+        response = await client.get(PATH, params=params)
+        assert response.status_code == 422, params
+        assert response.json()["error_code"] == "VALIDATION_ERROR"
+    every: list[tuple[str, str | int | float | bool | None]] = [
+        ("action_type", action.value) for action in AuditAction
+    ]
+    assert (await client.get(PATH, params=every)).json()["total"] == 2

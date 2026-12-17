@@ -60,7 +60,7 @@ describe('bookingRules (S12, built from live settings)', () => {
       'Each booking is 60 minutes',
       'Cancel free up to 30 min before',
       'You book the whole court for your group, then invite your friends',
-      'Open 8:00 AM – 8:00 PM, book for today only',
+      'Open 8:00 AM – 9:00 PM, book for today only',
     ]);
   });
 
@@ -115,7 +115,7 @@ describe('bookingRules (S12, built from live settings)', () => {
     });
     expect(rules).toContain('Bookings a day: Badminton 1, Table tennis 3');
     expect(rules).toContain('Cancel free any time before the start');
-    expect(rules).toContain('Open 8:00 AM – 8:00 PM, book up to 7 days ahead');
+    expect(rules).toContain('Open 8:00 AM – 9:00 PM, book up to 7 days ahead');
     expect(
       texts({
         settings: SETTINGS,

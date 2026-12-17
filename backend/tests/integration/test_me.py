@@ -1,9 +1,9 @@
 """GET /api/v1/me against PostgreSQL: per-role bodies, live permissions and settings, 401 (#26).
 
 Expected permissions are written by hand from the permissions.md §4 matrix (fixed per role since
-migration 0014: an Admin has everything but ``manage_setup``), never imported from app code.
-There is no programme or admission year (no longer collected) and no no-show setting; the terms
-text and ``must_accept_terms`` are new in 0014.
+migration 0025: an Admin has everything but ``manage_setup``), never imported from app code.
+There is no programme or admission year (no longer collected) and no no-show setting. The terms
+(``terms.must_accept``) are asked of an approved student who has not accepted the current version.
 """
 
 from datetime import UTC, datetime, timedelta
@@ -15,7 +15,6 @@ from fastapi import FastAPI
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.terms import DEFAULT_TERMS_TEXT
 from app.core.time import today_ist
 from app.models.enums import RejectionCode, Role, VerificationStatus
 from app.storage.id_cards import new_relative_path
@@ -24,10 +23,12 @@ from tests.conftest import TEST_BASE_URL, ClientAs, MakeUser
 pytestmark = pytest.mark.db
 
 ME_PATH = "/api/v1/me"
+# The current terms version (app/services/terms.py), written by hand like the other expectations.
+TERMS_VERSION = "2026-12-17"
 
 DEFAULT_SETTINGS = {
     "opening_time": "08:00",
-    "closing_time": "20:00",
+    "closing_time": "21:00",
     "slot_duration_mins": 60,
     "block_granularity_mins": 15,
     "max_block_series_days": 183,
@@ -39,7 +40,6 @@ DEFAULT_SETTINGS = {
     "default_daily_quota": 1,
     "walk_in_cutoff_mins": 15,
     "verification_validity_months": 6,
-    "terms_text": DEFAULT_TERMS_TEXT,
 }
 
 # permissions.md §4; sorted, as sent.
@@ -112,9 +112,17 @@ async def test_new_student_is_pending_and_not_onboarded(
         "verification_status": "PENDING",
         "verified_until": None,
         "onboarding_complete": False,
-        "must_accept_terms": False,
+        "expired_on": None,
+        "cancelled_after_expiry_count": 0,
         "id_card_uploaded_at": None,
         "rejection": None,
+        # Nothing to accept until the ID is approved (ADR-013).
+        "terms": {
+            "current_version": TERMS_VERSION,
+            "accepted_version": None,
+            "accepted_at": None,
+            "must_accept": False,
+        },
         "permissions": [],
         "settings": DEFAULT_SETTINGS,
     }
@@ -130,7 +138,7 @@ async def test_pending_student_who_finished_onboarding(
     assert body["verification_status"] == "PENDING"
     assert body["verified_until"] is None
     assert body["onboarding_complete"] is True
-    assert body["must_accept_terms"] is False
+    assert body["terms"]["must_accept"] is False  # not approved yet
     assert body["permissions"] == []
 
 
@@ -153,13 +161,71 @@ async def test_approved_student(make_user: MakeUser, client_as: ClientAs) -> Non
         "verification_status": "APPROVED",
         "verified_until": VERIFIED_UNTIL.isoformat(),
         "onboarding_complete": True,
-        "must_accept_terms": True,
+        "expired_on": None,
+        "cancelled_after_expiry_count": 0,
         # 04:30 UTC is 10:00 in IST.
         "id_card_uploaded_at": "2026-08-01T10:00:00+05:30",
         "rejection": None,
+        # Just approved: an approval clears the acceptance, so they accept the terms again.
+        "terms": {
+            "current_version": TERMS_VERSION,
+            "accepted_version": None,
+            "accepted_at": None,
+            "must_accept": True,
+        },
         "permissions": [],
         "settings": DEFAULT_SETTINGS,
     }
+
+
+async def test_an_approved_student_who_accepted_the_current_terms_is_not_asked(
+    make_user: MakeUser, client_as: ClientAs
+) -> None:
+    user = await make_user(
+        verification_status=VerificationStatus.APPROVED,
+        verified_until=VERIFIED_UNTIL,
+        terms_accepted_at=CONSENTED_AT,
+        **_onboarded(),
+    )
+
+    terms = (await _get_me(client_as(user)))["terms"]
+
+    assert terms == {
+        "current_version": TERMS_VERSION,
+        "accepted_version": TERMS_VERSION,
+        "accepted_at": "2026-08-01T10:00:00+05:30",
+        "must_accept": False,
+    }
+
+
+async def test_an_approved_student_with_an_older_version_is_asked_again(
+    make_user: MakeUser, client_as: ClientAs
+) -> None:
+    user = await make_user(
+        verification_status=VerificationStatus.APPROVED,
+        verified_until=VERIFIED_UNTIL,
+        terms_accepted_at=CONSENTED_AT,
+        terms_version="2026-01-01",
+        **_onboarded(),
+    )
+
+    terms = (await _get_me(client_as(user)))["terms"]
+
+    assert terms["accepted_version"] == "2026-01-01"
+    assert terms["must_accept"] is True
+
+
+@pytest.mark.parametrize(
+    "status", [VerificationStatus.PENDING, VerificationStatus.REVOKED, VerificationStatus.EXPIRED]
+)
+async def test_only_an_approved_student_is_asked_for_the_terms(
+    make_user: MakeUser, client_as: ClientAs, status: VerificationStatus
+) -> None:
+    user = await make_user(verification_status=status, terms_accepted_at=None, **_onboarded())
+
+    terms = (await _get_me(client_as(user)))["terms"]
+
+    assert terms["must_accept"] is False
 
 
 async def test_id_card_paths_are_never_sent(make_user: MakeUser, client_as: ClientAs) -> None:
@@ -224,9 +290,11 @@ async def test_staff_get_their_permissions_and_never_onboard(
         "verification_status": "APPROVED",
         "verified_until": None,
         "onboarding_complete": True,
-        "must_accept_terms": False,
+        "expired_on": None,
+        "cancelled_after_expiry_count": 0,
         "id_card_uploaded_at": None,
         "rejection": None,
+        "terms": None,
         "permissions": STAFF_PERMISSIONS[role],
         "settings": DEFAULT_SETTINGS,
     }
@@ -246,7 +314,7 @@ async def test_a_promoted_student_never_shows_student_fields(
     body = resp.json()
     assert body["role"] == "admin"
     assert "2024" not in resp.text
-    assert body["must_accept_terms"] is False
+    assert body["terms"] is None
     assert body["verified_until"] is None
     assert body["onboarding_complete"] is True
     # Student fields are null for staff, even on a row that was a student.
@@ -260,7 +328,7 @@ async def test_a_promoted_student_never_shows_student_fields(
 async def test_no_setting_changes_an_admins_permissions(
     db_session: AsyncSession, make_user: MakeUser, client_as: ClientAs
 ) -> None:
-    # id_approver_roles was dropped in migration 0014: Admins always review IDs.
+    # id_approver_roles was dropped in migration 0025: Admins always review IDs.
     admin = client_as(await make_user(role=Role.ADMIN))
     assert (await _get_me(admin))["permissions"] == STAFF_PERMISSIONS[Role.ADMIN]
     columns = await db_session.scalars(
@@ -285,7 +353,7 @@ async def test_a_settings_change_shows_on_the_next_call(
             "quota_scope = 'per_court', max_courts_per_day = 2, enable_self_cancellation = false, "
             "self_cancel_cutoff_mins = 0, advance_booking_days = 1, "
             "default_daily_quota = 3, walk_in_cutoff_mins = 20, "
-            "verification_validity_months = 12, terms_text = 'Wear court shoes.' WHERE id = 1"
+            "verification_validity_months = 12 WHERE id = 1"
         )
     )
 
@@ -303,7 +371,6 @@ async def test_a_settings_change_shows_on_the_next_call(
         "default_daily_quota": 3,
         "walk_in_cutoff_mins": 20,
         "verification_validity_months": 12,
-        "terms_text": "Wear court shoes.",
     }
 
 
@@ -364,6 +431,7 @@ async def test_a_revoked_student_sees_the_rejection_and_nobody_else_does(
         "reason_code": "OTHER",
         "message": "<b>Please</b> send both sides.",
         "rejected_at": "2026-12-11T15:02:00+05:30",
+        "allow_reupload": True,
     }
     assert "Sonia" not in str(body) and str(approver.id) not in str(body)
     assert (await _get_me(client_as(approver)))["rejection"] is None

@@ -126,7 +126,7 @@ async def test_promoting_and_removing_staff_in_one_update(db_session: AsyncSessi
 
 @pytest.mark.parametrize("role", ["view_only", "reception_admin", "Admin", "coach"])
 async def test_unknown_role_is_rejected(db_session: AsyncSession, role: str) -> None:
-    # view_only and reception_admin were retired in migration 0014.
+    # view_only and reception_admin were retired in migration 0025.
     async with expect_violation(db_session, "ck_users_role"):
         await db_session.execute(
             text(
@@ -280,7 +280,7 @@ async def test_relationships(db_session: AsyncSession) -> None:
     users = {user.email: user for user in result.scalars()}
 
     approved = users["aarav@ahduni.edu.in"]
-    # Legacy column kept by migration 0014 (no relationship: nothing reads the programme now).
+    # Legacy column kept by migration 0025 (no relationship: nothing reads the programme now).
     program_id = await db_session.scalar(select(Program.id).where(Program.name == "BTech"))
     assert approved.program_id == program_id
     assert approved.approver is not None
@@ -339,3 +339,26 @@ async def test_downgrading_0003_drops_users(migrated_engine: AsyncEngine) -> Non
         assert {"programs", "sports", "venues"} <= tables
     finally:
         await asyncio.to_thread(command.upgrade, cfg, "head")
+
+
+# --- Graduation year (migration 0014, 13 Dec 2026 decision) ------------------------------------
+
+
+async def test_graduation_before_admission_is_rejected(db_session: AsyncSession) -> None:
+    async with expect_violation(db_session, "ck_users_graduation_after_admission"):
+        db_session.add(User(email="aarav@ahduni.edu.in", admission_year=2024, graduation_year=2023))
+
+
+@pytest.mark.parametrize(
+    ("admission", "graduation"),
+    [(2024, 2024), (2024, 2030), (None, 2028), (2024, None), (None, None)],
+)
+async def test_graduation_year_is_nullable_and_may_equal_admission(
+    db_session: AsyncSession, admission: int | None, graduation: int | None
+) -> None:
+    user = User(email="aarav@ahduni.edu.in", admission_year=admission, graduation_year=graduation)
+    db_session.add(user)
+    await db_session.flush()
+    await db_session.refresh(user)
+
+    assert (user.admission_year, user.graduation_year) == (admission, graduation)

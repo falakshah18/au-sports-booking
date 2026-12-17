@@ -1,9 +1,10 @@
-"""Base and dev seed against the migrated database (#20).
+"""Base and dev seed against the migrated database (#20, #152).
 
-Expected rows are written out from issue #20 and database.md (Seed Data), not imported from the
-seed, so a change to the seed has to change these tests too. ``NOW`` is a Monday afternoon.
+Expected rows are written out from issues #20 and #152 and database.md (Seed Data), not imported
+from the seed, so a change to the seed has to change these tests too. ``NOW`` is a Monday
+afternoon.
 
-Since the sports office decisions of 14 Dec 2026 (migration 0014): every court has capacity 1
+Since the sports office decisions of 14 Dec 2026 (migration 0025): every court has capacity 1
 (whole-court booking), staff are Super admins and Admins, there are no no-shows and no sample
 programmes.
 """
@@ -38,18 +39,20 @@ from app.models.enums import (
 )
 from app.models.system_settings import SystemSettings
 from app.seed.base import BaseSeedResult, seed_base
-from app.seed.dev import DevSeedResult, seed_dev
+from app.seed.dev import DevSeedResult, SampleCourtsResult, seed_dev, seed_sample_courts
+from app.services.terms import TERMS_VERSION
 from app.storage.id_cards import resolve
-from tests.conftest import BACKEND_DIR, db_test_url
+from tests.conftest import BACKEND_DIR, CommittedDb, db_test_url
 
 pytestmark = pytest.mark.db
 
 NOW = datetime(2026, 12, 14, 14, 20, tzinfo=IST)  # Monday
 TODAY = NOW.date()
 
-# The issue's table and database.md: 3 + 2 + 1 + 1 + 1 + 1 = 9 courts (the issue's "10" is a typo),
-# each booked whole by one student (capacity 1, decision #61 / #153).
-EXPECTED_COURTS = {
+# The dev seed's sample courts (database.md): 3 + 2 + 1 + 1 + 1 + 1 = 9, each booked whole by one
+# student (capacity 1, #61 / #153). The production seed has none (#152): a Super admin enters the
+# real courts.
+EXPECTED_SAMPLE_COURTS = {
     ("Badminton", "Badminton Court 1"): 1,
     ("Badminton", "Badminton Court 2"): 1,
     ("Badminton", "Badminton Court 3"): 1,
@@ -158,37 +161,23 @@ def _check_photo_files(root: Path, stored: list[str]) -> None:
             assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
 
 
-# --- Base seed ------------------------------------------------------------------------------
+# --- Base seed ---------------------------------------------------------------------------
 
 
 async def test_base_seed_on_an_empty_database(db_session: AsyncSession) -> None:
     result = await seed_base(db_session)
 
-    assert result == BaseSeedResult(
-        settings_created=True, sports_created=6, courts_created=len(EXPECTED_COURTS)
-    )
-    assert len(EXPECTED_COURTS) == 9
+    assert result == BaseSeedResult(settings_created=True)
+    assert result.changed
     settings = await _rows(db_session, "system_settings")
     assert len(settings) == 1
     assert {k: v for k, v in settings[0].items() if k not in BOOKKEEPING} == SETTINGS_DEFAULTS
     assert "no_show_after_mins" not in settings[0] and "id_approver_roles" not in settings[0]
-    assert settings[0]["terms_text"] == SETTINGS_DEFAULTS["terms_text"]
     # Everyone renews every 6 months (ADR-012): the seed's row has the period, never NULL.
     assert settings[0]["verification_validity_months"] == 6
-
-    courts = await _courts(db_session)
-    assert {key: venue.capacity for key, venue in courts.items()} == EXPECTED_COURTS
-    assert all(venue.is_active for venue in courts.values())
-    sports = list(await db_session.scalars(select(Sport)))
-    assert {sport.name for sport in sports} == {sport for sport, _ in EXPECTED_COURTS}
-    assert all(sport.is_active for sport in sports)
-    assert all(
-        sport.daily_quota_override is None and sport.slot_duration_override is None
-        for sport in sports
-    )
+    # The settings row only: no placeholder sports or courts (#152), no programmes, no users.
     counts = await _counts(db_session)
-    assert counts["users"] == 0
-    assert counts["programs"] == 0
+    assert counts == {table: int(table == "system_settings") for table in COUNTED_TABLES}
 
 
 async def test_a_second_base_seed_changes_nothing(db_session: AsyncSession) -> None:
@@ -197,18 +186,13 @@ async def test_a_second_base_seed_changes_nothing(db_session: AsyncSession) -> N
 
     result = await seed_base(db_session)
 
-    assert result == BaseSeedResult(settings_created=False, sports_created=0, courts_created=0)
+    assert result == BaseSeedResult(settings_created=False)
     assert not result.changed
     assert {table: await _rows(db_session, table) for table in COUNTED_TABLES} == before
 
 
 async def test_a_rerun_keeps_super_admin_edits(db_session: AsyncSession) -> None:
     await seed_base(db_session)
-    courts = await _courts(db_session)
-    court_1 = courts["Badminton", "Badminton Court 1"]
-    table_1 = courts["Table Tennis", "Table 1"]
-    court_1.name = "Main Hall Court"
-    table_1.capacity = 6
     await db_session.execute(update(SystemSettings).values(default_daily_quota=2))
     await db_session.flush()
 
@@ -216,24 +200,25 @@ async def test_a_rerun_keeps_super_admin_edits(db_session: AsyncSession) -> None
 
     assert not result.changed
     db_session.expire_all()
-    courts = await _courts(db_session)
-    assert len(courts) == len(EXPECTED_COURTS)
-    assert ("Badminton", "Badminton Court 1") not in courts
-    assert courts["Badminton", "Main Hall Court"].capacity == 1
-    assert courts["Table Tennis", "Table 1"].capacity == 6
     assert (await db_session.scalar(select(SystemSettings.default_daily_quota))) == 2
-    assert (await _counts(db_session))["sports"] == 6
 
 
-async def test_no_placeholder_courts_once_any_sport_exists(db_session: AsyncSession) -> None:
-    db_session.add(Sport(name="Squash", is_active=True))
+async def test_base_seed_leaves_super_admin_courts_alone(db_session: AsyncSession) -> None:
+    # A Super admin added the first real sport and court; the court got no capacity (#152).
+    squash = Sport(name="Squash", is_active=True)
+    db_session.add(squash)
+    await db_session.flush()
+    db_session.add(Venue(sport_id=squash.id, name="Squash Court A"))
     await db_session.flush()
 
     result = await seed_base(db_session)
 
-    assert result == BaseSeedResult(settings_created=True, sports_created=0, courts_created=0)
+    assert result == BaseSeedResult(settings_created=True)
     assert [sport.name for sport in await db_session.scalars(select(Sport))] == ["Squash"]
-    assert (await _counts(db_session))["venues"] == 0
+    courts = await _courts(db_session)
+    assert list(courts) == [("Squash", "Squash Court A")]
+    assert courts["Squash", "Squash Court A"].capacity == 1
+    assert courts["Squash", "Squash Court A"].is_whole_court
 
 
 # --- Dev seed -------------------------------------------------------------------------------
@@ -247,6 +232,8 @@ async def seeded(db_session: AsyncSession, tmp_path: Path) -> DevSeedResult:
 
 async def test_dev_seed_reports_what_it_created(seeded: DevSeedResult, tmp_path: Path) -> None:
     assert not hasattr(seeded, "programs_created")
+    assert seeded.sports_created == 6
+    assert seeded.courts_created == len(EXPECTED_SAMPLE_COURTS) == 9
     assert seeded.staff_created == 4
     assert seeded.students_created == 15
     assert seeded.photos_written == 28  # 14 students with photos, front and back
@@ -261,7 +248,73 @@ async def test_dev_seed_reports_what_it_created(seeded: DevSeedResult, tmp_path:
 async def test_no_dev_programmes(seeded: DevSeedResult, db_session: AsyncSession) -> None:
     assert (await _counts(db_session))["programs"] == 0
     users = await _users(db_session)
-    assert all(user.program_id is None and user.admission_year is None for user in users.values())
+    assert all(
+        user.program_id is None and user.admission_year is None and user.graduation_year is None
+        for user in users.values()
+    )
+
+
+async def test_dev_sample_courts(seeded: DevSeedResult, db_session: AsyncSession) -> None:
+    courts = await _courts(db_session)
+
+    assert {key: venue.capacity for key, venue in courts.items()} == EXPECTED_SAMPLE_COURTS
+    assert all(venue.is_active for venue in courts.values())
+    sports = list(await db_session.scalars(select(Sport)))
+    assert {sport.name for sport in sports} == {sport for sport, _ in EXPECTED_SAMPLE_COURTS}
+    assert all(sport.is_active for sport in sports)
+    assert all(
+        sport.daily_quota_override is None and sport.slot_duration_override is None
+        for sport in sports
+    )
+
+
+async def test_a_dev_rerun_keeps_super_admin_court_edits(
+    seeded: DevSeedResult, db_session: AsyncSession, tmp_path: Path
+) -> None:
+    courts = await _courts(db_session)
+    courts["Badminton", "Badminton Court 1"].name = "Main Hall Court"
+    courts["Table Tennis", "Table 1"].capacity = 6
+    courts["Tennis", "Tennis Court"].is_active = False
+    await db_session.flush()
+
+    again = await seed_dev(db_session, tmp_path, NOW)
+
+    assert again.sports_created == again.courts_created == 0
+    db_session.expire_all()
+    courts = await _courts(db_session)
+    assert len(courts) == len(EXPECTED_SAMPLE_COURTS)
+    assert ("Badminton", "Badminton Court 1") not in courts
+    assert courts["Badminton", "Main Hall Court"].capacity == 1
+    assert courts["Table Tennis", "Table 1"].capacity == 6
+    assert not courts["Tennis", "Tennis Court"].is_active
+    assert (await _counts(db_session))["sports"] == 6
+
+
+async def test_sample_courts_are_added_once(db_session: AsyncSession) -> None:
+    first = await seed_sample_courts(db_session)
+    second = await seed_sample_courts(db_session)
+
+    assert first == SampleCourtsResult(sports_created=6, courts_created=9)
+    assert second == SampleCourtsResult(sports_created=0, courts_created=0)
+    assert (await _counts(db_session))["venues"] == 9
+
+
+async def test_no_sample_courts_once_any_sport_exists(
+    db_session: AsyncSession, tmp_path: Path
+) -> None:
+    await seed_base(db_session)
+    db_session.add(Sport(name="Squash", is_active=True))
+    await db_session.flush()
+
+    result = await seed_dev(db_session, tmp_path, NOW)
+
+    assert result.sports_created == result.courts_created == 0
+    assert [sport.name for sport in await db_session.scalars(select(Sport))] == ["Squash"]
+    counts = await _counts(db_session)
+    assert counts["venues"] == 0
+    # No sample courts: the bookings and blocks on them are skipped, the rest is still added.
+    assert counts["bookings"] == counts["admin_blocks"] == 0
+    assert result.students_created == 15
 
 
 async def test_dev_staff(seeded: DevSeedResult, db_session: AsyncSession) -> None:
@@ -339,6 +392,9 @@ async def test_dev_students(seeded: DevSeedResult, db_session: AsyncSession) -> 
     assert len(not_started) == 1
     (fresh,) = not_started
     assert fresh.verification_status is VerificationStatus.PENDING
+    assert fresh.program_id is None
+    assert fresh.admission_year is None
+    assert fresh.graduation_year is None
     assert fresh.id_card_consent_at is None
     assert not fresh.has_id_card
 
@@ -350,6 +406,11 @@ async def test_dev_students(seeded: DevSeedResult, db_session: AsyncSession) -> 
             assert user.id_card_consent_at is not None
         if user.verification_status is not VerificationStatus.APPROVED:
             assert user.terms_accepted_at is None
+        else:
+            # Accepted after the approval, so a dev student can book straight away (ADR-013).
+            assert user.terms_accepted_at is not None
+            assert user.approved_at is not None and user.terms_accepted_at > user.approved_at
+            assert user.terms_version == TERMS_VERSION
 
 
 async def test_every_dev_account_is_a_devseed_address(
@@ -524,6 +585,7 @@ async def test_dev_audit_rows_and_no_emails(
     }
     for row in rows:
         assert row.actor_id == users[SUPER_ADMIN].id
+        assert row.actor_role == users[SUPER_ADMIN].role  # G32 (#146)
         assert "id_card" not in str(row.details)
         assert "@" not in str(row.details)
     assert await db_session.scalar(select(func.count()).select_from(EmailOutbox)) == 0
@@ -636,6 +698,7 @@ async def test_no_block_is_placed_over_an_existing_booking(
     db_session: AsyncSession, tmp_path: Path
 ) -> None:
     await seed_base(db_session)
+    await seed_sample_courts(db_session)
     court_3 = (await _courts(db_session))["Badminton", "Badminton Court 3"]
     player = User(
         email="someone@ahduni.edu.in",
@@ -700,7 +763,7 @@ async def test_photos_are_removed_when_the_dev_seed_fails(
     await db_session.rollback()
 
 
-# --- The CLI refuses --dev in production ----------------------------------------------------
+# --- The CLI in production -------------------------------------------------------------------
 
 
 async def test_dev_seed_in_production_exits_2_and_writes_nothing(
@@ -739,3 +802,44 @@ async def test_dev_seed_in_production_exits_2_and_writes_nothing(
             # for the other tests (TRUNCATE skips the audit_logs row trigger).
             async with migrated_engine.begin() as conn:
                 await conn.execute(text(f"TRUNCATE {', '.join(COUNTED_TABLES)} CASCADE"))
+
+
+def _run_seed_cli(*args: str, **env: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(  # noqa: S603  (fixed interpreter and module; args from the tests)
+        [sys.executable, "-m", "app.seed", *args],
+        cwd=BACKEND_DIR,
+        env={**os.environ, **env},
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+
+
+@pytest.mark.slow
+async def test_production_seed_creates_the_settings_row_only(
+    committed_db: CommittedDb, tmp_path: Path
+) -> None:
+    # #152's acceptance check, end to end: a fresh production database has no sports or courts
+    # until a Super admin adds them, and a second run (every deploy) adds none either.
+    env = {
+        "APP_ENV": "production",
+        "LOG_LEVEL": "INFO",
+        "MIGRATION_DATABASE_URL": db_test_url(),
+        "DATABASE_URL": db_test_url(),
+        "ID_CARD_STORAGE_DIR": str(tmp_path),
+    }
+    # The CLI commits for real; committed_db empties every table before and after the test.
+    first = await asyncio.to_thread(_run_seed_cli, **env)
+    second = await asyncio.to_thread(_run_seed_cli, **env)
+
+    assert first.returncode == 0, first.stdout + first.stderr
+    assert "base seed: created the settings row" in first.stdout
+    assert second.returncode == 0, second.stdout + second.stderr
+    assert "base seed: nothing to do" in second.stdout
+    assert "dev seed" not in first.stdout + second.stdout
+    async with committed_db.session() as check:
+        assert await _counts(check) == {
+            table: int(table == "system_settings") for table in COUNTED_TABLES
+        }
+    assert _webp_files(tmp_path) == []

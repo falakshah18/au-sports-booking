@@ -72,10 +72,48 @@ async def test_approver_gets_the_stored_bytes_with_no_cache_headers(
         assert resp.headers["x-content-type-options"] == "nosniff"
         assert resp.headers["content-disposition"] == f'inline; filename="id-{side}.webp"'
         assert resp.headers["cross-origin-resource-policy"] == "same-origin"
-        assert resp.headers["content-security-policy"] == "default-src 'none'; sandbox"
+        # frame-ancestors on every response (#31): the photo is never framed by another site.
+        assert (
+            resp.headers["content-security-policy"]
+            == "default-src 'none'; frame-ancestors 'none'; sandbox"
+        )
+        assert resp.headers["referrer-policy"] == "no-referrer"
+        # The route's own values and the API middleware's defaults never add a second copy.
+        for name in (
+            "content-security-policy",
+            "x-content-type-options",
+            "cache-control",
+            "cross-origin-resource-policy",
+            "referrer-policy",
+        ):
+            assert len(resp.headers.get_list(name)) == 1, name
         assert resp.headers["content-length"] == str(len(expected))
         assert "etag" not in resp.headers
         assert "last-modified" not in resp.headers
+
+
+async def test_stored_bytes_are_never_sniffed_as_a_page(
+    db_session: AsyncSession, client_as: ClientAs, storage: Path
+) -> None:
+    # Uploads are re-encoded to WebP, but even a tampered file holding HTML must not render as a
+    # page: the type is fixed, sniffing is off and the sandbox CSP blocks scripts (#31 audit).
+    page = b"<!doctype html><html><script>alert(document.cookie)</script></html>"
+    student = await make_student(
+        db_session,
+        id_card_front_path=write_id_card(page, storage),
+        id_card_back_path=write_id_card(page, storage),
+    )
+    admin = await make_staff(db_session)
+
+    resp = await client_as(admin).get(url(student.id))
+
+    assert resp.status_code == 200
+    assert resp.headers["content-type"] == "image/webp"
+    assert resp.headers["x-content-type-options"] == "nosniff"
+    assert resp.headers["content-disposition"] == 'inline; filename="id-front.webp"'
+    csp = resp.headers["content-security-policy"]
+    assert "sandbox" in csp
+    assert "default-src 'none'" in csp
 
 
 async def test_admins_are_allowed_and_students_are_not(

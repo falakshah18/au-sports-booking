@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import EmailOutbox
 from app.models.enums import EmailStatus, EmailTemplate
 from app.repositories.email_outbox import enqueue_email
+from tests.fake_email import APPROVED_PAYLOAD
 from tests.integration.helpers import expect_violation
 
 pytestmark = pytest.mark.db
@@ -100,17 +101,28 @@ async def test_new_row_defaults(db_session: AsyncSession) -> None:
     assert email.sent_at is None
 
 
+_BOOKING_CANCELLED_PAYLOAD: dict[str, object] = {
+    "student_name": "Aarav Patel",
+    "cause": "STAFF_CANCEL",
+    "reason": "Practice",
+    "bookings": [
+        {
+            "booking_id": "00000000-0000-4000-8000-000000000001",
+            "sport_name": "Badminton",
+            "venue_name": "Court 1",
+            "start_time": datetime(2026, 12, 12, 9, 0, tzinfo=UTC),
+            "end_time": datetime(2026, 12, 12, 10, 0, tzinfo=UTC),
+        }
+    ],
+}
+
+
 async def test_enqueue_email_queues_a_pending_row(db_session: AsyncSession) -> None:
     email = await enqueue_email(
         db_session,
         to_email=" Aarav.P1@ahduni.edu.in",
         template=EmailTemplate.BOOKING_CANCELLED_BY_ADMIN,
-        payload={
-            "first_name": "Aarav",
-            "court": "Badminton Court 1",
-            "start": datetime(2026, 12, 12, 9, 0, tzinfo=UTC),
-            "reason": "Practice",
-        },
+        payload=_BOOKING_CANCELLED_PAYLOAD,
     )
 
     row = (
@@ -127,13 +139,36 @@ async def test_enqueue_email_queues_a_pending_row(db_session: AsyncSession) -> N
     assert row.status == "PENDING"
     assert row.attempts == 0
     assert row.payload == {
-        "first_name": "Aarav",
-        "court": "Badminton Court 1",
-        "start": "2026-12-12T14:30:00+05:30",
+        "student_name": "Aarav Patel",
+        "cause": "STAFF_CANCEL",
         "reason": "Practice",
+        "bookings": [
+            {
+                "booking_id": "00000000-0000-4000-8000-000000000001",
+                "sport_name": "Badminton",
+                "venue_name": "Court 1",
+                "start_time": "2026-12-12T14:30:00+05:30",
+                "end_time": "2026-12-12T15:30:00+05:30",
+            }
+        ],
     }
     assert row.next_attempt_at is not None
     assert row.sent_at is None
+
+
+async def test_enqueue_email_rejects_invalid_typed_payload_before_flush(
+    db_session: AsyncSession,
+) -> None:
+    with pytest.raises(ValueError, match="Invalid payload for BOOKING_CANCELLED_BY_ADMIN"):
+        await enqueue_email(
+            db_session,
+            to_email="aarav@ahduni.edu.in",
+            template=EmailTemplate.BOOKING_CANCELLED_BY_ADMIN,
+            payload={"student_name": "Secret Name", "reason": "Practice"},
+        )
+
+    assert (await db_session.scalar(select(EmailOutbox.id).limit(1))) is None
+    assert len(db_session.new) == 0
 
 
 # --- Index --------------------------------------------------------------------------------
@@ -172,7 +207,7 @@ async def test_a_nul_character_in_the_payload_is_refused_before_the_flush(
             db_session,
             to_email="aarav@ahduni.edu.in",
             template=EmailTemplate.BOOKING_CANCELLED_BY_ADMIN,
-            payload={"reason": "closed\x00"},
+            payload={**_BOOKING_CANCELLED_PAYLOAD, "reason": "closed\x00"},
         )
 
     assert (await db_session.scalar(select(EmailOutbox.id).limit(1))) is None
@@ -194,7 +229,7 @@ async def test_enqueue_email_stores_odd_addresses_lowercase(
         db_session,
         to_email=address,
         template=EmailTemplate.VERIFICATION_APPROVED,
-        payload={},
+        payload=APPROVED_PAYLOAD,
     )
 
     stored = await db_session.scalar(
@@ -211,7 +246,7 @@ async def test_an_address_longer_than_320_characters_is_rejected(
             db_session,
             to_email="a" * 310 + "@ahduni.edu.in",
             template=EmailTemplate.VERIFICATION_APPROVED,
-            payload={},
+            payload=APPROVED_PAYLOAD,
         )
     await db_session.rollback()
     assert getattr(excinfo.value.orig, "sqlstate", None) == "22001"

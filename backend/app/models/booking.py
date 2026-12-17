@@ -1,6 +1,6 @@
 """Bookings on courts (database.md ``bookings``; ADR-008).
 
-The schema keeps shared capacity (``spot_no`` in ``1..venues.capacity``), but since migration 0014
+The schema keeps shared capacity (``spot_no`` in ``1..venues.capacity``), but since migration 0025
 every court has ``capacity = 1``: one student books the whole court for their group (decision
 #61, #153).
 """
@@ -39,6 +39,11 @@ class Booking(UUIDPrimaryKey, CreatedAt, Base):
             "status <> 'CANCELLED_BY_ADMIN' OR cancellation_reason IS NOT NULL",
             name="admin_cancel_has_reason",
         ),
+        # Only a booking the office cancelled can cite the block that cancelled it (G39).
+        CheckConstraint(
+            "cancelled_by_block_id IS NULL OR status = 'CANCELLED_BY_ADMIN'",
+            name="block_cancel_is_admin_cancel",
+        ),
         # A student holds at most one spot per slot (409 ALREADY_BOOKED_THIS_SLOT).
         Index(
             "uq_bookings_venue_start_user",
@@ -68,6 +73,12 @@ class Booking(UUIDPrimaryKey, CreatedAt, Base):
         ),
         # Today board and staff roster.
         Index("idx_bookings_venue_date", "venue_id", "booking_date", "status"),
+        # "N students told" per block, and the SET NULL when a block is deleted.
+        Index(
+            "idx_bookings_cancelled_by_block",
+            "cancelled_by_block_id",
+            postgresql_where=text("cancelled_by_block_id IS NOT NULL"),
+        ),
     )
 
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
@@ -89,6 +100,12 @@ class Booking(UUIDPrimaryKey, CreatedAt, Base):
     # Required for CANCELLED_BY_ADMIN and sent as-is in the cancellation email; the optional
     # student reason for CANCELLED_BY_USER. Staff input, treated as plain text.
     cancellation_reason: Mapped[str | None] = mapped_column(Text)
+    # The block whose save cancelled this booking (block preemption #58, decision G39), so a
+    # block's "N students told by email" survives an edit of its reason. NULL for every other
+    # cancellation. Deleting the block sets it back to NULL; the booking stays cancelled.
+    cancelled_by_block_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("admin_blocks.id", ondelete="SET NULL")
+    )
 
     user: Mapped[User] = relationship()
     venue: Mapped[Venue] = relationship()

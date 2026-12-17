@@ -5,13 +5,16 @@ Onboarding uses ``get_for_update`` and ``replace_id_card``. Sign-in and staff bo
 Staff & roles (#68) uses ``list_staff``, ``get_user_by_id``, ``get_staff_by_id_for_no_key_update``,
 ``lock_super_admins_for_no_key_update``, ``count_signed_in_super_admins`` and
 ``has_user_references``.
-The ID checks pages use the student queries below: they only ever return ``role = 'student'``
+The staff Home (#62) uses ``pending_queue`` and ``count_access_ending``.
+The ID checks pages use the student queries below (bulk approval locks its batch with
+``lock_students_for_no_key_update``): they only ever return ``role = 'student'``
 rows (staff live on Staff & roles), and their status filters use the *effective* status of
 ``app.services.verification.effective_status`` in SQL: an ``APPROVED`` student whose
 ``verified_until`` is before ``today`` counts as ``EXPIRED``.
 """
 
 import uuid
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from enum import StrEnum
@@ -27,7 +30,8 @@ from app.models.audit_log import AuditLog
 from app.models.booking import Booking
 from app.models.enums import Role, VerificationStatus
 from app.models.system_settings import SystemSettings
-from app.models.user import User, normalize_email
+from app.models.terms_version import TermsVersion
+from app.models.user import TOMBSTONE_DOMAIN, User, normalize_email
 
 __all__ = [
     "LIKE_ESCAPE",
@@ -35,6 +39,7 @@ __all__ = [
     "StudentListStatus",
     "StudentPage",
     "add_staff_user",
+    "count_access_ending",
     "count_signed_in_super_admins",
     "escape_like",
     "get_for_update",
@@ -47,6 +52,7 @@ __all__ = [
     "insert_user_if_absent",
     "list_staff",
     "list_students",
+    "lock_students_for_no_key_update",
     "lock_super_admins_for_no_key_update",
     "pending_queue",
     "replace_id_card",
@@ -206,6 +212,7 @@ async def has_user_references(session: AsyncSession, user_id: uuid.UUID) -> bool
             select(User.id).where(User.approved_by == user_id).exists(),
             select(User.id).where(User.rejected_by == user_id).exists(),
             select(SystemSettings.id).where(SystemSettings.updated_by == user_id).exists(),
+            select(TermsVersion.id).where(TermsVersion.published_by == user_id).exists(),
         )
     )
     return bool((await session.execute(stmt)).scalar_one())
@@ -251,7 +258,8 @@ def escape_like(term: str) -> str:
 
 
 def _is_student() -> ColumnElement[bool]:
-    return User.role == Role.STUDENT
+    """A student staff can see and act on: never a row whose personal data was deleted (#151)."""
+    return and_(User.role == Role.STUDENT, User.email.not_like(f"%@{TOMBSTONE_DOMAIN}"))
 
 
 def _onboarded() -> ColumnElement[bool]:
@@ -332,7 +340,8 @@ async def list_students(
     matched literally (``%`` and ``_`` are escaped); a bound parameter, never part of the SQL text.
     Approver and rejecter are loaded with the rows. The caller bounds ``page_size``.
     """
-    conditions = [_status_condition(status, today)]
+    # _is_student() also for the statuses whose condition implies it: never an anonymised row.
+    conditions = [_is_student(), _status_condition(status, today)]
     if expiring_within_days is not None:
         conditions.append(User.verified_until >= today)
         conditions.append(User.verified_until <= today + timedelta(days=expiring_within_days))
@@ -390,11 +399,47 @@ async def get_student_for_no_key_update(session: AsyncSession, user_id: uuid.UUI
     return (await session.execute(stmt)).scalar_one_or_none()
 
 
+async def lock_students_for_no_key_update(
+    session: AsyncSession, user_ids: Collection[uuid.UUID]
+) -> list[User]:
+    """Lock the students among ``user_ids`` ``ORDER BY id FOR NO KEY UPDATE`` and return them.
+
+    Bulk approval (#41) locks its whole batch with this one statement before changing anyone.
+    Staff and unknown ids are simply not returned. The ascending ``id`` order is the one every
+    multi-student lock uses (the expiry sweep too), so two overlapping batches, or a batch and a
+    single approve or reject, wait on each other instead of deadlocking. Rows are re-read under
+    the lock. No relationships are loaded.
+    """
+    if not user_ids:
+        return []
+    stmt = (
+        select(User)
+        .where(User.id.in_(user_ids), _is_student())
+        .order_by(User.id.asc())
+        .with_for_update(key_share=True)
+        .execution_options(populate_existing=True)
+    )
+    return list((await session.scalars(stmt)).all())
+
+
 async def pending_queue(session: AsyncSession) -> PendingQueue:
     """Size of the ID check waiting queue and the upload time of its oldest entry."""
     stmt = select(func.count(), func.min(User.id_card_uploaded_at)).where(_pending())
     count, oldest = (await session.execute(stmt)).one()
     return PendingQueue(waiting_count=count, oldest_waiting_since=oldest)
+
+
+async def count_access_ending(session: AsyncSession, *, first_day: date, last_day: date) -> int:
+    """Students whose access ends soon: effectively ``APPROVED`` on ``first_day`` (today) with
+    ``verified_until <= last_day`` (both ends inclusive). The same students as the ID checks
+    list with ``status=APPROVED`` and ``expiring_within_days``; past ``verified_until`` they are
+    ``EXPIRED`` and not counted."""
+    stmt = (
+        select(func.count())
+        .select_from(User)
+        .where(_is_student(), _effectively_approved(first_day), User.verified_until <= last_day)
+    )
+    return (await session.execute(stmt)).scalar_one()
 
 
 async def get_for_update(session: AsyncSession, user_id: uuid.UUID) -> User | None:
@@ -423,17 +468,16 @@ async def replace_id_card(
 ) -> None:
     """Store new photo paths and consent and put the student in the ID queue.
 
-    Sets ``PENDING`` and clears the last rejection; ``verified_until`` is left as it was, and so
-    are the legacy ``program_id`` / ``admission_year`` (never written since migration 0014).
-    Flushes so a constraint violation surfaces here; the caller commits.
+    Sets ``PENDING``; ``verified_until`` is left as it was, and so are the legacy ``program_id`` /
+    ``admission_year`` / ``graduation_year`` (never written since migration 0025). The last
+    rejection is kept: the student no longer sees it (``/me`` shows it only while ``REVOKED``), but
+    the approver sees it as ``previous_rejection`` ("Last time: ...", decision G16) until an
+    approval clears it. The terms acceptance is not touched: it is asked after the approval, not
+    with the photos. Flushes so a constraint violation surfaces here; the caller commits.
     """
     user.id_card_front_path = front_path
     user.id_card_back_path = back_path
     user.id_card_uploaded_at = now
     user.id_card_consent_at = now
     user.verification_status = VerificationStatus.PENDING
-    user.rejection_code = None
-    user.rejection_message = None
-    user.rejected_at = None
-    user.rejected_by = None
     await session.flush()

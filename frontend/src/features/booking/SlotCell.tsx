@@ -26,8 +26,8 @@ function prefersReducedMotion() {
 export function SlotCell({ court, slot, selected, highlighted, onPick }: SlotCellProps) {
   const noteId = useId();
   const readOnly = useContext(SlotsReadOnlyContext);
-  // Scroll the linked slot into view and focus it (never books anything). Disabled slots
-  // (full, closed) can't take focus; the notice above the grid explains them.
+  // Scroll the linked slot into view and focus it (never books anything). Full or closed slots
+  // take focus too (aria-disabled), and say why; the notice above the grid explains them.
   const reveal = useCallback((element: HTMLDivElement | null) => {
     if (!element) return;
     element.scrollIntoView?.({

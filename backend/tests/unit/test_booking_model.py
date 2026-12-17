@@ -32,6 +32,7 @@ def test_check_constraint_names() -> None:
         "ck_bookings_status",
         "ck_bookings_time_order",
         "ck_bookings_admin_cancel_has_reason",
+        "ck_bookings_block_cancel_is_admin_cancel",
     }
 
 
@@ -63,6 +64,10 @@ def test_indexes() -> None:
         ),
         "idx_bookings_venue_date": (
             "CREATE INDEX idx_bookings_venue_date ON bookings (venue_id, booking_date, status)"
+        ),
+        "idx_bookings_cancelled_by_block": (
+            "CREATE INDEX idx_bookings_cancelled_by_block ON bookings (cancelled_by_block_id) "
+            "WHERE cancelled_by_block_id IS NOT NULL"
         ),
     }
 

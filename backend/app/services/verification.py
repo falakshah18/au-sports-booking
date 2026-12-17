@@ -1,6 +1,6 @@
 """Student verification rules in one place (business-rules.md Rule 5; ADR-002, ADR-003, ADR-012).
 
-This module owns five things and nothing else owns them:
+This module owns four things and nothing else owns them:
 
 * the allowed ``verification_status`` changes (``TRANSITIONS``, ``assert_transition``), which every
   endpoint or job that writes the status calls before it writes;
@@ -8,9 +8,9 @@ This module owns five things and nothing else owns them:
 * the status a student has *today*, including an expiry the nightly sweep has not recorded yet
   (``effective_status``);
 * the "approved and not expired" guard for booking (``assert_verified_student``,
-  ``assert_can_book`` and, for routes, ``app.auth.verified.require_verified_student``);
-* whether an approved student still has to accept the terms and conditions before booking
-  (``must_accept_terms``, ``assert_terms_accepted``; migration 0014).
+  ``assert_can_book`` and, for routes, ``app.auth.verified.require_verified_student``).
+
+Whether an approved student has accepted the current terms is ``app.services.terms``.
 
 It is plain functions over a ``User`` row: no database access, no commit, no clock except the
 ``today`` default, so it is cheap to call under a row lock and easy to test. Writing the
@@ -39,30 +39,27 @@ __all__ = [
     "EXPIRY_OUT_OF_RANGE_MESSAGE",
     "INVALID_STATUS_TRANSITION_MESSAGE",
     "MANUAL_SOURCE",
-    "MAX_VERIFIED_UNTIL_YEARS",
-    "TERMS_NOT_ACCEPTED_MESSAGE",
+    "MAX_VERIFIED_UNTIL_MONTHS",
     "TRANSITIONS",
     "ResolvedVerifiedUntil",
     "VerifiedUntilProposal",
     "add_months",
     "assert_can_book",
-    "assert_terms_accepted",
     "assert_transition",
     "assert_verified_student",
     "compute_verified_until",
     "effective_status",
     "is_allowed_transition",
-    "must_accept_terms",
     "onboarding_complete",
     "rejection_message",
     "resolve_verified_until",
+    "set_verified_until",
 ]
 
 S = VerificationStatus
 
 INVALID_STATUS_TRANSITION_MESSAGE: Final = "This student's status has just changed. Please refresh."
 ACCOUNT_UNVERIFIED_MESSAGE: Final = "Your ID check isn't approved yet."
-TERMS_NOT_ACCEPTED_MESSAGE: Final = "Please read and accept the terms and conditions first."
 
 TRANSITIONS: Final[Mapping[VerificationStatus, frozenset[VerificationStatus]]] = MappingProxyType(
     {
@@ -127,7 +124,7 @@ def assert_transition(current: VerificationStatus, target: VerificationStatus) -
 
 
 def onboarding_complete(user: User) -> bool:
-    """The storage consent and both ID photos are stored (no programme or year since 0014).
+    """The storage consent and both ID photos are stored (no programme or year since 0025).
 
     Always true for staff, who never onboard. This is ``User.onboarding_complete``, exposed here
     so every verification rule is importable from one module.
@@ -217,34 +214,11 @@ def assert_can_book(user: User, booking_date: date, today: date | None = None) -
         )
 
 
-def must_accept_terms(user: User, today: date | None = None) -> bool:
-    """``GET /me`` ``must_accept_terms``: an approved student who has not accepted the terms.
-
-    True only for a student whose *effective* status is ``APPROVED`` (so not for one past
-    ``verified_until``) and whose ``terms_accepted_at`` is ``NULL``. Every approval or renewal
-    clears ``terms_accepted_at``, so the terms are accepted again after each one. Never true for
-    staff.
-    """
-    return (
-        user.is_student
-        and effective_status(user, today) == VerificationStatus.APPROVED
-        and user.terms_accepted_at is None
-    )
-
-
-def assert_terms_accepted(user: User, today: date | None = None) -> None:
-    """Raise ``403 TERMS_NOT_ACCEPTED`` while ``must_accept_terms(user)`` is true.
-
-    ``POST /bookings`` calls it after ``assert_can_book``, under the ``users`` row lock, so an
-    approval that lands while the student books is seen.
-    """
-    if must_accept_terms(user, today):
-        raise ApiError(403, ErrorCode.TERMS_NOT_ACCEPTED, TERMS_NOT_ACCEPTED_MESSAGE)
-
-
 MANUAL_SOURCE: Final = "manual"
-MAX_VERIFIED_UNTIL_YEARS: Final = 10
-EXPIRY_OUT_OF_RANGE_MESSAGE: Final = "Pick an expiry date from today to 10 years ahead."
+# A one-off end date (e.g. a one-semester exchange student) may reach as far as the longest
+# renewal period Booking rules allow (verification_validity_months 1..60); decided 13 Dec 2026.
+MAX_VERIFIED_UNTIL_MONTHS: Final = 60
+EXPIRY_OUT_OF_RANGE_MESSAGE: Final = "Pick an expiry date from today to 5 years ahead."
 
 
 class VerifiedUntilProposal(NamedTuple):
@@ -291,13 +265,30 @@ def resolve_verified_until(
 ) -> ResolvedVerifiedUntil:
     """The date to store: the approver's ``requested`` date, else the computed ``proposal``.
 
-    A requested date must be from ``today`` to ten years ahead (end-of-month clamp, so from
-    29 Feb the last day is 28 Feb ten years on); anything else raises
-    ``400 VERIFICATION_EXPIRY_REQUIRED`` "Pick an expiry date from today to 10 years ahead.".
+    A requested date must be from ``today`` to ``MAX_VERIFIED_UNTIL_MONTHS`` (60) months ahead
+    (end-of-month clamp, so from 29 Feb the last day is 28 Feb five years on); anything else
+    raises ``400 VERIFICATION_EXPIRY_REQUIRED`` "Pick an expiry date from today to 5 years
+    ahead.".
     With no requested date the proposal is always used.
     """
     if requested is not None:
-        if requested < today or requested > add_months(today, 12 * MAX_VERIFIED_UNTIL_YEARS):
+        if requested < today or requested > add_months(today, MAX_VERIFIED_UNTIL_MONTHS):
             raise ApiError(400, ErrorCode.VERIFICATION_EXPIRY_REQUIRED, EXPIRY_OUT_OF_RANGE_MESSAGE)
         return ResolvedVerifiedUntil(requested, MANUAL_SOURCE)
     return ResolvedVerifiedUntil(proposal.verified_until, proposal.source.value)
+
+
+def set_verified_until(user: User, new_date: date | None) -> None:
+    """Set ``user.verified_until``; clear ``expiry_reminder_sent_at`` if the date changes (#80).
+
+    The expiry reminder goes out once per ``verified_until`` and again only when the date
+    changes, so every code path that sets, changes or clears the date (single and bulk approve,
+    re-approval, extend or shorten, ID-photo deletion, staff promotion and removal, the CLI
+    Super admin grant) calls this and never assigns the column directly
+    (``tests/unit/test_verified_until_writes.py`` checks). Setting the same date again keeps the
+    stamp, so no second reminder; clearing the date always clears the stamp. Does not flush or
+    commit.
+    """
+    if new_date is None or new_date != user.verified_until:
+        user.expiry_reminder_sent_at = None
+    user.verified_until = new_date

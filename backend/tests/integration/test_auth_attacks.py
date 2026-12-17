@@ -160,6 +160,97 @@ async def test_a_non_ascii_email_never_lands_in_another_users_row(
     assert resp.json().get("id") != str(victim.id)
 
 
+# --- Direction controls in names (#92 finding 8) ---------------------------------------------
+# A name with U+202E (right-to-left override) reverses the rest of any sentence it sits in
+# ("Rejected. Aarav will get an email."). They are removed where the name enters: sign-in.
+
+
+async def _stored_name(db_session: AsyncSession) -> str | None:
+    email = "aarav.p@ahduni.edu.in"
+    return await db_session.scalar(select(User.full_name).where(User.email == email))
+
+
+async def test_a_new_users_google_name_is_stored_without_direction_controls(
+    browser: httpx.AsyncClient, verifier: FakeGoogleVerifier, db_session: AsyncSession
+) -> None:
+    verifier.result = au_identity(name="\u202eAarav\u2066 Patel\u2069\u202c")
+
+    resp = await browser.post(GOOGLE_PATH, json={"id_token": TOKEN})
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["full_name"] == "Aarav Patel"
+    assert await _stored_name(db_session) == "Aarav Patel"
+    me = await browser.get(ME_PATH)
+    assert me.json()["full_name"] == "Aarav Patel"
+
+
+async def test_an_existing_name_with_direction_controls_is_cleaned_at_the_next_sign_in(
+    browser: httpx.AsyncClient,
+    verifier: FakeGoogleVerifier,
+    db_session: AsyncSession,
+    make_user: MakeUser,
+) -> None:
+    # A row stored before the fix. Only the controls go: the stored name is kept, not replaced
+    # by whatever Google sends today.
+    user = await make_user(email="aarav.p@ahduni.edu.in", full_name="Aarav \u202eKumar\u202c")
+    verifier.result = au_identity(name="Someone Else")
+
+    resp = await browser.post(GOOGLE_PATH, json={"id_token": TOKEN})
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["id"] == str(user.id)
+    assert resp.json()["full_name"] == "Aarav Kumar"
+    assert await _stored_name(db_session) == "Aarav Kumar"
+
+
+async def test_a_stored_name_of_only_direction_controls_is_replaced_by_the_google_name(
+    browser: httpx.AsyncClient,
+    verifier: FakeGoogleVerifier,
+    db_session: AsyncSession,
+    make_user: MakeUser,
+) -> None:
+    await make_user(email="aarav.p@ahduni.edu.in", full_name="\u202e\u2066")
+
+    resp = await browser.post(GOOGLE_PATH, json={"id_token": TOKEN})
+
+    assert resp.status_code == 200, resp.text
+    assert await _stored_name(db_session) == "Aarav Patel"
+
+
+async def test_a_clean_stored_name_is_left_alone_at_sign_in(
+    browser: httpx.AsyncClient,
+    verifier: FakeGoogleVerifier,
+    db_session: AsyncSession,
+    make_user: MakeUser,
+) -> None:
+    # U+200F (a plain RTL mark) is kept, as in reject reasons (E2): it cannot override.
+    await make_user(email="aarav.p@ahduni.edu.in", full_name="محمد\u200f Patel")
+    verifier.result = au_identity(name="Someone Else")
+
+    resp = await browser.post(GOOGLE_PATH, json={"id_token": TOKEN})
+
+    assert resp.status_code == 200, resp.text
+    assert await _stored_name(db_session) == "محمد\u200f Patel"
+
+
+async def test_a_pre_created_staff_member_gets_a_clean_name_at_first_sign_in(
+    browser: httpx.AsyncClient,
+    verifier: FakeGoogleVerifier,
+    db_session: AsyncSession,
+    make_user: MakeUser,
+) -> None:
+    await make_user(
+        email="aarav.p@ahduni.edu.in", role=Role.ADMIN, full_name=None, last_sign_in_at=None
+    )
+    verifier.result = au_identity(name="Aarav \u202eletaP")
+
+    resp = await browser.post(GOOGLE_PATH, json={"id_token": TOKEN})
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["role"] == "admin"
+    assert await _stored_name(db_session) == "Aarav letaP"
+
+
 # --- Session fixation, replay and rotation ---------------------------------------------------
 
 

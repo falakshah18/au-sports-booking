@@ -8,6 +8,8 @@ import {
   cellKind,
   courtLabel,
   lowerFirstChar,
+  OUTSIDE_HOURS_LABEL,
+  playerName,
   type BoardColumn,
   type SelectedSlot,
 } from './boardModel';
@@ -103,8 +105,13 @@ function GameCard({
               who ? 'text-charcoal' : 'font-semibold text-green',
             )}
           >
-            {who ? `Booked by ${who.full_name}` : 'Free'}
+            {who ? `Booked by ${playerName(who)}` : 'Free'}
           </span>
+          {slot.outside_hours && (
+            <span className="block text-[0.9375rem] font-semibold text-slate">
+              {OUTSIDE_HOURS_LABEL}
+            </span>
+          )}
         </span>
         <ChevronRight
           aria-hidden="true"

@@ -2,7 +2,7 @@
 
 Clock: Monday 2026-12-14 16:20 IST, inside the 16:00-17:00 slot. Default settings: 08:00-20:00,
 60-minute slots, walk-in cutoff 15. Players are the ``CONFIRMED`` bookings only (no no-show since
-migration 0014), with no programme or admission year. The role x endpoint matrix itself
+migration 0025), with no programme or admission year. The role x endpoint matrix itself
 is in tests/authz; ``build_rosters`` called directly is in tests/services/test_roster.py.
 """
 
@@ -118,6 +118,7 @@ async def test_three_confirmed_and_the_cancelled_are_left_out(
         "is_now": True,
         "is_past": False,
         "server_time": NOW,
+        "outside_hours": False,
     }
     assert [p["booking_id"] for p in players] == [str(b.id) for b in (b1, b2, b3)]
     assert [p["spot_no"] for p in players] == [1, 2, 3]
@@ -151,7 +152,7 @@ async def test_a_player_without_a_name_and_no_programme_anywhere(
 ) -> None:
     venue = await court(db_session, capacity=1)
     player = await make_student(db_session, full_name=None, email="kunal.shah@ahduni.edu.in")
-    # Legacy data from before migration 0014 is never shown.
+    # Legacy data from before migration 0025 is never shown.
     player.admission_year = 2024
     await db_session.flush()
     await make_booking(db_session, player, venue, at(17))
@@ -258,7 +259,7 @@ async def test_segments_of_a_partly_blocked_slot_each_have_a_roster(
         "2026-12-14T16:30:00+05:30",  # inside a slot
         "2026-12-14T16:00:00.000001+05:30",
         "2026-12-14T07:00:00+05:30",  # before opening
-        "2026-12-14T20:00:00+05:30",  # closing time
+        "2026-12-14T21:00:00+05:30",  # closing time
         "2026-12-14T23:00:00+05:30",
         "2026-12-14T16:00:00+05:00",  # 16:30 IST
         "0001-01-01T00:00:00+14:00",  # its IST time is before year 1
@@ -419,7 +420,7 @@ async def test_hours_change_moves_the_slot_starts(
 async def test_the_last_calendar_slot_does_not_overflow_into_a_500(
     db_session: AsyncSession, client_as: ClientAs, staff: User
 ) -> None:
-    # Before 0014 start + no_show_after_mins overflowed here (a 404); with no no-show timing the
+    # Before 0025 start + no_show_after_mins overflowed here (a 404); with no no-show timing the
     # last slot of the calendar is an ordinary empty slot.
     await make_settings(db_session, opening_time=time(23, 0), closing_time=time(23, 59))
     venue = await court(db_session)
@@ -513,3 +514,19 @@ async def test_no_id_card_data_in_the_payload(
     assert player.id_card_front_path not in resp.text
     assert player.id_card_back_path not in resp.text
     assert "id-card" not in resp.text and "id_card" not in resp.text
+
+
+async def test_roster_of_a_booking_left_outside_hours_is_found(
+    db_session: AsyncSession, client_as: ClientAs, staff: User
+) -> None:
+    """#190: closing_time moved to 18:00 after a 19:00 booking."""
+    venue = await court(db_session)
+    booking = await make_booking(db_session, await make_student(db_session), venue, at(19))
+    await make_settings(db_session, closing_time=time(18, 0))
+
+    async with client_as(staff) as client:
+        body = await roster(client, venue, at(19))
+        assert (await get(client, venue.id, at(18))).status_code == 404
+
+    assert (body["outside_hours"], body["end"]) == (True, "2026-12-14T20:00:00+05:30")
+    assert [p["booking_id"] for p in body["players"]] == [str(booking.id)]

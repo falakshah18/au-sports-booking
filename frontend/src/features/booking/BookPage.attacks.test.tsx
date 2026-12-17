@@ -22,7 +22,7 @@ import { formatLongDay } from './bookingUtils';
  */
 vi.setConfig({ testTimeout: 20_000 });
 configure({ asyncUtilTimeout: 4_000 });
-beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => {
   server.resetHandlers();
   server.events.removeAllListeners();
@@ -34,7 +34,7 @@ beforeEach(() => {
   ensureMockCsrfCookie();
 });
 
-const FOUR_PM = '4:00 PM, Court 1, Free, book the whole court';
+const FOUR_PM = '4:00 PM, Free, Court 1, book the whole court';
 
 function countRequests(method: string, suffix: string) {
   const seen = { count: 0 };
@@ -255,7 +255,7 @@ describe('hostile sport and court names', () => {
     const { user } = renderBook();
 
     const slot = await screen.findByRole('button', {
-      name: `4:00 PM, ${evilCourt}, Free, book the whole court`,
+      name: `4:00 PM, Free, ${evilCourt}, book the whole court`,
     });
     await user.click(slot);
     const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });

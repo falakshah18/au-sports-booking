@@ -35,6 +35,7 @@ COURT = TargetInfo(label="Badminton Court 1", name="Badminton Court 1")
 SPORT = TargetInfo(label="Badminton", name="Badminton")
 PROGRAMME = TargetInfo(label="BTech", name="BTech")
 SETTINGS = TargetInfo(label="Booking rules", name="Booking rules")
+TERMS = TargetInfo(label="Rules & regulations", name="Rules & regulations")
 STAFF = TargetInfo(label="Ravi Kumar", name="Ravi Kumar")
 
 # One representative row per action: (target_type, target, details).
@@ -66,6 +67,11 @@ FIXTURES: dict[AuditAction, tuple[AuditTarget, TargetInfo, dict[str, Any]]] = {
         AuditTarget.USER,
         STUDENT,
         {"reason_code": "NOT_AU_ID", "reason": "Not an AU card."},
+    ),
+    AuditAction.TERMS_ACCEPTED: (
+        AuditTarget.USER,
+        STUDENT,
+        {"before": {"terms_version": None}, "after": {"terms_version": "2026-12-13"}},
     ),
     AuditAction.ID_PHOTOS_DELETED: (
         AuditTarget.USER,
@@ -112,6 +118,11 @@ FIXTURES: dict[AuditAction, tuple[AuditTarget, TargetInfo, dict[str, Any]]] = {
             "effective_at": "2026-12-11T09:00:00+05:30",
         },
     ),
+    AuditAction.TERMS_PUBLISHED: (
+        AuditTarget.TERMS,
+        TERMS,
+        {"before": {"version": "2026-12-14"}, "after": {"version": "2026-12-15"}},
+    ),
     AuditAction.SPORT_CREATED: (AuditTarget.SPORT, SPORT, {"after": {"name": "Badminton"}}),
     AuditAction.SPORT_UPDATED: (
         AuditTarget.SPORT,
@@ -154,6 +165,16 @@ FIXTURES: dict[AuditAction, tuple[AuditTarget, TargetInfo, dict[str, Any]]] = {
         AuditTarget.USER,
         STAFF,
         {"after": {"role": "super_admin"}, "source": "cli"},
+    ),
+    AuditAction.PERSONAL_DATA_DELETED: (
+        AuditTarget.DAILY_JOB,
+        TargetInfo(label="Daily job"),
+        {"users": 3, "files_deleted": 6, "files_failed": 0, "outbox_rows": 2, "audit_rows": 4},
+    ),
+    AuditAction.EMAIL_RETRIED: (
+        AuditTarget.EMAIL_OUTBOX,
+        TargetInfo(label="email_outbox 7"),
+        {"before": {"status": "FAILED"}, "after": {"status": "PENDING"}},
     ),
 }
 
@@ -278,6 +299,10 @@ def test_issue_examples() -> None:
             AuditAction.BLOCK_DELETED,
             "Sonia Mehta removed the block on Badminton Court 1 on 12 Dec, 8:00 AM to 12:00 PM",
         ),
+        (
+            AuditAction.TERMS_PUBLISHED,
+            "Sonia Mehta published new rules & regulations (version 2026-12-15)",
+        ),
         (AuditAction.SPORT_CREATED, "Sonia Mehta added the sport Badminton"),
         (AuditAction.SPORT_UPDATED, "Sonia Mehta closed Badminton"),
         (AuditAction.VENUE_CREATED, "Sonia Mehta added Badminton Court 1 (4 players per slot)"),
@@ -293,6 +318,7 @@ def test_issue_examples() -> None:
             AuditAction.SUPER_ADMIN_GRANTED_CLI,
             "Ravi Kumar was made a Super admin from the command line",
         ),
+        (AuditAction.EMAIL_RETRIED, "Sonia Mehta retried a failed email"),
     ],
 )
 def test_sentences(action: AuditAction, expected: str) -> None:
@@ -358,6 +384,43 @@ def test_settings_words_are_plain_and_deduplicated() -> None:
         "Sonia Mehta changed booking rules: how long approval lasts, expiry reminder and new thing"
     )
     assert _summary(AuditAction.SETTINGS_UPDATED, {}) == "Sonia Mehta changed booking rules"
+
+
+def test_a_schedule_change_names_only_the_time_that_changed() -> None:
+    # #69 keeps both hours in before/after (and effective_at) when either changes, so that
+    # utilisation can rebuild the day; the sentence names only the values that differ.
+    details = {
+        "before": {"opening_time": "08:00", "closing_time": "20:00", "slot_duration_mins": 60},
+        "after": {"opening_time": "08:00", "closing_time": "21:00", "slot_duration_mins": 45},
+        "effective_at": "2026-12-14T14:20:00+05:30",
+    }
+
+    assert _summary(AuditAction.SETTINGS_UPDATED, details) == (
+        "Sonia Mehta changed booking rules: closing time and booking length"
+    )
+
+
+def test_settings_are_named_in_the_order_of_the_booking_rules_page() -> None:
+    # JSONB keeps keys shortest first, so a stored row reads back closing_time before
+    # opening_time; the sentence follows the page (SETTING_WORDS), unknown keys last.
+    details = {
+        "before": {"new_thing": 0, "closing_time": "20:00", "opening_time": "08:00"},
+        "after": {"new_thing": 1, "closing_time": "21:00", "opening_time": "07:00"},
+    }
+
+    assert _summary(AuditAction.SETTINGS_UPDATED, details) == (
+        "Sonia Mehta changed booking rules: opening time, closing time and new thing"
+    )
+
+
+def test_settings_keys_with_the_same_value_before_and_after_are_not_named() -> None:
+    same = {"before": {"opening_time": "08:00"}, "after": {"opening_time": "08:00"}}
+    only_before = {"before": {"expiry_reminder_days": 30}, "after": {}}
+
+    assert _summary(AuditAction.SETTINGS_UPDATED, same) == "Sonia Mehta changed booking rules"
+    assert _summary(AuditAction.SETTINGS_UPDATED, only_before) == (
+        "Sonia Mehta changed booking rules: expiry reminder"
+    )
 
 
 def test_settings_words_cover_exactly_the_current_settings() -> None:
@@ -499,6 +562,28 @@ def test_time_and_date_words() -> None:
             {"after": {"verified_until": "end of term"}},
             "Sonia Mehta approved Riya Shah's ID (can book until end of term)",
         ),
+        # Bulk approval (#41) writes ID_APPROVED with details.bulk = true and a batch_id.
+        (
+            AuditAction.ID_APPROVED,
+            {"after": {"verified_until": "2027-06-11"}, "bulk": True, "batch_id": "b"},
+            "Sonia Mehta approved Riya Shah's ID (bulk approval, can book until 11 Jun 2027)",
+        ),
+        (
+            AuditAction.ID_APPROVED,
+            {"bulk": True},
+            "Sonia Mehta approved Riya Shah's ID (bulk approval)",
+        ),
+        # Only a real JSON true counts; anything else reads as a single approval.
+        (
+            AuditAction.ID_APPROVED,
+            {"after": {"verified_until": "2027-06-11"}, "bulk": "true"},
+            "Sonia Mehta approved Riya Shah's ID (can book until 11 Jun 2027)",
+        ),
+        (
+            AuditAction.ID_APPROVED,
+            {"after": {"verified_until": "2027-06-11"}, "bulk": 1},
+            "Sonia Mehta approved Riya Shah's ID (can book until 11 Jun 2027)",
+        ),
         # Only the new name or role known (an old row without "before").
         (
             AuditAction.SPORT_UPDATED,
@@ -532,6 +617,23 @@ def test_time_and_date_words() -> None:
             "Sonia Mehta renamed it to B.Tech and turned on the programme BTech",
         ),
         (AuditAction.PROGRAM_UPDATED, {}, "Sonia Mehta changed the programme BTech"),
+        # #67: a programme added switched off is not offered at sign-up; an old row without
+        # is_active (or with an odd value) reads as a plain add.
+        (
+            AuditAction.PROGRAM_CREATED,
+            {"after": {"name": "BTech", "is_active": False}},
+            "Sonia Mehta added the programme BTech (hidden from sign-up)",
+        ),
+        (
+            AuditAction.PROGRAM_CREATED,
+            {"after": {"name": "BTech", "is_active": True}},
+            "Sonia Mehta added the programme BTech",
+        ),
+        (
+            AuditAction.PROGRAM_CREATED,
+            {"after": {"name": "BTech", "is_active": "false"}},
+            "Sonia Mehta added the programme BTech",
+        ),
         # An unknown role value is humanised rather than dropped.
         (
             AuditAction.STAFF_ADDED,
@@ -544,3 +646,49 @@ def test_partial_and_old_shapes_still_read_plainly(
     action: AuditAction, details: dict[str, Any], sentence: str
 ) -> None:
     assert _summary(action, details) == sentence
+
+
+def test_verification_words_name_both_years() -> None:
+    """13 Dec 2026: the graduation year sits next to the admission year in every label."""
+    assert audit_summaries.VERIFICATION_WORDS["graduation_year"] == "graduation year"
+    details = {
+        "before": {"admission_year": 2024, "graduation_year": None},
+        "after": {"admission_year": 2023, "graduation_year": 2027},
+    }
+
+    assert _summary(AuditAction.VERIFICATION_UPDATED, details) == (
+        "Sonia Mehta updated Riya Shah's admission year and graduation year"
+    )
+
+
+@pytest.mark.parametrize(
+    ("details", "sentence"),
+    [
+        (
+            {"users": 1},
+            "System deleted the personal data of 1 student whose access ended over 6 months ago",
+        ),
+        (
+            {"users": 3, "files_failed": 0},
+            "System deleted the personal data of 3 students whose access ended over 6 months ago",
+        ),
+        (
+            {"users": 2, "files_failed": 1},
+            "System deleted the personal data of 2 students whose access ended over 6 months ago"
+            " (1 ID photo could not be deleted yet and will be retried)",
+        ),
+        (
+            {"users": 0, "files_deleted": 2, "files_failed": 0},
+            "System deleted 2 ID photos left from earlier personal-data deletions",
+        ),
+        ({}, "System deleted personal data of students whose access ended over 6 months ago"),
+        (
+            {"users": True, "files_failed": "2"},
+            "System deleted personal data of students whose access ended over 6 months ago",
+        ),
+    ],
+)
+def test_personal_data_deleted_reads_as_counts(details: dict[str, Any], sentence: str) -> None:
+    ctx = _context(AuditTarget.DAILY_JOB, TargetInfo(label="Daily job"), details, actor="System")
+
+    assert summarize(AuditAction.PERSONAL_DATA_DELETED.value, ctx) == sentence

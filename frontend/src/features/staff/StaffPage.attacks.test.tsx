@@ -5,7 +5,7 @@ import { server } from '@/mocks/node';
 import { MOCK_CSRF_TOKEN } from '@/mocks/utils';
 import { renderApp } from '@/test/app';
 
-beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => {
   server.resetHandlers();
   server.events.removeAllListeners();

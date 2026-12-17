@@ -3,7 +3,7 @@
 Most tests use ``FakeGoogleVerifier`` (the token checks themselves are in
 ``tests/unit/test_google_verifier.py``); one end-to-end test runs the real google-auth path with a
 locally signed token and stubbed certificates. Expected permissions are written by hand from
-permissions.md §4 (fixed per role since migration 0014), never imported from app code.
+permissions.md §4 (fixed per role since migration 0025), never imported from app code.
 """
 
 import logging
@@ -26,12 +26,12 @@ from app.auth.session import (
     verify_csrf_token,
 )
 from app.core.config import AppConfig
-from app.core.terms import DEFAULT_TERMS_TEXT
 from app.db.session import get_session
 from app.main import create_app
 from app.models.enums import Role, VerificationStatus
 from app.models.user import User
 from app.repositories import users as users_repo
+from app.services.terms import TERMS_VERSION
 from tests.conftest import TEST_BASE_URL, MakeUser, make_test_config, parse_set_cookies
 from tests.fake_google import (
     GOOGLE_PATH,
@@ -52,7 +52,7 @@ TOKEN = "header.payload.signature"  # noqa: S105 (the fake verifier ignores it)
 
 DEFAULT_SETTINGS = {
     "opening_time": "08:00",
-    "closing_time": "20:00",
+    "closing_time": "21:00",
     "slot_duration_mins": 60,
     "block_granularity_mins": 15,
     "max_block_series_days": 183,
@@ -64,7 +64,6 @@ DEFAULT_SETTINGS = {
     "default_daily_quota": 1,
     "walk_in_cutoff_mins": 15,
     "verification_validity_months": 6,
-    "terms_text": DEFAULT_TERMS_TEXT,
 }
 STAFF_PERMISSIONS = {
     Role.SUPER_ADMIN: [
@@ -159,9 +158,20 @@ def _expected_body(user: User, **overrides: Any) -> dict[str, Any]:
         "verification_status": "PENDING",
         "verified_until": None,
         "onboarding_complete": False,
-        "must_accept_terms": False,
+        "expired_on": None,
+        "cancelled_after_expiry_count": 0,
         "id_card_uploaded_at": None,
         "rejection": None,
+        # A new student is not asked for the terms until their ID is approved (ADR-013); staff
+        # have none.
+        "terms": None
+        if user.role != Role.STUDENT
+        else {
+            "current_version": TERMS_VERSION,
+            "accepted_version": None,
+            "accepted_at": None,
+            "must_accept": False,
+        },
         "permissions": [],
         "settings": DEFAULT_SETTINGS,
     }

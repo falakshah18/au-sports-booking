@@ -32,6 +32,7 @@ const DOCUMENTED_CODES: KnownApiErrorCode[] = [
   'ALREADY_STAFF',
   'LAST_SUPER_ADMIN',
   'INVALID_STATUS_TRANSITION',
+  'TERMS_VERSION_CHANGED',
   'DUPLICATE_RESOURCE',
   'ID_PHOTOS_CHANGED',
   'TERMS_NOT_ACCEPTED',
@@ -52,6 +53,8 @@ const DOCS_TABLE: Partial<Record<KnownApiErrorCode, string>> = {
   FORBIDDEN_ROLE: "You don't have access to this. Ask a Super admin if something needs fixing.",
   LAST_SUPER_ADMIN: "You can't remove the last Super admin. Make someone else a Super admin first.",
   INVALID_STATUS_TRANSITION: "This student's status has just changed. Refreshing the list.",
+  TERMS_VERSION_CHANGED:
+    'Someone else published new rules since you opened this page. Reload to see them; your changes stay in the editor.',
   ALREADY_STAFF: 'This person is already on the staff list.',
   DUPLICATE_RESOURCE: 'That name is already used. Pick a different name.',
   SPORT_INACTIVE: 'This sport is closed. Open the sport first, then add or reopen its courts.',

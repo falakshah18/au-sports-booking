@@ -1,6 +1,6 @@
 import { Eye } from 'lucide-react';
 import { useState } from 'react';
-import { Button, Radio, RadioGroup, Sheet, Textarea } from '@/components/ui';
+import { Button, Checkbox, Radio, RadioGroup, Sheet, Textarea } from '@/components/ui';
 import type { RejectionCode } from '@/lib/api/types';
 import {
   cleanReason,
@@ -17,14 +17,19 @@ export interface RejectSheetProps {
   /** Rejecting several students at once: the same reason goes to each of them. */
   count?: number;
   submitting: boolean;
-  /** Called with the reason code and the exact message the student will read (sent as `reason`). */
-  onReject: (reasonCode: RejectionCode, message: string) => void;
+  /**
+   * Called with the reason code, the exact message the student will read (sent as `reason`) and
+   * whether they may send new photos themselves (`allow_reupload`, decision H16).
+   */
+  onReject: (reasonCode: RejectionCode, message: string, allowReupload: boolean) => void;
   onClose: () => void;
 }
 
 /**
  * AM05 "Why are you rejecting it?": four one-tap reasons, a short message for "Other", a preview
- * of exactly what the student will read, and a button that names the outcome.
+ * of exactly what the student will read, whether they may send new photos (ticked by default:
+ * most reasons are fixable; untick to ask them to visit the sports office, H16; one student only,
+ * several at once always may send new photos), and a button that names the outcome.
  */
 export function RejectSheet({
   studentName,
@@ -36,6 +41,7 @@ export function RejectSheet({
   const [reasonId, setReasonId] = useState<RejectionCode>('PHOTO_UNCLEAR');
   const [other, setOther] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [allowReupload, setAllowReupload] = useState(true);
   const several = count !== undefined;
   const first = several ? 'each student' : firstName(studentName);
   const First = several ? 'Each student' : first;
@@ -49,7 +55,7 @@ export function RejectSheet({
       );
       return;
     }
-    onReject(reasonId, message);
+    onReject(reasonId, message, allowReupload);
   }
 
   return (
@@ -61,7 +67,9 @@ export function RejectSheet({
       description={
         several
           ? 'Pick one. Every selected student gets this message and can send new photos.'
-          : 'Pick one. The student sees this message and can send new photos.'
+          : allowReupload
+            ? 'Pick one. The student sees this message and can send new photos.'
+            : 'Pick one. The student sees this message and is asked to visit the sports office.'
       }
       footer={
         <Button variant="danger" fullWidth loading={submitting} onClick={submit}>
@@ -111,6 +119,18 @@ export function RejectSheet({
             {message ? `${First} will see: “${message}”` : `${First} will see: your message`}
           </span>
         </p>
+        {!several && (
+          <Checkbox
+            label={`Let ${first} send new photos`}
+            description={
+              allowReupload
+                ? 'Untick if the problem can’t be fixed with new photos.'
+                : `${first} can’t send new photos and is asked to visit the sports office.`
+            }
+            checked={allowReupload}
+            onChange={(event) => setAllowReupload(event.target.checked)}
+          />
+        )}
       </div>
     </Sheet>
   );

@@ -1,0 +1,66 @@
+# Playwright end-to-end stack (#91), on top of the base file only (not the dev override):
+#   cd frontend && pnpm e2e:up && pnpm e2e && pnpm e2e:down
+# The browser talks to nginx (production build, VITE_USE_MOCKS=false, the base file's default)
+# at E2E_BASE_URL; Mailpit's web API is at E2E_MAILPIT_URL. Test-only settings live here and
+# nowhere else: AUTH_TEST_MODE works only with APP_ENV=test or development.
+# The backend image has its own tag, so this stack never overwrites au-sports-backend:local.
+# Host ports can move (NGINX_PORT, E2E_MAILPIT_PORT) so two stacks can run side by side; keep
+# E2E_BASE_URL in step with NGINX_PORT.
+# Start and stop it with `pnpm e2e:up` / `pnpm e2e:down` (frontend/e2e/stack.ts): they pass its own
+# project name (-p au-sports-e2e, or E2E_PROJECT_NAME), so its database volume is never the
+# development stack's (`reset` empties users and bookings), and `up` moves the app's clock back to
+# at most noon IST (TEST_CLOCK_OFFSET_SECONDS) so no run crosses midnight.
+
+x-e2e-environment: &e2e-environment
+  APP_ENV: test
+  AUTH_TEST_MODE: "true"
+  COOKIE_SECURE: "false"
+  CORS_ORIGINS: ${E2E_BASE_URL:-http://localhost:8080}
+  APP_BASE_URL: ${E2E_BASE_URL:-http://localhost:8080}
+  SMTP_HOST: mailpit
+  SMTP_PORT: "1025"
+  SMTP_SECURITY: none
+  EMAIL_POLL_INTERVAL_SECONDS: "1"
+  TEST_CLOCK_OFFSET_SECONDS: ${TEST_CLOCK_OFFSET_SECONDS:-0}
+  # Always this stack's own database (the `db` service, in this project's volume), whatever
+  # DATABASE_URL in .env points at: `reset` must never reach another database.
+  DATABASE_URL: postgresql+asyncpg://${DB_APP_USER}:${DB_APP_PASSWORD}@db:5432/${POSTGRES_DB}
+
+services:
+  mailpit:
+    image: axllent/mailpit:v1.27
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${E2E_MAILPIT_PORT:-8025}:8025"
+
+  migrate:
+    image: au-sports-backend:e2e
+    environment:
+      MIGRATION_DATABASE_URL: &e2e-owner-url postgresql+asyncpg://${DB_OWNER_USER}:${DB_OWNER_PASSWORD}@db:5432/${POSTGRES_DB}
+
+  api:
+    image: au-sports-backend:e2e
+    environment:
+      <<: *e2e-environment
+      # python -m app.e2e_fixtures reset truncates tables, which the app role cannot do.
+      MIGRATION_DATABASE_URL: *e2e-owner-url
+
+  worker:
+    image: au-sports-backend:e2e
+    environment: *e2e-environment
+    depends_on:
+      mailpit:
+        condition: service_started
+
+  nginx:
+    # Only this machine may sign in with test tokens (the base file publishes on every interface).
+    ports: !override
+      - "127.0.0.1:${NGINX_PORT:-8080}:8080"
+    build:
+      args:
+        # Made up, so /login mounts Google's button and requests its script (the GSI check in
+        # e2e/sign-in-google-script.spec.ts); the browsers block every Google host and no spec
+        # signs in through Google.
+        VITE_GOOGLE_CLIENT_ID: e2e-not-a-real-client.apps.googleusercontent.com

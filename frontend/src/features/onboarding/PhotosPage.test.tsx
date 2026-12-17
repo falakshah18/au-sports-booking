@@ -10,7 +10,7 @@ import { createTestQueryClient, makeMe, makeSession, renderRoutes } from '@/test
 import { clearOnboardingDraft } from './draft';
 import { prepareIdPhoto } from './imagePipeline';
 import type * as ImagePipeline from './imagePipeline';
-import PhotosPage, { CONSENT_TEXT, RETENTION_TEXT } from './PhotosPage';
+import PhotosPage, { CONSENT_TEXT, RETENTION_TEXT, UNDER_18_TEXT } from './PhotosPage';
 
 // Canvas/HEIC work can't run in jsdom: hand the picked file straight back.
 vi.mock('./imagePipeline', async (importOriginal) => ({
@@ -58,7 +58,7 @@ beforeEach(() => {
 });
 
 describe('PhotosPage (S03)', () => {
-  it('is the only onboarding step: no programme or year questions, no redirect', async () => {
+  it('is the only onboarding step: no programme or year questions, no terms tick, no redirect', async () => {
     renderPhotos();
     expect(
       await screen.findByRole('heading', { name: 'Photograph your AU ID card' }),
@@ -66,6 +66,11 @@ describe('PhotosPage (S03)', () => {
     expect(screen.queryByLabelText('Your programme')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Year you joined AU')).not.toBeInTheDocument();
     expect(screen.queryByText(/programme|admission/i)).not.toBeInTheDocument();
+    // The terms come after the ID is approved, not with the photos (ADR-013).
+    expect(screen.getAllByRole('checkbox')).toHaveLength(1);
+    expect(
+      screen.getByText(/accept the terms and conditions after your ID is approved/),
+    ).toBeInTheDocument();
   });
 
   it('highlights the missing photo instead of disabling the button', async () => {
@@ -76,9 +81,10 @@ describe('PhotosPage (S03)', () => {
     await user.upload(screen.getByLabelText('Front photo of your ID card'), jpeg('front.jpg'));
     expect(await screen.findByText('Front added')).toBeInTheDocument();
     const consent = screen.getByRole('checkbox', { name: CONSENT_TEXT });
-    // Retention in plain words: kept until deleted on request (never "permanently").
-    expect(consent).toHaveAccessibleDescription(RETENTION_TEXT);
-    expect(RETENTION_TEXT).toMatch(/until you ask the sports office to delete them/);
+    // Retention in plain words: 6 months after access ends or earlier on request.
+    expect(consent).toHaveAccessibleDescription(`${RETENTION_TEXT} ${UNDER_18_TEXT}`);
+    expect(RETENTION_TEXT).toMatch(/6 months after your access ends/);
+    expect(RETENTION_TEXT).toMatch(/ask the sports office to delete them/);
     await user.click(consent);
 
     const send = screen.getByRole('button', { name: 'Send for approval' });
@@ -90,6 +96,46 @@ describe('PhotosPage (S03)', () => {
     expect(backTile).toHaveFocus();
     expect(backTile).toHaveAccessibleDescription('Add a photo of the back of your ID card.');
     expect(submitOnboarding).not.toHaveBeenCalled();
+  });
+
+  it('leaves consent unticked, keeps the agreed sentence and opens the notice in a new tab', () => {
+    renderPhotos();
+    expect(screen.getByRole('checkbox', { name: CONSENT_TEXT })).not.toBeChecked();
+    expect(CONSENT_TEXT).toBe(
+      'I agree that AU sports staff can keep these photos to confirm who I am. They are never shown to other students.',
+    );
+    const link = screen.getByRole('link', { name: /How we use your data/ });
+    expect(link).toHaveAttribute('href', '/privacy');
+    expect(link).toHaveAttribute('target', '_blank');
+  });
+
+  it('covers students under 18 in the consent and points them to the notice (H5)', () => {
+    renderPhotos();
+    const consent = screen.getByRole('checkbox', { name: CONSENT_TEXT });
+    expect(consent).toHaveAccessibleDescription(`${RETENTION_TEXT} ${UNDER_18_TEXT}`);
+    expect(UNDER_18_TEXT).toMatch(/under 18/);
+    const link = screen.getByRole('link', { name: /If you are under 18/ });
+    expect(link).toHaveAttribute('href', '/privacy#under-18');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+
+  it('keeps photos of a student who is never approved for 6 months after the last upload or rejection (G29)', () => {
+    expect(RETENTION_TEXT).toMatch(/6 months after your access ends/);
+    expect(RETENTION_TEXT).toMatch(/your last upload or rejection, if your ID is never approved/);
+  });
+
+  it('gives the notice links a 44 px touch target', () => {
+    renderPhotos();
+    for (const name of [/How we use your data/, /If you are under 18/]) {
+      expect(screen.getByRole('link', { name })).toHaveClass('min-h-11');
+    }
+  });
+
+  it('promises a check within a few days, not 1 working day (13 Dec 2026)', () => {
+    renderPhotos();
+    expect(screen.getByText('Usually approved within a few days')).toBeInTheDocument();
+    expect(screen.queryByText(/working day/)).not.toBeInTheDocument();
   });
 
   it('asks for both photos and the consent tick', async () => {
@@ -142,6 +188,7 @@ describe('PhotosPage (S03)', () => {
           reason_code: 'PHOTO_UNCLEAR',
           message: 'The photo is blurry.',
           rejected_at: '2026-12-10T16:40:00+05:30',
+          allow_reupload: true,
         },
       }),
     );

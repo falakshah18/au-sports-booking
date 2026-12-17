@@ -52,8 +52,11 @@ export function Field({
         </p>
       )}
       {error && (
+        // role="alert": the error is announced when it appears, even when the form doesn't move
+        // focus to this field (WCAG 3.3.1, 4.1.3); it is also in the control's description.
         <p
           id={errorId}
+          role="alert"
           className="flex items-center gap-1.5 text-[0.9375rem] font-semibold text-danger"
         >
           <CircleAlert aria-hidden="true" size={16} strokeWidth={2} className="shrink-0" />
@@ -71,8 +74,8 @@ export function Field({
 }
 
 export const controlClasses =
-  'block w-full rounded-lg border border-line-strong bg-white px-3.5 text-base text-ink ' +
-  'placeholder:text-grey hover:border-slate disabled:cursor-not-allowed disabled:bg-offwhite disabled:text-slate ' +
+  'block w-full rounded-lg border border-control bg-white px-3.5 text-base text-ink ' +
+  'placeholder:text-slate hover:border-slate disabled:cursor-not-allowed disabled:bg-offwhite disabled:text-slate ' +
   'aria-invalid:border-2 aria-invalid:border-danger';
 
 type FieldPassThrough = Pick<FieldProps, 'label' | 'hint' | 'error' | 'hideLabel'>;
@@ -118,7 +121,7 @@ export interface SelectOption {
 
 export interface SelectProps extends FieldPassThrough, Omit<ComponentProps<'select'>, 'children'> {
   options?: SelectOption[];
-  /** First, empty option ("Choose your programme"). */
+  /** First, empty option ("Choose one"). */
   placeholder?: string;
   children?: ReactNode;
   wrapperClassName?: string;

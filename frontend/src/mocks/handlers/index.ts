@@ -5,6 +5,7 @@ import { api, apiError, MOCK_LATENCY_MS } from '../utils';
 import { authHandlers } from './auth';
 import { bookingHandlers } from './booking';
 import { staffAdminHandlers } from './staffAdmin';
+import { staffEmailHandlers } from './staffEmail';
 import { staffHistoryHandlers } from './staffHistory';
 import { staffOpsHandlers } from './staffOps';
 import { studentHandlers } from './student';
@@ -25,6 +26,7 @@ export const handlers = [
   ...staffHistoryHandlers,
   ...staffOpsHandlers,
   ...staffAdminHandlers,
+  ...staffEmailHandlers,
   http.all(api('/*'), ({ request }) =>
     apiError(
       501,
@@ -37,7 +39,7 @@ export const handlers = [
 /**
  * Handlers for the per-area mock switch (`VITE_MOCK_AREAS`): only the listed areas, a latency
  * handler that delays just those requests, and no 501 catch-all, so every other request is
- * bypassed to the real backend (`onUnhandledRequest: 'bypass'`).
+ * bypassed to the real backend (`onUnhandledFrame: 'bypass'`).
  */
 export function handlersForAreas(areas: readonly MockArea[]) {
   const latency = http.all(api('/*'), async ({ request }) => {

@@ -10,6 +10,7 @@ import {
   Undo2,
   type LucideIcon,
 } from 'lucide-react';
+import { Link } from 'react-router';
 import { useSession } from '@/auth/useSession';
 import { Avatar, Button, Card, Skeleton, Tag } from '@/components/ui';
 import { useQuota, useSports } from '@/lib/api/queries';
@@ -43,11 +44,11 @@ export default function ProfilePage() {
       <header className="flex items-center gap-4">
         <Avatar name={me.full_name} tone="gold" size="lg" className="size-16 text-xl" />
         <div className="min-w-0">
-          <h1 className="truncate text-2xl leading-tight font-bold text-ink">
+          <h1 className="text-2xl leading-tight font-bold wrap-anywhere text-ink">
             <span className="sr-only">Profile: </span>
             {me.full_name}
           </h1>
-          <p className="truncate text-slate">{me.email}</p>
+          <p className="wrap-anywhere text-slate">{me.email}</p>
         </div>
       </header>
 
@@ -57,6 +58,25 @@ export default function ProfilePage() {
       <p className="mt-6 flex items-center gap-2.5 font-semibold text-au-red">
         <CircleHelp aria-hidden="true" size={24} strokeWidth={2} className="shrink-0" />
         {HELP_LINE}
+      </p>
+
+      {/* #86: the same rules and regulations the student agreed to on the gate. */}
+      <p className="mt-4">
+        <Link
+          to="/terms"
+          className="inline-flex min-h-11 items-center font-semibold text-au-red underline"
+        >
+          Rules and regulations you agreed to
+        </Link>
+      </p>
+
+      <p>
+        <Link
+          to="/privacy"
+          className="inline-flex min-h-11 items-center font-semibold text-au-red underline"
+        >
+          How we use your data
+        </Link>
       </p>
 
       <Button

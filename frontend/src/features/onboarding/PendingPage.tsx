@@ -1,7 +1,7 @@
 import { Check, Hourglass, Mail, Pencil } from 'lucide-react';
 import { type ReactNode } from 'react';
 import { useSession } from '@/auth/useSession';
-import { ButtonLink, Card } from '@/components/ui';
+import { Banner, ButtonLink, Card } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import { ActionBar } from './ActionBar';
 import { useMeRecheck } from './queries';
@@ -23,6 +23,22 @@ export default function PendingPage() {
         The sports office looks at every ID card by hand. You can book as soon as they approve it.
       </StatusHero>
 
+      {/* #150: approval needs the current version; the terms changed after this student sent. They
+          only agree on /terms, keeping their photos and place in the queue (16 Dec 2026, #86). */}
+      {me.terms?.must_accept && (
+        <Banner
+          tone="warn"
+          className="mt-6"
+          title="The terms and conditions have changed"
+          text="The sports office can approve you once you agree to the new version. You keep your place in the queue and don't need to send your photos again."
+          action={
+            <ButtonLink to="/terms" size="sm" variant="secondary">
+              Agree to the new terms
+            </ButtonLink>
+          }
+        />
+      )}
+
       <Card as="section" padding="lg" className="mt-6" aria-label="Progress">
         <ol>
           <TimelineStep
@@ -33,7 +49,7 @@ export default function PendingPage() {
           <TimelineStep
             state="current"
             title="Sports office checks your ID"
-            detail="Usually within 1 working day"
+            detail="Usually within a few days"
           />
           <TimelineStep state="todo" title="You can book courts" detail="We'll email you" last />
         </ol>
@@ -82,7 +98,7 @@ function TimelineStep({
             'flex size-8 shrink-0 items-center justify-center rounded-full',
             state === 'done' && 'bg-green text-white',
             state === 'current' && 'bg-gold',
-            state === 'todo' && 'border-2 border-line-strong bg-white',
+            state === 'todo' && 'border-2 border-control bg-white',
           )}
         >
           {state === 'done' && <Check size={18} strokeWidth={3} />}

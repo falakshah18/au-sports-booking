@@ -139,8 +139,8 @@ async def test_a_duplicate_key_in_the_json_uses_the_last_value(
         ("2026-12-12T00:10:00+05:30", "2026-12-11", False),
         # 23:50 IST on 11 Dec: 12 Dec is tomorrow, 11 Dec is still today.
         ("2026-12-11T23:50:00+05:30", "2026-12-11", True),
-        ("2026-12-11T23:50:00+05:30", "2036-12-11", True),  # exactly ten years ahead
-        ("2026-12-11T23:50:00+05:30", "2036-12-12", False),
+        ("2026-12-11T23:50:00+05:30", "2031-12-11", True),  # exactly 60 months ahead
+        ("2026-12-11T23:50:00+05:30", "2031-12-12", False),
     ],
 )
 async def test_the_manual_date_window_uses_the_ist_date(
@@ -202,10 +202,10 @@ async def test_a_student_cannot_be_approved_by_naming_a_staff_or_own_id(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     admin = await make_staff(db_session)
-    reception = await make_staff(db_session, role=Role.ADMIN)
+    staff_admin = await make_staff(db_session, role=Role.ADMIN)
 
-    for target in (admin.id, reception.id, uuid.UUID(int=0)):
-        resp = await client_as(reception).patch(_url(target), json={"status": "APPROVED"})
+    for target in (admin.id, staff_admin.id, uuid.UUID(int=0)):
+        resp = await client_as(staff_admin).patch(_url(target), json={"status": "APPROVED"})
         assert resp.status_code == 404
         assert resp.json()["error_code"] == "NOT_FOUND"
 

@@ -5,7 +5,7 @@ session and returns the ``GET /me`` body.
 """
 
 import logging
-from collections.abc import Collection
+from collections.abc import Awaitable, Callable, Collection
 from enum import StrEnum
 from typing import Final
 
@@ -24,6 +24,7 @@ from app.core.time import now_utc
 from app.models.enums import Role, VerificationStatus
 from app.models.user import User, normalize_email
 from app.repositories import users as users_repo
+from app.schemas.admin_users import clean_reason
 from app.services.audit import AuditAction, AuditTarget, record_audit
 
 __all__ = [
@@ -34,6 +35,7 @@ __all__ = [
     "SIGN_IN_UNAVAILABLE_MESSAGE",
     "SUPER_ADMIN_EMAILS_SOURCE",
     "SignInOutcome",
+    "clean_full_name",
     "full_name_from_identity",
     "is_au_account",
     "resolve_new_user_role",
@@ -103,21 +105,35 @@ def _storable(text: str) -> str:
     return "".join(char for char in text if char != "\x00" and not "\ud800" <= char <= "\udfff")
 
 
+def clean_full_name(value: str) -> str:
+    """``value`` as a name we store and show: cleaned like a reject reason (``clean_reason``, E2).
+
+    Direction controls (U+202A-U+202E, U+2066-U+2069) are removed: inside a sentence ("Rejected.
+    Aarav will get an email.") an override would display the rest of it backwards (#92). Line
+    breaks and tabs become spaces, other control characters go, and spaces and invisible
+    characters are trimmed from both ends; joiners inside the name (Gujarati, Hindi, emoji) and
+    the plain marks U+200E / U+200F are kept. NUL and lone surrogates (PostgreSQL text cannot
+    hold them) are dropped, and the result is cut to 200 characters. ``""`` when nothing visible
+    is left.
+    """
+    name = clean_reason(_storable(value))
+    return clean_reason(name[:FULL_NAME_MAX_LENGTH])
+
+
 def full_name_from_identity(identity: GoogleIdentity) -> str:
     """The name stored for a new user (or a pre-created staff row that has none).
 
-    Google's ``name``, else ``given_name + " " + family_name``, else the email's local part;
-    without the characters PostgreSQL text cannot hold (NUL, lone surrogates), trimmed and cut
-    to 200 characters.
+    Google's ``name``, else ``given_name + " " + family_name``, else the email's local part,
+    each cleaned by ``clean_full_name`` (the first one with something visible left wins).
     """
     given_and_family = " ".join(
         part.strip() for part in (identity.given_name, identity.family_name) if part
     )
     local_part = normalize_email(identity.email).partition("@")[0]
     for candidate in (identity.name or "", given_and_family, local_part):
-        name = _storable(candidate).strip()
+        name = clean_full_name(candidate)
         if name:
-            return name[:FULL_NAME_MAX_LENGTH].rstrip()
+            return name
     return local_part[:FULL_NAME_MAX_LENGTH]
 
 
@@ -193,9 +209,14 @@ async def _find_or_create_user(
     else:
         raise SignInError(ErrorCode.SERVICE_UNAVAILABLE, SIGN_IN_UNAVAILABLE_MESSAGE)
     if new_id is None:
-        # Returning user, or a staff row added on Staff & roles: keep the role and status.
-        if not (user.full_name or "").strip():
+        # Returning user, or a staff row added on Staff & roles: keep the role and status. The
+        # stored name is kept, but a row saved before #92 loses its direction controls here.
+        stored = user.full_name or ""
+        cleaned = clean_full_name(stored)
+        if not cleaned:
             user.full_name = full_name_from_identity(identity)
+        elif cleaned != stored:
+            user.full_name = cleaned
         user.last_sign_in_at = now
     elif user.role == Role.SUPER_ADMIN:
         # Only a brand-new row can be bootstrapped (the list is never re-checked afterwards), so
@@ -218,6 +239,7 @@ async def sign_in_with_google(
     verifier: GoogleTokenVerifier,
     id_token: str,
     super_admin_emails: Collection[str] = (),
+    on_verified: Callable[[str], Awaitable[None]] | None = None,
 ) -> User:
     """Verify ``id_token``, check it is an AU account, and find or create its ``users`` row.
 
@@ -226,10 +248,15 @@ async def sign_in_with_google(
     that is not ``@ahduni.edu.in`` with ``hd = ahduni.edu.in``, and ``503 SERVICE_UNAVAILABLE``
     when Google's certificates cannot be fetched. Nothing is written for a refused attempt.
 
+    ``on_verified`` is awaited with the verified email right after the token check (the route's
+    per-email rate limit); whatever it raises, for example ``429``, ends the attempt.
+
     ``super_admin_emails`` is ``SUPER_ADMIN_EMAILS``: an email in it becomes a ``super_admin`` only
     when no row exists yet (with a ``STAFF_BOOTSTRAPPED`` audit row); existing rows are untouched.
     """
     identity = await _verify(verifier, id_token)
+    if on_verified is not None:
+        await on_verified(identity.email)
     if not identity.email_verified:
         _log_refused(SignInOutcome.EMAIL_UNVERIFIED)
         raise SignInError(ErrorCode.UNAUTHENTICATED, SIGN_IN_FAILED_MESSAGE)

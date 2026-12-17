@@ -46,7 +46,7 @@ STUDENT_ONLY_PATHS = {
     "/api/v1/bookings",
     "/api/v1/bookings/{id}/cancel",
     "/api/v1/me/onboarding",
-    "/api/v1/me/terms/accept",
+    "/api/v1/me/terms",
 }
 
 

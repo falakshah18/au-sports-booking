@@ -26,7 +26,7 @@ export function StaffLayout() {
   const canReviewIds = can(me, 'review_ids');
 
   const { data: summary } = useStaffHomeSummary({ enabled: canReviewIds });
-  const idsWaiting = canReviewIds ? summary?.ids_waiting : undefined;
+  const idsWaiting = canReviewIds ? summary?.ids_waiting?.count : undefined;
 
   const primary = visibleNavItems(me, PRIMARY_NAV);
   const more = visibleNavItems(me, MORE_NAV);
@@ -43,7 +43,8 @@ export function StaffLayout() {
       {/* Desktop top bar */}
       <header className="on-dark fixed inset-x-0 top-0 z-30 hidden h-16 bg-au-red text-white lg:block">
         <div className="flex h-full items-center gap-4 px-5">
-          <Link to="/admin" className="rounded-md">
+          {/* min-h-11: a 44 px touch target (#92); the 41 px logo is centred in it. */}
+          <Link to="/admin" className="inline-flex min-h-11 items-center rounded-md">
             <Logo variant="horizontal" tone="white" height={41} />
           </Link>
           <span aria-hidden="true" className="h-8 w-px bg-white/35" />
@@ -58,7 +59,11 @@ export function StaffLayout() {
       {/* Mobile app bar */}
       <header className="on-dark sticky top-0 z-30 bg-au-red text-white lg:hidden">
         <div className="flex h-appbar items-center gap-3 px-4">
-          <Link to="/admin" className="shrink-0 rounded-md">
+          {/* A 44 px square around the 32 px mark (#92); -mx-1.5 keeps the mark and title in place. */}
+          <Link
+            to="/admin"
+            className="-mx-1.5 inline-flex size-11 shrink-0 items-center justify-center rounded-md"
+          >
             <Logo variant="mark" tone="white" height={32} />
           </Link>
           <p className="min-w-0 flex-1 truncate text-lg font-semibold">
@@ -69,7 +74,10 @@ export function StaffLayout() {
       </header>
 
       {/* Desktop sidebar */}
-      <aside className="fixed top-16 bottom-0 left-0 z-20 hidden w-sidebar flex-col border-r border-line bg-white lg:flex">
+      <aside
+        aria-label="Sports office menu"
+        className="fixed top-16 bottom-0 left-0 z-20 hidden w-sidebar flex-col border-r border-line bg-white lg:flex"
+      >
         <nav aria-label="Staff" className="flex-1 overflow-y-auto px-3 py-4">
           <ul className="flex flex-col gap-0.5">
             {primary.map((item) => (

@@ -14,7 +14,15 @@ import { isStaffRole } from '@/lib/api/types';
  */
 export function makeMe(overrides: Partial<Me> = {}): Me {
   const role = overrides.role ?? 'student';
+  const accepted = {
+    current_version: '2026-12-17',
+    accepted_version: '2026-12-17',
+    accepted_at: '2026-08-01T10:00:00+05:30',
+  };
   return {
+    // Like the server (ADR-013): null for staff; a student has accepted the current terms unless
+    // a test says otherwise (`must_accept` is only ever true for an approved student who has not).
+    terms: isStaffRole(role) ? null : { ...accepted, must_accept: false },
     permissions: isStaffRole(role) ? [...rolePermissions(role)].sort() : [],
     id: 'u-test',
     email: 'test.user@ahduni.edu.in',
@@ -25,10 +33,11 @@ export function makeMe(overrides: Partial<Me> = {}): Me {
     verified_until: '2027-05-31',
     id_card_uploaded_at: '2026-08-01T10:00:00+05:30',
     rejection: null,
-    must_accept_terms: false,
+    expired_on: null,
+    cancelled_after_expiry_count: 0,
     settings: {
       opening_time: '08:00',
-      closing_time: '20:00',
+      closing_time: '21:00',
       slot_duration_mins: 60,
       block_granularity_mins: 15,
       quota_scope: 'per_sport',
@@ -36,7 +45,6 @@ export function makeMe(overrides: Partial<Me> = {}): Me {
       enable_self_cancellation: true,
       self_cancel_cutoff_mins: 30,
       advance_booking_days: 0,
-      terms_text: 'Play fair and look after the courts.',
       default_daily_quota: 1,
       walk_in_cutoff_mins: 15,
       verification_validity_months: 6,

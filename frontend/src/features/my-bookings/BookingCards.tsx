@@ -62,9 +62,9 @@ export function UpcomingBookingCard({
   return (
     <Card as="li" className="list-none">
       <div className="flex items-start justify-between gap-3">
-        <h3 className="text-lg font-bold text-ink md:text-xl">
+        <h2 className="text-lg font-bold text-ink md:text-xl">
           {formatWhen(booking.start_time, booking.end_time, today)}
-        </h3>
+        </h2>
         <Tag tone="green" icon={Check}>
           Booked
         </Tag>
@@ -130,9 +130,9 @@ export function OfficeCancelledCard({
   return (
     <Card as="li" className="list-none border-danger/30">
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <h3 className="text-lg font-bold text-slate md:text-xl">
+        <h2 className="text-lg font-bold text-slate md:text-xl">
           {dayLabel(toIstDateString(booking.start_time), today)}, {formatTime(booking.start_time)}
-        </h3>
+        </h2>
         <Tag tone="danger" icon={Ban}>
           Cancelled by office
         </Tag>
@@ -172,9 +172,9 @@ export function PastBookingCard({
   return (
     <Card as="li" className="list-none">
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <h3 className="font-bold text-ink md:text-lg">
+        <h2 className="font-bold text-ink md:text-lg">
           {formatWhen(booking.start_time, booking.end_time, today)}
-        </h3>
+        </h2>
         <Tag tone={tag.tone} icon={tag.icon}>
           {tag.label}
         </Tag>

@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
 import { POLL_STAFF_LIVE_MS } from '@/lib/constants';
 import { getTodayBoard, overrideBooking } from '@/lib/api/endpoints';
 import { queryKeys } from '@/lib/api/queryKeys';
@@ -6,7 +7,7 @@ import type { BookingOverrideInput } from '@/lib/api/types';
 
 /**
  * Today board for every sport (filtered by sport chip on the client so switching is instant).
- * Polls every 10 s (ADR-007); rosters are read from the same data, so they stay in step.
+ * Polls every 10 s (ADR-007, paused in background tabs); rosters are read from the same data, so they stay in step.
  */
 export function useTodayBoard() {
   return useQuery({
@@ -15,6 +16,24 @@ export function useTodayBoard() {
     refetchInterval: POLL_STAFF_LIVE_MS,
     staleTime: 5_000,
   });
+}
+
+/**
+ * The server's "now": `server_time` of the last response plus the time elapsed since it arrived,
+ * so a stale device clock never decides which game is on now. Re-renders every `tickMs`.
+ */
+export function useServerNow(
+  serverTime: string | undefined,
+  receivedAt: number,
+  tickMs = 5_000,
+): number {
+  const [tick, setTick] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setTick(Date.now()), tickMs);
+    return () => clearInterval(id);
+  }, [tickMs]);
+  if (!serverTime) return 0;
+  return Date.parse(serverTime) + Math.max(0, tick - receivedAt);
 }
 
 export type OverrideVariables = BookingOverrideInput & { bookingId: string };

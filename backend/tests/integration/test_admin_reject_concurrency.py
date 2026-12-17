@@ -145,7 +145,11 @@ async def test_without_expected_status_a_second_rejection_is_still_refused(
 
     async def reject_blind(session: AsyncSession, actor: User, target: uuid.UUID) -> Any:
         return await admin_users_service.reject_student(
-            session, actor=actor, user_id=target, reason_code=RejectionCode.NOT_AU_ID
+            session,
+            actor=actor,
+            user_id=target,
+            reason_code=RejectionCode.NOT_AU_ID,
+            reason="This isn't an AU ID card.",
         )
 
     results = await run_concurrently(
