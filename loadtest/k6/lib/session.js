@@ -29,7 +29,7 @@ export function call(user, method, path, name, body, expected = [200]) {
   const params = {
     tags: { name }, // fixed name so ids in URLs do not split the metrics
     headers: { Origin: ORIGIN, 'X-CSRF-Token': user.csrf, 'Content-Type': 'application/json' },
-    cookies: { au_session: user.token, csrf_token: user.csrf },
+    cookies: { __session: user.token, csrf_token: user.csrf },
   };
   const res = http.request(method, `${BASE_URL}${path}`, body ? JSON.stringify(body) : null, params);
   if (res.status >= 500) status5xx.add(1, { name });

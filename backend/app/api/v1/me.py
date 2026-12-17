@@ -38,7 +38,7 @@ STUDENTS_ONLY = require_roles(Role.STUDENT)
 # OpenAPI only: the 401 body is the standard error envelope (error-handling.md).
 UNAUTHENTICATED_RESPONSE: Final[dict[int | str, dict[str, Any]]] = {
     401: {
-        "description": "No valid session: missing, invalid, expired or duplicate `au_session` "
+        "description": "No valid session: missing, invalid, expired or duplicate `__session` "
         "cookie, or the user no longer exists. Both session cookies are cleared.",
         "content": {
             "application/json": {

@@ -8,6 +8,8 @@ from app.core.config import AppConfig
 
 COMPOSE_FILE = Path(__file__).resolve().parents[3] / "docker-compose.yml"
 OWNER_ONLY = {"MIGRATION_DATABASE_URL"}
+# Set by Cloud Run itself, never by Compose (#296).
+CLOUD_RUN_ONLY = {"K_SERVICE"}
 NEVER_IN_APP_ENV = {
     "MIGRATION_DATABASE_URL",
     "POSTGRES_PASSWORD",
@@ -36,7 +38,7 @@ def test_api_and_worker_get_app_config_but_no_owner_or_superuser_secret() -> Non
     names = _app_environment(text)
 
     assert len(names) == len(set(names))
-    assert set(names) == set(AppConfig.model_fields) - OWNER_ONLY
+    assert set(names) == set(AppConfig.model_fields) - OWNER_ONLY - CLOUD_RUN_ONLY
     assert not set(names) & NEVER_IN_APP_ENV
     # Both long-running services use the list above, and no service loads .env wholesale.
     assert text.count("environment: *app-environment") == 2

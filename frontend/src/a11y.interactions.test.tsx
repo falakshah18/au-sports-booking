@@ -118,6 +118,22 @@ describe('axe with sheets, menus, errors and toasts open', () => {
   });
 });
 
+describe('route changes are announced (#283)', () => {
+  it('announces the new page and moves focus to its heading, not on first load', async () => {
+    const { user } = renderApp('/book', { persona: 'student_approved' });
+    await screen.findByRole('heading', { level: 1 });
+    expect(screen.getByTestId('route-announcer')).toBeEmptyDOMElement();
+    const nav = screen.getAllByRole('link', { name: /my bookings/i })[0];
+    await user.click(nav);
+    const heading = await screen.findByRole('heading', { level: 1, name: /bookings/i });
+    await waitFor(() =>
+      expect(screen.getByTestId('route-announcer')).toHaveTextContent(/bookings/i),
+    );
+    expect(screen.getByTestId('route-announcer')).toHaveTextContent(heading.textContent.trim());
+    await waitFor(() => expect(heading).toHaveFocus());
+  });
+});
+
 describe('keyboard only', () => {
   it('"Skip to main content" moves focus into the main content', async () => {
     const { user } = renderApp('/book', { persona: 'student_approved' });
