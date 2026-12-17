@@ -60,7 +60,7 @@ Browser
 - [Pages](docs/02-design/pages.md)
 - [Components](docs/02-design/components.md)
 - [Wireframes](docs/02-design/wireframes.md) — Penpot file, screen inventory and PNG exports (`docs/02-design/wireframes/`, native file in `design/penpot/`)
-- [Brand assets](docs/02-design/assets/brand/README.md) — official AU logo as SVG
+- [Brand assets](docs/02-design/assets/brand/README.md) — text wordmark, no AU logo
 
 ### Architecture
 

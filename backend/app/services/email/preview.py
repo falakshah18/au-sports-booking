@@ -6,10 +6,10 @@ The sports office reviews the wording in UAT with this command (``docker compose
         --out preview.html
 
 ``--format text`` writes the subject and the plain-text part instead of the HTML page. The HTML
-page shows the logo inline (a ``data:`` URI replaces the ``cid:`` reference, which only a mail
-client can resolve). The samples are fixed, made-up values: no database, no personal data, and
-nothing is sent. Links use ``APP_BASE_URL`` and the footer follows ``SMTP_REPLY_TO``, as in a
-real email. The golden files in ``tests/email/snapshots`` are these samples.
+page is the email as sent (text wordmark, no images). The samples are fixed, made-up values:
+no database, no personal data, and nothing is sent. Links use ``APP_BASE_URL`` and the footer
+follows ``SMTP_REPLY_TO``, as in a real email. The golden files in ``tests/email/snapshots`` are
+these samples.
 """
 
 import argparse

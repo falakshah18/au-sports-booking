@@ -77,8 +77,8 @@ def test_hostile_court_and_sport_names_cannot_break_the_subject_or_the_html(
     assert mail.html is not None
     # No tag or attribute of the hostile value survives unescaped in the HTML part.
     assert "<script>" not in mail.html and "<img src=x" not in mail.html
-    # The only <img> is the logo, referenced by cid:.
-    assert mail.html.count("<img") == 1 and 'src="cid:' in mail.html
+    # There is no logo or other image in any email (#107).
+    assert "<img" not in mail.html and "cid:" not in mail.html
 
 
 @pytest.mark.parametrize("hostile", HOSTILE_NAMES)

@@ -3,7 +3,7 @@
 An email is queued in the transaction that decides, so a decision that rolls back never sends;
 two clicks or two staff approving at once send one email; a bulk approval of a full page sends
 one email per approved student and none for the skipped ones. The worker renders with the real
-templates and hands the sender a message with the inline logo.
+templates and hands the sender a message without images.
 """
 
 import asyncio
@@ -23,7 +23,6 @@ from app.repositories import users as users_repo
 from app.repositories.system_settings import get_system_settings
 from app.schemas.admin_users import BulkApproveStudent
 from app.services import admin_users as admin_users_service
-from app.services.email import layout
 from app.services.email.smtp import SmtpSettings, build_message
 from app.worker.outbox import OutboxWorker
 from tests.conftest import CommittedDb, run_concurrently
@@ -204,7 +203,7 @@ async def test_a_full_page_bulk_approval_sends_one_email_each_and_none_for_skipp
         assert "Surname" not in message.text
 
 
-async def test_the_worker_sends_the_rendered_email_with_the_inline_logo(
+async def test_the_worker_sends_the_rendered_email_with_no_images(
     committed_db: CommittedDb,
 ) -> None:
     admin_id, student_id = await _setup(committed_db, full_name="Asha Rao")
@@ -233,8 +232,5 @@ async def test_the_worker_sends_the_rendered_email_with_the_inline_logo(
     assert mime.get_content_type() == "multipart/alternative"
     text_part = mime.get_body(preferencelist=("plain",))
     assert text_part is not None and "Retake" in text_part.get_content()
-    related = [p for p in mime.walk() if p.get_content_type() == "multipart/related"]
-    assert len(related) == 1
-    (logo,) = [p for p in mime.walk() if p.get_content_type() == "image/png"]
-    assert logo["Content-ID"] == f"<{layout.LOGO_CONTENT_ID}>"
+    assert not [p for p in mime.walk() if p.get_content_type().startswith("image/")]
     assert "Reply-To" not in mime

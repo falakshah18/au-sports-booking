@@ -7,7 +7,7 @@ Decisions still pending from the team or AU. Anything here is deliberately **not
 | 1 | **Bootstrap Super admin email(s)** for `SUPER_ADMIN_EMAILS`, and who owns the GCP project / OAuth client in AU's Google Workspace | First staff sign-in | Team to provide | [#33](https://github.com/falakshah18/au-sports-booking/issues/33) |
 | 2 | **AU VM details:** public or campus-only, OS, Docker allowed, subdomain (e.g. `sports.ahduni.edu.in`), HTTPS via AU certificate or Let's Encrypt | Production deploy | AU IT | [#106](https://github.com/falakshah18/au-sports-booking/issues/106) |
 | 8 | **Web licences for Zarah and Bliss 2** (AU brand fonts). If not available, ship with the free stand-ins Playfair Display + Source Sans 3 (ADR-010). | Final typography | AU branding / team | [#95](https://github.com/falakshah18/au-sports-booking/issues/95) |
-| 11 | **Confirm with AU's branding / communications office** that the vector logo extracted from the brand guidelines PDF may be used in the app | Launch | Team / AU | [#107](https://github.com/falakshah18/au-sports-booking/issues/107) |
+| 11 | ~~Confirm with AU's branding office that the extracted logo may be used~~ **Resolved 2026-12-17 (#107):** no logo in the app. It uses a text wordmark "AU Sports Booking", a neutral calendar-plus favicon and no logo in emails, so no approval is needed. Fonts stay the free stand-ins (item 8) | ~~Launch~~ Done | Team | [#107](https://github.com/falakshah18/au-sports-booking/issues/107) |
 
 ## Resolved since the last version
 
@@ -20,7 +20,7 @@ Decisions still pending from the team or AU. Anything here is deliberately **not
 - **Item 10 — Who approves IDs by default.** **Resolved 2026-12-12 (#48):** Reception admins and Super admins both approve new IDs and renew old IDs (`id_approver_roles`). Issue [#48](https://github.com/falakshah18/au-sports-booking/issues/48).
 - **Item 13 — Retention of ID photos and personal data.** **Resolved 2026-12-12 (#109):** all personal data is deleted 6 months after a student stops using the system ([ADR-011](./05-decisions/ADR-011-data-retention.md), amends ADR-006). Issue [#109](https://github.com/falakshah18/au-sports-booking/issues/109).
 - **Court capacity / per-player schema** — resolved by [ADR-008](./05-decisions/ADR-008-shared-capacity-courts.md) (capacity per venue, one spot per student per slot). Only the real numbers remain (item 6).
-- **Official AU logo files** — vectors extracted from the AU brand guidelines PDF ([ADR-010](./05-decisions/ADR-010-brand-assets-fonts-icons.md), `docs/02-design/assets/brand/`). Font licences (item 8) and branding-office confirmation (item 11) remain.
+- **AU logo** — not used in the app (text wordmark instead; item 11, [ADR-010](./05-decisions/ADR-010-brand-assets-fonts-icons.md)). Font licences (item 8) remain.
 - **Admin roles** — three fixed roles from the intern's wireframes ([ADR-009](./05-decisions/ADR-009-staff-roles.md)).
 - **Architecture diagrams** (was item 12) — the ER, sequence and class diagrams were redrawn from Mermaid sources (`docs/03-architecture/assets/*.mmd`, [#22](https://github.com/falakshah18/au-sports-booking/issues/22)) and now show programmes, verification expiry, the email outbox, shared-capacity courts (`spot_no`, partial unique indexes) and the three staff roles. How to re-export them: [system-architecture.md](./03-architecture/system-architecture.md#how-to-update-the-diagrams). Item numbers are unchanged.
 

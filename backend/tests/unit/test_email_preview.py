@@ -1,6 +1,5 @@
 """``python -m app.services.email.preview``: sample emails for the office's UAT review (#76, F7)."""
 
-import base64
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -18,7 +17,7 @@ def _fixed_config(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     yield
 
 
-def test_the_rejection_preview_is_written_with_the_logo_inlined(tmp_path: Path) -> None:
+def test_the_rejection_preview_is_written_with_the_text_wordmark(tmp_path: Path) -> None:
     out = tmp_path / "preview.html"
 
     code = preview.main(
@@ -30,9 +29,8 @@ def test_the_rejection_preview_is_written_with_the_logo_inlined(tmp_path: Path) 
     assert html.startswith("<!DOCTYPE html>")
     assert "Please send your AU ID photos again" in html  # the subject is the page title
     assert "Fit all 4 corners" in html
-    assert "cid:" not in html  # a browser cannot show cid: images
-    logo = base64.b64encode(layout.logo_image().data).decode()
-    assert f'src="data:image/png;base64,{logo}"' in html
+    assert "AU Sports Booking</td>" in html  # the header band is text, not a logo
+    assert "<img" not in html and "cid:" not in html
 
 
 @pytest.mark.parametrize(

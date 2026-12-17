@@ -11,7 +11,7 @@ For now the app's emails come from the team's own mailbox, a consumer Gmail acco
 1. Hosting is not chosen yet (F1), so any stack works, a dev machine included. In its `.env` set `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_SECURITY=starttls`, `SMTP_USERNAME` (the Gmail address), `SMTP_PASSWORD` (an App password) and `SMTP_FROM=AU Sports Booking <the Gmail address>`; see [security.md](security.md). Keep `EMAIL_DAILY_LIMIT=400` (the default).
 2. Leave `SMTP_REPLY_TO` **unset** (decision F6): every email then ends with "Please don't reply to this email. Visit the sports office if you need help." Never set it to the team Gmail; it becomes the sports office's own inbox once the office gives one it reads.
 3. Pick 4 to 6 consenting test recipients at `@ahduni.edu.in` (a mix of student and staff accounts, different mail clients) and 1 personal Gmail as a control. Never use real users' addresses.
-4. Send from that stack: `docker compose exec api python -m app.cli send-test-email <address>`. Also send one real template to a test account (for example approve a test student on that stack, never on a live one), since the real body, logo and links affect filtering. A handful of sends is enough; stay far below the daily limit.
+4. Send from that stack: `docker compose exec api python -m app.cli send-test-email <address>`. Also send one real template to a test account (for example approve a test student on that stack, never on a live one), since the real body and links affect filtering. A handful of sends is enough; stay far below the daily limit.
 
 ## Record (one row per recipient)
 

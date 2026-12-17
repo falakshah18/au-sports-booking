@@ -11,6 +11,6 @@
 | [ADR-007](./ADR-007-polling-tanstack-query.md) | Live Views Poll Every 10–15 s via TanStack Query | Accepted |
 | [ADR-008](./ADR-008-shared-capacity-courts.md) | Shared-Capacity Courts (One Spot per Student per Slot) | Accepted; every venue uses capacity 1 for now |
 | [ADR-009](./ADR-009-staff-roles.md) | Three Fixed Staff Roles (Super admin, Reception admin, View only) | Accepted, amended 2026-12-12 (Reception admins may block courts) |
-| [ADR-010](./ADR-010-brand-assets-fonts-icons.md) | Extracted AU Logo, Self-Hosted Stand-In Fonts and Lucide Icons | Accepted |
+| [ADR-010](./ADR-010-brand-assets-fonts-icons.md) | Text Wordmark (No AU Logo), Self-Hosted Stand-In Fonts and Lucide Icons | Accepted |
 | [ADR-011](./ADR-011-data-retention.md) | Delete Personal Data 6 Months After a Student Stops Using the System | Accepted (amends ADR-006) |
 | [ADR-012](./ADR-012-six-month-renewal.md) | Verification by 6-Month Renewal | Accepted (replaces ADR-003's expiry logic) |

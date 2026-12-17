@@ -1,6 +1,6 @@
 # Design System & Visual Guidelines (Ahmedabad University Brand)
 
-> **Sources of truth:** the official **AU brand guidelines PDF** (colours, logo) and the **v2 Penpot wireframes** ([wireframes.md](./wireframes.md)). Brand asset, font and icon choices are recorded in [ADR-010](../05-decisions/ADR-010-brand-assets-fonts-icons.md). Logo files live in [`assets/brand/`](./assets/brand/README.md).
+> **Sources of truth:** the official **AU brand guidelines PDF** (colours, logo) and the **v2 Penpot wireframes** ([wireframes.md](./wireframes.md)). Brand asset, font and icon choices are recorded in [ADR-010](../05-decisions/ADR-010-brand-assets-fonts-icons.md). The app uses a text wordmark, not the AU logo ([`assets/brand/`](./assets/brand/README.md)).
 
 ## 1. Visual Philosophy
 - **Calm and institutional:** warm off-white canvas, white cards, thin warm-grey lines, and AU Red used sparingly for the header, the one primary button on each screen, and the current selection.
@@ -81,12 +81,12 @@ Contrast ratios above were checked against WCAG 2.2 AA (4.5:1 for normal text, 3
 
 Other icons used: `lock` (limit reached), `ellipsis` (More), `circle-help` (Help & how-to), `log-out` (Sign out), `download` (export), `info` (information banner), `x` (close).
 
-## 5. Logo & Header
-- **Files:** official vector logos extracted from the AU brand guidelines PDF (pages 4–7) — see [`assets/brand/README.md`](./assets/brand/README.md).
-- **Header:** AU-red bar with the **white** horizontal logo on the left, the app name ("Sports Booking") in off-white, and the user's avatar on the right. Staff headers also show their role tag; View only users always see the gold "View only" tag.
-- **Minimum size on web:** horizontal logo **125 px wide**; vertical logo **75 px wide**. Below that, use the vertical lock-up or the mark only (`au-mark`) for very small spaces such as the favicon.
-- **Colours:** full-colour logo (mark `#801214`, wordmark `#434747`) on white or off-white; the official white version on AU Red. Nothing else.
-- **Don't:** add shadows or outlines, place it on photos or patterns, stretch or squash it, rotate it, recolour it (other than the official white reversal), rebuild it from text, or crowd it with buttons. Leave clear space around it as the AU guidelines show.
+## 5. Wordmark & Header
+- **No logo (#107, decided 17 Dec 2026):** the official AU logo is not used in the app, so AU's branding office does not need to approve anything. The app shows the text wordmark **"AU Sports Booking"** (`<Wordmark>`) in Source Sans 3, weight 700: white on AU Red in the header and on the sign-in hero, ink (`#1E2222`) on light backgrounds. Where space is tight (staff mobile bar, onboarding steps) the compact form shows "AU" and keeps the full name for screen readers. The favicon is the neutral Lucide `calendar-plus` icon in AU Red, and emails carry the same text wordmark in the red band, with no image. See [`assets/brand/README.md`](./assets/brand/README.md) and [ADR-010](../05-decisions/ADR-010-brand-assets-fonts-icons.md).
+- **Header:** AU-red bar with the white wordmark on the left (a link at least 44 px tall) and the user's avatar on the right. Staff headers also show their role tag; View only users always see the gold "View only" tag.
+- **Size:** 20 px on the header bar (24 px on the sign-in hero); no minimum-width rule, because it is text.
+- **Colours:** white on AU Red, ink on white or off-white. Nothing else.
+- **Don't:** use the AU logo or mark, an image of the wordmark, or the AU brand fonts' look-alikes in a different weight.
 
 ## 6. Slot States
 

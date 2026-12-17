@@ -2,7 +2,7 @@ import { ChevronLeft } from 'lucide-react';
 import { Link, Outlet } from 'react-router';
 import { owesTerms } from '@/auth/stage';
 import { useSession } from '@/auth/useSession';
-import { Logo } from '@/components/brand/Logo';
+import { Wordmark } from '@/components/brand/Wordmark';
 import { ProgressBar } from '@/components/ui';
 import { UserMenu } from './components/UserMenu';
 import { useRouteHandle } from './routeHandle';
@@ -18,17 +18,17 @@ export function OnboardingLayout() {
   const { me, signOut } = useSession();
   const hasSteps = step !== undefined && totalSteps !== undefined;
   // On the rules gate (/terms while `owesTerms`) every other page sends the student back to it, so
-  // its Back arrow would go nowhere: show the logo instead (Sign out stays).
+  // its Back arrow would go nowhere: show the wordmark instead (Sign out stays).
   const backLink = backTo && !(me && owesTerms(me)) ? backTo : undefined;
 
-  // Status pages (/pending, /rejected, /reverify — S04, S11, S13): white AU logo + avatar menu
+  // Status pages (/pending, /rejected, /reverify — S04, S11, S13): AU Sports Booking wordmark + avatar menu
   // (name, email, Sign out). The steps keep the titled bar below.
   if (!hasSteps && !backTo) {
     return (
       <div className="flex min-h-dvh flex-col">
         <header className="on-dark sticky top-0 z-30 bg-au-red text-white">
           <div className="mx-auto flex h-appbar max-w-xl items-center gap-3 px-4">
-            <Logo variant="horizontal" tone="white" height={41} />
+            <Wordmark tone="light" />
             <div className="ml-auto">
               <UserMenu showName={false} />
             </div>
@@ -54,7 +54,7 @@ export function OnboardingLayout() {
               <ChevronLeft aria-hidden="true" size={24} strokeWidth={2} />
             </Link>
           ) : (
-            <Logo variant="mark" tone="white" height={32} />
+            <Wordmark tone="light" size="compact" />
           )}
           <p className="min-w-0 flex-1 truncate text-lg font-semibold">{barTitle}</p>
           {hasSteps ? (

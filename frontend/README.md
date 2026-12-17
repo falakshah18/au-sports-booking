@@ -117,10 +117,9 @@ src/
   main.tsx, App.tsx        entry: fonts, CSS, MSW (dev), QueryClient, toasts, router
   router.tsx               every route (lazy pages), guards and route `handle` metadata
   styles/index.css         Tailwind v4 `@theme` brand tokens (default palette switched off)
-  assets/brand/            official AU logo SVGs (colour / white; horizontal, vertical, mark)
   auth/                    SessionProvider, useSession/useCan, permissions, guards, student stages, role labels
   components/ui/           the UI kit (import from '@/components/ui')
-  components/              Logo, RoleTag, PagePlaceholder, NoAccess, FullPageError
+  components/              Wordmark, RoleTag, PagePlaceholder, NoAccess, FullPageError
   layouts/                 RootLayout, StudentLayout, OnboardingLayout, StaffLayout, nav config
   lib/api/                 client (apiFetch), types (DTOs), endpoints, queryKeys, core queries, error copy
   lib/                     env, time (IST helpers), constants, cn, initials, queryClient

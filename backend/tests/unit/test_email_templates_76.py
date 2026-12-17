@@ -190,22 +190,16 @@ def test_the_html_is_the_branded_single_column_layout() -> None:
         assert "#801214" in html  # AU red header band and button
         assert "#F2EFEC" in html  # "Sports Booking" in off-white
         assert "Sports Booking" in html
-        imgs = re.findall(r"<img\b[^>]*>", html)
-        assert len(imgs) == 1
-        assert f'src="cid:{layout.LOGO_CONTENT_ID}"' in imgs[0]
-        assert 'alt="Ahmedabad University"' in imgs[0] and 'width="125"' in imgs[0]
-        assert "http" not in imgs[0]  # no external images or tracking pixels
+        assert ">AU Sports Booking</td>" in html  # text wordmark in the band (#107)
+        assert "<img" not in html  # no logo, no external images or tracking pixels
         # One primary button: the only link in the body.
         assert len(re.findall(r"<a\b", html)) == 1
 
 
-def test_every_email_carries_the_logo_inline() -> None:
+def test_no_email_carries_a_logo_or_any_image() -> None:
     for mail in _all_variants():
-        (logo,) = mail.inline_images
-        assert logo.content_id == layout.LOGO_CONTENT_ID
-        assert logo.content_type == "image/png"
-        assert logo.data.startswith(b"\x89PNG\r\n\x1a\n")
-        assert len(logo.data) < 20_000
+        assert mail.inline_images == ()
+        assert mail.html is not None and "<img" not in mail.html
 
 
 def test_every_link_starts_with_app_base_url() -> None:
@@ -267,7 +261,7 @@ def test_html_in_the_reason_never_becomes_markup() -> None:
     html = _html(mail)
     assert "<img src=x" not in html and 'href="https://evil.test"' not in html
     assert len(re.findall(r"<a\b", html)) == 1
-    assert len(re.findall(r"<img\b", html)) == 1
+    assert not re.findall(r"<img\b", html)
 
 
 @pytest.mark.parametrize(
