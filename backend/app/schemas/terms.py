@@ -129,7 +129,7 @@ class PublishTermsRequest(BaseModel):
 class AdminTerms(BaseModel):
     """The rules students agree to now, for ``GET``/``POST /admin/terms``.
 
-    ``locked_rules`` (the eligibility rule) come first for students and can't be edited;
+    ``locked_rules`` (empty today) would come first for students and can't be edited;
     ``rules`` are the editable ones, in order. ``published_at`` and ``published_by_name`` are
     ``null`` for the built-in first version.
     """

@@ -1432,7 +1432,7 @@ export const staffAdminHandlers = [
     if (typeof basedOn !== 'string' || basedOn.length < 1 || basedOn.length > 20) {
       return validation('Send the version the rules were based on.');
     }
-    // The locked eligibility rule is never part of the list (16 Dec 2026): a copy is dropped.
+    // A locked rule (none today) is never part of the list: a copy is dropped.
     const rules = editableMockRules((input.rules as string[]).map((rule) => cleanName(rule)));
     if (rules.length === 0) return validation(ONLY_LOCKED_RULES_MESSAGE);
     const before = adminMockTerms();

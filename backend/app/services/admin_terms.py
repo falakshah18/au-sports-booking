@@ -7,9 +7,8 @@ they accept (``POST /me/terms``) and approval/ onboarding ask for the new versio
 version logic of #150). Rules identical to the current ones publish nothing (``200``, no audit
 row), so a double click never makes everyone accept twice.
 
-The eligibility rule is locked (decided 16 Dec 2026, #89): it is not part of the editable list
-(``AdminTerms.locked_rules``), and every published version starts with it, whatever the editor
-sends.
+Rules in ``LOCKED_RULES`` (empty since 17 Dec 2026: Super admins edit every rule) are not part of
+the editable list (``AdminTerms.locked_rules``) and every published version would start with them.
 """
 
 from typing import Final
