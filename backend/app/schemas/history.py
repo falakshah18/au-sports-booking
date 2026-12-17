@@ -1,6 +1,6 @@
 """Booking history response: ``GET /api/v1/admin/bookings/history`` (api-design.md; #70).
 
-Staff-only: rows name students (name, email, programme, admission year). Every field is declared
+Staff-only: rows name students (name and email). Every field is declared
 here and filled in one by one by ``app.services.booking_history``, never copied from an ORM row.
 All datetimes are IST (``+05:30``).
 """
@@ -21,7 +21,6 @@ class HistoryStatus(StrEnum):
     """The ``status`` filter: one booking status, or ``CANCELLED`` for both cancelled ones."""
 
     CONFIRMED = "CONFIRMED"
-    NO_SHOW = "NO_SHOW"
     CANCELLED_BY_USER = "CANCELLED_BY_USER"
     CANCELLED_BY_ADMIN = "CANCELLED_BY_ADMIN"
     CANCELLED = "CANCELLED"
@@ -32,7 +31,6 @@ class HistoryOutcome(StrEnum):
 
     PLAYED = "played"
     UPCOMING = "upcoming"
-    NO_SHOW = "no_show"
     CANCELLED = "cancelled"
 
 
@@ -52,14 +50,10 @@ class HistoryItem(_ResponseModel):
     user_id: uuid.UUID
     student_name: str | None
     student_email: str
-    program_name: str | None
-    admission_year: int | None
     spot_no: int
     status: BookingStatus
-    outcome: Literal["played", "upcoming", "no_show", "cancelled"]
+    outcome: Literal["played", "upcoming", "cancelled"]
     cancellation_reason: str | None
-    no_show_at: datetime | None
-    no_show_by_name: str | None
     created_at: datetime
 
 
@@ -69,7 +63,6 @@ class HistoryUserSummary(_ResponseModel):
     bookings: int
     played: int
     cancellations: int
-    no_shows: int
 
 
 class HistoryPage(_ResponseModel):

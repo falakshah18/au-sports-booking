@@ -175,7 +175,7 @@ async def list_confirmed_for_venues_on_day(
 async def list_quota_bookings_for_user_on_day(
     session: AsyncSession, user_id: uuid.UUID, booking_date: date
 ) -> list[DayBooking]:
-    """The user's ``CONFIRMED`` and ``NO_SHOW`` bookings (the ones that use quota) on one date.
+    """The user's ``CONFIRMED`` bookings (the ones that use quota) on one date.
 
     Uses ``idx_bookings_user_date_sport``. Cancelled bookings are not returned.
     """
@@ -192,7 +192,7 @@ async def list_quota_bookings_for_user_on_day(
         .where(
             Booking.user_id == user_id,
             Booking.booking_date == booking_date,
-            Booking.status.in_((BookingStatus.CONFIRMED, BookingStatus.NO_SHOW)),
+            Booking.status == BookingStatus.CONFIRMED,
         )
         .order_by(Booking.start_time, Booking.id)
     )
@@ -269,13 +269,11 @@ class HomeBookingCounts(NamedTuple):
 
     bookings_today: int
     bookings_same_weekday_last_week: int
-    players_on_court_now: int
     courts_in_use_now: int
-    no_shows_today: int
     cancellations_today: int
 
 
-_USES_QUOTA = (BookingStatus.CONFIRMED, BookingStatus.NO_SHOW)
+_USES_QUOTA = (BookingStatus.CONFIRMED,)
 _CANCELLED = (BookingStatus.CANCELLED_BY_USER, BookingStatus.CANCELLED_BY_ADMIN)
 
 
@@ -284,10 +282,10 @@ async def home_booking_counts(
 ) -> HomeBookingCounts:
     """Every booking number of the staff Home in one aggregate query over two dates.
 
-    By ``booking_date``: ``CONFIRMED`` + ``NO_SHOW`` on ``today`` and on ``last_week``,
-    ``NO_SHOW`` on ``today``, and ``CANCELLED_BY_USER`` + ``CANCELLED_BY_ADMIN`` on ``today``.
-    In progress at ``now``: ``CONFIRMED`` bookings with ``start_time <= now < end_time`` and the
-    number of distinct courts they are on. ``now`` must fall on ``today`` (IST): a booking never
+    By ``booking_date``: ``CONFIRMED`` on ``today`` and on ``last_week``, and
+    ``CANCELLED_BY_USER`` + ``CANCELLED_BY_ADMIN`` on ``today``.
+    In progress at ``now``: the number of distinct courts with a ``CONFIRMED`` booking where
+    ``start_time <= now < end_time``. ``now`` must fall on ``today`` (IST): a booking never
     crosses midnight, so every booking in progress then is dated ``today``.
     """
     if now.tzinfo is None or now.utcoffset() is None:
@@ -301,9 +299,7 @@ async def home_booking_counts(
     stmt = select(
         func.count().filter(on_today, Booking.status.in_(_USES_QUOTA)),
         func.count().filter(Booking.booking_date == last_week, Booking.status.in_(_USES_QUOTA)),
-        func.count().filter(in_progress),
         func.count(distinct(Booking.venue_id)).filter(in_progress),
-        func.count().filter(on_today, Booking.status == BookingStatus.NO_SHOW),
         func.count().filter(on_today, Booking.status.in_(_CANCELLED)),
     ).where(Booking.booking_date.in_((today, last_week)))
     return HomeBookingCounts(*(await session.execute(stmt)).one())
@@ -331,23 +327,6 @@ async def lock_booking(session: AsyncSession, booking_id: uuid.UUID) -> Booking 
         .execution_options(populate_existing=True)
     )
     return (await session.scalars(stmt)).one_or_none()
-
-
-async def count_no_show_overlapping(
-    session: AsyncSession, venue_id: int, start: datetime, end: datetime
-) -> int:
-    """Number of ``NO_SHOW`` bookings on the court overlapping ``[start, end)``."""
-    stmt = (
-        select(func.count())
-        .select_from(Booking)
-        .where(
-            Booking.venue_id == venue_id,
-            Booking.status == BookingStatus.NO_SHOW,
-            Booking.start_time < end,
-            Booking.end_time > start,
-        )
-    )
-    return (await session.execute(stmt)).scalar_one()
 
 
 async def list_confirmed_for_venues_ending_after(

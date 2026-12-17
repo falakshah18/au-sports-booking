@@ -22,7 +22,7 @@ const ELIGIBILITY =
   'Alumni, past students and past faculty are not allowed to play; outside members and family are not allowed to play.';
 const EDITABLE = MOCK_TERMS.rules.filter((rule) => rule !== ELIGIBILITY);
 
-function open(persona: 'super_admin' | 'reception_admin' = 'super_admin') {
+function open(persona: 'super_admin' | 'admin' = 'super_admin') {
   return renderApp('/admin/rules', { persona });
 }
 
@@ -31,7 +31,9 @@ describe('Rules & regulations', () => {
     open();
     const editor = await screen.findByRole('textbox', { name: /The rules/ });
     expect((editor as HTMLTextAreaElement).value).toBe(EDITABLE.join('\n'));
-    expect(screen.getByText(/Version 2026-12-14 \(the first version\)/)).toBeVisible();
+    expect(
+      screen.getByText(new RegExp(`Version ${MOCK_TERMS.version} \\(the first version\\)`)),
+    ).toBeVisible();
     const preview = screen.getByRole('list', { name: 'Preview of the rules' });
     expect(
       within(preview)
@@ -42,7 +44,7 @@ describe('Rules & regulations', () => {
   });
 
   it('is for Super admins only', async () => {
-    open('reception_admin');
+    open('admin');
     await waitFor(() => expect(screen.queryByRole('textbox', { name: /The rules/ })).toBeNull());
     expect(screen.queryByRole('heading', { name: 'Rules & regulations' })).toBeNull();
   });
@@ -82,7 +84,7 @@ describe('Rules & regulations', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Publish new version' }));
 
     expect(await screen.findByText(/Published version 20\d\d-\d\d-\d\d/)).toBeVisible();
-    expect(bodies).toEqual([{ rules: ['Wear sportswear.'], based_on_version: '2026-12-14' }]);
+    expect(bodies).toEqual([{ rules: ['Wear sportswear.'], based_on_version: MOCK_TERMS.version }]);
     expect(db.audit.some((entry) => entry.action_type === 'TERMS_PUBLISHED')).toBe(true);
     const served = await fetch('/api/v1/terms');
     expect(((await served.json()) as { rules: string[] }).rules).toEqual([
@@ -177,7 +179,7 @@ describe('Rules & regulations', () => {
     );
 
     expect(await screen.findByText(/Published version 20\d\d-\d\d-\d\d/)).toBeVisible();
-    expect(bodies).toEqual([{ rules: ['Be kind.'], based_on_version: '2026-12-14' }]);
+    expect(bodies).toEqual([{ rules: ['Be kind.'], based_on_version: MOCK_TERMS.version }]);
   });
 
   it('names a rule pasted with a tab instead of sending it to be refused', async () => {
@@ -269,7 +271,7 @@ describe('Rules & regulations', () => {
     );
     expect(await screen.findByText(/Published version 20\d\d-\d\d-\d\d/)).toBeVisible();
     expect(bodies).toEqual([
-      { rules: ['My draft rule.'], based_on_version: '2026-12-14' },
+      { rules: ['My draft rule.'], based_on_version: MOCK_TERMS.version },
       { rules: ['My draft rule.'], based_on_version: other.version },
     ]);
   });

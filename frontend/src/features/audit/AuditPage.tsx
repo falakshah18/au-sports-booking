@@ -21,7 +21,6 @@ import { queryKeys } from '@/lib/api/queryKeys';
 import type { AuditEntry, AuditParams, Role } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
 import { withoutDeletedUserEmails } from '@/lib/deletedUser';
-import { ActionFilter } from './ActionFilter';
 import {
   actionLabel,
   actorWords,
@@ -148,7 +147,7 @@ function AuditRow({
 
 /**
  * Activity log (Super admin; `VIEW_AUDIT_LOG`). Who changed what and when, newest first: a search,
- * "Who", several kinds of change at once (G33) and IST dates; each row says who did it, their role
+ * "Who" and IST dates; each row says who did it, their role
  * (G32), when (IST) and what, with the before → after details folded away; numbered pages for a
  * long log. Email problems sit at the top (#81).
  */
@@ -156,7 +155,6 @@ export default function AuditPage() {
   const staff = useStaff();
   const [search, setSearch] = useState('');
   const [actor, setActor] = useState('');
-  const [actions, setActions] = useState<string[]>([]);
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [page, setPage] = useState(1);
@@ -165,11 +163,10 @@ export default function AuditPage() {
   const q = useDebouncedValue(search.trim(), 300);
   const searchTooShort = q.length > 0 && q.length < SEARCH_MIN;
   const rangeError = from && to && from > to ? 'The first date is after the last date.' : undefined;
-  const filtered = Boolean(search.trim() || actor || actions.length || from || to);
+  const filtered = Boolean(search.trim() || actor || from || to);
 
   const params: AuditParams = {
     actor_id: actor || undefined,
-    action_type: actions.length ? actions : undefined,
     q: q.length >= SEARCH_MIN ? q : undefined,
     from_date: from || undefined,
     to_date: to || undefined,
@@ -216,7 +213,6 @@ export default function AuditPage() {
   function clearFilters() {
     setSearch('');
     setActor('');
-    setActions([]);
     setFrom('');
     setTo('');
     setPage(1);
@@ -261,11 +257,7 @@ export default function AuditPage() {
       <EmptyState
         icon={ListChecks}
         title={filtered ? 'Nothing matches these filters' : 'No changes yet'}
-        text={
-          filtered
-            ? 'Try other dates, another kind of change or "Everyone".'
-            : 'Changes staff make will show up here.'
-        }
+        text={filtered ? 'Try other dates or "Everyone".' : 'Changes staff make will show up here.'}
       />
     );
   } else {
@@ -336,7 +328,7 @@ export default function AuditPage() {
           <Input
             label="Search"
             type="search"
-            placeholder="Name, email, court, sport or programme"
+            placeholder="Name, email, court or sport"
             value={search}
             maxLength={SEARCH_MAX}
             onChange={(e) => change(setSearch)(e.target.value)}
@@ -371,7 +363,6 @@ export default function AuditPage() {
               error={rangeError}
             />
           </div>
-          <ActionFilter value={actions} onChange={change(setActions)} />
         </div>
         {filtered && (
           <div className="mt-3">

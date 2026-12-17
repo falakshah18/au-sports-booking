@@ -73,7 +73,6 @@ STAFF_CHANGES = {
         "UPDATE bookings SET status = 'CANCELLED_BY_ADMIN', "
         "cancellation_reason = 'Court repairs' WHERE id = :id"
     ),
-    "NO_SHOW": "UPDATE bookings SET status = 'NO_SHOW', no_show_at = now() WHERE id = :id",
 }
 
 
@@ -128,9 +127,19 @@ async def test_a_cancel_racing_a_booking_of_the_last_spot_keeps_the_invariants(
         await assert_invariants(migrated_engine, now=now_ist())
 
 
-async def _close(race: Race, admin: User, venue_id: int) -> httpx.Response:
+async def _block(race: Race, admin: User, venue_id: int) -> httpx.Response:
+    """A block over the 17:00 game: it cancels the bookings it covers (the court closure of old)."""
     async with race.client(admin) as client:
-        return await client.patch(f"/api/v1/admin/venues/{venue_id}", json={"is_active": False})
+        return await client.post(
+            "/api/v1/admin/blocks",
+            json={
+                "venue_ids": [venue_id],
+                "start_time": "17:00",
+                "end_time": "18:00",
+                "reason": "Court repairs",
+                "dates": ["2026-12-14"],
+            },
+        )
 
 
 async def _emails(engine: AsyncEngine) -> int:
@@ -139,7 +148,7 @@ async def _emails(engine: AsyncEngine) -> int:
 
 
 @pytest.mark.parametrize("attempt", ATTEMPTS)
-async def test_a_cancel_racing_a_court_closure_changes_the_booking_once(
+async def test_a_cancel_racing_a_block_changes_the_booking_once(
     race: Race, committed_db: CommittedDb, migrated_engine: AsyncEngine, attempt: int
 ) -> None:
     async with committed_db.session() as setup:
@@ -150,14 +159,14 @@ async def test_a_cancel_racing_a_court_closure_changes_the_booking_once(
         admin = await make_staff(setup)
         await setup.commit()
 
-    cancelled, closed = await race.together(
-        _cancel(race, student, booking.id), _close(race, admin, court.id)
+    cancelled, blocked = await race.together(
+        _cancel(race, student, booking.id), _block(race, admin, court.id)
     )
 
-    assert closed.status_code == 200, closed.text
+    assert blocked.status_code == 201, blocked.text
     status, emails = await _status(migrated_engine, booking.id), await _emails(migrated_engine)
     if cancelled.status_code == 200:
-        assert (status, emails) == ("CANCELLED_BY_USER", 0)  # nothing left for the closure
+        assert (status, emails) == ("CANCELLED_BY_USER", 0)  # nothing left for the block
     else:
         assert (cancelled.status_code, cancelled.json()["error_code"]) == CLOSED
         assert (status, emails) == ("CANCELLED_BY_ADMIN", 1)

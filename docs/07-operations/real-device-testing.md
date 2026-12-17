@@ -36,10 +36,10 @@ Each scenario has an ID. Phones run all scenarios marked P; desktops run those m
 | S2 | Onboarding with a camera photo | yes | no |
 | S3 | Onboarding with a gallery photo | yes | yes |
 | S4 | Book a slot, then Undo | yes | yes |
-| S5 | SLOT_FULL when a second device takes the last spot | yes | yes |
+| S5 | SLOT_FULL when a second device takes the same court | yes | yes |
 | S6 | Invite friends | yes (share sheet) | yes (copy link) |
 | S7 | Cancel from My bookings | yes | yes |
-| S8 | Today: no-show, then undo, then cancel a player with a reason | yes | yes |
+| S8 | Today: cancel a booking with a reason | yes | yes |
 | S9 | ID checks: Front and Back tabs, approve, reject | yes | yes |
 | S10 | Block courts: three-step wizard | yes | yes |
 | S11 | Rotate the screen on Book, Today and ID checks | yes | no |
@@ -79,9 +79,9 @@ Same as S2 but choose Photo library or Choose file for both sides. Expected: sam
 
 ### S5 SLOT_FULL
 
-1. On device A open a slot that has exactly one spot left. Do not book yet.
-2. On device B (second student) book that last spot.
-3. On device A book the same slot. Expected: a clear "slot is full" message, the grid refreshes, no stuck spinner.
+1. On device A open a court and time that is free. Do not book yet.
+2. On device B (second student) book that court and time.
+3. On device A book the same court and time. Expected: a clear "slot is full" message, the grid refreshes, no stuck spinner.
 
 ### S6 Invite friends
 
@@ -92,13 +92,11 @@ Same as S2 but choose Photo library or Choose file for both sides. Expected: sam
 
 1. Open My bookings, choose a booking, cancel it. Expected: a confirmation step, then the booking leaves the list. A booking inside the cutoff shows the rule instead of cancelling.
 
-### S8 Today: no-show, undo, cancel (staff, phone)
+### S8 Today: cancel a booking (staff, phone)
 
-1. Sign in as reception. Open Today and a roster with players.
-2. Mark a player as a no-show. Expected: status changes and Undo appears.
-3. Tap Undo. Expected: status returns.
-4. Choose cancel for a player. Expected: a bottom sheet opens. Tap the reason field so the on-screen keyboard opens. Expected: the reason field and the Confirm button stay visible above the keyboard.
-5. Submit with a reason. Expected: the player is removed from the roster.
+1. Sign in as an Admin. Open Today and a booked court.
+2. Choose cancel for the booking. Expected: a bottom sheet opens. Tap the reason field so the on-screen keyboard opens. Expected: the reason field and the Confirm button stay visible above the keyboard.
+3. Submit with a reason. Expected: the booking is removed from the roster.
 
 ### S9 ID checks (staff, phone)
 

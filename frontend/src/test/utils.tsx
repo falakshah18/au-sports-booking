@@ -10,25 +10,19 @@ import { isStaffRole } from '@/lib/api/types';
 
 /**
  * A realistic `Me` for tests; override any field. Like `GET /me`, `permissions` is the server's
- * list for the role (default `id_approver_roles`), and `[]` for students.
+ * list for the role, and `[]` for students.
  */
 export function makeMe(overrides: Partial<Me> = {}): Me {
   const role = overrides.role ?? 'student';
-  const status = overrides.verification_status ?? 'APPROVED';
-  const sent = overrides.onboarding_complete ?? true;
   const accepted = {
-    current_version: '2026-12-14',
-    accepted_version: '2026-12-14',
+    current_version: '2026-12-17',
+    accepted_version: '2026-12-17',
     accepted_at: '2026-08-01T10:00:00+05:30',
   };
   return {
-    // Like the server (#150): null for staff; asked before the first send and at every renewal
-    // (EXPIRED); not again for an approved student or a sent registration (override when needed).
-    terms: isStaffRole(role)
-      ? null
-      : !sent
-        ? { ...accepted, accepted_version: null, accepted_at: null, must_accept: true }
-        : { ...accepted, must_accept: status === 'EXPIRED' },
+    // Like the server (ADR-014): null for staff; a student has accepted the current terms unless
+    // a test says otherwise (`must_accept` is only ever true for an approved student who has not).
+    terms: isStaffRole(role) ? null : { ...accepted, must_accept: false },
     permissions: isStaffRole(role) ? [...rolePermissions(role)].sort() : [],
     id: 'u-test',
     email: 'test.user@ahduni.edu.in',
@@ -36,9 +30,6 @@ export function makeMe(overrides: Partial<Me> = {}): Me {
     role: 'student',
     verification_status: 'APPROVED',
     onboarding_complete: true,
-    program: { id: 1, name: 'BTech', is_active: true },
-    admission_year: 2024,
-    graduation_year: 2028,
     verified_until: '2027-05-31',
     id_card_uploaded_at: '2026-08-01T10:00:00+05:30',
     rejection: null,
@@ -54,7 +45,6 @@ export function makeMe(overrides: Partial<Me> = {}): Me {
       enable_self_cancellation: true,
       self_cancel_cutoff_mins: 30,
       advance_booking_days: 0,
-      no_show_after_mins: 10,
       default_daily_quota: 1,
       walk_in_cutoff_mins: 15,
       verification_validity_months: 6,

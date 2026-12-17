@@ -6,7 +6,6 @@ import {
   Clock,
   Eye,
   ImageOff,
-  Pencil,
   ShieldOff,
   Trash2,
 } from 'lucide-react';
@@ -30,7 +29,6 @@ import {
 import { getErrorMessage } from '@/lib/api/errors';
 import type { AdminStudent, IdCardSide, VerificationStatus } from '@/lib/api/types';
 import { formatShortDate, minutesBetween } from '@/lib/time';
-import { CorrectDetailsForm } from './CorrectDetailsForm';
 import { IdPhoto, IdZoomSheet } from './IdPhoto';
 import { PreviousRejectionNote } from './PreviousRejectionNote';
 import { useDeleteIdPhotos, useUpdateUserStatus, useUpdateVerification } from './queries';
@@ -38,7 +36,6 @@ import {
   cleanReason,
   studentName,
   firstName,
-  programmeYear,
   REASON_MAX_LENGTH,
   REASON_MIN_LENGTH,
   EXPIRY_OUT_OF_RANGE_MESSAGE,
@@ -73,15 +70,13 @@ export interface ManagePanelProps {
 }
 
 /**
- * A student who isn't waiting (approved / rejected / expired): correct programme or years, set or
- * extend the end date, revoke access (with a reason, approved or expired students) and — Super
- * admin only — delete ID photos.
+ * A student who isn't waiting (approved / rejected / expired): set or extend the end date, revoke
+ * access (with a reason, approved or expired students) and — Super admin only — delete ID photos.
  */
 export function ManagePanel({ student, today, layout }: ManagePanelProps) {
   const toast = useToast();
   const canDeletePhotos = useCan(Permission.DELETE_ID_PHOTOS);
   const verification = useUpdateVerification();
-  const [correcting, setCorrecting] = useState(false);
   const [editingDate, setEditingDate] = useState(false);
   const [date, setDate] = useState(student.verified_until ?? '');
   const [dateError, setDateError] = useState<string | null>(null);
@@ -91,7 +86,6 @@ export function ManagePanel({ student, today, layout }: ManagePanelProps) {
   const status = student.verification_status;
   const hasPhotos = student.has_front_photo || student.has_back_photo;
   const name = studentName(student);
-  const thisYear = Number((today ?? '2026').slice(0, 4));
   const daysLeft =
     status === 'APPROVED' && student.verified_until && today
       ? Math.round(
@@ -164,19 +158,7 @@ export function ManagePanel({ student, today, layout }: ManagePanelProps) {
         </div>
       </div>
 
-      <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div>
-          <dt className="text-sm text-slate">Programme</dt>
-          <dd className="font-semibold text-ink">{student.program?.name ?? 'Not given'}</dd>
-        </div>
-        <div>
-          <dt className="text-sm text-slate">Admission year</dt>
-          <dd className="font-semibold text-ink">{student.admission_year ?? 'Not given'}</dd>
-        </div>
-        <div>
-          <dt className="text-sm text-slate">Graduation year</dt>
-          <dd className="font-semibold text-ink">{student.graduation_year ?? 'Not given'}</dd>
-        </div>
+      <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
         <div>
           <dt className="text-sm text-slate">
             {status === 'EXPIRED' ? 'Access ended' : 'Access until'}
@@ -226,14 +208,6 @@ export function ManagePanel({ student, today, layout }: ManagePanelProps) {
         </p>
       )}
 
-      {correcting && (
-        <CorrectDetailsForm
-          student={student}
-          thisYear={thisYear}
-          onDone={() => setCorrecting(false)}
-        />
-      )}
-
       {editingDate && (
         <div className="flex flex-col gap-3 rounded-xl border border-line p-4">
           <Input
@@ -264,16 +238,6 @@ export function ManagePanel({ student, today, layout }: ManagePanelProps) {
       )}
 
       <div className="flex flex-wrap gap-2 border-t border-line pt-4">
-        {!correcting && (
-          <Button
-            variant="secondary"
-            size="sm"
-            leadingIcon={Pencil}
-            onClick={() => setCorrecting(true)}
-          >
-            Correct programme or year
-          </Button>
-        )}
         {(status === 'APPROVED' || status === 'EXPIRED') && !editingDate && (
           <Button
             variant="secondary"
@@ -315,7 +279,7 @@ export function ManagePanel({ student, today, layout }: ManagePanelProps) {
         <IdZoomSheet
           userId={student.id}
           name={name}
-          detail={programmeYear(student)}
+          detail={student.email}
           initialSide={zoomSide}
           onClose={() => setZoomSide(null)}
         />

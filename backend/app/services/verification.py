@@ -10,6 +10,8 @@ This module owns four things and nothing else owns them:
 * the "approved and not expired" guard for booking (``assert_verified_student``,
   ``assert_can_book`` and, for routes, ``app.auth.verified.require_verified_student``).
 
+Whether an approved student has accepted the current terms is ``app.services.terms``.
+
 It is plain functions over a ``User`` row: no database access, no commit, no clock except the
 ``today`` default, so it is cheap to call under a row lock and easy to test. Writing the
 transitions is the job of the endpoint issues (#35, #39, #40, #41, #42, #43, #44, #68) and the
@@ -64,8 +66,8 @@ TRANSITIONS: Final[Mapping[VerificationStatus, frozenset[VerificationStatus]]] =
         # (new) -> PENDING is an insert (#24), not a transition.
         # PENDING: re-send details and photos (#35), approve (#39, #41), reject (#40).
         S.PENDING: frozenset({S.PENDING, S.APPROVED, S.REVOKED}),
-        # APPROVED: correct programme/year or change verified_until (#42); the nightly sweep, or a
-        # correction that moves verified_until into the past, expires them (#79, #42); revoke
+        # APPROVED: change verified_until (#42); the nightly sweep, or a correction that moves
+        # verified_until into the past, expires them (#79, #42); revoke
         # (#42); a Super admin deleting the ID photos, or a staff member being removed, resets
         # them to PENDING (#44, #68).
         S.APPROVED: frozenset({S.APPROVED, S.EXPIRED, S.REVOKED, S.PENDING}),
@@ -98,10 +100,6 @@ DEFAULT_REJECTION_MESSAGES: Final[Mapping[RejectionCode, str]] = MappingProxyTyp
             "The name on the ID card doesn't match your AU account. Please send photos of your "
             "own AU ID card."
         ),
-        RejectionCode.PROGRAM_YEAR_MISMATCH: (
-            "Your programme or admission year doesn't match your ID card. Please check your "
-            "details and send your photos again."
-        ),
         RejectionCode.OTHER: "Your ID photos weren't accepted. Please send them again.",
     }
 )
@@ -126,7 +124,7 @@ def assert_transition(current: VerificationStatus, target: VerificationStatus) -
 
 
 def onboarding_complete(user: User) -> bool:
-    """Programme, admission year, storage consent and both ID photos are all stored.
+    """The storage consent and both ID photos are stored (no programme or year since 0025).
 
     Always true for staff, who never onboard. This is ``User.onboarding_complete``, exposed here
     so every verification rule is importable from one module.

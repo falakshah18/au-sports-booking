@@ -1,7 +1,9 @@
 """Re-verification flows end to end (#43): rejected, expired and staff-extended students.
 
-A renewal at the desk (staff extend an expired student) makes them accept the current terms
-again before booking (decision R6).
+Every approval makes the student accept the current terms again before booking (decision R6,
+and the sports office's rule of 14 Dec 2026): a re-approval after a rejection or an expiry, and a
+renewal at the desk. Onboarding is the consent and both photos only; the programme and the years
+are not collected any more (migration 0025).
 
 Business rules Rule 5 "Renewal", user-flows.md Flow 1 step 6 and Flow 4, ADR-012. Each test drives
 the HTTP API as the student and as staff, against PostgreSQL, with a frozen clock (the
@@ -26,7 +28,6 @@ from tests import imaging
 from tests.conftest import ClientAs, FreezeTime, make_test_config
 from tests.factories import (
     make_booking,
-    make_program,
     make_settings,
     make_sport,
     make_staff,
@@ -67,17 +68,30 @@ def _photos() -> dict[str, tuple[str, bytes, str]]:
     }
 
 
-async def _send(client: httpx.AsyncClient, program_id: int, admission_year: int) -> httpx.Response:
-    data = {
-        "program_id": str(program_id),
-        "admission_year": str(admission_year),
-        "graduation_year": str(admission_year + 4),
-        "consent": "true",
-        # #150: first registration and every renewal tick the terms.
-        "terms_accepted": "true",
-        "terms_version": TERMS_VERSION,
-    }
-    return await client.post(ONBOARDING, data=data, files=_photos())
+async def _send(client: httpx.AsyncClient) -> httpx.Response:
+    return await client.post(ONBOARDING, data={"consent": "true"}, files=_photos())
+
+
+async def _accept_terms(client: httpx.AsyncClient) -> None:
+    """The terms are accepted after an approval, not on the upload form."""
+    resp = await client.post(
+        "/api/v1/me/terms", json={"terms_accepted": True, "terms_version": TERMS_VERSION}
+    )
+    assert resp.status_code == 200, resp.text
+
+
+async def _book_refused_until_terms(
+    me_client: httpx.AsyncClient, venue_id: int, start: datetime
+) -> None:
+    """Approved, but booking waits for the terms; accepted, the booking goes through."""
+    me = await _me(me_client)
+    assert me["verification_status"] == "APPROVED"
+    assert me["terms"]["must_accept"] is True
+    refused = await me_client.post("/api/v1/bookings", json=_book_at(venue_id, start))
+    assert (refused.status_code, refused.json()["error_code"]) == (403, "TERMS_NOT_ACCEPTED")
+    await _accept_terms(me_client)
+    booked = await me_client.post("/api/v1/bookings", json=_book_at(venue_id, start))
+    assert booked.status_code == 201, booked.text
 
 
 async def _me(client: httpx.AsyncClient) -> dict[str, Any]:
@@ -117,23 +131,21 @@ async def test_a_rejected_student_re_uploads_returns_to_the_queue_and_is_approve
     frozen_time: FreezeTime,
     storage_root: Path,
 ) -> None:
-    program = await make_program(db_session)
     sport = await make_sport(db_session)
     venue = await make_venue(db_session, sport)
-    reception = await make_staff(db_session, role=Role.RECEPTION_ADMIN)
-    staff = client_as(reception)
+    staff = client_as(await make_staff(db_session, role=Role.ADMIN))
     student = await make_student(db_session, status=S.PENDING, with_id_card=False)
     me_client = client_as(student)
     other = await make_student(db_session, status=S.PENDING)  # already waiting
 
     # Onboarding: first submission.
-    first = await _send(me_client, program.id, 2024)
+    first = await _send(me_client)
     assert first.status_code == 200, first.text
     first_files = _files(storage_root)
     assert len(first_files) == 2
     first_uploaded_at = (await _me(me_client))["id_card_uploaded_at"]
 
-    # Reject with a reason; /me shows the message and keeps the programme and year filled.
+    # Reject with a reason; /me shows the message.
     frozen_time("2026-12-14T09:00:00+05:30")
     rejected = await staff.patch(
         f"/api/v1/admin/users/{student.id}/status",
@@ -148,14 +160,12 @@ async def test_a_rejected_student_re_uploads_returns_to_the_queue_and_is_approve
     assert me["verification_status"] == "REVOKED"
     assert me["rejection"]["reason_code"] == "PHOTO_UNCLEAR"
     assert me["rejection"]["message"] == "The photo is blurry. Please retake it."
-    assert me["program"] == {"id": program.id, "name": program.name}
-    assert me["admission_year"] == 2024
     assert me["expired_on"] is None
     assert me["cancelled_after_expiry_count"] == 0
 
     # Re-upload: back to PENDING, rejection cleared, old files gone, behind the other student.
     frozen_time("2026-12-14T10:00:00+05:30")
-    again = await _send(me_client, program.id, 2024)
+    again = await _send(me_client)
     assert again.status_code == 200, again.text
     me = await _me(me_client)
     assert me["verification_status"] == "PENDING"
@@ -166,28 +176,22 @@ async def test_a_rejected_student_re_uploads_returns_to_the_queue_and_is_approve
     assert new_files.isdisjoint(first_files)
     assert await _queue_ids(staff) == [str(other.id), str(student.id)]
 
-    # Approve: the student can book.
+    # Approve: the student accepts the terms, then can book.
     approved = await _approve(staff, student)
     assert approved.status_code == 200, approved.text
     assert approved.json()["verified_until"] == "2027-06-14"
-    booked = await me_client.post(
-        "/api/v1/bookings", json=_book_at(venue.id, datetime(2026, 12, 14, 11, tzinfo=IST))
-    )
-    assert booked.status_code == 201, booked.text
+    await _book_refused_until_terms(me_client, venue.id, datetime(2026, 12, 14, 11, tzinfo=IST))
 
 
 async def test_an_expired_student_is_refused_until_re_approved_for_six_months_from_approval(
     db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime
 ) -> None:
-    program = await make_program(db_session)
     sport = await make_sport(db_session)
     venue = await make_venue(db_session, sport)
-    staff = client_as(await make_staff(db_session, role=Role.RECEPTION_ADMIN))
+    staff = client_as(await make_staff(db_session, role=Role.ADMIN))
     student = await make_student(
         db_session,
         status=S.APPROVED,
-        program=program,
-        admission_year=2024,
         verified_until=date(2026, 12, 20),
         expiry_reminder_sent_at=datetime(2026, 11, 20, tzinfo=IST),
     )
@@ -209,23 +213,20 @@ async def test_an_expired_student_is_refused_until_re_approved_for_six_months_fr
     assert me["verification_status"] == "EXPIRED"
     assert me["expired_on"] == "2026-12-20"
     assert me["cancelled_after_expiry_count"] == 1
-    assert me["program"] == {"id": program.id, "name": program.name}
-    assert me["admission_year"] == 2024
     refused = await me_client.post(
         "/api/v1/bookings", json=_book_at(venue.id, datetime(2026, 12, 21, 9, tzinfo=IST))
     )
     assert refused.status_code == 403
     assert refused.json()["error_code"] == "ACCOUNT_UNVERIFIED"
 
-    # Re-upload with a different admission year: PENDING, the year changed.
-    sent = await _send(me_client, program.id, 2025)
+    # Re-upload the photos: PENDING again.
+    sent = await _send(me_client)
     assert sent.status_code == 200, sent.text
     me = await _me(me_client)
     assert me["verification_status"] == "PENDING"
-    assert me["admission_year"] == 2025
     assert me["expired_on"] is None
 
-    # Approve: today + 6 months, whatever the year says; a new reminder is due.
+    # Approve: today + 6 months; a new reminder is due.
     approved = await _approve(staff, student)
     assert approved.status_code == 200, approved.text
     assert approved.json()["verified_until"] == "2027-06-21"
@@ -234,10 +235,7 @@ async def test_an_expired_student_is_refused_until_re_approved_for_six_months_fr
     me = await _me(me_client)
     assert (me["verification_status"], me["verified_until"]) == ("APPROVED", "2027-06-21")
     assert (me["expired_on"], me["cancelled_after_expiry_count"]) == (None, 0)
-    booked = await me_client.post(
-        "/api/v1/bookings", json=_book_at(venue.id, datetime(2026, 12, 21, 9, tzinfo=IST))
-    )
-    assert booked.status_code == 201, booked.text
+    await _book_refused_until_terms(me_client, venue.id, datetime(2026, 12, 21, 9, tzinfo=IST))
 
 
 async def test_an_expired_student_extended_by_staff_can_book_without_re_uploading(
@@ -273,11 +271,8 @@ async def test_an_expired_student_extended_by_staff_can_book_without_re_uploadin
     refused = await me_client.post(
         "/api/v1/bookings", json=_book_at(venue.id, datetime(2026, 12, 14, 9, tzinfo=IST))
     )
-    assert refused.status_code == 403
-    accepted = await me_client.post(
-        "/api/v1/me/terms", json={"terms_accepted": True, "terms_version": TERMS_VERSION}
-    )
-    assert accepted.status_code == 200, accepted.text
+    assert (refused.status_code, refused.json()["error_code"]) == (403, "TERMS_NOT_ACCEPTED")
+    await _accept_terms(me_client)
     booked = await me_client.post(
         "/api/v1/bookings", json=_book_at(venue.id, datetime(2026, 12, 14, 9, tzinfo=IST))
     )
@@ -291,7 +286,7 @@ async def test_a_student_whose_access_was_stopped_visits_the_office_and_is_appro
     sports office, which can approve them directly (their photos are still on file)."""
     sport = await make_sport(db_session)
     venue = await make_venue(db_session, sport)
-    staff = client_as(await make_staff(db_session, role=Role.RECEPTION_ADMIN))
+    staff = client_as(await make_staff(db_session, role=Role.ADMIN))
     student = await make_student(db_session, status=S.APPROVED)
     me_client = client_as(student)
 
@@ -304,7 +299,7 @@ async def test_a_student_whose_access_was_stopped_visits_the_office_and_is_appro
     assert me["verification_status"] == "REVOKED"
     assert me["rejection"]["allow_reupload"] is False
 
-    refused = await _send(me_client, student.program_id or 0, 2025)
+    refused = await _send(me_client)
     assert refused.status_code == 400
     assert "visit the sports office" in refused.json()["message"]
     assert _files(storage_root) == set()
@@ -315,10 +310,7 @@ async def test_a_student_whose_access_was_stopped_visits_the_office_and_is_appro
     assert approved.status_code == 200, approved.text
     me = await _me(me_client)
     assert (me["verification_status"], me["rejection"]) == ("APPROVED", None)
-    booked = await me_client.post(
-        "/api/v1/bookings", json=_book_at(venue.id, datetime(2026, 12, 14, 9, tzinfo=IST))
-    )
-    assert booked.status_code == 201, booked.text
+    await _book_refused_until_terms(me_client, venue.id, datetime(2026, 12, 14, 9, tzinfo=IST))
 
 
 async def test_a_stopped_student_allowed_to_re_apply_is_checked_with_the_earlier_reason_shown(
@@ -326,9 +318,8 @@ async def test_a_stopped_student_allowed_to_re_apply_is_checked_with_the_earlier
 ) -> None:
     """H16 + G16: staff may let a stopped student send new photos; the approver then sees why
     access was stopped ("Last time: ...") next to the new photos."""
-    program = await make_program(db_session)
-    staff = client_as(await make_staff(db_session, role=Role.RECEPTION_ADMIN))
-    student = await make_student(db_session, status=S.APPROVED, program=program)
+    staff = client_as(await make_staff(db_session, role=Role.ADMIN))
+    student = await make_student(db_session, status=S.APPROVED)
     me_client = client_as(student)
     reason = "Your ID card has expired. Please send photos of the new card."
     stopped = await staff.patch(
@@ -337,7 +328,7 @@ async def test_a_stopped_student_allowed_to_re_apply_is_checked_with_the_earlier
     )
     assert stopped.status_code == 200, stopped.text
 
-    sent = await _send(me_client, program.id, 2025)
+    sent = await _send(me_client)
     assert sent.status_code == 200, sent.text
     assert (await _me(me_client))["rejection"] is None
 

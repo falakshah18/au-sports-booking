@@ -75,7 +75,9 @@ async def test_sql_matches_the_python_reference(db_session: AsyncSession, seed: 
                 start = at(day, rng.randint(6, 21), rng.choice((0, 30)))
                 end = start + timedelta(minutes=rng.choice((30, 60, 90)))
                 free = [u for u in students if (venue.id, start, u.id) not in used]
-                status = rng.choice([BookingStatus.CONFIRMED] * 4 + [BookingStatus.NO_SHOW])
+                status = rng.choice(
+                    [BookingStatus.CONFIRMED] * 4 + [BookingStatus.CANCELLED_BY_USER]
+                )
                 try:
                     await make_booking(db_session, free[0], venue, start, end=end, status=status)
                 except ValueError:  # every spot of the slot is taken: skip this draw

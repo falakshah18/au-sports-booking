@@ -5,7 +5,6 @@ import {
   Download,
   History as HistoryIcon,
   Search,
-  UserX,
   X,
   type LucideIcon,
 } from 'lucide-react';
@@ -24,7 +23,6 @@ import {
   useToast,
   type TagTone,
 } from '@/components/ui';
-import { shortName } from '@/features/blocks/blockModel';
 import { useDebouncedValue } from '@/features/blocks/hooks';
 import { isApiError } from '@/lib/api/client';
 import { getErrorMessage } from '@/lib/api/errors';
@@ -40,20 +38,18 @@ import { downloadHistory, useHistory } from './queries';
 /** The API's search bound (api-design.md: `q` at most 100 characters, else 422). */
 const SEARCH_MAX = 100;
 
-type StatusFilter = 'all' | 'played' | 'no_show' | 'cancelled';
+type StatusFilter = 'all' | 'played' | 'cancelled';
 type RangePreset = 'today' | 'week' | 'last7' | 'month' | 'last30' | 'custom';
 
 const STATUS_CHIPS: ReadonlyArray<{ value: StatusFilter; label: string }> = [
   { value: 'all', label: 'All' },
   { value: 'played', label: 'Played' },
-  { value: 'no_show', label: 'No-show' },
   { value: 'cancelled', label: 'Cancelled' },
 ];
 
 const OUTCOME_PARAM: Record<StatusFilter, HistoryOutcome | undefined> = {
   all: undefined,
   played: 'played',
-  no_show: 'no_show',
   cancelled: 'cancelled',
 };
 
@@ -88,11 +84,7 @@ const studentName = (row: HistoryRow) =>
   row.student_name?.trim() ||
   (isDeletedUserEmail(row.student_email) ? 'Deleted student' : row.student_email);
 
-function firstNameInitial(name: string | null) {
-  return name?.trim() ? shortName(name) : null;
-}
-
-/** "What happened" tag + extra words (who marked a no-show, why it was cancelled). */
+/** "What happened" tag + extra words (why it was cancelled). */
 function outcome(row: HistoryRow): {
   label: string;
   tone: TagTone;
@@ -103,10 +95,6 @@ function outcome(row: HistoryRow): {
     return row.outcome === 'played'
       ? { label: 'Played', tone: 'green', icon: CircleCheck, extra: null }
       : { label: 'Booked', tone: 'blue', icon: CalendarCheck, extra: null };
-  }
-  if (row.status === 'NO_SHOW') {
-    const by = firstNameInitial(row.no_show_by_name);
-    return { label: 'No-show', tone: 'danger', icon: UserX, extra: by ? `by ${by}` : null };
   }
   if (row.status === 'CANCELLED_BY_USER') {
     return {
@@ -125,7 +113,7 @@ function outcome(row: HistoryRow): {
 }
 
 /**
- * AD09 — History & export (all staff; View only can view and download). Search, dates, sport,
+ * AD09 — History & export (both staff roles). Search, dates, sport,
  * court and status filters; a table on desktop and cards on phones; "Download spreadsheet" (CSV)
  * and "Download Excel" with the same filters; "Show more" paging; the three charts below (G26).
  */
@@ -188,7 +176,7 @@ export default function HistoryPage() {
     <div>
       <PageHeader
         title="History & export"
-        subtitle="Every booking, no-show and cancellation. Download for reports."
+        subtitle="Every booking and cancellation. Download for reports."
         actions={
           <div className="flex flex-wrap gap-2">
             <Button
@@ -319,8 +307,7 @@ export default function HistoryPage() {
           {userSummary && (
             <p className="text-[0.9375rem] text-charcoal">
               {userSummary.bookings} {userSummary.bookings === 1 ? 'booking' : 'bookings'} ·{' '}
-              {userSummary.played ?? 0} played · {userSummary.cancellations} cancelled ·{' '}
-              {userSummary.no_shows} {userSummary.no_shows === 1 ? 'no-show' : 'no-shows'}{' '}
+              {userSummary.played ?? 0} played · {userSummary.cancellations} cancelled{' '}
               {RANGE_LABEL[preset]}
             </p>
           )}
@@ -410,12 +397,6 @@ export default function HistoryPage() {
                         {studentName(row)}
                         <span className="sr-only">: show only their bookings</span>
                       </button>
-                      {row.program_name && (
-                        <span className="block text-sm text-slate">
-                          {row.program_name}
-                          {row.admission_year ? ` · ${row.admission_year}` : ''}
-                        </span>
-                      )}
                     </td>
                     <td
                       className={`${cell} md:border-r max-md:p-0 max-md:pt-1 ${last ? 'md:rounded-br-xl' : ''}`}

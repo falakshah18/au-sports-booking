@@ -1,9 +1,8 @@
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiFetch, isApiError } from '@/lib/api/client';
-import { getMe, submitOnboarding } from '@/lib/api/endpoints';
+import { acceptTerms, getMe, submitOnboarding } from '@/lib/api/endpoints';
 import type { Me, OnboardingInput } from '@/lib/api/types';
-import { mockToday } from '../clock';
 import { db, resetDb } from '../db';
 import { server } from '../node';
 import { setPersonaId, type PersonaId } from '../personas';
@@ -38,11 +37,7 @@ const photo = (type = 'image/jpeg', bytes = 2048) =>
 
 function input(overrides: Partial<OnboardingInput> = {}): OnboardingInput {
   return {
-    program_id: 1,
-    admission_year: 2025,
-    graduation_year: 2029,
     consent: true,
-    terms_version: MOCK_TERMS.version,
     front_image: photo(),
     back_image: photo(),
     ...overrides,
@@ -80,12 +75,11 @@ describe('POST /me/onboarding', () => {
     expect(me).toMatchObject({
       onboarding_complete: true,
       verification_status: 'PENDING',
-      admission_year: 2025,
-      graduation_year: 2029,
-      program: { id: 1, name: 'BTech' },
     });
+    // The programme and admission year are no longer collected.
+    expect(me).not.toHaveProperty('program');
+    expect(me).not.toHaveProperty('admission_year');
     const user = db.users.find((u) => u.id === 'u-student-new')!;
-    expect(user.graduation_year).toBe(2029);
     expect(user.id_card_photos?.front.size).toBe(2048);
     expect(user.is_resubmission).toBe(false);
     expect(((await getMe()) as Me).verification_status).toBe('PENDING');
@@ -93,7 +87,7 @@ describe('POST /me/onboarding', () => {
 
   it('lets a rejected student resubmit and clears the old reason', async () => {
     as('student_rejected');
-    const me = await submitOnboarding(input({ program_id: 7 }));
+    const me = await submitOnboarding(input());
     expect(me.verification_status).toBe('PENDING');
     expect(me.rejection).toBeNull();
     expect(db.users.find((u) => u.id === 'u-student-rejected')!.is_resubmission).toBe(true);
@@ -101,11 +95,8 @@ describe('POST /me/onboarding', () => {
 
   it('lets an expired student re-verify', async () => {
     as('student_expired');
-    const me = await submitOnboarding(
-      input({ program_id: 4, admission_year: 2022, graduation_year: 2026 }),
-    );
+    const me = await submitOnboarding(input());
     expect(me.verification_status).toBe('PENDING');
-    expect(me.graduation_year).toBe(2026);
     // Informational only (ADR-012): the lapsed date is kept as it was.
     expect(me.verified_until).toBe(
       db.users.find((u) => u.id === 'u-student-expired')!.verified_until,
@@ -118,23 +109,15 @@ describe('POST /me/onboarding', () => {
       status: 400,
       code: 'INVALID_ONBOARDING',
     });
-    as('reception_admin');
+    as('admin');
     await expect(errorOf(submitOnboarding(input()))).resolves.toEqual({
       status: 403,
       code: 'FORBIDDEN_ROLE',
     });
   });
 
-  it('validates the programme, the year and the photo files', async () => {
+  it('validates the photo files', async () => {
     as('student_new');
-    await expect(errorOf(submitOnboarding(input({ program_id: 999 })))).resolves.toEqual({
-      status: 400,
-      code: 'INVALID_ONBOARDING',
-    });
-    await expect(errorOf(submitOnboarding(input({ admission_year: 1970 })))).resolves.toEqual({
-      status: 400,
-      code: 'INVALID_ONBOARDING',
-    });
     await expect(
       errorOf(submitOnboarding(input({ back_image: photo('image/gif') }))),
     ).resolves.toEqual({ status: 400, code: 'INVALID_ID_CARD_FILE' });
@@ -152,12 +135,7 @@ describe('POST /me/onboarding', () => {
     function rawForm(omit: string[] = []) {
       const form = new FormData();
       const fields: Record<string, string | Blob> = {
-        program_id: '1',
-        admission_year: '2025',
-        graduation_year: '2029',
         consent: 'true',
-        terms_accepted: 'true',
-        terms_version: MOCK_TERMS.version,
         front_image: photo(),
         back_image: photo(),
       };
@@ -176,29 +154,6 @@ describe('POST /me/onboarding', () => {
     await expect(rawForm(['consent'])).resolves.toBe(
       'INVALID_ONBOARDING: Please tick the box to agree to us keeping your photos.',
     );
-    await expect(rawForm(['terms_accepted'])).resolves.toBe(
-      'INVALID_ONBOARDING: Please tick the box to accept the terms and conditions.',
-    );
-    await expect(messageOf(submitOnboarding(input({ program_id: 999 })))).resolves.toBe(
-      'INVALID_ONBOARDING: Choose your programme from the list.',
-    );
-    await expect(messageOf(submitOnboarding(input({ admission_year: 1970 })))).resolves.toBe(
-      'INVALID_ONBOARDING: Choose the year you joined AU.',
-    );
-    const newest = Number(mockToday().slice(0, 4)) + 10;
-    const graduationMessage = `INVALID_ONBOARDING: Pick your graduation year: from your enrolment year to ${newest}.`;
-    await expect(rawForm(['graduation_year'])).resolves.toBe(graduationMessage);
-    await expect(messageOf(submitOnboarding(input({ graduation_year: 2024 })))).resolves.toBe(
-      graduationMessage,
-    );
-    await expect(messageOf(submitOnboarding(input({ graduation_year: newest + 1 })))).resolves.toBe(
-      graduationMessage,
-    );
-    // Checked after the admission year and before consent, like validate_onboarding_details.
-    await expect(
-      messageOf(submitOnboarding(input({ admission_year: 1970, graduation_year: 1980 }))),
-    ).resolves.toBe('INVALID_ONBOARDING: Choose the year you joined AU.');
-    await expect(rawForm(['graduation_year', 'consent'])).resolves.toBe(graduationMessage);
     await expect(
       messageOf(submitOnboarding(input({ front_image: photo('image/jpeg', 0) }))),
     ).resolves.toBe('INVALID_ID_CARD_FILE: The front photo is empty. Please choose a photo.');
@@ -231,17 +186,7 @@ describe('POST /me/onboarding', () => {
         for (const key of ['front_image', 'back_image']) {
           names[key] = (form.get(key) as File).name;
         }
-        expect([...form.keys()].sort()).toEqual([
-          'admission_year',
-          'back_image',
-          'consent',
-          'front_image',
-          'graduation_year',
-          'program_id',
-          'terms_accepted',
-          'terms_version',
-        ]);
-        expect(form.get('graduation_year')).toBe('2029');
+        expect([...form.keys()].sort()).toEqual(['back_image', 'consent', 'front_image']);
         expect(form.get('consent')).toBe('true');
         return HttpResponse.json(toMe(db.users.find((u) => u.id === 'u-student-new')!));
       }),
@@ -255,7 +200,7 @@ describe('POST /me/onboarding', () => {
   });
 });
 
-describe('POST /me/onboarding: hostile fields read exactly as the API reads them', () => {
+describe('POST /me/onboarding without programme details', () => {
   /** A raw multipart body: `fields` may repeat a name (each value is appended in order). */
   function send(fields: Array<[string, string]>) {
     const form = new FormData();
@@ -264,96 +209,50 @@ describe('POST /me/onboarding: hostile fields read exactly as the API reads them
     form.append('back_image', photo(), 'back.jpg');
     return apiFetch<Me>('/me/onboarding', { method: 'POST', body: form });
   }
-  const base = (overrides: Record<string, string> = {}): Array<[string, string]> =>
-    Object.entries({
-      program_id: '1',
-      admission_year: '2025',
-      graduation_year: '2029',
-      consent: 'true',
-      terms_accepted: 'true',
-      terms_version: MOCK_TERMS.version,
-      ...overrides,
-    });
-  const newest = () => Number(mockToday().slice(0, 4)) + 10;
 
-  // `_int_field` (me.py) takes 1-9 plain ASCII digits after trimming; Number() takes far more.
-  it.each([
-    '2029.0',
-    '2.029e3',
-    '0x7ed',
-    '+2029',
-    '2029 ',
-    ' 2029',
-    '\u0662\u0660\u0662\u0669',
-    '',
-    'true',
-  ])('graduation_year %j: same answer as the API', async (value) => {
+  it('needs only consent and the two photos', async () => {
     as('student_new');
-    const plain = /^\s*[0-9]{1,9}\s*$/.test(value);
-    if (plain) {
-      await expect(send(base({ graduation_year: value }))).resolves.toMatchObject({
-        graduation_year: 2029,
-      });
-    } else {
-      await expect(messageOf(send(base({ graduation_year: value })))).resolves.toBe(
-        `INVALID_ONBOARDING: Pick your graduation year: from your enrolment year to ${newest()}.`,
-      );
-    }
+    const me = await send([['consent', 'true']]);
+    expect(me.verification_status).toBe('PENDING');
   });
 
-  it.each(['2025.0', '2.025e3', '0x7e9', '+2025'])(
-    'admission_year %j is refused like the API (not read as 2025)',
-    async (value) => {
-      as('student_new');
-      await expect(messageOf(send(base({ admission_year: value })))).resolves.toBe(
-        'INVALID_ONBOARDING: Choose the year you joined AU.',
-      );
-    },
-  );
-
-  it.each(['1.0', '0x1', '+1', '1e0'])('program_id %j is refused like the API', async (value) => {
+  it('ignores old programme and terms fields, even junk ones, and stores none of them', async () => {
     as('student_new');
-    await expect(messageOf(send(base({ program_id: value })))).resolves.toBe(
-      'INVALID_ONBOARDING: Choose your programme from the list.',
-    );
+    const me = await send([
+      ['consent', 'true'],
+      ['program_id', '999'],
+      ['admission_year', '1990'],
+      ['terms_accepted', 'true'],
+    ]);
+    expect(me.verification_status).toBe('PENDING');
+    expect(me).not.toHaveProperty('program');
+    expect(me).not.toHaveProperty('admission_year');
+    expect(me).not.toHaveProperty('graduation_year');
+    const user = db.users.find((u) => u.id === 'u-student-new')!;
+    expect(user).not.toHaveProperty('program_id');
+    expect(user).not.toHaveProperty('admission_year');
+    // The terms are accepted after the approval, never at registration (ADR-014).
+    expect(user.terms_accepted_at).toBeNull();
+    expect(me.terms?.must_accept).toBe(false);
   });
 
   // Starlette's FormData.get returns the LAST value of a repeated field; the browser's the first.
   it('uses the last value of a repeated field, as the API does', async () => {
     as('student_new');
-    const repeated = (key: string, first: string, last: string) =>
-      base().flatMap(([k, v]): Array<[string, string]> =>
-        k === key
-          ? [
-              [k, first],
-              [k, last],
-            ]
-          : [[k, v]],
-      );
-    await expect(messageOf(send(repeated('graduation_year', '2029', '1900')))).resolves.toBe(
-      `INVALID_ONBOARDING: Pick your graduation year: from your enrolment year to ${newest()}.`,
-    );
-    await expect(messageOf(send(repeated('consent', 'true', 'false')))).resolves.toBe(
-      'INVALID_ONBOARDING: Please tick the box to agree to us keeping your photos.',
-    );
-    await expect(messageOf(send(repeated('terms_accepted', 'true', 'false')))).resolves.toBe(
-      'INVALID_ONBOARDING: Please tick the box to accept the terms and conditions.',
-    );
-    await expect(send(repeated('graduation_year', '1900', '2030'))).resolves.toMatchObject({
-      graduation_year: 2030,
-    });
-  });
-
-  it('accepts the boundaries and keeps a lapsed date untouched', async () => {
-    as('student_expired');
-    const before = db.users.find((u) => u.id === 'u-student-expired')!.verified_until;
     await expect(
-      send(base({ admission_year: '2025', graduation_year: String(newest()) })),
-    ).resolves.toMatchObject({ graduation_year: newest(), verified_until: before });
-    as('student_new');
+      messageOf(
+        send([
+          ['consent', 'true'],
+          ['consent', 'false'],
+        ]),
+      ),
+    ).resolves.toBe('INVALID_ONBOARDING: Please tick the box to agree to us keeping your photos.');
     await expect(
-      send(base({ admission_year: '2025', graduation_year: '2025' })),
-    ).resolves.toMatchObject({ graduation_year: 2025 });
+      send([
+        ['consent', 'false'],
+        ['consent', 'true'],
+      ]),
+    ).resolves.toMatchObject({ verification_status: 'PENDING' });
   });
 });
 
@@ -383,17 +282,6 @@ describe('GET /me', () => {
     expect(await getMe()).toMatchObject({ rejection: null, permissions: [] });
   });
 
-  it('sends graduation_year like admission_year: null until given, and for staff', async () => {
-    as('student_new');
-    expect(await getMe()).toMatchObject({ admission_year: null, graduation_year: null });
-    as('student_approved');
-    const approved = (await getMe())!;
-    expect(approved).toHaveProperty('graduation_year');
-    expect(approved.graduation_year).toBeGreaterThanOrEqual(approved.admission_year!);
-    as('super_admin');
-    expect(await getMe()).toMatchObject({ admission_year: null, graduation_year: null });
-  });
-
   it('reads an approval past verified_until as EXPIRED (effective status)', async () => {
     db.users.find((u) => u.id === 'u-student-approved')!.verified_until = '2020-01-01';
     as('student_approved');
@@ -408,10 +296,12 @@ describe('GET /me', () => {
   });
 });
 
-describe('terms and conditions (#150), as the API answers', () => {
+describe('terms and conditions (ADR-014), as the API answers', () => {
   const user = (id: string) => db.users.find((u) => u.id === id)!;
   const termsAudits = (id: string) =>
     db.audit.filter((row) => row.action_type === 'TERMS_ACCEPTED' && row.target_id === id);
+  const accept = (version: string = MOCK_TERMS.version) =>
+    acceptTerms({ terms_accepted: true, terms_version: version });
 
   it('serves the current terms to anyone signed in, and 401 when signed out', async () => {
     for (const persona of ['student_new', 'student_approved', 'super_admin'] as const) {
@@ -425,61 +315,98 @@ describe('terms and conditions (#150), as the API answers', () => {
     });
   });
 
-  it('says in GET /me who must accept: new and expired yes, rejected and approved no', async () => {
+  it('says in GET /me who must accept: only an approved student who has not accepted yet', async () => {
     const mustAccept = async (persona: PersonaId) => {
       as(persona);
       return (await getMe())!.terms?.must_accept;
     };
-    await expect(mustAccept('student_new')).resolves.toBe(true);
-    await expect(mustAccept('student_expired')).resolves.toBe(true);
-    await expect(mustAccept('student_rejected')).resolves.toBe(false);
+    await expect(mustAccept('student_terms')).resolves.toBe(true);
+    await expect(mustAccept('student_new')).resolves.toBe(false);
     await expect(mustAccept('student_pending')).resolves.toBe(false);
+    await expect(mustAccept('student_rejected')).resolves.toBe(false);
+    await expect(mustAccept('student_expired')).resolves.toBe(false);
     await expect(mustAccept('student_approved')).resolves.toBe(false);
     as('super_admin');
     expect((await getMe())!.terms).toBeNull();
     as('student_approved');
-    expect((await getMe())!.terms).toMatchObject({
+    const me = (await getMe())!;
+    expect(me).not.toHaveProperty('must_accept_terms');
+    expect(me.terms).toMatchObject({
       current_version: MOCK_TERMS.version,
       accepted_version: MOCK_TERMS.version,
     });
   });
 
-  it('records the tick with its version and one audit row, the student as the actor', async () => {
-    as('student_new');
-    const me = await submitOnboarding(input());
+  it('records the acceptance after the approval, with its version and one audit row', async () => {
+    as('student_terms');
+    const me = await accept();
     expect(me.terms).toMatchObject({ accepted_version: MOCK_TERMS.version, must_accept: false });
     expect(me.terms?.accepted_at).toMatch(/\+05:30$/);
-    const [row, ...rest] = termsAudits('u-student-new');
+    expect(user('u-student-terms').terms_accepted_at).not.toBeNull();
+    const [row, ...rest] = termsAudits('u-student-terms');
     expect(rest).toEqual([]);
     expect(row).toMatchObject({
-      actor_id: 'u-student-new',
+      actor_id: 'u-student-terms',
       details: { before: { terms_version: null }, after: { terms_version: MOCK_TERMS.version } },
     });
   });
 
-  it('lets a rejected registration be sent again without ticking, keeping the acceptance', async () => {
-    as('student_rejected');
-    const before = user('u-student-rejected').terms_accepted_at;
-    const me = await submitOnboarding(input({ program_id: 7, terms_version: null }));
-    expect(me.verification_status).toBe('PENDING');
-    expect(user('u-student-rejected').terms_accepted_at).toBe(before);
-    expect(termsAudits('u-student-rejected')).toEqual([]);
-  });
-
-  it('asks again at a renewal and refuses a tick for any other version', async () => {
-    as('student_expired');
-    const renewal = { program_id: 4, admission_year: 2022, graduation_year: 2026 };
-    await expect(
-      messageOf(submitOnboarding(input({ ...renewal, terms_version: null }))),
-    ).resolves.toBe('INVALID_ONBOARDING: Please tick the box to accept the terms and conditions.');
-    await expect(
-      messageOf(submitOnboarding(input({ ...renewal, terms_version: '2026-01-01' }))),
-    ).resolves.toBe(
+  it('refuses another version (400) and a body that is not a plain tick (422)', async () => {
+    as('student_terms');
+    await expect(messageOf(accept('2026-01-01'))).resolves.toBe(
       'INVALID_ONBOARDING: The terms and conditions have changed. Please read them again and tick the box.',
     );
-    expect(user('u-student-expired').verification_status).not.toBe('PENDING');
-    await expect(submitOnboarding(input(renewal))).resolves.toMatchObject({
-      verification_status: 'PENDING',
+    const post = (body: unknown) => apiFetch('/me/terms', { method: 'POST', body });
+    for (const body of [
+      {},
+      { terms_accepted: false, terms_version: MOCK_TERMS.version },
+      { terms_accepted: 'true', terms_version: MOCK_TERMS.version },
+      { terms_accepted: true },
+      { terms_accepted: true, terms_version: MOCK_TERMS.version, extra: 1 },
+    ]) {
+      await expect(errorOf(post(body))).resolves.toEqual({
+        status: 422,
+        code: 'VALIDATION_ERROR',
+      });
+    }
+    expect(user('u-student-terms').terms_accepted_at).toBeNull();
+  });
+
+  it.each(['student_pending', 'student_new', 'student_rejected', 'student_expired'] as const)(
+    'refuses a %s student (409, like the API) and records nothing',
+    async (persona) => {
+      as(persona);
+      const before = db.users.map((u) => u.terms_accepted_at);
+      await expect(errorOf(accept())).resolves.toEqual({
+        status: 409,
+        code: 'INVALID_STATUS_TRANSITION',
+      });
+      expect(db.users.map((u) => u.terms_accepted_at)).toEqual(before);
+    },
+  );
+
+  it('refuses staff and a signed-out caller', async () => {
+    as('admin');
+    await expect(errorOf(accept())).resolves.toEqual({ status: 403, code: 'FORBIDDEN_ROLE' });
+    as('signed_out');
+    await expect(errorOf(accept())).resolves.toEqual({ status: 401, code: 'UNAUTHENTICATED' });
+  });
+
+  it('asks again after every approval and renewal, not before', async () => {
+    as('student_approved');
+    expect((await getMe())!.terms?.must_accept).toBe(false);
+    // A new approval (or a renewal, any route) clears the acceptance.
+    user('u-student-approved').terms_accepted_at = null;
+    user('u-student-approved').terms_version = null;
+    expect((await getMe())!.terms?.must_accept).toBe(true);
+  });
+
+  it('asks an approved student again when new rules are published', async () => {
+    as('student_approved');
+    user('u-student-approved').terms_version = '2025-01-01';
+    expect((await getMe())!.terms).toMatchObject({
+      accepted_version: '2025-01-01',
+      must_accept: true,
     });
   });
 
@@ -487,14 +414,14 @@ describe('terms and conditions (#150), as the API answers', () => {
     as('student_new');
     const form = new FormData();
     for (const [key, value] of Object.entries({
-      program_id: '1',
-      admission_year: '2025',
-      graduation_year: '2029',
       consent: 'true',
-      terms_accepted: 'true',
-      terms_version: MOCK_TERMS.version,
-      extra_one: '1',
-      extra_two: '2',
+      a: '1',
+      b: '2',
+      c: '3',
+      d: '4',
+      e: '5',
+      f: '6',
+      g: '7',
     })) {
       form.append(key, value);
     }

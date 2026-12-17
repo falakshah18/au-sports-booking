@@ -172,18 +172,27 @@ async def test_revoked_or_expired_student_keeps_status_and_rejection(
     assert audit.details["after"]["verification_status"] == status.value
 
 
-async def test_only_super_admin_may_delete(
+async def test_a_student_may_not_delete(
     db_session: AsyncSession, client_as: ClientAs, storage: Path
 ) -> None:
     student, front, _ = await student_with_files(db_session, storage)
-    for role in (Role.RECEPTION_ADMIN, Role.VIEW_ONLY):
-        resp = await client_as(await make_staff(db_session, role=role)).delete(url(student.id))
-        assert resp.status_code == 403
-        assert resp.json()["error_code"] == "FORBIDDEN_ROLE"
     resp = await client_as(await make_student(db_session)).delete(url(student.id))
     assert resp.status_code == 403
     assert resp.json()["error_code"] == "FORBIDDEN"
     assert (storage / front).exists()
+
+
+@pytest.mark.parametrize("role", [Role.ADMIN, Role.SUPER_ADMIN])
+async def test_both_staff_roles_may_delete(
+    db_session: AsyncSession, client_as: ClientAs, storage: Path, role: Role
+) -> None:
+    """Both staff roles hold ``DELETE_ID_PHOTOS`` (sports office, 14 Dec 2026)."""
+    student, front, _ = await student_with_files(db_session, storage)
+
+    resp = await client_as(await make_staff(db_session, role=role)).delete(url(student.id))
+
+    assert resp.status_code == 204
+    assert not (storage / front).exists()
 
 
 async def test_missing_targets_and_second_call_are_404(
@@ -192,7 +201,7 @@ async def test_missing_targets_and_second_call_are_404(
     admin = await make_staff(db_session, role=Role.SUPER_ADMIN)
     student, _, _ = await student_with_files(db_session, storage)
     no_photos = await make_student(db_session, with_id_card=False)
-    other_staff = await make_staff(db_session, role=Role.VIEW_ONLY)
+    other_staff = await make_staff(db_session, role=Role.ADMIN)
 
     for target in (no_photos.id, other_staff.id, uuid.uuid4()):
         assert (await client_as(admin).delete(url(target))).status_code == 404
@@ -243,13 +252,13 @@ async def test_only_future_and_in_progress_confirmed_bookings_are_cancelled_in_o
     ended_now = await make_booking(
         db_session, student, court, now - timedelta(hours=2), end=now - timedelta(seconds=1)
     )
-    no_show = await make_booking(
+    by_staff = await make_booking(
         db_session,
         student,
         court,
         now - timedelta(minutes=10),
         end=now + timedelta(minutes=50),
-        status=BookingStatus.NO_SHOW,
+        status=BookingStatus.CANCELLED_BY_ADMIN,
     )
     self_cancelled = await make_booking(
         db_session,
@@ -263,12 +272,12 @@ async def test_only_future_and_in_progress_confirmed_bookings_are_cancelled_in_o
 
     assert (await client_as(admin).delete(url(student.id))).status_code == 204
 
-    for booking in (in_progress, later, soon, past, ended_now, no_show, self_cancelled, others):
+    for booking in (in_progress, later, soon, past, ended_now, by_staff, self_cancelled, others):
         await db_session.refresh(booking)
     cancelled = sorted((in_progress, later, soon), key=lambda b: b.id)
     assert all(b.status == BookingStatus.CANCELLED_BY_ADMIN for b in cancelled)
     assert past.status == ended_now.status == others.status == BookingStatus.CONFIRMED
-    assert no_show.status == BookingStatus.NO_SHOW
+    assert by_staff.status == BookingStatus.CANCELLED_BY_ADMIN  # not touched again
     assert self_cancelled.status == BookingStatus.CANCELLED_BY_USER
     [audit] = await audits(db_session, student)
     assert audit.details["cancelled_booking_ids"] == [str(b.id) for b in cancelled]
@@ -436,7 +445,7 @@ async def test_a_promoted_staff_member_with_old_photos_is_404_and_keeps_them(
     back = write_id_card(imaging.encode((48, 64), "WEBP"), storage)
     staff = await make_staff(
         db_session,
-        role=Role.RECEPTION_ADMIN,
+        role=Role.ADMIN,
         id_card_front_path=front,
         id_card_back_path=back,
         id_card_consent_at=now_utc(),

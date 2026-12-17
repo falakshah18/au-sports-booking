@@ -2,18 +2,24 @@ import { CalendarDays, Check, ChevronRight, Eye, X } from 'lucide-react';
 import { useState } from 'react';
 import { Banner, Button, IconButton, useToast } from '@/components/ui';
 import { getErrorMessage } from '@/lib/api/errors';
-import type { AdminStudent } from '@/lib/api/types';
+import type { AdminStudent, RejectionCode } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
 import { formatShortDate } from '@/lib/time';
 import { IdThumb, IdZoomSheet } from './IdPhoto';
-import { useBulkApprove } from './queries';
-import { studentName, programmeYear, renewalLabel } from './verificationModel';
+import { useBulkApprove, useBulkReject } from './queries';
+import { RejectSheet } from './RejectSheet';
+import { studentName, renewalLabel } from './verificationModel';
 
-export interface BulkApprovePanelProps {
+export interface BulkDecisionPanelProps {
   students: AdminStudent[];
   today: string | undefined;
   layout: 'desktop' | 'mobile';
   onClose: () => void;
+  /**
+   * Called with the students about to be approved or rejected, before the request, so the page
+   * doesn't say "Someone else already checked this student" about the approver's own decisions.
+   */
+  onDeciding?: (ids: string[]) => void;
 }
 
 function plural(n: number) {
@@ -21,13 +27,23 @@ function plural(n: number) {
 }
 
 /**
- * "Approve several at once" (AM06): photo thumbnails with checkboxes, a reminder to look at the
- * photos first, and the exact count on the button ("Approve 4 students"). Everyone approved gets
- * the usual renewal date (approval date + 6 months, ADR-012); one-off dates are set one by one.
+ * "Select several" (AM06): photo thumbnails with checkboxes, "Select all", a reminder to look at
+ * the photos first, and two buttons with the exact count: "Reject 4…" (one reason for all of
+ * them) and "Approve 4". Everyone approved gets the usual renewal date (approval date + 6 months,
+ * ADR-012); one-off dates are set one by one.
  */
-export function BulkApprovePanel({ students, today, layout, onClose }: BulkApprovePanelProps) {
+export function BulkDecisionPanel({
+  students,
+  today,
+  layout,
+  onClose,
+  onDeciding,
+}: BulkDecisionPanelProps) {
   const toast = useToast();
   const bulk = useBulkApprove();
+  const bulkReject = useBulkReject();
+  const [rejecting, setRejecting] = useState(false);
+  const busy = bulk.isPending || bulkReject.isPending;
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [problem, setProblem] = useState<string | null>(null);
   const [preview, setPreview] = useState<AdminStudent | null>(null);
@@ -47,20 +63,56 @@ export function BulkApprovePanel({ students, today, layout, onClose }: BulkAppro
     });
   }
 
+  // The waiting queue only lists students whose photos are on file, so each has the time of the
+  // photos the approver looked at (required by #41).
+  const checkedPhotos = chosen.flatMap((s) =>
+    s.id_card_uploaded_at
+      ? [{ user_id: s.id, expected_id_card_uploaded_at: s.id_card_uploaded_at }]
+      : [],
+  );
+
+  /** Only a student whose photos changed after they were looked at is left out (#41). */
+  function keepChanged(skipped: { id: string; reason: string }[], verb: string): boolean {
+    const changed = skipped.filter((s) => s.reason === 'PHOTOS_CHANGED').map((s) => s.id);
+    if (changed.length === 0) return false;
+    const names = students.filter((s) => changed.includes(s.id)).map((s) => studentName(s));
+    setProblem(
+      `${names.join(', ')} sent new photos after you looked, so they were not ${verb}. Tap the name to check the new photos.`,
+    );
+    setSelected(new Set(changed));
+    return true;
+  }
+
+  async function reject(reasonCode: RejectionCode, message: string) {
+    if (busy || count === 0) return;
+    setProblem(null);
+    onDeciding?.(checkedPhotos.map((s) => s.user_id));
+    try {
+      const result = await bulkReject.mutateAsync({
+        students: checkedPhotos,
+        reason_code: reasonCode,
+        reason: message,
+      });
+      setRejecting(false);
+      if (result.rejected_count > 0) {
+        toast.show({
+          message: `Rejected ${plural(result.rejected_count)}. Each will get an email.`,
+          icon: X,
+        });
+      }
+      if (!keepChanged(result.skipped, 'rejected')) onClose();
+    } catch (error) {
+      setRejecting(false);
+      setProblem(getErrorMessage(error));
+    }
+  }
+
   async function approve() {
     setProblem(null);
-    if (count === 0) return;
+    if (busy || count === 0) return;
+    onDeciding?.(checkedPhotos.map((s) => s.user_id));
     try {
-      const result = await bulk.mutateAsync({
-        // The waiting queue only lists students whose photos are on file, so each has the time
-        // of the photos the approver looked at (required by #41).
-        students: chosen.flatMap((s) =>
-          s.id_card_uploaded_at
-            ? [{ user_id: s.id, expected_id_card_uploaded_at: s.id_card_uploaded_at }]
-            : [],
-        ),
-        verified_until: null,
-      });
+      const result = await bulk.mutateAsync({ students: checkedPhotos, verified_until: null });
       if (result.approved_count > 0) {
         toast.show({
           message: `Approved ${plural(result.approved_count)}`,
@@ -68,42 +120,16 @@ export function BulkApprovePanel({ students, today, layout, onClose }: BulkAppro
           tone: 'success',
         });
       }
-      // Only a student whose photos changed after they were looked at is left out (#41).
-      const changed = result.skipped.filter((s) => s.reason === 'PHOTOS_CHANGED').map((s) => s.id);
-      // Not ready (#86, 16 Dec 2026): typically a waiting student who hasn't agreed to newly
-      // published rules yet; the app asks them, and they can be approved once they have.
-      const incomplete = result.skipped.filter((s) => s.reason === 'INCOMPLETE').map((s) => s.id);
-      const namesOf = (ids: string[]) =>
-        students
-          .filter((s) => ids.includes(s.id))
-          .map((s) => studentName(s))
-          .join(', ');
-      const problems: string[] = [];
-      if (changed.length > 0) {
-        problems.push(
-          `${namesOf(changed)} sent new photos after you looked, so they were not approved. Tap the name to check the new photos.`,
-        );
-      }
-      if (incomplete.length > 0) {
-        problems.push(
-          `${namesOf(incomplete)} can't be approved yet: they still have to agree to the current terms and conditions (the app asks them) or send their details.`,
-        );
-      }
-      if (problems.length > 0) setProblem(problems.join(' '));
-      const kept = [...changed, ...incomplete];
+      if (keepChanged(result.skipped, 'approved')) return;
       // Everyone ticked was already decided by someone else (#41): say so instead of closing silently.
-      if (result.approved_count === 0 && kept.length === 0) {
+      if (result.approved_count === 0) {
         toast.show({
           message: 'Nobody was approved: they were already decided.',
           icon: X,
           tone: 'neutral',
         });
       }
-      if (kept.length > 0) {
-        setSelected(new Set(kept));
-      } else {
-        onClose();
-      }
+      onClose();
     } catch (error) {
       setProblem(getErrorMessage(error));
     }
@@ -162,9 +188,7 @@ export function BulkApprovePanel({ students, today, layout, onClose }: BulkAppro
                   <span className="block truncate font-semibold text-ink">
                     {studentName(student)}
                   </span>
-                  <span className="block truncate text-sm text-slate">
-                    {programmeYear(student)}
-                  </span>
+                  <span className="block truncate text-sm text-slate">{student.email}</span>
                 </span>
                 <ChevronRight
                   aria-hidden="true"
@@ -197,31 +221,52 @@ export function BulkApprovePanel({ students, today, layout, onClose }: BulkAppro
 
       <div
         className={cn(
-          'flex items-center justify-between gap-4 border-t border-line bg-white px-4 py-3',
+          'flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line bg-white px-4 py-3',
           layout === 'mobile'
             ? 'fixed inset-x-0 bottom-[calc(var(--spacing-tabbar)+env(safe-area-inset-bottom))] z-20'
             : 'sticky bottom-0 rounded-xl border',
         )}
       >
-        <p className="font-semibold text-ink" aria-live="polite">
+        <p className="font-semibold whitespace-nowrap text-ink" aria-live="polite">
           {count} selected
         </p>
-        <Button
-          variant="success"
-          leadingIcon={Check}
-          disabled={count === 0}
-          loading={bulk.isPending}
-          onClick={() => void approve()}
-        >
-          Approve {plural(count)}
-        </Button>
+        {/* Wraps under the count as one row of two equal buttons when the panel is narrow. */}
+        <div className="flex grow justify-end gap-2 *:whitespace-nowrap">
+          <Button
+            variant="dangerOutline"
+            leadingIcon={X}
+            disabled={count === 0 || busy}
+            onClick={() => setRejecting(true)}
+          >
+            {count > 0 ? `Reject ${count}…` : 'Reject…'}
+          </Button>
+          <Button
+            variant="success"
+            leadingIcon={Check}
+            disabled={count === 0 || (busy && !bulk.isPending)}
+            loading={bulk.isPending}
+            onClick={() => void approve()}
+          >
+            Approve {plural(count)}
+          </Button>
+        </div>
       </div>
+
+      {rejecting && (
+        <RejectSheet
+          studentName={plural(count)}
+          count={count}
+          submitting={bulkReject.isPending}
+          onReject={(code, message) => void reject(code, message)}
+          onClose={() => setRejecting(false)}
+        />
+      )}
 
       {preview && (
         <IdZoomSheet
           userId={preview.id}
           name={studentName(preview)}
-          detail={programmeYear(preview)}
+          detail={preview.email}
           initialSide="front"
           onClose={() => setPreview(null)}
         />

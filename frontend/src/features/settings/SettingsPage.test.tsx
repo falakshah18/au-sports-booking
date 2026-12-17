@@ -47,7 +47,10 @@ describe('SettingsPage — Booking rules', () => {
     expect(saveBar()).not.toBeInTheDocument();
 
     await user.selectOptions(length, '90');
-    await user.selectOptions(screen.getByRole('combobox', { name: /No-show can be marked/ }), '15');
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'How far ahead students can book' }),
+      '2',
+    );
     expect(saveBar()).toHaveTextContent('You changed 2 rules');
     await user.click(screen.getByRole('button', { name: 'Discard' }));
     expect(saveBar()).not.toBeInTheDocument();
@@ -94,7 +97,6 @@ describe('SettingsPage — Booking rules', () => {
       await screen.findByText('3 bookings later today keep their original times.'),
     ).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Each booking lasts' })).toHaveValue('90');
-    expect(screen.getByRole('combobox', { name: /No-show can be marked/ })).toBeInTheDocument();
     expect(saveBar()).not.toBeInTheDocument();
   });
 
@@ -102,7 +104,7 @@ describe('SettingsPage — Booking rules', () => {
     const user = userEvent.setup();
     renderPage();
     // A rule between two settings, as the API checks it (settings_rules.py): the late booking
-    // cutoff must be shorter than a game. (A no-show wait as long as a game is only a warning.)
+    // cutoff must be shorter than a game.
     const late = await screen.findByRole('combobox', { name: /Late booking/ });
     await user.selectOptions(screen.getByRole('combobox', { name: 'Each booking lasts' }), '30');
     await user.selectOptions(late, '30');
@@ -112,7 +114,25 @@ describe('SettingsPage — Booking rules', () => {
         'The late booking cutoff must be shorter than a booking (30 minutes).',
       ),
     ).toBeInTheDocument();
+    expect(screen.getByText('Not saved')).toBeInTheDocument();
     expect(saveBar()).toBeInTheDocument();
+  });
+
+  it('has no no-show rule any more', async () => {
+    renderPage();
+    await screen.findByRole('combobox', { name: 'Each booking lasts' });
+    expect(screen.queryByText(/no-show/i)).not.toBeInTheDocument();
+  });
+});
+
+describe('SettingsPage — terms live on their own page', () => {
+  it('has no terms text box: the rules students accept are edited on Rules & regulations', async () => {
+    renderPage();
+    await screen.findByRole('combobox', { name: 'Each booking lasts' });
+    expect(
+      screen.queryByRole('textbox', { name: /Terms students accept/ }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Terms and conditions' })).not.toBeInTheDocument();
   });
 });
 

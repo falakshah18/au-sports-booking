@@ -7,8 +7,7 @@ names; no real student data.
 
 ``reset`` empties bookings, blocks, outbox, audit logs, rate-limit counters, users, courts and
 programmes (as the owner role: ``audit_logs`` is append-only for the app role), then seeds three
-whole courts, one programme, settings that do not depend on the time of day, and the twelve
-fixture users.
+whole courts, settings that do not depend on the time of day, and the twelve fixture users.
 ``seed-booking`` books through the booking service, so ``spot_no`` and quotas stay correct.
 ``seed-failed-email`` leaves one ``FAILED`` "You can now book" email for a fixture student, for the
 Activity log's email problems banner and its Try again (#90).
@@ -32,7 +31,7 @@ from sqlalchemy.pool import NullPool
 
 from app.core.time import IST, now_ist, now_utc
 from app.db.migration_url import migration_database_url, normalize_async_url
-from app.models import Program, Sport, User, Venue
+from app.models import Sport, User, Venue
 from app.models.enums import EmailStatus, RejectionCode, Role, VerificationStatus
 from app.repositories.system_settings import get_system_settings
 from app.seed.photos import placeholder_id_card
@@ -52,7 +51,6 @@ COURTS: Final = (
     ("Table tennis", "Table tennis Table 1"),
     ("Tennis", "Tennis Court"),
 )
-PROGRAM_NAME: Final = "BTech"
 EMAIL_DOMAIN: Final = "@ahduni.edu.in"
 
 # (email, full name, role, state): students are "approved", "new" (signed up, nothing sent), or
@@ -70,8 +68,8 @@ USERS: Final = (
     ("farhan.ali@ahduni.edu.in", "Farhan Ali", Role.STUDENT, "rejected"),
     ("tara.menon@ahduni.edu.in", "Tara Menon", Role.STUDENT, "expired"),
     ("sunita.rao@ahduni.edu.in", "Sunita Rao", Role.SUPER_ADMIN, "staff"),
-    ("imran.qureshi@ahduni.edu.in", "Imran Qureshi", Role.RECEPTION_ADMIN, "staff"),
-    ("leela.iyer@ahduni.edu.in", "Leela Iyer", Role.VIEW_ONLY, "staff"),
+    ("imran.qureshi@ahduni.edu.in", "Imran Qureshi", Role.ADMIN, "staff"),
+    ("leela.iyer@ahduni.edu.in", "Leela Iyer", Role.ADMIN, "staff"),
 )
 
 # Emptied by TRUNCATE (they hold the rows that point at users); the rest is deleted in this order.
@@ -124,8 +122,6 @@ async def reset(session: AsyncSession, storage_dir: Path, now: datetime) -> None
     await session.execute(text(f"TRUNCATE {_TRUNCATE} RESTART IDENTITY"))
     for table in _DELETE:
         await session.execute(text(f"DELETE FROM {table}"))  # noqa: S608
-    program = Program(name=PROGRAM_NAME, is_active=True)
-    session.add(program)
     for sport_name, court_name in COURTS:
         session.add(
             Sport(name=sport_name, is_active=True, venues=[Venue(name=court_name, capacity=1)])
@@ -135,7 +131,6 @@ async def reset(session: AsyncSession, storage_dir: Path, now: datetime) -> None
     settings.closing_time = time(23, 59)
     settings.slot_duration_mins = 60
     settings.walk_in_cutoff_mins = 0
-    settings.no_show_after_mins = 0
     settings.default_daily_quota = 2
     settings.advance_booking_days = 1  # "tomorrow" bookings and the clash check need it
     await session.flush()
@@ -153,25 +148,26 @@ async def reset(session: AsyncSession, storage_dir: Path, now: datetime) -> None
         elif state != "new":
             user.verification_status = VerificationStatus.APPROVED
             set_verified_until(user, now.date() + timedelta(days=180))
-            user.program_id = program.id
-            user.admission_year = now.year - 1
-            user.graduation_year = now.year + 3
             user.id_card_front_path = write_id_card(card, storage_dir)
             user.id_card_back_path = write_id_card(card, storage_dir)
             user.id_card_uploaded_at = user.id_card_consent_at = now
-            user.terms_accepted_at, user.terms_version = now, TERMS_VERSION
             user.approved_at = now
+            # An approved student has accepted the terms after the approval (ADR-014).
+            user.terms_accepted_at, user.terms_version = now, TERMS_VERSION
             if state == "pending":
                 user.verification_status = VerificationStatus.PENDING
                 set_verified_until(user, None)
                 user.approved_at = None
+                user.terms_accepted_at = user.terms_version = None
             elif state == "rejected":
                 user.verification_status = VerificationStatus.REVOKED
                 set_verified_until(user, None)
                 user.approved_at = None
                 user.rejection_code = RejectionCode.PHOTO_UNCLEAR
                 user.rejected_at = now
+                user.terms_accepted_at = user.terms_version = None
             elif state == "expired":
+                user.terms_accepted_at = user.terms_version = None
                 user.verification_status = VerificationStatus.EXPIRED
                 set_verified_until(user, now.date() - timedelta(days=1))
         session.add(user)

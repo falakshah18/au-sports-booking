@@ -8,15 +8,14 @@ database CHECK lists are compared with the same enums in tests/integration/test_
 from app.models.enums import STAFF_ROLES, RejectionCode, Role, VerificationStatus
 
 # frontend/src/lib/api/types.ts: `export type Role = 'student' | StaffRole;`
-FRONTEND_ROLE = {"student", "super_admin", "reception_admin", "view_only"}
-# frontend/src/lib/api/types.ts: `export type StaffRole = 'super_admin' | 'reception_admin' | ...`
-FRONTEND_STAFF_ROLE = {"super_admin", "reception_admin", "view_only"}
+FRONTEND_ROLE = {"student", "super_admin", "admin"}
+# frontend/src/lib/api/types.ts: `export type StaffRole = 'super_admin' | 'admin';`
+FRONTEND_STAFF_ROLE = {"super_admin", "admin"}
 # frontend/src/lib/api/types.ts: `export type VerificationStatus = 'PENDING' | 'APPROVED' | ...`
 FRONTEND_VERIFICATION_STATUS = {"PENDING", "APPROVED", "REVOKED", "EXPIRED"}
-# The reject-reason codes from #13. types.ts has no union for them yet: the reject sheet still
-# uses local ids in frontend/src/features/verifications/verificationModel.ts. When the frontend
-# adds the type (#40 / M7), copy it here.
-REJECTION_CODES = {"PHOTO_UNCLEAR", "NOT_AU_ID", "NAME_MISMATCH", "PROGRAM_YEAR_MISMATCH", "OTHER"}
+# The reject-reason codes from #13, without PROGRAM_YEAR_MISMATCH since migration 0014 (no
+# programme or year is collected; old rejections were remapped to OTHER).
+REJECTION_CODES = {"PHOTO_UNCLEAR", "NOT_AU_ID", "NAME_MISMATCH", "OTHER"}
 
 
 def test_role_matches_frontend() -> None:

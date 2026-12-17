@@ -56,24 +56,13 @@ async def _settings(db_session: AsyncSession) -> None:
 # --- Refused callers ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("role", "code"),
-    [
-        (Role.RECEPTION_ADMIN, "FORBIDDEN_ROLE"),
-        (Role.VIEW_ONLY, "FORBIDDEN_ROLE"),
-        (Role.STUDENT, "FORBIDDEN"),
-    ],
-)
-async def test_only_super_admins_can_list_add_change_or_remove_staff(
-    db_session: AsyncSession, client_as: ClientAs, role: Role, code: str
+async def test_students_cannot_list_add_change_or_remove_staff(
+    db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     await make_staff(db_session)  # a Super admin exists, so nothing is decided by "last"
-    caller = (
-        await make_student(db_session)
-        if role == Role.STUDENT
-        else await make_staff(db_session, role=role)
-    )
+    caller = await make_student(db_session)
     victim = await make_staff(db_session, role=Role.SUPER_ADMIN)
+    admin = await make_staff(db_session, role=Role.ADMIN)
     student = await make_student(db_session)
     caller_was = (caller.role, caller.verification_status)
     client = client_as(caller)
@@ -82,17 +71,20 @@ async def test_only_super_admins_can_list_add_change_or_remove_staff(
         await client.get(STAFF_PATH),
         await client.post(STAFF_PATH, json={"email": "new.person@ahduni.edu.in"}),
         await client.post(STAFF_PATH, json={"email": student.email, "role": "super_admin"}),
-        await client.post(STAFF_PATH, json={"email": caller.email, "role": "super_admin"}),
+        await client.post(STAFF_PATH, json={"email": caller.email, "role": "admin"}),
         await client.patch(_url(caller), json={"role": "super_admin"}),
-        await client.patch(_url(victim), json={"role": "view_only"}),
+        await client.patch(_url(victim), json={"role": "admin"}),
+        await client.patch(_url(admin), json={"role": "super_admin"}),
         await client.delete(_url(victim)),
+        await client.delete(_url(admin)),
         await client.delete(_url(caller)),
     ]
 
     for resp in attempts:
-        assert (resp.status_code, resp.json()["error_code"]) == (403, code), resp.text
+        assert (resp.status_code, resp.json()["error_code"]) == (403, "FORBIDDEN"), resp.text
     assert await _role(db_session, caller) == caller_was
     assert await _role(db_session, victim) == (Role.SUPER_ADMIN, S.APPROVED)
+    assert await _role(db_session, admin) == (Role.ADMIN, S.APPROVED)
     assert await _role(db_session, student) == (Role.STUDENT, S.APPROVED)
     assert (
         await db_session.scalar(
@@ -106,7 +98,7 @@ async def test_only_super_admins_can_list_add_change_or_remove_staff(
 async def test_without_a_session_every_route_is_401(
     db_session: AsyncSession, client: httpx.AsyncClient, test_config: AppConfig
 ) -> None:
-    target = await make_staff(db_session, role=Role.VIEW_ONLY)
+    target = await make_staff(db_session, role=Role.ADMIN)
     origin = {"Origin": test_config.CORS_ORIGINS[0]}
 
     attempts = [
@@ -118,7 +110,7 @@ async def test_without_a_session_every_route_is_401(
 
     for resp in attempts:
         assert (resp.status_code, resp.json()["error_code"]) == (401, "UNAUTHENTICATED")
-    assert await _role(db_session, target) == (Role.VIEW_ONLY, S.APPROVED)
+    assert await _role(db_session, target) == (Role.ADMIN, S.APPROVED)
 
 
 # --- Malformed input ---------------------------------------------------------------------------
@@ -135,7 +127,9 @@ async def test_without_a_session_every_route_is_401(
         {"email": True},
         {"email": "ravi@ahduni.edu.in", "role": None},
         {"email": "ravi@ahduni.edu.in", "role": "SUPER_ADMIN"},
-        {"email": "ravi@ahduni.edu.in", "role": "admin"},
+        {"email": "ravi@ahduni.edu.in", "role": "reception_admin"},
+        {"email": "ravi@ahduni.edu.in", "role": "view_only"},
+        {"email": "ravi@ahduni.edu.in", "role": "Admin"},
         {"email": "ravi@ahduni.edu.in", "role": "student"},
         {"email": "ravi@ahduni.edu.in", "role": ""},
         {"email": "ravi@ahduni.edu.in", "role": 1},
@@ -179,7 +173,7 @@ async def test_a_body_that_is_not_an_object_is_a_validation_error(
     db_session: AsyncSession, client_as: ClientAs, content: bytes
 ) -> None:
     actor = await make_staff(db_session)
-    target = await make_staff(db_session, role=Role.VIEW_ONLY)
+    target = await make_staff(db_session, role=Role.ADMIN)
     client = client_as(actor)
     headers = {"Content-Type": "application/json"}
 
@@ -188,7 +182,7 @@ async def test_a_body_that_is_not_an_object_is_a_validation_error(
 
     for resp in (add, change):
         assert (resp.status_code, resp.json()["error_code"]) == (422, "VALIDATION_ERROR")
-    assert await _role(db_session, target) == (Role.VIEW_ONLY, S.APPROVED)
+    assert await _role(db_session, target) == (Role.ADMIN, S.APPROVED)
     assert await _audit_count(db_session) == 0
 
 
@@ -213,24 +207,26 @@ async def test_a_lone_surrogate_in_the_email_is_a_validation_error(
         {"role": None},
         {"role": "SUPER_ADMIN"},
         {"role": "student"},
-        {"role": "admin"},
+        {"role": "reception_admin"},
+        {"role": "view_only"},
+        {"role": "Admin"},
         {"role": ""},
         {"role": 0},
-        {"role": "view_only", "email": "other@ahduni.edu.in"},
-        {"role": "view_only", "verification_status": "PENDING"},
-        {"role": "view_only", "last_sign_in_at": None},
+        {"role": "admin", "email": "other@ahduni.edu.in"},
+        {"role": "admin", "verification_status": "PENDING"},
+        {"role": "admin", "last_sign_in_at": None},
     ],
 )
 async def test_a_malformed_role_change_is_a_validation_error_and_writes_nothing(
     db_session: AsyncSession, client_as: ClientAs, body: dict[str, Any]
 ) -> None:
     actor = await make_staff(db_session)
-    target = await make_staff(db_session, role=Role.RECEPTION_ADMIN)
+    target = await make_staff(db_session, role=Role.ADMIN)
 
     resp = await client_as(actor).patch(_url(target), json=body)
 
     assert (resp.status_code, resp.json()["error_code"]) == (422, "VALIDATION_ERROR")
-    assert await _role(db_session, target) == (Role.RECEPTION_ADMIN, S.APPROVED)
+    assert await _role(db_session, target) == (Role.ADMIN, S.APPROVED)
     assert await _audit_count(db_session) == 0
 
 
@@ -242,7 +238,7 @@ async def test_a_malformed_id_is_refused_before_any_query(
     client = client_as(actor)
 
     for resp in (
-        await client.patch(f"{STAFF_PATH}/{path_id}", json={"role": "view_only"}),
+        await client.patch(f"{STAFF_PATH}/{path_id}", json={"role": "admin"}),
         await client.delete(f"{STAFF_PATH}/{path_id}"),
     ):
         assert resp.status_code in (404, 422), resp.text
@@ -258,13 +254,13 @@ async def test_other_methods_are_not_allowed(
     db_session: AsyncSession, client_as: ClientAs, method: str, path: str
 ) -> None:
     actor = await make_staff(db_session)
-    target = await make_staff(db_session, role=Role.VIEW_ONLY)
+    target = await make_staff(db_session, role=Role.ADMIN)
     url = _url(target) if path else STAFF_PATH
 
     resp = await client_as(actor).request(method, url, json={"role": "super_admin"})
 
     assert resp.status_code == 405
-    assert await _role(db_session, target) == (Role.VIEW_ONLY, S.APPROVED)
+    assert await _role(db_session, target) == (Role.ADMIN, S.APPROVED)
 
 
 # --- Plain-text emails: no wildcards, no injection ----------------------------------------------
@@ -277,7 +273,7 @@ async def test_emails_are_matched_exactly_never_as_patterns(
     db_session: AsyncSession, client_as: ClientAs, email: str
 ) -> None:
     actor = await make_staff(db_session)
-    await make_staff(db_session, role=Role.VIEW_ONLY, email="ravi@ahduni.edu.in")
+    await make_staff(db_session, role=Role.ADMIN, email="ravi@ahduni.edu.in")
     await make_student(db_session, email="obrien@ahduni.edu.in")
 
     resp = await client_as(actor).post(STAFF_PATH, json={"email": email})
@@ -286,14 +282,14 @@ async def test_emails_are_matched_exactly_never_as_patterns(
     assert resp.json()["email"] == email
     created = await db_session.get(User, uuid.UUID(resp.json()["id"]))
     assert created is not None and created.email == email
-    assert await _role(db_session, created) == (Role.VIEW_ONLY, S.APPROVED)
+    assert await _role(db_session, created) == (Role.ADMIN, S.APPROVED)
 
 
 async def test_no_staff_email_reaches_the_logs(
     db_session: AsyncSession, client_as: ClientAs, caplog: pytest.LogCaptureFixture
 ) -> None:
     actor = await make_staff(db_session)
-    existing = await make_staff(db_session, role=Role.VIEW_ONLY, email="kept.staff@ahduni.edu.in")
+    existing = await make_staff(db_session, role=Role.ADMIN, email="kept.staff@ahduni.edu.in")
     student = await make_student(db_session, email="promoted.student@ahduni.edu.in")
     client = client_as(actor)
 
@@ -322,14 +318,14 @@ async def test_replayed_changes_are_idempotent_or_refused(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     actor = await make_staff(db_session)
-    invite = await make_staff(db_session, role=Role.VIEW_ONLY, signed_in=False)
-    used = await make_staff(db_session, role=Role.RECEPTION_ADMIN)
+    invite = await make_staff(db_session, role=Role.ADMIN, signed_in=False)
+    used = await make_staff(db_session, role=Role.ADMIN)
     client = client_as(actor)
 
     first_add = await client.post(STAFF_PATH, json={"email": "twice@ahduni.edu.in"})
     second_add = await client.post(STAFF_PATH, json={"email": "TWICE@ahduni.edu.in"})
-    first_patch = await client.patch(_url(used), json={"role": "view_only"})
-    second_patch = await client.patch(_url(used), json={"role": "view_only"})
+    first_patch = await client.patch(_url(used), json={"role": "super_admin"})
+    second_patch = await client.patch(_url(used), json={"role": "super_admin"})
     first_delete = [await client.delete(_url(invite)), await client.delete(_url(used))]
     second_delete = [await client.delete(_url(invite)), await client.delete(_url(used))]
     patch_after_delete = await client.patch(_url(used), json={"role": "super_admin"})
@@ -360,17 +356,15 @@ async def test_a_super_admin_can_step_down_while_another_signed_in_one_remains(
     other = await make_staff(db_session)
     client = client_as(actor)
 
-    demoted = await client.patch(_url(actor), json={"role": "reception_admin"})
+    demoted = await client.patch(_url(actor), json={"role": "admin"})
     after_demotion = await client.get(STAFF_PATH)
     restored = await client_as(other).patch(_url(actor), json={"role": "super_admin"})
     removed = await client.delete(_url(actor))
     after_removal = await client.get(STAFF_PATH)
 
     assert (demoted.status_code, demoted.json()["is_self"]) == (200, True)
-    assert (after_demotion.status_code, after_demotion.json()["error_code"]) == (
-        403,
-        "FORBIDDEN_ROLE",
-    )
+    # An Admin still manages staff (only Admins) since migration 0025.
+    assert after_demotion.status_code == 200
     assert restored.status_code == 200
     assert removed.status_code == 204
     assert (after_removal.status_code, after_removal.json()["error_code"]) == (403, "FORBIDDEN")
@@ -397,8 +391,7 @@ async def test_the_last_super_admin_cannot_be_demoted_to_any_role_or_removed(
     client = client_as(actor)
 
     refusals = [
-        await client.patch(_url(actor), json={"role": "reception_admin"}),
-        await client.patch(_url(actor), json={"role": "view_only"}),
+        await client.patch(_url(actor), json={"role": "admin"}),
         await client.delete(_url(actor)),
     ]
     same_role = await client.patch(_url(actor), json={"role": "super_admin"})
@@ -425,10 +418,10 @@ async def test_a_student_in_any_state_can_be_promoted_and_removed_again(
     student = await make_student(db_session, status=status)
     client = client_as(actor)
 
-    added = await client.post(STAFF_PATH, json={"email": student.email, "role": "view_only"})
+    added = await client.post(STAFF_PATH, json={"email": student.email, "role": "admin"})
     assert added.status_code == 201, added.text
     await db_session.refresh(student)
-    assert (student.role, student.verification_status) == (Role.VIEW_ONLY, S.APPROVED)
+    assert (student.role, student.verification_status) == (Role.ADMIN, S.APPROVED)
     assert (student.verified_until, student.expiry_reminder_sent_at) == (None, None)
 
     removed = await client.delete(_url(student))
@@ -486,18 +479,6 @@ async def _own_booking(db: AsyncSession, invite: User) -> None:
     await make_booking(db, invite, await make_venue(db), datetime(2026, 12, 20, 10, tzinfo=UTC))
 
 
-async def _no_show_marker(db: AsyncSession, invite: User) -> None:
-    student = await make_student(db)
-    await make_booking(
-        db,
-        student,
-        await make_venue(db),
-        datetime(2026, 12, 20, 10, tzinfo=UTC),
-        status=BookingStatus.NO_SHOW,
-        no_show_by=invite.id,
-    )
-
-
 async def _approver(db: AsyncSession, invite: User) -> None:
     await make_student(db, approved_by=invite.id)
 
@@ -519,7 +500,6 @@ REFERENCES: dict[str, Reference] = {
     "audit_logs.actor_id": _audit_actor,
     "admin_blocks.created_by": _block_creator,
     "bookings.user_id": _own_booking,
-    "bookings.no_show_by": _no_show_marker,
     "users.approved_by": _approver,
     "users.rejected_by": _rejecter,
     "system_settings.updated_by": _settings_editor,
@@ -546,7 +526,7 @@ async def test_a_referenced_invite_is_turned_back_not_deleted(
     db_session: AsyncSession, client_as: ClientAs, reference: str
 ) -> None:
     actor = await make_staff(db_session)
-    invite = await make_staff(db_session, role=Role.RECEPTION_ADMIN, signed_in=False)
+    invite = await make_staff(db_session, role=Role.ADMIN, signed_in=False)
     await REFERENCES[reference](db_session, invite)
     audits_before = await _audit_count(db_session)
 

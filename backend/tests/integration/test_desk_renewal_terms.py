@@ -1,12 +1,11 @@
-"""A renewal done at the desk does not skip the terms (decision R6, 14 Dec 2026; #42, #150).
+"""A renewal done at the desk asks for the terms again (decision R6, 14 Dec 2026; #42, #150).
 
 Approving an ``EXPIRED`` student directly, or "Extend access" (``PATCH /admin/users/{id}/
-verification`` with a date), goes ahead whatever terms acceptance is on file (the approver has no
-tick to ask for), and then leaves the student owing a fresh one: ``GET /me`` ``terms.must_accept``
-is ``true`` and ``POST /bookings`` refuses with ``403 ACCOUNT_UNVERIFIED`` until they accept the
-current terms (``POST /me/terms``, the rules gate at their next sign-in). First registrations and
-renewals in the app (new photos with the tick) still need the current version to be approved.
-Changing the date of a student who is still approved is not a renewal and asks nothing.
+verification`` with a date), is an approval like any other: it clears the terms acceptance on file
+(``users.terms_accepted_at`` and ``users.terms_version``), so the student owes a fresh one:
+``GET /me`` ``terms.must_accept`` is ``true`` and ``POST /bookings`` refuses with ``403
+TERMS_NOT_ACCEPTED`` until they accept the current terms (``POST /me/terms``). Changing the date of
+a student who is still approved is not a renewal and asks nothing.
 """
 
 from datetime import date, datetime, timedelta
@@ -22,7 +21,6 @@ from app.core.time import IST, now_utc
 from app.models import AuditLog
 from app.models.enums import Role, VerificationStatus
 from app.models.user import User
-from app.services.terms import TERMS_VERSION
 from tests.conftest import ClientAs, FreezeTime
 from tests.factories import make_settings, make_sport, make_staff, make_student, make_venue
 
@@ -31,11 +29,7 @@ pytestmark = pytest.mark.db
 S = VerificationStatus
 NOW = "2026-12-14T07:00:00+05:30"
 TERMS_FIRST = "Please accept the current terms and conditions before you book."
-# A waiting student only agrees again (POST /me/terms), keeping their photos (16 Dec 2026, #86).
-NOT_ACCEPTED = (
-    "This student hasn't agreed to the current terms and conditions yet. The app asks them to "
-    "agree when they next open it; you can approve them after that."
-)
+VERSION = "2026-12-17"  # the built-in version (app/services/terms.py), written by hand
 
 
 @pytest.fixture(autouse=True)
@@ -45,7 +39,11 @@ async def _settings(db_session: AsyncSession, frozen_time: FreezeTime) -> None:
 
 
 async def _expired(db: AsyncSession, **fields: Any) -> User:
-    return await make_student(db, status=S.EXPIRED, verified_until=date(2026, 12, 10), **fields)
+    values: dict[str, Any] = {"terms_accepted_at": now_utc() - timedelta(days=200)}
+    if fields.get("terms_accepted_at", values["terms_accepted_at"]) is not None:
+        values["terms_version"] = VERSION
+    values.update(fields)
+    return await make_student(db, status=S.EXPIRED, verified_until=date(2026, 12, 10), **values)
 
 
 def _extend(student: User) -> tuple[str, dict[str, Any]]:
@@ -81,7 +79,7 @@ async def _terms(client: httpx.AsyncClient) -> dict[str, Any]:
     return body
 
 
-async def _accept(client: httpx.AsyncClient, version: object = TERMS_VERSION) -> httpx.Response:
+async def _accept(client: httpx.AsyncClient, version: object = VERSION) -> httpx.Response:
     return await client.post(
         "/api/v1/me/terms", json={"terms_accepted": True, "terms_version": version}
     )
@@ -94,7 +92,7 @@ async def _terms_audits(db: AsyncSession, student: User) -> list[AuditLog]:
     return list((await db.scalars(stmt)).all())
 
 
-# --- the terms check on the desk renewal itself -------------------------------------------------
+# --- a desk renewal never waits for the terms -----------------------------------------------
 
 
 @pytest.mark.parametrize("renewal", RENEWALS)
@@ -103,14 +101,15 @@ async def _terms_audits(db: AsyncSession, student: User) -> list[AuditLog]:
     [
         pytest.param({"terms_accepted_at": None, "terms_version": None}, id="never-accepted"),
         pytest.param({"terms_version": "2026-01-01"}, id="older-version"),
+        pytest.param({}, id="current-version"),
     ],
 )
-async def test_a_desk_renewal_goes_ahead_without_a_current_acceptance(
+async def test_a_desk_renewal_goes_ahead_whatever_acceptance_is_on_file_and_clears_it(
     db_session: AsyncSession, client_as: ClientAs, renewal: Any, terms: dict[str, Any]
 ) -> None:
     sport = await make_sport(db_session)
     venue = await make_venue(db_session, sport)
-    staff = client_as(await make_staff(db_session, role=Role.RECEPTION_ADMIN))
+    staff = client_as(await make_staff(db_session, role=Role.ADMIN))
     student = await _expired(db_session, **terms)
     url, body = renewal(student)
 
@@ -118,6 +117,8 @@ async def test_a_desk_renewal_goes_ahead_without_a_current_acceptance(
 
     assert resp.status_code == 200, resp.text
     assert resp.json()["verification_status"] == "APPROVED"
+    await db_session.refresh(student)
+    assert (student.terms_accepted_at, student.terms_version) == (None, None)
     me_client = client_as(student)
     assert (await _terms(me_client))["must_accept"] is True
     refused = await _book(me_client, venue.id)
@@ -126,44 +127,11 @@ async def test_a_desk_renewal_goes_ahead_without_a_current_acceptance(
     assert (await _book(me_client, venue.id)).status_code == 201
 
 
-async def test_an_in_app_renewal_still_needs_the_current_version_to_be_approved(
+async def test_bulk_approve_leaves_an_expired_student_to_a_desk_renewal(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
-    """New photos without the current terms (e.g. sent before the version changed): approving
-    them is refused, one at a time and in bulk, until the student accepts."""
-    staff = client_as(await make_staff(db_session, role=Role.RECEPTION_ADMIN))
-    student = await make_student(
-        db_session,
-        status=S.PENDING,
-        approved_at=now_utc() - timedelta(days=200),
-        terms_version="2026-01-01",
-    )
-
-    one = await staff.patch(f"/api/v1/admin/users/{student.id}/status", json={"status": "APPROVED"})
-    bulk = await staff.post(
-        "/api/v1/admin/users/bulk-approve",
-        json={
-            "students": [
-                {
-                    "user_id": str(student.id),
-                    "expected_id_card_uploaded_at": student.id_card_uploaded_at.isoformat(),  # type: ignore[union-attr]
-                }
-            ]
-        },
-    )
-
-    assert (one.status_code, one.json()["message"]) == (400, NOT_ACCEPTED)
-    assert bulk.json()["skipped"] == [{"id": str(student.id), "reason": "INCOMPLETE"}]
-    await db_session.refresh(student)
-    assert student.verification_status == S.PENDING
-
-
-async def test_bulk_approve_never_skips_an_expired_student_for_the_terms(
-    db_session: AsyncSession, client_as: ClientAs
-) -> None:
-    """Bulk approve is for the waiting queue (#41): an ``EXPIRED`` student, whatever terms they
-    accepted, is left for a one-at-a-time desk renewal as ``NOT_PENDING``, never ``INCOMPLETE``."""
-    staff = client_as(await make_staff(db_session, role=Role.RECEPTION_ADMIN))
+    """Bulk approve is for the waiting queue (#41): an ``EXPIRED`` student is ``NOT_PENDING``."""
+    staff = client_as(await make_staff(db_session, role=Role.ADMIN))
     student = await _expired(db_session, terms_version="2026-01-01")
 
     bulk = await staff.post(
@@ -185,7 +153,7 @@ async def test_bulk_approve_never_skips_an_expired_student_for_the_terms(
     assert desk.status_code == 200, desk.text
 
 
-# --- R6: accept again before booking ------------------------------------------------------------
+# --- R6: accept again before booking -----------------------------------------------
 
 
 @pytest.mark.parametrize("renewal", RENEWALS)
@@ -194,10 +162,11 @@ async def test_after_a_desk_renewal_the_student_must_accept_again_before_booking
 ) -> None:
     sport = await make_sport(db_session)
     venue = await make_venue(db_session, sport)
-    staff = client_as(await make_staff(db_session, role=Role.RECEPTION_ADMIN))
+    staff = client_as(await make_staff(db_session, role=Role.ADMIN))
     student = await _expired(db_session)
     me_client = client_as(student)
-    assert (await _terms(me_client))["must_accept"] is True  # EXPIRED: a renewal asks again
+    # EXPIRED: not asked yet, the renewal approval is what asks.
+    assert (await _terms(me_client))["must_accept"] is False
     url, body = renewal(student)
 
     renewed = await staff.patch(url, json=body)
@@ -209,17 +178,17 @@ async def test_after_a_desk_renewal_the_student_must_accept_again_before_booking
     assert me["terms"]["must_accept"] is True
     refused = await _book(me_client, venue.id)
     assert refused.status_code == 403, refused.text
-    assert refused.json()["error_code"] == "ACCOUNT_UNVERIFIED"
+    assert refused.json()["error_code"] == "TERMS_NOT_ACCEPTED"
     assert refused.json()["message"] == TERMS_FIRST
 
     accepted = await _accept(me_client)
 
     assert accepted.status_code == 200, accepted.text
     assert accepted.json()["terms"]["must_accept"] is False
-    assert accepted.json()["terms"]["accepted_version"] == TERMS_VERSION
+    assert accepted.json()["terms"]["accepted_version"] == VERSION
     (audit,) = await _terms_audits(db_session, student)
     assert audit.actor_id == student.id
-    assert audit.details["after"] == {"terms_version": TERMS_VERSION}
+    assert audit.details["after"] == {"terms_version": VERSION}
     booked = await _book(me_client, venue.id)
     assert booked.status_code == 201, booked.text
 
@@ -243,10 +212,8 @@ async def test_changing_the_date_of_an_approved_student_is_not_a_renewal(
     assert (await _book(me_client, venue.id)).status_code == 201
 
 
-async def test_a_normal_approval_after_new_photos_asks_nothing_more(
-    db_session: AsyncSession, client_as: ClientAs
-) -> None:
-    """The tick was given with the photos: approving a waiting student uses it."""
+async def test_a_normal_approval_asks_too(db_session: AsyncSession, client_as: ClientAs) -> None:
+    """Every approval, the first included, leaves the student to accept before booking."""
     sport = await make_sport(db_session)
     venue = await make_venue(db_session, sport)
     staff = client_as(await make_staff(db_session))
@@ -258,7 +225,10 @@ async def test_a_normal_approval_after_new_photos_asks_nothing_more(
 
     assert approved.status_code == 200, approved.text
     me_client = client_as(student)
-    assert (await _terms(me_client))["must_accept"] is False
+    assert (await _terms(me_client))["must_accept"] is True
+    refused = await _book(me_client, venue.id)
+    assert (refused.status_code, refused.json()["error_code"]) == (403, "TERMS_NOT_ACCEPTED")
+    assert (await _accept(me_client)).status_code == 200
     assert (await _book(me_client, venue.id)).status_code == 201
 
 
@@ -274,6 +244,8 @@ async def test_a_lapsed_approval_not_yet_swept_counts_as_a_renewal(
 
     assert resp.status_code == 200, resp.text
     assert (await _terms(client_as(student)))["must_accept"] is True
+    await db_session.refresh(student)
+    assert (student.terms_accepted_at, student.terms_version) == (None, None)
 
 
 async def test_the_renewal_audit_row_records_the_used_up_acceptance(
@@ -295,11 +267,11 @@ async def test_the_renewal_audit_row_records_the_used_up_acceptance(
             )
         )
     ).all()
-    assert audit.details["before"]["terms_version"] == TERMS_VERSION
+    assert audit.details["before"]["terms_version"] == VERSION
     assert audit.details["after"]["terms_version"] is None
 
 
-# --- POST /me/terms ----------------------------------------------------------------------------
+# --- POST /me/terms -----------------------------------------------
 
 
 async def test_accepting_an_older_version_is_refused(
@@ -325,14 +297,14 @@ async def test_accepting_an_older_version_is_refused(
     "body",
     [
         {},
-        {"terms_accepted": False, "terms_version": TERMS_VERSION},
-        {"terms_accepted": "true", "terms_version": TERMS_VERSION},
-        {"terms_accepted": 1, "terms_version": TERMS_VERSION},
+        {"terms_accepted": False, "terms_version": VERSION},
+        {"terms_accepted": "true", "terms_version": VERSION},
+        {"terms_accepted": 1, "terms_version": VERSION},
         {"terms_accepted": True},
         {"terms_accepted": True, "terms_version": ""},
         {"terms_accepted": True, "terms_version": "x" * 21},
         {"terms_accepted": True, "terms_version": 20261214},
-        {"terms_accepted": True, "terms_version": TERMS_VERSION, "extra": 1},
+        {"terms_accepted": True, "terms_version": VERSION, "extra": 1},
     ],
     ids=repr,
 )
@@ -356,11 +328,11 @@ async def test_only_signed_in_students_with_a_csrf_token_can_accept(
     client: httpx.AsyncClient,
     test_config: AppConfig,
 ) -> None:
-    staff = await make_staff(db_session, role=Role.VIEW_ONLY)
+    staff = await make_staff(db_session, role=Role.ADMIN)
     student = await make_student(
         db_session, status=S.APPROVED, terms_accepted_at=None, terms_version=None
     )
-    body = {"terms_accepted": True, "terms_version": TERMS_VERSION}
+    body = {"terms_accepted": True, "terms_version": VERSION}
     no_csrf = client_as(student)
     del no_csrf.headers["X-CSRF-Token"]
 
@@ -395,13 +367,15 @@ async def test_accepting_twice_records_two_acceptances_and_stays_accepted(
     assert len(await _terms_audits(db_session, student)) == 2
 
 
-async def test_an_expired_student_accepting_still_ticks_again_when_sending_photos(
+async def test_an_expired_student_cannot_accept_before_the_renewal(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
-    """A renewal always asks again with the photos (G27): accepting on the gate doesn't skip it."""
+    """Nobody is asked before they are approved: the renewal approval is what asks."""
     student = await _expired(db_session)
     client = client_as(student)
 
-    assert (await _accept(client)).status_code == 200
+    resp = await _accept(client)
 
-    assert (await _terms(client))["must_accept"] is True
+    assert (resp.status_code, resp.json()["error_code"]) == (409, "INVALID_STATUS_TRANSITION")
+    assert (await _terms(client))["must_accept"] is False
+    assert await _terms_audits(db_session, student) == []

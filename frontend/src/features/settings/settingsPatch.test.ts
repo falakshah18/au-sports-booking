@@ -4,9 +4,9 @@ import { changedSettings } from './settingsPatch';
 
 const server = {
   opening_time: '08:00',
-  no_show_after_mins: 10,
+  walk_in_cutoff_mins: 10,
   max_courts_per_day: null,
-  id_approver_roles: ['super_admin'],
+  quota_scope: 'per_sport',
   verification_validity_months: 6,
 } as Settings;
 
@@ -15,15 +15,15 @@ describe('changedSettings', () => {
     expect(
       changedSettings(server, {
         opening_time: '08:00',
-        no_show_after_mins: 15,
-        id_approver_roles: ['super_admin'],
+        walk_in_cutoff_mins: 15,
+        quota_scope: 'per_sport',
         verification_validity_months: 12,
       }),
-    ).toEqual({ no_show_after_mins: 15, verification_validity_months: 12 });
+    ).toEqual({ walk_in_cutoff_mins: 15, verification_validity_months: 12 });
   });
 
   it('sends nothing when an edit was put back, and keeps null as a real value', () => {
-    expect(changedSettings(server, { no_show_after_mins: 10, max_courts_per_day: null })).toEqual(
+    expect(changedSettings(server, { walk_in_cutoff_mins: 10, max_courts_per_day: null })).toEqual(
       {},
     );
     expect(changedSettings(server, { max_courts_per_day: 3 })).toEqual({ max_courts_per_day: 3 });

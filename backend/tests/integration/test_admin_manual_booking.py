@@ -160,12 +160,12 @@ async def test_super_admin_books_a_day_students_cannot_book_yet(
     assert str(row.id) == out["id"]
 
 
-async def test_reception_admin_may_book_too(db_session: AsyncSession, client_as: ClientAs) -> None:
-    reception = await make_staff(db_session, role=Role.RECEPTION_ADMIN)
+async def test_an_admin_may_book_too(db_session: AsyncSession, client_as: ClientAs) -> None:
+    staff = await make_staff(db_session, role=Role.ADMIN)
     venue = await court(db_session)
     student = await make_student(db_session)
 
-    resp = await book_for(client_as(reception), student, venue, at(9))
+    resp = await book_for(client_as(staff), student, venue, at(9))
 
     assert resp.status_code == 201, resp.text
     assert resp.json()["user_id"] == str(student.id)
@@ -620,7 +620,7 @@ async def test_an_unknown_student_is_not_found_and_a_staff_member_is_not_a_stude
     db_session: AsyncSession, client_as: ClientAs, admin: User
 ) -> None:
     venue = await court(db_session)
-    colleague = await make_staff(db_session, role=Role.RECEPTION_ADMIN)
+    colleague = await make_staff(db_session, role=Role.ADMIN)
     client = client_as(admin)
     unknown = body(await make_student(db_session), venue, at(9))
     unknown["user_id"] = str(uuid.uuid4())
@@ -688,6 +688,22 @@ async def test_a_student_beyond_their_access_is_told_when_it_ends(
     parsed = assert_error(resp, 403, "ACCOUNT_UNVERIFIED")
     assert "18 December 2026" in parsed["message"]
     assert "Your" not in parsed["message"]
+
+
+async def test_a_student_who_must_accept_the_terms_again_cannot_be_booked(
+    db_session: AsyncSession, client_as: ClientAs, admin: User
+) -> None:
+    """Every approval asks for the terms again (ADR-014): staff are told in their own words."""
+    venue = await court(db_session)
+    student = await make_student(db_session, terms_accepted_at=None, terms_version=None)
+
+    resp = await book_for(client_as(admin), student, venue, at(9))
+
+    parsed = assert_error(resp, 403, "TERMS_NOT_ACCEPTED")
+    assert parsed["message"].startswith("This student hasn't accepted the current terms")
+    assert "Your" not in parsed["message"]
+    assert await confirmed_count(db_session, venue) == 0
+    assert await count(db_session, AuditLog) == 0
 
 
 # --- Who may call it -----------------------------------------------------------------------

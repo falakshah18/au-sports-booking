@@ -1,10 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { saveDetailsDraft } from '@/features/onboarding/draft';
 import { resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
-import { findUser } from '@/mocks/rules';
-import { MOCK_TERMS } from '@/mocks/terms';
 import { axeViolations, clearViewport, DESKTOP, PHONE, setViewport } from '@/test/a11y';
 import { renderApp } from '@/test/app';
 
@@ -25,7 +22,7 @@ beforeEach(() => {
 });
 
 const bookableSlot = async () =>
-  (await screen.findAllByRole('button', { name: /left|available/i })).find(
+  (await screen.findAllByRole('button', { name: /, Free, / })).find(
     (b) => b.getAttribute('aria-disabled') !== 'true' && !(b as HTMLButtonElement).disabled,
   )!;
 
@@ -34,55 +31,53 @@ describe('axe with sheets, menus, errors and toasts open', () => {
     setViewport(PHONE);
     const { user } = renderApp('/book', { persona: 'student_approved' });
     await user.click(await bookableSlot());
-    await screen.findByRole('dialog', { name: 'Book your spot?' });
+    await screen.findByRole('dialog', { name: 'Book this court?' });
     expect(await axeViolations()).toEqual([]);
   });
 
   it('the cancel-your-spot sheet and the toast after cancelling', async () => {
     setViewport(PHONE);
     const { user } = renderApp('/my-bookings', { persona: 'student_approved' });
-    await user.click(await screen.findByRole('button', { name: 'Cancel spot' }));
+    await user.click(await screen.findByRole('button', { name: 'Cancel booking' }));
     const sheet = await screen.findByRole('alertdialog');
     expect(await axeViolations()).toEqual([]);
-    await user.click(within(sheet).getByRole('button', { name: 'Yes, cancel my spot' }));
-    await screen.findByText(/spot is cancelled/);
+    await user.click(within(sheet).getByRole('button', { name: 'Yes, cancel it' }));
+    await screen.findByText(/booking is cancelled/);
     expect(await axeViolations()).toEqual([]);
   });
 
-  it('the staff "Cancel a booking" sheet with its errors showing (desktop)', async () => {
+  it('the staff cancel sheet with its error showing (desktop)', async () => {
     setViewport(DESKTOP);
-    const { user } = renderApp('/admin/today', { persona: 'reception_admin' });
+    const { user } = renderApp('/admin/today', { persona: 'admin' });
     await user.click(
-      await screen.findByRole('button', { name: /^Badminton Court 1, 2 PM \(now\): 3\/4, 3 of 4/ }),
+      await screen.findByRole('button', {
+        name: /^Badminton Court 1, 2 PM \(now\): .+, booked by /,
+      }),
     );
-    await user.click(await screen.findByRole('button', { name: 'Cancel a booking…' }));
-    const sheet = screen.getByRole('alertdialog', { name: 'Cancel a booking' });
-    await user.click(within(sheet).getByRole('button', { name: 'Cancel booking' }));
-    await within(sheet).findByText('Pick whose booking to cancel.');
+    await user.click(await screen.findByRole('button', { name: 'Cancel this booking…' }));
+    const sheet = screen.getByRole('alertdialog', { name: /^Cancel .+'s booking\?$/ });
+    await user.click(within(sheet).getByRole('button', { name: /^Cancel .+'s booking$/ }));
+    await within(sheet).findByText(/^Write the reason the student will see/);
     expect(await axeViolations()).toEqual([]);
-    // Both problems are announced and tied to their controls.
+    // The problem is announced and tied to its control.
     expect(
       within(sheet)
         .getAllByRole('alert')
         .map((a) => a.textContent),
     ).toEqual(
+      // R1/H22: the reason must have 5 to 500 characters the student can see.
       expect.arrayContaining([
-        expect.stringContaining('Pick whose booking to cancel.'),
-        // R1/H22: the reason must have 5 to 500 characters the student can see.
         expect.stringContaining('Write the reason the student will see (5 to 500 characters).'),
       ]),
     );
     expect(within(sheet).getByRole('textbox')).toHaveAccessibleDescription(
       /Write the reason the student will see/,
     );
-    expect(within(sheet).getAllByRole('radio')[0]).toHaveAccessibleDescription(
-      /Pick whose booking to cancel/,
-    );
   });
 
   it('the reject sheet on ID checks (desktop)', async () => {
     setViewport(DESKTOP);
-    const { user } = renderApp('/admin/verifications', { persona: 'reception_admin' });
+    const { user } = renderApp('/admin/verifications', { persona: 'admin' });
     await user.click(await screen.findByRole('button', { name: 'Reject…' }));
     await screen.findByRole('alertdialog', { name: 'Why are you rejecting it?' });
     expect(await axeViolations()).toEqual([]);
@@ -107,24 +102,18 @@ describe('axe with sheets, menus, errors and toasts open', () => {
     expect(await axeViolations()).toEqual([]);
   });
 
-  it('the photos step with every problem showing, terms tick included', async () => {
+  it('the photos step with every problem showing', async () => {
     setViewport(PHONE);
-    saveDetailsDraft({ program_id: 1, admission_year: 2025, graduation_year: 2029 });
     const { user } = renderApp('/onboarding/photos', { persona: 'student_expired' });
     await user.click(await screen.findByRole('button', { name: 'Send for approval' }));
     await screen.findByText('Add a photo of the front of your ID card.');
     expect(await axeViolations()).toEqual([]);
   });
 
-  it('the details step with every problem showing', async () => {
+  it('the terms page a just-approved student must accept', async () => {
     setViewport(PHONE);
-    const student = findUser('u-student-new')!; // the rules gate comes first (#86)
-    student.terms_version = MOCK_TERMS.version;
-    student.terms_accepted_at = new Date().toISOString();
-    const { user } = renderApp('/onboarding/details', { persona: 'student_new' });
-    await screen.findByRole('combobox', { name: /programme/i });
-    await user.click(screen.getByRole('button', { name: /Next/ }));
-    await screen.findByRole('alert', { name: 'There is a problem' });
+    renderApp('/terms', { persona: 'student_terms' });
+    await screen.findByRole('button', { name: /I agree|Agree/ });
     expect(await axeViolations()).toEqual([]);
   });
 });
@@ -163,7 +152,7 @@ describe('keyboard only', () => {
     const slot = await bookableSlot();
     slot.focus();
     await user.keyboard('{Enter}');
-    const dialog = await screen.findByRole('dialog', { name: 'Book your spot?' });
+    const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
     for (let i = 0; i < 8; i += 1) {
       await user.tab();
       expect(dialog).toContainElement(document.activeElement as HTMLElement);
@@ -191,14 +180,14 @@ describe('keyboard only', () => {
 
   it('cancelling a spot never drops focus on the page body', async () => {
     const { user } = renderApp('/my-bookings', { persona: 'student_approved' });
-    const cancel = await screen.findByRole('button', { name: 'Cancel spot' });
+    const cancel = await screen.findByRole('button', { name: 'Cancel booking' });
     cancel.focus();
     await user.keyboard('{Enter}');
     const sheet = await screen.findByRole('alertdialog');
-    expect(within(sheet).getByRole('button', { name: 'Keep my spot' })).toHaveFocus();
+    expect(within(sheet).getByRole('button', { name: 'Keep my booking' })).toHaveFocus();
     await user.tab({ shift: true });
     await user.keyboard('{Enter}');
-    await screen.findByText(/spot is cancelled/);
+    await screen.findByText(/booking is cancelled/);
     await screen.findByText('Upcoming (0)');
     await waitFor(() => expect(document.activeElement).not.toBe(document.body));
     expect(screen.getByRole('main')).toContainElement(document.activeElement as HTMLElement);

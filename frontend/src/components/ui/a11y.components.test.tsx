@@ -152,50 +152,36 @@ describe('toasts (4.1.3 status messages, 2.2.1 timing)', () => {
 
 describe('unavailable slots stay reachable and say why (issue #92: aria-disabled)', () => {
   it.each([
-    ['full', 0, '2:00 PM, Full, Court 1, all 4 spots booked'],
-    ['blocked', 4, '2:00 PM, Practice, Court 1, court closed'],
-    ['limit', 4, "2:00 PM, Limit reached, Court 1, you've used your bookings for today"],
-    ['past', 4, '2:00 PM, Over, Court 1'],
-  ] as const)(
-    '%s is focusable, aria-disabled and does nothing on click',
-    async (state, left, name) => {
-      const onClick = vi.fn();
-      const user = userEvent.setup();
-      render(
-        <SlotButton
-          state={state}
-          time="2:00 PM"
-          contextLabel="Court 1"
-          capacity={4}
-          spotsLeft={left}
-          blockReason={state === 'blocked' ? 'Practice' : null}
-          onClick={onClick}
-        />,
-      );
-      const button = screen.getByRole('button', { name });
-      expect(button).toHaveAttribute('aria-disabled', 'true');
-      expect(button).not.toHaveAttribute('disabled');
-      await user.tab();
-      expect(button).toHaveFocus();
-      await user.click(button);
-      await user.keyboard('{Enter}');
-      expect(onClick).not.toHaveBeenCalled();
-    },
-  );
-
-  it('a read-only grid (disabled prop) also uses aria-disabled', async () => {
+    ['full', '2:00 PM, Booked, Court 1, by someone else'],
+    ['blocked', '2:00 PM, Practice, Court 1, court closed'],
+    ['limit', "2:00 PM, Limit reached, Court 1, you've used your bookings for today"],
+    ['past', '2:00 PM, Over, Court 1'],
+  ] as const)('%s is focusable, aria-disabled and does nothing on click', async (state, name) => {
     const onClick = vi.fn();
     const user = userEvent.setup();
     render(
       <SlotButton
-        state="open"
+        state={state}
         time="2:00 PM"
-        capacity={4}
-        spotsLeft={2}
-        disabled
+        contextLabel="Court 1"
+        blockReason={state === 'blocked' ? 'Practice' : null}
         onClick={onClick}
       />,
     );
+    const button = screen.getByRole('button', { name });
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(button).not.toHaveAttribute('disabled');
+    await user.tab();
+    expect(button).toHaveFocus();
+    await user.click(button);
+    await user.keyboard('{Enter}');
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it('a read-only grid (disabled prop) also uses aria-disabled', async () => {
+    const onClick = vi.fn();
+    const user = userEvent.setup();
+    render(<SlotButton state="open" time="2:00 PM" disabled onClick={onClick} />);
     const button = screen.getByRole('button');
     expect(button).toHaveAttribute('aria-disabled', 'true');
     expect(button).not.toHaveAttribute('aria-pressed');
@@ -204,14 +190,12 @@ describe('unavailable slots stay reachable and say why (issue #92: aria-disabled
   });
 
   it('the visible words come first in the name (2.5.3 label in name)', () => {
-    render(
-      <SlotButton state="last" time="2:00 PM" contextLabel="Court 1" capacity={4} spotsLeft={1} />,
-    );
+    render(<SlotButton state="open" time="2:00 PM" contextLabel="Court 1" />);
     const button = screen.getByRole('button');
     const visible = (button.textContent ?? '').replace(/\s+/g, ' ').trim();
-    // Spoken and matched by axe as one phrase: "2:00 PM 1 left", not "2:00 PM1 left".
-    expect(visible).toBe('2:00 PM 1 left');
-    expect(button).toHaveAccessibleName('2:00 PM, 1 left, Court 1, last spot');
+    // Spoken and matched by axe as one phrase: "2:00 PM Free", not "2:00 PMFree".
+    expect(visible).toBe('2:00 PM Free');
+    expect(button).toHaveAccessibleName('2:00 PM, Free, Court 1, book the whole court');
   });
 });
 

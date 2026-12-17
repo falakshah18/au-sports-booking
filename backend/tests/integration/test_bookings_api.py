@@ -187,7 +187,7 @@ async def test_naive_timestamps_are_rejected(db_session: AsyncSession, client_as
 # --- Access --------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.RECEPTION_ADMIN, Role.VIEW_ONLY])
+@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.ADMIN])
 async def test_staff_caller_gets_forbidden_role(
     db_session: AsyncSession, client_as: ClientAs, role: Role
 ) -> None:
@@ -400,14 +400,16 @@ async def test_last_spot_goes_to_the_first_booker(
 
 async def set_status(session: AsyncSession, booking: Booking, status: BookingStatus) -> None:
     booking.status = status
-    if status is BookingStatus.NO_SHOW:
-        booking.no_show_at = at(9, 20)
+    if status is BookingStatus.CANCELLED_BY_ADMIN:
+        booking.cancellation_reason = "Court closed"
     if status is BookingStatus.CANCELLED_BY_USER:
         booking.cancellation_reason = None
     await session.flush()
 
 
-@pytest.mark.parametrize("freed", [BookingStatus.CANCELLED_BY_USER, BookingStatus.NO_SHOW])
+@pytest.mark.parametrize(
+    "freed", [BookingStatus.CANCELLED_BY_USER, BookingStatus.CANCELLED_BY_ADMIN]
+)
 async def test_freed_spot_number_is_reused(
     db_session: AsyncSession, client_as: ClientAs, freed: BookingStatus
 ) -> None:
@@ -805,7 +807,8 @@ async def test_approved_student_with_incomplete_onboarding_is_unverified(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     venue = await court(db_session)
-    student = await make_student(db_session, program=None)
+    # Onboarding is consent + both photos since migration 0014; this student has neither.
+    student = await make_student(db_session, with_id_card=False)
     assert_error(await book(client_as(student), venue, at(9)), 403, "ACCOUNT_UNVERIFIED")
 
 
@@ -902,7 +905,7 @@ async def test_remainder_absorbed_by_a_block_is_not_a_slot(
 @pytest.mark.parametrize(
     ("earlier", "expected"),
     [
-        (BookingStatus.NO_SHOW, 409),  # a no-show keeps using quota
+        (BookingStatus.CONFIRMED, 409),  # only a confirmed booking uses quota (no no-shows)
         (BookingStatus.CANCELLED_BY_USER, 201),  # a cancellation gives it back
         (BookingStatus.CANCELLED_BY_ADMIN, 201),
     ],
@@ -961,7 +964,7 @@ async def test_writes_exactly_one_row_and_no_audit_or_email(
     assert row.status is BookingStatus.CONFIRMED
     assert row.booking_date == date(2026, 12, 14)
     assert row.created_at == datetime.fromisoformat(NOW)
-    assert row.cancellation_reason is None and row.no_show_at is None
+    assert row.cancellation_reason is None
     assert (await db_session.execute(select(func.count()).select_from(AuditLog))).scalar_one() == (
         audits
     )

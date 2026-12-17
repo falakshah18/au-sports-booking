@@ -1,9 +1,10 @@
-"""docs/03-architecture/role-permissions.json equals the backend role map and settings defaults.
+"""docs/03-architecture/role-permissions.json equals the backend role map.
 
 The JSON is the shared contract for frontend parity (#28): the frontend tests ``can()`` against it
-in #84. Here it is compared with ``ROLE_PERMISSIONS``, ``permissions_for`` under the default
-``system_settings`` row, and the ``Permission`` constant in frontend/src/auth/permissions.ts
-(parsed at test time, like the audit-action test).
+in #84. Here it is compared with ``ROLE_PERMISSIONS``, ``permissions_for``, the Admin staff scope
+in app/services/staff.py and the ``Permission`` constant in frontend/src/auth/permissions.ts
+(parsed at test time, like the audit-action test). Since migration 0014 the permissions are fixed
+per role: no setting adds any.
 """
 
 import json
@@ -14,16 +15,10 @@ from typing import Any
 
 import pytest
 
-from app.auth.permissions import (
-    ROLE_PERMISSIONS,
-    Permission,
-    effective_id_approver_roles,
-    permissions_for,
-)
-from app.core.settings_defaults import SETTINGS_DEFAULTS, settings_defaults
-from app.models.enums import Role
-from app.models.system_settings import SystemSettings
+from app.auth.permissions import ROLE_PERMISSIONS, Permission, permissions_for
+from app.models.enums import STAFF_ROLES, Role
 from app.models.user import User
+from app.services.staff import STAFF_MANAGER_ROLES
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 ROLE_PERMISSIONS_JSON = REPO_ROOT / "docs" / "03-architecture" / "role-permissions.json"
@@ -57,6 +52,11 @@ def test_permissions_are_the_wire_values_in_order() -> None:
     assert _doc()["permissions"] == [permission.value for permission in Permission]
 
 
+def test_the_roles_are_exactly_the_backend_roles() -> None:
+    assert list(_doc()["role_permissions"]) == ["student", "super_admin", "admin"]
+    assert set(_doc()["role_permissions"]) == {role.value for role in Role}
+
+
 def test_role_permissions_equal_the_backend_map() -> None:
     assert _as_sets(_doc()["role_permissions"]) == {
         role.value: {permission.value for permission in granted}
@@ -64,39 +64,37 @@ def test_role_permissions_equal_the_backend_map() -> None:
     }
 
 
-def test_id_approver_settings_match_the_backend() -> None:
-    approvers = _doc()["id_approver_roles"]
-
-    assert _doc()["id_approver_permission"] == Permission.REVIEW_IDS
-    assert approvers["default"] == SETTINGS_DEFAULTS["id_approver_roles"]
-    # super_admin counts even when the list is empty; only "allowed" roles can ever count.
-    assert effective_id_approver_roles(SystemSettings(id_approver_roles=[])) == set(
-        approvers["always"]
-    )
-    everything = [role.value for role in Role]
-    assert effective_id_approver_roles(SystemSettings(id_approver_roles=everything)) == set(
-        approvers["allowed"]
-    )
-
-
 @pytest.mark.parametrize("role", list(Role))
-def test_effective_permissions_with_the_default_settings(role: Role) -> None:
-    expected = _as_sets(_doc()["effective_permissions_with_default_id_approver_roles"])
-    settings = SystemSettings(id=1, **settings_defaults())
+def test_permissions_for_is_the_role_map(role: Role) -> None:
+    expected = _as_sets(_doc()["role_permissions"])[role.value]
 
-    assert permissions_for(User(role=role), settings) == expected[role.value]
+    assert {permission.value for permission in permissions_for(User(role=role))} == expected
 
 
-def test_effective_permissions_follow_from_the_role_map_and_default_approvers() -> None:
-    doc = _doc()
-    fixed = _as_sets(doc["role_permissions"])
-    effective = _as_sets(doc["effective_permissions_with_default_id_approver_roles"])
-    approvers = set(doc["id_approver_roles"]["default"])
+def test_super_admin_has_everything_and_admin_everything_but_booking_rules() -> None:
+    roles = _as_sets(_doc()["role_permissions"])
+    everything = set(_doc()["permissions"])
 
-    assert set(effective) == set(fixed) == {role.value for role in Role}
-    for role, granted in fixed.items():
-        extra = {doc["id_approver_permission"]} if role in approvers else set()
-        assert effective[role] == granted | extra
+    assert roles["super_admin"] == everything
+    assert roles["admin"] == everything - {"manage_setup"}
+    assert roles["student"] == set()
+
+
+def test_staff_scope_matches_the_staff_service() -> None:
+    scope = _doc()["staff_scope"]
+    holders = {
+        role
+        for role, granted in _as_sets(_doc()["role_permissions"]).items()
+        if scope["permission"] in granted
+    }
+
+    assert scope["permission"] == Permission.MANAGE_STAFF
+    assert holders == {role.value for role in STAFF_MANAGER_ROLES}
+    assert set(scope["unrestricted"]) | set(scope["admin_may_manage"]) == {
+        role.value for role in STAFF_ROLES
+    }
+    assert scope["admin_may_grant"] == scope["admin_may_manage"] == [Role.ADMIN.value]
+    assert scope["unrestricted"] == [Role.SUPER_ADMIN.value]
 
 
 def test_frontend_names_cover_every_permission() -> None:

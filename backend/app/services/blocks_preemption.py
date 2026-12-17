@@ -6,7 +6,7 @@ overlaps one of the block rows just written and has not ended (all spots, every 
 in progress is included), stores that block row on the booking (``cancelled_by_block_id``,
 decision G39), and queues one ``BOOKING_CANCELLED_BY_ADMIN`` email (cause ``BLOCK``) per student
 listing all of that student's cancelled bookings. Quota is restored implicitly: only
-``CONFIRMED`` and ``NO_SHOW`` use it.
+``CONFIRMED`` bookings use it.
 
 The clash preview (#65) asks the same question without writing: ``find_affected_bookings``
 without ``lock``, then ``bookings_under_blocks`` with the rows as they would be after the save
@@ -24,10 +24,9 @@ Lock order (booking-engine.md §4; the global order is users -> sports -> venues
 every writer takes a prefix or a tail of it, so none can deadlock):
 
 - bookings (``book_spot``): ``users`` -> ``sports`` -> ``venues``
-- undo no-show: ``users`` -> ``sports`` -> ``venues`` -> booking
 - closing a sport or court: ``sports`` -> ``venues`` (id ascending) -> bookings
 - blocks: ``venues`` (id ascending) -> bookings (id ascending); never ``users`` or ``sports``
-- student/staff cancel and no-show: only the booking row (status re-checked under the lock)
+- student/staff cancel: only the booking row (status re-checked under the lock)
 
 ``students_notified_by_block`` and ``students_notified_by_block_groups`` count distinct students
 through the stored link, so editing a block's reason (or moving it) keeps the count; deleting a

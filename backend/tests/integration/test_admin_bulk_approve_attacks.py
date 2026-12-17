@@ -86,7 +86,6 @@ async def test_signed_out_missing_token_and_foreign_origin_change_nothing(
     assert await _changes(db_session) == (0, 0, 0)
 
 
-@pytest.mark.parametrize("role", [Role.VIEW_ONLY, Role.STUDENT])
 @pytest.mark.parametrize(
     "body",
     [
@@ -102,40 +101,14 @@ async def test_signed_out_missing_token_and_foreign_origin_change_nothing(
     ids=["empty", "no-students", "149-malformed"],
 )
 async def test_the_permission_is_checked_before_the_body(
-    db_session: AsyncSession, client_as: ClientAs, role: Role, body: dict[str, Any]
+    db_session: AsyncSession, client_as: ClientAs, body: dict[str, Any]
 ) -> None:
-    """A caller without ``REVIEW_IDS`` learns nothing about the body rules: always ``403``."""
-    caller = (
-        await make_student(db_session)
-        if role == Role.STUDENT
-        else await make_staff(db_session, role=role)
-    )
+    """A caller without ``REVIEW_IDS`` (a student) learns nothing about the body rules: ``403``."""
+    caller = await make_student(db_session)
 
     resp = await client_as(caller).post(URL, json=body)
 
-    expected = "FORBIDDEN" if role == Role.STUDENT else "FORBIDDEN_ROLE"
-    assert (resp.status_code, resp.json()["error_code"]) == (403, expected)
-
-
-async def test_taking_reception_off_id_approver_roles_applies_to_the_next_request(
-    db_session: AsyncSession, client_as: ClientAs
-) -> None:
-    reception = await make_staff(db_session, role=Role.RECEPTION_ADMIN)
-    first, second, third = await _waiting(db_session, 3)
-    same_cookie = client_as(reception)
-
-    before = await same_cookie.post(URL, json={"students": [_entry(first)]})
-    await make_settings(db_session, id_approver_roles=["super_admin"])
-    refused = await same_cookie.post(URL, json={"students": [_entry(second)]})
-    await make_settings(db_session, id_approver_roles=["super_admin", "reception_admin"])
-    after = await same_cookie.post(URL, json={"students": [_entry(third)]})
-
-    assert before.status_code == 200 and before.json()["approved_count"] == 1, before.text
-    assert (refused.status_code, refused.json()["error_code"]) == (403, "FORBIDDEN_ROLE")
-    assert after.status_code == 200 and after.json()["approved_count"] == 1, after.text
-    await db_session.refresh(second)
-    assert second.verification_status == S.PENDING
-    assert second.approved_at is None
+    assert (resp.status_code, resp.json()["error_code"]) == (403, "FORBIDDEN")
 
 
 async def test_other_methods_on_the_bulk_path_never_approve(
@@ -390,9 +363,9 @@ async def test_staff_of_every_kind_and_the_approver_are_not_found(
     staff = [
         admin,
         await make_staff(db_session),
-        await make_staff(db_session, role=Role.RECEPTION_ADMIN),
-        await make_staff(db_session, role=Role.VIEW_ONLY),
-        await make_staff(db_session, role=Role.VIEW_ONLY, signed_in=False),
+        await make_staff(db_session, role=Role.ADMIN),
+        await make_staff(db_session, role=Role.ADMIN, signed_in=False),
+        await make_staff(db_session, role=Role.SUPER_ADMIN, signed_in=False),
     ]
     body = {"students": [_entry(member, UPLOADED) for member in staff]}
 

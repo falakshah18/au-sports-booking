@@ -12,14 +12,14 @@ import { expect, newContext, serverDay, test } from './helpers/test';
 const SLOT = '11:00 PM';
 const fixtures = path.resolve(process.cwd(), 'e2e/fixtures');
 
-/** Journey 1: a new student is approved, books a court, invites a friend and loses a race. */
+/** Journey 1: a new student is approved, accepts the terms, books a court and loses a race. */
 test.describe.serial('student books a court', () => {
   test.beforeAll(() => resetData());
   test.beforeEach(() => mailpit.clear());
 
   // The slot's accessible name is "11:00 PM, <state>, <court>, whole court" (#92 a11y audit);
   // match the time and the court wherever the state sits, so a wording change in the state
-  // ("Available", "You're in", "Booked") does not break the selector.
+  // ("Free", "You booked", "Booked") does not break the selector.
   const slotButton = (page: Page, court: string) =>
     page.getByRole('button', { name: new RegExp(`^${SLOT}, (.*, )?${court}(,|$)`) });
 
@@ -36,26 +36,13 @@ test.describe.serial('student books a court', () => {
     return { page, context };
   }
 
-  test('a new student is approved and /pending turns into /book', async ({
+  test('a new student is approved, accepts the terms and /pending turns into /book', async ({
     page,
     browser,
     baseURL,
   }) => {
+    // First sign-in: straight to the ID photos. Nobody accepts the terms yet (ADR-014).
     await signInAs(page, people.newStudent);
-    // First sign-in: the rules gate comes before Your details (#86).
-    await expect(page).toHaveURL(/\/terms/);
-    await expectNoSeriousA11yIssues(page);
-    await page.getByLabel('I have read and agree to the terms and conditions.').check();
-    await page.getByRole('button', { name: 'Agree and continue' }).click();
-    await expect(page).toHaveURL(/\/onboarding\/details/);
-    await expectNoSeriousA11yIssues(page);
-
-    await page.getByLabel('Your programme').selectOption({ label: 'BTech' });
-    const year = Number(serverDay().slice(0, 4));
-    await page.getByLabel('Year you joined AU').selectOption(String(year - 1));
-    await page.getByLabel('Graduation year').selectOption(String(year + 3));
-    await page.getByRole('button', { name: 'Next: ID card photos' }).click();
-
     await expect(page).toHaveURL(/\/onboarding\/photos/);
     await page
       .getByLabel('Front photo of your ID card')
@@ -69,11 +56,11 @@ test.describe.serial('student books a court', () => {
     await expect(page).toHaveURL(/\/pending/);
     await expectNoSeriousA11yIssues(page);
 
-    // Reception approves on ID checks.
+    // An Admin approves on ID checks.
     const { page: staff, context } = await newPerson(
       browser,
       baseURL,
-      people.reception,
+      people.admin,
       '/admin/verifications',
     );
     await staff.getByText(people.newStudent.name).first().click();
@@ -87,8 +74,13 @@ test.describe.serial('student books a court', () => {
     });
     expect(email.text).toContain('Neel');
 
-    // No reload: the pending page polls and moves on.
-    await expect(page).toHaveURL(/\/book/, { timeout: 30_000 });
+    // No reload: the pending page polls and moves on. Every approval clears the acceptance, so
+    // the student reads and accepts the terms and conditions before they can book (ADR-014).
+    await expect(page).toHaveURL(/\/terms/, { timeout: 30_000 });
+    await expectNoSeriousA11yIssues(page);
+    await page.getByLabel('I have read and agree to the terms and conditions.').check();
+    await page.getByRole('button', { name: 'Agree and continue' }).click();
+    await expect(page).toHaveURL(/\/book/);
   });
 
   test('books Badminton Court 1, sees it in My bookings and undoes', async ({ page: student }) => {
@@ -97,12 +89,12 @@ test.describe.serial('student books a court', () => {
     await expectNoSeriousA11yIssues(student);
 
     await slotButton(student, 'Badminton Court 1').click();
-    await student.getByRole('button', { name: 'Book my spot' }).click();
+    await student.getByRole('button', { name: 'Book the court' }).click();
     await expect(student.getByRole('heading', { name: "You're in!" })).toBeVisible();
     await expectNoSeriousA11yIssues(student);
 
     await student.getByRole('button', { name: 'Done' }).click();
-    await expect(slotButton(student, 'Badminton Court 1')).toContainText("You're in");
+    await expect(slotButton(student, 'Badminton Court 1')).toContainText('You booked');
     expect(await myBookings(student, 'Badminton Court 1')).toEqual([
       expect.objectContaining({ start_time: `${serverDay()}T23:00:00+05:30`, status: 'CONFIRMED' }),
     ]);
@@ -116,18 +108,16 @@ test.describe.serial('student books a court', () => {
     await student.locator('a[href="/book"]:visible').last().click();
     await student.getByRole('button', { name: 'Badminton', exact: true }).click();
     await student.getByRole('button', { name: 'Undo', exact: true }).click();
-    await expect(student.getByText('Booking undone. Your spot is free again.')).toBeVisible();
-    await expect(slotButton(student, 'Badminton Court 1')).toContainText('Available');
+    await expect(student.getByText('Booking undone. The court is free again.')).toBeVisible();
+    await expect(slotButton(student, 'Badminton Court 1')).toContainText('Free');
     expect(await myBookings(student, 'Badminton Court 1')).toEqual([
       expect.objectContaining({ status: 'CANCELLED_BY_USER' }),
     ]);
   });
 
-  // V1 courts are whole courts (capacity 1), so the app hides "Invite friends" (no spot is left
-  // to share). Covered by unit tests; blocked here until a court with capacity > 1 exists.
-  test.fixme('Invite friends copies a link that opens the same slot for a second student', () => {});
-
-  test('an invite link opens the same slot, highlighted, for a second student', async ({
+  // "Invite friends" is a shareable card and message with no link (14 Dec 2026), covered by unit
+  // tests. Links made before that still open the same slot, highlighted:
+  test('an older invite link opens the same slot, highlighted, for a second student', async ({
     page,
   }) => {
     await signInAs(page, people.rohan);
@@ -146,7 +136,7 @@ test.describe.serial('student books a court', () => {
     await expectNoSeriousA11yIssues(page);
   });
 
-  test('SLOT_FULL: the second student gets "Sorry, that spot just went"', async ({
+  test('SLOT_FULL: the second student gets "Sorry, someone just booked that court."', async ({
     browser,
     baseURL,
   }) => {
@@ -155,14 +145,14 @@ test.describe.serial('student books a court', () => {
     for (const { page } of [first, second]) {
       await page.getByRole('button', { name: 'Table tennis', exact: true }).click();
       await slotButton(page, 'Table tennis Table 1').click();
-      await expect(page.getByRole('button', { name: 'Book my spot' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Book the court' })).toBeVisible();
     }
 
-    await first.page.getByRole('button', { name: 'Book my spot' }).click();
+    await first.page.getByRole('button', { name: 'Book the court' }).click();
     await expect(first.page.getByRole('heading', { name: "You're in!" })).toBeVisible();
 
-    await second.page.getByRole('button', { name: 'Book my spot' }).click();
-    await expect(second.page.getByText('Sorry, that spot just went')).toBeVisible();
+    await second.page.getByRole('button', { name: 'Book the court' }).click();
+    await expect(second.page.getByText('Sorry, someone just booked that court.')).toBeVisible();
     await expect(slotButton(second.page, 'Table tennis Table 1')).toContainText('Booked');
     // The server kept the first booking only.
     expect(await myBookings(first.page, 'Table tennis Table 1')).toEqual([

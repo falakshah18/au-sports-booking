@@ -14,13 +14,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.time import IST
 from app.models.enums import AuditAction, AuditTarget, BookingStatus, Role, VerificationStatus
-from app.repositories import admin_blocks, id_photos, programs
+from app.repositories import admin_blocks, id_photos
 from app.repositories.bookings import count_confirmed_overlapping, taken_spot_numbers
 from app.services.audit import AuditEntry, record_audit_batch
 from tests.factories import (
     make_block,
     make_booking,
-    make_program,
     make_staff,
     make_student,
     make_venue,
@@ -237,18 +236,15 @@ async def test_a_reason_of_spaces_is_rejected(db_session: AsyncSession, reason: 
         await make_block(db_session, court, _ist(MONDAY, 16), _ist(MONDAY, 17), reason=reason)
 
 
-@pytest.mark.parametrize(
-    "roles",
-    ["{}", "{super_admin,NULL}", "{reception_admin}", "{super_admin,view_only}", "{Super_Admin}"],
-)
-async def test_approver_roles_that_are_never_accepted(db_session: AsyncSession, roles: str) -> None:
+async def test_the_id_approver_setting_is_gone(db_session: AsyncSession) -> None:
+    # Dropped in migration 0014: Admins and Super admins always review IDs.
     await db_session.execute(
         text("INSERT INTO system_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING")
     )
-    async with expect_violation(db_session, "ck_system_settings_id_approver_roles_valid"):
-        await db_session.execute(
-            text(f"UPDATE system_settings SET id_approver_roles = '{roles}'::text[]")  # noqa: S608
-        )
+    with pytest.raises(DBAPIError) as excinfo:
+        await db_session.execute(text("UPDATE system_settings SET id_approver_roles = '{}'"))
+    await db_session.rollback()
+    assert getattr(excinfo.value.orig, "sqlstate", None) == "42703"  # undefined_column
 
 
 @pytest.mark.parametrize(
@@ -275,7 +271,7 @@ async def test_block_columns_are_not_null(
     assert getattr(excinfo.value.orig, "sqlstate", None) == "23502"
 
 
-# --- id_photos and programs reads -----------------------------------------------------------
+# --- id_photos reads --------------------------------------------------------------------------
 
 
 async def test_id_photo_paths_are_read_for_students_only(db_session: AsyncSession) -> None:
@@ -294,7 +290,7 @@ async def test_a_promoted_students_photos_are_not_served(db_session: AsyncSessio
     student = await make_student(db_session)
     await db_session.execute(
         text(
-            "UPDATE users SET role = 'reception_admin', verification_status = 'APPROVED', "
+            "UPDATE users SET role = 'admin', verification_status = 'APPROVED', "
             "verified_until = NULL WHERE id = :id"
         ),
         {"id": student.id},
@@ -302,23 +298,6 @@ async def test_a_promoted_students_photos_are_not_served(db_session: AsyncSessio
 
     assert await id_photos.get_front_path(db_session, student.id) is None
     assert await id_photos.get_back_path(db_session, student.id) is None
-
-
-async def test_list_active_programmes_by_name_and_get_any(db_session: AsyncSession) -> None:
-    zeta = await make_program(db_session, name="Zeta Programme")
-    alpha = await make_program(db_session, name="Alpha Programme")
-    old = await make_program(db_session, name="Beta Programme", is_active=False)
-
-    active = await programs.list_active(db_session)
-
-    names = [program.name for program in active]
-    assert names.index("Alpha Programme") < names.index("Zeta Programme")
-    assert "Beta Programme" not in names
-    assert (await programs.get(db_session, old.id)) is old
-    assert (await programs.get(db_session, zeta.id)) is zeta
-    assert alpha in active
-    assert await programs.get(db_session, -1) is None
-    assert await programs.get(db_session, 2**31 - 1) is None
 
 
 # --- Audit batches ---------------------------------------------------------------------------

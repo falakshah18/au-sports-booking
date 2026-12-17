@@ -11,7 +11,7 @@ Choices the docs leave open:
   such row the current settings apply to the whole range. On the day of a change the old hours
   hold until ``effective_at`` and the new ones after.
 * Courts that are inactive now (court or sport) are listed and counted only if they had
-  ``CONFIRMED`` or ``NO_SHOW`` bookings in the range (there is no deactivation history).
+  ``CONFIRMED`` bookings in the range (there is no deactivation history).
 * ``by_hour`` lists every hour inside any opening hours of the range, plus any hour with
   bookings; ``by_weekday`` all 7 days; ``monthly`` every month the range touches.
   ``peak_hours``: up to 3 hours with the most bookings (ties: earlier hour first), only those
@@ -125,7 +125,6 @@ async def get_analytics(
                 month=month,
                 bookings=c.bookings if c else 0,
                 cancellations=c.cancellations if c else 0,
-                no_shows=c.no_shows if c else 0,
                 active_users=c.active_users if c else 0,
                 new_users=new_by_month.get(month, 0),
             )
@@ -134,7 +133,6 @@ async def get_analytics(
         bookings=sum(c.bookings for c in counts.values()),
         played=sum(c.played for c in counts.values()),
         cancellations=sum(c.cancellations for c in counts.values()),
-        no_shows=sum(c.no_shows for c in counts.values()),
     )
 
     timeline = build_timeline(settings, await repo.schedule_audit_details(session))

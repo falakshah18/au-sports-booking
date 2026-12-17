@@ -7,9 +7,9 @@ import { ActionBar } from './ActionBar';
 import { StatusHero } from './StatusHero';
 
 const STEPS = [
-  'Check your programme and year',
   'Photograph both sides of your ID',
   'Staff approve, usually within a few days',
+  'Read and accept the terms, then book again',
 ];
 
 const dayMonth = new Intl.DateTimeFormat('en-GB', {
@@ -20,7 +20,7 @@ const dayMonth = new Intl.DateTimeFormat('en-GB', {
 
 /**
  * S13 — Access ended: the date, what happened to bookings, 3 steps and one button into the
- * pre-filled re-verify flow (/onboarding/details → /onboarding/photos).
+ * re-verify flow (/onboarding/photos).
  */
 export default function ReverifyPage() {
   const { me } = useSession();
@@ -82,7 +82,7 @@ export default function ReverifyPage() {
       </Card>
 
       <ActionBar>
-        <ButtonLink to="/onboarding/details" fullWidth leadingIcon={IdCard}>
+        <ButtonLink to="/onboarding/photos" fullWidth leadingIcon={IdCard}>
           Re-check my ID
         </ButtonLink>
       </ActionBar>

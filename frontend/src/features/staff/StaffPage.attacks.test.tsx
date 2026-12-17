@@ -2,6 +2,7 @@ import { screen, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { db, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
+import { MOCK_CSRF_TOKEN } from '@/mocks/utils';
 import { renderApp } from '@/test/app';
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
@@ -42,7 +43,7 @@ describe('Add staff member — hostile emails', () => {
     const seen = posts();
     const { user, dialog, email } = await openAdd();
     await user.type(email, value);
-    await user.click(within(dialog).getByRole('button', { name: 'Add as View only' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Add as Admin' }));
     expect(
       within(dialog).getByText(
         "Use their @ahduni.edu.in email. Other Google accounts can't sign in.",
@@ -51,19 +52,39 @@ describe('Add staff member — hostile emails', () => {
     expect(seen).toEqual([]);
   });
 
-  it('sends a trimmed, lower-cased email as View only by default, once on a double-click', async () => {
+  it('sends a trimmed, lower-cased email as Admin by default, once on a double-click', async () => {
     const seen = posts();
     const { user, dialog, email } = await openAdd();
     await user.type(email, '  Meera.Coach@AHDUNI.EDU.IN  ');
-    await user.dblClick(within(dialog).getByRole('button', { name: 'Add as View only' }));
-    expect(await screen.findByText(/Added meera.coach@ahduni.edu.in as View only/)).toBeVisible();
-    expect(seen).toEqual([{ email: 'meera.coach@ahduni.edu.in', role: 'view_only' }]);
+    await user.dblClick(within(dialog).getByRole('button', { name: 'Add as Admin' }));
+    expect(await screen.findByText(/Added meera.coach@ahduni.edu.in as Admin/)).toBeVisible();
+    expect(seen).toEqual([{ email: 'meera.coach@ahduni.edu.in', role: 'admin' }]);
     expect(db.users.filter((u) => u.email === 'meera.coach@ahduni.edu.in')).toHaveLength(1);
   });
 
   it('asks for an email when the field is blank', async () => {
     const { user, dialog } = await openAdd();
-    await user.click(within(dialog).getByRole('button', { name: 'Add as View only' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Add as Admin' }));
     expect(within(dialog).getByText('Enter their AU email.')).toBeVisible();
+  });
+});
+
+describe('Staff & roles — an Admin cannot reach Super admins', () => {
+  it('a forged request to add a Super admin is refused by the API (FORBIDDEN_ROLE)', async () => {
+    const app = renderApp('/admin/staff', { persona: 'admin' });
+    await screen.findByText('Pooja Desai');
+    // No role choice in the UI…
+    await app.user.click(screen.getByRole('button', { name: 'Add staff member' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add staff member' });
+    expect(within(dialog).queryByRole('radio')).not.toBeInTheDocument();
+    // …and the API refuses it even if sent by hand.
+    const res = await fetch(new URL('/api/v1/admin/staff', location.href), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': MOCK_CSRF_TOKEN },
+      body: JSON.stringify({ email: 'evil.boss@ahduni.edu.in', role: 'super_admin' }),
+    });
+    expect(res.status).toBe(403);
+    await expect(res.json()).resolves.toMatchObject({ error_code: 'FORBIDDEN_ROLE' });
+    expect(db.users.some((u) => u.email === 'evil.boss@ahduni.edu.in')).toBe(false);
   });
 });

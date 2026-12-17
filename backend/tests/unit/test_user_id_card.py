@@ -13,9 +13,8 @@ from app.models.enums import STAFF_ROLES, Role
 from app.storage.id_cards import ID_CARD_PATH_PATTERN, new_relative_path
 from tests.conftest import make_alembic_config
 
+# Consent and both photos; programme and year are no longer asked for (migration 0014).
 ONBOARDING_FIELDS = [
-    "program_id",
-    "admission_year",
     "id_card_consent_at",
     "id_card_front_path",
     "id_card_back_path",
@@ -24,8 +23,6 @@ ONBOARDING_FIELDS = [
 
 def _onboarded(**overrides: Any) -> dict[str, Any]:
     fields: dict[str, Any] = {
-        "program_id": 1,
-        "admission_year": 2024,
         "id_card_consent_at": now_utc(),
         "id_card_front_path": new_relative_path(),
         "id_card_back_path": new_relative_path(),
@@ -35,10 +32,22 @@ def _onboarded(**overrides: Any) -> dict[str, Any]:
     return fields
 
 
-def test_student_with_all_five_fields_has_completed_onboarding() -> None:
+def test_student_with_consent_and_both_photos_has_completed_onboarding() -> None:
     user = User(email="aarav@ahduni.edu.in", role=Role.STUDENT, **_onboarded())
 
     assert user.has_id_card is True
+    assert user.onboarding_complete is True
+
+
+def test_a_student_without_programme_or_year_has_completed_onboarding() -> None:
+    user = User(
+        email="aarav@ahduni.edu.in",
+        role=Role.STUDENT,
+        program_id=None,
+        admission_year=None,
+        **_onboarded(),
+    )
+
     assert user.onboarding_complete is True
 
 

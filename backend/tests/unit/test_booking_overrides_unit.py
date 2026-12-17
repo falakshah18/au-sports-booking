@@ -1,20 +1,16 @@
-"""``cancel_reason`` (#57; R1, H22) and the optional no-show note (#56), no database."""
+"""``cancel_reason`` (#57; R1, H22), no database. There is no no-show note since migration 0025."""
 
 import pytest
 
 from app.core.errors import ApiError
-from app.schemas.booking_override import (
-    CANCEL_REASON_MAX_LENGTH,
-    CANCEL_REASON_MIN_LENGTH,
-    NOTE_MAX_LENGTH,
-)
-from app.services.booking_overrides import cancel_reason, no_show_note
+from app.schemas.booking_override import CANCEL_REASON_MAX_LENGTH, CANCEL_REASON_MIN_LENGTH
+from app.services.booking_overrides import cancel_reason
 
 GUJARATI = "\u0a95\u0acb\u0ab0\u0acd\u0a9f \u0aac\u0a82\u0aa7"  # "court closed", with a virama
 
 
 def test_limits_are_the_decided_ones() -> None:
-    assert (CANCEL_REASON_MIN_LENGTH, CANCEL_REASON_MAX_LENGTH, NOTE_MAX_LENGTH) == (5, 500, 500)
+    assert (CANCEL_REASON_MIN_LENGTH, CANCEL_REASON_MAX_LENGTH) == (5, 500)
 
 
 @pytest.mark.parametrize(
@@ -56,28 +52,3 @@ def test_refused(reason: str | None) -> None:
 )
 def test_cleaned(reason: str, cleaned: str) -> None:
     assert cancel_reason(reason) == cleaned
-
-
-@pytest.mark.parametrize(
-    ("note", "kept"),
-    [
-        (None, None),
-        ("", None),
-        ("   \u200b\u200d  ", None),  # nothing visible: no note
-        ("left\n\nearly", "left early"),
-        ("left\x00 early", "left early"),
-        ("\u202eleft early", "left early"),
-        ("x" * 500, "x" * 500),
-        ("ok", "ok"),  # a note has no minimum length
-    ],
-)
-def test_no_show_note_is_cleaned_and_optional(note: str | None, kept: str | None) -> None:
-    assert no_show_note(note) == kept
-
-
-@pytest.mark.parametrize("note", ["x" * 501, "left \ud800 early"])
-def test_no_show_note_refused(note: str) -> None:
-    with pytest.raises(ApiError) as caught:
-        no_show_note(note)
-
-    assert (caught.value.status_code, caught.value.error_code) == (400, "INVALID_OVERRIDE")

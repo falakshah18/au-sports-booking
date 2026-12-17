@@ -10,12 +10,10 @@ function slot(start: string, end: string, blockReason: string | null): RosterSlo
   return {
     start: at(start),
     end: at(end),
-    capacity: 4,
+    capacity: 1,
     booked_count: 0,
-    spots_left: 4,
-    no_show_count: 0,
+    spots_left: 1,
     block_reason: blockReason,
-    no_show_allowed_from: at(start),
     is_now: false,
     is_past: true,
     outside_hours: false,
@@ -28,7 +26,7 @@ const court: RosterCourt = {
   venue_name: 'Court 3',
   sport_id: 1,
   sport_name: 'Badminton',
-  capacity: 4,
+  capacity: 1,
   is_active: true,
   slots: [slot('17:00', '17:30', 'Practice'), slot('17:30', '18:00', null)],
 };
@@ -52,37 +50,30 @@ describe('CourtsHoursBoard: a closed cell in a past column', () => {
 });
 
 describe('CourtsHoursBoard: every cell says what it shows (WCAG 2.5.3, #92)', () => {
-  const player = (n: number, status: RosterPlayer['status'] = 'CONFIRMED'): RosterPlayer => ({
+  const player = (n: number): RosterPlayer => ({
     booking_id: `b${n}`,
     user_id: `u${n}`,
     full_name: `Player ${n}`,
     initials: `P${n}`,
-    spot_no: n,
-    no_show_by_name: null,
+    spot_no: 1,
     email: `player.${n}@ahduni.edu.in`,
-    program: { id: 1, name: 'BTech' },
-    admission_year: 2024,
-    graduation_year: 2028,
-    status,
-    no_show_at: null,
     created_at: at('10:00'),
   });
-  const booked = (start: string, end: string, players: RosterPlayer[], extra = {}) => ({
+  const booked = (start: string, end: string, extra = {}) => ({
     ...slot(start, end, null),
-    booked_count: players.length,
-    spots_left: 4 - players.length,
-    players,
+    booked_count: 1,
+    spots_left: 0,
+    players: [player(1)],
     ...extra,
   });
   const cells: RosterSlot[] = [
     slot('16:00', '16:30', 'Practice'),
     slot('16:30', '17:00', null),
-    booked('17:00', '17:30', [player(1), player(2, 'NO_SHOW')]),
-    booked('17:30', '18:00', [player(1), player(2), player(3), player(4)]),
-    booked('18:00', '18:30', [player(1)], { outside_hours: true }),
+    booked('17:00', '17:30'),
+    booked('17:30', '18:00', { outside_hours: true }),
   ];
 
-  it('closed, empty, part-booked with a no-show, full and outside-hours cells', () => {
+  it('closed, free, booked and outside-hours cells', () => {
     const board = { ...court, slots: cells };
     render(
       <CourtsHoursBoard

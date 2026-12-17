@@ -33,9 +33,7 @@ class TodaySlot(_ResponseModel):
     capacity: int
     booked_count: int
     spots_left: int
-    no_show_count: int
     block_reason: str | None
-    no_show_allowed_from: datetime
     is_now: bool
     is_past: bool
     outside_hours: bool  # a booking kept outside today's slots after an hours change (#190)
@@ -46,7 +44,7 @@ class TodayVenue(_ResponseModel):
     """One court on the board with every slot of the date, in time order.
 
     ``is_active`` is false when the court or its sport is closed (such a court is listed only
-    for games played, or no-shows, before it closed).
+    for games played before it closed).
     """
 
     venue_id: int

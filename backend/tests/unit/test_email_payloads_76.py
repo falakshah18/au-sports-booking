@@ -149,7 +149,7 @@ async def test_the_revoked_email_freezes_the_decision(
     assert REUPLOAD_PATH == "/onboarding/photos" and REJECTED_PATH == "/rejected"
 
 
-@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.RECEPTION_ADMIN, Role.VIEW_ONLY])
+@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.ADMIN])
 async def test_staff_are_never_sent_an_id_decision_email(role: Role) -> None:
     stub = _StubSession()
     staff = _student(role=role)

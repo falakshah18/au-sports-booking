@@ -17,12 +17,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import AppConfig
 from app.core.errors import ApiError, ErrorCode
-from app.core.time import today_ist
 from app.models import AuditLog, EmailOutbox, User
 from app.models.enums import VerificationStatus
 from app.services import onboarding as onboarding_service
 from app.services.onboarding import REUPLOAD_NOT_ALLOWED_MESSAGE
-from app.services.terms import TERMS_VERSION
 from tests import imaging
 from tests.conftest import ClientAs, make_test_config
 from tests.factories import make_settings, make_staff, make_student
@@ -75,15 +73,7 @@ async def _revoked_email(db: AsyncSession, student: User) -> EmailOutbox:
 async def _upload(client_as: ClientAs, student: User) -> Any:
     return await client_as(student).post(
         ONBOARDING,
-        data={
-            "program_id": str(student.program_id),
-            "admission_year": str(student.admission_year),
-            "graduation_year": str(student.graduation_year),
-            "consent": "true",
-            # A renewal asks for the terms again (#150); a tick sent anyway is just recorded.
-            "terms_accepted": "true",
-            "terms_version": TERMS_VERSION,
-        },
+        data={"consent": "true"},
         files={
             "front_image": ("front.jpg", imaging.encode((640, 480), "JPEG"), "image/jpeg"),
             "back_image": ("back.png", imaging.encode((640, 480), "PNG"), "image/png"),
@@ -276,12 +266,7 @@ async def test_a_refusal_committed_meanwhile_is_seen_under_the_row_lock(
             db_session,
             student,
             storage_root=storage,
-            program_id=student.program_id,
-            admission_year=today_ist().year - 1,
-            graduation_year=today_ist().year + 3,
             consent=True,
-            terms_accepted=False,
-            terms_version=None,
             front=imaging.encode((32, 32), "JPEG"),
             back=imaging.encode((32, 32), "PNG"),
         )

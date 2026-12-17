@@ -16,9 +16,9 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
 
+import app.models.program  # noqa: F401  (registers programs for the users.program_id FK)
 from app.db.base import Base, CreatedAt, UUIDPrimaryKey, enum_column
 from app.models.enums import STAFF_ROLES, RejectionCode, Role, VerificationStatus
-from app.models.program import Program
 from app.storage.id_cards import ID_CARD_PATH_PATTERN
 
 
@@ -68,7 +68,7 @@ class User(UUIDPrimaryKey, CreatedAt, Base):
         UniqueConstraint("email", name="uq_users_email"),
         # CHECK names get the "ck_users_" prefix from the naming convention.
         CheckConstraint(
-            "role IN ('student', 'super_admin', 'reception_admin', 'view_only')",
+            "role IN ('student', 'super_admin', 'admin')",
             name="role",
         ),
         CheckConstraint(
@@ -87,7 +87,7 @@ class User(UUIDPrimaryKey, CreatedAt, Base):
         CheckConstraint("email = lower(email)", name="email_lowercase"),
         CheckConstraint(
             "rejection_code IS NULL OR rejection_code IN "
-            "('PHOTO_UNCLEAR', 'NOT_AU_ID', 'NAME_MISMATCH', 'PROGRAM_YEAR_MISMATCH', 'OTHER')",
+            "('PHOTO_UNCLEAR', 'NOT_AU_ID', 'NAME_MISMATCH', 'OTHER')",
             name="rejection_code",
         ),
         # ID card photos are uploaded, replaced and deleted as a pair, never without consent.
@@ -105,8 +105,8 @@ class User(UUIDPrimaryKey, CreatedAt, Base):
             f"AND (id_card_back_path IS NULL OR id_card_back_path ~ '{ID_CARD_PATH_PATTERN}')",
             name="id_card_path_format",
         ),
-        # Informational only (13 Dec 2026 decision): never before the admission year. NULL for
-        # students who onboarded before migration 0014; the API requires it from then on.
+        # Legacy (13 Dec 2026, no longer collected since migration 0025): never before the
+        # admission year.
         CheckConstraint(
             "graduation_year IS NULL OR admission_year IS NULL "
             "OR graduation_year >= admission_year",
@@ -126,12 +126,12 @@ class User(UUIDPrimaryKey, CreatedAt, Base):
     email: Mapped[str] = mapped_column(String(320))
     # From Google; NULL for a staff member added on Staff & roles until their first sign-in.
     full_name: Mapped[str | None] = mapped_column(String(200))
+    # Legacy: programme and admission year are no longer collected (sports office, 14 Dec 2026).
+    # Old values stay in the database but nothing writes or returns them since migration 0025.
     program_id: Mapped[int | None] = mapped_column(ForeignKey("programs.id", ondelete="RESTRICT"))
-    # Plausibility is checked by the API (#34).
     admission_year: Mapped[int | None] = mapped_column(SmallInteger)
-    # Asked at onboarding since 13 Dec 2026 (POST /me/onboarding checks admission_year..this
-    # year + 10). Informational: it never sets or moves verified_until (ADR-012), and is not part
-    # of onboarding_complete, so rows from before 0014 (NULL) can still be approved.
+    # Legacy: asked at onboarding from 13 to 14 Dec 2026, not any more (migration 0025). Old
+    # values stay; nothing writes or returns them, and they never moved verified_until (ADR-012).
     graduation_year: Mapped[int | None] = mapped_column(SmallInteger)
     # Paths relative to ID_CARD_STORAGE_DIR, e.g. "3f/3f9c...e1.webp". Required before a student
     # can be approved or book; NULL after a staff deletion until the student re-uploads.
@@ -141,9 +141,10 @@ class User(UUIDPrimaryKey, CreatedAt, Base):
     id_card_uploaded_at: Mapped[datetime | None]
     # When the student ticked the storage consent (DPDP Act).
     id_card_consent_at: Mapped[datetime | None]
-    # When the student last accepted the terms and conditions, and which version (#150, decision
-    # #46: again at every 6-month renewal). Set together by POST /me/onboarding; approval needs
-    # a current version. NULL for rows from before migration 0017.
+    # When the student last accepted the terms and conditions, and which version (#150). Set
+    # together by POST /me/terms, and cleared on every ID approval or renewal, so an approved
+    # student with none on file must accept the current version before booking (ADR-014,
+    # sports office 14 Dec 2026). Always NULL for staff.
     terms_accepted_at: Mapped[datetime | None]
     terms_version: Mapped[str | None] = mapped_column(String(20))
     role: Mapped[Role] = mapped_column(
@@ -174,7 +175,6 @@ class User(UUIDPrimaryKey, CreatedAt, Base):
     # NULL = never signed in (e.g. a staff member added by email).
     last_sign_in_at: Mapped[datetime | None]
 
-    program: Mapped[Program | None] = relationship()
     approver: Mapped["User | None"] = relationship(
         foreign_keys="User.approved_by", remote_side="User.id"
     )
@@ -184,7 +184,7 @@ class User(UUIDPrimaryKey, CreatedAt, Base):
 
     @property
     def is_staff(self) -> bool:
-        """True for ``super_admin``, ``reception_admin`` and ``view_only``."""
+        """True for ``super_admin`` and ``admin``."""
         return self.role in STAFF_ROLES
 
     @property
@@ -214,16 +214,12 @@ class User(UUIDPrimaryKey, CreatedAt, Base):
     def onboarding_complete(self) -> bool:
         """``GET /me`` ``onboarding_complete``: always True for staff.
 
-        A student is complete once programme, admission year, consent and both photos are stored.
+        A student is complete once the storage consent and both ID photos are stored (programme and
+        admission year are no longer asked for, migration 0025).
         """
         if self.is_staff:
             return True
-        return (
-            self.program_id is not None
-            and self.admission_year is not None
-            and self.id_card_consent_at is not None
-            and self.has_id_card
-        )
+        return self.id_card_consent_at is not None and self.has_id_card
 
     @validates("email")
     def _normalize_email(self, _key: str, value: str) -> str:

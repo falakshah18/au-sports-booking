@@ -9,7 +9,6 @@ describe('areaForPath', () => {
     ['/auth/google', 'auth'],
     ['/auth/logout', 'auth'],
     ['/me', 'auth'],
-    ['/programs', 'onboarding'],
     ['/me/onboarding', 'onboarding'],
     ['/sports', 'booking'],
     ['/slots', 'booking'],
@@ -27,13 +26,11 @@ describe('areaForPath', () => {
     ['/admin/users/:id/id-card/:side', 'idChecks'],
     // Built (#41): goes to the real API together with the list it approves from.
     ['/admin/users/bulk-approve', 'idChecks'],
-    // Not built yet (#42, #44): their own area, so idChecks can use the real API.
+    // Not built yet (#42, #44, bulk reject): their own area, so idChecks can use the real API.
+    ['/admin/users/bulk-reject', 'idCheckTools'],
     ['/admin/users/:id/verification', 'idCheckTools'],
     ['/admin/users/:id/id-card', 'idCheckTools'],
     ['/admin/blocks/preview', 'staffSetup'],
-    ['/admin/sports/:id', 'staffSetup'],
-    ['/admin/venues', 'staffSetup'],
-    ['/admin/programs/:id', 'staffSetup'],
     ['/admin/staff', 'staffSetup'],
     ['/admin/settings', 'staffSetup'],
     ['/admin/bookings/history', 'staffReports'],
@@ -47,6 +44,13 @@ describe('areaForPath', () => {
   it('returns null for unknown paths', () => {
     expect(areaForPath('/nope')).toBeNull();
   });
+
+  it.each(['/programs', '/admin/programs/:id', '/admin/sports/:id', '/admin/venues'])(
+    'the retired %s path is no longer mocked',
+    (path) => {
+      expect(areaForPath(path)).toBeNull();
+    },
+  );
 });
 
 describe('parseMockAreas', () => {
@@ -134,10 +138,11 @@ describe('filterHandlersByAreas', () => {
     expect(
       checks.some((p) => p.startsWith('POST ') && p.endsWith('/admin/users/bulk-approve')),
     ).toBe(true);
-    expect(checks.some((p) => /verification|DELETE/.test(p))).toBe(false);
+    expect(checks.some((p) => /bulk-reject|verification|DELETE/.test(p))).toBe(false);
     expect(tools.map((p) => p.replace(/^.*\/api\/v1/, '')).sort()).toEqual([
       '/admin/users/:id/id-card',
       '/admin/users/:id/verification',
+      '/admin/users/bulk-reject',
     ]);
   });
 

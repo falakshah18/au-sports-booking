@@ -280,7 +280,8 @@ def make_user(db_session: AsyncSession) -> MakeUser:
 
     A thin wrapper over ``tests.factories``: staff come from ``make_staff`` (``APPROVED``, signed
     in); students from ``make_student`` without ID photos or onboarding, ``PENDING`` by default.
-    An ``APPROVED`` student gets ``verified_until`` 180 days ahead. Any other column can be passed
+    An ``APPROVED`` student gets ``verified_until`` 180 days ahead and has accepted the terms
+    (``terms_accepted_at`` set). Any other column can be passed
     as a keyword (``program_id=...``, ``full_name=None``, ...); an explicit ``None`` stores
     ``NULL`` (``verified_until=None``).
     """

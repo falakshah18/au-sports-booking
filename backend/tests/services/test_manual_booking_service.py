@@ -100,7 +100,7 @@ def _index(statements: list[str], predicate: Callable[[str], bool]) -> int:
 async def test_books_beyond_the_advance_window_and_writes_one_audit_row(
     db_session: AsyncSession,
 ) -> None:
-    admin = await make_staff(db_session, role=Role.RECEPTION_ADMIN)
+    admin = await make_staff(db_session, role=Role.ADMIN)
     student = await make_student(db_session)
     venue = await make_venue(db_session, capacity=2)
 
@@ -109,7 +109,7 @@ async def test_books_beyond_the_advance_window_and_writes_one_audit_row(
     assert out.booking_date == date(2026, 12, 20)
     row = (await db_session.execute(select(AuditLog))).scalar_one()
     assert row.action_type == AuditAction.BOOKING_MANUAL_CREATED
-    assert (row.actor_id, row.actor_role) == (admin.id, Role.RECEPTION_ADMIN)
+    assert (row.actor_id, row.actor_role) == (admin.id, Role.ADMIN)
     assert row.target_id == str(out.id)
     assert row.details["student_id"] == str(student.id)
     assert row.details["after"] == {"status": "CONFIRMED", "spot_no": out.spot_no}
@@ -211,11 +211,12 @@ async def test_a_student_who_has_not_accepted_the_current_terms_is_refused_for_s
     student = await make_student(db_session, terms_accepted_at=None, terms_version=None)
     venue = await make_venue(db_session)
 
+    # api-design.md (manual booking): 403 TERMS_NOT_ACCEPTED, worded for the staff member.
     err = await refused(
-        manual(db_session, admin, student, venue, at(9)), 403, ErrorCode.ACCOUNT_UNVERIFIED
+        manual(db_session, admin, student, venue, at(9)), 403, ErrorCode.TERMS_NOT_ACCEPTED
     )
 
-    assert "terms" in err.message
+    assert err.message.startswith("This student hasn't accepted the current terms")
     assert "Your" not in err.message and "you" not in err.message.lower().split()
 
 
@@ -233,7 +234,7 @@ async def test_a_student_promoted_to_staff_after_the_read_is_refused_under_the_l
         change = update(User).where(User.id == user_id)
         # The other transaction's change: the session's copy does not see it until the lock.
         await session.execute(
-            change.values(role=Role.RECEPTION_ADMIN, verified_until=None).execution_options(
+            change.values(role=Role.ADMIN, verified_until=None).execution_options(
                 synchronize_session=False
             )
         )

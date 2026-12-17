@@ -54,7 +54,7 @@ def sample_payload(
             "reason": (
                 "Your photo is blurry or too dark. Please retake it in good light."
                 if kind == "id_rejected"
-                else "Your card shows you finished your programme in May."
+                else "Your card shows you left the university in May."
             ),
             "reason_code": "PHOTO_UNCLEAR" if kind == "id_rejected" else "OTHER",
             "reupload_path": REUPLOAD_PATH,

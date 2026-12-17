@@ -1,6 +1,6 @@
 /**
  * The onboarding pages end to end against the mock API (MSW): the real SessionProvider, route
- * guards, `GET /programs`, `POST /me/onboarding` and `GET /me`. Only the image pipeline is stubbed
+ * guards, `POST /me/onboarding` and `GET /me`. Onboarding is one step: photos → waiting page. Only the image pipeline is stubbed
  * (canvas/HEIC work can't run in jsdom).
  */
 import { focusManager, QueryClientProvider } from '@tanstack/react-query';
@@ -14,15 +14,13 @@ import { ToastProvider } from '@/components/ui/toast/ToastProvider';
 import { db, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { setPersonaId, type PersonaId } from '@/mocks/personas';
-import TermsPage from '@/features/terms/TermsPage';
 import { MOCK_TERMS } from '@/mocks/terms';
 import { API_BASE, ensureMockCsrfCookie } from '@/mocks/utils';
 import { createTestQueryClient } from '@/test/utils';
-import DetailsPage from './DetailsPage';
 import type * as ImagePipeline from './imagePipeline';
 import { clearOnboardingDraft } from './draft';
 import PendingPage from './PendingPage';
-import PhotosPage, { CONSENT_TEXT, TERMS_TEXT } from './PhotosPage';
+import PhotosPage, { CONSENT_TEXT } from './PhotosPage';
 import { PENDING_RECHECK_MS } from './queries';
 
 /**
@@ -87,10 +85,7 @@ function renderApp(persona: PersonaId, path: string) {
             element: (
               <RequireStudent allow={['needs_onboarding', 'rejected', 'expired', 'pending']} />
             ),
-            children: [
-              { path: '/onboarding/details', element: <DetailsPage /> },
-              { path: '/onboarding/photos', element: <PhotosPage /> },
-            ],
+            children: [{ path: '/onboarding/photos', element: <PhotosPage /> }],
           },
           {
             element: <RequireStudent allow={['pending']} />,
@@ -99,11 +94,17 @@ function renderApp(persona: PersonaId, path: string) {
           {
             element: (
               <RequireStudent
-                allow={['needs_onboarding', 'pending', 'rejected', 'expired', 'approved']}
-                termsGate
+                allow={[
+                  'needs_onboarding',
+                  'pending',
+                  'rejected',
+                  'expired',
+                  'needs_terms',
+                  'approved',
+                ]}
               />
             ),
-            children: [{ path: '/terms', element: <TermsPage /> }],
+            children: [{ path: '/terms', element: <p>Terms page</p> }],
           },
           {
             element: <RequireStudent />,
@@ -136,96 +137,39 @@ async function addPhotosAndSend(user: ReturnType<typeof userEvent.setup>, backTy
   );
   await screen.findByText('Back added', undefined, WAIT);
   await user.click(screen.getByRole('checkbox', { name: CONSENT_TEXT }));
-  // Only asked when GET /me says so (#150): a waiting student already agreed when they sent.
-  const terms = screen.queryByRole('checkbox', { name: TERMS_TEXT });
-  if (terms) await user.click(terms);
   await user.click(screen.getByRole('button', { name: 'Send for approval' }));
 }
-
-/** The rules gate (#86) comes before the steps; skip it where a test starts on the photos step. */
-const acceptTerms = () => {
-  const student = db.users.find((u) => u.id === 'u-student-new')!;
-  student.terms_version = MOCK_TERMS.version;
-  student.terms_accepted_at = new Date().toISOString();
-};
 
 /** Each step waits for the mock API; a loaded CI runner needs more than the 1 s default. */
 const WAIT = { timeout: 5_000 };
 
 // The whole journey is several renders and requests: give it room on a busy runner.
 describe('onboarding against the mock API', { timeout: 30_000 }, () => {
-  it('takes a new student from step 1 to the waiting page', async () => {
+  it('takes a new student from the photos straight to the waiting page', async () => {
     const user = userEvent.setup();
-    renderApp('student_new', '/onboarding/details');
-
-    // The rules gate comes first (#86): read, agree, then Your details.
-    await user.click(await screen.findByRole('checkbox', { name: /I have read and agree/ }, WAIT));
-    await user.click(screen.getByRole('button', { name: 'Agree and continue' }));
-
-    await user.selectOptions(
-      await screen.findByLabelText('Your programme', undefined, WAIT),
-      'BBA',
-    );
-    await user.selectOptions(screen.getByLabelText('Year you joined AU'), '2024');
-    await user.selectOptions(screen.getByLabelText('Graduation year'), '2028');
-    await user.click(screen.getByRole('button', { name: 'Next: ID card photos' }));
-    expect(JSON.parse(sessionStorage.getItem('onboarding-draft')!)).toEqual({
-      program_id: 4,
-      admission_year: 2024,
-      graduation_year: 2028,
-    });
+    renderApp('student_new', '/onboarding/photos');
 
     await screen.findByRole('heading', { name: 'Photograph your AU ID card' }, WAIT);
+    // No programme or year questions any more.
+    expect(screen.queryByLabelText('Your programme')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Year you joined AU')).not.toBeInTheDocument();
     await addPhotosAndSend(user);
 
     expect(
       await screen.findByRole('heading', { name: "We're checking your ID" }, WAIT),
     ).toBeVisible();
     const student = db.users.find((u) => u.id === 'u-student-new')!;
-    expect(student).toMatchObject({
-      verification_status: 'PENDING',
-      onboarding_complete: true,
-      program_id: 4,
-      admission_year: 2024,
-      graduation_year: 2028,
-    });
+    expect(student).toMatchObject({ verification_status: 'PENDING', onboarding_complete: true });
+    expect(student).not.toHaveProperty('program_id');
+    expect(student).not.toHaveProperty('admission_year');
     expect(student.id_card_photos?.front.size).toBe(2048);
-    // The terms tick is recorded with its version (#150).
-    expect(student.terms_version).toBe(MOCK_TERMS.version);
+    // The terms are accepted after the approval, not with the photos (ADR-014).
+    expect(student.terms_version).toBeNull();
     expect(sessionStorage.getItem('onboarding-draft')).toBeNull();
-  });
-
-  it('sends a tampered graduation year back to step 1 with the API message', async () => {
-    const user = userEvent.setup();
-    // Edited in devtools: before the admission year. The page trusts the draft; the API does not.
-    sessionStorage.setItem(
-      'onboarding-draft',
-      JSON.stringify({ program_id: 1, admission_year: 2024, graduation_year: 2020 }),
-    );
-    acceptTerms();
-    renderApp('student_new', '/onboarding/photos');
-    await screen.findByRole('heading', { name: 'Photograph your AU ID card' }, WAIT);
-
-    await addPhotosAndSend(user);
-
-    const alert = await screen.findByRole('alert', undefined, WAIT);
-    expect(alert).toHaveTextContent(
-      /Pick your graduation year: from your enrolment year to \d{4}\./,
-    );
-    expect(await screen.findByLabelText('Graduation year', undefined, WAIT)).toHaveValue('');
-    expect(db.users.find((u) => u.id === 'u-student-new')).toMatchObject({
-      onboarding_complete: false,
-      graduation_year: null,
-    });
   });
 
   it('marks both tiles when the API refuses a file without naming a side', async () => {
     const user = userEvent.setup();
-    sessionStorage.setItem(
-      'onboarding-draft',
-      JSON.stringify({ program_id: 1, admission_year: 2024, graduation_year: 2028 }),
-    );
-    acceptTerms();
     renderApp('student_new', '/onboarding/photos');
     await screen.findByRole('heading', { name: 'Photograph your AU ID card' }, WAIT);
 
@@ -243,35 +187,56 @@ describe('onboarding against the mock API', { timeout: 30_000 }, () => {
     expect(db.users.find((u) => u.id === 'u-student-new')!.onboarding_complete).toBe(false);
   });
 
-  it('sends an already-approved student back to step 1 with the API message', async () => {
+  it('stays on the photos page with the API message when the ID was approved meanwhile', async () => {
     const user = userEvent.setup();
-    renderApp('student_pending', '/onboarding/details');
-    // Staff approve while the student is changing their photos.
-    await screen.findByLabelText('Your programme', undefined, WAIT);
-    await user.click(screen.getByRole('button', { name: 'Next: ID card photos' }));
+    renderApp('student_pending', '/onboarding/photos');
     await screen.findByRole('heading', { name: 'Photograph your AU ID card' }, WAIT);
+    // Staff approve while the student is changing their photos.
     db.users.find((u) => u.id === 'u-aarav')!.verification_status = 'APPROVED';
 
     await addPhotosAndSend(user);
 
-    expect(await screen.findByText('Check your details', undefined, WAIT)).toBeInTheDocument();
+    expect(
+      await screen.findByText("Your photos weren't sent", undefined, WAIT),
+    ).toBeInTheDocument();
     expect(screen.getByText('Your ID is already approved.')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Tell us about your course' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Photograph your AU ID card' })).toBeVisible();
   });
 
-  it('moves from /pending to /book with the toast once staff approve (window focus)', async () => {
+  it('moves from /pending to the terms with the toast once staff approve (window focus)', async () => {
     renderApp('student_pending', '/pending');
     await screen.findByRole('heading', { name: "We're checking your ID" }, WAIT);
     await new Promise((resolve) => setTimeout(resolve, 100));
 
+    // An approval clears terms_accepted_at, so the terms come before booking.
     db.users.find((u) => u.id === 'u-aarav')!.verification_status = 'APPROVED';
     act(() => {
       focusManager.setFocused(false);
       focusManager.setFocused(true);
     });
 
+    expect(await screen.findByText('Terms page', undefined, WAIT)).toBeInTheDocument();
+    expect(
+      screen.getByText("You're approved — accept the terms to start booking."),
+    ).toBeInTheDocument();
+    act(() => focusManager.setFocused(undefined));
+  });
+
+  it('goes straight to /book when the terms were already accepted', async () => {
+    renderApp('student_pending', '/pending');
+    await screen.findByRole('heading', { name: "We're checking your ID" }, WAIT);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    const aarav = db.users.find((u) => u.id === 'u-aarav')!;
+    aarav.verification_status = 'APPROVED';
+    aarav.terms_accepted_at = '2026-12-11T14:00:00+05:30';
+    aarav.terms_version = MOCK_TERMS.version;
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+
     expect(await screen.findByText('Book page', undefined, WAIT)).toBeInTheDocument();
-    expect(screen.getByText("You're approved — you can book now.")).toBeInTheDocument();
     act(() => focusManager.setFocused(undefined));
   });
 
@@ -292,10 +257,10 @@ describe('onboarding against the mock API', { timeout: 30_000 }, () => {
 
     db.users.find((u) => u.id === 'u-aarav')!.verification_status = 'APPROVED';
     await act(() => vi.advanceTimersByTimeAsync(PENDING_RECHECK_MS - 1_000));
-    expect(screen.queryByText('Book page')).not.toBeInTheDocument();
+    expect(screen.queryByText('Terms page')).not.toBeInTheDocument();
     await act(() => vi.advanceTimersByTimeAsync(1_000));
 
-    expect(await screen.findByText('Book page', undefined, WAIT)).toBeInTheDocument();
+    expect(await screen.findByText('Terms page', undefined, WAIT)).toBeInTheDocument();
     expect(meRequests).toBeGreaterThan(before);
     server.events.removeAllListeners();
   });

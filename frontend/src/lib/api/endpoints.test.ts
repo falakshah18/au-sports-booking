@@ -7,11 +7,9 @@ import {
   listBlocks,
   listStaff,
   previewBlockUpdate,
-  previewVenueDeactivation,
   publishAdminTerms,
   signInWithGoogle,
   updateBlock,
-  updateVenue,
 } from './endpoints';
 import { getErrorMessage } from './errors';
 
@@ -60,7 +58,7 @@ describe('history export URL (#90)', () => {
       historyExportUrl(
         {
           q: 'पटेल',
-          outcome: 'no_show',
+          outcome: 'cancelled',
           venue_id: 3,
           from_date: '2026-12-01',
           page: 4,
@@ -73,7 +71,7 @@ describe('history export URL (#90)', () => {
     expect(url.pathname).toMatch(/\/admin\/bookings\/history$/);
     expect(Object.fromEntries(url.searchParams)).toEqual({
       q: 'पटेल',
-      outcome: 'no_show',
+      outcome: 'cancelled',
       venue_id: '3',
       from_date: '2026-12-01',
       format: 'xlsx',
@@ -244,16 +242,6 @@ describe('staff setup endpoints use the real contract', () => {
     fetchMock.mockResolvedValueOnce(json({ deleted_count: 3 }));
     await expect(deleteBlock('b1', 'series')).resolves.toEqual({ deleted_count: 3 });
     expect(fetchMock.mock.calls[2][0]).toBe('/api/v1/admin/blocks/b1?scope=series');
-  });
-
-  it('asks for the closure preview with ?preview=true and gets { venue, warnings } on save', async () => {
-    fetchMock.mockResolvedValueOnce(json({ affected_bookings_count: 3, bookings: [] }));
-    await previewVenueDeactivation(4);
-    expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/admin/venues/4?preview=true');
-    fetchMock.mockResolvedValueOnce(json({ venue: { id: 4, is_active: false }, warnings: [] }));
-    await expect(updateVenue(4, { is_active: false })).resolves.toMatchObject({
-      venue: { is_active: false },
-    });
   });
 
   it('reads the rules & regulations and publishes a full list of rules on a version', async () => {

@@ -21,7 +21,7 @@ from app.core.settings_defaults import settings_defaults
 from app.models.enums import Role, VerificationStatus
 from app.models.system_settings import SETTINGS_ID, SystemSettings
 from app.models.user import User
-from app.schemas.me import MeProgram, MeRejection, MeResponse, MeSettings, MeTerms
+from app.schemas.me import MeRejection, MeResponse, MeSettings, MeTerms
 from app.services.me import build_me_response, build_me_settings
 
 ME_KEYS = [
@@ -31,9 +31,6 @@ ME_KEYS = [
     "role",
     "verification_status",
     "verified_until",
-    "program",
-    "admission_year",
-    "graduation_year",
     "onboarding_complete",
     "id_card_uploaded_at",
     "rejection",
@@ -43,7 +40,6 @@ ME_KEYS = [
     "permissions",
     "settings",
 ]
-PROGRAM_KEYS = ["id", "name"]
 REJECTION_KEYS = ["reason_code", "message", "rejected_at", "allow_reupload"]
 TERMS_KEYS = ["current_version", "accepted_version", "accepted_at", "must_accept"]
 SETTINGS_KEYS = [
@@ -57,7 +53,6 @@ SETTINGS_KEYS = [
     "enable_self_cancellation",
     "self_cancel_cutoff_mins",
     "advance_booking_days",
-    "no_show_after_mins",
     "default_daily_quota",
     "walk_in_cutoff_mins",
     "verification_validity_months",
@@ -73,7 +68,6 @@ DEFAULT_SETTINGS_JSON = {
     "enable_self_cancellation": True,
     "self_cancel_cutoff_mins": 30,
     "advance_booking_days": 0,
-    "no_show_after_mins": 10,
     "default_daily_quota": 1,
     "walk_in_cutoff_mins": 15,
     "verification_validity_months": 6,
@@ -81,7 +75,6 @@ DEFAULT_SETTINGS_JSON = {
 
 MODELS = [
     pytest.param(MeResponse, ME_KEYS, id="MeResponse"),
-    pytest.param(MeProgram, PROGRAM_KEYS, id="MeProgram"),
     pytest.param(MeRejection, REJECTION_KEYS, id="MeRejection"),
     pytest.param(MeTerms, TERMS_KEYS, id="MeTerms"),
     pytest.param(MeSettings, SETTINGS_KEYS, id="MeSettings"),
@@ -120,7 +113,6 @@ def test_the_api_design_example_has_the_model_keys() -> None:
     example = _documented_me_example()
 
     assert list(example) == list(MeResponse.model_fields)
-    assert list(example["program"]) == list(MeProgram.model_fields)
     assert list(example["terms"]) == list(MeTerms.model_fields)
     assert list(example["settings"]) == list(MeSettings.model_fields)
 
@@ -140,9 +132,6 @@ def test_a_full_body_round_trips_unchanged() -> None:
         "role": "student",
         "verification_status": "PENDING",
         "verified_until": None,
-        "program": {"id": 3, "name": "B.Tech"},
-        "admission_year": 2024,
-        "graduation_year": 2028,
         "onboarding_complete": False,
         "id_card_uploaded_at": "2026-12-11T10:42:00+05:30",
         "rejection": {
@@ -166,18 +155,15 @@ def test_a_full_body_round_trips_unchanged() -> None:
     assert MeResponse.model_validate(example).model_dump(mode="json") == example
 
 
-@pytest.mark.parametrize("nested", ["program", "settings", "rejection", "terms"])
+@pytest.mark.parametrize("nested", ["settings", "rejection", "terms"])
 def test_nested_objects_refuse_extra_keys(nested: str) -> None:
     example: dict[str, Any] = {
         "id": "2b6f0c1e-7f1a-4c1e-9a43-1d2f3e4a5b6c",
         "email": "aarav.p@ahduni.edu.in",
         "full_name": None,
-        "role": "view_only",
+        "role": "admin",
         "verification_status": "APPROVED",
         "verified_until": None,
-        "program": {"id": 3, "name": "B.Tech"},
-        "admission_year": None,
-        "graduation_year": None,
         "onboarding_complete": True,
         "id_card_uploaded_at": None,
         "rejection": None,
@@ -206,7 +192,7 @@ def test_nested_objects_refuse_extra_keys(nested: str) -> None:
 
 
 def test_the_response_never_carries_id_card_paths() -> None:
-    every_key = ME_KEYS + PROGRAM_KEYS + REJECTION_KEYS + TERMS_KEYS + SETTINGS_KEYS
+    every_key = ME_KEYS + REJECTION_KEYS + TERMS_KEYS + SETTINGS_KEYS
     # id_card_uploaded_at is a timestamp, not a path.
     assert [key for key in every_key if "path" in key] == []
 
@@ -235,47 +221,56 @@ def test_settings_refuse_a_time_that_is_not_hh_mm(value: str) -> None:
         MeSettings.model_validate(fields)
 
 
-def test_unknown_fields_are_refused() -> None:
+@pytest.mark.parametrize(
+    "retired",
+    [
+        {"program": {"id": 1, "name": "BTech"}},
+        {"admission_year": 2024},
+        {"graduation_year": 2028},
+        {"must_accept_terms": True},
+    ],
+)
+def test_retired_fields_are_refused(retired: dict[str, Any]) -> None:
+    body = _documented_me_example()
+    MeResponse.model_validate(body)
     with pytest.raises(ValidationError):
-        MeProgram.model_validate({"id": 1, "name": "BTech", "is_active": True})
+        MeResponse.model_validate({**body, **retired})
+    for setting in ("no_show_after_mins", "id_approver_roles", "terms_text"):
+        with pytest.raises(ValidationError):
+            MeSettings.model_validate({**DEFAULT_SETTINGS_JSON, setting: 1})
 
 
-async def test_reception_admin_me_response_includes_block_courts() -> None:
+@pytest.mark.parametrize("role", [Role.ADMIN, Role.SUPER_ADMIN])
+async def test_a_staff_me_response_has_the_fixed_permissions_and_no_terms(role: Role) -> None:
     user = User(
         id=uuid4(),
-        email="reception@ahduni.edu.in",
+        email="staff@ahduni.edu.in",
         full_name="Ravi Shah",
-        role=Role.RECEPTION_ADMIN,
+        role=role,
         verification_status=VerificationStatus.APPROVED,
     )
-    default_settings = SystemSettings(id=SETTINGS_ID, **settings_defaults())
-    no_reception_approver = SystemSettings(
-        id=SETTINGS_ID, **{**settings_defaults(), "id_approver_roles": ["super_admin"]}
-    )
-    session = cast(AsyncSession, object())
+    settings = SystemSettings(id=SETTINGS_ID, **settings_defaults())
+    session = cast(AsyncSession, object())  # staff never read the terms, so no query is made
 
-    with_default = await build_me_response(user, default_settings, session)
-    without_review_ids = await build_me_response(user, no_reception_approver, session)
+    me = await build_me_response(user, settings, session)
 
-    assert with_default.settings.max_block_series_days == 183
-    assert with_default.terms is None
-    assert without_review_ids.settings.max_block_series_days == 183
-    assert "block_courts" in with_default.permissions
-    assert with_default.permissions == [
+    assert me.settings.max_block_series_days == 183
+    assert me.terms is None
+    expected = [
         "block_courts",
+        "delete_id_photos",
         "manage_bookings",
+        "manage_staff",
         "review_ids",
+        "view_audit_log",
         "view_bookings",
         "view_dashboard",
         "view_history",
     ]
-    assert without_review_ids.permissions == [
-        "block_courts",
-        "manage_bookings",
-        "view_bookings",
-        "view_dashboard",
-        "view_history",
-    ]
+    # Booking rules is the only thing a Super admin has on top of an Admin.
+    assert me.permissions == (
+        sorted([*expected, "manage_setup"]) if role is Role.SUPER_ADMIN else expected
+    )
 
 
 def test_build_me_settings_carries_custom_max_block_series_days() -> None:

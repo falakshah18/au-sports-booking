@@ -1,7 +1,7 @@
 """Adversarial tests for ``GET /api/v1/admin/bookings/roster`` (#55): every attack that held.
 
 Clock: Monday 2026-12-14 16:20 IST. Default settings: 08:00-20:00, 60-minute slots, walk-in
-cutoff 15, ``no_show_after_mins`` 10. The functional contract is in test_admin_roster_api.py;
+cutoff 15. The functional contract is in test_admin_roster_api.py;
 this file pins how the endpoint behaves under odd input, across courts and sports, at the edges
 of the IST day, with many rows, and what never reaches the logs or the payload.
 """
@@ -51,7 +51,7 @@ def _clock(frozen_time: FreezeTime) -> None:
 @pytest.fixture
 async def staff(db_session: AsyncSession) -> User:
     await make_settings(db_session)
-    return await make_staff(db_session, role=Role.VIEW_ONLY)
+    return await make_staff(db_session, role=Role.ADMIN)
 
 
 @pytest.fixture
@@ -258,7 +258,15 @@ async def test_a_court_never_lists_another_courts_or_sports_players(
     # The same student, the same time, on two other courts (one of another sport).
     await make_booking(db_session, player, same_sport, at(15))
     await make_booking(
-        db_session, player, other_sport, at(15, 30), end=at(17), status=BookingStatus.NO_SHOW
+        db_session,
+        player,
+        other_sport,
+        at(15, 30),
+        end=at(17),
+        status=BookingStatus.CANCELLED_BY_ADMIN,
+    )
+    on_squash = await make_booking(
+        db_session, await make_student(db_session), other_sport, at(15, 30), end=at(17)
     )
     client = client_as(staff)
 
@@ -271,7 +279,8 @@ async def test_a_court_never_lists_another_courts_or_sports_players(
     assert (await get(client, other_sport.id, at(15).isoformat())).json() == SLOT_404
     squash_body = await roster(client, other_sport, at(15, 30))
     assert (squash_body["venue_id"], squash_body["sport_id"]) == (other_sport.id, squash.id)
-    assert squash_body["no_show_count"] == 1 and squash_body["booked_count"] == 0
+    assert ids(squash_body) == [str(on_squash.id)]
+    assert squash_body["booked_count"] == 1
 
 
 @pytest.mark.parametrize("venue_id", [2_147_483_647, -2_147_483_648])
@@ -299,16 +308,15 @@ async def test_a_trailing_slash_and_head_or_options_never_serve_the_roster(
     assert "players" not in slash.text
 
 
-# --- Bookings that cross segments, rebooked no-shows, lowered capacity ---------------------
+# --- Bookings that cross segments, lowered capacity -----------------------------------------
 
 
 async def test_a_booking_spanning_three_segments_is_listed_in_each_and_partial_ones_once(
     db_session: AsyncSession, client_as: ClientAs, staff: User, venue: Venue
 ) -> None:
-    # A NO_SHOW of the whole hour, marked before a block split the hour into three segments.
-    whole = await make_booking(
-        db_session, await make_student(db_session), venue, at(17), status=BookingStatus.NO_SHOW
-    )
+    # A booking of the whole hour, made before a block split the hour into three segments
+    # (blocks normally cancel what they cover; this one was kept, e.g. by an older rule).
+    whole = await make_booking(db_session, await make_student(db_session), venue, at(17))
     await make_block(db_session, venue, at(17, 15), at(17, 45), reason="Practice")
     early = await make_booking(
         db_session, await make_student(db_session), venue, at(17), end=at(17, 15)
@@ -323,30 +331,25 @@ async def test_a_booking_spanning_three_segments_is_listed_in_each_and_partial_o
     after = await roster(client, venue, at(17, 45))
     next_hour = await roster(client, venue, at(18))
 
-    assert ids(before) == [str(early.id), str(whole.id)]
+    assert ids(before) == [str(whole.id), str(early.id)]
     assert ids(blocked) == [str(whole.id)]
-    assert ids(after) == [str(late.id), str(whole.id)]
+    assert ids(after) == [str(whole.id), str(late.id)]
     assert next_hour["players"] == []  # 18:00 touches 17:45-18:00 but does not overlap it
-    assert [(b["booked_count"], b["no_show_count"]) for b in (before, blocked, after)] == [
-        (1, 1),
-        (0, 1),
-        (1, 1),
-    ]
+    assert [b["booked_count"] for b in (before, blocked, after)] == [2, 1, 2]
     assert blocked["block_reason"] == "Practice"
 
 
-async def test_a_rebooked_no_show_spot_lists_both_and_counts_one(
+async def test_a_cancelled_spot_rebooked_on_a_whole_court_lists_only_the_new_player(
     db_session: AsyncSession, client_as: ClientAs, staff: User
 ) -> None:
     court = await make_venue(db_session, capacity=1)
-    absent = await make_booking(
+    gone = await make_booking(
         db_session,
         await make_student(db_session),
         court,
         at(16),
-        status=BookingStatus.NO_SHOW,
+        status=BookingStatus.CANCELLED_BY_ADMIN,
         spot_no=1,
-        no_show_at=at(16, 10),
     )
     walk_in = await make_booking(
         db_session, await make_student(db_session), court, at(16), spot_no=1, created_at=at(16, 12)
@@ -354,10 +357,9 @@ async def test_a_rebooked_no_show_spot_lists_both_and_counts_one(
 
     body = await roster(client_as(staff), court, at(16))
 
-    assert ids(body) == [str(walk_in.id), str(absent.id)]
-    assert [p["spot_no"] for p in body["players"]] == [1, 1]
+    assert ids(body) == [str(walk_in.id)]
+    assert str(gone.id) not in str(body)
     assert (body["capacity"], body["booked_count"], body["spots_left"]) == (1, 1, 0)
-    assert body["no_show_count"] == 1
 
 
 async def test_a_capacity_lowered_below_the_bookings_keeps_everyone_and_zero_spots(
@@ -415,13 +417,10 @@ async def test_names_and_emails_never_reach_any_logger_on_any_outcome(
     venue: Venue,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    marker = await make_staff(db_session, role=Role.RECEPTION_ADMIN, full_name="Ravi Kumar")
     player = await make_student(
         db_session, full_name="Zoya Mehta", email="zoya.mehta@ahduni.edu.in"
     )
-    await make_booking(
-        db_session, player, venue, at(16), status=BookingStatus.NO_SHOW, no_show_by=marker.id
-    )
+    await make_booking(db_session, player, venue, at(16))
     client = client_as(staff)
 
     with caplog.at_level(logging.DEBUG):  # the root logger: every library, not only "app"
@@ -438,11 +437,11 @@ async def test_names_and_emails_never_reach_any_logger_on_any_outcome(
         422,
         403,
     ]
-    assert "Zoya Mehta" in ok.text and "Ravi Kumar" in ok.text
+    assert "Zoya Mehta" in ok.text
     # httpx is the test's own client logging the URL it sent; everything else is the server.
     server = [record for record in caplog.records if not record.name.startswith("httpx")]
     assert {record.name for record in server} >= {"app.access"}
-    for secret in ("Zoya", "Mehta", "zoya.mehta", "Ravi Kumar"):
+    for secret in ("Zoya", "Mehta", "zoya.mehta"):
         assert all(secret not in record.getMessage() for record in server)
         assert all(secret not in str(record.__dict__) for record in server)
 
@@ -504,10 +503,9 @@ async def test_the_request_costs_five_selects_however_full_the_slot(
     await roster(client, venue, at(16))
     empty = list(statements)
 
-    marker = await make_staff(db_session, role=Role.RECEPTION_ADMIN)
     venue.capacity = 40
     await db_session.commit()
-    for _ in range(30):
+    for _ in range(40):
         await make_booking(db_session, await make_student(db_session), venue, at(16))
     for _ in range(10):
         await make_booking(
@@ -515,8 +513,7 @@ async def test_the_request_costs_five_selects_however_full_the_slot(
             await make_student(db_session),
             venue,
             at(16),
-            status=BookingStatus.NO_SHOW,
-            no_show_by=marker.id,
+            status=BookingStatus.CANCELLED_BY_USER,
         )
     await make_block(db_session, venue, at(18), at(19))
     statements.clear()
@@ -524,7 +521,7 @@ async def test_the_request_costs_five_selects_however_full_the_slot(
     full = list(statements)
 
     assert len(body["players"]) == 40
-    # user, settings, court + sport, blocks, bookings + players + programmes + markers
+    # user, settings, court + sport, blocks, bookings + players
     assert len(empty) == len(full) == 5
     assert all(s.lstrip().upper().startswith("SELECT") for s in full)
     assert not any("FOR UPDATE" in s.upper() or "FOR SHARE" in s.upper() for s in full)

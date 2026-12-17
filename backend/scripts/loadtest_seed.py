@@ -29,7 +29,6 @@ from app.core.config import AppConfig, get_config
 from app.core.time import now_utc, today_ist
 from app.models.booking import Booking
 from app.models.enums import Role, VerificationStatus
-from app.models.program import Program
 from app.models.sport import Sport, Venue
 from app.models.user import User
 from app.services.terms import TERMS_VERSION
@@ -40,14 +39,12 @@ logger = logging.getLogger("scripts.loadtest_seed")
 PREFIX: Final = "loadtest."
 DOMAIN: Final = "@ahduni.edu.in"
 SPORT_NAME: Final = "Load test"
-PROGRAM_NAME: Final = "Load test programme"
 COURTS: Final = 5
 STUDENTS: Final = 500
 TOKEN_HOURS: Final = 3
 STAFF_ROLES: Final = (
     (Role.SUPER_ADMIN, 1),
-    (Role.RECEPTION_ADMIN, 2),
-    (Role.VIEW_ONLY, 2),
+    (Role.ADMIN, 4),
 )
 
 
@@ -107,10 +104,6 @@ async def seed(session: AsyncSession, config: AppConfig) -> SeedResult:
     for i in range(1, COURTS + 1):
         if f"Load test court {i}" not in have:
             session.add(Venue(sport_id=sport.id, name=f"Load test court {i}", capacity=1))
-    program = await session.scalar(select(Program).where(Program.name == PROGRAM_NAME))
-    if program is None:
-        program = Program(name=PROGRAM_NAME, is_active=True)
-        session.add(program)
     await session.flush()
 
     wanted: list[tuple[str, Role, int]] = [
@@ -122,7 +115,6 @@ async def seed(session: AsyncSession, config: AppConfig) -> SeedResult:
         u.email: u for u in await session.scalars(select(User).where(User.email.startswith(PREFIX)))
     }
     now = now_utc()
-    year = today_ist().year
     users: list[User] = []
     for email, role, n in wanted:
         user = existing.get(email)
@@ -137,9 +129,6 @@ async def seed(session: AsyncSession, config: AppConfig) -> SeedResult:
             if role == Role.STUDENT:
                 values |= {
                     "verified_until": today_ist() + timedelta(days=30),
-                    "program_id": program.id,
-                    "admission_year": year - 1,
-                    "graduation_year": year + 3,
                     # Dummy paths: no photo files exist, which is fine until staff open a photo.
                     "id_card_front_path": new_relative_path(),
                     "id_card_back_path": new_relative_path(),
@@ -159,7 +148,7 @@ async def seed(session: AsyncSession, config: AppConfig) -> SeedResult:
 
 
 async def cleanup(session: AsyncSession) -> dict[str, int]:
-    """Delete the load-test bookings, users, courts, sport and programme. Never commits."""
+    """Delete the load-test bookings, users, courts and sport. Never commits."""
     ids = select(User.id).where(User.email.startswith(PREFIX))
     venues = select(Venue.id).join(Sport).where(Sport.name == SPORT_NAME)
     counts: dict[str, int] = {}
@@ -172,7 +161,6 @@ async def cleanup(session: AsyncSession) -> dict[str, int]:
         ("users", delete(User).where(User.email.startswith(PREFIX))),
         ("venues", delete(Venue).where(Venue.id.in_(venues))),
         ("sports", delete(Sport).where(Sport.name == SPORT_NAME)),
-        ("programs", delete(Program).where(Program.name == PROGRAM_NAME)),
     ):
         counts[name] = (await session.execute(stmt)).rowcount  # type: ignore[attr-defined]
     return counts

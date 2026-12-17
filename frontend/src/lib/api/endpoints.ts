@@ -38,9 +38,10 @@ import type {
   BookingOverrideResult,
   BulkApproveInput,
   BulkApproveResult,
+  BulkRejectInput,
+  BulkRejectResult,
   CancelBookingInput,
   CreateBookingInput,
-  DeactivationPreview,
   ExportFormat,
   HistoryPage,
   HistoryParams,
@@ -52,15 +53,12 @@ import type {
   MyBookings,
   OnboardingInput,
   Page,
-  Program,
   Quota,
   Settings,
   SettingsPatch,
   SettingsPatchResult,
   SlotGrid,
   SlotRoster,
-  Sport,
-  SportInput,
   StaffHomeSummary,
   StaffList,
   StaffMember,
@@ -71,10 +69,6 @@ import type {
   UpdateUserStatusInput,
   UpdateVerificationInput,
   UserListParams,
-  Venue,
-  VenueInput,
-  SportUpdateResult,
-  VenueUpdateResult,
 } from './types';
 
 export interface RequestOpts {
@@ -107,9 +101,6 @@ export async function getMe(opts?: RequestOpts): Promise<Me | null> {
   }
 }
 
-/** `GET /programs` — active programmes (onboarding dropdown, correcting a student's programme). */
-export const getPrograms = (opts?: RequestOpts) => apiFetch<Program[]>('/programs', opts);
-
 /** `GET /terms` — the current terms and conditions and their version (#150). */
 export const getTerms = (opts?: RequestOpts) => apiFetch<Terms>('/terms', opts);
 
@@ -129,8 +120,8 @@ export const getAdminTerms = (opts?: RequestOpts) => apiFetch<AdminTerms>('/admi
  * (`201`, `created: true`); the same rules as now publish nothing (`200`, `created: false`, the
  * current version comes back).
  * `basedOnVersion` is the version the editor was opened on: `409 TERMS_VERSION_CHANGED` when
- * someone else published since (decided 16 Dec 2026). Every student then agrees again at next
- * sign-in.
+ * someone else published since (decided 16 Dec 2026). Every approved student then agrees again before
+ * they book.
  */
 export async function publishAdminTerms(
   rules: string[],
@@ -143,22 +134,17 @@ export async function publishAdminTerms(
   return { terms: data, created: status === 201 };
 }
 
-/** `POST /me/terms` — students only; the rules gate: accept the current terms without photos (R6). */
+/**
+ * `POST /me/terms` — an approved student accepts the current terms and conditions shown after each
+ * ID approval or renewal (ADR-014); returns the `GET /me` body (now `terms.must_accept: false`).
+ */
 export const acceptTerms = (input: AcceptTermsInput) =>
   apiFetch<Me>('/me/terms', { method: 'POST', body: input });
 
-/** `POST /me/onboarding` — students only; multipart details + consent + terms + front/back photos. */
+/** `POST /me/onboarding` — students only; multipart storage consent + front/back ID card photos. */
 export function submitOnboarding(input: OnboardingInput) {
   const form = new FormData();
-  form.append('program_id', String(input.program_id));
-  form.append('admission_year', String(input.admission_year));
-  form.append('graduation_year', String(input.graduation_year));
   form.append('consent', 'true');
-  // Only when the student ticked the terms on this step; otherwise the stored acceptance is kept.
-  if (input.terms_version !== null) {
-    form.append('terms_accepted', 'true');
-    form.append('terms_version', input.terms_version);
-  }
   for (const side of ['front', 'back'] as const) {
     const blob = input[`${side}_image`];
     form.append(`${side}_image`, blob, `${side}.${PHOTO_EXTENSIONS[blob.type] ?? 'jpg'}`);
@@ -171,7 +157,7 @@ export function submitOnboarding(input: OnboardingInput) {
 /** `GET /sports` — active sports and their active courts with `capacity`. */
 export const getSports = (opts?: RequestOpts) => apiFetch<BookableSport[]>('/sports', opts);
 
-/** `GET /slots?sport_id=&date=` — per-court slots with capacity, spots left and your state. */
+/** `GET /slots?sport_id=&date=` — per-court slots and your state (one booking takes the whole court). */
 export const getSlots = (sportId: number, date?: IsoDate, opts?: RequestOpts) =>
   apiFetch<SlotGrid>('/slots', { ...opts, query: { sport_id: sportId, date } });
 
@@ -179,7 +165,7 @@ export const getSlots = (sportId: number, date?: IsoDate, opts?: RequestOpts) =>
 export const getQuota = (date?: IsoDate, opts?: RequestOpts) =>
   apiFetch<Quota>('/me/quota/today', { ...opts, query: { date } });
 
-/** `POST /bookings` — students only; books ONE spot. 409 SLOT_FULL if the last spot just went. */
+/** `POST /bookings` — students only; books the whole court. 409 SLOT_FULL if someone just booked it. */
 export const createBooking = (input: CreateBookingInput) =>
   apiFetch<Booking>('/bookings', { method: 'POST', body: input });
 
@@ -215,35 +201,18 @@ export const getSlotRoster = (
   opts?: RequestOpts,
 ) => apiFetch<SlotRoster>('/admin/bookings/roster', { ...opts, query: params });
 
-/** [SA, RA] `POST /admin/bookings/{id}/override` — NO_SHOW | UNDO_NO_SHOW | CANCEL (reason required). */
+/** [SA, Admin] `POST /admin/bookings/{id}/override` — CANCEL (reason required). */
 export const overrideBooking = (bookingId: string, input: BookingOverrideInput) =>
   apiFetch<BookingOverrideResult>(`/admin/bookings/${bookingId}/override`, {
     method: 'POST',
     body: input,
   });
 
-/**
- * Mark one player as no-show (from `no_show_allowed_from`, else 400 NO_SHOW_TOO_EARLY). The
- * `reason` is optional for NO_SHOW and is only sent when it has text.
- */
-export const markNoShow = (bookingId: string, reason?: string) =>
-  overrideBooking(bookingId, {
-    action: 'NO_SHOW',
-    ...(reason?.trim() ? { reason: reason.trim() } : {}),
-  });
-
-/**
- * Undo a no-show until midnight IST of the game's day (G17): 409 SLOT_FULL, during or after the
- * game, if the freed spot was re-booked and the slot is full.
- */
-export const undoNoShow = (bookingId: string) =>
-  overrideBooking(bookingId, { action: 'UNDO_NO_SHOW' });
-
 /** Cancel one player's booking; the reason (5-500 characters) is stored, shown to the student and emailed. */
 export const cancelPlayerBooking = (bookingId: string, reason: string) =>
   overrideBooking(bookingId, { action: 'CANCEL', reason });
 
-/** [SA, RA] `POST /admin/bookings/manual` — optional. */
+/** [SA, Admin] `POST /admin/bookings/manual` — optional. */
 export const createManualBooking = (input: ManualBookingInput) =>
   apiFetch<Booking>('/admin/bookings/manual', { method: 'POST', body: input });
 
@@ -264,6 +233,10 @@ export const getAdminStudent = (userId: string, opts?: RequestOpts) =>
 export const bulkApproveUsers = (input: BulkApproveInput) =>
   apiFetch<BulkApproveResult>('/admin/users/bulk-approve', { method: 'POST', body: input });
 
+/** [ID approvers] `POST /admin/users/bulk-reject` — one reason for every selected student. */
+export const bulkRejectUsers = (input: BulkRejectInput) =>
+  apiFetch<BulkRejectResult>('/admin/users/bulk-reject', { method: 'POST', body: input });
+
 /** [ID approvers] `PATCH /admin/users/{id}/status` — APPROVED (optional verified_until) or REVOKED (reject: reason_code + reason; stop access: reason, always) with allow_reupload. */
 export const updateUserStatus = (userId: string, input: UpdateUserStatusInput) =>
   apiFetch<AdminStudent>(`/admin/users/${userId}/status`, { method: 'PATCH', body: input });
@@ -282,20 +255,20 @@ export const deleteIdCardPhotos = (userId: string) =>
 
 /* ───────────────────────────── Admin: Block Courts ───────────────────────────── */
 
-/** [SA, RA] `GET /admin/blocks?venue_id=&from_date=&to_date=` */
+/** [SA, Admin] `GET /admin/blocks?venue_id=&from_date=&to_date=` */
 export const listBlocks = (params: BlockListParams = {}, opts?: RequestOpts) =>
   apiFetch<BlockList>('/admin/blocks', { ...opts, query: { ...params } }).then((r) => r.items);
 
-/** [SA, RA] `POST /admin/blocks/preview` — read-only: affected bookings + counts, `can_create`, overlaps. */
+/** [SA, Admin] `POST /admin/blocks/preview` — read-only: affected bookings + counts, `can_create`, overlaps. */
 export const previewBlock = (input: BlockInput) =>
   apiFetch<BlockPreview>('/admin/blocks/preview', { method: 'POST', body: input });
 
-/** [SA, RA] `POST /admin/blocks` — 201; cancels every overlapping spot and emails each student. */
+/** [SA, Admin] `POST /admin/blocks` — 201; cancels every overlapping spot and emails each student. */
 export const createBlock = (input: BlockInput) =>
   apiFetch<BlockCreated>('/admin/blocks', { method: 'POST', body: input });
 
 /**
- * [SA, RA] `PATCH /admin/blocks/{id}?scope=single|series` with `confirm: false` — read-only preview of
+ * [SA, Admin] `PATCH /admin/blocks/{id}?scope=single|series` with `confirm: false` — read-only preview of
  * an edit (affected bookings, `can_update`, `block_conflicts`); nothing is saved.
  */
 export const previewBlockUpdate = (
@@ -310,7 +283,7 @@ export const previewBlockUpdate = (
   });
 
 /**
- * [SA, RA] `PATCH /admin/blocks/{id}?scope=single|series` with `confirm: true` — saves the edit and
+ * [SA, Admin] `PATCH /admin/blocks/{id}?scope=single|series` with `confirm: true` — saves the edit and
  * cancels (and emails) the affected bookings. 409 SLOT_UNAVAILABLE if it overlaps another block.
  */
 export const updateBlock = (
@@ -324,11 +297,11 @@ export const updateBlock = (
     query: { scope },
   });
 
-/** [SA, RA] `DELETE /admin/blocks/{id}?scope=single|series` */
+/** [SA, Admin] `DELETE /admin/blocks/{id}?scope=single|series` */
 export const deleteBlock = (blockId: string, scope: BlockScope = 'single') =>
   apiFetch<BlockDeleted>(`/admin/blocks/${blockId}`, { method: 'DELETE', query: { scope } });
 
-/* ───────────────────────────── Admin: Booking Rules, Courts & Spots, Programmes ───────────────────────────── */
+/* ───────────────────────────── Admin: Booking Rules ───────────────────────────── */
 
 /** [SA] `GET /admin/settings` */
 export const getAdminSettings = (opts?: RequestOpts) => apiFetch<Settings>('/admin/settings', opts);
@@ -336,53 +309,6 @@ export const getAdminSettings = (opts?: RequestOpts) => apiFetch<Settings>('/adm
 /** [SA] `PATCH /admin/settings` */
 export const updateAdminSettings = (patch: SettingsPatch) =>
   apiFetch<SettingsPatchResult>('/admin/settings', { method: 'PATCH', body: patch });
-
-/** [SA] `GET /admin/sports` — all sports with all courts (incl. inactive). */
-export const listAdminSports = (opts?: RequestOpts) => apiFetch<Sport[]>('/admin/sports', opts);
-
-/** [SA] `POST /admin/sports` */
-export const createSport = (input: SportInput) =>
-  apiFetch<Sport>('/admin/sports', { method: 'POST', body: input });
-
-/** [SA] `PATCH /admin/sports/{id}` */
-export const updateSport = (sportId: number, input: Partial<SportInput>) =>
-  apiFetch<SportUpdateResult>(`/admin/sports/${sportId}`, { method: 'PATCH', body: input });
-
-/** [SA] `POST /admin/venues` — 409 SPORT_INACTIVE when the parent sport is inactive. */
-export const createVenue = (input: VenueInput) =>
-  apiFetch<Venue>('/admin/venues', { method: 'POST', body: input });
-
-/** [SA] `PATCH /admin/venues/{id}` — rename, capacity (new bookings only), open/close. */
-export const updateVenue = (venueId: number, input: Partial<VenueInput>) =>
-  apiFetch<VenueUpdateResult>(`/admin/venues/${venueId}`, { method: 'PATCH', body: input });
-
-/** [SA] `PATCH /admin/venues/{id}?preview=true` `{ is_active: false }` — what closing it would cancel (not saved). */
-export const previewVenueDeactivation = (venueId: number) =>
-  apiFetch<DeactivationPreview>(`/admin/venues/${venueId}`, {
-    method: 'PATCH',
-    body: { is_active: false },
-    query: { preview: true },
-  });
-
-/** [SA] `PATCH /admin/sports/{id}?preview=true` `{ is_active: false }` — what closing the sport would cancel. */
-export const previewSportDeactivation = (sportId: number) =>
-  apiFetch<DeactivationPreview>(`/admin/sports/${sportId}`, {
-    method: 'PATCH',
-    body: { is_active: false },
-    query: { preview: true },
-  });
-
-/** [SA] `GET /admin/programs` */
-export const listAdminPrograms = (opts?: RequestOpts) =>
-  apiFetch<Program[]>('/admin/programs', opts);
-
-/** [SA] `POST /admin/programs` — a name only (no programme length, ADR-012). */
-export const createProgram = (input: { name: string; is_active?: boolean }) =>
-  apiFetch<Program>('/admin/programs', { method: 'POST', body: input });
-
-/** [SA] `PATCH /admin/programs/{id}` */
-export const updateProgram = (programId: number, input: Partial<Omit<Program, 'id'>>) =>
-  apiFetch<Program>(`/admin/programs/${programId}`, { method: 'PATCH', body: input });
 
 /* ───────────────────────────── Admin: Staff & Roles ───────────────────────────── */
 

@@ -1,7 +1,10 @@
 """ID checks endpoints under ``/admin/users`` (api-design.md "ID Checks"; #38).
 
-Every route needs ``REVIEW_IDS`` (ID approvers: Super admin, plus Reception admin while listed in
-``id_approver_roles``). #39 adds approve, #40 reject, #41 bulk approve, #42 corrections and revoke.
+Every route needs ``REVIEW_IDS`` (Super admins and Admins: both roles always review IDs since
+migration 0025). #39 adds approve, #40 reject, #41 bulk approve, #42 expiry changes and revoke.
+Every approval and every renewal at the desk clears ``terms_accepted_at`` / ``terms_version``
+(``app.services.admin_users.approve_locked_student``): the student accepts the current terms
+again before booking.
 """
 
 import uuid
@@ -23,6 +26,8 @@ from app.schemas.admin_users import (
     ApproveStudentRequest,
     BulkApproveRequest,
     BulkApproveResult,
+    BulkRejectRequest,
+    BulkRejectResult,
     StatusChangeRequest,
     UpdateVerificationRequest,
 )
@@ -132,7 +137,7 @@ async def change_student_status(
 @router.patch(
     "/{user_id}/verification",
     response_model=AdminStudent,
-    summary="Correct a student's programme or years, or set, extend or shorten their expiry",
+    summary="Set, extend or shorten a student's expiry",
     openapi_extra=audit_actions(AuditAction.VERIFICATION_UPDATED),
 )
 async def update_verification(
@@ -142,21 +147,17 @@ async def update_verification(
     actor: Annotated[User, Depends(get_current_user)],
     response: Response,
 ) -> AdminStudent:
-    """``404 NOT_FOUND`` (staff, unknown id), ``400 INVALID_ONBOARDING`` (bad programme or year, a
-    graduation year before the admission year or past this year + 10, or an ``EXPIRED`` student
+    """``404 NOT_FOUND`` (staff, unknown id), ``400 INVALID_ONBOARDING`` (an ``EXPIRED`` student
     without photos), ``400 VERIFICATION_EXPIRY_REQUIRED`` (a date before today or more than 60
     months ahead), ``409 INVALID_STATUS_TRANSITION`` (a date on a student who is not ``APPROVED``
-    or ``EXPIRED``). Correcting a programme or year never moves ``verified_until``; a shorter date
-    cancels later bookings (#42).
+    or ``EXPIRED``). A shorter date cancels later bookings (#42); extending an ``EXPIRED`` student
+    is an approval, so they accept the terms again before booking.
     """
     response.headers["Cache-Control"] = NO_STORE
     return await admin_users_service.update_verification(
         session,
         actor=actor,
         user_id=user_id,
-        program_id=body.program_id,
-        admission_year=body.admission_year,
-        graduation_year=body.graduation_year,
         verified_until=body.verified_until,
     )
 
@@ -187,4 +188,35 @@ async def bulk_approve(
         actor=actor,
         students=body.students,
         verified_until=body.verified_until,
+    )
+
+
+@router.post(
+    "/bulk-reject",
+    response_model=BulkRejectResult,
+    summary="Reject several waiting students at once",
+    openapi_extra=audit_actions(AuditAction.ID_REJECTED),
+)
+async def bulk_reject(
+    body: BulkRejectRequest,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    actor: Annotated[User, Depends(get_current_user)],
+    response: Response,
+) -> BulkRejectResult:
+    """Reject each listed ``PENDING`` student whose photos are the ones the approver saw.
+
+    One reason for everyone, following the single rejection rules. ``200`` even when some are
+    skipped: each id is in ``rejected`` or in ``skipped`` with ``NOT_FOUND`` (staff, unknown id),
+    ``NOT_PENDING``, ``PHOTOS_CHANGED`` or ``INCOMPLETE``. ``422 VALIDATION_ERROR`` (0 or more than
+    100 students, an id listed twice, an ``expected_id_card_uploaded_at`` without a UTC offset, or
+    a missing or badly sized ``reason``); nothing changes then.
+    """
+    response.headers["Cache-Control"] = NO_STORE
+    return await admin_users_service.bulk_reject_students(
+        session,
+        actor=actor,
+        students=body.students,
+        reason_code=body.reason_code,
+        reason=body.reason,
+        allow_reupload=body.allow_reupload,
     )

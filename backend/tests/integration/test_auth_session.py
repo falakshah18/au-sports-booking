@@ -258,7 +258,7 @@ async def test_access_log_has_no_user_id_when_unauthenticated(
 async def test_client_as_sends_matching_session_csrf_and_origin(
     test_config: AppConfig, make_user: MakeUser, client_as: ClientAs
 ) -> None:
-    user = await make_user(role=Role.RECEPTION_ADMIN)
+    user = await make_user(role=Role.ADMIN)
 
     resp = await client_as(user).post(ECHO_PATH)
 
@@ -276,13 +276,13 @@ async def test_client_as_sends_matching_session_csrf_and_origin(
 async def test_make_user_defaults(make_user: MakeUser) -> None:
     student = await make_user()
     approved = await make_user(verification_status=VerificationStatus.APPROVED)
-    staff = await make_user(role=Role.VIEW_ONLY, full_name=None)
+    staff = await make_user(role=Role.ADMIN, full_name=None)
 
     assert (student.role, student.verification_status) == (Role.STUDENT, "PENDING")
     assert student.verified_until is None
     assert student.email.endswith("@ahduni.edu.in")
     assert approved.verified_until is not None
-    assert (staff.role, staff.verification_status) == (Role.VIEW_ONLY, "APPROVED")
+    assert (staff.role, staff.verification_status) == (Role.ADMIN, "APPROVED")
     assert staff.verified_until is None
     assert staff.full_name is None
     assert len({student.email, approved.email, staff.email}) == 3

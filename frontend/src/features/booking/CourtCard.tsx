@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, LandPlot, Users } from 'lucide-react';
+import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useId } from 'react';
 import { Card } from '@/components/ui';
 import type { CourtSlots, Slot } from '@/lib/api/types';
@@ -14,18 +14,7 @@ export interface CourtCardProps {
   onPick: (court: CourtSlots, slot: Slot) => void;
 }
 
-/** "4 players" (shared spots) or "Whole court". */
-export function CourtCapacity({ capacity, size = 18 }: { capacity: number; size?: number }) {
-  const Icon = capacity > 1 ? Users : LandPlot;
-  return (
-    <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-slate">
-      <Icon aria-hidden="true" size={size} strokeWidth={2} />
-      {capacity > 1 ? `${capacity} players` : 'Whole court'}
-    </span>
-  );
-}
-
-/** Mobile court card (S05): court name, capacity and a 3-column grid of times; past times folded. */
+/** Mobile court card (S05): court name and a 3-column grid of times; past times folded. */
 export function CourtCard({
   court,
   showEarlier,
@@ -42,12 +31,9 @@ export function CourtCard({
 
   return (
     <Card as="section" aria-labelledby={headingId} padding="md">
-      <div className="flex items-center justify-between gap-3">
-        <h2 id={headingId} className="text-xl font-bold text-ink">
-          {court.name}
-        </h2>
-        <CourtCapacity capacity={court.capacity} />
-      </div>
+      <h2 id={headingId} className="text-xl font-bold text-ink">
+        {court.name}
+      </h2>
 
       {pastCount > 0 && (
         <button

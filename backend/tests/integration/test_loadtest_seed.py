@@ -66,9 +66,7 @@ async def test_seed_creates_everything_and_signs_tokens(
         for s in students
     )
     roles = await db_session.scalars(select(User.role).where(User.role != Role.STUDENT))
-    assert sorted(roles) == sorted(
-        [Role.SUPER_ADMIN, *[Role.RECEPTION_ADMIN] * 2, *[Role.VIEW_ONLY] * 2]
-    )
+    assert sorted(roles) == sorted([Role.SUPER_ADMIN, *[Role.ADMIN] * 4])
     row = result.tokens[0]
     claims = decode_session_token(row["token"], test_config)
     assert claims is not None and str(claims.user_id) == row["user_id"]
@@ -158,7 +156,7 @@ async def test_seeded_tokens_book_like_k6_and_three_attempts_never_hit_a_limit(
     await make_settings(db_session)
     result = await seed.seed(db_session, make_test_config(RATE_LIMIT_ENABLED=True))
     student = next(r for r in result.tokens if r["role"] == "student")
-    viewer = next(r for r in result.tokens if r["role"] == "view_only")
+    staff = next(r for r in result.tokens if r["role"] == "admin")
 
     async with _app_client(db_session, student) as client:
         grid = (await client.get(f"/api/v1/slots?sport_id={result.sport_id}")).json()
@@ -171,7 +169,7 @@ async def test_seeded_tokens_book_like_k6_and_three_attempts_never_hit_a_limit(
         statuses = [
             (await client.post("/api/v1/bookings", json=target)).status_code for _ in range(3)
         ]
-    async with _app_client(db_session, viewer) as client:
+    async with _app_client(db_session, staff) as client:
         board = await client.get("/api/v1/admin/bookings/today")
 
     assert statuses == [201, 409, 409]

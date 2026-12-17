@@ -1,8 +1,8 @@
 """The signed-in user's own endpoints under ``/me`` (api-design.md "Health & Auth").
 
-``POST /me/onboarding`` (#35) takes the programme, admission year, graduation year (required since
-the 13 Dec 2026 decision; informational only), consent, the terms acceptance (#150) and the two ID
-card photos as ``multipart/form-data``.
+``POST /me/onboarding`` (#35) takes the storage consent and the two ID card photos as
+``multipart/form-data`` (no programme, admission year or graduation year since migration 0025).
+``POST /me/terms`` records that an approved student accepted the current terms and conditions.
 """
 
 from typing import Annotated, Any, Final
@@ -90,8 +90,13 @@ async def read_me(
 @router.post(
     "/terms",
     response_model=MeResponse,
-    responses=UNAUTHENTICATED_RESPONSE,
-    summary="Accept the current terms and conditions (the rules gate)",
+    responses=UNAUTHENTICATED_RESPONSE
+    | {
+        400: {"description": "`INVALID_ONBOARDING`: `terms_version` is not the current version."},
+        403: {"description": "`FORBIDDEN_ROLE` (staff) or `CSRF_FAILED`."},
+        409: {"description": "`INVALID_STATUS_TRANSITION`: the student's ID is not approved."},
+    },
+    summary="Accept the current terms and conditions after an ID approval or renewal",
 )
 async def post_terms(
     body: AcceptTermsRequest,
@@ -103,9 +108,11 @@ async def post_terms(
     """Students only (staff: ``403 FORBIDDEN_ROLE``). Returns the ``GET /me`` body.
 
     ``{"terms_accepted": true, "terms_version": "<GET /terms version>"}``: records an acceptance of
-    the current version without sending photos, e.g. after a renewal at the desk used the last
-    one up (decision R6), so the student can book again. ``400 INVALID_ONBOARDING`` for a version
-    that is not the current one; ``422 VALIDATION_ERROR`` for any other body.
+    the current version. Every approval or renewal used the last one up (ADR-014), so the student
+    accepts here before ``POST /bookings`` stops answering ``403 TERMS_NOT_ACCEPTED``.
+    ``400 INVALID_ONBOARDING`` for a version that is not the current one; ``409
+    INVALID_STATUS_TRANSITION`` unless the student's effective status is ``APPROVED``;
+    ``422 VALIDATION_ERROR`` for any other body.
     """
     response.headers["Cache-Control"] = NO_STORE
     updated = await accept_terms(session, user, version=body.terms_version)
@@ -115,27 +122,10 @@ async def post_terms(
 # nginx allows 15 MB (client_max_body_size); two 5 MB photos plus form fields fit well inside.
 MAX_BODY_BYTES: Final = 2 * MAX_FILE_BYTES + 1024 * 1024
 UNREADABLE_FORM_MESSAGE: Final = "We couldn't read that form. Please try again."
-
-
-# Nine digits always fit PostgreSQL's 4-byte ``integer`` (max 2,147,483,647). A longer value is
-# treated as invalid (400), never sent to the database (a DataError, 500) or to ``int()`` (which
-# refuses strings of more than about 4,300 digits).
-MAX_INT_FIELD_DIGITS: Final = 9
-
-
-def _int_field(value: object) -> int | None:
-    """A form field as an int; ``None`` when absent, not plain digits or longer than 9 digits."""
-    if not isinstance(value, str):
-        return None
-    text = value.strip()
-    if text.isascii() and text.isdecimal() and len(text) <= MAX_INT_FIELD_DIGITS:
-        return int(text)
-    return None
-
-
-def _text_field(value: object) -> str | None:
-    """A form field as text, exactly as sent; ``None`` when absent or sent as a file."""
-    return value if isinstance(value, str) else None
+# consent, plus room for the retired program_id, admission_year, graduation_year, terms_accepted
+# and terms_version that an SPA loaded before migration 0025 still sends (and one repeated field):
+# they are read past and never stored.
+MAX_FORM_FIELDS: Final = 7
 
 
 async def _read_photo(value: object, side: str) -> bytes:
@@ -157,7 +147,7 @@ async def _read_photo(value: object, side: str) -> bytes:
         }
     },
     dependencies=[Depends(rate_limit("onboarding_upload", requires=STUDENTS_ONLY))],
-    summary="Send programme, both years, consent, the terms and the two ID card photos",
+    summary="Send the storage consent and the two ID card photos",
 )
 async def post_onboarding(
     request: Request,
@@ -169,14 +159,12 @@ async def post_onboarding(
 ) -> MeResponse:
     """Students only (staff: ``403 FORBIDDEN_ROLE``). Returns the ``GET /me`` body.
 
-    ``multipart/form-data`` with ``program_id``, ``admission_year``, ``graduation_year``,
-    ``consent`` (``true``), ``terms_accepted`` (``true``) with ``terms_version`` (the version the
-    student was shown; required when ``GET /me`` ``terms.must_accept`` is true, #150),
-    ``front_image`` and ``back_image``. At most 2 files and 7 text fields (the six above and one
-    spare, so one repeated field is still read, last value wins) are parsed. The photos are
-    sniffed, re-encoded to WebP and stored privately; the student then waits in the ID queue
-    (``PENDING``). ``400 INVALID_ID_CARD_FILE`` / ``400 INVALID_ONBOARDING`` otherwise. The
-    graduation year never changes ``verified_until`` (ADR-012).
+    ``multipart/form-data`` with ``consent`` (``true``), ``front_image`` and ``back_image``. At
+    most 2 files and 7 other fields are parsed; any other field (a retired ``program_id``,
+    ``admission_year``, ``graduation_year`` or terms tick included) is ignored and never stored.
+    The photos are sniffed, re-encoded to WebP and stored privately; the student then waits in the
+    ID queue (``PENDING``). The terms are accepted after the approval (``POST /me/terms``), not
+    here. ``400 INVALID_ID_CARD_FILE`` / ``400 INVALID_ONBOARDING`` otherwise.
     """
     response.headers["Cache-Control"] = NO_STORE
     declared = request.headers.get("content-length", "")
@@ -187,7 +175,7 @@ async def post_onboarding(
             "Your photos are too big. Please use photos under 5 MB each.",
         )
     try:
-        form = await request.form(max_files=2, max_fields=7)
+        form = await request.form(max_files=2, max_fields=MAX_FORM_FIELDS)
     except (MultiPartException, StarletteHTTPException):
         raise ApiError(400, ErrorCode.INVALID_ONBOARDING, UNREADABLE_FORM_MESSAGE) from None
     try:
@@ -197,12 +185,7 @@ async def post_onboarding(
             session,
             user,
             storage_root=config.ID_CARD_STORAGE_DIR,
-            program_id=_int_field(form.get("program_id")),
-            admission_year=_int_field(form.get("admission_year")),
-            graduation_year=_int_field(form.get("graduation_year")),
             consent=form.get("consent") == "true",
-            terms_accepted=form.get("terms_accepted") == "true",
-            terms_version=_text_field(form.get("terms_version")),
             front=front,
             back=back,
         )

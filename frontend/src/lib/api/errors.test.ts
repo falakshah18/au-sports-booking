@@ -15,7 +15,6 @@ const copyRows = [...doc.matchAll(/^\| `([A-Z_]+)`(?: \(([^)]+)\))? \| "([^"]+)"
 }));
 
 const CONTEXTS: Record<string, ErrorContext> = {
-  'undo no-show': { context: 'undoNoShow' },
   'saving a block': { context: 'blockSave' },
 };
 
@@ -28,17 +27,32 @@ describe('error copy vs error-handling.md', () => {
   it.each(copyRows.map((r) => [`${r.code} ${r.qualifier ?? ''}`.trim(), r] as const))(
     'messageForCode matches the table row for %s',
     (_name, row) => {
-      const ctx =
-        row.code === 'NO_SHOW_TOO_EARLY'
-          ? { noShowFrom: '5:10 PM', noShowAfterMins: 10 }
-          : (CONTEXTS[row.qualifier ?? ''] ?? {});
-      const expected =
-        row.code === 'NO_SHOW_TOO_EARLY'
-          ? 'You can mark a no-show from 5:10 PM, 10 minutes after the start.'
-          : row.sentence;
-      expect(messageForCode(row.code, ctx)).toBe(expected);
+      const ctx = CONTEXTS[row.qualifier ?? ''] ?? {};
+      expect(messageForCode(row.code, ctx)).toBe(row.sentence);
     },
   );
+
+  it.each(['SLOT_FULL', 'ALREADY_BOOKED_THIS_SLOT'] as const)(
+    '%s talks about the court, never a spot (whole-court bookings)',
+    (code) => {
+      const row = copyRows.find((r) => r.code === code);
+      expect(row?.sentence).toBe(messageForCode(code));
+      expect(messageForCode(code)).not.toMatch(/spot/i);
+    },
+  );
+
+  it('the doc has a row for TERMS_NOT_ACCEPTED', () => {
+    expect(copyRows.map((r) => r.code)).toContain('TERMS_NOT_ACCEPTED');
+    expect(documentedCodes).toContain('TERMS_NOT_ACCEPTED');
+  });
+
+  it('retired no-show codes are gone from the doc and have no copy of their own', () => {
+    expect(documentedCodes).not.toContain('NO_SHOW_TOO_EARLY');
+    expect(copyRows.some((r) => /no-show/i.test(r.qualifier ?? ''))).toBe(false);
+    expect(messageForCode('NO_SHOW_TOO_EARLY' as KnownApiErrorCode)).toBe(
+      messageForCode('UNKNOWN_ERROR'),
+    );
+  });
 
   it.each(documentedCodes)('%s has a sentence (never the raw code)', (code) => {
     const message = messageForCode(code as KnownApiErrorCode);
@@ -60,9 +74,14 @@ describe('messageForCode contexts', () => {
       'This time is closed now. Tournament',
     );
   });
-  it('uses the real time and no_show_after_mins', () => {
-    expect(messageForCode('NO_SHOW_TOO_EARLY', { noShowFrom: '6:05 PM', noShowAfterMins: 5 })).toBe(
-      'You can mark a no-show from 6:05 PM, 5 minutes after the start.',
+  it('uses the block-save wording when saving a block', () => {
+    expect(messageForCode('SLOT_UNAVAILABLE', { context: 'blockSave' })).toBe(
+      'This overlaps another block on the same court. Change the time or edit that block.',
+    );
+  });
+  it('asks the student to accept the terms before booking', () => {
+    expect(messageForCode('TERMS_NOT_ACCEPTED')).toBe(
+      'Please read and accept the terms and conditions before you book.',
     );
   });
 });
@@ -70,7 +89,7 @@ describe('messageForCode contexts', () => {
 describe('getErrorMessage', () => {
   it('prefers the client sentence for known codes and the server message for unknown ones', () => {
     expect(getErrorMessage(new ApiError(409, 'SLOT_FULL', 'server words'))).toBe(
-      'Sorry, that spot just went.',
+      'Sorry, someone just booked that court.',
     );
     expect(getErrorMessage(new ApiError(400, 'BRAND_NEW_CODE', 'server words'))).toBe(
       'server words',

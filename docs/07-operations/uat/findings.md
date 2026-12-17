@@ -30,7 +30,7 @@ Time from opening the app already signed in to seeing "You're in!", for a studen
 |---|---|---|---|---|
 | | | | | |
 
-### R-02 time per ID approval
+### AD-02 time per ID approval
 
 Time from opening an ID in the queue to the approval being saved, per ID.
 

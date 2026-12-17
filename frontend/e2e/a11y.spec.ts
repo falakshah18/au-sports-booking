@@ -6,7 +6,7 @@ import { expect, test } from './helpers/test';
 
 /*
  * Accessibility scan of every route for every role (#92): students in each state (new, pending,
- * rejected, expired, approved) and the three staff roles, with the booking and add-staff sheets
+ * rejected, expired, approved) and the two staff roles (Super admin, Admin), with the booking and add-staff sheets
  * open too. Runs once per project, so on a desktop and on phones. axe-core with WCAG 2.0 to 2.2
  * A and AA (plus best-practice heading and landmark rules); serious or critical issues fail.
  * Colour contrast and target size are measured here (jsdom cannot). What axe cannot decide is
@@ -14,26 +14,23 @@ import { expect, test } from './helpers/test';
  *
  * Scanned in the journey specs instead: the photos step and /pending after it, the booking
  * confirmation and My bookings with a booking (student-books-court), the Today roster
- * (staff-marks-no-show), the block wizard with its clash check (super-admin-blocks-court).
+ * (staff-cancels-booking), the block wizard with its clash check (super-admin-blocks-court).
  */
 const STAFF_PAGES = [
   '/admin',
   '/admin/today',
   '/admin/verifications',
   '/admin/blocks',
-  '/admin/venues',
-  '/admin/programs',
   '/admin/staff',
   '/admin/settings',
   '/admin/rules',
   '/admin/history',
   '/admin/audit',
   '/admin/more',
-  '/admin/help',
 ];
 
 const STUDENTS = [
-  { state: 'new', person: people.newStudent, paths: ['/terms'] },
+  { state: 'new', person: people.newStudent, paths: ['/onboarding/photos', '/terms'] },
   { state: 'pending', person: people.pendingStudent, paths: ['/pending', '/book', '/terms'] },
   { state: 'rejected', person: people.rejectedStudent, paths: ['/rejected', '/book', '/terms'] },
   { state: 'expired', person: people.expiredStudent, paths: ['/reverify', '/book', '/terms'] },
@@ -46,8 +43,7 @@ const STUDENTS = [
 
 const STAFF = [
   { role: 'Super admin', person: people.superAdmin },
-  { role: 'Reception admin', person: people.reception },
-  { role: 'View only', person: people.viewOnly },
+  { role: 'Admin', person: people.admin },
 ];
 
 /** The page has drawn: its heading is in `<main>` and nothing is loading. */
@@ -85,14 +81,14 @@ test.describe('axe: every route for every role', () => {
     await page.getByRole('button', { name: 'Badminton', exact: true }).click();
     // The last slot of the day is always still ahead (e2e/clock.ts keeps the stack before noon).
     await page.getByRole('button', { name: /^11:00 PM, (.*, )?Badminton Court 1(,|$)/ }).click();
-    await expect(page.getByRole('button', { name: 'Book my spot' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Book the court' })).toBeVisible();
     await expectNoSeriousA11yIssues(page);
     await page.keyboard.press('Escape');
-    await expect(page.getByRole('button', { name: 'Book my spot' })).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Book the court' })).toBeHidden();
   });
 
-  test('Reception admin: an ID check open', async ({ page, isMobile }) => {
-    await signInAs(page, people.reception, '/admin/verifications');
+  test('Admin: an ID check open', async ({ page, isMobile }) => {
+    await signInAs(page, people.admin, '/admin/verifications');
     await pageReady(page);
     if (isMobile) await page.getByRole('button', { name: 'All students' }).click();
     await page.getByText(people.pendingStudent.name).first().click();
@@ -106,7 +102,7 @@ test.describe('axe: every route for every role', () => {
       for (const path of STAFF_PAGES) {
         await page.goto(path);
         await pageReady(page);
-        // A role without the permission gets "You don't have access": scanned like any page.
+        // An Admin opening Booking rules gets "You don't have access": scanned like any page.
         await expectNoSeriousA11yIssues(page);
       }
     });

@@ -52,7 +52,7 @@ def _clock(frozen_time: FreezeTime) -> None:
 @pytest.fixture
 async def staff(db_session: AsyncSession) -> User:
     await make_settings(db_session)
-    return await make_staff(db_session, role=Role.RECEPTION_ADMIN)
+    return await make_staff(db_session, role=Role.ADMIN)
 
 
 async def cancel(
@@ -96,8 +96,6 @@ async def test_cancel_one_player_keeps_the_others(
             "id": str(target.id),
             "status": "CANCELLED_BY_ADMIN",
             "spot_no": 1,
-            "no_show_at": None,
-            "no_show_by_name": None,
             "cancellation_reason": REASON,
         },
         "slot": {
@@ -107,7 +105,6 @@ async def test_cancel_one_player_keeps_the_others(
             "capacity": 3,
             "booked_count": 1,
             "spots_left": 2,
-            "no_show_count": 0,
         },
     }
     await db_session.refresh(kept)
@@ -245,10 +242,7 @@ async def test_reason_is_cleaned_like_a_reject_reason(
     assert audit.details["after"]["cancellation_reason"] == stored
 
 
-@pytest.mark.parametrize(
-    "state",
-    ["ended", "CANCELLED_BY_USER", "CANCELLED_BY_ADMIN", "NO_SHOW"],
-)
+@pytest.mark.parametrize("state", ["ended", "CANCELLED_BY_USER", "CANCELLED_BY_ADMIN"])
 async def test_not_cancellable_booking_is_invalid_override(
     db_session: AsyncSession, client_as: ClientAs, staff: User, state: str
 ) -> None:
@@ -257,9 +251,8 @@ async def test_not_cancellable_booking_is_invalid_override(
     if state == "ended":
         booking = await make_booking(db_session, student, venue, at(15))
     else:
-        extra: dict[str, Any] = {"no_show_at": at(16, 10)} if state == "NO_SHOW" else {}
         booking = await make_booking(
-            db_session, student, venue, at(16), status=BookingStatus(state), **extra
+            db_session, student, venue, at(16), status=BookingStatus(state)
         )
 
     resp = await cancel(client_as(staff), booking, reason=REASON)
@@ -277,7 +270,7 @@ async def test_unknown_booking_is_404(client_as: ClientAs, staff: User) -> None:
     assert resp.json()["error_code"] == "NOT_FOUND"
 
 
-@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.RECEPTION_ADMIN])
+@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.ADMIN])
 async def test_admins_may_cancel(db_session: AsyncSession, client_as: ClientAs, role: Role) -> None:
     await make_settings(db_session)
     venue = await make_venue(db_session, await make_sport(db_session))
@@ -288,20 +281,14 @@ async def test_admins_may_cancel(db_session: AsyncSession, client_as: ClientAs, 
     assert resp.status_code == 200, resp.text
 
 
-async def test_view_only_and_student_are_refused(
-    db_session: AsyncSession, client_as: ClientAs
-) -> None:
+async def test_a_student_is_refused(db_session: AsyncSession, client_as: ClientAs) -> None:
     await make_settings(db_session)
     venue = await make_venue(db_session, await make_sport(db_session))
     owner = await make_student(db_session)
     booking = await make_booking(db_session, owner, venue, at(16))
 
-    view_only = await cancel(
-        client_as(await make_staff(db_session, role=Role.VIEW_ONLY)), booking, reason=REASON
-    )
     student = await cancel(client_as(owner), booking, reason=REASON)
 
-    assert (view_only.status_code, view_only.json()["error_code"]) == (403, "FORBIDDEN_ROLE")
     assert (student.status_code, student.json()["error_code"]) == (403, "FORBIDDEN")
     await db_session.refresh(booking)
     assert booking.status == BookingStatus.CONFIRMED
@@ -339,7 +326,7 @@ async def test_outbox_failure_rolls_the_cancellation_back(
 async def test_loses_to_a_student_cancel_that_holds_the_row(committed_db: CommittedDb) -> None:
     async with committed_db.session() as setup:
         await make_settings(setup)
-        actor = await make_staff(setup, role=Role.RECEPTION_ADMIN)
+        actor = await make_staff(setup, role=Role.ADMIN)
         venue = await make_venue(setup, await make_sport(setup))
         booking = await make_booking(setup, await make_student(setup), venue, at(16))
         await setup.commit()
@@ -451,6 +438,9 @@ async def test_a_booking_can_be_cancelled_until_its_end(
     [
         {"action": "cancel", "reason": REASON},
         {"action": "DELETE", "reason": REASON},
+        {"action": "NO_SHOW", "reason": REASON},  # removed in migration 0025
+        {"action": "UNDO_NO_SHOW", "reason": REASON},
+        {"action": "NOTE", "reason": REASON},
         {"action": None, "reason": REASON},
         {"reason": REASON},
         {"action": "CANCEL", "reason": 12345},
@@ -528,7 +518,7 @@ async def test_a_second_cancel_of_the_same_booking_is_refused(
 async def test_two_staff_cancelling_at_once_send_one_email(committed_db: CommittedDb) -> None:
     async with committed_db.session() as setup:
         await make_settings(setup)
-        ravi = await make_staff(setup, role=Role.RECEPTION_ADMIN)
+        ravi = await make_staff(setup, role=Role.ADMIN)
         sonia = await make_staff(setup, role=Role.SUPER_ADMIN)
         venue = await make_venue(setup, await make_sport(setup))
         booking = await make_booking(setup, await make_student(setup), venue, at(16))

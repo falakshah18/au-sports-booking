@@ -7,8 +7,6 @@ import {
   MapPin,
   MessageCircle,
   Undo2,
-  Users,
-  UserX,
   X,
 } from 'lucide-react';
 import { Link } from 'react-router';
@@ -17,13 +15,7 @@ import type { Booking, BookingStatus, IsoDate } from '@/lib/api/types';
 import { officeReasonForStudent } from '@/lib/cancellationReason';
 import { cn } from '@/lib/cn';
 import { formatTime, toIstDateString } from '@/lib/time';
-import {
-  dayLabel,
-  formatWhen,
-  playersText,
-  spotsLeftOf,
-  type CancelInfo,
-} from '@/features/booking/bookingUtils';
+import { dayLabel, formatWhen, type CancelInfo } from '@/features/booking/bookingUtils';
 import { DetailList } from '@/features/booking/DetailList';
 import { InviteFriendsButton } from '@/features/booking/InviteFriendsButton';
 
@@ -47,7 +39,7 @@ export function UpcomingBookingCard({
   onCancel,
 }: UpcomingBookingCardProps) {
   const started = serverNow !== undefined && serverNow >= Date.parse(booking.start_time);
-  const canInvite = spotsLeftOf(booking) > 0 && !started;
+  const canInvite = !started;
   const canCancel = info?.canCancel ?? false;
 
   let cancelLine: string | null = null;
@@ -81,11 +73,6 @@ export function UpcomingBookingCard({
         className="mt-3"
         rows={[
           { icon: MapPin, label: 'Court', value: `${booking.sport_name} · ${booking.venue_name}` },
-          {
-            icon: Users,
-            label: booking.capacity > 1 ? 'Players' : 'Court type',
-            value: playersText(booking.booked_count, booking.capacity),
-          },
         ]}
       />
       {cancelLine && (
@@ -96,18 +83,10 @@ export function UpcomingBookingCard({
       )}
       {(canInvite || canCancel) && (
         <div className={cn('mt-4 grid gap-3', canInvite && canCancel && 'min-[420px]:grid-cols-2')}>
-          {canInvite && (
-            <InviteFriendsButton
-              sportId={booking.sport_id}
-              venueId={booking.venue_id}
-              start={booking.start_time}
-              sportName={booking.sport_name}
-              courtName={booking.venue_name}
-            />
-          )}
+          {canInvite && <InviteFriendsButton booking={booking} />}
           {canCancel && (
             <Button variant="secondary" leadingIcon={X} onClick={() => onCancel(booking)}>
-              Cancel spot
+              Cancel booking
             </Button>
           )}
         </div>
@@ -177,12 +156,11 @@ export function OfficeCancelledCard({
 
 const PAST_TAGS: Record<BookingStatus, { label: string; tone: TagTone; icon: typeof Check }> = {
   CONFIRMED: { label: 'Played', tone: 'green', icon: CircleCheck },
-  NO_SHOW: { label: 'No-show', tone: 'amber', icon: UserX },
   CANCELLED_BY_USER: { label: 'Cancelled', tone: 'neutral', icon: Undo2 },
   CANCELLED_BY_ADMIN: { label: 'Cancelled by office', tone: 'danger', icon: Ban },
 };
 
-/** Past item: Played / No-show / Cancelled / Cancelled by office (+ the office's reason). */
+/** Past item: Played / Cancelled / Cancelled by office (+ the office's reason). */
 export function PastBookingCard({
   booking,
   today,
@@ -206,11 +184,6 @@ export function PastBookingCard({
       </p>
       {booking.status === 'CANCELLED_BY_ADMIN' && (
         <OfficeReason reason={booking.cancellation_reason} />
-      )}
-      {booking.status === 'NO_SHOW' && (
-        <p className="mt-2 text-[0.9375rem] text-charcoal">
-          Staff marked you as not there. It still counted as one of that day&apos;s bookings.
-        </p>
       )}
     </Card>
   );

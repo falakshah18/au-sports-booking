@@ -2,7 +2,7 @@
 
 The preview must list exactly the bookings the save then cancels: for a create, a single edit, a
 series edit, a series edit after one occurrence was deleted, and a series whose rows have
-different times. Also: Reception admins see names (F21/H21), View only and students don't, the
+different times. Also: staff see names (F21/H21), students don't, the
 same 400s as a save (H22 reasons, repeated scope), and no student name reaches the logs. The clock
 is frozen at Monday 14 Dec 2026, 07:00 IST.
 """
@@ -126,7 +126,7 @@ async def test_create_preview_equals_what_the_create_cancels(
     await _book(db_session, court_a, at("16:00"))
     await _book(db_session, court_b, at("17:00", WEDNESDAY))
     await _book(db_session, court_a, at("17:30"))  # touches the end: not cancelled
-    await _book(db_session, court_b, at("16:00"), status=BookingStatus.NO_SHOW)
+    await _book(db_session, court_b, at("16:00"), status=BookingStatus.CANCELLED_BY_USER)
     await _book(db_session, elsewhere, at("16:00"))
     rec = {"weekdays": [1, 2], "from_date": "2026-12-15", "to_date": "2026-12-16"}
     body = _body([court_a.id, court_b.id], dates=None, recurrence=rec)
@@ -302,40 +302,38 @@ async def test_wrong_types_on_the_preview_are_422(
 # --- Roles, names, logs -----------------------------------------------------------------------
 
 
-async def test_reception_admins_see_affected_students_names(
+async def test_staff_see_affected_students_names(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     court = await make_venue(db_session)
     student = await make_student(db_session, full_name="Aarav Patel")
     await make_booking(db_session, student, court, at("16:00"))
-    reception = client_as(await make_staff(db_session, role=Role.RECEPTION_ADMIN))
-    resp = await reception.post(PREVIEW, json=_body([court.id]))
+    admin = client_as(await make_staff(db_session, role=Role.ADMIN))
+    resp = await admin.post(PREVIEW, json=_body([court.id]))
     assert resp.status_code == 200, resp.text
     (booking,) = resp.json()["bookings"]
     assert (booking["student_name"], booking["student_short_name"]) == ("Aarav Patel", "Aarav P.")
     assert student.email not in resp.text
     block = await make_block(db_session, court, at("18:00"), at("19:00"))
-    edit = await reception.patch(f"{PATH}/{block.id}", json={"start_time": "16:00"})
+    edit = await admin.patch(f"{PATH}/{block.id}", json={"start_time": "16:00"})
     assert edit.json()["bookings"][0]["student_name"] == "Aarav Patel"
 
 
-async def test_view_only_students_and_signed_out_callers_get_no_preview(
+async def test_students_and_signed_out_callers_get_no_preview(
     db_session: AsyncSession, client_as: ClientAs, client: httpx.AsyncClient
 ) -> None:
     court = await make_venue(db_session)
     await make_booking(db_session, await make_student(db_session), court, at("16:00"))
     block = await make_block(db_session, court, at("18:00"), at("19:00"))
-    view_only = client_as(await make_staff(db_session, role=Role.VIEW_ONLY))
     student = client_as(await make_student(db_session))
-    for caller, code in ((view_only, "FORBIDDEN_ROLE"), (student, "FORBIDDEN")):
-        _err(await caller.post(PREVIEW, json=_body([court.id])), 403, code)
-        _err(await caller.patch(f"{PATH}/{block.id}", json={"start_time": "16:00"}), 403, code)
+    _err(await student.post(PREVIEW, json=_body([court.id])), 403, "FORBIDDEN")
+    _err(await student.patch(f"{PATH}/{block.id}", json={"start_time": "16:00"}), 403, "FORBIDDEN")
     anonymous = await client.post(PREVIEW, json=_body([court.id]))
     assert anonymous.status_code in (401, 403)
     assert "student" not in anonymous.text.lower()
-    reception = client_as(await make_staff(db_session, role=Role.RECEPTION_ADMIN))
-    del reception.headers["X-CSRF-Token"]
-    _err(await reception.post(PREVIEW, json=_body([court.id])), 403, "CSRF_FAILED")
+    staff = client_as(await make_staff(db_session, role=Role.ADMIN))
+    del staff.headers["X-CSRF-Token"]
+    _err(await staff.post(PREVIEW, json=_body([court.id])), 403, "CSRF_FAILED")
 
 
 async def test_no_student_name_reaches_the_logs(

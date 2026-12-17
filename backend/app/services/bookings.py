@@ -1,8 +1,8 @@
 """``POST /bookings``: book exactly one spot in one slot (booking-engine.md section 2; #51).
 
-``book_spot`` is the single booking-write function. The staff manual booking and undo no-show
-reuse it (coding-standards.md "Backend layering"), so the lock order, the re-checks under the
-locks and the ``spot_no`` rule live here and nowhere else. It owns the transaction: it takes the
+``book_spot`` is the single booking-write function. The staff manual booking will reuse it
+(coding-standards.md "Backend layering"), so the lock order, the re-checks under the locks and the
+``spot_no`` rule live here and nowhere else. It owns the transaction: it takes the
 row locks ``users`` (``FOR NO KEY UPDATE``) -> ``sports`` (``FOR SHARE``) -> ``venues``
 (``FOR UPDATE``), runs the steps below in that order, inserts the booking and commits.
 
@@ -12,11 +12,11 @@ the venue lock keeps another booking for this court from committing before ours 
 raised before the commit leaves nothing behind: ``get_session`` rolls the transaction back.
 
 Steps (the error each raises in brackets): 1 window shape [400 INVALID_WINDOW]; 2 locks [404
-NOT_FOUND]; 3 verified student who has accepted the current terms [403 ACCOUNT_UNVERIFIED]; 4
-court active and not blocked [409 SLOT_UNAVAILABLE]; 5 time [400 INVALID_WINDOW]; 6 one spot per
-student [409 ALREADY_BOOKED_THIS_SLOT]; 7 quota [409 QUOTA_EXCEEDED]; 8 capacity [409 SLOT_FULL];
-9 spot number; 10 insert and commit; 11 unique-index backstop [409 ALREADY_BOOKED_THIS_SLOT /
-SLOT_FULL].
+NOT_FOUND]; 3 verified student [403 ACCOUNT_UNVERIFIED], then the current terms accepted since
+the last approval [403 TERMS_NOT_ACCEPTED]; 4 court active and not blocked [409
+SLOT_UNAVAILABLE]; 5 time [400 INVALID_WINDOW]; 6 one spot per student [409
+ALREADY_BOOKED_THIS_SLOT]; 7 quota [409 QUOTA_EXCEEDED]; 8 capacity [409 SLOT_FULL]; 9 spot
+number; 10 insert and commit; 11 unique-index backstop [409 ALREADY_BOOKED_THIS_SLOT / SLOT_FULL].
 
 No audit row and no email: a student's own booking is not a staff mutation (audit_logs) and has
 no email trigger (business-rules.md Rule 7). The staff manual booking (``app/services/
@@ -141,10 +141,10 @@ async def book_spot(
 
     # Step 3. First check after the locks: a concurrent revoke or shortened verified_until is seen.
     assert_can_book(user, booking_date, now.date())
-    # ... and the current terms are accepted: a renewal at the desk used them up (R6), so the
-    # student accepts again (POST /me/terms) before booking.
+    # ... and so is an approval or renewal that asks for the terms again (``terms_current``: a
+    # new approval used the student's acceptance up, so they accept the current version first).
     if not terms_current(user, (await load_current_terms(session)).version):
-        raise ApiError(403, ErrorCode.ACCOUNT_UNVERIFIED, TERMS_FIRST_MESSAGE)
+        raise ApiError(403, ErrorCode.TERMS_NOT_ACCEPTED, TERMS_FIRST_MESSAGE)
 
     # Step 4. Court and sport still active, no block overlapping the window.
     if not (sport.is_active and venue.is_active):

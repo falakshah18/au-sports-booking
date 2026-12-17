@@ -87,7 +87,7 @@ async def test_super_admin_gets_every_field_newest_first(
 ) -> None:
     ravi = await make_staff(
         db_session,
-        role=Role.RECEPTION_ADMIN,
+        role=Role.ADMIN,
         full_name="Ravi Kumar",
         email="ravi.k@ahduni.edu.in",
     )
@@ -120,7 +120,7 @@ async def test_super_admin_gets_every_field_newest_first(
         "actor_id": str(ravi.id),
         "actor_name": "Ravi Kumar",
         "actor_email": "ravi.k@ahduni.edu.in",
-        "actor_role": "reception_admin",
+        "actor_role": "admin",
         "action_type": "BOOKING_NO_SHOW",
         "target_type": "booking",
         "target_id": str(booking.id),
@@ -142,27 +142,25 @@ async def test_rows_at_the_same_moment_have_a_stable_order(
     assert _ids(response) == sorted((str(row.id) for row in rows), reverse=True)
 
 
-@pytest.mark.parametrize(
-    ("role", "status", "error_code"),
-    [
-        (Role.RECEPTION_ADMIN, 403, "FORBIDDEN_ROLE"),
-        (Role.VIEW_ONLY, 403, "FORBIDDEN_ROLE"),
-        (Role.STUDENT, 403, "FORBIDDEN"),
-    ],
-)
-async def test_only_super_admins_may_read_the_log(
-    db_session: AsyncSession, client_as: ClientAs, role: Role, status: int, error_code: str
-) -> None:
-    if role == Role.STUDENT:
-        user = await make_student(db_session)
-    else:
-        user = await make_staff(db_session, role=role)
+async def test_students_may_not_read_the_log(db_session: AsyncSession, client_as: ClientAs) -> None:
+    user = await make_student(db_session)
     await _log(db_session, actor=await make_staff(db_session))
 
     response = await _get(client_as(user))
 
-    assert response.status_code == status
-    assert response.json()["error_code"] == error_code
+    assert response.status_code == 403
+    assert response.json()["error_code"] == "FORBIDDEN"
+
+
+async def test_admins_read_the_log_too(db_session: AsyncSession, client_as: ClientAs) -> None:
+    """Since migration 0014 an Admin has every permission but Booking rules."""
+    user = await make_staff(db_session, role=Role.ADMIN)
+    row = await _log(db_session, actor=await make_staff(db_session))
+
+    response = await _get(client_as(user))
+
+    assert response.status_code == 200
+    assert str(row.id) in _ids(response)
 
 
 async def test_signed_out_is_401(client: httpx.AsyncClient) -> None:
@@ -178,7 +176,7 @@ async def test_signed_out_is_401(client: httpx.AsyncClient) -> None:
 async def test_filter_by_actor_and_action(
     db_session: AsyncSession, client_as: ClientAs, admin: User
 ) -> None:
-    ravi = await make_staff(db_session, role=Role.RECEPTION_ADMIN)
+    ravi = await make_staff(db_session, role=Role.ADMIN)
     mine = await _log(db_session, actor=admin, action=AuditAction.SPORT_CREATED)
     await _log(db_session, actor=admin, action=AuditAction.SPORT_UPDATED)
     theirs = await _log(db_session, actor=ravi, action=AuditAction.SPORT_CREATED)
@@ -229,7 +227,7 @@ async def test_q_matches_actor_and_current_target_names(
     db_session: AsyncSession, client_as: ClientAs, admin: User
 ) -> None:
     ravi = await make_staff(
-        db_session, role=Role.RECEPTION_ADMIN, full_name="Ravi Kumar", email="ravi.k@ahduni.edu.in"
+        db_session, role=Role.ADMIN, full_name="Ravi Kumar", email="ravi.k@ahduni.edu.in"
     )
     riya = await make_student(db_session, full_name="Riya Shah", email="riya.s@ahduni.edu.in")
     aarav = await make_student(db_session, full_name="Aarav Patel")
@@ -441,7 +439,7 @@ async def test_labels_come_from_the_live_rows(
 ) -> None:
     riya = await make_student(db_session, full_name="Riya Shah")
     invite = await make_staff(
-        db_session, role=Role.VIEW_ONLY, signed_in=False, email="kunal.shah@ahduni.edu.in"
+        db_session, role=Role.ADMIN, signed_in=False, email="kunal.shah@ahduni.edu.in"
     )
     badminton = await make_sport(db_session, name="Badminton")
     court = await make_venue(db_session, badminton, name="Badminton Court 1")
@@ -620,9 +618,9 @@ async def test_actor_fields_are_the_actors_current_profile(
     db_session: AsyncSession, client_as: ClientAs, admin: User
 ) -> None:
     invited = await make_staff(
-        db_session, role=Role.VIEW_ONLY, signed_in=False, email="new.staff@ahduni.edu.in"
+        db_session, role=Role.ADMIN, signed_in=False, email="new.staff@ahduni.edu.in"
     )
-    former = await make_staff(db_session, role=Role.RECEPTION_ADMIN, full_name="Pooja Desai")
+    former = await make_staff(db_session, role=Role.ADMIN, full_name="Pooja Desai")
     await _log(db_session, actor=invited, at=BASE)
     await _log(db_session, actor=former, at=BASE - timedelta(minutes=1))
     former.role = Role.STUDENT
@@ -631,7 +629,7 @@ async def test_actor_fields_are_the_actors_current_profile(
 
     items = (await _get(client_as(admin))).json()["items"]
 
-    assert (items[0]["actor_name"], items[0]["actor_role"]) == (None, "view_only")
+    assert (items[0]["actor_name"], items[0]["actor_role"]) == (None, "admin")
     assert items[0]["summary"].startswith("new.staff@ahduni.edu.in added the sport")
     assert (items[1]["actor_name"], items[1]["actor_role"]) == ("Pooja Desai", "student")
 
@@ -698,13 +696,11 @@ async def test_staff_changes_appear_with_summaries(
 ) -> None:
     client = client_as(admin)
     added = await client.post(
-        "/api/v1/admin/staff", json={"email": "kunal.shah@ahduni.edu.in", "role": "view_only"}
+        "/api/v1/admin/staff", json={"email": "kunal.shah@ahduni.edu.in", "role": "admin"}
     )
     assert added.status_code == 201, added.text
     staff_id = added.json()["id"]
-    changed = await client.patch(
-        f"/api/v1/admin/staff/{staff_id}", json={"role": "reception_admin"}
-    )
+    changed = await client.patch(f"/api/v1/admin/staff/{staff_id}", json={"role": "super_admin"})
     assert changed.status_code == 200, changed.text
     removed = await client.delete(f"/api/v1/admin/staff/{staff_id}")
     assert removed.status_code == 204, removed.text
@@ -714,9 +710,9 @@ async def test_staff_changes_appear_with_summaries(
     summaries = [item["summary"] for item in response.json()["items"]]
     # Same transaction in tests, so created_at can tie: compare as a set.
     assert set(summaries) == {
-        "Sonia Mehta added kunal.shah@ahduni.edu.in to staff as View only",
-        "Sonia Mehta changed kunal.shah@ahduni.edu.in's role from View only to Reception admin",
-        "Sonia Mehta removed kunal.shah@ahduni.edu.in from staff (was Reception admin) and "
+        "Sonia Mehta added kunal.shah@ahduni.edu.in to staff as Admin",
+        "Sonia Mehta changed kunal.shah@ahduni.edu.in's role from Admin to Super admin",
+        "Sonia Mehta removed kunal.shah@ahduni.edu.in from staff (was Super admin) and "
         "deleted the unused invitation",
     }
     labels = {item["target_label"] for item in response.json()["items"]}
@@ -727,7 +723,7 @@ async def test_id_checks_appear_with_summaries_and_no_copied_names(
     db_session: AsyncSession, client_as: ClientAs, admin: User
 ) -> None:
     ravi = await make_staff(
-        db_session, role=Role.RECEPTION_ADMIN, full_name="Ravi Kumar", email="ravi.k@ahduni.edu.in"
+        db_session, role=Role.ADMIN, full_name="Ravi Kumar", email="ravi.k@ahduni.edu.in"
     )
     riya = await make_student(db_session, full_name="Riya Shah", status=VerificationStatus.PENDING)
     aarav = await make_student(
@@ -762,7 +758,7 @@ async def test_id_checks_appear_with_summaries_and_no_copied_names(
         items[str(aarav.id)]["summary"]
         == "Ravi Kumar rejected Aarav Patel's ID: photo blurry or dark"
     )
-    assert {item["actor_role"] for item in items.values()} == {"reception_admin"}
+    assert {item["actor_role"] for item in items.values()} == {"admin"}
     # Names come from the live rows: the immutable audit rows hold none (Decision 1).
     stored = (await db_session.scalars(select(AuditLog).where(AuditLog.actor_id == ravi.id))).all()
     assert len(stored) == 2
@@ -803,7 +799,7 @@ async def test_a_deleted_student_disappears_from_labels_and_search(
 async def test_actor_role_is_the_role_at_the_time_of_the_action(
     db_session: AsyncSession, client_as: ClientAs, admin: User
 ) -> None:
-    former = await make_staff(db_session, role=Role.RECEPTION_ADMIN, full_name="Pooja Desai")
+    former = await make_staff(db_session, role=Role.ADMIN, full_name="Pooja Desai")
     await record_audit(
         db_session,
         actor=former,
@@ -817,7 +813,7 @@ async def test_actor_role_is_the_role_at_the_time_of_the_action(
 
     item = (await _get(client_as(admin))).json()["items"][0]
 
-    assert item["actor_role"] == "reception_admin"
+    assert item["actor_role"] == "admin"
 
 
 async def test_row_without_a_stored_role_shows_the_actors_current_role(

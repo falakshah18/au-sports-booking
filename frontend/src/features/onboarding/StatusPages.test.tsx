@@ -88,7 +88,7 @@ describe('ReverifyPage (S13)', () => {
     expect(screen.queryByText(/were cancelled/)).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Re-check my ID' })).toHaveAttribute(
       'href',
-      '/onboarding/details',
+      '/onboarding/photos',
     );
   });
 });
@@ -176,9 +176,9 @@ describe('PendingPage (S04)', () => {
     ]);
     expect(steps[1]).toHaveAttribute('aria-current', 'step');
     expect(screen.getByText('aarav.patel@ahduni.edu.in')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Change my details or photos' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Change my photos' })).toHaveAttribute(
       'href',
-      '/onboarding/details',
+      '/onboarding/photos',
     );
   });
 

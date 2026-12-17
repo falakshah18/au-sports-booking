@@ -21,14 +21,13 @@ def _slot(day: date, hour: int) -> Slot:
 
 
 def _times(now: datetime) -> SeedTimes | None:
-    # The seeded defaults: 08:00-20:00, 60-minute slots, walk-in cutoff 15, no-show after 10.
+    # The seeded defaults: 08:00-20:00, 60-minute slots, walk-in cutoff 15.
     return plan_seed_times(
         now,
         opening=time(8, 0),
         closing=time(20, 0),
         slot_mins=60,
         walk_in_cutoff_mins=15,
-        no_show_after_mins=10,
     )
 
 
@@ -36,7 +35,7 @@ def _plan(now: datetime) -> tuple[Slot, Slot, bool, Slot, Slot]:
     times = _times(now)
     assert times is not None
     assert times.today == DAY
-    return (*times.upcoming, times.upcoming_is_tomorrow, times.no_show, times.ended)
+    return (*times.upcoming, times.upcoming_is_tomorrow, times.started, times.ended)
 
 
 def test_default_hours_give_twelve_hour_long_slots() -> None:
@@ -79,19 +78,18 @@ def test_slot_length_must_be_positive() -> None:
         # Two slots left: still today.
         (17, 59, (_slot(DAY, 18), _slot(DAY, 19), False, _slot(DAY, 17), _slot(DAY, 16))),
         # Only 19:00 left (18:00 has just started): fewer than two, so tomorrow.
-        (18, 0, (_slot(TOMORROW, 8), _slot(TOMORROW, 9), True, _slot(DAY, 17), _slot(DAY, 17))),
+        (18, 0, (_slot(TOMORROW, 8), _slot(TOMORROW, 9), True, _slot(DAY, 18), _slot(DAY, 17))),
         (18, 30, (_slot(TOMORROW, 8), _slot(TOMORROW, 9), True, _slot(DAY, 18), _slot(DAY, 17))),
         # None left after the last slot starts, or after closing.
-        (19, 5, (_slot(TOMORROW, 8), _slot(TOMORROW, 9), True, _slot(DAY, 18), _slot(DAY, 18))),
+        (19, 5, (_slot(TOMORROW, 8), _slot(TOMORROW, 9), True, _slot(DAY, 19), _slot(DAY, 18))),
         (21, 0, (_slot(TOMORROW, 8), _slot(TOMORROW, 9), True, _slot(DAY, 19), _slot(DAY, 19))),
         # Before opening: today's first slots; nothing has started or ended today, so yesterday.
         (7, 0, (_slot(DAY, 8), _slot(DAY, 9), False, _slot(YESTERDAY, 19), _slot(YESTERDAY, 19))),
-        # 08:00 started only 5 minutes ago: too early for a no-show, so yesterday's last slot.
-        (8, 5, (_slot(DAY, 9), _slot(DAY, 10), False, _slot(YESTERDAY, 19), _slot(YESTERDAY, 19))),
-        # Exactly no_show_after_mins after the start counts ("at least 10 minutes ago").
-        (8, 10, (_slot(DAY, 9), _slot(DAY, 10), False, _slot(DAY, 8), _slot(YESTERDAY, 19))),
-        # A slot that ends exactly now has ended.
-        (9, 0, (_slot(DAY, 10), _slot(DAY, 11), False, _slot(DAY, 8), _slot(DAY, 8))),
+        # 08:00 started 5 minutes ago: it has started (there is no no-show wait any more).
+        (8, 5, (_slot(DAY, 9), _slot(DAY, 10), False, _slot(DAY, 8), _slot(YESTERDAY, 19))),
+        # A slot that starts exactly now has started; one that ends exactly now has ended.
+        (8, 0, (_slot(DAY, 9), _slot(DAY, 10), False, _slot(DAY, 8), _slot(YESTERDAY, 19))),
+        (9, 0, (_slot(DAY, 10), _slot(DAY, 11), False, _slot(DAY, 9), _slot(DAY, 8))),
     ],
 )
 def test_slots_around_now(
@@ -127,7 +125,6 @@ def test_hours_without_a_usable_slot_give_none() -> None:
         closing=time(8, 10),
         slot_mins=60,
         walk_in_cutoff_mins=15,
-        no_show_after_mins=10,
     )
 
     assert times is None
@@ -212,5 +209,4 @@ def test_plan_refuses_a_slot_length_that_is_not_positive(slot_mins: int) -> None
             closing=time(20, 0),
             slot_mins=slot_mins,
             walk_in_cutoff_mins=15,
-            no_show_after_mins=10,
         )

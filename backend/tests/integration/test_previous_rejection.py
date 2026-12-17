@@ -13,10 +13,8 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import AppConfig
-from app.core.time import today_ist
 from app.models.enums import Role, VerificationStatus
 from app.models.user import User
-from app.services.terms import TERMS_VERSION
 from tests import imaging
 from tests.conftest import ClientAs, make_test_config
 from tests.factories import make_settings, make_staff, make_student
@@ -41,14 +39,7 @@ async def _settings(db_session: AsyncSession) -> None:
 async def _upload(client: httpx.AsyncClient, student: User) -> httpx.Response:
     return await client.post(
         "/api/v1/me/onboarding",
-        data={
-            "program_id": str(student.program_id),
-            "admission_year": str(today_ist().year - 1),
-            "graduation_year": str(today_ist().year + 3),
-            "consent": "true",
-            "terms_accepted": "true",
-            "terms_version": TERMS_VERSION,
-        },
+        data={"consent": "true"},
         files={
             "front_image": ("front.jpg", imaging.encode((640, 480), "JPEG"), "image/jpeg"),
             "back_image": ("back.png", imaging.encode((640, 480), "PNG"), "image/png"),
@@ -74,7 +65,7 @@ async def _queue_item(staff: httpx.AsyncClient, student: User) -> dict[str, Any]
 async def test_a_rejected_student_who_re_applies_shows_the_earlier_reason(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
-    approver = await make_staff(db_session, role=Role.RECEPTION_ADMIN, full_name="Pooja Desai")
+    approver = await make_staff(db_session, role=Role.ADMIN, full_name="Pooja Desai")
     staff = client_as(approver)
     student = await make_student(db_session, status=S.PENDING)
     reason = "The back photo is blurry. Please retake it."

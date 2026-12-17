@@ -16,14 +16,18 @@ function errorText(error: unknown) {
     : getErrorMessage(error);
 }
 
-/** Change a staff member's role, or remove them (the last Super admin is protected by the API). */
+/**
+ * Change a staff member's role, or remove them (the last Super admin is protected by the API).
+ * Admins manage Admins only: they get no role choice, just "Remove from staff".
+ */
 export function ChangeRoleSheet({
   member,
-  receptionApprovesIds,
+  canChooseRole,
   onClose,
 }: {
   member: StaffMember;
-  receptionApprovesIds: boolean;
+  /** Super admins only; an Admin can't grant Super admin. */
+  canChooseRole: boolean;
   onClose: () => void;
 }) {
   const toast = useToast();
@@ -80,41 +84,53 @@ export function ChangeRoleSheet({
         open
         onClose={onClose}
         size="lg"
-        title={`Change role for ${name}`}
+        title={canChooseRole ? `Change role for ${name}` : name}
         description={member.full_name ? member.email : 'Not signed in yet'}
         footer={
-          <>
-            <Button
-              leadingIcon={Check}
-              loading={update.isPending && !confirmSuper}
-              aria-disabled={unchanged || undefined}
-              onClick={save}
-            >
-              {unchanged
-                ? `Keep as ${ROLE_META[role].label}`
-                : `Change to ${ROLE_META[role].label}`}
-            </Button>
+          canChooseRole ? (
+            <>
+              <Button
+                leadingIcon={Check}
+                loading={update.isPending && !confirmSuper}
+                aria-disabled={unchanged || undefined}
+                onClick={save}
+              >
+                {unchanged
+                  ? `Keep as ${ROLE_META[role].label}`
+                  : `Change to ${ROLE_META[role].label}`}
+              </Button>
+              <Button variant="secondary" onClick={onClose}>
+                Cancel
+              </Button>
+            </>
+          ) : (
             <Button variant="secondary" onClick={onClose}>
-              Cancel
+              Close
             </Button>
-          </>
+          )
         }
       >
         <div className="flex flex-col gap-5">
-          <RoleCards
-            name={`role-${member.id}`}
-            legend="Their role"
-            value={role}
-            onChange={(next) => {
-              update.reset();
-              setRole(next);
-            }}
-            receptionApprovesIds={receptionApprovesIds}
-          />
+          {canChooseRole ? (
+            <RoleCards
+              name={`role-${member.id}`}
+              legend="Their role"
+              value={role}
+              onChange={(next) => {
+                update.reset();
+                setRole(next);
+              }}
+            />
+          ) : (
+            <p className="text-ink">
+              {isMe ? 'You are an Admin.' : `${name} is an Admin.`} Only a Super admin can change
+              someone&apos;s role.
+            </p>
+          )}
           {isMe && !unchanged && role !== 'super_admin' && (
             <Banner
               tone="warn"
-              text="This is your own account. You will lose access to Staff & roles and the other Super admin pages."
+              text="This is your own account. You will lose access to the Booking rules page."
             />
           )}
           {error ? <Banner tone="danger" text={errorText(error)} /> : null}

@@ -62,7 +62,7 @@ HOURS = [
 ANCHORS = [date(2026, 3, 10), date(2026, 10, 25), date(2026, 12, 20), date(2024, 2, 20)]
 STATUSES = (
     [BookingStatus.CONFIRMED] * 6
-    + [BookingStatus.NO_SHOW] * 2
+    + [BookingStatus.CANCELLED_BY_USER] * 2
     + [BookingStatus.CANCELLED_BY_USER, BookingStatus.CANCELLED_BY_ADMIN]
 )
 LENGTHS = (15, 30, 45, 60, 90, 120)

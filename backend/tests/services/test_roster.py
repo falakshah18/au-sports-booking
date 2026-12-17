@@ -13,7 +13,7 @@ from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.time import IST
-from app.models.enums import BookingStatus, Role
+from app.models.enums import BookingStatus
 from app.repositories import rosters as rosters_repo
 from app.repositories.system_settings import get_system_settings
 from app.services.roster import build_rosters, build_rosters_for_courts
@@ -23,7 +23,6 @@ from tests.factories import (
     make_booking,
     make_settings,
     make_sport,
-    make_staff,
     make_student,
     make_venue,
 )
@@ -117,17 +116,14 @@ async def test_unknown_courts_only_cost_one_query(
 
 async def test_players_counts_and_order_per_slot(db_session: AsyncSession) -> None:
     venue = await make_venue(db_session, capacity=4)
-    marker = await make_staff(db_session, role=Role.SUPER_ADMIN, full_name="Sonia Mehta")
     b2 = await make_booking(db_session, await make_student(db_session), venue, at(16), spot_no=2)
     b1 = await make_booking(db_session, await make_student(db_session), venue, at(16), spot_no=1)
-    gone = await make_booking(
+    await make_booking(
         db_session,
         await make_student(db_session),
         venue,
         at(16),
-        status=BookingStatus.NO_SHOW,
-        no_show_at=at(16, 11),
-        no_show_by=marker.id,
+        status=BookingStatus.CANCELLED_BY_ADMIN,
     )
     await make_booking(
         db_session,
@@ -139,10 +135,8 @@ async def test_players_counts_and_order_per_slot(db_session: AsyncSession) -> No
 
     slot = (await build_rosters(db_session, [venue.id], DAY, NOW))[(venue.id, at(16))]
 
-    assert [p.booking_id for p in slot.players] == [b1.id, b2.id, gone.id]
-    assert (slot.booked_count, slot.spots_left, slot.no_show_count) == (2, 2, 1)
-    assert slot.players[2].no_show_by_name == "Sonia Mehta"
-    assert slot.players[2].no_show_at == at(16, 11)
+    assert [p.booking_id for p in slot.players] == [b1.id, b2.id]
+    assert (slot.booked_count, slot.spots_left) == (2, 2)
     assert slot.server_time == NOW
 
 
@@ -170,7 +164,6 @@ async def test_passed_settings_save_the_settings_query(
     assert len(statements) == 4
 
     assert with_settings == loaded
-    assert loaded[(venue.id, at(16))].no_show_allowed_from == at(16, 10)
 
 
 async def test_statement_count_does_not_grow_with_courts_slots_or_bookings(
@@ -182,7 +175,6 @@ async def test_statement_count_does_not_grow_with_courts_slots_or_bookings(
     await build_rosters(db_session, [first.id], DAY, NOW)
     small = len(statements)
 
-    marker = await make_staff(db_session, role=Role.RECEPTION_ADMIN)
     venue_ids = [first.id]
     for index in range(6):
         other_sport = await make_sport(db_session, slot_duration_override=30 if index % 2 else None)
@@ -200,15 +192,14 @@ async def test_statement_count_does_not_grow_with_courts_slots_or_bookings(
                 venue,
                 at(hour),
                 end=at(hour, 30),
-                status=BookingStatus.NO_SHOW,
-                no_show_by=marker.id,
+                status=BookingStatus.CANCELLED_BY_USER,
             )
     statements.clear()
     rosters = await build_rosters(db_session, venue_ids, DAY, NOW)
     large = len(statements)
 
     assert len(rosters) > 100
-    assert sum(len(slot.players) for slot in rosters.values()) == 6 * 10 * 4
+    assert sum(len(slot.players) for slot in rosters.values()) == 6 * 10 * 3
     assert large == small == 4
 
 

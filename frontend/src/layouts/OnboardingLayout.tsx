@@ -1,6 +1,5 @@
 import { ChevronLeft } from 'lucide-react';
 import { Link, Outlet } from 'react-router';
-import { owesTerms } from '@/auth/stage';
 import { useSession } from '@/auth/useSession';
 import { Wordmark } from '@/components/brand/Wordmark';
 import { ProgressBar } from '@/components/ui';
@@ -8,18 +7,16 @@ import { UserMenu } from './components/UserMenu';
 import { useRouteHandle } from './routeHandle';
 
 /**
- * Shell for sign-up steps and status pages (/onboarding/*, /pending, /rejected, /reverify).
+ * Shell for sign-up steps and status pages (/onboarding/*, /pending, /rejected, /reverify,
+ * /terms).
  * Red bar with the title ("Set up your account"), "Step X of Y", a gold progress bar and a back
  * button — all driven by the route `handle` ({ title, step, totalSteps, backTo }).
  */
 export function OnboardingLayout() {
   const { appBarTitle, title, step, totalSteps, backTo } = useRouteHandle();
   const barTitle = appBarTitle ?? title ?? 'Set up your account';
-  const { me, signOut } = useSession();
+  const { signOut } = useSession();
   const hasSteps = step !== undefined && totalSteps !== undefined;
-  // On the rules gate (/terms while `owesTerms`) every other page sends the student back to it, so
-  // its Back arrow would go nowhere: show the wordmark instead (Sign out stays).
-  const backLink = backTo && !(me && owesTerms(me)) ? backTo : undefined;
 
   // Status pages (/pending, /rejected, /reverify — S04, S11, S13): wordmark + avatar menu
   // (name, email, Sign out). The steps keep the titled bar below.
@@ -45,9 +42,9 @@ export function OnboardingLayout() {
     <div className="flex min-h-dvh flex-col">
       <header className="on-dark sticky top-0 z-30 bg-au-red text-white">
         <div className="mx-auto flex h-appbar max-w-xl items-center gap-3 px-4">
-          {backLink ? (
+          {backTo ? (
             <Link
-              to={backLink}
+              to={backTo}
               aria-label="Back"
               className="-ml-2 inline-flex size-11 shrink-0 items-center justify-center rounded-lg hover:bg-white/15"
             >

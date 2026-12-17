@@ -43,9 +43,9 @@ function renderApp(path: string) {
 
 async function openFourPm(user: ReturnType<typeof userEvent.setup>) {
   await user.click(
-    await screen.findByRole('button', { name: '4:00 PM, 3 left, Court 1, 1 of 4 spots booked' }),
+    await screen.findByRole('button', { name: '4:00 PM, Free, Court 1, book the whole court' }),
   );
-  return screen.findByRole('dialog', { name: 'Book your spot?' });
+  return screen.findByRole('dialog', { name: 'Book this court?' });
 }
 
 describe('booking when the session ended in the meantime (401 mid-flow)', () => {
@@ -54,7 +54,7 @@ describe('booking when the session ended in the meantime (401 mid-flow)', () => 
     const dialog = await openFourPm(user);
     const before = db.bookings.length;
     setPersonaId('signed_out'); // the cookie expired while the sheet was open
-    await user.click(within(dialog).getByRole('button', { name: 'Book my spot' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Book the court' }));
     await waitFor(() => expect(where()).toBe('/login?next=%2Fbook%3Fsport%3D1'));
     expect(screen.getAllByText('Your session has ended. Please sign in again.')).toHaveLength(1);
     expect(db.bookings.length).toBe(before);
@@ -65,8 +65,8 @@ describe('booking after the account became staff (403 FORBIDDEN_ROLE)', () => {
   it('refetches /me, says so and sends them to /admin', async () => {
     const { user, where } = renderApp('/book');
     const dialog = await openFourPm(user);
-    db.users.find((u) => u.id === 'u-student-approved')!.role = 'view_only';
-    await user.click(within(dialog).getByRole('button', { name: 'Book my spot' }));
+    db.users.find((u) => u.id === 'u-student-approved')!.role = 'admin';
+    await user.click(within(dialog).getByRole('button', { name: 'Book the court' }));
     await waitFor(() => expect(where()).toBe('/admin'));
     expect(
       await screen.findByText(
@@ -82,7 +82,7 @@ describe('booking after the access was revoked (403 ACCOUNT_UNVERIFIED)', () => 
     const dialog = await openFourPm(user);
     const ananya = db.users.find((u) => u.id === 'u-student-approved')!;
     ananya.verification_status = 'REVOKED';
-    await user.click(within(dialog).getByRole('button', { name: 'Book my spot' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Book the court' }));
     // Book a court stays readable for a revoked student, with the banner back to /rejected.
     expect(await screen.findByRole('link', { name: 'See my status' })).toHaveAttribute(
       'href',
@@ -108,7 +108,7 @@ describe('a CSRF failure while booking', () => {
     const dialog = await openFourPm(user);
     document.cookie = 'csrf_token=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/';
     const before = db.bookings.length;
-    await user.click(within(dialog).getByRole('button', { name: 'Book my spot' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Book the court' }));
     expect(await screen.findByRole('heading', { name: "You're in!" })).toBeInTheDocument();
     expect(posts).toBe(2);
     expect(db.bookings.length).toBe(before + 1);

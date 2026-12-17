@@ -13,7 +13,6 @@ import { db, resetDb } from '../db';
 import { server } from '../node';
 import { setPersonaId, type PersonaId } from '../personas';
 import { addMonths, findUser, OFFICE_CANCEL_REASON } from '../rules';
-import { MOCK_TERMS } from '../terms';
 import { ensureMockCsrfCookie } from '../utils';
 
 /*
@@ -39,7 +38,6 @@ beforeEach(async () => {
 });
 
 const as = (persona: PersonaId) => setPersonaId(persona);
-const thisYear = () => Number(mockToday().slice(0, 4));
 
 function photos(): Pick<OnboardingInput, 'front_image' | 'back_image'> {
   const photo = () => new nodeBuffer.Blob([new Uint8Array(2048)], { type: 'image/jpeg' });
@@ -59,7 +57,7 @@ async function errorOf(promise: Promise<unknown>) {
 
 describe('allow_reupload (H16)', () => {
   it('defaults to true for a rejection and false for stopping access', async () => {
-    as('reception_admin');
+    as('admin');
     const rejected = await updateUserStatus('u-riya', {
       status: 'REVOKED',
       reason_code: 'PHOTO_UNCLEAR',
@@ -74,7 +72,7 @@ describe('allow_reupload (H16)', () => {
   });
 
   it('takes the staff choice either way and refuses a non-boolean (422)', async () => {
-    as('reception_admin');
+    as('admin');
     const kept = await updateUserStatus('u-riya', {
       status: 'REVOKED',
       reason_code: 'PHOTO_UNCLEAR',
@@ -94,18 +92,14 @@ describe('allow_reupload (H16)', () => {
   });
 
   it('a student told to visit the office cannot send new photos; with permission they can', async () => {
-    as('reception_admin');
+    as('admin');
     await updateUserStatus('u-student-rejected', { status: 'REVOKED' }).catch(() => undefined);
     findUser('u-student-rejected')!.allow_reupload = false;
     as('student_rejected');
     expect((await getMe())?.rejection?.allow_reupload).toBe(false);
     const refused = await errorOf(
       submitOnboarding({
-        program_id: 7,
-        admission_year: 2025,
-        graduation_year: 2029,
         consent: true,
-        terms_version: MOCK_TERMS.version,
         ...photos(),
       }),
     );
@@ -118,18 +112,14 @@ describe('allow_reupload (H16)', () => {
 
     findUser('u-student-rejected')!.allow_reupload = true;
     const sent = await submitOnboarding({
-      program_id: 7,
-      admission_year: 2025,
-      graduation_year: 2029,
       consent: true,
-      terms_version: MOCK_TERMS.version,
       ...photos(),
     });
     expect(sent.verification_status).toBe('PENDING');
   });
 
   it('approving clears it again', async () => {
-    as('reception_admin');
+    as('admin');
     findUser('u-student-rejected')!.allow_reupload = false;
     const approved = await updateUserStatus('u-student-rejected', { status: 'APPROVED' });
     expect(approved.rejection).toBeNull();
@@ -139,7 +129,7 @@ describe('allow_reupload (H16)', () => {
 
 describe('stopping access (#42, R1)', () => {
   it('needs a typed reason: a code alone is 422 and nothing changes', async () => {
-    as('reception_admin');
+    as('admin');
     const refused = await errorOf(
       updateUserStatus('u-student-approved', { status: 'REVOKED', reason_code: 'NAME_MISMATCH' }),
     );
@@ -148,7 +138,7 @@ describe('stopping access (#42, R1)', () => {
   });
 
   it('cancels with the API reason text', async () => {
-    as('reception_admin');
+    as('admin');
     await updateUserStatus('u-student-approved', { status: 'REVOKED', reason: 'You left AU.' });
     expect(OFFICE_CANCEL_REASON.accessRevoked).toBe(
       'Your access was stopped by the sports office.',
@@ -165,7 +155,7 @@ describe('stopping access (#42, R1)', () => {
 
 describe('PATCH /admin/users/{id}/verification like the API', () => {
   it('refuses a past date or one over 60 months ahead (400 VERIFICATION_EXPIRY_REQUIRED)', async () => {
-    as('reception_admin');
+    as('admin');
     for (const date of [addDays(mockToday(), -1), addDays(addMonths(mockToday(), 60), 1)]) {
       const error = await errorOf(
         updateUserVerification('u-student-approved', { verified_until: date }),
@@ -179,7 +169,7 @@ describe('PATCH /admin/users/{id}/verification like the API', () => {
   });
 
   it('refuses a date on a waiting or rejected student (409) and an expired one without photos (400)', async () => {
-    as('reception_admin');
+    as('admin');
     const until = addDays(mockToday(), 30);
     await expect(
       errorOf(updateUserVerification('u-riya', { verified_until: until })),
@@ -196,28 +186,8 @@ describe('PATCH /admin/users/{id}/verification like the API', () => {
     expect(findUser('u-student-expired')!.verification_status).toBe('EXPIRED');
   });
 
-  it('checks the years together, like onboarding', async () => {
-    as('reception_admin');
-    // Ananya: admission 2024, graduation 2028.
-    await expect(
-      errorOf(updateUserVerification('u-student-approved', { graduation_year: 2023 })),
-    ).resolves.toMatchObject({ status: 400, code: 'INVALID_ONBOARDING' });
-    await expect(
-      errorOf(updateUserVerification('u-student-approved', { admission_year: thisYear() + 1 })),
-    ).resolves.toMatchObject({ status: 400, code: 'INVALID_ONBOARDING' });
-    await expect(
-      errorOf(updateUserVerification('u-student-approved', { graduation_year: thisYear() + 11 })),
-    ).resolves.toMatchObject({ status: 400, code: 'INVALID_ONBOARDING' });
-    const both = await updateUserVerification('u-student-approved', {
-      admission_year: 2025,
-      graduation_year: 2029,
-    });
-    expect(both).toMatchObject({ admission_year: 2025, graduation_year: 2029 });
-    expect(both.verified_until).toBe('2027-05-31');
-  });
-
   it('an empty body is 422', async () => {
-    as('reception_admin');
+    as('admin');
     await expect(errorOf(updateUserVerification('u-student-approved', {}))).resolves.toMatchObject({
       status: 422,
       code: 'VALIDATION_ERROR',

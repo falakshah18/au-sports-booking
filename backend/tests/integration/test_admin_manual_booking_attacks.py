@@ -439,7 +439,7 @@ async def test_a_slot_that_crosses_midnight_is_not_a_slot(
 
 @pytest.mark.parametrize(
     "who",
-    ["unknown", "student_zero", "all_ones", "staff_super", "staff_reception", "the_caller"],
+    ["unknown", "student_zero", "all_ones", "staff_super", "staff_admin", "the_caller"],
 )
 async def test_targets_that_are_not_students_are_404(
     db_session: AsyncSession, client_as: ClientAs, admin: User, venue: Venue, who: str
@@ -450,7 +450,7 @@ async def test_targets_that_are_not_students_are_404(
         "student_zero": "00000000-0000-0000-0000-000000000000",
         "all_ones": "ffffffff-ffff-ffff-ffff-ffffffffffff",
         "staff_super": str((await make_staff(db_session, role=Role.SUPER_ADMIN)).id),
-        "staff_reception": str((await make_staff(db_session, role=Role.RECEPTION_ADMIN)).id),
+        "staff_admin": str((await make_staff(db_session, role=Role.ADMIN)).id),
         "the_caller": str(admin.id),
     }
     body = payload(other, venue, at(9))
@@ -644,7 +644,7 @@ async def test_students_in_any_state_are_refused_on_the_staff_route(
 async def test_a_staff_member_removed_after_signing_in_is_no_longer_staff(
     db_session: AsyncSession, client_as: ClientAs, venue: Venue
 ) -> None:
-    staff = await make_staff(db_session, role=Role.RECEPTION_ADMIN)
+    staff = await make_staff(db_session, role=Role.ADMIN)
     client = client_as(staff)
     student = await make_student(db_session)
     await db_session.execute(

@@ -100,9 +100,8 @@ def render_verification_expiring(payload: Mapping[str, object]) -> RenderedEmail
         f"We check ID cards again every {months}, so courts are kept for current students.",
         "What happens next:\n"
         f"- Until {until} you can book as usual.\n"
-        f"- From {format_short_date(after)} the app will ask you to re-check your ID: confirm "
-        "your programme and year, and send new photos of both sides of your card. Staff usually "
-        "approve within a few days.\n"
+        f"- From {format_short_date(after)} the app will ask you to re-check your ID: "
+        "send new photos of both sides of your card. Staff usually approve within a few days.\n"
         "- If this date looks wrong, visit the sports office.",
         "You don't need to do anything today.",
     ]

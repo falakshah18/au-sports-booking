@@ -205,8 +205,8 @@ async def test_reject_then_approve_sends_both_decisions_in_order(
 
 async def test_refused_actions_queue_nothing(db_session: AsyncSession, client_as: ClientAs) -> None:
     admin = await make_staff(db_session)
-    viewer = await make_staff(db_session, role=Role.VIEW_ONLY)
-    staff_target = await make_staff(db_session, role=Role.RECEPTION_ADMIN)
+    other_student = await make_student(db_session, status=S.APPROVED)
+    staff_target = await make_staff(db_session, role=Role.ADMIN)
     incomplete = await make_student(db_session, status=S.PENDING, with_id_card=False)
     pending = await make_student(db_session, status=S.PENDING)
 
@@ -216,7 +216,7 @@ async def test_refused_actions_queue_nothing(db_session: AsyncSession, client_as
         await client_as(admin).patch(
             _url(incomplete), json={"status": "REVOKED", "reason": "Retake please."}
         ),
-        await client_as(viewer).patch(_url(pending), json={"status": "APPROVED"}),
+        await client_as(other_student).patch(_url(pending), json={"status": "APPROVED"}),
         await client_as(admin).patch(
             _url(pending), json={"status": "REVOKED", "reason": "\u200b" * 9}
         ),

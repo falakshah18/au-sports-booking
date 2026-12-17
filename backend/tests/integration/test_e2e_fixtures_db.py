@@ -72,18 +72,17 @@ async def test_reset_seeds_the_fixture_people_courts_and_settings(
             assert user.id_card_front_path and (tmp_path / user.id_card_front_path).is_file()
     assert {u.role for u in users.values()} >= {
         Role.SUPER_ADMIN,
-        Role.RECEPTION_ADMIN,
-        Role.VIEW_ONLY,
+        Role.ADMIN,
     }
 
     venues = (await db_session.scalars(select(Venue))).all()
     assert sorted(v.name for v in venues) == sorted(court for _, court in COURTS)
     assert {v.capacity for v in venues} == {1}
-    assert await db_session.scalar(select(func.count()).select_from(Program)) == 1
+    assert await db_session.scalar(select(func.count()).select_from(Program)) == 0
 
     settings = await get_system_settings(db_session)
     assert (settings.opening_time, settings.closing_time) == (time(0, 0), time(23, 59))
-    assert settings.walk_in_cutoff_mins == 0 and settings.no_show_after_mins == 0
+    assert settings.walk_in_cutoff_mins == 0
     assert settings.default_daily_quota == 2 and settings.advance_booking_days == 1
 
 

@@ -6,7 +6,6 @@ import { db, resetDb } from '../db';
 import { server } from '../node';
 import { setPersonaId } from '../personas';
 import { findUser } from '../rules';
-import { MOCK_TERMS } from '../terms';
 import { ensureMockCsrfCookie } from '../utils';
 
 /* #43 on the mock, as the API: G16's previous_rejection and /me's expired_on + count. */
@@ -31,7 +30,7 @@ const photo = () => new nodeBuffer.Blob([new Uint8Array(2048)], { type: 'image/j
 
 describe('previous_rejection (G16)', () => {
   it('a rejected student who re-uploads keeps the reason for the approver until approved', async () => {
-    setPersonaId('reception_admin');
+    setPersonaId('admin');
     const rejected = await updateUserStatus('u-student-rejected', {
       status: 'APPROVED',
     }).then(() =>
@@ -45,17 +44,13 @@ describe('previous_rejection (G16)', () => {
 
     setPersonaId('student_rejected');
     const me = await submitOnboarding({
-      program_id: 7,
-      admission_year: 2025,
-      graduation_year: 2029,
       consent: true,
-      terms_version: MOCK_TERMS.version,
       front_image: photo(),
       back_image: photo(),
     });
     expect(me.rejection).toBeNull();
 
-    setPersonaId('reception_admin');
+    setPersonaId('admin');
     const item = await getAdminStudent('u-student-rejected');
     expect(item.verification_status).toBe('PENDING');
     expect(item.rejection).toBeNull();
@@ -69,7 +64,7 @@ describe('previous_rejection (G16)', () => {
   });
 
   it('is null for students never turned down', async () => {
-    setPersonaId('reception_admin');
+    setPersonaId('admin');
     expect((await getAdminStudent('u-riya')).previous_rejection).toBeNull();
     expect((await getAdminStudent('u-student-approved')).previous_rejection).toBeNull();
   });
@@ -94,7 +89,7 @@ describe('GET /me for an expired student (#43)', () => {
   it('sends null and 0 when not expired (and for staff)', async () => {
     setPersonaId('student_approved');
     expect(await getMe()).toMatchObject({ expired_on: null, cancelled_after_expiry_count: 0 });
-    setPersonaId('reception_admin');
+    setPersonaId('admin');
     expect(await getMe()).toMatchObject({ expired_on: null, cancelled_after_expiry_count: 0 });
     expect(findUser('u-student-expired')).toBeDefined();
   });

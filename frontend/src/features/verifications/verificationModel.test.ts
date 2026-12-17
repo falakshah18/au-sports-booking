@@ -29,14 +29,13 @@ function serverDefaults(): Record<string, string> {
 }
 
 describe('reject reasons', () => {
-  it('offers the five codes with the same default messages as the server', () => {
+  it('offers the four codes with the same default messages as the server (no programme/year)', () => {
     const defaults = serverDefaults();
     expect(Object.keys(defaults).sort()).toEqual([
       'NAME_MISMATCH',
       'NOT_AU_ID',
       'OTHER',
       'PHOTO_UNCLEAR',
-      'PROGRAM_YEAR_MISMATCH',
     ]);
     expect(REJECT_REASONS.map((r) => r.code).sort()).toEqual(Object.keys(defaults).sort());
     for (const reason of REJECT_REASONS) {

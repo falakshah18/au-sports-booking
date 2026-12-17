@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 from pydantic import BaseModel, ValidationError
 
-from app.schemas.roster import RosterPlayer, RosterProgram, RosterSlot
+from app.schemas.roster import RosterPlayer, RosterSlot
 from app.services.roster import initials_for
 
 SLOT_KEYS = [
@@ -27,9 +27,7 @@ SLOT_KEYS = [
     "capacity",
     "booked_count",
     "spots_left",
-    "no_show_count",
     "block_reason",
-    "no_show_allowed_from",
     "is_now",
     "is_past",
     "server_time",
@@ -42,21 +40,13 @@ PLAYER_KEYS = [
     "full_name",
     "initials",
     "email",
-    "program",
-    "admission_year",
-    "graduation_year",
     "spot_no",
-    "status",
-    "no_show_at",
-    "no_show_by_name",
     "created_at",
 ]
-PROGRAM_KEYS = ["id", "name"]
 
 MODELS = [
     pytest.param(RosterSlot, SLOT_KEYS, id="RosterSlot"),
     pytest.param(RosterPlayer, PLAYER_KEYS, id="RosterPlayer"),
-    pytest.param(RosterProgram, PROGRAM_KEYS, id="RosterProgram"),
 ]
 
 
@@ -73,12 +63,15 @@ def test_every_key_is_always_present(model: type[BaseModel], keys: list[str]) ->
 
 
 def test_no_id_card_or_photo_field_exists() -> None:
-    every_key = {*SLOT_KEYS, *PLAYER_KEYS, *PROGRAM_KEYS}
+    every_key = {*SLOT_KEYS, *PLAYER_KEYS}
     assert not {key for key in every_key if "card" in key or "photo" in key or "path" in key}
 
 
-def test_the_programme_has_no_duration_after_adr_012() -> None:
-    assert "duration_years" not in RosterProgram.model_fields
+def test_no_programme_year_or_no_show_field_exists() -> None:
+    """Retired by the sports office on 14 Dec 2026 (migration 0014)."""
+    every_key = {*SLOT_KEYS, *PLAYER_KEYS}
+    assert not {key for key in every_key if "program" in key or "admission" in key}
+    assert not {key for key in every_key if "no_show" in key or key == "status"}
 
 
 # --- The api-design.md example --------------------------------------------------------------
@@ -104,17 +97,15 @@ def test_the_api_design_example_has_the_model_keys() -> None:
     assert list(example) == SLOT_KEYS
     assert example["players"]
     assert all(list(player) == PLAYER_KEYS for player in example["players"])
-    assert all(list(player["program"]) == PROGRAM_KEYS for player in example["players"])
 
 
 def test_the_api_design_example_lists_every_counted_player() -> None:
     example = _documented_example()
-    statuses = [player["status"] for player in example["players"]]
 
-    assert statuses.count("CONFIRMED") == example["booked_count"]
-    assert statuses.count("NO_SHOW") == example["no_show_count"]
+    assert len(example["players"]) == example["booked_count"]
     assert example["spots_left"] == max(example["capacity"] - example["booked_count"], 0)
-    assert statuses == sorted(statuses)  # CONFIRMED first, then NO_SHOW
+    spots = [player["spot_no"] for player in example["players"]]
+    assert spots == sorted(spots)
 
 
 def test_the_api_design_example_is_a_valid_response() -> None:
@@ -123,16 +114,16 @@ def test_the_api_design_example_is_a_valid_response() -> None:
     assert RosterSlot.model_validate(example).model_dump(mode="json") == example
 
 
-def test_unknown_keys_and_cancelled_statuses_are_refused() -> None:
+def test_unknown_and_retired_keys_are_refused() -> None:
     example = _documented_example()
     player = example["players"][0]
 
     with pytest.raises(ValidationError):
         RosterSlot.model_validate({**example, "id_card_front_path": "ab/cd.webp"})
     with pytest.raises(ValidationError):
-        RosterPlayer.model_validate({**player, "status": "CANCELLED_BY_USER"})
+        RosterPlayer.model_validate({**player, "status": "NO_SHOW"})
     with pytest.raises(ValidationError):
-        RosterProgram.model_validate({"id": 1, "name": "B.Tech", "duration_years": 4})
+        RosterPlayer.model_validate({**player, "program": {"id": 1, "name": "B.Tech"}})
 
 
 # --- initials_for -----------------------------------------------------------------------------

@@ -66,18 +66,18 @@ function doubleClick(button: HTMLElement) {
 
 async function openFourPm(user: ReturnType<typeof userEvent.setup>) {
   await user.click(
-    await screen.findByRole('button', { name: '4:00 PM, 3 left, Court 1, 1 of 4 spots booked' }),
+    await screen.findByRole('button', { name: '4:00 PM, Free, Court 1, book the whole court' }),
   );
-  return screen.findByRole('dialog', { name: 'Book your spot?' });
+  return screen.findByRole('dialog', { name: 'Book this court?' });
 }
 
 describe('double-click never sends a booking or cancel twice', () => {
-  it('"Book my spot": one POST /bookings and the student sees "You\'re in!"', async () => {
+  it('"Book the court": one POST /bookings and the student sees "You\'re in!"', async () => {
     const posts = countPosts(/\/bookings$/);
     const { user } = renderApp('/book?sport=1');
     const dialog = await openFourPm(user);
     const before = db.bookings.length;
-    doubleClick(within(dialog).getByRole('button', { name: 'Book my spot' }));
+    doubleClick(within(dialog).getByRole('button', { name: 'Book the court' }));
     expect(await screen.findByRole('heading', { name: "You're in!" })).toBeInTheDocument();
     expect(posts.count).toBe(1);
     expect(db.bookings.length).toBe(before + 1);
@@ -88,23 +88,23 @@ describe('double-click never sends a booking or cancel twice', () => {
     const cancels = countPosts(/\/bookings\/[^/]+\/cancel$/);
     const { user } = renderApp('/book?sport=1');
     const dialog = await openFourPm(user);
-    await user.click(within(dialog).getByRole('button', { name: 'Book my spot' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Book the court' }));
     const undo = await screen.findByRole('button', { name: 'Undo' });
     doubleClick(undo);
-    expect(await screen.findByText('Booking undone. Your spot is free again.')).toBeInTheDocument();
+    expect(await screen.findByText('Booking undone. The court is free again.')).toBeInTheDocument();
     await waitFor(() => expect(cancels.count).toBe(1));
     expect(
       screen.queryByText("It's too late to cancel this booking yourself."),
     ).not.toBeInTheDocument();
   });
 
-  it('"Yes, cancel my spot": one cancel and the success toast, never a "too late" error', async () => {
+  it('"Yes, cancel it": one cancel and the success toast, never a "too late" error', async () => {
     const cancels = countPosts(/\/bookings\/[^/]+\/cancel$/);
     const { user } = renderApp('/my-bookings');
-    await user.click(await screen.findByRole('button', { name: 'Cancel spot' }));
+    await user.click(await screen.findByRole('button', { name: 'Cancel booking' }));
     const sheet = await screen.findByRole('alertdialog');
-    doubleClick(within(sheet).getByRole('button', { name: 'Yes, cancel my spot' }));
-    expect(await screen.findByText(/^Your .+ spot is cancelled\.$/)).toBeInTheDocument();
+    doubleClick(within(sheet).getByRole('button', { name: 'Yes, cancel it' }));
+    expect(await screen.findByText(/^Your .+ booking is cancelled\.$/)).toBeInTheDocument();
     expect(cancels.count).toBe(1);
     expect(
       screen.queryByText("It's too late to cancel this booking yourself."),

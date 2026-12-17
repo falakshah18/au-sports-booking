@@ -240,14 +240,14 @@ async def test_a_pre_created_staff_member_gets_a_clean_name_at_first_sign_in(
     make_user: MakeUser,
 ) -> None:
     await make_user(
-        email="aarav.p@ahduni.edu.in", role=Role.VIEW_ONLY, full_name=None, last_sign_in_at=None
+        email="aarav.p@ahduni.edu.in", role=Role.ADMIN, full_name=None, last_sign_in_at=None
     )
     verifier.result = au_identity(name="Aarav \u202eletaP")
 
     resp = await browser.post(GOOGLE_PATH, json={"id_token": TOKEN})
 
     assert resp.status_code == 200, resp.text
-    assert resp.json()["role"] == "view_only"
+    assert resp.json()["role"] == "admin"
     assert await _stored_name(db_session) == "Aarav letaP"
 
 

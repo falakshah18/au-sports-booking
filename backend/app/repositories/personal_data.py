@@ -30,7 +30,6 @@ from sqlalchemy.orm import aliased
 
 from app.models.admin_block import AdminBlock
 from app.models.audit_log import AuditLog
-from app.models.booking import Booking
 from app.models.email_outbox import EmailOutbox
 from app.models.enums import AuditTarget, Role, VerificationStatus
 from app.models.system_settings import SystemSettings
@@ -121,7 +120,6 @@ def _acted_as_staff() -> ColumnElement[bool]:
             ),
         ),
         exists().where(AdminBlock.created_by == User.id),
-        exists().where(Booking.no_show_by == User.id),
         exists().where(SystemSettings.updated_by == User.id),
         exists().where(or_(other.approved_by == User.id, other.rejected_by == User.id)),
     )

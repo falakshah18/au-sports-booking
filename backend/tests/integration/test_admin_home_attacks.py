@@ -1,12 +1,12 @@
 """Adversarial checks for the staff Home, ``GET /api/v1/admin/home`` (#62).
 
 The documented behaviour is in ``test_admin_home_api.py``; this file pins what happens at the
-edges: every role and ``id_approver_roles`` combination (no card reaches a role that may not act
-on it), role changes and staff removal on the next request, students in every status, odd query
-strings and methods, IST midnight and the walk-in / no-show cut-offs to the microsecond, parity
-with ``GET /slots`` (the numbers come from the same generator), cancelled vs no-show vs confirmed
-rows, a court closed after its morning games, a capacity lowered below the booked count, unicode
-names and reasons, a fixed query count on large data, ``Cache-Control`` and the app logs.
+edges: both staff roles see every card, role changes and staff removal on the next request,
+students in every status, odd query strings and methods, IST midnight and the walk-in cut-off to
+the microsecond, parity with ``GET /slots`` (the numbers come from the same generator), cancelled
+vs confirmed rows, a court closed after its morning games, a capacity lowered below the booked
+count, unicode names and reasons, a fixed query count on large data, ``Cache-Control`` and the app
+logs.
 """
 
 import logging
@@ -20,7 +20,7 @@ import pytest
 from sqlalchemy import event, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.time import IST, now_utc
+from app.core.time import IST
 from app.models import AdminBlock, Booking, User, Venue
 from app.models.enums import BookingStatus, Role, VerificationStatus
 from app.repositories import admin_blocks as blocks_repo
@@ -46,11 +46,9 @@ CLOSING_TIME = time(20, 0)
 
 HOME = "/api/v1/admin/home"
 NOW = "2026-12-11T15:50:00+05:30"
-BOTH_APPROVERS = ["super_admin", "reception_admin"]
 FORBIDDEN = {"error_code": "FORBIDDEN", "message": "You don't have access to this."}
 
 CONFIRMED = BookingStatus.CONFIRMED
-NO_SHOW = BookingStatus.NO_SHOW
 CANCELLED_BY_USER = BookingStatus.CANCELLED_BY_USER
 CANCELLED_BY_ADMIN = BookingStatus.CANCELLED_BY_ADMIN
 
@@ -72,8 +70,7 @@ def clock(frozen_time: FreezeTime) -> FrozenClock:
 async def staff(db_session: AsyncSession, clock: FrozenClock) -> dict[Role, User]:
     await make_settings(db_session, closing_time=CLOSING_TIME)
     return {
-        role: await make_staff(db_session, role=role)
-        for role in (Role.SUPER_ADMIN, Role.RECEPTION_ADMIN, Role.VIEW_ONLY)
+        role: await make_staff(db_session, role=role) for role in (Role.SUPER_ADMIN, Role.ADMIN)
     }
 
 
@@ -99,64 +96,45 @@ async def small_world(session: AsyncSession) -> None:
 # --- Role trimming ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("role", "approvers", "sees_ids", "sees_blocks"),
-    [
-        (Role.SUPER_ADMIN, BOTH_APPROVERS, True, True),
-        (Role.RECEPTION_ADMIN, BOTH_APPROVERS, True, True),
-        (Role.VIEW_ONLY, BOTH_APPROVERS, False, False),
-        (Role.SUPER_ADMIN, ["super_admin"], True, True),
-        (Role.RECEPTION_ADMIN, ["super_admin"], False, True),
-        (Role.VIEW_ONLY, ["super_admin"], False, False),
-    ],
-)
-async def test_each_role_gets_only_the_cards_it_can_act_on(
-    db_session: AsyncSession,
-    client_as: ClientAs,
-    staff: dict[Role, User],
-    role: Role,
-    approvers: list[str],
-    sees_ids: bool,
-    sees_blocks: bool,
+@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.ADMIN])
+async def test_each_staff_role_gets_every_card(
+    db_session: AsyncSession, client_as: ClientAs, staff: dict[Role, User], role: Role
 ) -> None:
     await small_world(db_session)
-    await make_settings(db_session, closing_time=CLOSING_TIME, id_approver_roles=approvers)
-    full = await home(client_as, staff[Role.SUPER_ADMIN])
-    assert full["ids_waiting"]["count"] == 1
-    assert full["upcoming_blocks"]["count_next_7_days"] == 1
 
     body = await home(client_as, staff[role])
 
-    assert body == full | {
-        "ids_waiting": full["ids_waiting"] if sees_ids else None,
-        "upcoming_blocks": full["upcoming_blocks"] if sees_blocks else None,
-    }
+    assert body["ids_waiting"]["count"] == 1
+    assert body["upcoming_blocks"]["count_next_7_days"] == 1
+    assert body == await home(client_as, staff[Role.SUPER_ADMIN])
 
 
 async def test_role_changes_apply_on_the_next_request_with_the_same_cookie(
     db_session: AsyncSession, client_as: ClientAs, staff: dict[Role, User]
 ) -> None:
     await small_world(db_session)
-    member = staff[Role.VIEW_ONLY]
+    member = staff[Role.ADMIN]
     client = client_as(member)
 
     def cards(body: dict[str, Any]) -> tuple[bool, bool]:
         return body["ids_waiting"] is not None, body["upcoming_blocks"] is not None
 
-    assert cards(ok(await client.get(HOME))) == (False, False)
-    member.role = Role.RECEPTION_ADMIN
+    assert cards(ok(await client.get(HOME))) == (True, True)
+    member.role = Role.SUPER_ADMIN
     await db_session.flush()
     assert cards(ok(await client.get(HOME))) == (True, True)
-    member.role = Role.VIEW_ONLY
+    member.role = Role.STUDENT
+    member.verification_status = VerificationStatus.PENDING
     await db_session.flush()
-    assert cards(ok(await client.get(HOME))) == (False, False)
+    resp = await client.get(HOME)
+    assert (resp.status_code, resp.json()) == (403, FORBIDDEN)
 
 
 async def test_removed_staff_are_refused_on_the_next_request(
     db_session: AsyncSession, client_as: ClientAs, staff: dict[Role, User]
 ) -> None:
     """Removing a staff member makes them a ``PENDING`` student (#68): no Home at all."""
-    member = staff[Role.RECEPTION_ADMIN]
+    member = staff[Role.ADMIN]
     client = client_as(member)
     ok(await client.get(HOME))
     member.role = Role.STUDENT
@@ -229,9 +207,9 @@ async def test_query_parameters_cannot_change_the_role_the_day_or_the_clock(
     for role in staff:
         plain = await home(client_as, staff[role])
         assert await home(client_as, staff[role], hostile) == plain
-    viewer = await home(client_as, staff[Role.VIEW_ONLY], hostile)
-    assert (viewer["ids_waiting"], viewer["upcoming_blocks"]) == (None, None)
-    assert viewer["date"] == "2026-12-11"
+    body = await home(client_as, staff[Role.ADMIN], hostile)
+    assert (body["ids_waiting"]["count"], body["upcoming_blocks"]["count_next_7_days"]) == (1, 1)
+    assert body["date"] == "2026-12-11"
 
 
 @pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])
@@ -277,13 +255,10 @@ async def test_ist_midnight_to_the_microsecond(
     assert late["today"] == {
         "bookings_today": 2,
         "bookings_same_weekday_last_week": 1,
-        "players_on_court_now": 0,
         "courts_in_use_now": 0,
         "courts_active": 1,
-        "no_shows_today": 0,
         "cancellations_today": 0,
-        "spots_offered_today": 12 * 4,
-        "spots_free_today": 0,
+        "free_times_today": 0,
         # 11 Dec (its last valid day) and 10 Jan; 11 Jan is 31 days away.
         "access_ending_soon": 2,
     }
@@ -297,13 +272,11 @@ async def test_ist_midnight_to_the_microsecond(
     assert early["today"] == {
         "bookings_today": 3,
         "bookings_same_weekday_last_week": 2,
-        "players_on_court_now": 0,
         "courts_in_use_now": 0,
         "courts_active": 1,
-        "no_shows_today": 0,
         "cancellations_today": 0,
-        "spots_offered_today": 11 * 4,
-        "spots_free_today": 11 * 4 - 3,
+        # 12 slots, less the blocked 09:00 and the booked 08:00.
+        "free_times_today": 12 - 2,
         # 11 Dec has passed (EXPIRED from today); 10 Jan and both 11 Jan count.
         "access_ending_soon": 3,
     }
@@ -311,60 +284,29 @@ async def test_ist_midnight_to_the_microsecond(
 
 
 @pytest.mark.parametrize(
-    ("moment", "free_in_the_running_slot"),
+    ("moment", "free_times"),
     [
-        (at(15, 44, s=59, us=999_999), 3),
-        (at(15, 45), 3),  # exactly walk_in_cutoff_mins (15) left: still bookable
-        (at(15, 45, us=1), 0),
+        (at(15, 44, s=59, us=999_999), 5),
+        (at(15, 45), 5),  # exactly walk_in_cutoff_mins (15) left: still bookable
+        (at(15, 45, us=1), 4),
     ],
 )
-async def test_spots_free_follow_the_walk_in_cutoff_to_the_microsecond(
+async def test_free_times_follow_the_walk_in_cutoff_to_the_microsecond(
     db_session: AsyncSession,
     client_as: ClientAs,
     staff: dict[Role, User],
     clock: FrozenClock,
     moment: datetime,
-    free_in_the_running_slot: int,
+    free_times: int,
 ) -> None:
-    court = await make_venue(db_session, await make_sport(db_session), capacity=4)
-    await make_booking(db_session, await make_student(db_session), court, at(15))
+    await make_venue(db_session, await make_sport(db_session), capacity=1)
     clock.move_to(moment)
 
-    today = (await home(client_as, staff[Role.VIEW_ONLY]))["today"]
+    today = (await home(client_as, staff[Role.ADMIN]))["today"]
 
-    # 16:00-20:00 are untouched: 4 slots x 4 spots.
-    assert today["spots_free_today"] == 16 + free_in_the_running_slot
-    assert today["players_on_court_now"] == 1
-
-
-async def test_the_no_show_cut_off_never_turns_a_game_into_a_no_show_by_itself(
-    db_session: AsyncSession, client_as: ClientAs, staff: dict[Role, User], clock: FrozenClock
-) -> None:
-    """Only staff mark no-shows (from ``start + no_show_after_mins``); the clock alone changes
-    no count, and a marked no-show frees its spot at once while enough of the slot is left."""
-    await make_settings(db_session, closing_time=CLOSING_TIME, no_show_after_mins=10)
-    court = await make_venue(db_session, await make_sport(db_session), capacity=4)
-    bookings = [
-        await make_booking(db_session, await make_student(db_session), court, at(16))
-        for _ in range(2)
-    ]
-    viewer = staff[Role.VIEW_ONLY]
-
-    seen = []
-    for moment in (at(16, 9, s=59, us=999_999), at(16, 10), at(16, 10, us=1)):
-        clock.move_to(moment)
-        today = (await home(client_as, viewer))["today"]
-        seen.append((today["players_on_court_now"], today["no_shows_today"]))
-    assert seen == [(2, 0)] * 3
-
-    bookings[0].status = NO_SHOW
-    bookings[0].no_show_at = now_utc()
-    await db_session.flush()
-    today = (await home(client_as, viewer))["today"]
-    assert (today["players_on_court_now"], today["no_shows_today"]) == (1, 1)
-    assert today["bookings_today"] == 2
-    # 16:00-17:00 has 50 minutes left: 4 - 1 free, plus 17:00-20:00 untouched.
-    assert today["spots_free_today"] == 3 + 3 * 4
+    # 16:00-20:00 are untouched: 4 free times, plus the running 15:00 slot while it is bookable.
+    assert today["free_times_today"] == free_times
+    assert today["courts_in_use_now"] == 0
 
 
 # --- Parity with GET /slots ------------------------------------------------------------------
@@ -373,7 +315,6 @@ async def test_the_no_show_cut_off_never_turns_a_game_into_a_no_show_by_itself(
 async def expected_from_slots(client: httpx.AsyncClient, now: datetime) -> dict[str, Any]:
     """What Home must say, recomputed from ``GET /sports`` and ``GET /slots`` alone."""
     sports = (await client.get("/api/v1/sports")).json()
-    offered = 0
     free = 0
     upcoming: list[tuple[datetime, dict[str, Any]]] = []
     for sport in sports:
@@ -382,9 +323,8 @@ async def expected_from_slots(client: httpx.AsyncClient, now: datetime) -> dict[
             for slot in venue["slots"]:
                 if slot["state"] == "blocked":
                     continue
-                offered += slot["capacity"]
-                if slot["state"] != "past":
-                    free += slot["spots_left"]
+                if slot["state"] != "past" and slot["booked_count"] == 0:
+                    free += 1
                 start = datetime.fromisoformat(slot["start"])
                 if start > now:
                     upcoming.append(
@@ -409,12 +349,11 @@ async def expected_from_slots(client: httpx.AsyncClient, now: datetime) -> dict[
         soon = {
             "start": first.isoformat(),
             "games": sum(1 for s in slots if s["booked_count"] > 0),
-            "players": sum(s["booked_count"] for s in slots),
-            "spots_free": sum(s["spots_left"] for s in slots),
+            "courts_free": sum(1 for s in slots if s["booked_count"] == 0),
             "slots": slots,
         }
     courts = sum(len(sport["venues"]) for sport in sports)
-    return {"offered": offered, "free": free, "starting_soon": soon, "courts_active": courts}
+    return {"free_times": free, "starting_soon": soon, "courts_active": courts}
 
 
 @pytest.mark.parametrize(
@@ -442,7 +381,7 @@ async def test_numbers_match_get_slots_at_every_moment(
     moment: datetime,
 ) -> None:
     """Opening 08:10: hourly slots end with a short 19:10-20:00 slot; the 90-minute sport ends
-    with 18:40-20:00. A mid-slot block, a whole court, a no-show, cancellations, a closed court
+    with 18:40-20:00. A mid-slot block, a whole court, cancellations, a closed court
     and a closed sport are all in play."""
     await make_settings(db_session, closing_time=CLOSING_TIME, opening_time=time(8, 10))
     badminton = await make_sport(db_session, name="Badminton")
@@ -459,22 +398,21 @@ async def test_numbers_match_get_slots_at_every_moment(
     players = [await make_student(db_session) for _ in range(8)]
     for player in players[:3]:
         await make_booking(db_session, player, court_1, at(15, 10))
-    await make_booking(db_session, players[3], court_1, at(15, 10), status=NO_SHOW)
+    await make_booking(db_session, players[3], court_1, at(15, 10), status=CANCELLED_BY_ADMIN)
     await make_booking(db_session, players[4], court_1, at(16, 10))
     await make_booking(db_session, players[5], court_1, at(16, 10), status=CANCELLED_BY_USER)
     await make_booking(db_session, players[6], whole, at(16, 10))
     await make_booking(db_session, players[7], whole, at(19, 10), end=at(20))
     await make_booking(db_session, players[0], squash_1, at(18, 40), end=at(20))
     await make_booking(db_session, players[1], court_1, at(12, 10), end=at(12, 25))
-    viewer = staff[Role.VIEW_ONLY]
+    viewer = staff[Role.ADMIN]
     clock.move_to(moment)
 
     body = await home(client_as, viewer)
     expected = await expected_from_slots(client_as(viewer), moment)
 
     assert body["starting_soon"] == expected["starting_soon"]
-    assert body["today"]["spots_offered_today"] == expected["offered"]
-    assert body["today"]["spots_free_today"] == expected["free"]
+    assert body["today"]["free_times_today"] == expected["free_times"]
     assert body["today"]["courts_active"] == expected["courts_active"] == 3
 
 
@@ -528,7 +466,7 @@ async def test_ids_waiting_matches_the_id_checks_queue_header(
     # Removed staff: back to a PENDING student without photos (#68), not waiting.
     await make_student(db_session, status=VerificationStatus.PENDING, with_id_card=False)
     await make_student(db_session, status=VerificationStatus.EXPIRED)
-    admin = staff[Role.RECEPTION_ADMIN]
+    admin = staff[Role.ADMIN]
 
     card = (await home(client_as, admin))["ids_waiting"]
     header = ok(await client_as(admin).get("/api/v1/admin/users"))
@@ -543,7 +481,7 @@ async def test_ids_waiting_matches_the_id_checks_queue_header(
 # --- Rows that must not count, or not twice ---------------------------------------------------
 
 
-async def test_only_confirmed_rows_take_a_spot_in_the_next_slot(
+async def test_only_confirmed_rows_make_a_game_in_the_next_slot(
     db_session: AsyncSession, client_as: ClientAs, staff: dict[Role, User]
 ) -> None:
     court = await make_venue(db_session, await make_sport(db_session), capacity=4)
@@ -552,11 +490,11 @@ async def test_only_confirmed_rows_take_a_spot_in_the_next_slot(
     # A game that ends exactly when the next slot starts does not take a spot in it.
     await make_booking(db_session, await make_student(db_session), court, at(15))
 
-    body = await home(client_as, staff[Role.VIEW_ONLY])
+    body = await home(client_as, staff[Role.ADMIN])
 
     soon = body["starting_soon"]
     assert [(s["booked_count"], s["spots_left"]) for s in soon["slots"]] == [(2, 2)]
-    assert (soon["games"], soon["players"], soon["spots_free"]) == (1, 2, 2)
+    assert (soon["games"], soon["courts_free"]) == (1, 0)
     assert (body["today"]["bookings_today"], body["today"]["cancellations_today"]) == (3, 2)
 
 
@@ -569,16 +507,15 @@ async def test_a_capacity_lowered_below_the_booked_count_never_gives_negative_sp
     court.capacity = 2
     await db_session.flush()
 
-    body = await home(client_as, staff[Role.VIEW_ONLY])
+    body = await home(client_as, staff[Role.ADMIN])
 
     soon = body["starting_soon"]
     assert [(s["capacity"], s["booked_count"], s["spots_left"]) for s in soon["slots"]] == [
         (2, 4, 0)
     ]
-    assert soon["spots_free"] == 0
-    # 16:00 is full; 17:00-20:00 give 3 x 2.
-    assert body["today"]["spots_free_today"] == 6
-    assert body["today"]["spots_offered_today"] == 12 * 2
+    assert (soon["games"], soon["courts_free"]) == (1, 0)
+    # 16:00 is taken; 17:00-20:00 are free.
+    assert body["today"]["free_times_today"] == 3
 
 
 async def test_a_court_closed_after_its_morning_games_keeps_them_in_the_day_count_only(
@@ -597,16 +534,15 @@ async def test_a_court_closed_after_its_morning_games_keeps_them_in_the_day_coun
     closed.is_active = False
     await db_session.flush()
 
-    body = await home(client_as, staff[Role.VIEW_ONLY])
+    body = await home(client_as, staff[Role.ADMIN])
 
     assert [s["venue_id"] for s in body["starting_soon"]["slots"]] == [open_court.id]
     assert (
         body["today"]["bookings_today"],
         body["today"]["cancellations_today"],
         body["today"]["courts_active"],
-        body["today"]["spots_offered_today"],
-        body["today"]["spots_free_today"],
-    ) == (2, 1, 1, 12, 4)
+        body["today"]["free_times_today"],
+    ) == (2, 1, 1, 4)
 
 
 # --- Unicode and odd text --------------------------------------------------------------------
@@ -640,7 +576,7 @@ async def test_blocks_on_closed_courts_and_sports_are_still_listed(
     ground = await make_venue(db_session, closed_sport, name="Ground")
     await make_block(db_session, ground, at(10, day=12), at(11, day=12), reason="Re-turfing")
 
-    body = await home(client_as, staff[Role.RECEPTION_ADMIN])
+    body = await home(client_as, staff[Role.ADMIN])
 
     assert [i["venue_names"] for i in body["upcoming_blocks"]["items"]] == [["Hockey · Ground"]]
     assert body["today"]["courts_active"] == 0
@@ -711,7 +647,7 @@ async def big_world(session: AsyncSession, scale: int) -> None:
                 )
             )
             for start, end in starts:
-                for status in (CONFIRMED, NO_SHOW, CANCELLED_BY_USER):
+                for status in (CONFIRMED, CANCELLED_BY_ADMIN, CANCELLED_BY_USER):
                     student = await make_student(session)
                     await make_booking(session, student, court, start, end=end, status=status)
             await make_booking(session, await make_student(session), court, at(10, day=4))
@@ -738,10 +674,7 @@ async def test_a_fixed_number_of_queries_per_role_whatever_the_data(
         large[role], body = await count(role)
 
     assert large == small
-    assert large[Role.SUPER_ADMIN] == large[Role.RECEPTION_ADMIN]
-    # View only skips the ID queue and the upcoming blocks (their list, and one count of the
-    # students the shown blocks told, #58).
-    assert large[Role.VIEW_ONLY] == large[Role.SUPER_ADMIN] - 3
+    assert large[Role.SUPER_ADMIN] == large[Role.ADMIN]
     assert large[Role.SUPER_ADMIN] <= 12
     assert body["today"]["courts_active"] == 1 + 36
     assert len(body["starting_soon"]["slots"]) > 0
@@ -795,8 +728,7 @@ async def test_a_fresh_install_without_courts_or_rows_is_all_zeros_for_every_rol
 ) -> None:
     bodies = {role: await home(client_as, staff[role]) for role in staff}
 
-    for role, body in bodies.items():
+    for body in bodies.values():
         assert body["starting_soon"] is None
         assert set(body["today"].values()) == {0}
-        if role is Role.VIEW_ONLY:
-            assert (body["ids_waiting"], body["upcoming_blocks"]) == (None, None)
+        assert body["ids_waiting"] == {"count": 0, "oldest_waiting_since": None}

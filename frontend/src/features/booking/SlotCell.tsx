@@ -51,8 +51,6 @@ export function SlotCell({ court, slot, selected, highlighted, onPick }: SlotCel
         state={slot.state}
         selected={selected}
         time={formatTime(slot.start)}
-        capacity={slot.capacity}
-        spotsLeft={slot.spots_left}
         blockReason={slot.block_reason}
         contextLabel={court.name}
         aria-describedby={highlighted ? noteId : undefined}
@@ -61,7 +59,7 @@ export function SlotCell({ court, slot, selected, highlighted, onPick }: SlotCel
       />
       {highlighted && (
         <span id={noteId} className="sr-only">
-          Your friend&apos;s game
+          The time from your link
         </span>
       )}
     </div>

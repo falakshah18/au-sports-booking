@@ -10,15 +10,19 @@ from enum import StrEnum
 
 
 class Role(StrEnum):
-    """``users.role``: one student role and three fixed staff roles (ADR-009)."""
+    """``users.role``: one student role and two fixed staff roles (ADR-009).
+
+    Since migration 0025 (sports office, 14 Dec 2026) an Admin can do everything a Super admin can
+    except the Booking rules page; ``reception_admin`` became ``admin`` and ``view_only`` was
+    retired. Old audit rows may still name the retired values.
+    """
 
     STUDENT = "student"
     SUPER_ADMIN = "super_admin"
-    RECEPTION_ADMIN = "reception_admin"
-    VIEW_ONLY = "view_only"
+    ADMIN = "admin"
 
 
-STAFF_ROLES: frozenset[Role] = frozenset({Role.SUPER_ADMIN, Role.RECEPTION_ADMIN, Role.VIEW_ONLY})
+STAFF_ROLES: frozenset[Role] = frozenset({Role.SUPER_ADMIN, Role.ADMIN})
 
 
 class VerificationStatus(StrEnum):
@@ -31,22 +35,28 @@ class VerificationStatus(StrEnum):
 
 
 class RejectionCode(StrEnum):
-    """``users.rejection_code``: the five ID-card reject reasons (business-rules.md Rule 5)."""
+    """``users.rejection_code``: the four ID-card reject reasons (business-rules.md Rule 5).
+
+    ``PROGRAM_YEAR_MISMATCH`` was dropped with the programme and admission year (migration 0025
+    turned stored ones into ``OTHER``); old audit rows may still name it.
+    """
 
     PHOTO_UNCLEAR = "PHOTO_UNCLEAR"
     NOT_AU_ID = "NOT_AU_ID"
     NAME_MISMATCH = "NAME_MISMATCH"
-    PROGRAM_YEAR_MISMATCH = "PROGRAM_YEAR_MISMATCH"
     OTHER = "OTHER"
 
 
 class BookingStatus(StrEnum):
-    """``bookings.status``: a player's spot is confirmed, cancelled, or marked as a no-show."""
+    """``bookings.status``: a booking is confirmed or cancelled.
+
+    There is no no-show (sports office, 14 Dec 2026): migration 0025 turned stored ``NO_SHOW``
+    bookings into ``CANCELLED_BY_ADMIN``.
+    """
 
     CONFIRMED = "CONFIRMED"
     CANCELLED_BY_USER = "CANCELLED_BY_USER"
     CANCELLED_BY_ADMIN = "CANCELLED_BY_ADMIN"
-    NO_SHOW = "NO_SHOW"
 
 
 class QuotaScope(StrEnum):
@@ -96,13 +106,14 @@ class AuditAction(StrEnum):
     ID_BULK_APPROVED = "ID_BULK_APPROVED"
     # Any change to REVOKED (an ID-card rejection or a later revocation), with the reason.
     ID_REJECTED = "ID_REJECTED"
-    # Programme / admission year correction, or verified_until set or extended.
+    # verified_until set or extended (old rows: also a programme / admission year correction).
     VERIFICATION_UPDATED = "VERIFICATION_UPDATED"
     # Revoking an approved student's access; rejecting a PENDING one is ID_REJECTED.
     ACCESS_REVOKED = "ACCESS_REVOKED"
     ID_PHOTOS_DELETED = "ID_PHOTOS_DELETED"
-    # A student's own action: they accepted the terms and conditions at onboarding or renewal.
+    # A student's own action: they accepted the current terms and conditions after an approval.
     TERMS_ACCEPTED = "TERMS_ACCEPTED"
+    # Retired with the no-show (migration 0025); kept because old audit rows use them.
     BOOKING_NO_SHOW = "BOOKING_NO_SHOW"
     BOOKING_NO_SHOW_UNDONE = "BOOKING_NO_SHOW_UNDONE"
     BOOKING_CANCELLED_BY_STAFF = "BOOKING_CANCELLED_BY_STAFF"
@@ -118,6 +129,7 @@ class AuditAction(StrEnum):
     VENUE_CREATED = "VENUE_CREATED"
     # Includes capacity changes and opening or closing a court.
     VENUE_UPDATED = "VENUE_UPDATED"
+    # Programmes are no longer collected (migration 0025); kept because old audit rows use them.
     PROGRAM_CREATED = "PROGRAM_CREATED"
     PROGRAM_UPDATED = "PROGRAM_UPDATED"
     STAFF_ADDED = "STAFF_ADDED"

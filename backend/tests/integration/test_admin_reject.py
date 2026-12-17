@@ -18,7 +18,6 @@ from app.core.errors import ApiError
 from app.models import AuditLog, EmailOutbox, User
 from app.models.enums import RejectionCode, Role, VerificationStatus
 from app.services import admin_users as admin_users_service
-from app.services.terms import TERMS_VERSION
 from app.services.verification import DEFAULT_REJECTION_MESSAGES
 from tests import imaging
 from tests.conftest import ClientAs, FreezeTime, make_test_config
@@ -75,7 +74,7 @@ def test_config(tmp_path: Path) -> AppConfig:
 async def test_each_reason_code_is_stored_with_the_exact_message(
     db_session: AsyncSession, client_as: ClientAs, code: RejectionCode
 ) -> None:
-    admin = await make_staff(db_session, role=Role.RECEPTION_ADMIN, full_name="Ravi Kumar")
+    admin = await make_staff(db_session, role=Role.ADMIN, full_name="Ravi Kumar")
     student = await make_student(db_session, status=S.PENDING)
     message = f"  Custom text for {code.value}.  "
 
@@ -286,7 +285,7 @@ async def test_staff_and_unknown_ids_are_not_found(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     admin = await make_staff(db_session)
-    other_staff = await make_staff(db_session, role=Role.VIEW_ONLY)
+    other_staff = await make_staff(db_session, role=Role.ADMIN)
 
     for target in (other_staff.id, uuid.uuid4()):
         resp = await client_as(admin).patch(_url(target), json=_body())
@@ -294,23 +293,14 @@ async def test_staff_and_unknown_ids_are_not_found(
         assert resp.json()["error_code"] == "NOT_FOUND"
 
 
-@pytest.mark.parametrize(
-    ("role", "code"), [(Role.VIEW_ONLY, "FORBIDDEN_ROLE"), (Role.STUDENT, "FORBIDDEN")]
-)
-async def test_view_only_and_students_are_forbidden(
-    db_session: AsyncSession, client_as: ClientAs, role: Role, code: str
-) -> None:
-    caller = (
-        await make_student(db_session)
-        if role == Role.STUDENT
-        else await make_staff(db_session, role=role)
-    )
+async def test_students_are_forbidden(db_session: AsyncSession, client_as: ClientAs) -> None:
+    caller = await make_student(db_session)
     student = await make_student(db_session, status=S.PENDING)
 
     resp = await client_as(caller).patch(_url(student), json=_body())
 
     assert resp.status_code == 403
-    assert resp.json()["error_code"] == code
+    assert resp.json()["error_code"] == "FORBIDDEN"
     await _unchanged(db_session, student, S.PENDING)
 
 
@@ -417,14 +407,7 @@ async def test_a_re_upload_after_the_rejection_puts_the_student_back_in_the_queu
 
     upload = await client_as(student).post(
         "/api/v1/me/onboarding",
-        data={
-            "program_id": str(student.program_id),
-            "admission_year": str(student.admission_year),
-            "graduation_year": str(student.graduation_year),
-            "consent": "true",
-            "terms_accepted": "true",
-            "terms_version": TERMS_VERSION,
-        },
+        data={"consent": "true"},
         files={
             "front_image": ("front.jpg", imaging.encode((640, 480), "JPEG"), "image/jpeg"),
             "back_image": ("back.png", imaging.encode((640, 480), "PNG"), "image/png"),
@@ -438,17 +421,28 @@ async def test_a_re_upload_after_the_rejection_puts_the_student_back_in_the_queu
     assert str(student.id) in {item["id"] for item in queue["items"]}
 
 
-async def test_a_reception_admin_outside_id_approver_roles_cannot_reject(
-    db_session: AsyncSession, client_as: ClientAs
-) -> None:
-    await make_settings(db_session, id_approver_roles=["super_admin"])
-    reception = await make_staff(db_session, role=Role.RECEPTION_ADMIN)
+async def test_an_admin_always_rejects(db_session: AsyncSession, client_as: ClientAs) -> None:
+    """No setting limits ID review since migration 0014."""
+    admin = await make_staff(db_session, role=Role.ADMIN)
     student = await make_student(db_session, status=S.PENDING)
 
-    resp = await client_as(reception).patch(_url(student), json=_body())
+    resp = await client_as(admin).patch(_url(student), json=_body())
 
-    assert resp.status_code == 403
-    assert resp.json()["error_code"] == "FORBIDDEN_ROLE"
+    assert resp.status_code == 200
+    assert resp.json()["verification_status"] == "REVOKED"
+
+
+async def test_the_retired_programme_or_year_reason_is_refused(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    admin = await make_staff(db_session)
+    student = await make_student(db_session, status=S.PENDING)
+
+    resp = await client_as(admin).patch(
+        _url(student), json=_body(reason_code="PROGRAM_YEAR_MISMATCH")
+    )
+
+    assert resp.status_code == 422
     await _unchanged(db_session, student, S.PENDING)
 
 
@@ -672,17 +666,18 @@ async def test_a_student_who_has_not_sent_photos_cannot_be_rejected(
     await _unchanged(db_session, student, S.PENDING)
 
 
-async def test_a_student_with_photos_but_no_programme_cannot_be_rejected(
+async def test_a_student_with_photos_and_consent_but_no_programme_can_be_rejected(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
+    # The programme is no longer collected (migration 0014): consent and both photos suffice.
     admin = await make_staff(db_session)
-    student = await make_student(db_session, status=S.PENDING, program=None)
+    student = await make_student(db_session, status=S.PENDING)
+    assert student.program_id is None and student.admission_year is None
 
     resp = await client_as(admin).patch(_url(student), json=_body(reason_code="PHOTO_UNCLEAR"))
 
-    assert resp.status_code == 400
-    assert resp.json()["error_code"] == "INVALID_ONBOARDING"
-    await _unchanged(db_session, student, S.PENDING)
+    assert resp.status_code == 200
+    assert resp.json()["verification_status"] == "REVOKED"
 
 
 async def test_a_stale_click_on_a_revoked_student_still_says_409_first(

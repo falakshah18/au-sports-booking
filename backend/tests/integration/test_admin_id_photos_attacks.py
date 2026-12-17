@@ -140,7 +140,7 @@ async def test_photos_are_served_whatever_the_students_status(
     db_session: AsyncSession, client_as: ClientAs, storage: Path, status: VerificationStatus
 ) -> None:
     student = await student_with_photos(db_session, storage, status=status)
-    admin = await make_staff(db_session, role=Role.RECEPTION_ADMIN)
+    admin = await make_staff(db_session, role=Role.ADMIN)
 
     resp = await client_as(admin).get(url(student.id, "back"))
 

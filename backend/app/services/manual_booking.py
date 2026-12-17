@@ -14,7 +14,8 @@ backstop) with three differences, and nothing else:
 
 No email: students are not emailed for booking confirmations (business-rules.md Rule 7), and
 "booked for you by the office" is not an event the rules list. A student who cannot be booked
-gets ``403 ACCOUNT_UNVERIFIED``, worded for the staff member who is reading it.
+gets ``403 ACCOUNT_UNVERIFIED`` (or ``403 TERMS_NOT_ACCEPTED``), worded for the staff member
+who is reading it.
 """
 
 import logging
@@ -40,7 +41,10 @@ UNKNOWN_STUDENT_MESSAGE = "We couldn't find that student."
 NOT_APPROVED_MESSAGE = "This student's ID check isn't approved, so they can't be booked."
 ACCESS_ENDED_MESSAGE = "This student's access ended on {date}, so they can't be booked."
 ACCESS_ENDS_MESSAGE = "This student's access ends on {date}, so they can't be booked after that."
-TERMS_MESSAGE = "This student hasn't accepted the current terms and conditions yet."
+TERMS_MESSAGE = (
+    "This student hasn't accepted the current terms and conditions yet. "
+    "The app asks them when they next open it."
+)
 
 
 def _long_date(value: date) -> str:
@@ -51,7 +55,7 @@ def _unbookable_message(student: User, booking_date: date, today: date) -> str:
     """Why ``book_spot``'s step 3 refused ``student``, in the words a staff member needs.
 
     ``student`` is the row ``book_spot`` re-read under the lock, so this describes what it saw.
-    Follows the same order as ``assert_can_book`` and the terms check after it.
+    Follows the same order as ``assert_can_book``; the terms check has its own code.
     """
     status = effective_status(student, today)
     until = student.verified_until
@@ -61,7 +65,7 @@ def _unbookable_message(student: User, booking_date: date, today: date) -> str:
         return NOT_APPROVED_MESSAGE
     if until is None or booking_date > until:
         return ACCESS_ENDS_MESSAGE.format(date=_long_date(until)) if until else NOT_APPROVED_MESSAGE
-    return TERMS_MESSAGE
+    return NOT_APPROVED_MESSAGE
 
 
 async def manual_book(
@@ -113,6 +117,8 @@ async def manual_book(
             # book_spot's "the signed-in user is gone" is about the student here: answering 401
             # would sign the staff member out.
             raise ApiError(404, ErrorCode.NOT_FOUND, UNKNOWN_STUDENT_MESSAGE) from exc
+        if exc.error_code == ErrorCode.TERMS_NOT_ACCEPTED:
+            raise ApiError(403, ErrorCode.TERMS_NOT_ACCEPTED, TERMS_MESSAGE) from exc
         if exc.error_code != ErrorCode.ACCOUNT_UNVERIFIED:
             raise
         # Step 1 passed, so the start converts to IST. ``student`` is the row re-read under the

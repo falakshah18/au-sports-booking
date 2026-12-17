@@ -2,7 +2,6 @@ import { fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mockToday } from '@/mocks/clock';
 import { resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { PERSONAS, setPersonaId, type PersonaId } from '@/mocks/personas';
@@ -13,8 +12,8 @@ import VerificationsPage from './VerificationsPage';
 
 /*
  * #42 decisions on ID checks: whether the student may send new photos after a rejection or a
- * stopped access (H16), the compulsory stop-access reason (R1), and correcting the graduation
- * year (#155) within the onboarding ranges.
+ * stopped access (H16) and the compulsory stop-access reason (R1). Correcting a student's
+ * programme or years is gone (14 Dec 2026: they are no longer collected).
  */
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => server.resetHandlers());
@@ -34,7 +33,7 @@ beforeEach(() => {
   }));
 });
 
-function renderIdChecks(persona: PersonaId = 'reception_admin') {
+function renderIdChecks(persona: PersonaId = 'admin') {
   setPersonaId(persona);
   const userId = PERSONAS.find((p) => p.id === persona)!.userId!;
   const user = userEvent.setup();
@@ -156,60 +155,5 @@ describe('Revoke access (stop access, #42)', () => {
     await user.click(screen.getByRole('button', { name: /^Rejected/ }));
     expect(await reviewHeading('Rohan Gupta')).toBeInTheDocument();
     expect(screen.getByText(/can’t send new photos and were asked to visit/)).toBeInTheDocument();
-  });
-});
-
-describe('Correct programme or years (#42, #155)', () => {
-  async function openCorrection() {
-    const user = renderIdChecks();
-    await reviewHeading('Riya Shah');
-    await user.click(screen.getByRole('button', { name: /^Expired/ }));
-    expect(await reviewHeading('Vikram Nair')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Correct programme or year' }));
-    return user;
-  }
-
-  it('offers only the admission years the API accepts (no future year)', async () => {
-    await openCorrection();
-    const select = screen.getByLabelText('Admission year');
-    const years = within(select)
-      .getAllByRole('option')
-      .map((o) => Number((o as HTMLOptionElement).value))
-      .filter(Boolean);
-    const thisYear = Number(mockToday().slice(0, 4));
-    expect(Math.max(...years)).toBe(thisYear);
-    expect(Math.min(...years)).toBe(thisYear - 50);
-    expect(years).toContain(2022);
-  });
-
-  it('corrects the graduation year and sends it, never touching the end date', async () => {
-    const bodies: Record<string, unknown>[] = [];
-    server.use(
-      http.patch(api('/admin/users/:id/verification'), async ({ request }) => {
-        bodies.push((await request.clone().json()) as Record<string, unknown>);
-        return undefined;
-      }),
-    );
-    const before = findUser('u-student-expired')!.verified_until;
-    const user = await openCorrection();
-    await user.selectOptions(screen.getByLabelText('Graduation year'), '2027');
-    await user.click(screen.getByRole('button', { name: 'Save details' }));
-    expect(await screen.findByText("Vikram Nair's details were updated.")).toBeInTheDocument();
-    expect(bodies[0]).toMatchObject({ graduation_year: 2027 });
-    expect(bodies[0]).not.toHaveProperty('verified_until');
-    expect(findUser('u-student-expired')).toMatchObject({
-      graduation_year: 2027,
-      verified_until: before,
-    });
-  });
-
-  it('offers graduation years from the chosen admission year on', async () => {
-    const user = await openCorrection();
-    await user.selectOptions(screen.getByLabelText('Admission year'), '2024');
-    const years = within(screen.getByLabelText('Graduation year'))
-      .getAllByRole('option')
-      .map((o) => Number((o as HTMLOptionElement).value))
-      .filter(Boolean);
-    expect(Math.min(...years)).toBe(2024);
   });
 });

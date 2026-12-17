@@ -38,6 +38,8 @@ export { Sheet, type SheetProps } from './Sheet';
 export { Skeleton, type SkeletonProps } from './Skeleton';
 export { SlotButton, type SlotButtonProps } from './SlotButton';
 export {
+  SLOT_KEY,
+  SLOT_STYLES,
   slotAccessibleName,
   slotStatus,
   type SlotDisplayState,
@@ -45,7 +47,6 @@ export {
   type SlotStatusInput,
 } from './slotStatus';
 export { FullPageSpinner, Spinner, type SpinnerProps } from './Spinner';
-export { SpotsMeter, type SpotsMeterProps } from './SpotsMeter';
 export { Stepper, type StepperProps } from './Stepper';
 export { Tag, type TagProps, type TagTone } from './Tag';
 export { Toggle, type ToggleProps } from './Toggle';

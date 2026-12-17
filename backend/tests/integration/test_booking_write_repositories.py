@@ -56,7 +56,7 @@ async def test_overlap_is_half_open(
 
 @pytest.mark.parametrize(
     "status",
-    [BookingStatus.CANCELLED_BY_USER, BookingStatus.CANCELLED_BY_ADMIN, BookingStatus.NO_SHOW],
+    [BookingStatus.CANCELLED_BY_USER, BookingStatus.CANCELLED_BY_ADMIN],
 )
 async def test_only_confirmed_bookings_hold_the_slot(
     db_session: AsyncSession, status: BookingStatus

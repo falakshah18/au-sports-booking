@@ -33,14 +33,14 @@ Built: the daily `purge_expired_personal_data` job (03:15 IST, #151 via #218; [b
 | What | Source | Purpose | Where stored | Who can see it | Retention | How it is deleted |
 |---|---|---|---|---|---|---|
 | Google name, AU email | Google sign-in | Know who books | `users` | Staff roles (all) | 6 months after access ends; never approved: 6 months after the last upload or rejection (A2, G28, G29; job #151) | Retention job `purge_expired_personal_data` (anonymises the row: tombstone email `deleted-<id>@deleted.invalid`, name removed) |
-| Programme, admission year, graduation year | Student, checked by approver | Check against the ID card | `users` | Staff roles (all) | Same | Same |
-| ID card photos (front, back) | Student upload (`POST /me/onboarding`) | Confirm identity | WebP files on the private volume `ID_CARD_STORAGE_DIR`; DB keeps only the random relative path | ID approvers only (`id_approver_roles`: Super admins, and Reception admins when allowed), via `GET /api/v1/admin/users/{id}/id-card/{side}` | Same, or earlier on request | Retention job, or Super admin "Delete ID photos" (below) |
+| Programme, admission year, graduation year | No longer collected since 14 Dec 2026 (ADR-014); only values stored before then remain | Were checked against the ID card | `users` | Staff roles (all) | Same, deleted with the other personal data | Retention job |
+| ID card photos (front, back) | Student upload (`POST /me/onboarding`) | Confirm identity | WebP files on the private volume `ID_CARD_STORAGE_DIR`; DB keeps only the random relative path | Staff only (both roles, Super admin and Admin, hold `REVIEW_IDS`), via `GET /api/v1/admin/users/{id}/id-card/{side}` | Same, or earlier on request | Retention job, or staff "Delete ID photos" (below) |
 | `id_card_consent_at` | Consent tick on `/onboarding/photos` | Proof of consent | `users` | Staff roles | With the photos | Cleared when photos are deleted |
-| `terms_accepted_at`, `terms_version` (#150, #216) | Terms tick on `/onboarding/photos` | Proof the current terms were accepted | `users` | Staff roles | With the user row | Retention job |
+| `terms_accepted_at`, `terms_version` (#150, #216) | Terms tick on `/terms`, after each approval or renewal (ADR-014) | Proof the current terms were accepted | `users` | Staff roles | With the user row | Retention job |
 | Verification status, `verified_until`, approver and date, `expiry_reminder_sent_at` | Staff action, daily jobs | Access control | `users` | Staff roles | With the user row | Retention job |
 | Rejection or stop-access reason (code, message, date, who) | Staff action | Tell the student what to fix | `users` | The student; staff roles | With the user row | Retention job |
 | `last_sign_in_at` | Sign-in | Staff & roles list, support | `users` | Staff roles | With the user row | Retention job |
-| Bookings (court, time, status incl. no-show, cancellation reason) | Student / staff | Run the courts | `bookings` | All staff roles incl. View only (History & export); students see counts only | Kept, linked to the anonymised user after deletion (G29) | Not deleted |
+| Bookings (court, time, status, cancellation reason) | Student / staff | Run the courts | `bookings` | Both staff roles (History & export); students see their own bookings only | Kept, linked to the anonymised user after deletion (G29) | Not deleted |
 | `audit_logs` | System | Accountability | `audit_logs` | Super admins | Kept; the deleted user's name and email are removed from its details (G29, through a `SECURITY DEFINER` function, G36) | Not deleted |
 | `email_outbox` (address, template data) | System | Send emails | `email_outbox` | Nobody in the app (Super admins see failures, #81) | `SENT`/`FAILED` rows 90 days (`EMAIL_OUTBOX_RETENTION_DAYS`); the person's rows also go with the retention job | Daily worker job |
 | App/access logs (`user_id`, IP) | Server | Run safely | Application logs | Operators | 30 days (#100) | Log rotation |
@@ -50,7 +50,7 @@ Not collected: phone or enrolment numbers, date of birth, location, analytics or
 
 Third parties: Google only (sign-in, and email sent from the team's temporary Gmail account until AU provides a mailbox, #145).
 
-`backend/tests/unit/test_privacy_notice.py` checks the notice against the code for the claims the backend decides: the 90-day email copies (`EMAIL_OUTBOX_RETENTION_DAYS`), the two cookies, photos only to ID approvers (never View only), deletion and the activity log for Super admins only, and no phone or date-of-birth column.
+`backend/tests/unit/test_privacy_notice.py` checks the notice against the code for the claims the backend decides: the 90-day email copies (`EMAIL_OUTBOX_RETENTION_DAYS`), the two cookies, photos only to staff, deletion and the activity log for staff, and no phone or date-of-birth column.
 
 ## Consent
 

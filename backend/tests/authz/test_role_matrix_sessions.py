@@ -1,4 +1,4 @@
-"""The role matrix for callers outside the four roles, and for sessions whose role changes.
+"""The role matrix for callers outside the three roles, and for sessions whose role changes.
 
 ``test_role_matrix.py`` signs in once per role. These tests run every registered row of the same
 hand-written table (tests/authz/role_matrix.py) for:
@@ -6,8 +6,9 @@ hand-written table (tests/authz/role_matrix.py) for:
 - anonymous callers, expired or forged sessions, and sessions of deleted users: exactly
   ``401 UNAUTHENTICATED`` with both session cookies cleared (auth.md "get_current_user");
 - one signed-in user whose role a Super admin changes between requests (promoted, demoted,
-  removed, deleted): the very next request follows the new role, without signing in again;
-- ``id_approver_roles`` without ``reception_admin``: ID checks refuse Reception admins at once.
+  removed, deleted): the very next request follows the new role, without signing in again.
+
+No setting changes who holds a permission since migration 0014 (``id_approver_roles`` is gone).
 """
 
 from collections.abc import AsyncIterator, Callable
@@ -16,22 +17,18 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.session import CSRF_COOKIE, SESSION_COOKIE, create_session_token, new_csrf_token
 from app.core.config import AppConfig
-from app.db.errors import constraint_name
 from app.models.enums import Role, VerificationStatus
 from tests.authz.harness import call, is_registered
 from tests.authz.role_matrix import (
+    ADMIN,
     ENDPOINTS,
     FORBIDDEN,
-    FORBIDDEN_ROLE,
-    RECEPTION_ADMIN,
     STUDENT,
     SUPER_ADMIN,
-    VIEW_ONLY,
     Endpoint,
 )
 from tests.conftest import (
@@ -51,7 +48,6 @@ UNAUTHENTICATED = {
     "message": "Your session has ended. Please sign in again.",
 }
 OTHER_SECRET = "a-different-jwt-secret-that-is-long-enough-0123456789"  # noqa: S105
-APPROVERS_CHECK = "ck_system_settings_id_approver_roles_valid"
 
 
 def _registered(app: FastAPI) -> list[Endpoint]:
@@ -241,7 +237,7 @@ async def test_a_role_change_applies_to_every_row_on_the_next_request(
     client = client_as(user)
     assert await _check_role(client, rows, STUDENT) == []
 
-    for role in (RECEPTION_ADMIN, SUPER_ADMIN, VIEW_ONLY, RECEPTION_ADMIN):
+    for role in (ADMIN, SUPER_ADMIN, ADMIN):
         # Staff & roles: staff rows are APPROVED with no expiry (ck_users_staff_always_approved).
         await db_session.execute(
             text(
@@ -265,67 +261,6 @@ async def test_a_role_change_applies_to_every_row_on_the_next_request(
 
     await db_session.execute(text("DELETE FROM users WHERE id = :id"), {"id": user.id})
     assert await _check_unauthenticated(client, rows) == []
-
-
-async def test_removing_reception_admin_from_id_approvers_refuses_id_checks_at_once(
-    default_settings_row: None,
-    test_app: FastAPI,
-    db_session: AsyncSession,
-    make_user: MakeUser,
-    client_as: ClientAs,
-) -> None:
-    rows = [row for row in _registered(test_app) if row.needs == "review_ids"]
-    assert rows
-    reception = client_as(await make_user(role=Role.RECEPTION_ADMIN))
-    admin = client_as(await make_user(role=Role.SUPER_ADMIN))
-    assert await _check_role(reception, rows, RECEPTION_ADMIN) == []
-
-    await db_session.execute(text("UPDATE system_settings SET id_approver_roles = '{super_admin}'"))
-
-    for endpoint in rows:
-        resp = await call(reception, endpoint)
-        assert (resp.status_code, resp.json()) == (403, FORBIDDEN_ROLE), endpoint
-        resp = await call(admin, endpoint)
-        assert resp.status_code not in (401, 403), endpoint
-
-    # Listed again: access comes back on the next request.
-    await db_session.execute(
-        text("UPDATE system_settings SET id_approver_roles = '{super_admin,reception_admin}'")
-    )
-    assert await _check_role(reception, rows, RECEPTION_ADMIN) == []
-
-
-async def test_a_multidimensional_id_approver_roles_array_fails_closed(
-    default_settings_row: None,
-    test_app: FastAPI,
-    db_session: AsyncSession,
-    make_user: MakeUser,
-    client_as: ClientAs,
-) -> None:
-    """A 2-D array passed the 0007 CHECK (``= ANY`` and ``<@``); since migration 0013 the CHECK
-    refuses it. Should one still be stored (the CHECK is dropped inside the test's transaction):
-    no crash, and a Reception admin is refused instead of being let in by a misread list."""
-    rows = [row for row in _registered(test_app) if row.needs == "review_ids"]
-    reception = client_as(await make_user(role=Role.RECEPTION_ADMIN))
-    admin = client_as(await make_user(role=Role.SUPER_ADMIN))
-    store_2d = text(
-        "UPDATE system_settings SET id_approver_roles = '{{super_admin,reception_admin}}'"
-    )
-    with pytest.raises(IntegrityError) as excinfo:
-        async with db_session.begin_nested():
-            await db_session.execute(store_2d)
-    assert constraint_name(excinfo.value) == APPROVERS_CHECK
-    await db_session.execute(text(f"ALTER TABLE system_settings DROP CONSTRAINT {APPROVERS_CHECK}"))
-    await db_session.execute(store_2d)
-
-    me = await reception.get("/api/v1/me")
-    assert me.status_code == 200
-    assert "review_ids" not in me.json()["permissions"]
-    assert "review_ids" in (await admin.get("/api/v1/me")).json()["permissions"]
-    for endpoint in rows:
-        resp = await call(reception, endpoint)
-        assert (resp.status_code, resp.json()) == (403, FORBIDDEN_ROLE), endpoint
-        assert (await call(admin, endpoint)).status_code not in (401, 403), endpoint
 
 
 @pytest.mark.parametrize(

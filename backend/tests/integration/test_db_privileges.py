@@ -524,7 +524,7 @@ async def test_app_role_deletes_a_students_identity_through_the_function(app_url
                     {
                         "target": str(user_id),
                         "details": json.dumps(
-                            {"after": {"email": email, "role": "view_only"}, "reason": email}
+                            {"after": {"email": email, "role": "admin"}, "reason": email}
                         ),
                     },
                 )
@@ -544,13 +544,11 @@ async def test_app_role_deletes_a_students_identity_through_the_function(app_url
             await conn.rollback()
     assert can_update is False
     assert changed == 1
-    assert details == {"after": {"role": "view_only"}, "reason": "[deleted]"}
+    assert details == {"after": {"role": "admin"}, "reason": "[deleted]"}
     assert (user.email, user.full_name) == (f"deleted-{user_id.hex}@deleted.invalid", None)
 
 
-@pytest.mark.parametrize(
-    ("role", "status"), [("super_admin", "APPROVED"), ("view_only", "APPROVED")]
-)
+@pytest.mark.parametrize(("role", "status"), [("super_admin", "APPROVED"), ("admin", "APPROVED")])
 async def test_app_role_cannot_point_the_function_at_staff(
     app_url: str, role: str, status: str
 ) -> None:

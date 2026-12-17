@@ -1,11 +1,9 @@
-import { Check, ChevronLeft, ChevronRight, Pencil, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { Avatar, Button, Card, Checkbox, IconButton, Segmented, useToast } from '@/components/ui';
+import { Avatar, Button, Card, IconButton, Segmented, useToast } from '@/components/ui';
 import { isApiError } from '@/lib/api/client';
 import { getErrorMessage } from '@/lib/api/errors';
 import type { AdminStudent, IdCardSide, RejectionCode } from '@/lib/api/types';
-import { cn } from '@/lib/cn';
-import { CorrectDetailsForm } from './CorrectDetailsForm';
 import { ExpiryLine } from './ExpiryLine';
 import { IdPhoto, IdZoomSheet } from './IdPhoto';
 import { PreviousRejectionNote } from './PreviousRejectionNote';
@@ -14,7 +12,6 @@ import { RejectSheet } from './RejectSheet';
 import {
   studentName,
   firstName,
-  programmeYear,
   sentLine,
   SOMEONE_ELSE_MESSAGE,
   EXPIRY_OUT_OF_RANGE_MESSAGE,
@@ -51,8 +48,8 @@ function isTypingTarget(target: EventTarget | null): boolean {
 }
 
 /**
- * Review one waiting student (AD03 desktop, AM04 mobile): photos, what they typed, the 3-point
- * checklist, the expiry the approval will set, "Reject…" and the green "Approve ID".
+ * Review one waiting student (AD03 desktop, AM04 mobile): name, email, both ID photos, the date
+ * the approval will last until, "Reject…" and the green "Approve ID".
  * Desktop shortcuts: A approve · R reject · → next (← previous).
  */
 export function ReviewPanel({
@@ -70,14 +67,12 @@ export function ReviewPanel({
 }: ReviewPanelProps) {
   const toast = useToast();
   const status = useUpdateUserStatus();
-  const [checks, setChecks] = useState([false, false, false]);
   const [expiry, setExpiry] = useState<string | null>(null);
   const [editingExpiry, setEditingExpiry] = useState(false);
   const [expiryError, setExpiryError] = useState<string | null>(null);
   const [rejectOpen, setRejectOpen] = useState(false);
   const [zoomSide, setZoomSide] = useState<IdCardSide | null>(null);
   const [mobileSide, setMobileSide] = useState<IdCardSide>('front');
-  const [correcting, setCorrecting] = useState(false);
   const expiryRef = useRef<HTMLInputElement>(null);
   // Bumped to move focus to the date field once it is on screen.
   const [focusExpiry, setFocusExpiry] = useState(0);
@@ -87,8 +82,6 @@ export function ReviewPanel({
   const desktop = layout === 'desktop';
   const name = studentName(student);
   const first = firstName(name);
-  const details = programmeYear(student);
-  const thisYear = Number((today ?? '2026').slice(0, 4));
 
   /** 409: another approver got there first. Tell the user and open the next student. */
   function handleStale() {
@@ -212,52 +205,6 @@ export function ReviewPanel({
     return () => window.removeEventListener('keydown', handler);
   }, [desktop]);
 
-  const checklist = [
-    {
-      label: desktop ? 'It is a real AU ID card' : 'Real AU ID card',
-      description: desktop ? 'Logo, photo and hologram visible' : undefined,
-    },
-    {
-      label: desktop ? 'Name matches' : `Name matches: ${name}`,
-      description: desktop ? name : undefined,
-    },
-    {
-      label: desktop ? 'Programme and year match' : `${details} matches`,
-      description: desktop ? `Student said: ${details}` : undefined,
-    },
-  ];
-
-  const checklistBox = (
-    <div className={cn('rounded-xl p-4', desktop ? 'bg-offwhite' : 'border border-line bg-white')}>
-      {desktop && <p className="mb-1 font-bold text-ink">Check these 3 things</p>}
-      <fieldset>
-        <legend className="sr-only">Check these 3 things</legend>
-        {checklist.map((item, i) => (
-          <Checkbox
-            key={item.label}
-            label={<span className="font-semibold">{item.label}</span>}
-            description={item.description}
-            checked={checks[i]}
-            onChange={(event) =>
-              setChecks((current) => current.map((v, j) => (j === i ? event.target.checked : v)))
-            }
-          />
-        ))}
-      </fieldset>
-      {!correcting && (
-        <Button
-          variant="ghost"
-          size="sm"
-          leadingIcon={Pencil}
-          className="mt-1"
-          onClick={() => setCorrecting(true)}
-        >
-          Correct programme or year
-        </Button>
-      )}
-    </div>
-  );
-
   const expiryLine = (
     <ExpiryLine
       student={student}
@@ -288,7 +235,7 @@ export function ReviewPanel({
         <IdZoomSheet
           userId={student.id}
           name={name}
-          detail={details}
+          detail={student.email}
           initialSide={zoomSide}
           onClose={() => setZoomSide(null)}
         />
@@ -318,9 +265,8 @@ export function ReviewPanel({
           <Avatar name={name} tone="gold" size="lg" />
           <div className="min-w-0">
             <h2 className="text-xl font-bold text-ink">{name}</h2>
-            <p className="text-[0.9375rem] text-slate">
-              {student.program?.name ?? 'No programme'} · joined {student.admission_year ?? '—'}
-              {student.graduation_year ? ` · graduating ${student.graduation_year}` : ''}
+            <p className="text-[0.9375rem] break-all text-slate">
+              {student.email}
               {waited && ` · sent ${waited} ago`}
             </p>
           </div>
@@ -344,14 +290,6 @@ export function ReviewPanel({
           caption={false}
           onZoom={() => setZoomSide(mobileSide)}
         />
-        {checklistBox}
-        {correcting && (
-          <CorrectDetailsForm
-            student={student}
-            thisYear={thisYear}
-            onDone={() => setCorrecting(false)}
-          />
-        )}
         {expiryLine}
         <div className="fixed inset-x-0 bottom-[calc(var(--spacing-tabbar)+env(safe-area-inset-bottom))] z-20 flex gap-6 border-t border-line bg-white px-4 py-3 lg:hidden">
           <Button
@@ -430,14 +368,6 @@ export function ReviewPanel({
         ))}
       </div>
 
-      {checklistBox}
-      {correcting && (
-        <CorrectDetailsForm
-          student={student}
-          thisYear={thisYear}
-          onDone={() => setCorrecting(false)}
-        />
-      )}
       {expiryLine}
 
       <div className="flex flex-wrap items-center gap-3 border-t border-line pt-4">

@@ -16,7 +16,7 @@ from typing import Annotated, Literal, Self
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models.enums import RejectionCode, VerificationStatus
-from app.schemas.me import MeProgram, MeRejection
+from app.schemas.me import MeRejection
 
 __all__ = [
     "BULK_APPROVE_MAX_STUDENTS",
@@ -198,6 +198,23 @@ def clean_reason(value: str) -> str:
     return text[start:end]
 
 
+def checked_reason(value: str) -> str:
+    """The text a student reads as the reason, cleaned (``clean_reason``) and length-checked.
+
+    Raises ``ValueError`` (a ``422 VALIDATION_ERROR`` in a request body) for a lone surrogate, for
+    fewer than 5 visible characters or for more than 300 characters in all.
+    """
+    if any(unicodedata.category(ch) == "Cs" for ch in value):
+        # A lone surrogate (a JSON "\ud800" escape) cannot be stored as UTF-8 text.
+        raise ValueError("Write the message as plain text.")
+    cleaned = clean_reason(value)
+    if visible_length(cleaned) < REASON_MIN_LENGTH or len(cleaned) > REASON_MAX_LENGTH:
+        raise ValueError(
+            f"Write a message of {REASON_MIN_LENGTH} to {REASON_MAX_LENGTH} characters."
+        )
+    return cleaned
+
+
 class RejectStudentRequest(_ResponseModel):
     """Body of ``PATCH /admin/users/{id}/status`` to reject an ID or stop access (api-design.md
     "ID Checks"; #40, #42).
@@ -220,17 +237,7 @@ class RejectStudentRequest(_ResponseModel):
     @field_validator("reason")
     @classmethod
     def _clean_reason(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        if any(unicodedata.category(ch) == "Cs" for ch in value):
-            # A lone surrogate (a JSON "\ud800" escape) cannot be stored as UTF-8 text.
-            raise ValueError("Write the message as plain text.")
-        cleaned = clean_reason(value)
-        if visible_length(cleaned) < REASON_MIN_LENGTH or len(cleaned) > REASON_MAX_LENGTH:
-            raise ValueError(
-                f"Write a message of {REASON_MIN_LENGTH} to {REASON_MAX_LENGTH} characters."
-            )
-        return cleaned
+        return None if value is None else checked_reason(value)
 
     @model_validator(mode="after")
     def _a_reason_is_compulsory(self) -> Self:
@@ -243,26 +250,56 @@ class RejectStudentRequest(_ResponseModel):
 class UpdateVerificationRequest(_ResponseModel):
     """Body of ``PATCH /admin/users/{id}/verification`` (api-design.md "ID Checks"; #42).
 
-    At least one of ``program_id``, ``admission_year``, ``graduation_year`` and
-    ``verified_until``; a field that is left out or ``null`` is not changed. The service checks the
-    programme, both years (as onboarding does) and the date range.
+    ``verified_until`` is required: the programme and the years are no longer collected or
+    corrected (migration 0025). The service checks the date range.
     """
 
-    program_id: Annotated[int, Field(strict=True)] | None = None
-    admission_year: Annotated[int, Field(strict=True)] | None = None
-    graduation_year: Annotated[int, Field(strict=True)] | None = None
-    verified_until: date | None = None
+    verified_until: date
 
-    @model_validator(mode="after")
-    def _something_to_change(self) -> Self:
-        if (
-            self.program_id is None
-            and self.admission_year is None
-            and self.graduation_year is None
-            and self.verified_until is None
-        ):
-            raise ValueError("Send a programme, a year or an expiry date.")
-        return self
+
+class BulkRejectRequest(_ResponseModel):
+    """Body of ``POST /admin/users/bulk-reject`` (api-design.md "ID Checks"; ADR-014).
+
+    1-100 waiting students, each listed once (``422 VALIDATION_ERROR`` otherwise), all rejected for
+    the same ``reason_code`` and ``reason``, which follow the single rejection rules (``reason``
+    compulsory, plain text of 5 visible to 300 characters; ``reason_code`` defaults to ``OTHER``;
+    ``allow_reupload`` is a JSON boolean, ``null`` meaning ``true`` for a rejection).
+    """
+
+    students: list[BulkApproveStudent] = Field(min_length=1, max_length=BULK_APPROVE_MAX_STUDENTS)
+    reason_code: RejectionCode | None = None
+    reason: str
+    allow_reupload: Annotated[bool, Field(strict=True)] | None = None
+
+    @field_validator("students")
+    @classmethod
+    def _each_student_once(cls, value: list[BulkApproveStudent]) -> list[BulkApproveStudent]:
+        if len({student.user_id for student in value}) != len(value):
+            raise ValueError("List each student only once.")
+        return value
+
+    @field_validator("reason")
+    @classmethod
+    def _clean_reason(cls, value: str) -> str:
+        return checked_reason(value)
+
+
+class BulkRejectedStudent(_ResponseModel):
+    """A student the bulk rejection rejected."""
+
+    id: uuid.UUID
+    full_name: str | None
+
+
+class BulkRejectResult(_ResponseModel):
+    """Response of ``POST /admin/users/bulk-reject``: partial success is normal.
+
+    Every requested id is in exactly one of ``rejected`` and ``skipped``, in request order.
+    """
+
+    rejected: list[BulkRejectedStudent]
+    skipped: list[BulkSkippedStudent]
+    rejected_count: int
 
 
 class StaffRef(_ResponseModel):
@@ -290,10 +327,6 @@ class AdminStudent(_ResponseModel):
     id: uuid.UUID
     email: str
     full_name: str | None
-    program: MeProgram | None
-    admission_year: int | None
-    # Informational (13 Dec 2026 decision); null for students who onboarded before it.
-    graduation_year: int | None
     verification_status: VerificationStatus
     verified_until: date | None
     # ISO 8601 in IST; null until the student sent both photos.

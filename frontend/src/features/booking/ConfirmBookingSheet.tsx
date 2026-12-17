@@ -1,8 +1,8 @@
-import { CalendarCheck, Check, Clock, MapPin, Sparkles, Timer, Undo2, Users } from 'lucide-react';
+import { CalendarCheck, Check, Clock, LandPlot, MapPin, Timer, Undo2 } from 'lucide-react';
 import { Banner, Button, Sheet } from '@/components/ui';
 import { getErrorMessage } from '@/lib/api';
 import type { CourtSlots, IsoDate, PublicSettings, Slot } from '@/lib/api/types';
-import { confirmLines, formatWhen, fullnessText, type QuotaSummary } from './bookingUtils';
+import { confirmLines, formatWhen, type QuotaSummary } from './bookingUtils';
 import { DetailList } from './DetailList';
 
 export interface ConfirmBookingSheetProps {
@@ -18,17 +18,18 @@ export interface ConfirmBookingSheetProps {
   submitting: boolean;
   /** Errors that keep the sheet open (network, server…), shown inline so the student can retry. */
   error: unknown;
-  /** The slot stopped being bookable while the sheet was open (e.g. the last spot went). */
+  /** The slot stopped being bookable while the sheet was open (e.g. someone else booked it). */
   unavailableText?: string;
-  /** A 429 is cooling down: "Book my spot" waits for Retry-After (default 5 s). */
+  /** A 429 is cooling down: "Book the court" waits for Retry-After (default 5 s). */
   coolingDown?: boolean;
   onConfirm: () => void;
   onClose: () => void;
 }
 
 /**
- * S06 / SD02 "Book your spot?" — bottom sheet on phones, dialog on desktop. Repeats court, time
- * and fullness, then pre-computed times so nobody has to work out the rules.
+ * S06 / SD02 "Book this court?" — bottom sheet on phones, dialog on desktop. Repeats court and
+ * time, then pre-computed times so nobody has to work out the rules. One booking takes the whole
+ * court (decision #61).
  */
 export function ConfirmBookingSheet({
   court,
@@ -54,7 +55,7 @@ export function ConfirmBookingSheet({
     <Sheet
       open
       onClose={onClose}
-      title={<span className="font-display text-2xl md:text-[1.75rem]">Book your spot?</span>}
+      title={<span className="font-display text-2xl md:text-[1.75rem]">Book this court?</span>}
       footer={
         <>
           <Button
@@ -63,7 +64,7 @@ export function ConfirmBookingSheet({
             disabled={Boolean(unavailableText) || coolingDown}
             onClick={onConfirm}
           >
-            Book my spot
+            Book the court
           </Button>
           <Button
             variant="secondary"
@@ -81,24 +82,16 @@ export function ConfirmBookingSheet({
         rows={[
           { icon: MapPin, label: 'Court', value: `${sportName} · ${court.name}` },
           { icon: Clock, label: 'Time', value: formatWhen(slot.start, slot.end, today) },
-          {
-            icon: Users,
-            label: court.capacity > 1 ? 'Players' : 'Court type',
-            value: fullnessText(slot.booked_count, slot.capacity),
-          },
+          { icon: LandPlot, label: 'Booking', value: 'The whole court, for you and your friends' },
         ]}
       />
       <ul className="mt-4 flex flex-col gap-3 text-[0.9375rem] text-charcoal md:text-base">
-        {lines.lastSpot && (
-          <li className={`${lineClass} font-semibold text-gold-dark`}>
-            <Sparkles aria-hidden="true" size={20} strokeWidth={2} className="mt-0.5 shrink-0" />
-            You&apos;ll take the last spot.
+        {lines.started && (
+          <li className={`${lineClass} font-semibold text-amber`}>
+            <Timer aria-hidden="true" size={20} strokeWidth={2} className="mt-0.5 shrink-0" />
+            {lines.started}
           </li>
         )}
-        <li className={lineClass}>
-          <Timer aria-hidden="true" size={20} strokeWidth={2} className={iconClass} />
-          {lines.arrive}
-        </li>
         <li className={lineClass}>
           <Undo2 aria-hidden="true" size={20} strokeWidth={2} className={iconClass} />
           {lines.cancel}

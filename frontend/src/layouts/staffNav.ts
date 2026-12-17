@@ -1,15 +1,12 @@
 import {
   Ban,
   CalendarClock,
-  CircleHelp,
   Ellipsis,
   FileText,
-  GraduationCap,
   History,
   House,
   IdCard,
   ListChecks,
-  LandPlot,
   SlidersHorizontal,
   Users,
   type LucideIcon,
@@ -23,13 +20,10 @@ export type StaffNavId =
   | 'ids'
   | 'blocks'
   | 'history'
-  | 'venues'
-  | 'programs'
   | 'staff'
   | 'settings'
   | 'rules'
   | 'audit'
-  | 'help'
   | 'more';
 
 export interface StaffNavItem {
@@ -88,22 +82,6 @@ export const STAFF_NAV: Record<StaffNavId, StaffNavItem> = {
     icon: History,
     permission: 'view_history',
   },
-  venues: {
-    id: 'venues',
-    label: 'Courts & spots',
-    tabLabel: 'Courts',
-    to: '/admin/venues',
-    icon: LandPlot,
-    permission: 'manage_setup',
-  },
-  programs: {
-    id: 'programs',
-    label: 'Programmes',
-    tabLabel: 'Programmes',
-    to: '/admin/programs',
-    icon: GraduationCap,
-    permission: 'manage_setup',
-  },
   staff: {
     id: 'staff',
     label: 'Staff & roles',
@@ -136,14 +114,6 @@ export const STAFF_NAV: Record<StaffNavId, StaffNavItem> = {
     icon: ListChecks,
     permission: 'view_audit_log',
   },
-  help: {
-    id: 'help',
-    label: 'Help & how-to',
-    tabLabel: 'Help',
-    to: '/admin/help',
-    icon: CircleHelp,
-    permission: null,
-  },
   more: {
     id: 'more',
     label: 'More',
@@ -156,22 +126,13 @@ export const STAFF_NAV: Record<StaffNavId, StaffNavItem> = {
 
 /** Sidebar top group. */
 export const PRIMARY_NAV: readonly StaffNavId[] = ['home', 'today', 'ids', 'blocks'];
-/** Sidebar "MORE" group (also the body of the mobile More page, plus Help & Sign out). */
-export const MORE_NAV: readonly StaffNavId[] = [
-  'history',
-  'venues',
-  'programs',
-  'staff',
-  'settings',
-  'rules',
-  'audit',
-];
+/** Sidebar "MORE" group (also the body of the mobile More page, plus Sign out). */
+export const MORE_NAV: readonly StaffNavId[] = ['history', 'staff', 'settings', 'rules', 'audit'];
 
 /** Mobile bottom tabs per role (permissions.md §6); items the user can't use are dropped. */
 export const MOBILE_TABS: Record<StaffRole, readonly StaffNavId[]> = {
   super_admin: ['home', 'today', 'ids', 'blocks', 'more'],
-  reception_admin: ['home', 'today', 'ids', 'blocks', 'more'],
-  view_only: ['home', 'today', 'history', 'more'],
+  admin: ['home', 'today', 'ids', 'blocks', 'more'],
 };
 
 /** Items of `ids` the user may use — the rest are hidden, never shown disabled. */

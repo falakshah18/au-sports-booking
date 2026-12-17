@@ -1,16 +1,17 @@
 """Development seed (``python -m app.seed --dev``): sample data so every screen has something.
 
-Sample sports and courts, programmes, staff in each role, students in every verification state with
-placeholder ID photos, bookings around "now", blocks and a few Activity log rows. Never in
-production: the CLI refuses ``--dev`` unless ``APP_ENV`` is explicitly ``development`` or
-``test``, before it connects. Every account has a ``devseed.`` email; nobody can sign in as these
-people with Google, they are data only.
+Sample sports and courts, staff in each role, students in every verification state with placeholder
+ID photos, bookings around "now", blocks and a few Activity log rows. No programmes: they are no
+longer collected (migration 0025). Every court has capacity 1, so no slot gets more than one
+``CONFIRMED`` booking. Never in production: the CLI refuses ``--dev`` unless ``APP_ENV`` is
+explicitly ``development`` or ``test``, before it connects. Every account has a ``devseed.``
+email; nobody can sign in as these people with Google, they are data only.
 
 A re-run creates no duplicates and changes no existing row:
 
 - the sample sports and courts are created only while there are no sports at all, so a court
-  renamed, closed or re-sized is never re-created;
-- programmes are created if missing by name, users by email;
+  renamed or closed is never re-created;
+- users are created if missing by email;
 - bookings are skipped for any date that already has dev-student bookings;
 - a block is skipped where a block or a confirmed booking already overlaps (the series when it is
   already running);
@@ -44,7 +45,6 @@ from app.models.enums import (
     Role,
     VerificationStatus,
 )
-from app.models.program import Program
 from app.models.sport import Sport, Venue
 from app.models.system_settings import SystemSettings
 from app.models.user import User
@@ -72,20 +72,6 @@ def dev_email(local_part: str) -> str:
     return f"{DEV_EMAIL_PREFIX}{local_part}{AU_EMAIL_DOMAIN}"
 
 
-# Sample only: the real list is pending. Programmes are names only and never affect expiry
-# (ADR-012, #148). (name, is_active)
-SAMPLE_PROGRAMS: Final[tuple[tuple[str, bool], ...]] = (
-    ("BTech", True),
-    ("BSc", True),
-    ("BA", True),
-    ("BBA", True),
-    ("IMBA", True),
-    ("IMBTech", True),
-    ("Integrated MSc Life Sciences", True),
-    ("Old Programme (inactive)", False),
-)
-
-
 @dataclass(frozen=True)
 class StaffSpec:
     """One dev staff account; ``full_name=None`` = pre-created on Staff & roles, never signed in."""
@@ -96,13 +82,13 @@ class StaffSpec:
 
 
 SUPER_ADMIN: Final = "superadmin"
-RECEPTION_ADMIN: Final = "reception"
+ADMIN: Final = "admin"
 
 DEV_STAFF: Final[tuple[StaffSpec, ...]] = (
     StaffSpec(SUPER_ADMIN, Role.SUPER_ADMIN, "Meera Sample"),
     StaffSpec("superadmin2", Role.SUPER_ADMIN, None),
-    StaffSpec(RECEPTION_ADMIN, Role.RECEPTION_ADMIN, "Rohan Sample"),
-    StaffSpec("viewonly", Role.VIEW_ONLY, "Kavya Sample"),
+    StaffSpec(ADMIN, Role.ADMIN, "Rohan Sample"),
+    StaffSpec("admin2", Role.ADMIN, "Kavya Sample"),
 )
 
 
@@ -115,7 +101,7 @@ class StudentKind(enum.Enum):
     EXPIRING_SOON = enum.auto()  # APPROVED, verified_until in EXPIRING_SOON_DAYS
     REVOKED = enum.auto()  # ID rejected (PHOTO_UNCLEAR)
     EXPIRED = enum.auto()  # verified_until was yesterday
-    NOT_STARTED = enum.auto()  # PENDING, no programme, photos or consent yet
+    NOT_STARTED = enum.auto()  # PENDING, no photos or consent yet
 
 
 @dataclass(frozen=True)
@@ -155,13 +141,12 @@ EXPIRING_SOON_DAYS: Final = 20
 REVOKED_MESSAGE: Final = "The front photo is too blurry to read. Please retake it in good light."
 EARLIER_REJECTION_MESSAGE: Final = "The back photo is too dark to read. Please retake it."
 
-# Sample sports and courts, (court name, capacity), for development only. Production has none: a
-# Super admin enters the real ones, each a whole court (decision #61, #152). The shared courts
-# here (capacity > 1) keep the shared-spots code paths that ADR-008 leaves in the schema (#153)
-# visible in development; they are not AU's courts.
+# Sample sports and courts, (court name, capacity), for development only. Production has none.
+# Every court is a whole court booked by one student for their group (capacity 1; sports office,
+# 14 Dec 2026, ADR-014); the schema still allows shared spots (ADR-008).
 SAMPLE_SPORTS: Final[tuple[tuple[str, tuple[tuple[str, int], ...]], ...]] = (
-    ("Badminton", (("Badminton Court 1", 4), ("Badminton Court 2", 4), ("Badminton Court 3", 4))),
-    ("Table Tennis", (("Table 1", 2), ("Table 2", 2))),
+    ("Badminton", (("Badminton Court 1", 1), ("Badminton Court 2", 1), ("Badminton Court 3", 1))),
+    ("Table Tennis", (("Table 1", 1), ("Table 2", 1))),
     ("Tennis", (("Tennis Court", 1),)),
     ("Basketball", (("Basketball Court", 1),)),
     ("Football", (("Football Ground", 1),)),
@@ -175,6 +160,8 @@ COURT_3: Final = ("Badminton", "Badminton Court 3")
 TABLE_1: Final = ("Table Tennis", "Table 1")
 TABLE_2: Final = ("Table Tennis", "Table 2")
 TENNIS_COURT: Final = ("Tennis", "Tennis Court")
+BASKETBALL_COURT: Final = ("Basketball", "Basketball Court")
+HOCKEY_GROUND: Final = ("Hockey", "Hockey Ground")
 
 ADMIN_CANCEL_REASON: Final = "Court closed for cleaning"
 HISTORY_DAYS: Final = 7
@@ -194,7 +181,6 @@ class DevSeedResult:
 
     sports_created: int = 0
     courts_created: int = 0
-    programs_created: int = 0
     staff_created: int = 0
     students_created: int = 0
     photos_written: int = 0
@@ -212,7 +198,6 @@ class DevSeedResult:
             (
                 self.sports_created,
                 self.courts_created,
-                self.programs_created,
                 self.staff_created,
                 self.students_created,
                 self.photos_written,
@@ -249,12 +234,11 @@ async def seed_dev(session: AsyncSession, storage_dir: Path, now: datetime) -> D
         sample = await seed_sample_courts(session)
         result.sports_created = sample.sports_created
         result.courts_created = sample.courts_created
-        programs = await _ensure_programs(session, result)
         staff = await _ensure_staff(session, now, result)
-        students = await _ensure_students(session, storage_dir, now, programs, staff, result)
+        students = await _ensure_students(session, storage_dir, now, staff, result)
         courts = await _open_courts(session)
         await _ensure_blocks(session, now, courts, staff[SUPER_ADMIN], result)
-        await _ensure_bookings(session, now, courts, students, staff[RECEPTION_ADMIN], result)
+        await _ensure_bookings(session, now, courts, students, result)
     except BaseException:
         remove_files(result.written_files)
         result.written_files.clear()
@@ -262,23 +246,7 @@ async def seed_dev(session: AsyncSession, storage_dir: Path, now: datetime) -> D
     return result
 
 
-# --- Programmes and users ------------------------------------------------------------------
-
-
-async def _ensure_programs(session: AsyncSession, result: DevSeedResult) -> dict[str, Program]:
-    names = [name for name, _ in SAMPLE_PROGRAMS]
-    programs = {
-        program.name: program
-        for program in await session.scalars(select(Program).where(Program.name.in_(names)))
-    }
-    for name, is_active in SAMPLE_PROGRAMS:
-        if name not in programs:
-            program = Program(name=name, is_active=is_active)
-            session.add(program)
-            programs[name] = program
-            result.programs_created += 1
-    await session.flush()
-    return programs
+# --- Users ---------------------------------------------------------------------------------
 
 
 async def _users_by_email(session: AsyncSession, emails: Sequence[str]) -> dict[str, User]:
@@ -349,7 +317,6 @@ def _new_student(
     spec: StudentSpec,
     index: int,
     now: datetime,
-    programs: Sequence[Program],
     approver: User,
     rejecter: User,
 ) -> User:
@@ -366,7 +333,6 @@ def _new_student(
         user.created_at = user.last_sign_in_at = now - timedelta(hours=1)
         return user
 
-    user.program_id = programs[index % len(programs)].id
     joined = now - timedelta(days=30)
     uploaded = joined + timedelta(minutes=10)
     match spec.kind:
@@ -392,6 +358,9 @@ def _new_student(
             user.verified_until = today + timedelta(days=valid_days)
             user.approved_by = approver.id
             user.approved_at = uploaded + timedelta(days=1)
+            # Accepted the terms after the approval, so they can book straight away.
+            user.terms_accepted_at = user.approved_at + timedelta(minutes=5)
+            user.terms_version = TERMS_VERSION
         case StudentKind.REVOKED:
             joined = now - timedelta(days=3)
             uploaded = joined + timedelta(minutes=10)
@@ -407,16 +376,10 @@ def _new_student(
             user.verified_until = today - timedelta(days=1)
             user.approved_by = approver.id
             user.approved_at = uploaded + timedelta(days=1)
-    # Never later than the year they joined (and so than any approval).
-    user.admission_year = joined.year - index % 4
-    # Asked at onboarding since 13 Dec 2026: a four- or five-year programme from that year.
-    user.graduation_year = user.admission_year + 4 + index % 2
     user.created_at = joined
     user.id_card_uploaded_at = uploaded
     # Photos are only stored with consent (ck_users_id_card_requires_consent).
     user.id_card_consent_at = uploaded
-    user.terms_accepted_at = uploaded
-    user.terms_version = TERMS_VERSION
     return user
 
 
@@ -424,13 +387,11 @@ async def _ensure_students(
     session: AsyncSession,
     storage_dir: Path,
     now: datetime,
-    programs: dict[str, Program],
     staff: dict[str, User],
     result: DevSeedResult,
 ) -> list[tuple[StudentSpec, User]]:
     users = await _users_by_email(session, [dev_email(spec.local_part) for spec in DEV_STUDENTS])
-    open_programs = [programs[name] for name, is_active in SAMPLE_PROGRAMS if is_active]
-    approver, rejecter = staff[SUPER_ADMIN], staff[RECEPTION_ADMIN]
+    approver, rejecter = staff[SUPER_ADMIN], staff[ADMIN]
     photos = _Photos(storage_dir, result)
     created: list[tuple[StudentSpec, User]] = []
     for index, spec in enumerate(DEV_STUDENTS):
@@ -439,7 +400,7 @@ async def _ensure_students(
         if existing is not None:
             photos.restore_missing(existing)
             continue
-        user = _new_student(spec, index, now, open_programs, approver, rejecter)
+        user = _new_student(spec, index, now, approver, rejecter)
         if spec.kind is not StudentKind.NOT_STARTED:
             user.id_card_front_path, user.id_card_back_path = photos.new_pair()
         session.add(user)
@@ -662,11 +623,12 @@ class _PlannedBooking:
 def _plan_bookings(
     times: SeedTimes, players: Sequence[User], slots_of: Callable[[date], list[Slot]]
 ) -> list[_PlannedBooking]:
-    """Every booking the dev seed wants, in booking order (spots go to the earliest first).
+    """Every booking the dev seed wants, in booking order.
 
-    With the seven approved students, every student keeps to one booking per sport per day (the
-    default quota; ``CONFIRMED`` and ``NO_SHOW`` count) and never has two bookings at once. The
-    no-show slot, the ended slot and yesterday's history can fall on the same day, or the same
+    Every court has capacity 1 (whole-court booking), so no slot gets two ``CONFIRMED``
+    bookings. With the seven approved students, every student keeps to one booking per sport per
+    day (the default quota; only ``CONFIRMED`` counts) and never has two bookings at once. The
+    started slot, the ended slot and yesterday's history can fall on the same day, or the same
     slot, so the players are chosen to keep that true in every case.
     """
 
@@ -675,17 +637,18 @@ def _plan_bookings(
 
     first, second = times.upcoming
     plan = [
-        # Badminton Court 1: 3 of 4 spots taken in the first upcoming slot, all 4 in the next,
-        # by seven different players.
-        *(_PlannedBooking(COURT_1, first, player(index)) for index in (0, 1, 2)),
-        *(_PlannedBooking(COURT_1, second, player(index)) for index in (3, 4, 5, 6)),
-        # Table 1: 1 of 2 spots taken, by a player who is on Court 1 only in the second slot.
-        _PlannedBooking(TABLE_1, first, player(3)),
-        # A slot that started a while ago: staff marked one player a no-show, the other played.
-        # Neither has other Table Tennis that day.
-        _PlannedBooking(TABLE_1, times.no_show, player(4), BookingStatus.NO_SHOW),
-        _PlannedBooking(TABLE_1, times.no_show, player(5)),
-        # Cancellations in a slot that has ended (it can be the no-show slot, so other players).
+        # The first upcoming slot: four courts of three sports taken.
+        _PlannedBooking(COURT_1, first, player(0)),
+        _PlannedBooking(COURT_2, first, player(1)),
+        _PlannedBooking(TABLE_1, first, player(2)),
+        _PlannedBooking(TENNIS_COURT, first, player(3)),
+        # The next one: three courts taken, Badminton Court 2 left free.
+        _PlannedBooking(COURT_1, second, player(4)),
+        _PlannedBooking(TABLE_1, second, player(5)),
+        _PlannedBooking(BASKETBALL_COURT, second, player(6)),
+        # A slot that has started (or yesterday's last): someone is playing hockey.
+        _PlannedBooking(HOCKEY_GROUND, times.started, player(6)),
+        # Cancellations in a slot that has ended (it can be the started slot, so other players).
         _PlannedBooking(COURT_2, times.ended, player(0), BookingStatus.CANCELLED_BY_USER),
         _PlannedBooking(
             COURT_2,
@@ -695,22 +658,23 @@ def _plan_bookings(
             ADMIN_CANCEL_REASON,
         ),
     ]
-    # History: two players on Badminton Court 2 and one on the Tennis Court on each of the
-    # previous days, before the last slot (where yesterday's no-show and cancellations can be).
+    # History: Badminton Court 2 and Table 1 late in each of the previous days and the Tennis
+    # Court in the slot after, before the last slot (where yesterday's started and ended slots
+    # can be).
     for days_ago in range(1, HISTORY_DAYS + 1):
         slots = slots_of(times.today - timedelta(days=days_ago))
         if len(slots) < 3:
             continue
         plan += [
             _PlannedBooking(COURT_2, slots[-3], player(days_ago)),
-            _PlannedBooking(COURT_2, slots[-3], player(days_ago + 1)),
+            _PlannedBooking(TABLE_1, slots[-3], player(days_ago + 1)),
             _PlannedBooking(TENNIS_COURT, slots[-2], player(days_ago + 2)),
         ]
     return plan
 
 
 # Statuses that count towards the daily quota (business rules, Rule 2).
-COUNTED_STATUSES: Final = frozenset({BookingStatus.CONFIRMED, BookingStatus.NO_SHOW})
+COUNTED_STATUSES: Final = frozenset({BookingStatus.CONFIRMED})
 
 
 def _overlaps(slot: Slot, other: Slot) -> bool:
@@ -727,7 +691,6 @@ async def _ensure_bookings(
     now: datetime,
     courts: dict[tuple[str, str], Venue],
     students: Sequence[tuple[StudentSpec, User]],
-    no_show_staff: User,
     result: DevSeedResult,
 ) -> None:
     settings: SystemSettings = await get_system_settings(session)
@@ -747,7 +710,6 @@ async def _ensure_bookings(
         closing=settings.closing_time,
         slot_mins=settings.slot_duration_mins,
         walk_in_cutoff_mins=settings.walk_in_cutoff_mins,
-        no_show_after_mins=settings.no_show_after_mins,
     )
     if times is None:
         logger.warning("dev seed: the opening hours give no slots to book; skipped bookings")
@@ -789,7 +751,6 @@ async def _ensure_bookings(
     # counted booking per sport per day (the default quota).
     busy: dict[uuid.UUID, list[Slot]] = defaultdict(list)
     counted: set[tuple[uuid.UUID, int, date]] = set()
-    no_show: Booking | None = None
     skipped = 0
     for item in plan:
         venue = courts.get(item.court)
@@ -807,13 +768,14 @@ async def _ensure_bookings(
         key = (venue.id, item.slot.start)
         if key not in taken:
             taken[key] = await taken_spot_numbers(session, venue.id, item.slot.start, item.slot.end)
-        spot = lowest_free_spot(taken[key], venue.capacity)
+        # Only a CONFIRMED booking holds its spot; a cancelled one keeps spot 1 as a record.
+        spot = lowest_free_spot(taken[key], venue.capacity) if counts else 1
         if spot is None:
             skipped += 1
             continue
-        taken[key].add(spot)
         busy[item.player.id].append(item.slot)
         if counts:
+            taken[key].add(spot)
             counted.add((item.player.id, venue.sport_id, item.slot.day))
         booking = Booking(
             user_id=item.player.id,
@@ -827,27 +789,10 @@ async def _ensure_bookings(
             cancellation_reason=item.reason,
             created_at=_booked_at(item.slot, now),
         )
-        if item.status is BookingStatus.NO_SHOW:
-            # Set together (ck_bookings_no_show_at), no earlier than staff may mark it.
-            booking.no_show_at = item.slot.start + timedelta(minutes=settings.no_show_after_mins)
-            booking.no_show_by = no_show_staff.id
-            no_show = booking
         session.add(booking)
         result.bookings_created += 1
     await session.flush()
 
-    if no_show is not None:
-        await add_audit_log(
-            session,
-            actor_id=no_show_staff.id,
-            actor_role=no_show_staff.role,
-            action=AuditAction.BOOKING_NO_SHOW,
-            target_type=AuditTarget.BOOKING,
-            target_id=no_show.id,
-            before={"status": BookingStatus.CONFIRMED},
-            after={"status": BookingStatus.NO_SHOW},
-        )
-        result.audit_logs_created += 1
     if skipped:
         logger.info(
             "dev seed: skipped %d bookings (date already seeded, court, spot or player taken)",

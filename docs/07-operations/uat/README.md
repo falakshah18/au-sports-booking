@@ -11,9 +11,8 @@ Codes such as A3, F6, G30, H23 or R3 name the product decisions of 12-14 Dec 202
 | File | What it is |
 |---|---|
 | [scripts-student.md](./scripts-student.md) | S-01 to S-15 |
-| [scripts-reception-admin.md](./scripts-reception-admin.md) | R-01 to R-07 |
-| [scripts-super-admin.md](./scripts-super-admin.md) | A-01 to A-09, E-01 to E-04 (emails), H-01 (Help) |
-| [scripts-view-only.md](./scripts-view-only.md) | V-01 to V-04 |
+| [scripts-admin.md](./scripts-admin.md) | AD-01 to AD-08 |
+| [scripts-super-admin.md](./scripts-super-admin.md) | A-01 to A-09 (A-02, A-03 and A-08 removed 14 Dec 2026), E-01 to E-04 (emails) |
 | [findings.md](./findings.md) | Findings log, `[UAT]` issue convention, and the timing records |
 
 ## Where and with what
@@ -28,9 +27,8 @@ Codes such as A3, F6, G30, H23 or R3 name the product decisions of 12-14 Dec 202
 | Role | Number | Name | Contact |
 |---|---|---|---|
 | Sports office manager (Super admin, also signs off) | 1 | `{{TO_CONFIRM: sports office manager name}}` | `{{TO_CONFIRM: contact}}` |
-| Front desk staff (Reception admin) | 1-2 | `{{TO_CONFIRM: front desk name(s)}}` | `{{TO_CONFIRM: contact}}` |
-| Coach or warden (View only) | 1 | `{{TO_CONFIRM: coach or warden name}}` | `{{TO_CONFIRM: contact}}` |
-| Students, across programmes and years, plus at least one faculty or staff member who plays | 8-10 | `{{TO_CONFIRM: student list kept by the sports office, not in this repo}}` | `{{TO_CONFIRM: contact}}` |
+| Front desk staff (Admin) | 1-2 | `{{TO_CONFIRM: front desk name(s)}}` | `{{TO_CONFIRM: contact}}` |
+| Students, across years, plus at least one faculty or staff member who plays | 8-10 | `{{TO_CONFIRM: student list kept by the sports office, not in this repo}}` | `{{TO_CONFIRM: contact}}` |
 | Dev team: facilitator and observer | 2 | `{{TO_CONFIRM: facilitator and observer}}` | `{{TO_CONFIRM: contact}}` |
 
 Do not put student names or emails in this repository. Keep that list in the sports office's own sheet.
@@ -58,8 +56,8 @@ If hosting slips, every date moves with it.
 Done by the dev team with the Super admin:
 
 1. The first Super admins (the sports office manager and one named deputy, decision F2) sign in through `SUPER_ADMIN_EMAILS` (#33). `{{TO_CONFIRM: the two Super admin email addresses}}`. Add the other staff on Staff & roles.
-2. Enter the real sports and courts on Courts & spots with **Add new sport** and **Add new court** (A4, R2). Every court is a whole court: one booking takes the court, and there is no capacity setting (G30, #153). No placeholder courts.
-3. Add the programmes, and check Booking rules: "New students are approved by" is "Reception or Super admin" (A3), and "Approved access lasts" is 6 months (ADR-012).
+2. Get the real sports and courts entered. The Courts & spots page was removed on 14 Dec 2026 (ADR-014), so a developer adds them for now ([open items](../../06-open-items.md) item 21). Every court is a whole court: one booking takes the court (G30, #153). No placeholder courts.
+3. Check Booking rules: "Approved access lasts" is 6 months (ADR-012). Both staff roles approve IDs.
 4. Check the privacy notice wording is approved and AU legal has answered the under-18 question (#103, H5, see Pending human steps below) before students upload real ID photos.
 5. Confirm the sender and wording of the four emails (E-01 to E-04) with the preview command in [booking-engine.md](../../03-architecture/booking-engine.md).
 6. Prepare one test student account whose access has ended, for the renewal step S-15. `{{TO_CONFIRM: how the dev team prepares an expired test account on the UAT setup}}`
@@ -72,15 +70,15 @@ Cover every script on at least one phone and one desktop.
 |---|---|
 | Android phone, Chrome | Students; at least one run of S-01 to S-15 |
 | iPhone, Safari | Students; at least one HEIC camera photo in S-02 |
-| Desk PC | Reception admin, Super admin, View only, student desktop board |
-| One staff phone | R-07, V-04 |
+| Desk PC | Admin, Super admin, student desktop board |
+| One staff phone | AD-07 |
 
 Write the device in each row of the scripts (the column is there for that).
 
 ## Sessions
 
-- Session 1 (about 90 min): onboarding and renewal (S-01 to S-04, S-14, S-15, R-01 to R-03, A-01, A-08), booking (S-05 to S-13).
-- Session 2 (about 90 min): Today and no-shows (R-04, R-07), blocks (R-05, A-05), rules and courts (A-02 to A-04, A-09), staff and history (R-06, V-01 to V-04, A-06), emails and help (E-01 to E-04, H-01), A-07 rehearsal.
+- Session 1 (about 90 min): onboarding and renewal (S-01 to S-04, S-14, S-15, AD-01 to AD-03, A-01, A-08), booking (S-05 to S-13).
+- Session 2 (about 90 min): Today and cancelling a booking (AD-04, AD-07), blocks (AD-05, A-05), rules (A-04, A-09), staff and history (AD-06, AD-08, A-01, A-06), emails (E-01 to E-04), A-07 rehearsal.
 - Then 3-5 days of free use. Participants send feedback with the form below.
 - A team member observes and notes where people hesitate. Help only when someone is stuck, and write down that help was given.
 
@@ -129,7 +127,6 @@ These are not UAT scripts but must be done by people before or during UAT. Each 
 | Supply the two Super admin email addresses | #33 (decision F2) | PENDING |
 | AU branding office approves the use of "Ahmedabad University" in the email sender name (the logo is not used: text wordmark, decision of 17 Dec 2026) | #107 (decision F4) | PENDING |
 | Rehearse the ID photo deletion procedure (script A-07) | `docs/07-operations/privacy-and-data.md` (PR #244; link works once it is merged) | PENDING |
-| Sports office reviews the wording of the staff Help & how-to guides | In the app at Help & how-to (`/admin/help`); text in [content.ts](../../../frontend/src/features/help/content.ts) (#94) | PENDING |
 | Real-device checks on phones and desktops | `docs/07-operations/real-device-testing.md` (PR #250) | PENDING |
 | Screen-reader check | [accessibility-audit.md](../../04-engineering/accessibility-audit.md) (#92) | PENDING |
 | Sports office reads the four emails with the preview command | [booking-engine.md](../../03-architecture/booking-engine.md), #76, #77 (decision F7) | PENDING |
@@ -143,7 +140,7 @@ UAT is finished when all of these are true:
 - [ ] Every script was run by its role on at least one phone and one desktop, and the results are recorded in the scripts.
 - [ ] 0 open `P0` findings.
 - [ ] Every `P1` is fixed and retested, or accepted in writing by the sports office manager (note where that written acceptance is kept).
-- [ ] Repeat-booking time (S-13) and time per ID approval (R-02) are recorded in [findings.md](./findings.md).
+- [ ] Repeat-booking time (S-13) and time per ID approval (AD-02) are recorded in [findings.md](./findings.md).
 - [ ] The sign-off block below is filled in.
 
 One fix-and-retest round is planned for every `P0` and `P1`.

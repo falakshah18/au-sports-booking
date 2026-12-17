@@ -1,4 +1,9 @@
-"""Staff & roles endpoints under ``/admin/staff`` (api-design.md "Staff & Roles"; #68)."""
+"""Staff & roles endpoints under ``/admin/staff`` (api-design.md "Staff & Roles"; #68).
+
+Every route needs ``MANAGE_STAFF`` (Super admins and Admins). An Admin may only add, change or
+remove Admins and may never grant the Super admin role: ``403 FORBIDDEN_ROLE``, enforced by
+``app.services.staff``.
+"""
 
 import uuid
 from typing import Annotated
@@ -33,7 +38,7 @@ async def list_staff(
     actor: Annotated[User, Depends(get_current_user)],
     response: Response,
 ) -> StaffList:
-    """Super admins only. Ordered ``super_admin -> reception_admin -> view_only``, then name."""
+    """Super admins and Admins. Ordered ``super_admin -> admin``, then name."""
     response.headers["Cache-Control"] = NO_STORE
     return await staff_service.list_staff(session, actor=actor)
 
@@ -51,7 +56,10 @@ async def add_staff(
     actor: Annotated[User, Depends(get_current_user)],
     response: Response,
 ) -> StaffMember:
-    """Pre-create a staff row or switch an existing student to a staff role. Super admins only."""
+    """Pre-create a staff row or switch an existing student to a staff role.
+
+    ``role`` defaults to ``admin``. An Admin may only add Admins (``403 FORBIDDEN_ROLE``).
+    """
     response.headers["Cache-Control"] = NO_STORE
     return await staff_service.add_staff(
         session,
@@ -74,7 +82,10 @@ async def change_staff_role(
     actor: Annotated[User, Depends(get_current_user)],
     response: Response,
 ) -> StaffMember:
-    """Change a staff role; refuses demoting the last signed-in Super admin (``409``)."""
+    """Change a staff role; refuses demoting the last signed-in Super admin (``409``).
+
+    An Admin may only change an Admin, to Admin (``403 FORBIDDEN_ROLE``).
+    """
     response.headers["Cache-Control"] = NO_STORE
     return await staff_service.change_staff_role(
         session,
@@ -97,7 +108,10 @@ async def remove_staff(
     actor: Annotated[User, Depends(get_current_user)],
     response: Response,
 ) -> None:
-    """Delete an unused pre-created row or revert a used account to ``student`` / ``PENDING``."""
+    """Delete an unused pre-created row or revert a used account to ``student`` / ``PENDING``.
+
+    An Admin may only remove Admins (``403 FORBIDDEN_ROLE``).
+    """
     response.headers["Cache-Control"] = NO_STORE
     await staff_service.remove_staff(
         session, actor=actor, user_id=user_id, super_admin_emails=config.SUPER_ADMIN_EMAILS

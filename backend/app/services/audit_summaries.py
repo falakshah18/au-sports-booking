@@ -56,17 +56,20 @@ _MONTHS: Final = (
 
 ROLE_WORDS: Final[Mapping[str, str]] = {
     Role.SUPER_ADMIN: "Super admin",
-    Role.RECEPTION_ADMIN: "Reception admin",
-    Role.VIEW_ONLY: "View only",
+    Role.ADMIN: "Admin",
     Role.STUDENT: "Student",
+    # Retired in migration 0025; older audit rows still name them.
+    "reception_admin": "Reception admin",
+    "view_only": "View only",
 }
 
 REJECTION_WORDS: Final[Mapping[str, str]] = {
     RejectionCode.PHOTO_UNCLEAR: "photo blurry or dark",
     RejectionCode.NOT_AU_ID: "not an AU ID card",
     RejectionCode.NAME_MISMATCH: "name doesn't match",
-    RejectionCode.PROGRAM_YEAR_MISMATCH: "programme or year doesn't match",
     RejectionCode.OTHER: "other reason",
+    # Retired in migration 0025; older audit rows still name it.
+    "PROGRAM_YEAR_MISMATCH": "programme or year doesn't match",
 }
 
 # ``system_settings`` columns in the words of the Booking rules page (the keys of
@@ -84,10 +87,15 @@ SETTING_WORDS: Final[Mapping[str, str]] = {
     "enable_self_cancellation": "student cancellations",
     "self_cancel_cutoff_mins": "free cancellation cutoff",
     "advance_booking_days": "days ahead students can book",
-    "no_show_after_mins": "no-show wait",
-    "id_approver_roles": "who approves IDs",
     "verification_validity_months": "how long approval lasts",
     "expiry_reminder_days": "expiry reminder",
+}
+
+# Settings dropped in migration 0025, for the older SETTINGS_UPDATED rows that name them.
+RETIRED_SETTING_WORDS: Final[Mapping[str, str]] = {
+    "terms_text": "terms and conditions",
+    "no_show_after_mins": "no-show wait",
+    "id_approver_roles": "who approves IDs",
 }
 
 VERIFICATION_WORDS: Final[Mapping[str, str]] = {
@@ -386,7 +394,7 @@ def _settings_changed_keys(ctx: SummaryContext) -> list[str]:
 
 
 def _settings_updated(ctx: SummaryContext) -> str:
-    fields = _field_words(_settings_changed_keys(ctx), SETTING_WORDS)
+    fields = _field_words(_settings_changed_keys(ctx), {**RETIRED_SETTING_WORDS, **SETTING_WORDS})
     suffix = f": {fields}" if fields else ""
     return f"{ctx.actor} changed booking rules{suffix}"
 
