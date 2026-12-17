@@ -63,7 +63,6 @@
     "msw": "^3.0.10",
     "prettier": "^3.10.2",
     "sharp": "^0.35.6",
-    "svgo": "^4.1.0",
     "tailwindcss": "^4.3.5",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.75.0",

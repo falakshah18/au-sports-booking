@@ -13,7 +13,7 @@
 | Token | Hex | Use |
 | :--- | :--- | :--- |
 | `au-red` | `#801214` | Primary. App header background, primary buttons, selected sport chip, active nav item, selected slot border. White text on AU Red is 10.4:1. |
-| `au-charcoal` | `#434747` | Logo wordmark colour; strong secondary text and dark icons (9.4:1 on white). |
+| `au-charcoal` | `#434747` | Strong secondary text and dark icons (9.4:1 on white). |
 | `au-gold` | `#AE9562` | Accent only: "View only" role tag, small highlights. **Never use gold for text on white** (2.9:1); put ink text on gold instead (5.6:1). |
 | `au-grey` | `#939598` | Decorative only (illustration strokes, separators). Not for text (3.0:1 on white). |
 | `au-offwhite` | `#F2EFEC` | Light brand surface; secondary text on the AU-red header (9.1:1). |
@@ -81,12 +81,11 @@ Contrast ratios above were checked against WCAG 2.2 AA (4.5:1 for normal text, 3
 
 Other icons used: `lock` (limit reached), `ellipsis` (More), `circle-help` (Help & how-to), `log-out` (Sign out), `download` (export), `info` (information banner), `x` (close).
 
-## 5. Logo & Header
-- **Files:** official vector logos extracted from the AU brand guidelines PDF (pages 4–7) — see [`assets/brand/README.md`](./assets/brand/README.md).
-- **Header:** AU-red bar with the **white** horizontal logo on the left, the app name ("Sports Booking") in off-white, and the user's avatar on the right. Staff headers also show their role tag; View only users always see the gold "View only" tag.
-- **Minimum size on web:** horizontal logo **125 px wide**; vertical logo **75 px wide**. Below that, use the vertical lock-up or the mark only (`au-mark`) for very small spaces such as the favicon.
-- **Colours:** full-colour logo (mark `#801214`, wordmark `#434747`) on white or off-white; the official white version on AU Red. Nothing else.
-- **Don't:** add shadows or outlines, place it on photos or patterns, stretch or squash it, rotate it, recolour it (other than the official white reversal), rebuild it from text, or crowd it with buttons. Leave clear space around it as the AU guidelines show.
+## 5. Wordmark & Header
+- **No logo (#107, decision of 17 Dec 2026):** the app shows the text wordmark **AU Sports Booking** (Source Sans 3, 700, `<Wordmark>`), never the AU logo. See [`assets/brand/README.md`](./assets/brand/README.md).
+- **Header:** AU-red bar with the white wordmark on the left (a link named "AU Sports Booking home"), and the user's avatar on the right. On phone app bars that also show a page title, only "AU" is drawn and the full name stays for screen readers. Staff headers also show their role tag; View only users always see the gold "View only" tag.
+- **Icons:** favicon, Apple touch icon and PWA icons are the Lucide `calendar-plus` glyph, white on AU Red.
+- **Emails:** no logo; the header band shows the same text wordmark.
 
 ## 6. Slot States
 
