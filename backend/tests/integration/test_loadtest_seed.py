@@ -146,7 +146,7 @@ async def _app_client(
         transport=httpx.ASGITransport(app=app),
         base_url=TEST_BASE_URL,
         headers={"Origin": config.CORS_ORIGINS[0], "X-CSRF-Token": row["csrf"]},
-        cookies={"au_session": row["token"], "csrf_token": row["csrf"]},
+        cookies={"__session": row["token"], "csrf_token": row["csrf"]},
     ) as client:
         yield client
 

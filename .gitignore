@@ -33,3 +33,6 @@ Thumbs.db
 # Load test (#102): live session tokens and run results
 loadtest/results/
 tokens.json
+
+# Production settings for deploy/gcp/deploy.sh (#296)
+deploy/gcp/production.env

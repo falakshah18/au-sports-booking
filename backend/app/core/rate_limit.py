@@ -14,6 +14,7 @@ the same PostgreSQL as the bookings, so a request that cannot count could not bo
 """
 
 import hashlib
+import ipaddress
 import logging
 import random
 import uuid
@@ -94,13 +95,31 @@ def email_key(email: str) -> str:
     return hashlib.sha256(email.strip().lower().encode("utf-8", "surrogatepass")).hexdigest()
 
 
-def client_ip(request: Request) -> str:
-    """The socket peer: behind nginx, the real client (Uvicorn ``--proxy-headers``).
+def client_ip(request: Request, config: AppConfig) -> str:
+    """The client address used as a rate-limit key.
 
-    nginx overwrites ``X-Forwarded-For`` with ``$remote_addr`` and is the only thing that can
-    reach the api port, so a client cannot choose this address.
+    ``TRUSTED_PROXY_HOPS=0`` (nginx, Docker Compose): the socket peer, which is the real client
+    (Uvicorn ``--proxy-headers``; nginx overwrites ``X-Forwarded-For`` and is the only thing
+    that can reach the api port). ``n > 0`` (Firebase Hosting to Cloud Run, #296): the n-th
+    ``X-Forwarded-For`` entry from the right, which a trusted proxy wrote; entries left of it are
+    the client's own and never used. A header with too few entries, or an entry that is not a
+    plain IP address, falls back to the socket peer.
     """
-    return request.client.host if request.client else "unknown"
+    peer = request.client.host if request.client else "unknown"
+    hops = config.TRUSTED_PROXY_HOPS
+    if hops == 0:
+        return peer
+    entries = [
+        part.strip()
+        for value in request.headers.getlist("x-forwarded-for")
+        for part in value.split(",")
+    ]
+    if len(entries) < hops:
+        return peer
+    try:
+        return ipaddress.ip_address(entries[-hops]).compressed
+    except ValueError:
+        return peer
 
 
 async def enforce(
@@ -170,7 +189,7 @@ def rate_limit(name: str, *, requires: UserGate = get_current_user) -> LimitDepe
         session: Annotated[AsyncSession, Depends(get_session)],
         config: Annotated[AppConfig, Depends(get_app_config)],
     ) -> None:
-        await enforce(session, config, name, client_ip(request), key_type="ip")
+        await enforce(session, config, name, client_ip(request, config), key_type="ip")
 
     async def by_user(
         user: Annotated[User, Depends(requires)],

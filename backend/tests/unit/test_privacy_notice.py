@@ -47,7 +47,7 @@ def test_the_only_cookies_are_the_session_and_csrf_cookies() -> None:
         notice
     )
     assert (session_cookies.SESSION_COOKIE, session_cookies.CSRF_COOKIE) == (
-        "au_session",
+        "__session",
         "csrf_token",
     )
 

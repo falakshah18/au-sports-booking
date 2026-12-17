@@ -78,7 +78,7 @@ async def test_a_session_from_before_the_deletion_ends(
         "error_code": "UNAUTHENTICATED",
         "message": "Your session has ended. Please sign in again.",
     }
-    cleared = [h for h in resp.headers.get_list("set-cookie") if h.startswith("au_session=")]
+    cleared = [h for h in resp.headers.get_list("set-cookie") if h.startswith("__session=")]
     assert cleared and "max-age=0" in cleared[0].lower()
 
 

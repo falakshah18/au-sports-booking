@@ -192,7 +192,7 @@ async def test_every_row_refuses_a_csrf_cookie_replayed_as_the_session(
     make_user: MakeUser,
     raw_client: Callable[..., httpx.AsyncClient],
 ) -> None:
-    """Typ swap: the readable ``csrf_token`` value never works as ``au_session``."""
+    """Typ swap: the readable ``csrf_token`` value never works as ``__session``."""
     admin = await make_user(role=Role.SUPER_ADMIN)
     _, jti = create_session_token(admin.id, test_config)
     csrf = new_csrf_token(jti, test_config)
@@ -209,7 +209,7 @@ async def test_a_bearer_header_or_query_parameter_is_not_a_session(
     make_user: MakeUser,
     raw_client: Callable[..., httpx.AsyncClient],
 ) -> None:
-    """Only the ``au_session`` cookie carries a session; nothing else is read."""
+    """Only the ``__session`` cookie carries a session; nothing else is read."""
     admin = await make_user(role=Role.SUPER_ADMIN)
     token, _ = create_session_token(admin.id, test_config)
     client = raw_client()

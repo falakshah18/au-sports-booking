@@ -46,7 +46,7 @@ Built: the daily `purge_expired_personal_data` job (03:15 IST, #151 via #218; [b
 | App/access logs (`user_id`, IP) | Server | Run safely | Application logs | Operators | 30 days (#100) | Log rotation |
 | Backups | System | Recovery | Encrypted, off-VM (#99) | Operators | About 5 weeks (#99) | Expire on their own |
 
-Not collected: phone or enrolment numbers, date of birth, location, analytics or advertising trackers. Fonts and icons are self-hosted (ADR-010). The only cookies are `au_session` and `csrf_token` (strictly necessary, so no cookie banner).
+Not collected: phone or enrolment numbers, date of birth, location, analytics or advertising trackers. Fonts and icons are self-hosted (ADR-010). The only cookies are `__session` and `csrf_token` (strictly necessary, so no cookie banner).
 
 Third parties: Google only (sign-in, and email sent from the team's temporary Gmail account until AU provides a mailbox, #145).
 
