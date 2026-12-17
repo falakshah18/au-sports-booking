@@ -31,6 +31,7 @@ from app.core.logging import AccessLogMiddleware
 from app.core.request_id import RequestIdMiddleware
 from app.db.session import get_session
 from app.main import create_app
+from app.middleware.body_size import BodySizeLimitMiddleware
 from app.middleware.csrf import (
     TOKEN_EXEMPT_ROUTES,
     CsrfMiddleware,
@@ -663,7 +664,8 @@ def test_middleware_order(test_config: AppConfig) -> None:
     app = create_app(test_config)
 
     # Outermost first; the security headers middleware (#31) is between access log and CORS.
-    # The unhandled-exception catch (#120) sits inside CORS and outside CSRF.
+    # The unhandled-exception catch (#120) sits inside CORS and outside CSRF; the body cap (#296)
+    # is innermost.
     classes: list[object] = [m.cls for m in app.user_middleware]
     assert classes == [
         RequestIdMiddleware,
@@ -672,6 +674,7 @@ def test_middleware_order(test_config: AppConfig) -> None:
         CORSMiddleware,
         UnhandledExceptionMiddleware,
         CsrfMiddleware,
+        BodySizeLimitMiddleware,
     ]
 
 

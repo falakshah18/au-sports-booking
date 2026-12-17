@@ -268,8 +268,29 @@ async def test_a_huge_list_is_refused_fast_and_changes_nothing(
     resp = await client_as(admin).post(URL, json=body)
     elapsed = time.perf_counter() - started
 
-    assert resp.status_code == 422, resp.text
+    # Over 1 MiB: the body cap refuses it before parsing (as nginx did; #296).
+    assert resp.status_code == 413, resp.text
+    assert resp.json()["error_code"] == "VALIDATION_ERROR"
     assert elapsed < 5, elapsed
+    assert await _changes(db_session) == (0, 0, 0)
+
+
+async def test_a_list_over_the_limit_but_under_the_body_cap_is_a_422(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    admin = await make_staff(db_session)
+    students = await _waiting(db_session, 2)
+    body = {
+        "students": [_entry(s) for s in students]
+        + [
+            {"user_id": str(uuid.UUID(int=n)), "expected_id_card_uploaded_at": _SEEN}
+            for n in range(1, 2_000)
+        ]
+    }
+
+    resp = await client_as(admin).post(URL, json=body)
+
+    assert resp.status_code == 422, resp.text
     assert await _changes(db_session) == (0, 0, 0)
 
 
