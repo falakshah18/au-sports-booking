@@ -20,7 +20,7 @@ export function BookingSuccess({ booking, today, onDone }: BookingSuccessProps) 
   }, []);
 
   return (
-    <div className="mx-auto flex max-w-lg flex-col items-stretch pt-4 lg:pt-8">
+    <div className="mx-auto flex max-w-lg flex-col items-stretch pt-4 pb-28 lg:pt-8">
       <span className="mx-auto flex size-20 items-center justify-center rounded-full bg-green-tint text-green">
         <CircleCheck aria-hidden="true" size={44} strokeWidth={1.75} />
       </span>
