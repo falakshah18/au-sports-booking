@@ -38,6 +38,7 @@
 | `<UndoToast>` | For frequent, reversible actions instead of a confirmation: marking a no-show, and the student's 3-minute self-cancel grace window after booking. Message + "Undo" (`undo-2`). Announced politely to screen readers. The same undo stays available in the roster row or My bookings. | `message`, `onUndo`, `expiresAt` | S7, AD2, AM3 |
 | `<Banner>` | Page-level message with icon + text. Tones: info, success, warning, danger. E.g. "Waiting for approval", "Your ID check runs out on 30 June". | `tone`, `title`, `children`, `action` | S4, S5, S11, S13, AD8 |
 | `<StatusBadge>` | Small tag with icon + word ("Approved", "Waiting", "Rejected", "Expired", "No-show", "Ends in 12 days"). | `tone`, `label`, `icon` | Lists and rosters |
+| `<ErrorSummary>` | Summary at the top of a form that failed to submit (#278): `role="alert"`, takes focus on each failed submit, lists every problem as plain text with a link that focuses the field by id. Hidden when there is nothing to fix. The field's own error stays next to it. | `errors` (`{ id, message }[]`), `focusSignal`, `title` | Onboarding details, New block (When step) |
 | `<EmptyState>` | Says what's happening and what to do next ("No IDs waiting — you're all caught up"). Icon, one sentence, optional button. | `icon`, `title`, `action` | S9, AD3, AM4, AD2 |
 
 ## 4. Onboarding & Account Status (student)

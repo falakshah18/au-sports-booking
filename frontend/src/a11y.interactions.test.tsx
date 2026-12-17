@@ -124,8 +124,24 @@ describe('axe with sheets, menus, errors and toasts open', () => {
     const { user } = renderApp('/onboarding/details', { persona: 'student_new' });
     await screen.findByRole('combobox', { name: /programme/i });
     await user.click(screen.getByRole('button', { name: /Next/ }));
-    await screen.findByText('Choose your programme');
+    await screen.findByRole('alert', { name: 'There is a problem' });
     expect(await axeViolations()).toEqual([]);
+  });
+});
+
+describe('route changes are announced (#283)', () => {
+  it('announces the new page and moves focus to its heading, not on first load', async () => {
+    const { user } = renderApp('/book', { persona: 'student_approved' });
+    await screen.findByRole('heading', { level: 1 });
+    expect(screen.getByTestId('route-announcer')).toBeEmptyDOMElement();
+    const nav = screen.getAllByRole('link', { name: /my bookings/i })[0];
+    await user.click(nav);
+    const heading = await screen.findByRole('heading', { level: 1, name: /bookings/i });
+    await waitFor(() =>
+      expect(screen.getByTestId('route-announcer')).toHaveTextContent(/bookings/i),
+    );
+    expect(screen.getByTestId('route-announcer')).toHaveTextContent(heading.textContent.trim());
+    await waitFor(() => expect(heading).toHaveFocus());
   });
 });
 

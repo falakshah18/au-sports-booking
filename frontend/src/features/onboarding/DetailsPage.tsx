@@ -1,14 +1,25 @@
 import { ArrowRight, Info, Lock, RefreshCw } from 'lucide-react';
-import { useRef, useState, type FormEvent } from 'react';
-import { flushSync } from 'react-dom';
+import { useState, type FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { useSession } from '@/auth/useSession';
-import { Avatar, Banner, Button, PageHeader, Select, Skeleton } from '@/components/ui';
+import {
+  Avatar,
+  Banner,
+  Button,
+  ErrorSummary,
+  PageHeader,
+  Select,
+  Skeleton,
+} from '@/components/ui';
 import { usePrograms } from '@/lib/api/queries';
 import type { Me, Program } from '@/lib/api/types';
 import { toIstDateString } from '@/lib/time';
 import { ActionBar } from './ActionBar';
 import { admissionYears, currentDetails, graduationYears, saveDetailsDraft } from './draft';
+
+const PROGRAM_ID = 'details-program';
+const YEAR_ID = 'details-year';
+const GRADUATION_ID = 'details-graduation';
 
 interface DetailsErrors {
   program?: string;
@@ -48,9 +59,7 @@ function DetailsForm({ me }: { me: Me }) {
     initial.graduation_year === undefined ? '' : String(initial.graduation_year),
   );
   const [errors, setErrors] = useState<DetailsErrors>({});
-  const programRef = useRef<HTMLSelectElement>(null);
-  const yearRef = useRef<HTMLSelectElement>(null);
-  const graduationRef = useRef<HTMLSelectElement>(null);
+  const [failedSubmits, setFailedSubmits] = useState(0);
 
   const programs: Program[] = programsQuery.data ?? [];
   const years = admissionYears(currentYear);
@@ -68,8 +77,8 @@ function DetailsForm({ me }: { me: Me }) {
     if (!year) next.year = 'Choose the year you joined AU';
     if (!graduationValue) next.graduation = 'Choose the year you expect to graduate';
     if (next.program || next.year || next.graduation) {
-      flushSync(() => setErrors(next));
-      (next.program ? programRef : next.year ? yearRef : graduationRef).current?.focus();
+      setErrors(next);
+      setFailedSubmits((n) => n + 1);
       return;
     }
     saveDetailsDraft({
@@ -80,12 +89,20 @@ function DetailsForm({ me }: { me: Me }) {
     void navigate('/onboarding/photos');
   }
 
+  const summary = [
+    errors.program && { id: PROGRAM_ID, message: errors.program },
+    errors.year && { id: YEAR_ID, message: errors.year },
+    errors.graduation && { id: GRADUATION_ID, message: errors.graduation },
+  ].filter((item): item is { id: string; message: string } => Boolean(item));
+
   return (
     <form noValidate onSubmit={handleSubmit}>
       <PageHeader
         title="Tell us about your course"
         subtitle="Sports office staff check this against your ID card."
       />
+
+      <ErrorSummary errors={summary} focusSignal={failedSubmits} />
 
       {typeof notice === 'string' && notice && (
         // A danger Banner is already role="alert"; a second one would announce it twice.
@@ -132,7 +149,7 @@ function DetailsForm({ me }: { me: Me }) {
           </p>
         ) : (
           <Select
-            ref={programRef}
+            id={PROGRAM_ID}
             label="Your programme"
             placeholder="Choose a programme"
             required
@@ -147,7 +164,7 @@ function DetailsForm({ me }: { me: Me }) {
         )}
 
         <Select
-          ref={yearRef}
+          id={YEAR_ID}
           label="Year you joined AU"
           hint='The year on your ID card, e.g. "Batch 2024".'
           placeholder="Choose a year"
@@ -162,7 +179,7 @@ function DetailsForm({ me }: { me: Me }) {
         />
 
         <Select
-          ref={graduationRef}
+          id={GRADUATION_ID}
           label="Graduation year"
           hint="The year you expect to finish your course. Only for our records: it doesn't change your access."
           placeholder="Choose a year"
