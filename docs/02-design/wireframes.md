@@ -12,7 +12,7 @@ When the Penpot file changes, re-export the affected PNGs and keep this page in 
 ## 2. Penpot Pages
 | Page | Contents |
 | :--- | :--- |
-| **A · Brand & components** | Colours, type, AU logo versions, Lucide icons, slot states, buttons and shared components. |
+| **A · Brand & components** | Colours, type, wordmark (the AU logo is not used, #107), Lucide icons, slot states, buttons and shared components. |
 | **B · Student · Mobile** | S1–S13: sign-in, onboarding, booking, my bookings, status screens. |
 | **C · Student · Desktop** | SD1–SD2: courts × times board and confirm dialog. |
 | **D · Staff · Desktop** | AD1–AD11: Home, Today, ID checks, blocks, staff, courts, rules, history, role variants. |
@@ -27,7 +27,7 @@ The older "v1 · …" pages (one booking = whole court, single admin role) are k
 ### 3.1 Student · Mobile (page B)
 | ID | Name | What it shows | Key UX decision |
 | :--- | :--- | :--- | :--- |
-| S1 | Sign in | AU logo, one line on what the app does, Continue with Google. | One action only; says up front that AU accounts are needed. |
+| S1 | Sign in | Text wordmark, one line on what the app does, Continue with Google. | One action only; says up front that AU accounts are needed. |
 | S2 | Your details (step 1 of 2) | Progress bar; programme and admission-year dropdowns; name and email from Google. | Onboarding split in two short steps; choose from lists instead of typing; never ask for what Google already gave us. |
 | S3 | ID card photos (step 2 of 2) | Photo tips, front / back tiles with done / not-done states, consent line. | Tips **before** the camera (all 4 corners, readable, no glare) to cut rejections; consent in plain words. |
 | S4 | Waiting for approval | Timeline: Sent → Sports office checks (usually within a few days) → You can book; "We'll email you". | Sets expectations instead of a dead end. |

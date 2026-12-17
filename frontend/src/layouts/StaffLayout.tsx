@@ -3,7 +3,7 @@ import { Link, NavLink, Outlet } from 'react-router';
 import { can } from '@/auth/permissions';
 import { VIEW_ONLY_SHORT } from '@/auth/roles';
 import { useSession } from '@/auth/useSession';
-import { Logo } from '@/components/brand/Logo';
+import { Wordmark } from '@/components/brand/Wordmark';
 import { RoleTag } from '@/components/RoleTag';
 import { useStaffHomeSummary } from '@/lib/api/queries';
 import { isStaffRole, type StaffRole } from '@/lib/api/types';
@@ -22,9 +22,9 @@ import {
 
 /**
  * Staff shell (Super admin / Reception admin / View only).
- * Desktop (>=1024px): red top bar (white logo | "Sports office" | gold role tag | avatar) and a
+ * Desktop (>=1024px): red top bar (wordmark | "Sports office" | gold role tag | avatar) and a
  * white 248px sidebar with role-filtered items; Help & Sign out pinned at the bottom.
- * Mobile: red app bar (white mark, page title, role tag) and role-specific bottom tabs.
+ * Mobile: red app bar (wordmark "AU", page title, role tag) and role-specific bottom tabs.
  * Items a role can't use are hidden, not disabled.
  */
 export function StaffLayout() {
@@ -52,9 +52,13 @@ export function StaffLayout() {
       {/* Desktop top bar */}
       <header className="on-dark fixed inset-x-0 top-0 z-30 hidden h-16 bg-au-red text-white lg:block">
         <div className="flex h-full items-center gap-4 px-5">
-          {/* min-h-11: a 44 px touch target (#92); the 41 px logo is centred in it. */}
-          <Link to="/admin" className="inline-flex min-h-11 items-center rounded-md">
-            <Logo variant="horizontal" tone="white" height={41} />
+          {/* min-h-11: a 44 px touch target (#92). aria-label is the only name: no double reading. */}
+          <Link
+            to="/admin"
+            aria-label="AU Sports Booking home"
+            className="inline-flex min-h-11 items-center rounded-md"
+          >
+            <Wordmark />
           </Link>
           <span aria-hidden="true" className="h-8 w-px bg-white/35" />
           <span className="text-lg font-semibold">Sports office</span>
@@ -68,12 +72,13 @@ export function StaffLayout() {
       {/* Mobile app bar */}
       <header className="on-dark sticky top-0 z-30 bg-au-red text-white lg:hidden">
         <div className="flex h-appbar items-center gap-3 px-4">
-          {/* A 44 px square around the 32 px mark (#92); -mx-1.5 keeps the mark and title in place. */}
+          {/* At least a 44 px square (#92); only "AU" is drawn next to the page title. */}
           <Link
             to="/admin"
-            className="-mx-1.5 inline-flex size-11 shrink-0 items-center justify-center rounded-md"
+            aria-label="AU Sports Booking home"
+            className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md"
           >
-            <Logo variant="mark" tone="white" height={32} />
+            <Wordmark compact />
           </Link>
           <p className="min-w-0 flex-1 truncate text-lg font-semibold">
             {title ?? 'Sports office'}

@@ -26,7 +26,13 @@ describe('cspNonce', () => {
   });
 
   it('never passes on anything but nginx $request_id (32 hex characters)', () => {
-    for (const bad of ['', 'abc', '0123456789ABCDEF0123456789ABCDEF', '"><script>', 'a'.repeat(33)]) {
+    for (const bad of [
+      '',
+      'abc',
+      '0123456789ABCDEF0123456789ABCDEF',
+      '"><script>',
+      'a'.repeat(33),
+    ]) {
       setMeta(bad);
       expect(cspNonce()).toBeUndefined();
     }
