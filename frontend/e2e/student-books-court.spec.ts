@@ -89,7 +89,7 @@ test.describe.serial('student books a court', () => {
     await expectNoSeriousA11yIssues(student);
 
     await slotButton(student, 'Badminton Court 1').click();
-    await student.getByRole('button', { name: 'Book my spot' }).click();
+    await student.getByRole('button', { name: 'Book the court' }).click();
     await expect(student.getByRole('heading', { name: "You're in!" })).toBeVisible();
     await expectNoSeriousA11yIssues(student);
 
@@ -145,13 +145,13 @@ test.describe.serial('student books a court', () => {
     for (const { page } of [first, second]) {
       await page.getByRole('button', { name: 'Table tennis', exact: true }).click();
       await slotButton(page, 'Table tennis Table 1').click();
-      await expect(page.getByRole('button', { name: 'Book my spot' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Book the court' })).toBeVisible();
     }
 
-    await first.page.getByRole('button', { name: 'Book my spot' }).click();
+    await first.page.getByRole('button', { name: 'Book the court' }).click();
     await expect(first.page.getByRole('heading', { name: "You're in!" })).toBeVisible();
 
-    await second.page.getByRole('button', { name: 'Book my spot' }).click();
+    await second.page.getByRole('button', { name: 'Book the court' }).click();
     await expect(second.page.getByText('Sorry, that spot just went')).toBeVisible();
     await expect(slotButton(second.page, 'Table tennis Table 1')).toContainText('Booked');
     // The server kept the first booking only.

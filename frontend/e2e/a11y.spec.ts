@@ -81,10 +81,10 @@ test.describe('axe: every route for every role', () => {
     await page.getByRole('button', { name: 'Badminton', exact: true }).click();
     // The last slot of the day is always still ahead (e2e/clock.ts keeps the stack before noon).
     await page.getByRole('button', { name: /^11:00 PM, (.*, )?Badminton Court 1(,|$)/ }).click();
-    await expect(page.getByRole('button', { name: 'Book my spot' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Book the court' })).toBeVisible();
     await expectNoSeriousA11yIssues(page);
     await page.keyboard.press('Escape');
-    await expect(page.getByRole('button', { name: 'Book my spot' })).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Book the court' })).toBeHidden();
   });
 
   test('Admin: an ID check open', async ({ page, isMobile }) => {
