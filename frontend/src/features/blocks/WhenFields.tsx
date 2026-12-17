@@ -13,6 +13,7 @@ import {
   type BlockRules,
   type DraftErrors,
 } from './blockModel';
+import { WHEN_IDS } from './whenErrors';
 
 export interface WhenFieldsProps {
   draft: BlockDraft;
@@ -55,6 +56,7 @@ export function WhenFields({ draft, onChange, rules, errors, variant }: WhenFiel
 
   const firstDay = (
     <Input
+      id={WHEN_IDS.firstDay}
       label="First day"
       type="date"
       value={draft.firstDay}
@@ -66,6 +68,7 @@ export function WhenFields({ draft, onChange, rules, errors, variant }: WhenFiel
   );
   const starts = (
     <Input
+      id={WHEN_IDS.start}
       label="Starts"
       type="time"
       value={draft.start}
@@ -76,6 +79,7 @@ export function WhenFields({ draft, onChange, rules, errors, variant }: WhenFiel
   );
   const ends = (
     <Input
+      id={WHEN_IDS.end}
       label="Ends"
       type="time"
       value={draft.end}
@@ -92,7 +96,7 @@ export function WhenFields({ draft, onChange, rules, errors, variant }: WhenFiel
   );
 
   const weekdayPicker = (
-    <fieldset className="min-w-0">
+    <fieldset id={WHEN_IDS.weekdays} tabIndex={-1} className="min-w-0">
       <legend className="sr-only">Repeat on these days</legend>
       {variant === 'panel' ? (
         <div className="flex flex-wrap gap-2">
@@ -146,11 +150,12 @@ export function WhenFields({ draft, onChange, rules, errors, variant }: WhenFiel
 
   const until = (
     <Input
+      id={WHEN_IDS.until}
       label="Until"
       type="date"
       value={draft.until}
       min={draft.firstDay || rules.today}
-      max={maxDay}
+      max={maxDay || undefined}
       onChange={(e) => onChange({ until: e.target.value })}
       hint={variant === 'wizard' ? `Up to ${limit} ahead.` : undefined}
       error={errors.until}

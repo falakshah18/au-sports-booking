@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { BlockConflict, BlockPreview, BlockUpdatePreview } from '@/lib/api/types';
-import { blockButtonLabel, conflictButtonLabel, previewRefuses } from './blockModel';
+import {
+  blockButtonLabel,
+  conflictButtonLabel,
+  lastAllowedDay,
+  previewRefuses,
+} from './blockModel';
 import { mergeUpdatePreviews } from './queries';
 
 const conflict = (id: string, reason: string): BlockConflict => ({
@@ -82,5 +87,19 @@ describe('block clash labels', () => {
       can_update: false,
     });
     expect(merged.block_conflicts).toHaveLength(1);
+  });
+});
+
+describe('lastAllowedDay with an empty first day (regression)', () => {
+  it('returns an empty string instead of throwing', () => {
+    const rules = {
+      today: '2026-12-16',
+      maxSeriesDays: 90,
+      granularity: 60,
+      opening: '08:00',
+      closing: '21:00',
+    };
+    expect(lastAllowedDay({ firstDay: '' }, rules)).toBe('');
+    expect(lastAllowedDay({ firstDay: '2026-12-16' }, rules)).toBe('2027-03-15');
   });
 });

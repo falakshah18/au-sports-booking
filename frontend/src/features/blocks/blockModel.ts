@@ -277,7 +277,9 @@ export interface DraftErrors {
   reason?: string;
 }
 
+/** The last day a series may reach; '' while the first day is empty (clearing it must not crash). */
 export function lastAllowedDay(draft: Pick<BlockDraft, 'firstDay'>, rules: BlockRules): string {
+  if (!draft.firstDay) return '';
   return addDays(draft.firstDay, rules.maxSeriesDays - 1);
 }
 

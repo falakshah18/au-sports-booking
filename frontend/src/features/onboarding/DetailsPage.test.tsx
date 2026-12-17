@@ -90,20 +90,55 @@ describe('DetailsPage (S02)', () => {
 
     await user.click(screen.getByRole('button', { name: 'Next: ID card photos' }));
 
-    expect(screen.getByText('Choose your programme')).toBeInTheDocument();
-    expect(screen.getByText('Choose the year you joined AU')).toBeInTheDocument();
-    expect(screen.getByText('Choose the year you expect to graduate')).toBeInTheDocument();
+    // The summary takes focus and lists every problem as a link to its field.
+    const summary = screen.getByRole('alert', { name: 'There is a problem' });
+    expect(summary).toHaveFocus();
+    expect(
+      within(summary)
+        .getAllByRole('link')
+        .map((l) => l.textContent),
+    ).toEqual([
+      'Choose your programme',
+      'Choose the year you joined AU',
+      'Choose the year you expect to graduate',
+    ]);
     const programme = screen.getByLabelText('Your programme');
     expect(programme).toHaveAttribute('aria-invalid', 'true');
-    expect(programme).toHaveFocus();
+    expect(screen.getAllByText('Choose the year you joined AU')).toHaveLength(2);
+    await user.click(within(summary).getByRole('link', { name: 'Choose the year you joined AU' }));
+    expect(screen.getByLabelText('Year you joined AU')).toHaveFocus();
     expect(screen.queryByText('Photos step')).not.toBeInTheDocument();
 
     // Fixing one field clears its error; the other stays.
     await user.selectOptions(programme, 'BBA');
     await user.click(screen.getByRole('button', { name: 'Next: ID card photos' }));
     expect(screen.queryByText('Choose your programme')).not.toBeInTheDocument();
-    expect(screen.getByText('Choose the year you joined AU')).toBeInTheDocument();
-    expect(screen.getByLabelText('Year you joined AU')).toHaveFocus();
+    expect(screen.getAllByText('Choose the year you joined AU')).toHaveLength(2);
+    expect(screen.getByRole('alert', { name: 'There is a problem' })).toHaveFocus();
+  });
+
+  it('shows no summary until a submit fails, and drops it once everything is fixed', async () => {
+    const user = userEvent.setup();
+    renderDetails(NEW_STUDENT);
+    expect(screen.queryByRole('alert', { name: 'There is a problem' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Next: ID card photos' }));
+    await user.selectOptions(screen.getByLabelText('Your programme'), 'BBA');
+    await user.selectOptions(screen.getByLabelText('Year you joined AU'), '2024');
+    await user.selectOptions(screen.getByLabelText('Graduation year'), '2028');
+    expect(screen.queryByRole('alert', { name: 'There is a problem' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Next: ID card photos' }));
+    expect(await screen.findByText('Photos step')).toBeInTheDocument();
+  });
+
+  it('refocuses the summary on every failed submit, even with the same errors', async () => {
+    const user = userEvent.setup();
+    renderDetails(NEW_STUDENT);
+    const next = screen.getByRole('button', { name: 'Next: ID card photos' });
+    await user.click(next);
+    await user.click(screen.getByLabelText('Your programme'));
+    expect(screen.getByRole('alert', { name: 'There is a problem' })).not.toHaveFocus();
+    await user.click(next);
+    expect(screen.getByRole('alert', { name: 'There is a problem' })).toHaveFocus();
   });
 
   it('keeps the choices for the photos step and moves on', async () => {
@@ -151,8 +186,8 @@ describe('DetailsPage (S02)', () => {
 
     await user.click(screen.getByRole('button', { name: 'Next: ID card photos' }));
 
-    expect(screen.getByText('Choose the year you expect to graduate')).toBeInTheDocument();
-    expect(screen.getByLabelText('Graduation year')).toHaveFocus();
+    expect(screen.getAllByText('Choose the year you expect to graduate')).toHaveLength(2);
+    expect(screen.getByRole('alert', { name: 'There is a problem' })).toHaveFocus();
     expect(screen.queryByText('Photos step')).not.toBeInTheDocument();
   });
 
@@ -195,7 +230,7 @@ describe('DetailsPage (S02)', () => {
 
     expect(screen.getByLabelText('Graduation year')).toHaveValue('');
     await user.click(screen.getByRole('button', { name: 'Next: ID card photos' }));
-    expect(screen.getByText('Choose the year you expect to graduate')).toBeInTheDocument();
+    expect(screen.getAllByText('Choose the year you expect to graduate')).toHaveLength(2);
     expect(loadDetailsDraft()).toBeNull();
   });
 
