@@ -1,6 +1,6 @@
 # User Personas
 
-> Each staff persona maps to one of the two staff roles (see [Business Rules, Rule 10](./business-rules.md)). Which role each named person gets is decided on **Staff & roles**. *Note, 14 Dec 2026 ([ADR-013](../05-decisions/ADR-013-sports-office-feedback-dec-2026.md)): the View only role was retired, so coaches, wardens and finance staff (persona 4) no longer get their own role.*
+> Each staff persona maps to one of the two staff roles (see [Business Rules, Rule 10](./business-rules.md)). Which role each named person gets is decided on **Staff & roles**. *Note, 14 Dec 2026 ([ADR-014](../05-decisions/ADR-014-sports-office-feedback-dec-2026.md)): the View only role was retired, so coaches, wardens and finance staff (persona 4) no longer get their own role.*
 
 ## 1. Student Player — Aarav Patel (`student`)
 - **Profile:** 2nd-year BTech student at Ahmedabad University (`aarav.p1@ahduni.edu.in`), plays badminton or table tennis between afternoon lectures, usually with a couple of friends.

@@ -1,6 +1,6 @@
 ﻿# Role-Based Access Control (RBAC)
 
-> Every user has exactly one `users.role`: `student`, `super_admin` or `admin`. Since the sports office's decisions of 14 Dec 2026 ([ADR-013](../05-decisions/ADR-013-sports-office-feedback-dec-2026.md), migration 0025) there are two staff roles and their permissions are fixed. Reception admin was renamed Admin, View only was retired, and the `id_approver_roles` setting was dropped. The API enforces every permission on every request; the UI only hides what a role can't use.
+> Every user has exactly one `users.role`: `student`, `super_admin` or `admin`. Since the sports office's decisions of 14 Dec 2026 ([ADR-014](../05-decisions/ADR-014-sports-office-feedback-dec-2026.md), migration 0025) there are two staff roles and their permissions are fixed. Reception admin was renamed Admin, View only was retired, and the `id_approver_roles` setting was dropped. The API enforces every permission on every request; the UI only hides what a role can't use.
 
 ## 1. Roles
 - **Student (`student`, `PENDING` / `REVOKED` / `EXPIRED`):** View the live slot grid (never who booked), profile, their status page (`/pending`, `/rejected` or `/reverify`), and onboarding (`/onboarding/photos`: storage consent and the ID card photos) only.
@@ -28,7 +28,7 @@ How existing actions map onto the matrix:
 - **ID row** also covers revoking a student, viewing ID card photos and deleting a student's stored photos on request (`DELETE_ID_PHOTOS`). Rejecting and stopping access always ask for a written reason and whether the student may send new photos (decision H16).
 - **Staff & roles row:** an Admin may add only Admins (whatever role is asked for, they can only grant `admin`), may not change anyone's role to or from Super admin, and may not remove a Super admin. The API answers `403 FORBIDDEN_ROLE` "Only a Super admin can add, change or remove Super admins." This check runs after the `404` lookup and before the `409 LAST_SUPER_ADMIN` check (`app/services/staff.py`). It is the only place where code compares roles instead of permissions.
 - **Manage bookings row** also covers the staff manual booking on behalf of a student (`POST /admin/bookings/manual`, #284).
-- **Booking rules row** covers `system_settings` and the Rules & regulations text students accept (`/admin/terms`, R3), and retrying a failed email. It is the one thing only a Super admin can do. Since 14 Dec 2026 there are no sports, courts or programmes pages: sports and courts come from the seed ([ADR-013](../05-decisions/ADR-013-sports-office-feedback-dec-2026.md)).
+- **Booking rules row** covers `system_settings` and the Rules & regulations text students accept (`/admin/terms`, R3), and retrying a failed email. It is the one thing only a Super admin can do. Since 14 Dec 2026 there are no sports, courts or programmes pages: sports and courts come from the seed ([ADR-014](../05-decisions/ADR-014-sports-office-feedback-dec-2026.md)).
 
 ## 3. Who Approves IDs (removed)
 *Until 14 Dec 2026 a `system_settings.id_approver_roles` list decided which staff roles held `REVIEW_IDS` (default `super_admin` + `reception_admin`, with a validator in `app/services/settings_rules.py` and the check `ck_system_settings_id_approver_roles_valid`). Migration 0025 dropped the column, the check and the validator. Both staff roles now always approve IDs.*

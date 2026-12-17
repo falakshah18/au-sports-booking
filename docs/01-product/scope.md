@@ -2,10 +2,10 @@
 
 ## In Scope
 - Google sign-in (GCP OAuth, no Firebase) restricted to `@ahduni.edu.in`
-- Student verification workflow (Pending -> Approved) from the ID card photos only, approving or rejecting several students at once, reject reasons shown to the student, and a **6-month renewal for everyone** (ADR-012). Faculty and staff use the same flow. Programme and admission year are not collected (ADR-013)
+- Student verification workflow (Pending -> Approved) from the ID card photos only, approving or rejecting several students at once, reject reasons shown to the student, and a **6-month renewal for everyone** (ADR-012). Faculty and staff use the same flow. Programme and admission year are not collected (ADR-014)
 - **Terms and conditions** (versioned rules published by a Super admin on Rules & regulations) accepted after every approval and renewal, before booking
 - Same-day student venue booking (default `08:00–21:00` IST, dynamically configurable via `system_settings`) across multiple sports and courts, with a shorter final slot when hours don't divide evenly
-- **Whole-court bookings:** one student books the whole court for their group and can share a picture **invite card** with friends (Share, Save image, Copy message). No spots or player counts (ADR-013)
+- **Whole-court bookings:** one student books the whole court for their group and can share a picture **invite card** with friends (Share, Save image, Copy message). No spots or player counts (ADR-014)
 - Automated enforcement of configurable daily quota (default 1 hr/sport/day) and mid-slot walk-in cutoff (default 15 mins remaining)
 - Configurable student self-cancellation (default 30 mins before start, plus a 3-minute `created_at` grace window while `now_ist < end_time`)
 - Admin multi-day and recurring (weekday + date range) slot blocking with 15-minute granularity for WSP & team training
@@ -19,7 +19,7 @@
 
 ## Explicitly Out of Scope (V1)
 - **SIS / Academic Registrar Integration:** No API or database link with university enrollment systems.
-- **Physical Check-In / Attendance Tracking:** Students do not scan QR codes, tap NFC tags, or confirm arrival at courts, and staff do not mark no-shows (removed 14 Dec 2026, ADR-013).
+- **Physical Check-In / Attendance Tracking:** Students do not scan QR codes, tap NFC tags, or confirm arrival at courts, and staff do not mark no-shows (removed 14 Dec 2026, ADR-014).
 - **Occupancy Sensors / CCTV Detection:** Empty court detection relies solely on manual staff observation.
 - **Equipment Checkout:** Tracking rackets, shuttlecocks, or balls is not part of V1.
 - **Team Roster Enforcement:** The booker does not list who plays with them; the app does not register teams. No rules about who must play together or minimum team sizes.
@@ -27,5 +27,5 @@
 - **WebSockets / Push Updates:** Live views use 10–15 second polling.
 - **Other sign-in methods:** No phone OTP or email/password login. A phone number is not collected (decided 13 Dec 2026).
 - **Custom per-staff permissions:** Staff get one of the two fixed roles; there are no per-person permission checkboxes.
-- **Managing sports, courts and programmes in the app:** the Courts & spots and Programmes pages were removed (14 Dec 2026, ADR-013). Sports and courts come from the seed; programmes are not used. The Help & how-to page was removed too.
+- **Managing sports, courts and programmes in the app:** the Courts & spots and Programmes pages were removed (14 Dec 2026, ADR-014). Sports and courts come from the seed; programmes are not used. The Help & how-to page was removed too.
 - **Advance Multi-Day Student Booking (Disabled by Default):** `advance_booking_days` defaults to `0` (same-day only) in V1, though Super admins can raise it later from Booking rules (`/admin/settings`).

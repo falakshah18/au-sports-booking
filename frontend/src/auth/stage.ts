@@ -16,7 +16,7 @@ export function studentStage(me: Me): StudentStage {
   if (!me.onboarding_complete) return 'needs_onboarding';
   switch (me.verification_status) {
     case 'APPROVED':
-      // The terms appear every time the ID is approved or renewed (ADR-013), and again when the
+      // The terms appear every time the ID is approved or renewed (ADR-014), and again when the
       // Super admin publishes new rules: `terms.must_accept` is true only for an approved student.
       return me.terms?.must_accept === true ? 'needs_terms' : 'approved';
     case 'REVOKED':

@@ -1,6 +1,6 @@
 # Core React Components (v2)
 
-> All server data flows through **TanStack Query** hooks (`useQuery` / `useMutation`). Mutations invalidate the queries they affect (a booking invalidates the slot grid, the quota line and My bookings), and live views poll with `refetchInterval` (10–15 s). Styling uses the tokens in [design-system.md](./design-system.md); screen IDs (S…, SD…, AD…, AM…) refer to [wireframes.md](./wireframes.md), which predate the sports office's decisions of 14 Dec 2026 ([ADR-013](../05-decisions/ADR-013-sports-office-feedback-dec-2026.md)).
+> All server data flows through **TanStack Query** hooks (`useQuery` / `useMutation`). Mutations invalidate the queries they affect (a booking invalidates the slot grid, the quota line and My bookings), and live views poll with `refetchInterval` (10–15 s). Styling uses the tokens in [design-system.md](./design-system.md); screen IDs (S…, SD…, AD…, AM…) refer to [wireframes.md](./wireframes.md), which predate the sports office's decisions of 14 Dec 2026 ([ADR-014](../05-decisions/ADR-014-sports-office-feedback-dec-2026.md)).
 >
 > Role-dependent UI reads one shared permission map (role → capabilities, mirroring [permissions.md](../03-architecture/permissions.md)): `rolePermissions(role)` and `can(subject, permission)` in `frontend/src/auth/permissions.ts`. Anything a role can never use is **hidden, not disabled**. The API enforces the same rules.
 >

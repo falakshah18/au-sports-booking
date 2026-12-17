@@ -91,7 +91,7 @@ describe('Terms and conditions page (/terms, #150)', () => {
   });
 });
 
-describe('the rules gate after an approval (ADR-013)', () => {
+describe('the rules gate after an approval (ADR-014)', () => {
   it('sends a just-approved student to /terms, asks them to agree to book, then lets them in', async () => {
     const { user, router } = renderApp('/book', { persona: 'student_terms' });
 

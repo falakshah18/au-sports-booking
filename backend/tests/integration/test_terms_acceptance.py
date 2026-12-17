@@ -1,4 +1,4 @@
-"""Terms and conditions after every ID approval, against PostgreSQL (#150, G27, R3, ADR-013).
+"""Terms and conditions after every ID approval, against PostgreSQL (#150, G27, R3, ADR-014).
 
 Nobody accepts at registration or while waiting for the ID check: ``POST /me/onboarding`` neither
 asks for nor records the terms. Every approval (one at a time, in bulk, again after a rejection or

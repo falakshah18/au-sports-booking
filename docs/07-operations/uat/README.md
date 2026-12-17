@@ -56,7 +56,7 @@ If hosting slips, every date moves with it.
 Done by the dev team with the Super admin:
 
 1. The first Super admins (the sports office manager and one named deputy, decision F2) sign in through `SUPER_ADMIN_EMAILS` (#33). `{{TO_CONFIRM: the two Super admin email addresses}}`. Add the other staff on Staff & roles.
-2. Get the real sports and courts entered. The Courts & spots page was removed on 14 Dec 2026 (ADR-013), so a developer adds them for now ([open items](../../06-open-items.md) item 21). Every court is a whole court: one booking takes the court (G30, #153). No placeholder courts.
+2. Get the real sports and courts entered. The Courts & spots page was removed on 14 Dec 2026 (ADR-014), so a developer adds them for now ([open items](../../06-open-items.md) item 21). Every court is a whole court: one booking takes the court (G30, #153). No placeholder courts.
 3. Check Booking rules: "Approved access lasts" is 6 months (ADR-012). Both staff roles approve IDs.
 4. Check the privacy notice wording is approved and AU legal has answered the under-18 question (#103, H5, see Pending human steps below) before students upload real ID photos.
 5. Confirm the sender and wording of the four emails (E-01 to E-04) with the preview command in [booking-engine.md](../../03-architecture/booking-engine.md).

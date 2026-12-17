@@ -428,7 +428,7 @@ function expiryFields(user: DbUser, staff: boolean) {
 }
 
 /**
- * `terms.must_accept` (backend/app/services/terms.py, ADR-013): whether the student must
+ * `terms.must_accept` (backend/app/services/terms.py, ADR-014): whether the student must
  * accept the current terms before they can book. True only for a student whose effective status is
  * APPROVED and who has not accepted the current version: every approval or renewal clears the
  * acceptance, and publishing new rules makes the old version stale. Never for staff; waiting,

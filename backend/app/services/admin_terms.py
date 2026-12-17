@@ -4,7 +4,7 @@
 list of rules as a new version. A new version means every approved student sees the rules again at
 their next sign-in: ``GET /me`` ``terms.must_accept`` becomes ``true`` and booking is refused until
 they accept (``POST /me/terms``). Every ID approval or renewal also clears a student's acceptance,
-so they accept the current version again before booking (ADR-013; the version logic of #150).
+so they accept the current version again before booking (ADR-014; the version logic of #150).
 Rules identical to the current ones publish nothing (``200``, no audit row), so a double click
 never makes everyone accept twice.
 

@@ -19,7 +19,7 @@ import { ensureMockCsrfCookie } from '@/mocks/utils';
 import { renderApp } from '@/test/app';
 
 /*
- * ADR-013 (14 Dec 2026): every approval or renewal — approving a waiting or expired student, or
+ * ADR-014 (14 Dec 2026): every approval or renewal — approving a waiting or expired student, or
  * "Extend access" on an expired one — uses up the acceptance on file, then the student must accept
  * the current terms (the rules gate) before booking. The mock answers as the API does.
  */

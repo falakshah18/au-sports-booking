@@ -3,7 +3,7 @@
 Business rules Rule 5 "Renewal": an ``EXPIRED`` student re-sends their ID photos (consent and two
 photos; no programme or year since migration 0025), returns to ``PENDING`` and staff (an Admin or a
 Super admin) approve them again for today + 6 months. Each approval asks them to accept the terms
-again before their next booking (ADR-013): nothing is asked while they wait.
+again before their next booking (ADR-014): nothing is asked while they wait.
 """
 
 from datetime import date, timedelta
@@ -144,7 +144,7 @@ async def test_an_expired_student_renews_and_is_approved_for_six_more_months(
     ]
     me = (await me_client.get("/api/v1/me")).json()
     assert (me["verification_status"], me["verified_until"]) == ("APPROVED", "2027-06-12")
-    # The approval asks for the terms again (ADR-013), whatever they accepted before.
+    # The approval asks for the terms again (ADR-014), whatever they accepted before.
     assert (student.terms_accepted_at, student.terms_version) == (None, None)
     assert me["terms"]["must_accept"] is True
     accepted = await me_client.post(

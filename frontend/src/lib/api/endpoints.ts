@@ -136,7 +136,7 @@ export async function publishAdminTerms(
 
 /**
  * `POST /me/terms` — an approved student accepts the current terms and conditions shown after each
- * ID approval or renewal (ADR-013); returns the `GET /me` body (now `terms.must_accept: false`).
+ * ID approval or renewal (ADR-014); returns the `GET /me` body (now `terms.must_accept: false`).
  */
 export const acceptTerms = (input: AcceptTermsInput) =>
   apiFetch<Me>('/me/terms', { method: 'POST', body: input });

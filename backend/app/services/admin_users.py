@@ -242,7 +242,7 @@ async def approve_locked_student(
     ``verification_validity_months`` (ADR-012), so there is always one. Then sets the approval
     columns, clears the rejection and the reminder stamp, uses up the terms acceptance on file
     (``use_up_terms``: every approval or renewal asks the student to accept the current terms
-    again before they can book, ADR-013), adds the ``ID_APPROVED`` audit row and the
+    again before they can book, ADR-014), adds the ``ID_APPROVED`` audit row and the
     ``VERIFICATION_APPROVED`` email to ``session``, and returns the date stored and its source.
     Every check comes before the first write. Does not commit; the caller commits (or rolls
     everything back). Bulk approval (#41) calls it per student with the batch's ``batch_id`` (the
@@ -558,7 +558,7 @@ async def bulk_reject_students(
     reason: str,
     allow_reupload: bool | None = None,
 ) -> BulkRejectResult:
-    """Reject several waiting students for one reason in one transaction (ADR-013).
+    """Reject several waiting students for one reason in one transaction (ADR-014).
 
     Every named student is locked at once, ``ORDER BY id FOR NO KEY UPDATE``, and each is decided
     on their own, in request order: staff and unknown ids are skipped as ``NOT_FOUND``, anyone not
@@ -628,7 +628,7 @@ async def update_verification(
     and the student ``APPROVED`` or ``EXPIRED`` (``409 INVALID_STATUS_TRANSITION``). An ``EXPIRED``
     student given a date returns to ``APPROVED`` (approver and approval time unchanged), but only
     with both ID photos on file (``400 INVALID_ONBOARDING``); that renewal at the desk is an
-    approval, so it uses up the terms acceptance on file like any other (ADR-013, ``use_up_terms``).
+    approval, so it uses up the terms acceptance on file like any other (ADR-014, ``use_up_terms``).
     A changed date clears ``expiry_reminder_sent_at``; an earlier one cancels the student's
     ``CONFIRMED`` bookings dated after it (reason ``VERIFICATION_EXPIRED``) and queues one email
     that names the new date; an ``EXPIRED`` student brought back gets the
@@ -658,7 +658,7 @@ async def update_verification(
             if not student.onboarding_complete:
                 raise ApiError(400, ErrorCode.INVALID_ONBOARDING, ONBOARDING_INCOMPLETE_MESSAGE)
             # "Extend access" is a renewal at the desk: an approval, so the student accepts the
-            # terms again before booking (ADR-013).
+            # terms again before booking (ADR-014).
             new_status = VerificationStatus.APPROVED
             renewal = True
     old_until = student.verified_until

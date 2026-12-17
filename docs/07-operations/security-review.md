@@ -2,7 +2,7 @@
 
 Checklist for [#101](https://github.com/falakshah18/au-sports-booking/issues/101): every area of ASVS 5.0 Level 2 that applies to this app, checked against the code, the tests and (where it could be done) a running database, with the evidence next to each result.
 
-> **Note, 17 Dec 2026:** the results below were recorded before the sports office changes of 14 Dec 2026 ([ADR-013](../05-decisions/ADR-013-sports-office-feedback-dec-2026.md)). Rows that name `id_approver_roles`, Reception admin, View only, no-shows, spots or programmes describe features that no longer exist (two staff roles, whole courts); re-run those checks against the new code before sign-off.
+> **Note, 17 Dec 2026:** the results below were recorded before the sports office changes of 14 Dec 2026 ([ADR-014](../05-decisions/ADR-014-sports-office-feedback-dec-2026.md)). Rows that name `id_approver_roles`, Reception admin, View only, no-shows, spots or programmes describe features that no longer exist (two staff roles, whole courts); re-run those checks against the new code before sign-off.
 
 ## Sign-off
 

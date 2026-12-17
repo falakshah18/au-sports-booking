@@ -1,6 +1,6 @@
 # User Flows
 
-> Updated for the sports office's decisions of 14 Dec 2026 ([ADR-013](../05-decisions/ADR-013-sports-office-feedback-dec-2026.md)): whole-court bookings, no no-shows, two staff roles (Super admin, Admin), no programme or year, terms and conditions after every approval.
+> Updated for the sports office's decisions of 14 Dec 2026 ([ADR-014](../05-decisions/ADR-014-sports-office-feedback-dec-2026.md)): whole-court bookings, no no-shows, two staff roles (Super admin, Admin), no programme or year, terms and conditions after every approval.
 
 ## Flow 1: First-Time Student Registration & Approval
 1. Student signs in with their `@ahduni.edu.in` Google account.
@@ -49,7 +49,7 @@
 7. Every approval and rejection is audit-logged.
 
 ## Flow 6: Staff Runs Today's Games
-*Until 14 Dec 2026 this flow was "Staff Marks a No-Show (with Undo)". No-shows were removed by [ADR-013](../05-decisions/ADR-013-sports-office-feedback-dec-2026.md).*
+*Until 14 Dec 2026 this flow was "Staff Marks a No-Show (with Undo)". No-shows were removed by [ADR-014](../05-decisions/ADR-014-sports-office-feedback-dec-2026.md).*
 1. A Super admin or Admin opens **Today** (`/admin/today`). On desktop it is a courts × hours board with the current hour labelled "Now"; a booked cell shows the booker's short name ("Aisha V."). On mobile it lists the games for one hour at a time (Now / Next / Later).
 2. They open a booked slot. A panel (desktop) or bottom sheet (mobile) shows **Booked by** with the student's name, initials and email.
 3. To cancel the booking (e.g. the student asked the desk), they tap **Cancel this booking…**: a non-empty reason is required and is stored on the booking, the student is emailed that same reason, and their quota is restored. If the slot is already running, the freed court is re-offered only while `walk_in_cutoff_mins` remain.

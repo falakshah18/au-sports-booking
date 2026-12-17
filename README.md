@@ -4,7 +4,7 @@ A zero-friction, same-day sports facility booking platform for Ahmedabad Univers
 
 ## Overview
 
-Students sign in with their `@ahduni.edu.in` Google account, get verified from their AU ID card (verification expires so graduates lose access), accept the terms and conditions, and book a whole court for their group. After booking they can share an invite card with their friends. Sports-office staff work in two roles — **Super admin** and **Admin** — to check IDs, run today's games, block courts, manage staff and review history; only a Super admin changes the booking rules ([ADR-013](docs/05-decisions/ADR-013-sports-office-feedback-dec-2026.md)).
+Students sign in with their `@ahduni.edu.in` Google account, get verified from their AU ID card (verification expires so graduates lose access), accept the terms and conditions, and book a whole court for their group. After booking they can share an invite card with their friends. Sports-office staff work in two roles — **Super admin** and **Admin** — to check IDs, run today's games, block courts, manage staff and review history; only a Super admin changes the booking rules ([ADR-014](docs/05-decisions/ADR-014-sports-office-feedback-dec-2026.md)).
 
 ## Core Features
 
@@ -90,12 +90,12 @@ Browser
 - [Email Outbox](docs/05-decisions/ADR-005-email-outbox.md)
 - [ID Card Storage](docs/05-decisions/ADR-006-id-card-storage.md)
 - [Polling via TanStack Query](docs/05-decisions/ADR-007-polling-tanstack-query.md)
-- [Shared-Capacity Courts](docs/05-decisions/ADR-008-shared-capacity-courts.md) (superseded by ADR-013)
-- [Three Staff Roles](docs/05-decisions/ADR-009-staff-roles.md) (superseded by ADR-013)
+- [Shared-Capacity Courts](docs/05-decisions/ADR-008-shared-capacity-courts.md) (superseded by ADR-014)
+- [Three Staff Roles](docs/05-decisions/ADR-009-staff-roles.md) (superseded by ADR-014)
 - [Brand Assets, Fonts and Icons](docs/05-decisions/ADR-010-brand-assets-fonts-icons.md)
 - [Data Retention](docs/05-decisions/ADR-011-data-retention.md)
 - [Six-Month Renewal](docs/05-decisions/ADR-012-six-month-renewal.md)
-- [Sports Office Feedback, 14 Dec 2026](docs/05-decisions/ADR-013-sports-office-feedback-dec-2026.md)
+- [Sports Office Feedback, 14 Dec 2026](docs/05-decisions/ADR-014-sports-office-feedback-dec-2026.md)
 
 ### Open Items
 
@@ -124,7 +124,7 @@ Browser
 | Who approves IDs | Super admin and Admin (fixed) |
 | Terms and conditions | Accepted after every approval and renewal; placeholder text until the sports office provides it (versioned, edited by a Super admin) |
 
-Super admins change these values on the Booking rules page. Sports and courts are not entered in the app: there is no Courts & spots page (ADR-013), and the base seed creates none in production, so adding or changing real courts is a developer task for now (open item 6).
+Super admins change these values on the Booking rules page. Sports and courts are not entered in the app: there is no Courts & spots page (ADR-014), and the base seed creates none in production, so adding or changing real courts is a developer task for now (open item 6).
 
 ## Local development
 

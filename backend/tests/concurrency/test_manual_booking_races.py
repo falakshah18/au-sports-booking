@@ -1,7 +1,7 @@
 """``POST /admin/bookings/manual`` (#284) racing other writers, with real transactions (#59).
 
 Scenario 16, first half: a Super admin's manual booking racing that same Super admin's block save.
-(The sport deactivation that used to be the third racer went with the Courts & spots page, ADR-013.)
+(The sport deactivation that used to be the third racer went with the Courts & spots page, ADR-014.)
 The two take ``users`` (the student, ``FOR NO KEY UPDATE``) -> ``sports`` (``FOR SHARE``) ->
 ``venues`` (``FOR UPDATE``) -> bookings in one global order, and each writes an audit row whose
 ``actor_id`` foreign key only takes ``FOR KEY SHARE`` on the staff member's own row, which

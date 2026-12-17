@@ -1,6 +1,6 @@
 """The terms and conditions students accept after every ID approval and renewal (#150).
 
-Sports office decision of 14 Dec 2026 (ADR-013): a student accepts the terms and conditions when
+Sports office decision of 14 Dec 2026 (ADR-014): a student accepts the terms and conditions when
 their ID check is approved, again at every renewal, and cannot book until they have. Every
 approval, by any route, uses up the acceptance on file (``users.terms_accepted_at`` and
 ``users.terms_version`` are cleared together), so the student reads and accepts the current

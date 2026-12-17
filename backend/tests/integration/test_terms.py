@@ -1,4 +1,4 @@
-"""Terms and conditions after every ID approval (sports office decision of 14 Dec 2026, ADR-013).
+"""Terms and conditions after every ID approval (sports office decision of 14 Dec 2026, ADR-014).
 
 An approved student reads the version from ``GET /terms`` and accepts it with ``POST /me/terms``
 before they can book; every approval clears the acceptance on file. ``GET /me`` ``terms`` says

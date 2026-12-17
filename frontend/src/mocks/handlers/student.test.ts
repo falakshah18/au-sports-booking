@@ -231,7 +231,7 @@ describe('POST /me/onboarding without programme details', () => {
     const user = db.users.find((u) => u.id === 'u-student-new')!;
     expect(user).not.toHaveProperty('program_id');
     expect(user).not.toHaveProperty('admission_year');
-    // The terms are accepted after the approval, never at registration (ADR-013).
+    // The terms are accepted after the approval, never at registration (ADR-014).
     expect(user.terms_accepted_at).toBeNull();
     expect(me.terms?.must_accept).toBe(false);
   });
@@ -296,7 +296,7 @@ describe('GET /me', () => {
   });
 });
 
-describe('terms and conditions (ADR-013), as the API answers', () => {
+describe('terms and conditions (ADR-014), as the API answers', () => {
   const user = (id: string) => db.users.find((u) => u.id === id)!;
   const termsAudits = (id: string) =>
     db.audit.filter((row) => row.action_type === 'TERMS_ACCEPTED' && row.target_id === id);

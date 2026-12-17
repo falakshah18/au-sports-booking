@@ -143,7 +143,7 @@ EARLIER_REJECTION_MESSAGE: Final = "The back photo is too dark to read. Please r
 
 # Sample sports and courts, (court name, capacity), for development only. Production has none.
 # Every court is a whole court booked by one student for their group (capacity 1; sports office,
-# 14 Dec 2026, ADR-013); the schema still allows shared spots (ADR-008).
+# 14 Dec 2026, ADR-014); the schema still allows shared spots (ADR-008).
 SAMPLE_SPORTS: Final[tuple[tuple[str, tuple[tuple[str, int], ...]], ...]] = (
     ("Badminton", (("Badminton Court 1", 1), ("Badminton Court 2", 1), ("Badminton Court 3", 1))),
     ("Table Tennis", (("Table 1", 1), ("Table 2", 1))),

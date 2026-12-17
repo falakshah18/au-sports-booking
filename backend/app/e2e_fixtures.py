@@ -152,7 +152,7 @@ async def reset(session: AsyncSession, storage_dir: Path, now: datetime) -> None
             user.id_card_back_path = write_id_card(card, storage_dir)
             user.id_card_uploaded_at = user.id_card_consent_at = now
             user.approved_at = now
-            # An approved student has accepted the terms after the approval (ADR-013).
+            # An approved student has accepted the terms after the approval (ADR-014).
             user.terms_accepted_at, user.terms_version = now, TERMS_VERSION
             if state == "pending":
                 user.verification_status = VerificationStatus.PENDING

@@ -55,7 +55,7 @@ export interface DbUser {
   /** When the student ticked the storage consent (database.md `id_card_consent_at`). */
   id_card_consent_at?: string | null;
   /**
-   * The last acceptance of the terms and its version (#150, ADR-013); both null until then and
+   * The last acceptance of the terms and its version (#150, ADR-014); both null until then and
    * cleared on every approval or renewal: the student accepts after their ID is approved.
    */
   terms_accepted_at: string | null;
@@ -165,7 +165,7 @@ function baseUser(partial: Partial<DbUser> & Pick<DbUser, 'id' | 'full_name' | '
     terms_version: null,
     ...partial,
   };
-  // An approved student has accepted the current terms (they do so after each approval, ADR-013)
+  // An approved student has accepted the current terms (they do so after each approval, ADR-014)
   // unless the seed says otherwise; everyone else, and staff, has accepted nothing.
   if (user.role === 'student' && !('terms_version' in partial)) {
     if ('terms_accepted_at' in partial) {

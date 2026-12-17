@@ -41,7 +41,7 @@ test.describe.serial('student books a court', () => {
     browser,
     baseURL,
   }) => {
-    // First sign-in: straight to the ID photos. Nobody accepts the terms yet (ADR-013).
+    // First sign-in: straight to the ID photos. Nobody accepts the terms yet (ADR-014).
     await signInAs(page, people.newStudent);
     await expect(page).toHaveURL(/\/onboarding\/photos/);
     await page
@@ -75,7 +75,7 @@ test.describe.serial('student books a court', () => {
     expect(email.text).toContain('Neel');
 
     // No reload: the pending page polls and moves on. Every approval clears the acceptance, so
-    // the student reads and accepts the terms and conditions before they can book (ADR-013).
+    // the student reads and accepts the terms and conditions before they can book (ADR-014).
     await expect(page).toHaveURL(/\/terms/, { timeout: 30_000 });
     await expectNoSeriousA11yIssues(page);
     await page.getByLabel('I have read and agree to the terms and conditions.').check();

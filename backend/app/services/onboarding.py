@@ -4,7 +4,7 @@
 Programme, admission year and graduation year are no longer asked for (sports office, 14 Dec
 2026; migration 0025): nothing here reads or writes ``users.program_id``,
 ``users.admission_year`` or ``users.graduation_year``. Nor are the terms ticked with the photos:
-the student accepts them after their ID check is approved (``accept_terms``, ADR-013).
+the student accepts them after their ID check is approved (``accept_terms``, ADR-014).
 """
 
 import logging
@@ -42,7 +42,7 @@ class InvalidOnboardingError(ApiError):
 
 
 async def accept_terms(session: AsyncSession, user: User, *, version: str) -> User:
-    """``POST /me/terms``: record that the student accepted ``version`` of the terms (ADR-013).
+    """``POST /me/terms``: record that the student accepted ``version`` of the terms (ADR-014).
 
     The terms are accepted after every approval or renewal: each approval used up the acceptance
     on file, so the student accepts the current version here before they can book

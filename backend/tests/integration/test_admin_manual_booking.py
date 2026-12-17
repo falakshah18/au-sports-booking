@@ -693,7 +693,7 @@ async def test_a_student_beyond_their_access_is_told_when_it_ends(
 async def test_a_student_who_must_accept_the_terms_again_cannot_be_booked(
     db_session: AsyncSession, client_as: ClientAs, admin: User
 ) -> None:
-    """Every approval asks for the terms again (ADR-013): staff are told in their own words."""
+    """Every approval asks for the terms again (ADR-014): staff are told in their own words."""
     venue = await court(db_session)
     student = await make_student(db_session, terms_accepted_at=None, terms_version=None)
 

@@ -20,7 +20,7 @@ export function makeMe(overrides: Partial<Me> = {}): Me {
     accepted_at: '2026-08-01T10:00:00+05:30',
   };
   return {
-    // Like the server (ADR-013): null for staff; a student has accepted the current terms unless
+    // Like the server (ADR-014): null for staff; a student has accepted the current terms unless
     // a test says otherwise (`must_accept` is only ever true for an approved student who has not).
     terms: isStaffRole(role) ? null : { ...accepted, must_accept: false },
     permissions: isStaffRole(role) ? [...rolePermissions(role)].sort() : [],

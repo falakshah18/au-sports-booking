@@ -289,7 +289,7 @@ function approveStudent(student: DbUser, until: string, actor: DbUser): void {
 const notAStudent = () => apiError(404, 'NOT_FOUND', 'Student not found.');
 
 /**
- * `use_up_terms` (services/terms.py, ADR-013): every approval or renewal, by any route, clears the
+ * `use_up_terms` (services/terms.py, ADR-014): every approval or renewal, by any route, clears the
  * stored acceptance (both columns together), so `GET /me` `terms.must_accept` is true and booking
  * waits for `POST /me/terms`.
  */

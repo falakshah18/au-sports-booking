@@ -83,7 +83,7 @@ describe('landing pages per user', () => {
   });
 });
 
-describe('terms and conditions (accepted after every ID approval, ADR-013)', () => {
+describe('terms and conditions (accepted after every ID approval, ADR-014)', () => {
   it.each(['/book', '/my-bookings', '/profile', '/book?sport=2'])(
     'a just-approved student who must accept the terms opening %s lands on /terms',
     async (path) => {

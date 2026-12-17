@@ -407,7 +407,7 @@ async def test_dev_students(seeded: DevSeedResult, db_session: AsyncSession) -> 
         if user.verification_status is not VerificationStatus.APPROVED:
             assert user.terms_accepted_at is None
         else:
-            # Accepted after the approval, so a dev student can book straight away (ADR-013).
+            # Accepted after the approval, so a dev student can book straight away (ADR-014).
             assert user.terms_accepted_at is not None
             assert user.approved_at is not None and user.terms_accepted_at > user.approved_at
             assert user.terms_version == TERMS_VERSION

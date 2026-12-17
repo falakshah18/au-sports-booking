@@ -54,7 +54,7 @@ class TermsResponse(BaseModel):
 
 
 class AcceptTermsRequest(BaseModel):
-    """Body of ``POST /me/terms``: the student ticked "I have read and agree" (#150, ADR-013).
+    """Body of ``POST /me/terms``: the student ticked "I have read and agree" (#150, ADR-014).
 
     ``terms_accepted`` must be the JSON value ``true`` and ``terms_version`` the version the
     student was shown (``GET /terms``); anything else is ``422 VALIDATION_ERROR``. A version that

@@ -108,7 +108,7 @@ async def post_terms(
     """Students only (staff: ``403 FORBIDDEN_ROLE``). Returns the ``GET /me`` body.
 
     ``{"terms_accepted": true, "terms_version": "<GET /terms version>"}``: records an acceptance of
-    the current version. Every approval or renewal used the last one up (ADR-013), so the student
+    the current version. Every approval or renewal used the last one up (ADR-014), so the student
     accepts here before ``POST /bookings`` stops answering ``403 TERMS_NOT_ACCEPTED``.
     ``400 INVALID_ONBOARDING`` for a version that is not the current one; ``409
     INVALID_STATUS_TRANSITION`` unless the student's effective status is ``APPROVED``;

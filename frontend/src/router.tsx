@@ -149,7 +149,7 @@ export const routes: RouteObject[] = [
       {
         // The terms and conditions (#150, G27): every student stage may read them. An approved
         // student who has not accepted the current version yet (`needs_terms`) is sent here before
-        // anything else and agrees on this page (`POST /me/terms`, ADR-013). Staff never accept
+        // anything else and agrees on this page (`POST /me/terms`, ADR-014). Staff never accept
         // them and are sent to /admin.
         element: (
           <RequireStudent

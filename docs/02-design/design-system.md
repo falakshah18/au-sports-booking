@@ -79,7 +79,7 @@ Contrast ratios above were checked against WCAG 2.2 AA (4.5:1 for normal text, 3
 | Success | `circle-check` | Time | `clock` |
 | Court | `map-pin` | Photo | `camera` |
 
-Retired on 14 Dec 2026 ([ADR-013](../05-decisions/ADR-013-sports-office-feedback-dec-2026.md)): `eye` (View only), `user-x` (No-show), `graduation-cap` (Programmes), `circle-help` (Help & how-to).
+Retired on 14 Dec 2026 ([ADR-014](../05-decisions/ADR-014-sports-office-feedback-dec-2026.md)): `eye` (View only), `user-x` (No-show), `graduation-cap` (Programmes), `circle-help` (Help & how-to).
 
 Other icons used: `lock` (limit reached), `ellipsis` (More), `log-out` (Sign out), `download` (export), `info` (information banner), `x` (close).
 
@@ -92,7 +92,7 @@ Other icons used: `lock` (limit reached), `ellipsis` (More), `log-out` (Sign out
 ## 6. Slot States
 
 ### 6.1 Student slot button (`<SlotButton>`, see [components.md](./components.md))
-Driven by the slots API `state` field. One booking is the whole court ([ADR-013](../05-decisions/ADR-013-sports-office-feedback-dec-2026.md)), so there are no spot counts, no dot meter and no "last spot". Each state has a word and an icon. The single source of the wording and styles is `frontend/src/components/ui/slotStatus.ts`.
+Driven by the slots API `state` field. One booking is the whole court ([ADR-014](../05-decisions/ADR-014-sports-office-feedback-dec-2026.md)), so there are no spot counts, no dot meter and no "last spot". Each state has a word and an icon. The single source of the wording and styles is `frontend/src/components/ui/slotStatus.ts`.
 
 | State | API `state` | Text shown | Icon | Look | Can tap? |
 | :--- | :--- | :--- | :--- | :--- | :--- |

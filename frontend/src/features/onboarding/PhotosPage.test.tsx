@@ -66,7 +66,7 @@ describe('PhotosPage (S03)', () => {
     expect(screen.queryByLabelText('Your programme')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Year you joined AU')).not.toBeInTheDocument();
     expect(screen.queryByText(/programme|admission/i)).not.toBeInTheDocument();
-    // The terms come after the ID is approved, not with the photos (ADR-013).
+    // The terms come after the ID is approved, not with the photos (ADR-014).
     expect(screen.getAllByRole('checkbox')).toHaveLength(1);
     expect(
       screen.getByText(/accept the terms and conditions after your ID is approved/),

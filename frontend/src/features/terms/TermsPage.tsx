@@ -15,7 +15,7 @@ import type { Me } from '@/lib/api/types';
 export const PRIVACY_NOTICE_PATH = '/privacy';
 
 /**
- * Terms and conditions (#150, decision G27; ADR-013): the short versioned page of rules. They come
+ * Terms and conditions (#150, decision G27; ADR-014): the short versioned page of rules. They come
  * from `GET /terms` (the Super admin edits them on Rules & regulations), shown as plain text,
  * never HTML. Every student may read them. The sports office decided on 14 Dec 2026 that a student
  * accepts them after every ID approval or renewal, before they can book: an approved student who
@@ -87,7 +87,7 @@ export default function TermsPage() {
   );
 }
 
-/** Tick, agree, and go on to booking (`POST /me/terms`, ADR-013). */
+/** Tick, agree, and go on to booking (`POST /me/terms`, ADR-014). */
 function AcceptTerms({ version }: { version: string }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();

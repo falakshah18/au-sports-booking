@@ -1,4 +1,4 @@
-"""POST /api/v1/admin/users/bulk-reject: "Reject several at once" against PostgreSQL (ADR-013).
+"""POST /api/v1/admin/users/bulk-reject: "Reject several at once" against PostgreSQL (ADR-014).
 
 One reason for everyone. Each student is decided on their own and rejected exactly as a single
 rejection would be (status ``REVOKED``, an ``ID_REJECTED`` audit row and a ``VERIFICATION_REVOKED``

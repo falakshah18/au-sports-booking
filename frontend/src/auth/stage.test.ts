@@ -3,7 +3,7 @@ import type { Me, MeTerms, VerificationStatus } from '@/lib/api/types';
 import { makeMe } from '@/test/utils';
 import { homePathFor, STAGE_HOME, studentStage } from './stage';
 
-/** `GET /me` `terms` (ADR-013): `must_accept` is only ever true for an approved student. */
+/** `GET /me` `terms` (ADR-014): `must_accept` is only ever true for an approved student. */
 const owing: MeTerms = {
   current_version: '2026-12-17',
   accepted_version: null,

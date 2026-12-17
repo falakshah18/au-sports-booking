@@ -258,7 +258,7 @@ class UpdateVerificationRequest(_ResponseModel):
 
 
 class BulkRejectRequest(_ResponseModel):
-    """Body of ``POST /admin/users/bulk-reject`` (api-design.md "ID Checks"; ADR-013).
+    """Body of ``POST /admin/users/bulk-reject`` (api-design.md "ID Checks"; ADR-014).
 
     1-100 waiting students, each listed once (``422 VALIDATION_ERROR`` otherwise), all rejected for
     the same ``reason_code`` and ``reason``, which follow the single rejection rules (``reason``

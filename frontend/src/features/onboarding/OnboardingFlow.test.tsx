@@ -163,7 +163,7 @@ describe('onboarding against the mock API', { timeout: 30_000 }, () => {
     expect(student).not.toHaveProperty('program_id');
     expect(student).not.toHaveProperty('admission_year');
     expect(student.id_card_photos?.front.size).toBe(2048);
-    // The terms are accepted after the approval, not with the photos (ADR-013).
+    // The terms are accepted after the approval, not with the photos (ADR-014).
     expect(student.terms_version).toBeNull();
     expect(sessionStorage.getItem('onboarding-draft')).toBeNull();
   });

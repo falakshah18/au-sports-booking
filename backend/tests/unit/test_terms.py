@@ -2,7 +2,7 @@
 
 Decision G27 (13 Dec 2026): a short versioned terms page with its own checkbox, separate from the
 photo-storage consent, stored as ``users.terms_accepted_at`` + ``users.terms_version``. R3: the
-rules come from what Super admins publish. ADR-013 (14 Dec 2026): a student accepts after every
+rules come from what Super admins publish. ADR-014 (14 Dec 2026): a student accepts after every
 approval or renewal (each approval clears the acceptance on file) and is not asked before they are
 approved.
 """

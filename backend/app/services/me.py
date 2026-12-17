@@ -54,7 +54,7 @@ def _rejection(user: User, status: VerificationStatus) -> MeRejection | None:
 
 
 def _terms(user: User, version: str) -> MeTerms | None:
-    """The student's terms acceptance and whether they must accept before booking (ADR-013)."""
+    """The student's terms acceptance and whether they must accept before booking (ADR-014)."""
     if not user.is_student:
         return None
     accepted_at = user.terms_accepted_at

@@ -101,7 +101,7 @@ export function fieldLabel(key: string): string {
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 /**
- * Old rows keep the role wire values of before the Dec 2026 change (ADR-013): `reception_admin`
+ * Old rows keep the role wire values of before the Dec 2026 change (ADR-014): `reception_admin`
  * was renamed to `admin` and `view_only` was retired, but history still reads "Reception admin"
  * and "View only", as it was written.
  */

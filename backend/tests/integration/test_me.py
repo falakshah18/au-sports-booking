@@ -116,7 +116,7 @@ async def test_new_student_is_pending_and_not_onboarded(
         "cancelled_after_expiry_count": 0,
         "id_card_uploaded_at": None,
         "rejection": None,
-        # Nothing to accept until the ID is approved (ADR-013).
+        # Nothing to accept until the ID is approved (ADR-014).
         "terms": {
             "current_version": TERMS_VERSION,
             "accepted_version": None,

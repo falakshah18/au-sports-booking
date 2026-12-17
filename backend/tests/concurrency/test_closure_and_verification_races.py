@@ -1,7 +1,7 @@
 """Verification changes and blocks racing bookings and each other (#59, 8, 15, 17).
 
 The court and sport closures that scenarios 13 and 14 raced went with the Courts & spots page
-(ADR-013); a block is now the only way staff take a court out of use.
+(ADR-014); a block is now the only way staff take a court out of use.
 
 Nothing here holds a lock on purpose (the gated variants are in ``test_lock_interplay.py``): the
 requests are fired together and PostgreSQL decides the order. Both

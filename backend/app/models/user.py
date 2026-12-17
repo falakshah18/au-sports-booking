@@ -143,7 +143,7 @@ class User(UUIDPrimaryKey, CreatedAt, Base):
     id_card_consent_at: Mapped[datetime | None]
     # When the student last accepted the terms and conditions, and which version (#150). Set
     # together by POST /me/terms, and cleared on every ID approval or renewal, so an approved
-    # student with none on file must accept the current version before booking (ADR-013,
+    # student with none on file must accept the current version before booking (ADR-014,
     # sports office 14 Dec 2026). Always NULL for staff.
     terms_accepted_at: Mapped[datetime | None]
     terms_version: Mapped[str | None] = mapped_column(String(20))

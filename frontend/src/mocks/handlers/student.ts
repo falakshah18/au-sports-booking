@@ -93,7 +93,7 @@ export const studentHandlers = [
   }),
 
   /**
-   * [Students only] `POST /me/terms` (ADR-013): `{ terms_accepted: true, terms_version }` records
+   * [Students only] `POST /me/terms` (ADR-014): `{ terms_accepted: true, terms_version }` records
    * that the student accepted the current version after an ID approval or renewal (each one
    * cleared the acceptance). Another version is 400 INVALID_ONBOARDING; a student whose ID is not
    * approved 409 INVALID_STATUS_TRANSITION; any other body 422. A repeat records a fresh acceptance.

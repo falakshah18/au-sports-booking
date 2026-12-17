@@ -99,7 +99,7 @@ export interface Me {
 }
 
 /**
- * `GET /me` `terms` (#150, G27; ADR-013): which version of the terms (`GET /terms`) is current,
+ * `GET /me` `terms` (#150, G27; ADR-014): which version of the terms (`GET /terms`) is current,
  * which one the student last accepted and whether they must accept before booking.
  */
 export interface MeTerms {
@@ -118,7 +118,7 @@ export interface MeTerms {
 }
 
 /**
- * `POST /me/terms` body (ADR-013): the student ticked "I have read and agree" on `/terms`.
+ * `POST /me/terms` body (ADR-014): the student ticked "I have read and agree" on `/terms`.
  * `terms_version` is the version shown (`GET /terms`); another one is 400 INVALID_ONBOARDING.
  * `409 INVALID_STATUS_TRANSITION` unless the student's ID is approved.
  */
