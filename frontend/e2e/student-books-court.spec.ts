@@ -19,7 +19,7 @@ test.describe.serial('student books a court', () => {
 
   // The slot's accessible name is "11:00 PM, <state>, <court>, whole court" (#92 a11y audit);
   // match the time and the court wherever the state sits, so a wording change in the state
-  // ("Available", "You're in", "Booked") does not break the selector.
+  // ("Free", "You booked", "Booked") does not break the selector.
   const slotButton = (page: Page, court: string) =>
     page.getByRole('button', { name: new RegExp(`^${SLOT}, (.*, )?${court}(,|$)`) });
 
@@ -94,7 +94,7 @@ test.describe.serial('student books a court', () => {
     await expectNoSeriousA11yIssues(student);
 
     await student.getByRole('button', { name: 'Done' }).click();
-    await expect(slotButton(student, 'Badminton Court 1')).toContainText("You're in");
+    await expect(slotButton(student, 'Badminton Court 1')).toContainText('You booked');
     expect(await myBookings(student, 'Badminton Court 1')).toEqual([
       expect.objectContaining({ start_time: `${serverDay()}T23:00:00+05:30`, status: 'CONFIRMED' }),
     ]);
@@ -108,8 +108,8 @@ test.describe.serial('student books a court', () => {
     await student.locator('a[href="/book"]:visible').last().click();
     await student.getByRole('button', { name: 'Badminton', exact: true }).click();
     await student.getByRole('button', { name: 'Undo', exact: true }).click();
-    await expect(student.getByText('Booking undone. Your spot is free again.')).toBeVisible();
-    await expect(slotButton(student, 'Badminton Court 1')).toContainText('Available');
+    await expect(student.getByText('Booking undone. The court is free again.')).toBeVisible();
+    await expect(slotButton(student, 'Badminton Court 1')).toContainText('Free');
     expect(await myBookings(student, 'Badminton Court 1')).toEqual([
       expect.objectContaining({ status: 'CANCELLED_BY_USER' }),
     ]);
@@ -136,7 +136,7 @@ test.describe.serial('student books a court', () => {
     await expectNoSeriousA11yIssues(page);
   });
 
-  test('SLOT_FULL: the second student gets "Sorry, that spot just went"', async ({
+  test('SLOT_FULL: the second student gets "Sorry, someone just booked that court."', async ({
     browser,
     baseURL,
   }) => {
@@ -152,7 +152,7 @@ test.describe.serial('student books a court', () => {
     await expect(first.page.getByRole('heading', { name: "You're in!" })).toBeVisible();
 
     await second.page.getByRole('button', { name: 'Book the court' }).click();
-    await expect(second.page.getByText('Sorry, that spot just went')).toBeVisible();
+    await expect(second.page.getByText('Sorry, someone just booked that court.')).toBeVisible();
     await expect(slotButton(second.page, 'Table tennis Table 1')).toContainText('Booked');
     // The server kept the first booking only.
     expect(await myBookings(first.page, 'Table tennis Table 1')).toEqual([
