@@ -97,6 +97,8 @@ def make_prod_config(**overrides: object) -> AppConfig:
         "SMTP_SECURITY": "starttls",
         # Production refuses the placeholder default sender (#154).
         "SMTP_FROM": "AU Sports Booking <sports-booking@ahduni.edu.in>",
+        # Production needs the privacy notice's grievance contact (#103); a made-up address.
+        "PRIVACY_CONTACT_EMAIL": "privacy-office@ahduni.edu.in",
     }
     defaults.update(overrides)
     return AppConfig(_env_file=None, **defaults)  # type: ignore[arg-type]

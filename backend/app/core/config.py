@@ -276,6 +276,12 @@ class AppConfig(BaseSettings):
     SMTP_REPLY_TO: str | None = None
     SMTP_SECURITY: Literal["starttls", "ssl", "none"] = "none"
 
+    # Grievance contact shown in the public privacy notice (#103). Must be an official AU legal /
+    # privacy address before launch (interim, decided 17 Dec 2026: the Super admin's address).
+    # Never committed: set it in the production .env. The SPA gets it as VITE_PRIVACY_CONTACT_EMAIL
+    # (docker-compose.yml passes this value as a build argument).
+    PRIVACY_CONTACT_EMAIL: str | None = None
+
     EMAIL_MAX_PER_MINUTE: int = Field(default=20, ge=1)
     # Default 400: the temporary team mailbox is a consumer Gmail account (~500/day, #145).
     EMAIL_DAILY_LIMIT: int = Field(default=400, ge=1)
@@ -370,6 +376,20 @@ class AppConfig(BaseSettings):
         if not (value.is_absolute() or value.as_posix().startswith("/")):
             raise ValueError("ID_CARD_STORAGE_DIR must be an absolute path.")
         return value
+
+    @field_validator("PRIVACY_CONTACT_EMAIL", mode="before")
+    @classmethod
+    def _validate_privacy_contact(cls, value: object) -> str | None:
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise ValueError("PRIVACY_CONTACT_EMAIL must be a string.")
+        stripped = value.strip()
+        if not stripped:
+            return None
+        if not _is_valid_email_address(stripped) or len(stripped) > _MAX_ADDRESS_CHARS:
+            raise ValueError("PRIVACY_CONTACT_EMAIL must be one valid email address.")
+        return stripped
 
     @field_validator("SMTP_FROM")
     @classmethod
@@ -482,6 +502,15 @@ class AppConfig(BaseSettings):
                 "SMTP_REPLY_TO must be a real inbox in production, not a placeholder "
                 "(example.com, .test, .invalid, .localhost)."
             )
+        # Launch blocker (#103): the privacy notice needs a grievance contact.
+        if self.PRIVACY_CONTACT_EMAIL is None or _is_placeholder_mail_domain(
+            self.PRIVACY_CONTACT_EMAIL
+        ):
+            problems.append(
+                "PRIVACY_CONTACT_EMAIL must be set to the grievance contact in production "
+                "(an official AU legal / privacy address; interim: the Super admin), "
+                "not empty or a placeholder."
+            )
         return problems
 
     def safe_summary(self) -> dict[str, object]:
@@ -508,6 +537,7 @@ class AppConfig(BaseSettings):
             "SMTP_AUTH_CONFIGURED": self.SMTP_USERNAME is not None,
             "SMTP_REPLY_TO_SET": self.SMTP_REPLY_TO is not None,
             "SMTP_FROM": self.SMTP_FROM,
+            "PRIVACY_CONTACT_EMAIL_SET": self.PRIVACY_CONTACT_EMAIL is not None,
             "SMTP_SECURITY": self.SMTP_SECURITY,
             "EMAIL_MAX_PER_MINUTE": self.EMAIL_MAX_PER_MINUTE,
             "EMAIL_DAILY_LIMIT": self.EMAIL_DAILY_LIMIT,

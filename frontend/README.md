@@ -32,6 +32,7 @@ Environment (see `.env.example`; put overrides in `.env.local` / `.env.developme
 | `VITE_API_BASE_URL`     | `/api/v1`     | Base of the versioned API. The client calls `${VITE_API_BASE_URL}/me` etc.                                                                                                          |
 | `VITE_USE_MOCKS`        | `true` in dev | `'true'` starts MSW. Anything else uses the real API (`/api` is proxied to `API_PROXY_TARGET`, default `http://localhost:8000`).                                                    |
 | `VITE_GOOGLE_CLIENT_ID` | (empty)       | Google OAuth client ID for /login (same value as the backend's `GOOGLE_CLIENT_ID`). Unset = /login says sign-in isn't set up. Not needed while `auth` is mocked (`pnpm dev:mocks`). |
+| `VITE_PRIVACY_CONTACT_EMAIL` | (empty) | Grievance contact shown on /privacy (#103). Interim: the Super admin's address; must be an official AU legal / privacy address before launch. Unset = /privacy shows a visible "contact not configured" gap. Docker builds take it from the root `.env` `PRIVACY_CONTACT_EMAIL`. |
 | `VITE_MOCK_AREAS`       | see below     | Comma-separated areas MSW serves when `VITE_USE_MOCKS=true` (table below). Empty = MSW does not start.                                                                              |
 
 ### Per-area mocks and the real API

@@ -999,3 +999,20 @@ def test_auth_test_mode_from_the_environment_in_production_fails_at_start_up(
 def test_safe_summary_shows_whether_auth_test_mode_is_on() -> None:
     assert make_test_config(AUTH_TEST_MODE=True).safe_summary()["AUTH_TEST_MODE"] is True
     assert make_test_config().safe_summary()["AUTH_TEST_MODE"] is False
+
+
+def test_production_requires_the_privacy_contact_email() -> None:
+    """Production refuses to start without the privacy notice's grievance contact (#103)."""
+    for bad in (None, "", "   ", "privacy@example.com"):
+        with pytest.raises(ValidationError) as exc_info:
+            make_prod_config(PRIVACY_CONTACT_EMAIL=bad)
+        assert "PRIVACY_CONTACT_EMAIL" in str(exc_info.value)
+    cfg = make_prod_config(PRIVACY_CONTACT_EMAIL="  privacy-office@ahduni.edu.in ")
+    assert cfg.PRIVACY_CONTACT_EMAIL == "privacy-office@ahduni.edu.in"
+
+
+def test_privacy_contact_email_is_optional_outside_production_but_must_be_an_address() -> None:
+    assert make_test_config().PRIVACY_CONTACT_EMAIL is None
+    assert make_test_config(PRIVACY_CONTACT_EMAIL="  ").PRIVACY_CONTACT_EMAIL is None
+    with pytest.raises(ValidationError):
+        make_test_config(PRIVACY_CONTACT_EMAIL="not-an-email")

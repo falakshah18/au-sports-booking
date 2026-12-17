@@ -10,7 +10,7 @@ From Falak (13 Dec 2026, F5, F6, F10) and Naman (14 Dec 2026, H5, R7, which over
 
 1. **English only for V1** (F5).
 2. **Approval:** the notice text is approved by the sports office manager plus AU legal before launch: `{{TO_CONFIRM: approver names and approval date}}`. Notice version history is in git; `users.id_card_consent_at` and `users.terms_accepted_at` / `terms_version` plus that history show which version each student agreed to.
-3. **Grievance contact** (H5): an **official AU legal / privacy email address** (a role address such as a legal or data-protection inbox), never a person's own email and never a team member's address: `{{TO_CONFIRM: AU's official legal / privacy email address (a role address, not a person's own email)}}`.
+3. **Grievance contact** (H5, **changed 17 Dec 2026**): the 14 Dec decision was an official AU legal / privacy role address, never a person's own email. On 17 Dec 2026 the project owner decided that **for now (interim) the grievance contact is the Super admin's address**. This reverses the 14 Dec decision until AU legal gives an official address. The address is **configuration, never committed** (the repo is public): set `PRIVACY_CONTACT_EMAIL` in the production `.env` (the compose file passes it to the SPA build as `VITE_PRIVACY_CONTACT_EMAIL`, and `/privacy` shows it as a mail link). The API **refuses to start in production** while it is empty or a placeholder, and `/privacy` shows a visible `TO_CONFIRM` "contact not configured" gap if a build lacks it. **Before launch it must be replaced by an official AU legal / privacy address** (see the launch blockers below).
 4. **Students under 18** (H5): under-18 students are expected (17-year-old undergraduates). The notice has its own section "If you are under 18" and the consent block on `/onboarding/photos` points to it. We do **not** rely on the DPDP Rules' exemption for educational institutions. **Launch blocker:** AU legal must confirm in writing whether verifiable parental consent is required: `{{TO_CONFIRM: AU legal's written answer: must a parent or guardian also agree (verifiable parental consent) before a student under 18 sends ID card photos? Launch blocker}}`. The app does not ask for a date of birth, so if the answer is yes the app needs new work before launch (an age question and a parent or guardian consent step).
 5. **Requests inbox** (F6): until the sports office gives an inbox it reads, app emails say "please don't reply, visit the sports office" and privacy requests are made **in person at the sports office**. That inbox then becomes `SMTP_REPLY_TO` and the privacy-request inbox: `{{TO_CONFIRM: the sports office's request inbox, an address the office reads (never the team's Gmail)}}`. Never the team's temporary Gmail.
 6. **Retention** (A2, G28, G29): all of a person's personal data is deleted 6 months after their access ends (`EXPIRED`, or `REVOKED` with no renewal; a renewal before then cancels it); people never approved (`PENDING` or rejected with photos) are deleted 6 months after their last upload or rejection (or their last sign-in if they never sent photos); bookings and audit rows are kept but linked to an anonymised user (tombstone email, name and email removed from that user's audit details). Photos can be deleted earlier on request (#44, below).
@@ -23,7 +23,7 @@ Built: the daily `purge_expired_personal_data` job (03:15 IST, #151 via #218; [b
 | Item | Status | Where it goes |
 |---|---|---|
 | AU legal's written answer on under-18 students (H5) | Open: launch blocker | Notice "If you are under 18", this doc |
-| AU's official legal / privacy email address | Open | Notice "Contact and complaints", breach steps |
+| Grievance contact: interim is the Super admin's address in `PRIVACY_CONTACT_EMAIL` (17 Dec 2026); replace with an official AU legal / privacy address before launch | Interim set by config; official address open | Notice "Contact and complaints", breach steps |
 | Sports office request inbox (`SMTP_REPLY_TO`) | Open (requests in person until then) | Notice, deletion procedure |
 | Approval by the sports office manager and AU legal, effective date | Open | Notice header, decision 2 above |
 | Request log retention 30 days (#100) and backups about 5 weeks (#99) | Not configured in the repo yet | The notice states both |
@@ -94,7 +94,7 @@ Orphans are deleted automatically by the worker's daily ID card orphan sweep (`s
 ## Personal data breach steps
 
 1. Contain it (revoke the leaked access or credential, stop the leak).
-2. Tell AU IT and AU's legal / data protection office `{{TO_CONFIRM: AU's official legal / privacy email address (a role address, not a person's own email)}}` at once.
+2. Tell AU IT and AU's legal / data protection office at once (the address is `PRIVACY_CONTACT_EMAIL` in the production `.env`: interim the Super admin, to become an official AU legal / privacy address before launch).
 3. Under the DPDP Rules the Data Protection Board of India must be told without delay, with a detailed report within 72 hours, and affected people must be told. AU legal confirms who files it.
 4. Write down what happened, what data, and what was done. Linked from the runbook (#105).
 
@@ -102,7 +102,7 @@ Orphans are deleted automatically by the worker's daily ID card orphan sweep (`s
 
 | # | Question | Answer |
 |---|---|---|
-| 1 | AU's official legal / privacy email address for the notice (a role address) | `{{TO_CONFIRM: AU's official legal / privacy email address (a role address, not a person's own email)}}` |
+| 1 | AU's official legal / privacy email address for the notice (a role address) | Open. Interim (17 Dec 2026): the Super admin's address, set in `PRIVACY_CONTACT_EMAIL`; not committed. Needed before launch. |
 | 2 | Students under 18 (some first-years): is verifiable parental consent required before they send ID card photos? (We do not rely on the educational-institution exemption, H5.) | `{{TO_CONFIRM: AU legal's written answer: must a parent or guardian also agree (verifiable parental consent) before a student under 18 sends ID card photos? Launch blocker}}` |
 | 3 | Should the notice also be offered in Hindi and Gujarati (s.5(3))? | Not for V1 (F5); AU legal may say otherwise. |
 | 4 | Approval of the notice text | `{{TO_CONFIRM: approver names and approval date}}` |

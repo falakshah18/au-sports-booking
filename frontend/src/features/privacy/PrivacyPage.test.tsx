@@ -1,15 +1,26 @@
 import { screen, within } from '@testing-library/react';
 import axe from 'axe-core';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PersonaId } from '@/mocks/personas';
 import { resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { renderApp } from '@/test/app';
+import { env } from '@/lib/env';
+
+// The built-in env object is read-only; a mutable copy lets each test set the build-time contact.
+vi.mock('@/lib/env', async (importOriginal) => {
+  const actual = await importOriginal<{ env: Record<string, unknown> }>();
+  return { ...actual, env: { ...actual.env } };
+});
+const mockedEnv = env as { privacyContactEmail: string };
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
-beforeEach(() => resetDb());
+beforeEach(() => {
+  resetDb();
+  mockedEnv.privacyContactEmail = '';
+});
 
 const SECTIONS = [
   'Who we are',
@@ -86,13 +97,24 @@ describe('Privacy notice (/privacy)', () => {
     expect(pageText()).not.toMatch(/exemption/i);
   });
 
-  it('gives an official AU legal / privacy email for complaints, never a person (H5)', async () => {
+  it('shows the configured grievance contact as a mail link, never hard-coded (H5, 17 Dec)', async () => {
+    mockedEnv.privacyContactEmail = 'privacy-contact@example.test';
     renderApp('/privacy', { persona: 'signed_out' });
     const contact = await section('Contact and complaints');
-    expect(contact).toHaveTextContent(/TO_CONFIRM: AU's official legal \/ privacy email address/);
-    expect(contact).not.toHaveTextContent(/contact name/i);
+    expect(
+      within(contact).getByRole('link', { name: 'privacy-contact@example.test' }),
+    ).toHaveAttribute('href', 'mailto:privacy-contact@example.test');
+    expect(contact).not.toHaveTextContent(/TO_CONFIRM: grievance contact/);
     expect(contact).toHaveTextContent(/Data Protection Board of India/);
     expect(pageText()).not.toMatch(/@gmail\.com/i);
+  });
+
+  it('shows a visible "not configured" gap when the contact is unset', async () => {
+    mockedEnv.privacyContactEmail = '';
+    renderApp('/privacy', { persona: 'signed_out' });
+    const contact = await section('Contact and complaints');
+    expect(contact).toHaveTextContent(/TO_CONFIRM: grievance contact not configured yet/);
+    expect(within(contact).queryByRole('link', { name: /@/ })).toBeNull();
   });
 
   it('sends requests to the sports office desk until it has an inbox it reads (F6)', async () => {
