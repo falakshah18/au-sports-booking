@@ -33,10 +33,7 @@ TERMS_RULES_MAX_COUNT: Final = 40
 RULE_REQUIRED_MESSAGE: Final = "Write each rule as a sentence, or remove the empty line."
 RULE_TOO_LONG_MESSAGE: Final = f"Keep each rule to {TERMS_RULE_MAX_LENGTH} characters or fewer."
 RULE_PLAIN_TEXT_MESSAGE: Final = "Write the rules as plain text."
-ONLY_LOCKED_RULES_MESSAGE: Final = (
-    "Write at least one rule besides the eligibility rule (alumni, past students and outside "
-    "members), which every version keeps."
-)
+ONLY_LOCKED_RULES_MESSAGE: Final = "Write at least one rule."
 
 
 class TermsResponse(BaseModel):

@@ -29,10 +29,6 @@ TODAY = date(2026, 12, 14)
 APPROVED_AT = datetime.fromisoformat("2026-06-10T10:00:00+05:30")
 BEFORE = APPROVED_AT - timedelta(days=2)
 AFTER = APPROVED_AT + timedelta(days=200)
-ALUMNI_RULE = (
-    "Alumni, past students and past faculty are not allowed to play; outside members and family "
-    "are not allowed to play."
-)
 
 
 def _student(**fields: Any) -> User:
@@ -62,15 +58,17 @@ def test_the_current_terms_have_a_version_that_fits_the_column_and_plain_rules()
         assert ">" not in rule
 
 
-def test_the_terms_say_who_may_not_play_word_for_word() -> None:
-    """R3: the rules include the alumni and outsiders sentence exactly as decided."""
-    assert ALUMNI_RULE in current_terms().rules
+def test_the_default_terms_carry_the_sports_rules_and_no_alumni_sentence() -> None:
+    """16 Dec 2026 (#86, #89): sportswear and own-equipment sentences in; alumni sentence out."""
+    rules = current_terms().rules
+    assert "Wear sportswear when you play." in rules
+    assert "You are responsible for your own equipment." in rules
+    assert not any("alumni" in rule.lower() for rule in rules)
 
 
-def test_the_eligibility_rule_is_the_one_locked_rule() -> None:
-    """Decided 16 Dec 2026 (#89): Super admins can't remove or edit it; publishing keeps it."""
-    assert terms.ELIGIBILITY_RULE == ALUMNI_RULE
-    assert terms.LOCKED_RULES == (ALUMNI_RULE,)
+def test_no_rule_is_locked() -> None:
+    """Super admins can edit every rule since 16 Dec 2026; publishing prepends nothing."""
+    assert terms.LOCKED_RULES == ()
 
 
 def test_the_terms_are_separate_from_the_photo_consent() -> None:

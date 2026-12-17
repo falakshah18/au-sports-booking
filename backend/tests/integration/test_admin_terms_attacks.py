@@ -20,7 +20,7 @@ from app.models import AuditLog, TermsVersion
 from app.models.enums import AuditAction, Role, VerificationStatus
 from app.models.user import User
 from app.schemas.terms import TERMS_RULE_MAX_LENGTH, TERMS_RULES_MAX_COUNT
-from app.services.terms import ELIGIBILITY_RULE, TERMS_VERSION
+from app.services.terms import TERMS_VERSION
 from tests.conftest import ClientAs, FreezeTime
 from tests.factories import make_settings, make_sport, make_staff, make_student, make_venue
 
@@ -233,29 +233,9 @@ async def test_the_limits_themselves_publish(
 
     assert resp.status_code == 201, resp.text
     assert resp.json()["rules"] == rules
-    # 40 editable rules, plus the locked eligibility rule first.
+    # Exactly what was sent: no rule is locked since 16 Dec 2026.
     stored = (await db_session.scalars(select(TermsVersion.rules))).one()
-    assert stored == [ELIGIBILITY_RULE, *rules]
-
-
-@pytest.mark.parametrize(
-    "lookalike",
-    [
-        pytest.param(ELIGIBILITY_RULE.upper(), id="upper-case"),
-        pytest.param(ELIGIBILITY_RULE.replace("Alumni", "Alumni\u200b"), id="zero-width-inside"),
-        pytest.param(ELIGIBILITY_RULE[:-1], id="no-full-stop"),
-    ],
-)
-async def test_a_changed_copy_of_the_eligibility_rule_never_replaces_it(
-    db_session: AsyncSession, client_as: ClientAs, admin: httpx.AsyncClient, lookalike: str
-) -> None:
-    """Only the exact sentence is the locked one: a changed copy is an ordinary rule, and the
-    locked sentence still comes first, word for word."""
-    resp = await admin.post(PATH, json=await _body(admin, [lookalike]))
-
-    assert resp.status_code == 201, resp.text
-    student = client_as(await make_student(db_session))
-    assert (await student.get("/api/v1/terms")).json()["rules"] == [ELIGIBILITY_RULE, lookalike]
+    assert stored == rules
 
 
 @pytest.mark.parametrize(
@@ -276,8 +256,7 @@ async def test_unicode_and_markup_are_stored_as_written(
 
     assert resp.status_code == 201, resp.text
     student = client_as(await make_student(db_session))
-    # After the locked eligibility rule (decided 16 Dec 2026).
-    assert (await student.get("/api/v1/terms")).json()["rules"] == [ELIGIBILITY_RULE, rule]
+    assert (await student.get("/api/v1/terms")).json()["rules"] == [rule]
 
 
 @pytest.mark.parametrize(
@@ -488,7 +467,7 @@ async def test_the_activity_log_shows_the_publication_with_the_role_at_the_time(
             select(AuditLog).where(AuditLog.action_type == AuditAction.TERMS_PUBLISHED.value)
         )
     ).one()
-    assert row.details["after"] == {"version": version, "rules": [ELIGIBILITY_RULE, *NEW_RULES]}
+    assert row.details["after"] == {"version": version, "rules": NEW_RULES}
 
 
 async def test_the_publisher_name_survives_on_the_admin_view(

@@ -153,8 +153,7 @@ const TERMS_VERSION_CHANGED_MESSAGE =
   'Someone else published new rules since you opened this page. Reload to see them; your changes stay in the editor.';
 
 /** Backend `ONLY_LOCKED_RULES_MESSAGE` (app/schemas/terms.py). */
-const ONLY_LOCKED_RULES_MESSAGE =
-  'Write at least one rule besides the eligibility rule (alumni, past students and outside members), which every version keeps.';
+const ONLY_LOCKED_RULES_MESSAGE = 'Write at least one rule.';
 
 /** `POST /admin/terms` rules (backend `clean_rule`): 1 to 40 rules of plain text, 1 to 500 characters each. */
 function termsRulesProblem(rules: unknown): Response | null {

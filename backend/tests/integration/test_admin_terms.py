@@ -21,14 +21,10 @@ pytestmark = pytest.mark.db
 
 PATH = "/api/v1/admin/terms"
 NOW = "2026-12-15T10:00:00+05:30"
-ALUMNI = (
-    "Alumni, past students and past faculty are not allowed to play; outside members and "
-    "family are not allowed to play."
-)
 NEW_RULES = ["Wear sportswear.", "You are responsible for your own equipment."]
-# The eligibility rule is locked (decided 16 Dec 2026, #89): always first, never edited.
-PUBLISHED = [ALUMNI, *NEW_RULES]
-BUILT_IN_EDITABLE = [rule for rule in current_terms().rules if rule != ALUMNI]
+# No rule is locked since 16 Dec 2026 (#89): what a Super admin sends is what students read.
+PUBLISHED = NEW_RULES
+BUILT_IN_EDITABLE = list(current_terms().rules)
 STALE = (
     "Someone else published new rules since you opened this page. Reload to see them; your "
     "changes stay in the editor."
@@ -69,7 +65,7 @@ async def test_before_any_publication_the_built_in_text_is_current(
     assert resp.headers["cache-control"] == "no-store"
     assert resp.json() == {
         "version": TERMS_VERSION,
-        "locked_rules": [ALUMNI],
+        "locked_rules": [],
         "rules": BUILT_IN_EDITABLE,
         "published_at": None,
         "published_by_name": None,
@@ -90,7 +86,7 @@ async def test_publishing_creates_a_new_version_students_then_see(
     body = resp.json()
     assert body["version"] == "2026-12-15"
     assert body["rules"] == NEW_RULES
-    assert body["locked_rules"] == [ALUMNI]
+    assert body["locked_rules"] == []
     assert body["published_by_name"] == "Sonia Mehta"
     assert body["published_at"] is not None
     # GET /terms serves it, and the student must accept the new version.
@@ -169,7 +165,7 @@ async def test_a_second_change_on_the_same_day_gets_a_numbered_version(
     assert resp.json()["version"] == "2026-12-15.2"
     assert [v.version for v in await _versions(db_session)] == ["2026-12-15", "2026-12-15.2"]
     assert (await client_as(admin).get(PATH)).json()["rules"] == [*NEW_RULES, "Be kind."]
-    assert (await _versions(db_session))[-1].rules == [ALUMNI, *NEW_RULES, "Be kind."]
+    assert (await _versions(db_session))[-1].rules == [*NEW_RULES, "Be kind."]
 
 
 async def test_a_version_never_repeats_the_built_in_version(
@@ -184,42 +180,35 @@ async def test_a_version_never_repeats_the_built_in_version(
     assert resp.json()["version"] == f"{TERMS_VERSION}.2"
 
 
-async def test_the_eligibility_rule_is_always_first_and_never_dropped(
+async def test_no_rule_is_locked_and_the_editor_text_is_published_as_sent(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
-    """Decided 16 Dec 2026 (#89): a Super admin can't remove or edit the eligibility rule. The
-    server keeps it as the first rule whatever the editor sends: left out, moved or repeated."""
+    """16 Dec 2026 (#89): the alumni sentence is gone from the default text and nothing is
+    prepended: a Super admin edits every rule."""
     admin = await make_staff(db_session)
     client = client_as(admin)
+    rules = ["Be kind.", "Wear sportswear."]
 
-    for rules, version in (
-        (["Wear sportswear."], "2026-12-15"),
-        (["Be kind.", f"  {ALUMNI}\u200b ", "Wear sportswear.", ALUMNI], "2026-12-15.2"),
-    ):
-        resp = await client.post(PATH, json=await _body(client, rules))
-        assert resp.status_code == 201, resp.text
-        assert resp.json()["version"] == version
-        assert resp.json()["locked_rules"] == [ALUMNI]
-        assert ALUMNI not in resp.json()["rules"]
-        served = (await client_as(await make_student(db_session)).get("/api/v1/terms")).json()
-        assert served["rules"][0] == ALUMNI
-        assert served["rules"].count(ALUMNI) == 1
-    assert [v.rules for v in await _versions(db_session)] == [
-        [ALUMNI, "Wear sportswear."],
-        [ALUMNI, "Be kind.", "Wear sportswear."],
-    ]
+    resp = await client.post(PATH, json=await _body(client, rules))
+
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["locked_rules"] == []
+    assert resp.json()["rules"] == rules
+    served = (await client_as(await make_student(db_session)).get("/api/v1/terms")).json()
+    assert served["rules"] == rules
+    assert [v.rules for v in await _versions(db_session)] == [rules]
 
 
-async def test_only_the_eligibility_rule_is_refused_with_a_message_naming_it(
+async def test_an_empty_list_is_refused_with_a_message(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     admin = await make_staff(db_session)
 
-    resp = await client_as(admin).post(PATH, json=await _body(client_as(admin), [ALUMNI]))
+    resp = await client_as(admin).post(PATH, json=await _body(client_as(admin), []))
 
     assert resp.status_code == 422, resp.text
     assert resp.json()["error_code"] == "VALIDATION_ERROR"
-    assert "eligibility rule" in resp.text
+    assert "Write at least one rule." in resp.text
     assert await _versions(db_session) == []
 
 
