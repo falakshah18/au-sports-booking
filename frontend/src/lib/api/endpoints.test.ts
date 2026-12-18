@@ -247,7 +247,7 @@ describe('staff setup endpoints use the real contract', () => {
   it('reads the rules & regulations and publishes a full list of rules on a version', async () => {
     const terms = {
       version: '2026-12-15',
-      locked_rules: ['Alumni may not play.'],
+      locked_rules: ['Keep the court clean.'],
       rules: ['A.'],
       published_at: null,
       published_by_name: null,

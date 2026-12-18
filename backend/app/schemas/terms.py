@@ -33,10 +33,7 @@ TERMS_RULES_MAX_COUNT: Final = 40
 RULE_REQUIRED_MESSAGE: Final = "Write each rule as a sentence, or remove the empty line."
 RULE_TOO_LONG_MESSAGE: Final = f"Keep each rule to {TERMS_RULE_MAX_LENGTH} characters or fewer."
 RULE_PLAIN_TEXT_MESSAGE: Final = "Write the rules as plain text."
-ONLY_LOCKED_RULES_MESSAGE: Final = (
-    "Write at least one rule besides the eligibility rule (alumni, past students and outside "
-    "members), which every version keeps."
-)
+ONLY_LOCKED_RULES_MESSAGE: Final = "Write at least one rule."
 
 
 class TermsResponse(BaseModel):
@@ -111,9 +108,9 @@ def without_locked_rules(rules: list[str]) -> list[str]:
 
 class PublishTermsRequest(BaseModel):
     """Body of ``POST /admin/terms``: the full list of editable rules to publish as a new version
-    (the locked eligibility rule is added first by the server), and ``based_on_version``: the
-    version the editor was opened on. When another version was published since, the publication
-    is refused (``409 TERMS_VERSION_CHANGED``, decided 16 Dec 2026)."""
+    (any locked rules, none since #291, are added first by the server), and
+    ``based_on_version``: the version the editor was opened on. When another version was published
+    since, the publication is refused (``409 TERMS_VERSION_CHANGED``, decided 16 Dec 2026)."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -123,7 +120,7 @@ class PublishTermsRequest(BaseModel):
 
     rules: Annotated[
         list[Annotated[StrictStr, AfterValidator(clean_rule)]],
-        Field(min_length=1, max_length=TERMS_RULES_MAX_COUNT),
+        Field(max_length=TERMS_RULES_MAX_COUNT),
         AfterValidator(without_locked_rules),
     ]
 
@@ -131,7 +128,7 @@ class PublishTermsRequest(BaseModel):
 class AdminTerms(BaseModel):
     """The rules students agree to now, for ``GET``/``POST /admin/terms``.
 
-    ``locked_rules`` (the eligibility rule) come first for students and can't be edited;
+    ``locked_rules`` (empty today) would come first for students and can't be edited;
     ``rules`` are the editable ones, in order. ``published_at`` and ``published_by_name`` are
     ``null`` for the built-in first version.
     """

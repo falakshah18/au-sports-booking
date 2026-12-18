@@ -13,9 +13,6 @@ afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 beforeEach(() => resetDb());
 
-const ALUMNI_RULE =
-  'Alumni, past students and past faculty are not allowed to play; outside members and family are not allowed to play.';
-
 describe('Terms and conditions page (/terms, #150)', () => {
   it('shows the versioned rules with a link to the privacy notice', async () => {
     renderApp('/terms', { persona: 'student_new' });
@@ -27,7 +24,11 @@ describe('Terms and conditions page (/terms, #150)', () => {
     const list = await screen.findByRole('list', { name: 'The rules' });
     const items = within(list).getAllByRole('listitem');
     expect(items.map((item) => item.textContent)).toEqual(MOCK_TERMS.rules);
-    expect(within(list).getByText(ALUMNI_RULE)).toBeInTheDocument();
+    expect(within(list).getByText('Wear sportswear when you play.')).toBeInTheDocument();
+    expect(
+      within(list).getByText('You are responsible for your own equipment.'),
+    ).toBeInTheDocument();
+    expect(within(list).queryByText(/alumni/i)).toBeNull();
     expect(screen.getByRole('link', { name: 'privacy notice' })).toHaveAttribute(
       'href',
       '/privacy',

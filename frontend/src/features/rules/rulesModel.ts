@@ -40,7 +40,7 @@ export function rulesProblem(rules: readonly string[]): string | null {
 }
 
 /**
- * `rules` without any exact copy of a locked rule (the eligibility rule, decided 16 Dec 2026):
+ * `rules` without any exact copy of a locked rule (none today):
  * the API leaves them out too and always puts the locked rules first.
  */
 export function withoutLocked(rules: readonly string[], locked: readonly string[]): string[] {

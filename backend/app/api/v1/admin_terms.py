@@ -45,8 +45,8 @@ async def publish_admin_terms(
     actor: Annotated[User, Depends(get_current_user)],
     response: Response,
 ) -> AdminTerms:
-    """Super admins only. The body is the complete list of editable rules (the locked eligibility
-    rule is always kept first) and ``based_on_version``, the version the editor was opened on.
+    """Super admins only. The body is the complete list of editable rules (any locked rules, none
+    today, are kept first) and ``based_on_version``, the version the editor was opened on.
     ``201`` with the new version; rules identical to the current ones are a ``200`` no-op (nothing
     published, no audit row); ``409 TERMS_VERSION_CHANGED`` when someone else published since.
     Every student then accepts the new version at their next sign-in."""

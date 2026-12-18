@@ -20,7 +20,7 @@ from app.models import AuditLog, TermsVersion
 from app.models.enums import AuditAction, Role, VerificationStatus
 from app.models.user import User
 from app.schemas.terms import TERMS_RULE_MAX_LENGTH, TERMS_RULES_MAX_COUNT
-from app.services.terms import ELIGIBILITY_RULE, TERMS_VERSION
+from app.services.terms import TERMS_VERSION, current_terms
 from tests.conftest import ClientAs, FreezeTime
 from tests.factories import make_settings, make_sport, make_staff, make_student, make_venue
 
@@ -208,29 +208,9 @@ async def test_the_limits_themselves_publish(
 
     assert resp.status_code == 201, resp.text
     assert resp.json()["rules"] == rules
-    # 40 editable rules, plus the locked eligibility rule first.
+    # Exactly what was sent: no rule is locked since 16 Dec 2026.
     stored = (await db_session.scalars(select(TermsVersion.rules))).one()
-    assert stored == [ELIGIBILITY_RULE, *rules]
-
-
-@pytest.mark.parametrize(
-    "lookalike",
-    [
-        pytest.param(ELIGIBILITY_RULE.upper(), id="upper-case"),
-        pytest.param(ELIGIBILITY_RULE.replace("Alumni", "Alumni\u200b"), id="zero-width-inside"),
-        pytest.param(ELIGIBILITY_RULE[:-1], id="no-full-stop"),
-    ],
-)
-async def test_a_changed_copy_of_the_eligibility_rule_never_replaces_it(
-    db_session: AsyncSession, client_as: ClientAs, admin: httpx.AsyncClient, lookalike: str
-) -> None:
-    """Only the exact sentence is the locked one: a changed copy is an ordinary rule, and the
-    locked sentence still comes first, word for word."""
-    resp = await admin.post(PATH, json=await _body(admin, [lookalike]))
-
-    assert resp.status_code == 201, resp.text
-    student = client_as(await make_student(db_session))
-    assert (await student.get("/api/v1/terms")).json()["rules"] == [ELIGIBILITY_RULE, lookalike]
+    assert stored == rules
 
 
 @pytest.mark.parametrize(
@@ -251,8 +231,7 @@ async def test_unicode_and_markup_are_stored_as_written(
 
     assert resp.status_code == 201, resp.text
     student = client_as(await make_student(db_session))
-    # After the locked eligibility rule (decided 16 Dec 2026).
-    assert (await student.get("/api/v1/terms")).json()["rules"] == [ELIGIBILITY_RULE, rule]
+    assert (await student.get("/api/v1/terms")).json()["rules"] == [rule]
 
 
 @pytest.mark.parametrize(
@@ -463,7 +442,7 @@ async def test_the_activity_log_shows_the_publication_with_the_role_at_the_time(
             select(AuditLog).where(AuditLog.action_type == AuditAction.TERMS_PUBLISHED.value)
         )
     ).one()
-    assert row.details["after"] == {"version": version, "rules": [ELIGIBILITY_RULE, *NEW_RULES]}
+    assert row.details["after"] == {"version": version, "rules": NEW_RULES}
 
 
 async def test_the_publisher_name_survives_on_the_admin_view(
@@ -477,3 +456,111 @@ async def test_the_publisher_name_survives_on_the_admin_view(
 
     assert body["published_by_name"] == "Sonia Mehta"
     assert body["published_at"].endswith("+05:30")
+
+
+# --- #291: sports rules in the built-in text, no alumni sentence, nothing locked -----------------
+
+ALUMNI = (
+    "Alumni, past students and past faculty are not allowed to play; outside members and family "
+    "are not allowed to play."
+)
+SPORTS_RULES = ["Wear sportswear when you play.", "You are responsible for your own equipment."]
+
+
+async def test_a_fresh_install_serves_the_sports_rules_and_no_alumni_sentence_to_both_views(
+    db_session: AsyncSession, client_as: ClientAs, admin: httpx.AsyncClient
+) -> None:
+    """Nothing published yet: the student's terms page and the Super admin's editor show the
+    same built-in text, with the sports rules, no alumni sentence and no locked line."""
+    served = (await client_as(await make_student(db_session)).get("/api/v1/terms")).json()
+    editor = (await admin.get(PATH)).json()
+
+    assert served == {"version": TERMS_VERSION, "rules": list(current_terms().rules)}
+    assert editor["version"] == TERMS_VERSION
+    assert editor["locked_rules"] == []
+    assert editor["rules"] == served["rules"]
+    assert editor["published_at"] is None
+    assert all(rule in served["rules"] for rule in SPORTS_RULES)
+    assert not any("alumni" in rule.lower() for rule in served["rules"])
+
+
+async def test_an_acceptance_of_the_18_dec_built_in_text_no_longer_counts(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    """The built-in text changed in #291, so its version changed: a student who agreed to the
+    18 Dec text (with the alumni sentence, without the sports rules) agrees again before booking.
+    """
+    venue = await make_venue(db_session, await make_sport(db_session))
+    student = client_as(await make_student(db_session, terms_version="2026-12-18"))
+
+    terms = await _me_terms(student)
+    assert terms["accepted_version"] == "2026-12-18"
+    assert (terms["current_version"], terms["must_accept"]) == (TERMS_VERSION, True)
+    refused = await _book(student, venue.id)
+    assert (refused.status_code, refused.json()["error_code"]) == (403, "TERMS_NOT_ACCEPTED")
+    stale = await _accept(student, "2026-12-18")
+    assert (stale.status_code, stale.json()["error_code"]) == (400, "INVALID_ONBOARDING")
+
+    assert (await _accept(student, TERMS_VERSION)).status_code == 200
+    assert (await _book(student, venue.id)).status_code == 201
+
+
+async def test_a_version_published_before_291_keeps_the_alumni_sentence_as_an_editable_rule(
+    db_session: AsyncSession, client_as: ClientAs, admin: httpx.AsyncClient
+) -> None:
+    """A database that already has a published version starting with the (then locked) alumni
+    sentence: after #291 it is an ordinary rule in the editor, and publishing without it removes
+    it from what students read."""
+    publisher = await make_staff(db_session, full_name="Earlier Admin")
+    db_session.add(
+        TermsVersion(version="2026-12-17", rules=[ALUMNI, "Be kind."], published_by=publisher.id)
+    )
+    await db_session.commit()
+    student = client_as(await make_student(db_session))
+
+    before = (await admin.get(PATH)).json()
+    assert (before["version"], before["locked_rules"]) == ("2026-12-17", [])
+    assert before["rules"] == [ALUMNI, "Be kind."]
+
+    version = await _publish(admin, ["Be kind.", *SPORTS_RULES])
+
+    served = (await student.get("/api/v1/terms")).json()
+    assert served == {"version": version, "rules": ["Be kind.", *SPORTS_RULES]}
+    assert (await _me_terms(student))["must_accept"] is True
+
+
+async def test_the_alumni_sentence_is_an_ordinary_rule_a_super_admin_can_add_and_remove(
+    db_session: AsyncSession, client_as: ClientAs, admin: httpx.AsyncClient
+) -> None:
+    student = client_as(await make_student(db_session))
+
+    with_it = await _publish(admin, ["Be kind.", ALUMNI])
+    assert (await student.get("/api/v1/terms")).json()["rules"] == ["Be kind.", ALUMNI]
+    view = (await admin.get(PATH)).json()
+    assert (view["version"], view["locked_rules"], view["rules"]) == (
+        with_it,
+        [],
+        ["Be kind.", ALUMNI],
+    )
+
+    await _publish(admin, ["Be kind."])
+
+    assert (await student.get("/api/v1/terms")).json()["rules"] == ["Be kind."]
+    assert await _version_count(db_session) == 2
+
+
+@pytest.mark.parametrize(
+    "rules",
+    [
+        pytest.param([], id="empty"),
+        pytest.param([" ", "\u200b"], id="blank-and-invisible"),
+    ],
+)
+async def test_nothing_left_to_publish_is_refused_and_saves_nothing(
+    db_session: AsyncSession, admin: httpx.AsyncClient, rules: list[str]
+) -> None:
+    resp = await admin.post(PATH, json=await _body(admin, rules))
+
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["error_code"] == "VALIDATION_ERROR"
+    assert await _version_count(db_session) == 0

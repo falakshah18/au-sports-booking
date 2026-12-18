@@ -29,7 +29,7 @@ pytestmark = pytest.mark.db
 
 S = VerificationStatus
 NOW = "2026-12-14T07:00:00+05:30"
-VERSION = "2026-12-18"  # the built-in version (app/services/terms.py), written by hand
+VERSION = "2026-12-19"  # the built-in version (app/services/terms.py), written by hand
 EXPIRED_ON = date(2026, 12, 10)  # the last day they could book
 
 
