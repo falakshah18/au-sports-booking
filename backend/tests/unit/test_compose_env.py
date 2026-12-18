@@ -9,7 +9,9 @@ from app.core.config import AppConfig
 COMPOSE_FILE = Path(__file__).resolve().parents[3] / "docker-compose.yml"
 OWNER_ONLY = {"MIGRATION_DATABASE_URL"}
 # Set by Cloud Run itself, never by Compose (#296).
-CLOUD_RUN_ONLY = {"K_SERVICE"}
+# Set only on Cloud Run: K_SERVICE by the platform, TICK_* by deploy.sh (ADR-016; Compose runs
+# the worker process instead of the scheduler wake-up).
+CLOUD_RUN_ONLY = {"K_SERVICE", "TICK_AUDIENCE", "TICK_CALLER_EMAIL"}
 NEVER_IN_APP_ENV = {
     "MIGRATION_DATABASE_URL",
     "POSTGRES_PASSWORD",

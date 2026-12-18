@@ -118,6 +118,16 @@ describe('renderServiceWorker', () => {
     expect(source).toContain('/assets/a-1.js');
   });
 
+  it('changes the id when any built file changes, even one it does not keep', () => {
+    const kept = ['/index.html', '/assets/entry-1.js'];
+    const a = renderServiceWorker(template, kept, [...kept, '/assets/AdminPage-1.js']).buildId;
+    const b = renderServiceWorker(template, kept, [...kept, '/assets/AdminPage-2.js']).buildId;
+    expect(a).not.toBe(b);
+    // ...and keeps only the files it was given.
+    const { source } = renderServiceWorker(template, kept, [...kept, '/assets/AdminPage-1.js']);
+    expect(source).not.toContain('AdminPage');
+  });
+
   it('gives the same id for the same files in any order, and a new one when a file changes', () => {
     const a = renderServiceWorker(template, ['/assets/a-1.js', '/index.html']).buildId;
     expect(renderServiceWorker(template, ['/index.html', '/assets/a-1.js']).buildId).toBe(a);
@@ -132,7 +142,7 @@ describe('renderServiceWorker', () => {
 });
 
 describe('install', () => {
-  it('keeps the app shell and every built file, asking the network and not the browser cache', async () => {
+  it('keeps the app shell and the files it names, re-asking the server only for unhashed ones', async () => {
     const w = loadWorker();
     await w.fire('install');
     const cache = w.caches.get(`au-sports-${w.buildId}`)!;
@@ -143,7 +153,15 @@ describe('install', () => {
       '/index.html',
       '/manifest.webmanifest',
     ]);
-    expect(asked.every((r) => r.cache === 'reload')).toBe(true);
+    // index.html and the manifest have stable names: ask the server. A hashed file can never be
+    // stale, and the page has just downloaded it, so the browser cache answers (no second download).
+    const mode = Object.fromEntries(asked.map((r) => [new URL(r.url).pathname, r.cache]));
+    expect(mode).toEqual({
+      '/index.html': 'reload',
+      '/manifest.webmanifest': 'reload',
+      '/assets/app-abc.js': 'default',
+      '/assets/app-abc.css': 'default',
+    });
   });
 
   it('does not take over by itself: a new version waits until the student agrees', async () => {
@@ -169,6 +187,70 @@ describe('messages', () => {
     expect(w.scope.skipWaiting).not.toHaveBeenCalled();
     await w.fire('message', { data: { type: 'SKIP_WAITING' } });
     expect(w.scope.skipWaiting).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('keeping what the page already loaded', () => {
+  it('keeps the /assets/ files the page names, from the browser cache, and nothing else', async () => {
+    const w = loadWorker();
+    await w.fire('install');
+    const cache = w.caches.get(`au-sports-${w.buildId}`)!;
+    const added: FakeRequest[] = [];
+    cache.addAll.mockClear();
+    (cache as unknown as { add: (r: FakeRequest) => Promise<void> }).add = vi.fn(
+      async (r: FakeRequest) => {
+        added.push(r);
+      },
+    );
+    await w.fire('message', {
+      data: {
+        type: 'KEEP',
+        urls: [
+          'https://sports.example/assets/BookPage-1.js',
+          'https://sports.example/assets/font-2.woff2',
+          'https://sports.example/api/v1/me',
+          'https://evil.example/assets/x.js',
+          'https://sports.example/assets/../index.html',
+          'https://sports.example/sw.js',
+          42,
+        ],
+      },
+    });
+    expect(added.map((r) => new URL(r.url).pathname)).toEqual([
+      '/assets/BookPage-1.js',
+      '/assets/font-2.woff2',
+    ]);
+    expect(added.every((r) => r.cache === 'default')).toBe(true);
+  });
+
+  it('ignores a list that is not a list, and caps a very long one', async () => {
+    const w = loadWorker();
+    await w.fire('install');
+    const cache = w.caches.get(`au-sports-${w.buildId}`)!;
+    const add = vi.fn(async () => undefined);
+    (cache as unknown as { add: typeof add }).add = add;
+    await w.fire('message', { data: { type: 'KEEP', urls: 'nope' } });
+    expect(add).not.toHaveBeenCalled();
+    const many = Array.from({ length: 500 }, (_, i) => `https://sports.example/assets/f${i}.js`);
+    await w.fire('message', { data: { type: 'KEEP', urls: many } });
+    expect(add).toHaveBeenCalledTimes(200);
+  });
+
+  it('a file that cannot be kept does not break the others', async () => {
+    const w = loadWorker();
+    await w.fire('install');
+    const cache = w.caches.get(`au-sports-${w.buildId}`)!;
+    const add = vi.fn(async () => undefined).mockRejectedValueOnce(new Error('gone'));
+    (cache as unknown as { add: typeof add }).add = add;
+    await expect(
+      w.fire('message', {
+        data: {
+          type: 'KEEP',
+          urls: ['https://sports.example/assets/a.js', 'https://sports.example/assets/b.js'],
+        },
+      }),
+    ).resolves.toBeUndefined();
+    expect(add).toHaveBeenCalledTimes(2);
   });
 });
 

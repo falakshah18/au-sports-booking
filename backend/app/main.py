@@ -9,9 +9,11 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.api.v1 import internal
 from app.api.v1.router import api_router
 from app.auth.google import GoogleIdTokenVerifier, GoogleTokenVerifier
 from app.auth.permissions import assert_admin_routes_protected
+from app.auth.scheduler_caller import SchedulerCallerVerifier
 from app.core.config import AppConfig, get_config
 from app.core.errors import UnhandledExceptionMiddleware, register_exception_handlers
 from app.core.logging import AccessLogMiddleware, configure_logging
@@ -22,8 +24,10 @@ from app.middleware.body_size import BodySizeLimitMiddleware
 from app.middleware.csrf import CsrfMiddleware
 from app.middleware.security_headers import SecurityHeadersMiddleware
 from app.services.bootstrap import warn_if_no_super_admin
+from app.services.email.smtp import build_smtp_sender
 from app.services.id_card_images import check_image_support
 from app.storage.id_cards import ensure_storage_dir
+from app.worker.tick import build_tick_runner
 
 logger = logging.getLogger(__name__)
 
@@ -90,12 +94,19 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         application.state.engine = engine
         application.state.session_factory = create_session_factory(engine)
         await _warn_if_no_super_admin(application.state.session_factory, resolved_config)
+        if scheduler_verifier is not None:
+            # One runner per process: it remembers an SMTP or quota pause between wake-ups.
+            application.state.tick_runner = build_tick_runner(
+                engine, build_smtp_sender(resolved_config), resolved_config
+            )
 
         try:
             yield
         finally:
             await engine.dispose()
             google_verifier.close()
+            if scheduler_verifier is not None:
+                scheduler_verifier.close()
 
     docs_url = None if is_production else "/api/v1/docs"
     application = FastAPI(
@@ -110,6 +121,13 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
     # sign-ins. Tests override the get_google_verifier dependency instead.
     google_verifier = GoogleIdTokenVerifier(resolved_config.GOOGLE_CLIENT_ID)
     application.state.google_verifier = _sign_in_verifier(resolved_config, google_verifier)
+    # Cloud Scheduler's wake-up route (ADR-016), only where it is configured (Cloud Run).
+    scheduler_verifier: SchedulerCallerVerifier | None = None
+    if resolved_config.TICK_AUDIENCE is not None and resolved_config.TICK_CALLER_EMAIL is not None:
+        scheduler_verifier = SchedulerCallerVerifier(
+            resolved_config.TICK_AUDIENCE, resolved_config.TICK_CALLER_EMAIL
+        )
+        application.state.scheduler_caller_verifier = scheduler_verifier
     register_exception_handlers(application)
     register_database_error_handlers(application)
 
@@ -139,6 +157,8 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
     application.add_middleware(RequestIdMiddleware)
 
     application.include_router(api_router, prefix="/api/v1")
+    if scheduler_verifier is not None:
+        application.include_router(internal.router, prefix="/api/v1")
     # Deny by default: refuse to build an app with an /api/v1/admin route that declares no
     # require_permission(...) dependency (permissions.md §4).
     assert_admin_routes_protected(application.routes)

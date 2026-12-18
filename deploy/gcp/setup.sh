@@ -24,11 +24,24 @@ CONNECTION="${PROJECT_ID}:${REGION}:${SQL_INSTANCE}"
 say "Enabling APIs"
 gcloud services enable run.googleapis.com sqladmin.googleapis.com artifactregistry.googleapis.com \
   secretmanager.googleapis.com cloudbuild.googleapis.com iam.googleapis.com storage.googleapis.com \
-  firebasehosting.googleapis.com
+  firebasehosting.googleapis.com cloudscheduler.googleapis.com
 
 say "Artifact Registry repository $AR_REPO"
 exists gcloud artifacts repositories describe "$AR_REPO" --location "$REGION" ||
   gcloud artifacts repositories create "$AR_REPO" --repository-format docker --location "$REGION"
+# Keep only the newest images: every deploy pushes one (~0.3 GB) and only 0.5 GB is free (ADR-016).
+POLICY="$(mktemp)"
+cat >"$POLICY" <<JSON
+[
+  {"name": "keep-newest", "action": {"type": "Keep"},
+   "mostRecentVersions": {"keepCount": ${AR_KEEP_IMAGES}}},
+  {"name": "delete-older", "action": {"type": "Delete"},
+   "condition": {"tagState": "any", "olderThan": "1d"}}
+]
+JSON
+gcloud artifacts repositories set-cleanup-policies "$AR_REPO" --location "$REGION" \
+  --policy "$POLICY" --no-dry-run >/dev/null
+rm -f "$POLICY"
 
 say "Cloud SQL instance $SQL_INSTANCE ($SQL_TIER, PostgreSQL 16)"
 if ! exists gcloud sql instances describe "$SQL_INSTANCE"; then
@@ -101,6 +114,18 @@ for secret in database-url migration-database-url jwt-secret smtp-password; do
       --role roles/secretmanager.secretAccessor >/dev/null
   fi
 done
+
+say "Scheduler service account $SCHEDULER_SA_NAME (wakes the worker's duties, ADR-016)"
+SCHEDULER_SA="${SCHEDULER_SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
+exists gcloud iam service-accounts describe "$SCHEDULER_SA" ||
+  gcloud iam service-accounts create "$SCHEDULER_SA_NAME" \
+    --display-name "Sports Booking scheduler (calls /internal/tick)"
+# It needs no role: the api checks its signed token itself. Cloud Scheduler's own agent mints
+# that token, so it may act as this account.
+PROJECT_NUMBER="$(gcloud projects describe "$PROJECT_ID" --format 'value(projectNumber)')"
+gcloud iam service-accounts add-iam-policy-binding "$SCHEDULER_SA" \
+  --member "serviceAccount:service-${PROJECT_NUMBER}@gcp-sa-cloudscheduler.iam.gserviceaccount.com" \
+  --role roles/iam.serviceAccountTokenCreator >/dev/null
 
 say "Done"
 cat <<MSG

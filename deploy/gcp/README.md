@@ -7,8 +7,8 @@ Architecture and its trade-offs are in [ADR-013](../../docs/05-decisions/ADR-013
 | Piece | Value |
 |---|---|
 | Site | https://sportsbooking-ahduni.web.app (also `.firebaseapp.com`) |
-| api | Cloud Run service `api`, asia-south1, min 1 / max 2 instances |
-| worker | Cloud Run worker pool `worker`, 1 instance |
+| api | Cloud Run service `api`, asia-south1, min 1 / max 2 instances (*min 0 from the next deploy*) |
+| worker | Cloud Run worker pool `worker`, 1 instance (*replaced on the next deploy by the Cloud Scheduler job `worker-tick`, which calls `POST /api/v1/internal/tick` once a minute*) |
 | migrations | Cloud Run job `migrate` |
 | database | Cloud SQL `sports-db`, PostgreSQL 16, db-f1-micro |
 | ID photos | bucket `sportsbooking-ahduni-id-cards` (private, mounted at `/data/id-cards`) |
@@ -33,9 +33,9 @@ The Super admin and the email sender are interim (a developer's account and mail
 ## Every release
 
 ```bash
-./deploy/gcp/deploy.sh                 # image, migrations, api, worker, hosting, smoke test
+./deploy/gcp/deploy.sh                 # image, migrations, api, scheduler job, hosting, smoke test
 ./deploy/gcp/deploy.sh --only hosting  # SPA only
-./deploy/gcp/deploy.sh --only backend  # image, migrations, api, worker
+./deploy/gcp/deploy.sh --only backend  # image, migrations, api, scheduler job
 ```
 
 After the first deploy, also run `./deploy/gcp/deploy.sh --print-forwarded-for`. Check that `client_ip` in the api log is your own public IP. If it isn't, set `TRUSTED_PROXY_HOPS` in `config.env` so it is, and deploy again.
@@ -70,3 +70,14 @@ Only needed when a database already exists (a first deploy has nothing to migrat
 | Logs | Cloud Console > Cloud Run > api / worker > Logs (JSON lines, one per request) |
 | Test email | Run `python -m app.cli send-test-email <address>` as a one-off Cloud Run job, with the api image, settings and secrets ([#297](https://github.com/falakshah18/au-sports-booking/issues/297)) |
 | Handover | Add AU's owners in IAM and Firebase, move billing to AU's account, then remove developer access |
+
+## Cost (ADR-016)
+
+Nothing is billed by the second while nobody uses the app, apart from Cloud SQL. Expected: about $10 a month (it was about $48–55 with the worker pool and a warm `api` instance). The details and prices are in [ADR-016](../../docs/05-decisions/ADR-016-scale-to-zero-scheduler-tick.md).
+
+- **No worker pool.** Cloud Scheduler job `worker-tick` (service account `sports-scheduler`) calls `POST /api/v1/internal/tick` every minute. The api sends the due emails and runs the daily jobs during that request. The first deploy after this change creates the job, runs it once, then deletes the old worker pool.
+- **`api` min 0** (`API_MIN_INSTANCES` in `config.env`). The wake-ups keep one instance warm at no cost, because request-based Cloud Run bills only while a request runs.
+- **Artifact Registry** keeps the newest 2 images (`AR_KEEP_IMAGES`).
+- **Re-run `setup.sh` once** before that deploy: it enables Cloud Scheduler, creates `sports-scheduler` and sets the image cleanup policy. It creates nothing twice.
+- **Check it works:** `gcloud scheduler jobs describe worker-tick --location asia-south1` shows `lastAttemptTime` and a `status` with no error; the api log has a `POST /api/v1/internal/tick` with `200` every minute. A `403` there means `TICK_CALLER_EMAIL` or the audience does not match the job.
+- **Budget alert:** in the console, Billing > Budgets & alerts, set a budget of $15 a month with alerts at 50%, 90% and 100%, so any surprise is seen early.

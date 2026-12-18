@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # Build and deploy everything to the Firebase project (#296): image -> migrate job -> api service
-# -> worker pool -> Firebase Hosting. Run setup.sh once first. Needs gcloud, firebase-tools and
-# pnpm, logged in to the project.
+# -> Cloud Scheduler wake-up job -> Firebase Hosting. Run setup.sh once first. Needs gcloud,
+# firebase-tools and pnpm, logged in to the project.
+#
+# Cost (ADR-016): nothing runs while nobody uses the app. The api scales to zero; there is no
+# always-on worker: Cloud Scheduler calls POST /api/v1/internal/tick once a minute and the api
+# sends the due emails and runs the daily jobs then (which also keeps one instance warm).
 #
 #   ./deploy/gcp/deploy.sh                       # everything
 #   ./deploy/gcp/deploy.sh --only hosting        # just the SPA
@@ -9,10 +13,11 @@
 set -euo pipefail
 # Git Bash on Windows rewrites arguments that contain Unix paths or URLs (/data/id-cards,
 # https://...) into C:\... forms, which Cloud Run rejects or which silently corrupt the settings.
-# Exclude the two arguments that carry them: the volume mount ("volume=...") and the env-var
-# list ("^|^..."). Not a blanket opt-out: gcloud's own launcher needs the rewriting.
+# Exclude the arguments that carry them: the volume mount ("volume=..."), the env-var lists
+# ("^|^...") and the scheduler's URLs ("https:..."). Not a blanket opt-out: gcloud's own launcher
+# needs the rewriting.
 # Harmless on Linux and macOS.
-export MSYS2_ARG_CONV_EXCL='volume=;^|^'
+export MSYS2_ARG_CONV_EXCL='volume=;^|^;https:'
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
@@ -86,22 +91,53 @@ if [[ "$ONLY" == "all" || "$ONLY" == "backend" ]]; then
   gcloud run jobs execute "$MIGRATE_JOB" --region "$REGION" --wait
 
   say "api service"
+  # The URL Cloud Scheduler calls is also the audience its token must name (TICK_AUDIENCE). It
+  # is known once the service exists; on the very first deploy the env is set right after.
+  API_URL="$(gcloud run services describe "$API_SERVICE" --region "$REGION" \
+    --format 'value(status.url)' 2>/dev/null || true)"
+  SCHEDULER_SA="${SCHEDULER_SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
+  API_ENV="$ENV_VARS"
+  [[ -z "$API_URL" ]] ||
+    API_ENV+="|TICK_AUDIENCE=${API_URL}/api/v1/internal/tick|TICK_CALLER_EMAIL=${SCHEDULER_SA}"
   # No --proxy-headers: Cloud Run is reachable directly too, so Uvicorn must not trust
   # X-Forwarded-For; app.core.rate_limit.client_ip picks the trusted entry (TRUSTED_PROXY_HOPS).
+  # Request-based billing (the default): CPU is billed only while a request runs. --cpu-boost
+  # shortens a cold start. --timeout 300: a wake-up that runs the 03:15 purge may take a while.
   gcloud run deploy "$API_SERVICE" --image "$IMAGE" --region "$REGION" \
     --service-account "$RUNTIME_SA" --add-cloudsql-instances "$CONNECTION" \
     --command uvicorn \
     --args=app.main:app,--host,0.0.0.0,--port,8000,--no-access-log,--timeout-graceful-shutdown,10 \
-    --port 8000 --cpu 1 --memory 1Gi --concurrency 80 \
+    --port 8000 --cpu 1 --memory 1Gi --concurrency 80 --cpu-boost \
     --min-instances "$API_MIN_INSTANCES" --max-instances "$API_MAX_INSTANCES" \
-    --timeout 60 --allow-unauthenticated --ingress all \
-    --set-env-vars "$ENV_VARS" --set-secrets "$SECRETS" "${VOLUME[@]}"
+    --timeout 300 --allow-unauthenticated --ingress all \
+    --set-env-vars "$API_ENV" --set-secrets "$SECRETS" "${VOLUME[@]}"
+  if [[ -z "$API_URL" ]]; then
+    API_URL="$(gcloud run services describe "$API_SERVICE" --region "$REGION" \
+      --format 'value(status.url)')"
+    gcloud run services update "$API_SERVICE" --region "$REGION" --update-env-vars \
+      "^|^TICK_AUDIENCE=${API_URL}/api/v1/internal/tick|TICK_CALLER_EMAIL=${SCHEDULER_SA}"
+  fi
 
-  say "worker pool (one always-on instance)"
-  gcloud beta run worker-pools deploy "$WORKER_POOL" --image "$IMAGE" --region "$REGION" \
-    --service-account "$RUNTIME_SA" --add-cloudsql-instances "$CONNECTION" \
-    --command python --args=-m,app.worker --instances 1 --cpu 1 --memory 512Mi \
-    --set-env-vars "$ENV_VARS" --set-secrets "$SECRETS" "${VOLUME[@]}"
+  say "Cloud Scheduler job $TICK_JOB (every minute: due emails and daily jobs)"
+  TICK=(--location "$REGION" --schedule "* * * * *" --time-zone "Asia/Kolkata"
+    --uri "${API_URL}/api/v1/internal/tick" --http-method POST
+    --oidc-service-account-email "$SCHEDULER_SA"
+    --oidc-token-audience "${API_URL}/api/v1/internal/tick"
+    --attempt-deadline 300s --max-retry-attempts 0)
+  if gcloud scheduler jobs describe "$TICK_JOB" --location "$REGION" >/dev/null 2>&1; then
+    gcloud scheduler jobs update http "$TICK_JOB" "${TICK[@]}"
+  else
+    gcloud scheduler jobs create http "$TICK_JOB" "${TICK[@]}"
+  fi
+  # Prove the wake-up works before the old worker goes: one run now, then its answer in the log.
+  gcloud scheduler jobs run "$TICK_JOB" --location "$REGION"
+
+  # The always-on worker pool of the first deploy (~$30 a month) is replaced by the job above.
+  # It holds no data: the outbox and job runs are in the database.
+  if gcloud beta run worker-pools describe "$WORKER_POOL" --region "$REGION" >/dev/null 2>&1; then
+    say "Removing the old always-on worker pool $WORKER_POOL"
+    gcloud beta run worker-pools delete "$WORKER_POOL" --region "$REGION" --quiet
+  fi
 fi
 
 if [[ "$ONLY" == "all" || "$ONLY" == "hosting" ]]; then

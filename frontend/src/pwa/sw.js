@@ -2,15 +2,18 @@
  * AU Sports Booking service worker (docs/05-decisions/ADR-015-installable-app-service-worker.md).
  *
  * What it does:
- *  - keeps the app shell and every built file, so the installed app opens at once and, offline,
- *    opens to the app's own "could not load" screens instead of the browser's dinosaur;
+ *  - keeps the app shell and the files index.html loads, so the installed app opens at once and,
+ *    offline, opens to the app's own "could not load" screens instead of the browser's dinosaur.
+ *    Other built files (lazy pages) are kept the first time they are used, so no one downloads
+ *    pages they never open;
  *  - never touches /api/: bookings, ID photos and sign-in always come live from the server and are
  *    never written to a cache;
  *  - never takes over by itself. A new version waits until the student taps "Reload" (the page
  *    then sends SKIP_WAITING), so a page is never swapped under someone who is booking.
  *
  * The build (vite.config.ts → src/pwa/buildServiceWorker.ts) replaces the two placeholders below.
- * The file list holds only content-hashed names, so a changed app always means a changed worker.
+ * The build id is made from every built file's content-hashed name, so a changed app always
+ * means a changed worker.
  */
 'use strict';
 
@@ -20,20 +23,49 @@ const PRECACHE = JSON.parse('__PRECACHE_JSON__');
 const CACHE_PREFIX = 'au-sports-';
 const CACHE = CACHE_PREFIX + BUILD_ID;
 const SHELL = '/index.html';
+// The most files one KEEP message may add (the whole app is under 100 files).
+const KEEP_MAX = 200;
 
 self.addEventListener('install', (event) => {
-  // Ask the network, not the browser's HTTP cache, so the version is complete and consistent.
-  // One failed file fails the install: the old version keeps running.
-  event.waitUntil(
-    caches
-      .open(CACHE)
-      .then((cache) => cache.addAll(PRECACHE.map((url) => new Request(url, { cache: 'reload' })))),
-  );
+  // index.html and the manifest keep their names across releases: ask the server for them. A
+  // hashed file never changes and the page has usually just downloaded it, so the browser cache
+  // may answer (no second download). One failed file fails the install: the old version stays.
+  const request = (url) =>
+    new Request(url, { cache: url.startsWith('/assets/') ? 'default' : 'reload' });
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(PRECACHE.map(request))));
 });
 
 self.addEventListener('message', (event) => {
-  if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
+  const data = event.data;
+  if (!data) return;
+  if (data.type === 'SKIP_WAITING') self.skipWaiting();
+  else if (data.type === 'KEEP') event.waitUntil(keepLoaded(data.urls));
 });
+
+/**
+ * On a first visit the page loads its files before this worker controls it, so they were never
+ * seen here. The page then names the built files it loaded; keep them (from the browser cache,
+ * no second download) so the app also opens offline. Only same-origin /assets/ files.
+ */
+async function keepLoaded(urls) {
+  if (!Array.isArray(urls)) return;
+  const cache = await caches.open(CACHE);
+  const wanted = urls
+    .filter((url) => typeof url === 'string')
+    .map((url) => new URL(url, self.location.origin))
+    .filter(
+      (url) =>
+        url.origin === self.location.origin &&
+        url.pathname.startsWith('/assets/') &&
+        !url.pathname.includes('..'),
+    )
+    .slice(0, KEEP_MAX);
+  await Promise.all(
+    wanted.map((url) =>
+      cache.add(new Request(url.href, { cache: 'default' })).catch(() => undefined),
+    ),
+  );
+}
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(

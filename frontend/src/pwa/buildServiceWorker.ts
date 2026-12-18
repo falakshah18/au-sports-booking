@@ -1,16 +1,21 @@
 /**
- * Fills the two placeholders of `sw.js`: the list of built files to keep and a build id made from
- * that list. Built file names carry a content hash, so any change to the app changes the id and
- * the worker's bytes, which is what makes browsers install the new version.
+ * Fills the two placeholders of `sw.js`: the files to keep on install (`files`) and a build id made
+ * from every built file (`allFiles`, default `files`). Built file names carry a content hash, so
+ * any change to the app, even to a page that is not kept on install, changes the id and the
+ * worker's bytes, which is what makes browsers install the new version.
  */
-export function renderServiceWorker(template: string, files: readonly string[]) {
-  for (const file of files) {
+export function renderServiceWorker(
+  template: string,
+  files: readonly string[],
+  allFiles: readonly string[] = files,
+) {
+  for (const file of [...files, ...allFiles]) {
     // The list goes into a single-quoted JSON string in the script: keep it to plain URL paths.
     if (!/^\/[A-Za-z0-9._~/@%+-]+$/.test(file))
       throw new Error(`Unsafe file name for the service worker: ${file}`);
   }
   const sorted = [...files].sort();
-  const buildId = hashOf(sorted.join('\n'));
+  const buildId = hashOf([...new Set(allFiles)].sort().join('\n'));
   const source = template
     .replace('__BUILD_ID__', buildId)
     .replace('__PRECACHE_JSON__', JSON.stringify(sorted));
@@ -29,4 +34,18 @@ function hashOf(text: string): string {
   h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
   h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16).padStart(14, '0');
+}
+
+/**
+ * The files to keep on install: the shell, the manifest and every `/assets/` file `index.html`
+ * loads (entry script, preloaded modules, styles, icon). Nothing else: a lazy page (the staff
+ * pages a student never opens) is kept the first time it is asked for, so no one downloads pages
+ * they do not use, on the first visit or after each release.
+ */
+export function precacheList(indexHtml: string): string[] {
+  const assets = new Set<string>();
+  for (const [, url] of indexHtml.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)) {
+    if (url && !url.includes('..')) assets.add(url);
+  }
+  return [...assets, '/index.html', '/manifest.webmanifest'].sort();
 }
