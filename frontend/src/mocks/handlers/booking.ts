@@ -153,8 +153,8 @@ export const bookingHandlers = [
         "Your access ends before then, so you can't book it.",
       );
     }
-    // After every approval or renewal (and a new version of the rules) the student accepts the
-    // current terms first (`terms_current`).
+    // The student has accepted the current version of the rules (`terms_current`): normally before
+    // their photos, and again when the Super admin publishes new rules (ADR-014).
     if (!termsCurrent(user)) {
       return apiError(
         403,

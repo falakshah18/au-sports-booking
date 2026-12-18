@@ -2,7 +2,6 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { isApiError } from '@/lib/api/client';
 import {
   bulkApproveUsers,
-  bulkRejectUsers,
   cancelPlayerBooking,
   deleteIdCardPhotos,
   getMe,
@@ -18,7 +17,6 @@ import type {
   BookingOverrideInput,
   BookingOverrideResult,
   BulkApproveInput,
-  BulkRejectInput,
 } from '@/lib/api/types';
 import { VERIFICATION_EXPIRED } from '@/lib/cancellationReason';
 import { apiFetch } from '@/lib/api/client';
@@ -923,6 +921,9 @@ describe('ID checks', () => {
   });
 
   it('extends an expired student back to APPROVED', async () => {
+    // A renewal at the desk needs the student to have accepted the rules for it (ADR-014).
+    const vikram = db.users.find((u) => u.id === 'u-student-expired')!;
+    vikram.terms_accepted_at = mockNow().toISOString();
     as('admin');
     const until = addDays(mockToday(), 60);
     const extended = await updateUserVerification('u-student-expired', { verified_until: until });
@@ -1166,231 +1167,63 @@ describe('ID checks — bulk approve request checks (#41)', () => {
   );
 });
 
-describe('ID checks — bulk reject (Dec 14 feedback)', () => {
-  const seen = (id: string) => ({
-    user_id: id,
-    expected_id_card_uploaded_at:
-      db.users.find((u) => u.id === id)?.id_card_uploaded_at ?? '2026-01-01T09:00:00+05:30',
-  });
-  const reject = (ids: string[], rest: Partial<BulkRejectInput> = {}) =>
-    bulkRejectUsers({ students: ids.map(seen), reason_code: 'PHOTO_UNCLEAR', ...rest });
-  const send = (body: unknown) => bulkRejectUsers(body as BulkRejectInput);
-  const student = (id: string) => db.users.find((u) => u.id === id)!;
+describe('ID checks — there is no bulk reject (18 Dec 2026)', () => {
   const PENDING_IDS = ['u-riya', 'u-meera', 'u-diya'];
-  /** ID_REJECTED rows written by this test (the seed already holds older ones). */
-  let seededAudit = 0;
-  const newRejections = () =>
-    db.audit.slice(0, db.audit.length - seededAudit).filter((a) => a.action_type === 'ID_REJECTED');
-  beforeEach(() => {
-    seededAudit = db.audit.length;
+  const status = (id: string) => db.users.find((u) => u.id === id)!.verification_status;
+
+  it('POST /admin/users/bulk-reject is not an endpoint: nobody is rejected', async () => {
+    for (const persona of ['super_admin', 'admin'] as const) {
+      as(persona);
+      const outcome = await errorOf(
+        apiFetch('/admin/users/bulk-reject', {
+          method: 'POST',
+          body: {
+            students: PENDING_IDS.map((user_id) => ({
+              user_id,
+              expected_id_card_uploaded_at: '2026-01-01T09:00:00+05:30',
+            })),
+            reason_code: 'PHOTO_UNCLEAR',
+            reason: 'The photo is too dark to read.',
+          },
+        }),
+      );
+      expect(outcome.status).toBeGreaterThanOrEqual(400);
+    }
+    for (const id of PENDING_IDS) expect(status(id)).toBe('PENDING');
   });
 
-  it('rejects several waiting students with one reason and writes one audit row each', async () => {
+  it('rejecting stays one student at a time and always needs a reason', async () => {
     as('admin');
-    const result = await reject(PENDING_IDS, {
+    const missing = await errorOf(updateUserStatus('u-riya', { status: 'REVOKED' }));
+    expect(missing.status).toBe(422);
+    expect(status('u-riya')).toBe('PENDING');
+
+    const rejected = await updateUserStatus('u-riya', {
+      status: 'REVOKED',
       reason_code: 'OTHER',
       reason: 'Please send both sides of your card.',
     });
-    expect(result).toEqual({
-      rejected: [
-        { id: 'u-riya', full_name: 'Riya Shah' },
-        { id: 'u-meera', full_name: 'Meera Vora' },
-        { id: 'u-diya', full_name: 'Diya Joshi' },
-      ],
-      skipped: [],
-      rejected_count: 3,
-    });
-    for (const id of PENDING_IDS) {
-      expect(student(id)).toMatchObject({
-        verification_status: 'REVOKED',
-        rejection_code: 'OTHER',
-        rejection_reason: 'Please send both sides of your card.',
-        rejected_by_name: 'Ravi Kumar',
-      });
-      expect(student(id).rejected_at).toBeTruthy();
-    }
-    const rows = newRejections();
-    expect(rows.map((a) => a.target_id).sort()).toEqual([...PENDING_IDS].sort());
-    expect(rows[0].details).toMatchObject({
-      reason_code: 'OTHER',
-      before: { verification_status: 'PENDING' },
-      after: { verification_status: 'REVOKED' },
-    });
-    // They leave the waiting queue.
-    const waiting = await listUsers({ status: 'PENDING' });
-    expect(waiting.total).toBe(4);
-    expect(waiting.items.map((s) => s.id)).not.toContain('u-riya');
+    expect(rejected.verification_status).toBe('REVOKED');
+    expect(status('u-riya')).toBe('REVOKED');
+    expect(status('u-meera')).toBe('PENDING');
+    expect(status('u-diya')).toBe('PENDING');
   });
 
-  it("stores the code's default message when no reason is sent", async () => {
-    as('super_admin');
-    await reject(['u-kabir'], { reason_code: 'NOT_AU_ID' });
-    expect(student('u-kabir')).toMatchObject({
-      verification_status: 'REVOKED',
-      rejection_code: 'NOT_AU_ID',
+  it('bulk approve is unchanged: several waiting students approved in one request', async () => {
+    as('admin');
+    const result = await bulkApproveUsers({
+      students: PENDING_IDS.map((user_id) => ({
+        user_id,
+        expected_id_card_uploaded_at: db.users.find((u) => u.id === user_id)!.id_card_uploaded_at!,
+      })),
+      verified_until: null,
     });
-    expect(student('u-kabir').rejection_reason).toMatch(
-      /^This doesn't look like an Ahmedabad University/,
-    );
-  });
-
-  it('skips each student on their own: NOT_FOUND, NOT_PENDING, PHOTOS_CHANGED, INCOMPLETE', async () => {
-    as('admin');
-    const batch = [
-      'u-riya',
-      'u-nobody',
-      'u-sonia', // staff, not a student
-      'u-student-approved',
-      'u-student-rejected',
-      'u-meera',
-      'u-neha',
-    ].map(seen);
-    // Meera sent new photos after the approver looked; Neha's onboarding isn't finished.
-    student('u-meera').id_card_uploaded_at = new Date().toISOString();
-    student('u-neha').onboarding_complete = false;
-    const result = await send({ students: batch, reason_code: 'PHOTO_UNCLEAR' });
-    expect(result.rejected).toEqual([{ id: 'u-riya', full_name: 'Riya Shah' }]);
-    expect(result.rejected_count).toBe(1);
-    expect(result.skipped).toEqual([
-      { id: 'u-nobody', reason: 'NOT_FOUND' },
-      { id: 'u-sonia', reason: 'NOT_FOUND' },
-      { id: 'u-student-approved', reason: 'NOT_PENDING' },
-      { id: 'u-student-rejected', reason: 'NOT_PENDING' },
-      { id: 'u-meera', reason: 'PHOTOS_CHANGED' },
-      { id: 'u-neha', reason: 'INCOMPLETE' },
-    ]);
-    expect(student('u-meera').verification_status).toBe('PENDING');
-    expect(student('u-neha').verification_status).toBe('PENDING');
-    expect(student('u-student-approved').verification_status).toBe('APPROVED');
-    expect(newRejections().map((a) => a.target_id)).toEqual(['u-riya']);
-  });
-
-  it('rejecting the same student twice skips them the second time (NOT_PENDING)', async () => {
-    as('admin');
-    await reject(['u-riya']);
-    const again = await reject(['u-riya']);
-    expect(again).toEqual({
-      rejected: [],
-      skipped: [{ id: 'u-riya', reason: 'NOT_PENDING' }],
-      rejected_count: 0,
-    });
-  });
-
-  const many = (n: number) =>
-    Array.from({ length: n }, (_, i) => ({
-      user_id: `u-ghost-${i}`,
-      expected_id_card_uploaded_at: '2026-01-01T09:00:00+05:30',
-    }));
-
-  it.each<[string, () => unknown]>([
-    ['an empty list', () => ({ students: [], reason_code: 'PHOTO_UNCLEAR' })],
-    ['no list', () => ({ reason_code: 'PHOTO_UNCLEAR' })],
-    ['more than 100 students', () => ({ students: many(101), reason_code: 'PHOTO_UNCLEAR' })],
-    [
-      'the same student twice',
-      () => ({ students: [seen('u-riya'), seen('u-riya')], reason_code: 'PHOTO_UNCLEAR' }),
-    ],
-    [
-      'a missing photo time',
-      () => ({ students: [{ user_id: 'u-riya' }], reason_code: 'PHOTO_UNCLEAR' }),
-    ],
-    [
-      'a garbage photo time',
-      () => ({
-        students: [{ user_id: 'u-riya', expected_id_card_uploaded_at: 'soon' }],
-        reason_code: 'PHOTO_UNCLEAR',
-      }),
-    ],
-    [
-      'an entry without a user_id',
-      () => ({
-        students: [seen('u-riya'), { expected_id_card_uploaded_at: '2026-01-01T09:00:00Z' }],
-        reason_code: 'PHOTO_UNCLEAR',
-      }),
-    ],
-    ['an unknown reason code', () => ({ students: [seen('u-riya')], reason_code: 'UGLY' })],
-    ['no reason code', () => ({ students: [seen('u-riya')] })],
-    [
-      'the removed PROGRAM_YEAR_MISMATCH code',
-      () => ({ students: [seen('u-riya')], reason_code: 'PROGRAM_YEAR_MISMATCH' }),
-    ],
-    ['OTHER without a reason', () => ({ students: [seen('u-riya')], reason_code: 'OTHER' })],
-    [
-      'OTHER with only spaces and control characters',
-      () => ({ students: [seen('u-riya')], reason_code: 'OTHER', reason: ' \u0001\u0002  ' }),
-    ],
-    [
-      'a reason under 5 characters',
-      () => ({ students: [seen('u-riya')], reason_code: 'OTHER', reason: 'Nope' }),
-    ],
-    [
-      'a reason that is 5 characters only with invisible ones',
-      () => ({
-        students: [seen('u-riya')],
-        reason_code: 'OTHER',
-        reason: 'No​​​pe',
-      }),
-    ],
-    [
-      'a reason over 300 characters',
-      () => ({ students: [seen('u-riya')], reason_code: 'PHOTO_UNCLEAR', reason: 'x'.repeat(301) }),
-    ],
-  ])('refuses %s with 422 and rejects nobody', async (_label, body) => {
-    as('admin');
-    await expect(errorOf(send(body()))).resolves.toEqual({
-      status: 422,
-      code: 'VALIDATION_ERROR',
-    });
-    expect(student('u-riya').verification_status).toBe('PENDING');
-    expect(newRejections()).toEqual([]);
-  });
-
-  it('takes exactly 100 students and a reason of exactly 5 or 300 characters', async () => {
-    as('admin');
-    const hundred = await send({ students: many(100), reason_code: 'PHOTO_UNCLEAR' });
-    expect(hundred).toMatchObject({ rejected_count: 0 });
-    expect(hundred.skipped).toHaveLength(100);
-    await reject(['u-riya'], { reason_code: 'OTHER', reason: 'Retry' });
-    expect(student('u-riya').rejection_reason).toBe('Retry');
-    await reject(['u-meera'], { reason_code: 'OTHER', reason: 'y'.repeat(300) });
-    expect(student('u-meera').rejection_reason).toBe('y'.repeat(300));
-  });
-
-  it('cleans HTML-looking and control characters out of the reason, storing it as text', async () => {
-    as('admin');
-    await reject(['u-riya', 'u-meera'], {
-      reason_code: 'OTHER',
-      reason: '  <b>Retake</b>\u0000 the ‮photo‬ <script>alert(1)</script>\u0007 ',
-    });
-    for (const id of ['u-riya', 'u-meera']) {
-      // Control and direction characters go; the markup is kept as plain text (React escapes it).
-      expect(student(id).rejection_reason).toBe(
-        '<b>Retake</b> the photo <script>alert(1)</script>',
-      );
-    }
-  });
-
-  it('needs CSRF; Admin and Super admin may, a student gets 403', async () => {
-    as('admin');
-    const refused = await postWithoutCsrf('/admin/users/bulk-reject', {
-      students: [seen('u-riya')],
-      reason_code: 'PHOTO_UNCLEAR',
-    });
-    expect(refused).toMatchObject({ status: 403, body: { error_code: 'CSRF_FAILED' } });
-    expect(student('u-riya').verification_status).toBe('PENDING');
-
-    as('student_approved');
-    await expect(errorOf(reject(['u-riya']))).resolves.toMatchObject({ status: 403 });
-    expect(student('u-riya').verification_status).toBe('PENDING');
-
-    as('super_admin');
-    await expect(reject(['u-riya'])).resolves.toMatchObject({ rejected_count: 1 });
-    as('admin');
-    await expect(reject(['u-meera'])).resolves.toMatchObject({ rejected_count: 1 });
+    expect(result.approved_count).toBe(3);
+    for (const id of PENDING_IDS) expect(status(id)).toBe('APPROVED');
   });
 });
 
-describe('ID checks — approval and renewal show the terms again', () => {
+describe('ID checks — approval and renewal keep the terms acceptance (ADR-014, 18 Dec 2026)', () => {
   const ACCEPTED = '2026-08-02T15:20:00+05:30';
   const user = (id: string) => db.users.find((u) => u.id === id)!;
   async function mustAcceptTerms(persona: PersonaId) {
@@ -1398,17 +1231,26 @@ describe('ID checks — approval and renewal show the terms again', () => {
     return (await getMe())!.terms?.must_accept;
   }
 
-  it('approving one student clears terms_accepted_at, so their GET /me asks for the terms', async () => {
-    user('u-aarav').terms_accepted_at = ACCEPTED; // accepted on an earlier approval
+  it('approving one student keeps the acceptance they gave before their photos', async () => {
+    const accepted = user('u-aarav').terms_accepted_at;
+    expect(accepted).not.toBeNull();
     as('admin');
     await updateUserStatus('u-aarav', { status: 'APPROVED', expected_status: 'PENDING' });
-    expect(user('u-aarav').terms_accepted_at).toBeNull();
-    await expect(mustAcceptTerms('student_pending')).resolves.toBe(true);
+    expect(user('u-aarav').terms_accepted_at).toBe(accepted);
+    await expect(mustAcceptTerms('student_pending')).resolves.toBe(false);
   });
 
-  it('bulk approval clears terms_accepted_at for every approved student', async () => {
-    user('u-aarav').terms_accepted_at = ACCEPTED;
-    user('u-neha').terms_accepted_at = ACCEPTED;
+  it('approving a student who has not accepted this version is refused (400)', async () => {
+    user('u-aarav').terms_version = '2026-12-14';
+    as('admin');
+    await expect(
+      errorOf(updateUserStatus('u-aarav', { status: 'APPROVED', expected_status: 'PENDING' })),
+    ).resolves.toMatchObject({ status: 400, code: 'INVALID_ONBOARDING' });
+    expect(user('u-aarav').verification_status).toBe('PENDING');
+  });
+
+  it('bulk approval keeps the acceptance and skips a student who has not accepted this version', async () => {
+    user('u-neha').terms_version = '2026-12-14';
     as('super_admin');
     const result = await bulkApproveUsers({
       students: ['u-aarav', 'u-neha'].map((id) => ({
@@ -1417,19 +1259,25 @@ describe('ID checks — approval and renewal show the terms again', () => {
       })),
       verified_until: null,
     });
-    expect(result.approved_count).toBe(2);
-    expect(user('u-neha').terms_accepted_at).toBeNull();
-    await expect(mustAcceptTerms('student_pending')).resolves.toBe(true);
+    expect(result.approved.map((row) => row.id)).toEqual(['u-aarav']);
+    expect(result.skipped).toEqual([{ id: 'u-neha', reason: 'INCOMPLETE' }]);
+    expect(user('u-aarav').terms_version).not.toBeNull();
   });
 
-  it('renewing an expired student clears it too', async () => {
-    user('u-student-expired').terms_accepted_at = ACCEPTED;
+  it('renewing an expired student needs their acceptance for the renewal, and keeps it', async () => {
     as('admin');
-    await updateUserVerification('u-student-expired', {
-      verified_until: addDays(mockToday(), 60),
+    const renew = () =>
+      updateUserVerification('u-student-expired', { verified_until: addDays(mockToday(), 60) });
+    await expect(errorOf(renew())).resolves.toMatchObject({
+      status: 400,
+      code: 'INVALID_ONBOARDING',
     });
-    expect(user('u-student-expired').terms_accepted_at).toBeNull();
     await expect(mustAcceptTerms('student_expired')).resolves.toBe(true);
+    user('u-student-expired').terms_accepted_at = mockNow().toISOString();
+    as('admin');
+    await renew();
+    expect(user('u-student-expired').terms_accepted_at).not.toBeNull();
+    await expect(mustAcceptTerms('student_expired')).resolves.toBe(false);
   });
 
   it('moving verified_until of an approved student never clears it (only a renewal does)', async () => {
@@ -1446,14 +1294,13 @@ describe('ID checks — approval and renewal show the terms again', () => {
     }
   });
 
-  it('rejecting (one or in bulk) does not touch terms_accepted_at', async () => {
+  it('rejecting does not touch terms_accepted_at', async () => {
     user('u-riya').terms_accepted_at = ACCEPTED;
     as('admin');
-    await bulkRejectUsers({
-      students: [
-        { user_id: 'u-riya', expected_id_card_uploaded_at: user('u-riya').id_card_uploaded_at! },
-      ],
+    await updateUserStatus('u-riya', {
+      status: 'REVOKED',
       reason_code: 'PHOTO_UNCLEAR',
+      reason: 'The photo is too dark to read.',
     });
     expect(user('u-riya').terms_accepted_at).toBe(ACCEPTED);
   });

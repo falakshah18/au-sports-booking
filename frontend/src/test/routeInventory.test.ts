@@ -37,7 +37,9 @@ describe('routeInventory (read from src/router.tsx)', () => {
       { kind: 'staff', permission: 'view_bookings' },
     ]);
     const myBookings = pages.find((p) => p.path === '/my-bookings')!;
-    expect(myBookings.guards).toEqual([{ kind: 'student', allow: ['approved'] }]);
+    expect(myBookings.guards).toEqual([
+      { kind: 'student', allow: ['approved'], sendsPhotos: false, termsGate: false },
+    ]);
     expect(pages.find((p) => p.path === '/login')!.guards).toEqual([{ kind: 'signed_out' }]);
   });
 
@@ -54,7 +56,9 @@ describe('guardOutcome', () => {
   const admin = makeMe({ role: 'admin' });
 
   it('lets an approved student into student pages and sends staff away', () => {
-    const guards = [{ kind: 'student', allow: ['approved'] }] as const;
+    const guards = [
+      { kind: 'student', allow: ['approved'], sendsPhotos: false, termsGate: false },
+    ] as const;
     expect(guardOutcome(student, guards)).toBe('page');
     expect(guardOutcome(admin, guards)).toBe('redirect');
     expect(guardOutcome(null, guards)).toBe('redirect');

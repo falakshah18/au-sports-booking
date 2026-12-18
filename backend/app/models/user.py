@@ -142,9 +142,9 @@ class User(UUIDPrimaryKey, CreatedAt, Base):
     # When the student ticked the storage consent (DPDP Act).
     id_card_consent_at: Mapped[datetime | None]
     # When the student last accepted the terms and conditions, and which version (#150). Set
-    # together by POST /me/terms, and cleared on every ID approval or renewal, so an approved
-    # student with none on file must accept the current version before booking (ADR-014,
-    # sports office 14 Dec 2026). Always NULL for staff.
+    # together by POST /me/terms before the ID photos are sent (every upload, rejection re-upload
+    # and renewal: ADR-014, sports office 18 Dec 2026), never cleared by an approval; a new terms
+    # version makes it stale (app.services.terms). Always NULL for staff.
     terms_accepted_at: Mapped[datetime | None]
     terms_version: Mapped[str | None] = mapped_column(String(20))
     role: Mapped[Role] = mapped_column(

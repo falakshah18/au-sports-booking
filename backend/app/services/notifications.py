@@ -1,8 +1,9 @@
 """The builders of the emails staff decisions send: one payload shape per email.
 
 ``enqueue_booking_cancelled`` is the only place that builds the ``BOOKING_CANCELLED_BY_ADMIN``
-payload, so every caller (staff cancel #57, blocks #58/#64, closing a court #66, revocation and a
-shorter ID check #42, ID-photo deletion #44, staff removal) sends the shape #77 renders.
+payload, so every caller (staff cancel #57, blocks #58/#64, retiring courts or closing a sport #66,
+revocation and a shorter ID check #42, ID-photo deletion #44, staff removal) sends the shape #77
+renders.
 ``enqueue_verification_approved`` and ``enqueue_verification_revoked`` do the same for the ID
 decision emails (#76): approve (#39), bulk approve (#41), reject (#40) and revoke (#42).
 
@@ -48,7 +49,10 @@ class CancellationCause(StrEnum):
     STAFF_CANCEL = "STAFF_CANCEL"
     BLOCK = "BLOCK"
     VERIFICATION_SHORTENED = "VERIFICATION_SHORTENED"
+    # One or more courts retired (a lower number of courts, #66); the email names them.
     COURT_CLOSED = "COURT_CLOSED"
+    # The whole sport closed on Sports & courts; the email names the sport, not its courts.
+    SPORT_CLOSED = "SPORT_CLOSED"
     ID_PHOTOS_DELETED = "ID_PHOTOS_DELETED"
     ACCESS_REVOKED = "ACCESS_REVOKED"
     # A student promoted to staff keeps their bookings; removing them cancels the rest.

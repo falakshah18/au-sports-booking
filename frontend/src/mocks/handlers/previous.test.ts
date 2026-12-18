@@ -1,11 +1,18 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getAdminStudent, getMe, submitOnboarding, updateUserStatus } from '@/lib/api/endpoints';
+import {
+  acceptTerms,
+  getAdminStudent,
+  getMe,
+  submitOnboarding,
+  updateUserStatus,
+} from '@/lib/api/endpoints';
 import { addDays } from '@/lib/time';
 import { mockToday } from '../clock';
 import { db, resetDb } from '../db';
 import { server } from '../node';
 import { setPersonaId } from '../personas';
 import { findUser } from '../rules';
+import { MOCK_TERMS } from '../terms';
 import { ensureMockCsrfCookie } from '../utils';
 
 /* #43 on the mock, as the API: G16's previous_rejection and /me's expired_on + count. */
@@ -43,6 +50,8 @@ describe('previous_rejection (G16)', () => {
     expect(rejected.previous_rejection).toBeNull();
 
     setPersonaId('student_rejected');
+    // The rules come before the photos, every time: they accept for this application first.
+    await acceptTerms({ terms_accepted: true, terms_version: MOCK_TERMS.version });
     const me = await submitOnboarding({
       consent: true,
       front_image: photo(),

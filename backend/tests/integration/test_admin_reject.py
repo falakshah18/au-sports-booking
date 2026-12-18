@@ -21,7 +21,7 @@ from app.services import admin_users as admin_users_service
 from app.services.verification import DEFAULT_REJECTION_MESSAGES
 from tests import imaging
 from tests.conftest import ClientAs, FreezeTime, make_test_config
-from tests.factories import make_settings, make_staff, make_student
+from tests.factories import accept_current_terms, make_settings, make_staff, make_student
 
 pytestmark = pytest.mark.db
 
@@ -405,6 +405,7 @@ async def test_a_re_upload_after_the_rejection_puts_the_student_back_in_the_queu
     student = await make_student(db_session, status=S.PENDING)
     assert (await client_as(admin).patch(_url(student), json=_body())).status_code == 200
 
+    await accept_current_terms(client_as(student))  # the rules come first, after the rejection
     upload = await client_as(student).post(
         "/api/v1/me/onboarding",
         data={"consent": "true"},

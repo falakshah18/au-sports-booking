@@ -245,7 +245,10 @@ async def test_an_expired_student_is_approved_again(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     admin = await make_staff(db_session)
-    student = await make_student(db_session, status=S.EXPIRED)
+    # Accepted the terms for the renewal (after the access ended, ADR-014).
+    student = await make_student(
+        db_session, status=S.EXPIRED, terms_accepted_at=datetime.now(UTC) + timedelta(minutes=1)
+    )
 
     resp = await client_as(admin).patch(_url(student), json=_body(expected_status="EXPIRED"))
 
@@ -258,7 +261,10 @@ async def test_a_lapsed_approval_the_sweep_has_not_recorded_is_renewed(
 ) -> None:
     admin = await make_staff(db_session)
     student = await make_student(
-        db_session, status=S.APPROVED, verified_until=today_ist() - timedelta(days=2)
+        db_session,
+        status=S.APPROVED,
+        verified_until=today_ist() - timedelta(days=2),
+        terms_accepted_at=datetime.now(UTC) + timedelta(minutes=1),
     )
 
     resp = await client_as(admin).patch(_url(student), json=_body(expected_status="EXPIRED"))
@@ -449,25 +455,26 @@ async def test_every_staff_role_approves_ids(
 
 
 @pytest.mark.parametrize("before", [S.PENDING, S.EXPIRED, S.REVOKED])
-async def test_an_approval_asks_the_student_to_accept_the_terms_again(
+async def test_an_approval_keeps_the_terms_acceptance_and_asks_nothing_more(
     db_session: AsyncSession, client_as: ClientAs, before: VerificationStatus
 ) -> None:
     """Every approval (a first one, a renewal or a re-approval) sets a new ``verified_until`` and
-    clears the acceptance, so the student must accept the terms before their next booking."""
+    leaves the acceptance as it was: the rules were accepted before the photos, not after the
+    approval (ADR-014, 18 Dec 2026)."""
     admin = await make_staff(db_session)
-    student = await make_student(
-        db_session, status=before, terms_accepted_at=datetime.now(UTC) - timedelta(days=30)
-    )
-    assert student.terms_version is not None
+    accepted_at = datetime.now(UTC) + timedelta(minutes=1)  # after the photos and any expiry
+    student = await make_student(db_session, status=before, terms_accepted_at=accepted_at)
+    version = student.terms_version
+    assert version is not None
     resp = await client_as(admin).patch(_url(student), json=_body())
 
     assert resp.status_code == 200, resp.text
     await db_session.refresh(student)
     assert student.verification_status == S.APPROVED
-    assert student.terms_accepted_at is None
-    assert student.terms_version is None
+    assert student.terms_accepted_at == accepted_at
+    assert student.terms_version == version
     me = await client_as(student).get("/api/v1/me")
-    assert me.json()["terms"]["must_accept"] is True
+    assert me.json()["terms"]["must_accept"] is False
 
 
 async def test_the_list_and_detail_carry_the_proposed_date(

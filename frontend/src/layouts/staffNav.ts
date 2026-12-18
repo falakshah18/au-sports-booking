@@ -6,6 +6,7 @@ import {
   History,
   House,
   IdCard,
+  LandPlot,
   ListChecks,
   SlidersHorizontal,
   Users,
@@ -21,6 +22,7 @@ export type StaffNavId =
   | 'blocks'
   | 'history'
   | 'staff'
+  | 'sports'
   | 'settings'
   | 'rules'
   | 'audit'
@@ -90,6 +92,14 @@ export const STAFF_NAV: Record<StaffNavId, StaffNavItem> = {
     icon: Users,
     permission: 'manage_staff',
   },
+  sports: {
+    id: 'sports',
+    label: 'Sports & courts',
+    tabLabel: 'Sports',
+    to: '/admin/sports',
+    icon: LandPlot,
+    permission: 'manage_setup',
+  },
   settings: {
     id: 'settings',
     label: 'Booking rules',
@@ -127,7 +137,14 @@ export const STAFF_NAV: Record<StaffNavId, StaffNavItem> = {
 /** Sidebar top group. */
 export const PRIMARY_NAV: readonly StaffNavId[] = ['home', 'today', 'ids', 'blocks'];
 /** Sidebar "MORE" group (also the body of the mobile More page, plus Sign out). */
-export const MORE_NAV: readonly StaffNavId[] = ['history', 'staff', 'settings', 'rules', 'audit'];
+export const MORE_NAV: readonly StaffNavId[] = [
+  'history',
+  'staff',
+  'sports',
+  'settings',
+  'rules',
+  'audit',
+];
 
 /** Mobile bottom tabs per role (permissions.md §6); items the user can't use are dropped. */
 export const MOBILE_TABS: Record<StaffRole, readonly StaffNavId[]> = {

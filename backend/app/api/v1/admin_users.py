@@ -2,9 +2,11 @@
 
 Every route needs ``REVIEW_IDS`` (Super admins and Admins: both roles always review IDs since
 migration 0025). #39 adds approve, #40 reject, #41 bulk approve, #42 expiry changes and revoke.
-Every approval and every renewal at the desk clears ``terms_accepted_at`` / ``terms_version``
-(``app.services.admin_users.approve_locked_student``): the student accepts the current terms
-again before booking.
+Approval never clears or asks for the terms acceptance (ADR-014, 18 Dec 2026): the student accepts
+the terms before sending photos. An approval is refused (``400 INVALID_ONBOARDING``) while the
+student has not accepted the current version, and a renewal of an ``EXPIRED`` student (the
+approval of their new photos or "Extend access") while they have not accepted for the renewal
+(``app.services.terms.terms_accepted_for_approval``).
 """
 
 import uuid
@@ -26,8 +28,6 @@ from app.schemas.admin_users import (
     ApproveStudentRequest,
     BulkApproveRequest,
     BulkApproveResult,
-    BulkRejectRequest,
-    BulkRejectResult,
     StatusChangeRequest,
     UpdateVerificationRequest,
 )
@@ -151,7 +151,7 @@ async def update_verification(
     without photos), ``400 VERIFICATION_EXPIRY_REQUIRED`` (a date before today or more than 60
     months ahead), ``409 INVALID_STATUS_TRANSITION`` (a date on a student who is not ``APPROVED``
     or ``EXPIRED``). A shorter date cancels later bookings (#42); extending an ``EXPIRED`` student
-    is an approval, so they accept the terms again before booking.
+    is a renewal: ``400 INVALID_ONBOARDING`` until they have accepted the current terms for it.
     """
     response.headers["Cache-Control"] = NO_STORE
     return await admin_users_service.update_verification(
@@ -188,35 +188,4 @@ async def bulk_approve(
         actor=actor,
         students=body.students,
         verified_until=body.verified_until,
-    )
-
-
-@router.post(
-    "/bulk-reject",
-    response_model=BulkRejectResult,
-    summary="Reject several waiting students at once",
-    openapi_extra=audit_actions(AuditAction.ID_REJECTED),
-)
-async def bulk_reject(
-    body: BulkRejectRequest,
-    session: Annotated[AsyncSession, Depends(get_session)],
-    actor: Annotated[User, Depends(get_current_user)],
-    response: Response,
-) -> BulkRejectResult:
-    """Reject each listed ``PENDING`` student whose photos are the ones the approver saw.
-
-    One reason for everyone, following the single rejection rules. ``200`` even when some are
-    skipped: each id is in ``rejected`` or in ``skipped`` with ``NOT_FOUND`` (staff, unknown id),
-    ``NOT_PENDING``, ``PHOTOS_CHANGED`` or ``INCOMPLETE``. ``422 VALIDATION_ERROR`` (0 or more than
-    100 students, an id listed twice, an ``expected_id_card_uploaded_at`` without a UTC offset, or
-    a missing or badly sized ``reason``); nothing changes then.
-    """
-    response.headers["Cache-Control"] = NO_STORE
-    return await admin_users_service.bulk_reject_students(
-        session,
-        actor=actor,
-        students=body.students,
-        reason_code=body.reason_code,
-        reason=body.reason,
-        allow_reupload=body.allow_reupload,
     )

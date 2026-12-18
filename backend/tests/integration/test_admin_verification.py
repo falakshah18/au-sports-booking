@@ -19,6 +19,7 @@ from app.services.admin_users import ACCESS_REVOKED_BOOKING_REASON
 from app.services.verification import add_months, assert_can_book
 from tests.conftest import ClientAs, FreezeTime
 from tests.factories import (
+    accept_current_terms,
     make_booking,
     make_settings,
     make_staff,
@@ -52,7 +53,10 @@ async def _settings(db_session: AsyncSession) -> None:
 
 
 async def _audits(db: AsyncSession, student: User) -> list[AuditLog]:
-    stmt = select(AuditLog).where(AuditLog.target_id == str(student.id))
+    # The student's own TERMS_ACCEPTED rows (the rules come before a renewal) are not staff changes.
+    stmt = select(AuditLog).where(
+        AuditLog.target_id == str(student.id), AuditLog.action_type != "TERMS_ACCEPTED"
+    )
     return list((await db.scalars(stmt)).all())
 
 
@@ -139,6 +143,7 @@ async def test_extending_an_expired_student_approves_them_and_they_can_book_agai
     student = await make_student(
         db_session, status=S.EXPIRED, verified_until=TODAY - timedelta(days=3)
     )
+    await accept_current_terms(client_as(student))  # the renewal starts with the rules (ADR-014)
     new = TODAY + timedelta(days=60)
 
     resp = await client_as(admin).patch(
@@ -164,6 +169,7 @@ async def test_a_lapsed_approval_not_yet_swept_is_extended_too(
     student = await make_student(
         db_session, status=S.APPROVED, verified_until=TODAY - timedelta(days=1)
     )
+    await accept_current_terms(client_as(student))  # the renewal starts with the rules (ADR-014)
 
     resp = await client_as(admin).patch(
         _verification(student), json={"verified_until": "2027-03-01"}

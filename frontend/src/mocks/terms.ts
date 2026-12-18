@@ -7,7 +7,7 @@ import type { AdminTerms, Terms } from '@/lib/api/types';
 import { toIstDateString, toIstTimeString } from '@/lib/time';
 
 export const MOCK_TERMS: Terms = {
-  version: '2026-12-17',
+  version: '2026-12-18',
   rules: [
     'Only current Ahmedabad University students, faculty and staff whose ID check is approved may book and play.',
     'Alumni, past students and past faculty are not allowed to play; outside members and family are not allowed to play.',
@@ -17,7 +17,7 @@ export const MOCK_TERMS: Terms = {
     "If you can't come, cancel in the app so someone else can play.",
     'The sports office may block a court or cancel a booking for an event, repairs or safety. We email you when that happens.',
     'If you break these rules, the sports office can stop your access.',
-    'You accept these terms again each time your ID check is approved or renewed.',
+    'You accept these terms each time you send your ID card photos, including when you renew.',
   ],
 };
 

@@ -14,7 +14,7 @@ Currently, students must visit the sports registration desk in person to reserve
 A web-based BookMyShow-style booking system where:
 - Students reserve sports venues (Badminton, Table Tennis, Basketball, Football, Hockey, etc.) within configurable operating hours (default **8:00 AM – 9:00 PM IST**). One student books the whole court for their group and can share an invite card with friends.
 - Fair-usage limits (default **1 hour per sport per student per day**, configurable via `system_settings`) are enforced automatically.
-- Users are verified digitally by reception/admin staff from their AU ID card, and verification expires every 6 months (renewed at the Reception Desk) so graduates lose access within 6 months at most. Students accept the terms and conditions after every approval and renewal.
+- Users are verified digitally by reception/admin staff from their AU ID card, and verification expires every 6 months (renewed at the Reception Desk) so graduates lose access within 6 months at most. Students accept the terms and conditions every time they send ID photos, renewals included.
 - Sports staff work in two roles — **Super admin** (everything, including the booking rules and the terms and conditions) and **Admin** (everything else: ID checks, day-to-day bookings, court blocking for WSP/team training/maintenance, staff, history and the activity log) — decided by the sports office on 14 Dec 2026 ([ADR-014](../05-decisions/ADR-014-sports-office-feedback-dec-2026.md)).
 
 ## Target Users

@@ -6,6 +6,7 @@ import type { Me, OnboardingInput } from '@/lib/api/types';
 import { db, resetDb } from '../db';
 import { server } from '../node';
 import { setPersonaId, type PersonaId } from '../personas';
+import { mockNow } from '../clock';
 import { toMe } from '../rules';
 import { MOCK_TERMS } from '../terms';
 import { api, ensureMockCsrfCookie } from '../utils';
@@ -68,7 +69,18 @@ function as(persona: PersonaId) {
   setPersonaId(persona);
 }
 
+/** The students who send photos in these tests accepted the current rules just before (ADR-014). */
+function acceptedTheRules(ids = ['u-student-new', 'u-student-rejected', 'u-student-expired']) {
+  for (const id of ids) {
+    const student = db.users.find((u) => u.id === id)!;
+    student.terms_accepted_at = mockNow().toISOString();
+    student.terms_version = MOCK_TERMS.version;
+  }
+}
+
 describe('POST /me/onboarding', () => {
+  beforeEach(() => acceptedTheRules());
+
   it('sends a new student to PENDING and keeps the photos', async () => {
     as('student_new');
     const me = await submitOnboarding(input());
@@ -200,7 +212,67 @@ describe('POST /me/onboarding', () => {
   });
 });
 
+describe('POST /me/onboarding needs the rules first (ADR-014, 18 Dec 2026)', () => {
+  const REFUSAL = {
+    status: 403,
+    code: 'TERMS_NOT_ACCEPTED',
+  };
+
+  it.each(['student_new', 'student_rejected', 'student_expired'] as const)(
+    'refuses photos from a %s student who has not accepted for this application, and stores nothing',
+    async (persona) => {
+      as(persona);
+      const before = JSON.stringify(
+        db.users.map((u) => [u.id, u.verification_status, u.id_card_uploaded_at]),
+      );
+      await expect(errorOf(submitOnboarding(input()))).resolves.toEqual(REFUSAL);
+      expect(
+        JSON.stringify(db.users.map((u) => [u.id, u.verification_status, u.id_card_uploaded_at])),
+      ).toEqual(before);
+    },
+  );
+
+  it('lets the same student send photos after accepting, and a re-upload needs no second tick', async () => {
+    as('student_rejected');
+    await expect(errorOf(submitOnboarding(input()))).resolves.toEqual(REFUSAL);
+    await acceptTerms({ terms_accepted: true, terms_version: MOCK_TERMS.version });
+    await expect(submitOnboarding(input())).resolves.toMatchObject({
+      verification_status: 'PENDING',
+    });
+    // Still waiting: swapping the photos is the same application, so no new acceptance is due.
+    await expect(submitOnboarding(input())).resolves.toMatchObject({
+      verification_status: 'PENDING',
+    });
+  });
+
+  it('asks again for a later application: rejected after sending, the student accepts once more', async () => {
+    as('student_new');
+    await acceptTerms({ terms_accepted: true, terms_version: MOCK_TERMS.version });
+    await submitOnboarding(input());
+    const student = db.users.find((u) => u.id === 'u-student-new')!;
+    student.verification_status = 'REVOKED';
+    student.rejected_at = mockNow().toISOString();
+    expect((await getMe())!.terms?.must_accept).toBe(true);
+    await expect(errorOf(submitOnboarding(input()))).resolves.toEqual(REFUSAL);
+  });
+
+  it('ignores a terms tick sent inside the upload form', async () => {
+    as('student_new');
+    const form = new FormData();
+    form.append('consent', 'true');
+    form.append('terms_accepted', 'true');
+    form.append('terms_version', MOCK_TERMS.version);
+    form.append('front_image', photo(), 'front.jpg');
+    form.append('back_image', photo(), 'back.jpg');
+    await expect(
+      errorOf(apiFetch('/me/onboarding', { method: 'POST', body: form })),
+    ).resolves.toEqual(REFUSAL);
+  });
+});
+
 describe('POST /me/onboarding without programme details', () => {
+  beforeEach(() => acceptedTheRules());
+
   /** A raw multipart body: `fields` may repeat a name (each value is appended in order). */
   function send(fields: Array<[string, string]>) {
     const form = new FormData();
@@ -231,8 +303,9 @@ describe('POST /me/onboarding without programme details', () => {
     const user = db.users.find((u) => u.id === 'u-student-new')!;
     expect(user).not.toHaveProperty('program_id');
     expect(user).not.toHaveProperty('admission_year');
-    // The terms are accepted after the approval, never at registration (ADR-014).
-    expect(user.terms_accepted_at).toBeNull();
+    // A `terms_accepted` field in the upload is ignored: the acceptance is `POST /me/terms`'s alone
+    // and the upload leaves it as it was (ADR-014).
+    expect(user.terms_version).toBe(MOCK_TERMS.version);
     expect(me.terms?.must_accept).toBe(false);
   });
 
@@ -257,6 +330,8 @@ describe('POST /me/onboarding without programme details', () => {
 });
 
 describe('POST /me/onboarding with the effective status', () => {
+  beforeEach(() => acceptedTheRules(['u-student-approved']));
+
   it('lets a student whose approval has lapsed (before the sweep) send new photos', async () => {
     as('student_approved');
     // Still APPROVED in the row, but verified_until has passed: the API reads it as EXPIRED.
@@ -315,16 +390,19 @@ describe('terms and conditions (ADR-014), as the API answers', () => {
     });
   });
 
-  it('says in GET /me who must accept: only an approved student who has not accepted yet', async () => {
+  it('says in GET /me who must accept: whoever has not accepted this application or this version', async () => {
     const mustAccept = async (persona: PersonaId) => {
       as(persona);
       return (await getMe())!.terms?.must_accept;
     };
+    // Rules published since they accepted: anyone, an approved student included.
     await expect(mustAccept('student_terms')).resolves.toBe(true);
-    await expect(mustAccept('student_new')).resolves.toBe(false);
+    // Before the photos, every time: new, rejected and expired students accept before sending.
+    await expect(mustAccept('student_new')).resolves.toBe(true);
+    await expect(mustAccept('student_rejected')).resolves.toBe(true);
+    await expect(mustAccept('student_expired')).resolves.toBe(true);
+    // Waiting and approved students accepted this version before their photos.
     await expect(mustAccept('student_pending')).resolves.toBe(false);
-    await expect(mustAccept('student_rejected')).resolves.toBe(false);
-    await expect(mustAccept('student_expired')).resolves.toBe(false);
     await expect(mustAccept('student_approved')).resolves.toBe(false);
     as('super_admin');
     expect((await getMe())!.terms).toBeNull();
@@ -337,22 +415,25 @@ describe('terms and conditions (ADR-014), as the API answers', () => {
     });
   });
 
-  it('records the acceptance after the approval, with its version and one audit row', async () => {
+  it('records the acceptance with its version and one audit row', async () => {
     as('student_terms');
     const me = await accept();
     expect(me.terms).toMatchObject({ accepted_version: MOCK_TERMS.version, must_accept: false });
     expect(me.terms?.accepted_at).toMatch(/\+05:30$/);
-    expect(user('u-student-terms').terms_accepted_at).not.toBeNull();
     const [row, ...rest] = termsAudits('u-student-terms');
     expect(rest).toEqual([]);
     expect(row).toMatchObject({
       actor_id: 'u-student-terms',
-      details: { before: { terms_version: null }, after: { terms_version: MOCK_TERMS.version } },
+      details: {
+        before: { terms_version: '2026-12-14' },
+        after: { terms_version: MOCK_TERMS.version },
+      },
     });
   });
 
   it('refuses another version (400) and a body that is not a plain tick (422)', async () => {
     as('student_terms');
+    const before = user('u-student-terms').terms_accepted_at;
     await expect(messageOf(accept('2026-01-01'))).resolves.toBe(
       'INVALID_ONBOARDING: The terms and conditions have changed. Please read them again and tick the box.',
     );
@@ -369,19 +450,17 @@ describe('terms and conditions (ADR-014), as the API answers', () => {
         code: 'VALIDATION_ERROR',
       });
     }
-    expect(user('u-student-terms').terms_accepted_at).toBeNull();
+    expect(user('u-student-terms').terms_accepted_at).toBe(before);
   });
 
   it.each(['student_pending', 'student_new', 'student_rejected', 'student_expired'] as const)(
-    'refuses a %s student (409, like the API) and records nothing',
+    'lets a %s student accept at any status, which never changes the status',
     async (persona) => {
       as(persona);
-      const before = db.users.map((u) => u.terms_accepted_at);
-      await expect(errorOf(accept())).resolves.toEqual({
-        status: 409,
-        code: 'INVALID_STATUS_TRANSITION',
-      });
-      expect(db.users.map((u) => u.terms_accepted_at)).toEqual(before);
+      const status = (await getMe())!.verification_status;
+      const me = await accept();
+      expect(me.terms).toMatchObject({ accepted_version: MOCK_TERMS.version, must_accept: false });
+      expect(me.verification_status).toBe(status);
     },
   );
 
@@ -392,13 +471,18 @@ describe('terms and conditions (ADR-014), as the API answers', () => {
     await expect(errorOf(accept())).resolves.toEqual({ status: 401, code: 'UNAUTHENTICATED' });
   });
 
-  it('asks again after every approval and renewal, not before', async () => {
+  it('does not ask an approved student again after an approval or renewal, only for new rules', async () => {
     as('student_approved');
     expect((await getMe())!.terms?.must_accept).toBe(false);
-    // A new approval (or a renewal, any route) clears the acceptance.
-    user('u-student-approved').terms_accepted_at = null;
-    user('u-student-approved').terms_version = null;
+    // The acceptance was given before the photos; the approval keeps it.
+    const ananya = user('u-student-approved');
+    ananya.approved_at = mockNow().toISOString();
+    expect((await getMe())!.terms?.must_accept).toBe(false);
+    // An expired student renewing must accept again for the renewal.
+    as('student_expired');
     expect((await getMe())!.terms?.must_accept).toBe(true);
+    await accept();
+    expect((await getMe())!.terms?.must_accept).toBe(false);
   });
 
   it('asks an approved student again when new rules are published', async () => {

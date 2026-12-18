@@ -427,15 +427,54 @@ function expiryFields(user: DbUser, staff: boolean) {
   return { expired_on: expiredOn, cancelled_after_expiry_count: cancelled };
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 /**
- * `terms.must_accept` (backend/app/services/terms.py, ADR-014): whether the student must
- * accept the current terms before they can book. True only for a student whose effective status is
- * APPROVED and who has not accepted the current version: every approval or renewal clears the
- * acceptance, and publishing new rules makes the old version stale. Never for staff; waiting,
- * rejected and expired students are asked after their next approval.
+ * `last_application_event` (backend/app/services/terms.py): the latest of the last upload,
+ * approval, rejection and, for an approved or expired student, the start (IST) of the day after
+ * `verified_until`. An acceptance older than it was made for an earlier application. Epoch
+ * milliseconds, or null when there is none.
+ */
+function lastApplicationEvent(user: DbUser): number | null {
+  const events = [user.id_card_uploaded_at, user.approved_at, user.rejected_at]
+    .filter((moment): moment is string => moment !== null)
+    .map((moment) => Date.parse(moment));
+  if (
+    user.verified_until !== null &&
+    (user.verification_status === 'APPROVED' || user.verification_status === 'EXPIRED')
+  ) {
+    events.push(Date.parse(`${user.verified_until}T00:00:00+05:30`) + DAY_MS);
+  }
+  return events.length > 0 ? Math.max(...events) : null;
+}
+
+/**
+ * `terms.must_accept` (backend/app/services/terms.py `terms_acceptance_due`, ADR-014, decided
+ * 18 Dec 2026): whether the student must accept the current terms before they send ID photos. The
+ * rules come BEFORE the photos, every time. True whenever the current version is not accepted
+ * (never, or new rules were published: any status). An approved student, or a waiting one with
+ * photos on file, is not asked again for a version they accepted. Everyone else (a student who
+ * has not sent photos, a rejected one, an expired one renewing) must have accepted after their
+ * last upload, approval or rejection. An approval never clears the acceptance. Never for staff.
  */
 export function mustAcceptTerms(user: DbUser): boolean {
-  return !isStaffRole(user.role) && effectiveStatus(user) === 'APPROVED' && !termsCurrent(user);
+  if (isStaffRole(user.role)) return false;
+  if (!termsCurrent(user) || user.terms_accepted_at === null) return true;
+  const status = effectiveStatus(user);
+  if (status === 'APPROVED') return false;
+  if (status === 'PENDING' && user.onboarding_complete) return false;
+  const last = lastApplicationEvent(user);
+  return last !== null && Date.parse(user.terms_accepted_at) < last;
+}
+
+/**
+ * `terms_accepted_for_approval` (backend/app/services/terms.py): what an approval needs. The
+ * current version; and for a renewal of an EXPIRED student (including "Extend access" with no new
+ * photos) an acceptance made for the renewal. A rejected student re-approved by mistake is not
+ * asked again.
+ */
+export function termsAcceptedForApproval(user: DbUser): boolean {
+  return effectiveStatus(user) === 'EXPIRED' ? !mustAcceptTerms(user) : termsCurrent(user);
 }
 
 /** The student has accepted the current version of the terms (what booking needs). */

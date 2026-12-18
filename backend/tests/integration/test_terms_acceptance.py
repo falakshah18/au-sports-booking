@@ -1,11 +1,11 @@
-"""Terms and conditions after every ID approval, against PostgreSQL (#150, G27, R3, ADR-014).
+"""Terms and conditions before every ID photo upload, against PostgreSQL (#150, G27, R3, ADR-014).
 
-Nobody accepts at registration or while waiting for the ID check: ``POST /me/onboarding`` neither
-asks for nor records the terms. Every approval (one at a time, in bulk, again after a rejection or
-stopped access) clears the acceptance on file (``users.terms_accepted_at`` and
-``users.terms_version`` together), and the approved student then accepts the current version with
-``POST /me/terms``. ``GET /me`` ``terms`` says which applies and ``GET /terms`` serves the
-versioned text. A new published version asks every approved student again.
+Sports office decision of 18 Dec 2026: the rules are part of the application. A student accepts
+the current version with ``POST /me/terms`` BEFORE sending ID photos: the first time, again after
+a rejection and again at a renewal. ``POST /me/onboarding`` is refused with ``403
+TERMS_NOT_ACCEPTED`` until then (nothing stored). Approval does not clear the acceptance and does
+not ask again: an approved student books straight away. A new published version asks everyone
+again. ``GET /me`` ``terms`` says which applies and ``GET /terms`` serves the versioned text.
 """
 
 from datetime import date, datetime, timedelta
@@ -32,12 +32,13 @@ pytestmark = pytest.mark.db
 S = VerificationStatus
 NOW = "2026-12-14T11:00:00+05:30"
 TODAY = date(2026, 12, 14)
-VERSION = "2026-12-17"  # the built-in version, written by hand
+VERSION = "2026-12-18"  # the built-in version, written by hand
 ONBOARDING = "/api/v1/me/onboarding"
 ACCEPT = "/api/v1/me/terms"
 ACCEPT_BODY = {"terms_accepted": True, "terms_version": VERSION}
 # The approval that started the student's last access period (well before NOW).
 APPROVED_AT = datetime.fromisoformat("2026-06-10T10:00:00+05:30")
+NOW_DT = datetime.fromisoformat(NOW)
 
 
 @pytest.fixture
@@ -91,11 +92,28 @@ async def _approve(
     )
 
 
-# --- Registration does not ask -----------------------------------------------
+def _stored_files(storage: Path) -> list[Path]:
+    return [path for path in storage.rglob("*") if path.is_file()]
 
 
-async def test_first_registration_neither_asks_for_nor_records_the_terms(
-    db_session: AsyncSession, client_as: ClientAs
+def _must_accept(terms: Any) -> bool:
+    return bool(terms["must_accept"])
+
+
+async def _assert_nothing_stored(db: AsyncSession, student: User, storage: Path) -> None:
+    """A refused upload leaves the files, the status and the photo columns as they were."""
+    before = (student.verification_status, student.id_card_front_path, student.id_card_uploaded_at)
+    await db.refresh(student)
+    after = (student.verification_status, student.id_card_front_path, student.id_card_uploaded_at)
+    assert after == before
+    assert _stored_files(storage) == []
+
+
+# --- The rules come before the photos -----------------------------------------------
+
+
+async def test_a_new_student_must_accept_before_sending_photos(
+    db_session: AsyncSession, client_as: ClientAs, storage: Path
 ) -> None:
     student = await make_student(db_session, status=S.PENDING, with_id_card=False)
     client = client_as(student)
@@ -103,17 +121,28 @@ async def test_first_registration_neither_asks_for_nor_records_the_terms(
         "current_version": VERSION,
         "accepted_version": None,
         "accepted_at": None,
-        "must_accept": False,
+        "must_accept": True,
     }
 
-    resp = await client.post(ONBOARDING, data={"consent": "true"}, files=_photos())
+    refused = await client.post(ONBOARDING, data={"consent": "true"}, files=_photos())
 
-    assert resp.status_code == 200, resp.text
-    assert resp.json()["terms"]["must_accept"] is False
-    assert resp.json()["terms"]["accepted_version"] is None
-    await db_session.refresh(student)
-    assert (student.terms_accepted_at, student.terms_version) == (None, None)
-    assert await _audits(db_session, student, "TERMS_ACCEPTED") == []
+    assert (refused.status_code, refused.json()["error_code"]) == (403, "TERMS_NOT_ACCEPTED")
+    await _assert_nothing_stored(db_session, student, storage)
+    accepted = await client.post(ACCEPT, json=ACCEPT_BODY)
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["terms"]["must_accept"] is False
+    assert accepted.json()["terms"]["accepted_version"] == VERSION
+    assert accepted.json()["verification_status"] == "PENDING"
+
+    sent = await client.post(ONBOARDING, data={"consent": "true"}, files=_photos())
+
+    assert sent.status_code == 200, sent.text
+    assert sent.json()["verification_status"] == "PENDING"
+    assert sent.json()["onboarding_complete"] is True
+    assert sent.json()["terms"]["must_accept"] is False
+    (audit,) = await _audits(db_session, student, "TERMS_ACCEPTED")
+    assert audit.details["before"] == {"terms_version": None}
+    assert audit.details["after"] == {"terms_version": VERSION}
 
 
 @pytest.mark.parametrize(
@@ -124,62 +153,140 @@ async def test_first_registration_neither_asks_for_nor_records_the_terms(
         {"terms_accepted": "banana"},
     ],
 )
-async def test_a_stale_client_sending_terms_fields_is_ignored(
-    db_session: AsyncSession, client_as: ClientAs, extra: dict[str, str]
+async def test_a_terms_tick_sent_with_the_photos_does_not_count(
+    db_session: AsyncSession, client_as: ClientAs, storage: Path, extra: dict[str, str]
 ) -> None:
+    """Only ``POST /me/terms`` records an acceptance: a tick inside the upload is ignored."""
     student = await make_student(db_session, status=S.PENDING, with_id_card=False)
 
     resp = await client_as(student).post(
         ONBOARDING, data={"consent": "true", **extra}, files=_photos()
     )
 
-    assert resp.status_code == 200, resp.text
+    assert (resp.status_code, resp.json()["error_code"]) == (403, "TERMS_NOT_ACCEPTED")
     await db_session.refresh(student)
     assert (student.terms_accepted_at, student.terms_version) == (None, None)
     assert await _audits(db_session, student, "TERMS_ACCEPTED") == []
+    assert _stored_files(storage) == []
 
 
-@pytest.mark.parametrize("status", [S.PENDING, S.REVOKED])
-async def test_a_waiting_or_rejected_student_is_not_asked_and_sending_photos_asks_nothing(
-    db_session: AsyncSession, client_as: ClientAs, status: VerificationStatus
+async def test_a_rejected_student_accepts_again_before_sending_new_photos(
+    db_session: AsyncSession, client_as: ClientAs, storage: Path
 ) -> None:
-    student = await make_student(db_session, status=status)
+    """Every upload starts with the rules, even for the same version they accepted last time."""
+    student = await make_student(
+        db_session, status=S.REVOKED, rejected_at=NOW_DT - timedelta(days=1)
+    )
     client = client_as(student)
-    assert (await _me_terms(client))["must_accept"] is False
+    assert await _me_terms(client) == {
+        "current_version": VERSION,
+        "accepted_version": VERSION,
+        "accepted_at": (await _me_terms(client))["accepted_at"],
+        "must_accept": True,
+    }
 
-    resp = await client.post(ONBOARDING, data={"consent": "true"}, files=_photos())
+    refused = await client.post(ONBOARDING, data={"consent": "true"}, files=_photos())
 
-    assert resp.status_code == 200, resp.text
-    assert resp.json()["terms"]["must_accept"] is False
-    await db_session.refresh(student)
-    assert (student.terms_accepted_at, student.terms_version) == (None, None)
+    assert (refused.status_code, refused.json()["error_code"]) == (403, "TERMS_NOT_ACCEPTED")
+    assert (await client.post(ACCEPT, json=ACCEPT_BODY)).status_code == 200
+    sent = await client.post(ONBOARDING, data={"consent": "true"}, files=_photos())
+    assert sent.status_code == 200, sent.text
+    assert sent.json()["verification_status"] == "PENDING"
+    assert sent.json()["terms"]["must_accept"] is False
 
 
-async def test_an_expired_student_is_not_asked_until_the_next_approval(
-    db_session: AsyncSession, client_as: ClientAs
+async def test_an_expired_student_accepts_again_at_every_renewal(
+    db_session: AsyncSession, client_as: ClientAs, storage: Path
 ) -> None:
     student = await make_student(
         db_session,
         status=S.EXPIRED,
         verified_until=TODAY - timedelta(days=4),
         approved_at=APPROVED_AT,
-        terms_accepted_at=APPROVED_AT,
-        terms_version=VERSION,
     )
     client = client_as(student)
+    assert _must_accept(await _me_terms(client)) is True
 
-    assert (await _me_terms(client))["must_accept"] is False
-    refused = await client.post(ACCEPT, json=ACCEPT_BODY)
-    assert (refused.status_code, refused.json()["error_code"]) == (
-        409,
-        "INVALID_STATUS_TRANSITION",
-    )
+    refused = await client.post(ONBOARDING, data={"consent": "true"}, files=_photos())
+
+    assert (refused.status_code, refused.json()["error_code"]) == (403, "TERMS_NOT_ACCEPTED")
+    # The rules step never changes the status: they are still expired until their photos are in.
+    accepted = await client.post(ACCEPT, json=ACCEPT_BODY)
+    assert accepted.json()["verification_status"] == "EXPIRED"
+    assert accepted.json()["terms"]["must_accept"] is False
+    sent = await client.post(ONBOARDING, data={"consent": "true"}, files=_photos())
+    assert sent.status_code == 200, sent.text
+    assert sent.json()["verification_status"] == "PENDING"
 
 
-# --- Every approval uses up the acceptance -----------------------------------------------
+async def test_a_waiting_student_changing_their_photos_is_not_asked_again(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    """Swapping photos inside one application keeps the acceptance they gave for it."""
+    student = await make_student(db_session, status=S.PENDING)
+    client = client_as(student)
+    assert _must_accept(await _me_terms(client)) is False
+
+    resp = await client.post(ONBOARDING, data={"consent": "true"}, files=_photos())
+
+    assert resp.status_code == 200, resp.text
 
 
-async def test_approval_leaves_the_student_to_accept_and_records_the_used_up_version(
+async def test_a_second_rejection_makes_the_student_accept_again(
+    db_session: AsyncSession, client_as: ClientAs, storage: Path, frozen_time: FreezeTime
+) -> None:
+    """Accept, upload, rejected, accept, upload, rejected: each round needs its own acceptance."""
+    student = await make_student(db_session, status=S.PENDING, with_id_card=False)
+    client = client_as(student)
+    reviewer = await make_staff(db_session, role=Role.ADMIN)
+    for round_ in range(2):
+        # The clock moves between the steps, as it does for real (the frozen one would tie).
+        frozen_time(NOW_DT + timedelta(hours=round_))
+        assert (await client.post(ACCEPT, json=ACCEPT_BODY)).status_code == 200
+        frozen_time(NOW_DT + timedelta(hours=round_, minutes=10))
+        sent = await client.post(ONBOARDING, data={"consent": "true"}, files=_photos())
+        assert sent.status_code == 200, sent.text
+        await db_session.refresh(student)
+        frozen_time(NOW_DT + timedelta(hours=round_, minutes=20))
+        rejected = await client_as(reviewer).patch(
+            f"/api/v1/admin/users/{student.id}/status",
+            json={"status": "REVOKED", "reason_code": "PHOTO_UNCLEAR", "reason": "Retake it."},
+        )
+        assert rejected.status_code == 200, rejected.text
+        assert _must_accept(await _me_terms(client)) is True
+        again = await client.post(ONBOARDING, data={"consent": "true"}, files=_photos())
+        assert (again.status_code, again.json()["error_code"]) == (403, "TERMS_NOT_ACCEPTED")
+
+
+async def test_the_upload_checks_the_terms_again_under_the_row_lock(
+    db_session: AsyncSession,
+    client_as: ClientAs,
+    storage: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """New rules published between the first read and the lock: nothing is stored."""
+    student = await make_student(db_session, status=S.PENDING, with_id_card=False)
+    assert (await client_as(student).post(ACCEPT, json=ACCEPT_BODY)).status_code == 200
+    real = users_repo.get_for_update
+
+    async def rules_changed_meanwhile(session: AsyncSession, user_id: Any) -> User | None:
+        locked = await real(session, user_id)
+        assert locked is not None
+        locked.terms_version = "2026-01-01"
+        return locked
+
+    monkeypatch.setattr(users_repo, "get_for_update", rules_changed_meanwhile)
+
+    resp = await client_as(student).post(ONBOARDING, data={"consent": "true"}, files=_photos())
+
+    assert (resp.status_code, resp.json()["error_code"]) == (403, "TERMS_NOT_ACCEPTED")
+    assert _stored_files(storage) == []
+
+
+# --- Approval keeps the acceptance -----------------------------------------------
+
+
+async def test_approval_keeps_the_acceptance_and_does_not_ask_again(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     student = await make_student(
@@ -190,50 +297,62 @@ async def test_approval_leaves_the_student_to_accept_and_records_the_used_up_ver
 
     assert resp.status_code == 200, resp.text
     await db_session.refresh(student)
-    assert (student.terms_accepted_at, student.terms_version) == (None, None)
-    (audit,) = await _audits(db_session, student, "ID_APPROVED")
-    assert audit.details["before"]["terms_version"] == VERSION
-    assert audit.details["after"]["terms_version"] is None
-    assert await _me_terms(client_as(student)) == {
-        "current_version": VERSION,
-        "accepted_version": None,
-        "accepted_at": None,
-        "must_accept": True,
-    }
-
-
-async def test_approving_a_student_with_nothing_on_file_records_no_terms_change(
-    db_session: AsyncSession, client_as: ClientAs
-) -> None:
-    student = await make_student(db_session, status=S.PENDING)
-
-    resp = await _approve(db_session, client_as, student)
-
-    assert resp.status_code == 200, resp.text
+    assert (student.terms_accepted_at, student.terms_version) == (APPROVED_AT, VERSION)
     (audit,) = await _audits(db_session, student, "ID_APPROVED")
     assert "terms_version" not in audit.details["before"]
     assert "terms_version" not in audit.details["after"]
+    assert await _me_terms(client_as(student)) == {
+        "current_version": VERSION,
+        "accepted_version": VERSION,
+        "accepted_at": "2026-06-10T10:00:00+05:30",
+        "must_accept": False,
+    }
 
 
-async def test_approval_is_never_refused_for_the_terms(
-    db_session: AsyncSession, client_as: ClientAs
+@pytest.mark.parametrize("version", [None, "2026-01-01"])
+async def test_a_student_who_has_not_accepted_the_current_version_cannot_be_approved(
+    db_session: AsyncSession, client_as: ClientAs, version: str | None
 ) -> None:
-    never = await make_student(db_session, status=S.PENDING)
-    old = await make_student(
-        db_session, status=S.PENDING, terms_accepted_at=APPROVED_AT, terms_version="2026-01-01"
+    student = await make_student(
+        db_session,
+        status=S.PENDING,
+        terms_accepted_at=None if version is None else APPROVED_AT,
+        terms_version=version,
     )
 
-    for student in (never, old):
-        resp = await _approve(db_session, client_as, student)
-        assert resp.status_code == 200, resp.text
+    resp = await _approve(db_session, client_as, student)
+
+    assert (resp.status_code, resp.json()["error_code"]) == (400, "INVALID_ONBOARDING")
+    assert "terms" in resp.json()["message"]
+    await db_session.refresh(student)
+    assert student.verification_status == S.PENDING
 
 
-async def test_bulk_approval_clears_every_approved_students_acceptance(
+async def test_a_re_approval_after_rejection_is_not_refused_for_the_terms(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    """Reversing a mistaken rejection: they accepted before the photos that were rejected."""
+    student = await make_student(
+        db_session,
+        status=S.REVOKED,
+        approved_at=APPROVED_AT,
+        rejected_at=APPROVED_AT + timedelta(days=1),
+        rejection_code="PHOTO_UNCLEAR",
+        rejection_message="Please retake the photo.",
+    )
+
+    resp = await _approve(db_session, client_as, student, expected_status="REVOKED")
+
+    assert resp.status_code == 200, resp.text
+    assert _must_accept(await _me_terms(client_as(student))) is False
+
+
+async def test_bulk_approval_keeps_acceptances_and_skips_a_student_who_owes_the_terms(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     approver = await make_staff(db_session, role=Role.ADMIN)
-    first = await make_student(db_session, status=S.PENDING)
-    second = await make_student(
+    accepted = await make_student(db_session, status=S.PENDING)
+    stale = await make_student(
         db_session, status=S.PENDING, terms_accepted_at=APPROVED_AT, terms_version="2026-01-01"
     )
     body = {
@@ -242,58 +361,26 @@ async def test_bulk_approval_clears_every_approved_students_acceptance(
                 "user_id": str(s.id),
                 "expected_id_card_uploaded_at": s.id_card_uploaded_at.isoformat(),  # type: ignore[union-attr]
             }
-            for s in (first, second)
+            for s in (accepted, stale)
         ]
     }
 
     resp = await client_as(approver).post("/api/v1/admin/users/bulk-approve", json=body)
 
     assert resp.status_code == 200, resp.text
-    assert [item["id"] for item in resp.json()["approved"]] == [str(first.id), str(second.id)]
-    assert resp.json()["skipped"] == []
-    for student in (first, second):
-        await db_session.refresh(student)
-        assert (student.terms_accepted_at, student.terms_version) == (None, None)
-        assert (await _me_terms(client_as(student)))["must_accept"] is True
-
-
-async def test_a_re_approval_after_rejection_asks_again(
-    db_session: AsyncSession, client_as: ClientAs
-) -> None:
-    student = await make_student(
-        db_session,
-        status=S.REVOKED,
-        approved_at=APPROVED_AT,
-        terms_accepted_at=APPROVED_AT,
-        terms_version=VERSION,
-        rejection_code="PHOTO_UNCLEAR",
-        rejection_message="Please retake the photo.",
-    )
-
-    resp = await _approve(db_session, client_as, student, expected_status="REVOKED")
-
-    assert resp.status_code == 200, resp.text
-    assert (await _me_terms(client_as(student)))["must_accept"] is True
+    assert [item["id"] for item in resp.json()["approved"]] == [str(accepted.id)]
+    assert [item["id"] for item in resp.json()["skipped"]] == [str(stale.id)]
+    await db_session.refresh(accepted)
+    assert accepted.terms_version == VERSION
+    assert _must_accept(await _me_terms(client_as(accepted))) is False
 
 
 async def test_an_approved_student_who_accepted_is_not_asked_again(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
-    accepted = APPROVED_AT + timedelta(minutes=5)
-    student = await make_student(
-        db_session,
-        status=S.APPROVED,
-        approved_at=APPROVED_AT,
-        terms_accepted_at=accepted,
-        terms_version=VERSION,
-    )
+    student = await make_student(db_session, status=S.APPROVED, approved_at=APPROVED_AT)
 
-    assert await _me_terms(client_as(student)) == {
-        "current_version": VERSION,
-        "accepted_version": VERSION,
-        "accepted_at": "2026-06-10T10:05:00+05:30",
-        "must_accept": False,
-    }
+    assert _must_accept(await _me_terms(client_as(student))) is False
 
 
 # --- A new published version -----------------------------------------------
@@ -305,13 +392,13 @@ async def test_a_newly_published_version_asks_every_approved_student_again(
     student = await make_student(db_session)  # approved, accepted the built-in version
     client = client_as(student)
     assert (await _me_terms(client))["must_accept"] is False
-    db_session.add(TermsVersion(version="2026-12-14.2", rules=["Be kind.", "Be on time."]))
+    db_session.add(TermsVersion(version="2026-12-18.2", rules=["Be kind.", "Be on time."]))
     await db_session.flush()
 
     terms = await _me_terms(client)
 
     assert terms == {
-        "current_version": "2026-12-14.2",
+        "current_version": "2026-12-18.2",
         "accepted_version": VERSION,
         "accepted_at": terms["accepted_at"],
         "must_accept": True,
@@ -319,47 +406,79 @@ async def test_a_newly_published_version_asks_every_approved_student_again(
     stale = await client.post(ACCEPT, json=ACCEPT_BODY)
     assert (stale.status_code, stale.json()["error_code"]) == (400, "INVALID_ONBOARDING")
     fresh = await client.post(
-        ACCEPT, json={"terms_accepted": True, "terms_version": "2026-12-14.2"}
+        ACCEPT, json={"terms_accepted": True, "terms_version": "2026-12-18.2"}
     )
     assert fresh.status_code == 200, fresh.text
     assert fresh.json()["terms"]["must_accept"] is False
-    assert fresh.json()["terms"]["accepted_version"] == "2026-12-14.2"
+    assert fresh.json()["terms"]["accepted_version"] == "2026-12-18.2"
+    # Accepting is not an approval or a renewal: the status and expiry stay as they were.
+    assert fresh.json()["verification_status"] == "APPROVED"
+    await db_session.refresh(student)
+    assert student.verified_until == TODAY + timedelta(days=180)
 
 
-async def test_a_new_version_does_not_ask_a_waiting_student(
+async def test_a_new_version_asks_a_waiting_student_who_keeps_their_place_in_the_queue(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     student = await make_student(db_session, status=S.PENDING)
-    db_session.add(TermsVersion(version="2026-12-14.2", rules=["Be kind."]))
+    client = client_as(student)
+    db_session.add(TermsVersion(version="2026-12-18.2", rules=["Be kind."]))
     await db_session.flush()
 
-    terms = await _me_terms(client_as(student))
+    terms = await _me_terms(client)
+    assert (terms["current_version"], terms["must_accept"]) == ("2026-12-18.2", True)
+    uploaded_at = student.id_card_uploaded_at
+    # Approval waits for the agreement ...
+    refused = await _approve(db_session, client_as, student)
+    assert (refused.status_code, refused.json()["error_code"]) == (400, "INVALID_ONBOARDING")
+    # ... which needs no new photos.
+    fresh = await client.post(
+        ACCEPT, json={"terms_accepted": True, "terms_version": "2026-12-18.2"}
+    )
+    assert fresh.status_code == 200, fresh.text
+    assert fresh.json()["verification_status"] == "PENDING"
+    await db_session.refresh(student)
+    assert student.id_card_uploaded_at == uploaded_at
+    assert (await _approve(db_session, client_as, student)).status_code == 200
 
-    assert (terms["current_version"], terms["must_accept"]) == ("2026-12-14.2", False)
+
+# --- POST /me/terms -----------------------------------------------
 
 
-# --- The row lock -----------------------------------------------
-
-
-async def test_accepting_is_checked_again_under_the_row_lock(
-    db_session: AsyncSession, client_as: ClientAs, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("status", [S.PENDING, S.APPROVED, S.REVOKED, S.EXPIRED])
+async def test_any_student_can_accept_whatever_their_status(
+    db_session: AsyncSession, client_as: ClientAs, status: VerificationStatus
 ) -> None:
-    """Access stopped between the first read and the lock: the acceptance is refused."""
-    student = await make_student(db_session, terms_accepted_at=None)
-    real = users_repo.get_for_update
-
-    async def revoked_meanwhile(session: AsyncSession, user_id: Any) -> User | None:
-        locked = await real(session, user_id)
-        assert locked is not None
-        locked.verification_status = S.REVOKED
-        return locked
-
-    monkeypatch.setattr(users_repo, "get_for_update", revoked_meanwhile)
+    student = await make_student(db_session, status=status)
 
     resp = await client_as(student).post(ACCEPT, json=ACCEPT_BODY)
 
-    assert (resp.status_code, resp.json()["error_code"]) == (409, "INVALID_STATUS_TRANSITION")
-    assert await _audits(db_session, student, "TERMS_ACCEPTED") == []
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["verification_status"] == status.value
+    assert resp.json()["terms"]["must_accept"] is False
+
+
+async def test_accepting_twice_records_two_audit_rows_and_one_current_acceptance(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    student = await make_student(db_session, status=S.PENDING, with_id_card=False)
+    client = client_as(student)
+
+    for _ in range(2):
+        assert (await client.post(ACCEPT, json=ACCEPT_BODY)).status_code == 200
+
+    assert len(await _audits(db_session, student, "TERMS_ACCEPTED")) == 2
+
+
+@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.ADMIN])
+async def test_staff_cannot_accept_terms(
+    db_session: AsyncSession, client_as: ClientAs, role: Role
+) -> None:
+    staff = await make_staff(db_session, role=role)
+
+    resp = await client_as(staff).post(ACCEPT, json=ACCEPT_BODY)
+
+    assert (resp.status_code, resp.json()["error_code"]) == (403, "FORBIDDEN_ROLE")
 
 
 # --- GET /me and GET /terms -----------------------------------------------

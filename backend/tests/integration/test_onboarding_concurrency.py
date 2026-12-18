@@ -52,6 +52,8 @@ async def _setup(
     async with committed_db.session() as session:
         await make_settings(session, verification_validity_months=6)
         approver = await make_staff(session)
+        # Students accepted the terms before sending photos (ADR-014).
+        student_fields.setdefault("terms_accepted_at", now_utc())
         student = await make_student(session, **student_fields)
         await session.commit()
         return student.id, approver.id

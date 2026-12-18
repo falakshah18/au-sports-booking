@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
+import { findUser } from '@/mocks/rules';
 import { axeViolations, clearViewport, DESKTOP, PHONE, setViewport } from '@/test/a11y';
 import { renderApp } from '@/test/app';
 
@@ -104,13 +105,15 @@ describe('axe with sheets, menus, errors and toasts open', () => {
 
   it('the photos step with every problem showing', async () => {
     setViewport(PHONE);
+    // The expired student agreed to the rules for the renewal first (ADR-014).
+    findUser('u-student-expired')!.terms_accepted_at = new Date().toISOString();
     const { user } = renderApp('/onboarding/photos', { persona: 'student_expired' });
     await user.click(await screen.findByRole('button', { name: 'Send for approval' }));
     await screen.findByText('Add a photo of the front of your ID card.');
     expect(await axeViolations()).toEqual([]);
   });
 
-  it('the terms page a just-approved student must accept', async () => {
+  it('the terms page a student must accept after the rules changed', async () => {
     setViewport(PHONE);
     renderApp('/terms', { persona: 'student_terms' });
     await screen.findByRole('button', { name: /I agree|Agree/ });

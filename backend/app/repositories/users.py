@@ -472,8 +472,9 @@ async def replace_id_card(
     ``admission_year`` / ``graduation_year`` (never written since migration 0025). The last
     rejection is kept: the student no longer sees it (``/me`` shows it only while ``REVOKED``), but
     the approver sees it as ``previous_rejection`` ("Last time: ...", decision G16) until an
-    approval clears it. The terms acceptance is not touched: it is asked after the approval, not
-    with the photos. Flushes so a constraint violation surfaces here; the caller commits.
+    approval clears it. The terms acceptance is not touched: the caller (``submit_onboarding``)
+    checked it before the photos were sent (ADR-014). Flushes so a constraint violation surfaces
+    here; the caller commits.
     """
     user.id_card_front_path = front_path
     user.id_card_back_path = back_path

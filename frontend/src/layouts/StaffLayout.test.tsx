@@ -66,6 +66,7 @@ describe('StaffLayout navigation by role (hidden, not disabled)', () => {
       'Block courts',
       'History & export',
       'Staff & roles',
+      'Sports & courts',
       'Booking rules',
       'Rules & regulations',
       'Activity log',
@@ -74,7 +75,7 @@ describe('StaffLayout navigation by role (hidden, not disabled)', () => {
     expect(screen.getAllByText('Super admin').length).toBeGreaterThan(0);
   });
 
-  it('Admin sees everything except Booking rules', () => {
+  it('Admin sees everything except Sports & courts, Booking rules and Rules & regulations', () => {
     renderAs('admin');
     expect(sidebarLabels()).toEqual([
       'Home',
@@ -87,6 +88,7 @@ describe('StaffLayout navigation by role (hidden, not disabled)', () => {
     ]);
     expect(tabLabels()).toEqual(['Home', 'Today', 'IDs', 'Block', 'More']);
     expect(screen.queryByRole('link', { name: /Booking rules/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Sports & courts/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Rules & regulations/ })).not.toBeInTheDocument();
     expect(screen.getAllByText('Admin').length).toBeGreaterThan(0);
   });

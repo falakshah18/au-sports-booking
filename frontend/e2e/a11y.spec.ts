@@ -12,6 +12,10 @@ import { expect, test } from './helpers/test';
  * Colour contrast and target size are measured here (jsdom cannot). What axe cannot decide is
  * listed in docs/04-engineering/accessibility-audit.md.
  *
+ * The rules gate comes before the photos (ADR-014): a new, rejected or expired student who opens
+ * the photos step is sent to /terms, so the photos step is scanned for a waiting student here (who
+ * accepted the rules before sending photos) and, after accepting, in student-books-court.
+ *
  * Scanned in the journey specs instead: the photos step and /pending after it, the booking
  * confirmation and My bookings with a booking (student-books-court), the Today roster
  * (staff-cancels-booking), the block wizard with its clash check (super-admin-blocks-court).
@@ -22,6 +26,7 @@ const STAFF_PAGES = [
   '/admin/verifications',
   '/admin/blocks',
   '/admin/staff',
+  '/admin/sports',
   '/admin/settings',
   '/admin/rules',
   '/admin/history',
@@ -30,8 +35,12 @@ const STAFF_PAGES = [
 ];
 
 const STUDENTS = [
-  { state: 'new', person: people.newStudent, paths: ['/onboarding/photos', '/terms'] },
-  { state: 'pending', person: people.pendingStudent, paths: ['/pending', '/book', '/terms'] },
+  { state: 'new', person: people.newStudent, paths: ['/terms'] },
+  {
+    state: 'pending',
+    person: people.pendingStudent,
+    paths: ['/pending', '/onboarding/photos', '/book', '/terms'],
+  },
   { state: 'rejected', person: people.rejectedStudent, paths: ['/rejected', '/book', '/terms'] },
   { state: 'expired', person: people.expiredStudent, paths: ['/reverify', '/book', '/terms'] },
   {

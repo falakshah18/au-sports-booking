@@ -690,18 +690,57 @@ async def test_a_student_beyond_their_access_is_told_when_it_ends(
     assert "Your" not in parsed["message"]
 
 
-async def test_a_student_who_must_accept_the_terms_again_cannot_be_booked(
-    db_session: AsyncSession, client_as: ClientAs, admin: User
+@pytest.mark.parametrize(
+    "terms",
+    [
+        pytest.param({"terms_accepted_at": None, "terms_version": None}, id="never-accepted"),
+        pytest.param({"terms_version": "2026-01-01"}, id="older-version"),
+    ],
+)
+async def test_a_desk_booking_skips_the_accepted_terms_check(
+    db_session: AsyncSession, client_as: ClientAs, admin: User, terms: dict[str, Any]
 ) -> None:
-    """Every approval asks for the terms again (ADR-014): staff are told in their own words."""
-    venue = await court(db_session)
-    student = await make_student(db_session, terms_accepted_at=None, terms_version=None)
+    """Decided 18 Dec 2026: staff book for an approved student who has not accepted the latest
+    rules; the student's own booking still needs them (defence in depth)."""
+    venue = await court(db_session, capacity=2)
+    student = await make_student(db_session, **terms)
 
     resp = await book_for(client_as(admin), student, venue, at(9))
 
-    parsed = assert_error(resp, 403, "TERMS_NOT_ACCEPTED")
-    assert parsed["message"].startswith("This student hasn't accepted the current terms")
-    assert "Your" not in parsed["message"]
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["user_id"] == str(student.id)
+    assert await confirmed_count(db_session, venue) == 1
+    assert await count(db_session, AuditLog) == 1
+    # The student's own request is refused until they accept (nothing about the desk changed it).
+    own = await client_as(student).post(
+        "/api/v1/bookings",
+        json={
+            "venue_id": venue.id,
+            "start_time": at(11, day=14).isoformat(),
+            "end_time": at(12, day=14).isoformat(),
+        },
+    )
+    assert_error(own, 403, "TERMS_NOT_ACCEPTED")
+    assert await confirmed_count(db_session, venue) == 1
+
+
+async def test_skipping_the_terms_does_not_skip_the_verification_or_the_cutoff_checks(
+    db_session: AsyncSession, client_as: ClientAs, admin: User
+) -> None:
+    venue = await court(db_session)
+    unverified = await make_student(
+        db_session, status=VerificationStatus.PENDING, terms_accepted_at=None
+    )
+    expired = await make_student(
+        db_session, verified_until=date(2026, 12, 13), terms_accepted_at=None, terms_version=None
+    )
+    approved = await make_student(db_session, terms_accepted_at=None, terms_version=None)
+
+    for student in (unverified, expired):
+        resp = await book_for(client_as(admin), student, venue, at(9))
+        assert_error(resp, 403, "ACCOUNT_UNVERIFIED")
+    past = await book_for(client_as(admin), approved, venue, at(9, day=14))
+    assert_error(past, 400, "INVALID_WINDOW")
     assert await confirmed_count(db_session, venue) == 0
     assert await count(db_session, AuditLog) == 0
 

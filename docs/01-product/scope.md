@@ -2,8 +2,8 @@
 
 ## In Scope
 - Google sign-in (GCP OAuth, no Firebase) restricted to `@ahduni.edu.in`
-- Student verification workflow (Pending -> Approved) from the ID card photos only, approving or rejecting several students at once, reject reasons shown to the student, and a **6-month renewal for everyone** (ADR-012). Faculty and staff use the same flow. Programme and admission year are not collected (ADR-014)
-- **Terms and conditions** (versioned rules published by a Super admin on Rules & regulations) accepted after every approval and renewal, before booking
+- Student verification workflow (Pending -> Approved) from the ID card photos only, approving several students at once (rejecting is one student at a time, with a reason each), reject reasons shown to the student, and a **6-month renewal for everyone** (ADR-012). Faculty and staff use the same flow. Programme and admission year are not collected (ADR-014)
+- **Terms and conditions** (versioned rules published by a Super admin on Rules & regulations) accepted before the ID photos, every time (first sign-in, after a rejection, at every renewal)
 - Same-day student venue booking (default `08:00–21:00` IST, dynamically configurable via `system_settings`) across multiple sports and courts, with a shorter final slot when hours don't divide evenly
 - **Whole-court bookings:** one student books the whole court for their group and can share a picture **invite card** with friends (Share, Save image, Copy message). No spots or player counts (ADR-014)
 - Automated enforcement of configurable daily quota (default 1 hr/sport/day) and mid-slot walk-in cutoff (default 15 mins remaining)
@@ -27,5 +27,5 @@
 - **WebSockets / Push Updates:** Live views use 10–15 second polling.
 - **Other sign-in methods:** No phone OTP or email/password login. A phone number is not collected (decided 13 Dec 2026).
 - **Custom per-staff permissions:** Staff get one of the two fixed roles; there are no per-person permission checkboxes.
-- **Managing sports, courts and programmes in the app:** the Courts & spots and Programmes pages were removed (14 Dec 2026, ADR-014). Sports and courts come from the seed; programmes are not used. The Help & how-to page was removed too.
+- **Managing sports and courts in the app:** a small Sports & courts page for Super admins only (18 Dec 2026, ADR-014): add a sport, set its number of whole courts, rename, close or reopen. No per-court screen, no capacity, no delete. The Programmes page was removed (14 Dec 2026); programmes are not used. The Help & how-to page was removed too.
 - **Advance Multi-Day Student Booking (Disabled by Default):** `advance_booking_days` defaults to `0` (same-day only) in V1, though Super admins can raise it later from Booking rules (`/admin/settings`).

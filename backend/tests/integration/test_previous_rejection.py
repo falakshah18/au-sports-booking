@@ -17,7 +17,7 @@ from app.models.enums import Role, VerificationStatus
 from app.models.user import User
 from tests import imaging
 from tests.conftest import ClientAs, make_test_config
-from tests.factories import make_settings, make_staff, make_student
+from tests.factories import accept_current_terms, make_settings, make_staff, make_student
 
 pytestmark = pytest.mark.db
 
@@ -37,6 +37,7 @@ async def _settings(db_session: AsyncSession) -> None:
 
 
 async def _upload(client: httpx.AsyncClient, student: User) -> httpx.Response:
+    await accept_current_terms(client)  # the rules come before the photos, every time
     return await client.post(
         "/api/v1/me/onboarding",
         data={"consent": "true"},

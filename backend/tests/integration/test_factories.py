@@ -16,6 +16,7 @@ from app.models import Booking, SystemSettings, User
 from app.models.enums import BookingStatus, QuotaScope, Role, VerificationStatus
 from app.models.system_settings import SETTINGS_ID
 from app.repositories.system_settings import get_system_settings
+from app.services.terms import TERMS_VERSION
 from app.storage.id_cards import is_valid_relative_path
 from tests.conftest import MakeUser
 from tests.factories import (
@@ -156,13 +157,28 @@ async def test_explicit_none_stores_null(db_session: AsyncSession) -> None:
 
 
 @pytest.mark.parametrize("status", list(VerificationStatus))
-async def test_only_an_approved_student_has_accepted_the_terms_by_default(
+async def test_a_student_with_photos_accepted_the_terms_just_before_sending_them(
     db_session: AsyncSession, status: VerificationStatus
 ) -> None:
+    """The rules come before the photos (ADR-014), so a rejected or expired one accepts again."""
     student = await _reload(db_session, await make_student(db_session, status=status))
 
-    assert (student.terms_accepted_at is not None) is (status is VerificationStatus.APPROVED)
+    assert student.terms_accepted_at is not None
+    assert student.id_card_uploaded_at is not None
+    assert student.terms_accepted_at < student.id_card_uploaded_at
+    assert student.terms_version == TERMS_VERSION
     assert (student.program_id, student.admission_year) == (None, None)
+
+
+@pytest.mark.parametrize("status", list(VerificationStatus))
+async def test_only_an_approved_student_without_photos_has_accepted_the_terms_by_default(
+    db_session: AsyncSession, status: VerificationStatus
+) -> None:
+    student = await _reload(
+        db_session, await make_student(db_session, status=status, with_id_card=False)
+    )
+
+    assert (student.terms_accepted_at is not None) is (status is VerificationStatus.APPROVED)
 
 
 async def test_approved_student_with_explicit_none_hits_the_expiry_check(

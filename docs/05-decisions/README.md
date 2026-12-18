@@ -15,4 +15,4 @@
 | [ADR-011](./ADR-011-data-retention.md) | Delete Personal Data 6 Months After a Student Stops Using the System | Accepted (amends ADR-006) |
 | [ADR-012](./ADR-012-six-month-renewal.md) | Verification by 6-Month Renewal | Accepted (replaces ADR-003's expiry logic), amended by ADR-014 |
 | [ADR-013](./ADR-013-firebase-hosting-cloud-run.md) | Deploy on Firebase Hosting + Cloud Run + Cloud SQL | Accepted |
-| [ADR-014](./ADR-014-sports-office-feedback-dec-2026.md) | Sports Office Feedback of 14 Dec 2026 (Whole Courts, Two Staff Roles, Terms After Approval) | Accepted (supersedes ADR-008 and ADR-009) |
+| [ADR-014](./ADR-014-sports-office-feedback-dec-2026.md) | Sports Office Feedback of 14 Dec 2026 (Whole Courts, Two Staff Roles, Terms and Conditions) | Accepted (supersedes ADR-008 and ADR-009) |

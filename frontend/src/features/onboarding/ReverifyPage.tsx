@@ -1,15 +1,15 @@
 import { CalendarClock, IdCard, TriangleAlert } from 'lucide-react';
 import { useSession } from '@/auth/useSession';
-import { ButtonLink, Card } from '@/components/ui';
+import { Banner, ButtonLink, Card } from '@/components/ui';
 import { renewalEvery } from '@/lib/renewal';
 import { formatLongDate, istDateTime } from '@/lib/time';
 import { ActionBar } from './ActionBar';
 import { StatusHero } from './StatusHero';
 
 const STEPS = [
+  'Read and accept the terms',
   'Photograph both sides of your ID',
   'Staff approve, usually within a few days',
-  'Read and accept the terms, then book again',
 ];
 
 const dayMonth = new Intl.DateTimeFormat('en-GB', {
@@ -46,6 +46,22 @@ export default function ReverifyPage() {
         Everyone renews their ID check {renewalEvery(me.settings.verification_validity_months)}, so
         courts stay for current AU students.
       </StatusHero>
+
+      {/* ADR-014 (18 Dec 2026): every renewal starts with the rules, whether the student sends new
+          photos or staff renew at the desk (which waits for this). */}
+      {me.terms?.must_accept && (
+        <Banner
+          tone="warn"
+          className="mt-6"
+          title="Agree to the rules to renew"
+          text="You agree to the terms and conditions each time you renew. Do it first, then send your photos or let the sports office renew you at the desk."
+          action={
+            <ButtonLink to="/terms" size="sm" variant="secondary">
+              Read and agree
+            </ButtonLink>
+          }
+        />
+      )}
 
       {cancelledCount > 0 && endedOn && (
         <p className="mt-6 flex gap-3 rounded-xl bg-amber-tint p-4 text-ink">

@@ -225,7 +225,8 @@ function PhotosForm({ me }: { me: Me }) {
       </p>
 
       <p className="mt-5 text-[0.9375rem] text-slate">
-        You read and accept the terms and conditions after your ID is approved, before you book.
+        You accepted the terms and conditions before this step. You accept them again each time you
+        send your photos, including when you renew.
       </p>
 
       {submit.isError && mapSubmitError(submit.error).kind !== 'photos' && (

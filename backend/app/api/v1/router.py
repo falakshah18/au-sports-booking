@@ -11,6 +11,7 @@ from app.api.v1 import (
     admin_home,
     admin_id_photos,
     admin_settings,
+    admin_sports,
     admin_staff,
     admin_terms,
     admin_users,
@@ -42,4 +43,5 @@ api_router.include_router(admin_blocks.router)
 api_router.include_router(admin_bookings.router)
 api_router.include_router(admin_email_outbox.router)
 api_router.include_router(admin_settings.router)
+api_router.include_router(admin_sports.router)
 api_router.include_router(admin_terms.router)

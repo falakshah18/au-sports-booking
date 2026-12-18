@@ -14,6 +14,9 @@ import {
 import type {
   AcceptTermsInput,
   AddStaffInput,
+  AdminSport,
+  AdminSportInput,
+  AdminSportPatch,
   AdminStudent,
   AdminStudentList,
   Analytics,
@@ -38,8 +41,6 @@ import type {
   BookingOverrideResult,
   BulkApproveInput,
   BulkApproveResult,
-  BulkRejectInput,
-  BulkRejectResult,
   CancelBookingInput,
   CreateBookingInput,
   ExportFormat,
@@ -59,6 +60,8 @@ import type {
   SettingsPatchResult,
   SlotGrid,
   SlotRoster,
+  SportChangePreview,
+  SportChangeResult,
   StaffHomeSummary,
   StaffList,
   StaffMember,
@@ -135,8 +138,9 @@ export async function publishAdminTerms(
 }
 
 /**
- * `POST /me/terms` — an approved student accepts the current terms and conditions shown after each
- * ID approval or renewal (ADR-014); returns the `GET /me` body (now `terms.must_accept: false`).
+ * `POST /me/terms` — a student accepts the current terms and conditions before sending ID photos
+ * (first time, after a rejection, at a renewal) or when the rules change (ADR-014, 18 Dec 2026);
+ * returns the `GET /me` body (now `terms.must_accept: false`). It never changes the status.
  */
 export const acceptTerms = (input: AcceptTermsInput) =>
   apiFetch<Me>('/me/terms', { method: 'POST', body: input });
@@ -151,6 +155,31 @@ export function submitOnboarding(input: OnboardingInput) {
   }
   return apiFetch<Me>('/me/onboarding', { method: 'POST', body: form });
 }
+
+/* ───────────────────────────── Super admin: Sports & courts ───────────────────────────── */
+
+/** [SA] `GET /admin/sports` — every sport, open or closed, with its number of courts. */
+export const listAdminSports = (opts?: RequestOpts) =>
+  apiFetch<AdminSport[]>('/admin/sports', opts);
+
+/** [SA] `POST /admin/sports` — 201; the sport and "Court 1" to "Court N" in one go. 409 if the name is taken. */
+export const createAdminSport = (input: AdminSportInput) =>
+  apiFetch<AdminSport>('/admin/sports', { method: 'POST', body: input });
+
+/**
+ * [SA] `PATCH /admin/sports/{id}` — rename, set the number of courts, close or reopen. A lower
+ * number or a closure cancels the future bookings on those courts and emails each student.
+ */
+export const updateAdminSport = (id: number, patch: AdminSportPatch) =>
+  apiFetch<SportChangeResult>(`/admin/sports/${id}`, { method: 'PATCH', body: patch });
+
+/** [SA] `PATCH /admin/sports/{id}?preview=true` — what the same body would cancel; saves nothing. */
+export const previewAdminSport = (id: number, patch: AdminSportPatch) =>
+  apiFetch<SportChangePreview>(`/admin/sports/${id}`, {
+    method: 'PATCH',
+    body: patch,
+    query: { preview: true },
+  });
 
 /* ───────────────────────────── Student Booking ───────────────────────────── */
 
@@ -232,10 +261,6 @@ export const getAdminStudent = (userId: string, opts?: RequestOpts) =>
 /** [ID approvers] `POST /admin/users/bulk-approve` */
 export const bulkApproveUsers = (input: BulkApproveInput) =>
   apiFetch<BulkApproveResult>('/admin/users/bulk-approve', { method: 'POST', body: input });
-
-/** [ID approvers] `POST /admin/users/bulk-reject` — one reason for every selected student. */
-export const bulkRejectUsers = (input: BulkRejectInput) =>
-  apiFetch<BulkRejectResult>('/admin/users/bulk-reject', { method: 'POST', body: input });
 
 /** [ID approvers] `PATCH /admin/users/{id}/status` — APPROVED (optional verified_until) or REVOKED (reject: reason_code + reason; stop access: reason, always) with allow_reupload. */
 export const updateUserStatus = (userId: string, input: UpdateUserStatusInput) =>

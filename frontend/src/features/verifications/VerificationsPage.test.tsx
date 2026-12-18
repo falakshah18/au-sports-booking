@@ -1,10 +1,10 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { http, HttpResponse } from 'msw';
+import { http } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { BulkApproveInput, BulkRejectInput } from '@/lib/api/types';
+import type { BulkApproveInput } from '@/lib/api/types';
 import { addDays, formatShortDate } from '@/lib/time';
-import { mockToday } from '@/mocks/clock';
+import { mockNow, mockToday } from '@/mocks/clock';
 import { db, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { PERSONAS, setPersonaId, type PersonaId } from '@/mocks/personas';
@@ -636,7 +636,8 @@ describe('ID checks — list, paging and the waiting-queue header', () => {
 describe('ID checks — other statuses', () => {
   it('extends an expired student; an Admin can also delete ID photos', async () => {
     setViewport(1440);
-    findUser('u-student-expired')!.terms_accepted_at = '2026-01-10T13:00:00+05:30';
+    // The student agreed to the rules for this renewal (ADR-014); the desk renewal needs it.
+    findUser('u-student-expired')!.terms_accepted_at = mockNow().toISOString();
     const user = renderIdChecks('admin');
     await reviewHeading('Riya Shah');
     await user.click(screen.getByRole('button', { name: /^Expired/ }));
@@ -654,9 +655,25 @@ describe('ID checks — other statuses', () => {
     expect(findUser('u-student-expired')).toMatchObject({
       verification_status: 'APPROVED',
       verified_until: until,
-      // A renewal: the student sees the terms and conditions again before booking.
-      terms_accepted_at: null,
     });
+    // A renewal keeps the acceptance given before it: nothing is asked after the approval.
+    expect(findUser('u-student-expired')!.terms_accepted_at).not.toBeNull();
+  });
+
+  it('Extend access is refused until the expired student has agreed to the rules', async () => {
+    setViewport(1440);
+    const user = renderIdChecks('admin');
+    await reviewHeading('Riya Shah');
+    await user.click(screen.getByRole('button', { name: /^Expired/ }));
+    expect(await reviewHeading('Vikram Nair')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Extend access' }));
+    fireEvent.change(screen.getByLabelText('Last day this student can book'), {
+      target: { value: addDays(mockToday(), 90) },
+    });
+    await user.click(screen.getByRole('button', { name: 'Save date' }));
+
+    expect(await screen.findByText(/hasn't agreed to the current terms/)).toBeInTheDocument();
+    expect(findUser('u-student-expired')).toMatchObject({ verification_status: 'EXPIRED' });
   });
 
   it('revoking says bookings are cancelled and emailed, then revokes', async () => {
@@ -781,162 +798,85 @@ describe('ID checks — what the review shows (Dec 14 feedback)', () => {
   });
 });
 
-describe('ID checks — reject several at once (Dec 14 feedback)', () => {
-  function captureBulkReject() {
-    const bodies: BulkRejectInput[] = [];
+describe('ID checks — selecting several offers only Approve (no bulk reject, 18 Dec 2026)', () => {
+  function captureBulkRequests() {
+    const urls: string[] = [];
+    server.events.on('request:start', ({ request }) => {
+      if (request.method !== 'GET') urls.push(new URL(request.url).pathname);
+    });
+    return urls;
+  }
+  afterEach(() => server.events.removeAllListeners());
+
+  it('with several students ticked there is Approve and nothing to reject them together', async () => {
+    setViewport(1440);
+    const urls = captureBulkRequests();
+    const user = renderIdChecks();
+    await user.click(await screen.findByRole('button', { name: 'Select several' }));
+    const panel = screen.getByRole('region', { name: 'Select students' });
+    expect(within(panel).queryByRole('button', { name: /reject/i })).not.toBeInTheDocument();
+    // Each row shows the email, so the approver can tell students apart.
+    expect(within(panel).getByText(findUser('u-riya')!.email)).toBeInTheDocument();
+    expect(panel).not.toHaveTextContent(/Check these 3 things|programme|admission/i);
+    expect(screen.getByRole('button', { name: 'Approve 0 students' })).toBeDisabled();
+
+    await user.click(screen.getByRole('checkbox', { name: 'Select Riya Shah' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Select Meera Vora' }));
+    expect(screen.getByText('2 selected')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Select all' }));
+    expect(screen.getByText('7 selected')).toBeInTheDocument();
+
+    // The only decision on offer is Approve: no Reject button, no reject sheet, nothing to send.
+    expect(screen.queryByRole('button', { name: /^Reject(?!ed)/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Approve 7 students' })).toBeEnabled();
+    expect(urls.filter((url) => url.includes('reject'))).toEqual([]);
+  });
+
+  it('Approve decides only the ticked students and sends nothing else', async () => {
+    setViewport(1440);
+    const bodies: BulkApproveInput[] = [];
     server.use(
-      http.post(api('/admin/users/bulk-reject'), async ({ request }) => {
-        bodies.push((await request.clone().json()) as BulkRejectInput);
+      http.post(api('/admin/users/bulk-approve'), async ({ request }) => {
+        bodies.push((await request.clone().json()) as BulkApproveInput);
         return undefined;
       }),
     );
-    return bodies;
-  }
-
-  it('Select several → Select all → "Reject 7…" rejects everyone with one message', async () => {
-    setViewport(1440);
-    const bodies = captureBulkReject();
     const user = renderIdChecks();
-    await user.click(await screen.findByRole('button', { name: 'Select several' }));
-    expect(screen.getByRole('heading', { name: 'Select students' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Reject…' })).toBeDisabled();
-    // Each row shows the email, so the approver can tell students apart.
-    const panel = screen.getByRole('region', { name: 'Select students' });
-    expect(within(panel).getByText(findUser('u-riya')!.email)).toBeInTheDocument();
-    expect(panel).not.toHaveTextContent(/Check these 3 things|programme|admission/i);
-
-    await user.click(screen.getByRole('button', { name: 'Select all' }));
-    expect(screen.getByText('7 selected')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Approve 7 students' })).toBeEnabled();
-    await user.click(screen.getByRole('button', { name: 'Reject 7…' }));
-
-    const sheet = screen.getByRole('alertdialog', { name: 'Why are you rejecting 7 students?' });
-    expect(
-      within(sheet).getByText(
-        'Pick one. Every selected student gets this message and can send new photos.',
-      ),
-    ).toBeInTheDocument();
-    expect(
-      within(sheet).getByText(
-        'Each student will see: “Your photo is blurry or too dark. Please retake it in good light.”',
-      ),
-    ).toBeInTheDocument();
-    const reject = within(sheet).getByRole('button', { name: 'Reject 7 students' });
-
-    await user.click(within(sheet).getByRole('radio', { name: 'Other — write a short message' }));
-    expect(within(sheet).getByText(/Each student will see:/)).toHaveTextContent(
-      'Each student will see: your message',
-    );
-    await user.click(reject);
-    expect(
-      within(sheet).getByText('Write a short message for each student (5 to 300 characters).'),
-    ).toBeInTheDocument();
-    expect(bodies).toHaveLength(0);
-    fireEvent.change(within(sheet).getByLabelText(/Message for the students/), {
-      target: { value: 'Please send photos of your AU ID card, front and back.' },
-    });
-    expect(
-      within(sheet).getByText(
-        'Each student will see: “Please send photos of your AU ID card, front and back.”',
-      ),
-    ).toBeInTheDocument();
-    await user.click(reject);
-
-    expect(
-      await screen.findByText('Rejected 7 students. Each will get an email.'),
-    ).toBeInTheDocument();
-    expect(bodies).toHaveLength(1);
-    expect(bodies[0]).toMatchObject({
-      reason_code: 'OTHER',
-      reason: 'Please send photos of your AU ID card, front and back.',
-    });
-    expect(bodies[0].students).toHaveLength(7);
-    for (const s of bodies[0].students) {
-      expect(Date.parse(s.expected_id_card_uploaded_at)).toBe(
-        Date.parse(findUser(s.user_id)!.id_card_uploaded_at!),
-      );
-    }
-    for (const id of ['u-riya', 'u-meera', 'u-diya', 'u-ishaan', 'u-kabir', 'u-neha', 'u-aarav']) {
-      expect(findUser(id)).toMatchObject({
-        verification_status: 'REVOKED',
-        rejection_code: 'OTHER',
-      });
-    }
-    // Everyone left the queue and the select panel closed.
-    expect(await screen.findByText('No one is waiting right now')).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Select students' })).not.toBeInTheDocument();
-    // The student whose photos were open was rejected by this approver, not by someone else.
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(
-      screen.queryByText('Someone else already checked this student.'),
-    ).not.toBeInTheDocument();
-  });
-
-  it('a one-tap reason sends its message; a student with new photos is named and stays ticked', async () => {
-    setViewport(1440);
-    const bodies = captureBulkReject();
-    const user = renderIdChecks('super_admin');
     await user.click(await screen.findByRole('button', { name: 'Select several' }));
     await user.click(screen.getByRole('checkbox', { name: 'Select Riya Shah' }));
     await user.click(screen.getByRole('checkbox', { name: 'Select Meera Vora' }));
-    await user.click(screen.getByRole('button', { name: 'Reject 2…' }));
-    const sheet = screen.getByRole('alertdialog', { name: 'Why are you rejecting 2 students?' });
-    await user.click(within(sheet).getByRole('radio', { name: 'Not an AU ID card' }));
-    // Meera re-uploads after the approver ticked her.
-    findUser('u-meera')!.id_card_uploaded_at = new Date().toISOString();
-    await user.click(within(sheet).getByRole('button', { name: 'Reject 2 students' }));
+    await user.click(screen.getByRole('button', { name: 'Approve 2 students' }));
 
-    expect(await screen.findByText('Rejected 1 student. Each will get an email.')).toBeVisible();
-    expect(
-      screen.getByText(
-        'Meera Vora sent new photos after you looked, so they were not rejected. Tap the name to check the new photos.',
-      ),
-    ).toBeInTheDocument();
-    expect(bodies[0].reason_code).toBe('NOT_AU_ID');
-    expect(bodies[0].reason).toMatch(/^This doesn't look like an Ahmedabad University ID card/);
-    expect(findUser('u-riya')!.verification_status).toBe('REVOKED');
-    expect(findUser('u-meera')!.verification_status).toBe('PENDING');
-    expect(screen.getByRole('checkbox', { name: 'Select Meera Vora' })).toBeChecked();
-    expect(screen.getByRole('button', { name: 'Reject 1…' })).toBeEnabled();
-  });
-
-  it('a failed bulk reject says so plainly and rejects nobody', async () => {
-    setViewport(1440);
-    server.use(
-      http.post(api('/admin/users/bulk-reject'), () =>
-        HttpResponse.json(
-          { error_code: 'SERVER_ERROR', message: 'psycopg OperationalError' },
-          { status: 500 },
-        ),
-      ),
-    );
-    const user = renderIdChecks();
-    await user.click(await screen.findByRole('button', { name: 'Select several' }));
-    await user.click(screen.getByRole('button', { name: 'Select all' }));
-    await user.click(screen.getByRole('button', { name: 'Reject 7…' }));
-    await user.click(screen.getByRole('button', { name: 'Reject 7 students' }));
-    expect(
-      await screen.findByText('Something went wrong on our side. Please try again.'),
-    ).toBeVisible();
-    expect(screen.queryByText(/psycopg/)).not.toBeInTheDocument();
-    expect(screen.getByText('7 selected')).toBeInTheDocument();
+    expect(await screen.findByText('Approved 2 students')).toBeVisible();
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0].students.map((s) => s.user_id)).toEqual(['u-riya', 'u-meera']);
+    expect(findUser('u-riya')!.verification_status).toBe('APPROVED');
+    expect(findUser('u-meera')!.verification_status).toBe('APPROVED');
+    expect(findUser('u-diya')!.verification_status).toBe('PENDING');
     expect(db.users.filter((u) => u.verification_status === 'REVOKED')).toHaveLength(1);
   });
 
-  it('mobile: Select several works from the list too', async () => {
-    const bodies = captureBulkReject();
+  it('mobile: Select several shows Approve only, too', async () => {
     const user = renderIdChecks();
     await reviewHeading('Riya Shah');
     await user.click(screen.getByRole('button', { name: 'Select several' }));
     await user.click(screen.getByRole('checkbox', { name: 'Select Aarav Patel' }));
-    await user.click(screen.getByRole('button', { name: 'Reject 1…' }));
-    await user.click(
-      within(
-        screen.getByRole('alertdialog', { name: 'Why are you rejecting 1 student?' }),
-      ).getByRole('button', { name: 'Reject 1 student' }),
-    );
-    expect(await screen.findByText('Rejected 1 student. Each will get an email.')).toBeVisible();
-    expect(bodies[0].students.map((s) => s.user_id)).toEqual(['u-aarav']);
+    await user.click(screen.getByRole('checkbox', { name: 'Select Kabir Mehta' }));
+    expect(screen.getByRole('button', { name: 'Approve 2 students' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: /^Reject(?!ed)/ })).not.toBeInTheDocument();
+  });
+
+  it('rejecting is still one student at a time, from the review panel', async () => {
+    setViewport(1440);
+    const user = renderIdChecks();
+    expect(await reviewHeading('Riya Shah')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Reject…' }));
+    const sheet = screen.getByRole('alertdialog', { name: 'Why are you rejecting it?' });
+    expect(within(sheet).getByRole('button', { name: 'Reject and tell Riya' })).toBeEnabled();
+    await user.click(within(sheet).getByRole('button', { name: 'Reject and tell Riya' }));
+    await waitFor(() => expect(findUser('u-riya')!.verification_status).toBe('REVOKED'));
+    expect(findUser('u-meera')!.verification_status).toBe('PENDING');
   });
 });
 
@@ -954,6 +894,7 @@ describe('ID checks — one-off end dates stay within 60 months (#88, decided 13
 
   it('Extend access offers today to 60 months and refuses a later day without calling the API', async () => {
     setViewport(1440);
+    findUser('u-student-expired')!.terms_accepted_at = mockNow().toISOString();
     const sent = trackPatches();
     const user = renderIdChecks('admin');
     await reviewHeading('Riya Shah');
@@ -1062,6 +1003,7 @@ describe('ID checks — a double-click sends one request (browser-found)', () =>
 
   it('Save date: a double-click saves once', async () => {
     setViewport(1440);
+    findUser('u-student-expired')!.terms_accepted_at = mockNow().toISOString();
     const sent = track('PATCH');
     const user = renderIdChecks('admin');
     await reviewHeading('Riya Shah');

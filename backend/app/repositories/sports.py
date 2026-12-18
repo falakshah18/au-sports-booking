@@ -5,9 +5,9 @@ Plain reads take no row locks. The booking transaction (#51) locks ``users`` -> 
 (booking-engine.md section 3).
 """
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import datetime
-from typing import Final
+from typing import Final, NamedTuple
 
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.booking import Booking
 from app.models.enums import BookingStatus
 from app.models.sport import Sport, Venue
+from app.models.user import User
 
 SPORT_NAMES_LOCK_KEY: Final = 0x53504F52
 """``pg_advisory_xact_lock`` key that serialises sport creation and renames ("SPOR" in hex).
@@ -223,3 +224,134 @@ async def count_slots_over_capacity(
         .subquery()
     )
     return (await session.execute(select(func.count()).select_from(per_slot))).scalar_one()
+
+
+class SportRow(NamedTuple):
+    """One sport with its open courts and the bookings still to come on it."""
+
+    sport: Sport
+    court_count: int
+    upcoming_bookings_count: int
+
+
+async def list_sports_with_counts(session: AsyncSession, now: datetime) -> list[SportRow]:
+    """Every sport, open or closed, by name: its open courts and its upcoming bookings.
+
+    Two queries however many sports there are: one grouped join for the courts, one grouped
+    count of ``CONFIRMED`` bookings with ``end_time > now`` per sport.
+    """
+    courts = (
+        select(Sport, func.count(Venue.id).filter(Venue.is_active.is_(True)))
+        .outerjoin(Venue, Venue.sport_id == Sport.id)
+        .group_by(Sport.id)
+        .order_by(Sport.name, Sport.id)
+        .execution_options(populate_existing=True)
+    )
+    upcoming = (
+        select(Booking.sport_id, func.count())
+        .where(Booking.status == BookingStatus.CONFIRMED, Booking.end_time > now)
+        .group_by(Booking.sport_id)
+    )
+    counts = {sport_id: count for sport_id, count in await session.execute(upcoming)}
+    return [
+        SportRow(sport, court_count, counts.get(sport.id, 0))
+        for sport, court_count in await session.execute(courts)
+    ]
+
+
+async def count_open_courts(session: AsyncSession, sport_id: int) -> int:
+    """Open (``is_active``) courts of one sport."""
+    stmt = select(func.count()).where(Venue.sport_id == sport_id, Venue.is_active.is_(True))
+    return (await session.execute(stmt)).scalar_one()
+
+
+async def count_upcoming_bookings(session: AsyncSession, sport_id: int, now: datetime) -> int:
+    """``CONFIRMED`` bookings with ``end_time > now`` on any court of one sport."""
+    stmt = select(func.count()).where(
+        Booking.sport_id == sport_id,
+        Booking.status == BookingStatus.CONFIRMED,
+        Booking.end_time > now,
+    )
+    return (await session.execute(stmt)).scalar_one()
+
+
+async def add_venues(session: AsyncSession, *, sport_id: int, names: Sequence[str]) -> list[Venue]:
+    """Insert whole courts (``capacity`` 1, open) with these names in one batch and flush.
+
+    ``uq_venues_sport_id_name`` may raise ``IntegrityError`` (the caller holds the sport lock, so
+    only a name the plan did not see can trigger it).
+    """
+    venues = [Venue(sport_id=sport_id, name=name, capacity=1, is_active=True) for name in names]
+    session.add_all(venues)
+    await session.flush()
+    return venues
+
+
+class ClosureImpact(NamedTuple):
+    """Bookings a closure would cancel: per court, in all, and the students they belong to."""
+
+    per_venue: dict[int, int]
+    bookings: int
+    students: int
+
+
+async def closure_impact(
+    session: AsyncSession, venue_ids: Collection[int], now: datetime
+) -> ClosureImpact:
+    """Count the ``CONFIRMED`` bookings with ``end_time > now`` on these courts (no rows loaded).
+
+    The preview of retiring courts or closing a sport: two grouped queries, so a sport with
+    thousands of future bookings costs the same as one with none.
+    """
+    if not venue_ids:
+        return ClosureImpact({}, 0, 0)
+    where = (
+        Booking.venue_id.in_(list(venue_ids)),
+        Booking.status == BookingStatus.CONFIRMED,
+        Booking.end_time > now,
+    )
+    per_venue = {
+        venue_id: count
+        for venue_id, count in await session.execute(
+            select(Booking.venue_id, func.count()).where(*where).group_by(Booking.venue_id)
+        )
+    }
+    students = (
+        await session.execute(select(func.count(func.distinct(Booking.user_id))).where(*where))
+    ).scalar_one()
+    return ClosureImpact(per_venue, sum(per_venue.values()), students)
+
+
+class SampleBooking(NamedTuple):
+    booking_id: object
+    student_name: str
+    venue_name: str
+    start_time: datetime
+    end_time: datetime
+
+
+async def sample_closure_bookings(
+    session: AsyncSession, venue_ids: Collection[int], now: datetime, *, limit: int
+) -> list[SampleBooking]:
+    """The first ``limit`` bookings a closure would cancel, by start time, with names."""
+    if not venue_ids:
+        return []
+    stmt = (
+        select(
+            Booking.id,
+            func.coalesce(User.full_name, User.email),
+            Venue.name,
+            Booking.start_time,
+            Booking.end_time,
+        )
+        .join(User, User.id == Booking.user_id)
+        .join(Venue, Venue.id == Booking.venue_id)
+        .where(
+            Booking.venue_id.in_(list(venue_ids)),
+            Booking.status == BookingStatus.CONFIRMED,
+            Booking.end_time > now,
+        )
+        .order_by(Booking.start_time, Venue.name, Booking.id)
+        .limit(limit)
+    )
+    return [SampleBooking(*row) for row in await session.execute(stmt)]

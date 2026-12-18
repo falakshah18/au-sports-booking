@@ -86,6 +86,7 @@ def sample_payload(
         CancellationCause.BLOCK: "Inter-university tournament practice",
         CancellationCause.VERIFICATION_SHORTENED: "VERIFICATION_EXPIRED",
         CancellationCause.COURT_CLOSED: "The sports office has closed Court 4 for bookings.",
+        CancellationCause.SPORT_CLOSED: "The sports office has closed Badminton for bookings.",
         CancellationCause.ID_PHOTOS_DELETED: "Your ID photos were deleted at your request.",
         CancellationCause.ACCESS_REVOKED: "Your access was stopped by the sports office.",
         CancellationCause.STAFF_REMOVED: "Your staff access was removed by the sports office.",

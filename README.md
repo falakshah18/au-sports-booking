@@ -9,8 +9,8 @@ Students sign in with their `@ahduni.edu.in` Google account, get verified from t
 ## Core Features
 
 - Google OAuth restricted to Ahmedabad University accounts
-- Manual student verification with front and back AU ID card uploads, a 6-month renewal, and approve or reject several students at once
-- Terms and conditions accepted after every approval and renewal (text edited by a Super admin)
+- Manual student verification with front and back AU ID card uploads, a 6-month renewal, and approve several students at once (every rejection is one student at a time, with its own reason)
+- Terms and conditions accepted before the ID photos, every time, renewals included (text edited by a Super admin)
 - Auto-refreshing (10–15 s polling), BookMyShow-style availability grid
 - Same-day booking with configurable advance-window and operating hours
 - Configurable daily quota per sport or court
@@ -122,9 +122,9 @@ Browser
 | Recurring block span | Max 183 days |
 | Court capacity | 1 for every court: one booking takes the whole court |
 | Who approves IDs | Super admin and Admin (fixed) |
-| Terms and conditions | Accepted after every approval and renewal; placeholder text until the sports office provides it (versioned, edited by a Super admin) |
+| Terms and conditions | Accepted before the ID photos, every time (first sign-in, after a rejection, every renewal); placeholder text until the sports office provides it (versioned, edited by a Super admin) |
 
-Super admins change these values on the Booking rules page. Sports and courts are not entered in the app: there is no Courts & spots page (ADR-014), and the base seed creates none in production, so adding or changing real courts is a developer task for now (open item 6).
+Super admins change these values on the Booking rules page. Sports and courts are not in the seed either: the base seed creates none in production, so after first sign-in a Super admin adds each real sport and says how many courts it has on the Sports & courts page (More menu, Super admin only; ADR-014, decision of 18 Dec 2026). Every court is a whole court named "Court 1" to "Court N".
 
 ## Local development
 
@@ -175,7 +175,7 @@ In development, `docker compose up` runs `python -m app.seed --dev` instead, whi
 
 - Sports and courts, added only while there are no sports: Badminton Courts 1–3, Table Tennis Tables 1–2, and Tennis, Basketball, Football and Hockey, every one a whole court. They are samples, not AU's courts.
 - Staff: `devseed.superadmin@` and `devseed.superadmin2@` (Super admins, the second added but never signed in), `devseed.admin@` and `devseed.admin2@` (Admins), all `@ahduni.edu.in`. No programmes: they are no longer collected.
-- Students `devseed.student01@` … `devseed.student15@`: five waiting for an ID check (one re-uploaded after a rejection), seven approved (one expiring in 20 days; all have accepted the terms), one rejected, one expired and one who has not started onboarding. Their ID photos are generated grey cards saying "SAMPLE – NOT A REAL ID".
+- Students `devseed.student01@` … `devseed.student15@`: five waiting for an ID check (one re-uploaded after a rejection), seven approved (one expiring in 20 days), one rejected, one expired and one who has not started onboarding. Everyone who sent photos accepted the terms a minute before, so the rejected and expired ones must accept again before sending new photos. Their ID photos are generated grey cards saying "SAMPLE – NOT A REAL ID".
 - Bookings around the current time (tomorrow's slots late in the evening): several booked courts in the next two slots, one game in progress, and cancellations, plus a week of history. Every student stays within the default limit of one booking per sport per day.
 - Blocks: "WSP" on Badminton Court 3 today 16:00–17:30 and a "Team practice" series on Table 2 (Mon/Wed/Fri 08:00–09:30 for 4 weeks), with matching Activity log entries.
 

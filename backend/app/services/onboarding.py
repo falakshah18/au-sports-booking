@@ -1,10 +1,12 @@
 """``POST /me/onboarding``: the storage consent and the two ID card photos (#35), and
-``POST /me/terms``: accepting the terms and conditions after an approval.
+``POST /me/terms``: accepting the terms and conditions before sending them.
 
 Programme, admission year and graduation year are no longer asked for (sports office, 14 Dec
 2026; migration 0025): nothing here reads or writes ``users.program_id``,
-``users.admission_year`` or ``users.graduation_year``. Nor are the terms ticked with the photos:
-the student accepts them after their ID check is approved (``accept_terms``, ADR-014).
+``users.admission_year`` or ``users.graduation_year``. The terms are not ticked with the photos
+but accepted on their own step before them (``accept_terms``), and the upload is refused until
+they are (``403 TERMS_NOT_ACCEPTED``): every time photos are sent, including a renewal (sports
+office, 18 Dec 2026, ADR-014). See ``app.services.terms.terms_acceptance_due``.
 """
 
 import logging
@@ -17,13 +19,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.permissions import FORBIDDEN_ROLE_MESSAGE
 from app.core.errors import ApiError, ErrorCode
-from app.core.time import now_utc, today_ist
+from app.core.time import now_utc
 from app.models.enums import AuditAction, AuditTarget, VerificationStatus
 from app.models.user import User
 from app.repositories import users as users_repo
 from app.services.audit import record_audit
 from app.services.id_card_images import process_id_card_async
-from app.services.terms import load_current_terms
+from app.services.terms import load_current_terms, terms_acceptance_due
 from app.services.verification import assert_transition, effective_status
 from app.storage.id_cards import delete_id_card, write_id_card
 
@@ -31,7 +33,9 @@ CONSENT_REQUIRED_MESSAGE: Final = "Please tick the box to agree to us keeping yo
 TERMS_CHANGED_MESSAGE: Final = (
     "The terms and conditions have changed. Please read them again and tick the box."
 )
-TERMS_NOT_APPROVED_MESSAGE: Final = "You can accept the terms once your ID is approved."
+TERMS_FIRST_MESSAGE: Final = (
+    "Please read and accept the terms and conditions before you send your ID card photos."
+)
 
 
 class InvalidOnboardingError(ApiError):
@@ -44,28 +48,24 @@ class InvalidOnboardingError(ApiError):
 async def accept_terms(session: AsyncSession, user: User, *, version: str) -> User:
     """``POST /me/terms``: record that the student accepted ``version`` of the terms (ADR-014).
 
-    The terms are accepted after every approval or renewal: each approval used up the acceptance
-    on file, so the student accepts the current version here before they can book
-    (``403 TERMS_NOT_ACCEPTED`` from ``POST /bookings`` until then). ``version`` must be the
-    current one (``400 INVALID_ONBOARDING`` "The terms and conditions have changed..."). Locks the
-    user row ``FOR NO KEY UPDATE`` and re-reads it, so an approval, renewal or revocation committed
-    meanwhile is seen: only a student whose effective status is ``APPROVED`` can accept
-    (``409 INVALID_STATUS_TRANSITION`` otherwise; a waiting, rejected or expired student is asked
-    after their next approval). Stamps ``terms_accepted_at`` and ``terms_version``, adds a
-    ``TERMS_ACCEPTED`` audit row (the student is the actor) and commits; a repeat records a fresh
-    acceptance. Returns the locked row.
+    The rules step before the ID photos: a new student, a rejected one sending new photos, an
+    expired one renewing, and anyone (approved or waiting) when the rules change accept the
+    current version here. ``version`` must be the current one (``400 INVALID_ONBOARDING`` "The
+    terms and conditions have changed..."). Locks the user row ``FOR NO KEY UPDATE`` and re-reads
+    it (``401`` if it is gone, ``403 FORBIDDEN_ROLE`` if it became staff). Stamps
+    ``terms_accepted_at`` and ``terms_version``, adds a ``TERMS_ACCEPTED`` audit row (the student
+    is the actor) and commits; a repeat records a fresh acceptance. It never changes the
+    verification status. Returns the locked row.
     """
     terms = await load_current_terms(session)
     if version != terms.version:
         raise InvalidOnboardingError(TERMS_CHANGED_MESSAGE)
     locked = await users_repo.get_for_update(session, user.id)
-    if locked is None:
+    if locked is None or locked.is_anonymised:
         raise ApiError(401, ErrorCode.UNAUTHENTICATED, SESSION_ENDED_MESSAGE)
     if not locked.is_student:
         # Made staff since the route guard ran: staff never accept terms.
         raise ApiError(403, ErrorCode.FORBIDDEN_ROLE, FORBIDDEN_ROLE_MESSAGE)
-    if effective_status(locked, today_ist()) != VerificationStatus.APPROVED:
-        raise ApiError(409, ErrorCode.INVALID_STATUS_TRANSITION, TERMS_NOT_APPROVED_MESSAGE)
     previous = locked.terms_version
     locked.terms_accepted_at = now_utc()
     locked.terms_version = terms.version
@@ -104,7 +104,8 @@ async def submit_onboarding(
 ) -> User:
     """``POST /me/onboarding``: check, re-encode and store both photos, queue the ID check.
 
-    Order: consent and caller state (cheap) -> both images re-encoded in memory (nothing written
+    Order: caller state, consent and the current terms accepted (``terms_acceptance_due``: ``403
+    TERMS_NOT_ACCEPTED``; all cheap) -> both images re-encoded in memory (nothing written
     if either fails) -> new files written under new random names -> lock the user row
     ``FOR NO KEY UPDATE``, re-check the state, update the row, commit -> delete the previous files
     (best effort; the orphan sweep catches a failure). If the database step fails the new files
@@ -115,6 +116,8 @@ async def submit_onboarding(
     _assert_can_upload(user)
     if consent is not True:
         raise InvalidOnboardingError(CONSENT_REQUIRED_MESSAGE)
+    terms = await load_current_terms(session)
+    _assert_terms_accepted(user, terms.version)
     front_image = await process_id_card_async(front, "front")
     back_image = await process_id_card_async(back, "back")
 
@@ -128,6 +131,8 @@ async def submit_onboarding(
             # Deleted, or its personal data deleted (#151) while this request was running.
             raise ApiError(401, ErrorCode.UNAUTHENTICATED, SESSION_ENDED_MESSAGE)
         _assert_can_upload(locked)
+        # The acceptance may have gone stale (new rules) or been needed meanwhile (a rejection).
+        _assert_terms_accepted(locked, terms.version)
         assert_transition(locked.verification_status, VerificationStatus.PENDING)
         old_paths = [p for p in (locked.id_card_front_path, locked.id_card_back_path) if p]
         await users_repo.replace_id_card(
@@ -168,3 +173,9 @@ def _assert_can_upload(user: User) -> None:
         raise InvalidOnboardingError(ALREADY_APPROVED_MESSAGE)
     if status == VerificationStatus.REVOKED and not user.allow_reupload:
         raise InvalidOnboardingError(REUPLOAD_NOT_ALLOWED_MESSAGE)
+
+
+def _assert_terms_accepted(user: User, version: str) -> None:
+    """``403 TERMS_NOT_ACCEPTED`` while the student owes the current terms (every upload)."""
+    if terms_acceptance_due(user, version):
+        raise ApiError(403, ErrorCode.TERMS_NOT_ACCEPTED, TERMS_FIRST_MESSAGE)

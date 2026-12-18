@@ -257,51 +257,6 @@ class UpdateVerificationRequest(_ResponseModel):
     verified_until: date
 
 
-class BulkRejectRequest(_ResponseModel):
-    """Body of ``POST /admin/users/bulk-reject`` (api-design.md "ID Checks"; ADR-014).
-
-    1-100 waiting students, each listed once (``422 VALIDATION_ERROR`` otherwise), all rejected for
-    the same ``reason_code`` and ``reason``, which follow the single rejection rules (``reason``
-    compulsory, plain text of 5 visible to 300 characters; ``reason_code`` defaults to ``OTHER``;
-    ``allow_reupload`` is a JSON boolean, ``null`` meaning ``true`` for a rejection).
-    """
-
-    students: list[BulkApproveStudent] = Field(min_length=1, max_length=BULK_APPROVE_MAX_STUDENTS)
-    reason_code: RejectionCode | None = None
-    reason: str
-    allow_reupload: Annotated[bool, Field(strict=True)] | None = None
-
-    @field_validator("students")
-    @classmethod
-    def _each_student_once(cls, value: list[BulkApproveStudent]) -> list[BulkApproveStudent]:
-        if len({student.user_id for student in value}) != len(value):
-            raise ValueError("List each student only once.")
-        return value
-
-    @field_validator("reason")
-    @classmethod
-    def _clean_reason(cls, value: str) -> str:
-        return checked_reason(value)
-
-
-class BulkRejectedStudent(_ResponseModel):
-    """A student the bulk rejection rejected."""
-
-    id: uuid.UUID
-    full_name: str | None
-
-
-class BulkRejectResult(_ResponseModel):
-    """Response of ``POST /admin/users/bulk-reject``: partial success is normal.
-
-    Every requested id is in exactly one of ``rejected`` and ``skipped``, in request order.
-    """
-
-    rejected: list[BulkRejectedStudent]
-    skipped: list[BulkSkippedStudent]
-    rejected_count: int
-
-
 class StaffRef(_ResponseModel):
     """A staff member named on a student: who approved or rejected."""
 

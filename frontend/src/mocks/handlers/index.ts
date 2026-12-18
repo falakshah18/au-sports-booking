@@ -8,6 +8,7 @@ import { staffAdminHandlers } from './staffAdmin';
 import { staffEmailHandlers } from './staffEmail';
 import { staffHistoryHandlers } from './staffHistory';
 import { staffOpsHandlers } from './staffOps';
+import { staffSportsHandlers } from './staffSports';
 import { studentHandlers } from './student';
 
 /**
@@ -26,6 +27,7 @@ export const handlers = [
   ...staffHistoryHandlers,
   ...staffOpsHandlers,
   ...staffAdminHandlers,
+  ...staffSportsHandlers,
   ...staffEmailHandlers,
   http.all(api('/*'), ({ request }) =>
     apiError(

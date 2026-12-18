@@ -26,6 +26,7 @@ import {
   useToast,
   type TagTone,
 } from '@/components/ui';
+import { isApiError } from '@/lib/api/client';
 import { getErrorMessage } from '@/lib/api/errors';
 import type { AdminStudent, IdCardSide, VerificationStatus } from '@/lib/api/types';
 import { formatShortDate, minutesBetween } from '@/lib/time';
@@ -127,7 +128,13 @@ export function ManagePanel({ student, today, layout }: ManagePanelProps) {
       });
       setEditingDate(false);
     } catch (error) {
-      setDateError(getErrorMessage(error));
+      // A renewal waits for the student to agree to the rules (ADR-014): say so in staff words
+      // (the generic copy for this code is written for students).
+      setDateError(
+        isApiError(error, 'INVALID_ONBOARDING') && error.message
+          ? error.message
+          : getErrorMessage(error),
+      );
     } finally {
       savingDate.current = false;
     }

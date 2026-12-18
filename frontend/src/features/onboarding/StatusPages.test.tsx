@@ -93,6 +93,37 @@ describe('ReverifyPage (S13)', () => {
   });
 });
 
+describe('ReverifyPage rules gate (ADR-014, 18 Dec 2026)', () => {
+  it('asks an expired student to agree to the rules first, before photos or a desk renewal', () => {
+    renderAt(
+      '/reverify',
+      <ReverifyPage />,
+      makeMe({
+        verification_status: 'EXPIRED',
+        verified_until: '2026-12-10',
+        terms: {
+          current_version: '2026-12-18',
+          accepted_version: '2026-12-18',
+          accepted_at: '2026-06-10T10:00:00+05:30',
+          must_accept: true,
+        },
+      }),
+    );
+    expect(screen.getByText('Agree to the rules to renew')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Read and agree' })).toHaveAttribute('href', '/terms');
+    expect(screen.getByText('Read and accept the terms')).toBeInTheDocument();
+  });
+
+  it('shows no rules banner once they agreed', () => {
+    renderAt(
+      '/reverify',
+      <ReverifyPage />,
+      makeMe({ verification_status: 'EXPIRED', verified_until: '2026-12-10' }),
+    );
+    expect(screen.queryByText('Agree to the rules to renew')).not.toBeInTheDocument();
+  });
+});
+
 describe('ReverifyPage renewal period (ADR-012, from GET /me settings)', () => {
   function renderWithPeriod(months: unknown) {
     const base = makeMe();

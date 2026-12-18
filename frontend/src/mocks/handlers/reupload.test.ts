@@ -8,7 +8,7 @@ import {
 } from '@/lib/api/endpoints';
 import type { OnboardingInput } from '@/lib/api/types';
 import { addDays } from '@/lib/time';
-import { mockToday } from '../clock';
+import { mockNow, mockToday } from '../clock';
 import { db, resetDb } from '../db';
 import { server } from '../node';
 import { setPersonaId, type PersonaId } from '../personas';
@@ -111,6 +111,8 @@ describe('allow_reupload (H16)', () => {
     expect(findUser('u-student-rejected')!.verification_status).toBe('REVOKED');
 
     findUser('u-student-rejected')!.allow_reupload = true;
+    // The rules come before the photos, every time: they accept for this application first.
+    findUser('u-student-rejected')!.terms_accepted_at = mockNow().toISOString();
     const sent = await submitOnboarding({
       consent: true,
       ...photos(),
