@@ -10,8 +10,9 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# A Windows checkout or editor may save CRLF, and bash would keep the \r in every value.
 # shellcheck source=config.env source-path=SCRIPTDIR
-source "$HERE/config.env"
+source <(tr -d '\r' <"$HERE/config.env")
 
 say() { printf '\n== %s\n' "$*"; }
 exists() { "$@" >/dev/null 2>&1; }

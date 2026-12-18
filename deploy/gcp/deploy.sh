@@ -16,8 +16,9 @@ export MSYS2_ARG_CONV_EXCL='volume=;^|^'
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
+# A Windows checkout or editor may save CRLF, and bash would keep the \r in every value.
 # shellcheck source=config.env source-path=SCRIPTDIR
-source "$HERE/config.env"
+source <(tr -d '\r' <"$HERE/config.env")
 ONLY="${2:-all}"
 [[ "${1:-}" == "--only" ]] || ONLY="all"
 
@@ -40,7 +41,7 @@ ENV_FILE="$HERE/production.env"
 [[ -f "$ENV_FILE" ]] || fail "copy production.env.example to production.env and fill it in"
 set -a
 # shellcheck source=/dev/null
-source "$ENV_FILE"
+source <(tr -d '\r' <"$ENV_FILE")
 set +a
 [[ "$GOOGLE_CLIENT_ID" == *.apps.googleusercontent.com ]] || fail "GOOGLE_CLIENT_ID is not set"
 [[ -n "${SUPER_ADMIN_EMAILS:-}" ]] || fail "SUPER_ADMIN_EMAILS is not set (#33)"
