@@ -179,7 +179,10 @@ def test_setup_sh_database_urls_connect_through_the_cloud_sql_socket(
     setup_run: ScriptRun, secret: str, role: str
 ) -> None:
     # `localhost` only satisfies the config check: asyncpg takes the host from ?host=.
-    _, kwargs = asyncpg_dialect().create_connect_args(make_url(setup_run.secrets[secret]))
+    dialect = asyncpg_dialect()  # type: ignore[no-untyped-call]
+    _, kwargs = dialect.create_connect_args(  # type: ignore[no-untyped-call]
+        make_url(setup_run.secrets[secret])
+    )
 
     assert kwargs["host"] == SOCKET_DIR
     assert kwargs["user"] == role
