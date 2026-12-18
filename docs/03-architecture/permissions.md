@@ -3,10 +3,10 @@
 > Every user has exactly one `users.role`: `student`, `super_admin` or `admin`. Since the sports office's decisions of 14 Dec 2026 ([ADR-014](../05-decisions/ADR-014-sports-office-feedback-dec-2026.md), migration 0025) there are two staff roles and their permissions are fixed. Reception admin was renamed Admin, View only was retired, and the `id_approver_roles` setting was dropped. The API enforces every permission on every request; the UI only hides what a role can't use.
 
 ## 1. Roles
-- **Student (`student`, `PENDING` / `REVOKED` / `EXPIRED`):** View the live slot grid (never who booked), profile, their status page (`/pending`, `/rejected` or `/reverify`), and onboarding (`/onboarding/photos`: storage consent and the ID card photos) only.
-- **Student (`student`, `APPROVED`):** Accept the terms and conditions after every approval (`/terms`, `POST /me/terms`). Then view the grid, book **one whole court per slot** within `advance_booking_days`, `system_settings` quotas/cutoffs, and up to their `verified_until` date; share an invite card with friends; self-cancel when `enable_self_cancellation` is enabled (`now_ist < start_time` and `start_time - now_ist >= self_cancel_cutoff_mins`, or within the 3-minute `created_at` grace window while `now_ist < end_time`); and view personal booking history. Students never see who booked another court.
+- **Student (`student`, `PENDING` / `REVOKED` / `EXPIRED`):** View the live slot grid (never who booked), profile, their status page (`/pending`, `/rejected` or `/reverify`), and onboarding (`/onboarding/photos`: storage consent and the ID card photos) only. They accept the rules first (`/terms`, `POST /me/terms`), every time they send photos: the first time, after a rejection and at a renewal.
+- **Student (`student`, `APPROVED`):** Accept the new rules whenever a Super admin publishes a new version (`/terms`, `POST /me/terms`; an approval keeps the acceptance they gave before sending their photos). View the grid, book **one whole court per slot** within `advance_booking_days`, `system_settings` quotas/cutoffs, and up to their `verified_until` date; share an invite card with friends; self-cancel when `enable_self_cancellation` is enabled (`now_ist < start_time` and `start_time - now_ist >= self_cancel_cutoff_mins`, or within the 3-minute `created_at` grace window while `now_ist < end_time`); and view personal booking history. Students never see who booked another court.
 - **Super admin (`super_admin`):** The sports office manager. Everything in the staff matrix below.
-- **Admin (`admin`):** Front desk and sports staff. Everything except changing the **Booking rules** (including the terms and conditions). On Staff & roles an Admin may only add, change or remove Admins.
+- **Admin (`admin`):** Front desk and sports staff. Everything except changing the **Booking rules** (including the terms and conditions) and adding sports or setting how many courts they have (Sports & courts). On Staff & roles an Admin may only add, change or remove Admins.
 - *Retired on 14 Dec 2026:* **View only** (`view_only`). Existing View only accounts became `PENDING` students, as if removed on Staff & roles (a system `STAFF_REMOVED` audit row, no email). Reception admins became Admins.
 
 Staff roles do **not** book courts, do **not** upload ID cards or need verification, do **not** accept the terms, and **never expire**. Staff accounts are stored with `verification_status = 'APPROVED'` and no `verified_until`.
@@ -16,19 +16,19 @@ Staff roles do **not** book courts, do **not** upload ID cards or need verificat
 | Capability | Super admin | Admin |
 |---|---|---|
 | See Home and today's numbers (dashboard, stats) | Can do | Can do |
-| Approve / reject student IDs (incl. approving or rejecting several at once, extending expiry, deleting photos on request) | Can do | Can do |
+| Approve / reject student IDs (incl. approving several at once, extending expiry, deleting photos on request) | Can do | Can do |
 | Manage bookings (cancel a booking with a reason, optional manual booking) | Can do | Can do |
 | Block courts (create / edit / remove blocks, recurring) | Can do | Can do |
 | Staff & roles | Can do (anyone) | Admins only |
 | History & export (download spreadsheet) | Can do | Can do |
 | Activity log (audit log) | Can do | Can do |
-| Booking rules (all `system_settings`, including the terms and conditions text) | Can do | No |
+| Booking rules (all `system_settings`, including the terms and conditions text), Sports & courts (add sports, set how many courts each has) | Can do | No |
 
 How existing actions map onto the matrix:
 - **ID row** also covers revoking a student, viewing ID card photos and deleting a student's stored photos on request (`DELETE_ID_PHOTOS`). Rejecting and stopping access always ask for a written reason and whether the student may send new photos (decision H16).
 - **Staff & roles row:** an Admin may add only Admins (whatever role is asked for, they can only grant `admin`), may not change anyone's role to or from Super admin, and may not remove a Super admin. The API answers `403 FORBIDDEN_ROLE` "Only a Super admin can add, change or remove Super admins." This check runs after the `404` lookup and before the `409 LAST_SUPER_ADMIN` check (`app/services/staff.py`). It is the only place where code compares roles instead of permissions.
 - **Manage bookings row** also covers the staff manual booking on behalf of a student (`POST /admin/bookings/manual`, #284).
-- **Booking rules row** covers `system_settings` and the Rules & regulations text students accept (`/admin/terms`, R3), and retrying a failed email. It is the one thing only a Super admin can do. Since 14 Dec 2026 there are no sports, courts or programmes pages: sports and courts come from the seed ([ADR-014](../05-decisions/ADR-014-sports-office-feedback-dec-2026.md)).
+- **Booking rules row** covers `system_settings` and the Rules & regulations text students accept (`/admin/terms`, R3), and retrying a failed email. It is the one thing only a Super admin can do. It also covers adding sports and setting how many courts each has (`/admin/sports`, decision of 18 Dec 2026, [ADR-014](../05-decisions/ADR-014-sports-office-feedback-dec-2026.md)): the product owner chose Super admin only, and widening it later is one line in the role table. There are no programmes pages.
 
 ## 3. Who Approves IDs (removed)
 *Until 14 Dec 2026 a `system_settings.id_approver_roles` list decided which staff roles held `REVIEW_IDS` (default `super_admin` + `reception_admin`, with a validator in `app/services/settings_rules.py` and the check `ck_system_settings_id_approver_roles_valid`). Migration 0025 dropped the column, the check and the validator. Both staff roles now always approve IDs.*
@@ -42,10 +42,10 @@ How existing actions map onto the matrix:
 | `VIEW_DASHBOARD` | all staff | Home and today's numbers (`GET /admin/home`), analytics (`GET /admin/analytics`) |
 | `VIEW_BOOKINGS` | all staff | Today board and per-slot rosters (`GET /admin/bookings/today`, `GET /admin/bookings/roster`) |
 | `MANAGE_BOOKINGS` | all staff | Cancel a booking with a reason (`POST /admin/bookings/{id}/override` with `CANCEL`), manual booking on behalf of a student (`POST /admin/bookings/manual`) |
-| `REVIEW_IDS` | all staff | Approve, approve or reject several at once, reject/revoke (choosing whether the student may send new photos), set, extend or shorten `verified_until`, view ID photos (`GET /admin/users`, `GET /admin/users/{id}`, `POST /admin/users/bulk-approve`, `POST /admin/users/bulk-reject`, `PATCH /admin/users/{id}/status`, `PATCH /admin/users/{id}/verification`, `GET /admin/users/{id}/id-card/{side}`) |
+| `REVIEW_IDS` | all staff | Approve, approve several at once, reject/revoke (one student at a time) (choosing whether the student may send new photos), set, extend or shorten `verified_until`, view ID photos (`GET /admin/users`, `GET /admin/users/{id}`, `POST /admin/users/bulk-approve`, `PATCH /admin/users/{id}/status`, `PATCH /admin/users/{id}/verification`, `GET /admin/users/{id}/id-card/{side}`) |
 | `DELETE_ID_PHOTOS` | all staff | Delete a student's stored ID photos on request (`DELETE /admin/users/{id}/id-card`) |
 | `BLOCK_COURTS` | all staff | `/admin/blocks*` (list, preview, create, edit, delete, single or series) |
-| `MANAGE_SETUP` | `super_admin` | `/admin/settings` (Booking rules), `/admin/terms` (rules & regulations, R3), `POST /admin/email-outbox/{id}/retry` |
+| `MANAGE_SETUP` | `super_admin` | `/admin/settings` (Booking rules), `/admin/terms` (rules & regulations, R3), `/admin/sports` (Sports & courts: add a sport, set its courts, close, reopen, rename; 18 Dec 2026), `POST /admin/email-outbox/{id}/retry` |
 | `MANAGE_STAFF` | all staff | `/admin/staff*` (list, add by email, change role, remove); an Admin only for Admins (§2) |
 | `VIEW_HISTORY` | all staff | `GET /admin/bookings/history` (JSON, CSV, `.xlsx`) |
 | `VIEW_AUDIT_LOG` | all staff | `GET /admin/audit-logs`, `GET /admin/email-outbox/summary`, `GET /admin/email-outbox` (email problems, #81) |
@@ -151,12 +151,13 @@ async def create_block(
 | Block courts | `/admin/blocks` | Yes | Yes |
 | More → History & export | `/admin/history` | Yes | Yes |
 | More → Staff & roles | `/admin/staff` | Yes | Yes (Admins only) |
+| More → Sports & courts | `/admin/sports` | Yes | — |
 | More → Booking rules | `/admin/settings` | Yes | — |
 | More → Rules & regulations | `/admin/rules` | Yes | — |
 | More → Activity log | `/admin/audit` | Yes | Yes |
 | More → Sign out | — | Yes | Yes |
 
 - Opening a hidden page by URL shows "You don't have access to this page" with a link to Home, and the API refuses the request. Students who open any `/admin/*` URL are sent to `/book`.
-- **Removed on 14 Dec 2026:** Courts & spots (`/admin/venues`), Programmes (`/admin/programs`) and Help & how-to (`/admin/help`), and the View only banner.
+- **Removed on 14 Dec 2026:** the full Courts & spots page (`/admin/venues`), Programmes (`/admin/programs`) and Help & how-to (`/admin/help`), and the View only banner. **Added on 18 Dec 2026:** More → Sports & courts (`/admin/sports`, Super admin only, hidden from an Admin).
 - **Mobile bottom tabs (both roles):** Home, Today, IDs, Block, More.
 - **Home** shows the same task-first layout to every staff role, minus the cards and buttons the role can't use.

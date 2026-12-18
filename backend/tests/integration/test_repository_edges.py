@@ -237,7 +237,7 @@ async def test_a_reason_of_spaces_is_rejected(db_session: AsyncSession, reason: 
 
 
 async def test_the_id_approver_setting_is_gone(db_session: AsyncSession) -> None:
-    # Dropped in migration 0014: Admins and Super admins always review IDs.
+    # Dropped in migration 0025: Admins and Super admins always review IDs.
     await db_session.execute(
         text("INSERT INTO system_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING")
     )

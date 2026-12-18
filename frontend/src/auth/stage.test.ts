@@ -1,11 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import type { Me, MeTerms, VerificationStatus } from '@/lib/api/types';
 import { makeMe } from '@/test/utils';
-import { homePathFor, STAGE_HOME, studentStage } from './stage';
+import {
+  homePathFor,
+  mustAcceptBeforePhotos,
+  owesTerms,
+  STAGE_HOME,
+  studentStage,
+  termsPath,
+} from './stage';
 
-/** `GET /me` `terms` (ADR-014): `must_accept` is only ever true for an approved student. */
+/**
+ * `GET /me` `terms` (ADR-014, 18 Dec 2026): `must_accept` is true before every upload of photos
+ * (new, rejected and expired students) and when new rules are published (any status).
+ */
 const owing: MeTerms = {
-  current_version: '2026-12-17',
+  current_version: '2026-12-18',
   accepted_version: null,
   accepted_at: null,
   must_accept: true,
@@ -26,21 +36,71 @@ describe('studentStage / homePathFor', () => {
     expect(homePathFor(me)).toBe(path);
   });
 
-  it('sends an approved student who must accept the terms to /terms', () => {
-    const me = makeMe({ verification_status: 'APPROVED', terms: owing });
-    expect(studentStage(me)).toBe('needs_terms');
-    expect(STAGE_HOME.needs_terms).toBe('/terms');
-    expect(homePathFor(me)).toBe('/terms');
-  });
-
-  it('only shows the terms once the ID is approved (other stages win)', () => {
+  it('has no separate stage for the terms: they are a gate before the photos', () => {
+    expect(Object.keys(STAGE_HOME)).toEqual([
+      'needs_onboarding',
+      'pending',
+      'rejected',
+      'expired',
+      'approved',
+    ]);
     expect(studentStage(makeMe({ terms: owing, onboarding_complete: false }))).toBe(
       'needs_onboarding',
     );
     expect(studentStage(makeMe({ terms: owing, verification_status: 'PENDING' }))).toBe('pending');
     expect(studentStage(makeMe({ terms: owing, verification_status: 'REVOKED' }))).toBe('rejected');
     expect(studentStage(makeMe({ terms: owing, verification_status: 'EXPIRED' }))).toBe('expired');
+    expect(studentStage(makeMe({ terms: owing, verification_status: 'APPROVED' }))).toBe(
+      'approved',
+    );
     expect(studentStage(makeMe({ terms: { ...owing, must_accept: false } }))).toBe('approved');
+  });
+
+  it('sends a new student to the rules gate before the photos', () => {
+    const me = makeMe({ verification_status: 'PENDING', onboarding_complete: false, terms: owing });
+    expect(mustAcceptBeforePhotos(me)).toBe(true);
+    expect(owesTerms(me)).toBe(true);
+    expect(homePathFor(me)).toBe('/terms');
+    const accepted = makeMe({
+      verification_status: 'PENDING',
+      onboarding_complete: false,
+      terms: { ...owing, must_accept: false },
+    });
+    expect(owesTerms(accepted)).toBe(false);
+    expect(homePathFor(accepted)).toBe('/onboarding/photos');
+  });
+
+  it('sends an approved student to the gate only when new rules need accepting', () => {
+    const me = makeMe({ verification_status: 'APPROVED', terms: owing });
+    expect(owesTerms(me)).toBe(true);
+    expect(homePathFor(me)).toBe('/terms');
+    const approved = makeMe({ verification_status: 'APPROVED' });
+    expect(owesTerms(approved)).toBe(false);
+    expect(homePathFor(approved)).toBe('/book');
+  });
+
+  it('asks a rejected, expired or waiting student only when they go to send photos', () => {
+    const cases: [VerificationStatus, string][] = [
+      ['REVOKED', '/rejected'],
+      ['EXPIRED', '/reverify'],
+      ['PENDING', '/pending'],
+    ];
+    for (const [status, home] of cases) {
+      const me = makeMe({ verification_status: status, terms: owing });
+      expect(mustAcceptBeforePhotos(me)).toBe(true);
+      expect(owesTerms(me)).toBe(false);
+      expect(homePathFor(me)).toBe(home);
+    }
+  });
+
+  it('never asks staff', () => {
+    expect(mustAcceptBeforePhotos(makeMe({ role: 'admin', terms: null }))).toBe(false);
+    expect(owesTerms(makeMe({ role: 'super_admin', terms: null }))).toBe(false);
+  });
+
+  it('builds the rules gate path with the page to come back to', () => {
+    expect(termsPath()).toBe('/terms');
+    expect(termsPath('/onboarding/photos')).toBe('/terms?next=%2Fonboarding%2Fphotos');
   });
 
   it('treats an unknown status from a newer API as waiting, never as approved', () => {

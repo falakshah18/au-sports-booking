@@ -12,7 +12,10 @@ import { expect, newContext, serverDay, test } from './helpers/test';
 const SLOT = '11:00 PM';
 const fixtures = path.resolve(process.cwd(), 'e2e/fixtures');
 
-/** Journey 1: a new student is approved, accepts the terms, books a court and loses a race. */
+/**
+ * Journey 1: a new student accepts the rules, sends ID photos, is approved, books a court and
+ * loses a race.
+ */
 test.describe.serial('student books a court', () => {
   test.beforeAll(() => resetData());
   test.beforeEach(() => mailpit.clear());
@@ -36,13 +39,17 @@ test.describe.serial('student books a court', () => {
     return { page, context };
   }
 
-  test('a new student is approved, accepts the terms and /pending turns into /book', async ({
+  test('a new student accepts the rules, sends photos, is approved and /pending turns into /book', async ({
     page,
     browser,
     baseURL,
   }) => {
-    // First sign-in: straight to the ID photos. Nobody accepts the terms yet (ADR-014).
+    // First sign-in: the rules come first, before the ID photos (ADR-014, 18 Dec 2026).
     await signInAs(page, people.newStudent);
+    await expect(page).toHaveURL(/\/terms/);
+    await expectNoSeriousA11yIssues(page);
+    await page.getByLabel('I have read and agree to the terms and conditions.').check();
+    await page.getByRole('button', { name: 'Agree and continue' }).click();
     await expect(page).toHaveURL(/\/onboarding\/photos/);
     await page
       .getByLabel('Front photo of your ID card')
@@ -74,13 +81,9 @@ test.describe.serial('student books a court', () => {
     });
     expect(email.text).toContain('Neel');
 
-    // No reload: the pending page polls and moves on. Every approval clears the acceptance, so
-    // the student reads and accepts the terms and conditions before they can book (ADR-014).
-    await expect(page).toHaveURL(/\/terms/, { timeout: 30_000 });
-    await expectNoSeriousA11yIssues(page);
-    await page.getByLabel('I have read and agree to the terms and conditions.').check();
-    await page.getByRole('button', { name: 'Agree and continue' }).click();
-    await expect(page).toHaveURL(/\/book/);
+    // No reload: the pending page polls and moves on. The rules were accepted before the photos,
+    // so nothing is asked after the approval: straight to booking (ADR-014).
+    await expect(page).toHaveURL(/\/book/, { timeout: 30_000 });
   });
 
   test('books Badminton Court 1, sees it in My bookings and undoes', async ({ page: student }) => {

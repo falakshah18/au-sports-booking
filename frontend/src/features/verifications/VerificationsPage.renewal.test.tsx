@@ -340,19 +340,77 @@ describe('ID checks — bulk approve against the #41 response shape', () => {
     );
   });
 
-  it('skips for NOT_FOUND / INCOMPLETE are silent and the others are counted', async () => {
+  it('a NOT_FOUND skip is silent: the others are approved and the panel closes', async () => {
     respond({
       approved: [approvedEntry('u-diya', 'Diya Joshi')],
-      skipped: [
-        { id: 'u-riya', reason: 'NOT_FOUND' },
-        { id: 'u-meera', reason: 'INCOMPLETE' },
-      ],
+      skipped: [{ id: 'u-riya', reason: 'NOT_FOUND' }],
       approved_count: 1,
     });
-    const { user } = await openBulk(['Riya Shah', 'Meera Vora', 'Diya Joshi']);
-    await user.click(screen.getByRole('button', { name: 'Approve 3 students' }));
+    const { user } = await openBulk(['Riya Shah', 'Diya Joshi']);
+    await user.click(screen.getByRole('button', { name: 'Approve 2 students' }));
     expect(await screen.findByText('Approved 1 student')).toBeVisible();
-    expect(screen.queryByText(/not approved/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/not approved|haven't agreed|hasn't agreed/)).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole('heading', { name: 'Select students' })).not.toBeInTheDocument(),
+    );
+  });
+
+  // The API skips a waiting student who owes the rules (new version published after they sent
+  // their photos) as INCOMPLETE: say so, never "already decided".
+  it('INCOMPLETE skips are announced in words, singular, and the panel stays to show who', async () => {
+    respond({
+      approved: [approvedEntry('u-diya', 'Diya Joshi')],
+      skipped: [{ id: 'u-meera', reason: 'INCOMPLETE' }],
+      approved_count: 1,
+    });
+    const { user } = await openBulk(['Meera Vora', 'Diya Joshi']);
+    await user.click(screen.getByRole('button', { name: 'Approve 2 students' }));
+    expect(await screen.findByText('Approved 1 student')).toBeVisible();
+    expect(
+      screen.getByText("1 student hasn't agreed to the current rules yet and was left out."),
+    ).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Select students' })).toBeVisible();
+    expect(screen.getByRole('checkbox', { name: 'Select Meera Vora' })).toBeChecked();
+    expect(screen.queryByText(/Nobody was approved/)).not.toBeInTheDocument();
+  });
+
+  it('nobody approved because several owe the rules: says that, never "already decided"', async () => {
+    respond({
+      approved: [],
+      skipped: [
+        { id: 'u-riya', reason: 'INCOMPLETE' },
+        { id: 'u-meera', reason: 'INCOMPLETE' },
+      ],
+      approved_count: 0,
+    });
+    const { user } = await openBulk(['Riya Shah', 'Meera Vora']);
+    await user.click(screen.getByRole('button', { name: 'Approve 2 students' }));
+    expect(
+      await screen.findByText(
+        "2 students haven't agreed to the current rules yet and were left out.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(/already decided|Nobody was approved/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Approved \d/)).not.toBeInTheDocument();
+  });
+
+  it('new photos and owed rules in one batch: both are said, and both students stay ticked', async () => {
+    respond({
+      approved: [],
+      skipped: [
+        { id: 'u-riya', reason: 'PHOTOS_CHANGED' },
+        { id: 'u-meera', reason: 'INCOMPLETE' },
+      ],
+      approved_count: 0,
+    });
+    const { user } = await openBulk(['Riya Shah', 'Meera Vora']);
+    await user.click(screen.getByRole('button', { name: 'Approve 2 students' }));
+    expect(await screen.findByText(/sent new photos after you looked/)).toBeVisible();
+    expect(
+      screen.getByText(/1 student hasn't agreed to the current rules yet and was left out\./),
+    ).toBeVisible();
+    expect(screen.getByRole('checkbox', { name: 'Select Riya Shah' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Select Meera Vora' })).toBeChecked();
   });
 
   // Decided 13 Dec 2026 (#88): other skips stay silent, but when every ticked student was already

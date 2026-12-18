@@ -1,12 +1,21 @@
-"""The terms and conditions students accept after every ID approval and renewal (#150).
+"""The terms and conditions students accept before they send ID photos, at every renewal (#150).
 
-Sports office decision of 14 Dec 2026 (ADR-014): a student accepts the terms and conditions when
-their ID check is approved, again at every renewal, and cannot book until they have. Every
-approval, by any route, uses up the acceptance on file (``users.terms_accepted_at`` and
-``users.terms_version`` are cleared together), so the student reads and accepts the current
-version once per approval period, after the approval (``POST /me/terms``, ``403
-TERMS_NOT_ACCEPTED`` from ``POST /bookings`` until then). Students still waiting for their ID
-check, rejected, revoked or expired are not asked: they accept after their next approval.
+Sports office decision of 18 Dec 2026 (ADR-014, which it amends): the rules are part of the
+application. A student accepts the current rules BEFORE the ID photos step: on first sign-in, every
+time they send photos again (after a rejection) and every time they renew (re-verify after their
+access ended). Approval does not clear the acceptance and does not send the student back to the
+rules: an approved student goes straight to booking. ``POST /me/terms`` records the acceptance
+(``users.terms_accepted_at`` and ``users.terms_version``); ``POST /me/onboarding`` is refused
+(``403 TERMS_NOT_ACCEPTED``) while ``terms_acceptance_due``, and so is ``POST /bookings`` for a
+student who has not accepted the current version (defence in depth). The 14 Dec rule that the terms
+are accepted after every approval is withdrawn.
+
+"Every time" needs no extra column: an acceptance only covers the application it was made for.
+A rejected or expired student whose acceptance is older than their last upload, rejection or
+approval (``id_card_uploaded_at``, ``rejected_at``, ``approved_at``) accepts again before they can
+send new photos (``terms_acceptance_due``). A student who is waiting or approved is only asked
+again when the rules change (a new version). Staff booking for a student at the desk skips the
+check (``app.services.manual_booking``).
 
 The text is versioned (G27, R3, #89): the built-in text below is the first version, current until
 a Super admin publishes one from the app (``app.services.admin_terms``, Booking rules). Published
@@ -20,11 +29,12 @@ Apart from ``load_current_terms`` (one read), plain functions over a ``User`` ro
 """
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, time, timedelta
 from typing import Final
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.time import IST
 from app.models.enums import VerificationStatus
 from app.models.user import User
 from app.repositories import terms_versions as terms_repo
@@ -39,19 +49,20 @@ __all__ = [
     "Terms",
     "current_terms",
     "load_current_terms",
-    "must_accept_terms",
+    "terms_acceptance_due",
+    "terms_accepted_for_approval",
     "terms_current",
-    "use_up_terms",
 ]
 
 TERMS_VERSION_MAX_LENGTH: Final = 20
 """``users.terms_version`` is ``VARCHAR(20)`` (migration 0017)."""
 
-TERMS_VERSION: Final = "2026-12-17"
+TERMS_VERSION: Final = "2026-12-18"
 """The version of ``TERMS_RULES``. Change it with the rules, so everyone accepts again.
 
-17 Dec 2026: two built-in rules were reworded (no no-show, accept after every approval), so this is
-a new version; migration 0025 also clears every stored acceptance.
+18 Dec 2026: the last built-in rule was reworded (accept with every ID photo upload, not after
+every approval), so this is a new version. 17 Dec: no no-show rule (migration 0025 also cleared
+every stored acceptance).
 """
 
 ELIGIBILITY_RULE: Final = (
@@ -77,7 +88,7 @@ TERMS_RULES: Final[tuple[str, ...]] = (
     "The sports office may block a court or cancel a booking for an event, repairs or safety. "
     "We email you when that happens.",
     "If you break these rules, the sports office can stop your access.",
-    "You accept these terms again each time your ID check is approved or renewed.",
+    "You accept these terms each time you send your ID card photos, including when you renew.",
 )
 """Plain sentences, shown as a list on the terms page (never HTML)."""
 
@@ -110,31 +121,72 @@ async def load_current_terms(session: AsyncSession) -> Terms:
 
 
 def terms_current(user: User, version: str) -> bool:
-    """``user`` has accepted ``version`` (the current one): what booking needs."""
+    """``user`` has accepted ``version`` (the current one): what booking and approval need."""
     return user.terms_accepted_at is not None and user.terms_version == version
 
 
-def must_accept_terms(user: User, version: str, today: date | None = None) -> bool:
-    """Whether the student must accept ``version`` (the current one) before they can book.
+def last_application_event(user: User) -> datetime | None:
+    """The latest of the last upload, approval, rejection and end of access.
 
-    ``GET /me`` ``terms.must_accept``. True only for a student whose *effective* status is
-    ``APPROVED`` (so not for one past ``verified_until``, who is ``EXPIRED``) and who has not
-    accepted ``version``: every approval or renewal clears the acceptance, and publishing a new
-    version makes the old one stale. Never for staff, and not for a student who is waiting for
-    their ID check, rejected, revoked or expired: they are asked after their next approval.
+    This is when the student's last application moved on, so an acceptance older than it was made
+    for an earlier one. The end of access is the start (IST) of the day after ``verified_until``,
+    only for a student whose access has ended: a renewal at the desk keeps ``approved_at``, so it
+    is the expiry that makes the previous acceptance stale for the next renewal. ``None`` for a
+    student with none of them (nothing sent yet).
     """
-    return (
-        user.is_student
-        and effective_status(user, today) == VerificationStatus.APPROVED
-        and not terms_current(user, version)
-    )
+    events = [
+        moment
+        for moment in (user.id_card_uploaded_at, user.approved_at, user.rejected_at)
+        if moment is not None
+    ]
+    if user.verified_until is not None and user.verification_status in (
+        VerificationStatus.APPROVED,
+        VerificationStatus.EXPIRED,
+    ):
+        # The first moment of the day after the last valid day; ``effective_status`` does the same.
+        ended = datetime.combine(user.verified_until + timedelta(days=1), time.min, tzinfo=IST)
+        events.append(ended)
+    return max(events) if events else None
 
 
-def use_up_terms(user: User) -> None:
-    """Clear the acceptance on file (both columns together, ``ck_users_terms_accepted_together``).
+def terms_acceptance_due(user: User, version: str, today: date | None = None) -> bool:
+    """Whether the student must accept ``version`` (the current one) before they send photos.
 
-    Every approval of a student calls this: the terms are accepted after the approval, so the
-    acceptance of the previous period (or of an earlier approval) no longer counts. Does not flush.
+    ``GET /me`` ``terms.must_accept``; ``POST /me/onboarding`` is refused while it is true. Never
+    for staff. Always when they have not accepted ``version`` (never accepted, or an older one:
+    publishing new rules asks everyone again, whatever their status). An ``APPROVED`` student, or
+    one who is ``PENDING`` with photos on file (waiting for the check, who may swap them within the
+    same application), is not asked again for the version they have accepted. Everyone else is
+    asked every time, even for the same version: a student who has not sent photos yet, a
+    ``REVOKED`` one (rejected) and an ``EXPIRED`` one (renewing) must have accepted after their
+    last upload, approval or rejection, so a re-upload and a renewal each start with the rules
+    (decision of 18 Dec 2026). A new student has no such event: their first acceptance counts. An
+    acceptance at the very instant of the event counts as after it (the real clock never ties;
+    a frozen test clock does).
     """
-    user.terms_accepted_at = None
-    user.terms_version = None
+    if not user.is_student:
+        return False
+    accepted_at = user.terms_accepted_at
+    if accepted_at is None or user.terms_version != version:
+        return True
+    status = effective_status(user, today)
+    if status == VerificationStatus.APPROVED:
+        return False
+    if status == VerificationStatus.PENDING and user.onboarding_complete:
+        return False
+    last_event = last_application_event(user)
+    return last_event is not None and accepted_at < last_event
+
+
+def terms_accepted_for_approval(user: User, version: str, today: date | None = None) -> bool:
+    """Whether ``user`` has accepted what an approval of them needs (``400 INVALID_ONBOARDING``).
+
+    Every approval needs the current version (``terms_current``: a student waiting when new rules
+    were published agrees first). Renewing a student whose access ended (``EXPIRED``, e.g.
+    "Extend access" at the desk, with no new photos) needs an acceptance made for the renewal
+    (``not terms_acceptance_due``), like a renewal with new photos. A rejected student re-approved
+    by mistake is not asked again: they accepted before sending the photos.
+    """
+    if effective_status(user, today) == VerificationStatus.EXPIRED:
+        return not terms_acceptance_due(user, version, today)
+    return terms_current(user, version)

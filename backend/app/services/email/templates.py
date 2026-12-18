@@ -7,6 +7,7 @@ personal). Staff-typed text (the reason, sport and court names) is escaped in HT
 reaches an error message.
 """
 
+import re
 from collections.abc import Mapping
 from datetime import timedelta
 
@@ -14,6 +15,7 @@ from pydantic import BaseModel, ValidationError
 
 from app.core.time import to_ist
 from app.models.enums import EmailTemplate
+from app.services.court_plan import court_names_phrase
 from app.services.email.formatting import (
     first_name,
     format_date,
@@ -35,6 +37,7 @@ from app.services.email.render import EmailRenderError, RenderedEmail, register_
 from app.services.notifications import REJECTED_PATH, CancellationCause
 
 MAX_LISTED_BOOKINGS = 20
+_PLACEHOLDER = re.compile(r"\{(date|court|sport)\}")
 # ``cancellation_reason`` stored by the expiry sweep and a shortened ID check (database.md).
 VERIFICATION_EXPIRED_CODE = "VERIFICATION_EXPIRED"
 # The quota line is only for causes where the student can book again (business-rules Rule 2).
@@ -42,9 +45,11 @@ _CAN_REBOOK = {
     CancellationCause.STAFF_CANCEL,
     CancellationCause.BLOCK,
     CancellationCause.COURT_CLOSED,
+    CancellationCause.SPORT_CLOSED,
 }
 # The intro line of each cause: (one booking, several bookings). ``{date}`` is the new end date of
-# a shortened ID check and ``{court}`` the closed court. These are the words of the "Cancellation
+# a shortened ID check, ``{court}`` the closed court(s) ("Court 2", "Court 3 and Court 4") and
+# ``{sport}`` the closed sport ("Badminton"). These are the words of the "Cancellation
 # email wording" table in docs/03-architecture/booking-engine.md; a unit test compares the two.
 CANCELLATION_INTROS: dict[CancellationCause, tuple[str, str]] = {
     CancellationCause.STAFF_CANCEL: (
@@ -62,6 +67,10 @@ CANCELLATION_INTROS: dict[CancellationCause, tuple[str, str]] = {
     CancellationCause.COURT_CLOSED: (
         "The sports office has closed {court} for bookings, so your booking was cancelled:",
         "The sports office has closed {court} for bookings, so these bookings were cancelled:",
+    ),
+    CancellationCause.SPORT_CLOSED: (
+        "The sports office has closed {sport} for bookings, so your booking was cancelled:",
+        "The sports office has closed {sport} for bookings, so these bookings were cancelled:",
     ),
     CancellationCause.ID_PHOTOS_DELETED: (
         "Your ID photos were deleted, so your booking was cancelled:",
@@ -124,11 +133,14 @@ def _intro(data: BookingCancelledByAdminPayload) -> str:
         if data.verified_until is None:
             raise EmailRenderError("Invalid payload for BookingCancelledByAdminPayload.")
         until = format_short_date(data.verified_until)
-    venues = {b.venue_name for b in data.bookings}
-    court = one_line(next(iter(venues))) if len(venues) == 1 else "a court"
-    # ``str.replace``, not ``format``: a court name with braces must come out as typed.
+    # The names the student's own bookings carry: one court, or "Court 3 and Court 4".
+    court = one_line(court_names_phrase(b.venue_name for b in data.bookings))
+    sports = {b.sport_name for b in data.bookings}
+    sport = one_line(next(iter(sports))) if len(sports) == 1 else "a sport"
+    # One pass, not ``format`` or chained ``replace``: a name with braces comes out as typed.
     line = one if len(data.bookings) == 1 else several
-    return line.replace("{date}", until).replace("{court}", court)
+    values = {"date": until, "court": court, "sport": sport}
+    return _PLACEHOLDER.sub(lambda m: values[m[1]], line)
 
 
 @register_renderer(EmailTemplate.BOOKING_CANCELLED_BY_ADMIN)

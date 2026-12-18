@@ -13,7 +13,7 @@ from app.models.enums import STAFF_ROLES, Role
 from app.storage.id_cards import ID_CARD_PATH_PATTERN, new_relative_path
 from tests.conftest import make_alembic_config
 
-# Consent and both photos; programme and year are no longer asked for (migration 0014).
+# Consent and both photos; programme and year are no longer asked for (migration 0025).
 ONBOARDING_FIELDS = [
     "id_card_consent_at",
     "id_card_front_path",

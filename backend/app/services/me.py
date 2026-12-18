@@ -12,7 +12,7 @@ from app.models.system_settings import SystemSettings
 from app.models.user import User
 from app.repositories import bookings as bookings_repo
 from app.schemas.me import MeRejection, MeResponse, MeSettings, MeTerms
-from app.services.terms import load_current_terms, must_accept_terms
+from app.services.terms import load_current_terms, terms_acceptance_due
 from app.services.verification import effective_status, rejection_message
 
 __all__ = ["build_me_response", "build_me_settings"]
@@ -54,7 +54,7 @@ def _rejection(user: User, status: VerificationStatus) -> MeRejection | None:
 
 
 def _terms(user: User, version: str) -> MeTerms | None:
-    """The student's terms acceptance and whether they must accept before booking (ADR-014)."""
+    """The student's terms acceptance and whether they must accept before they send photos."""
     if not user.is_student:
         return None
     accepted_at = user.terms_accepted_at
@@ -62,7 +62,7 @@ def _terms(user: User, version: str) -> MeTerms | None:
         current_version=version,
         accepted_version=user.terms_version,
         accepted_at=to_ist(accepted_at) if accepted_at else None,
-        must_accept=must_accept_terms(user, version),
+        must_accept=terms_acceptance_due(user, version),
     )
 
 

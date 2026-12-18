@@ -149,7 +149,7 @@ def test_onboarding_needs_consent_and_both_photos(missing: str) -> None:
 
 
 def test_onboarding_never_needs_a_programme_or_year() -> None:
-    # Not collected since migration 0014; a legacy value stored earlier changes nothing either.
+    # Not collected since migration 0025; a legacy value stored earlier changes nothing either.
     assert onboarding_complete(_student(program_id=None, admission_year=None)) is True
     assert onboarding_complete(_student(program_id=3, admission_year=2024)) is True
 

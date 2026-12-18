@@ -21,13 +21,15 @@ describe('More (AM10)', () => {
     expect(links()).toEqual([
       ['History & export', '/admin/history'],
       ['Staff & roles', '/admin/staff'],
+      ['Sports & courts', '/admin/sports'],
       ['Booking rules', '/admin/settings'],
       ['Rules & regulations', '/admin/rules'],
       ['Activity log', '/admin/audit'],
     ]);
     expect(screen.getByText('Who changed what, and when')).toBeInTheDocument();
     expect(screen.getByText('Hours, limits, cancel time')).toBeInTheDocument();
-    // Removed pages (Dec 14): no courts, programmes or help.
+    // Removed pages (Dec 14): no Courts & spots, programmes or help (Sports & courts is the
+    // smaller Super-admin page of 18 Dec).
     expect(screen.queryByText(/Courts & spots|Programmes|Help & how-to/)).not.toBeInTheDocument();
     expect(screen.getByText('Sonia Mehta')).toBeInTheDocument();
   });

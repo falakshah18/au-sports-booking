@@ -11,9 +11,8 @@ config:
   state:
     useMaxWidth: false
 ---
-%% Planned modules. Folders and the RBAC names come from coding-standards.md, permissions.md section 4
-%% and database.md; file and function names inside app/services and app/worker follow the
-%% implementation issues. Arrow = "calls / depends on" (solid, because Mermaid drops the dash pattern on long dashed edges).
+%% Folders and the RBAC names come from coding-standards.md, permissions.md section 4 and database.md;
+%% file and function names are those of app/services, app/repositories and app/worker (redrawn 18 Dec 2026). Arrow = "calls / depends on" (solid, because Mermaid drops the dash pattern on long dashed edges).
 %% Router rows read "endpoint: dependency" (endpoints and tags from api-design.md); :id stands for {id}.
 %% Re-export after editing (from this folder), with the pinned versions:
 %%   npx -p @mermaid-js/mermaid-cli@12.2.0 -p mermaid@12.4.1 mmdc -i class-diagram.mmd -o class-diagram.svg -b white
@@ -26,6 +25,7 @@ classDiagram
             +GET /slots: get_current_user()
             +POST /bookings: require_roles(Role.STUDENT)
             +POST /bookings/:id/cancel: require_roles(Role.STUDENT)
+            +POST /me/terms: require_roles(Role.STUDENT)
             +POST /me/onboarding: require_roles(Role.STUDENT)
         }
         class AdminBookingsRouter["router /admin/bookings"] {
@@ -33,7 +33,7 @@ classDiagram
             +GET /admin/bookings/today: require_permission(VIEW_BOOKINGS)
             +GET /admin/bookings/roster: require_permission(VIEW_BOOKINGS)
             +GET /admin/bookings/history: require_permission(VIEW_HISTORY)
-            +POST /admin/bookings/:id/override: require_permission(MANAGE_BOOKINGS)
+            +POST /admin/bookings/:id/override (CANCEL only): require_permission(MANAGE_BOOKINGS)
             +POST /admin/bookings/manual: require_permission(MANAGE_BOOKINGS)
         }
         class AdminBlocksRouter["router /admin/blocks"] {
@@ -61,12 +61,21 @@ classDiagram
             <<router>>
             +GET, PATCH /admin/settings: require_permission(MANAGE_SETUP)
         }
+        class AdminSportsRouter["router /admin/sports"] {
+            <<router>>
+            +GET, POST /admin/sports: require_permission(MANAGE_SETUP)
+            +PATCH /admin/sports/:id (?preview=true): require_permission(MANAGE_SETUP)
+        }
+        class AdminTermsRouter["router /admin/terms"] {
+            <<router>>
+            +GET, POST /admin/terms: require_permission(MANAGE_SETUP)
+        }
     }
 
     namespace app_auth_rbac {
         class PermissionDeps["app/auth/permissions.py"] {
             <<module>>
-            +permissions_for(user, settings) frozenset~Permission~
+            +permissions_for(user) frozenset~Permission~
             +require_permission(*needed) Depends
             +require_roles(*roles) Depends
             student on /admin/* gets 403 FORBIDDEN
@@ -74,21 +83,18 @@ classDiagram
         }
         class RolePermissions["ROLE_PERMISSIONS (role to permission map)"] {
             <<map>>
-            ALL_STAFF = VIEW_DASHBOARD, VIEW_BOOKINGS, VIEW_HISTORY
             student = none
-            view_only = ALL_STAFF
-            reception_admin = ALL_STAFF + MANAGE_BOOKINGS, BLOCK_COURTS
-            super_admin = ALL_STAFF + MANAGE_BOOKINGS, DELETE_ID_PHOTOS
-            super_admin also = MANAGE_SETUP, MANAGE_STAFF, VIEW_AUDIT_LOG
-            REVIEW_IDS = added by permissions_for for each role in id_approver_roles
+            ALL_STAFF = every Permission except MANAGE_SETUP
+            admin = ALL_STAFF
+            super_admin = ALL_STAFF + MANAGE_SETUP (booking rules, rules and regulations, sports and courts)
+            fixed per role, no setting changes them
         }
         class Role["Role (app/models/enums.py)"] {
             <<enumeration>>
             STUDENT = student
             SUPER_ADMIN = super_admin
-            RECEPTION_ADMIN = reception_admin
-            VIEW_ONLY = view_only
-            STAFF_ROLES = the three staff roles
+            ADMIN = admin
+            STAFF_ROLES = the two staff roles
         }
         class Permission["Permission"] {
             <<enumeration>>
@@ -108,18 +114,18 @@ classDiagram
             +get_current_user() User
             +get_settings() SystemSettings
             +get_session() AsyncSession
-            role and id_approver_roles read from PostgreSQL on every request
+            the user's role is read from PostgreSQL on every request
         }
     }
 
     namespace app_services {
-        class BookingService["services/booking.py"] {
+        class BookingService["services/bookings.py, manual_booking.py, booking_overrides.py"] {
             <<service>>
             +book_spot(session, student, venue_id, start, end, now) Booking
-            +override(booking_id, action, reason)
+            +manual_book(...) books for a student at the desk, skips the terms check
+            +override_booking(booking_id, action CANCEL, reason)
             locks users NO KEY UPDATE, sports SHARE, venues UPDATE
-            one write path for book, manual book and undo no-show
-            NO_SHOW frees the spot, UNDO_NO_SHOW goes through book_spot locks
+            one write path for a student booking and a desk booking
         }
         class BlocksService["services/blocks.py"] {
             <<service>>
@@ -136,8 +142,21 @@ classDiagram
         class VerificationService["services/verification.py"] {
             <<service>>
             +compute_verified_until(approval_date_ist, settings) approval date + 6 months
-            +approve, bulk approve, reject or revoke, correct, extend
+            +approve, bulk approve (no bulk reject), reject or revoke, correct, extend
+            approval needs the current terms accepted and keeps the acceptance
             revoke and shortened expiry cancel future bookings
+        }
+        class SportsAdminService["services/sports_admin.py and court_plan.py"] {
+            <<service>>
+            +create_sport(name, court_count), +update_sport(changes, preview)
+            locks sports FOR UPDATE then all its venues, ascending id
+            court_plan: reopen lowest number first, create Court N, retire the highest
+            cancels bookings on retired courts or a closed sport, one email per student
+        }
+        class TermsService["services/terms.py, admin_terms.py"] {
+            <<service>>
+            +terms_acceptance_due(user, version), +terms_current(user, version)
+            accepted before every ID photo upload; a Super admin publishes new versions
         }
         class StaffService["services/staff.py"] {
             <<service>>
@@ -145,15 +164,15 @@ classDiagram
             locks super_admin rows ORDER BY id FOR NO KEY UPDATE
             409 LAST_SUPER_ADMIN
         }
-        class SettingsService["settings service (/admin/settings)"] {
+        class SettingsService["services/admin_settings.py, settings_rules.py"] {
             <<service>>
             PATCH locks the system_settings row FOR UPDATE, validates, audits
-            id_approver_roles validator lives in services/settings_rules.py
-            +validate_id_approver_roles(value) list~str~
+            +validate_patch(...), +settings_errors(...)
         }
         class Notifications["services/notifications.py"] {
             <<service>>
             +enqueue_booking_cancelled(session, student, bookings, reason, cause)
+            8 causes, SPORT_CLOSED for a closed sport and COURT_CLOSED for one court
         }
     }
 
@@ -170,16 +189,19 @@ classDiagram
             +expiry_reminders
             +expire_verifications
             +sweep_orphan_id_cards
-            daily at about 00:05 IST, one advisory lock per job
+            +purge_old_outbox_rows (03:00), +purge_expired_personal_data (03:15)
+            the first three at 00:05 IST, one advisory lock per job
         }
     }
 
     namespace app_repositories {
         class LockRepos["repositories users, sports, venues"] {
             <<repository>>
-            +get_user_for_no_key_update(session, user_id) User
-            +get_sport_for_share(session, sport_id) Sport
-            +get_venue_for_update(session, venue_id) Venue
+            +users.get_for_update(session, user_id) User (NO KEY UPDATE)
+            +sports.lock_sport_shared(session, sport_id) Sport
+            +sports.lock_sport_for_update(session, sport_id) Sport
+            +sports.lock_venue(session, venue_id) Venue
+            +sports.lock_venues_of_sport(session, sport_id) list~Venue~
         }
         class BookingsRepo["repositories/bookings.py"] {
             <<repository>>
@@ -215,6 +237,8 @@ classDiagram
     AdminUsersRouter --> PermissionDeps
     AdminStaffRouter --> PermissionDeps
     AdminSettingsRouter --> PermissionDeps
+    AdminSportsRouter --> PermissionDeps
+    AdminTermsRouter --> PermissionDeps
     PermissionDeps --> RolePermissions
     PermissionDeps --> RequestDeps
     RolePermissions --> Role
@@ -227,6 +251,9 @@ classDiagram
     AdminUsersRouter --> VerificationService
     AdminStaffRouter --> StaffService
     AdminSettingsRouter --> SettingsService
+    AdminSportsRouter --> SportsAdminService
+    AdminTermsRouter --> TermsService
+    BookingsRouter --> TermsService
 
     BookingService --> LockRepos
     BookingService --> BookingsRepo
@@ -243,6 +270,11 @@ classDiagram
     VerificationService --> AuditRepo
     VerificationService --> Notifications
     StaffService --> LockRepos
+    SportsAdminService --> LockRepos
+    SportsAdminService --> BookingsRepo : cancel bookings
+    SportsAdminService --> AuditRepo
+    SportsAdminService --> Notifications
+    BookingService --> TermsService : students only
     StaffService --> AuditRepo
     SettingsService --> SettingsRepo
     SettingsService --> AuditRepo

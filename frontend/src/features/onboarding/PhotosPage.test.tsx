@@ -58,7 +58,7 @@ beforeEach(() => {
 });
 
 describe('PhotosPage (S03)', () => {
-  it('is the only onboarding step: no programme or year questions, no terms tick, no redirect', async () => {
+  it('is the only onboarding step: no programme or year questions, no terms tick here, no redirect', async () => {
     renderPhotos();
     expect(
       await screen.findByRole('heading', { name: 'Photograph your AU ID card' }),
@@ -66,10 +66,10 @@ describe('PhotosPage (S03)', () => {
     expect(screen.queryByLabelText('Your programme')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Year you joined AU')).not.toBeInTheDocument();
     expect(screen.queryByText(/programme|admission/i)).not.toBeInTheDocument();
-    // The terms come after the ID is approved, not with the photos (ADR-014).
+    // The rules come before the photos, on their own page (ADR-014): only the consent box is here.
     expect(screen.getAllByRole('checkbox')).toHaveLength(1);
     expect(
-      screen.getByText(/accept the terms and conditions after your ID is approved/),
+      screen.getByText(/You accepted the terms and conditions before this step/),
     ).toBeInTheDocument();
   });
 

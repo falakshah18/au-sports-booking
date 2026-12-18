@@ -4,6 +4,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { setPersonaId, type PersonaId } from '@/mocks/personas';
+import { findUser } from '@/mocks/rules';
+import { MOCK_TERMS } from '@/mocks/terms';
 import { api } from '@/mocks/utils';
 import { renderApp } from '@/test/app';
 
@@ -30,7 +32,8 @@ async function expectPage(
 describe('landing pages per user', () => {
   it.each<[PersonaId, string, string]>([
     ['signed_out', '/login', 'Sign in'],
-    ['student_new', '/onboarding/photos', 'ID card photos'],
+    // The rules come before the photos (ADR-014): a new student starts on /terms.
+    ['student_new', '/terms', 'Terms and conditions'],
     ['student_pending', '/pending', 'Waiting for approval'],
     ['student_rejected', '/rejected', 'Photos not accepted'],
     ['student_expired', '/reverify', 'Access ended'],
@@ -69,12 +72,22 @@ describe('landing pages per user', () => {
   });
 
   it.each(['/onboarding', '/onboarding/details'])(
-    'sends old links to the removed programme step (%s) to the ID photos',
+    'sends old links to the removed programme step (%s) to the ID photos, after the rules',
     async (path) => {
       const { router } = renderApp(path, { persona: 'student_new' });
-      await expectPage(router, '/onboarding/photos', 'ID card photos');
+      await expectPage(router, '/terms', 'Terms and conditions');
+      // After agreeing, the gate sends them on to the photos (their home).
+      expect(router.state.location.search).toBe('');
     },
   );
+
+  it('lets a new student who accepted the rules reach the ID photos', async () => {
+    const student = findUser('u-student-new')!;
+    student.terms_accepted_at = new Date().toISOString();
+    student.terms_version = MOCK_TERMS.version;
+    const { router } = renderApp('/onboarding', { persona: 'student_new' });
+    await expectPage(router, '/onboarding/photos', 'ID card photos');
+  });
 
   it('shows a plain not-found page for an unknown path, with a way home', async () => {
     renderApp('/no/such/page', { persona: 'student_approved' });
@@ -138,6 +151,8 @@ const STAFF_PAGES: Array<[string, string, Record<'super_admin' | 'admin', boolea
   ['/admin/staff', 'Staff & roles', { super_admin: true, admin: true }],
   // Dec 14: the Booking rules page (manage_setup) is the only one an Admin can't open.
   ['/admin/settings', 'Booking rules', { super_admin: true, admin: false }],
+  // 18 Dec: only the Super admin adds sports and sets how many courts each has.
+  ['/admin/sports', 'Sports & courts', { super_admin: true, admin: false }],
   ['/admin/history', 'History & export', { super_admin: true, admin: true }],
   ['/admin/audit', 'Activity log', { super_admin: true, admin: true }],
   ['/admin/more', 'More', { super_admin: true, admin: true }],

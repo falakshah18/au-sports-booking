@@ -22,6 +22,7 @@ from datetime import date, datetime, timedelta
 from enum import Enum
 from typing import Any, Final, Literal
 
+import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.settings_defaults import SETTINGS_DEFAULTS, settings_defaults
@@ -136,17 +137,23 @@ async def make_student(
     ``verified_until`` defaults by status: 180 days from today for ``APPROVED``, yesterday for
     ``EXPIRED``, otherwise ``NULL``. With ``with_id_card`` (the default) onboarding is complete:
     recorded consent and both ID photo paths (random, in the stored format; no files are written).
-    Without it the student has no photos, like a student who has just signed in. An ``APPROVED``
-    student has accepted the terms (``terms_accepted_at`` now, ``terms_version`` the current one)
-    unless ``terms_accepted_at=None`` is passed, which leaves them to accept
-    (``terms.must_accept``); other students have accepted nothing. An explicit ``None`` for
+    Without it the student has no photos, like a student who has just signed in. A student with
+    photos has accepted the current terms a minute before sending them (``terms_accepted_at``,
+    ``terms_version``: the rules come before the photos, ADR-014), so a rejected or expired one
+    must accept again before sending new photos (``terms.must_accept``); without photos an
+    ``APPROVED`` student has accepted now and others nothing. ``terms_accepted_at=None`` (or a
+    moment) overrides it. An explicit ``None`` for
     ``verified_until`` stores ``NULL`` (so an ``APPROVED`` student with ``verified_until=None``
     fails ``ck_users_approved_student_has_expiry``).
     """
     if verified_until is UNSET:
         verified_until = _default_verified_until(status)
+    uploaded_at = now_utc()
     if terms_accepted_at is UNSET:
-        terms_accepted_at = now_utc() if status is VerificationStatus.APPROVED else None
+        if with_id_card:
+            terms_accepted_at = uploaded_at - timedelta(minutes=1)
+        else:
+            terms_accepted_at = now_utc() if status is VerificationStatus.APPROVED else None
     n = _unique()
     values: dict[str, Any] = {
         "email": f"student.{n}@ahduni.edu.in",
@@ -159,7 +166,6 @@ async def make_student(
         "last_sign_in_at": now_utc(),
     }
     if with_id_card:
-        uploaded_at = now_utc()
         values.update(
             id_card_front_path=new_relative_path(),
             id_card_back_path=new_relative_path(),
@@ -168,6 +174,15 @@ async def make_student(
         )
     values.update(fields)
     return await _save(session, User(**values))
+
+
+async def accept_current_terms(client: httpx.AsyncClient) -> None:
+    """The student agrees to the current terms on `/terms` (`POST /me/terms`): the step the app
+    puts before every ID-photo upload (ADR-014). Call it as the student, right before uploading."""
+    resp = await client.post(
+        "/api/v1/me/terms", json={"terms_accepted": True, "terms_version": TERMS_VERSION}
+    )
+    assert resp.status_code == 200, resp.text
 
 
 async def make_staff(

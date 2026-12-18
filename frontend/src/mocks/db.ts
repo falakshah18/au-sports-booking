@@ -165,11 +165,18 @@ function baseUser(partial: Partial<DbUser> & Pick<DbUser, 'id' | 'full_name' | '
     terms_version: null,
     ...partial,
   };
-  // An approved student has accepted the current terms (they do so after each approval, ADR-014)
-  // unless the seed says otherwise; everyone else, and staff, has accepted nothing.
+  // A student with photos accepted the current terms a minute before sending them (the rules come
+  // before the photos, ADR-014), unless the seed says otherwise: so a rejected or expired student
+  // must accept again before sending new photos. Staff, and students who have not started, have
+  // accepted nothing.
   if (user.role === 'student' && !('terms_version' in partial)) {
     if ('terms_accepted_at' in partial) {
       user.terms_version = user.terms_accepted_at ? MOCK_TERMS.version : null;
+    } else if (user.id_card_uploaded_at) {
+      user.terms_accepted_at = new Date(
+        Date.parse(user.id_card_uploaded_at) - 60_000,
+      ).toISOString();
+      user.terms_version = MOCK_TERMS.version;
     } else if (user.verification_status === 'APPROVED') {
       user.terms_accepted_at = user.approved_at ?? user.created_at;
       user.terms_version = MOCK_TERMS.version;
@@ -369,7 +376,8 @@ function createSeed(): MockDb {
       approved_at: '2026-08-02T15:00:00+05:30',
       terms_accepted_at: '2026-08-02T15:20:00+05:30',
     }),
-    // Just approved: sees the terms and conditions before booking.
+    // Accepted an earlier version of the rules: asked to agree to the new one before booking
+    // (ADR-014; approval itself does not ask).
     baseUser({
       id: 'u-student-terms',
       full_name: 'Meher Shah',
@@ -378,7 +386,8 @@ function createSeed(): MockDb {
       id_card_uploaded_at: at(today, '09:10'),
       approved_by_name: 'Ravi Kumar',
       approved_at: at(today, '11:05'),
-      terms_accepted_at: null,
+      terms_accepted_at: at(today, '09:00'),
+      terms_version: '2026-12-14',
     }),
     baseUser({
       id: 'u-student-expired',

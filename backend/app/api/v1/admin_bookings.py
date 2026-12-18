@@ -166,8 +166,7 @@ async def override_booking_route(
         403: {
             "description": "`FORBIDDEN_ROLE` (a staff role without the permission), `FORBIDDEN` "
             "(a student), `CSRF_FAILED`, or `ACCOUNT_UNVERIFIED` (the student's ID check is not "
-            "approved, their access ends before that day, or they have not accepted the current "
-            "terms)."
+            "approved, or their access ends before that day; the terms acceptance is not checked)."
         },
         404: {"description": "`NOT_FOUND`: unknown court, unknown student, or `user_id` is staff."},
         409: {

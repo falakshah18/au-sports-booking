@@ -39,6 +39,7 @@ from app.models import Booking
 from app.models.enums import Role, VerificationStatus
 from app.models.rate_limit_counter import RateLimitCounter
 from app.models.user import User
+from app.services.terms import TERMS_VERSION
 from tests.conftest import (
     TEST_BASE_URL,
     ClientAs,
@@ -332,6 +333,34 @@ async def test_onboarding_upload_is_limited_per_student(
     assert other.status_code == 400
 
 
+async def test_terms_acceptance_is_limited_per_student_and_staff_never_burn_it(
+    db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime
+) -> None:
+    """``POST /me/terms`` carries ``terms_accept`` (10 per hour per student): every try counts,
+    a wrong version (400) and a no-op repeat (200) alike, another student on the same campus IP
+    is unaffected and a staff member refused by the role check counts nothing."""
+    frozen_time(NOW)
+    await make_settings(db_session)
+    first = await make_student(db_session, status=VerificationStatus.PENDING, with_id_card=False)
+    second = await make_student(db_session, status=VerificationStatus.PENDING, with_id_card=False)
+    staff = await make_staff(db_session, role=Role.ADMIN)
+    one, two = client_as(first), client_as(second)
+    stale = {"terms_accepted": True, "terms_version": "1999-01-01"}
+    current = {"terms_accepted": True, "terms_version": TERMS_VERSION}
+
+    statuses = [(await one.post("/api/v1/me/terms", json=stale)).status_code for _ in range(9)]
+    statuses.append((await one.post("/api/v1/me/terms", json=current)).status_code)
+    limited = await one.post("/api/v1/me/terms", json=current)
+    other = await two.post("/api/v1/me/terms", json=current)
+    assert (await client_as(staff).post("/api/v1/me/terms", json=current)).status_code == 403
+
+    assert statuses == [400] * 9 + [200]
+    _assert_limited(limited, retry_after=str(29 * 60 + 30))
+    assert other.status_code == 200
+    keys = set((await db_session.scalars(select(RateLimitCounter.key))).all())
+    assert keys == {f"terms_accept:{first.id}", f"terms_accept:{second.id}"}
+
+
 async def test_self_cancel_is_limited_per_student_and_staff_never_burn_it(
     db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime
 ) -> None:
@@ -573,6 +602,7 @@ def test_the_email_limit_is_not_a_route_dependency() -> None:
 # route #52 and the staff override route #56/#57 are all on main).
 EXPECTED_LIMITS: dict[tuple[str, str], set[str]] = {
     ("POST", "/me/onboarding"): {"onboarding_upload"},
+    ("POST", "/me/terms"): {"terms_accept"},
     ("POST", "/bookings"): {"booking_create"},
     ("POST", "/bookings/{booking_id}/cancel"): {"booking_cancel"},
     ("POST", "/admin/bookings/{booking_id}/override"): {"staff_override", "staff_override_booking"},
@@ -618,6 +648,7 @@ def test_the_limits_follow_issue_30s_table() -> None:
         "auth_google_ip": (300, 5 * 60),
         "auth_google_email": (10, 10 * 60),
         "onboarding_upload": (10, 60 * 60),
+        "terms_accept": (10, 60 * 60),
         "booking_create": (10, 60),
         "booking_cancel": (10, 60),
         "staff_override": (60, 60),

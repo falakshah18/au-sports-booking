@@ -10,7 +10,8 @@ Endpoints declare *what* they need, never which roles::
 
 ``ROLE_PERMISSIONS`` is the only place that turns roles into permissions, and they are fixed per
 role (sports office, 14 Dec 2026): a Super admin holds all ten; an Admin holds all but
-``MANAGE_SETUP`` (the Booking rules page). The user (``get_current_user``) is read from PostgreSQL
+``MANAGE_SETUP`` (Booking rules, Rules & regulations, Sports & courts and retrying a failed
+email). The user (``get_current_user``) is read from PostgreSQL
 on every request, so a role change applies on the next request. Route handlers never compare role
 strings themselves, with one exception: on Staff & roles an Admin may only add, change or remove
 Admins (``app.services.staff``), which a permission cannot express.
@@ -78,7 +79,8 @@ class Permission(StrEnum):
 
 
 ALL_STAFF: Final = frozenset(Permission) - {Permission.MANAGE_SETUP}
-"""Permissions every staff role holds: all but ``MANAGE_SETUP`` (the Booking rules page)."""
+"""Permissions every staff role holds: all but ``MANAGE_SETUP`` (Booking rules, Rules & regulations,
+Sports & courts, retrying a failed email)."""
 
 ROLE_PERMISSIONS: Final[Mapping[Role, frozenset[Permission]]] = MappingProxyType(
     {

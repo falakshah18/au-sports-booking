@@ -162,15 +162,15 @@ def _expected_body(user: User, **overrides: Any) -> dict[str, Any]:
         "cancelled_after_expiry_count": 0,
         "id_card_uploaded_at": None,
         "rejection": None,
-        # A new student is not asked for the terms until their ID is approved (ADR-014); staff
-        # have none.
+        # A new student accepts the terms before they send their photos (ADR-014); staff have
+        # none.
         "terms": None
         if user.role != Role.STUDENT
         else {
             "current_version": TERMS_VERSION,
             "accepted_version": None,
             "accepted_at": None,
-            "must_accept": False,
+            "must_accept": True,
         },
         "permissions": [],
         "settings": DEFAULT_SETTINGS,

@@ -153,7 +153,7 @@ async def test_students_may_not_read_the_log(db_session: AsyncSession, client_as
 
 
 async def test_admins_read_the_log_too(db_session: AsyncSession, client_as: ClientAs) -> None:
-    """Since migration 0014 an Admin has every permission but Booking rules."""
+    """Since migration 0025 an Admin has every permission but Booking rules."""
     user = await make_staff(db_session, role=Role.ADMIN)
     row = await _log(db_session, actor=await make_staff(db_session))
 

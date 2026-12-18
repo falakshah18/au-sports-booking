@@ -100,7 +100,7 @@ def test_cancel_every_cause_one_and_three(cause: CancellationCause) -> None:
     three = _cancel(cause, [_booking(11), _booking(12), _booking(13)])
     assert three.subject == "3 of your AU sports bookings were cancelled"
     assert three.text.count("- Badminton") == 3
-    rebook = cause in {"STAFF_CANCEL", "BLOCK", "COURT_CLOSED"}
+    rebook = cause in {"STAFF_CANCEL", "BLOCK", "COURT_CLOSED", "SPORT_CLOSED"}
     assert ("don't count towards your daily limit" in one.text) is rebook
     assert ("/book\n" in one.text) is rebook
     assert ("/my-bookings" in one.text) is not rebook
@@ -111,7 +111,19 @@ def test_cancel_intro_wording() -> None:
         "closed Court 2 for bookings, so your booking" in _cancel("COURT_CLOSED", [_booking()]).text
     )
     mixed = _cancel("COURT_CLOSED", [_booking(venue="Court 1"), _booking(venue="Court 2")])
-    assert "closed a court for bookings, so these bookings" in mixed.text
+    assert "closed Court 1 and Court 2 for bookings, so these bookings" in mixed.text
+    many = _cancel(
+        "COURT_CLOSED", [_booking(venue=f"Court {n}", day=10 + n) for n in (5, 2, 4, 3, 1)]
+    )
+    assert "closed Court 1, Court 2 and 3 other courts for bookings, so these" in many.text
+    assert (
+        "closed Badminton for bookings, so your booking"
+        in _cancel("SPORT_CLOSED", [_booking()]).text
+    )
+    assert (
+        "closed Badminton for bookings, so these bookings"
+        in _cancel("SPORT_CLOSED", [_booking(), _booking(12, venue="Court 3")]).text
+    )
     for cause in (
         CancellationCause.VERIFICATION_SHORTENED,
         CancellationCause.ID_PHOTOS_DELETED,

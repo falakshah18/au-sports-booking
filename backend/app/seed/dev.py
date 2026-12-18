@@ -358,9 +358,6 @@ def _new_student(
             user.verified_until = today + timedelta(days=valid_days)
             user.approved_by = approver.id
             user.approved_at = uploaded + timedelta(days=1)
-            # Accepted the terms after the approval, so they can book straight away.
-            user.terms_accepted_at = user.approved_at + timedelta(minutes=5)
-            user.terms_version = TERMS_VERSION
         case StudentKind.REVOKED:
             joined = now - timedelta(days=3)
             uploaded = joined + timedelta(minutes=10)
@@ -380,6 +377,10 @@ def _new_student(
     user.id_card_uploaded_at = uploaded
     # Photos are only stored with consent (ck_users_id_card_requires_consent).
     user.id_card_consent_at = uploaded
+    # Everyone who sent photos accepted the terms first, as the app asks (ADR-014): a rejected or
+    # expired student has to accept again before sending new ones.
+    user.terms_accepted_at = uploaded - timedelta(minutes=1)
+    user.terms_version = TERMS_VERSION
     return user
 
 

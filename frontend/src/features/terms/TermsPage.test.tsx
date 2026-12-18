@@ -40,8 +40,18 @@ describe('Terms and conditions page (/terms, #150)', () => {
       expect(
         await screen.findByRole('heading', { level: 1, name: 'Terms and conditions' }),
       ).toBeInTheDocument();
-      // Only an approved student who owes the terms is asked to agree.
-      expect(screen.queryByRole('button', { name: 'Agree and continue' })).not.toBeInTheDocument();
+      view.unmount();
+    }
+  });
+
+  it('asks a rejected or expired student to agree again before their new photos (every upload)', async () => {
+    for (const [persona, title] of [
+      ['student_rejected', /Agree to the rules before you send new photos/],
+      ['student_expired', /Agree to the rules to renew/],
+    ] as const) {
+      const view = renderApp('/terms', { persona });
+      expect(await screen.findByRole('heading', { level: 2, name: title })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Agree and continue' })).toBeInTheDocument();
       view.unmount();
     }
   });
@@ -71,17 +81,7 @@ describe('Terms and conditions page (/terms, #150)', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/admin'));
   });
 
-  it('a new student is not asked to agree before sending photos (the terms come after approval)', async () => {
-    const { router } = renderApp('/onboarding/photos', { persona: 'student_new' });
-
-    expect(await screen.findByRole('button', { name: /Send/ })).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe('/onboarding/photos');
-    expect(
-      screen.queryByRole('checkbox', { name: /I have read and agree/ }),
-    ).not.toBeInTheDocument();
-  });
-
-  it('a student waiting for the ID check can read the rules but is not asked to agree', async () => {
+  it('a student waiting for the ID check who accepted this version is not asked again', async () => {
     renderApp('/terms', { persona: 'student_pending' });
 
     expect(await screen.findByRole('list', { name: 'The rules' })).toBeInTheDocument();
@@ -89,15 +89,60 @@ describe('Terms and conditions page (/terms, #150)', () => {
       screen.queryByRole('checkbox', { name: /I have read and agree/ }),
     ).not.toBeInTheDocument();
   });
+
+  it('a waiting student who accepted an older version agrees and goes back to the waiting page', async () => {
+    findUser('u-aarav')!.terms_version = '2026-12-14';
+    const { user, router } = renderApp('/terms', { persona: 'student_pending' });
+
+    expect(
+      await screen.findByRole('heading', { level: 2, name: /Agree to the new rules/ }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('checkbox', { name: /I have read and agree/ }));
+    await user.click(screen.getByRole('button', { name: 'Agree and continue' }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/pending'));
+    expect(findUser('u-aarav')).toMatchObject({
+      verification_status: 'PENDING',
+      terms_version: MOCK_TERMS.version,
+    });
+  });
 });
 
-describe('the rules gate after an approval (ADR-014)', () => {
-  it('sends a just-approved student to /terms, asks them to agree to book, then lets them in', async () => {
+describe('the rules gate before the ID photos (ADR-014, 18 Dec 2026)', () => {
+  it('sends a new student to /terms before the photos, then on to the photos after agreeing', async () => {
+    const { user, router } = renderApp('/onboarding/photos', { persona: 'student_new' });
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/terms'));
+    expect(
+      await screen.findByRole('heading', { level: 2, name: /Agree to the rules to get started/ }),
+    ).toBeInTheDocument();
+    await user.click(await screen.findByRole('checkbox', { name: /I have read and agree/ }));
+    await user.click(screen.getByRole('button', { name: 'Agree and continue' }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/onboarding/photos'));
+    expect(await screen.findByRole('button', { name: /Send/ })).toBeInTheDocument();
+    expect(findUser('u-student-new')!.terms_version).toBe(MOCK_TERMS.version);
+    // Agreeing is not an upload: nothing else about the student changes.
+    expect(findUser('u-student-new')!.onboarding_complete).toBe(false);
+  });
+
+  it('sends a rejected student to /terms before new photos, then back to the photos', async () => {
+    const { user, router } = renderApp('/onboarding/photos', { persona: 'student_rejected' });
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/terms'));
+    await user.click(await screen.findByRole('checkbox', { name: /I have read and agree/ }));
+    await user.click(screen.getByRole('button', { name: 'Agree and continue' }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/onboarding/photos'));
+    expect(findUser('u-student-rejected')!.verification_status).toBe('REVOKED');
+  });
+
+  it('sends an approved student to /terms when new rules are published, then back to booking', async () => {
     const { user, router } = renderApp('/book', { persona: 'student_terms' });
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/terms'));
     expect(
-      await screen.findByRole('heading', { level: 2, name: /Your ID is approved/ }),
+      await screen.findByRole('heading', { level: 2, name: /Please agree to the new rules/ }),
     ).toBeInTheDocument();
     const agree = await screen.findByRole('button', { name: 'Agree and continue' });
     expect(agree).toBeDisabled();
@@ -115,6 +160,15 @@ describe('the rules gate after an approval (ADR-014)', () => {
     expect(screen.queryByRole('link', { name: 'Back' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Account menu/ }));
     expect(await screen.findByRole('button', { name: 'Sign out' })).toBeInTheDocument();
+  });
+
+  it('ignores a ?next that leaves the app (open-redirect guard) and lands on the student home', async () => {
+    const { user, router } = renderApp('/terms?next=https://evil.example/x', {
+      persona: 'student_terms',
+    });
+    await user.click(await screen.findByRole('checkbox', { name: /I have read and agree/ }));
+    await user.click(screen.getByRole('button', { name: 'Agree and continue' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/book'));
   });
 });
 

@@ -17,7 +17,7 @@ from app.core.time import today_ist
 from app.models import AuditLog, EmailOutbox, User
 from app.models.enums import VerificationStatus
 from tests.conftest import ClientAs
-from tests.factories import make_settings, make_staff, make_student
+from tests.factories import accept_current_terms, make_settings, make_staff, make_student
 
 pytestmark = pytest.mark.db
 
@@ -148,6 +148,7 @@ async def test_an_expired_student_given_a_date_today_is_approved_until_today(
     """Both ends of the typed range are allowed: today is the last day they can book."""
     admin = await make_staff(db_session)
     student = await make_student(db_session, status=S.EXPIRED)
+    await accept_current_terms(client_as(student))  # the renewal starts with the rules (ADR-014)
     today: date = today_ist()
 
     resp = await client_as(admin).patch(

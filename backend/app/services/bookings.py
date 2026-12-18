@@ -12,9 +12,9 @@ the venue lock keeps another booking for this court from committing before ours 
 raised before the commit leaves nothing behind: ``get_session`` rolls the transaction back.
 
 Steps (the error each raises in brackets): 1 window shape [400 INVALID_WINDOW]; 2 locks [404
-NOT_FOUND]; 3 verified student [403 ACCOUNT_UNVERIFIED], then the current terms accepted since
-the last approval [403 TERMS_NOT_ACCEPTED]; 4 court active and not blocked [409
-SLOT_UNAVAILABLE]; 5 time [400 INVALID_WINDOW]; 6 one spot per student [409
+NOT_FOUND]; 3 verified student [403 ACCOUNT_UNVERIFIED], then the current terms accepted [403
+TERMS_NOT_ACCEPTED], unless ``enforce_terms=False`` (the desk booking); 4 court active and not
+blocked [409 SLOT_UNAVAILABLE]; 5 time [400 INVALID_WINDOW]; 6 one spot per student [409
 ALREADY_BOOKED_THIS_SLOT]; 7 quota [409 QUOTA_EXCEEDED]; 8 capacity [409 SLOT_FULL]; 9 spot
 number; 10 insert and commit; 11 unique-index backstop [409 ALREADY_BOOKED_THIS_SLOT / SLOT_FULL].
 
@@ -92,6 +92,7 @@ async def book_spot(
     now: datetime,
     enforce_window: bool = True,
     enforce_quota: bool = True,
+    enforce_terms: bool = True,
     before_commit: Callable[[Booking], Awaitable[None]] | None = None,
 ) -> BookingOut:
     """Book one spot for ``student`` in ``[start, end)`` on ``venue_id`` and commit.
@@ -102,6 +103,8 @@ async def book_spot(
     start today or later, match a generated slot exactly and have at least
     ``walk_in_cutoff_mins`` left (decided 13 Dec 2026: staff book further ahead, never later).
     ``enforce_quota=False`` skips step 7 (``bypass_quota``).
+    ``enforce_terms=False`` skips the accepted-current-terms check of step 3 (staff booking for a
+    student at the desk, decided 18 Dec 2026): the student is still checked as verified.
     ``before_commit`` (the staff manual booking's audit row, #284) runs once with the new booking,
     after the insert and before the commit, so what it writes commits or rolls back with the
     booking; it is never called for a refused booking.
@@ -141,9 +144,9 @@ async def book_spot(
 
     # Step 3. First check after the locks: a concurrent revoke or shortened verified_until is seen.
     assert_can_book(user, booking_date, now.date())
-    # ... and so is an approval or renewal that asks for the terms again (``terms_current``: a
-    # new approval used the student's acceptance up, so they accept the current version first).
-    if not terms_current(user, (await load_current_terms(session)).version):
+    # ... and so are new rules (``terms_current``: a student who has not accepted the current
+    # version accepts first). A normal approved student accepted before sending their photos.
+    if enforce_terms and not terms_current(user, (await load_current_terms(session)).version):
         raise ApiError(403, ErrorCode.TERMS_NOT_ACCEPTED, TERMS_FIRST_MESSAGE)
 
     # Step 4. Court and sport still active, no block overlapping the window.
