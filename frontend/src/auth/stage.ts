@@ -2,7 +2,7 @@ import { isStaffRole, type Me } from '@/lib/api/types';
 
 /**
  * Where a student is in their journey. Drives `RequireStudent` redirects.
- * - needs_onboarding: signed in, details/photos not submitted yet → /onboarding/details
+ * - needs_onboarding: signed in, ID photos not submitted yet → /onboarding/photos
  * - pending: waiting for an ID check → /pending
  * - rejected: photos not accepted (REVOKED) → /rejected
  * - expired: access ended (EXPIRED) → /reverify
@@ -35,35 +35,41 @@ export function maySendPhotos(me: Me): boolean {
 }
 
 /**
- * A student who owes an acceptance of the current terms (`terms.must_accept`) and must see the
- * rules gate (`/terms`) first (#86, decided 14 Dec 2026): a new student, before they send their
- * details and ID card, or an approved student after a renewal at the desk (decision R6) or a new
- * version. The API refuses bookings until they accept (`POST /me/terms`). Rejected and expired
- * students keep ticking the terms on the photos step; a waiting student: `waitingOwesTerms`.
+ * Whether the student must accept the current terms and conditions before they send ID photos:
+ * `terms.must_accept` (ADR-014, decided 18 Dec 2026). The rules are part of the application, so
+ * they come BEFORE the photos every time: on first sign-in, when sending new photos after a
+ * rejection and at every renewal. Approval does not bring them back; they come back only when the
+ * Super admin publishes new rules (a new version). The API refuses the upload (`403
+ * TERMS_NOT_ACCEPTED`) until the student accepts (`POST /me/terms`).
  */
-export function owesTerms(me: Me): boolean {
-  if (me.terms?.must_accept !== true) return false;
-  if (me.verification_status === 'APPROVED') return true;
-  // Not an EXPIRED student whose photos were deleted (onboarding incomplete again): the API asks
-  // them on the photos step at every renewal, and `POST /me/terms` never clears it for them.
-  return studentStage(me) === 'needs_onboarding' && me.verification_status !== 'EXPIRED';
+export function mustAcceptBeforePhotos(me: Me): boolean {
+  return me.terms?.must_accept === true;
 }
 
 /**
- * A student waiting for their ID check who owes the current terms (new rules were published after
- * they sent). Decided 16 Dec 2026 (#86): they only agree on `/terms` (`POST /me/terms`), with no
- * new details or photos, and keep their place in the queue. Not forced like `owesTerms`: /pending
- * links to /terms, and staff approve them once they have agreed.
+ * A student who must see the rules gate (`/terms`) first, wherever they open the app: a new
+ * student, before they send their ID card photos (first sign-in), and an approved student after
+ * the Super admin published new rules (the API refuses bookings until they accept). A rejected
+ * or expired student is sent there when they go to send new photos (`mustAcceptBeforePhotos`),
+ * and a waiting student is only offered it (`PendingPage` links to `/terms`): they keep their
+ * place in the queue.
  */
-export function waitingOwesTerms(me: Me): boolean {
-  return studentStage(me) === 'pending' && me.terms?.must_accept === true;
+export function owesTerms(me: Me): boolean {
+  if (!mustAcceptBeforePhotos(me)) return false;
+  const stage = studentStage(me);
+  return stage === 'needs_onboarding' || stage === 'approved';
+}
+
+/** The rules gate, with the page the student was on to go back to once they have agreed. */
+export function termsPath(next?: string): string {
+  return next ? `/terms?next=${encodeURIComponent(next)}` : '/terms';
 }
 
 /** Stages `RequireStudent` lets in when `allow` is not given. */
 export const DEFAULT_STUDENT_STAGES: readonly StudentStage[] = ['approved'];
 
 export const STAGE_HOME: Record<StudentStage, string> = {
-  needs_onboarding: '/onboarding/details',
+  needs_onboarding: '/onboarding/photos',
   pending: '/pending',
   rejected: '/rejected',
   expired: '/reverify',
@@ -74,5 +80,6 @@ export const STAGE_HOME: Record<StudentStage, string> = {
 export function homePathFor(me: Me | null | undefined): string {
   if (!me) return '/login';
   if (isStaffRole(me.role)) return '/admin';
+  if (owesTerms(me)) return termsPath();
   return STAGE_HOME[studentStage(me)];
 }

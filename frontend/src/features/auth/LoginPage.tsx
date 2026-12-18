@@ -7,7 +7,7 @@ import {
   TriangleAlert,
   type LucideIcon,
 } from 'lucide-react';
-import { Logo } from '@/components/brand/Logo';
+import { Wordmark } from '@/components/brand/Wordmark';
 import { Link } from 'react-router';
 import { Banner, Button } from '@/components/ui';
 import { AU_EMAIL_DOMAIN } from '@/lib/constants';
@@ -54,7 +54,7 @@ export default function LoginPage() {
     <main id="main" className="min-h-dvh bg-canvas">
       <section className="on-dark bg-au-red text-white">
         <div className="mx-auto max-w-lg px-6 pt-14 pb-32 md:pt-20 md:pb-36">
-          <Logo variant="horizontal" tone="white" height={48} />
+          <Wordmark className="text-2xl" />
           <h1 className="mt-10 font-display text-[2.5rem] leading-[1.1] font-bold md:text-5xl">
             Book a sports court in under a minute
           </h1>

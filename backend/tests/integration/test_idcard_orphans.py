@@ -98,7 +98,7 @@ async def test_a_staff_members_photos_still_count_as_referenced(
         _age(tmp_path / path)
     await make_staff(
         db_session,
-        role=Role.RECEPTION_ADMIN,
+        role=Role.ADMIN,
         id_card_front_path=front,
         id_card_back_path=back,
         id_card_consent_at=now_utc(),

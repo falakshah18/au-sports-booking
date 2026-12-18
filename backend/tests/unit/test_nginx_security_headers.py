@@ -313,6 +313,14 @@ def test_index_html_gets_the_same_nonce_and_no_validators() -> None:
     assert spa and spa[0].values("try_files") == [["$uri", "/index.html"]]
 
 
+def test_the_service_worker_is_served_fresh_with_the_spa_headers() -> None:
+    # The browser must ask for /sw.js again on every check, or a new release is never noticed.
+    [worker] = [loc for loc in locations() if loc.args == ["=", "/sw.js"]]
+    assert worker.values("add_header") == [["Cache-Control", "no-cache"]]
+    assert [SPA_INC] in worker.values("include")
+    assert worker.values("try_files") == [["$uri", "=404"]]
+
+
 @pytest.mark.parametrize(
     ("scheme", "forwarded_proto", "behind_tls"),
     [

@@ -9,7 +9,6 @@ describe('areaForPath', () => {
     ['/auth/google', 'auth'],
     ['/auth/logout', 'auth'],
     ['/me', 'auth'],
-    ['/programs', 'onboarding'],
     ['/me/onboarding', 'onboarding'],
     ['/sports', 'booking'],
     ['/slots', 'booking'],
@@ -31,11 +30,10 @@ describe('areaForPath', () => {
     ['/admin/users/:id/verification', 'idCheckTools'],
     ['/admin/users/:id/id-card', 'idCheckTools'],
     ['/admin/blocks/preview', 'staffSetup'],
-    ['/admin/sports/:id', 'staffSetup'],
-    ['/admin/venues', 'staffSetup'],
-    ['/admin/programs/:id', 'staffSetup'],
     ['/admin/staff', 'staffSetup'],
     ['/admin/settings', 'staffSetup'],
+    ['/admin/sports', 'staffSetup'],
+    ['/admin/sports/:id', 'staffSetup'],
     ['/admin/bookings/history', 'staffReports'],
     ['/admin/analytics', 'staffAnalytics'],
     ['/admin/audit-logs', 'staffReports'],
@@ -47,6 +45,13 @@ describe('areaForPath', () => {
   it('returns null for unknown paths', () => {
     expect(areaForPath('/nope')).toBeNull();
   });
+
+  it.each(['/programs', '/admin/programs/:id', '/admin/venues', '/admin/venues/:id'])(
+    'the retired %s path is no longer mocked',
+    (path) => {
+      expect(areaForPath(path)).toBeNull();
+    },
+  );
 });
 
 describe('parseMockAreas', () => {

@@ -226,7 +226,7 @@ async def test_staff_is_forbidden(
 
 @pytest.mark.parametrize(
     "status",
-    [BookingStatus.CANCELLED_BY_USER, BookingStatus.CANCELLED_BY_ADMIN, BookingStatus.NO_SHOW],
+    [BookingStatus.CANCELLED_BY_USER, BookingStatus.CANCELLED_BY_ADMIN],
 )
 async def test_non_confirmed_booking_is_refused(
     db_session: AsyncSession,

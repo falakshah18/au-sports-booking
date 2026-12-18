@@ -16,7 +16,6 @@ interface Booking {
 
 interface RosterPlayer {
   full_name: string | null;
-  status: string;
 }
 
 async function getJson<T>(page: Page, path: string): Promise<T> {
@@ -45,16 +44,16 @@ export function currentSlotStart(): string {
   return `${serverDay()}T${String(hour).padStart(2, '0')}:00:00+05:30`;
 }
 
-/** Name and status of every player in a slot, from the staff roster (GET /admin/bookings/roster). */
+/** Who booked a slot, from the staff roster (GET /admin/bookings/roster). */
 export async function rosterPlayers(
   page: Page,
   venueName: string,
   start: string,
-): Promise<{ name: string | null; status: string }[]> {
+): Promise<{ name: string | null }[]> {
   const query = new URLSearchParams({ venue_id: String(await venueId(page, venueName)), start });
   const roster = await getJson<{ players: RosterPlayer[] }>(
     page,
     `/admin/bookings/roster?${query.toString()}`,
   );
-  return roster.players.map((p) => ({ name: p.full_name, status: p.status }));
+  return roster.players.map((p) => ({ name: p.full_name }));
 }

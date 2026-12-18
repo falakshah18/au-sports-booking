@@ -1,6 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { VIEW_ONLY_SENTENCE } from '@/auth/roles';
 import { resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { renderApp } from '@/test/app';
@@ -21,41 +20,36 @@ describe('More (AM10)', () => {
     await screen.findByRole('navigation', { name: 'More pages' });
     expect(links()).toEqual([
       ['History & export', '/admin/history'],
-      ['Courts & spots', '/admin/venues'],
-      ['Programmes', '/admin/programs'],
       ['Staff & roles', '/admin/staff'],
+      ['Sports & courts', '/admin/sports'],
       ['Booking rules', '/admin/settings'],
       ['Rules & regulations', '/admin/rules'],
       ['Activity log', '/admin/audit'],
-      ['Help & how-to', '/admin/help'],
     ]);
     expect(screen.getByText('Who changed what, and when')).toBeInTheDocument();
-    // ADR-012: programmes are only names; they no longer set how long access lasts.
-    expect(screen.getByText('What students pick at sign-up')).toBeInTheDocument();
-    expect(screen.queryByText(/Course length|ID expiry/)).not.toBeInTheDocument();
+    expect(screen.getByText('Hours, limits, cancel time')).toBeInTheDocument();
+    // Removed pages (Dec 14): no Courts & spots, programmes or help (Sports & courts is the
+    // smaller Super-admin page of 18 Dec).
+    expect(screen.queryByText(/Courts & spots|Programmes|Help & how-to/)).not.toBeInTheDocument();
     expect(screen.getByText('Sonia Mehta')).toBeInTheDocument();
   });
 
-  it.each(['reception_admin', 'view_only'] as const)(
-    '%s sees only History and Help (others hidden, not disabled)',
-    async (persona) => {
-      renderApp('/admin/more', { persona });
-      await screen.findByRole('navigation', { name: 'More pages' });
-      expect(links()).toEqual([
-        ['History & export', '/admin/history'],
-        ['Help & how-to', '/admin/help'],
-      ]);
-      if (persona === 'view_only') {
-        expect(screen.getAllByText(VIEW_ONLY_SENTENCE).length).toBeGreaterThan(0);
-      }
-    },
-  );
+  it('Admin sees everything but Booking rules (hidden, not disabled), and no view-only notice', async () => {
+    renderApp('/admin/more', { persona: 'admin' });
+    await screen.findByRole('navigation', { name: 'More pages' });
+    expect(links()).toEqual([
+      ['History & export', '/admin/history'],
+      ['Staff & roles', '/admin/staff'],
+      ['Activity log', '/admin/audit'],
+    ]);
+    expect(screen.getByText('Ravi Kumar')).toBeInTheDocument();
+    expect(screen.queryByText(/View only/)).not.toBeInTheDocument();
+  });
 
   it('follows a link to the page', async () => {
-    const { user, router } = renderApp('/admin/more', { persona: 'view_only' });
-    await screen.findByRole('navigation', { name: 'More pages' });
+    const { user, router } = renderApp('/admin/more', { persona: 'admin' });
     const nav = await screen.findByRole('navigation', { name: 'More pages' });
-    await user.click(within(nav).getByRole('link', { name: /Help & how-to/ }));
-    await waitFor(() => expect(router.state.location.pathname).toBe('/admin/help'));
+    await user.click(within(nav).getByRole('link', { name: /Activity log/ }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/admin/audit'));
   });
 });

@@ -1,7 +1,9 @@
 """Court utilisation for ``GET /admin/analytics`` (#73; booking-engine.md section 1).
 
-Pure interval arithmetic, no database: the service loads the rows and the audit history and this
-module turns them into minutes.
+Pure interval arithmetic, no database. Production computes this in SQL
+(``app.repositories.analytics.court_utilization``); ``court_minutes`` here is the readable
+reference implementation that the SQL is tested against, and the timeline/formula helpers the
+service still uses.
 
 ``utilization_pct = sum CONFIRMED booked minutes / sum over courts (capacity x (operating minutes -
 merged, clipped block minutes)) x 100``, ``0.0`` when the denominator is ``<= 0``.
@@ -12,8 +14,7 @@ merged, clipped block minutes)) x 100``, ``0.0`` when the denominator is ``<= 0`
   the intervals of the court's ``CONFIRMED`` bookings that day (a booking kept after a settings
   change may lie outside today's hours; it still counts).
 * **Booked minutes** are the ``CONFIRMED`` booking minutes inside that set (player-minutes: two
-  spots booked for an hour are 120). ``NO_SHOW`` minutes are never counted: the freed spot may be
-  rebooked, which would otherwise push the figure past 100%.
+  spots booked for an hour are 120). Cancelled bookings are never counted.
 * **Block minutes** are the union of the court's blocks that day, clipped to the set.
 """
 

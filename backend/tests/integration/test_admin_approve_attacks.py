@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import AuditLog, EmailOutbox, User
 from app.models.enums import Role, VerificationStatus
 from tests.conftest import ClientAs, FreezeTime
-from tests.factories import make_settings, make_staff, make_student
+from tests.factories import accept_current_terms, make_settings, make_staff, make_student
 
 pytestmark = pytest.mark.db
 
@@ -202,10 +202,10 @@ async def test_a_student_cannot_be_approved_by_naming_a_staff_or_own_id(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     admin = await make_staff(db_session)
-    reception = await make_staff(db_session, role=Role.RECEPTION_ADMIN)
+    staff_admin = await make_staff(db_session, role=Role.ADMIN)
 
-    for target in (admin.id, reception.id, uuid.UUID(int=0)):
-        resp = await client_as(reception).patch(_url(target), json={"status": "APPROVED"})
+    for target in (admin.id, staff_admin.id, uuid.UUID(int=0)):
+        resp = await client_as(staff_admin).patch(_url(target), json={"status": "APPROVED"})
         assert resp.status_code == 404
         assert resp.json()["error_code"] == "NOT_FOUND"
 
@@ -216,6 +216,7 @@ async def test_a_lapsed_approval_with_expected_status_approved_is_stale(
     frozen_time("2026-12-12T00:00:00+05:30")
     admin = await make_staff(db_session)
     student = await make_student(db_session, status=S.APPROVED, verified_until=date(2026, 12, 11))
+    await accept_current_terms(client_as(student))  # the renewal starts with the rules (ADR-014)
 
     stale = await client_as(admin).patch(
         _url(student.id), json={"status": "APPROVED", "expected_status": "APPROVED"}

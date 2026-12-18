@@ -1,7 +1,15 @@
 import { ArrowLeft, ArrowRight, Ban, CalendarDays, Clock, MapPin, Repeat } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Banner, Button, IconButton, Input, ProgressBar, useFocusTrap } from '@/components/ui';
+import {
+  Banner,
+  Button,
+  ErrorSummary,
+  IconButton,
+  Input,
+  ProgressBar,
+  useFocusTrap,
+} from '@/components/ui';
 import type { Sport } from '@/lib/api/types';
 import { formatDate } from '@/lib/time';
 import {
@@ -15,6 +23,7 @@ import {
 import { ClashSummary } from './ClashSummary';
 import { CourtPicker } from './CourtPicker';
 import { useNewBlock } from './useNewBlock';
+import { whenErrorItems } from './whenErrors';
 import { WhenFields } from './WhenFields';
 
 export interface NewBlockWizardProps {
@@ -40,6 +49,7 @@ function Wizard({ sports, rules, venueName, venueShortName, onClose }: NewBlockW
   const block = useNewBlock(rules, onClose);
   const [step, setStep] = useState<Step>(1);
   const [tried, setTried] = useState<Record<Step, boolean>>({ 1: false, 2: false, 3: false });
+  const [failedNext, setFailedNext] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   useFocusTrap(containerRef, { onEscape: onClose, initialFocusRef: headingRef });
@@ -60,8 +70,9 @@ function Wizard({ sports, rules, venueName, venueShortName, onClose }: NewBlockW
   function next() {
     setTried((t) => ({ ...t, [step]: true }));
     if (step === 1 && !errors.courts) setStep(2);
-    if (step === 2 && !errors.firstDay && !errors.times && !errors.weekdays && !errors.until) {
-      setStep(3);
+    if (step === 2) {
+      if (whenErrorItems(errors).length === 0) setStep(3);
+      else setFailedNext((n) => n + 1);
     }
     if (step === 3) block.submit();
   }
@@ -124,6 +135,10 @@ function Wizard({ sports, rules, venueName, venueShortName, onClose }: NewBlockW
             hideLegend
             error={tried[1] ? errors.courts : undefined}
           />
+        )}
+
+        {step === 2 && tried[2] && (
+          <ErrorSummary errors={whenErrorItems(errors)} focusSignal={failedNext} />
         )}
 
         {step === 2 && (

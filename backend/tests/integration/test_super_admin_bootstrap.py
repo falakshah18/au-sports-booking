@@ -219,14 +219,14 @@ async def test_a_role_changed_on_staff_and_roles_stays_at_sign_in(
 ) -> None:
     await _sign_in(client)
     user = await _user(db_session, BOSS)
-    user.role = Role.VIEW_ONLY
+    user.role = Role.ADMIN
     await db_session.commit()
 
     resp = await _sign_in(client)
 
     assert resp.status_code == 200
-    assert resp.json()["role"] == "view_only"
-    assert (await _user(db_session, BOSS)).role == Role.VIEW_ONLY
+    assert resp.json()["role"] == "admin"
+    assert (await _user(db_session, BOSS)).role == Role.ADMIN
     assert len(await _audit_rows(db_session)) == 1
 
 
@@ -246,7 +246,7 @@ async def test_a_listed_email_that_is_already_a_student_stays_a_student(
 # --- Pre-created staff -------------------------------------------------------------------------
 
 
-async def test_pre_created_reception_admin_signs_in_with_the_role_kept(
+async def test_pre_created_admin_signs_in_with_the_role_kept(
     client: httpx.AsyncClient,
     db_session: AsyncSession,
     make_user: MakeUser,
@@ -254,7 +254,7 @@ async def test_pre_created_reception_admin_signs_in_with_the_role_kept(
 ) -> None:
     verifier.result = au_identity(email=STAFF_EMAIL, name="Reena Example")
     staff = await make_user(
-        email=STAFF_EMAIL, role=Role.RECEPTION_ADMIN, full_name=None, last_sign_in_at=None
+        email=STAFF_EMAIL, role=Role.ADMIN, full_name=None, last_sign_in_at=None
     )
 
     resp = await _sign_in(client)
@@ -262,13 +262,13 @@ async def test_pre_created_reception_admin_signs_in_with_the_role_kept(
     assert resp.status_code == 200
     user = await _user(db_session, STAFF_EMAIL)
     assert user.id == staff.id
-    assert user.role == Role.RECEPTION_ADMIN
+    assert user.role == Role.ADMIN
     assert user.verification_status == VerificationStatus.APPROVED
     assert user.verified_until is None
     assert user.full_name == "Reena Example"
     assert user.last_sign_in_at is not None
     body: dict[str, Any] = resp.json()
-    assert body["role"] == "reception_admin"
+    assert body["role"] == "admin"
     assert body["onboarding_complete"] is True
     assert await _audit_rows(db_session) == []
 
@@ -340,10 +340,10 @@ async def test_cli_promotes_an_existing_student(
     assert "role: student -> super_admin" in out
 
 
-async def test_cli_promotes_a_view_only_staff_row_and_reapplies_safely(
+async def test_cli_promotes_an_admin_staff_row_and_reapplies_safely(
     db_session: AsyncSession, make_user: MakeUser, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    await make_user(email=STUDENT_EMAIL, role=Role.VIEW_ONLY)
+    await make_user(email=STUDENT_EMAIL, role=Role.ADMIN)
 
     first = await run_grant_super_admin(db_session, STUDENT_EMAIL)
     second = await run_grant_super_admin(db_session, STUDENT_EMAIL)

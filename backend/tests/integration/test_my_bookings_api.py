@@ -77,7 +77,7 @@ async def test_upcoming_past_split_at_end_time_and_ordering(
     running = await make_booking(db_session, me, court, at(10), created_at=at(9))  # ends 11:00
     ended = await make_booking(db_session, me, court, at(8), created_at=at(7))  # ended 9:00
     older = await make_booking(db_session, me, court, at(8, day=13), created_at=at(7, day=12))
-    noshow = await make_booking(db_session, me, court, at(9), status=BookingStatus.NO_SHOW)
+    nine = await make_booking(db_session, me, court, at(9))  # ended 10:00
     cancelled = await make_booking(
         db_session, me, court, at(12), status=BookingStatus.CANCELLED_BY_USER
     )
@@ -102,7 +102,7 @@ async def test_upcoming_past_split_at_end_time_and_ordering(
     assert [b["id"] for b in body["past"]] == [
         str(blocked.id),
         str(cancelled.id),
-        str(noshow.id),
+        str(nine.id),
         str(ended.id),
         str(older.id),
     ]
@@ -125,7 +125,7 @@ async def test_booked_count_follows_other_students_and_counts_only(
     third = await make_student(db_session)
     await make_booking(db_session, me, court, at(17))
     theirs = await make_booking(db_session, other, court, at(17))
-    await make_booking(db_session, third, court, at(17), status=BookingStatus.NO_SHOW)
+    await make_booking(db_session, third, court, at(17), status=BookingStatus.CANCELLED_BY_USER)
 
     resp = await _get(client_as, me, BOOKINGS)
     assert resp.json()["upcoming"][0]["booked_count"] == 2
@@ -239,7 +239,7 @@ async def test_staff_get_empty_lists_and_anonymous_is_401(
 # --- GET /me/quota/today ---------------------------------------------------------------------
 
 
-async def test_quota_per_sport_counts_no_shows_not_cancellations(
+async def test_quota_per_sport_counts_bookings_not_cancellations(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     await make_settings(
@@ -256,7 +256,7 @@ async def test_quota_per_sport_counts_no_shows_not_cancellations(
     s1 = await make_venue(db_session, squash)
     me = await make_student(db_session)
     await make_booking(db_session, me, c1, at(17))
-    await make_booking(db_session, me, c2, at(8), status=BookingStatus.NO_SHOW)
+    await make_booking(db_session, me, c2, at(8))
     await make_booking(db_session, me, c1, at(18), status=BookingStatus.CANCELLED_BY_USER)
     await make_booking(db_session, me, s1, at(17, day=15))  # another day
 

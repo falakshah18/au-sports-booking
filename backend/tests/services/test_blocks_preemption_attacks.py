@@ -64,7 +64,7 @@ async def _save(
 ) -> tuple[list[AdminBlock], PreemptionResult]:
     """Lock, write one row per court and interval, preempt (optionally with other arguments)."""
     ids = sorted({c.id for c in courts}) if venue_ids is None else list(venue_ids)
-    admin = await make_staff(db, role=Role.RECEPTION_ADMIN)  # A5: Reception admins block too
+    admin = await make_staff(db, role=Role.ADMIN)  # A5: Admins block too
     await lock_venues(db, ids)
     blocks = [
         await make_block(db, court, start, end, reason=REASON, created_by=admin)

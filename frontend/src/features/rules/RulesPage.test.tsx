@@ -17,10 +17,10 @@ afterEach(() => {
 afterAll(() => server.close());
 beforeEach(() => resetDb());
 
-/** No rule is locked since 16 Dec 2026 (#89): the editor shows every rule. */
+/** No rule is locked since #291 (19 Dec 2026, #89): the editor shows every rule. */
 const EDITABLE = MOCK_TERMS.rules;
 
-function open(persona: 'super_admin' | 'reception_admin' = 'super_admin') {
+function open(persona: 'super_admin' | 'admin' = 'super_admin') {
   return renderApp('/admin/rules', { persona });
 }
 
@@ -29,7 +29,9 @@ describe('Rules & regulations', () => {
     open();
     const editor = await screen.findByRole('textbox', { name: /The rules/ });
     expect((editor as HTMLTextAreaElement).value).toBe(EDITABLE.join('\n'));
-    expect(screen.getByText(/Version 2026-12-14 \(the first version\)/)).toBeVisible();
+    expect(
+      screen.getByText(new RegExp(`Version ${MOCK_TERMS.version} \\(the first version\\)`)),
+    ).toBeVisible();
     const preview = screen.getByRole('list', { name: 'Preview of the rules' });
     expect(
       within(preview)
@@ -40,7 +42,7 @@ describe('Rules & regulations', () => {
   });
 
   it('is for Super admins only', async () => {
-    open('reception_admin');
+    open('admin');
     await waitFor(() => expect(screen.queryByRole('textbox', { name: /The rules/ })).toBeNull());
     expect(screen.queryByRole('heading', { name: 'Rules & regulations' })).toBeNull();
   });
@@ -80,7 +82,7 @@ describe('Rules & regulations', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Publish new version' }));
 
     expect(await screen.findByText(/Published version 20\d\d-\d\d-\d\d/)).toBeVisible();
-    expect(bodies).toEqual([{ rules: ['Wear sportswear.'], based_on_version: '2026-12-14' }]);
+    expect(bodies).toEqual([{ rules: ['Wear sportswear.'], based_on_version: MOCK_TERMS.version }]);
     expect(db.audit.some((entry) => entry.action_type === 'TERMS_PUBLISHED')).toBe(true);
     const served = await fetch('/api/v1/terms');
     expect(((await served.json()) as { rules: string[] }).rules).toEqual(['Wear sportswear.']);
@@ -129,6 +131,58 @@ describe('Rules & regulations', () => {
     expect(text).toContain('You are responsible for your own equipment.');
     expect(text).not.toMatch(/alumni/i);
     expect(screen.queryByRole('list', { name: 'Rules that are always kept' })).toBeNull();
+  });
+
+  it('publishes exactly what is typed when the first rule is replaced, adding nothing in front', async () => {
+    const bodies: unknown[] = [];
+    server.events.on('request:start', ({ request }) => {
+      if (request.method === 'POST' && new URL(request.url).pathname.endsWith('/admin/terms')) {
+        void request
+          .clone()
+          .json()
+          .then((body) => bodies.push(body));
+      }
+    });
+    const { user } = open();
+    const editor = await screen.findByRole('textbox', { name: /The rules/ });
+    await user.clear(editor);
+    await user.click(editor);
+    await user.paste('Be kind.\nWear sportswear when you play.');
+    const preview = screen.getByRole('list', { name: 'Preview of the rules' });
+    expect(
+      within(preview)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(['Be kind.', 'Wear sportswear when you play.']);
+
+    await user.click(screen.getByRole('button', { name: 'Publish new version' }));
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Publish new version',
+      }),
+    );
+
+    expect(await screen.findByText(/Published version 20\d\d-\d\d-\d\d/)).toBeVisible();
+    expect(bodies).toEqual([
+      {
+        rules: ['Be kind.', 'Wear sportswear when you play.'],
+        based_on_version: MOCK_TERMS.version,
+      },
+    ]);
+  });
+
+  it('still shows a locked line above the editor if the API ever sends one', async () => {
+    const locked = 'Keep the court clean.';
+    server.use(
+      http.get(api('/admin/terms'), () =>
+        HttpResponse.json({ ...adminMockTerms(), locked_rules: [locked] }),
+      ),
+    );
+    open();
+    const editor = await screen.findByRole('textbox', { name: /The rules/ });
+    const list = screen.getByRole('list', { name: 'Rules that are always kept' });
+    expect(within(list).getByRole('listitem')).toHaveTextContent(locked);
+    expect((editor as HTMLTextAreaElement).value).not.toContain(locked);
   });
 
   it('names a rule pasted with a tab instead of sending it to be refused', async () => {
@@ -220,7 +274,7 @@ describe('Rules & regulations', () => {
     );
     expect(await screen.findByText(/Published version 20\d\d-\d\d-\d\d/)).toBeVisible();
     expect(bodies).toEqual([
-      { rules: ['My draft rule.'], based_on_version: '2026-12-14' },
+      { rules: ['My draft rule.'], based_on_version: MOCK_TERMS.version },
       { rules: ['My draft rule.'], based_on_version: other.version },
     ]);
   });

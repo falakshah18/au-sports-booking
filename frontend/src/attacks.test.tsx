@@ -30,20 +30,20 @@ function countRequests(method: string, suffix: string) {
   return seen;
 }
 
-const FOUR_PM = '4:00 PM, 3 left, Court 1, 1 of 4 spots booked';
+const FOUR_PM = '4:00 PM, Free, Court 1, book the whole court';
 
 async function openSheet() {
   const app = renderApp('/book');
   await app.user.click(await screen.findByRole('button', { name: FOUR_PM }));
-  const dialog = await screen.findByRole('dialog', { name: 'Book your spot?' });
+  const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
   return { ...app, dialog };
 }
 
 describe('booking under attack', () => {
-  it('books once on a double-click of "Book my spot"', async () => {
+  it('books once on a double-click of "Book the court"', async () => {
     const posts = countRequests('POST', '/bookings');
     const { user, dialog } = await openSheet();
-    await user.dblClick(within(dialog).getByRole('button', { name: 'Book my spot' }));
+    await user.dblClick(within(dialog).getByRole('button', { name: 'Book the court' }));
     expect(await screen.findByRole('heading', { name: "You're in!" })).toBeInTheDocument();
     expect(posts).toHaveLength(1);
     expect(posts[0].headers.get('X-CSRF-Token')).toBe('mock-csrf-token');
@@ -53,7 +53,7 @@ describe('booking under attack', () => {
     const before = db.bookings.length;
     const { user, dialog } = await openSheet();
     clearCsrfCookie();
-    await user.click(within(dialog).getByRole('button', { name: 'Book my spot' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Book the court' }));
     expect(
       await within(dialog).findByText(
         'Your session needs a refresh. Reload the page and try again.',
@@ -73,20 +73,20 @@ describe('booking under attack', () => {
       ),
     );
     const { user, dialog } = await openSheet();
-    await user.click(within(dialog).getByRole('button', { name: 'Book my spot' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Book the court' }));
     expect(
       await within(dialog).findByText('Too many tries. Please wait a few seconds and try again.'),
     ).toBeVisible();
-    expect(within(dialog).getByRole('button', { name: 'Book my spot' })).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: 'Book the court' })).toBeDisabled();
     await waitFor(() =>
-      expect(within(dialog).getByRole('button', { name: 'Book my spot' })).toBeEnabled(),
+      expect(within(dialog).getByRole('button', { name: 'Book the court' })).toBeEnabled(),
     );
   });
 
   it('keeps the sheet and says the server could not be reached when the network drops', async () => {
     server.use(http.post(api('/bookings'), () => HttpResponse.error()));
     const { user, dialog } = await openSheet();
-    await user.click(within(dialog).getByRole('button', { name: 'Book my spot' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Book the court' }));
     expect(
       await within(dialog).findByText(
         "We couldn't reach the server. Check your connection and try again.",
@@ -103,7 +103,7 @@ describe('booking under attack', () => {
     );
     const posts = countRequests('POST', '/bookings');
     const { user, dialog } = await openSheet();
-    const button = within(dialog).getByRole('button', { name: 'Book my spot' });
+    const button = within(dialog).getByRole('button', { name: 'Book the court' });
     await user.click(button);
     await waitFor(() => expect(button).toBeDisabled());
     expect(button).toHaveAttribute('aria-busy', 'true');
@@ -115,7 +115,7 @@ describe('booking under attack', () => {
   it('shows the new booking in My bookings straight after booking (no stale list)', async () => {
     const { user, dialog, router } = await openSheet();
     // My bookings was already loaded (and cached) before the booking.
-    await user.click(within(dialog).getByRole('button', { name: 'Book my spot' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Book the court' }));
     await screen.findByRole('heading', { name: "You're in!" });
     await router.navigate('/my-bookings');
     expect(await screen.findByText(/4:00 – 5:00 PM/)).toBeInTheDocument();
@@ -126,7 +126,7 @@ describe('booking under attack', () => {
     const slot = await screen.findByRole('button', { name: FOUR_PM });
     slot.focus();
     await user.keyboard('{Enter}');
-    const dialog = await screen.findByRole('dialog', { name: 'Book your spot?' });
+    const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
     await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -155,17 +155,26 @@ describe('booking under attack', () => {
 describe('permissions that change mid-session', () => {
   it('refetches GET /me after a 403 FORBIDDEN_ROLE and leaves the page the role lost', async () => {
     const me = countRequests('GET', '/me');
-    const { user } = renderApp('/admin/programs', { persona: 'super_admin' });
-    await screen.findByText('BTech');
+    const { user, router } = renderApp('/admin/settings', { persona: 'super_admin' });
+    const length = await screen.findByRole('combobox', { name: 'Each booking lasts' });
     const meBefore = me.length;
 
-    // Another Super admin makes Sonia View only while she has the page open.
-    db.users.find((u) => u.id === 'u-sonia')!.role = 'view_only';
-    await user.click(screen.getByRole('switch', { name: 'IMBA shown at sign-up' }));
+    // Another Super admin makes Sonia an Admin while she has Booking rules open.
+    db.users.find((u) => u.id === 'u-sonia')!.role = 'admin';
+    await user.selectOptions(length, '90');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
 
     await waitFor(() => expect(me.length).toBeGreaterThan(meBefore));
-    expect(await screen.findByText("You don't have access to this page")).toBeVisible();
+    await waitFor(() => expect(router.state.location.pathname).toBe('/admin'));
+    expect(
+      await screen.findByText(
+        "You don't have access to this. Ask a Super admin if something needs fixing.",
+      ),
+    ).toBeVisible();
+    expect(db.settings.slot_duration_mins).toBe(60);
     const nav = screen.getByRole('navigation', { name: 'Staff' });
-    expect(within(nav).queryByRole('link', { name: /Programmes/ })).toBeNull();
+    await waitFor(() =>
+      expect(within(nav).queryByRole('link', { name: /Booking rules/ })).toBeNull(),
+    );
   });
 });

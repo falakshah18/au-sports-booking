@@ -48,6 +48,7 @@ from sqlalchemy.pool import NullPool
 
 from app.auth.session import CSRF_COOKIE, SESSION_COOKIE, create_session_token, new_csrf_token
 from app.core.config import AppConfig, get_config
+from app.core.time import now_utc
 from app.db.session import get_session
 from app.main import create_app
 from app.models.enums import STAFF_ROLES, Role, VerificationStatus
@@ -280,7 +281,8 @@ def make_user(db_session: AsyncSession) -> MakeUser:
 
     A thin wrapper over ``tests.factories``: staff come from ``make_staff`` (``APPROVED``, signed
     in); students from ``make_student`` without ID photos or onboarding, ``PENDING`` by default.
-    An ``APPROVED`` student gets ``verified_until`` 180 days ahead. Any other column can be passed
+    An ``APPROVED`` student gets ``verified_until`` 180 days ahead. Every student has accepted the
+    current terms just now unless ``terms_accepted_at`` is passed. Any other column can be passed
     as a keyword (``program_id=...``, ``full_name=None``, ...); an explicit ``None`` stores
     ``NULL`` (``verified_until=None``).
     """
@@ -295,6 +297,9 @@ def make_user(db_session: AsyncSession) -> MakeUser:
             if verification_status is not None:
                 fields["verification_status"] = verification_status
             return await make_staff(db_session, role=role, **fields)
+        # Accepted the current terms just now, as the app asks before any photos are sent (ADR-014);
+        # pass ``terms_accepted_at=None`` for a student who has not.
+        fields.setdefault("terms_accepted_at", now_utc())
         return await make_student(
             db_session,
             status=verification_status or VerificationStatus.PENDING,
@@ -324,7 +329,7 @@ def test_app(test_config: AppConfig, db_session: AsyncSession) -> FastAPI:
 async def client_as(test_app: FastAPI, test_config: AppConfig) -> AsyncIterator[ClientAs]:
     """Return a factory: ``client_as(user)`` is an ``httpx.AsyncClient`` signed in as ``user``.
 
-    The client sends a valid ``au_session`` cookie, the matching ``csrf_token`` cookie, the same
+    The client sends a valid ``__session`` cookie, the matching ``csrf_token`` cookie, the same
     token in ``X-CSRF-Token`` and an ``Origin`` from ``CORS_ORIGINS``. Clients close after the
     test.
     """

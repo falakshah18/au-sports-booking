@@ -38,7 +38,7 @@ describe('publishMockTerms', () => {
   });
 });
 
-/** No rule is locked since 16 Dec 2026 (#89), as in backend/app/services/terms.py. */
+/** No rule is locked since #291 (19 Dec 2026, #89), as in backend/app/services/terms.py. */
 describe('the default rules', () => {
   afterEach(() => resetMockTerms());
 

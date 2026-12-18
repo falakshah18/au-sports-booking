@@ -53,17 +53,26 @@ describe('bookingRules (S12, built from live settings)', () => {
       texts({
         settings: SETTINGS,
         quota: quota([['Badminton', 1]]),
-        sports: [sport(1, 'Badminton', [4, 4]), sport(2, 'Squash', [1])],
+        sports: [sport(1, 'Badminton', [1, 1]), sport(2, 'Squash', [1])],
       }),
     ).toEqual([
       'Up to 1 booking a day',
       'Each booking is 60 minutes',
       'Cancel free up to 30 min before',
-      'Arrive within 10 min of the start',
-      'Badminton courts fit 4 players',
-      'Squash: you book the whole court',
+      'You book the whole court for your group, then invite your friends',
       'Open 8:00 AM – 9:00 PM, book for today only',
     ]);
+  });
+
+  it('never mentions arriving, no-shows, spots or player counts', () => {
+    const rules = texts({
+      settings: SETTINGS,
+      quota: quota([['Badminton', 2]]),
+      sports: [sport(1, 'Badminton', [1, 1])],
+    });
+    for (const text of rules) {
+      expect(text).not.toMatch(/arrive|no-show|spot|players?|fit/i);
+    }
   });
 
   it('follows every setting: per-court quota, court limit, overrides, cancel off, ahead days', () => {
@@ -73,7 +82,6 @@ describe('bookingRules (S12, built from live settings)', () => {
         quota_scope: 'per_court',
         max_courts_per_day: 2,
         enable_self_cancellation: false,
-        no_show_after_mins: 0,
         advance_booking_days: 1,
         opening_time: '06:30',
         closing_time: '22:15',
@@ -85,15 +93,14 @@ describe('bookingRules (S12, built from live settings)', () => {
         ],
         'per_court',
       ),
-      sports: [sport(1, 'Badminton', [4, 2], 90), sport(2, 'Squash', [])],
+      sports: [sport(1, 'Badminton', [1, 1], 90), sport(2, 'Squash', [])],
     });
     expect(rules).toEqual([
       'Up to 2 bookings a day on each court',
       'Up to 2 different courts a day',
       'Each booking is 60 minutes (Badminton: 90 minutes)',
       'To cancel a booking, ask the sports office',
-      'Arrive by the start time',
-      'Badminton courts fit up to 4 players',
+      'You book the whole court for your group, then invite your friends',
       'Open 6:30 AM – 10:15 PM, book up to 1 day ahead',
     ]);
   });
@@ -123,7 +130,7 @@ describe('bookingRules (S12, built from live settings)', () => {
   it('leaves out the quota line until the quota has loaded, and keeps keys unique', () => {
     const rules = bookingRules({
       settings: SETTINGS,
-      sports: [sport(1, 'A', [4]), sport(2, 'B', [4]), sport(3, 'C', [1])],
+      sports: [sport(1, 'A', [1]), sport(2, 'B', [1]), sport(3, 'C', [1])],
     });
     expect(rules.some((r) => r.id === 'quota')).toBe(false);
     expect(new Set(rules.map((r) => r.key)).size).toBe(rules.length);

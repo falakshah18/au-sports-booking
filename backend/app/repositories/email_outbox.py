@@ -101,6 +101,23 @@ async def claim_next_due(session: AsyncSession, *, now: datetime) -> EmailOutbox
     return (await session.execute(statement)).scalar_one_or_none()
 
 
+# Taken by every send (transaction-scoped), so the sent counts read under it are exact. An
+# arbitrary constant; nothing else in the app takes advisory locks.
+SEND_BUDGET_LOCK_KEY = 0x41555F4F5554424F
+
+
+async def lock_send_budget(session: AsyncSession) -> None:
+    """Wait for any other worker's send to finish, then hold the send lock until commit.
+
+    Without it, two workers could each read "one email left today", both send, and pass the
+    daily (or per-minute) limit. The lock lasts as long as the caller's transaction, which
+    includes the send and the ``SENT`` update, so a count read after it sees every earlier send.
+    It also ends if the worker dies. Sends are one at a time across workers, which the limits
+    (about 20 a minute) make no slower in practice.
+    """
+    await session.execute(select(func.pg_advisory_xact_lock(SEND_BUDGET_LOCK_KEY)))
+
+
 async def count_sent(session: AsyncSession, *, now: datetime) -> SentCounts:
     """Count ``SENT`` rows with ``sent_at`` in the last minute and the last 24 hours."""
     minute_ago = now - timedelta(minutes=1)

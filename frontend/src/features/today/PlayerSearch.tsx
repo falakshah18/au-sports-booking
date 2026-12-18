@@ -78,7 +78,6 @@ export function PlayerSearch({ courts, onPick }: PlayerSearchProps) {
                     <span className="font-semibold text-ink">{playerName(player)}</span>
                     <span className="text-sm text-slate">
                       {courtLabel(court)} · {formatTimeShort(slot.start)}
-                      {player.status === 'NO_SHOW' && ' · no-show'}
                     </span>
                   </button>
                 </li>

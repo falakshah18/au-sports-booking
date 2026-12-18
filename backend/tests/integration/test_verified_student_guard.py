@@ -89,7 +89,7 @@ async def test_verified_until_today_still_passes(
     assert (await client_as(student).get(GUARDED_PATH)).status_code == 200
 
 
-@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.RECEPTION_ADMIN, Role.VIEW_ONLY])
+@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.ADMIN])
 async def test_staff_are_refused_with_forbidden_role(
     db_session: AsyncSession, client_as: ClientAs, role: Role
 ) -> None:

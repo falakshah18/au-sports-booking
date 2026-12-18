@@ -18,6 +18,7 @@ from app.core.logging import AccessLogMiddleware, configure_logging
 from app.core.request_id import RequestIdMiddleware
 from app.db.errors import register_database_error_handlers
 from app.db.session import create_engine, create_session_factory
+from app.middleware.body_size import BodySizeLimitMiddleware
 from app.middleware.csrf import CsrfMiddleware
 from app.middleware.security_headers import SecurityHeadersMiddleware
 from app.services.bootstrap import warn_if_no_super_admin
@@ -120,6 +121,8 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
     # CORS headers for an allowed origin (so the SPA can read the error envelope).
     # UnhandledExceptionMiddleware sits inside CORS (so a 500 envelope gets CORS headers too) and
     # outside CSRF (so even a failure in the CSRF check becomes the generic 500 envelope).
+    # Innermost: refuses an oversized body before any route reads it (#296, no nginx on Cloud Run).
+    application.add_middleware(BodySizeLimitMiddleware)
     application.add_middleware(CsrfMiddleware, config=resolved_config)
     application.add_middleware(UnhandledExceptionMiddleware)
     application.add_middleware(

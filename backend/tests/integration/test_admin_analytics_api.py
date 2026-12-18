@@ -34,7 +34,6 @@ CLOSING_TIME = time(20, 0)
 
 URL = "/api/v1/admin/analytics"
 NOW = "2026-12-11T15:50:00+05:30"
-NO_SHOW = BookingStatus.NO_SHOW
 CANCELLED = BookingStatus.CANCELLED_BY_USER
 
 
@@ -51,7 +50,7 @@ async def get(client_as: ClientAs, user: User, **params: str) -> Any:
     return await client_as(user).get(URL, params=params)
 
 
-@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.RECEPTION_ADMIN, Role.VIEW_ONLY])
+@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.ADMIN])
 async def test_every_staff_role_gets_200(
     db_session: AsyncSession, client_as: ClientAs, role: Role
 ) -> None:
@@ -90,7 +89,7 @@ async def test_bad_range_is_a_validation_error(
     db_session: AsyncSession, client_as: ClientAs, params: dict[str, str]
 ) -> None:
     await make_settings(db_session, closing_time=CLOSING_TIME)
-    staff = await make_staff(db_session, role=Role.VIEW_ONLY)
+    staff = await make_staff(db_session, role=Role.ADMIN)
     resp = await get(client_as, staff, **params)
     assert resp.status_code == 422
     assert resp.json()["error_code"] == "VALIDATION_ERROR"
@@ -98,7 +97,7 @@ async def test_bad_range_is_a_validation_error(
 
 async def test_366_day_range_is_allowed(db_session: AsyncSession, client_as: ClientAs) -> None:
     await make_settings(db_session, closing_time=CLOSING_TIME)
-    staff = await make_staff(db_session, role=Role.VIEW_ONLY)
+    staff = await make_staff(db_session, role=Role.ADMIN)
     resp = await get(client_as, staff, from_date="2025-12-12", to_date="2026-12-12")
     assert resp.status_code == 200
     assert len(resp.json()["monthly"]) == 13
@@ -109,8 +108,8 @@ async def test_fixture_month_matches_hand_computed_numbers(
 ) -> None:
     """November 2026 (30 days, 08:00-20:00 = 720 min a day).
 
-    Court 1 (capacity 4): 2 Nov three one-hour spots 09-10 (180 min), plus one spot 10-11 that is a
-    no-show and rebooked by someone else (60 min, counted once). Court 2 (whole court): a
+    Court 1 (capacity 4): 2 Nov three one-hour spots 09-10 (180 min), plus one spot 10-11 that
+    one student cancelled and another took (60 min, counted once). Court 2 (whole court): a
     90-minute block on 3 Nov, a one-hour booking on 3 Nov 15-16, and a cancelled one (excluded).
     """
     await make_settings(db_session, closing_time=CLOSING_TIME)
@@ -122,7 +121,7 @@ async def test_fixture_month_matches_hand_computed_numbers(
 
     for s in (s1, s2, s3):
         await make_booking(db_session, s, c1, at(9), end=at(10))
-    await make_booking(db_session, s1, c1, at(10), end=at(11), status=NO_SHOW)
+    await make_booking(db_session, s1, c1, at(10), end=at(11), status=CANCELLED)
     await make_booking(db_session, s4, c1, at(10), end=at(11))  # rebooked spot
     await make_block(
         db_session,
@@ -143,11 +142,11 @@ async def test_fixture_month_matches_hand_computed_numbers(
     assert resp.status_code == 200, resp.text
     body = resp.json()
 
-    # bookings = CONFIRMED + NO_SHOW: 3 + 1 + 1 + 1 = 6; all ended; 1 cancellation.
-    assert body["totals"] == {"bookings": 6, "played": 5, "cancellations": 1, "no_shows": 1}
+    # bookings = CONFIRMED: 3 + 1 + 1 = 5; all ended; 2 cancellations.
+    assert body["totals"] == {"bookings": 5, "played": 5, "cancellations": 2}
     assert body["monthly"] == [
         {
-            "month": "2026-11", "bookings": 6, "cancellations": 1, "no_shows": 1,
+            "month": "2026-11", "bookings": 5, "cancellations": 2,
             "active_users": 4, "new_users": 5,
         }
     ]  # fmt: skip
@@ -157,7 +156,7 @@ async def test_fixture_month_matches_hand_computed_numbers(
     court1, court2 = body["by_court"]
     assert court1 == {
         "venue_id": c1.id, "venue_name": "Court 1", "sport_name": "Badminton", "capacity": 4,
-        "bookings": 5, "booked_minutes": 240, "available_minutes": 4 * 720 * 30,
+        "bookings": 4, "booked_minutes": 240, "available_minutes": 4 * 720 * 30,
         "utilization_pct": round(240 / (4 * 720 * 30) * 100, 1),
     }  # fmt: skip
     assert court2["bookings"] == 1
@@ -167,11 +166,11 @@ async def test_fixture_month_matches_hand_computed_numbers(
     assert body["utilization_pct"] == round(300 / total_available * 100, 1)
 
     hours = {h["hour"]: h["bookings"] for h in body["by_hour"]}
-    assert hours[9] == 3 and hours[10] == 2 and hours[15] == 1 and hours[8] == 0
+    assert hours[9] == 3 and hours[10] == 1 and hours[15] == 1 and hours[8] == 0
     assert sorted(hours) == list(range(8, 20))
     assert body["peak_hours"] == [9, 10, 15]
     assert {w["weekday"]: w["bookings"] for w in body["by_weekday"]} == {
-        0: 5, 1: 1, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0,
+        0: 4, 1: 1, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0,
     }  # 2 Nov 2026 is a Monday  # fmt: skip
 
 
@@ -233,13 +232,18 @@ async def test_hours_change_mid_month_and_kept_booking(
         {"from_date": "", "to_date": "2026-11-30"},
         {"from_date": "0001-01-01", "to_date": "9999-12-31"},
         {"from_date": "20261101", "to_date": "20261130"},
+        # #272 casts the dates to SQL dates itself: PostgreSQL's special values never reach it.
+        {"from_date": "infinity", "to_date": "infinity"},
+        {"from_date": "-infinity", "to_date": "2026-11-30"},
+        {"from_date": "0000-12-31", "to_date": "0001-01-01"},
+        {"from_date": "9999-12-31", "to_date": "10000-01-01"},
     ],
 )
 async def test_malformed_or_oversized_ranges_are_422(
     db_session: AsyncSession, client_as: ClientAs, params: dict[str, str]
 ) -> None:
     await make_settings(db_session, closing_time=CLOSING_TIME)
-    staff = await make_staff(db_session, role=Role.RECEPTION_ADMIN)
+    staff = await make_staff(db_session, role=Role.ADMIN)
     resp = await get(client_as, staff, **params)
     assert resp.status_code == 422, resp.text
     assert resp.json()["error_code"] == "VALIDATION_ERROR"
@@ -253,7 +257,7 @@ async def test_calendar_edges_answer_200_with_zeros(
 ) -> None:
     await make_settings(db_session, closing_time=CLOSING_TIME)
     await make_venue(db_session, await make_sport(db_session), capacity=1)
-    staff = await make_staff(db_session, role=Role.VIEW_ONLY)
+    staff = await make_staff(db_session, role=Role.ADMIN)
     resp = await get(client_as, staff, from_date=first, to_date=last)
     assert resp.status_code == 200, resp.text
     body = resp.json()
@@ -279,7 +283,7 @@ async def test_empty_range_has_every_month_and_weekday_as_zero(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     await make_settings(db_session, closing_time=CLOSING_TIME)
-    staff = await make_staff(db_session, role=Role.VIEW_ONLY)
+    staff = await make_staff(db_session, role=Role.ADMIN)
     resp = await get(client_as, staff, from_date="2026-01-15", to_date="2026-12-11")
     body = resp.json()
     assert resp.status_code == 200
@@ -288,7 +292,7 @@ async def test_empty_range_has_every_month_and_weekday_as_zero(
     assert [w["weekday"] for w in body["by_weekday"]] == list(range(7))
     assert body["by_court"] == []
     assert [h["hour"] for h in body["by_hour"]] == list(range(8, 20))
-    assert body["totals"] == {"bookings": 0, "played": 0, "cancellations": 0, "no_shows": 0}
+    assert body["totals"] == {"bookings": 0, "played": 0, "cancellations": 0}
 
 
 async def test_ist_midnight_and_month_boundaries(
@@ -298,19 +302,19 @@ async def test_ist_midnight_and_month_boundaries(
     student created at 23:59 IST on 30 Nov is November's, one at 00:01 IST on 1 Dec December's."""
     await make_settings(db_session, closing_time=CLOSING_TIME)
     court = await make_venue(db_session, await make_sport(db_session), capacity=1)
-    staff = await make_staff(db_session, role=Role.VIEW_ONLY)
+    staff = await make_staff(db_session, role=Role.ADMIN)
     nov = await make_student(db_session, created_at=at(23, 59, day=30))
     dec = await make_student(db_session, created_at=at(0, 1, day=1, month=12))
     await make_booking(db_session, nov, court, at(0, 30, day=1, month=12))
-    await make_booking(db_session, dec, court, at(19, day=30), status=NO_SHOW)
+    await make_booking(db_session, dec, court, at(19, day=30))
 
     resp = await get(client_as, staff, from_date="2026-11-30", to_date="2026-12-01")
     body = resp.json()
     assert resp.status_code == 200, resp.text
     assert body["monthly"] == [
-        {"month": "2026-11", "bookings": 1, "cancellations": 0, "no_shows": 1,
+        {"month": "2026-11", "bookings": 1, "cancellations": 0,
          "active_users": 1, "new_users": 1},
-        {"month": "2026-12", "bookings": 1, "cancellations": 0, "no_shows": 0,
+        {"month": "2026-12", "bookings": 1, "cancellations": 0,
          "active_users": 1, "new_users": 1},
     ]  # fmt: skip
     hours = {h["hour"]: h["bookings"] for h in body["by_hour"]}
@@ -329,7 +333,7 @@ async def test_ist_midnight_and_month_boundaries(
 async def test_no_student_detail_leaks(db_session: AsyncSession, client_as: ClientAs) -> None:
     await make_settings(db_session, closing_time=CLOSING_TIME)
     court = await make_venue(db_session, await make_sport(db_session), capacity=1)
-    staff = await make_staff(db_session, role=Role.VIEW_ONLY)
+    staff = await make_staff(db_session, role=Role.ADMIN)
     student = await make_student(db_session, full_name="Zed Secretname", email="zed@ahduni.edu.in")
     await make_booking(db_session, student, court, at(9))
     resp = await get(client_as, staff, from_date="2026-11-01", to_date="2026-11-30")
@@ -342,7 +346,7 @@ async def test_many_rows_are_counted_exactly(db_session: AsyncSession, client_as
     = 1,440 bookings): 100.0 %, never more."""
     await make_settings(db_session, closing_time=CLOSING_TIME)
     court = await make_venue(db_session, await make_sport(db_session), capacity=4)
-    staff = await make_staff(db_session, role=Role.VIEW_ONLY)
+    staff = await make_staff(db_session, role=Role.ADMIN)
     players = [await make_student(db_session) for _ in range(4)]
     for day in range(1, 31):
         for hour in range(8, 20):

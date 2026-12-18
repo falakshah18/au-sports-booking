@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.time import IST
 from app.models import User, Venue
-from app.models.enums import BookingStatus, Role
+from app.models.enums import Role
 from tests.conftest import ClientAs, FreezeTime
 from tests.factories import (
     make_block,
@@ -45,7 +45,7 @@ def _clock(frozen_time: FreezeTime) -> None:
 @pytest.fixture
 async def staff(db_session: AsyncSession) -> User:
     await make_settings(db_session)
-    return await make_staff(db_session, role=Role.VIEW_ONLY)
+    return await make_staff(db_session, role=Role.ADMIN)
 
 
 @pytest.fixture
@@ -255,47 +255,19 @@ async def test_names_with_json_and_html_metacharacters_come_back_exactly(
     assert sorted(p["full_name"] for p in slot["players"]) == sorted(names)
 
 
-async def test_a_rebooked_no_show_spot_lists_more_players_than_the_capacity(
-    db_session: AsyncSession, client_as: ClientAs, staff: User
-) -> None:
-    venue = await make_venue(db_session, capacity=1)
-    absent = await make_booking(
-        db_session,
-        await make_student(db_session),
-        venue,
-        at(16),
-        status=BookingStatus.NO_SHOW,
-        no_show_at=at(16, 11),
-    )
-    walk_in = await make_booking(db_session, await make_student(db_session), venue, at(16))
-
-    body = (await client_as(staff).get(TODAY)).json()
-
-    slot = next(s for s in body["venues"][0]["slots"] if s["start"] == at(16).isoformat())
-    assert [p["booking_id"] for p in slot["players"]] == [str(walk_in.id), str(absent.id)]
-    assert (slot["capacity"], slot["booked_count"], slot["no_show_count"]) == (1, 1, 1)
-    assert slot["spots_left"] == 0
-
-
-async def test_a_no_show_kept_under_a_later_block_is_listed_with_the_reason(
+async def test_a_booking_kept_under_a_later_block_is_listed_with_the_reason(
     db_session: AsyncSession, client_as: ClientAs, staff: User, venue: Venue
 ) -> None:
-    absent = await make_booking(
-        db_session,
-        await make_student(db_session),
-        venue,
-        at(10),
-        status=BookingStatus.NO_SHOW,
-        no_show_at=at(10, 12),
-    )
+    kept = await make_booking(db_session, await make_student(db_session), venue, at(10))
     await make_block(db_session, venue, at(10), at(11), reason="Maintenance")
 
     body = (await client_as(staff).get(TODAY)).json()
 
     slot = next(s for s in body["venues"][0]["slots"] if s["start"] == at(10).isoformat())
     assert slot["block_reason"] == "Maintenance"
-    assert [p["booking_id"] for p in slot["players"]] == [str(absent.id)]
-    assert (slot["booked_count"], slot["no_show_count"]) == (0, 1)
+    assert [p["booking_id"] for p in slot["players"]] == [str(kept.id)]
+    # The roster counts every CONFIRMED player it lists, blocked or not.
+    assert slot["booked_count"] == 1
 
 
 # --- Read-only ------------------------------------------------------------------------------

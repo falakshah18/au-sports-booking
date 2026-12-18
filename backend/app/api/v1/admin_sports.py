@@ -1,10 +1,10 @@
-"""Courts & spots endpoints: ``/admin/sports`` and ``/admin/venues`` (api-design.md; #66).
+"""Sports & courts endpoints: ``/admin/sports`` (api-design.md; ADR-014, decision of 18 Dec 2026).
 
-Super admins only (``MANAGE_SETUP``). "Add new sport" and "Add new court" are the two ``POST``
-routes (R2). No delete: closing a court (``is_active: false``) is how it is retired, shown in the
-UI as "Permanently retire court" behind a warning popup fed by ``?preview=true`` (H23). Closing
-cancels every booking on it that has not ended yet; reopening restores none of them. A court
-closed for a repair is blocked for the day instead (F23): there is no "closed reason".
+Super admins only (``MANAGE_SETUP``). A sport is a name and a number of whole courts. ``POST``
+adds one; ``PATCH`` renames it, sets its number of courts or closes and reopens it; there is no
+delete and no per-court endpoint. Retiring courts (a lower number) and closing a sport cancel
+every booking on them that has not ended yet, in the same transaction, with one email per
+student; ``?preview=true`` says how many first and saves nothing.
 """
 
 from datetime import datetime
@@ -21,26 +21,22 @@ from app.core.errors import ApiError, ErrorCode
 from app.models.enums import AuditAction
 from app.models.user import User
 from app.schemas.booking import INT4_MAX, INT4_MIN
-from app.schemas.setup import (
+from app.schemas.sports_admin import (
     AdminSport,
-    AdminVenue,
-    ClosurePreview,
     CreateSportRequest,
-    CreateVenueRequest,
-    SportUpdateResult,
+    SportChangePreview,
+    SportChangeResult,
     UpdateSportRequest,
-    UpdateVenueRequest,
-    VenueUpdateResult,
 )
-from app.services import setup as setup_service
+from app.services import sports_admin as sports_service
 
 router = APIRouter(
     prefix="/admin",
-    tags=["admin-courts"],
+    tags=["admin-sports"],
     dependencies=[Depends(require_permission(Permission.MANAGE_SETUP))],
 )
 
-# ``sports.id`` and ``venues.id`` are PostgreSQL INTEGERs: an id they cannot hold is a 422.
+# ``sports.id`` is a PostgreSQL INTEGER: an id it cannot hold is a 422.
 IntId = Annotated[int, Path(ge=INT4_MIN, le=INT4_MAX)]
 REPEATED_PREVIEW_MESSAGE: Final = "Send preview only once."
 
@@ -50,15 +46,15 @@ def _preview(
     preview: Annotated[
         bool,
         Query(
-            description='With `{"is_active": false}`: what closing would cancel; saves nothing. '
+            description="What the same body would cancel (counts and a sample); saves nothing. "
             "Sent more than once, a 422."
         ),
     ] = False,
 ) -> bool:
-    """``?preview=``, at most once: ``?preview=true&preview=false`` must never save a closure.
+    """``?preview=``, at most once: ``?preview=true&preview=false`` must never save a change.
 
-    FastAPI would read only the last value, so a client that asked for a preview could close a
-    court for real; a repeated parameter is a ``422`` instead.
+    FastAPI would read only the last value, so a client that asked for a preview could change
+    the courts for real; a repeated parameter is a ``422`` instead.
     """
     if len(request.query_params.getlist("preview")) > 1:
         raise ApiError(422, ErrorCode.VALIDATION_ERROR, REPEATED_PREVIEW_MESSAGE)
@@ -68,7 +64,7 @@ def _preview(
 Preview = Annotated[bool, Depends(_preview)]
 
 _DUPLICATE: dict[int | str, dict[str, Any]] = {
-    409: {"description": "`DUPLICATE_RESOURCE` (a name in use) or `SPORT_INACTIVE`."}
+    409: {"description": "`DUPLICATE_RESOURCE`: another sport has that name (any case)."}
 }
 _NOT_FOUND: dict[int | str, dict[str, Any]] = {404: {"description": "`NOT_FOUND`."}}
 
@@ -76,16 +72,17 @@ _NOT_FOUND: dict[int | str, dict[str, Any]] = {404: {"description": "`NOT_FOUND`
 @router.get(
     "/sports",
     response_model=list[AdminSport],
-    summary="All sports with all their courts, open or closed",
+    summary="Every sport, open or closed, with its number of courts and upcoming bookings",
 )
 async def list_sports(
     session: Annotated[AsyncSession, Depends(get_session)],
     now: Annotated[datetime, Depends(get_now)],
     response: Response,
 ) -> list[AdminSport]:
-    """Each court carries ``upcoming_bookings_count`` (``CONFIRMED`` bookings not yet ended)."""
+    """Two queries however many sports: ``court_count`` is the open courts, and
+    ``upcoming_bookings_count`` the ``CONFIRMED`` bookings that have not ended."""
     response.headers["Cache-Control"] = NO_STORE
-    return await setup_service.list_admin_sports(session, now)
+    return await sports_service.list_admin_sports(session, now)
 
 
 @router.post(
@@ -93,7 +90,7 @@ async def list_sports(
     response_model=AdminSport,
     status_code=status.HTTP_201_CREATED,
     responses=_DUPLICATE,
-    summary="Add a sport",
+    summary="Add a sport with its courts",
     openapi_extra=audit_actions(AuditAction.SPORT_CREATED),
 )
 async def create_sport(
@@ -102,23 +99,21 @@ async def create_sport(
     actor: Annotated[User, Depends(get_current_user)],
     response: Response,
 ) -> AdminSport:
-    """Name trimmed, 1-50 characters, unique ignoring case."""
+    """Name trimmed, 1-50 characters, unique ignoring case; ``court_count`` 1-20.
+
+    Makes the sport and "Court 1" to "Court N" (whole courts) in one transaction.
+    """
     response.headers["Cache-Control"] = NO_STORE
-    return await setup_service.create_sport(
-        session,
-        actor=actor,
-        name=body.name,
-        daily_quota_override=body.daily_quota_override,
-        slot_duration_override=body.slot_duration_override,
-        is_active=body.is_active,
+    return await sports_service.create_sport(
+        session, actor=actor, name=body.name, court_count=body.court_count
     )
 
 
 @router.patch(
     "/sports/{sport_id}",
-    response_model=SportUpdateResult | ClosurePreview,
+    response_model=SportChangeResult | SportChangePreview,
     responses=_DUPLICATE | _NOT_FOUND,
-    summary="Rename a sport, set its overrides, open or close it (closing cancels its bookings)",
+    summary="Rename a sport, set its number of courts, close or reopen it",
     openapi_extra=audit_actions(AuditAction.SPORT_UPDATED),
 )
 async def update_sport(
@@ -129,80 +124,20 @@ async def update_sport(
     now: Annotated[datetime, Depends(get_now)],
     response: Response,
     preview: Preview,
-) -> SportUpdateResult | ClosurePreview:
-    """Partial update. Closing cancels the sport's future bookings and emails the students.
+) -> SportChangeResult | SportChangePreview:
+    """Partial update; the number of courts is absolute, so a repeated request changes nothing.
 
-    Closing (``is_active: false``) cancels every ``CONFIRMED`` booking on all its courts that has
-    not ended (games in progress too) as ``CANCELLED_BY_ADMIN``, gives the students their daily
-    limit back and queues one email each, in one transaction. Reopening restores nothing.
+    A higher ``court_count`` reopens retired courts (lowest number first), then makes new ones; a
+    lower one retires the highest-numbered. Retiring courts, or closing the sport
+    (``is_active: false``), cancels every ``CONFIRMED`` booking on them that has not ended (a game
+    in progress too) as ``CANCELLED_BY_ADMIN``, gives the students their daily limit back and
+    queues one email each, in one transaction. ``?preview=true`` returns the counts first.
     """
     response.headers["Cache-Control"] = NO_STORE
-    return await setup_service.update_sport(
+    return await sports_service.update_sport(
         session,
         actor=actor,
         sport_id=sport_id,
-        changes=body.model_dump(exclude_unset=True),
-        preview=preview,
-        now=now,
-    )
-
-
-@router.post(
-    "/venues",
-    response_model=AdminVenue,
-    status_code=status.HTTP_201_CREATED,
-    responses=_DUPLICATE | _NOT_FOUND,
-    summary="Add a court",
-    openapi_extra=audit_actions(AuditAction.VENUE_CREATED),
-)
-async def create_venue(
-    body: CreateVenueRequest,
-    session: Annotated[AsyncSession, Depends(get_session)],
-    actor: Annotated[User, Depends(get_current_user)],
-    response: Response,
-) -> AdminVenue:
-    """``capacity`` 1-50, default 1 (a whole court). ``409 SPORT_INACTIVE`` under a closed sport."""
-    response.headers["Cache-Control"] = NO_STORE
-    return await setup_service.create_venue(
-        session,
-        actor=actor,
-        sport_id=body.sport_id,
-        name=body.name,
-        capacity=body.capacity,
-        is_active=body.is_active,
-    )
-
-
-@router.patch(
-    "/venues/{venue_id}",
-    response_model=VenueUpdateResult | ClosurePreview,
-    responses=_DUPLICATE | _NOT_FOUND,
-    summary="Rename a court, change its capacity, or retire (close) or reopen it",
-    openapi_extra=audit_actions(AuditAction.VENUE_UPDATED),
-)
-async def update_venue(
-    venue_id: IntId,
-    body: UpdateVenueRequest,
-    session: Annotated[AsyncSession, Depends(get_session)],
-    actor: Annotated[User, Depends(get_current_user)],
-    now: Annotated[datetime, Depends(get_now)],
-    response: Response,
-    preview: Preview,
-) -> VenueUpdateResult | ClosurePreview:
-    """Partial update; a new capacity applies to new bookings only and never cancels.
-
-    Retiring the court (``is_active: false``, "Permanently retire court" in the UI) cancels every
-    ``CONFIRMED`` booking on it that has not ended (a game in progress too) as
-    ``CANCELLED_BY_ADMIN`` with the reason "The sports office has closed <court> for bookings.",
-    gives the students their daily limit back and queues one email each with that reason, in one
-    transaction. ``?preview=true`` lists those bookings first and saves nothing. Reopening
-    restores none of them; under a closed sport it is ``409 SPORT_INACTIVE``.
-    """
-    response.headers["Cache-Control"] = NO_STORE
-    return await setup_service.update_venue(
-        session,
-        actor=actor,
-        venue_id=venue_id,
         changes=body.model_dump(exclude_unset=True),
         preview=preview,
         now=now,

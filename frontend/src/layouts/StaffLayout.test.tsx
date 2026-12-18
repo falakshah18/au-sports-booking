@@ -14,13 +14,10 @@ const SUMMARY: StaffHomeSummary = {
   today: {
     bookings_today: 0,
     bookings_same_weekday_last_week: 0,
-    players_on_court_now: 0,
     courts_in_use_now: 0,
     courts_active: 0,
-    no_shows_today: 0,
     cancellations_today: 0,
-    spots_offered_today: 0,
-    spots_free_today: 0,
+    free_times_today: 0,
     access_ending_soon: 0,
   },
 };
@@ -30,7 +27,7 @@ function renderAs(role: StaffRole) {
   queryClient.setQueryData(queryKeys.admin.home, SUMMARY);
   // makeMe gives staff the server's permission list for the role (as GET /me does).
   const me = makeMe({ role, full_name: 'Sonia Mehta', verified_until: null });
-  renderRoutes(
+  return renderRoutes(
     [
       {
         path: '/admin',
@@ -68,9 +65,8 @@ describe('StaffLayout navigation by role (hidden, not disabled)', () => {
       'ID checks',
       'Block courts',
       'History & export',
-      'Courts & spots',
-      'Programmes',
       'Staff & roles',
+      'Sports & courts',
       'Booking rules',
       'Rules & regulations',
       'Activity log',
@@ -79,60 +75,59 @@ describe('StaffLayout navigation by role (hidden, not disabled)', () => {
     expect(screen.getAllByText('Super admin').length).toBeGreaterThan(0);
   });
 
-  it('Reception admin has Block courts but no settings, staff or activity log', () => {
-    renderAs('reception_admin');
+  it('Admin sees everything except Sports & courts, Booking rules and Rules & regulations', () => {
+    renderAs('admin');
     expect(sidebarLabels()).toEqual([
       'Home',
       'Today',
       'ID checks',
       'Block courts',
       'History & export',
+      'Staff & roles',
+      'Activity log',
     ]);
     expect(tabLabels()).toEqual(['Home', 'Today', 'IDs', 'Block', 'More']);
-    expect(screen.getByRole('link', { name: /Block courts/ })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Booking rules/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Sports & courts/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Rules & regulations/ })).not.toBeInTheDocument();
+    expect(screen.getAllByText('Admin').length).toBeGreaterThan(0);
   });
 
-  it('View only sees Home, Today and History plus the view-only notice', () => {
-    renderAs('view_only');
-    expect(sidebarLabels()).toEqual(['Home', 'Today', 'History & export']);
-    expect(tabLabels()).toEqual(['Home', 'Today', 'History', 'More']);
-    expect(screen.queryByRole('link', { name: /ID checks/ })).not.toBeInTheDocument();
-    expect(
-      screen.getByText("View only — you can view bookings and reports but can't make changes."),
-    ).toBeInTheDocument();
+  it('never shows removed pages or a view-only notice', () => {
+    for (const role of ['super_admin', 'admin'] as const) {
+      const { unmount } = renderAs(role);
+      for (const name of [/Courts & spots/, /Programmes/, /Help & how-to/]) {
+        expect(screen.queryByRole('link', { name })).not.toBeInTheDocument();
+      }
+      expect(screen.queryByText(/View only/)).not.toBeInTheDocument();
+      unmount();
+    }
   });
 
   it('shows the IDs-waiting badge (with words for screen readers) to ID approvers', () => {
-    renderAs('reception_admin');
+    renderAs('admin');
     expect(screen.getByRole('link', { name: 'ID checks, 7 waiting' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'IDs, 7 waiting' })).toBeInTheDocument();
   });
 
-  it('always offers Help & how-to and Sign out', () => {
-    renderAs('view_only');
-    expect(screen.getByRole('link', { name: 'Help & how-to' })).toBeInTheDocument();
+  it('always offers Sign out', () => {
+    renderAs('admin');
     expect(screen.getAllByRole('button', { name: 'Sign out' }).length).toBeGreaterThan(0);
   });
 });
 
-describe('StaffLayout logo link (#92 finding 4)', () => {
-  it('is a 44 px touch target in the desktop and the mobile header, with the logo unchanged', () => {
-    renderAs('view_only');
-    const [desktop, mobile] = screen.getAllByRole('link', { name: 'Ahmedabad University' });
-    // Desktop: the 125x41 horizontal logo, centred in a link at least 44 px tall.
+describe('StaffLayout wordmark link (#107)', () => {
+  it('is a 44 px touch target in the desktop and the mobile header, named once, with no image', () => {
+    renderAs('admin');
+    const [desktop, mobile] = screen.getAllByRole('link', { name: 'AU Sports Booking home' });
+    expect(desktop).toHaveAttribute('href', '/admin');
     expect(desktop).toHaveClass('inline-flex', 'min-h-11', 'items-center');
-    expect(within(desktop).getByRole('img')).toHaveStyle({ width: '125px', height: '41px' });
-    // Mobile: the 32 px mark centred in a 44 px square; -mx-1.5 keeps it where it was.
-    expect(mobile).toHaveClass(
-      'inline-flex',
-      'size-11',
-      'items-center',
-      'justify-center',
-      '-mx-1.5',
-    );
-    expect(within(mobile).getByRole('img')).toHaveStyle({ width: '32px', height: '32px' });
+    expect(mobile).toHaveClass('inline-flex', 'min-h-11', 'min-w-11', 'justify-center');
+    // The link's name is its aria-label alone, so a screen reader does not read the text twice.
+    expect(screen.getAllByRole('link', { name: /AU Sports Booking/ })).toHaveLength(2);
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+    expect(within(desktop).getByText('AU Sports Booking')).toBeInTheDocument();
+    expect(mobile).toHaveTextContent('AU Sports Booking');
   });
 });
 
@@ -141,7 +136,7 @@ describe('StaffLayout with server permissions from GET /me', () => {
     const queryClient = createTestQueryClient();
     queryClient.setQueryData(queryKeys.admin.home, SUMMARY);
     const me = makeMe({
-      role: 'reception_admin',
+      role: 'admin',
       verified_until: null,
       permissions,
     });
@@ -177,7 +172,7 @@ describe('StaffLayout with server permissions from GET /me', () => {
     expect(screen.getByRole('link', { name: /Block courts/ })).toBeInTheDocument();
   });
 
-  it('hides ID checks when the server says the Reception admin is not an ID approver', () => {
+  it('hides ID checks when the server says the Admin may not review IDs', () => {
     renderWithPermissions(['view_dashboard', 'view_bookings', 'manage_bookings', 'view_history']);
     expect(sidebarLabels()).toEqual(['Home', 'Today', 'History & export']);
     expect(tabLabels()).toEqual(['Home', 'Today', 'More']);

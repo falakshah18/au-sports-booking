@@ -343,25 +343,27 @@ async def test_retry_only_answers_post(
     assert row.status == EmailStatus.FAILED
 
 
-async def test_no_staff_role_but_super_admin_and_no_student_reaches_the_data(
+async def test_an_admin_may_read_but_not_retry_and_no_student_reaches_the_data(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
+    """Email problems are visible to every staff role; retrying is Super admin only."""
     row = await _failed(db_session)
-    callers = [
-        (await make_staff(db_session, role=Role.RECEPTION_ADMIN), "FORBIDDEN_ROLE"),
-        (await make_staff(db_session, role=Role.VIEW_ONLY), "FORBIDDEN_ROLE"),
-        (await make_student(db_session, full_name=STUDENT_EMAIL), "FORBIDDEN"),
-    ]
-    for user, code in callers:
-        client = client_as(user)
-        for resp in (
-            await client.get(f"{BASE}/summary"),
-            await client.get(BASE, params={"status": "FAILED"}),
-            await client.post(f"{BASE}/{row.id}/retry"),
-            await client.post(f"{BASE}/{uuid.uuid4()}/retry"),
-        ):
-            assert (resp.status_code, resp.json()["error_code"]) == (403, code), resp.text
-            assert STUDENT_EMAIL not in resp.text
+    admin = client_as(await make_staff(db_session, role=Role.ADMIN))
+    student = client_as(await make_student(db_session, full_name=STUDENT_EMAIL))
+
+    assert (await admin.get(f"{BASE}/summary")).status_code == 200
+    assert (await admin.get(BASE, params={"status": "FAILED"})).status_code == 200
+    for target in (row.id, uuid.uuid4()):
+        resp = await admin.post(f"{BASE}/{target}/retry")
+        assert (resp.status_code, resp.json()["error_code"]) == (403, "FORBIDDEN_ROLE")
+    for resp in (
+        await student.get(f"{BASE}/summary"),
+        await student.get(BASE, params={"status": "FAILED"}),
+        await student.post(f"{BASE}/{row.id}/retry"),
+        await student.post(f"{BASE}/{uuid.uuid4()}/retry"),
+    ):
+        assert (resp.status_code, resp.json()["error_code"]) == (403, "FORBIDDEN"), resp.text
+        assert STUDENT_EMAIL not in resp.text
     await db_session.refresh(row)
     assert row.status == EmailStatus.FAILED
     assert await _audit_count(db_session) == 0

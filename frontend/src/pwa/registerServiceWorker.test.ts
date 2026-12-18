@@ -1,0 +1,185 @@
+/* eslint-disable @typescript-eslint/require-await -- the fakes mimic promise-returning browser APIs */
+/**
+ * The page side of the service worker: it registers /sw.js, notices a new version that is waiting,
+ * and swaps to it only when the student asks (then reloads once).
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createServiceWorkerUpdater } from './registerServiceWorker';
+
+class FakeWorker extends EventTarget {
+  state: ServiceWorkerState = 'installing';
+  postMessage = vi.fn();
+  finish(state: ServiceWorkerState) {
+    this.state = state;
+    this.dispatchEvent(new Event('statechange'));
+  }
+}
+
+class FakeRegistration extends EventTarget {
+  waiting: FakeWorker | null = null;
+  installing: FakeWorker | null = null;
+  update = vi.fn(async () => undefined);
+  startInstalling() {
+    const worker = new FakeWorker();
+    this.installing = worker;
+    this.dispatchEvent(new Event('updatefound'));
+    return worker;
+  }
+}
+
+function setup({ controller = true }: { controller?: boolean } = {}) {
+  const registration = new FakeRegistration();
+  const container = Object.assign(new EventTarget(), {
+    controller: controller ? ({} as ServiceWorker) : null,
+    register: vi.fn(async () => registration),
+  });
+  const doc = Object.assign(new EventTarget(), {
+    visibilityState: 'visible',
+  });
+  const reload = vi.fn();
+  const timers: Array<() => void> = [];
+  const updater = createServiceWorkerUpdater({
+    container: container as unknown as ServiceWorkerContainer,
+    document: doc as unknown as Document,
+    reload,
+    setInterval: (fn: () => void) => {
+      timers.push(fn);
+      return 1;
+    },
+  });
+  return { registration, container, doc, reload, timers, updater };
+}
+
+beforeEach(() => vi.spyOn(console, 'warn').mockImplementation(() => undefined));
+afterEach(() => vi.restoreAllMocks());
+
+describe('registering', () => {
+  it('registers /sw.js for the whole site and always re-reads the script', async () => {
+    const { container, updater } = setup();
+    await updater.start();
+    expect(container.register).toHaveBeenCalledWith('/sw.js', {
+      scope: '/',
+      updateViaCache: 'none',
+    });
+  });
+
+  it('does nothing in a browser without service workers', async () => {
+    const updater = createServiceWorkerUpdater({
+      container: undefined,
+      document: document,
+      reload: vi.fn(),
+      setInterval: vi.fn(),
+    });
+    await expect(updater.start()).resolves.toBeUndefined();
+    expect(updater.getSnapshot()).toBe(false);
+  });
+
+  it('keeps the app working, with a warning, if registering fails', async () => {
+    const { container, updater } = setup();
+    container.register.mockRejectedValueOnce(new Error('blocked'));
+    await expect(updater.start()).resolves.toBeUndefined();
+    expect(updater.getSnapshot()).toBe(false);
+    expect(console.warn).toHaveBeenCalled();
+  });
+
+  it('starts only once, however often it is called', async () => {
+    const { container, updater } = setup();
+    await updater.start();
+    await updater.start();
+    expect(container.register).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('noticing a new version', () => {
+  it('is not an update when the very first worker installs (nothing was running before)', async () => {
+    const { registration, updater } = setup({ controller: false });
+    await updater.start();
+    registration.startInstalling().finish('installed');
+    expect(updater.getSnapshot()).toBe(false);
+  });
+
+  it('is an update when a new worker finishes installing while an older one runs the page', async () => {
+    const { registration, updater } = setup();
+    const listener = vi.fn();
+    updater.subscribe(listener);
+    await updater.start();
+    registration.startInstalling().finish('installed');
+    expect(updater.getSnapshot()).toBe(true);
+    expect(listener).toHaveBeenCalled();
+  });
+
+  it('knows about a version that was already waiting when the page opened', async () => {
+    const { registration, updater } = setup();
+    registration.waiting = new FakeWorker();
+    await updater.start();
+    expect(updater.getSnapshot()).toBe(true);
+  });
+
+  it('ignores a worker that fails to install', async () => {
+    const { registration, updater } = setup();
+    await updater.start();
+    registration.startInstalling().finish('redundant');
+    expect(updater.getSnapshot()).toBe(false);
+  });
+
+  it('stops telling a listener after it unsubscribes', async () => {
+    const { registration, updater } = setup();
+    const listener = vi.fn();
+    const off = updater.subscribe(listener);
+    off();
+    await updater.start();
+    registration.startInstalling().finish('installed');
+    expect(listener).not.toHaveBeenCalled();
+  });
+});
+
+describe('looking for new versions', () => {
+  it('checks when the app comes back to the front, not when it goes to the back', async () => {
+    const { registration, doc, updater } = setup();
+    await updater.start();
+    doc.visibilityState = 'hidden';
+    doc.dispatchEvent(new Event('visibilitychange'));
+    expect(registration.update).not.toHaveBeenCalled();
+    doc.visibilityState = 'visible';
+    doc.dispatchEvent(new Event('visibilitychange'));
+    expect(registration.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('also checks on a timer, and a failed check (offline) is not an error', async () => {
+    const { registration, timers, updater } = setup();
+    registration.update.mockRejectedValueOnce(new TypeError('offline'));
+    await updater.start();
+    timers[0]();
+    await Promise.resolve();
+    expect(registration.update).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('switching to the new version', () => {
+  it('asks the waiting worker to take over, then reloads once it has', async () => {
+    const { registration, container, reload, updater } = setup();
+    const waiting = new FakeWorker();
+    registration.waiting = waiting;
+    await updater.start();
+    updater.applyUpdate();
+    expect(waiting.postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
+    expect(reload).not.toHaveBeenCalled();
+    container.dispatchEvent(new Event('controllerchange'));
+    container.dispatchEvent(new Event('controllerchange'));
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not reload when a worker takes over without the student asking (first visit)', async () => {
+    const { container, reload, updater } = setup({ controller: false });
+    await updater.start();
+    container.dispatchEvent(new Event('controllerchange'));
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('does nothing when there is no waiting version', async () => {
+    const { reload, updater } = setup();
+    await updater.start();
+    updater.applyUpdate();
+    expect(reload).not.toHaveBeenCalled();
+  });
+});

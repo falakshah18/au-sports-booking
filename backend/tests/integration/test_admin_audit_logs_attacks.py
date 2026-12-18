@@ -21,7 +21,7 @@ from sqlalchemy import event, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import AuditLog, User
-from app.models.enums import AuditAction, AuditTarget, Role
+from app.models.enums import AuditAction, AuditTarget, Role, VerificationStatus
 from app.services import audit_summaries
 from app.services.activity_log import REDACTED
 from tests.conftest import ClientAs
@@ -736,16 +736,16 @@ async def test_there_is_no_single_row_route(
     assert response.status_code in {404, 405}
 
 
-@pytest.mark.parametrize("role", [Role.RECEPTION_ADMIN, Role.VIEW_ONLY])
-async def test_other_staff_get_403_whatever_the_query(
-    db_session: AsyncSession, client_as: ClientAs, role: Role
+async def test_an_admin_gets_the_same_validation_as_a_super_admin(
+    db_session: AsyncSession, client_as: ClientAs
 ) -> None:
-    user = await make_staff(db_session, role=role)
+    # Admins read the log since migration 0025; bad queries are 422 for them too, never a crash.
+    user = await make_staff(db_session, role=Role.ADMIN)
 
-    for params in ({"q": "\x00"}, {"page": -1}, {"action_type": "NOPE"}, {"q": "riya"}):
+    for params in ({"q": "\x00"}, {"page": -1}, {"action_type": "NOPE"}):
         response = await _get(client_as(user), params)
-        assert response.status_code == 403, (params, response.text)
-        assert response.json()["error_code"] == "FORBIDDEN_ROLE"
+        assert response.status_code == 422, (params, response.text)
+    assert (await _get(client_as(user), {"q": "riya"})).status_code == 200
 
 
 async def test_a_student_gets_403_and_signed_out_gets_401_whatever_the_query(
@@ -765,26 +765,32 @@ async def test_a_forged_session_cookie_is_401(
 ) -> None:
     await _log(db_session, actor=admin)
     client = client_as(admin)
-    token = client.cookies.get("au_session")
+    token = client.cookies.get("__session")
     assert token is not None
-    client.cookies.set("au_session", token[:-2] + "xx", domain="testserver.local")
+    client.cookies.set("__session", token[:-2] + "xx", domain="testserver.local")
 
     response = await _get(client)
 
     assert response.status_code == 401
 
 
-async def test_a_demoted_super_admin_loses_the_log_at_once(
+async def test_a_super_admin_removed_from_staff_loses_the_log_at_once(
     db_session: AsyncSession, client_as: ClientAs, admin: User
 ) -> None:
     client = client_as(admin)
     assert (await _get(client)).status_code == 200
-    admin.role = Role.RECEPTION_ADMIN
+    # Demoted to Admin: still reads the log (every staff role has view_audit_log since 0025).
+    admin.role = Role.ADMIN
+    await db_session.flush()
+    assert (await _get(client)).status_code == 200
+    # Removed from staff: refused on the very next request.
+    admin.role = Role.STUDENT
+    admin.verification_status = VerificationStatus.PENDING
     await db_session.flush()
 
     response = await _get(client)
 
-    assert (response.status_code, response.json()["error_code"]) == (403, "FORBIDDEN_ROLE")
+    assert (response.status_code, response.json()["error_code"]) == (403, "FORBIDDEN")
 
 
 # --- Logs ------------------------------------------------------------------------------------

@@ -8,11 +8,15 @@ export const people = {
   kavya: { email: 'kavya.nair@ahduni.edu.in', name: 'Kavya Nair' },
   newStudent: { email: 'neel.desai@ahduni.edu.in', name: 'Neel Desai' },
   pendingStudent: { email: 'meera.joshi@ahduni.edu.in', name: 'Meera Joshi' },
+  // Two more waiting students for the ID check email spec (#88).
+  pendingDev: { email: 'dev.patel@ahduni.edu.in', name: 'Dev Patel' },
+  pendingIsha: { email: 'isha.kapoor@ahduni.edu.in', name: 'Isha Kapoor' },
   rejectedStudent: { email: 'farhan.ali@ahduni.edu.in', name: 'Farhan Ali' },
   expiredStudent: { email: 'tara.menon@ahduni.edu.in', name: 'Tara Menon' },
   superAdmin: { email: 'sunita.rao@ahduni.edu.in', name: 'Sunita Rao' },
-  reception: { email: 'imran.qureshi@ahduni.edu.in', name: 'Imran Qureshi' },
-  viewOnly: { email: 'leela.iyer@ahduni.edu.in', name: 'Leela Iyer' },
+  // The two Admins (no Sports & courts, Booking rules or Rules & regulations pages; the rest a Super admin can do).
+  admin: { email: 'imran.qureshi@ahduni.edu.in', name: 'Imran Qureshi' },
+  secondAdmin: { email: 'leela.iyer@ahduni.edu.in', name: 'Leela Iyer' },
 };
 
 export const venues = {
@@ -39,11 +43,16 @@ export function resetData(): void {
   fixtures('reset');
 }
 
-/** A CONFIRMED booking made through the booking service. */
+/** A CONFIRMED booking made through the booking service; `tomorrow-HH:MM` is any slot start tomorrow. */
 export function seedBooking(
   student: string,
   venue: string,
-  slot: 'current' | 'next' | 'tomorrow-10:00',
+  slot: 'current' | 'next' | `tomorrow-${string}`,
 ): void {
   fixtures('seed-booking', '--student', student, '--venue', venue, '--slot', slot);
+}
+
+/** One FAILED "You can now book" email to a fixture student (the Activity log's banner, #90). */
+export function seedFailedEmail(to: string): void {
+  fixtures('seed-failed-email', '--to', to);
 }

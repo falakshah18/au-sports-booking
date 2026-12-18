@@ -7,24 +7,24 @@ import type { AdminTerms, Terms } from '@/lib/api/types';
 import { toIstDateString, toIstTimeString } from '@/lib/time';
 
 export const MOCK_TERMS: Terms = {
-  version: '2026-12-14',
+  version: '2026-12-19',
   rules: [
     'Only current Ahmedabad University students, faculty and staff whose ID check is approved may book and play.',
     'Book only for yourself, and bring your AU ID card: staff may ask to see it at the court.',
     'Keep to the booking rules shown in the app: how many bookings a day, when you can book and until when you can cancel.',
-    "Come on time. If you don't come, staff can mark you as a no-show.",
+    'Come on time.',
     "If you can't come, cancel in the app so someone else can play.",
     'The sports office may block a court or cancel a booking for an event, repairs or safety. We email you when that happens.',
     'Wear sportswear when you play.',
     'You are responsible for your own equipment.',
     'If you break these rules, the sports office can stop your access.',
-    'You accept these terms again each time you renew your ID check.',
+    'You accept these terms each time you send your ID card photos, including when you renew.',
   ],
 };
 
 /**
- * Locked rules, like `LOCKED_RULES` in backend/app/services/terms.py. None since 16 Dec 2026
- * (#89): the alumni sentence left the default text and Super admins edit every rule.
+ * Locked rules, like `LOCKED_RULES` in backend/app/services/terms.py. None since #291
+ * (19 Dec 2026, #89): the alumni sentence left the default text and Super admins edit every rule.
  */
 export const MOCK_LOCKED_RULES: readonly string[] = [];
 

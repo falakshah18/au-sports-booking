@@ -14,7 +14,6 @@ import type {
  */
 export const queryKeys = {
   me: ['me'] as const,
-  programs: ['programs'] as const,
   terms: ['terms'] as const,
   sports: ['sports'] as const,
 
@@ -44,7 +43,7 @@ export const queryKeys = {
     blocks: (params: BlockListParams = {}) => ['admin', 'blocks', params] as const,
     blocksAll: ['admin', 'blocks'] as const,
     sports: ['admin', 'sports'] as const,
-    programs: ['admin', 'programs'] as const,
+
     staff: ['admin', 'staff'] as const,
     terms: ['admin', 'terms'] as const,
     history: (params: HistoryParams = {}) => ['admin', 'history', params] as const,

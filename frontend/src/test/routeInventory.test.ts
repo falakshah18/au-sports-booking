@@ -13,7 +13,6 @@ describe('routeInventory (read from src/router.tsx)', () => {
     expect(paths).toEqual(
       expect.arrayContaining([
         '/login',
-        '/onboarding/details',
         '/onboarding/photos',
         '/terms',
         '/pending',
@@ -26,7 +25,6 @@ describe('routeInventory (read from src/router.tsx)', () => {
         '/admin/today',
         '/admin/verifications',
         '/admin/audit',
-        '/admin/help',
         '*',
       ]),
     );
@@ -39,7 +37,9 @@ describe('routeInventory (read from src/router.tsx)', () => {
       { kind: 'staff', permission: 'view_bookings' },
     ]);
     const myBookings = pages.find((p) => p.path === '/my-bookings')!;
-    expect(myBookings.guards).toEqual([{ kind: 'student', allow: ['approved'] }]);
+    expect(myBookings.guards).toEqual([
+      { kind: 'student', allow: ['approved'], sendsPhotos: false, termsGate: false },
+    ]);
     expect(pages.find((p) => p.path === '/login')!.guards).toEqual([{ kind: 'signed_out' }]);
   });
 
@@ -53,18 +53,21 @@ describe('routeInventory (read from src/router.tsx)', () => {
 
 describe('guardOutcome', () => {
   const student = makeMe();
-  const viewOnly = makeMe({ role: 'view_only' });
+  const admin = makeMe({ role: 'admin' });
 
   it('lets an approved student into student pages and sends staff away', () => {
-    const guards = [{ kind: 'student', allow: ['approved'] }] as const;
+    const guards = [
+      { kind: 'student', allow: ['approved'], sendsPhotos: false, termsGate: false },
+    ] as const;
     expect(guardOutcome(student, guards)).toBe('page');
-    expect(guardOutcome(viewOnly, guards)).toBe('redirect');
+    expect(guardOutcome(admin, guards)).toBe('redirect');
     expect(guardOutcome(null, guards)).toBe('redirect');
   });
 
   it('shows "no access" to staff without the permission, and redirects students', () => {
-    const guards = [{ kind: 'staff' }, { kind: 'staff', permission: 'manage_staff' }] as const;
-    expect(guardOutcome(viewOnly, guards)).toBe('no_access');
+    // Booking rules are the one thing only a Super admin has (an Admin gets "no access").
+    const guards = [{ kind: 'staff' }, { kind: 'staff', permission: 'manage_setup' }] as const;
+    expect(guardOutcome(admin, guards)).toBe('no_access');
     expect(guardOutcome(student, guards)).toBe('redirect');
     expect(guardOutcome(makeMe({ role: 'super_admin' }), guards)).toBe('page');
   });

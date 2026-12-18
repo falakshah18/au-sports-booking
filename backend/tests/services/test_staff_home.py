@@ -18,8 +18,8 @@ from app.services.staff_home import (
     CourtDay,
     access_ending_last_day,
     build_court_days,
+    free_times_today,
     group_upcoming_blocks,
-    spot_totals,
     starting_soon,
     upcoming_block_item,
 )
@@ -72,42 +72,47 @@ def test_a_split_slot_after_a_block_is_the_next_start_for_its_court() -> None:
     assert [(slot.venue_id, slot.end) for slot in soon.slots] == [(1, at(17))]
 
 
-def test_starting_soon_counts_games_players_and_free_spots() -> None:
+def test_starting_soon_counts_games_and_free_courts() -> None:
     courts = [court(1, 4, booked=(at(16), at(16))), court(2, 1, booked=(at(16),)), court(3, 2)]
 
     soon = starting_soon(courts, at(15, 50))
 
     assert soon is not None
     assert [(s.booked_count, s.spots_left) for s in soon.slots] == [(2, 2), (1, 0), (0, 2)]
-    assert (soon.games, soon.players, soon.spots_free) == (2, 3, 4)
+    # Two courts have a game at 16:00 and one is free.
+    assert (soon.games, soon.courts_free) == (2, 1)
 
 
-# --- spot_totals ----------------------------------------------------------------------------
+# --- free_times_today -----------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
     ("now", "free"),
     [
-        # 15 minutes left in 15:00-16:00: still bookable (Rule 3), so its 4 spots are free.
-        (at(15, 45), 5 * 4 - 1),
+        # 15 minutes left in 15:00-16:00: still bookable (Rule 3), so it is a free time.
+        (at(15, 45), 5 - 1),
         # 14:59 left: over.
-        (at(15, 45, 1), 4 * 4 - 1),
+        (at(15, 45, 1), 4 - 1),
     ],
 )
-def test_free_spots_follow_the_walk_in_cutoff(now: datetime, free: int) -> None:
+def test_free_times_follow_the_walk_in_cutoff(now: datetime, free: int) -> None:
     courts = [court(1, 4, booked=(at(16),))]
 
-    assert spot_totals(courts, now, SETTINGS) == (12 * 4, free)
+    assert free_times_today(courts, now, SETTINGS) == free
 
 
-def test_offered_spots_leave_out_blocked_slots_but_keep_past_ones() -> None:
-    courts = [court(1, 4, blocks=((at(9), at(10)),)), court(2, 1)]
+def test_free_times_leave_out_blocked_and_booked_slots() -> None:
+    courts = [court(1, 4, blocks=((at(9), at(10)),), booked=(at(11),)), court(2, 1)]
+
+    # Before opening: court 1 has 12 slots, less the blocked 09:00 and the booked 11:00.
+    assert free_times_today(courts, at(7), SETTINGS) == 10 + 12
+
+
+def test_no_free_times_when_every_slot_is_over() -> None:
+    courts = [court(1, 4), court(2, 1)]
 
     # 14 minutes before closing: the last slot is over too.
-    offered, free = spot_totals(courts, at(19, 46), SETTINGS)
-
-    assert offered == 11 * 4 + 12 * 1
-    assert free == 0
+    assert free_times_today(courts, at(19, 46), SETTINGS) == 0
 
 
 # --- upcoming blocks ------------------------------------------------------------------------
@@ -236,10 +241,10 @@ def test_a_start_that_only_blocked_slots_have_is_skipped() -> None:
     assert [slot.venue_id for slot in soon.slots] == [1, 2]
 
 
-def test_no_start_after_the_last_slot_and_no_spots_without_courts() -> None:
+def test_no_start_after_the_last_slot_and_no_free_times_without_courts() -> None:
     assert starting_soon([court(1, 4)], at(19)) is None
     assert starting_soon([court(1, 4)], at(18, 59, 59)) is not None
-    assert spot_totals([], at(10), SETTINGS) == (0, 0)
+    assert free_times_today([], at(10), SETTINGS) == 0
 
 
 def test_rows_differing_only_in_their_end_are_separate_items() -> None:

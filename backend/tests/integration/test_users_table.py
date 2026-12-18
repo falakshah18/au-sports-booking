@@ -103,11 +103,11 @@ async def test_promoting_and_removing_staff_in_one_update(db_session: AsyncSessi
     await db_session.commit()  # keep the row when the failing UPDATE is rolled back
 
     async with expect_violation(db_session, "ck_users_staff_always_approved"):
-        await db_session.execute(text("UPDATE users SET role = 'view_only'"))
+        await db_session.execute(text("UPDATE users SET role = 'admin'"))
 
     await db_session.execute(
         text(
-            "UPDATE users SET role = 'view_only', verification_status = 'APPROVED', "
+            "UPDATE users SET role = 'admin', verification_status = 'APPROVED', "
             "verified_until = NULL, expiry_reminder_sent_at = NULL"
         )
     )
@@ -124,13 +124,16 @@ async def test_promoting_and_removing_staff_in_one_update(db_session: AsyncSessi
 # --- Allowed values -----------------------------------------------------------------------
 
 
-async def test_unknown_role_is_rejected(db_session: AsyncSession) -> None:
+@pytest.mark.parametrize("role", ["view_only", "reception_admin", "Admin", "coach"])
+async def test_unknown_role_is_rejected(db_session: AsyncSession, role: str) -> None:
+    # view_only and reception_admin were retired in migration 0025.
     async with expect_violation(db_session, "ck_users_role"):
         await db_session.execute(
             text(
                 "INSERT INTO users (email, role, verification_status) "
-                "VALUES ('x@ahduni.edu.in', 'admin', 'APPROVED')"
-            )
+                "VALUES ('x@ahduni.edu.in', :role, 'APPROVED')"
+            ),
+            {"role": role},
         )
 
 
@@ -222,12 +225,12 @@ async def test_pre_created_staff_row_is_accepted(db_session: AsyncSession) -> No
     await db_session.execute(
         text(
             "INSERT INTO users (email, role, verification_status) "
-            "VALUES ('kunal.shah@ahduni.edu.in', 'view_only', 'APPROVED')"
+            "VALUES ('kunal.shah@ahduni.edu.in', 'admin', 'APPROVED')"
         )
     )
 
     user = (await db_session.execute(select(User))).scalar_one()
-    assert user.role is Role.VIEW_ONLY
+    assert user.role is Role.ADMIN
     assert user.is_staff
     assert user.full_name is None
     assert user.last_sign_in_at is None
@@ -270,7 +273,6 @@ async def test_relationships(db_session: AsyncSession) -> None:
 
     result = await db_session.execute(
         select(User).options(
-            selectinload(User.program),
             selectinload(User.approver),
             selectinload(User.rejecter),
         )
@@ -278,8 +280,9 @@ async def test_relationships(db_session: AsyncSession) -> None:
     users = {user.email: user for user in result.scalars()}
 
     approved = users["aarav@ahduni.edu.in"]
-    assert approved.program is not None
-    assert approved.program.name == "BTech"
+    # Legacy column kept by migration 0025 (no relationship: nothing reads the programme now).
+    program_id = await db_session.scalar(select(Program.id).where(Program.name == "BTech"))
+    assert approved.program_id == program_id
     assert approved.approver is not None
     assert approved.approver.email == "sonia.mehta@ahduni.edu.in"
 

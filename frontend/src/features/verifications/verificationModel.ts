@@ -50,7 +50,7 @@ export const REASON_MAX_LENGTH = 300;
 export { cleanReason, visibleLength } from '@/lib/text';
 
 /**
- * The five one-tap reasons (AM05), their `reason_code`, and exactly what the student reads for
+ * The four one-tap reasons (AM05), their `reason_code`, and exactly what the student reads for
  * each. `message` mirrors `DEFAULT_REJECTION_MESSAGES` in backend/app/services/verification.py
  * word for word (a test compares them); the preview shows it and it is sent as `reason`, so the
  * stored and emailed text is what the approver saw.
@@ -76,12 +76,6 @@ export const REJECT_REASONS: ReadonlyArray<{
     label: "Name doesn't match",
     message:
       "The name on the ID card doesn't match your AU account. Please send photos of your own AU ID card.",
-  },
-  {
-    code: 'PROGRAM_YEAR_MISMATCH',
-    label: "Programme or year doesn't match",
-    message:
-      "Your programme or admission year doesn't match your ID card. Please check your details and send your photos again.",
   },
   { code: 'OTHER', label: 'Other — write a short message', message: null },
 ];
@@ -115,14 +109,6 @@ export function studentName(student: Pick<AdminStudent, 'full_name' | 'email'>):
 }
 
 export { firstName } from '@/lib/names';
-
-/** "BTech · 2024 · graduating 2028"; the graduation part only when it is on file (13 Dec 2026). */
-export function programmeYear(
-  student: Pick<AdminStudent, 'program' | 'admission_year' | 'graduation_year'>,
-) {
-  const graduating = student.graduation_year ? ` · graduating ${student.graduation_year}` : '';
-  return `${student.program?.name ?? 'No programme'} · ${student.admission_year ?? 'no year'}${graduating}`;
-}
 
 /** "5 h", "40 min", "2 d" — compact waiting time for the queue. */
 export function waitedShort(fromIso: string, nowMs: number): string {

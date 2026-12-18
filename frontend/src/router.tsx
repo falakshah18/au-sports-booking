@@ -67,8 +67,8 @@ export const routes: RouteObject[] = [
 
       /* ── Student onboarding & status pages ───────────────────────────────── */
       {
-        // 'pending' too: S04 "Change my details or photos" re-opens the steps (the API only
-        // refuses APPROVED students). TODO(contract): pages.md doesn't list pending students here.
+        // 'pending' too: S04 "Change my photos" re-opens the photos page (the API only
+        // refuses APPROVED students). pages.md lists pending students here.
         element: (
           <RequireStudent
             allow={['needs_onboarding', 'rejected', 'expired', 'pending']}
@@ -82,18 +82,9 @@ export const routes: RouteObject[] = [
               {
                 path: 'onboarding',
                 children: [
-                  { index: true, element: <Navigate to="/onboarding/details" replace /> },
-                  {
-                    path: 'details',
-                    lazy: page(() => import('@/features/onboarding/DetailsPage')),
-                    handle: {
-                      title: 'Your details',
-                      appBarTitle: 'Set up your account',
-                      screens: ['S02'],
-                      step: 1,
-                      totalSteps: 2,
-                    } satisfies RouteHandle,
-                  },
+                  { index: true, element: <Navigate to="/onboarding/photos" replace /> },
+                  // Old links to the removed programme step land on the photos.
+                  { path: 'details', element: <Navigate to="/onboarding/photos" replace /> },
                   {
                     path: 'photos',
                     lazy: page(() => import('@/features/onboarding/PhotosPage')),
@@ -101,38 +92,9 @@ export const routes: RouteObject[] = [
                       title: 'ID card photos',
                       appBarTitle: 'Set up your account',
                       screens: ['S03'],
-                      step: 2,
-                      totalSteps: 2,
-                      backTo: '/onboarding/details',
                     } satisfies RouteHandle,
                   },
                 ],
-              },
-            ],
-          },
-        ],
-      },
-      {
-        // The versioned terms the photos step links to (#150, G27). Every student stage may read
-        // them; staff never accept them and are sent to /admin.
-        element: (
-          <RequireStudent
-            allow={['needs_onboarding', 'pending', 'rejected', 'expired', 'approved']}
-            termsGate
-          />
-        ),
-        children: [
-          {
-            element: <OnboardingLayout />,
-            children: [
-              {
-                path: 'terms',
-                lazy: page(() => import('@/features/terms/TermsPage')),
-                handle: {
-                  title: 'Terms and conditions',
-                  backTo: '/onboarding/photos',
-                  screens: [],
-                } satisfies RouteHandle,
               },
             ],
           },
@@ -184,6 +146,36 @@ export const routes: RouteObject[] = [
         ],
       },
 
+      {
+        // The terms and conditions (#150, G27): every student stage may read them. They are the
+        // rules gate (ADR-014, decided 18 Dec 2026): a student who has not accepted the current
+        // version is sent here BEFORE they send ID photos (first sign-in, after a rejection, at
+        // every renewal) and agrees on this page (`POST /me/terms`); an approved student only
+        // when the Super admin publishes new rules. Staff never accept them and are sent to
+        // /admin.
+        element: (
+          <RequireStudent
+            termsGate
+            allow={['needs_onboarding', 'pending', 'rejected', 'expired', 'approved']}
+          />
+        ),
+        children: [
+          {
+            element: <OnboardingLayout />,
+            children: [
+              {
+                path: 'terms',
+                lazy: page(() => import('@/features/terms/TermsPage')),
+                handle: {
+                  title: 'Terms and conditions',
+                  screens: [],
+                } satisfies RouteHandle,
+              },
+            ],
+          },
+        ],
+      },
+
       /* ── Approved students ────────────────────────────────────────────────── */
       {
         // Students who aren't approved yet can look at the times (read-only, with a banner back to
@@ -194,7 +186,7 @@ export const routes: RouteObject[] = [
             element: <StudentLayout />,
             children: [
               {
-                // Deep link for "Invite friends": /book?sport=<id>&venue=<id>&start=<iso>
+                // Old "Invite friends" links still open the time: /book?sport=&venue=&start=
                 path: 'book',
                 lazy: page(() => import('@/features/booking/BookPage')),
                 handle: {
@@ -257,19 +249,6 @@ export const routes: RouteObject[] = [
                 title: 'Block courts',
                 screens: ['AD04', 'AM07', 'AM08', 'AM09'],
               }),
-              staffPage('venues', 'manage_setup', () => import('@/features/venues/VenuesPage'), {
-                title: 'Courts & spots',
-                screens: ['AD07', 'AM11'],
-              }),
-              staffPage(
-                'programs',
-                'manage_setup',
-                () => import('@/features/programs/ProgramsPage'),
-                {
-                  title: 'Programmes',
-                  screens: [],
-                },
-              ),
               staffPage('staff', 'manage_staff', () => import('@/features/staff/StaffPage'), {
                 title: 'Staff & roles',
                 screens: ['AD05', 'AD06'],
@@ -283,6 +262,10 @@ export const routes: RouteObject[] = [
                   screens: ['AD08'],
                 },
               ),
+              staffPage('sports', 'manage_setup', () => import('@/features/sports/SportsPage'), {
+                title: 'Sports & courts',
+                screens: [],
+              }),
               staffPage('rules', 'manage_setup', () => import('@/features/rules/RulesPage'), {
                 title: 'Rules & regulations',
                 screens: [],
@@ -298,10 +281,6 @@ export const routes: RouteObject[] = [
               staffPage('more', null, () => import('@/features/more/MorePage'), {
                 title: 'More',
                 screens: ['AM10'],
-              }),
-              staffPage('help', null, () => import('@/features/help/HelpPage'), {
-                title: 'Help & how-to',
-                screens: [],
               }),
             ],
           },

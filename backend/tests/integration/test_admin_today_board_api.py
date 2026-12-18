@@ -1,7 +1,7 @@
 """``GET /api/v1/admin/bookings/today`` (#63) against PostgreSQL with a frozen clock.
 
 Clock: Monday 2026-12-14 16:20 IST, inside the 16:00-17:00 slot. Default settings: 08:00-20:00,
-60-minute slots, walk-in cutoff 15, ``no_show_after_mins`` 10. The role x endpoint matrix itself
+60-minute slots, walk-in cutoff 15. The role x endpoint matrix itself
 is in tests/authz; the roster the board reuses is in tests/integration/test_admin_roster_api.py.
 """
 
@@ -23,7 +23,6 @@ from tests.conftest import ClientAs, FreezeTime
 from tests.factories import (
     make_block,
     make_booking,
-    make_program,
     make_settings,
     make_sport,
     make_staff,
@@ -49,9 +48,7 @@ SLOT_KEYS = [
     "capacity",
     "booked_count",
     "spots_left",
-    "no_show_count",
     "block_reason",
-    "no_show_allowed_from",
     "is_now",
     "is_past",
     "outside_hours",
@@ -66,13 +63,7 @@ PLAYER_KEYS = [
     "full_name",
     "initials",
     "email",
-    "program",
-    "admission_year",
-    "graduation_year",
     "spot_no",
-    "status",
-    "no_show_at",
-    "no_show_by_name",
     "created_at",
 ]
 HOURS = [f"2026-12-14T{h:02d}:00:00+05:30" for h in range(8, 20)]
@@ -90,7 +81,7 @@ def _clock(frozen_time: FreezeTime) -> None:
 @pytest.fixture
 async def staff(db_session: AsyncSession) -> User:
     await make_settings(db_session, closing_time=CLOSING_TIME)
-    return await make_staff(db_session, role=Role.VIEW_ONLY)
+    return await make_staff(db_session, role=Role.ADMIN)
 
 
 @pytest.fixture
@@ -137,31 +128,19 @@ async def court(
 # --- The documented shape ------------------------------------------------------------------
 
 
-async def test_one_court_with_players_no_show_and_cancelled_bookings(
+async def test_one_court_with_players_and_cancelled_bookings(
     db_session: AsyncSession, client_as: ClientAs, staff: User
 ) -> None:
     badminton = await make_sport(db_session, name="Badminton")
     venue = await make_venue(db_session, badminton, name="Court 1", capacity=4)
-    btech = await make_program(db_session, name="B.Tech")
     aarav = await make_student(
         db_session,
         full_name="Aarav Patel",
         email="aarav.p@ahduni.edu.in",
-        program=btech,
-        admission_year=2024,
-        graduation_year=2028,
     )
     b1 = await make_booking(db_session, aarav, venue, at(16), spot_no=1, created_at=at(9, 12))
     b2 = await make_booking(db_session, await make_student(db_session), venue, at(16), spot_no=2)
-    absent = await make_booking(
-        db_session,
-        await make_student(db_session),
-        venue,
-        at(16),
-        status=BookingStatus.NO_SHOW,
-        spot_no=3,
-        no_show_at=at(16, 12),
-    )
+    b3 = await make_booking(db_session, await make_student(db_session), venue, at(16), spot_no=3)
     cancelled = await make_student(db_session)
     await make_booking(db_session, cancelled, venue, at(16), status=BookingStatus.CANCELLED_BY_USER)
 
@@ -194,16 +173,14 @@ async def test_one_court_with_players_no_show_and_cancelled_bookings(
         "start": "2026-12-14T16:00:00+05:30",
         "end": "2026-12-14T17:00:00+05:30",
         "capacity": 4,
-        "booked_count": 2,
-        "spots_left": 2,
-        "no_show_count": 1,
+        "booked_count": 3,
+        "spots_left": 1,
         "block_reason": None,
-        "no_show_allowed_from": "2026-12-14T16:10:00+05:30",
         "is_now": True,
         "is_past": False,
         "outside_hours": False,
     }
-    assert [p["booking_id"] for p in players] == [str(b1.id), str(b2.id), str(absent.id)]
+    assert [p["booking_id"] for p in players] == [str(b1.id), str(b2.id), str(b3.id)]
     assert all(list(p) == PLAYER_KEYS for p in players)
     assert players[0] == {
         "booking_id": str(b1.id),
@@ -211,17 +188,9 @@ async def test_one_court_with_players_no_show_and_cancelled_bookings(
         "full_name": "Aarav Patel",
         "initials": "AP",
         "email": "aarav.p@ahduni.edu.in",
-        "program": {"id": btech.id, "name": "B.Tech"},
-        "admission_year": 2024,
-        "graduation_year": 2028,
         "spot_no": 1,
-        "status": "CONFIRMED",
-        "no_show_at": None,
-        "no_show_by_name": None,
         "created_at": "2026-12-14T09:12:00+05:30",
     }
-    assert players[2]["status"] == "NO_SHOW"
-    assert players[2]["no_show_at"] == "2026-12-14T16:12:00+05:30"
     assert str(cancelled.id) not in resp.text
     other_slots = [s for s in entry["slots"] if s["start"] != slot["start"]]
     assert all(s["players"] == [] and s["booked_count"] == 0 for s in other_slots)
@@ -244,21 +213,12 @@ async def test_every_slot_equals_the_roster_for_the_same_court_and_start(
     c1 = await make_venue(db_session, badminton, name="Court 1", capacity=4)
     c2 = await make_venue(db_session, badminton, name="Court 2", capacity=2)
     s1 = await make_venue(db_session, squash, name="Court A", capacity=1)
-    marker = await make_staff(db_session, role=Role.RECEPTION_ADMIN, full_name="Ravi Kumar")
     await make_block(db_session, c1, at(18), at(19), reason="Practice")
     await make_block(db_session, c2, at(17, 15), at(17, 45), reason="WSP")
     for hour in (9, 12, 16):
         await make_booking(db_session, await make_student(db_session), c1, at(hour))
         await make_booking(db_session, await make_student(db_session), c1, at(hour))
         await make_booking(db_session, await make_student(db_session), c2, at(hour))
-    await make_booking(
-        db_session,
-        await make_student(db_session),
-        c1,
-        at(16),
-        status=BookingStatus.NO_SHOW,
-        no_show_by=marker.id,
-    )
     await make_booking(
         db_session,
         await make_student(db_session),
@@ -297,10 +257,10 @@ async def test_every_slot_equals_the_roster_for_the_same_court_and_start(
     # 12 hourly slots on Court 1; Court 2 splits 17:00 into 17:00-17:15, WSP, 17:45-18:00;
     # Squash has eight 90-minute slots.
     assert compared == 12 + 14 + 8
-    assert sum(len(s["players"]) for v in body["venues"] for s in v["slots"]) == 9 + 1 + 1 + 1
+    assert sum(len(s["players"]) for v in body["venues"] for s in v["slots"]) == 9 + 1 + 1
 
 
-# --- Acceptance: blocks, no-shows and cancellations ----------------------------------------
+# --- Acceptance: blocks and cancellations ----------------------------------------
 
 
 async def test_blocked_segments_have_the_reason_and_no_players(
@@ -333,33 +293,22 @@ async def test_blocked_segments_have_the_reason_and_no_players(
     assert blocked["10:15"]["end"] == "2026-12-14T10:45:00+05:30"
     for slot in blocked.values():
         assert slot["players"] == []
-        assert (slot["booked_count"], slot["spots_left"], slot["no_show_count"]) == (0, 4, 0)
+        assert (slot["booked_count"], slot["spots_left"]) == (0, 4)
     assert all(s["players"] == [] for s in entry["slots"])
 
 
-async def test_no_shows_are_listed_and_counted_apart_from_bookings(
+async def test_only_confirmed_bookings_are_listed_and_counted(
     db_session: AsyncSession, client_as: ClientAs, staff: User
 ) -> None:
     venue = await court(db_session, capacity=2)
     playing = await make_booking(db_session, await make_student(db_session), venue, at(15))
-    absent = await make_booking(
-        db_session, await make_student(db_session), venue, at(15), status=BookingStatus.NO_SHOW
-    )
-    await make_booking(
-        db_session,
-        await make_student(db_session),
-        venue,
-        at(15),
-        status=BookingStatus.CANCELLED_BY_USER,
-    )
+    for status in (BookingStatus.CANCELLED_BY_USER, BookingStatus.CANCELLED_BY_ADMIN):
+        await make_booking(db_session, await make_student(db_session), venue, at(15), status=status)
 
     slot = slot_at(venue_of(await board(client_as(staff)), venue), at(15))
 
-    assert [(p["booking_id"], p["status"]) for p in slot["players"]] == [
-        (str(playing.id), "CONFIRMED"),
-        (str(absent.id), "NO_SHOW"),
-    ]
-    assert (slot["booked_count"], slot["no_show_count"], slot["spots_left"]) == (1, 1, 1)
+    assert [(p["booking_id"], p["spot_no"]) for p in slot["players"]] == [(str(playing.id), 1)]
+    assert (slot["booked_count"], slot["spots_left"]) == (1, 1)
     assert (slot["is_now"], slot["is_past"]) == (False, True)
 
 
@@ -421,21 +370,15 @@ async def test_courts_of_a_closed_sport_show_only_with_games_and_as_inactive(
     db_session: AsyncSession, client_as: ClientAs, staff: User
 ) -> None:
     closed_sport = await make_sport(db_session, name="Hockey", is_active=False)
-    with_no_show = await make_venue(db_session, closed_sport, name="Turf", capacity=1)
+    with_game = await make_venue(db_session, closed_sport, name="Turf", capacity=1)
     await make_venue(db_session, closed_sport, name="Old turf", capacity=1)
-    absent = await make_booking(
-        db_session,
-        await make_student(db_session),
-        with_no_show,
-        at(16),
-        status=BookingStatus.NO_SHOW,
-    )
+    game = await make_booking(db_session, await make_student(db_session), with_game, at(16))
 
     body = await board(client_as(staff))
 
     [entry] = body["venues"]
-    assert (entry["venue_id"], entry["is_active"]) == (with_no_show.id, False)
-    assert slot_at(entry, at(16))["players"][0]["booking_id"] == str(absent.id)
+    assert (entry["venue_id"], entry["is_active"]) == (with_game.id, False)
+    assert slot_at(entry, at(16))["players"][0]["booking_id"] == str(game.id)
     # Filtering by the closed sport answers too.
     assert (await board(client_as(staff), sport_id=closed_sport.id))["venues"] == body["venues"]
 
@@ -504,22 +447,20 @@ async def test_an_unknown_sport_is_404(
 # --- Acceptance: who may call it -----------------------------------------------------------
 
 
-async def test_all_three_staff_roles_get_the_same_response(
+async def test_both_staff_roles_get_the_same_response(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     await make_settings(db_session, closing_time=CLOSING_TIME)
     venue = await court(db_session, capacity=4)
     await make_booking(db_session, await make_student(db_session), venue, at(16))
-    await make_booking(
-        db_session, await make_student(db_session), venue, at(16), status=BookingStatus.NO_SHOW
-    )
+    await make_booking(db_session, await make_student(db_session), venue, at(16))
     await make_block(db_session, venue, at(18), at(19), reason="Practice")
     bodies = []
-    for role in (Role.SUPER_ADMIN, Role.RECEPTION_ADMIN, Role.VIEW_ONLY):
+    for role in (Role.SUPER_ADMIN, Role.ADMIN):
         member = await make_staff(db_session, role=role)
         bodies.append(await board(client_as(member)))
 
-    assert bodies[0] == bodies[1] == bodies[2]
+    assert bodies[0] == bodies[1]
     assert len(slot_at(bodies[0]["venues"][0], at(16))["players"]) == 2
 
 
@@ -561,11 +502,10 @@ async def _fill(
     """``courts`` courts of capacity 4 on two sports, ``players`` players in each of ``hours``."""
     sports = [await make_sport(session), await make_sport(session)]
     venues = [await court(session, capacity=4, sport=sports[i % 2]) for i in range(courts)]
-    program = await make_program(session, name="Integrated M.B.A.")
     for venue in venues:
         for hour in hours:
             for _ in range(players):
-                player = await make_student(session, program=program)
+                player = await make_student(session)
                 await make_booking(session, player, venue, at(hour))
     return venues
 
@@ -583,7 +523,6 @@ async def test_a_request_costs_at_most_five_statements_whatever_the_size(
     filtered = len(statements)
 
     venues = await _fill(db_session, courts=6, players=3, hours=range(8, 19))
-    marker = await make_staff(db_session, role=Role.SUPER_ADMIN)
     for venue in venues:
         await make_block(db_session, venue, at(19), at(20), reason="Practice")
         await make_booking(
@@ -591,8 +530,7 @@ async def test_a_request_costs_at_most_five_statements_whatever_the_size(
             await make_student(db_session),
             venue,
             at(8),
-            status=BookingStatus.NO_SHOW,
-            no_show_by=marker.id,
+            status=BookingStatus.CANCELLED_BY_ADMIN,
         )
     closed = await court(db_session, is_active=False)
     await make_booking(db_session, await make_student(db_session), closed, at(9))
@@ -604,7 +542,7 @@ async def test_a_request_costs_at_most_five_statements_whatever_the_size(
     large_filtered = len(statements)
 
     assert len(body["venues"]) == 8
-    assert sum(len(s["players"]) for v in body["venues"] for s in v["slots"]) == 6 * 34 + 1
+    assert sum(len(s["players"]) for v in body["venues"] for s in v["slots"]) == 6 * 33 + 1
     # The session user, system_settings, the courts (with the sport check), blocks, bookings.
     assert small == filtered == large == large_filtered == 5
 
@@ -630,7 +568,7 @@ async def test_an_empty_board_skips_the_block_and_booking_queries(
 async def _representative_board(
     session: AsyncSession, client: httpx.AsyncClient, *, players_per_slot: int = 4
 ) -> bytes:
-    """10 courts x 12 slots, every slot full, with realistic names, emails and programme.
+    """10 courts x 12 slots, every slot full, with realistic names and emails.
 
     Each court holds ``players_per_slot`` players (``CONFIRMED``): 1 is a whole court, as every
     court is in V1 (#61, #152); 4 is a shared court such as the dev seed's badminton courts.
@@ -641,7 +579,6 @@ async def _representative_board(
         await make_sport(session, name="Badminton"),
         await make_sport(session, name="Table Tennis"),
     ]
-    btech = await make_program(session, name="B.Tech")
     created = datetime(2026, 12, 14, 8, 2, 31, 482913, tzinfo=IST)
     n = 0
     for index in range(10):
@@ -655,8 +592,6 @@ async def _representative_board(
                     session,
                     full_name=f"Aarav Patel{n:03d}",
                     email=f"aarav.p{n:03d}@ahduni.edu.in",
-                    program=btech,
-                    admission_year=2024,
                 )
                 await make_booking(session, player, venue, at(hour), created_at=created)
     resp = await client.get(TODAY)
@@ -671,19 +606,20 @@ async def _representative_board(
 async def test_a_representative_board_of_ten_courts_of_four_players(
     db_session: AsyncSession, client_as: ClientAs, staff: User
 ) -> None:
-    """Shared courts (480 players): 215,886 bytes when measured, ~385 bytes a player
-    (``graduation_year``, 13 Dec 2026, added 23 bytes a player).
+    """Shared courts (480 players): 142,086 bytes when measured, ~296 bytes a player (the
+    programme, admission and graduation years and the no-show fields left the player, 16 Dec
+    2026).
 
-    Over #63's ~150 KB, which is set for V1's whole courts (the next test); the target is to be
-    revisited if shared courts are used (#153). Not a server-side limit (none exists): the bounds
-    catch a field creeping into a player or a slot, and keep api-design.md's figure honest.
+    Within #63's ~150 KB even for shared courts, though that target is set for V1's whole courts
+    (the next test). Not a server-side limit (none exists): the bounds catch a field creeping into
+    a player or a slot, and keep api-design.md's figure honest.
     """
     content = await _representative_board(db_session, client_as(staff))
 
-    assert len(content) < 220 * 1024, len(content)
+    assert len(content) < 145 * 1024, len(content)
     slot = dict(json.loads(content)["venues"][0]["slots"][0])
-    assert len(json.dumps(slot.pop("players")[0], separators=(",", ":"))) < 400
-    assert len(json.dumps(slot, separators=(",", ":"))) < 260
+    assert len(json.dumps(slot.pop("players")[0], separators=(",", ":"))) < 260
+    assert len(json.dumps(slot, separators=(",", ":"))) < 210
 
 
 async def test_a_v1_whole_court_board_meets_the_150_kb_target(
@@ -692,24 +628,23 @@ async def test_a_v1_whole_court_board_meets_the_150_kb_target(
     """#63's ~150 KB target, for V1: every court is a whole court (#61, #152), one player a slot.
 
     Decided 2026-12-13: the target applies to whole courts with the full roster player on the
-    board (no trimming, no gzip under /api). 77,295 bytes when measured, ~75 KB (with
-    ``graduation_year``).
+    board (no trimming, no gzip under /api). 54,615 bytes when measured, ~53 KB.
     """
     content = await _representative_board(db_session, client_as(staff), players_per_slot=1)
 
-    assert len(content) < 150 * 1024, len(content)
+    assert len(content) < 56 * 1024, len(content)
 
 
 @pytest.mark.parametrize(
     ("char", "email_char", "players_per_slot", "ceiling"),
     [
-        # Plain ASCII: what the longest names, emails and programmes really look like.
-        pytest.param("x", "x", 4, 600 * 1024, id="longest-ascii"),  # measured 606,499 bytes
+        # Plain ASCII: what the longest names and emails really look like.
+        pytest.param("x", "x", 4, 380 * 1024, id="longest-ascii"),  # measured 374,779 bytes
         # V1's whole courts (#61, #152): one player a slot.
-        pytest.param("x", "x", 1, 175 * 1024, id="longest-ascii-whole-courts"),  # 175,939
+        pytest.param("x", "x", 1, 115 * 1024, id="longest-ascii-whole-courts"),  # 113,779
         # The bytes each field can cost in JSON: a control character (storable, as Google gives
         # it) is written \u0001, 6 bytes; an email is printable ASCII, where \\ costs 2.
-        pytest.param("\x01", "\\", 4, 1950 * 1024, id="costliest-characters"),  # 1,959,289
+        pytest.param("\x01", "\\", 4, 1020 * 1024, id="costliest-characters"),  # 1,009,974
     ],
 )
 async def test_a_board_with_every_text_field_at_its_longest(
@@ -725,12 +660,9 @@ async def test_a_board_with_every_text_field_at_its_longest(
 
     Shared courts of 4 players, and V1's whole courts of 1.
 
-    200-character player and no-show-marker names (``users.full_name``), 320-character emails
-    (``users.email``), a 100-character programme (``programs.name``), 100-character courts and
-    50-character sports, the largest ``INTEGER`` programme id, microsecond timestamps, and every
-    player a marked ``NO_SHOW`` (the longest player: ``no_show_at`` and ``no_show_by_name``
-    set). Not counted, because nothing bounds them: block reasons (``TEXT``; the blocks API will
-    cap them) and no-shows whose spots were rebooked (a slot then lists more than its capacity).
+    200-character player names (``users.full_name``), 320-character emails (``users.email``),
+    100-character courts and 50-character sports, and microsecond timestamps. Not counted,
+    because nothing bounds them: block reasons (``TEXT``; the blocks API will cap them).
     The server enforces no bound; the ceilings keep api-design.md's measured figures honest.
     """
 
@@ -741,8 +673,6 @@ async def test_a_board_with_every_text_field_at_its_longest(
         return f"{text(99)} {text(100)}"
 
     sports = [await make_sport(db_session, name=text(50, str(i))) for i in range(2)]
-    programme = await make_program(db_session, name=text(100), id=2_147_483_647)
-    marker = await make_staff(db_session, role=Role.RECEPTION_ADMIN, full_name=name())
     created = datetime(2026, 12, 14, 8, 2, 31, 482913, tzinfo=IST)
     n = 0
     for index in range(10):
@@ -760,19 +690,8 @@ async def test_a_board_with_every_text_field_at_its_longest(
                     db_session,
                     full_name=name(),
                     email=f"{local}@ahduni.edu.in",
-                    program=programme,
-                    admission_year=2024,
                 )
-                await make_booking(
-                    db_session,
-                    player,
-                    venue,
-                    at(hour),
-                    status=BookingStatus.NO_SHOW,
-                    no_show_at=at(hour, 12).replace(second=31, microsecond=482913),
-                    no_show_by=marker.id,
-                    created_at=created,
-                )
+                await make_booking(db_session, player, venue, at(hour), created_at=created)
     assert len(player.email) == 320 and len(player.full_name or "") == 200
 
     resp = await client_as(staff).get(TODAY)
@@ -781,8 +700,7 @@ async def test_a_board_with_every_text_field_at_its_longest(
     body = resp.json()
     players = [p for v in body["venues"] for s in v["slots"] for p in s["players"]]
     assert len(players) == 10 * 12 * players_per_slot
-    assert players[0]["full_name"] == name() and players[0]["no_show_by_name"] == name()
-    assert players[0]["program"] == {"id": 2_147_483_647, "name": text(100)}
+    assert players[0]["full_name"] == name()
     assert len(resp.content) < ceiling, len(resp.content)
 
 
@@ -890,18 +808,16 @@ async def test_settings_changes_apply_on_the_next_poll(
 ) -> None:
     venue = await court(db_session)
     client = client_as(staff)
-    assert slot_at(venue_of(await board(client), venue), at(16))["no_show_allowed_from"] == (
-        "2026-12-14T16:10:00+05:30"
+    assert venue_of(await board(client), venue)["slots"][-1]["start"] == (
+        "2026-12-14T19:00:00+05:30"
     )
 
-    await make_settings(
-        db_session, opening_time=time(8, 10), closing_time=time(20, 0), no_show_after_mins=25
-    )
+    await make_settings(db_session, opening_time=time(8, 10), closing_time=time(20, 0))
 
     entry = venue_of(await board(client), venue)
     assert entry["slots"][-1]["start"] == "2026-12-14T19:10:00+05:30"
     assert entry["slots"][-1]["end"] == "2026-12-14T20:00:00+05:30"
-    assert slot_at(entry, at(16, 10))["no_show_allowed_from"] == "2026-12-14T16:35:00+05:30"
+    assert slot_at(entry, at(16, 10))["end"] == "2026-12-14T17:10:00+05:30"
 
 
 # --- Input validation and the edges of the calendar ----------------------------------------
@@ -994,26 +910,25 @@ async def test_the_first_and_last_dates_of_the_calendar_are_answered(
     last = venue_of(await board(client, date="9999-12-31"), venue)
     first = venue_of(await board(client, date="0001-01-01"), venue)
 
-    assert last["slots"][-1]["no_show_allowed_from"] == "9999-12-31T19:10:00+05:30"
+    assert last["slots"][-1]["start"] == "9999-12-31T19:00:00+05:30"
     # Year 1 is answered too (tzdata gives Asia/Kolkata its local mean time offset that far back).
     assert first["slots"][-1]["start"].startswith("0001-01-01T19:00:00+05:")
 
 
-async def test_a_no_show_time_past_the_end_of_the_calendar_is_422_not_500(
+async def test_the_last_minutes_of_the_calendar_are_answered(
     db_session: AsyncSession, client_as: ClientAs, staff: User
 ) -> None:
-    await make_settings(
-        db_session, opening_time=time(23, 0), closing_time=time(23, 59), no_show_after_mins=60
+    """With no no-show time to add to a slot, the last slot of 9999-12-31 is plain data."""
+    await make_settings(db_session, opening_time=time(23, 0), closing_time=time(23, 59))
+    venue = await court(db_session)
+
+    body = await board(client_as(staff), date="9999-12-31")
+
+    [slot] = venue_of(body, venue)["slots"]
+    assert (slot["start"], slot["end"]) == (
+        "9999-12-31T23:00:00+05:30",
+        "9999-12-31T23:59:00+05:30",
     )
-    await court(db_session)
-
-    resp = await client_as(staff).get(TODAY, params={"date": "9999-12-31"})
-
-    assert resp.status_code == 422
-    assert resp.json() == {
-        "error_code": "VALIDATION_ERROR",
-        "message": "We can't show the board for that date. Pick an earlier date.",
-    }
 
 
 @pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])

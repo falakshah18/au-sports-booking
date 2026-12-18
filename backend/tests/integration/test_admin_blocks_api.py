@@ -485,7 +485,7 @@ async def test_preview_counts_students_dates_and_the_following_create_cancels_th
     assert created.json()["affected_bookings_count"] == 5
 
 
-async def test_preview_without_clashes_is_zeros_and_skips_ended_no_show_but_not_in_progress(
+async def test_preview_without_clashes_is_zeros_and_skips_ended_and_cancelled_but_not_in_progress(
     db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime
 ) -> None:
     admin = await make_staff(db_session)
@@ -495,7 +495,9 @@ async def test_preview_without_clashes_is_zeros_and_skips_ended_no_show_but_not_
     assert out["affected_bookings_count"] == 0 and out["bookings"] == []
     assert out["affected_dates"] == []
     student = await make_student(db_session)
-    await make_booking(db_session, student, court, at("16:00"), status=BookingStatus.NO_SHOW)
+    await make_booking(
+        db_session, student, court, at("16:00"), status=BookingStatus.CANCELLED_BY_ADMIN
+    )
     await make_booking(db_session, student, court, at("16:00", date(2026, 12, 14)))
     frozen_time("2026-12-15T16:30:00+05:30")
     live = await make_booking(db_session, student, court, at("16:00"))
@@ -610,19 +612,19 @@ async def test_role_matrix_and_csrf(db_session: AsyncSession, client_as: ClientA
         ("PATCH", f"{PATH}/{block.id}", {"reason": "x", "confirm": True}),
         ("DELETE", f"{PATH}/{block.id}", None),
     ]
-    view_only = client_as(await make_staff(db_session, role=Role.VIEW_ONLY))
     student = client_as(await make_student(db_session))
     for method, url, body in calls:
-        denied = await view_only.request(method, url, json=body)
-        _err(denied, 403, "FORBIDDEN_ROLE")
         _err(await student.request(method, url, json=body), 403, "FORBIDDEN")
-    reception = client_as(await make_staff(db_session, role=Role.RECEPTION_ADMIN))
-    assert (await reception.get(PATH)).status_code == 200
+    # Both staff roles manage blocks (BLOCK_COURTS).
+    admin = client_as(await make_staff(db_session, role=Role.ADMIN))
+    assert (await admin.get(PATH)).status_code == 200
     assert (
-        await reception.post(PATH, json=_body([court.id], start_time="18:00", end_time="19:00"))
+        await admin.post(PATH, json=_body([court.id], start_time="18:00", end_time="19:00"))
     ).status_code == 201
+    super_admin = client_as(await make_staff(db_session, role=Role.SUPER_ADMIN))
+    assert (await super_admin.get(PATH)).status_code == 200
     audit = (await db_session.scalars(select(AuditLog))).one()
     assert audit.actor_id is not None
-    del reception.headers["X-CSRF-Token"]
+    del admin.headers["X-CSRF-Token"]
     for method, url, body in calls[1:]:
-        _err(await reception.request(method, url, json=body), 403, "CSRF_FAILED")
+        _err(await admin.request(method, url, json=body), 403, "CSRF_FAILED")

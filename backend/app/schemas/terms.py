@@ -14,7 +14,7 @@ from pydantic import (
 )
 
 from app.schemas.dates import IstDateTime
-from app.schemas.programs import clean_text_line
+from app.schemas.text import clean_text_line
 from app.services.terms import LOCKED_RULES, TERMS_VERSION_MAX_LENGTH
 
 __all__ = [
@@ -37,12 +37,11 @@ ONLY_LOCKED_RULES_MESSAGE: Final = "Write at least one rule."
 
 
 class TermsResponse(BaseModel):
-    """The text a student accepts at registration and at every renewal, and its version.
+    """The text a student accepts before they send ID photos (every time), and its version.
 
     ``rules`` are plain sentences, shown as a list (never HTML). The terms page adds the link to
     the privacy notice (#103). A student accepts by sending ``terms_accepted=true`` with
-    ``terms_version = version`` to ``POST /me/onboarding`` (with their photos) or, on its own, to
-    ``POST /me/terms`` (the rules gate, e.g. after a renewal at the desk, decision R6).
+    ``terms_version = version`` to ``POST /me/terms``.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -52,7 +51,7 @@ class TermsResponse(BaseModel):
 
 
 class AcceptTermsRequest(BaseModel):
-    """Body of ``POST /me/terms``: the student ticked "I have read and agree" (#150, R6).
+    """Body of ``POST /me/terms``: the student ticked "I have read and agree" (#150, ADR-014).
 
     ``terms_accepted`` must be the JSON value ``true`` and ``terms_version`` the version the
     student was shown (``GET /terms``); anything else is ``422 VALIDATION_ERROR``. A version that
@@ -78,8 +77,8 @@ class AcceptTermsRequest(BaseModel):
 def clean_rule(value: str) -> str:
     """One rule as stored: composed (NFC), trimmed, 1-500 characters of plain text.
 
-    Same text hygiene as a programme name (lone surrogates, direction controls and control
-    characters are refused; invisible characters at the ends are trimmed), with a longer limit.
+    Plain-text hygiene (``clean_text_line``: lone surrogates, direction controls and control
+    characters are refused; invisible characters at the ends are trimmed), then the length limit.
     Raises ``ValueError`` (``422 VALIDATION_ERROR``) with a sentence the editor can show.
     """
     try:
@@ -109,9 +108,9 @@ def without_locked_rules(rules: list[str]) -> list[str]:
 
 class PublishTermsRequest(BaseModel):
     """Body of ``POST /admin/terms``: the full list of editable rules to publish as a new version
-    (the locked eligibility rule is added first by the server), and ``based_on_version``: the
-    version the editor was opened on. When another version was published since, the publication
-    is refused (``409 TERMS_VERSION_CHANGED``, decided 16 Dec 2026)."""
+    (any locked rules, none since #291, are added first by the server), and
+    ``based_on_version``: the version the editor was opened on. When another version was published
+    since, the publication is refused (``409 TERMS_VERSION_CHANGED``, decided 16 Dec 2026)."""
 
     model_config = ConfigDict(extra="forbid")
 

@@ -17,7 +17,7 @@ import { formatLongDay } from './bookingUtils';
 
 /*
  * Attacks on Book a court with the MSW mock backend (persona "Student – approved", mock clock
- * 2:20 PM IST; Badminton Court 1 at 4 PM has 3 spots left): double submit, rate limits, error
+ * 2:20 PM IST; Badminton Court 1 at 4 PM is free): double submit, rate limits, error
  * bodies that are not JSON, polling in a hidden tab and the grid rolling over at IST midnight.
  */
 vi.setConfig({ testTimeout: 20_000 });
@@ -34,7 +34,7 @@ beforeEach(() => {
   ensureMockCsrfCookie();
 });
 
-const FOUR_PM = '4:00 PM, 3 left, Court 1, 1 of 4 spots booked';
+const FOUR_PM = '4:00 PM, Free, Court 1, book the whole court';
 
 function countRequests(method: string, suffix: string) {
   const seen = { count: 0 };
@@ -60,15 +60,15 @@ function renderBook() {
 
 async function openFourPm(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole('button', { name: FOUR_PM }));
-  const dialog = await screen.findByRole('dialog', { name: 'Book your spot?' });
-  return { dialog, book: within(dialog).getByRole('button', { name: 'Book my spot' }) };
+  const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
+  return { dialog, book: within(dialog).getByRole('button', { name: 'Book the court' }) };
 }
 
 const myConfirmed = () =>
   db.bookings.filter((b) => b.user_id === 'u-student-approved' && b.status === 'CONFIRMED').length;
 
 describe('double submit', () => {
-  it('a double click on "Book my spot" sends one POST /bookings and shows "You\'re in!"', async () => {
+  it('a double click on "Book the court" sends one POST /bookings and shows "You\'re in!"', async () => {
     const posts = countRequests('POST', '/bookings');
     const before = myConfirmed();
     const { user } = renderBook();
@@ -77,7 +77,7 @@ describe('double submit', () => {
     expect(await screen.findByRole('heading', { name: "You're in!" })).toBeInTheDocument();
     expect(posts.count).toBe(1);
     expect(myConfirmed()).toBe(before + 1);
-    expect(screen.queryByText('You already have a spot at this time.')).not.toBeInTheDocument();
+    expect(screen.queryByText('You already booked a court at this time.')).not.toBeInTheDocument();
   });
 
   it('Enter pressed twice on the focused button sends one POST /bookings', async () => {
@@ -122,13 +122,13 @@ describe('error bodies that are not JSON keep the student in the sheet to retry'
     const { dialog, book } = await openFourPm(user);
     await user.click(book);
     expect(await within(dialog).findByText(/Something went wrong/)).toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: 'Book my spot' })).toBeEnabled();
-    expect(screen.getByRole('dialog', { name: 'Book your spot?' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Book the court' })).toBeEnabled();
+    expect(screen.getByRole('dialog', { name: 'Book this court?' })).toBeInTheDocument();
   });
 });
 
 describe('429 RATE_LIMITED', () => {
-  it('keeps "Book my spot" disabled for Retry-After seconds, then lets the student retry', async () => {
+  it('keeps "Book the court" disabled for Retry-After seconds, then lets the student retry', async () => {
     server.use(
       http.post(api('/bookings'), () =>
         HttpResponse.json(
@@ -141,10 +141,10 @@ describe('429 RATE_LIMITED', () => {
     const { dialog, book } = await openFourPm(user);
     await user.click(book);
     expect(await within(dialog).findByText(/Too many tries/)).toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: 'Book my spot' })).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: 'Book the court' })).toBeDisabled();
     server.resetHandlers();
     await waitFor(
-      () => expect(within(dialog).getByRole('button', { name: 'Book my spot' })).toBeEnabled(),
+      () => expect(within(dialog).getByRole('button', { name: 'Book the court' })).toBeEnabled(),
       { timeout: 5_000 },
     );
   });
@@ -239,8 +239,39 @@ describe('double Undo', () => {
     await user.click(book);
     await screen.findByRole('heading', { name: "You're in!" });
     await user.dblClick(screen.getByRole('button', { name: 'Undo' }));
-    expect(await screen.findByText('Booking undone. Your spot is free again.')).toBeInTheDocument();
+    expect(await screen.findByText(/^Booking undone\./)).toBeInTheDocument();
     expect(cancels.count).toBe(1);
     expect(screen.queryByText("It's too late to cancel this booking yourself.")).toBeNull();
+  });
+});
+
+describe('hostile sport and court names', () => {
+  it('render as text on the board, in the confirm sheet and on the invite card', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {}); // jsdom has no canvas
+    const evilSport = '<img src=x onerror="alert(1)">';
+    const evilCourt = '<script>alert("court")</script>';
+    db.sports.find((s) => s.id === 1)!.name = evilSport;
+    db.venues.find((v) => v.id === 1)!.name = evilCourt;
+    const { user } = renderBook();
+
+    const slot = await screen.findByRole('button', {
+      name: `4:00 PM, Free, ${evilCourt}, book the whole court`,
+    });
+    await user.click(slot);
+    const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
+    expect(within(dialog).getByText(`${evilSport} · ${evilCourt}`)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Book the court' }));
+    await screen.findByRole('heading', { name: "You're in!" });
+
+    await user.click(screen.getByRole('button', { name: 'Invite friends' }));
+    const invite = await screen.findByRole('dialog', { name: 'Invite friends' });
+    expect(
+      within(invite).getByText(
+        `Let's play ${evilSport}! I've booked ${evilCourt} for ${formatLongDay(mockToday())}, 4:00 – 5:00 PM. See you there.`,
+      ),
+    ).toBeInTheDocument();
+    expect(document.querySelector('script')).toBeNull();
+    expect(document.querySelector('img[src="x"]')).toBeNull();
+    vi.mocked(console.error).mockRestore();
   });
 });

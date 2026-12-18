@@ -71,7 +71,7 @@ async def test_a_single_re_approval_clears_an_old_stamp_and_reminds_for_the_new_
 ) -> None:
     frozen_time("2026-12-14T10:00:00+05:30")
     await make_settings(db_session, expiry_reminder_days=N)
-    admin = await make_staff(db_session, role=Role.RECEPTION_ADMIN)
+    admin = await make_staff(db_session, role=Role.ADMIN)
     # Re-verifying after their access ended: still stamped from the reminder for the old date.
     student = await make_student(
         db_session,

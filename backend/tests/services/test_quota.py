@@ -88,12 +88,6 @@ def test_per_court_scope_only_blocks_the_used_court() -> None:
     assert blocker_for_usage(settings, user(), court(2), sport(), usage) is None
 
 
-def test_no_show_uses_quota() -> None:
-    usage = [used(1, status=BookingStatus.NO_SHOW)]
-
-    assert blocker_for_usage(make_settings(), user(), court(1), sport(), usage) == "daily"
-
-
 def test_max_courts_blocks_a_new_court_but_not_one_already_used() -> None:
     settings = make_settings(default=5, max_courts=1)
     usage = [used(1)]
@@ -121,16 +115,16 @@ def test_scope_blocker_wins_over_max_courts() -> None:
     assert blocker_for_usage(settings, user(), court(2), sport(), [used(1)]) == "daily"
 
 
-@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.RECEPTION_ADMIN, Role.VIEW_ONLY])
+@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.ADMIN])
 def test_staff_never_have_a_blocker(role: Role) -> None:
     settings = make_settings(max_courts=1)
 
     assert blocker_for_usage(settings, user(role), court(2), sport(), [used(1)]) is None
 
 
-def test_per_court_scope_uses_the_sport_override_and_counts_no_shows() -> None:
+def test_per_court_scope_uses_the_sport_override() -> None:
     settings = make_settings(scope=QuotaScope.PER_COURT, default=1)
-    usage = [used(1), used(1, status=BookingStatus.NO_SHOW, hour=2)]
+    usage = [used(1), used(1, hour=2)]
 
     assert blocker_for_usage(settings, user(), court(1), sport(override=3), usage) is None
     assert blocker_for_usage(settings, user(), court(1), sport(override=2), usage) == "per_court"
@@ -143,9 +137,9 @@ def test_usage_above_a_lowered_quota_still_blocks() -> None:
     assert blocker_for_usage(make_settings(default=2), user(), court(1), sport(), usage) == "daily"
 
 
-def test_max_courts_counts_no_show_courts() -> None:
+def test_max_courts_counts_courts_already_booked() -> None:
     settings = make_settings(default=5, max_courts=1)
-    usage = [used(1, status=BookingStatus.NO_SHOW)]
+    usage = [used(1)]
 
     assert blocker_for_usage(settings, user(), court(2), sport(), usage) == "max_courts"
 

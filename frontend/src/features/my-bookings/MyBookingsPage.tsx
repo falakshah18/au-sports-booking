@@ -21,7 +21,7 @@ import { CancelSpotSheet } from './CancelSpotSheet';
 type Tab = 'upcoming' | 'past';
 
 /**
- * S09 My bookings (Upcoming / Past) and S10 Cancel your spot. Counts only, never other players'
+ * S09 My bookings (Upcoming / Past) and S10 Cancel a booking. Never other players'
  * names. Cancel is hidden when self-cancellation is off or the cutoff (and the 3-minute grace)
  * has passed, with a line saying why.
  */
@@ -85,7 +85,7 @@ export default function MyBookingsPage() {
         <EmptyState
           icon={CalendarPlus}
           title="No upcoming bookings"
-          text="Book a court and your spot will show up here."
+          text="Book a court and it will show up here."
           action={
             <ButtonLink to="/book" leadingIcon={CalendarPlus}>
               Book a court

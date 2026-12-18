@@ -288,12 +288,12 @@ async def test_odd_token_bytes_in_header_and_cookie_are_refused_without_a_500(
 @pytest.mark.parametrize(
     "raw_cookie",
     [
-        b"au_session=\xff\xfe; csrf_token=\x00",
-        b"au_session; csrf_token",
+        b"__session=\xff\xfe; csrf_token=\x00",
+        b"__session; csrf_token",
         b"=; ==; ;;;",
-        b'au_session="unterminated',
-        b"au_session=" + b"e" * 65_536,
-        b"au_session=eyJhbGciOiJub25lIn0.eyJzdWIiOiJ4In0.",
+        b'__session="unterminated',
+        b"__session=" + b"e" * 65_536,
+        b"__session=eyJhbGciOiJub25lIn0.eyJzdWIiOiJ4In0.",
     ],
     ids=["binary", "no-values", "empty-names", "unterminated-quote", "oversized", "alg-none-jwt"],
 )

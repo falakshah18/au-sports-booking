@@ -8,7 +8,6 @@ import { StatusTag } from './ManagePanel';
 import {
   FILTERS,
   MIN_SEARCH_LENGTH,
-  programmeYear,
   studentName,
   waitedShort,
   type FilterId,
@@ -122,9 +121,7 @@ export function QueueList({
                     <span className="block truncate font-semibold text-ink">
                       {studentName(student)}
                     </span>
-                    <span className="block truncate text-sm text-slate">
-                      {programmeYear(student)}
-                    </span>
+                    <span className="block truncate text-sm text-slate">{student.email}</span>
                   </span>
                   <RowTrailing student={student} filter={filter} nowMs={nowMs} />
                 </button>

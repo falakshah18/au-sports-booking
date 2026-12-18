@@ -2,8 +2,9 @@
 
 Idempotent and never overwrites what a Super admin changed: the settings row is only inserted when
 missing (its server defaults are the documented ones, #17). No sports or courts (decision #61,
-#152): a Super admin enters the real ones on Courts & spots, each a whole court
-(``venues.capacity`` defaults to 1); sample courts are only in the dev seed (``app/seed/dev.py``).
+#152): a Super admin adds the real ones on Sports & courts (``/admin/sports``: a sport
+with a number of whole courts, ``venues.capacity`` 1); sample courts are only in the dev seed
+(``app/seed/dev.py``).
 No programmes and no users: production gets its first Super admin from ``SUPER_ADMIN_EMAILS`` at
 first sign-in.
 """

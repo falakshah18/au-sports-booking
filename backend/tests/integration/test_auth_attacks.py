@@ -240,14 +240,14 @@ async def test_a_pre_created_staff_member_gets_a_clean_name_at_first_sign_in(
     make_user: MakeUser,
 ) -> None:
     await make_user(
-        email="aarav.p@ahduni.edu.in", role=Role.VIEW_ONLY, full_name=None, last_sign_in_at=None
+        email="aarav.p@ahduni.edu.in", role=Role.ADMIN, full_name=None, last_sign_in_at=None
     )
     verifier.result = au_identity(name="Aarav \u202eletaP")
 
     resp = await browser.post(GOOGLE_PATH, json={"id_token": TOKEN})
 
     assert resp.status_code == 200, resp.text
-    assert resp.json()["role"] == "view_only"
+    assert resp.json()["role"] == "admin"
     assert await _stored_name(db_session) == "Aarav letaP"
 
 
@@ -337,14 +337,14 @@ async def test_two_sign_ins_give_two_independent_sessions(
 @pytest.mark.parametrize(
     "cookie_header",
     [
-        pytest.param("au_session=" + "A" * 8000, id="oversized"),
-        pytest.param('au_session="quoted.value.here"', id="quoted"),
-        pytest.param("au_session=\u00e9\u00e9\u00e9".encode("latin-1"), id="latin-1-bytes"),
-        pytest.param(b"au_session=\xff\xfe.\x80.\x81", id="high-bytes"),
-        pytest.param("au_session=; csrf_token=x", id="empty"),
+        pytest.param("__session=" + "A" * 8000, id="oversized"),
+        pytest.param('__session="quoted.value.here"', id="quoted"),
+        pytest.param("__session=\u00e9\u00e9\u00e9".encode("latin-1"), id="latin-1-bytes"),
+        pytest.param(b"__session=\xff\xfe.\x80.\x81", id="high-bytes"),
+        pytest.param("__session=; csrf_token=x", id="empty"),
         pytest.param("AU_SESSION=whatever", id="other-case-name"),
-        pytest.param("au_session", id="no-equals"),
-        pytest.param("x=1;;;; ;au_session=a.b.c", id="junk-separators"),
+        pytest.param("__session", id="no-equals"),
+        pytest.param("x=1;;;; ;__session=a.b.c", id="junk-separators"),
     ],
 )
 async def test_cookies_that_are_not_a_session_get_401_never_500(
@@ -365,7 +365,7 @@ async def test_cookies_that_are_not_a_session_get_401_never_500(
 async def test_a_session_split_across_two_cookie_headers_is_not_accepted_twice(
     test_app: FastAPI, test_config: AppConfig, make_user: MakeUser
 ) -> None:
-    """Two Cookie headers, each with a valid ``au_session`` of a different user: refused."""
+    """Two Cookie headers, each with a valid ``__session`` of a different user: refused."""
     alice = await make_user(email="alice@ahduni.edu.in")
     bob = await make_user(email="bob@ahduni.edu.in")
     alice_token, _ = create_session_token(alice.id, test_config)

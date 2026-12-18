@@ -6,7 +6,8 @@ models. The frontend mirror, the ``Me`` type in ``frontend/src/lib/api/types.ts`
 automatically: a key change updates the models, api-design.md, that type and the test in the same
 PR. Built by ``app.services.me.build_me_response``.
 
-No ID card paths, ever: the client only learns ``onboarding_complete``.
+No ID card paths, ever: the client only learns ``onboarding_complete``. No programme or
+admission or graduation year either: they are no longer collected (migration 0025).
 """
 
 import uuid
@@ -21,7 +22,6 @@ from app.models.enums import QuotaScope, RejectionCode, Role, VerificationStatus
 __all__ = [
     "HHMM_PATTERN",
     "HhMm",
-    "MeProgram",
     "MeRejection",
     "MeResponse",
     "MeSettings",
@@ -37,16 +37,6 @@ class _ResponseModel(BaseModel):
     """Response bodies are built by the server only: unknown fields are a bug, not input."""
 
     model_config = ConfigDict(extra="forbid")
-
-
-class MeProgram(_ResponseModel):
-    """The student's programme, kept even after a Super admin deactivates it.
-
-    A name only: programmes have no length since ADR-012 (#148).
-    """
-
-    id: int
-    name: str
 
 
 class MeRejection(_ResponseModel):
@@ -67,10 +57,15 @@ class MeRejection(_ResponseModel):
 class MeTerms(_ResponseModel):
     """The student's acceptance of the terms and conditions (#150, G27; ``GET /terms``).
 
-    ``must_accept`` says whether ``POST /me/onboarding`` needs ``terms_accepted=true`` with
-    ``terms_version = current_version``: at first registration, at every renewal and whenever the
-    version changed; not when the student already accepted the current version for this approval
-    period (``app.services.terms.terms_acceptance_due``).
+    ``must_accept`` says whether the student must accept ``current_version`` (``POST /me/terms``)
+    before they send ID photos (``POST /me/onboarding``) or book (``POST /bookings``; both
+    ``403 TERMS_NOT_ACCEPTED`` until then). It is true when they have not accepted the current
+    version (never, or the rules changed: whatever their status) and, for a student who has not
+    sent photos yet, a rejected one and an expired one, also when their acceptance is older than
+    their last upload, approval or rejection: the rules are accepted again every time photos are
+    sent, including at a renewal (``app.services.terms.terms_acceptance_due``, 18 Dec 2026). An
+    approved or waiting student who accepted the current version is not asked again, and approval
+    does not clear the acceptance.
     """
 
     current_version: str
@@ -84,10 +79,11 @@ class MeTerms(_ResponseModel):
 class MeSettings(_ResponseModel):
     """The ``system_settings`` values the student and staff screens need, read on every request.
 
-    The api-design.md fields, including ``max_block_series_days`` (Block courts, for Reception
-    admins who cannot read ``GET /admin/settings``), plus ``default_daily_quota`` (Profile &
-    rules, S12), ``walk_in_cutoff_mins`` (Profile & rules and the confirm sheet) and
-    ``verification_validity_months`` (the "renew every 6 months" copy on Profile and re-verify).
+    The api-design.md fields, including ``max_block_series_days`` (Block courts, for Admins who
+    cannot read ``GET /admin/settings``), plus ``default_daily_quota`` (Profile & rules, S12),
+    ``walk_in_cutoff_mins`` (Profile & rules and the confirm sheet),
+    and ``verification_validity_months`` (the "renew every 6 months" copy on Profile and
+    re-verify). The terms and conditions are not a setting: ``GET /terms``.
     """
 
     opening_time: HhMm
@@ -103,7 +99,6 @@ class MeSettings(_ResponseModel):
     self_cancel_cutoff_mins: int
     # 0 = same day only.
     advance_booking_days: int
-    no_show_after_mins: int
     default_daily_quota: int
     walk_in_cutoff_mins: int
     # Everyone renews their ID check every this many months (ADR-012; 6 by default).
@@ -128,11 +123,6 @@ class MeResponse(_ResponseModel):
     verification_status: VerificationStatus
     # A calendar date in IST; always null for staff (they never expire).
     verified_until: date | None
-    program: MeProgram | None
-    admission_year: int | None
-    # Asked at onboarding since 13 Dec 2026; informational only (never affects verified_until).
-    # Null for students who onboarded before then, students who have not onboarded, and staff.
-    graduation_year: int | None
     # Always true for staff (they never onboard).
     onboarding_complete: bool
     # When both ID photos were last sent (ISO 8601, IST; S04 "Sent"); null until then and for staff.

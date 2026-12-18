@@ -3,7 +3,7 @@
 Most tests use ``FakeGoogleVerifier`` (the token checks themselves are in
 ``tests/unit/test_google_verifier.py``); one end-to-end test runs the real google-auth path with a
 locally signed token and stubbed certificates. Expected permissions are written by hand from
-permissions.md §4 (default ``id_approver_roles``), never imported from app code.
+permissions.md §4 (fixed per role since migration 0025), never imported from app code.
 """
 
 import logging
@@ -31,6 +31,7 @@ from app.main import create_app
 from app.models.enums import Role, VerificationStatus
 from app.models.user import User
 from app.repositories import users as users_repo
+from app.services.terms import TERMS_VERSION
 from tests.conftest import TEST_BASE_URL, MakeUser, make_test_config, parse_set_cookies
 from tests.fake_google import (
     GOOGLE_PATH,
@@ -60,7 +61,6 @@ DEFAULT_SETTINGS = {
     "enable_self_cancellation": True,
     "self_cancel_cutoff_mins": 30,
     "advance_booking_days": 0,
-    "no_show_after_mins": 10,
     "default_daily_quota": 1,
     "walk_in_cutoff_mins": 15,
     "verification_validity_months": 6,
@@ -78,15 +78,17 @@ STAFF_PERMISSIONS = {
         "view_dashboard",
         "view_history",
     ],
-    Role.RECEPTION_ADMIN: [
+    Role.ADMIN: [
         "block_courts",
+        "delete_id_photos",
         "manage_bookings",
+        "manage_staff",
         "review_ids",
+        "view_audit_log",
         "view_bookings",
         "view_dashboard",
         "view_history",
     ],
-    Role.VIEW_ONLY: ["view_bookings", "view_dashboard", "view_history"],
 }
 LONG_AGO = datetime(2026, 1, 5, 4, 30, tzinfo=UTC)
 
@@ -155,19 +157,17 @@ def _expected_body(user: User, **overrides: Any) -> dict[str, Any]:
         "role": "student",
         "verification_status": "PENDING",
         "verified_until": None,
-        "program": None,
-        "admission_year": None,
-        "graduation_year": None,
         "onboarding_complete": False,
         "expired_on": None,
         "cancelled_after_expiry_count": 0,
         "id_card_uploaded_at": None,
         "rejection": None,
-        # A new student has not accepted the terms yet (#150); staff have none.
+        # A new student accepts the terms before they send their photos (ADR-014); staff have
+        # none.
         "terms": None
         if user.role != Role.STUDENT
         else {
-            "current_version": "2026-12-14",
+            "current_version": TERMS_VERSION,
             "accepted_version": None,
             "accepted_at": None,
             "must_accept": True,
@@ -325,7 +325,7 @@ async def test_returning_revoked_student_stays_revoked(
     assert resp.json()["verification_status"] == "REVOKED"
 
 
-@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.RECEPTION_ADMIN, Role.VIEW_ONLY])
+@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.ADMIN])
 async def test_pre_created_staff_row_keeps_its_role_and_gets_a_name(
     client: httpx.AsyncClient,
     db_session: AsyncSession,

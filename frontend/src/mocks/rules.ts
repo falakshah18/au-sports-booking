@@ -44,8 +44,6 @@ const ts = (iso: string) => Date.parse(iso);
 export const findUser = (id: string) => db.users.find((u) => u.id === id);
 export const findVenue = (id: number) => db.venues.find((v) => v.id === id);
 export const findSport = (id: number) => db.sports.find((s) => s.id === id);
-export const findProgram = (id: number | null) =>
-  id === null ? null : (db.programs.find((p) => p.id === id) ?? null);
 
 /** `GET /sports` item exactly as #50 sends it: active sports with active `{ id, name, capacity }` courts. */
 export function bookableSport(sport: DbSport): BookableSport {
@@ -102,7 +100,7 @@ export function slotWindows(date: string, sport: DbSport): Array<{ start: string
   return windows;
 }
 
-/** CONFIRMED bookings occupying a venue slot (no-shows and cancellations free the spot). */
+/** CONFIRMED bookings occupying a venue slot (cancellations free the court). */
 export function confirmedInSlot(venueId: number, start: string): DbBooking[] {
   const t = ts(start);
   return db.bookings.filter(
@@ -119,22 +117,12 @@ export function blockFor(venueId: number, start: string, end: string): DbBlock |
   );
 }
 
-/** Lowest free spot number 1..capacity, or null when full. */
-export function nextSpotNo(venueId: number, start: string, capacity: number): number | null {
-  const taken = new Set(confirmedInSlot(venueId, start).map((b) => b.spot_no));
-  for (let spot = 1; spot <= capacity; spot += 1) if (!taken.has(spot)) return spot;
-  return null;
-}
-
 /* ───────────────────────────── Quota ───────────────────────────── */
 
-/** Bookings that count toward quota: CONFIRMED and NO_SHOW (business rule 2). */
+/** Bookings that count toward quota: CONFIRMED only (business rule 2). */
 function countingBookings(userId: string, date: string): DbBooking[] {
   return db.bookings.filter(
-    (b) =>
-      b.user_id === userId &&
-      b.booking_date === date &&
-      (b.status === 'CONFIRMED' || b.status === 'NO_SHOW'),
+    (b) => b.user_id === userId && b.booking_date === date && b.status === 'CONFIRMED',
   );
 }
 
@@ -254,14 +242,13 @@ export function buildSlotGrid(user: DbUser | null, sportId: number, date: string
         const spotsLeft = Math.max(0, venue.capacity - bookedCount);
 
         // The API's order (booking-engine.md §1, #165): blocked > mine > past > full > limit >
-        // last > open.
+        // open. Capacity is always 1, so 'last' never appears.
         let state: SlotState;
         if (block) state = 'blocked';
         else if (myBooking) state = 'mine';
         else if (slotIsOver(now, end, db.settings.walk_in_cutoff_mins)) state = 'past';
         else if (spotsLeft === 0) state = 'full';
         else if (isStudent && isLimitReached(user, venue.id, date)) state = 'limit';
-        else if (spotsLeft === 1 && venue.capacity > 1) state = 'last';
         else state = 'open';
 
         return {
@@ -288,7 +275,7 @@ export function buildSlotGrid(user: DbUser | null, sportId: number, date: string
  *     "any time strictly before the start" — exactly at the start is too late), OR
  *   - within the 3-minute grace after `created_at` (`now − created_at <= 3 min`) while
  *     `now < end_time`, so a walk-in booking made mid-slot can still be undone.
- * `undoUntil` = created_at + 3 min, capped at end_time. A NO_SHOW (or any non-CONFIRMED) booking
+ * `undoUntil` = created_at + 3 min, capped at end_time. A cancelled (non-CONFIRMED) booking
  * can't be cancelled — the server answers 400 CANCELLATION_WINDOW_CLOSED.
  */
 export function cancelWindow(booking: DbBooking) {
@@ -316,7 +303,8 @@ export function cancelWindow(booking: DbBooking) {
 export const OFFICE_CANCEL_REASON = {
   // backend ACCESS_REVOKED_BOOKING_REASON (a backend test compares them).
   accessRevoked: 'Your access was stopped by the sports office.',
-  idPhotosDeleted: 'Your ID photos were deleted at your request. Send new photos to book again.',
+  // backend ID_PHOTOS_DELETED_BOOKING_REASON.
+  idPhotosDeleted: 'Your ID photos were deleted at your request.',
   /** As the API words a closure (#236): the sport's or the court's own name, before any rename. */
   sportClosed: (sportName: string) => `The sports office has closed ${sportName} for bookings.`,
   courtClosed: (courtName: string) => `The sports office has closed ${courtName} for bookings.`,
@@ -364,14 +352,13 @@ export function runExpirySweep(): number {
  */
 export function permissionsFor(user: DbUser): string[] {
   if (!isStaffRole(user.role)) return [];
-  return [...rolePermissions(user.role, db.settings.id_approver_roles)].sort();
+  return [...rolePermissions(user.role)].sort();
 }
 
 /** `GET /me` (and `POST /auth/google`) body, shaped as in api-design.md. */
 export function toMe(user: DbUser): Me {
   const s = db.settings;
   const staff = isStaffRole(user.role);
-  const program = findProgram(user.program_id);
   return {
     id: user.id,
     email: user.email,
@@ -380,10 +367,6 @@ export function toMe(user: DbUser): Me {
     // The effective status: an approval past verified_until reads EXPIRED before the sweep runs.
     verification_status: staff ? user.verification_status : effectiveStatus(user),
     verified_until: staff ? null : user.verified_until,
-    // Only these two keys: GET /me does not send `is_active`.
-    program: program ? { id: program.id, name: program.name } : null,
-    admission_year: user.admission_year,
-    graduation_year: user.graduation_year,
     onboarding_complete: staff ? true : user.onboarding_complete,
     settings: {
       opening_time: s.opening_time,
@@ -396,7 +379,6 @@ export function toMe(user: DbUser): Me {
       enable_self_cancellation: s.enable_self_cancellation,
       self_cancel_cutoff_mins: s.self_cancel_cutoff_mins,
       advance_booking_days: s.advance_booking_days,
-      no_show_after_mins: s.no_show_after_mins,
       default_daily_quota: s.default_daily_quota,
       walk_in_cutoff_mins: s.walk_in_cutoff_mins,
       verification_validity_months: s.verification_validity_months,
@@ -420,7 +402,7 @@ export function toMe(user: DbUser): Me {
           current_version: currentMockTerms().version,
           accepted_version: user.terms_version,
           accepted_at: toIst(user.terms_accepted_at),
-          must_accept: termsDue(user),
+          must_accept: mustAcceptTerms(user),
         },
     // #43: the re-verify page's date and count, as the API computes them.
     ...expiryFields(user, staff),
@@ -446,26 +428,66 @@ function expiryFields(user: DbUser, staff: boolean) {
   return { expired_on: expiredOn, cancelled_after_expiry_count: cancelled };
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 /**
- * `terms_acceptance_due` (backend/app/services/terms.py, #150): whether the photos step must ask
- * for the terms. Never for staff; always without an acceptance of the current version; never while
- * approved; always when EXPIRED (every renewal asks again); PENDING / REVOKED only when the
- * acceptance came before the last approval (re-applying after access was stopped).
+ * `last_application_event` (backend/app/services/terms.py): the latest of the last upload,
+ * approval, rejection and, for an approved or expired student, the start (IST) of the day after
+ * `verified_until`. An acceptance older than it was made for an earlier application. Epoch
+ * milliseconds, or null when there is none.
  */
-export function termsDue(user: DbUser): boolean {
+function lastApplicationEvent(user: DbUser): number | null {
+  const events = [user.id_card_uploaded_at, user.approved_at, user.rejected_at]
+    .filter((moment): moment is string => moment !== null)
+    .map((moment) => Date.parse(moment));
+  if (
+    user.verified_until !== null &&
+    (user.verification_status === 'APPROVED' || user.verification_status === 'EXPIRED')
+  ) {
+    events.push(Date.parse(`${user.verified_until}T00:00:00+05:30`) + DAY_MS);
+  }
+  return events.length > 0 ? Math.max(...events) : null;
+}
+
+/**
+ * `terms.must_accept` (backend/app/services/terms.py `terms_acceptance_due`, ADR-014, decided
+ * 18 Dec 2026): whether the student must accept the current terms before they send ID photos. The
+ * rules come BEFORE the photos, every time. True whenever the current version is not accepted
+ * (never, or new rules were published: any status). An approved student, or a waiting one with
+ * photos on file, is not asked again for a version they accepted. Everyone else (a student who
+ * has not sent photos, a rejected one, an expired one renewing) must have accepted after their
+ * last upload, approval or rejection. An approval never clears the acceptance. Never for staff.
+ */
+export function mustAcceptTerms(user: DbUser): boolean {
   if (isStaffRole(user.role)) return false;
-  if (!user.terms_accepted_at || user.terms_version !== currentMockTerms().version) return true;
+  if (!termsCurrent(user) || user.terms_accepted_at === null) return true;
   const status = effectiveStatus(user);
   if (status === 'APPROVED') return false;
-  if (status === 'EXPIRED') return true;
-  return user.approved_at !== null && ts(user.terms_accepted_at) <= ts(user.approved_at);
+  if (status === 'PENDING' && user.onboarding_complete) return false;
+  const last = lastApplicationEvent(user);
+  return last !== null && Date.parse(user.terms_accepted_at) < last;
+}
+
+/**
+ * `terms_accepted_for_approval` (backend/app/services/terms.py): what an approval needs. The
+ * current version; and for a renewal of an EXPIRED student (including "Extend access" with no new
+ * photos) an acceptance made for the renewal. A rejected student re-approved by mistake is not
+ * asked again.
+ */
+export function termsAcceptedForApproval(user: DbUser): boolean {
+  return effectiveStatus(user) === 'EXPIRED' ? !mustAcceptTerms(user) : termsCurrent(user);
+}
+
+/** The student has accepted the current version of the terms (what booking needs). */
+export function termsCurrent(user: DbUser): boolean {
+  return user.terms_accepted_at !== null && user.terms_version === currentMockTerms().version;
 }
 
 export function toBooking(booking: DbBooking): Booking {
   const venue = findVenue(booking.venue_id)!;
   const sport = findSport(booking.sport_id)!;
-  // Exactly the fields of the real `BookingOut` (#169, #52), times in IST: no `no_show_at`. The
-  // cancel window comes from cancelWindow(), the rule the cancel handler uses (like the API).
+  // Exactly the fields of the real `BookingOut` (#169, #52), times in IST. The cancel window
+  // comes from cancelWindow(), the rule the cancel handler uses (like the API).
   const window = cancelWindow(booking);
   const enabled = db.settings.enable_self_cancellation;
   return {
@@ -537,15 +559,11 @@ export function toAdminStudent(user: DbUser): AdminStudent {
   const hasPhotos = user.id_card_uploaded_at !== null;
   const photoUrl = (side: 'front' | 'back') =>
     hasPhotos ? `/api/v1/admin/users/${user.id}/id-card/${side}` : null;
-  const program = findProgram(user.program_id);
   const proposal = proposedVerifiedUntil();
   return {
     id: user.id,
     email: user.email,
     full_name: user.full_name,
-    program: program ? { id: program.id, name: program.name } : null,
-    admission_year: user.admission_year,
-    graduation_year: user.graduation_year,
     verification_status: status,
     verified_until: user.verified_until,
     id_card_uploaded_at: toIst(user.id_card_uploaded_at),
@@ -568,8 +586,10 @@ export { initialsOf };
 
 /** "Badminton · Court 2", as `upcoming_blocks.items[].venue_names` names a court. */
 const courtLabelOf = (venueId: number) => {
-  const venue = findVenue(venueId)!;
-  return `${findSport(venue.sport_id)!.name} · ${venue.name}`;
+  const venue = findVenue(venueId);
+  // A block can outlive its court when a Super admin retires courts or an empty-state test clears them.
+  if (!venue) return `Court ${venueId}`;
+  return `${findSport(venue.sport_id)?.name ?? 'Sport'} · ${venue.name}`;
 };
 
 /**
@@ -580,9 +600,7 @@ export function buildStaffHomeSummary(user: DbUser): StaffHomeSummary {
   const now = mockNow();
   const nowMs = now.getTime();
   const today = mockToday();
-  const perms = isStaffRole(user.role)
-    ? rolePermissions(user.role, db.settings.id_approver_roles)
-    : new Set();
+  const perms = isStaffRole(user.role) ? rolePermissions(user.role) : new Set();
   const byName = (a: string, b: string) => a.localeCompare(b);
 
   // Active courts of active sports, by sport name then court name, with today's open slots.
@@ -606,7 +624,7 @@ export function buildStaffHomeSummary(user: DbUser): StaffHomeSummary {
 
   const todays = db.bookings.filter((b) => b.booking_date === today);
   const lastWeek = addDays(today, -7);
-  const played = (b: DbBooking) => b.status === 'CONFIRMED' || b.status === 'NO_SHOW';
+  const played = (b: DbBooking) => b.status === 'CONFIRMED';
   const onCourt = todays.filter(
     (b) => b.status === 'CONFIRMED' && ts(b.start_time) <= nowMs && nowMs < ts(b.end_time),
   );
@@ -620,8 +638,7 @@ export function buildStaffHomeSummary(user: DbUser): StaffHomeSummary {
       ? {
           start: toIstIso(nextStart),
           games: soon.filter((slot) => slot.booked > 0).length,
-          players: soon.reduce((sum, slot) => sum + slot.booked, 0),
-          spots_free: soon.reduce((sum, slot) => sum + slot.left, 0),
+          courts_free: soon.filter((slot) => slot.booked === 0).length,
           slots: soon.map((slot) => ({
             venue_id: slot.venue.id,
             venue_name: slot.venue.name,
@@ -640,19 +657,16 @@ export function buildStaffHomeSummary(user: DbUser): StaffHomeSummary {
       bookings_same_weekday_last_week: db.bookings.filter(
         (b) => b.booking_date === lastWeek && played(b),
       ).length,
-      players_on_court_now: onCourt.length,
       courts_in_use_now: new Set(onCourt.map((b) => b.venue_id)).size,
       courts_active: courts.length,
-      no_shows_today: todays.filter((b) => b.status === 'NO_SHOW').length,
       cancellations_today: todays.filter(
         (b) => b.status === 'CANCELLED_BY_USER' || b.status === 'CANCELLED_BY_ADMIN',
       ).length,
-      // The whole day's open slots, past ones included.
-      spots_offered_today: openSlots.reduce((sum, slot) => sum + slot.venue.capacity, 0),
-      // Spots students can still take (business rule 3: the walk-in cut-off).
-      spots_free_today: openSlots
-        .filter((slot) => !slotIsOver(now, slot.end, db.settings.walk_in_cutoff_mins))
-        .reduce((sum, slot) => sum + slot.left, 0),
+      // Open slots with no booking that students can still take (business rule 3: the walk-in
+      // cut-off).
+      free_times_today: openSlots.filter(
+        (slot) => slot.booked === 0 && !slotIsOver(now, slot.end, db.settings.walk_in_cutoff_mins),
+      ).length,
       access_ending_soon: db.users.filter(
         (u) =>
           u.role === 'student' &&

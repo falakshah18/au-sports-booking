@@ -49,7 +49,7 @@ async def call(
     end: datetime | None = None,
     *,
     now: datetime = NOW,
-    **flags: bool,
+    **flags: Any,
 ) -> Any:
     return await book_spot(
         session,

@@ -35,16 +35,24 @@ describe('Terms and conditions page (/terms, #150)', () => {
     );
   });
 
-  it('is open to students at every stage, with a way back to the photos step', async () => {
+  it('is open to students at every stage', async () => {
     for (const persona of ['student_pending', 'student_rejected', 'student_expired'] as const) {
       const view = renderApp('/terms', { persona });
       expect(
         await screen.findByRole('heading', { level: 1, name: 'Terms and conditions' }),
       ).toBeInTheDocument();
-      expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute(
-        'href',
-        '/onboarding/photos',
-      );
+      view.unmount();
+    }
+  });
+
+  it('asks a rejected or expired student to agree again before their new photos (every upload)', async () => {
+    for (const [persona, title] of [
+      ['student_rejected', /Agree to the rules before you send new photos/],
+      ['student_expired', /Agree to the rules to renew/],
+    ] as const) {
+      const view = renderApp('/terms', { persona });
+      expect(await screen.findByRole('heading', { level: 2, name: title })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Agree and continue' })).toBeInTheDocument();
       view.unmount();
     }
   });
@@ -74,56 +82,94 @@ describe('Terms and conditions page (/terms, #150)', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/admin'));
   });
 
-  it('first sign-in: a new student must agree before Your details, then is not asked again', async () => {
-    const { user, router } = renderApp('/onboarding/details', { persona: 'student_new' });
+  it('a student waiting for the ID check who accepted this version is not asked again', async () => {
+    renderApp('/terms', { persona: 'student_pending' });
 
-    await waitFor(() => expect(router.state.location.pathname).toBe('/terms'));
+    expect(await screen.findByRole('list', { name: 'The rules' })).toBeInTheDocument();
     expect(
-      await screen.findByText(
-        'Read the rules above and agree before you send your details and ID card.',
-      ),
+      screen.queryByRole('checkbox', { name: /I have read and agree/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('a waiting student who accepted an older version agrees and goes back to the waiting page', async () => {
+    findUser('u-aarav')!.terms_version = '2026-12-14';
+    const { user, router } = renderApp('/terms', { persona: 'student_pending' });
+
+    expect(
+      await screen.findByRole('heading', { level: 2, name: /Agree to the new rules/ }),
     ).toBeInTheDocument();
-    const agree = await screen.findByRole('button', { name: 'Agree and continue' });
-    expect(agree).toBeDisabled();
-
     await user.click(screen.getByRole('checkbox', { name: /I have read and agree/ }));
-    await user.click(agree);
+    await user.click(screen.getByRole('button', { name: 'Agree and continue' }));
 
-    await waitFor(() => expect(router.state.location.pathname).toBe('/onboarding/details'));
-    await router.navigate('/onboarding/details');
-    expect(router.state.location.pathname).toBe('/onboarding/details');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/pending'));
+    expect(findUser('u-aarav')).toMatchObject({
+      verification_status: 'PENDING',
+      terms_version: MOCK_TERMS.version,
+    });
   });
 });
 
-describe('the first-sign-in rules gate (#86, S-14)', () => {
-  it('has no dead Back arrow (it led to the photos step, which sends them straight back here), but keeps Sign out', async () => {
-    renderApp('/terms', { persona: 'student_new' });
+describe('the rules gate before the ID photos (ADR-014, 18 Dec 2026)', () => {
+  it('sends a new student to /terms before the photos, then on to the photos after agreeing', async () => {
+    const { user, router } = renderApp('/onboarding/photos', { persona: 'student_new' });
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/terms'));
+    expect(
+      await screen.findByRole('heading', { level: 2, name: /Agree to the rules to get started/ }),
+    ).toBeInTheDocument();
+    await user.click(await screen.findByRole('checkbox', { name: /I have read and agree/ }));
+    await user.click(screen.getByRole('button', { name: 'Agree and continue' }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/onboarding/photos'));
+    expect(await screen.findByRole('button', { name: /Send/ })).toBeInTheDocument();
+    expect(findUser('u-student-new')!.terms_version).toBe(MOCK_TERMS.version);
+    // Agreeing is not an upload: nothing else about the student changes.
+    expect(findUser('u-student-new')!.onboarding_complete).toBe(false);
+  });
+
+  it('sends a rejected student to /terms before new photos, then back to the photos', async () => {
+    const { user, router } = renderApp('/onboarding/photos', { persona: 'student_rejected' });
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/terms'));
+    await user.click(await screen.findByRole('checkbox', { name: /I have read and agree/ }));
+    await user.click(screen.getByRole('button', { name: 'Agree and continue' }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/onboarding/photos'));
+    expect(findUser('u-student-rejected')!.verification_status).toBe('REVOKED');
+  });
+
+  it('sends an approved student to /terms when new rules are published, then back to booking', async () => {
+    const { user, router } = renderApp('/book', { persona: 'student_terms' });
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/terms'));
+    expect(
+      await screen.findByRole('heading', { level: 2, name: /Please agree to the new rules/ }),
+    ).toBeInTheDocument();
+    const agree = await screen.findByRole('button', { name: 'Agree and continue' });
+    expect(agree).toBeDisabled();
+    await user.click(screen.getByRole('checkbox', { name: /I have read and agree/ }));
+    await user.click(agree);
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/book'));
+    expect(findUser('u-student-terms')!.terms_version).toBe(MOCK_TERMS.version);
+  });
+
+  it('has no Back arrow on the gate (every other page sends the student back here), but keeps the account menu (Sign out)', async () => {
+    const { user } = renderApp('/terms', { persona: 'student_terms' });
 
     await screen.findByRole('button', { name: 'Agree and continue' });
     expect(screen.queryByRole('link', { name: 'Back' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Account menu/ }));
+    expect(await screen.findByRole('button', { name: 'Sign out' })).toBeInTheDocument();
   });
 
-  it('names it as a first step, not as "keep booking" (a new student has never booked)', async () => {
-    renderApp('/onboarding/details', { persona: 'student_new' });
-
-    expect(
-      await screen.findByRole('heading', { level: 2, name: 'Agree to the rules to get started' }),
-    ).toBeInTheDocument();
-    expect(screen.queryByText('Please agree to keep booking')).not.toBeInTheDocument();
-  });
-
-  it('an expired student whose photos were deleted is not trapped on /terms (the API asks every renewal on the photos step)', async () => {
-    // Staff deleted the ID photos of an EXPIRED student (#44): status stays EXPIRED, onboarding is
-    // incomplete again, and `terms.must_accept` stays true even after `POST /me/terms`.
-    const expired = findUser('u-student-expired')!;
-    expired.onboarding_complete = false;
-    const { router } = renderApp('/onboarding/details', { persona: 'student_expired' });
-
-    expect(
-      await screen.findByLabelText('Your programme', undefined, { timeout: 5_000 }),
-    ).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe('/onboarding/details');
+  it('ignores a ?next that leaves the app (open-redirect guard) and lands on the student home', async () => {
+    const { user, router } = renderApp('/terms?next=https://evil.example/x', {
+      persona: 'student_terms',
+    });
+    await user.click(await screen.findByRole('checkbox', { name: /I have read and agree/ }));
+    await user.click(screen.getByRole('button', { name: 'Agree and continue' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/book'));
   });
 });
 
@@ -133,13 +179,13 @@ describe('the agree button (double tap)', () => {
     server.events.on('request:start', ({ request }) => {
       if (request.method === 'POST' && new URL(request.url).pathname.endsWith('/me/terms')) posts++;
     });
-    const { user, router } = renderApp('/terms', { persona: 'student_new' });
+    const { user, router } = renderApp('/terms', { persona: 'student_terms' });
     await user.click(await screen.findByRole('checkbox', { name: /I have read and agree/ }));
     const agree = screen.getByRole('button', { name: 'Agree and continue' });
     fireEvent.click(agree);
     fireEvent.click(agree);
 
-    await waitFor(() => expect(router.state.location.pathname).toBe('/onboarding/details'));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/book'));
     server.events.removeAllListeners();
     expect(posts).toBe(1);
   });
@@ -161,13 +207,13 @@ describe('the agree button (double tap)', () => {
         );
       }),
     );
-    const { user, router } = renderApp('/terms', { persona: 'student_new' });
+    const { user, router } = renderApp('/terms', { persona: 'student_terms' });
     await user.click(await screen.findByRole('checkbox', { name: /I have read and agree/ }));
     await user.click(screen.getByRole('button', { name: 'Agree and continue' }));
     expect(await screen.findByText(/Something went wrong/)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Agree and continue' }));
-    await waitFor(() => expect(router.state.location.pathname).toBe('/onboarding/details'));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/book'));
     expect(calls).toBe(2);
   });
 });

@@ -9,8 +9,9 @@ bookkeeping, not settings.
 unlimited. Never replace it with a guess.
 
 ``SETTINGS_DEFAULTS`` is read-only and shared by the whole process. To build or reset a row, use
-``settings_defaults()``, which returns a fresh dict with its own copy of every mutable value
-(``id_approver_roles``), e.g. ``SystemSettings(id=SETTINGS_ID, **settings_defaults())``.
+``settings_defaults()``, which returns a fresh dict with its own copy of every mutable value, e.g.
+``SystemSettings(id=SETTINGS_ID, **settings_defaults())``. Since migration 0025 there is no
+no-show wait and no ``id_approver_roles`` (Admins always review IDs).
 """
 
 import copy
@@ -18,7 +19,7 @@ from collections.abc import Mapping
 from datetime import time
 from types import MappingProxyType
 
-from app.models.enums import QuotaScope, Role
+from app.models.enums import QuotaScope
 
 SETTINGS_DEFAULTS: Mapping[str, object] = MappingProxyType(
     {
@@ -34,8 +35,6 @@ SETTINGS_DEFAULTS: Mapping[str, object] = MappingProxyType(
         "enable_self_cancellation": True,
         "self_cancel_cutoff_mins": 30,
         "advance_booking_days": 0,  # same day only
-        "no_show_after_mins": 10,
-        "id_approver_roles": [Role.SUPER_ADMIN.value, Role.RECEPTION_ADMIN.value],
         "verification_validity_months": 6,  # everyone renews every 6 months (ADR-012)
         "expiry_reminder_days": 30,
     }

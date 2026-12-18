@@ -20,7 +20,7 @@ from app.services.email.formatting import format_date
 from app.services.email.render import RenderedEmail, render
 from app.services.verification import DEFAULT_REJECTION_MESSAGES
 from tests.conftest import ClientAs
-from tests.factories import make_settings, make_staff, make_student
+from tests.factories import accept_current_terms, make_settings, make_staff, make_student
 
 pytestmark = pytest.mark.db
 
@@ -205,8 +205,8 @@ async def test_reject_then_approve_sends_both_decisions_in_order(
 
 async def test_refused_actions_queue_nothing(db_session: AsyncSession, client_as: ClientAs) -> None:
     admin = await make_staff(db_session)
-    viewer = await make_staff(db_session, role=Role.VIEW_ONLY)
-    staff_target = await make_staff(db_session, role=Role.RECEPTION_ADMIN)
+    other_student = await make_student(db_session, status=S.APPROVED)
+    staff_target = await make_staff(db_session, role=Role.ADMIN)
     incomplete = await make_student(db_session, status=S.PENDING, with_id_card=False)
     pending = await make_student(db_session, status=S.PENDING)
 
@@ -216,7 +216,7 @@ async def test_refused_actions_queue_nothing(db_session: AsyncSession, client_as
         await client_as(admin).patch(
             _url(incomplete), json={"status": "REVOKED", "reason": "Retake please."}
         ),
-        await client_as(viewer).patch(_url(pending), json={"status": "APPROVED"}),
+        await client_as(other_student).patch(_url(pending), json={"status": "APPROVED"}),
         await client_as(admin).patch(
             _url(pending), json={"status": "REVOKED", "reason": "\u200b" * 9}
         ),
@@ -313,6 +313,7 @@ async def test_extending_an_expired_student_queues_the_approved_email(
 ) -> None:
     admin = await make_staff(db_session)
     student = await make_student(db_session, status=S.EXPIRED, full_name="Asha Rao")
+    await accept_current_terms(client_as(student))  # the renewal starts with the rules (ADR-014)
 
     resp = await client_as(admin).patch(
         f"/api/v1/admin/users/{student.id}/verification", json={"verified_until": "2027-06-30"}

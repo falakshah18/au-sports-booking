@@ -254,23 +254,23 @@ async def test_retry_needs_the_csrf_header(
     assert row.status == EmailStatus.FAILED
 
 
-async def test_staff_and_students_are_refused_on_every_endpoint(
+async def test_an_admin_may_read_but_not_retry_and_students_are_refused_everywhere(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     row = await _email(db_session, status=EmailStatus.FAILED)
-    roles = {
-        Role.RECEPTION_ADMIN: "FORBIDDEN_ROLE",
-        Role.VIEW_ONLY: "FORBIDDEN_ROLE",
-    }
-    users = [(await make_staff(db_session, role=role), code) for role, code in roles.items()]
-    users.append((await make_student(db_session), "FORBIDDEN"))
-    for user, code in users:
-        client: httpx.AsyncClient = client_as(user)
-        for response in (
-            await client.get(f"{BASE}/summary"),
-            await client.get(BASE),
-            await client.post(f"{BASE}/{row.id}/retry"),
-        ):
-            assert (response.status_code, response.json()["error_code"]) == (403, code)
+    admin: httpx.AsyncClient = client_as(await make_staff(db_session, role=Role.ADMIN))
+    student: httpx.AsyncClient = client_as(await make_student(db_session))
+
+    # Email problems are visible to every staff role (VIEW_AUDIT_LOG); retrying is Super admin only.
+    assert (await admin.get(f"{BASE}/summary")).status_code == 200
+    assert (await admin.get(BASE)).status_code == 200
+    retry = await admin.post(f"{BASE}/{row.id}/retry")
+    assert (retry.status_code, retry.json()["error_code"]) == (403, "FORBIDDEN_ROLE")
+    for response in (
+        await student.get(f"{BASE}/summary"),
+        await student.get(BASE),
+        await student.post(f"{BASE}/{row.id}/retry"),
+    ):
+        assert (response.status_code, response.json()["error_code"]) == (403, "FORBIDDEN")
     await db_session.refresh(row)
     assert row.status == EmailStatus.FAILED

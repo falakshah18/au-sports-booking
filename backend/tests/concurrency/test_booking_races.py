@@ -22,6 +22,7 @@ from tests.concurrency.harness import (
     Race,
     assert_invariants,
     at,
+    attempts,
     confirmed_spots,
     tally,
 )
@@ -30,11 +31,12 @@ from tests.factories import make_booking, make_settings, make_sport, make_studen
 
 pytestmark = [pytest.mark.db, pytest.mark.slow, pytest.mark.concurrency]
 
-ATTEMPTS = range(5)
+ATTEMPTS = attempts()
 SLOT_FULL = (409, ErrorCode.SLOT_FULL)
 
 
 @pytest.mark.parametrize("attempt", ATTEMPTS)
+@pytest.mark.concurrency_fast
 async def test_whole_court_has_one_winner(
     race: Race,
     committed_db: CommittedDb,
@@ -57,6 +59,7 @@ async def test_whole_court_has_one_winner(
 
 
 @pytest.mark.parametrize("attempt", ATTEMPTS)
+@pytest.mark.concurrency_fast
 async def test_last_spot_has_one_winner(
     race: Race,
     committed_db: CommittedDb,
@@ -81,6 +84,7 @@ async def test_last_spot_has_one_winner(
 
 
 @pytest.mark.parametrize("attempt", ATTEMPTS)
+@pytest.mark.concurrency_fast
 async def test_filling_from_empty_gives_distinct_spots(
     race: Race,
     committed_db: CommittedDb,
@@ -105,6 +109,7 @@ async def test_filling_from_empty_gives_distinct_spots(
 
 
 @pytest.mark.parametrize("attempt", ATTEMPTS)
+@pytest.mark.concurrency_fast
 async def test_same_student_gets_one_spot_per_slot(
     race: Race,
     committed_db: CommittedDb,
@@ -130,6 +135,7 @@ async def test_same_student_gets_one_spot_per_slot(
 
 
 @pytest.mark.parametrize("attempt", ATTEMPTS)
+@pytest.mark.concurrency_fast
 async def test_per_sport_quota_race_on_two_courts(
     race: Race,
     committed_db: CommittedDb,
@@ -154,6 +160,7 @@ async def test_per_sport_quota_race_on_two_courts(
 
 
 @pytest.mark.parametrize("attempt", ATTEMPTS)
+@pytest.mark.concurrency_fast
 async def test_max_courts_per_day_race_across_two_sports(
     race: Race,
     committed_db: CommittedDb,

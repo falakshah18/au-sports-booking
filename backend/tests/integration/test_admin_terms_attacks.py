@@ -2,9 +2,9 @@
 
 Every held defence is pinned here: odd bodies, limits at and past the edge, Unicode, CSRF,
 methods, callers without the role, IST dates at midnight, the Activity log row; and, end to end
-through a real publication, that booking, approval and onboarding refuse a student who accepted
-only the older version until they accept the new one (``POST /me/terms``), and that a renewal at
-the desk does not skip it.
+through a real publication, that booking is refused for an approved student who accepted only the
+older version until they accept the new one (``POST /me/terms``), that a waiting student is not
+asked, and that a renewal at the desk asks again.
 """
 
 from datetime import date, datetime, timedelta
@@ -20,7 +20,7 @@ from app.models import AuditLog, TermsVersion
 from app.models.enums import AuditAction, Role, VerificationStatus
 from app.models.user import User
 from app.schemas.terms import TERMS_RULE_MAX_LENGTH, TERMS_RULES_MAX_COUNT
-from app.services.terms import TERMS_VERSION
+from app.services.terms import TERMS_VERSION, current_terms
 from tests.conftest import ClientAs, FreezeTime
 from tests.factories import make_settings, make_sport, make_staff, make_student, make_venue
 
@@ -115,7 +115,7 @@ async def test_a_publication_locks_booking_until_the_student_accepts_the_new_ver
     terms = await _me_terms(student)
     assert (terms["current_version"], terms["must_accept"]) == (version, True)
     refused = await _book(student, venue.id)
-    assert (refused.status_code, refused.json()["error_code"]) == (403, "ACCOUNT_UNVERIFIED")
+    assert (refused.status_code, refused.json()["error_code"]) == (403, "TERMS_NOT_ACCEPTED")
     assert refused.json()["message"] == TERMS_FIRST
     # The version the student read before the publication no longer counts.
     stale = await _accept(student, TERMS_VERSION)
@@ -130,29 +130,28 @@ async def test_a_publication_locks_booking_until_the_student_accepts_the_new_ver
     assert (await _book(student, venue.id)).status_code == 201
 
 
-async def test_a_waiting_student_who_accepted_the_old_version_is_approved_after_accepting(
+async def test_a_waiting_student_agrees_to_a_new_version_and_keeps_their_place_in_the_queue(
     db_session: AsyncSession, client_as: ClientAs, admin: httpx.AsyncClient
 ) -> None:
-    """Approval asks for the current version; the student accepts it without new photos and keeps
-    their place in the ID-check queue (decided 16 Dec 2026, #86): staff are told to wait for the
-    acceptance, never to ask for new photos."""
-    desk = client_as(await make_staff(db_session, role=Role.RECEPTION_ADMIN))
+    """A publication asks a waiting student too (16 Dec 2026, #86): they only agree, with no new
+    photos, and keep their place in the ID-check queue. Approval waits for it (ADR-014) and does
+    not ask again afterwards."""
+    desk = client_as(await make_staff(db_session, role=Role.ADMIN))
     waiting = await make_student(db_session, status=S.PENDING)
     photos = (waiting.id_card_front_path, waiting.id_card_back_path, waiting.id_card_uploaded_at)
     student = client_as(waiting)
     version = await _publish(admin)
     approve = f"/api/v1/admin/users/{waiting.id}/status"
 
-    refused = await desk.patch(approve, json={"status": "APPROVED"})
-    assert (refused.status_code, refused.json()["error_code"]) == (400, "INVALID_ONBOARDING")
-    assert "photo" not in refused.json()["message"].lower()
-    assert "agree" in refused.json()["message"]
-    assert (await _me_terms(student))["must_accept"] is True
-
+    terms = await _me_terms(student)
+    assert (terms["current_version"], terms["must_accept"]) == (version, True)
+    held = await desk.patch(approve, json={"status": "APPROVED"})
+    assert (held.status_code, held.json()["error_code"]) == (400, "INVALID_ONBOARDING")
+    assert (await _accept(student, TERMS_VERSION)).status_code == 400  # the old version
     accepted = await _accept(student, version)
     assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["terms"]["accepted_version"] == version
     assert accepted.json()["verification_status"] == "PENDING"
-    assert (await _me_terms(student))["must_accept"] is False
     await db_session.refresh(waiting)
     assert (
         waiting.id_card_front_path,
@@ -161,62 +160,38 @@ async def test_a_waiting_student_who_accepted_the_old_version_is_approved_after_
     ) == photos
     queue = await desk.get("/api/v1/admin/users", params={"status": "PENDING"})
     assert [item["id"] for item in queue.json()["items"]] == [str(waiting.id)]
+
     approved = await desk.patch(approve, json={"status": "APPROVED"})
+
     assert approved.status_code == 200, approved.text
+    assert (await _me_terms(student))["must_accept"] is False
 
 
-async def test_a_desk_renewal_after_a_publication_still_owes_the_new_version(
+async def test_a_desk_renewal_needs_the_new_version_accepted_first(
     db_session: AsyncSession, client_as: ClientAs, admin: httpx.AsyncClient
 ) -> None:
     venue = await make_venue(db_session, await make_sport(db_session))
-    desk = client_as(await make_staff(db_session, role=Role.RECEPTION_ADMIN))
+    desk = client_as(await make_staff(db_session, role=Role.ADMIN))
     expired = await make_student(db_session, status=S.EXPIRED, verified_until=date(2026, 12, 10))
     student = client_as(expired)
     version = await _publish(admin)
+    renew = f"/api/v1/admin/users/{expired.id}/status"
 
-    renewed = await desk.patch(
-        f"/api/v1/admin/users/{expired.id}/status", json={"status": "APPROVED"}
-    )
+    held = await desk.patch(renew, json={"status": "APPROVED"})
+    assert (held.status_code, held.json()["error_code"]) == (400, "INVALID_ONBOARDING")
+    assert (await _accept(student, version)).status_code == 200
+    renewed = await desk.patch(renew, json={"status": "APPROVED"})
 
     assert renewed.status_code == 200, renewed.text
-    assert (await _me_terms(student))["must_accept"] is True
-    assert (await _book(student, venue.id)).status_code == 403
-    assert (await _accept(student, version)).status_code == 200
+    assert (await _me_terms(student))["must_accept"] is False
     assert (await _book(student, venue.id)).status_code == 201
-
-
-async def test_onboarding_with_the_version_read_before_a_publication_is_refused(
-    db_session: AsyncSession, client_as: ClientAs, admin: httpx.AsyncClient
-) -> None:
-    new_student = await make_student(db_session, status=S.PENDING, with_id_card=False)
-    await _publish(admin)
-    program_id = (await make_student(db_session)).program_id
-
-    resp = await client_as(new_student).post(
-        "/api/v1/me/onboarding",
-        data={
-            "program_id": str(program_id),
-            "admission_year": "2025",
-            "graduation_year": "2029",
-            "consent": "true",
-            "terms_accepted": "true",
-            "terms_version": TERMS_VERSION,
-        },
-        files={
-            "front_image": ("f.jpg", b"\xff\xd8\xff", "image/jpeg"),
-            "back_image": ("b.jpg", b"\xff\xd8\xff", "image/jpeg"),
-        },
-    )
-
-    assert (resp.status_code, resp.json()["error_code"]) == (400, "INVALID_ONBOARDING")
-    assert resp.json()["message"].startswith(TERMS_CHANGED)
 
 
 async def test_staff_have_no_terms_in_me_after_a_publication(
     db_session: AsyncSession, client_as: ClientAs, admin: httpx.AsyncClient
 ) -> None:
     await _publish(admin)
-    desk = client_as(await make_staff(db_session, role=Role.RECEPTION_ADMIN))
+    desk = client_as(await make_staff(db_session, role=Role.ADMIN))
 
     assert (await desk.get("/api/v1/me")).json()["terms"] is None
 
@@ -403,7 +378,7 @@ async def test_a_demoted_super_admin_cannot_publish_with_the_same_cookie(
     """A demoted Super admin keeps their cookie but loses the page on the next request."""
     super_admin = await make_staff(db_session)
     client = client_as(super_admin)
-    super_admin.role = Role.VIEW_ONLY
+    super_admin.role = Role.ADMIN
     await db_session.flush()
 
     resp = await client.post(PATH, json=await _body(client, NEW_RULES))
@@ -481,3 +456,111 @@ async def test_the_publisher_name_survives_on_the_admin_view(
 
     assert body["published_by_name"] == "Sonia Mehta"
     assert body["published_at"].endswith("+05:30")
+
+
+# --- #291: sports rules in the built-in text, no alumni sentence, nothing locked -----------------
+
+ALUMNI = (
+    "Alumni, past students and past faculty are not allowed to play; outside members and family "
+    "are not allowed to play."
+)
+SPORTS_RULES = ["Wear sportswear when you play.", "You are responsible for your own equipment."]
+
+
+async def test_a_fresh_install_serves_the_sports_rules_and_no_alumni_sentence_to_both_views(
+    db_session: AsyncSession, client_as: ClientAs, admin: httpx.AsyncClient
+) -> None:
+    """Nothing published yet: the student's terms page and the Super admin's editor show the
+    same built-in text, with the sports rules, no alumni sentence and no locked line."""
+    served = (await client_as(await make_student(db_session)).get("/api/v1/terms")).json()
+    editor = (await admin.get(PATH)).json()
+
+    assert served == {"version": TERMS_VERSION, "rules": list(current_terms().rules)}
+    assert editor["version"] == TERMS_VERSION
+    assert editor["locked_rules"] == []
+    assert editor["rules"] == served["rules"]
+    assert editor["published_at"] is None
+    assert all(rule in served["rules"] for rule in SPORTS_RULES)
+    assert not any("alumni" in rule.lower() for rule in served["rules"])
+
+
+async def test_an_acceptance_of_the_18_dec_built_in_text_no_longer_counts(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    """The built-in text changed in #291, so its version changed: a student who agreed to the
+    18 Dec text (with the alumni sentence, without the sports rules) agrees again before booking.
+    """
+    venue = await make_venue(db_session, await make_sport(db_session))
+    student = client_as(await make_student(db_session, terms_version="2026-12-18"))
+
+    terms = await _me_terms(student)
+    assert terms["accepted_version"] == "2026-12-18"
+    assert (terms["current_version"], terms["must_accept"]) == (TERMS_VERSION, True)
+    refused = await _book(student, venue.id)
+    assert (refused.status_code, refused.json()["error_code"]) == (403, "TERMS_NOT_ACCEPTED")
+    stale = await _accept(student, "2026-12-18")
+    assert (stale.status_code, stale.json()["error_code"]) == (400, "INVALID_ONBOARDING")
+
+    assert (await _accept(student, TERMS_VERSION)).status_code == 200
+    assert (await _book(student, venue.id)).status_code == 201
+
+
+async def test_a_version_published_before_291_keeps_the_alumni_sentence_as_an_editable_rule(
+    db_session: AsyncSession, client_as: ClientAs, admin: httpx.AsyncClient
+) -> None:
+    """A database that already has a published version starting with the (then locked) alumni
+    sentence: after #291 it is an ordinary rule in the editor, and publishing without it removes
+    it from what students read."""
+    publisher = await make_staff(db_session, full_name="Earlier Admin")
+    db_session.add(
+        TermsVersion(version="2026-12-17", rules=[ALUMNI, "Be kind."], published_by=publisher.id)
+    )
+    await db_session.commit()
+    student = client_as(await make_student(db_session))
+
+    before = (await admin.get(PATH)).json()
+    assert (before["version"], before["locked_rules"]) == ("2026-12-17", [])
+    assert before["rules"] == [ALUMNI, "Be kind."]
+
+    version = await _publish(admin, ["Be kind.", *SPORTS_RULES])
+
+    served = (await student.get("/api/v1/terms")).json()
+    assert served == {"version": version, "rules": ["Be kind.", *SPORTS_RULES]}
+    assert (await _me_terms(student))["must_accept"] is True
+
+
+async def test_the_alumni_sentence_is_an_ordinary_rule_a_super_admin_can_add_and_remove(
+    db_session: AsyncSession, client_as: ClientAs, admin: httpx.AsyncClient
+) -> None:
+    student = client_as(await make_student(db_session))
+
+    with_it = await _publish(admin, ["Be kind.", ALUMNI])
+    assert (await student.get("/api/v1/terms")).json()["rules"] == ["Be kind.", ALUMNI]
+    view = (await admin.get(PATH)).json()
+    assert (view["version"], view["locked_rules"], view["rules"]) == (
+        with_it,
+        [],
+        ["Be kind.", ALUMNI],
+    )
+
+    await _publish(admin, ["Be kind."])
+
+    assert (await student.get("/api/v1/terms")).json()["rules"] == ["Be kind."]
+    assert await _version_count(db_session) == 2
+
+
+@pytest.mark.parametrize(
+    "rules",
+    [
+        pytest.param([], id="empty"),
+        pytest.param([" ", "\u200b"], id="blank-and-invisible"),
+    ],
+)
+async def test_nothing_left_to_publish_is_refused_and_saves_nothing(
+    db_session: AsyncSession, admin: httpx.AsyncClient, rules: list[str]
+) -> None:
+    resp = await admin.post(PATH, json=await _body(admin, rules))
+
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["error_code"] == "VALIDATION_ERROR"
+    assert await _version_count(db_session) == 0

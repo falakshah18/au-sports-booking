@@ -33,19 +33,19 @@ def _make_app(connection: AsyncConnection) -> FastAPI:
         settings: Annotated[SystemSettings, Depends(get_settings)],
     ) -> dict[str, object]:
         return {
-            "no_show_after_mins": settings.no_show_after_mins,
-            "id_approver_roles": settings.id_approver_roles,
+            "walk_in_cutoff_mins": settings.walk_in_cutoff_mins,
+            "slot_duration_mins": settings.slot_duration_mins,
         }
 
-    @app.put("/rules/no-show-after/{minutes}")
-    async def save_no_show_after(
+    @app.put("/rules/walk-in-cutoff/{minutes}")
+    async def save_walk_in_cutoff(
         minutes: int,
         settings: Annotated[SystemSettings, Depends(get_settings)],
         session: Annotated[AsyncSession, Depends(get_session)],
     ) -> dict[str, int]:
-        settings.no_show_after_mins = minutes
+        settings.walk_in_cutoff_mins = minutes
         await session.commit()
-        return {"no_show_after_mins": minutes}
+        return {"walk_in_cutoff_mins": minutes}
 
     return app
 
@@ -75,33 +75,28 @@ async def test_a_change_saved_in_one_request_is_visible_in_the_next(
     client: httpx.AsyncClient, connection: AsyncConnection
 ) -> None:
     before = await client.get("/rules")
-    assert before.json()["no_show_after_mins"] == 10
+    assert before.json()["walk_in_cutoff_mins"] == 15
 
-    saved = await client.put("/rules/no-show-after/25")
+    saved = await client.put("/rules/walk-in-cutoff/25")
     assert saved.status_code == 200
     # The save reached the database, not just an object a cache might hand out again.
-    stored = await connection.scalar(text("SELECT no_show_after_mins FROM system_settings"))
+    stored = await connection.scalar(text("SELECT walk_in_cutoff_mins FROM system_settings"))
     assert stored == 25
 
     after = await client.get("/rules")
-    assert after.json()["no_show_after_mins"] == 25
+    assert after.json()["walk_in_cutoff_mins"] == 25
 
 
 async def test_a_change_made_outside_the_app_is_visible_in_the_next_request(
     client: httpx.AsyncClient, connection: AsyncConnection
 ) -> None:
     before = await client.get("/rules")
-    assert before.json() == {
-        "no_show_after_mins": 10,
-        "id_approver_roles": ["super_admin", "reception_admin"],
-    }
+    assert before.json() == {"walk_in_cutoff_mins": 15, "slot_duration_mins": 60}
 
     # E.g. a Super admin saving Booking rules through another API worker.
     await connection.execute(
-        text(
-            "UPDATE system_settings SET no_show_after_mins = 0, id_approver_roles = '{super_admin}'"
-        )
+        text("UPDATE system_settings SET walk_in_cutoff_mins = 0, slot_duration_mins = 30")
     )
 
     after = await client.get("/rules")
-    assert after.json() == {"no_show_after_mins": 0, "id_approver_roles": ["super_admin"]}
+    assert after.json() == {"walk_in_cutoff_mins": 0, "slot_duration_mins": 30}

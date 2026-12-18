@@ -55,8 +55,8 @@ export function serverNowIso(
 }
 
 /**
- * Rules the block form needs, from Booking rules (Super admins) or `me.settings` (Reception
- * admins, who can't call `GET /admin/settings`), with the docs' defaults as a fallback.
+ * Rules the block form needs, from Booking rules (Super admins) or `me.settings` (Admins,
+ * who can't call `GET /admin/settings`), with the docs' defaults as a fallback.
  */
 export function useBlockRules(): BlockRules & ServerClock {
   const { me } = useSession();
@@ -83,7 +83,7 @@ export function useBlockRules(): BlockRules & ServerClock {
 export function useCourts() {
   const sports = useSports();
   // GET /sports lists active sports and courts only, so mark them active for the staff form.
-  // Reception admins can't call GET /admin/sports, so the public list is used on purpose.
+  // Admins can't call GET /admin/sports, so the public list is used on purpose.
   const list = useMemo<Sport[]>(
     () =>
       (sports.data ?? []).map((sport) => ({

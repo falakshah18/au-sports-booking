@@ -14,7 +14,7 @@ from tests.conftest import ClientAs, MakeUser
 
 @pytest.fixture
 async def default_settings(db_session: AsyncSession) -> None:
-    """The ``system_settings`` row with its documented defaults (``id_approver_roles`` SA + RA)."""
+    """The ``system_settings`` row with its documented defaults."""
     await db_session.execute(text("INSERT INTO system_settings (id) VALUES (1)"))
 
 

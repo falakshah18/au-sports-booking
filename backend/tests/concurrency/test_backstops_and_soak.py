@@ -21,15 +21,24 @@ from app.models.sport import Sport, Venue
 from app.models.user import User
 from app.repositories import sports as sports_repo
 from app.repositories import users as users_repo
-from tests.concurrency.harness import Race, assert_invariants, at, confirmed_spots, tally
+from tests.concurrency.harness import (
+    Race,
+    assert_invariants,
+    at,
+    attempts,
+    confirmed_spots,
+    env_int,
+    tally,
+)
 from tests.conftest import CommittedDb
 from tests.factories import make_booking, make_settings, make_student, make_venue
 
 pytestmark = [pytest.mark.db, pytest.mark.slow, pytest.mark.concurrency]
 
-ATTEMPTS = range(5)
-SOAK_WAVES = 4
-SOAK_WAVE_SIZE = 50
+ATTEMPTS = attempts()
+SOAK_ATTEMPTS = range(env_int("CONCURRENCY_SOAK_ATTEMPTS", 1))  # nightly 2
+SOAK_WAVES = env_int("CONCURRENCY_SOAK_WAVES", 2)  # nightly 4
+SOAK_WAVE_SIZE = env_int("CONCURRENCY_SOAK_WAVE_SIZE", 20)  # nightly 50
 ALLOWED_SOAK_OUTCOMES = {
     (201, None),
     (409, ErrorCode.SLOT_FULL),
@@ -38,6 +47,7 @@ ALLOWED_SOAK_OUTCOMES = {
 }
 
 
+@pytest.mark.concurrency_fast
 async def test_direct_inserts_hit_the_named_unique_indexes(committed_db: CommittedDb) -> None:
     async with committed_db.session() as setup:
         court = await make_venue(setup, capacity=4)
@@ -71,6 +81,7 @@ def _without_locks(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.parametrize("attempt", ATTEMPTS)
+@pytest.mark.concurrency_fast
 async def test_unique_indexes_map_to_409_when_the_locks_are_gone(
     race: Race,
     committed_db: CommittedDb,
@@ -112,7 +123,7 @@ async def test_unique_indexes_map_to_409_when_the_locks_are_gone(
 
 # `soak`: CI runs it on main, nightly and on demand, not on pull requests (#59, 16 Dec 2026).
 @pytest.mark.soak
-@pytest.mark.parametrize("attempt", range(2))
+@pytest.mark.parametrize("attempt", SOAK_ATTEMPTS)
 async def test_soak_has_no_deadlock_and_keeps_the_invariants(
     race: Race,
     committed_db: CommittedDb,

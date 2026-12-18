@@ -2,7 +2,6 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { CourtSlots, Slot } from '@/lib/api/types';
 import { formatTime } from '@/lib/time';
 import { slotKey } from './bookingUtils';
-import { CourtCapacity } from './CourtCard';
 import { SlotCell } from './SlotCell';
 
 export interface CourtsTimesBoardProps {
@@ -108,9 +107,6 @@ export function CourtsTimesBoard({
                 className="sticky left-0 z-10 bg-white px-3 py-2 text-left align-middle font-normal"
               >
                 <span className="block text-lg font-bold text-ink">{court.name}</span>
-                <span className="text-sm">
-                  <CourtCapacity capacity={court.capacity} size={15} />
-                </span>
               </th>
               {columns.map((start) => {
                 const key = slotKey(court.venue_id, start);

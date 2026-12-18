@@ -16,29 +16,18 @@ const EXPECTED: Record<Role, Record<Permission, boolean>> = {
     [Permission.VIEW_HISTORY]: true,
     [Permission.VIEW_AUDIT_LOG]: true,
   },
-  reception_admin: {
+  // Dec 14: an Admin can do everything except the Booking rules page (MANAGE_SETUP).
+  admin: {
     [Permission.VIEW_DASHBOARD]: true,
     [Permission.VIEW_BOOKINGS]: true,
     [Permission.MANAGE_BOOKINGS]: true,
-    [Permission.REVIEW_IDS]: true, // default id_approver_roles includes reception_admin
-    [Permission.DELETE_ID_PHOTOS]: false,
-    [Permission.BLOCK_COURTS]: true, // #147: D5 — reception admins block courts
+    [Permission.REVIEW_IDS]: true,
+    [Permission.DELETE_ID_PHOTOS]: true,
+    [Permission.BLOCK_COURTS]: true,
     [Permission.MANAGE_SETUP]: false,
-    [Permission.MANAGE_STAFF]: false,
+    [Permission.MANAGE_STAFF]: true,
     [Permission.VIEW_HISTORY]: true,
-    [Permission.VIEW_AUDIT_LOG]: false,
-  },
-  view_only: {
-    [Permission.VIEW_DASHBOARD]: true,
-    [Permission.VIEW_BOOKINGS]: true,
-    [Permission.MANAGE_BOOKINGS]: false,
-    [Permission.REVIEW_IDS]: false,
-    [Permission.DELETE_ID_PHOTOS]: false,
-    [Permission.BLOCK_COURTS]: false,
-    [Permission.MANAGE_SETUP]: false,
-    [Permission.MANAGE_STAFF]: false,
-    [Permission.VIEW_HISTORY]: true,
-    [Permission.VIEW_AUDIT_LOG]: false,
+    [Permission.VIEW_AUDIT_LOG]: true,
   },
   student: {
     [Permission.VIEW_DASHBOARD]: false,
@@ -76,36 +65,29 @@ describe('role table (fallback when GET /me has no permissions list)', () => {
     }
   });
 
-  it('applies id_approver_roles to REVIEW_IDS; Super admin always keeps it', () => {
-    expect(rolePermissions('reception_admin', ['super_admin']).has(Permission.REVIEW_IDS)).toBe(
-      false,
+  it('rolePermissions: Super admin has all ten, Admin all but manage_setup, students none', () => {
+    expect([...rolePermissions('super_admin')].sort()).toEqual([...PERMISSIONS].sort());
+    expect([...rolePermissions('admin')].sort()).toEqual(
+      PERMISSIONS.filter((p) => p !== Permission.MANAGE_SETUP).sort(),
     );
-    expect(rolePermissions('super_admin', ['super_admin']).has(Permission.REVIEW_IDS)).toBe(true);
-    expect(
-      can('reception_admin', Permission.REVIEW_IDS, { idApproverRoles: ['super_admin'] }),
-    ).toBe(false);
-    expect(
-      can('reception_admin', Permission.MANAGE_BOOKINGS, { idApproverRoles: ['super_admin'] }),
-    ).toBe(true);
-    // The setting can never grant ID checks to View only.
-    expect(can('view_only', Permission.REVIEW_IDS, { idApproverRoles: ['view_only'] })).toBe(false);
+    expect(rolePermissions('student').size).toBe(0);
   });
 });
 
 describe('server permissions from GET /me win over the role table', () => {
   it('uses the list when present (either casing)', () => {
-    const receptionWithoutIds = {
-      role: 'reception_admin' as const,
+    const adminWithoutIds = {
+      role: 'admin' as const,
       permissions: ['view_dashboard', 'view_bookings', 'manage_bookings', 'view_history'],
     };
-    expect(can(receptionWithoutIds, Permission.REVIEW_IDS)).toBe(false);
-    expect(can(receptionWithoutIds, Permission.MANAGE_BOOKINGS)).toBe(true);
-    expect(can({ role: 'view_only', permissions: ['VIEW_HISTORY'] }, Permission.VIEW_HISTORY)).toBe(
+    expect(can(adminWithoutIds, Permission.REVIEW_IDS)).toBe(false);
+    expect(can(adminWithoutIds, Permission.MANAGE_BOOKINGS)).toBe(true);
+    expect(can({ role: 'admin', permissions: ['VIEW_HISTORY'] }, Permission.VIEW_HISTORY)).toBe(
       true,
     );
-    expect(
-      can({ role: 'view_only', permissions: ['VIEW_HISTORY'] }, Permission.VIEW_DASHBOARD),
-    ).toBe(false);
+    expect(can({ role: 'admin', permissions: ['VIEW_HISTORY'] }, Permission.VIEW_DASHBOARD)).toBe(
+      false,
+    );
   });
 
   it('never grants anything to students, whatever the list says', () => {

@@ -113,7 +113,7 @@ async def test_a_walk_in_undo_window_is_capped_at_the_end(
 # --- Who may call it ----------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.RECEPTION_ADMIN, Role.VIEW_ONLY])
+@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.ADMIN])
 async def test_staff_get_empty_lists_even_with_bookings_kept_from_student_days(
     db_session: AsyncSession, client_as: ClientAs, role: Role
 ) -> None:
@@ -256,7 +256,11 @@ async def test_booked_count_on_a_shared_court_counts_overlap_and_only_confirmed(
     await make_booking(db_session, me, court, at(17))
     await make_booking(db_session, secret, court, at(17, 30), end=at(18, 30))
     await make_booking(
-        db_session, await make_student(db_session), court, at(17), status=BookingStatus.NO_SHOW
+        db_session,
+        await make_student(db_session),
+        court,
+        at(17),
+        status=BookingStatus.CANCELLED_BY_USER,
     )
     resp = await _get(client_as(me), BOOKINGS)
     item = resp.json()["upcoming"][0]
@@ -268,12 +272,12 @@ async def test_booked_count_on_a_shared_court_counts_overlap_and_only_confirmed(
 async def test_quota_counts_bookings_on_a_court_closed_later(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
-    """A no-show on a court closed afterwards still used the day's quota (Rule 2)."""
+    """A booking on a court closed afterwards still used the day's quota (Rule 2)."""
     await make_settings(db_session, quota_scope=QuotaScope.PER_SPORT, default_daily_quota=2)
     sport = await make_sport(db_session, name="Badminton")
     closed = await make_venue(db_session, sport, is_active=False)
     me = await make_student(db_session)
-    await make_booking(db_session, me, closed, at(8), status=BookingStatus.NO_SHOW)
+    await make_booking(db_session, me, closed, at(8))
     quota = (await _get(client_as(me), QUOTA)).json()
     assert quota["sports"] == [
         {"sport_id": sport.id, "sport_name": "Badminton", "used": 1, "limit": 2, "remaining": 1}

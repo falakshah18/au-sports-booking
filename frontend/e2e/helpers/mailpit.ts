@@ -16,15 +16,23 @@ export const mailpit = {
     expect(response.ok).toBe(true);
   },
 
+  /** Every message Mailpit holds, to anyone. */
+  async total(): Promise<number> {
+    const response = await fetch(`${base}/api/v1/messages?limit=1`);
+    expect(response.ok, 'Mailpit GET /messages').toBe(true);
+    return ((await response.json()) as { total: number }).total;
+  },
+
   /** Messages to `to` whose subject contains `subjectContains`. */
   async find(to: string, subjectContains = ''): Promise<Summary[]> {
     const query = `to:${to}${subjectContains ? ` subject:"${subjectContains}"` : ''}`;
     const response = await fetch(`${base}/api/v1/search?query=${encodeURIComponent(query)}`);
+    expect(response.ok, 'Mailpit GET /search').toBe(true);
     const body = (await response.json()) as { messages?: Summary[] };
     return body.messages ?? [];
   },
 
-  /** Poll for up to 30 s; resolves with the first matching message's text. */
+  /** Poll for up to 30 s; resolves with the first matching message's text (line ends as `\n`). */
   async waitFor({ to, subjectContains = '' }: { to: string; subjectContains?: string }) {
     let found: Summary[] = [];
     await expect
@@ -32,6 +40,6 @@ export const mailpit = {
       .toBeGreaterThan(0);
     const response = await fetch(`${base}/api/v1/message/${found[0].ID}`);
     const message = (await response.json()) as { Subject: string; Text: string };
-    return { subject: message.Subject, text: message.Text };
+    return { subject: message.Subject, text: message.Text.replace(/\r\n/g, '\n') };
   },
 };

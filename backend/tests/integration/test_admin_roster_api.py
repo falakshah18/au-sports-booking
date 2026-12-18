@@ -1,7 +1,8 @@
 """``GET /api/v1/admin/bookings/roster`` (#55) against PostgreSQL with a frozen clock.
 
 Clock: Monday 2026-12-14 16:20 IST, inside the 16:00-17:00 slot. Default settings: 08:00-20:00,
-60-minute slots, walk-in cutoff 15, ``no_show_after_mins`` 10. The role x endpoint matrix itself
+60-minute slots, walk-in cutoff 15. Players are the ``CONFIRMED`` bookings only (no no-show since
+migration 0025), with no programme or admission year. The role x endpoint matrix itself
 is in tests/authz; ``build_rosters`` called directly is in tests/services/test_roster.py.
 """
 
@@ -20,7 +21,6 @@ from tests.conftest import ClientAs, FreezeTime
 from tests.factories import (
     make_block,
     make_booking,
-    make_program,
     make_settings,
     make_sport,
     make_staff,
@@ -40,13 +40,7 @@ PLAYER_KEYS = {
     "full_name",
     "initials",
     "email",
-    "program",
-    "admission_year",
-    "graduation_year",
     "spot_no",
-    "status",
-    "no_show_at",
-    "no_show_by_name",
     "created_at",
 }
 
@@ -63,7 +57,7 @@ def _clock(frozen_time: FreezeTime) -> None:
 @pytest.fixture
 async def staff(db_session: AsyncSession) -> User:
     await make_settings(db_session)
-    return await make_staff(db_session, role=Role.VIEW_ONLY)
+    return await make_staff(db_session, role=Role.ADMIN)
 
 
 async def get(client: httpx.AsyncClient, venue_id: int, start: datetime | str) -> httpx.Response:
@@ -88,37 +82,17 @@ async def court(
 # --- The documented example and the acceptance case ---------------------------------------
 
 
-async def test_three_confirmed_one_no_show_one_cancelled(
+async def test_three_confirmed_and_the_cancelled_are_left_out(
     db_session: AsyncSession, client_as: ClientAs, staff: User
 ) -> None:
     badminton = await make_sport(db_session, name="Badminton")
     venue = await make_venue(db_session, badminton, name="Court 1", capacity=4)
-    btech = await make_program(db_session, name="B.Tech")
-    aarav = await make_student(
-        db_session,
-        full_name="Aarav Patel",
-        email="aarav.p@ahduni.edu.in",
-        program=btech,
-        admission_year=2024,
-        graduation_year=2028,
-    )
-    second, third, absent, cancelled = [await make_student(db_session) for _ in range(4)]
-    marker = await make_staff(db_session, role=Role.RECEPTION_ADMIN, full_name="Ravi Kumar")
-    # Inserted out of spot order: the roster sorts CONFIRMED players by spot_no.
+    aarav = await make_student(db_session, full_name="Aarav Patel", email="aarav.p@ahduni.edu.in")
+    second, third, cancelled = [await make_student(db_session) for _ in range(3)]
+    # Inserted out of spot order: the roster sorts players by spot_no.
     b3 = await make_booking(db_session, third, venue, at(16), spot_no=3, created_at=at(11))
     b1 = await make_booking(db_session, aarav, venue, at(16), spot_no=1, created_at=at(9, 12))
     b2 = await make_booking(db_session, second, venue, at(16), spot_no=2, created_at=at(10))
-    no_show = await make_booking(
-        db_session,
-        absent,
-        venue,
-        at(16),
-        status=BookingStatus.NO_SHOW,
-        spot_no=4,
-        no_show_at=at(16, 12),
-        no_show_by=marker.id,
-        created_at=at(8, 30),
-    )
     await make_booking(db_session, cancelled, venue, at(16), status=BookingStatus.CANCELLED_BY_USER)
     await make_booking(
         db_session, cancelled, venue, at(16), status=BookingStatus.CANCELLED_BY_ADMIN
@@ -140,21 +114,14 @@ async def test_three_confirmed_one_no_show_one_cancelled(
         "capacity": 4,
         "booked_count": 3,
         "spots_left": 1,
-        "no_show_count": 1,
         "block_reason": None,
-        "no_show_allowed_from": "2026-12-14T16:10:00+05:30",
         "is_now": True,
         "is_past": False,
         "server_time": NOW,
         "outside_hours": False,
     }
-    assert [p["booking_id"] for p in players] == [str(b.id) for b in (b1, b2, b3, no_show)]
-    assert [(p["status"], p["spot_no"]) for p in players] == [
-        ("CONFIRMED", 1),
-        ("CONFIRMED", 2),
-        ("CONFIRMED", 3),
-        ("NO_SHOW", 4),
-    ]
+    assert [p["booking_id"] for p in players] == [str(b.id) for b in (b1, b2, b3)]
+    assert [p["spot_no"] for p in players] == [1, 2, 3]
     assert all(set(p) == PLAYER_KEYS for p in players)
     assert players[0] == {
         "booking_id": str(b1.id),
@@ -162,90 +129,59 @@ async def test_three_confirmed_one_no_show_one_cancelled(
         "full_name": "Aarav Patel",
         "initials": "AP",
         "email": "aarav.p@ahduni.edu.in",
-        "program": {"id": btech.id, "name": "B.Tech"},
-        "admission_year": 2024,
-        "graduation_year": 2028,
         "spot_no": 1,
-        "status": "CONFIRMED",
-        "no_show_at": None,
-        "no_show_by_name": None,
         "created_at": "2026-12-14T09:12:00+05:30",
     }
-    assert players[3]["user_id"] == str(absent.id)
-    assert players[3]["no_show_at"] == "2026-12-14T16:12:00+05:30"
-    assert players[3]["no_show_by_name"] == "Ravi Kumar"
-    assert players[3]["created_at"] == "2026-12-14T08:30:00+05:30"
     assert str(cancelled.id) not in resp.text
 
 
-async def test_no_shows_follow_confirmed_players_by_no_show_time(
-    db_session: AsyncSession, client_as: ClientAs, staff: User
-) -> None:
-    venue = await court(db_session, capacity=4)
-    late = await make_booking(
-        db_session,
-        await make_student(db_session),
-        venue,
-        at(16),
-        status=BookingStatus.NO_SHOW,
-        no_show_at=at(16, 15),
-    )
-    early = await make_booking(
-        db_session,
-        await make_student(db_session),
-        venue,
-        at(16),
-        status=BookingStatus.NO_SHOW,
-        no_show_at=at(16, 11),
-    )
-    playing = await make_booking(db_session, await make_student(db_session), venue, at(16))
-
-    body = await roster(client_as(staff), venue, at(16))
-
-    assert [p["booking_id"] for p in body["players"]] == [
-        str(playing.id),
-        str(early.id),
-        str(late.id),
-    ]
-    assert (body["booked_count"], body["no_show_count"], body["spots_left"]) == (1, 2, 3)
-    assert body["players"][1]["no_show_by_name"] is None
-
-
-async def test_a_player_without_name_or_programme(
+async def test_a_whole_court_slot_has_one_player(
     db_session: AsyncSession, client_as: ClientAs, staff: User
 ) -> None:
     venue = await court(db_session, capacity=1)
-    player = await make_student(
-        db_session, full_name=None, email="kunal.shah@ahduni.edu.in", program=None
-    )
+    booking = await make_booking(db_session, await make_student(db_session), venue, at(16))
+
+    body = await roster(client_as(staff), venue, at(16))
+
+    assert [p["booking_id"] for p in body["players"]] == [str(booking.id)]
+    assert (body["capacity"], body["booked_count"], body["spots_left"]) == (1, 1, 0)
+
+
+async def test_a_player_without_a_name_and_no_programme_anywhere(
+    db_session: AsyncSession, client_as: ClientAs, staff: User
+) -> None:
+    venue = await court(db_session, capacity=1)
+    player = await make_student(db_session, full_name=None, email="kunal.shah@ahduni.edu.in")
+    # Legacy data from before migration 0025 is never shown.
+    player.admission_year = 2024
+    await db_session.flush()
     await make_booking(db_session, player, venue, at(17))
 
-    [entry] = (await roster(client_as(staff), venue, at(17)))["players"]
+    resp = await get(client_as(staff), venue.id, at(17))
+    [entry] = resp.json()["players"]
 
     assert entry["full_name"] is None
     assert entry["initials"] == "K"
-    assert entry["program"] is None
     assert entry["email"] == "kunal.shah@ahduni.edu.in"
+    assert "program" not in resp.text and "admission" not in resp.text and "2024" not in resp.text
 
 
 # --- Who may call it -----------------------------------------------------------------------
 
 
-async def test_all_three_staff_roles_get_identical_data(
+async def test_both_staff_roles_get_identical_data(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     await make_settings(db_session)
     venue = await court(db_session, capacity=4)
     await make_booking(db_session, await make_student(db_session), venue, at(16))
-    await make_booking(
-        db_session, await make_student(db_session), venue, at(16), status=BookingStatus.NO_SHOW
-    )
+    await make_booking(db_session, await make_student(db_session), venue, at(16))
     bodies = []
-    for role in (Role.SUPER_ADMIN, Role.RECEPTION_ADMIN, Role.VIEW_ONLY):
+    for role in (Role.SUPER_ADMIN, Role.ADMIN):
         member = await make_staff(db_session, role=role)
         bodies.append(await roster(client_as(member), venue, at(16)))
 
-    assert bodies[0] == bodies[1] == bodies[2]
+    assert bodies[0] == bodies[1]
     assert len(bodies[0]["players"]) == 2
 
 
@@ -296,24 +232,7 @@ async def test_a_blocked_slot_has_its_reason_and_no_players(
 
     assert body["block_reason"] == "Practice"
     assert body["players"] == []
-    assert (body["booked_count"], body["spots_left"], body["no_show_count"]) == (0, 4, 0)
-    assert body["no_show_allowed_from"] == "2026-12-14T18:10:00+05:30"
-
-
-async def test_a_no_show_the_block_did_not_cancel_stays_listed(
-    db_session: AsyncSession, client_as: ClientAs, staff: User
-) -> None:
-    venue = await court(db_session, capacity=4)
-    absent = await make_booking(
-        db_session, await make_student(db_session), venue, at(15), status=BookingStatus.NO_SHOW
-    )
-    await make_block(db_session, venue, at(15), at(16), reason="WSP")
-
-    body = await roster(client_as(staff), venue, at(15))
-
-    assert body["block_reason"] == "WSP"
-    assert [p["booking_id"] for p in body["players"]] == [str(absent.id)]
-    assert (body["booked_count"], body["no_show_count"]) == (0, 1)
+    assert (body["booked_count"], body["spots_left"]) == (0, 4)
 
 
 async def test_segments_of_a_partly_blocked_slot_each_have_a_roster(
@@ -389,16 +308,14 @@ async def test_inactive_courts_and_sports_are_still_answered(
     db_session: AsyncSession, client_as: ClientAs, staff: User
 ) -> None:
     closed = await court(db_session, capacity=4, is_active=False)
-    absent = await make_booking(
-        db_session, await make_student(db_session), closed, at(16), status=BookingStatus.NO_SHOW
-    )
+    playing = await make_booking(db_session, await make_student(db_session), closed, at(16))
     ended = await make_booking(db_session, await make_student(db_session), closed, at(9))
     old_sport = await make_sport(db_session, is_active=False)
     on_old_sport = await court(db_session, capacity=1, sport=old_sport)
     client = client_as(staff)
 
     assert [p["booking_id"] for p in (await roster(client, closed, at(16)))["players"]] == [
-        str(absent.id)
+        str(playing.id)
     ]
     assert [p["booking_id"] for p in (await roster(client, closed, at(9)))["players"]] == [
         str(ended.id)
@@ -488,22 +405,6 @@ async def test_another_day_is_answered_with_the_current_slot_pattern(
     assert (body["is_now"], body["is_past"]) == (False, False)
 
 
-async def test_no_show_allowed_from_follows_a_settings_change_on_the_next_request(
-    db_session: AsyncSession, client_as: ClientAs, staff: User
-) -> None:
-    venue = await court(db_session)
-    client = client_as(staff)
-    assert (await roster(client, venue, at(16)))["no_show_allowed_from"] == (
-        "2026-12-14T16:10:00+05:30"
-    )
-
-    await make_settings(db_session, no_show_after_mins=25)
-
-    assert (await roster(client, venue, at(16)))["no_show_allowed_from"] == (
-        "2026-12-14T16:25:00+05:30"
-    )
-
-
 async def test_hours_change_moves_the_slot_starts(
     db_session: AsyncSession, client_as: ClientAs, staff: User
 ) -> None:
@@ -519,15 +420,18 @@ async def test_hours_change_moves_the_slot_starts(
 async def test_the_last_calendar_slot_does_not_overflow_into_a_500(
     db_session: AsyncSession, client_as: ClientAs, staff: User
 ) -> None:
-    await make_settings(
-        db_session, opening_time=time(23, 0), closing_time=time(23, 59), no_show_after_mins=60
-    )
+    # Before 0025 start + no_show_after_mins overflowed here (a 404); with no no-show timing the
+    # last slot of the calendar is an ordinary empty slot.
+    await make_settings(db_session, opening_time=time(23, 0), closing_time=time(23, 59))
     venue = await court(db_session)
 
     resp = await get(client_as(staff), venue.id, "9999-12-31T23:00:00+05:30")
 
-    assert resp.status_code == 404
-    assert resp.json() == SLOT_404
+    assert resp.status_code == 200, resp.text
+    assert (resp.json()["players"], resp.json()["is_past"]) == ([], False)
+    # A minute past the last slot start is still no slot.
+    other = await get(client_as(staff), venue.id, "9999-12-31T23:01:00+05:30")
+    assert (other.status_code, other.json()) == (404, SLOT_404)
 
 
 # --- Input validation ---------------------------------------------------------------------

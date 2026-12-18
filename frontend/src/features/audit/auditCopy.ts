@@ -43,54 +43,6 @@ export const ACTION_LABELS: Record<string, string> = {
   PERSONAL_DATA_DELETED: 'Personal data deleted',
 };
 
-/**
- * The "What" filter, grouped the way staff think about the work. `ID_BULK_APPROVED` is left out:
- * nothing writes it any more (a bulk approval is one `ID_APPROVED` row per student).
- */
-export const ACTION_GROUPS: ReadonlyArray<{ label: string; actions: readonly string[] }> = [
-  {
-    label: 'ID checks',
-    actions: [
-      'ID_APPROVED',
-      'ID_REJECTED',
-      'ACCESS_REVOKED',
-      'VERIFICATION_UPDATED',
-      'ID_PHOTOS_DELETED',
-      'TERMS_ACCEPTED',
-    ],
-  },
-  {
-    label: 'Bookings',
-    actions: [
-      'BOOKING_MANUAL_CREATED',
-      'BOOKING_CANCELLED_BY_STAFF',
-      'BOOKING_NO_SHOW',
-      'BOOKING_NO_SHOW_UNDONE',
-    ],
-  },
-  { label: 'Blocks', actions: ['BLOCK_CREATED', 'BLOCK_UPDATED', 'BLOCK_DELETED'] },
-  {
-    label: 'Courts and sports',
-    actions: ['SPORT_CREATED', 'SPORT_UPDATED', 'VENUE_CREATED', 'VENUE_UPDATED'],
-  },
-  { label: 'Programmes', actions: ['PROGRAM_CREATED', 'PROGRAM_UPDATED'] },
-  { label: 'Booking rules', actions: ['SETTINGS_UPDATED'] },
-  { label: 'Rules & regulations', actions: ['TERMS_PUBLISHED'] },
-  {
-    label: 'Staff and roles',
-    actions: [
-      'STAFF_ADDED',
-      'STAFF_ROLE_CHANGED',
-      'STAFF_REMOVED',
-      'STAFF_BOOTSTRAPPED',
-      'SUPER_ADMIN_GRANTED_CLI',
-    ],
-  },
-  { label: 'Emails', actions: ['EMAIL_RETRIED'] },
-  // The daily retention job (#151, ADR-011): a system action with counts only.
-  { label: 'Personal data', actions: ['PERSONAL_DATA_DELETED'] },
-];
-
 /** "Some new thing" for an unknown `SOME_NEW_THING`. */
 function tidy(code: string): string {
   const words = code.toLowerCase().replace(/_/g, ' ').trim();
@@ -148,16 +100,24 @@ export function fieldLabel(key: string): string {
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-const ROLE_WORDS: Record<Role, string> = {
+/**
+ * Old rows keep the role wire values of before the Dec 2026 change (ADR-014): `reception_admin`
+ * was renamed to `admin` and `view_only` was retired, but history still reads "Reception admin"
+ * and "View only", as it was written.
+ */
+const ROLE_WORDS: Record<Role | 'reception_admin' | 'view_only', string> = {
   student: 'Student',
   super_admin: ROLE_META.super_admin.label,
-  reception_admin: ROLE_META.reception_admin.label,
-  view_only: ROLE_META.view_only.label,
+  admin: ROLE_META.admin.label,
+  reception_admin: 'Reception admin',
+  view_only: 'View only',
 };
 
 /** "Super admin", "Student"; `null` for anything that isn't a role. */
 export function roleWords(role: unknown): string | null {
-  return typeof role === 'string' && role in ROLE_WORDS ? ROLE_WORDS[role as Role] : null;
+  return typeof role === 'string' && Object.hasOwn(ROLE_WORDS, role)
+    ? ROLE_WORDS[role as keyof typeof ROLE_WORDS]
+    : null;
 }
 
 const STATUS_WORDS: Record<string, string> = {

@@ -88,16 +88,14 @@ async def test_a_test_token_creates_a_student_and_sets_both_cookies(
 async def test_a_seeded_staff_user_keeps_their_role_and_name(
     db_session: AsyncSession, make_user: MakeUser
 ) -> None:
-    await make_user(
-        email="rohan.reception@ahduni.edu.in", full_name="Rohan R", role=Role.RECEPTION_ADMIN
-    )
+    await make_user(email="rohan.reception@ahduni.edu.in", full_name="Rohan R", role=Role.ADMIN)
 
     resp = await _sign_in(
         _app(db_session, test_mode=True), "test:Rohan.Reception@AHDUNI.edu.in:Someone Else"
     )
 
     assert resp.status_code == 200, resp.text
-    assert resp.json()["role"] == "reception_admin"
+    assert resp.json()["role"] == "admin"
     assert resp.json()["full_name"] == "Rohan R"
     assert await _users(db_session) == 1
 

@@ -1,14 +1,17 @@
-"""Closures, verification changes and blocks racing bookings and each other (#59, 8, 13-15, 17).
+"""Verification changes and blocks racing bookings and each other (#59, 8, 15, 17).
 
-Nothing here holds a lock on purpose (the gated variants are in ``test_lock_interplay.py`` and
-``test_courts_locks.py``): the requests are fired together and PostgreSQL decides the order. Both
+The court and sport closures that scenarios 13 and 14 raced went with the Courts & spots page
+(ADR-014); a block is now the only way staff take a court out of use.
+
+Nothing here holds a lock on purpose (the gated variants are in ``test_lock_interplay.py``): the
+requests are fired together and PostgreSQL decides the order. Both
 orders are legal, so each test accepts either outcome of the booking, but never a CONFIRMED booking
 that the other write should have kept out, and never a 500 or a deadlock. Where the booking won,
 the other write must then have cancelled it, with exactly one email.
 
 A free race usually goes one way (the block always won it in practice), so the last test forces
-the other order: a booking transaction holds its locks and commits first, and the block, sport
-closure or verification change must then cancel that booking, once, with one email.
+the other order: a booking transaction holds its locks and commits first, and the block or
+verification change must then cancel that booking, once, with one email.
 """
 
 import asyncio
@@ -29,6 +32,7 @@ from tests.concurrency.harness import (
     Race,
     assert_invariants,
     at,
+    attempts,
     outcome,
     wait_until_lock_waiters,
 )
@@ -44,7 +48,7 @@ from tests.factories import (
 
 pytestmark = [pytest.mark.db, pytest.mark.slow, pytest.mark.concurrency]
 
-ATTEMPTS = range(5)
+ATTEMPTS = attempts()
 CREATED = (201, None)
 UNAVAILABLE = (409, ErrorCode.SLOT_UNAVAILABLE)
 USER_FOR_UPDATE = text("SELECT id FROM users WHERE id = :id FOR UPDATE")
@@ -86,69 +90,6 @@ async def _booked_then_cancelled(
 
 
 @pytest.mark.parametrize("attempt", ATTEMPTS)
-@pytest.mark.parametrize("closing", ["court", "sport"])
-async def test_closing_racing_a_booking_refuses_or_cancels_it(
-    race: Race, committed_db: CommittedDb, migrated_engine: AsyncEngine, closing: str, attempt: int
-) -> None:
-    """Scenarios 13 and 14: refused (SLOT_UNAVAILABLE) or made and then cancelled with one email."""
-    async with committed_db.session() as setup:
-        await make_settings(setup)
-        sport = await make_sport(setup)
-        court = await make_venue(setup, sport, capacity=4)
-        admin = await make_staff(setup, role=Role.SUPER_ADMIN)
-        student = await make_student(setup)
-        await setup.commit()
-    path = (
-        f"/api/v1/admin/venues/{court.id}"
-        if closing == "court"
-        else f"/api/v1/admin/sports/{sport.id}"
-    )
-
-    booked, closed = await race.together(
-        race.book(student, court.id, at(10)),
-        _send(race, admin, "PATCH", path, {"is_active": False}),
-    )
-
-    assert closed.status_code == 200, closed.text
-    if booked.status_code == 201:
-        await _booked_then_cancelled(migrated_engine, student.id, None)
-    else:
-        assert outcome(booked) == UNAVAILABLE
-        assert await _rows(migrated_engine, "SELECT 1 FROM bookings") == []
-    await assert_invariants(migrated_engine, now=now_ist())
-
-
-@pytest.mark.parametrize("attempt", ATTEMPTS)
-@pytest.mark.parametrize("action", ["add", "reopen"])
-async def test_closing_a_sport_racing_a_court_add_or_reopen(
-    race: Race, committed_db: CommittedDb, migrated_engine: AsyncEngine, action: str, attempt: int
-) -> None:
-    """Scenario 14: the add or reopen wins first or gets SPORT_INACTIVE (gated proof elsewhere)."""
-    async with committed_db.session() as setup:
-        await make_settings(setup)
-        sport = await make_sport(setup)
-        court = await make_venue(setup, sport, capacity=4, is_active=(action == "add"))
-        admin = await make_staff(setup, role=Role.SUPER_ADMIN)
-        await setup.commit()
-    if action == "add":
-        other = _send(
-            race, admin, "POST", "/api/v1/admin/venues", {"sport_id": sport.id, "name": "Court 9"}
-        )
-    else:
-        other = _send(race, admin, "PATCH", f"/api/v1/admin/venues/{court.id}", {"is_active": True})
-
-    closed, changed = await race.together(
-        _send(race, admin, "PATCH", f"/api/v1/admin/sports/{sport.id}", {"is_active": False}), other
-    )
-
-    assert closed.status_code == 200, closed.text
-    assert (changed.status_code, changed.json().get("error_code")) in {
-        (201 if action == "add" else 200, None),
-        (409, "SPORT_INACTIVE"),
-    }, changed.text
-
-
-@pytest.mark.parametrize("attempt", ATTEMPTS)
 async def test_shortening_verified_until_racing_a_booking(
     race: Race, committed_db: CommittedDb, migrated_engine: AsyncEngine, attempt: int
 ) -> None:
@@ -181,6 +122,7 @@ async def test_shortening_verified_until_racing_a_booking(
 
 
 @pytest.mark.parametrize("attempt", ATTEMPTS)
+@pytest.mark.concurrency_fast
 async def test_block_racing_a_booking_refuses_or_cancels_it(
     race: Race, committed_db: CommittedDb, migrated_engine: AsyncEngine, attempt: int
 ) -> None:
@@ -218,10 +160,10 @@ async def test_block_racing_a_booking_refuses_or_cancels_it(
 
 
 @pytest.mark.parametrize("attempt", ATTEMPTS)
-async def test_block_court_closure_and_revoke_cancel_each_booking_once(
+async def test_block_and_revoke_cancel_each_booking_once(
     race: Race, committed_db: CommittedDb, migrated_engine: AsyncEngine, attempt: int
 ) -> None:
-    """Scenario 17: three bulk cancellations over the same bookings; one cancel each."""
+    """Scenario 17: two bulk cancellations over the same bookings; one cancel each."""
     async with committed_db.session() as setup:
         await make_settings(setup)
         court = await make_venue(setup, capacity=4)
@@ -246,7 +188,6 @@ async def test_block_court_closure_and_revoke_cancel_each_booking_once(
                 "dates": ["2026-12-14"],
             },
         ),
-        _send(race, approver, "PATCH", f"/api/v1/admin/venues/{court.id}", {"is_active": False}),
         _send(
             race,
             approver,
@@ -269,15 +210,15 @@ async def test_block_court_closure_and_revoke_cancel_each_booking_once(
     await assert_invariants(migrated_engine, now=now_ist())
 
 
-@pytest.mark.parametrize("write", ["block", "sport", "verification"])
+@pytest.mark.parametrize("write", ["block", "verification"])
 async def test_a_booking_committed_first_is_then_cancelled_with_one_email(
     race: Race, committed_db: CommittedDb, migrated_engine: AsyncEngine, write: str
 ) -> None:
-    """Scenarios 8, 14 and 15, the "made, then cancelled" half, forced rather than left to luck.
+    """Scenarios 8 and 15, the "made, then cancelled" half, forced rather than left to luck.
 
     A booking transaction holds its locks (users -> sports FOR SHARE -> venues FOR UPDATE) and
-    inserts the booking; the block save (court lock), the sport closure (sport FOR UPDATE) or the
-    verification PATCH (student row) must wait for it, then see it and cancel it, emailing once.
+    inserts the booking; the block save (court lock) or the verification PATCH (student row) must
+    wait for it, then see it and cancel it, emailing once.
     """
     async with committed_db.session() as setup:
         await make_settings(setup, advance_booking_days=1)
@@ -298,7 +239,6 @@ async def test_a_booking_committed_first_is_then_cancelled_with_one_email(
                 "dates": ["2026-12-15"],
             },
         ),
-        "sport": ("PATCH", f"/api/v1/admin/sports/{sport.id}", {"is_active": False}),
         "verification": (
             "PATCH",
             f"/api/v1/admin/users/{student.id}/verification",

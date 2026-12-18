@@ -4,43 +4,47 @@ A zero-friction, same-day sports facility booking platform for Ahmedabad Univers
 
 ## Overview
 
-Students sign in with their `@ahduni.edu.in` Google account, get verified from their AU ID card (verification expires so graduates lose access), and book a spot on a court. Many courts are shared (e.g. 4 players per badminton slot), so each student books their own spot and can invite friends with a link. Sports-office staff work in three roles — **Super admin**, **Reception admin** and **View only** — to check IDs, run today's games (no-shows), block courts, manage courts and rules, and review history.
+Students sign in with their `@ahduni.edu.in` Google account, accept the terms and conditions, get verified from their AU ID card (verification expires so graduates lose access), and book a whole court for their group. After booking they can share an invite card with their friends. Sports-office staff work in two roles — **Super admin** and **Admin** — to check IDs, run today's games, block courts, manage staff and review history; only a Super admin changes the booking rules ([ADR-014](docs/05-decisions/ADR-014-sports-office-feedback-dec-2026.md)).
 
 ## Core Features
 
 - Google OAuth restricted to Ahmedabad University accounts
-- Manual student verification with front and back AU ID card uploads, program and admission year, and configurable expiry
+- Manual student verification with front and back AU ID card uploads, a 6-month renewal, and approve several students at once (every rejection is one student at a time, with its own reason)
+- Terms and conditions accepted before the ID photos, every time, renewals included (text edited by a Super admin)
 - Auto-refreshing (10–15 s polling), BookMyShow-style availability grid
 - Same-day booking with configurable advance-window and operating hours
 - Configurable daily quota per sport or court
-- Shared-capacity courts: players per slot per court, one spot per student, live "N left" counts, invite friends by link
-- PostgreSQL venue row lock + partial unique indexes so a slot can never be over-booked
-- Three staff roles (Super admin, Reception admin, View only) with a role-aware staff panel
-- Per-player no-show marking with undo, and staff cancellation with a reason
-- Super admin single and recurring (weekday + date range) court blocking with a clash preview and automatic booking preemption
+- Whole-court bookings: one student books the court for their group, and shares a picture invite card with friends
+- PostgreSQL venue row lock + partial unique indexes so a court can never be double-booked
+- Two staff roles (Super admin, Admin) with a role-aware staff panel
+- Staff cancellation with a reason
+- Single and recurring (weekday + date range) court blocking with a clash preview and automatic booking preemption
 - Email notifications for approval, revocation, upcoming expiry, and admin cancellations
 - Optional student self-cancellation
 - Mobile-first student app and a staff panel that works fully on phones and desktops
 - Monthly usage analytics and booking history
 
-## Planned Architecture
+## Architecture
 
-- **Frontend:** React 19, TypeScript, Vite, Tailwind CSS v4, TanStack Query, React Router, Recharts (`pnpm`)
+- **Frontend:** React 19, TypeScript, Vite, Tailwind CSS v4, TanStack Query, React Router (`pnpm`); the History charts are drawn by the app itself, with no chart library
 - **Backend:** Python 3.13, FastAPI, SQLAlchemy 2 (async, `asyncpg`), Uvicorn, Alembic (`uv`)
 - **Database:** PostgreSQL 16
 - **Auth:** Google sign-in via a GCP OAuth client (no Firebase)
-- **Email:** SMTP (a team-controlled Gmail mailbox for now, decision #82) through a PostgreSQL outbox + worker
-- **Proxy:** Nginx
-- **Deployment:** Docker Compose on Ahmedabad University's VM
+- **Email:** SMTP through a PostgreSQL outbox + worker (an `@ahduni.edu.in` mailbox in production, [ADR-013](docs/05-decisions/ADR-013-firebase-hosting-cloud-run.md); a team-controlled Gmail mailbox until it is ready, decision #82)
+- **Production:** Firebase Hosting (the SPA) + Cloud Run (`api`, a `worker` pool, a `migrate` job) + Cloud SQL for PostgreSQL 16, in the Firebase project `sportsbooking-ahduni` (ADR-013; steps in [deploy/gcp/README.md](deploy/gcp/README.md))
+- **Development, CI and e2e:** Docker Compose with Nginx in front (`docker-compose.yml`, `docker-compose.e2e.yml`)
 - **Testing & CI:** pytest, Vitest, Playwright, GitHub Actions
 - **Time zone:** `Asia/Kolkata` (IST)
 
 ```text
-Browser
-  ├── Nginx ── React SPA
-  └── /api ── Nginx ── FastAPI ── PostgreSQL ── Worker ── SMTP (team mailbox for now)
-                         │
-                         └── ID card storage (WebP)
+Production                                     Development / CI (Docker Compose)
+Browser                                        Browser
+  ├── Firebase Hosting ── React SPA              ├── Nginx ── React SPA
+  └── /api ── Hosting rewrite ── Cloud Run api   └── /api ── Nginx ── FastAPI ── PostgreSQL
+                    │                                                    │
+                    ├── Cloud SQL (PostgreSQL)                           ├── Worker ── SMTP (Mailpit)
+                    ├── ID card bucket (WebP)                            └── ID card storage (WebP)
+                    └── Cloud Run worker ── SMTP
 ```
 
 ## Repository Documentation
@@ -60,7 +64,7 @@ Browser
 - [Pages](docs/02-design/pages.md)
 - [Components](docs/02-design/components.md)
 - [Wireframes](docs/02-design/wireframes.md) — Penpot file, screen inventory and PNG exports (`docs/02-design/wireframes/`, native file in `design/penpot/`)
-- [Brand assets](docs/02-design/assets/brand/README.md) — official AU logo as SVG
+- [Brand assets](docs/02-design/assets/brand/README.md) — text wordmark and neutral icon (no AU logo)
 
 ### Architecture
 
@@ -89,9 +93,13 @@ Browser
 - [Email Outbox](docs/05-decisions/ADR-005-email-outbox.md)
 - [ID Card Storage](docs/05-decisions/ADR-006-id-card-storage.md)
 - [Polling via TanStack Query](docs/05-decisions/ADR-007-polling-tanstack-query.md)
-- [Shared-Capacity Courts](docs/05-decisions/ADR-008-shared-capacity-courts.md)
-- [Three Staff Roles](docs/05-decisions/ADR-009-staff-roles.md)
+- [Shared-Capacity Courts](docs/05-decisions/ADR-008-shared-capacity-courts.md) (superseded by ADR-014)
+- [Three Staff Roles](docs/05-decisions/ADR-009-staff-roles.md) (superseded by ADR-014)
 - [Brand Assets, Fonts and Icons](docs/05-decisions/ADR-010-brand-assets-fonts-icons.md)
+- [Data Retention](docs/05-decisions/ADR-011-data-retention.md)
+- [Six-Month Renewal](docs/05-decisions/ADR-012-six-month-renewal.md)
+- [Firebase Hosting + Cloud Run + Cloud SQL](docs/05-decisions/ADR-013-firebase-hosting-cloud-run.md)
+- [Sports Office Feedback, 14 Dec 2026 (amended 18 Dec)](docs/05-decisions/ADR-014-sports-office-feedback-dec-2026.md)
 
 ### Open Items
 
@@ -101,6 +109,11 @@ Browser
 
 - [Security Scanning](docs/07-operations/security-scanning.md) — dependency, secret and image scanning in CI, Dependabot, repository security settings
 - [Security Policy](SECURITY.md) — how to report a vulnerability privately
+- [Deploying to Firebase](deploy/gcp/README.md) — Hosting + Cloud Run + Cloud SQL: first-time setup, every release, rollback
+- [Privacy and data handling](docs/07-operations/privacy-and-data.md) — what is stored, retention, deleting a student's ID photos
+- [User acceptance testing](docs/07-operations/uat/README.md) — scripts for students, Admins and Super admins
+- [Real-device test kit](docs/07-operations/real-device-testing.md), [Performance budget](docs/07-operations/performance-budget.md), [Load test](loadtest/README.md) and [its report](docs/07-operations/load-test-report.md), [Security review](docs/07-operations/security-review.md)
+- [Contributing](CONTRIBUTING.md) — branches, commits, pull requests, branch protection
 
 ## Key Defaults
 
@@ -113,14 +126,14 @@ Browser
 | Quota scope | Per sport |
 | Walk-in cutoff | 15 minutes |
 | Self-cancellation | Enabled |
-| Verification expiry | 6 months from approval for everyone (`verification_validity_months`, 1–60; ADR-012) — never from programme length or course end; an ID approver may pick a one-off date |
+| Verification expiry | 6 months from approval for everyone (`verification_validity_months`, 1–60; ADR-012) — never from programme length or course end; an Admin or Super admin may pick a one-off date |
 | Expiry reminder | 30 days before |
 | Recurring block span | Max 183 days |
-| Court capacity | 1 (whole court) for every court; no capacity is entered (decision #61) |
-| No-show allowed after | 10 minutes past the start (`no_show_after_mins`) |
-| Who approves IDs | Reception admin and Super admin (`id_approver_roles`) |
+| Court capacity | 1 for every court: one booking takes the whole court |
+| Who approves IDs | Super admin and Admin (fixed) |
+| Terms and conditions | Accepted before the ID photos, every time (first sign-in, after a rejection, every renewal); placeholder text until the sports office provides it (versioned, edited by a Super admin) |
 
-These values are configurable by Super admins on the Booking rules page, except court capacity: Courts & spots hides that control for now (#152; retiring shared spots is #153).
+Super admins change these values on the Booking rules page. Sports and courts are not in the seed either: the base seed creates none in production, so after first sign-in a Super admin adds each real sport and says how many courts it has on the Sports & courts page (More menu, Super admin only; ADR-014, decision of 18 Dec 2026). Every court is a whole court named "Court 1" to "Court N".
 
 ## Local development
 
@@ -165,15 +178,14 @@ cd frontend && VITE_USE_MOCKS=false pnpm dev
 
 ## Sample data
 
-Every start runs the seed in the `migrate` service. In every environment, `python -m app.seed` creates the booking-rules row with its defaults, and nothing else: no sports or courts (a Super admin adds the real ones on Courts & spots, each a whole court, decision #61), no programmes and no users (the first Super admin comes from `SUPER_ADMIN_EMAILS` at first sign-in). Re-runs never overwrite what a Super admin changed.
+Every start runs the seed in the `migrate` service. In every environment, `python -m app.seed` creates the booking-rules row with its defaults, and nothing else: no sports or courts (sample courts are only in the development seed; a Super admin adds the real ones on the Sports & courts page, decisions #61, #152 and 18 Dec 2026), no programmes and no users (the first Super admin comes from `SUPER_ADMIN_EMAILS` at first sign-in). Re-runs never overwrite what a Super admin changed.
 
 In development, `docker compose up` runs `python -m app.seed --dev` instead, which adds sample data so every screen has something to show:
 
-- Sports and courts, added only while there are no sports: Badminton Courts 1–3 with 4 spots each, Table Tennis Tables 1–2 with 2, and whole-court Tennis, Basketball, Football and Hockey. They are samples, not AU's courts; the shared ones keep the shared-spots screens (still in the schema, #153) visible in development.
-- Programmes: BTech, BSc, BA, BBA (4 years), IMBA, IMBTech, Integrated MSc Life Sciences (5 years) and one inactive programme. These are samples; the real list is still open (#46).
-- Staff: `devseed.superadmin@` and `devseed.superadmin2@` (Super admins, the second added but never signed in), `devseed.reception@` (Reception admin) and `devseed.viewonly@` (View only), all `@ahduni.edu.in`.
-- Students `devseed.student01@` … `devseed.student15@`: five waiting for an ID check (one re-uploaded after a rejection), seven approved (one expiring in 20 days), one rejected, one expired and one who has not started onboarding. Their ID photos are generated grey cards saying "SAMPLE – NOT A REAL ID".
-- Bookings around the current time (tomorrow's slots late in the evening), including a shared court with 3 of 4 spots taken, a full one, a no-show and cancellations, plus a week of history. Every student stays within the default limit of one booking per sport per day.
+- Sports and courts, added only while there are no sports: Badminton Courts 1–3, Table Tennis Tables 1–2, and Tennis, Basketball, Football and Hockey, every one a whole court. They are samples, not AU's courts.
+- Staff: `devseed.superadmin@` and `devseed.superadmin2@` (Super admins, the second added but never signed in), `devseed.admin@` and `devseed.admin2@` (Admins), all `@ahduni.edu.in`. No programmes: they are no longer collected.
+- Students `devseed.student01@` … `devseed.student15@`: five waiting for an ID check (one re-uploaded after a rejection), seven approved (one expiring in 20 days), one rejected, one expired and one who has not started onboarding. Everyone who sent photos accepted the terms a minute before, so the rejected and expired ones must accept again before sending new photos. Their ID photos are generated grey cards saying "SAMPLE – NOT A REAL ID".
+- Bookings around the current time (tomorrow's slots late in the evening): several booked courts in the next two slots, one game in progress, and cancellations, plus a week of history. Every student stays within the default limit of one booking per sport per day.
 - Blocks: "WSP" on Badminton Court 3 today 16:00–17:30 and a "Team practice" series on Table 2 (Mon/Wed/Fri 08:00–09:30 for 4 weeks), with matching Activity log entries.
 
 The `devseed.` accounts are data only: nobody can sign in as them with Google. Emails to them only ever reach Mailpit. The dev seed only adds what is missing, so it is safe on every start. It refuses to run when `APP_ENV=production`: it exits with code 2 and writes nothing. To start again from an empty database, run `docker compose down -v` (this deletes all local data, including uploaded ID photos), then `docker compose up --build` (an image built before the seed was added has no Pillow, so `migrate` would fail). To check the result:
@@ -185,7 +197,7 @@ docker compose exec db psql -U postgres -d au_sports -c "SELECT email, verificat
 
 ## Project Status
 
-The repository contains the product, design, architecture, engineering and decision documentation, the Penpot wireframes, and the frontend in `frontend/` (every wireframe screen, running against a built-in mock backend). The Docker Compose development stack is in place; the rest of the backend and deployment are planned as GitHub milestones M0–M8 — pick issues from the milestone you are working on.
+The repository contains the product, design, architecture, engineering and decision documentation, the Penpot wireframes, the backend in `backend/` (FastAPI, migrations up to 0025, the worker and the seeds), the frontend in `frontend/` (every screen, on the real API; `VITE_USE_MOCKS=true` runs it against a built-in mock backend), the Docker Compose development stack and the Firebase / Cloud Run deployment scripts in `deploy/gcp/`. What is left before launch is in [Open Items](docs/06-open-items.md): the real terms text, AU legal's answers on the privacy notice, the Blaze plan and the mailbox, and the Super admin adding the real sports and courts after the first deploy.
 
 ## Contributing
 

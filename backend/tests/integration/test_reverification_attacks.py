@@ -108,7 +108,7 @@ async def test_a_past_end_date_on_a_waiting_or_rejected_student_is_not_an_expiry
     assert (me["expired_on"], me["cancelled_after_expiry_count"]) == (None, 0)
 
 
-@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.RECEPTION_ADMIN, Role.VIEW_ONLY])
+@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.ADMIN])
 async def test_staff_never_expire(
     db_session: AsyncSession, client_as: ClientAs, role: Role
 ) -> None:

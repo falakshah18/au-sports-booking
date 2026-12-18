@@ -1,11 +1,10 @@
 """Staff overrides racing students and each other, through the real API (#59, scenarios 7 and 9).
 
 ``POST /admin/bookings/{id}/override`` (#56, #57) and ``POST /bookings/{id}/cancel`` (#52) both
-lock the booking row ``FOR UPDATE`` and re-read it under the lock, and an undo locks the court
-(users -> sports -> venues -> bookings), so exactly one change of a booking wins and a spot is
-never given twice. Every request runs in its own session (``Race``); the clock is frozen at
-16:20 on the day of a 16:00 game, when a no-show may be marked and a freshly made booking can
-still be cancelled inside its 3-minute grace.
+lock the booking row ``FOR UPDATE`` and re-read it under the lock, so exactly one change of a
+booking wins and a court is never given twice. Every request runs in its own session (``Race``);
+the clock is frozen at 16:20 on the day of a 16:00 game, when a freshly made booking can still be
+cancelled inside its 3-minute grace. Cancel is the only override (no no-show since migration 0025).
 """
 
 import asyncio
@@ -17,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core.errors import ErrorCode
 from app.core.time import now_ist
-from app.models.enums import BookingStatus, Role
+from app.models.enums import Role
 from app.models.user import User
 from app.repositories import users as users_repo
 from tests.concurrency.harness import (
@@ -25,6 +24,7 @@ from tests.concurrency.harness import (
     Race,
     assert_invariants,
     at,
+    attempts,
     confirmed_spots,
     outcome,
     tally,
@@ -34,7 +34,7 @@ from tests.factories import make_booking, make_settings, make_staff, make_studen
 
 pytestmark = [pytest.mark.db, pytest.mark.slow, pytest.mark.concurrency]
 
-ATTEMPTS = range(5)
+ATTEMPTS = attempts()
 GAME_RUNNING = "2026-12-14T16:20:00+05:30"
 OK = (200, None)
 INVALID_OVERRIDE = (400, ErrorCode.INVALID_OVERRIDE)
@@ -73,41 +73,7 @@ async def _status(engine: AsyncEngine, booking_id: object) -> str:
 
 
 @pytest.mark.parametrize("attempt", ATTEMPTS)
-async def test_undo_no_show_racing_a_booking_of_the_freed_spot_has_one_winner(
-    race: Race,
-    committed_db: CommittedDb,
-    migrated_engine: AsyncEngine,
-    frozen_time: FreezeTime,
-    attempt: int,
-) -> None:
-    """Scenario 7: the no-show's spot is the court's last; the undo and a walk-in want it."""
-    frozen_time(GAME_RUNNING)
-    async with committed_db.session() as setup:
-        await make_settings(setup)
-        court = await make_venue(setup, capacity=1)
-        no_show = await make_booking(
-            setup, await make_student(setup), court, at(16), status=BookingStatus.NO_SHOW
-        )
-        walk_in = await make_student(setup)
-        staff = await make_staff(setup, role=Role.RECEPTION_ADMIN)
-        await setup.commit()
-
-    undo, booked = await race.together(
-        _override(race, staff, no_show.id, "UNDO_NO_SHOW"), race.book(walk_in, court.id, at(16))
-    )
-
-    got = {
-        (undo.status_code, undo.json().get("error_code")),
-        (booked.status_code, booked.json().get("error_code")),
-    }
-    assert got in ({OK, SLOT_FULL}, {(201, None), SLOT_FULL}), got
-    assert (undo.status_code == 200) != (booked.status_code == 201)
-    assert len(await confirmed_spots(migrated_engine, court.id, at(16))) == 1
-    await assert_invariants(migrated_engine, now=now_ist())
-
-
-@pytest.mark.parametrize("attempt", ATTEMPTS)
-async def test_two_undos_for_one_free_spot_give_one_200_and_one_slot_full(
+async def test_two_staff_cancelling_the_same_booking_give_one_200_and_one_400(
     race: Race,
     committed_db: CommittedDb,
     migrated_engine: AsyncEngine,
@@ -118,55 +84,61 @@ async def test_two_undos_for_one_free_spot_give_one_200_and_one_slot_full(
     async with committed_db.session() as setup:
         await make_settings(setup)
         court = await make_venue(setup, capacity=1)
-        first = await make_booking(
-            setup, await make_student(setup), court, at(16), status=BookingStatus.NO_SHOW
-        )
-        second = await make_booking(
-            setup, await make_student(setup), court, at(16), status=BookingStatus.NO_SHOW
-        )
-        ravi = await make_staff(setup, role=Role.RECEPTION_ADMIN)
-        sonia = await make_staff(setup, role=Role.SUPER_ADMIN)
-        await setup.commit()
-
-    responses = await race.together(
-        _override(race, ravi, first.id, "UNDO_NO_SHOW"),
-        _override(race, sonia, second.id, "UNDO_NO_SHOW"),
-    )
-
-    assert tally(responses) == {OK: 1, SLOT_FULL: 1}
-    assert len(await confirmed_spots(migrated_engine, court.id, at(16))) == 1
-    await assert_invariants(migrated_engine, now=now_ist())
-
-
-@pytest.mark.parametrize("attempt", ATTEMPTS)
-async def test_two_staff_marking_the_same_no_show_give_one_200_and_one_400(
-    race: Race,
-    committed_db: CommittedDb,
-    migrated_engine: AsyncEngine,
-    frozen_time: FreezeTime,
-    attempt: int,
-) -> None:
-    frozen_time(GAME_RUNNING)
-    async with committed_db.session() as setup:
-        await make_settings(setup)
-        court = await make_venue(setup, capacity=2)
         booking = await make_booking(setup, await make_student(setup), court, at(16))
-        ravi = await make_staff(setup, role=Role.RECEPTION_ADMIN)
+        ravi = await make_staff(setup, role=Role.ADMIN)
         sonia = await make_staff(setup, role=Role.SUPER_ADMIN)
         await setup.commit()
 
     responses = await race.together(
-        _override(race, ravi, booking.id, "NO_SHOW"), _override(race, sonia, booking.id, "NO_SHOW")
+        _override(race, ravi, booking.id, "CANCEL", REASON),
+        _override(race, sonia, booking.id, "CANCEL", REASON),
     )
 
     assert tally(responses) == {OK: 1, INVALID_OVERRIDE: 1}
-    assert await _status(migrated_engine, booking.id) == "NO_SHOW"
-    assert await _count(migrated_engine, "audit_logs", "action_type = 'BOOKING_NO_SHOW'") == 1
-    assert await _count(migrated_engine, "email_outbox") == 0
+    assert await _status(migrated_engine, booking.id) == "CANCELLED_BY_ADMIN"
+    assert (
+        await _count(migrated_engine, "audit_logs", "action_type = 'BOOKING_CANCELLED_BY_STAFF'")
+        == 1
+    )
+    assert await _count(migrated_engine, "email_outbox") == 1
     await assert_invariants(migrated_engine, now=now_ist())
 
 
 @pytest.mark.parametrize("attempt", ATTEMPTS)
+@pytest.mark.concurrency_fast
+async def test_staff_cancel_racing_a_booking_of_the_same_court_never_double_books(
+    race: Race,
+    committed_db: CommittedDb,
+    migrated_engine: AsyncEngine,
+    frozen_time: FreezeTime,
+    attempt: int,
+) -> None:
+    """The cancel frees the whole court; a walk-in booking it either fails (court still taken) or
+    succeeds after the cancel. Never two confirmed bookings of one court."""
+    frozen_time(GAME_RUNNING)
+    async with committed_db.session() as setup:
+        await make_settings(setup)
+        court = await make_venue(setup, capacity=1)
+        booking = await make_booking(setup, await make_student(setup), court, at(16))
+        walk_in = await make_student(setup)
+        staff = await make_staff(setup, role=Role.ADMIN)
+        await setup.commit()
+
+    cancelled, booked = await race.together(
+        _override(race, staff, booking.id, "CANCEL", REASON), race.book(walk_in, court.id, at(16))
+    )
+
+    assert cancelled.status_code == 200, cancelled.text
+    got = (booked.status_code, booked.json().get("error_code"))
+    assert got in ((201, None), SLOT_FULL), got
+    assert len(await confirmed_spots(migrated_engine, court.id, at(16))) == (
+        1 if booked.status_code == 201 else 0
+    )
+    await assert_invariants(migrated_engine, now=now_ist())
+
+
+@pytest.mark.parametrize("attempt", ATTEMPTS)
+@pytest.mark.concurrency_fast
 async def test_student_cancel_racing_staff_cancel_has_one_winner(
     race: Race,
     committed_db: CommittedDb,
@@ -219,46 +191,13 @@ async def test_student_cancel_racing_staff_cancel_has_one_winner(
     await assert_invariants(migrated_engine, now=now_ist())
 
 
-@pytest.mark.parametrize("attempt", ATTEMPTS)
-async def test_student_cancel_racing_a_staff_no_show_has_one_winner(
-    race: Race,
-    committed_db: CommittedDb,
-    migrated_engine: AsyncEngine,
-    frozen_time: FreezeTime,
-    attempt: int,
-) -> None:
-    frozen_time(GAME_RUNNING)
-    async with committed_db.session() as setup:
-        await make_settings(setup)
-        court = await make_venue(setup, capacity=1)
-        student = await make_student(setup)
-        booking = await make_booking(setup, student, court, at(16))
-        staff = await make_staff(setup, role=Role.RECEPTION_ADMIN)
-        await setup.commit()
-
-    own, theirs = await race.together(
-        _self_cancel(race, student, booking.id), _override(race, staff, booking.id, "NO_SHOW")
-    )
-
-    status = await _status(migrated_engine, booking.id)
-    if own.status_code == 200:
-        assert (theirs.status_code, theirs.json()["error_code"]) == INVALID_OVERRIDE
-        assert status == "CANCELLED_BY_USER"
-    else:
-        assert theirs.status_code == 200, theirs.text
-        assert (own.status_code, own.json()["error_code"]) == CANCEL_CLOSED
-        assert status == "NO_SHOW"
-    assert await _count(migrated_engine, "email_outbox") == 0
-    await assert_invariants(migrated_engine, now=now_ist())
-
-
-async def test_block_saves_and_no_show_marks_never_wait_for_a_role_change_in_flight(
+async def test_block_saves_and_staff_cancels_never_wait_for_a_role_change_in_flight(
     race: Race, committed_db: CommittedDb, migrated_engine: AsyncEngine, frozen_time: FreezeTime
 ) -> None:
     """Scenario 16: a staff role change holds every Super admin row FOR NO KEY UPDATE (#68).
 
-    A block save and a no-show mark by Super admins only take FOR KEY SHARE on their own rows
-    (the audit ``actor_id``, ``no_show_by``, ``created_by`` foreign keys), which does not conflict,
+    A block save and a staff cancel by Super admins only take FOR KEY SHARE on their own rows
+    (the audit ``actor_id`` and ``created_by`` foreign keys), which does not conflict,
     so both commit while the role change is still open; nobody waits and nothing deadlocks.
     """
     frozen_time(GAME_RUNNING)
@@ -281,17 +220,17 @@ async def test_block_saves_and_no_show_marks_never_wait_for_a_role_change_in_fli
     async with committed_db.session() as role_change:
         assert len(await users_repo.lock_super_admins_for_no_key_update(role_change)) == 2
         async with race.client(sonia) as client:
-            blocked, marked = await asyncio.wait_for(
+            blocked, cancelled = await asyncio.wait_for(
                 asyncio.gather(
                     client.post("/api/v1/admin/blocks", json=block),
-                    _override(race, ravi, played.id, "NO_SHOW"),
+                    _override(race, ravi, played.id, "CANCEL", REASON),
                 ),
                 LOCK_WAIT_TIMEOUT_SECONDS / 2,
             )
         await role_change.rollback()
 
     assert blocked.status_code == 201, blocked.text
-    assert outcome(marked) == OK, marked.text
-    assert await _status(migrated_engine, played.id) == "NO_SHOW"
+    assert outcome(cancelled) == OK, cancelled.text
+    assert await _status(migrated_engine, played.id) == "CANCELLED_BY_ADMIN"
     assert await _status(migrated_engine, later.id) == "CANCELLED_BY_ADMIN"
     await assert_invariants(migrated_engine, now=now_ist())

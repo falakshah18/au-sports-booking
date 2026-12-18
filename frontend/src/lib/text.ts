@@ -90,15 +90,11 @@ export function cleanName(text: string): string {
 }
 
 /**
- * What is wrong with a sport, court or programme name, in the API's words, or null when it would be accepted
+ * What is wrong with a sport or court name, in the API's words, or null when it would be accepted
  * (backend `_clean_name`): direction controls, control characters and lone surrogates are refused
  * (never removed), and the cleaned name must be 1 to `max` characters.
  */
-export function nameProblem(
-  text: string,
-  max: number,
-  noun: 'sport' | 'court' | 'programme',
-): string | null {
+export function nameProblem(text: string, max: number, noun: 'sport' | 'court'): string | null {
   if ([...text].some((ch) => DIRECTION_CONTROL.test(ch) || LONE_SURROGATE.test(ch))) {
     return 'Write the name as plain text.';
   }
@@ -110,7 +106,7 @@ export function nameProblem(
 }
 
 /**
- * The key two sport, court or programme names are compared by (backend `program_name_key`):
+ * The key two sport or court names are compared by (backend `program_name_key`):
  * compatibility forms folded (NFKC), case folded, invisible characters left out and every run of
  * spaces counted as one. Equal keys are the same name (`409 DUPLICATE_RESOURCE`).
  *

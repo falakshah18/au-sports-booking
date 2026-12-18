@@ -26,13 +26,12 @@ erDiagram
         boolean enable_self_cancellation "default true"
         int self_cancel_cutoff_mins "default 30"
         int advance_booking_days "default 0 = same day"
-        int no_show_after_mins "default 10"
-        text[] id_approver_roles "default {super_admin,reception_admin}"
         int verification_validity_months "default 6, everyone renews every 6 months"
         int expiry_reminder_days "default 30"
         uuid updated_by FK "NULL, users.id, last Super admin to save"
         timestamptz updated_at "default now()"
-        CHECK ck_system_settings_id_approver_roles_valid "super_admin always in, only super_admin and reception_admin"
+        CHECK ck_system_settings_quota_scope "per_sport | per_court"
+        CHECK ck_system_settings_hours_order "opening_time < closing_time"
     }
 
     programs {
@@ -46,68 +45,70 @@ erDiagram
         varchar(320) email UK "uq_users_email, stored lowercase"
         varchar(200) full_name "NULL until first sign-in"
         int program_id FK "NULL, programs.id"
-        smallint admission_year "NULL, informational, never drives expiry"
-        smallint graduation_year "NULL before 0014, required at onboarding, informational only"
-        timestamptz terms_accepted_at "NULL, set again at every renewal (0016)"
-        varchar(20) terms_version "NULL, set with terms_accepted_at"
+        smallint admission_year "NULL, legacy, no longer collected (0025)"
+        smallint graduation_year "NULL, legacy, no longer collected (0025)"
+        timestamptz terms_accepted_at "NULL, set before every ID photo upload, never cleared by an approval (0017, 18 Dec 2026)"
+        varchar(20) terms_version "NULL, set with terms_accepted_at, terms_versions.version"
         text id_card_front_path "NULL, relative random .webp path"
         text id_card_back_path "NULL, set and cleared with the front path"
         timestamptz id_card_uploaded_at "NULL"
         timestamptz id_card_consent_at "NULL, required while photos are stored"
-        varchar(20) role "student | super_admin | reception_admin | view_only, default student"
+        varchar(20) role "student | super_admin | admin, default student"
         varchar(10) verification_status "PENDING | APPROVED | REVOKED | EXPIRED, default PENDING"
         date verified_until "NULL for staff, required for APPROVED students"
         timestamptz expiry_reminder_sent_at "NULL"
         uuid approved_by FK "NULL, users.id"
         timestamptz approved_at "NULL"
-        varchar(30) rejection_code "NULL, PHOTO_UNCLEAR | NOT_AU_ID | NAME_MISMATCH | PROGRAM_YEAR_MISMATCH | OTHER"
+        varchar(30) rejection_code "NULL, PHOTO_UNCLEAR | NOT_AU_ID | NAME_MISMATCH | OTHER"
         text rejection_message "NULL, required for OTHER"
         timestamptz rejected_at "NULL"
         uuid rejected_by FK "NULL, users.id"
+        boolean allow_reupload "default true, whether a REVOKED student may send new photos"
         timestamptz last_sign_in_at "NULL = never signed in"
         timestamptz created_at "default now()"
         CHECK ck_users_approved_student_has_expiry "APPROVED student has verified_until"
         CHECK ck_users_staff_always_approved "staff: APPROVED, verified_until NULL"
         CHECK ck_users_id_card_paths_together "front and back set together"
         CHECK ck_users_id_card_requires_consent "photos need id_card_consent_at"
+        CHECK ck_users_terms_accepted_together "terms_accepted_at and terms_version set together"
+        CHECK ck_users_role "student | super_admin | admin"
     }
 
     sports {
         serial id PK
-        varchar(50) name UK "uq_sports_name"
+        varchar(50) name UK "uq_sports_name, added and renamed only by a Super admin"
         int daily_quota_override "NULL or >= 1"
         int slot_duration_override "NULL or > 0, minutes"
-        boolean is_active "default true"
+        boolean is_active "default true, false = the whole sport is closed"
     }
 
     venues {
         serial id PK "a court in the UI"
         int sport_id FK "sports.id"
-        varchar(100) name
-        smallint capacity "players per slot, always 1 for now, CHECK >= 1"
-        boolean is_active "default true"
+        varchar(100) name "Court N, set by Sports & courts"
+        smallint capacity "always 1: one booking takes the whole court, CHECK >= 1"
+        boolean is_active "default true, false = a retired court, never deleted"
         UNIQUE uq_venues_sport_id_name "(sport_id, name)"
     }
 
     bookings {
-        uuid id PK "one row = one player's spot"
+        uuid id PK "one row = one booking of a whole court"
         uuid user_id FK "users.id, the student"
         int venue_id FK "venues.id"
         int sport_id FK "sports.id, copied from the court"
         date booking_date "IST date of start_time"
         timestamptz start_time
         timestamptz end_time
-        smallint spot_no "1..capacity, lowest free, set by the server"
-        varchar(20) status "CONFIRMED | CANCELLED_BY_USER | CANCELLED_BY_ADMIN | NO_SHOW, default CONFIRMED"
+        smallint spot_no "always 1 now, lowest free in 1..capacity, set by the server"
+        varchar(20) status "CONFIRMED | CANCELLED_BY_USER | CANCELLED_BY_ADMIN, default CONFIRMED"
         text cancellation_reason "NULL, required for CANCELLED_BY_ADMIN"
-        timestamptz no_show_at "NULL, set when status = NO_SHOW"
-        uuid no_show_by FK "NULL, users.id, staff who marked it"
         uuid cancelled_by_block_id FK "NULL, admin_blocks.id ON DELETE SET NULL, block that cancelled it"
         timestamptz created_at "default now(), starts the 3-minute grace window"
         UNIQUE uq_bookings_venue_start_user "(venue_id, start_time, user_id) WHERE status = 'CONFIRMED'"
         UNIQUE uq_bookings_venue_start_spot "(venue_id, start_time, spot_no) WHERE status = 'CONFIRMED'"
         CHECK ck_bookings_time_order "start_time < end_time"
-        CHECK ck_bookings_no_show_at "(status = 'NO_SHOW') = (no_show_at IS NOT NULL)"
+        CHECK ck_bookings_status "CONFIRMED | CANCELLED_BY_USER | CANCELLED_BY_ADMIN"
+        CHECK ck_bookings_admin_cancel_has_reason "CANCELLED_BY_ADMIN has cancellation_reason"
         CHECK ck_bookings_block_cancel_is_admin_cancel "cancelled_by_block_id IS NULL OR status = 'CANCELLED_BY_ADMIN'"
     }
 
@@ -119,7 +120,7 @@ erDiagram
         timestamptz start_time
         timestamptz end_time
         text reason "max 120 characters, shown to students, copied to cancellation_reason"
-        uuid created_by FK "users.id, a Super admin or Reception admin"
+        uuid created_by FK "users.id, a Super admin or an Admin"
         timestamptz created_at "default now()"
         EXCLUDE ex_admin_blocks_no_overlap "per court: gist (venue_id WITH =, tstzrange(start_time, end_time) WITH &&), btree_gist"
         CHECK ck_admin_blocks_time_order "start_time < end_time"
@@ -129,12 +130,14 @@ erDiagram
 
     audit_logs {
         uuid id PK
-        uuid actor_id FK "users.id, the staff member"
+        uuid actor_id FK "NULL for system actions, users.id, the staff member or student"
+        varchar(32) actor_role "NULL, the actor's role when the row was written"
         varchar(64) action_type "AuditAction, no CHECK"
         varchar(32) target_type "AuditTarget, no CHECK"
         varchar(64) target_id "target id as text"
         jsonb details "default {}, before / after, reason, effective_at"
         timestamptz created_at "default now()"
+        CHECK ck_audit_logs_actor_role_needs_actor "actor_role is NULL unless actor_id is set"
         TRIGGER trg_audit_logs_append_only "BEFORE UPDATE OR DELETE: raises, rows are append-only"
     }
 
@@ -151,6 +154,33 @@ erDiagram
         timestamptz sent_at "NULL"
     }
 
+    job_runs {
+        bigint id PK
+        varchar(64) job_name "the daily job"
+        date run_date "IST date"
+        varchar(10) status "RUNNING | SUCCEEDED | FAILED"
+        smallint attempts "CHECK >= 0"
+        timestamptz started_at
+        timestamptz finished_at "NULL"
+        jsonb stats "NULL, counts only"
+        text last_error "NULL"
+        UNIQUE uq_job_runs_job_name_run_date "(job_name, run_date), the exactly-once guard"
+    }
+
+    terms_versions {
+        serial id PK "the highest id is current"
+        varchar(20) version UK "uq_terms_versions_version, the IST date"
+        jsonb rules "array of sentences, never empty"
+        timestamptz published_at "default now()"
+        uuid published_by FK "NULL, users.id, a Super admin, ON DELETE SET NULL"
+    }
+
+    rate_limit_counters {
+        text key PK "limit name and caller"
+        timestamptz window_start PK "fixed window start"
+        int count "UNLOGGED table, no foreign keys"
+    }
+
     programs |o..o{ users : "program_id"
     users |o..o{ users : "approved_by"
     users |o..o{ users : "rejected_by"
@@ -159,8 +189,8 @@ erDiagram
     users ||--o{ bookings : "user_id"
     venues ||--o{ bookings : "venue_id"
     sports ||--o{ bookings : "sport_id"
-    users |o..o{ bookings : "no_show_by"
     venues ||--o{ admin_blocks : "venue_id"
     users ||--o{ admin_blocks : "created_by"
     admin_blocks |o..o{ bookings : "cancelled_by_block_id"
-    users ||--o{ audit_logs : "actor_id"
+    users |o..o{ audit_logs : "actor_id"
+    users |o..o{ terms_versions : "published_by"

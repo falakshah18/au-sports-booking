@@ -1,6 +1,6 @@
 import { rolePermissions, type Permission } from '@/auth/permissions';
 import { isStaffRole } from '@/lib/api/types';
-import { db, type DbUser } from '../db';
+import type { DbUser } from '../db';
 import { apiError, requireUser } from '../utils';
 
 /**
@@ -14,7 +14,7 @@ export function requireAdmin(permission: Permission): DbUser | Response {
   if (!isStaffRole(user.role)) {
     return apiError(403, 'FORBIDDEN', 'This page is for sports office staff only.');
   }
-  if (!rolePermissions(user.role, db.settings.id_approver_roles).has(permission)) {
+  if (!rolePermissions(user.role).has(permission)) {
     return apiError(403, 'FORBIDDEN_ROLE', "You don't have permission to do this.");
   }
   return user;

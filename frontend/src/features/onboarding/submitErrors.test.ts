@@ -22,22 +22,10 @@ describe('mapSubmitError', () => {
     });
   });
 
-  it('sends INVALID_ONBOARDING back to step 1 with the server message', () => {
+  it('shows INVALID_ONBOARDING on the photos page with the server message (no details step)', () => {
     expect(
-      mapSubmitError(new ApiError(400, 'INVALID_ONBOARDING', 'Choose the year you joined AU.')),
-    ).toEqual({ kind: 'details', message: 'Choose the year you joined AU.' });
-  });
-
-  it('keeps a terms refusal on the photos step (#150)', () => {
-    for (const message of [
-      'Please tick the box to accept the terms and conditions.',
-      'The terms and conditions have changed. Please read them again and tick the box.',
-    ]) {
-      expect(mapSubmitError(new ApiError(400, 'INVALID_ONBOARDING', message))).toEqual({
-        kind: 'terms',
-        message,
-      });
-    }
+      mapSubmitError(new ApiError(400, 'INVALID_ONBOARDING', 'Your ID is already approved.')),
+    ).toEqual({ kind: 'other', message: 'Your ID is already approved.' });
   });
 
   it('treats a timeout or no network as a connection problem', () => {
@@ -100,7 +88,7 @@ describe('mapSubmitError', () => {
 
   it("falls back to the code's copy when INVALID_ONBOARDING has no message", () => {
     expect(mapSubmitError(new ApiError(400, 'INVALID_ONBOARDING', ''))).toEqual({
-      kind: 'details',
+      kind: 'other',
       message: 'Some of your details are missing or not valid.',
     });
   });

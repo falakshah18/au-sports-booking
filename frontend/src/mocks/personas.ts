@@ -7,11 +7,11 @@ export type PersonaId =
   | 'student_new'
   | 'student_pending'
   | 'student_rejected'
+  | 'student_terms'
   | 'student_approved'
   | 'student_expired'
   | 'super_admin'
-  | 'reception_admin'
-  | 'view_only';
+  | 'admin';
 
 export interface Persona {
   id: PersonaId;
@@ -24,11 +24,11 @@ export const PERSONAS: readonly Persona[] = [
   { id: 'student_new', label: 'New student (not onboarded)', userId: 'u-student-new' },
   { id: 'student_pending', label: 'Student – waiting', userId: 'u-aarav' },
   { id: 'student_rejected', label: 'Student – photos rejected', userId: 'u-student-rejected' },
+  { id: 'student_terms', label: 'Student – new rules (terms)', userId: 'u-student-terms' },
   { id: 'student_approved', label: 'Student – approved', userId: 'u-student-approved' },
   { id: 'student_expired', label: 'Student – access expired', userId: 'u-student-expired' },
   { id: 'super_admin', label: 'Super admin', userId: 'u-sonia' },
-  { id: 'reception_admin', label: 'Reception admin', userId: 'u-ravi' },
-  { id: 'view_only', label: 'View only', userId: 'u-amit' },
+  { id: 'admin', label: 'Admin', userId: 'u-ravi' },
   { id: 'signed_out', label: 'Signed out', userId: null },
 ];
 
@@ -72,7 +72,7 @@ export function personaById(id: PersonaId): Persona {
 
 const RACE_KEY = 'au-mock-simulate-race';
 
-/** When on, booking a "last spot" fails once with 409 SLOT_FULL (to test screen S8). */
+/** When on, the next booking fails once with 409 SLOT_FULL (to test screen S8). */
 export function getSimulateRace(): boolean {
   return storage()?.getItem(RACE_KEY) === 'true';
 }

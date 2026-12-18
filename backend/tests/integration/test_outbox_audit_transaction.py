@@ -43,11 +43,11 @@ class _Rows:
 
 
 async def _setup(session: AsyncSession) -> _Rows:
-    """Commit a Reception admin, a waiting student, and an approved student's confirmed spot."""
+    """Commit an Admin, a waiting student, and an approved student's confirmed spot."""
     staff = User(
         email="ravi.kumar@ahduni.edu.in",
         full_name="Ravi Kumar",
-        role=Role.RECEPTION_ADMIN,
+        role=Role.ADMIN,
         verification_status=VerificationStatus.APPROVED,
     )
     student = User(email="aarav@ahduni.edu.in", full_name="Aarav Patel")

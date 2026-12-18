@@ -69,11 +69,14 @@ describe('session ends while a page is open (401 mid-flow)', () => {
 });
 
 describe('role changed while signed in (403 FORBIDDEN_ROLE)', () => {
-  it('a Reception admin who loses ID checks is told and sent home, and the link disappears', async () => {
-    const { queryClient, where } = renderApp('/admin/verifications', 'reception_admin');
-    await screen.findByRole('heading', { name: 'ID checks', level: 1 });
+  it('a Super admin made an Admin loses Booking rules: told, sent home, and the link disappears', async () => {
+    const { queryClient, where } = renderApp('/admin/settings', 'super_admin');
+    await screen.findByRole('heading', { name: 'Booking rules', level: 1 });
 
-    db.settings.id_approver_roles = ['super_admin']; // a Super admin changes the setting
+    // Another Super admin changes Sonia's role.
+    const sonia = db.users.find((u) => u.id === 'u-sonia');
+    if (!sonia) throw new Error('seed changed');
+    sonia.role = 'admin';
     await refetchPages(queryClient);
 
     await waitFor(() => expect(where()).toBe('/admin'));
@@ -83,7 +86,7 @@ describe('role changed while signed in (403 FORBIDDEN_ROLE)', () => {
       ),
     ).toBeInTheDocument();
     await waitFor(() =>
-      expect(screen.queryByRole('link', { name: /ID checks/ })).not.toBeInTheDocument(),
+      expect(screen.queryByRole('link', { name: /Booking rules/ })).not.toBeInTheDocument(),
     );
   });
 });

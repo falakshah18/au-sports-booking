@@ -1,7 +1,8 @@
 """Role -> permission map, the RBAC dependencies and the deny-by-default startup check (#28).
 
-No database: the dependencies are called directly with in-memory ``User`` / ``SystemSettings``
-objects, and the startup check runs on apps built here. The same behaviour on real requests is in
+No database: the dependencies are called directly with in-memory ``User`` objects, and the
+startup check runs on apps built here. Since migration 0025 the permissions are fixed per role:
+no setting adds or removes any. The same behaviour on real requests is in
 tests/authz/.
 """
 
@@ -18,7 +19,6 @@ from app.auth.permissions import (
     ROLE_PERMISSIONS,
     Permission,
     assert_admin_routes_protected,
-    effective_id_approver_roles,
     permissions_for,
     require_permission,
     require_roles,
@@ -26,14 +26,12 @@ from app.auth.permissions import (
 )
 from app.core.config import AppConfig
 from app.core.errors import ApiError, ErrorCode
-from app.core.settings_defaults import settings_defaults
 from app.main import create_app
 from app.models import enums
 from app.models.enums import Role
-from app.models.system_settings import SystemSettings
 from app.models.user import User
 
-# Written from the issue / permissions.md §4 with the default id_approver_roles, not from code.
+# Written from the sports office decisions of 14 Dec 2026 / permissions.md §4, not from code.
 EXPECTED_MATRIX: dict[str, set[str]] = {
     "student": set(),
     "super_admin": {
@@ -48,25 +46,20 @@ EXPECTED_MATRIX: dict[str, set[str]] = {
         "view_history",
         "view_audit_log",
     },
-    "reception_admin": {
+    "admin": {
         "view_dashboard",
         "view_bookings",
         "manage_bookings",
         "review_ids",
+        "delete_id_photos",
         "block_courts",
+        "manage_staff",
         "view_history",
+        "view_audit_log",
     },
-    "view_only": {"view_dashboard", "view_bookings", "view_history"},
 }
 FORBIDDEN = (ErrorCode.FORBIDDEN, "You don't have access to this.")
 FORBIDDEN_ROLE = (ErrorCode.FORBIDDEN_ROLE, "You don't have permission to do this.")
-
-
-def _settings(approvers: list[str] | None = None) -> SystemSettings:
-    values = settings_defaults()
-    if approvers is not None:
-        values["id_approver_roles"] = approvers
-    return SystemSettings(id=1, **values)
 
 
 def _denial(exc: pytest.ExceptionInfo[ApiError]) -> tuple[ErrorCode, str]:
@@ -101,69 +94,32 @@ def test_role_is_the_shared_enum() -> None:
     assert permissions.STAFF_ROLES is enums.STAFF_ROLES
 
 
-def test_every_role_has_an_entry_and_review_ids_comes_only_from_settings() -> None:
+def test_every_role_has_an_entry() -> None:
     assert set(ROLE_PERMISSIONS) == set(Role)
     assert ROLE_PERMISSIONS[Role.STUDENT] == frozenset()
-    for granted in ROLE_PERMISSIONS.values():
-        assert Permission.REVIEW_IDS not in granted
+    assert ROLE_PERMISSIONS[Role.SUPER_ADMIN] == frozenset(Permission)
+    assert ROLE_PERMISSIONS[Role.ADMIN] == frozenset(Permission) - {Permission.MANAGE_SETUP}
 
 
 def test_role_permissions_is_read_only() -> None:
     with pytest.raises(TypeError):
-        ROLE_PERMISSIONS[Role.VIEW_ONLY] = frozenset(Permission)  # type: ignore[index]
+        ROLE_PERMISSIONS[Role.ADMIN] = frozenset(Permission)  # type: ignore[index]
 
 
 @pytest.mark.parametrize("role", list(Role))
-def test_effective_matrix_with_default_settings(role: Role) -> None:
-    assert permissions_for(User(role=role), _settings()) == EXPECTED_MATRIX[role.value]
+def test_the_matrix(role: Role) -> None:
+    assert permissions_for(User(role=role)) == EXPECTED_MATRIX[role.value]
 
 
-def test_reception_admin_has_block_courts_regardless_of_id_approvers() -> None:
-    reception = User(role=Role.RECEPTION_ADMIN)
-
-    assert Permission.BLOCK_COURTS in ROLE_PERMISSIONS[Role.RECEPTION_ADMIN]
-    assert Permission.BLOCK_COURTS in permissions_for(reception, _settings(["super_admin"]))
-
-
-# --- id_approver_roles ---------------------------------------------------------------------
+def test_an_unknown_role_has_no_permissions() -> None:
+    # A row that somehow holds a retired role (the CHECK forbids it since 0025) gets nothing.
+    for retired in ("view_only", "reception_admin"):
+        assert permissions_for(User(role=retired)) == frozenset()
 
 
-@pytest.mark.parametrize(
-    ("stored", "expected"),
-    [
-        (["super_admin", "reception_admin"], {Role.SUPER_ADMIN, Role.RECEPTION_ADMIN}),
-        (["super_admin"], {Role.SUPER_ADMIN}),
-        # Defensive read: super_admin always counts; unknown or never-allowed values are ignored.
-        ([], {Role.SUPER_ADMIN}),
-        (None, {Role.SUPER_ADMIN}),
-        (["reception_admin"], {Role.SUPER_ADMIN, Role.RECEPTION_ADMIN}),
-        (["super_admin", "coach", "SUPER_ADMIN"], {Role.SUPER_ADMIN}),
-        (["super_admin", "view_only", "student"], {Role.SUPER_ADMIN}),
-    ],
-)
-def test_effective_id_approver_roles(stored: list[str] | None, expected: set[Role]) -> None:
-    assert effective_id_approver_roles(SystemSettings(id_approver_roles=stored)) == expected
-
-
-def test_reception_admin_reviews_ids_only_while_listed() -> None:
-    reception = User(role=Role.RECEPTION_ADMIN)
-
-    assert Permission.REVIEW_IDS in permissions_for(reception, _settings())
-    assert Permission.REVIEW_IDS not in permissions_for(reception, _settings(["super_admin"]))
-
-
-def test_super_admin_always_reviews_ids() -> None:
-    super_admin = User(role=Role.SUPER_ADMIN)
-
-    assert Permission.REVIEW_IDS in permissions_for(super_admin, _settings([]))
-    assert Permission.REVIEW_IDS in permissions_for(super_admin, _settings(["reception_admin"]))
-
-
-@pytest.mark.parametrize("role", [Role.STUDENT, Role.VIEW_ONLY])
-def test_listing_a_role_that_may_never_approve_grants_nothing(role: Role) -> None:
-    settings = _settings(["super_admin", "reception_admin", "view_only", "student"])
-
-    assert Permission.REVIEW_IDS not in permissions_for(User(role=role), settings)
+def test_there_is_no_id_approver_setting_any_more() -> None:
+    assert not hasattr(permissions, "effective_id_approver_roles")
+    assert Permission.REVIEW_IDS in permissions_for(User(role=Role.ADMIN))
 
 
 # --- require_permission ----------------------------------------------------------------------
@@ -199,14 +155,14 @@ def test_require_permission_refuses_unknown_values() -> None:
 
 @pytest.mark.parametrize("needed", [Permission.MANAGE_BOOKINGS, Permission.BLOCK_COURTS])
 async def test_staff_with_the_permission_get_the_user_back(needed: Permission) -> None:
-    user = User(role=Role.RECEPTION_ADMIN)
+    user = User(role=Role.ADMIN)
 
-    assert await require_permission(needed)(user, _settings()) is user
+    assert await require_permission(needed)(user) is user
 
 
 async def test_a_student_gets_forbidden_on_a_permission_route() -> None:
     with pytest.raises(ApiError) as exc:
-        await require_permission(Permission.VIEW_DASHBOARD)(User(role=Role.STUDENT), _settings())
+        await require_permission(Permission.VIEW_DASHBOARD)(User(role=Role.STUDENT))
 
     assert _denial(exc) == FORBIDDEN
 
@@ -214,18 +170,14 @@ async def test_a_student_gets_forbidden_on_a_permission_route() -> None:
 @pytest.mark.parametrize(
     ("role", "needed"),
     [
-        (Role.VIEW_ONLY, Permission.MANAGE_BOOKINGS),
-        (Role.VIEW_ONLY, Permission.BLOCK_COURTS),
-        (Role.RECEPTION_ADMIN, Permission.MANAGE_SETUP),
-        (Role.RECEPTION_ADMIN, Permission.VIEW_AUDIT_LOG),
-        (Role.VIEW_ONLY, Permission.REVIEW_IDS),
+        (Role.ADMIN, Permission.MANAGE_SETUP),
     ],
 )
 async def test_staff_without_the_permission_get_forbidden_role(
     role: Role, needed: Permission
 ) -> None:
     with pytest.raises(ApiError) as exc:
-        await require_permission(needed)(User(role=role), _settings())
+        await require_permission(needed)(User(role=role))
 
     assert _denial(exc) == FORBIDDEN_ROLE
 
@@ -234,18 +186,16 @@ async def test_every_listed_permission_is_needed() -> None:
     dependency = require_permission(Permission.VIEW_DASHBOARD, Permission.MANAGE_SETUP)
 
     with pytest.raises(ApiError) as exc:
-        await dependency(User(role=Role.RECEPTION_ADMIN), _settings())
+        await dependency(User(role=Role.ADMIN))
 
     assert _denial(exc) == FORBIDDEN_ROLE
 
 
-async def test_removing_reception_admin_from_approvers_denies_review_ids() -> None:
-    with pytest.raises(ApiError) as exc:
-        await require_permission(Permission.REVIEW_IDS)(
-            User(role=Role.RECEPTION_ADMIN), _settings(["super_admin"])
-        )
+@pytest.mark.parametrize("needed", [p for p in Permission if p is not Permission.MANAGE_SETUP])
+async def test_an_admin_passes_every_permission_but_booking_rules(needed: Permission) -> None:
+    admin = User(role=Role.ADMIN)
 
-    assert _denial(exc) == FORBIDDEN_ROLE
+    assert await require_permission(needed)(admin) is admin
 
 
 # --- require_roles ---------------------------------------------------------------------------
