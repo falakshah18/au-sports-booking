@@ -16,3 +16,4 @@
 | [ADR-012](./ADR-012-six-month-renewal.md) | Verification by 6-Month Renewal | Accepted (replaces ADR-003's expiry logic), amended by ADR-014 |
 | [ADR-013](./ADR-013-firebase-hosting-cloud-run.md) | Deploy on Firebase Hosting + Cloud Run + Cloud SQL | Accepted |
 | [ADR-014](./ADR-014-sports-office-feedback-dec-2026.md) | Sports Office Feedback of 14 Dec 2026 (Whole Courts, Two Staff Roles, Terms and Conditions) | Accepted, amended 2026-12-18 (supersedes ADR-008 and ADR-009) |
+| [ADR-015](./ADR-015-installable-app-service-worker.md) | Installable App with a Service Worker (Updates Wait for the Student) | Accepted |

@@ -1,9 +1,10 @@
-import { readFileSync, rmSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
 import { fileURLToPath, URL } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
+import { renderServiceWorker } from './src/pwa/buildServiceWorker.ts';
 
 // `/api` requests the mock backend does not handle (all of them with VITE_MOCK_AREAS empty) are
 // proxied to the FastAPI backend (the compose nginx is http://localhost:8080). Override the target with API_PROXY_TARGET if it runs elsewhere.
@@ -81,8 +82,44 @@ function webManifest(): Plugin {
   };
 }
 
+/**
+ * Writes `dist/sw.js` (ADR-015): `src/pwa/sw.js` with the list of every built file filled in, once
+ * the bundle is on disk. Production builds only; `pnpm dev` has no worker of its own (the mock
+ * backend's worker owns the scope there).
+ */
+function appServiceWorker(): Plugin {
+  let outDir = 'dist';
+  let root = process.cwd();
+  const listFiles = (dir: string): string[] =>
+    readdirSync(dir).flatMap((name) => {
+      const full = join(dir, name);
+      return statSync(full).isDirectory() ? listFiles(full) : [full];
+    });
+  return {
+    name: 'app-service-worker',
+    apply: 'build',
+    configResolved(config) {
+      outDir = resolve(config.root, config.build.outDir);
+      root = config.root;
+    },
+    closeBundle() {
+      // The shell, the manifest and everything Vite hashed; never source maps or the worker itself.
+      const files = listFiles(outDir)
+        .map((file) => `/${relative(outDir, file).split('\\').join('/')}`)
+        .filter(
+          (file) =>
+            file === '/index.html' ||
+            file === '/manifest.webmanifest' ||
+            (file.startsWith('/assets/') && !file.endsWith('.map')),
+        );
+      const template = readFileSync(resolve(root, 'src/pwa/sw.js'), 'utf8');
+      writeFileSync(resolve(outDir, 'sw.js'), renderServiceWorker(template, files).source);
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), webManifest(), dropMockServiceWorker()],
+  plugins: [react(), tailwindcss(), webManifest(), dropMockServiceWorker(), appServiceWorker()],
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),

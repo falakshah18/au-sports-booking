@@ -11,6 +11,8 @@ const studentSpecs = /student-.*\.spec\.ts/;
 const staffSpecs = /staff-.*\.spec\.ts|super-admin-.*\.spec\.ts/;
 // Pages every visitor reaches (/login, the GSI script check): desktop and the student phone.
 const sharedSpecs = /sign-in-.*\.spec\.ts|a11y\.spec\.ts/;
+// The service worker (ADR-015) is tested in its own spec; every other spec runs without one.
+const pwaSpec = /pwa-.*\.spec\.ts/;
 const desktop = { ...devices['Desktop Chrome'], viewport: { width: 1366, height: 768 } };
 
 export default defineConfig({
@@ -28,6 +30,9 @@ export default defineConfig({
     : [['list']],
   use: {
     baseURL,
+    // A worker would answer requests before `page.route` sees them; pwa-service-worker.spec.ts
+    // turns them back on.
+    serviceWorkers: 'block',
     timezoneId: 'Asia/Kolkata',
     locale: 'en-IN',
     trace: 'retain-on-failure',
@@ -35,7 +40,11 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   projects: [
-    { name: 'desktop-chromium', testMatch: [sharedSpecs, studentSpecs, staffSpecs], use: desktop },
+    {
+      name: 'desktop-chromium',
+      testMatch: [sharedSpecs, studentSpecs, staffSpecs, pwaSpec],
+      use: desktop,
+    },
     {
       name: 'mobile-webkit',
       testMatch: [sharedSpecs, studentSpecs],
