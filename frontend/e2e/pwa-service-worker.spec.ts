@@ -1,7 +1,19 @@
-import { expect, test } from './helpers/test';
+import { expect, test as base } from '@playwright/test';
+import { GOOGLE } from './helpers/test';
 
 // Every other spec runs with service workers blocked (playwright.config.ts), so a worker never
 // hides a request from `page.route` or serves a kept file. This one runs with them on.
+//
+// It uses Playwright's own `test`, not helpers/test.ts: that one installs Playwright's fake clock,
+// which also replaces `performance`, so the page could not name the files it loaded (KEEP,
+// ADR-016) and a real first visit would not be what is tested. Nothing here depends on the time.
+const test = base.extend({
+  // `provide` is Playwright's fixture callback (not named `use`, which the React hooks lint reads).
+  context: async ({ context }, provide) => {
+    await context.route(GOOGLE, (route) => route.abort('blockedbyclient'));
+    await provide(context);
+  },
+});
 test.use({ serviceWorkers: 'allow' });
 
 /** ADR-015: the installed app opens offline, never keeps anything from the API, and is a PWA. */
