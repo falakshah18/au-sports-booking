@@ -23,7 +23,7 @@ Built: the daily `purge_expired_personal_data` job (03:15 IST, #151 via #218; [b
 | Item | Status | Where it goes |
 |---|---|---|
 | AU legal's written answer on under-18 students (H5) | Open: launch blocker | Notice "If you are under 18", this doc |
-| Grievance contact: interim is the Super admin's address in `PRIVACY_CONTACT_EMAIL` (17 Dec 2026); replace with an official AU legal / privacy address before launch | Interim set by config; official address open | Notice "Contact and complaints", breach steps |
+| Grievance contact: interim is the Super admin's address in `PRIVACY_CONTACT_EMAIL` (17 Dec 2026); replace with an official AU legal / privacy address before launch | Interim set by config; official address open: launch blocker | Notice "Contact and complaints", breach steps |
 | Sports office request inbox (`SMTP_REPLY_TO`) | Open (requests in person until then) | Notice, deletion procedure |
 | Approval by the sports office manager and AU legal, effective date | Open | Notice header, decision 2 above |
 | Request log retention 30 days (#100) and backups about 5 weeks (#99) | Not configured in the repo yet | The notice states both |

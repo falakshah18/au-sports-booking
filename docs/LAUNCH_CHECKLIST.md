@@ -113,5 +113,5 @@ bash deploy/gcp/deploy.sh
 
 ## Other open issues
 
-- #103 (P1): Privacy notice, consent text and DPDP data handling / ID photo deletion procedure
+- #103 (P1): Privacy notice, consent text and DPDP data handling / ID photo deletion procedure. The notice still shows placeholders; the official AU grievance contact must be in it before launch (decision of 17 Dec 2026, [open items](06-open-items.md#decisions-recorded-17-dec-2026)).
 - #268 (P2): Redraw wireframes AD10 / AM01 (Reception Home) with the Block courts card
