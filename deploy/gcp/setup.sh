@@ -72,14 +72,14 @@ if ! exists gcloud secrets describe database-url; then
   APP_PASSWORD="$(random_secret)"
   gcloud sql users set-password "$DB_APP_USER" --instance "$SQL_INSTANCE" --password "$APP_PASSWORD"
   put_secret database-url \
-    "postgresql+asyncpg://${DB_APP_USER}:${APP_PASSWORD}@/${DB_NAME}?${socket}"
+    "postgresql+asyncpg://${DB_APP_USER}:${APP_PASSWORD}@localhost/${DB_NAME}?${socket}"
 fi
 if ! exists gcloud secrets describe migration-database-url; then
   OWNER_PASSWORD="$(random_secret)"
   gcloud sql users set-password "$DB_OWNER_USER" --instance "$SQL_INSTANCE" \
     --password "$OWNER_PASSWORD"
   put_secret migration-database-url \
-    "postgresql+asyncpg://${DB_OWNER_USER}:${OWNER_PASSWORD}@/${DB_NAME}?${socket}"
+    "postgresql+asyncpg://${DB_OWNER_USER}:${OWNER_PASSWORD}@localhost/${DB_NAME}?${socket}"
 fi
 put_secret jwt-secret "$(openssl rand -hex 48)"
 
