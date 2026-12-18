@@ -28,7 +28,7 @@ The Super admin and the email sender are interim (a developer's account and mail
    - type **Web application**;
    - authorised JavaScript origins `https://sportsbooking-ahduni.web.app` and `https://sportsbooking-ahduni.firebaseapp.com`;
    - consent screen **External**, with the app name and the support email.
-6. `cp deploy/gcp/production.env.example deploy/gcp/production.env` and fill it in (client ID, Super admins, sender). The file is git-ignored. `deploy.sh` refuses to run without `GOOGLE_CLIENT_ID` and `SUPER_ADMIN_EMAILS`.
+6. `cp deploy/gcp/production.env.example deploy/gcp/production.env` and fill it in (client ID, Super admins, sender, privacy grievance contact). The file is git-ignored. `deploy.sh` refuses to run without `GOOGLE_CLIENT_ID`, `SUPER_ADMIN_EMAILS` and one plain address in `PRIVACY_CONTACT_EMAIL` (#103: the api needs it in production, and the SPA is built with it for `/privacy`).
 
 ## Every release
 

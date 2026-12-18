@@ -17,6 +17,7 @@ Steps 1-6 are done and the app is live. Checked on 18 Dec:
 
 **Interim set-up, to change before handover:**
 - **Super admin:** Suryaraj (a developer) is a Super admin. The sports office manager and deputy still have to be added, and the developer removed, before handover (#33, now in #296).
+- **Grievance contact (#103):** `/privacy` shows `PRIVACY_CONTACT_EMAIL` as the privacy complaints address. Interim (17 Dec 2026): the Super admin's address. Before launch, AU legal gives an official legal / privacy address: put it in `deploy/gcp/production.env` and run `deploy.sh` (api and SPA both take it from there).
 - **Sender:** emails go from Suryaraj's own `@ahduni.edu.in` mailbox, with his App password. Before handover, move to a shared sports office mailbox (#297): new App password, `gcloud secrets versions add smtp-password`, update `SMTP_USERNAME` / `SMTP_FROM` and redeploy. Until then, his mailbox's daily limit (2,000) is the app's limit, and replies go to him unless `SMTP_REPLY_TO` is set.
 
 **Still to check:**
@@ -99,10 +100,11 @@ bash deploy/gcp/deploy.sh
 
 - [x] Open https://sportsbooking-ahduni.web.app and check that sign-in works.
 - [ ] Send a test email and check that it arrives (not yet confirmed).
+- [ ] Add `PRIVACY_CONTACT_EMAIL` to `deploy/gcp/production.env` before the next deploy (#103, added after the first deploy): `deploy.sh` now stops without it, and the api refuses to start in production without it. Then check that `/privacy` shows it under "Contact and complaints".
 
 ## 7. After launch
 
-- [ ] Replace the interim Super admin and sender (see Status above).
+- [ ] Replace the interim Super admin, sender and grievance contact (see Status above).
 
 - [ ] The sports office runs user acceptance testing (UAT) and signs off.
 - [ ] Transfer the project and billing to Ahmedabad University.

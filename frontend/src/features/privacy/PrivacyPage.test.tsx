@@ -101,6 +101,16 @@ describe('Privacy notice (/privacy)', () => {
     expect(pageText()).not.toMatch(/@gmail\.com/i);
   });
 
+  it('wraps a very long contact address instead of widening the page', async () => {
+    const long = `${'a'.repeat(64)}@${'b'.repeat(60)}.${'c'.repeat(60)}.ahduni.edu.in`;
+    mockedEnv.privacyContactEmail = long;
+    renderApp('/privacy', { persona: 'signed_out' });
+    const contact = await section('Contact and complaints');
+    const link = within(contact).getByRole('link', { name: long });
+    expect(link).toHaveAttribute('href', `mailto:${long}`);
+    expect(link).toHaveClass('break-all');
+  });
+
   it('shows a visible "not configured" gap when the contact is unset', async () => {
     mockedEnv.privacyContactEmail = '';
     renderApp('/privacy', { persona: 'signed_out' });
@@ -201,7 +211,11 @@ describe('Privacy notice (/privacy)', () => {
     }
   });
 
-  it('has no axe accessibility violations', async () => {
+  it.each([
+    ['unset', ''],
+    ['configured', 'privacy-office@ahduni.edu.in'],
+  ])('has no axe accessibility violations (contact %s)', async (_state, contactEmail) => {
+    mockedEnv.privacyContactEmail = contactEmail;
     const { container } = renderApp('/privacy', { persona: 'signed_out' });
     await screen.findByRole('heading', { level: 1, name: 'How we use your data' });
     const results = await axe.run(container, {

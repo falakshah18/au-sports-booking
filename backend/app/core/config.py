@@ -216,6 +216,26 @@ def _validate_mailbox_header(value: str, name: str) -> str:
     return stripped
 
 
+# PRIVACY_CONTACT_EMAIL (#103) becomes a public mailto: link and a '|'-separated Cloud Run setting
+# (deploy/gcp/deploy.sh), so only a plain ASCII local@domain is accepted: dot-separated atoms of
+# letters, digits, '_', '+' and '-' before the @, and hostname labels with a letters-only TLD after
+# it. Nothing a mail client reads as more headers or recipients ('?', '&', '%', '#', ','), no
+# quotes, brackets, display name, whitespace, control or direction characters, no '|'.
+_PLAIN_MAIL_ADDRESS = re.compile(
+    r"[A-Za-z0-9_+-]+(?:\.[A-Za-z0-9_+-]+)*"
+    r"@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}",
+    flags=re.ASCII,
+)
+
+
+def _is_plain_mail_address(address: str) -> bool:
+    return (
+        _PLAIN_MAIL_ADDRESS.fullmatch(address) is not None
+        and len(address) <= _MAX_ADDRESS_CHARS
+        and len(address.partition("@")[0]) <= _MAX_LOCAL_PART_CHARS
+    )
+
+
 def _is_placeholder_mail_domain(header_value: str) -> bool:
     """Whether the address in ``header_value`` is at a reserved, never-real domain."""
     domain = parseaddr(header_value)[1].rpartition("@")[2].lower()
@@ -396,8 +416,12 @@ class AppConfig(BaseSettings):
         stripped = value.strip()
         if not stripped:
             return None
-        if not _is_valid_email_address(stripped) or len(stripped) > _MAX_ADDRESS_CHARS:
-            raise ValueError("PRIVACY_CONTACT_EMAIL must be one valid email address.")
+        if not _is_plain_mail_address(stripped):
+            raise ValueError(
+                "PRIVACY_CONTACT_EMAIL must be one plain email address (name@domain, ASCII "
+                "letters, digits and . _ + - only; no display name; at most 254 characters, "
+                "64 before the @)."
+            )
         return stripped
 
     @field_validator("SMTP_FROM")
