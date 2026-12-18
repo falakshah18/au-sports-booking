@@ -77,7 +77,7 @@ The older "v1 · …" pages (one booking = whole court, single admin role) are k
 | AM8 | New block — step 2: when? | Start / end time, first day, repeat weekdays until a date. | One question per step. |
 | AM9 | New block — step 3: check & confirm | Reason and the clash count; "Block & cancel N bookings". | Impact shown on the button itself. |
 | AM10 | More — Super admin | The "More" group links for the role, plus Sign out. | Rare pages tucked away; frequent ones in the tabs. |
-| AM11 | Courts & spots — Super admin | Court list with capacity stepper. | Same rules as AD7 (the stepper is hidden for now). |
+| AM11 | Sports & courts — Super admin (`/admin/sports`, 18 Dec 2026) | One card per sport with a courts stepper, rename, close or re-open, and "Add a sport" (name + number of courts); a preview sheet shows the bookings a decrease or closure would cancel. | Same rules as AD7; whole courts only, no capacity. Replaces the old Courts & spots page. |
 | AM12 | Today — View only | AM2 with no buttons and the View-only notice. | Same as AD11. |
 
 ## 4. Key Screens
