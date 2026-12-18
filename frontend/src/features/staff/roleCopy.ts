@@ -15,20 +15,20 @@ export function roleCopy(role: StaffRole): RoleCopy {
     case 'super_admin':
       return {
         bestFor: 'the sports office manager',
-        can: 'Everything, including the booking rules and the terms students accept.',
+        can: 'Everything, including the booking rules, the terms students accept and the sports and courts.',
       };
     case 'admin':
       return {
         bestFor: 'front-desk and sports staff',
         can: 'Everything else: approve IDs, cancel bookings, block courts, add Admins, see history and the activity log.',
-        cant: "Can't change the booking rules (hours, slot length, limits, terms) or other Super admins.",
+        cant: "Can't change the booking rules (hours, slot length, limits, terms), the sports and courts, or other Super admins.",
       };
   }
 }
 
 /** What a new Super admin will be able to change (asked once more before granting). */
 export const SUPER_ADMIN_POWERS =
-  'the booking rules (hours, slot length, limits and the terms students accept) and every staff member, including other Super admins';
+  'the booking rules (hours, slot length, limits and the terms students accept), the sports and courts, and every staff member, including other Super admins';
 
 export type Access = 'can' | 'no';
 
@@ -57,6 +57,10 @@ export function roleMatrix(): Array<{ capability: string; access: Record<StaffRo
     },
     {
       capability: 'Change booking rules and the terms students accept',
+      access: { super_admin: 'can', admin: 'no' },
+    },
+    {
+      capability: 'Add sports and change how many courts each has',
       access: { super_admin: 'can', admin: 'no' },
     },
     {

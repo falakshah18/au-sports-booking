@@ -79,9 +79,9 @@ describe('messageForCode contexts', () => {
       'This overlaps another block on the same court. Change the time or edit that block.',
     );
   });
-  it('asks the student to accept the terms before booking', () => {
+  it('asks the student to accept the terms first', () => {
     expect(messageForCode('TERMS_NOT_ACCEPTED')).toBe(
-      'Please read and accept the terms and conditions before you book.',
+      'Please read and accept the terms and conditions first.',
     );
   });
 });

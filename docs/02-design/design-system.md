@@ -1,10 +1,10 @@
 # Design System & Visual Guidelines (Ahmedabad University Brand)
 
-> **Sources of truth:** the official **AU brand guidelines PDF** (colours, logo) and the **v2 Penpot wireframes** ([wireframes.md](./wireframes.md)). Brand asset, font and icon choices are recorded in [ADR-010](../05-decisions/ADR-010-brand-assets-fonts-icons.md). Logo files live in [`assets/brand/`](./assets/brand/README.md).
+> **Sources of truth:** the official **AU brand guidelines PDF** (colours; the app does not use the AU logo, #107) and the **v2 Penpot wireframes** ([wireframes.md](./wireframes.md)). Brand asset, font and icon choices are recorded in [ADR-010](../05-decisions/ADR-010-brand-assets-fonts-icons.md). Logo files live in [`assets/brand/`](./assets/brand/README.md).
 
 ## 1. Visual Philosophy
 - **Calm and institutional:** warm off-white canvas, white cards, thin warm-grey lines, and AU Red used sparingly for the header, the one primary button on each screen, and the current selection.
-- **Words first:** every state is written as a word ("3 left", "Full", "You're in"). Colour and icons support the word; they never replace it.
+- **Words first:** every state is written as a word ("Free", "Booked", "You're in"). Colour and icons support the word; they never replace it.
 - **Big and simple:** large tap targets and readable text for students on phones between lectures and for reception staff at the sports desk.
 
 ## 2. Colour Tokens
@@ -12,35 +12,36 @@
 ### 2.1 Brand colours (from the AU brand guidelines)
 | Token | Hex | Use |
 | :--- | :--- | :--- |
-| `au-red` | `#801214` | Primary. App header background, primary buttons, selected sport chip, active nav item, selected slot border. White text on AU Red is 10.4:1. |
-| `au-charcoal` | `#434747` | Strong secondary text and dark icons (9.4:1 on white). |
-| `au-gold` | `#AE9562` | Accent only: small highlights (it was the "View only" role tag until that role was retired on 14 Dec 2026). **Never use gold for text on white** (2.9:1); put ink text on gold instead (5.6:1). |
-| `au-grey` | `#939598` | Decorative only (illustration strokes, separators). Not for text (3.0:1 on white). |
-| `au-offwhite` | `#F2EFEC` | Light brand surface; secondary text on the AU-red header (9.1:1). |
+| `au-red` | `#801214` | Primary. App header background, primary buttons, selected sport chip, active nav item, selected slot border. White text on AU Red is 10.4:1. Hover and pressed states use `au-red-dark` `#650E10`. |
+| `charcoal` | `#434747` | Strong secondary text and dark icons (9.4:1 on white). |
+| `gold` | `#AE9562` | Accent only: the staff role tag (gold pill), avatars and the "hint" banner tone, always as a tint (`gold-tint`) with `gold-dark` `#7D6A43` text. **Never use plain gold for text on white** (2.9:1). |
+| `grey` | `#939598` | Decorative only (illustration strokes, separators). Not for text (3.0:1 on white). |
+| `offwhite` | `#F2EFEC` | Light brand surface; secondary text on the AU-red header (9.1:1). |
 
-> The earlier draft used `#9E1B32` ("AU Crimson") and generic Tailwind greys. Those values were wrong and must not be used.
+> The earlier draft used `#9E1B32` ("AU Crimson") and generic Tailwind greys. Those values were wrong and must not be used. The app switches Tailwind's default palette off (`--color-*: initial`), so only the tokens in this section exist.
 
 ### 2.2 Neutrals
 | Token | Hex | Use |
 | :--- | :--- | :--- |
 | `ink` | `#1E2222` | Body text and headings (16.1:1 on white). |
-| `slate` | `#5F6566` | Secondary text, captions, timestamps (5.9:1 on white, 5.5:1 on canvas). Also the border colour for form inputs, so field edges meet the 3:1 non-text contrast rule. |
+| `slate` | `#5F6566` | Secondary text, captions, timestamps (5.9:1 on white, 5.5:1 on canvas). |
+| `control` | `#858A8B` | Borders of inputs, chips and toggles, so field edges meet the 3:1 non-text contrast rule on white, canvas and offwhite. |
 | `canvas` | `#F7F5F2` | Page background. |
-| `surface` | `#FFFFFF` | Cards, sheets, dialogs, tables. |
+| `white` | `#FFFFFF` | Cards, sheets, dialogs, tables. |
 | `line` | `#E4E0DB` | Dividers, card outlines, table rules. |
-| `line-strong` | `#CCC6BF` | Stronger dividers, segmented-control track edges. Not for input borders. |
-| `red-tint` | `#F8ECEC` | Selected slot and selected row background; active nav background. |
+| `line-strong` | `#CCC6BF` | Decorative dividers only. Not for input borders. |
+| `au-red-tint` | `#F8ECEC` | Selected slot and selected row background; active nav background. |
 | `gold-tint` | `#F6F1E7` | Hint cards and the rules box. |
 
 ### 2.3 Status colours (always with an icon and a word)
 | Status | Text / icon | Tint (fill) | Line (border) | Typical use |
 | :--- | :--- | :--- | :--- | :--- |
-| Success (green) | `#166534` | `#EEF9F1` | `#93D3A8` | Open slots, "Approved", "Approve ID" button (white on green 7.1:1) |
-| Warning (amber) | `#8A5300` | `#FFF5DC` | `#EDC872` | Limit reached, expiring-soon notices ("Ends in 12 days") |
-| Danger | `#B42318` | `#FEF1F0` | — | Errors, destructive buttons (white on danger 6.6:1), "Rejected" |
-| Info (blue) | `#1D4ED8` | `#EEF3FF` | — | "You're in" (your own booking), information banners, focus ring |
-| Booked / full | — | `#E9E6E2` | — | Booked slots (slate text 4.8:1, ink text 12.9:1) |
-| Blocked / closed | — | `#EEF0F2` | `#9AA1A8` **dashed** | Admin blocks ("Closed · Practice") |
+| Success (`green`) | `#166534` | `#EEF9F1` | `#93D3A8` | Open slots, "Approved", "Approve ID" button (white on green 7.1:1) |
+| Warning (`amber`) | `#8A5300` | `#FFF5DC` | `#EDC872` | Limit reached, expiring-soon notices ("Ends in 12 days") |
+| Danger (`danger`) | `#B42318` | `#FEF1F0` | — | Errors, destructive buttons (white on danger 6.6:1), "Rejected" |
+| Info (`blue`) | `#1D4ED8` | `#EEF3FF` | — | "You're in" (your own booking), information banners, focus ring |
+| Booked (`booked`) | — | `#E9E6E2` | — | Booked slots (slate text 4.8:1, ink text 12.9:1) |
+| Blocked / closed (`blocked`, `blocked-line`) | — | `#EEF0F2` | `#9AA1A8` **dashed** | Admin blocks ("Closed · Practice") |
 
 Contrast ratios above were checked against WCAG 2.2 AA (4.5:1 for normal text, 3:1 for large text and UI parts).
 
@@ -71,13 +72,13 @@ Contrast ratios above were checked against WCAG 2.2 AA (4.5:1 for normal text, 3
 | Profile | `circle-user` | Whole court | `land-plot` |
 | Home | `house` | Super admin | `shield-check` |
 | Today | `calendar-clock` | Admin | `user-check` |
-| ID checks | `id-card` | — | — |
+| ID checks | `id-card` | Sports & courts | `land-plot` |
 | Block courts | `ban` | Booking rules | `sliders-horizontal` |
 | Players | `users` | History & export | `history` |
-| — | — | Activity log | `list-checks` |
+| Rules & regulations | `file-text` | Activity log | `list-checks` |
 | Warning | `triangle-alert` | — | — |
 | Success | `circle-check` | Time | `clock` |
-| Court | `map-pin` | Photo | `camera` |
+| Court (block lists, confirm sheet) | `map-pin` | Photo | `camera` |
 
 Retired on 14 Dec 2026 ([ADR-014](../05-decisions/ADR-014-sports-office-feedback-dec-2026.md)): `eye` (View only), `user-x` (No-show), `graduation-cap` (Programmes), `circle-help` (Help & how-to).
 
@@ -85,7 +86,7 @@ Other icons used: `lock` (limit reached), `ellipsis` (More), `log-out` (Sign out
 
 ## 5. Wordmark & Header
 - **No logo (#107, decision of 17 Dec 2026):** the app shows the text wordmark **AU Sports Booking** (Source Sans 3, 700, `<Wordmark>`), never the AU logo. See [`assets/brand/README.md`](./assets/brand/README.md).
-- **Header:** AU-red bar with the white wordmark on the left (a link named "AU Sports Booking home"), and the user's avatar on the right. On phone app bars that also show a page title, only "AU" is drawn and the full name stays for screen readers. Staff headers also show their role tag; View only users always see the gold "View only" tag.
+- **Header:** AU-red bar with the white wordmark on the left (a link named "AU Sports Booking home"), and the user's avatar on the right. On phone app bars that also show a page title, only "AU" is drawn and the full name stays for screen readers. Staff headers also show their role tag (gold pill).
 - **Icons:** favicon, Apple touch icon and PWA icons are the Lucide `calendar-plus` glyph, white on AU Red.
 - **Emails:** no logo; the header band shows the same text wordmark.
 
@@ -122,8 +123,8 @@ The board key (`<BoardKey>`) reads "Free — students can book", "Booked — sho
 
 ## 7. Spacing, Radius & Elevation
 - **Spacing:** 4 px base (Tailwind's default `--spacing: 0.25rem`). Common steps: 4, 8, 12, 16, 24, 32, 48. Mobile screen padding 16 px; card padding 16 px; desktop page padding 32 px.
-- **Radius:** 6 px inputs and small buttons, 8 px slot buttons and buttons, 12 px cards and panels, 16 px top corners of bottom sheets and dialogs, fully round for chips, pills and tags.
-- **Elevation:** flat by default (cards use a `line` border, not a shadow). Shadows only for things that float above the page: bottom sheets, dialogs, toasts and the sticky save bar (`0 8px 24px rgb(0 0 0 / 0.10)`). Sheets and dialogs dim the page with ink at ~40% opacity.
+- **Radius:** 8 px (`rounded-lg`) inputs, buttons and slot buttons; 12 px (`rounded-xl`) cards and panels; 16 px (`rounded-2xl`) top corners of bottom sheets and all corners of dialogs; fully round for chips, pills and tags.
+- **Elevation:** flat by default (cards use a `line` border, not a shadow). Shadows only for things that float above the page: bottom sheets, dialogs, toasts and the sticky save bar (Tailwind `shadow-lg` / `shadow-xl`). Sheets and dialogs dim the page with ink at 55% opacity.
 
 ## 8. Accessibility Rules
 - **Target:** WCAG 2.2 AA.
@@ -138,72 +139,68 @@ The board key (`<BoardKey>`) reads "Free — students can book", "Booked — sho
 - **Motion:** keep animation short; respect `prefers-reduced-motion`.
 
 ## 9. Tailwind CSS v4 Tokens
-All brand values live in one `@theme` block (`frontend/src/index.css`). Tailwind generates utilities from it, e.g. `bg-au-red`, `text-ink`, `border-line`, `bg-success-tint`, `font-heading`, `rounded-lg`, `shadow-sheet`.
+All brand values live in one `@theme` block (`frontend/src/styles/index.css`, imported by `frontend/src/main.tsx`). Tailwind generates utilities from it, e.g. `bg-au-red`, `text-ink`, `border-line`, `bg-green-tint`, `font-display`. Tailwind's default colour palette is switched off (`--color-*: initial`); radius and shadow use Tailwind's defaults (`rounded-lg` 8 px, `rounded-xl` 12 px, `shadow-sm`, `shadow-xl`), not custom tokens.
 
 ```ts
 // frontend/src/main.tsx — self-hosted fonts (no Google Fonts CDN)
-import "@fontsource/playfair-display/500.css";
-import "@fontsource/playfair-display/700.css";
-import "@fontsource/source-sans-3/400.css";
-import "@fontsource/source-sans-3/600.css";
-import "@fontsource/source-sans-3/700.css";
+import '@fontsource/playfair-display/latin-500.css';
+import '@fontsource/playfair-display/latin-700.css';
+import '@fontsource/source-sans-3/latin-400.css';
+import '@fontsource/source-sans-3/latin-600.css';
+import '@fontsource/source-sans-3/latin-700.css';
 ```
 
 ```css
-/* frontend/src/index.css */
-@import "tailwindcss";
+/* frontend/src/styles/index.css (abridged) */
+@import 'tailwindcss';
 
 @theme {
-  /* Fonts — stand-ins until AU licenses Zarah and Bliss 2 */
-  --font-heading: "Playfair Display", Georgia, "Times New Roman", serif;
-  --font-sans: "Source Sans 3", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --color-*: initial; /* only the tokens below exist */
+  --color-white: #ffffff;
+  --color-black: #000000;
 
-  /* AU brand */
+  /* Brand */
   --color-au-red: #801214;
-  --color-au-charcoal: #434747;
-  --color-au-gold: #AE9562;
-  --color-au-grey: #939598;
-  --color-au-offwhite: #F2EFEC;
+  --color-au-red-dark: #650e10; /* hover / pressed */
+  --color-au-red-tint: #f8ecec;
+  --color-charcoal: #434747;
+  --color-gold: #ae9562;
+  --color-gold-dark: #7d6a43;
+  --color-gold-tint: #f6f1e7;
+  --color-grey: #939598;
+  --color-offwhite: #f2efec;
 
   /* Neutrals */
-  --color-ink: #1E2222;
-  --color-slate: #5F6566;
-  --color-canvas: #F7F5F2;
-  --color-surface: #FFFFFF;
-  --color-line: #E4E0DB;
-  --color-line-strong: #CCC6BF;
-  --color-red-tint: #F8ECEC;
-  --color-gold-tint: #F6F1E7;
+  --color-ink: #1e2222;
+  --color-slate: #5f6566;
+  --color-canvas: #f7f5f2;
+  --color-line: #e4e0db;
+  --color-line-strong: #ccc6bf; /* decorative dividers only */
+  --color-control: #858a8b;     /* input, chip and toggle borders (3:1) */
 
-  /* Status — always paired with an icon and a word */
-  --color-success: #166534;
-  --color-success-tint: #EEF9F1;
-  --color-success-line: #93D3A8;
-  --color-warning: #8A5300;
-  --color-warning-tint: #FFF5DC;
-  --color-warning-line: #EDC872;
-  --color-danger: #B42318;
-  --color-danger-tint: #FEF1F0;
-  --color-info: #1D4ED8;
-  --color-info-tint: #EEF3FF;
+  /* Status: always paired with an icon and a word */
+  --color-green: #166534;  --color-green-tint: #eef9f1;  --color-green-line: #93d3a8;
+  --color-amber: #8a5300;  --color-amber-tint: #fff5dc;  --color-amber-line: #edc872;
+  --color-danger: #b42318; --color-danger-tint: #fef1f0;
+  --color-blue: #1d4ed8;   --color-blue-tint: #eef3ff;
 
   /* Slot fills */
-  --color-slot-full: #E9E6E2;
-  --color-slot-blocked: #EEF0F2;
-  --color-slot-blocked-line: #9AA1A8;
+  --color-booked: #e9e6e2;
+  --color-blocked: #eef0f2;
+  --color-blocked-line: #9aa1a8;
 
-  /* Radius */
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-xl: 16px;
+  /* Fonts: stand-ins until AU licenses Zarah and Bliss 2 */
+  --font-display: 'Playfair Display', Georgia, 'Times New Roman', serif;
+  --font-sans: 'Source Sans 3', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
 
-  /* Elevation */
-  --shadow-sheet: 0 8px 24px rgb(0 0 0 / 0.10);
+  /* Layout */
+  --spacing-sidebar: 248px;
+  --spacing-appbar: 56px;
+  --spacing-tabbar: 64px;
 }
 ```
 
-Hover and pressed states for AU-red buttons are derived from the token (for example `color-mix(in oklab, var(--color-au-red) 85%, black)`), not new brand colours.
+The AU-red hover and pressed colour is its own token (`au-red-dark`), not a new brand colour. The focus ring is a 3 px `blue` outline (white on the AU-red header).
 
 ## 10. Responsive Layout
 - **Mobile (< 768 px):** single column; bottom tabs; sport chips scroll sideways; court cards with a 3-column time grid; sheets slide up from the bottom; staff tables scroll sideways with a sticky first column.

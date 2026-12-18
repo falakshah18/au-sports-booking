@@ -4,8 +4,8 @@ import type { Me, Role } from '@/lib/api/types';
  * Staff permission constants — docs/03-architecture/permissions.md §4, exactly. Uppercase names in
  * code (`Permission.BLOCK_COURTS`), lowercase wire values (`'block_courts'`) as sent by `GET /me`.
  *
- * Two staff roles. An Admin can do everything a Super admin can except the Booking rules page
- * (MANAGE_SETUP: hours, slot length, limits, terms and conditions).
+ * Two staff roles. An Admin can do everything a Super admin can except the setup pages
+ * (MANAGE_SETUP: Sports & courts, Booking rules, and Rules & regulations, i.e. publishing the terms).
  *
  * | Permission        | Roles                |
  * |-------------------|----------------------|
@@ -15,7 +15,7 @@ import type { Me, Role } from '@/lib/api/types';
  * | REVIEW_IDS        | super_admin, admin   |
  * | DELETE_ID_PHOTOS  | super_admin, admin   |
  * | BLOCK_COURTS      | super_admin, admin   |
- * | MANAGE_SETUP      | super_admin (Booking rules) |
+ * | MANAGE_SETUP      | super_admin (Sports & courts, Booking rules, Rules & regulations) |
  * | MANAGE_STAFF      | super_admin, admin (an Admin manages Admins only; the API enforces it) |
  * | VIEW_HISTORY      | super_admin, admin   |
  * | VIEW_AUDIT_LOG    | super_admin, admin   |

@@ -387,6 +387,7 @@ async def test_a_programme_or_year_sent_anyway_is_ignored_and_never_stored(
     """An SPA loaded before migration 0025 still sends them: the upload works, nothing is kept."""
     await db_session.execute(text("INSERT INTO programs (id, name) VALUES (1, 'BTech')"))
     student = await make_user()
+    accepted = (student.terms_accepted_at, student.terms_version)
 
     resp = await upload(client_as(student), **legacy)
 
@@ -394,7 +395,8 @@ async def test_a_programme_or_year_sent_anyway_is_ignored_and_never_stored(
     assert "program" not in resp.json() and "2024" not in resp.text
     row = await reload(db_session, student)
     assert (row.program_id, row.admission_year, row.graduation_year) == (None, None, None)
-    assert (row.terms_accepted_at, row.terms_version) == (None, None)  # onboarding records no terms
+    # A terms tick in the form is ignored: only POST /me/terms records an acceptance.
+    assert (row.terms_accepted_at, row.terms_version) == accepted
     assert row.id_card_front_path is not None
     assert len(stored_files(storage)) == 2
 

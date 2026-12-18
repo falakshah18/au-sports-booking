@@ -111,7 +111,8 @@ class AuditAction(StrEnum):
     # Revoking an approved student's access; rejecting a PENDING one is ID_REJECTED.
     ACCESS_REVOKED = "ACCESS_REVOKED"
     ID_PHOTOS_DELETED = "ID_PHOTOS_DELETED"
-    # A student's own action: they accepted the current terms and conditions after an approval.
+    # A student's own action: they accepted the current terms and conditions
+    # (the step before sending ID photos, and again when the rules change).
     TERMS_ACCEPTED = "TERMS_ACCEPTED"
     # Retired with the no-show (migration 0025); kept because old audit rows use them.
     BOOKING_NO_SHOW = "BOOKING_NO_SHOW"

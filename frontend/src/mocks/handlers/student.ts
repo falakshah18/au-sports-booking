@@ -6,7 +6,7 @@ import { http, HttpResponse } from 'msw';
 import type { IdCardSide } from '@/lib/api/types';
 import { mockNow } from '../clock';
 import { logAudit } from '../db';
-import { effectiveStatus, toIstIso, toMe } from '../rules';
+import { effectiveStatus, mustAcceptTerms, toIstIso, toMe } from '../rules';
 import { currentMockTerms } from '../terms';
 import { api, apiError, checkCsrf, requireStudent, requireUser } from '../utils';
 
@@ -30,7 +30,9 @@ const ALREADY_APPROVED_MESSAGE = 'Your ID is already approved.';
 const REUPLOAD_NOT_ALLOWED_MESSAGE =
   "You can't send new photos yourself this time. Please visit the sports office.";
 const CONSENT_REQUIRED_MESSAGE = 'Please tick the box to agree to us keeping your photos.';
-const TERMS_NOT_APPROVED_MESSAGE = 'You can accept the terms once your ID is approved.';
+/** Backend `TERMS_FIRST_MESSAGE` (app/services/onboarding.py): the upload before the rules. */
+const TERMS_FIRST_MESSAGE =
+  'Please read and accept the terms and conditions before you send your ID card photos.';
 const TERMS_CHANGED_MESSAGE =
   'The terms and conditions have changed. Please read them again and tick the box.';
 /** `request.form(max_files=2, max_fields=7)` in me.py: more parts is an unreadable form. */
@@ -93,10 +95,11 @@ export const studentHandlers = [
   }),
 
   /**
-   * [Students only] `POST /me/terms` (ADR-014): `{ terms_accepted: true, terms_version }` records
-   * that the student accepted the current version after an ID approval or renewal (each one
-   * cleared the acceptance). Another version is 400 INVALID_ONBOARDING; a student whose ID is not
-   * approved 409 INVALID_STATUS_TRANSITION; any other body 422. A repeat records a fresh acceptance.
+   * [Students only] `POST /me/terms` (ADR-014, 18 Dec 2026): `{ terms_accepted: true,
+   * terms_version }` records that the student accepted the current version: the step before the
+   * ID photos (first time, after a rejection, at a renewal) or when the rules change, whatever the
+   * status; it never changes the status. Another version is 400 INVALID_ONBOARDING; any other body
+   * 422. A repeat records a fresh acceptance.
    */
   http.post(api('/me/terms'), async ({ request }) => {
     const user = requireStudent();
@@ -119,9 +122,6 @@ export const studentHandlers = [
     if (version !== currentMockTerms().version) {
       return apiError(400, 'INVALID_ONBOARDING', TERMS_CHANGED_MESSAGE);
     }
-    if (effectiveStatus(user) !== 'APPROVED') {
-      return apiError(409, 'INVALID_STATUS_TRANSITION', TERMS_NOT_APPROVED_MESSAGE);
-    }
     const before = user.terms_version;
     user.terms_accepted_at = toIstIso(mockNow());
     user.terms_version = currentMockTerms().version;
@@ -143,8 +143,8 @@ export const studentHandlers = [
 
   /**
    * [Students only] `POST /me/onboarding` — multipart: consent=true, front_image, back_image (the
-   * terms are accepted after the approval, `POST /me/terms`, not here). Staff get 403
-   * FORBIDDEN_ROLE; APPROVED students 400 INVALID_ONBOARDING. On success the student is PENDING
+   * terms are accepted first, `POST /me/terms`, every time: 403 TERMS_NOT_ACCEPTED until then).
+   * Staff get 403 FORBIDDEN_ROLE; APPROVED students 400 INVALID_ONBOARDING. On success the student is PENDING
    * (again), the new photos replace any old ones and the updated `Me` is returned.
    */
   http.post(api('/me/onboarding'), async ({ request }) => {
@@ -181,6 +181,10 @@ export const studentHandlers = [
 
     if (lastValue(form, 'consent') !== 'true') {
       return apiError(400, 'INVALID_ONBOARDING', CONSENT_REQUIRED_MESSAGE);
+    }
+    // Like `_assert_terms_accepted`: the rules come before the photos, every time (ADR-014).
+    if (mustAcceptTerms(user)) {
+      return apiError(403, 'TERMS_NOT_ACCEPTED', TERMS_FIRST_MESSAGE);
     }
     const fileError = checkIdCardFile(front, 'front') ?? checkIdCardFile(back, 'back');
     if (fileError) return fileError;

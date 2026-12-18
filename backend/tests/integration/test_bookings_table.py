@@ -1,6 +1,6 @@
 """bookings table: spot numbers, partial unique indexes, status CHECKs, no EXCLUDE (#15).
 
-Since migration 0014 there is no ``NO_SHOW`` status, no ``no_show_at`` / ``no_show_by`` column and
+Since migration 0025 there is no ``NO_SHOW`` status, no ``no_show_at`` / ``no_show_by`` column and
 the quota index covers ``CONFIRMED`` only.
 """
 

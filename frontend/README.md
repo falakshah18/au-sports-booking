@@ -17,7 +17,7 @@ pnpm dev          # http://localhost:5173 with the mock backend (VITE_USE_MOCKS=
 | `pnpm dev`                     | Vite dev server (mock areas from `.env.development`, all by default)     |
 | `pnpm dev:mocks`               | Dev server with every area mocked (demos, design reviews, personas)      |
 | `pnpm dev:api`                 | Dev server with no mocks: everything goes to the real API                |
-| `pnpm check:dist`              | After `pnpm build`: fails if `dist/` has MSW code or the mock worker     |
+| `pnpm check:dist`              | After `pnpm build`: no mock code in `dist/`, `sw.js` complete            |
 | `pnpm build`                   | Type-check + production build into `dist/` (mock code is not included)   |
 | `pnpm preview`                 | Serve `dist/`                                                            |
 | `pnpm typecheck`               | `tsc -b`                                                                 |
@@ -72,6 +72,17 @@ Production builds never start MSW (dev-only dynamic `import()`), and the build r
 `public/mockServiceWorker.js` from `dist/`; CI runs `pnpm check:dist` to verify both. A
 `VITE_USE_MOCKS=true` left in `.env` or `.env.local` (which `vite build` also reads) is ignored
 outside the dev server, so a production build always talks to the real API.
+
+## Installable app and service worker (ADR-015)
+
+`src/pwa/sw.js` is the app's service worker. The build (`appServiceWorker` in `vite.config.ts`) fills in
+the list of built files and writes `dist/sw.js`; `main.tsx` registers it in production builds only (in
+`pnpm dev` the mock backend's worker owns the scope). It keeps the app shell and `/assets/*`, never touches
+`/api/`, and never takes over by itself: a new version shows "A new version of the app is ready" with a
+Reload button (`src/pwa/UpdateNotifier.tsx`). To try it by hand: `pnpm build && pnpm preview`, open
+`http://localhost:4173`, then change something, build again and bring the tab to the front. DevTools,
+Application, Service Workers shows its state. The built-in browser pane of Claude Desktop does not
+support service workers; use Chrome.
 
 ### API client behaviour
 

@@ -9,8 +9,11 @@ import {
   DEFAULT_STUDENT_STAGES,
   homePathFor,
   maySendPhotos,
+  mustAcceptBeforePhotos,
+  owesTerms,
   STAGE_HOME,
   studentStage,
+  termsPath,
   type StudentStage,
 } from './stage';
 import { useSession } from './useSession';
@@ -46,21 +49,33 @@ export interface RequireStudentProps {
   allow?: readonly StudentStage[];
   /**
    * The onboarding steps, which end in sending photos: a rejected student told to visit the
-   * sports office (`rejection.allow_reupload` false, H16) goes back to /rejected.
+   * sports office (`rejection.allow_reupload` false, H16) goes back to /rejected, and a student
+   * who has not accepted the current terms goes to the rules gate (/terms) first and comes back
+   * here once they have (ADR-014: the rules come before the photos, every time).
    */
   sendsPhotos?: boolean;
+  /** The terms page itself: a student who owes the terms is not sent away from it. */
+  termsGate?: boolean;
 }
 
 export function RequireStudent({
   allow = DEFAULT_STUDENT_STAGES,
   sendsPhotos = false,
+  termsGate = false,
 }: RequireStudentProps) {
   const gate = useSessionGate();
+  const location = useLocation();
   if (!gate.me) return gate.element;
   if (isStaffRole(gate.me.role)) return <Navigate to="/admin" replace />;
   const stage = studentStage(gate.me);
   if (!allow.includes(stage)) return <Navigate to={STAGE_HOME[stage]} replace />;
   if (sendsPhotos && !maySendPhotos(gate.me)) return <Navigate to={STAGE_HOME[stage]} replace />;
+  // The rules gate: they come before the photos (every upload, including a renewal) and, for an
+  // approved student, when the Super admin publishes new rules.
+  if (!termsGate && owesTerms(gate.me)) return <Navigate to={termsPath()} replace />;
+  if (sendsPhotos && mustAcceptBeforePhotos(gate.me)) {
+    return <Navigate to={termsPath(location.pathname)} replace />;
+  }
   return <Outlet />;
 }
 

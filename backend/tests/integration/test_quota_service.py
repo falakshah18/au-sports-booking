@@ -44,7 +44,7 @@ async def test_load_day_usage_returns_only_the_users_quota_bookings_of_that_day(
 
     usage = await load_day_usage(db_session, me, DAY)
 
-    # Only CONFIRMED bookings use quota (there is no NO_SHOW since migration 0014).
+    # Only CONFIRMED bookings use quota (there is no NO_SHOW since migration 0025).
     assert [b.id for b in usage] == [confirmed.id, also_confirmed.id]
     assert {b.user_id for b in usage} == {me.id}
     assert [(b.venue_id, b.sport_id) for b in usage] == [

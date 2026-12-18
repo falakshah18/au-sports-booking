@@ -14,8 +14,6 @@ import type {
   BookingOverrideResult,
   BulkApproveInput,
   BulkApproveResult,
-  BulkRejectInput,
-  BulkRejectResult,
   RosterCourt,
   RosterPlayer,
   RosterSlot,
@@ -35,11 +33,7 @@ import {
   toIstDateString,
   toIstTimeString,
 } from '@/lib/time';
-import {
-  cleanReason,
-  REJECT_REASONS,
-  visibleLength,
-} from '@/features/verifications/verificationModel';
+import { cleanReason, visibleLength } from '@/features/verifications/verificationModel';
 import {
   CANCEL_REASON_MAX_LENGTH,
   CANCEL_REASON_MIN_LENGTH,
@@ -60,6 +54,7 @@ import {
   OFFICE_CANCEL_REASON,
   proposedVerifiedUntil,
   slotWindows,
+  termsAcceptedForApproval,
   toAdminStudent,
   initialsOf,
 } from '../rules';
@@ -272,8 +267,7 @@ function approveStudent(student: DbUser, until: string, actor: DbUser): void {
   student.rejected_by_name = null;
   student.allow_reupload = true;
   student.is_resubmission = false;
-  // Every approval or renewal shows the terms and conditions again before the next booking.
-  clearTermsAcceptance(student);
+  // The terms acceptance is kept: it was given before the photos, not after the approval.
   logAudit({
     actor_id: actor.id,
     actor_name: actorName(actor),
@@ -288,15 +282,9 @@ function approveStudent(student: DbUser, until: string, actor: DbUser): void {
 
 const notAStudent = () => apiError(404, 'NOT_FOUND', 'Student not found.');
 
-/**
- * `use_up_terms` (services/terms.py, ADR-014): every approval or renewal, by any route, clears the
- * stored acceptance (both columns together), so `GET /me` `terms.must_accept` is true and booking
- * waits for `POST /me/terms`.
- */
-function clearTermsAcceptance(student: DbUser): void {
-  student.terms_accepted_at = null;
-  student.terms_version = null;
-}
+/** Backend `TERMS_NOT_ACCEPTED_MESSAGE` (app/services/admin_users.py): approval waits for the rules. */
+const TERMS_NOT_ACCEPTED_MESSAGE =
+  "This student hasn't agreed to the current terms and conditions yet. The app asks them to agree when they next open it; you can approve them after that.";
 const invalid = (message: string) => apiError(422, 'VALIDATION_ERROR', message);
 
 /** An ISO 8601 date-time with a UTC offset (`Z` or `+05:30`), as Pydantic's `AwareDatetime`. */
@@ -622,7 +610,7 @@ export const staffOpsHandlers = [
         result.skipped.push({ id, reason: 'PHOTOS_CHANGED' });
         continue;
       }
-      if (!student.onboarding_complete) {
+      if (!student.onboarding_complete || !termsAcceptedForApproval(student)) {
         result.skipped.push({ id, reason: 'INCOMPLETE' });
         continue;
       }
@@ -635,100 +623,6 @@ export const staffOpsHandlers = [
       });
     }
     result.approved_count = result.approved.length;
-    return HttpResponse.json(result);
-  }),
-
-  /**
-   * [ID approvers] Reject several waiting students at once with the same reason (Dec 14 feedback):
-   * 1-100 students, each once, each with `expected_id_card_uploaded_at`. The reason follows the
-   * single reject: `reason` 5-300 characters, required for OTHER, else the code's default message.
-   * Partial success is a normal 200.
-   */
-  http.post(api('/admin/users/bulk-reject'), async ({ request }) => {
-    const csrf = checkCsrf(request);
-    if (csrf) return csrf;
-    const user = requireStaff('review_ids');
-    if (user instanceof Response) return user;
-    const body = await readJson<Partial<BulkRejectInput>>(request);
-    if (!Array.isArray(body.students) || body.students.length === 0) {
-      return invalid('Pick at least one student.');
-    }
-    if (body.students.length > 100) return invalid('Reject at most 100 students at once.');
-    if (
-      body.students.some(
-        (s: unknown) =>
-          typeof s !== 'object' ||
-          s === null ||
-          typeof (s as { user_id?: unknown }).user_id !== 'string',
-      )
-    ) {
-      return invalid('Pick at least one student.');
-    }
-    if (new Set(body.students.map((s) => s.user_id)).size !== body.students.length) {
-      return invalid('List each student only once.');
-    }
-    if (
-      body.students.some(
-        (s) =>
-          typeof s.expected_id_card_uploaded_at !== 'string' ||
-          Number.isNaN(Date.parse(s.expected_id_card_uploaded_at)),
-      )
-    ) {
-      return invalid('Send the upload time of the photos you looked at for each student.');
-    }
-    const code = body.reason_code;
-    const known = REJECT_REASONS.find((r) => r.code === code);
-    if (!known) return invalid('Pick a reason.');
-    const cleaned = typeof body.reason === 'string' ? cleanReason(body.reason) : null;
-    if (cleaned === null && known.code === 'OTHER') {
-      return invalid('Write the message the students will see.');
-    }
-    if (cleaned !== null && (visibleLength(cleaned) < 5 || [...cleaned].length > 300)) {
-      return invalid('Write a message of 5 to 300 characters.');
-    }
-    const reason = cleaned ?? known.message!;
-    const actor = actorName(user);
-    const result: BulkRejectResult = { rejected: [], skipped: [], rejected_count: 0 };
-    for (const { user_id: id, expected_id_card_uploaded_at: seen } of body.students) {
-      const student = findStudent(id);
-      if (!student) {
-        result.skipped.push({ id, reason: 'NOT_FOUND' });
-        continue;
-      }
-      if (effectiveStatus(student) !== 'PENDING') {
-        result.skipped.push({ id, reason: 'NOT_PENDING' });
-        continue;
-      }
-      if (photosChanged(student, seen)) {
-        result.skipped.push({ id, reason: 'PHOTOS_CHANGED' });
-        continue;
-      }
-      if (!student.onboarding_complete) {
-        result.skipped.push({ id, reason: 'INCOMPLETE' });
-        continue;
-      }
-      student.verification_status = 'REVOKED';
-      student.rejection_reason = reason;
-      student.rejection_code = known.code;
-      student.rejected_at = toIstIso(mockNow());
-      student.rejected_by_name = actor;
-      logAudit({
-        actor_id: user.id,
-        actor_name: actor,
-        action_type: 'ID_REJECTED',
-        target_type: 'user',
-        target_id: student.id,
-        summary: `${actor} rejected ${student.full_name}'s ID photos.`,
-        details: {
-          reason_code: known.code,
-          reason,
-          before: { verification_status: 'PENDING' },
-          after: { verification_status: 'REVOKED' },
-        },
-      });
-      result.rejected.push({ id: student.id, full_name: student.full_name });
-    }
-    result.rejected_count = result.rejected.length;
     return HttpResponse.json(result);
   }),
 
@@ -780,6 +674,10 @@ export const staffOpsHandlers = [
       }
       if (!student.onboarding_complete) {
         return apiError(400, 'INVALID_ONBOARDING', "This student hasn't sent ID photos yet.");
+      }
+      // ADR-014: the current version, and for a renewal an acceptance made for it.
+      if (!termsAcceptedForApproval(student)) {
+        return apiError(400, 'INVALID_ONBOARDING', TERMS_NOT_ACCEPTED_MESSAGE);
       }
       // backend resolve_verified_until (#148): a picked date must be today .. today + 60 months;
       // without one, the approval stores today + verification_validity_months.
@@ -900,8 +798,11 @@ export const staffOpsHandlers = [
     if (current === 'EXPIRED' && !student.onboarding_complete) {
       return apiError(400, 'INVALID_ONBOARDING', "This student hasn't sent their photos yet.");
     }
-    // R6: "Extend access" on an EXPIRED student is a renewal at the desk.
-    if (current === 'EXPIRED') clearTermsAcceptance(student);
+    // "Extend access" on an EXPIRED student is a renewal at the desk: the student must have
+    // accepted the terms for it, like a renewal with new photos (ADR-014).
+    if (current === 'EXPIRED' && !termsAcceptedForApproval(student)) {
+      return apiError(400, 'INVALID_ONBOARDING', TERMS_NOT_ACCEPTED_MESSAGE);
+    }
 
     const oldUntil = student.verified_until;
     student.verified_until = until;

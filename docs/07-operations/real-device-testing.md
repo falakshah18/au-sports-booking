@@ -5,8 +5,8 @@ Issue #93. This is the plan and the recording sheet for testing on real phones a
 ## Before you start
 
 - Google sign-in, Web Share and the clipboard API need HTTPS or `localhost`. Plain-HTTP LAN addresses (`http://192.168.x.x`) cannot test them.
-- Hosting is not chosen yet (decision F1, deferred 13 Dec 2026, #112), so there is no staging URL and this kit assumes no host or provider. Until there is, use a temporary HTTPS tunnel to a dev machine running the compose stack (any tunnel tool works), or run the other flows with the `AUTH_TEST_MODE` developer sign-in (#83). Write which one you used in the Notes column.
-- Use a build with real API wiring (`VITE_USE_MOCKS=false`) and seeded data: at least two sports, a venue with slots today, one approved student account, one new account that needs onboarding, one staff account per role you test.
+- Hosting is decided (Firebase Hosting + Cloud Run, ADR-013, 17 Dec 2026) but nothing is deployed yet, so until the first deploy ([deploy/gcp/README.md](../../deploy/gcp/README.md)) there is no staging URL. Until then, use a temporary HTTPS tunnel to a dev machine running the compose stack (any tunnel tool works), or run the other flows with the `AUTH_TEST_MODE` developer sign-in (#83). Write which one you used in the Notes column.
+- Use a build with real API wiring (`VITE_USE_MOCKS=false`) and seeded data (the development seed, `python -m app.seed --dev`; production has no courts until a Super admin adds them on Sports & courts): at least two sports, a court with slots today, one approved student account, one new account that has not agreed to the rules yet, one staff account per role you test (Admin and Super admin).
 - Prepare two sources of ID photos: a camera photo taken in the test, and a gallery photo. On iPhone the camera photo is HEIC.
 - Have a second device (any phone or a laptop) signed in as a different student for the SLOT_FULL test.
 - Clear site data (cookies, storage, service workers) before each device's first flow.
@@ -20,8 +20,8 @@ Issue #93. This is the plan and the recording sheet for testing on real phones a
 | D3 | Mid-range Samsung (same phone as D2) | | Samsung Internet | | | | PENDING |
 | D4 | iPhone SE or older iPhone | iOS 17 or later | Safari | | | | PENDING |
 | D5 | Recent iPhone | | Safari | | | | PENDING |
-| D6 | Reception PC, 1366x768 at 125 % scaling | Windows | Chrome | | | | PENDING |
-| D7 | Reception PC (same PC as D6) | Windows | Edge | | | | PENDING |
+| D6 | Front desk PC, 1366x768 at 125 % scaling | Windows | Chrome | | | | PENDING |
+| D7 | Front desk PC (same PC as D6) | Windows | Edge | | | | PENDING |
 | D8 | Desktop | any | Firefox | | | | PENDING |
 
 Fill in OS version, browser version and the tester when you start. Result is PENDING until every scenario row for that device is PASS, FAIL or N/A (with a reason).
@@ -33,20 +33,21 @@ Each scenario has an ID. Phones run all scenarios marked P; desktops run those m
 | ID | Scenario | P | D |
 | --- | --- | --- | --- |
 | S1 | Google sign-in | yes | yes |
-| S2 | Onboarding with a camera photo | yes | no |
-| S3 | Onboarding with a gallery photo | yes | yes |
+| S2 | Rules, then onboarding with a camera photo | yes | no |
+| S3 | Rules, then onboarding with a gallery photo | yes | yes |
 | S4 | Book a slot, then Undo | yes | yes |
 | S5 | SLOT_FULL when a second device takes the same court | yes | yes |
 | S6 | Invite friends | yes (share sheet) | yes (copy link) |
 | S7 | Cancel from My bookings | yes | yes |
 | S8 | Today: cancel a booking with a reason | yes | yes |
-| S9 | ID checks: Front and Back tabs, approve, reject | yes | yes |
+| S9 | ID checks: Front and Back tabs, approve, reject, select several and approve | yes | yes |
 | S10 | Block courts: three-step wizard | yes | yes |
 | S11 | Rotate the screen on Book, Today and ID checks | yes | no |
 | S12 | Safe areas (notch and home bar) | yes | no |
 | S13 | Slow 4G | yes | yes |
 | S14 | Back button while a sheet is open | yes | yes |
 | S15 | Polling stops in a background tab | yes | yes |
+| S16 | Install to the home screen, open offline, then update to a new version | yes | yes (install from the address bar) |
 
 ## Step-by-step scripts
 
@@ -59,17 +60,17 @@ For every step, "Expected" is what must happen. If it does not, record a FAIL wi
 3. Reload. Expected: you stay signed in.
 4. Sign out and sign in again. Expected: the same landing screen.
 
-### S2 Onboarding with a camera photo (phones, HEIC on iPhone)
+### S2 Rules, then onboarding with a camera photo (phones, HEIC on iPhone)
 
-1. Sign in with the new-account user. Fill in the details step. Expected: keyboard does not hide the field being typed in or the Continue button.
+1. Sign in with the new-account user. Expected: the terms and conditions page opens first, before any photo step. Tick "I have read and agree to the terms and conditions" and press Agree and continue. Expected: the tick and the button are easy to hit and the photos page opens.
 2. On the photos step choose the Front photo, then Take photo, and take a picture of the ID card. Expected: preview appears within about 3 seconds; on iPhone the HEIC photo converts without an error.
 3. Repeat for the Back photo. Expected: both previews show, each under the upload size limit.
-4. Tick the terms box, open Terms, come back with Back. Expected: choices are kept.
+4. Tick the photo consent box, open the privacy notice (it opens in a new tab), come back. Expected: the chosen photos and the tick are kept.
 5. Submit. Expected: you reach the Pending screen. Note how long the submit took.
 
 ### S3 Onboarding with a gallery photo
 
-Same as S2 but choose Photo library or Choose file for both sides. Expected: same results; a very large photo is compressed rather than rejected.
+Same as S2 (the rules come first on a new account; use a second new account) but choose Photo library or Choose file for both sides. Expected: same results; a very large photo is compressed rather than rejected.
 
 ### S4 Book a slot, then Undo
 
@@ -77,16 +78,16 @@ Same as S2 but choose Photo library or Choose file for both sides. Expected: sam
 2. Book the slot. Expected: confirmation appears and the slot shows as yours.
 3. Tap Undo within the grace period. Expected: the booking is removed and the slot is free again.
 
-### S5 SLOT_FULL
+### S5 SLOT_FULL (a court taken by someone else)
 
 1. On device A open a court and time that is free. Do not book yet.
 2. On device B (second student) book that court and time.
-3. On device A book the same court and time. Expected: a clear "slot is full" message, the grid refreshes, no stuck spinner.
+3. On device A book the same court and time. Expected: a clear "Sorry, someone just booked that court." message, the grid refreshes, no stuck spinner.
 
 ### S6 Invite friends
 
-1. After booking, tap Invite friends. Phone expected: the system share sheet opens with a link. Desktop expected: the link is copied and a confirmation shows.
-2. Open the link on another device. Expected: it opens `/book` on the same slot.
+1. After booking, tap Invite friends. Expected: a sheet opens with a picture card (sport, court, day and time, your first name). Phone: Share opens the system share sheet with the picture. Desktop: Copy message copies "Let's play ..." and the button reads Copied; Save image downloads the card.
+2. Open an old-style link `/book?sport=<id>&venue=<id>&start=<iso>` on another device. Expected: it opens `/book` on that sport and time.
 
 ### S7 Cancel from My bookings
 
@@ -103,6 +104,7 @@ Same as S2 but choose Photo library or Choose file for both sides. Expected: sam
 1. Open ID checks and a pending student. Expected: Front and Back tabs switch the photo without reloading.
 2. Pinch to zoom a photo. Expected: it is readable.
 3. Approve one student; reject another with a reason. Expected: both leave the queue.
+4. Press Select several, tick two students and press Approve 2. Expected: the checkboxes are easy to tap and both leave the queue. There is no bulk reject.
 
 ### S10 Block courts wizard (staff, phone)
 
@@ -131,6 +133,13 @@ Open any bottom sheet (cancel reason, booking details). Press the browser or sys
 1. Open Book and leave it visible for 30 seconds with the browser developer tools Network tab open (desktop) or a second device taking bookings (phone).
 2. Switch to another tab or app for 2 minutes. Expected: no `/slots` requests while hidden (desktop: check Network). On returning, the grid refreshes quickly.
 
+### S16 Install, offline and update (ADR-015)
+
+1. Open the live app in Chrome (Android, desktop) or Safari (iPhone: Share, Add to Home Screen). Install it. Expected: it opens in its own window without the browser's address bar, with the AU Red icon.
+2. Close it, switch on airplane mode and open it again. Expected: the app opens (not the browser's offline page) and shows its own "could not load" message where data is needed. Switch airplane mode off: the data loads again.
+3. With the app open, deploy a new version (or ask the developer to). Bring the app to the front again. Expected within a minute: a message "A new version of the app is ready" with a **Reload** button. Nothing reloads by itself. Tap Reload. Expected: the page reloads once and shows the new version; the message does not come back.
+4. Sign out, then check Settings, Site data (or DevTools, Application, Cache Storage): only `au-sports-…` with the app's own files; nothing from `/api/`.
+
 ## Results table (copy per device)
 
 | Scenario | Result (PASS / FAIL / N/A / PENDING) | Seconds, if timed | Issue link | Notes |
@@ -150,6 +159,7 @@ Open any bottom sheet (cancel reason, booking details). Press the browser or sys
 | S13 | PENDING | | | |
 | S14 | PENDING | | | |
 | S15 | PENDING | | | |
+| S16 | PENDING | | | |
 
 ## Reporting a problem
 

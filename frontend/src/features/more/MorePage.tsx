@@ -10,6 +10,7 @@ import { isStaffRole } from '@/lib/api/types';
 const DESCRIPTIONS: Partial<Record<StaffNavId, string>> = {
   history: 'Past bookings and downloads',
   staff: 'Who can use this panel',
+  sports: 'Add sports and set how many courts each has',
   settings: 'Hours, limits, cancel time',
   rules: 'What students agree to before booking',
   audit: 'Who changed what, and when',

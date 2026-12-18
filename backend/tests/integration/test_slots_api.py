@@ -492,7 +492,7 @@ async def test_only_confirmed_bookings_count(db_session: AsyncSession, client_as
 async def test_a_staff_cancellation_frees_the_spot_until_the_cutoff_then_past(
     db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime
 ) -> None:
-    # What a no-show became in migration 0014: a cancelled booking frees the whole court.
+    # What a no-show became in migration 0025: a cancelled booking frees the whole court.
     await make_settings(db_session)
     venue = await court(db_session, capacity=1)
     await make_booking(

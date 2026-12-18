@@ -247,7 +247,7 @@ async def test_a_dev_seed_rerun_after_super_admin_edits_changes_none_of_them(
 async def test_a_court_with_more_spots_still_gets_one_booking_per_slot(
     db_session: AsyncSession, tmp_path: Path
 ) -> None:
-    # A court left at capacity 4 (e.g. edited back after migration 0014) is still booked whole.
+    # A court left at capacity 4 (e.g. edited back after migration 0025) is still booked whole.
     await seed_base(db_session)
     await seed_sample_courts(db_session)
     court_1 = await _court(db_session, "Badminton", "Badminton Court 1")

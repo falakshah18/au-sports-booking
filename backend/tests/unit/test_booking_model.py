@@ -14,7 +14,7 @@ from app.db.base import Base
 from app.models.enums import BookingStatus
 
 # frontend/src/lib/api/types.ts: `export type BookingStatus = 'CONFIRMED' | ...`
-# NO_SHOW was removed in migration 0014 (old rows became CANCELLED_BY_ADMIN).
+# NO_SHOW was removed in migration 0025 (old rows became CANCELLED_BY_ADMIN).
 FRONTEND_BOOKING_STATUS = {"CONFIRMED", "CANCELLED_BY_USER", "CANCELLED_BY_ADMIN"}
 
 _TABLE = Base.metadata.tables["bookings"]

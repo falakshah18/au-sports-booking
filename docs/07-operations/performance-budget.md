@@ -54,10 +54,10 @@ No budget is exceeded on main or on the integration build.
 
 ## Not measured yet
 
-- Lighthouse and throttled-network timings. The measuring machine was heavily loaded by other jobs, so any timing taken on it would be meaningless. Run Lighthouse (mobile preset, simulated slow 4G) on `/login` and `/book` against the compose stack on an idle machine (hosting is not chosen yet, F1, so nothing here assumes a host: a local compose stack is enough), then record Performance, LCP, CLS and TBT here.
+- Lighthouse and throttled-network timings. The measuring machine was heavily loaded by other jobs, so any timing taken on it would be meaningless. Run Lighthouse (mobile preset, simulated slow 4G) on `/login` and `/book` against the compose stack on an idle machine (a local compose stack is enough; production is Firebase Hosting + Cloud Run since ADR-013, so repeat it against the deployed site after the first deploy), then record Performance, LCP, CLS and TBT here.
 - Bundle visualiser report. Issue #93 asks for a `rollup-plugin-visualizer` report in the PR; it needs a new dev dependency and was not added. `check-budget` already fails if any of the lazy-only libraries lands in an initial chunk.
 - API timing (`GET /slots`, `POST /bookings`, 10 virtual users). The k6 rush test is #102 (PR #248); run its slots and booking scenarios on an idle stack.
-- nginx headers on the running stack. Static reading of `deploy/nginx/conf.d/default.conf` and `nginx.conf` shows hashed assets get `public, max-age=31536000, immutable`, `index.html` gets `no-cache`, and gzip is on for static text types and off for the API. Confirm with `curl -I` against the compose stack.
+- nginx headers on the running stack (the same headers are set by `firebase.json` on Firebase Hosting, kept in step by `backend/tests/unit/test_firebase_config.py`). Static reading of `deploy/nginx/conf.d/default.conf` and `nginx.conf` shows hashed assets get `public, max-age=31536000, immutable`, `index.html` gets `no-cache`, and gzip is on for static text types and off for the API. Confirm with `curl -I` against the compose stack.
 
 ## Deviation from the issue
 

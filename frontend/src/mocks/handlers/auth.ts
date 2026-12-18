@@ -5,7 +5,7 @@ import { runExpirySweep, toMe } from '../rules';
 import { api, apiError, currentUser, ensureMockCsrfCookie } from '../utils';
 
 export const authHandlers = [
-  http.get(api('/health'), () => HttpResponse.json({ status: 'ok', database: 'ok' })),
+  http.get(api('/health'), () => HttpResponse.json({ status: 'ok', checks: { database: 'ok' } })),
 
   /** Mock Google sign-in: any id_token signs in as the last persona used (default: approved student). */
   http.post(api('/auth/google'), () => {

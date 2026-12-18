@@ -2,11 +2,11 @@
 
 | ID | Title | Status |
 | :--- | :--- | :--- |
-| [ADR-001](./ADR-001-fastapi-react-stack.md) | Adopt FastAPI + PostgreSQL + React Stack | Accepted (revised) |
+| [ADR-001](./ADR-001-fastapi-react-stack.md) | Adopt FastAPI + PostgreSQL + React Stack | Accepted (revised); hosting on an AU VM replaced by ADR-013 |
 | [ADR-002](./ADR-002-first-time-manual-verification.md) | Manual ID Card Verification Without SIS Integration | Accepted, amended by ADR-003, ADR-006, ADR-011 & ADR-012 |
-| [ADR-003](./ADR-003-verification-expiry.md) | Verification Expires (Configurable, Nothing Hardcoded) | Accepted, expiry logic replaced by ADR-012 |
+| [ADR-003](./ADR-003-verification-expiry.md) | Verification Expires (Configurable, Nothing Hardcoded) | Accepted, expiry logic replaced by ADR-012; programmes and admission year dropped by ADR-014 |
 | [ADR-004](./ADR-004-google-oauth-gcp.md) | Google Sign-In via a Plain GCP OAuth Client (No Firebase Auth) | Accepted; hosting moved to Firebase by ADR-013 |
-| [ADR-005](./ADR-005-email-outbox.md) | PostgreSQL Email Outbox + Worker Instead of `BackgroundTasks` | Accepted, sender amended 2026-12-12 |
+| [ADR-005](./ADR-005-email-outbox.md) | PostgreSQL Email Outbox + Worker Instead of `BackgroundTasks` | Accepted, sender amended 2026-12-12 and by ADR-013 |
 | [ADR-006](./ADR-006-id-card-storage.md) | Retain ID Card Photos as Server-Encoded WebP Files | Accepted, retention amended by ADR-011 |
 | [ADR-007](./ADR-007-polling-tanstack-query.md) | Live Views Poll Every 10–15 s via TanStack Query | Accepted |
 | [ADR-008](./ADR-008-shared-capacity-courts.md) | Shared-Capacity Courts (One Spot per Student per Slot) | Superseded by ADR-014 (whole-court bookings only) |
@@ -15,4 +15,5 @@
 | [ADR-011](./ADR-011-data-retention.md) | Delete Personal Data 6 Months After a Student Stops Using the System | Accepted (amends ADR-006) |
 | [ADR-012](./ADR-012-six-month-renewal.md) | Verification by 6-Month Renewal | Accepted (replaces ADR-003's expiry logic), amended by ADR-014 |
 | [ADR-013](./ADR-013-firebase-hosting-cloud-run.md) | Deploy on Firebase Hosting + Cloud Run + Cloud SQL | Accepted |
-| [ADR-014](./ADR-014-sports-office-feedback-dec-2026.md) | Sports Office Feedback of 14 Dec 2026 (Whole Courts, Two Staff Roles, Terms After Approval) | Accepted (supersedes ADR-008 and ADR-009) |
+| [ADR-014](./ADR-014-sports-office-feedback-dec-2026.md) | Sports Office Feedback of 14 Dec 2026 (Whole Courts, Two Staff Roles, Terms and Conditions) | Accepted, amended 2026-12-18 (supersedes ADR-008 and ADR-009) |
+| [ADR-015](./ADR-015-installable-app-service-worker.md) | Installable App with a Service Worker (Updates Wait for the Student) | Accepted |
