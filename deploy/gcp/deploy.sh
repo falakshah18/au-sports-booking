@@ -45,6 +45,10 @@ source <(tr -d '\r' <"$ENV_FILE")
 set +a
 [[ "$GOOGLE_CLIENT_ID" == *.apps.googleusercontent.com ]] || fail "GOOGLE_CLIENT_ID is not set"
 [[ -n "${SUPER_ADMIN_EMAILS:-}" ]] || fail "SUPER_ADMIN_EMAILS is not set (#33)"
+# The privacy notice's grievance contact (#103): the api refuses to start without it. One plain
+# address only (no spaces, no '|', which would start another Cloud Run setting below).
+[[ "${PRIVACY_CONTACT_EMAIL:-}" =~ ^[A-Za-z0-9_.+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] ||
+  fail "PRIVACY_CONTACT_EMAIL is not set to one plain email address (#103)"
 
 gcloud config set project "$PROJECT_ID" >/dev/null
 RUNTIME_SA="${RUNTIME_SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
@@ -62,6 +66,7 @@ ENV_VARS+="|SUPER_ADMIN_EMAILS=${SUPER_ADMIN_EMAILS}|ID_CARD_STORAGE_DIR=/data/i
 ENV_VARS+="|SMTP_HOST=smtp.gmail.com|SMTP_PORT=587|SMTP_SECURITY=starttls"
 ENV_VARS+="|SMTP_USERNAME=${SMTP_USERNAME}|SMTP_FROM=${SMTP_FROM}"
 ENV_VARS+="|EMAIL_DAILY_LIMIT=${EMAIL_DAILY_LIMIT:-1500}"
+ENV_VARS+="|PRIVACY_CONTACT_EMAIL=${PRIVACY_CONTACT_EMAIL}"
 [[ -z "${SMTP_REPLY_TO:-}" ]] || ENV_VARS+="|SMTP_REPLY_TO=${SMTP_REPLY_TO}"
 SECRETS="DATABASE_URL=database-url:latest,JWT_SECRET=jwt-secret:latest"
 gcloud secrets describe smtp-password >/dev/null 2>&1 ||
@@ -108,7 +113,8 @@ fi
 if [[ "$ONLY" == "all" || "$ONLY" == "hosting" ]]; then
   say "SPA -> Firebase Hosting"
   (cd "$REPO/frontend" && pnpm install --frozen-lockfile &&
-    VITE_GOOGLE_CLIENT_ID="$GOOGLE_CLIENT_ID" pnpm build)
+    VITE_GOOGLE_CLIENT_ID="$GOOGLE_CLIENT_ID" VITE_PRIVACY_CONTACT_EMAIL="$PRIVACY_CONTACT_EMAIL" \
+      pnpm build)
   (cd "$REPO" && firebase deploy --only hosting --project "$PROJECT_ID")
 fi
 

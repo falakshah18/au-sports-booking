@@ -74,14 +74,22 @@ def _write_stub(directory: Path, name: str, body: str) -> None:
     path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
 
+PRIVACY_CONTACT = "sports-admin@ahduni.edu.in"
+
+
 def _production_env() -> str:
-    """The example as an operator fills it in: only the two values it leaves empty."""
+    """The example as an operator fills it in: only the three values it leaves empty."""
     text = (GCP_DIR / "production.env.example").read_bytes().decode("utf-8")
     text = text.replace("\r\n", "\n")
     text = text.replace("\nGOOGLE_CLIENT_ID=\n", f"\nGOOGLE_CLIENT_ID={CLIENT_ID}\n")
     text = text.replace("\nSUPER_ADMIN_EMAILS=\n", f"\nSUPER_ADMIN_EMAILS={SUPER_ADMINS}\n")
+    # #103 (merged with #293): deploy.sh stops without one plain grievance address.
+    text = text.replace(
+        "\nPRIVACY_CONTACT_EMAIL=\n", f"\nPRIVACY_CONTACT_EMAIL={PRIVACY_CONTACT}\n"
+    )
     assert CLIENT_ID in text
     assert SUPER_ADMINS in text
+    assert PRIVACY_CONTACT in text
     return text
 
 
@@ -257,6 +265,7 @@ def test_deploy_sh_sends_the_production_settings_unchanged(
     assert settings["SMTP_USERNAME"] == "sports-booking@ahduni.edu.in"
     assert settings["GOOGLE_CLIENT_ID"] == CLIENT_ID
     assert settings["SUPER_ADMIN_EMAILS"] == SUPER_ADMINS
+    assert settings["PRIVACY_CONTACT_EMAIL"] == PRIVACY_CONTACT
     assert settings["APP_BASE_URL"] == "https://sportsbooking-ahduni.web.app"
     assert settings["CORS_ORIGINS"] == (
         "https://sportsbooking-ahduni.web.app,https://sportsbooking-ahduni.firebaseapp.com"

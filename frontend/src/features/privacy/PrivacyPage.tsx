@@ -2,6 +2,7 @@ import { ChevronLeft } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Card } from '@/components/ui';
+import { env } from '@/lib/env';
 
 /**
  * Values the sports office and AU legal still have to give (issue #103). Each one is a
@@ -12,9 +13,14 @@ import { Card } from '@/components/ui';
  * claims the backend decides (email copies period, cookies, who sees photos, no phone or birth
  * date).
  *
+ * The grievance contact is NOT in this file: it comes from configuration
+ * (`VITE_PRIVACY_CONTACT_EMAIL`, built from the root `.env` `PRIVACY_CONTACT_EMAIL`; the API
+ * refuses to start in production without it). Decision of 17 Dec 2026 (reverses the 14 Dec H5
+ * decision for now): interim value is the Super admin's address; it must become an official AU
+ * legal / privacy address before launch. Unset shows a visible "not configured" state.
+ *
  * Decisions: F5 (English only for V1; approved by the sports office manager and AU legal), H5
- * (grievance contact is an official AU legal / privacy address, never a person's own email;
- * students under 18 are covered explicitly and AU legal must say whether a parent or guardian
+ * (students under 18 are covered explicitly and AU legal must say whether a parent or guardian
  * must agree: a launch blocker), F6 (requests at the sports office until it has an inbox it
  * reads; never the team's Gmail), A2/G28/G29 (retention), F10 (no phone), R7 (faculty and staff
  * who play use the same flow).
@@ -25,11 +31,25 @@ const NOTICE = {
     '{{TO_CONFIRM: effective date, after the sports office manager and AU legal approve this notice}}',
   officeInbox:
     "{{TO_CONFIRM: the sports office's request inbox, an address the office reads (never the team's Gmail)}}",
-  grievanceEmail:
-    "{{TO_CONFIRM: AU's official legal / privacy email address (a role address, not a person's own email)}}",
   under18Answer:
     "{{TO_CONFIRM: AU legal's written answer: must a parent or guardian also agree (verifiable parental consent) before a student under 18 sends ID card photos? Launch blocker}}",
 } as const;
+
+/** The configured grievance address as a mail link, or a visible gap while it is not set. */
+function GrievanceContact({ email }: { email: string }) {
+  if (!email) {
+    return (
+      <strong>
+        {'{{TO_CONFIRM: grievance contact not configured yet (set PRIVACY_CONTACT_EMAIL)}}'}
+      </strong>
+    );
+  }
+  return (
+    <a className="font-semibold break-all text-au-red underline" href={`mailto:${email}`}>
+      {email}
+    </a>
+  );
+}
 
 function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
@@ -176,9 +196,8 @@ export default function PrivacyPage() {
             for these requests: <strong>{NOTICE.officeInbox}</strong>.
           </p>
           <p>
-            Complaints: AU’s legal / data protection office at{' '}
-            <strong>{NOTICE.grievanceEmail}</strong>. If you are not happy with the answer, you may
-            complain to the Data Protection Board of India.
+            Complaints: write to <GrievanceContact email={env.privacyContactEmail} />. If you are
+            not happy with the answer, you may complain to the Data Protection Board of India.
           </p>
         </Section>
       </div>

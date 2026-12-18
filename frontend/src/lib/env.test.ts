@@ -33,6 +33,53 @@ describe('env', () => {
     expect(env.mockAreas).toEqual([]);
   });
 
+  it('VITE_PRIVACY_CONTACT_EMAIL: a plain address is kept, trimmed (#103)', async () => {
+    for (const [value, expected] of [
+      ['privacy-office@ahduni.edu.in', 'privacy-office@ahduni.edu.in'],
+      ['  first.last+dpo@Mail.AhdUni.edu.in \n', 'first.last+dpo@Mail.AhdUni.edu.in'],
+      [`${'a'.repeat(64)}@ahduni.edu.in`, `${'a'.repeat(64)}@ahduni.edu.in`],
+      ['', ''],
+      ['   ', ''],
+    ] as const) {
+      const env = await loadEnv({ VITE_PRIVACY_CONTACT_EMAIL: value });
+      expect(env.privacyContactEmail).toBe(expected);
+    }
+    expect((await loadEnv({ VITE_PRIVACY_CONTACT_EMAIL: undefined })).privacyContactEmail).toBe('');
+  });
+
+  it('VITE_PRIVACY_CONTACT_EMAIL: anything but one plain address counts as unset (#103)', async () => {
+    // Each would become part of a public mailto: link: extra headers or recipients, markup,
+    // another scheme, lookalike letters, or an address mail servers refuse.
+    for (const value of [
+      'grievance?cc=attacker@evil.example.org',
+      'grievance&body=hi@ahduni.edu.in',
+      'grievance%0Abcc%3Aevil@ahduni.edu.in',
+      'grievance#x@ahduni.edu.in',
+      'a@ahduni.edu.in?subject=x',
+      'a@ahduni.edu.in,b@ahduni.edu.in',
+      'a@ahduni.edu.in b@ahduni.edu.in',
+      'Privacy Office <privacy@ahduni.edu.in>',
+      '"quoted"@ahduni.edu.in',
+      '<script>alert(1)</script>@ahduni.edu.in',
+      'javascript:alert(1)@ahduni.edu.in',
+      'mailto:privacy@ahduni.edu.in',
+      'priv\u202eacy@ahduni.edu.in',
+      'privacy@ahduni\u200b.edu.in',
+      'privacy@\u0430hduni.edu.in',
+      'not-an-email',
+      '@ahduni.edu.in',
+      'privacy@ahduni',
+      'privacy@ahduni..edu.in',
+      'privacy@-ahduni.edu.in',
+      '.privacy@ahduni.edu.in',
+      `${'a'.repeat(65)}@ahduni.edu.in`,
+      `a@${`${'b'.repeat(60)}.`.repeat(5)}in`,
+    ]) {
+      const env = await loadEnv({ VITE_PRIVACY_CONTACT_EMAIL: value });
+      expect(env.privacyContactEmail, value).toBe('');
+    }
+  });
+
   it('trims trailing slashes from VITE_API_BASE_URL', async () => {
     const env = await loadEnv({ VITE_API_BASE_URL: 'http://localhost:8000/api/v1///' });
     expect(env.apiBaseUrl).toBe('http://localhost:8000/api/v1');

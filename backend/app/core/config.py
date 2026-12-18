@@ -216,6 +216,26 @@ def _validate_mailbox_header(value: str, name: str) -> str:
     return stripped
 
 
+# PRIVACY_CONTACT_EMAIL (#103) becomes a public mailto: link and a '|'-separated Cloud Run setting
+# (deploy/gcp/deploy.sh), so only a plain ASCII local@domain is accepted: dot-separated atoms of
+# letters, digits, '_', '+' and '-' before the @, and hostname labels with a letters-only TLD after
+# it. Nothing a mail client reads as more headers or recipients ('?', '&', '%', '#', ','), no
+# quotes, brackets, display name, whitespace, control or direction characters, no '|'.
+_PLAIN_MAIL_ADDRESS = re.compile(
+    r"[A-Za-z0-9_+-]+(?:\.[A-Za-z0-9_+-]+)*"
+    r"@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}",
+    flags=re.ASCII,
+)
+
+
+def _is_plain_mail_address(address: str) -> bool:
+    return (
+        _PLAIN_MAIL_ADDRESS.fullmatch(address) is not None
+        and len(address) <= _MAX_ADDRESS_CHARS
+        and len(address.partition("@")[0]) <= _MAX_LOCAL_PART_CHARS
+    )
+
+
 def _is_placeholder_mail_domain(header_value: str) -> bool:
     """Whether the address in ``header_value`` is at a reserved, never-real domain."""
     domain = parseaddr(header_value)[1].rpartition("@")[2].lower()
@@ -284,6 +304,12 @@ class AppConfig(BaseSettings):
     SMTP_FROM: str = "AU Sports Booking <noreply@example.com>"
     SMTP_REPLY_TO: str | None = None
     SMTP_SECURITY: Literal["starttls", "ssl", "none"] = "none"
+
+    # Grievance contact shown in the public privacy notice (#103). Must be an official AU legal /
+    # privacy address before launch (interim, decided 17 Dec 2026: the Super admin's address).
+    # Never committed: set it in the production .env. The SPA gets it as VITE_PRIVACY_CONTACT_EMAIL
+    # (docker-compose.yml passes this value as a build argument).
+    PRIVACY_CONTACT_EMAIL: str | None = None
 
     EMAIL_MAX_PER_MINUTE: int = Field(default=20, ge=1)
     # Default 400: the temporary team mailbox is a consumer Gmail account (~500/day, #145).
@@ -379,6 +405,24 @@ class AppConfig(BaseSettings):
         if not (value.is_absolute() or value.as_posix().startswith("/")):
             raise ValueError("ID_CARD_STORAGE_DIR must be an absolute path.")
         return value
+
+    @field_validator("PRIVACY_CONTACT_EMAIL", mode="before")
+    @classmethod
+    def _validate_privacy_contact(cls, value: object) -> str | None:
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise ValueError("PRIVACY_CONTACT_EMAIL must be a string.")
+        stripped = value.strip()
+        if not stripped:
+            return None
+        if not _is_plain_mail_address(stripped):
+            raise ValueError(
+                "PRIVACY_CONTACT_EMAIL must be one plain email address (name@domain, ASCII "
+                "letters, digits and . _ + - only; no display name; at most 254 characters, "
+                "64 before the @)."
+            )
+        return stripped
 
     @field_validator("SMTP_FROM")
     @classmethod
@@ -504,6 +548,15 @@ class AppConfig(BaseSettings):
                 "SMTP_REPLY_TO must be a real inbox in production, not a placeholder "
                 "(example.com, .test, .invalid, .localhost)."
             )
+        # Launch blocker (#103): the privacy notice needs a grievance contact.
+        if self.PRIVACY_CONTACT_EMAIL is None or _is_placeholder_mail_domain(
+            self.PRIVACY_CONTACT_EMAIL
+        ):
+            problems.append(
+                "PRIVACY_CONTACT_EMAIL must be set to the grievance contact in production "
+                "(an official AU legal / privacy address; interim: the Super admin), "
+                "not empty or a placeholder."
+            )
         return problems
 
     def safe_summary(self) -> dict[str, object]:
@@ -530,6 +583,7 @@ class AppConfig(BaseSettings):
             "SMTP_AUTH_CONFIGURED": self.SMTP_USERNAME is not None,
             "SMTP_REPLY_TO_SET": self.SMTP_REPLY_TO is not None,
             "SMTP_FROM": self.SMTP_FROM,
+            "PRIVACY_CONTACT_EMAIL_SET": self.PRIVACY_CONTACT_EMAIL is not None,
             "SMTP_SECURITY": self.SMTP_SECURITY,
             "EMAIL_MAX_PER_MINUTE": self.EMAIL_MAX_PER_MINUTE,
             "EMAIL_DAILY_LIMIT": self.EMAIL_DAILY_LIMIT,
