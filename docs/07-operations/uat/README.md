@@ -2,7 +2,7 @@
 
 Plan for issue #104. Nothing here records a result: every pass/fail cell in the scripts is `PENDING` until a participant fills it in during a session, and the sign-off block at the end stays empty until the sports office manager signs it.
 
-Dates and names are **provisional** (decision F8 of 13 Dec 2026, Falak: agree dates and participants with the sports office now, tied to the hosting decision). Hosting was decided on 17 Dec 2026 (ADR-013) but nothing is deployed yet, so no date can be fixed until the first deploy is done. Every value we cannot know yet is written `{{TO_CONFIRM: ...}}` so it can be found with `grep -rn "TO_CONFIRM" docs/07-operations/uat`.
+Dates and names are **provisional** (decision F8 of 13 Dec 2026, Falak: agree dates and participants with the sports office now, tied to the hosting decision). Hosting was decided on 17 Dec 2026 (ADR-013) and the app is live since 18 Dec 2026 ([LAUNCH_CHECKLIST.md](../../LAUNCH_CHECKLIST.md#status-18-dec-2026)), so hosting no longer blocks UAT; it is not scheduled yet (decision of 17 Dec 2026, #104, now in #296). Every value we cannot know yet is written `{{TO_CONFIRM: ...}}` so it can be found with `grep -rn "TO_CONFIRM" docs/07-operations/uat`.
 
 Codes such as A3, F6, G30, H23 or R3 name the product decisions of 12-14 Dec 2026, the same codes used in [business-rules.md](../../01-product/business-rules.md); where they differ, the 14 Dec decisions (H, R) win, and the decisions of 18 Dec 2026 (rules before the ID photos, no bulk reject, Sports & courts for Super admins) win over both ([ADR-014](../../05-decisions/ADR-014-sports-office-feedback-dec-2026.md)). Every expected result follows those decisions and was checked against the code of PR #301 (branch `feat/dec-18-decisions-terms-courts`) on 18 Dec 2026.
 
@@ -17,8 +17,8 @@ Codes such as A3, F6, G30, H23 or R3 name the product decisions of 12-14 Dec 202
 
 ## Where and with what
 
-- Environment: the production setup at `https://{{TO_CONFIRM: APP_HOST, #97/#98}}`, real Google sign-in with AU accounts, real emails from the sender set in `SMTP_FROM` (an `@ahduni.edu.in` mailbox in production, [ADR-013](../../05-decisions/ADR-013-firebase-hosting-cloud-run.md) and #297; before that mailbox is ready, the team's temporary Gmail sender, decision A1, #82, #145). Emails from a non-AU sender may land in spam: check the spam folder too (#154). Every email says "Please don't reply to this email. Visit the sports office if you need help." until the sports office gives an inbox it reads (F6).
-- **Blocker:** the app must be deployed and served over HTTPS. Hosting is decided (Firebase Hosting + Cloud Run + Cloud SQL, ADR-013, 17 Dec 2026), but the Blaze plan upgrade, the SMTP app password (#297) and the first deploy ([deploy/gcp/README.md](../../../deploy/gcp/README.md)) are still to do (#296). UAT cannot start before they are.
+- Environment: the production setup at https://sportsbooking-ahduni.web.app (live since 18 Dec 2026, #296), real Google sign-in with AU accounts, real emails from the sender set in `SMTP_FROM` (an `@ahduni.edu.in` mailbox in production, [ADR-013](../../05-decisions/ADR-013-firebase-hosting-cloud-run.md) and #297; since 18 Dec 2026 a developer's own `@ahduni.edu.in` mailbox, to be replaced by a shared sports office mailbox before handover; the temporary Gmail sender of decision A1, #82 and #145 is no longer planned). Emails from a non-AU sender may land in spam: check the spam folder too (#154). Every email says "Please don't reply to this email. Visit the sports office if you need help." until the sports office gives an inbox it reads (F6).
+- **Deployed:** the app is served over HTTPS on Firebase Hosting + Cloud Run + Cloud SQL (ADR-013) since 18 Dec 2026 ([deploy/gcp/README.md](../../../deploy/gcp/README.md), #296). Still to check before session 1: a test email landing in the inbox, not spam (#297).
 - Everything created during UAT is removed by the pre-launch reset in the launch runbook (#105). Tell every participant they will upload their ID photos again after launch.
 - Version under test: the app has no `APP_VERSION` setting, so in these documents `APP_VERSION` means the 12-character commit id that `deploy/gcp/deploy.sh` tags the backend image with (`git rev-parse --short=12 HEAD`; it is the image tag of the running Cloud Run revision). Write it at the top of each session sheet.
 
@@ -41,7 +41,7 @@ Students under 18 (17-year-old first years) are expected. Until AU legal has ans
 
 | Step | Provisional date |
 |---|---|
-| Hosting chosen and app live over HTTPS (#112, #97, #98) | `{{TO_CONFIRM: date}}` |
+| Hosting chosen and app live over HTTPS (#112, #296) | Done: chosen 17 Dec 2026 (ADR-013), live 18 Dec 2026 |
 | Setup with the Super admin | `{{TO_CONFIRM: date}}` |
 | Session 1 (about 90 min) | `{{TO_CONFIRM: date and time}}` |
 | Session 2 (about 90 min) | `{{TO_CONFIRM: date and time}}` |
@@ -55,11 +55,11 @@ If hosting slips, every date moves with it.
 
 Done by the dev team with the Super admin:
 
-1. The first Super admins (the sports office manager and one named deputy, decision F2) sign in through `SUPER_ADMIN_EMAILS` (#33; in production it is set in `deploy/gcp/production.env`). `{{TO_CONFIRM: the two Super admin email addresses}}`. Add the other staff on Staff & roles.
+1. The first Super admins (the sports office manager and one named deputy, decision F2) sign in through `SUPER_ADMIN_EMAILS` (#33; in production it is set in `deploy/gcp/production.env`). The addresses live only in production config, never in this repository (decision of 17 Dec 2026); a developer is the interim Super admin until they are added. Add the other staff on Staff & roles.
 2. Get the real sports and courts entered. A Super admin adds each sport and its number of courts on Sports & courts (More menu; decision of 18 Dec 2026, [open items](../../06-open-items.md) item 21); only a Super admin can, an Admin cannot. Every court is a whole court: one booking takes the court (G30, #153). No placeholder courts: production starts empty.
 3. Check Booking rules: "Approved access lasts" is 6 months (ADR-012). Both staff roles approve IDs.
 4. Check the privacy notice wording is approved and AU legal has answered the under-18 question (#103, H5, see Pending human steps below) before students upload real ID photos.
-5. Confirm the sender and wording of the four emails (E-01 to E-04) with the preview command in [booking-engine.md](../../03-architecture/booking-engine.md).
+5. Confirm the sender of the four emails (E-01 to E-04). Their wording was approved by the project owner on 17 Dec 2026 with the preview command in [booking-engine.md](../../03-architecture/booking-engine.md) (#77), so the sports office only reads them in the sessions.
 6. Prepare one test student account whose access has ended, for the renewal step S-15. `{{TO_CONFIRM: how the dev team prepares an expired test account on the UAT setup}}`
 
 ## Devices
@@ -112,7 +112,7 @@ A step marked `[needs #NNN]` depends on a pull request that was not merged into 
 
 A step marked `[not built yet: ...]` follows a decision that no pull request implements yet. Run it anyway: what the app does today is noted in the step, and the difference is a finding.
 
-Checked against the code of PR #301 on 18 Dec 2026. Every pull request the scripts used to wait for is merged into `main` (#215, #219, #225, #227, #229, #241, #242, #243, #244, #250 and #262), as are self-cancel and grace undo (#224), block courts (#232, #235), ID photo deletion (#214), personal-data deletion after 6 months (#218), History and export (#233) and the accessibility audit (#251). The Help & how-to page (#240) was removed on 14 Dec 2026 (ADR-014), and the no-show steps (#229) went with the no-show concept. What is still not on `main` is PR #301 itself (the 18 Dec decisions).
+Checked against the code of PR #301 on 18 Dec 2026. Every pull request the scripts used to wait for is merged into `main` (#215, #219, #225, #227, #229, #241, #242, #243, #244, #250 and #262), as are self-cancel and grace undo (#224), block courts (#232, #235), ID photo deletion (#214), personal-data deletion after 6 months (#218), History and export (#233) and the accessibility audit (#251). The Help & how-to page (#240) was removed on 14 Dec 2026 (ADR-014), and the no-show steps (#229) went with the no-show concept. PR #301 (the 18 Dec decisions) was merged on 18 Dec 2026 too.
 
 ## Pending human steps from other work
 
@@ -120,16 +120,16 @@ These are not UAT scripts but must be done by people before or during UAT. Each 
 
 | Step | Where it is described | Status |
 |---|---|---|
-| Deploy the app over HTTPS: Blaze plan, SMTP app password, OAuth client, first deploy (hosting itself is decided, ADR-013) | [deploy/gcp/README.md](../../../deploy/gcp/README.md), #296, #297 | **BLOCKER**, PENDING |
+| Deploy the app over HTTPS: Blaze plan, SMTP app password, OAuth client, first deploy (hosting itself is decided, ADR-013) | [deploy/gcp/README.md](../../../deploy/gcp/README.md), #296, #297 | DONE 18 Dec 2026 (test email to the inbox still to check, #297) |
 | AU legal confirms in writing whether verifiable parental consent is needed for students under 18; the notice and consent must cover under-18s explicitly | #103, [privacy-and-data.md](../privacy-and-data.md) (decision H5) | **BLOCKER** for launch, PENDING |
 | AU legal gives an official legal/privacy email address as the grievance contact (not a person's own email) | #103 (decision H5) | PENDING |
 | Sports office manager and AU legal approve the privacy notice and consent text | #103, [privacy-and-data.md](../privacy-and-data.md) (decision F5) | PENDING |
-| Supply the two Super admin email addresses | #33 (decision F2) | PENDING |
+| Add the sports office manager and deputy as Super admins and remove the interim developer Super admin | #33, now in #296 (decision F2; addresses supplied 17 Dec 2026, kept out of the repo) | PENDING |
 | AU branding office approves the use of "Ahmedabad University" in the email sender name (the logo is not used: text wordmark, decision of 17 Dec 2026) | #107 (decision F4) | PENDING |
 | Rehearse the ID photo deletion procedure (script A-07) | [privacy-and-data.md](../privacy-and-data.md) | PENDING |
 | Real-device checks on phones and desktops | [real-device-testing.md](../real-device-testing.md) | PENDING |
 | Screen-reader check | [accessibility-audit.md](../../04-engineering/accessibility-audit.md) (#92) | PENDING |
-| Sports office reads the four emails with the preview command | [booking-engine.md](../../03-architecture/booking-engine.md), #76, #77 (decision F7) | PENDING |
+| ~~Sports office reads the four emails with the preview command~~ Replaced 17 Dec 2026: the project owner approves the wording and approved it that day | [booking-engine.md](../../03-architecture/booking-engine.md), #76, #77 (decision F7, changed 17 Dec 2026) | DONE |
 
 ## Exit criteria
 

@@ -1,9 +1,9 @@
 # Load test report: the 8 AM booking rush (#102)
 
 Status: **tooling done, smoke-tested locally; the real runs are PENDING** (they need a
-production-like host: production is Firebase Hosting + Cloud Run + Cloud SQL since ADR-013, but nothing is deployed yet, and these runs use the Compose stack on a test host; record the host's size and settings with each run). No p95 target is claimed as met here.
+production-like host: production is Firebase Hosting + Cloud Run + Cloud SQL since ADR-013 and live since 18 Dec 2026, but these runs use the Compose stack on a separate test host, never the live site; record the host's size and settings with each run). No p95 target is claimed as met here.
 
-Tooling and runbook: `loadtest/README.md`. Run B needs the rate limits of #246, which are on `main`.
+Tooling and runbook: `loadtest/README.md`. Run B needs the rate limits of #246, which are on `main`. Decided 17 Dec 2026 ([open items](../06-open-items.md#decisions-recorded-17-dec-2026), #102): the real runs wait for a host, and Run B keeps assuming one shared campus IP (F9); #106, the AU IT question it waited on, was closed on 12 Dec 2026 when the hosting question was put off, so there is nothing left to wait for.
 
 ## Findings on the base branch (`feat/30-rate-limiting`)
 
@@ -44,9 +44,9 @@ row and exited non-zero.
 |---|---|
 | k6 scripts, seed / cleanup, runbook, thresholds, invariant SQL | done (#258) |
 | pytest for `loadtest_seed.py` (guard, flag, real-student refusal, cleanup, tokens) | done |
-| Run A (capacity, exempt IP) passes: p95 < 500 ms, 0 x 5xx, 0 x 429, invariants clean | **pending: needs the VM** |
+| Run A (capacity, exempt IP) passes: p95 < 500 ms, 0 x 5xx, 0 x 429, invariants clean | **pending: needs the test host** (there is no production VM since ADR-013) |
 | Run B (real limits, one IP) passes, same criteria | **pending: needs the test host** (#246 is merged) |
-| Baseline vs NFR-03 (200 / 300 ms); stress breaking point | **pending: needs the VM** |
+| Baseline vs NFR-03 (200 / 300 ms); stress breaking point | **pending: needs the test host** |
 | No restart / OOM, peak CPU and memory recorded | pending (restart / OOM checked locally only) |
 | Tuning (`UVICORN_WORKERS`, pool, nginx, Postgres) committed to `deploy/` | pending: nothing tuned yet |
 | Cancel and quota paths exercised | pending: on by default now, no run recorded yet |
