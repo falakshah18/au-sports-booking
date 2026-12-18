@@ -20,14 +20,14 @@ The Super admin and the email sender are interim (a developer's account and mail
 ## Once
 
 1. Upgrade the project `sportsbooking-ahduni` to **Blaze** (Firebase console > Usage and billing).
-2. Install `gcloud`, `firebase-tools`, `pnpm`, `psql` 15+ and `cloud-sql-proxy`, then sign in with `gcloud auth login` and `firebase login`.
+2. Install `gcloud`, `firebase-tools`, `pnpm`, `psql` 15+, `cloud-sql-proxy` and `openssl`, then sign in with `gcloud auth login` (as a project Owner) and `firebase login`. On Windows, run the scripts from Git Bash.
 3. `./deploy/gcp/setup.sh` enables the APIs and creates Artifact Registry, Cloud SQL (with roles and backups), the private ID card bucket, the runtime service account and the generated secrets. It is safe to run again.
 4. The mailbox owner adds the SMTP app password ([#297](https://github.com/falakshah18/au-sports-booking/issues/297)), then runs `setup.sh` again so the runtime account can read it:
    `printf '%s' '<app password>' | gcloud secrets create smtp-password --data-file=-`
 5. Create the OAuth web client in the GCP console (APIs & Services > Credentials):
    - type **Web application**;
    - authorised JavaScript origins `https://sportsbooking-ahduni.web.app` and `https://sportsbooking-ahduni.firebaseapp.com`;
-   - consent screen **External**, with the app name and the support email.
+   - consent screen **External**, with the app name and the support email, then **Publish app** (while it is in Testing, only listed test users can sign in).
 6. `cp deploy/gcp/production.env.example deploy/gcp/production.env` and fill it in (client ID, Super admins, sender). The file is git-ignored. `deploy.sh` refuses to run without `GOOGLE_CLIENT_ID` and `SUPER_ADMIN_EMAILS`.
 
 ## Every release

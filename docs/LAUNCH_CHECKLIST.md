@@ -24,6 +24,7 @@ Steps 1-6 are done and the app is live. Checked on 18 Dec:
 - Sign-in on Chrome, Safari and Firefox.
 - An ID card upload and approval on the Cloud Storage mount.
 - The `/assets/**` cache header from Hosting.
+- That the OAuth consent screen is published (step 5). While it is in Testing, only listed test users can sign in.
 
 The original steps are kept below, ticked.
 
@@ -60,7 +61,7 @@ Steps 1 and 2 were the blockers. Steps 1, 2, 3 and 5 are done by the project own
 echo -n "<app password>" | gcloud secrets create smtp-password --data-file=- --project sportsbooking-ahduni
 ```
 
-- [ ] Run `bash deploy/gcp/setup.sh` again. It only grants the runtime account access to secrets that already exist, so without this re-run the deploy in step 6 fails because the app cannot read `smtp-password`.
+- [x] Run `bash deploy/gcp/setup.sh` again. It only grants the runtime account access to secrets that already exist, so without this re-run the deploy in step 6 fails because the app cannot read `smtp-password`.
 
 Notes:
 - Do not paste the app password into chat, issues or commits.
@@ -113,7 +114,7 @@ bash deploy/gcp/deploy.sh
 
 - [x] Open https://sportsbooking-ahduni.web.app and check that sign-in works.
 - [ ] Send a test email and check that it arrives (not yet confirmed). `deploy.sh` does not do this. Run `python -m app.cli send-test-email <address>` as a one-off Cloud Run job, using the api image, settings and secrets (see `deploy/gcp/README.md`).
-- [ ] Run `bash deploy/gcp/deploy.sh --print-forwarded-for` and check that `client_ip` in the api log is your own public IP. If it is not, change `TRUSTED_PROXY_HOPS` in `deploy/gcp/config.env` and deploy again. The rate limiter relies on it.
+- [x] Run `bash deploy/gcp/deploy.sh --print-forwarded-for` and check that `client_ip` in the api log is your own public IP. If it is not, change `TRUSTED_PROXY_HOPS` in `deploy/gcp/config.env` and deploy again. The rate limiter relies on it.
 
 ## 7. After launch
 
