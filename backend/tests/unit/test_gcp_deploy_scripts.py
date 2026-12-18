@@ -1,0 +1,337 @@
+"""The Firebase / Cloud Run deploy scripts agree with the app (#296, #297).
+
+``setup.sh`` and ``deploy.sh`` run from a copy of ``deploy/gcp`` against stub ``gcloud``,
+``openssl``, ``psql``, ``curl``, ``git``, ``pnpm`` and ``firebase`` commands, so the database
+URLs and Cloud Run settings checked here are byte for byte the ones the scripts would send to
+Google. Each runs twice: with LF files, and with CRLF ``config.env`` / ``production.env`` as a
+Windows checkout (``core.autocrlf=true``) or editor leaves them.
+"""
+
+import os
+import re
+import shutil
+import stat
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+from pydantic import SecretStr, ValidationError
+from sqlalchemy.dialects.postgresql.asyncpg import dialect as asyncpg_dialect
+from sqlalchemy.engine import make_url
+
+from tests.conftest import make_prod_config
+
+REPO_DIR = Path(__file__).resolve().parents[3]
+GCP_DIR = REPO_DIR / "deploy" / "gcp"
+BACKEND_DIR = REPO_DIR / "backend"
+SOCKET_DIR = "/cloudsql/sportsbooking-ahduni:asia-south1:sports-db"
+EXPECTED_SMTP_FROM = "AU Sports Booking <sports-booking@ahduni.edu.in>"
+CLIENT_ID = "1234567890-abcdef.apps.googleusercontent.com"
+SUPER_ADMINS = "manager@ahduni.edu.in,deputy@ahduni.edu.in"
+IMAGE_TAG = "0123456789ab"
+BASH = shutil.which("bash")
+
+pytestmark = pytest.mark.skipif(BASH is None, reason="bash is not installed")
+
+# Logs every call (arguments NUL separated, one file each) and keeps created secrets. For setup.sh
+# every `describe` says "missing", so it creates everything; deploy.sh needs smtp-password to exist.
+_GCLOUD_STUB = """#!/usr/bin/env bash
+n=$(find "$LOG_DIR" -type f | wc -l)
+printf '%s\\0' "$@" >"$LOG_DIR/$(printf '%04d' "$n")"
+case " $* " in *" describe "*) [[ "${DESCRIBE_EXISTS:-0}" == 1 ]] || exit 1 ;; esac
+if [[ "$1" == secrets && "$2" == create ]]; then cat >"$CAPTURE_DIR/$3"; fi
+exit 0
+"""
+# base64 output with the characters that would break a URL: random_secret must strip them.
+_OPENSSL_STUB = """#!/usr/bin/env bash
+if [[ "$2" == -hex ]]; then printf '%096d\\n' 7; exit 0; fi
+printf 'Ab/Cd+Ef=Gh/Ij+Kl=Mn/Op+Qr=St/Uv+Wx=Yz/0123456789aBcDeFgHiJkLmNoPqRsTuVwXyZ01\\n'
+"""
+_CURL_STUB = """#!/usr/bin/env bash
+case " $* " in *" -w "*) printf '200' ;; esac
+exit 0
+"""
+_GIT_STUB = f"#!/usr/bin/env bash\nprintf '{IMAGE_TAG}\\n'\n"
+_OK_STUB = "#!/usr/bin/env bash\nexit 0\n"
+
+
+@dataclass
+class ScriptRun:
+    calls: list[list[str]]
+    secrets: dict[str, str]
+    here: Path
+
+
+def _write(path: Path, text: str, *, crlf: bool = False) -> None:
+    data = text.replace("\r\n", "\n")
+    path.write_bytes((data.replace("\n", "\r\n") if crlf else data).encode("utf-8"))
+
+
+def _write_stub(directory: Path, name: str, body: str) -> None:
+    path = directory / name
+    _write(path, body)
+    path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+
+PRIVACY_CONTACT = "sports-admin@ahduni.edu.in"
+
+
+def _production_env() -> str:
+    """The example as an operator fills it in: only the three values it leaves empty."""
+    text = (GCP_DIR / "production.env.example").read_bytes().decode("utf-8")
+    text = text.replace("\r\n", "\n")
+    text = text.replace("\nGOOGLE_CLIENT_ID=\n", f"\nGOOGLE_CLIENT_ID={CLIENT_ID}\n")
+    text = text.replace("\nSUPER_ADMIN_EMAILS=\n", f"\nSUPER_ADMIN_EMAILS={SUPER_ADMINS}\n")
+    # #103 (merged with #293): deploy.sh stops without one plain grievance address.
+    text = text.replace(
+        "\nPRIVACY_CONTACT_EMAIL=\n", f"\nPRIVACY_CONTACT_EMAIL={PRIVACY_CONTACT}\n"
+    )
+    assert CLIENT_ID in text
+    assert SUPER_ADMINS in text
+    assert PRIVACY_CONTACT in text
+    return text
+
+
+def _run_script(root: Path, script: str, *, crlf: bool, describe_exists: bool) -> ScriptRun:
+    """Copy deploy/gcp into root/repo, run one script with stub tools, return what it sent."""
+    assert BASH is not None
+    here = root / "repo" / "deploy" / "gcp"
+    here.mkdir(parents=True)
+    for name in ("backend", "frontend"):
+        (root / "repo" / name).mkdir()
+    for name in ("setup.sh", "deploy.sh", "cloudbuild.yaml", "cloudsql-roles.sql"):
+        shutil.copyfile(GCP_DIR / name, here / name)
+    _write(here / "config.env", (GCP_DIR / "config.env").read_bytes().decode("utf-8"), crlf=crlf)
+    _write(here / "production.env", _production_env(), crlf=crlf)
+
+    stubs, logs, capture = root / "bin", root / "calls", root / "secrets"
+    for directory in (stubs, logs, capture):
+        directory.mkdir()
+    _write_stub(stubs, "gcloud", _GCLOUD_STUB)
+    _write_stub(stubs, "openssl", _OPENSSL_STUB)
+    _write_stub(stubs, "curl", _CURL_STUB)
+    _write_stub(stubs, "git", _GIT_STUB)
+    for name in ("psql", "pg_isready", "cloud-sql-proxy", "pnpm", "firebase"):
+        _write_stub(stubs, name, _OK_STUB)
+
+    env = {
+        "PATH": f"{stubs}{os.pathsep}{os.environ.get('PATH', '')}",
+        "HOME": str(root),
+        "LOG_DIR": str(logs),
+        "CAPTURE_DIR": str(capture),
+        "DESCRIBE_EXISTS": "1" if describe_exists else "0",
+    }
+    result = subprocess.run(  # noqa: S603 (copied repo script, stub tools)
+        [BASH, str(here / script)],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    calls = [log.read_bytes().decode("utf-8").split("\0")[:-1] for log in sorted(logs.iterdir())]
+    secrets = {path.name: path.read_bytes().decode("utf-8") for path in capture.iterdir()}
+    return ScriptRun(calls=calls, secrets=secrets, here=here)
+
+
+@pytest.fixture(scope="module", params=["lf", "crlf"])
+def setup_run(
+    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+) -> ScriptRun:
+    root = tmp_path_factory.mktemp(f"setup-{request.param}")
+    return _run_script(root, "setup.sh", crlf=request.param == "crlf", describe_exists=False)
+
+
+@pytest.fixture(scope="module", params=["lf", "crlf"])
+def deploy_run(
+    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+) -> ScriptRun:
+    root = tmp_path_factory.mktemp(f"deploy-{request.param}")
+    return _run_script(root, "deploy.sh", crlf=request.param == "crlf", describe_exists=True)
+
+
+def _call(run: ScriptRun, *prefix: str) -> list[str]:
+    matches = [call for call in run.calls if call[: len(prefix)] == list(prefix)]
+    assert len(matches) == 1, (prefix, run.calls)
+    return matches[0]
+
+
+def _option(call: list[str], name: str) -> str:
+    return call[call.index(name) + 1]
+
+
+# --- setup.sh: the database URLs it stores --------------------------------------------------
+
+
+def test_setup_sh_stores_database_urls_the_production_config_accepts(setup_run: ScriptRun) -> None:
+    app_url = setup_run.secrets["database-url"]
+    owner_url = setup_run.secrets["migration-database-url"]
+
+    cfg = make_prod_config(
+        DATABASE_URL=SecretStr(app_url), MIGRATION_DATABASE_URL=SecretStr(owner_url)
+    )
+
+    # Stored exactly as the config uses it: no stray CR or newline from a CRLF config.env.
+    assert cfg.DATABASE_URL.get_secret_value() == app_url
+    assert app_url.startswith("postgresql+asyncpg://au_sports_app:")
+    assert owner_url.startswith("postgresql+asyncpg://au_sports_owner:")
+
+
+@pytest.mark.parametrize(
+    ("secret", "role"),
+    [("database-url", "au_sports_app"), ("migration-database-url", "au_sports_owner")],
+)
+def test_setup_sh_database_urls_connect_through_the_cloud_sql_socket(
+    setup_run: ScriptRun, secret: str, role: str
+) -> None:
+    # `localhost` only satisfies the config check: asyncpg takes the host from ?host=.
+    dialect = asyncpg_dialect()  # type: ignore[no-untyped-call]
+    _, kwargs = dialect.create_connect_args(  # type: ignore[no-untyped-call]
+        make_url(setup_run.secrets[secret])
+    )
+
+    assert kwargs["host"] == SOCKET_DIR
+    assert kwargs["user"] == role
+    assert kwargs["database"] == "au_sports"
+    assert "port" not in kwargs
+
+
+def test_setup_sh_passwords_have_no_url_special_characters(setup_run: ScriptRun) -> None:
+    for secret in ("database-url", "migration-database-url"):
+        password = make_url(setup_run.secrets[secret]).password
+        assert password is not None
+        assert re.fullmatch(r"[A-Za-z0-9]{48}", password), secret
+
+
+def test_setup_sh_sends_clean_names_to_gcloud(setup_run: ScriptRun) -> None:
+    assert _call(setup_run, "config", "set", "project") == [
+        "config",
+        "set",
+        "project",
+        "sportsbooking-ahduni",
+    ]
+    assert not [arg for call in setup_run.calls for arg in call if "\r" in arg]
+
+
+@pytest.mark.parametrize(
+    "bad_url",
+    [
+        # The shape setup.sh wrote before #302: no host at all, so the api exited on start.
+        f"postgresql+asyncpg://au_sports_app:pw@/au_sports?host={SOCKET_DIR}",
+        f"postgresql+asyncpg://au_sports_app:pw@localhost/?host={SOCKET_DIR}",
+    ],
+)
+def test_socket_url_without_host_or_database_is_refused_without_leaking_it(bad_url: str) -> None:
+    with pytest.raises(ValidationError) as exc_info:
+        make_prod_config(DATABASE_URL=SecretStr(bad_url))
+
+    err = str(exc_info.value)
+    assert "DATABASE_URL must include a host and database name." in err
+    assert "pw@" not in err
+
+
+# --- deploy.sh: what it sends to Cloud Build and Cloud Run ---------------------------------
+
+
+def test_deploy_sh_builds_with_buildkit(deploy_run: ScriptRun) -> None:
+    # backend/Dockerfile uses RUN --mount=type=cache, which `gcloud builds submit --tag` rejects.
+    assert "--mount=type=cache" in (BACKEND_DIR / "Dockerfile").read_text(encoding="utf-8")
+    build = _call(deploy_run, "builds", "submit")
+    image = f"asia-south1-docker.pkg.dev/sportsbooking-ahduni/sports/backend:{IMAGE_TAG}"
+
+    assert "--tag" not in build
+    assert _option(build, "--config") == str(deploy_run.here / "cloudbuild.yaml")
+    assert _option(build, "--substitutions") == f"_IMAGE={image}"
+    cloudbuild = (GCP_DIR / "cloudbuild.yaml").read_text(encoding="utf-8")
+    assert "DOCKER_BUILDKIT=1" in cloudbuild
+    assert 'images: ["${_IMAGE}"]' in cloudbuild
+
+
+@pytest.mark.parametrize(
+    "prefix",
+    [("run", "deploy", "api"), ("beta", "run", "worker-pools", "deploy", "worker")],
+)
+def test_deploy_sh_sends_the_production_settings_unchanged(
+    deploy_run: ScriptRun, prefix: tuple[str, ...]
+) -> None:
+    call = _call(deploy_run, *prefix)
+    raw = _option(call, "--set-env-vars")
+    assert raw.startswith("^|^")
+    settings = dict(item.split("=", 1) for item in raw.removeprefix("^|^").split("|"))
+
+    assert settings["SMTP_FROM"] == EXPECTED_SMTP_FROM
+    assert settings["SMTP_USERNAME"] == "sports-booking@ahduni.edu.in"
+    assert settings["GOOGLE_CLIENT_ID"] == CLIENT_ID
+    assert settings["SUPER_ADMIN_EMAILS"] == SUPER_ADMINS
+    assert settings["PRIVACY_CONTACT_EMAIL"] == PRIVACY_CONTACT
+    assert settings["APP_BASE_URL"] == "https://sportsbooking-ahduni.web.app"
+    assert settings["CORS_ORIGINS"] == (
+        "https://sportsbooking-ahduni.web.app,https://sportsbooking-ahduni.firebaseapp.com"
+    )
+    assert settings["ID_CARD_STORAGE_DIR"] == "/data/id-cards"
+    assert settings["TRUSTED_PROXY_HOPS"] == "2"
+    assert settings["EMAIL_DAILY_LIMIT"] == "1500"
+    assert "SMTP_REPLY_TO" not in settings
+    assert _option(call, "--add-volume-mount") == "volume=id-cards,mount-path=/data/id-cards"
+
+
+def test_deploy_sh_never_sends_a_carriage_return(deploy_run: ScriptRun) -> None:
+    assert deploy_run.calls
+    assert not [arg for call in deploy_run.calls for arg in call if "\r" in arg]
+
+
+def test_deploy_sh_keeps_git_bash_from_rewriting_paths_and_urls(deploy_run: ScriptRun) -> None:
+    deploy = (GCP_DIR / "deploy.sh").read_text(encoding="utf-8")
+    match = re.search(r"^export MSYS2_ARG_CONV_EXCL='([^']*)'$", deploy, re.MULTILINE)
+    assert match is not None
+    prefixes = tuple(match.group(1).split(";"))
+    # Not a blanket opt-out (`*`): gcloud's own launcher needs its paths rewritten.
+    assert "*" not in prefixes
+
+    # Every argument that carries /data/id-cards or an https:// value starts with a prefix.
+    risky = [
+        arg
+        for call in deploy_run.calls
+        for arg in call
+        if ("/data/" in arg or "https://" in arg) and not arg.startswith("--")
+    ]
+    assert risky
+    for arg in risky:
+        assert arg.startswith(prefixes), arg
+
+
+# --- production.env.example -------------------------------------------------------------------
+
+
+def _source_env_file(path: Path) -> subprocess.CompletedProcess[str]:
+    assert BASH is not None
+    script = 'set -euo pipefail; set -a; source "$1"; set +a; printf "%s" "$SMTP_FROM"'
+    return subprocess.run(  # noqa: S603 (fixed script)
+        [BASH, "-c", script, "bash", str(path)],
+        env={"PATH": os.environ.get("PATH", "")},
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+
+
+def test_production_env_example_can_be_sourced_by_bash() -> None:
+    result = _source_env_file(GCP_DIR / "production.env.example")
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == EXPECTED_SMTP_FROM
+    assert make_prod_config(SMTP_FROM=result.stdout).SMTP_FROM == EXPECTED_SMTP_FROM
+
+
+def test_unquoted_display_name_breaks_source(tmp_path: Path) -> None:
+    # Why the example quotes SMTP_FROM: bash reads `<` as a redirect and the words as commands.
+    env_file = tmp_path / "production.env"
+    _write(env_file, f"SMTP_FROM={EXPECTED_SMTP_FROM}\n")
+
+    result = _source_env_file(env_file)
+
+    assert result.returncode != 0
+    assert result.stdout != EXPECTED_SMTP_FROM

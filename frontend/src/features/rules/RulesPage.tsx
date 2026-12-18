@@ -20,8 +20,8 @@ import { rulesFromText, rulesProblem, sameRules, textFromRules, withoutLocked } 
  * Rules & regulations (Super admin; R3, decided 14 Dec 2026): the text every student agrees to,
  * one rule per line, with a preview of what students read. Publishing a change makes a new version,
  * so every student sees the agreement again at their next sign-in (and cannot book until they
- * agree). The eligibility rule is locked (decided 16 Dec 2026, #89): shown first, outside the editor,
- * and kept by the API in every version. Each publication names the version the draft was started
+ * agree). Locked rules (none since #291, 19 Dec 2026) would show first, outside the editor,
+ * and be kept by the API in every version. Each publication names the version the draft was started
  * on: when someone else published since, the API refuses it (`409 TERMS_VERSION_CHANGED`) and the
  * page keeps the draft and offers to reload (decided 16 Dec 2026).
  */

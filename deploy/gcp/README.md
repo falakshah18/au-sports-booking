@@ -20,14 +20,14 @@ The Super admin and the email sender are interim (a developer's account and mail
 ## Once
 
 1. Upgrade the project `sportsbooking-ahduni` to **Blaze** (Firebase console > Usage and billing).
-2. Install `gcloud`, `firebase-tools`, `pnpm`, `psql` 15+ and `cloud-sql-proxy`, then sign in with `gcloud auth login` and `firebase login`.
+2. Install `gcloud`, `firebase-tools`, `pnpm`, `psql` 15+, `cloud-sql-proxy` and `openssl`, then sign in with `gcloud auth login` (as a project Owner) and `firebase login`. On Windows, run the scripts from Git Bash.
 3. `./deploy/gcp/setup.sh` enables the APIs and creates Artifact Registry, Cloud SQL (with roles and backups), the private ID card bucket, the runtime service account and the generated secrets. It is safe to run again.
 4. The mailbox owner adds the SMTP app password ([#297](https://github.com/falakshah18/au-sports-booking/issues/297)), then runs `setup.sh` again so the runtime account can read it:
    `printf '%s' '<app password>' | gcloud secrets create smtp-password --data-file=-`
 5. Create the OAuth web client in the GCP console (APIs & Services > Credentials):
    - type **Web application**;
    - authorised JavaScript origins `https://sportsbooking-ahduni.web.app` and `https://sportsbooking-ahduni.firebaseapp.com`;
-   - consent screen **External**, with the app name and the support email.
+   - consent screen **External**, with the app name and the support email, then **Publish app** (while it is in Testing, only listed test users can sign in).
 6. `cp deploy/gcp/production.env.example deploy/gcp/production.env` and fill it in (client ID, Super admins, sender, privacy grievance contact). The file is git-ignored. `deploy.sh` refuses to run without `GOOGLE_CLIENT_ID`, `SUPER_ADMIN_EMAILS` and one plain address in `PRIVACY_CONTACT_EMAIL` (#103: the api needs it in production, and the SPA is built with it for `/privacy`).
 
 ## Every release
@@ -53,7 +53,7 @@ The production seed (`python -m app.seed`, run by the `migrate` job on every dep
 
 Only needed when a database already exists (a first deploy has nothing to migrate).
 
-- **Rules text.** The built-in terms text and its version (`2026-12-18`) apply only while `terms_versions` has no published row. If a Super admin already published a version on Rules & regulations, students keep seeing that text, and an older one may still say "accept again each time your ID is approved". Before or right after the deploy, a Super admin opens Rules & regulations and publishes the text again without that sentence (publishing a new version also asks everyone to agree again, which is intended).
+- **Rules text.** The built-in terms text and its version (`2026-12-19`: the sports rules, no alumni sentence) apply only while `terms_versions` has no published row. If a Super admin already published a version on Rules & regulations, students keep seeing that text, and an older one may still say "accept again each time your ID is approved", start with the alumni sentence and lack the sports rules. Before or right after the deploy, a Super admin opens Rules & regulations and publishes the text again without those sentences (publishing a new version also asks everyone to agree again, which is intended).
 - **Everyone agrees again.** Migration 0025 cleared every stored terms acceptance (`terms_accepted_at`, `terms_version`). Every student who is waiting at deploy time must therefore agree on `/terms` (they keep their photos and their place in the queue) before they can be approved: approving one student is refused with "This student hasn't agreed to the current terms and conditions yet...", and Select several / Approve N leaves those students out without a message (skip reason `INCOMPLETE`). Tell the front desk to expect a few extra clicks on the first day.
 - **Approved students** are sent to `/terms` once before their next booking, for the same reason.
 - [Open item 30](../../docs/06-open-items.md) tracks this until it is done.

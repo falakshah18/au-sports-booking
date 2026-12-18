@@ -25,6 +25,7 @@ Steps 1-6 are done and the app is live. Checked on 18 Dec:
 - Sign-in on Chrome, Safari and Firefox.
 - An ID card upload and approval on the Cloud Storage mount.
 - The `/assets/**` cache header from Hosting.
+- That the OAuth consent screen is published (step 5). While it is in Testing, only listed test users can sign in.
 
 The original steps are kept below, ticked.
 
@@ -36,7 +37,7 @@ Steps 1 and 2 were the blockers. Steps 1, 2, 3 and 5 are done by the project own
 2. Do steps 3 and 5 in parallel (they are independent).
 3. Do the first three bullets of step 2 (mailbox, 2-Step Verification, App password).
 4. Run step 4.
-5. Store the app password (the last bullet of step 2). It has to come after step 4.
+5. Store the app password (the last two bullets of step 2: store it, then re-run `setup.sh`). It has to come after step 4.
 6. Run step 6.
 7. Hand over (step 7).
 
@@ -61,6 +62,8 @@ Steps 1 and 2 were the blockers. Steps 1, 2, 3 and 5 are done by the project own
 echo -n "<app password>" | gcloud secrets create smtp-password --data-file=- --project sportsbooking-ahduni
 ```
 
+- [x] Run `bash deploy/gcp/setup.sh` again. It only grants the runtime account access to secrets that already exist, so without this re-run the deploy in step 6 fails because the app cannot read `smtp-password`.
+
 Notes:
 - Do not paste the app password into chat, issues or commits.
 - If the owner cannot see App passwords, the AU Google Workspace admin may have disabled them. The AU IT team would need to enable them. This is the most likely blocker.
@@ -72,7 +75,11 @@ Notes:
 
 ## 4. Run the setup
 
-Do this once steps 1-3 are done. It creates the database, storage and secrets. It needs `gcloud` logged in to the project.
+Do this once step 1 is done (steps 2, 3 and 5 are needed later, by step 6). It creates the database, storage and secrets.
+
+Needs:
+- `gcloud`, logged in (`gcloud auth login`) as a project **Owner**.
+- `psql` 15 or newer, `cloud-sql-proxy` and `openssl` on the PATH.
 
 ```bash
 bash deploy/gcp/setup.sh
@@ -86,12 +93,20 @@ bash deploy/gcp/setup.sh
 - [x] Add these two authorised origins:
   - `https://sportsbooking-ahduni.web.app`
   - `https://sportsbooking-ahduni.firebaseapp.com`
-- [x] Set the consent screen to **External**.
+- [x] Set the consent screen to **External**, with the app name and a support email.
+- [ ] Publish the app (consent screen -> **Publish app**). While it is in Testing, only listed test users can sign in.
 - [x] Copy the **Client ID** and give it to the developer. It is not a secret.
 
 ## 6. Deploy
 
-- [x] Fill in `deploy/gcp/production.env` (Client ID, Super admin emails, SMTP sender).
+- [x] Install `firebase-tools` and `pnpm`, then run `firebase login`.
+- [x] Create the settings file and fill it in:
+
+```bash
+cp deploy/gcp/production.env.example deploy/gcp/production.env
+```
+
+  Set `GOOGLE_CLIENT_ID`, `SUPER_ADMIN_EMAILS`, and `SMTP_USERNAME` / `SMTP_FROM` to the real mailbox from step 2 (the example values are placeholders). The file is git-ignored.
 - [x] Run the deploy script:
 
 ```bash
@@ -99,8 +114,9 @@ bash deploy/gcp/deploy.sh
 ```
 
 - [x] Open https://sportsbooking-ahduni.web.app and check that sign-in works.
-- [ ] Send a test email and check that it arrives (not yet confirmed).
+- [ ] Send a test email and check that it arrives (not yet confirmed). `deploy.sh` does not do this. Run `python -m app.cli send-test-email <address>` as a one-off Cloud Run job, using the api image, settings and secrets (see `deploy/gcp/README.md`).
 - [ ] Add `PRIVACY_CONTACT_EMAIL` to `deploy/gcp/production.env` before the next deploy (#103, added after the first deploy): `deploy.sh` now stops without it, and the api refuses to start in production without it. Then check that `/privacy` shows it under "Contact and complaints".
+- [x] Run `bash deploy/gcp/deploy.sh --print-forwarded-for` and check that `client_ip` in the api log is your own public IP. If it is not, change `TRUSTED_PROXY_HOPS` in `deploy/gcp/config.env` and deploy again. The rate limiter relies on it.
 
 ## 7. After launch
 

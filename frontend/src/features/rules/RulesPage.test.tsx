@@ -17,10 +17,8 @@ afterEach(() => {
 afterAll(() => server.close());
 beforeEach(() => resetDb());
 
-/** Locked (decided 16 Dec 2026, #89): always first for students, never in the editor. */
-const ELIGIBILITY =
-  'Alumni, past students and past faculty are not allowed to play; outside members and family are not allowed to play.';
-const EDITABLE = MOCK_TERMS.rules.filter((rule) => rule !== ELIGIBILITY);
+/** No rule is locked since #291 (19 Dec 2026, #89): the editor shows every rule. */
+const EDITABLE = MOCK_TERMS.rules;
 
 function open(persona: 'super_admin' | 'admin' = 'super_admin') {
   return renderApp('/admin/rules', { persona });
@@ -39,7 +37,7 @@ describe('Rules & regulations', () => {
       within(preview)
         .getAllByRole('listitem')
         .map((li) => li.textContent),
-    ).toEqual([ELIGIBILITY, ...EDITABLE]);
+    ).toEqual(EDITABLE);
     expect(screen.getByRole('button', { name: 'Publish new version' })).toBeDisabled();
   });
 
@@ -59,7 +57,7 @@ describe('Rules & regulations', () => {
       within(preview)
         .getAllByRole('listitem')
         .map((li) => li.textContent),
-    ).toEqual([ELIGIBILITY, 'Wear sportswear.', 'Look after your own equipment.']);
+    ).toEqual(['Wear sportswear.', 'Look after your own equipment.']);
   });
 
   it('asks first, publishes a new version, and the students are served it', async () => {
@@ -87,10 +85,7 @@ describe('Rules & regulations', () => {
     expect(bodies).toEqual([{ rules: ['Wear sportswear.'], based_on_version: MOCK_TERMS.version }]);
     expect(db.audit.some((entry) => entry.action_type === 'TERMS_PUBLISHED')).toBe(true);
     const served = await fetch('/api/v1/terms');
-    expect(((await served.json()) as { rules: string[] }).rules).toEqual([
-      ELIGIBILITY,
-      'Wear sportswear.',
-    ]);
+    expect(((await served.json()) as { rules: string[] }).rules).toEqual(['Wear sportswear.']);
   });
 
   it('"Keep editing" sends nothing', async () => {
@@ -128,28 +123,17 @@ describe('Rules & regulations', () => {
     expect((editor as HTMLTextAreaElement).value).toBe(EDITABLE.join('\n'));
   });
 
-  it('shows the eligibility rule as a locked line that cannot be edited or deleted', async () => {
-    const { user } = open();
+  it('shows the sports rules in the default text, with no alumni sentence and no locked rules', async () => {
+    open();
     const editor = await screen.findByRole('textbox', { name: /The rules/ });
-    const locked = screen.getByRole('list', { name: 'Rules that are always kept' });
-    expect(within(locked).getByRole('listitem')).toHaveTextContent(ELIGIBILITY);
-    expect(screen.getByText(/Always shown first\. You can't edit or remove it\./)).toBeVisible();
-    expect(within(locked).queryByRole('textbox')).toBeNull();
-    expect(within(locked).queryByRole('button')).toBeNull();
-    expect((editor as HTMLTextAreaElement).value).not.toContain(ELIGIBILITY);
-
-    // Clearing the editor keeps it in the preview, and it alone can't be published.
-    await user.clear(editor);
-    const preview = screen.getByRole('list', { name: 'Preview of the rules' });
-    expect(
-      within(preview)
-        .getAllByRole('listitem')
-        .map((li) => li.textContent),
-    ).toEqual([ELIGIBILITY]);
-    expect(screen.getByRole('button', { name: 'Publish new version' })).toBeDisabled();
+    const text = (editor as HTMLTextAreaElement).value;
+    expect(text).toContain('Wear sportswear when you play.');
+    expect(text).toContain('You are responsible for your own equipment.');
+    expect(text).not.toMatch(/alumni/i);
+    expect(screen.queryByRole('list', { name: 'Rules that are always kept' })).toBeNull();
   });
 
-  it('does not repeat the locked rule when someone types it into the editor', async () => {
+  it('publishes exactly what is typed when the first rule is replaced, adding nothing in front', async () => {
     const bodies: unknown[] = [];
     server.events.on('request:start', ({ request }) => {
       if (request.method === 'POST' && new URL(request.url).pathname.endsWith('/admin/terms')) {
@@ -163,13 +147,13 @@ describe('Rules & regulations', () => {
     const editor = await screen.findByRole('textbox', { name: /The rules/ });
     await user.clear(editor);
     await user.click(editor);
-    await user.paste(`Be kind.\n${ELIGIBILITY}`);
+    await user.paste('Be kind.\nWear sportswear when you play.');
     const preview = screen.getByRole('list', { name: 'Preview of the rules' });
     expect(
       within(preview)
         .getAllByRole('listitem')
         .map((li) => li.textContent),
-    ).toEqual([ELIGIBILITY, 'Be kind.']);
+    ).toEqual(['Be kind.', 'Wear sportswear when you play.']);
 
     await user.click(screen.getByRole('button', { name: 'Publish new version' }));
     await user.click(
@@ -179,7 +163,26 @@ describe('Rules & regulations', () => {
     );
 
     expect(await screen.findByText(/Published version 20\d\d-\d\d-\d\d/)).toBeVisible();
-    expect(bodies).toEqual([{ rules: ['Be kind.'], based_on_version: MOCK_TERMS.version }]);
+    expect(bodies).toEqual([
+      {
+        rules: ['Be kind.', 'Wear sportswear when you play.'],
+        based_on_version: MOCK_TERMS.version,
+      },
+    ]);
+  });
+
+  it('still shows a locked line above the editor if the API ever sends one', async () => {
+    const locked = 'Keep the court clean.';
+    server.use(
+      http.get(api('/admin/terms'), () =>
+        HttpResponse.json({ ...adminMockTerms(), locked_rules: [locked] }),
+      ),
+    );
+    open();
+    const editor = await screen.findByRole('textbox', { name: /The rules/ });
+    const list = screen.getByRole('list', { name: 'Rules that are always kept' });
+    expect(within(list).getByRole('listitem')).toHaveTextContent(locked);
+    expect((editor as HTMLTextAreaElement).value).not.toContain(locked);
   });
 
   it('names a rule pasted with a tab instead of sending it to be refused', async () => {

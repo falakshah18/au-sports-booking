@@ -25,7 +25,7 @@ pytestmark = pytest.mark.db
 
 S = VerificationStatus
 NOW = "2026-12-14T07:00:00+05:30"
-VERSION = "2026-12-18"  # the built-in version (app/services/terms.py), written by hand
+VERSION = "2026-12-19"  # the built-in version (app/services/terms.py), written by hand
 ACCEPT = "/api/v1/me/terms"
 ME = "/api/v1/me"
 BOOKINGS = "/api/v1/bookings"

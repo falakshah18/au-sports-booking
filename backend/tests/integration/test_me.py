@@ -25,7 +25,7 @@ pytestmark = pytest.mark.db
 
 ME_PATH = "/api/v1/me"
 # The current terms version (app/services/terms.py), written by hand like the other expectations.
-TERMS_VERSION = "2026-12-18"
+TERMS_VERSION = "2026-12-19"
 
 DEFAULT_SETTINGS = {
     "opening_time": "08:00",
