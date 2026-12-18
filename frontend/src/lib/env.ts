@@ -26,6 +26,22 @@ export function parseMockAreas(raw: string | undefined): readonly MockArea[] {
   return MOCK_AREAS.filter((area) => wanted.includes(area));
 }
 
+// Same rule as the API's PRIVACY_CONTACT_EMAIL check (backend/app/core/config.py): one plain ASCII
+// local@domain, nothing a mail client would read as more headers or recipients in a mailto: link.
+const PLAIN_MAIL_ADDRESS =
+  /^[A-Za-z0-9_+-]+(?:\.[A-Za-z0-9_+-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$/;
+
+/**
+ * The grievance contact for /privacy (#103): the trimmed address, or `''` when unset or not one
+ * plain address (at most 254 characters, 64 before the @), so the page shows its "not configured"
+ * gap instead of a broken or hostile link.
+ */
+export function parsePlainEmail(raw: string | undefined): string {
+  const value = (raw ?? '').trim();
+  const local = value.split('@')[0] ?? '';
+  return PLAIN_MAIL_ADDRESS.test(value) && value.length <= 254 && local.length <= 64 ? value : '';
+}
+
 // Dev server only, like main.tsx: a production build never mocks, even if VITE_USE_MOCKS=true leaks in
 // from .env / .env.local (which Vite also loads for `vite build`).
 const mockAreas =
@@ -45,6 +61,8 @@ export const env = {
   authMocked: mockAreas.includes('auth'),
   /** Google OAuth client ID (same value as the backend's GOOGLE_CLIENT_ID). Empty when unset. */
   googleClientId: (import.meta.env.VITE_GOOGLE_CLIENT_ID ?? '').trim(),
+  /** Grievance contact for the privacy notice (#103). Empty when unset or not one plain address. */
+  privacyContactEmail: parsePlainEmail(import.meta.env.VITE_PRIVACY_CONTACT_EMAIL),
   /** Dev server only: `VITE_DEV_LOGIN=true` shows the developer sign-in (needs the API's AUTH_TEST_MODE). */
   devLogin: import.meta.env.DEV && import.meta.env.VITE_DEV_LOGIN === 'true',
   isDev: import.meta.env.DEV,

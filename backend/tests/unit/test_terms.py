@@ -7,6 +7,7 @@ BEFORE sending ID photos, every time (the first time, after a rejection, at a re
 does not clear the acceptance and does not ask again.
 """
 
+import hashlib
 import re
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -30,10 +31,6 @@ TODAY = date(2026, 12, 14)
 APPROVED_AT = datetime.fromisoformat("2026-06-10T10:00:00+05:30")
 BEFORE = APPROVED_AT - timedelta(days=2)
 AFTER = APPROVED_AT + timedelta(days=200)
-ALUMNI_RULE = (
-    "Alumni, past students and past faculty are not allowed to play; outside members and family "
-    "are not allowed to play."
-)
 
 
 def _student(**fields: Any) -> User:
@@ -63,15 +60,43 @@ def test_the_current_terms_have_a_version_that_fits_the_column_and_plain_rules()
         assert ">" not in rule
 
 
-def test_the_terms_say_who_may_not_play_word_for_word() -> None:
-    """R3: the rules include the alumni and outsiders sentence exactly as decided."""
-    assert ALUMNI_RULE in current_terms().rules
+def test_the_default_terms_carry_the_sports_rules_and_no_alumni_sentence() -> None:
+    """#291 (#86, #89): sportswear and own-equipment sentences in; alumni sentence out."""
+    rules = current_terms().rules
+    assert "Wear sportswear when you play." in rules
+    assert "You are responsible for your own equipment." in rules
+    joined = " ".join(rules).lower()
+    for word in ("alumni", "past students", "past faculty", "outside members", "family"):
+        assert word not in joined
+    # The first rule still says who may book: only current AU people whose ID check is approved.
+    assert rules[0].startswith("Only current Ahmedabad University students")
+    assert len(set(rules)) == len(rules)
 
 
-def test_the_eligibility_rule_is_the_one_locked_rule() -> None:
-    """Decided 16 Dec 2026 (#89): Super admins can't remove or edit it; publishing keeps it."""
-    assert terms.ELIGIBILITY_RULE == ALUMNI_RULE
-    assert terms.LOCKED_RULES == (ALUMNI_RULE,)
+def test_no_rule_is_locked() -> None:
+    """Super admins can edit every rule since #291; publishing prepends nothing."""
+    assert terms.LOCKED_RULES == ()
+    assert not hasattr(terms, "ELIGIBILITY_RULE")
+
+
+# Every built-in text there has been, by version: SHA-256 of the rules joined with newlines. A
+# changed built-in text needs a new TERMS_VERSION (so every student accepts it), never a reused one.
+BUILT_IN_VERSIONS = {
+    "2026-12-18": "eebcd411d2e0dee10d9502ba3960963ddb0d88bf2630fbaaa7db7b6df83d64b0",
+    "2026-12-19": "bdbed4fb7d3a59c2f264f2075226a63f2677382e250489296a7e2c902390d0d7",
+}
+
+
+def test_a_changed_built_in_text_has_a_new_version() -> None:
+    """Changing ``TERMS_RULES`` without a new ``TERMS_VERSION`` would count old acceptances for
+    text the students never saw. Change both, then add the new pair to ``BUILT_IN_VERSIONS``."""
+    current = current_terms()
+    digest = hashlib.sha256("\n".join(current.rules).encode()).hexdigest()
+
+    assert BUILT_IN_VERSIONS.get(current.version) == digest, (
+        "TERMS_RULES changed: give it a new TERMS_VERSION (and the frontend mock) and record it"
+    )
+    assert current.version == max(BUILT_IN_VERSIONS)
 
 
 def test_the_terms_are_separate_from_the_photo_consent() -> None:

@@ -38,6 +38,7 @@ x-app-environment: &app-environment
   - SMTP_PASSWORD
   - SMTP_FROM
   - SMTP_SECURITY
+  - PRIVACY_CONTACT_EMAIL
   - EMAIL_MAX_PER_MINUTE
   - EMAIL_DAILY_LIMIT
   - EMAIL_MAX_ATTEMPTS
@@ -158,6 +159,9 @@ services:
         # Public OAuth client ID baked into the SPA at build time (.env: VITE_GOOGLE_CLIENT_ID, the
         # same value as GOOGLE_CLIENT_ID). Empty means /login shows "Sign-in isn't available".
         VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID:-}
+        # Grievance contact in the privacy notice (#103): the same PRIVACY_CONTACT_EMAIL the API
+        # requires in production. Empty shows "contact not configured" on /privacy.
+        VITE_PRIVACY_CONTACT_EMAIL: ${PRIVACY_CONTACT_EMAIL:-}
     restart: unless-stopped
     logging: *default-logging
     security_opt:

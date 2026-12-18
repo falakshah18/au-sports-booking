@@ -38,26 +38,24 @@ describe('publishMockTerms', () => {
   });
 });
 
-/** The eligibility rule is locked (decided 16 Dec 2026, #89), as in backend/app/services/terms.py. */
-describe('the locked eligibility rule', () => {
+/** No rule is locked since #291 (19 Dec 2026, #89), as in backend/app/services/terms.py. */
+describe('the default rules', () => {
   afterEach(() => resetMockTerms());
 
-  it('is the R3 sentence word for word, and part of the built-in rules', () => {
-    expect(MOCK_LOCKED_RULES).toEqual([
-      'Alumni, past students and past faculty are not allowed to play; outside members and family are not allowed to play.',
-    ]);
-    expect(MOCK_TERMS.rules).toContain(MOCK_LOCKED_RULES[0]);
+  it('carry the sports rules and no alumni sentence', () => {
+    expect(MOCK_TERMS.rules).toContain('Wear sportswear when you play.');
+    expect(MOCK_TERMS.rules).toContain('You are responsible for your own equipment.');
+    expect(MOCK_TERMS.rules.some((rule) => /alumni/i.test(rule))).toBe(false);
   });
 
-  it('is kept apart from the editable rules and published first', () => {
-    expect(adminMockTerms().locked_rules).toEqual(MOCK_LOCKED_RULES);
-    expect(adminMockTerms().rules).not.toContain(MOCK_LOCKED_RULES[0]);
-    expect(adminMockTerms().rules).toHaveLength(MOCK_TERMS.rules.length - 1);
+  it('lock nothing: every rule is editable and published as sent', () => {
+    expect(MOCK_LOCKED_RULES).toEqual([]);
+    expect(adminMockTerms().locked_rules).toEqual([]);
+    expect(adminMockTerms().rules).toEqual(MOCK_TERMS.rules);
 
     publishMockTerms(['Be kind.'], 'Meera', new Date('2026-12-15T05:00:00Z'));
 
-    expect(currentMockTerms().rules).toEqual([...MOCK_LOCKED_RULES, 'Be kind.']);
+    expect(currentMockTerms().rules).toEqual(['Be kind.']);
     expect(adminMockTerms().rules).toEqual(['Be kind.']);
-    expect(adminMockTerms().locked_rules).toEqual(MOCK_LOCKED_RULES);
   });
 });

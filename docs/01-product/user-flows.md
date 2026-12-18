@@ -76,6 +76,6 @@
 
 ## Flow 10: Super Admin Publishes New Rules (Terms and Conditions)
 1. Only a Super admin sees **More → Rules & regulations** (`/admin/rules`); an Admin does not and is refused at the address and by the API (decided 18 Dec 2026).
-2. The page shows the current version (who published it and when, or "the first version"), a locked line with the eligibility rule (always first, can't be edited or removed), a one-rule-per-line editor and a preview of what students read.
+2. The page shows the current version (who published it and when, or "the first version"), a one-rule-per-line editor holding every rule (none is locked) and a preview of what students read.
 3. After editing, **Publish new version** asks for confirmation: every student will see the agreement again at their next sign-in and cannot book until they agree. If someone else published since the page was opened, the app says so and offers **Reload the rules**, keeping the draft. Text identical to the current rules is not published ("The rules are unchanged, so nothing was published.").
 4. The new version is stored (`terms_versions`) and every student has to accept it, whatever their status: an approved student on `/terms` before their next booking, a waiting student on `/terms` before approval (keeping photos and place in the queue), a rejected or expired student before they send new photos. The acceptance and the publication are audit-logged.

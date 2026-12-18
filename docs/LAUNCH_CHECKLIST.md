@@ -17,6 +17,7 @@ Steps 1-6 are done and the app is live. Checked on 18 Dec:
 
 **Interim set-up, to change before handover:**
 - **Super admin:** Suryaraj (a developer) is a Super admin. The sports office manager and deputy still have to be added, and the developer removed, before handover (#33, now in #296).
+- **Grievance contact (#103):** `/privacy` shows `PRIVACY_CONTACT_EMAIL` as the privacy complaints address. Interim (17 Dec 2026): the Super admin's address. Before launch, AU legal gives an official legal / privacy address: put it in `deploy/gcp/production.env` and run `deploy.sh` (api and SPA both take it from there).
 - **Sender:** emails go from Suryaraj's own `@ahduni.edu.in` mailbox, with his App password. Before handover, move to a shared sports office mailbox (#297): new App password, `gcloud secrets versions add smtp-password`, update `SMTP_USERNAME` / `SMTP_FROM` and redeploy. Until then, his mailbox's daily limit (2,000) is the app's limit, and replies go to him unless `SMTP_REPLY_TO` is set.
 
 **Still to check:**
@@ -24,6 +25,7 @@ Steps 1-6 are done and the app is live. Checked on 18 Dec:
 - Sign-in on Chrome, Safari and Firefox.
 - An ID card upload and approval on the Cloud Storage mount.
 - The `/assets/**` cache header from Hosting.
+- That the OAuth consent screen is published (step 5). While it is in Testing, only listed test users can sign in.
 
 The original steps are kept below, ticked.
 
@@ -60,7 +62,7 @@ Steps 1 and 2 were the blockers. Steps 1, 2, 3 and 5 are done by the project own
 echo -n "<app password>" | gcloud secrets create smtp-password --data-file=- --project sportsbooking-ahduni
 ```
 
-- [ ] Run `bash deploy/gcp/setup.sh` again. It only grants the runtime account access to secrets that already exist, so without this re-run the deploy in step 6 fails because the app cannot read `smtp-password`.
+- [x] Run `bash deploy/gcp/setup.sh` again. It only grants the runtime account access to secrets that already exist, so without this re-run the deploy in step 6 fails because the app cannot read `smtp-password`.
 
 Notes:
 - Do not paste the app password into chat, issues or commits.
@@ -113,11 +115,12 @@ bash deploy/gcp/deploy.sh
 
 - [x] Open https://sportsbooking-ahduni.web.app and check that sign-in works.
 - [ ] Send a test email and check that it arrives (not yet confirmed). `deploy.sh` does not do this. Run `python -m app.cli send-test-email <address>` as a one-off Cloud Run job, using the api image, settings and secrets (see `deploy/gcp/README.md`).
-- [ ] Run `bash deploy/gcp/deploy.sh --print-forwarded-for` and check that `client_ip` in the api log is your own public IP. If it is not, change `TRUSTED_PROXY_HOPS` in `deploy/gcp/config.env` and deploy again. The rate limiter relies on it.
+- [ ] Add `PRIVACY_CONTACT_EMAIL` to `deploy/gcp/production.env` before the next deploy (#103, added after the first deploy): `deploy.sh` now stops without it, and the api refuses to start in production without it. Then check that `/privacy` shows it under "Contact and complaints".
+- [x] Run `bash deploy/gcp/deploy.sh --print-forwarded-for` and check that `client_ip` in the api log is your own public IP. If it is not, change `TRUSTED_PROXY_HOPS` in `deploy/gcp/config.env` and deploy again. The rate limiter relies on it.
 
 ## 7. After launch
 
-- [ ] Replace the interim Super admin and sender (see Status above).
+- [ ] Replace the interim Super admin, sender and grievance contact (see Status above).
 
 - [ ] The sports office runs user acceptance testing (UAT) and signs off.
 - [ ] Transfer the project and billing to Ahmedabad University.
@@ -126,5 +129,5 @@ bash deploy/gcp/deploy.sh
 
 ## Other open issues
 
-- #103 (P1): Privacy notice, consent text and DPDP data handling / ID photo deletion procedure
+- #103 (P1): Privacy notice, consent text and DPDP data handling / ID photo deletion procedure. The notice still shows placeholders; the official AU grievance contact must be in it before launch (decision of 17 Dec 2026, [open items](06-open-items.md#decisions-recorded-17-dec-2026)).
 - #268 (P2): Redraw wireframes AD10 / AM01 (Reception Home) with the Block courts card

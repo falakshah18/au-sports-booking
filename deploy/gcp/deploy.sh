@@ -21,8 +21,9 @@ export MSYS2_ARG_CONV_EXCL='volume=;^|^;https:'
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
+# A Windows checkout or editor may save CRLF, and bash would keep the \r in every value.
 # shellcheck source=config.env source-path=SCRIPTDIR
-source "$HERE/config.env"
+source <(tr -d '\r' <"$HERE/config.env")
 ONLY="${2:-all}"
 [[ "${1:-}" == "--only" ]] || ONLY="all"
 
@@ -45,10 +46,14 @@ ENV_FILE="$HERE/production.env"
 [[ -f "$ENV_FILE" ]] || fail "copy production.env.example to production.env and fill it in"
 set -a
 # shellcheck source=/dev/null
-source "$ENV_FILE"
+source <(tr -d '\r' <"$ENV_FILE")
 set +a
 [[ "$GOOGLE_CLIENT_ID" == *.apps.googleusercontent.com ]] || fail "GOOGLE_CLIENT_ID is not set"
 [[ -n "${SUPER_ADMIN_EMAILS:-}" ]] || fail "SUPER_ADMIN_EMAILS is not set (#33)"
+# The privacy notice's grievance contact (#103): the api refuses to start without it. One plain
+# address only (no spaces, no '|', which would start another Cloud Run setting below).
+[[ "${PRIVACY_CONTACT_EMAIL:-}" =~ ^[A-Za-z0-9_.+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] ||
+  fail "PRIVACY_CONTACT_EMAIL is not set to one plain email address (#103)"
 
 gcloud config set project "$PROJECT_ID" >/dev/null
 RUNTIME_SA="${RUNTIME_SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
@@ -57,8 +62,8 @@ TAG="$(git -C "$REPO" rev-parse --short=12 HEAD)"
 IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${AR_REPO}/backend:${TAG}"
 ORIGINS="${PUBLIC_ORIGIN}${EXTRA_ORIGINS:+,${EXTRA_ORIGINS}}"
 
-# Settings shared by the api, the worker and the migrate job. '^|^' makes '|' the separator, so
-# values may contain commas (CORS_ORIGINS, SUPER_ADMIN_EMAILS).
+# Settings of the api service (the worker pool is gone, ADR-016; the migrate job has its own).
+# '^|^' makes '|' the separator, so values may contain commas (CORS_ORIGINS, SUPER_ADMIN_EMAILS).
 ENV_VARS="^|^APP_ENV=production|LOG_LEVEL=INFO|COOKIE_SECURE=true|CSRF_COOKIE_FORWARDED=false"
 ENV_VARS+="|TRUSTED_PROXY_HOPS=${TRUSTED_PROXY_HOPS}|APP_BASE_URL=${PUBLIC_ORIGIN}"
 ENV_VARS+="|CORS_ORIGINS=${ORIGINS}|GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}"
@@ -66,6 +71,7 @@ ENV_VARS+="|SUPER_ADMIN_EMAILS=${SUPER_ADMIN_EMAILS}|ID_CARD_STORAGE_DIR=/data/i
 ENV_VARS+="|SMTP_HOST=smtp.gmail.com|SMTP_PORT=587|SMTP_SECURITY=starttls"
 ENV_VARS+="|SMTP_USERNAME=${SMTP_USERNAME}|SMTP_FROM=${SMTP_FROM}"
 ENV_VARS+="|EMAIL_DAILY_LIMIT=${EMAIL_DAILY_LIMIT:-1500}"
+ENV_VARS+="|PRIVACY_CONTACT_EMAIL=${PRIVACY_CONTACT_EMAIL}"
 [[ -z "${SMTP_REPLY_TO:-}" ]] || ENV_VARS+="|SMTP_REPLY_TO=${SMTP_REPLY_TO}"
 SECRETS="DATABASE_URL=database-url:latest,JWT_SECRET=jwt-secret:latest"
 gcloud secrets describe smtp-password >/dev/null 2>&1 ||
@@ -143,7 +149,8 @@ fi
 if [[ "$ONLY" == "all" || "$ONLY" == "hosting" ]]; then
   say "SPA -> Firebase Hosting"
   (cd "$REPO/frontend" && pnpm install --frozen-lockfile &&
-    VITE_GOOGLE_CLIENT_ID="$GOOGLE_CLIENT_ID" pnpm build)
+    VITE_GOOGLE_CLIENT_ID="$GOOGLE_CLIENT_ID" VITE_PRIVACY_CONTACT_EMAIL="$PRIVACY_CONTACT_EMAIL" \
+      pnpm build)
   (cd "$REPO" && firebase deploy --only hosting --project "$PROJECT_ID")
 fi
 

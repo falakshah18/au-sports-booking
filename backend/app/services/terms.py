@@ -41,7 +41,6 @@ from app.repositories import terms_versions as terms_repo
 from app.services.verification import effective_status
 
 __all__ = [
-    "ELIGIBILITY_RULE",
     "LOCKED_RULES",
     "TERMS_RULES",
     "TERMS_VERSION",
@@ -57,29 +56,26 @@ __all__ = [
 TERMS_VERSION_MAX_LENGTH: Final = 20
 """``users.terms_version`` is ``VARCHAR(20)`` (migration 0017)."""
 
-TERMS_VERSION: Final = "2026-12-18"
+TERMS_VERSION: Final = "2026-12-19"
 """The version of ``TERMS_RULES``. Change it with the rules, so everyone accepts again.
 
-18 Dec 2026: the last built-in rule was reworded (accept with every ID photo upload, not after
-every approval), so this is a new version. 17 Dec: no no-show rule (migration 0025 also cleared
-every stored acceptance).
+19 Dec 2026 (#86, #89): the sports rules (sportswear, own equipment) were added and the alumni
+sentence was removed, so this is a new version; no migration is needed, because an acceptance of
+an older version stops counting by itself. 18 Dec: the last built-in rule was reworded (accept
+with every ID photo upload, not after every approval). 17 Dec: no no-show rule (migration 0025
+also cleared every stored acceptance).
 """
 
-ELIGIBILITY_RULE: Final = (
-    "Alumni, past students and past faculty are not allowed to play; outside members and family "
-    "are not allowed to play."
-)
-"""R3, word for word. Locked (decided 16 Dec 2026, #89): alumni can't book, only current students
-(and current faculty and staff, through the student flow). Super admins can't edit or remove it:
-every published version starts with it (``app.services.admin_terms``)."""
+LOCKED_RULES: Final[tuple[str, ...]] = ()
+"""Rules every published version starts with, in this order; not part of the editable list.
 
-LOCKED_RULES: Final[tuple[str, ...]] = (ELIGIBILITY_RULE,)
-"""Rules every published version starts with, in this order; not part of the editable list."""
+Empty since #291 (19 Dec 2026, #89): the alumni / eligibility sentence is no longer in
+the text students agree to, so Super admins edit every rule. Who may play is still enforced by
+the ID check (R3), not by this text."""
 
 TERMS_RULES: Final[tuple[str, ...]] = (
     "Only current Ahmedabad University students, faculty and staff whose ID check is approved "
     "may book and play.",
-    ELIGIBILITY_RULE,
     "Book only for yourself, and bring your AU ID card: staff may ask to see it at the court.",
     "Keep to the booking rules shown in the app: how many bookings a day, when you can book and "
     "until when you can cancel.",
@@ -87,6 +83,8 @@ TERMS_RULES: Final[tuple[str, ...]] = (
     "If you can't come, cancel in the app so someone else can play.",
     "The sports office may block a court or cancel a booking for an event, repairs or safety. "
     "We email you when that happens.",
+    "Wear sportswear when you play.",
+    "You are responsible for your own equipment.",
     "If you break these rules, the sports office can stop your access.",
     "You accept these terms each time you send your ID card photos, including when you renew.",
 )

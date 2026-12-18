@@ -14,7 +14,7 @@
  *   report overlapping blocks (`can_create` / `can_update`, `block_conflicts`).
  * - Booking rules (#69): the ranges of settings_rules.py (G24), `details.field_errors`, the API's
  *   warnings.
- * - Rules & regulations (#89): `GET`/`POST /admin/terms`, versioned, with a locked eligibility rule.
+ * - Rules & regulations (#89): `GET`/`POST /admin/terms`, versioned (no rule is locked since #291).
  */
 import { http, HttpResponse } from 'msw';
 import { BLOCK_REASON_MAX_LENGTH, cleanBlockReason } from '@/features/blocks/blockModel';
@@ -124,8 +124,7 @@ const TERMS_VERSION_CHANGED_MESSAGE =
   'Someone else published new rules since you opened this page. Reload to see them; your changes stay in the editor.';
 
 /** Backend `ONLY_LOCKED_RULES_MESSAGE` (app/schemas/terms.py). */
-const ONLY_LOCKED_RULES_MESSAGE =
-  'Write at least one rule besides the eligibility rule (alumni, past students and outside members), which every version keeps.';
+const ONLY_LOCKED_RULES_MESSAGE = 'Write at least one rule.';
 
 /** `POST /admin/terms` rules (backend `clean_rule`): 1 to 40 rules of plain text, 1 to 500 characters each. */
 function termsRulesProblem(rules: unknown): Response | null {
@@ -942,7 +941,7 @@ export const staffAdminHandlers = [
     if (typeof basedOn !== 'string' || basedOn.length < 1 || basedOn.length > 20) {
       return validation('Send the version the rules were based on.');
     }
-    // The locked eligibility rule is never part of the list (16 Dec 2026): a copy is dropped.
+    // A locked rule (none today) is never part of the list: a copy is dropped.
     const rules = editableMockRules((input.rules as string[]).map((rule) => cleanName(rule)));
     if (rules.length === 0) return validation(ONLY_LOCKED_RULES_MESSAGE);
     const before = adminMockTerms();

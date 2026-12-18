@@ -6,11 +6,11 @@ Checklist for [#101](https://github.com/falakshah18/au-sports-booking/issues/101
 
 ## Sign-off
 
-Left empty on purpose: a person who did **not** write the code under review fills this in after the open items below are closed or accepted. Nothing in this document is a sign-off.
+Left empty on purpose: the reviewer fills this in after the open items below are closed or accepted. Since 17 Dec 2026 any contributor may be the reviewer, including one who wrote the code ([open items, decisions of 17 Dec 2026](../06-open-items.md#decisions-recorded-17-dec-2026), #101); the two risk acceptances below still apply. Nothing in this document is a sign-off.
 
 | Field | Value |
 |---|---|
-| Reviewer (a team member who did not write the code) | |
+| Reviewer (any contributor, decision of 17 Dec 2026) | |
 | Date | |
 | Commit SHA reviewed (deployed) | |
 | Deployed `APP_VERSION` | |
@@ -41,7 +41,7 @@ Evidence is a file or test path (all under `backend/` unless stated). "Ran" mean
 - **LOG-2 (decided 13 Dec 2026):** the app role loses `UPDATE`, `DELETE` and `TRUNCATE` on `audit_logs` at the database level. Done in migration `0021`, see LOG-2.
 - **#60:** students see co-player **counts** only, never names. See DATA-1.
 - **AUTH-3 (decision G34, 13 Dec 2026):** a test sign-in mode that skips Google's check is allowed in development and test only, and the app must refuse to start with it in production. #83 adds it as `AUTH_TEST_MODE` (`test:<email>:<Full Name>` tokens on the normal `POST /auth/google`, `backend/app/auth/test_mode.py`): `AppConfig` refuses it unless `APP_ENV` is `development` or `test`, `create_app` checks again and imports the test verifier only when the flag is on, and the frontend form is behind `import.meta.env.DEV` (CI greps `dist/` for "Developer sign-in"). `tests/unit/test_no_other_way_in.py` still fails the day a login-like route or a fake verifier reaches a production app.
-- **Reviewer and risk acceptance (decision G37):** the reviewer who signs is a team member who did not write the code under review; each remaining `P1` needs a written risk acceptance signed by the sports office manager and the dev lead (the sign-off block above).
+- **Reviewer and risk acceptance (decision G37, relaxed 17 Dec 2026):** G37 asked for a reviewer who did not write the code under review; since 17 Dec 2026 any contributor may review and sign (#101). Each remaining `P1` needs a written risk acceptance signed by the sports office manager and the dev lead (the sign-off block above).
 - **Rate limits (decisions G38, F9, H9):** nginx keeps #30's generous per-IP values because students share one campus IP; the app adds strict limits per signed-in user (uploads, booking create, and cancel / staff override / no-show when those routes merge), keyed by user id, so one student can't block others behind that IP.
 
 ## Findings
