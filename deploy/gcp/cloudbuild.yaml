@@ -1,0 +1,9 @@
+# Builds the backend image with BuildKit (backend/Dockerfile uses RUN --mount=type=cache, which
+# the legacy builder behind `gcloud builds submit --tag` rejects). Used by deploy.sh.
+steps:
+  - name: gcr.io/cloud-builders/docker
+    env: ["DOCKER_BUILDKIT=1"]
+    args: ["build", "-t", "${_IMAGE}", "."]
+images: ["${_IMAGE}"]
+substitutions:
+  _IMAGE: ""
