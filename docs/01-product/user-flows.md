@@ -1,6 +1,6 @@
 # User Flows
 
-> Updated for the sports office's decisions of 14 Dec 2026 ([ADR-014](../05-decisions/ADR-014-sports-office-feedback-dec-2026.md)): whole-court bookings, no no-shows, two staff roles (Super admin, Admin), no programme or year, terms and conditions accepted before the ID photos, every time (amended 18 Dec 2026).
+> Updated for the sports office's decisions of 14 Dec 2026 ([ADR-014](../05-decisions/ADR-014-sports-office-feedback-dec-2026.md)): whole-court bookings, no no-shows, two staff roles (Super admin, Admin), no programme or year; and of 18 Dec 2026: terms and conditions accepted before the ID photos, every time, no bulk rejection, only Super admins publish the rules, and a Super-admin Sports & courts page (Flows 9 and 10).
 
 ## Flow 1: First-Time Student Registration & Approval
 1. Student signs in with their `@ahduni.edu.in` Google account.
@@ -40,7 +40,7 @@
 1. A Super admin or Admin opens **ID checks** (`/admin/verifications`). If nobody is waiting, it says "No IDs waiting — you're all caught up".
 2. On desktop the first waiting student opens with both ID card photos side by side (click to zoom) next to their name and email. There is no checklist and no programme or year to check.
 3. **Approve:** The approver clicks **Approve ID**. The system sets `verified_until` 6 months ahead (the approver can change it), the student becomes `APPROVED`, an approval email is queued, and the next waiting student opens automatically. Keyboard shortcuts: **A** approve, **R** reject, **→** next.
-4. **Reject:** The approver clicks **Reject…** and picks one of four reasons — blurry or dark photo; not an AU ID card; name doesn't match; or other, with a short message. A preview shows exactly what the student will read. The button names the outcome ("Reject and tell Aarav"). The student becomes `REVOKED` and a revocation email with the reason and a re-upload link is queued; the next student opens.
+4. **Reject:** The approver clicks **Reject…** and picks one of four reasons — blurry or dark photo; not an AU ID card; name doesn't match; or other, with a short message. A preview shows exactly what the student will read. The button names the outcome ("Reject and tell Aarav"). The student becomes `REVOKED` and a revocation email with the reason is queued (with a link to send new photos when the approver left "Let {name} send new photos" ticked, the default for a rejection; otherwise it asks the student to visit the sports office); the next student opens.
 5. **On mobile:** one student at a time, with Front / Back tabs and large Approve and Reject buttons kept well apart (no swipe-to-approve).
 6. **Approve several at once:** The approver taps **Select several** (or **Select all**) in the list with photo thumbnails, then:
    - **Approve N** — everyone approved gets access for 6 months from today (`verification_validity_months`, ADR-012), so nobody is held back for want of a date.
@@ -52,7 +52,7 @@
 *Until 14 Dec 2026 this flow was "Staff Marks a No-Show (with Undo)". No-shows were removed by [ADR-014](../05-decisions/ADR-014-sports-office-feedback-dec-2026.md).*
 1. A Super admin or Admin opens **Today** (`/admin/today`). On desktop it is a courts × hours board with the current hour labelled "Now"; a booked cell shows the booker's short name ("Aisha V."). On mobile it lists the games for one hour at a time (Now / Next / Later).
 2. They open a booked slot. A panel (desktop) or bottom sheet (mobile) shows **Booked by** with the student's name, initials and email.
-3. To cancel the booking (e.g. the student asked the desk), they tap **Cancel this booking…**: a non-empty reason is required and is stored on the booking, the student is emailed that same reason, and their quota is restored. If the slot is already running, the freed court is re-offered only while `walk_in_cutoff_mins` remain.
+3. To cancel the booking (e.g. the student asked the desk), they tap **Cancel this booking…**: a reason of 5 to 500 characters the student can see is required and is stored on the booking, the student is emailed that same reason, and their quota is restored. If the slot is already running, the freed court is re-offered only while `walk_in_cutoff_mins` remain.
 
 ## Flow 7: Adding a Staff Member
 1. A Super admin or Admin opens **More → Staff & roles** (`/admin/staff`) and clicks **Add staff member**.
@@ -68,8 +68,14 @@
 3. On success the booking becomes `CANCELLED_BY_USER`, the student's daily quota is restored, the app says "Your 2:00 PM booking is cancelled.", and the freed court is re-offered only if `end_time - now_ist >= walk_in_cutoff_mins`. Attempts outside both windows, or on a booking staff have already cancelled (including at the same moment — only one change to a booking can win), return `400 CANCELLATION_WINDOW_CLOSED`.
 
 ## Flow 9: Super Admin Sets Up Sports and Courts
-1. A Super admin opens **More → Sports & courts** (`/admin/sports`). An Admin does not see the item and is refused at the address (decision of 18 Dec 2026, [ADR-014](../05-decisions/ADR-014-sports-office-feedback-dec-2026.md)).
-2. To start a sport they tap **Add a sport**, type its name and set the number of courts with the stepper ("Makes Court 1 to Court 4"). One request creates the sport and its whole courts; students can book it straight away. A name already used (in any case) is refused on the name field.
+1. A Super admin opens **More → Sports & courts** (`/admin/sports`). An Admin does not see the item; at the address they see "You don't have access to this page" and the API answers `403` (decision of 18 Dec 2026, [ADR-014](../05-decisions/ADR-014-sports-office-feedback-dec-2026.md)). With no sports yet the page says "No sports yet" with **Add a sport**.
+2. To start a sport they tap **Add a sport**, type its name (1 to 50 plain-text characters) and set the number of courts (1 to 20, default 4) with the stepper ("Makes Court 1 to Court 4"). One request creates the sport and its whole courts; students can book it straight away. A name already used (in any case) is refused on the name field.
 3. To change the number of courts they use the stepper on the sport's card and tap **Save**. A higher number reopens retired courts first, then adds new ones, with nothing cancelled. A lower number retires the highest-numbered courts: first a warning shows how many bookings it cancels and how many students get an email, with the first bookings listed; the button repeats the count ("Retire & cancel 5 bookings").
-4. **Close sport** warns the same way, cancels every court's future bookings and hides the sport from students; **Reopen sport** makes it bookable again but restores no cancelled booking. **Rename** changes the name students see; nothing is deleted anywhere.
+4. **Close sport** warns the same way ("Close sport & cancel 5 bookings"), cancels every court's future bookings and hides the sport from students; **Reopen sport** makes it bookable again but restores no cancelled booking. **Rename** changes the name students see; nothing is deleted anywhere. Raising the courts of a closed sport only prepares them. If bookings changed while the warning was open, it shows the new numbers and asks to confirm again.
 5. Each affected student gets one email that says what closed ("The sports office has closed Badminton for bookings" for a whole sport, "…closed Court 3 and Court 4…" for retired courts), their quota is restored, and the change is in the Activity log with the court count before and after.
+
+## Flow 10: Super Admin Publishes New Rules (Terms and Conditions)
+1. Only a Super admin sees **More → Rules & regulations** (`/admin/rules`); an Admin does not and is refused at the address and by the API (decided 18 Dec 2026).
+2. The page shows the current version (who published it and when, or "the first version"), a locked line with the eligibility rule (always first, can't be edited or removed), a one-rule-per-line editor and a preview of what students read.
+3. After editing, **Publish new version** asks for confirmation: every student will see the agreement again at their next sign-in and cannot book until they agree. If someone else published since the page was opened, the app says so and offers **Reload the rules**, keeping the draft. Text identical to the current rules is not published ("The rules are unchanged, so nothing was published.").
+4. The new version is stored (`terms_versions`) and every student has to accept it, whatever their status: an approved student on `/terms` before their next booking, a waiting student on `/terms` before approval (keeping photos and place in the queue), a rejected or expired student before they send new photos. The acceptance and the publication are audit-logged.

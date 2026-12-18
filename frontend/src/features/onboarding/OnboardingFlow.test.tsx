@@ -176,6 +176,23 @@ describe('onboarding against the mock API', { timeout: 30_000 }, () => {
     expect(sessionStorage.getItem('onboarding-draft')).toBeNull();
   });
 
+  it('new rules published while the student picks photos: the send is refused and the student goes back to the rules gate, photos not stored', async () => {
+    const user = userEvent.setup();
+    acceptTheRules('u-student-new');
+    const router = renderApp('student_new', '/onboarding/photos');
+    await screen.findByRole('heading', { name: 'Photograph your AU ID card' }, WAIT);
+    // The Super admin publishes new rules after the page opened (the student's version is old now).
+    db.users.find((u) => u.id === 'u-student-new')!.terms_version = '2026-12-14';
+
+    await addPhotosAndSend(user);
+
+    expect(await screen.findByText('Terms page', undefined, WAIT)).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/terms');
+    const student = db.users.find((u) => u.id === 'u-student-new')!;
+    expect(student).toMatchObject({ verification_status: 'PENDING', onboarding_complete: false });
+    expect(student.id_card_photos).toBeFalsy();
+  });
+
   it('marks both tiles when the API refuses a file without naming a side', async () => {
     const user = userEvent.setup();
     acceptTheRules('u-student-new');

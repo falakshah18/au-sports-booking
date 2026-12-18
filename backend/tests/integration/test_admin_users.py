@@ -415,7 +415,7 @@ async def test_the_role_matrix(db_session: AsyncSession, client_as: ClientAs, pa
     url = LIST_URL + path
     expected_ok = 200 if path == "" else 404
 
-    # Both staff roles review IDs (no setting can take it away since migration 0014).
+    # Both staff roles review IDs (no setting can take it away since migration 0025).
     for user in allowed.values():
         assert (await client_as(user).get(url)).status_code == expected_ok
 

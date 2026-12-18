@@ -175,6 +175,9 @@ async def _preview(
     _plan, _closing, cancel = _wants(sport, venues, changes)
     ids = [v.id for v in cancel]
     impact = await sports_repo.closure_impact(session, ids, now)
+    # The courts the change takes away: the ones open now (and a retired court that somehow
+    # still has a booking, so the list adds up to the total). A retired court has nothing to lose.
+    listed = [v for v in cancel if v.is_active or impact.per_venue.get(v.id, 0)]
     sample = await sports_repo.sample_closure_bookings(
         session, ids, now, limit=PREVIEW_BOOKINGS_LIMIT
     )
@@ -182,7 +185,7 @@ async def _preview(
         affected_bookings_count=impact.bookings,
         affected_students_count=impact.students,
         courts=[
-            AffectedCourt(name=v.name, bookings_count=impact.per_venue.get(v.id, 0)) for v in cancel
+            AffectedCourt(name=v.name, bookings_count=impact.per_venue.get(v.id, 0)) for v in listed
         ],
         bookings=[
             AffectedBooking(

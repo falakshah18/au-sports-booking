@@ -4,7 +4,7 @@ A zero-friction, same-day sports facility booking platform for Ahmedabad Univers
 
 ## Overview
 
-Students sign in with their `@ahduni.edu.in` Google account, get verified from their AU ID card (verification expires so graduates lose access), accept the terms and conditions, and book a whole court for their group. After booking they can share an invite card with their friends. Sports-office staff work in two roles — **Super admin** and **Admin** — to check IDs, run today's games, block courts, manage staff and review history; only a Super admin changes the booking rules ([ADR-014](docs/05-decisions/ADR-014-sports-office-feedback-dec-2026.md)).
+Students sign in with their `@ahduni.edu.in` Google account, accept the terms and conditions, get verified from their AU ID card (verification expires so graduates lose access), and book a whole court for their group. After booking they can share an invite card with their friends. Sports-office staff work in two roles — **Super admin** and **Admin** — to check IDs, run today's games, block courts, manage staff and review history; only a Super admin changes the booking rules ([ADR-014](docs/05-decisions/ADR-014-sports-office-feedback-dec-2026.md)).
 
 ## Core Features
 
@@ -24,24 +24,27 @@ Students sign in with their `@ahduni.edu.in` Google account, get verified from t
 - Mobile-first student app and a staff panel that works fully on phones and desktops
 - Monthly usage analytics and booking history
 
-## Planned Architecture
+## Architecture
 
-- **Frontend:** React 19, TypeScript, Vite, Tailwind CSS v4, TanStack Query, React Router, Recharts (`pnpm`)
+- **Frontend:** React 19, TypeScript, Vite, Tailwind CSS v4, TanStack Query, React Router (`pnpm`); the History charts are drawn by the app itself, with no chart library
 - **Backend:** Python 3.13, FastAPI, SQLAlchemy 2 (async, `asyncpg`), Uvicorn, Alembic (`uv`)
 - **Database:** PostgreSQL 16
 - **Auth:** Google sign-in via a GCP OAuth client (no Firebase)
-- **Email:** SMTP (a team-controlled Gmail mailbox for now, decision #82) through a PostgreSQL outbox + worker
-- **Proxy:** Nginx
-- **Deployment:** Docker Compose on Ahmedabad University's VM
+- **Email:** SMTP through a PostgreSQL outbox + worker (an `@ahduni.edu.in` mailbox in production, [ADR-013](docs/05-decisions/ADR-013-firebase-hosting-cloud-run.md); a team-controlled Gmail mailbox until it is ready, decision #82)
+- **Production:** Firebase Hosting (the SPA) + Cloud Run (`api`, a `worker` pool, a `migrate` job) + Cloud SQL for PostgreSQL 16, in the Firebase project `sportsbooking-ahduni` (ADR-013; steps in [deploy/gcp/README.md](deploy/gcp/README.md))
+- **Development, CI and e2e:** Docker Compose with Nginx in front (`docker-compose.yml`, `docker-compose.e2e.yml`)
 - **Testing & CI:** pytest, Vitest, Playwright, GitHub Actions
 - **Time zone:** `Asia/Kolkata` (IST)
 
 ```text
-Browser
-  ├── Nginx ── React SPA
-  └── /api ── Nginx ── FastAPI ── PostgreSQL ── Worker ── SMTP (team mailbox for now)
-                         │
-                         └── ID card storage (WebP)
+Production                                     Development / CI (Docker Compose)
+Browser                                        Browser
+  ├── Firebase Hosting ── React SPA              ├── Nginx ── React SPA
+  └── /api ── Hosting rewrite ── Cloud Run api   └── /api ── Nginx ── FastAPI ── PostgreSQL
+                    │                                                    │
+                    ├── Cloud SQL (PostgreSQL)                           ├── Worker ── SMTP (Mailpit)
+                    ├── ID card bucket (WebP)                            └── ID card storage (WebP)
+                    └── Cloud Run worker ── SMTP
 ```
 
 ## Repository Documentation
@@ -95,7 +98,8 @@ Browser
 - [Brand Assets, Fonts and Icons](docs/05-decisions/ADR-010-brand-assets-fonts-icons.md)
 - [Data Retention](docs/05-decisions/ADR-011-data-retention.md)
 - [Six-Month Renewal](docs/05-decisions/ADR-012-six-month-renewal.md)
-- [Sports Office Feedback, 14 Dec 2026](docs/05-decisions/ADR-014-sports-office-feedback-dec-2026.md)
+- [Firebase Hosting + Cloud Run + Cloud SQL](docs/05-decisions/ADR-013-firebase-hosting-cloud-run.md)
+- [Sports Office Feedback, 14 Dec 2026 (amended 18 Dec)](docs/05-decisions/ADR-014-sports-office-feedback-dec-2026.md)
 
 ### Open Items
 
@@ -105,6 +109,11 @@ Browser
 
 - [Security Scanning](docs/07-operations/security-scanning.md) — dependency, secret and image scanning in CI, Dependabot, repository security settings
 - [Security Policy](SECURITY.md) — how to report a vulnerability privately
+- [Deploying to Firebase](deploy/gcp/README.md) — Hosting + Cloud Run + Cloud SQL: first-time setup, every release, rollback
+- [Privacy and data handling](docs/07-operations/privacy-and-data.md) — what is stored, retention, deleting a student's ID photos
+- [User acceptance testing](docs/07-operations/uat/README.md) — scripts for students, Admins and Super admins
+- [Real-device test kit](docs/07-operations/real-device-testing.md), [Performance budget](docs/07-operations/performance-budget.md), [Load test](loadtest/README.md) and [its report](docs/07-operations/load-test-report.md), [Security review](docs/07-operations/security-review.md)
+- [Contributing](CONTRIBUTING.md) — branches, commits, pull requests, branch protection
 
 ## Key Defaults
 
@@ -117,7 +126,7 @@ Browser
 | Quota scope | Per sport |
 | Walk-in cutoff | 15 minutes |
 | Self-cancellation | Enabled |
-| Verification expiry | 6 months from approval for everyone (`verification_validity_months`, 1–60; ADR-012) — never from programme length or course end; an ID approver may pick a one-off date |
+| Verification expiry | 6 months from approval for everyone (`verification_validity_months`, 1–60; ADR-012) — never from programme length or course end; an Admin or Super admin may pick a one-off date |
 | Expiry reminder | 30 days before |
 | Recurring block span | Max 183 days |
 | Court capacity | 1 for every court: one booking takes the whole court |
@@ -169,7 +178,7 @@ cd frontend && VITE_USE_MOCKS=false pnpm dev
 
 ## Sample data
 
-Every start runs the seed in the `migrate` service. In every environment, `python -m app.seed` creates the booking-rules row with its defaults, and nothing else: no sports or courts (sample courts are only in the development seed; real ones are a developer task until a later decision brings court setup back, decision #61, #152), no programmes and no users (the first Super admin comes from `SUPER_ADMIN_EMAILS` at first sign-in). Re-runs never overwrite what a Super admin changed.
+Every start runs the seed in the `migrate` service. In every environment, `python -m app.seed` creates the booking-rules row with its defaults, and nothing else: no sports or courts (sample courts are only in the development seed; a Super admin adds the real ones on the Sports & courts page, decisions #61, #152 and 18 Dec 2026), no programmes and no users (the first Super admin comes from `SUPER_ADMIN_EMAILS` at first sign-in). Re-runs never overwrite what a Super admin changed.
 
 In development, `docker compose up` runs `python -m app.seed --dev` instead, which adds sample data so every screen has something to show:
 
@@ -188,7 +197,7 @@ docker compose exec db psql -U postgres -d au_sports -c "SELECT email, verificat
 
 ## Project Status
 
-The repository contains the product, design, architecture, engineering and decision documentation, the Penpot wireframes, and the frontend in `frontend/` (every wireframe screen, running against a built-in mock backend). The Docker Compose development stack is in place; the rest of the backend and deployment are planned as GitHub milestones M0–M8 — pick issues from the milestone you are working on.
+The repository contains the product, design, architecture, engineering and decision documentation, the Penpot wireframes, the backend in `backend/` (FastAPI, migrations up to 0025, the worker and the seeds), the frontend in `frontend/` (every screen, on the real API; `VITE_USE_MOCKS=true` runs it against a built-in mock backend), the Docker Compose development stack and the Firebase / Cloud Run deployment scripts in `deploy/gcp/`. What is left before launch is in [Open Items](docs/06-open-items.md): the real terms text, AU legal's answers on the privacy notice, the Blaze plan and the mailbox, and the Super admin adding the real sports and courts after the first deploy.
 
 ## Contributing
 

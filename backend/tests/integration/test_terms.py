@@ -197,9 +197,11 @@ async def test_accepting_records_the_version_and_returns_the_me_body(
     assert (await db_session.scalar(select(func.count()).select_from(EmailOutbox))) == 0
 
 
-async def test_accepting_twice_records_a_fresh_acceptance(
+async def test_accepting_twice_is_a_no_op_the_second_time(
     db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime
 ) -> None:
+    """A repeat (a double submit, a loop) writes nothing: the audit table is append-only, and the
+    acceptance keeps the time it was made."""
     student = await _owing(db_session)
     client = client_as(student)
 
@@ -209,12 +211,24 @@ async def test_accepting_twice_records_a_fresh_acceptance(
     second = await client.post(ACCEPT, json=ACCEPT_BODY)
 
     assert (first.status_code, second.status_code) == (200, 200)
-    second_at, version = await _stored(db_session, student)
-    assert first_at is not None and second_at is not None
-    assert second_at - first_at == timedelta(hours=2, minutes=30)
-    assert version == VERSION
+    assert second.json() == first.json()
+    assert second.json()["terms"]["must_accept"] is False
+    assert await _stored(db_session, student) == (first_at, VERSION)
     audits = (await db_session.scalars(select(AuditLog.action_type))).all()
-    assert list(audits) == ["TERMS_ACCEPTED", "TERMS_ACCEPTED"]
+    assert list(audits) == ["TERMS_ACCEPTED"]
+
+
+async def test_a_wrong_version_is_still_refused_when_nothing_is_owed(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    student = await _owing(db_session)
+    client = client_as(student)
+    assert (await client.post(ACCEPT, json=ACCEPT_BODY)).status_code == 200
+
+    stale = await client.post(ACCEPT, json={"terms_accepted": True, "terms_version": "1999-01-01"})
+
+    assert (stale.status_code, stale.json()["error_code"]) == (400, "INVALID_ONBOARDING")
+    assert len((await db_session.scalars(select(AuditLog.id))).all()) == 1
 
 
 @pytest.mark.parametrize("status", [S.PENDING, S.REVOKED, S.EXPIRED])

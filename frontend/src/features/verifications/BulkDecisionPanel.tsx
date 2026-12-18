@@ -68,15 +68,30 @@ export function BulkDecisionPanel({
       : [],
   );
 
-  /** Only a student whose photos changed after they were looked at is left out (#41). */
-  function keepChanged(skipped: { id: string; reason: string }[]): boolean {
+  /**
+   * Students left out for a reason the approver can act on stay ticked, with a sentence each: new
+   * photos after they were looked at (#41), or the rules not agreed to yet (the API's INCOMPLETE:
+   * a new version was published after they sent their photos; they agree on /terms and keep their
+   * place). Anything else (already decided, not found) is not worth a sentence.
+   */
+  function keepLeftOut(skipped: { id: string; reason: string }[]): boolean {
     const changed = skipped.filter((s) => s.reason === 'PHOTOS_CHANGED').map((s) => s.id);
-    if (changed.length === 0) return false;
-    const names = students.filter((s) => changed.includes(s.id)).map((s) => studentName(s));
-    setProblem(
-      `${names.join(', ')} sent new photos after you looked, so they were not approved. Tap the name to check the new photos.`,
-    );
-    setSelected(new Set(changed));
+    const owing = skipped.filter((s) => s.reason === 'INCOMPLETE').map((s) => s.id);
+    if (changed.length === 0 && owing.length === 0) return false;
+    const sentences: string[] = [];
+    if (changed.length > 0) {
+      const names = students.filter((s) => changed.includes(s.id)).map((s) => studentName(s));
+      sentences.push(
+        `${names.join(', ')} sent new photos after you looked, so they were not approved. Tap the name to check the new photos.`,
+      );
+    }
+    if (owing.length > 0) {
+      sentences.push(
+        `${plural(owing.length)} ${owing.length === 1 ? "hasn't" : "haven't"} agreed to the current rules yet and ${owing.length === 1 ? 'was' : 'were'} left out.`,
+      );
+    }
+    setProblem(sentences.join(' '));
+    setSelected(new Set([...changed, ...owing]));
     return true;
   }
 
@@ -93,7 +108,7 @@ export function BulkDecisionPanel({
           tone: 'success',
         });
       }
-      if (keepChanged(result.skipped)) return;
+      if (keepLeftOut(result.skipped)) return;
       // Everyone ticked was already decided by someone else (#41): say so instead of closing silently.
       if (result.approved_count === 0) {
         toast.show({

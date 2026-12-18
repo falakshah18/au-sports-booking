@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import AppConfig
 from app.models import AuditLog, TermsVersion
 from app.models.enums import Role, VerificationStatus
-from app.models.user import User
+from app.models.user import User, tombstone_email
 from app.repositories import users as users_repo
 from app.services.terms import current_terms
 from tests import imaging
@@ -458,16 +458,95 @@ async def test_any_student_can_accept_whatever_their_status(
     assert resp.json()["terms"]["must_accept"] is False
 
 
-async def test_accepting_twice_records_two_audit_rows_and_one_current_acceptance(
-    db_session: AsyncSession, client_as: ClientAs
+async def test_accepting_twice_records_one_audit_row_and_keeps_the_first_time(
+    db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime
 ) -> None:
     student = await make_student(db_session, status=S.PENDING, with_id_card=False)
     client = client_as(student)
 
-    for _ in range(2):
+    assert (await client.post(ACCEPT, json=ACCEPT_BODY)).status_code == 200
+    await db_session.refresh(student)
+    first_at = student.terms_accepted_at
+    frozen_time("2026-12-14T15:00:00+05:30")
+    assert (await client.post(ACCEPT, json=ACCEPT_BODY)).status_code == 200
+
+    await db_session.refresh(student)
+    assert student.terms_accepted_at == first_at
+    assert len(await _audits(db_session, student, "TERMS_ACCEPTED")) == 1
+
+
+async def test_a_student_cannot_grow_the_audit_log_by_repeating_the_acceptance(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    student = await make_student(db_session, status=S.APPROVED)
+    client = client_as(student)
+
+    for _ in range(5):
         assert (await client.post(ACCEPT, json=ACCEPT_BODY)).status_code == 200
 
-    assert len(await _audits(db_session, student, "TERMS_ACCEPTED")) == 2
+    # An approved student who already accepted the current version owes nothing: no row at all.
+    assert await _audits(db_session, student, "TERMS_ACCEPTED") == []
+
+
+async def test_a_rejected_student_who_accepted_before_the_rejection_records_again(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    """The repeat is only a no-op while nothing is owed: after a rejection it is owed again."""
+    student = await make_student(
+        db_session,
+        status=S.REVOKED,
+        rejected_at=NOW_DT - timedelta(hours=1),
+        terms_accepted_at=NOW_DT - timedelta(days=1),
+    )
+
+    for _ in range(2):
+        assert (await client_as(student).post(ACCEPT, json=ACCEPT_BODY)).status_code == 200
+
+    assert len(await _audits(db_session, student, "TERMS_ACCEPTED")) == 1
+    await db_session.refresh(student)
+    assert student.terms_accepted_at == NOW_DT
+
+
+@pytest.mark.parametrize(
+    ("change", "status", "code"),
+    [
+        pytest.param("gone", 401, "UNAUTHENTICATED", id="deleted-meanwhile"),
+        pytest.param("anonymised", 401, "UNAUTHENTICATED", id="personal-data-deleted-meanwhile"),
+        pytest.param("staff", 403, "FORBIDDEN_ROLE", id="made-staff-meanwhile"),
+    ],
+)
+async def test_the_acceptance_checks_the_account_again_under_the_row_lock(
+    db_session: AsyncSession,
+    client_as: ClientAs,
+    monkeypatch: pytest.MonkeyPatch,
+    change: str,
+    status: int,
+    code: str,
+) -> None:
+    """The account changed between the route's check and the lock: nothing is recorded."""
+    student = await make_student(db_session, status=S.PENDING, with_id_card=False)
+    client = client_as(student)
+    real = users_repo.get_for_update
+
+    async def changed_meanwhile(session: AsyncSession, user_id: Any) -> User | None:
+        locked = await real(session, user_id)
+        assert locked is not None
+        if change == "gone":
+            return None
+        if change == "anonymised":
+            locked.email = tombstone_email(locked.id)
+        else:
+            locked.role = Role.ADMIN
+        return locked
+
+    monkeypatch.setattr(users_repo, "get_for_update", changed_meanwhile)
+
+    resp = await client.post(ACCEPT, json=ACCEPT_BODY)
+
+    assert (resp.status_code, resp.json()["error_code"]) == (status, code)
+    monkeypatch.undo()
+    await db_session.rollback()
+    assert await _audits(db_session, student, "TERMS_ACCEPTED") == []
 
 
 @pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.ADMIN])

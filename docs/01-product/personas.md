@@ -8,11 +8,11 @@
 
 ## 2. Sports Reception Coordinator — Reception Staff (Admin)
 - **Profile:** Front desk / sports staff member managing the sports facility desk and daily registers.
-- **Goals:** Eliminate paper sign-up sheets, quickly verify (or turn away) newly registered students at the start of the semester in bulk, see who booked each court right now, block courts when needed, add other front-desk staff, and pull monthly usage counts at month-end.
+- **Goals:** Eliminate paper sign-up sheets, quickly approve newly registered students at the start of the semester (several at once; a rejection is always one student at a time, with its own reason), see who booked each court right now, block courts when needed, add other front-desk staff, and pull monthly usage counts at month-end.
 
 ## 3. Sports Office Manager — Sports Admin (Super admin)
-- **Profile:** Sports department manager who runs the facility: sets the booking rules and the terms and conditions, and decides who on the staff can do what.
-- **Goals:** Block specific courts in advance for recurring WSP hours (`08:00–09:30` and `16:00–17:30`), Sonia ma'am's team training, and tournament prep without manually calling students who already booked those slots; keep the booking rules and the terms and conditions up to date; add staff and give each the right role.
+- **Profile:** Sports department manager who runs the facility: sets the booking rules, publishes the terms and conditions, adds sports and decides how many courts each has, and decides who on the staff can do what.
+- **Goals:** Block specific courts in advance for recurring WSP hours (`08:00–09:30` and `16:00–17:30`), Sonia ma'am's team training, and tournament prep without manually calling students who already booked those slots; keep the booking rules and the terms and conditions up to date; add a new sport with its courts, or retire courts, knowing first how many bookings it would cancel; add staff and give each the right role.
 
 ## 4. Coaches, Wardens & Finance — Look-Only Staff (no role since 14 Dec 2026)
 - **Profile:** Coaches, hostel wardens, and finance staff who need to see what is happening but never change it.

@@ -289,7 +289,7 @@ def test_issue_examples() -> None:
         ),
         (
             AuditAction.BOOKING_MANUAL_CREATED,
-            "Sonia Mehta booked a spot for Riya Shah (Badminton Court 1, 11 Dec, 4:00 PM)",
+            "Sonia Mehta booked a court for Riya Shah (Badminton Court 1, 11 Dec, 4:00 PM)",
         ),
         (
             AuditAction.BLOCK_UPDATED,
@@ -429,7 +429,7 @@ def test_settings_words_cover_exactly_the_current_settings() -> None:
     assert set(audit_summaries.SETTING_WORDS) == set(SETTINGS_DEFAULTS)
 
 
-def test_rows_from_before_migration_0014_keep_their_words() -> None:
+def test_rows_from_before_migration_0025_keep_their_words() -> None:
     # Audit rows are append-only: the retired roles, settings and rejection code still read
     # plainly, while new rows use Admin and the terms.
     assert (

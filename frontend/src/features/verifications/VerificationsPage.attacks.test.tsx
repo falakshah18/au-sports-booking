@@ -176,6 +176,53 @@ describe('ID checks under attack — rejecting one student (there is no bulk rej
     expect(findUser('u-riya')!.verification_status).toBe('PENDING');
   });
 
+  it('the message needs 5 visible characters: 4 is refused with the reason, 5 goes through', async () => {
+    const bodies = trackRejections();
+    const { user, sheet } = await openRejectSheet();
+    await user.click(within(sheet).getByRole('radio', { name: 'Other — write a short message' }));
+    const field = within(sheet).getByLabelText(/Message for Riya/);
+    fireEvent.change(field, { target: { value: '  abcd  ' } });
+    await user.click(within(sheet).getByRole('button', { name: 'Reject and tell Riya' }));
+    expect(
+      within(sheet).getByText('Write a short message for Riya (5 to 300 characters).'),
+    ).toBeVisible();
+    expect(bodies).toHaveLength(0);
+
+    // Typing again clears the complaint; five characters (right-to-left ones too) are enough.
+    fireEvent.change(field, { target: { value: 'مرحبا' } });
+    expect(
+      within(sheet).queryByText('Write a short message for Riya (5 to 300 characters).'),
+    ).toBeNull();
+    await user.click(within(sheet).getByRole('button', { name: 'Reject and tell Riya' }));
+    expect(await screen.findByText('Rejected. Riya will get an email.')).toBeVisible();
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ reason_code: 'OTHER', reason: 'مرحبا' });
+  });
+
+  it('the message box stops at 300 characters', async () => {
+    const { user, sheet } = await openRejectSheet();
+    await user.click(within(sheet).getByRole('radio', { name: 'Other — write a short message' }));
+    expect(within(sheet).getByLabelText(/Message for Riya/)).toHaveAttribute('maxlength', '300');
+  });
+
+  it('Escape closes the reject sheet and rejects nobody', async () => {
+    const bodies = trackRejections();
+    const { user } = await openRejectSheet();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(bodies).toHaveLength(0);
+    expect(findUser('u-riya')!.verification_status).toBe('PENDING');
+  });
+
+  it('rejecting a student someone else already decided says so and changes nothing more', async () => {
+    const { user, sheet } = await openRejectSheet();
+    Object.assign(findUser('u-riya')!, { verification_status: 'APPROVED' });
+    await user.click(within(sheet).getByRole('button', { name: 'Reject and tell Riya' }));
+    expect(await screen.findByText(/Someone else already checked this student/)).toBeVisible();
+    expect(findUser('u-riya')!.verification_status).toBe('APPROVED');
+    expect(findUser('u-riya')!.rejection_reason).toBeNull();
+  });
+
   it('a double click on "Reject and tell Riya" sends one request', async () => {
     const bodies = trackRejections();
     const { user, sheet } = await openRejectSheet();

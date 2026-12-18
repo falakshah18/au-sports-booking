@@ -8,7 +8,7 @@ The table already lists endpoints that are not built yet; a row runs as soon as 
 registered and is skipped (and listed in the test summary) until then. Adding an ``/api/v1/admin``
 route without a row here fails ``test_every_admin_route_is_in_the_table``.
 
-Expected results (permissions are fixed per role since migration 0014: a Super admin holds all
+Expected results (permissions are fixed per role since migration 0025: a Super admin holds all
 ten, an Admin all but ``manage_setup``, the Booking rules page):
 
 - a role that holds the permission gets anything except ``401``/``403``. An empty JSON body may

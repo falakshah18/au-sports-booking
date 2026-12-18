@@ -626,6 +626,33 @@ async def test_a_preview_of_a_closure_covers_every_court_of_the_sport(
     assert [c["name"] for c in resp.json()["courts"]] == ["Court 1", "Court 2"]
 
 
+async def test_a_preview_of_a_closure_lists_only_the_courts_that_are_open_now(
+    db_session: AsyncSession, admin: httpx.AsyncClient
+) -> None:
+    """A retired court is not part of what a closure takes away: it is not listed, and the real
+    closure cancels exactly the bookings the preview counted."""
+    sport, (c1, c2, _c3) = await _sport_with_courts(db_session, "Badminton", 3)
+    first = await make_booking(db_session, await make_student(db_session), c1, at(9))
+    second = await make_booking(db_session, await make_student(db_session), c2, at(9))
+    assert (await admin.patch(f"{SPORTS}/{sport.id}", json={"court_count": 2})).status_code == 200
+
+    preview = await admin.patch(
+        f"{SPORTS}/{sport.id}", params={"preview": "true"}, json={"is_active": False}
+    )
+    real = await admin.patch(f"{SPORTS}/{sport.id}", json={"is_active": False})
+
+    assert preview.status_code == 200, preview.text
+    assert [(c["name"], c["bookings_count"]) for c in preview.json()["courts"]] == [
+        ("Court 1", 1),
+        ("Court 2", 1),
+    ]
+    assert preview.json()["affected_bookings_count"] == 2
+    assert real.json()["cancelled_bookings_count"] == 2
+    for row in (first, second):
+        await db_session.refresh(row)
+        assert row.status == BookingStatus.CANCELLED_BY_ADMIN
+
+
 @pytest.mark.parametrize("body", [{"court_count": 5}, {"name": "Squash"}, {"is_active": True}])
 async def test_a_preview_of_a_change_that_cancels_nothing_says_zero(
     db_session: AsyncSession, admin: httpx.AsyncClient, body: dict[str, Any]

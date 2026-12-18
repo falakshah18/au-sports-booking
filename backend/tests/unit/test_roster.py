@@ -68,7 +68,7 @@ def test_no_id_card_or_photo_field_exists() -> None:
 
 
 def test_no_programme_year_or_no_show_field_exists() -> None:
-    """Retired by the sports office on 14 Dec 2026 (migration 0014)."""
+    """Retired by the sports office on 14 Dec 2026 (migration 0025)."""
     every_key = {*SLOT_KEYS, *PLAYER_KEYS}
     assert not {key for key in every_key if "program" in key or "admission" in key}
     assert not {key for key in every_key if "no_show" in key or key == "status"}

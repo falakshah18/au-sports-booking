@@ -16,15 +16,22 @@ export function useAdminSports() {
   });
 }
 
-/** What the same change would cancel (`PATCH …?preview=true`, nothing saved). */
+/**
+ * What the same change would cancel (`PATCH …?preview=true`, nothing saved). Its own key root, so
+ * saving a change (which refreshes `admin.sports`) never makes a sheet that is still open ask
+ * again and flash "nobody has a booking". The sheet asks for a fresh one itself when it is
+ * confirmed (`refetch`), so nothing here may refetch on its own: no focus, reconnect or mount.
+ */
 export function useChangePreview(target: { id: number; patch: AdminSportPatch } | null) {
   return useQuery({
-    queryKey: [...queryKeys.admin.sports, 'preview', target?.id, target?.patch] as const,
+    queryKey: ['sport-change-preview', target?.id, target?.patch] as const,
     queryFn: () => previewAdminSport(target!.id, target!.patch),
     enabled: target !== null,
-    staleTime: 0,
+    staleTime: Infinity,
     gcTime: 0,
     retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
 }
 

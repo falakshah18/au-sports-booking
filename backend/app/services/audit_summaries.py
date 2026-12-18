@@ -355,7 +355,7 @@ def _cancelled_by_staff(ctx: SummaryContext) -> str:
 
 def _manual_booking(ctx: SummaryContext) -> str:
     student, where = _booking_parts(ctx)
-    return f"{ctx.actor} booked a spot for {student}{where}"
+    return f"{ctx.actor} booked a court for {student}{where}"
 
 
 def _block_reason(ctx: SummaryContext) -> str:

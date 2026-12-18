@@ -230,7 +230,7 @@ export const getSlotRoster = (
   opts?: RequestOpts,
 ) => apiFetch<SlotRoster>('/admin/bookings/roster', { ...opts, query: params });
 
-/** [SA, Admin] `POST /admin/bookings/{id}/override` — CANCEL (reason required). */
+/** [All staff] `POST /admin/bookings/{id}/override` — CANCEL (reason required). */
 export const overrideBooking = (bookingId: string, input: BookingOverrideInput) =>
   apiFetch<BookingOverrideResult>(`/admin/bookings/${bookingId}/override`, {
     method: 'POST',
@@ -241,59 +241,59 @@ export const overrideBooking = (bookingId: string, input: BookingOverrideInput) 
 export const cancelPlayerBooking = (bookingId: string, reason: string) =>
   overrideBooking(bookingId, { action: 'CANCEL', reason });
 
-/** [SA, Admin] `POST /admin/bookings/manual` — optional. */
+/** [All staff] `POST /admin/bookings/manual` — optional. */
 export const createManualBooking = (input: ManualBookingInput) =>
   apiFetch<Booking>('/admin/bookings/manual', { method: 'POST', body: input });
 
 /* ───────────────────────────── Admin: ID Checks ───────────────────────────── */
 
 /**
- * [ID approvers] `GET /admin/users?status=&expiring_within_days=&q=&page=&page_size=` — a page of
+ * [All staff] `GET /admin/users?status=&expiring_within_days=&q=&page=&page_size=` — a page of
  * students plus the waiting-queue header (`waiting_count`, `oldest_waiting_since`).
  */
 export const listUsers = (params: UserListParams = {}, opts?: RequestOpts) =>
   apiFetch<AdminStudentList>('/admin/users', { ...opts, query: { ...params } });
 
-/** [ID approvers] `GET /admin/users/{id}` — one student (deep links, refresh after an action). */
+/** [All staff] `GET /admin/users/{id}` — one student (deep links, refresh after an action). */
 export const getAdminStudent = (userId: string, opts?: RequestOpts) =>
   apiFetch<AdminStudent>(`/admin/users/${userId}`, opts);
 
-/** [ID approvers] `POST /admin/users/bulk-approve` */
+/** [All staff] `POST /admin/users/bulk-approve` */
 export const bulkApproveUsers = (input: BulkApproveInput) =>
   apiFetch<BulkApproveResult>('/admin/users/bulk-approve', { method: 'POST', body: input });
 
-/** [ID approvers] `PATCH /admin/users/{id}/status` — APPROVED (optional verified_until) or REVOKED (reject: reason_code + reason; stop access: reason, always) with allow_reupload. */
+/** [All staff] `PATCH /admin/users/{id}/status` — APPROVED (optional verified_until) or REVOKED (reject: reason_code + reason; stop access: reason, always) with allow_reupload. */
 export const updateUserStatus = (userId: string, input: UpdateUserStatusInput) =>
   apiFetch<AdminStudent>(`/admin/users/${userId}/status`, { method: 'PATCH', body: input });
 
-/** [ID approvers] `PATCH /admin/users/{id}/verification` */
+/** [All staff] `PATCH /admin/users/{id}/verification` */
 export const updateUserVerification = (userId: string, input: UpdateVerificationInput) =>
   apiFetch<AdminStudent>(`/admin/users/${userId}/verification`, { method: 'PATCH', body: input });
 
-/** [ID approvers] URL for `<img src>`: `GET /admin/users/{id}/id-card/{side}` (cookie-authenticated). */
+/** [All staff] URL for `<img src>`: `GET /admin/users/{id}/id-card/{side}` (cookie-authenticated). */
 export const idCardImageUrl = (userId: string, side: IdCardSide) =>
   apiUrl(`/admin/users/${userId}/id-card/${side}`);
 
-/** [SA] `DELETE /admin/users/{id}/id-card` */
+/** [All staff] `DELETE /admin/users/{id}/id-card` */
 export const deleteIdCardPhotos = (userId: string) =>
   apiFetch<void>(`/admin/users/${userId}/id-card`, { method: 'DELETE' });
 
 /* ───────────────────────────── Admin: Block Courts ───────────────────────────── */
 
-/** [SA, Admin] `GET /admin/blocks?venue_id=&from_date=&to_date=` */
+/** [All staff] `GET /admin/blocks?venue_id=&from_date=&to_date=` */
 export const listBlocks = (params: BlockListParams = {}, opts?: RequestOpts) =>
   apiFetch<BlockList>('/admin/blocks', { ...opts, query: { ...params } }).then((r) => r.items);
 
-/** [SA, Admin] `POST /admin/blocks/preview` — read-only: affected bookings + counts, `can_create`, overlaps. */
+/** [All staff] `POST /admin/blocks/preview` — read-only: affected bookings + counts, `can_create`, overlaps. */
 export const previewBlock = (input: BlockInput) =>
   apiFetch<BlockPreview>('/admin/blocks/preview', { method: 'POST', body: input });
 
-/** [SA, Admin] `POST /admin/blocks` — 201; cancels every overlapping spot and emails each student. */
+/** [All staff] `POST /admin/blocks` — 201; cancels every overlapping spot and emails each student. */
 export const createBlock = (input: BlockInput) =>
   apiFetch<BlockCreated>('/admin/blocks', { method: 'POST', body: input });
 
 /**
- * [SA, Admin] `PATCH /admin/blocks/{id}?scope=single|series` with `confirm: false` — read-only preview of
+ * [All staff] `PATCH /admin/blocks/{id}?scope=single|series` with `confirm: false` — read-only preview of
  * an edit (affected bookings, `can_update`, `block_conflicts`); nothing is saved.
  */
 export const previewBlockUpdate = (
@@ -308,7 +308,7 @@ export const previewBlockUpdate = (
   });
 
 /**
- * [SA, Admin] `PATCH /admin/blocks/{id}?scope=single|series` with `confirm: true` — saves the edit and
+ * [All staff] `PATCH /admin/blocks/{id}?scope=single|series` with `confirm: true` — saves the edit and
  * cancels (and emails) the affected bookings. 409 SLOT_UNAVAILABLE if it overlaps another block.
  */
 export const updateBlock = (
@@ -322,7 +322,7 @@ export const updateBlock = (
     query: { scope },
   });
 
-/** [SA, Admin] `DELETE /admin/blocks/{id}?scope=single|series` */
+/** [All staff] `DELETE /admin/blocks/{id}?scope=single|series` */
 export const deleteBlock = (blockId: string, scope: BlockScope = 'single') =>
   apiFetch<BlockDeleted>(`/admin/blocks/${blockId}`, { method: 'DELETE', query: { scope } });
 
@@ -337,19 +337,19 @@ export const updateAdminSettings = (patch: SettingsPatch) =>
 
 /* ───────────────────────────── Admin: Staff & Roles ───────────────────────────── */
 
-/** [SA] `GET /admin/staff` */
+/** [All staff] `GET /admin/staff` */
 export const listStaff = (opts?: RequestOpts) =>
   apiFetch<StaffList>('/admin/staff', opts).then((r) => r.items);
 
-/** [SA] `POST /admin/staff` — 201; 409 ALREADY_STAFF; 403 DOMAIN_RESTRICTED for non-AU emails. */
+/** [All staff] `POST /admin/staff` (an Admin may only add Admins) — 201; 409 ALREADY_STAFF; 403 DOMAIN_RESTRICTED for non-AU emails. */
 export const addStaff = (input: AddStaffInput) =>
   apiFetch<StaffMember>('/admin/staff', { method: 'POST', body: input });
 
-/** [SA] `PATCH /admin/staff/{id}` — 409 LAST_SUPER_ADMIN. */
+/** [All staff] `PATCH /admin/staff/{id}` (an Admin: Admins only) — 409 LAST_SUPER_ADMIN. */
 export const updateStaffRole = (staffId: string, input: UpdateStaffInput) =>
   apiFetch<StaffMember>(`/admin/staff/${staffId}`, { method: 'PATCH', body: input });
 
-/** [SA] `DELETE /admin/staff/{id}` — 409 LAST_SUPER_ADMIN. */
+/** [All staff] `DELETE /admin/staff/{id}` (an Admin: Admins only) — 409 LAST_SUPER_ADMIN. */
 export const removeStaff = (staffId: string) =>
   apiFetch<void>(`/admin/staff/${staffId}`, { method: 'DELETE' });
 
@@ -388,20 +388,20 @@ export async function downloadHistoryExport(
   return { ...file, filename: file.filename ?? `au-sports-history.${format}` };
 }
 
-/** [SA] `GET /admin/audit-logs` (Activity log) */
+/** [All staff] `GET /admin/audit-logs` (Activity log) */
 export const getAuditLogs = (params: AuditParams = {}, opts?: RequestOpts) =>
   apiFetch<Page<AuditEntry>>('/admin/audit-logs', { ...opts, query: { ...params } });
 
 /* ───────────────────────────── Admin: email problems (#81) ───────────────────────────── */
 
-/** [SA] `GET /admin/email-outbox/summary` */
+/** [All staff] `GET /admin/email-outbox/summary` */
 export const getEmailOutboxSummary = (opts?: RequestOpts) =>
   apiFetch<EmailOutboxSummary>('/admin/email-outbox/summary', opts);
 
-/** [SA] `GET /admin/email-outbox` (newest first; no bodies) */
+/** [All staff] `GET /admin/email-outbox` (newest first; no bodies) */
 export const listEmailOutbox = (params: EmailOutboxParams = {}, opts?: RequestOpts) =>
   apiFetch<Page<EmailOutboxItem>>('/admin/email-outbox', { ...opts, query: { ...params } });
 
-/** [SA, MANAGE_SETUP] `POST /admin/email-outbox/{id}/retry`: a FAILED email goes back to PENDING. */
+/** [SA] `POST /admin/email-outbox/{id}/retry` (`MANAGE_SETUP`): a FAILED email goes back to PENDING. */
 export const retryEmail = (id: string) =>
   apiFetch<EmailOutboxItem>(`/admin/email-outbox/${id}/retry`, { method: 'POST' });

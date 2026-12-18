@@ -3,7 +3,7 @@
 These tests register stand-ins at the table's real paths: every row protected as the docs say
 (the harness must pass), rows protected wrongly or not at all (it must fail), and the "next
 request" case from the issue (a role change). No setting changes who holds a permission since
-migration 0014.
+migration 0025.
 
 In this module ``test_app`` (and so ``client_as`` and ``clients_by_role``) is the app built
 without its real routers (``app.main.api_router`` replaced by an empty router), so a real route at

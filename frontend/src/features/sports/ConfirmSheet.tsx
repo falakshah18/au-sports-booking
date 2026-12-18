@@ -10,6 +10,7 @@ import {
   courtsWord,
   PREVIEW_LISTED,
   previewSentence,
+  previewSignature,
   sortedCourtNames,
   studentsWord,
 } from './sportsModel';
@@ -49,7 +50,7 @@ export function ConfirmSheet({ target, onClose }: { target: ConfirmTarget; onClo
   async function confirm() {
     if (sending.current) return;
     sending.current = true;
-    const shown = data?.affected_bookings_count;
+    const shown = data ? previewSignature(data) : null;
     setChecking(true);
     const fresh = await preview.refetch();
     setChecking(false);
@@ -57,7 +58,7 @@ export function ConfirmSheet({ target, onClose }: { target: ConfirmTarget; onClo
       sending.current = false;
       return;
     }
-    if (fresh.data.affected_bookings_count !== shown) {
+    if (previewSignature(fresh.data) !== shown) {
       setChanged(true);
       sending.current = false;
       return;

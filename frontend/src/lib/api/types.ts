@@ -307,7 +307,8 @@ export interface BulkApproveResult {
  * the bookings after it.
  */
 export interface UpdateVerificationInput {
-  verified_until?: IsoDate | null;
+  /** Required, never `null` (else `422`); the API checks the range (`400 VERIFICATION_EXPIRY_REQUIRED`). */
+  verified_until: IsoDate;
 }
 
 /** `status` of `GET /admin/users`; `ALL` also lists students still on `/onboarding`. */
@@ -347,8 +348,9 @@ export interface Settings {
   /** How long an approval lasts before everyone renews (ADR-012; 6 by default). */
   verification_validity_months: number;
   expiry_reminder_days: number;
-  updated_at: IsoDateTime | null;
-  updated_by_name?: string | null; // TODO(contract): DB stores updated_by (UUID); name not in api-design.md
+  /** Who saved last: `null` until a Super admin has saved (api-design.md "Booking rules"). */
+  updated_by_name: string | null;
+  updated_at: IsoDateTime;
 }
 
 export type SettingsPatch = Partial<Omit<Settings, 'updated_at' | 'updated_by_name'>>;

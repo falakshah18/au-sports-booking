@@ -51,6 +51,10 @@ describe('roleMatrix', () => {
       super_admin: 'can',
       admin: 'no',
     });
+    expect(access('Add sports and change how many courts each has')).toEqual({
+      super_admin: 'can',
+      admin: 'no',
+    });
     expect(access('Add, change or remove Super admins')).toEqual({
       super_admin: 'can',
       admin: 'no',

@@ -21,10 +21,11 @@ SPORT_NAMES_LOCK_KEY: Final = 0x53504F52
 """``pg_advisory_xact_lock`` key that serialises sport creation and renames ("SPOR" in hex).
 
 ``uq_sports_name`` compares names exactly; the case-insensitive check is a read of every sport,
-so two writes must not run it at the same time. Take it before any row lock.
+so two writes must not run it at the same time. Take it before any row lock. Courts need no name
+lock of their own: an existing sport's courts are only made or retired under its ``FOR UPDATE``
+lock (``lock_sport_for_update``), so two plans for one sport never run together, and a new
+sport's courts are made in the transaction that creates it.
 """
-VENUE_NAMES_LOCK_NAMESPACE: Final = 0x56454E55
-"""First key of the per-sport advisory lock that serialises court creation and renames ("VENU")."""
 
 
 async def get_active_sport(session: AsyncSession, sport_id: int) -> Sport | None:
@@ -123,14 +124,6 @@ async def lock_sport_names(session: AsyncSession) -> None:
     await session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": SPORT_NAMES_LOCK_KEY})
 
 
-async def lock_venue_names(session: AsyncSession, sport_id: int) -> None:
-    """Hold the court-name advisory lock of one sport until the transaction ends."""
-    await session.execute(
-        text("SELECT pg_advisory_xact_lock(:ns, :sport_id)"),
-        {"ns": VENUE_NAMES_LOCK_NAMESPACE, "sport_id": sport_id},
-    )
-
-
 async def lock_sport_for_update(session: AsyncSession, sport_id: int) -> Sport | None:
     """Lock and re-read a sport ``FOR UPDATE`` until the transaction ends, or ``None``.
 
@@ -175,55 +168,6 @@ async def add_sport(
     session.add(sport)
     await session.flush()
     return sport
-
-
-async def add_venue(
-    session: AsyncSession, *, sport_id: int, name: str, capacity: int, is_active: bool
-) -> Venue:
-    """Insert a court and flush it (``uq_venues_sport_id_name`` may raise ``IntegrityError``)."""
-    venue = Venue(sport_id=sport_id, name=name, capacity=capacity, is_active=is_active)
-    session.add(venue)
-    await session.flush()
-    return venue
-
-
-async def upcoming_booking_counts(
-    session: AsyncSession, now: datetime, venue_ids: Sequence[int] | None = None
-) -> dict[int, int]:
-    """``CONFIRMED`` bookings with ``end_time > now`` per court: ``{venue_id: count}``.
-
-    Courts with none are absent (read them as ``0``). ``venue_ids`` limits the courts counted.
-    """
-    stmt = (
-        select(Booking.venue_id, func.count())
-        .where(Booking.status == BookingStatus.CONFIRMED, Booking.end_time > now)
-        .group_by(Booking.venue_id)
-    )
-    if venue_ids is not None:
-        stmt = stmt.where(Booking.venue_id.in_(venue_ids))
-    return {venue_id: count for venue_id, count in await session.execute(stmt)}
-
-
-async def count_slots_over_capacity(
-    session: AsyncSession, venue_id: int, capacity: int, now: datetime
-) -> int:
-    """Slots on the court (same start and end) with more ``CONFIRMED`` bookings than ``capacity``.
-
-    Only bookings that have not ended count, however far ahead (staff may book past the student
-    booking window, F18).
-    """
-    per_slot = (
-        select(Booking.start_time)
-        .where(
-            Booking.venue_id == venue_id,
-            Booking.status == BookingStatus.CONFIRMED,
-            Booking.end_time > now,
-        )
-        .group_by(Booking.start_time, Booking.end_time)
-        .having(func.count() > capacity)
-        .subquery()
-    )
-    return (await session.execute(select(func.count()).select_from(per_slot))).scalar_one()
 
 
 class SportRow(NamedTuple):

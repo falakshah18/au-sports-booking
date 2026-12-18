@@ -352,17 +352,21 @@ async def test_only_signed_in_students_with_a_csrf_token_can_accept(
     assert await _terms_audits(db_session, student) == []
 
 
-async def test_accepting_twice_records_two_acceptances_and_stays_accepted(
+async def test_accepting_twice_records_one_acceptance_and_stays_accepted(
     db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime
 ) -> None:
+    """The second call finds nothing owed: no new audit row, and the time stays the first one."""
     student = await _expired(db_session)
     client = client_as(student)
 
     first = await _accept(client)
+    await db_session.refresh(student)
+    first_at = student.terms_accepted_at
     frozen_time("2026-12-14T07:05:00+05:30")
     second = await _accept(client)
 
     assert (first.status_code, second.status_code) == (200, 200)
     await db_session.refresh(student)
-    assert student.terms_accepted_at == now_utc()
-    assert len(await _terms_audits(db_session, student)) == 2
+    assert student.terms_accepted_at == first_at
+    assert second.json()["terms"]["must_accept"] is False
+    assert len(await _terms_audits(db_session, student)) == 1

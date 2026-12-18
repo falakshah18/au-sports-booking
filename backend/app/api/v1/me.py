@@ -91,16 +91,18 @@ async def read_me(
 @router.post(
     "/terms",
     response_model=MeResponse,
+    dependencies=[Depends(rate_limit("terms_accept", requires=STUDENTS_ONLY))],
     responses=UNAUTHENTICATED_RESPONSE
     | {
         400: {"description": "`INVALID_ONBOARDING`: `terms_version` is not the current version."},
         403: {"description": "`FORBIDDEN_ROLE` (staff) or `CSRF_FAILED`."},
+        429: {"description": "`RATE_LIMITED`: more than 10 tries in an hour."},
     },
     summary="Accept the current terms and conditions (the step before the ID photos)",
 )
 async def post_terms(
     body: AcceptTermsRequest,
-    user: Annotated[User, Depends(require_roles(Role.STUDENT))],
+    user: Annotated[User, Depends(STUDENTS_ONLY)],
     settings: Annotated[SystemSettings, Depends(get_settings)],
     session: Annotated[AsyncSession, Depends(get_session)],
     response: Response,
@@ -111,8 +113,10 @@ async def post_terms(
     the current version, whatever the student's status (ADR-014, 18 Dec 2026): a new student, a
     rejected one and an expired one accept here before ``POST /me/onboarding`` stops answering
     ``403 TERMS_NOT_ACCEPTED``, and anyone accepts here when the rules change. It never changes
-    the verification status. ``400 INVALID_ONBOARDING`` for a version that is not the current
-    one; ``422 VALIDATION_ERROR`` for any other body.
+    the verification status. A repeat when nothing is owed (``terms.must_accept`` is already
+    false) changes nothing: no new audit row and no new timestamp. At most 10 tries an hour per
+    student (``429 RATE_LIMITED``). ``400 INVALID_ONBOARDING`` for a version that is not the
+    current one; ``422 VALIDATION_ERROR`` for any other body.
     """
     response.headers["Cache-Control"] = NO_STORE
     updated = await accept_terms(session, user, version=body.terms_version)

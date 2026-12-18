@@ -1,4 +1,4 @@
-"""Programmes are no longer collected (sports office feedback, migration 0014).
+"""Programmes are no longer collected (sports office feedback, migration 0025).
 
 ``GET /api/v1/programs`` is gone; the ``programs`` table stays for old data but nothing in the API
 reads it.

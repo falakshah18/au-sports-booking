@@ -423,7 +423,7 @@ async def test_a_re_upload_after_the_rejection_puts_the_student_back_in_the_queu
 
 
 async def test_an_admin_always_rejects(db_session: AsyncSession, client_as: ClientAs) -> None:
-    """No setting limits ID review since migration 0014."""
+    """No setting limits ID review since migration 0025."""
     admin = await make_staff(db_session, role=Role.ADMIN)
     student = await make_student(db_session, status=S.PENDING)
 
@@ -670,7 +670,7 @@ async def test_a_student_who_has_not_sent_photos_cannot_be_rejected(
 async def test_a_student_with_photos_and_consent_but_no_programme_can_be_rejected(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
-    # The programme is no longer collected (migration 0014): consent and both photos suffice.
+    # The programme is no longer collected (migration 0025): consent and both photos suffice.
     admin = await make_staff(db_session)
     student = await make_student(db_session, status=S.PENDING)
     assert student.program_id is None and student.admission_year is None

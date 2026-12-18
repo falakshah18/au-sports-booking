@@ -52,10 +52,12 @@ async def accept_terms(session: AsyncSession, user: User, *, version: str) -> Us
     expired one renewing, and anyone (approved or waiting) when the rules change accept the
     current version here. ``version`` must be the current one (``400 INVALID_ONBOARDING`` "The
     terms and conditions have changed..."). Locks the user row ``FOR NO KEY UPDATE`` and re-reads
-    it (``401`` if it is gone, ``403 FORBIDDEN_ROLE`` if it became staff). Stamps
-    ``terms_accepted_at`` and ``terms_version``, adds a ``TERMS_ACCEPTED`` audit row (the student
-    is the actor) and commits; a repeat records a fresh acceptance. It never changes the
-    verification status. Returns the locked row.
+    it (``401`` if it is gone, ``403 FORBIDDEN_ROLE`` if it became staff). When the student owes
+    the acceptance (``terms_acceptance_due``) it stamps ``terms_accepted_at`` and
+    ``terms_version``, adds a ``TERMS_ACCEPTED`` audit row (the student is the actor) and commits.
+    When nothing is owed (a repeat, a double submit) it writes nothing: no audit row (the table
+    is append-only) and no new timestamp, so an acceptance stays dated by when it was made. It
+    never changes the verification status. Returns the locked row.
     """
     terms = await load_current_terms(session)
     if version != terms.version:
@@ -66,6 +68,9 @@ async def accept_terms(session: AsyncSession, user: User, *, version: str) -> Us
     if not locked.is_student:
         # Made staff since the route guard ran: staff never accept terms.
         raise ApiError(403, ErrorCode.FORBIDDEN_ROLE, FORBIDDEN_ROLE_MESSAGE)
+    if not terms_acceptance_due(locked, terms.version):
+        # Already accepted for this application (or this version): nothing to record.
+        return locked
     previous = locked.terms_version
     locked.terms_accepted_at = now_utc()
     locked.terms_version = terms.version

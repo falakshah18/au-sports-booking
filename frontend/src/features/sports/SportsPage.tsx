@@ -1,5 +1,5 @@
 import { Check, LandPlot, Pencil, Plus, Power, RotateCcw } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   Banner,
   Button,
@@ -47,7 +47,12 @@ export default function SportsPage() {
       />
 
       {sports.isPending ? (
-        <div className="flex flex-col gap-3" aria-busy="true" aria-label="Loading sports">
+        <div
+          className="flex flex-col gap-3"
+          role="status"
+          aria-busy="true"
+          aria-label="Loading sports"
+        >
           <Skeleton className="h-36 rounded-xl" />
           <Skeleton className="h-36 rounded-xl" />
         </div>
@@ -108,17 +113,23 @@ function SportCard({
   const wanted = draft ?? sport.court_count;
   const change = countChange(sport, wanted);
   const headingId = `sport-${sport.id}`;
+  // A second tap lands before `isPending` re-renders the buttons: one request, one toast.
+  const sending = useRef(false);
 
   function saveCount() {
-    if (update.isPending || change === 'none') return;
+    if (sending.current || update.isPending || change === 'none') return;
     if (change === 'retire') {
       onConfirm({ kind: 'courts', sport, to: wanted });
       setDraft(null);
       return;
     }
+    sending.current = true;
     update.mutate(
       { id: sport.id, patch: { court_count: wanted } },
       {
+        onSettled: () => {
+          sending.current = false;
+        },
         onSuccess: () => {
           toast.show({
             tone: 'success',
@@ -132,10 +143,14 @@ function SportCard({
   }
 
   function reopen() {
-    if (update.isPending) return;
+    if (sending.current || update.isPending) return;
+    sending.current = true;
     update.mutate(
       { id: sport.id, patch: { is_active: true } },
       {
+        onSettled: () => {
+          sending.current = false;
+        },
         onSuccess: () =>
           toast.show({ tone: 'success', message: `${sport.name} is open for bookings.` }),
       },

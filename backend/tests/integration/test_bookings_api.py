@@ -807,7 +807,7 @@ async def test_approved_student_with_incomplete_onboarding_is_unverified(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     venue = await court(db_session)
-    # Onboarding is consent + both photos since migration 0014; this student has neither.
+    # Onboarding is consent + both photos since migration 0025; this student has neither.
     student = await make_student(db_session, with_id_card=False)
     assert_error(await book(client_as(student), venue, at(9)), 403, "ACCOUNT_UNVERIFIED")
 

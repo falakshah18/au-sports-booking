@@ -111,7 +111,7 @@ test.describe('axe: every route for every role', () => {
       for (const path of STAFF_PAGES) {
         await page.goto(path);
         await pageReady(page);
-        // An Admin opening Booking rules gets "You don't have access": scanned like any page.
+        // An Admin opening Sports & courts, Booking rules or Rules & regulations gets "You don't have access": scanned like any page.
         await expectNoSeriousA11yIssues(page);
       }
     });

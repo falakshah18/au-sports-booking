@@ -68,7 +68,7 @@ export const routes: RouteObject[] = [
       /* ── Student onboarding & status pages ───────────────────────────────── */
       {
         // 'pending' too: S04 "Change my photos" re-opens the photos page (the API only
-        // refuses APPROVED students). TODO(contract): pages.md doesn't list pending students here.
+        // refuses APPROVED students). pages.md lists pending students here.
         element: (
           <RequireStudent
             allow={['needs_onboarding', 'rejected', 'expired', 'pending']}

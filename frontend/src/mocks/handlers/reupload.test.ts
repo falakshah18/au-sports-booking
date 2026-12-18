@@ -190,7 +190,9 @@ describe('PATCH /admin/users/{id}/verification like the API', () => {
 
   it('an empty body is 422', async () => {
     as('admin');
-    await expect(errorOf(updateUserVerification('u-student-approved', {}))).resolves.toMatchObject({
+    await expect(
+      errorOf(updateUserVerification('u-student-approved', {} as never)),
+    ).resolves.toMatchObject({
       status: 422,
       code: 'VALIDATION_ERROR',
     });

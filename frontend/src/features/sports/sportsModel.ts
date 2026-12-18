@@ -66,6 +66,20 @@ export function courtNamesPhrase(names: string[]): string {
   return `${names[0]}, ${names[1]} and ${names.length - 2} other courts`;
 }
 
+/**
+ * What a preview says will be cancelled, as one comparable string: the counts, the courts with
+ * their bookings and the ids of the listed bookings. The confirm sheet compares two of these, so
+ * "one booking came and one went" (same counts) still counts as changed.
+ */
+export function previewSignature(preview: SportChangePreview): string {
+  return JSON.stringify([
+    preview.affected_bookings_count,
+    preview.affected_students_count,
+    [...preview.courts].map((c) => [c.name, c.bookings_count]).sort(),
+    preview.bookings.map((b) => b.booking_id).sort(),
+  ]);
+}
+
 /** One plain sentence for the confirm sheet: what saving does, from the preview counts. */
 export function previewSentence(
   preview: SportChangePreview,

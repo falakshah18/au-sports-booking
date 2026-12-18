@@ -1,10 +1,9 @@
 # Load test report: the 8 AM booking rush (#102)
 
-Status: **tooling done, smoke-tested locally; the real runs are PENDING** (they need the
-production-like host, which is not chosen yet, #112, decision F1: nothing here assumes a provider;
-record the host's size and settings with each run). No p95 target is claimed as met here.
+Status: **tooling done, smoke-tested locally; the real runs are PENDING** (they need a
+production-like host: production is Firebase Hosting + Cloud Run + Cloud SQL since ADR-013, but nothing is deployed yet, and these runs use the Compose stack on a test host; record the host's size and settings with each run). No p95 target is claimed as met here.
 
-Tooling and runbook: `loadtest/README.md`. This PR is stacked on `feat/30-rate-limiting` (#246) because Run B needs its rate limits.
+Tooling and runbook: `loadtest/README.md`. Run B needs the rate limits of #246, which are on `main`.
 
 ## Findings on the base branch (`feat/30-rate-limiting`)
 
@@ -32,7 +31,7 @@ nothing about the p95 < 500 ms target. `APP_VERSION`: not set on this base. Sett
 | Run | Scale | Result |
 |---|---|---|
 | Smoke 1 | 50 browsers, 20 bookers over 10 s, ramp 15 s, hold 60 s | 20 x 201, 0 x 409, 0 x 429, 0 x 5xx, all thresholds passed; invariants 1-6 return 0 rows; local p95 66 ms `GET /slots`, 124 ms `POST /bookings`, 239 ms `GET /admin/bookings/today` |
-| Smoke 2 | 100 browsers, 60 bookers within 5 s (20 spots), ramp 15 s, hold 45 s | 20 x 201, 45 x `SLOT_FULL`, 0 x 429, 0 x 5xx; invariants 1-6 return 0 rows, so **zero over-bookings, exactly 20 CONFIRMED**. p95 thresholds were **breached** locally (`POST /bookings` 3.7 s, `GET /slots` 1.6 s, `GET /admin/bookings/today` 1.3 s); expected on a saturated laptop with 1 worker, not a finding about the VM |
+| Smoke 2 | 100 browsers, 60 bookers within 5 s (20 court-slots), ramp 15 s, hold 45 s | 20 x 201, 45 x `SLOT_FULL`, 0 x 429, 0 x 5xx; invariants 1-6 return 0 rows, so **zero over-bookings, exactly 20 CONFIRMED**. p95 thresholds were **breached** locally (`POST /bookings` 3.7 s, `GET /slots` 1.6 s, `GET /admin/bookings/today` 1.3 s); expected on a saturated laptop with 1 worker, not a finding about the VM |
 
 No container restarted or was OOM-killed (`RestartCount` 0, `OOMKilled` false for every container).
 Not captured locally: CPU / RAM / DB connection peaks, `pg_stat_activity`, slow-query log.
@@ -43,10 +42,10 @@ row and exited non-zero.
 
 | Item | Status |
 |---|---|
-| k6 scripts, seed / cleanup, runbook, thresholds, invariant SQL | done (this PR) |
+| k6 scripts, seed / cleanup, runbook, thresholds, invariant SQL | done (#258) |
 | pytest for `loadtest_seed.py` (guard, flag, real-student refusal, cleanup, tokens) | done |
 | Run A (capacity, exempt IP) passes: p95 < 500 ms, 0 x 5xx, 0 x 429, invariants clean | **pending: needs the VM** |
-| Run B (real limits, one IP) passes, same criteria | **pending: needs the VM and #246 merged** |
+| Run B (real limits, one IP) passes, same criteria | **pending: needs the test host** (#246 is merged) |
 | Baseline vs NFR-03 (200 / 300 ms); stress breaking point | **pending: needs the VM** |
 | No restart / OOM, peak CPU and memory recorded | pending (restart / OOM checked locally only) |
 | Tuning (`UVICORN_WORKERS`, pool, nginx, Postgres) committed to `deploy/` | pending: nothing tuned yet |

@@ -833,6 +833,27 @@ describe('ID checks — selecting several offers only Approve (no bulk reject, 1
     expect(urls.filter((url) => url.includes('reject'))).toEqual([]);
   });
 
+  it('a tick can be taken back, Select all becomes Clear all, and a name opens the photos to look at', async () => {
+    setViewport(1440);
+    const user = renderIdChecks();
+    await user.click(await screen.findByRole('button', { name: 'Select several' }));
+    const riya = screen.getByRole('checkbox', { name: 'Select Riya Shah' });
+    await user.click(riya);
+    expect(screen.getByText('1 selected')).toBeInTheDocument();
+    await user.click(riya);
+    expect(screen.getByText('0 selected')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Approve 0 students' })).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: 'Select all' }));
+    await user.click(screen.getByRole('button', { name: 'Clear all' }));
+    expect(screen.getByText('0 selected')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Riya Shah.*see photos/ }));
+    expect(await screen.findByRole('dialog')).toBeVisible();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
   it('Approve decides only the ticked students and sends nothing else', async () => {
     setViewport(1440);
     const bodies: BulkApproveInput[] = [];

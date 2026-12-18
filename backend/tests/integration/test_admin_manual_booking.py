@@ -272,7 +272,7 @@ async def test_the_activity_log_reads_it_in_plain_english(
 
     assert log.status_code == 200, log.text
     assert [item["summary"] for item in log.json()["items"]] == [
-        "Ravi Kumar booked a spot for Riya Shah (Badminton Court 1, 20 Dec, 4:00 PM)"
+        "Ravi Kumar booked a court for Riya Shah (Badminton Court 1, 20 Dec, 4:00 PM)"
     ]
 
 
@@ -743,6 +743,22 @@ async def test_skipping_the_terms_does_not_skip_the_verification_or_the_cutoff_c
     assert_error(past, 400, "INVALID_WINDOW")
     assert await confirmed_count(db_session, venue) == 0
     assert await count(db_session, AuditLog) == 0
+
+
+async def test_skipping_the_terms_does_not_skip_the_daily_limit_unless_staff_ask(
+    db_session: AsyncSession, client_as: ClientAs, admin: User
+) -> None:
+    venue = await court(db_session, capacity=2)
+    student = await make_student(db_session, terms_accepted_at=None, terms_version=None)
+
+    first = await book_for(client_as(admin), student, venue, at(9))
+    second = await book_for(client_as(admin), student, venue, at(11))
+    bypassed = await book_for(client_as(admin), student, venue, at(11), bypass_quota=True)
+
+    assert first.status_code == 201, first.text
+    assert_error(second, 409, "QUOTA_EXCEEDED")
+    assert bypassed.status_code == 201, bypassed.text
+    assert await confirmed_count(db_session, venue) == 2
 
 
 # --- Who may call it -----------------------------------------------------------------------

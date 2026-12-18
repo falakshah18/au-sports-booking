@@ -1,1 +1,0 @@
-tests/services/test_manual_booking_service.py

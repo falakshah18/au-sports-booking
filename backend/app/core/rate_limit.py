@@ -64,6 +64,8 @@ LIMITS: Final[dict[str, Limit]] = {
     "auth_google_ip": Limit(300, 5 * 60, "ip"),
     "auth_google_email": Limit(10, 10 * 60, "email"),  # SHA-256 of the verified email
     "onboarding_upload": Limit(10, 60 * 60, "user"),
+    # POST /me/terms: one acceptance per application is all a student ever needs.
+    "terms_accept": Limit(10, 60 * 60, "user"),
     "booking_create": Limit(10, 60, "user"),
     "booking_cancel": Limit(10, 60, "user"),
     "staff_override": Limit(60, 60, "user"),

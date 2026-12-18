@@ -3,7 +3,7 @@
 The JSON is the shared contract for frontend parity (#28): the frontend tests ``can()`` against it
 in #84. Here it is compared with ``ROLE_PERMISSIONS``, ``permissions_for``, the Admin staff scope
 in app/services/staff.py and the ``Permission`` constant in frontend/src/auth/permissions.ts
-(parsed at test time, like the audit-action test). Since migration 0014 the permissions are fixed
+(parsed at test time, like the audit-action test). Since migration 0025 the permissions are fixed
 per role: no setting adds any.
 """
 

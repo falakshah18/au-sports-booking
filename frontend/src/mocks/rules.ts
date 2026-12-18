@@ -303,7 +303,8 @@ export function cancelWindow(booking: DbBooking) {
 export const OFFICE_CANCEL_REASON = {
   // backend ACCESS_REVOKED_BOOKING_REASON (a backend test compares them).
   accessRevoked: 'Your access was stopped by the sports office.',
-  idPhotosDeleted: 'Your ID photos were deleted at your request. Send new photos to book again.',
+  // backend ID_PHOTOS_DELETED_BOOKING_REASON.
+  idPhotosDeleted: 'Your ID photos were deleted at your request.',
   /** As the API words a closure (#236): the sport's or the court's own name, before any rename. */
   sportClosed: (sportName: string) => `The sports office has closed ${sportName} for bookings.`,
   courtClosed: (courtName: string) => `The sports office has closed ${courtName} for bookings.`,
