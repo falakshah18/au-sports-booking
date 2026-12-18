@@ -8,7 +8,7 @@ hand-written table (tests/authz/role_matrix.py) for:
 - one signed-in user whose role a Super admin changes between requests (promoted, demoted,
   removed, deleted): the very next request follows the new role, without signing in again.
 
-No setting changes who holds a permission since migration 0014 (``id_approver_roles`` is gone).
+No setting changes who holds a permission since migration 0025 (``id_approver_roles`` is gone).
 """
 
 from collections.abc import AsyncIterator, Callable

@@ -263,9 +263,7 @@ describe('BookPage — other booking errors keep the student on the grid', () =>
     const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
     await user.click(within(dialog).getByRole('button', { name: 'Book the court' }));
     expect(
-      await within(dialog).findByText(
-        'Please read and accept the terms and conditions before you book.',
-      ),
+      await within(dialog).findByText('Please read and accept the terms and conditions first.'),
     ).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: "You're in!" })).not.toBeInTheDocument();
     // /me is fetched again so the route guard can move the student to /terms.

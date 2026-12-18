@@ -217,7 +217,8 @@ async def test_replace_id_card_queues_the_check_and_keeps_the_last_rejection(
     assert (student.id_card_front_path, student.id_card_back_path) == (front, back)
     assert student.id_card_uploaded_at == student.id_card_consent_at == now
     assert (student.program_id, student.admission_year) == (program.id, 2023)
-    assert (student.graduation_year, student.terms_accepted_at) == (None, None)
+    assert student.graduation_year is None
+    assert student.terms_accepted_at is not None  # the upload leaves the acceptance as it was
     assert student.rejection_code == RejectionCode.NOT_AU_ID
     assert student.rejection_message == "Not an AU card"
     assert student.rejected_at is not None

@@ -3,10 +3,11 @@
 Expected permissions are written by hand from the permissions.md §4 matrix (fixed per role since
 migration 0025: an Admin has everything but ``manage_setup``), never imported from app code.
 There is no programme or admission year (no longer collected) and no no-show setting. The terms
-(``terms.must_accept``) are asked of an approved student who has not accepted the current version.
+(``terms.must_accept``) are asked of a student who has not accepted the current version, and again
+before every upload of a rejected or expired student (ADR-014, 18 Dec 2026).
 """
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from typing import Any
 
 import httpx
@@ -15,7 +16,7 @@ from fastapi import FastAPI
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.time import today_ist
+from app.core.time import IST, today_ist
 from app.models.enums import RejectionCode, Role, VerificationStatus
 from app.storage.id_cards import new_relative_path
 from tests.conftest import TEST_BASE_URL, ClientAs, MakeUser
@@ -24,7 +25,7 @@ pytestmark = pytest.mark.db
 
 ME_PATH = "/api/v1/me"
 # The current terms version (app/services/terms.py), written by hand like the other expectations.
-TERMS_VERSION = "2026-12-17"
+TERMS_VERSION = "2026-12-18"
 
 DEFAULT_SETTINGS = {
     "opening_time": "08:00",
@@ -71,6 +72,8 @@ STAFF_PERMISSIONS = {
 
 CONSENTED_AT = datetime(2026, 8, 1, 4, 30, tzinfo=UTC)
 VERIFIED_UNTIL = today_ist() + timedelta(days=90)
+# Accepted at 01:00 IST today: after the access of a student who expired yesterday ended.
+ACCEPTED_AFTER_EXPIRY = datetime.combine(today_ist(), time(1, 0), tzinfo=IST)
 
 
 @pytest.fixture(autouse=True)
@@ -100,7 +103,7 @@ async def _get_me(client: httpx.AsyncClient) -> dict[str, Any]:
 async def test_new_student_is_pending_and_not_onboarded(
     make_user: MakeUser, client_as: ClientAs
 ) -> None:
-    user = await make_user(full_name="Aarav Patel")
+    user = await make_user(full_name="Aarav Patel", terms_accepted_at=None)
 
     body = await _get_me(client_as(user))
 
@@ -116,12 +119,12 @@ async def test_new_student_is_pending_and_not_onboarded(
         "cancelled_after_expiry_count": 0,
         "id_card_uploaded_at": None,
         "rejection": None,
-        # Nothing to accept until the ID is approved (ADR-014).
+        # The rules come first: before the photos (ADR-014, 18 Dec 2026).
         "terms": {
             "current_version": TERMS_VERSION,
             "accepted_version": None,
             "accepted_at": None,
-            "must_accept": False,
+            "must_accept": True,
         },
         "permissions": [],
         "settings": DEFAULT_SETTINGS,
@@ -138,7 +141,7 @@ async def test_pending_student_who_finished_onboarding(
     assert body["verification_status"] == "PENDING"
     assert body["verified_until"] is None
     assert body["onboarding_complete"] is True
-    assert body["terms"]["must_accept"] is False  # not approved yet
+    assert body["terms"]["must_accept"] is False  # accepted before sending the photos
     assert body["permissions"] == []
 
 
@@ -147,7 +150,7 @@ async def test_approved_student(make_user: MakeUser, client_as: ClientAs) -> Non
         verification_status=VerificationStatus.APPROVED,
         verified_until=VERIFIED_UNTIL,
         full_name="Aarav Patel",
-        terms_accepted_at=None,  # just approved: the terms are still to accept
+        terms_accepted_at=CONSENTED_AT - timedelta(minutes=5),  # before the photos
         **_onboarded(),
     )
 
@@ -166,12 +169,12 @@ async def test_approved_student(make_user: MakeUser, client_as: ClientAs) -> Non
         # 04:30 UTC is 10:00 in IST.
         "id_card_uploaded_at": "2026-08-01T10:00:00+05:30",
         "rejection": None,
-        # Just approved: an approval clears the acceptance, so they accept the terms again.
+        # Approved: the acceptance they gave before the photos stays; nothing is asked after.
         "terms": {
             "current_version": TERMS_VERSION,
-            "accepted_version": None,
-            "accepted_at": None,
-            "must_accept": True,
+            "accepted_version": TERMS_VERSION,
+            "accepted_at": "2026-08-01T09:55:00+05:30",
+            "must_accept": False,
         },
         "permissions": [],
         "settings": DEFAULT_SETTINGS,
@@ -216,16 +219,42 @@ async def test_an_approved_student_with_an_older_version_is_asked_again(
 
 
 @pytest.mark.parametrize(
-    "status", [VerificationStatus.PENDING, VerificationStatus.REVOKED, VerificationStatus.EXPIRED]
+    ("status", "accepted_at", "expected"),
+    [
+        # Never accepted: asked, whatever the status.
+        (VerificationStatus.PENDING, None, True),
+        (VerificationStatus.REVOKED, None, True),
+        (VerificationStatus.EXPIRED, None, True),
+        # Accepted before the last upload: a waiting student is left in the queue, a rejected or
+        # expired one accepts again before sending new photos.
+        (VerificationStatus.PENDING, CONSENTED_AT - timedelta(minutes=5), False),
+        (VerificationStatus.REVOKED, CONSENTED_AT - timedelta(minutes=5), True),
+        (VerificationStatus.EXPIRED, CONSENTED_AT - timedelta(minutes=5), True),
+        # Accepted after the rejection or the end of access: they can send photos.
+        (VerificationStatus.REVOKED, CONSENTED_AT + timedelta(days=3), False),
+        (VerificationStatus.EXPIRED, ACCEPTED_AFTER_EXPIRY, False),
+    ],
 )
-async def test_only_an_approved_student_is_asked_for_the_terms(
-    make_user: MakeUser, client_as: ClientAs, status: VerificationStatus
+async def test_the_terms_are_asked_again_before_every_upload_of_a_rejected_or_expired_student(
+    make_user: MakeUser,
+    client_as: ClientAs,
+    status: VerificationStatus,
+    accepted_at: datetime | None,
+    expected: bool,
 ) -> None:
-    user = await make_user(verification_status=status, terms_accepted_at=None, **_onboarded())
+    extra: dict[str, Any] = {}
+    if status is VerificationStatus.REVOKED:
+        extra["rejected_at"] = CONSENTED_AT + timedelta(days=1)
+    if status is VerificationStatus.EXPIRED:
+        extra["verified_until"] = today_ist() - timedelta(days=1)
+        extra["approved_at"] = CONSENTED_AT + timedelta(days=1)
+    user = await make_user(
+        verification_status=status, terms_accepted_at=accepted_at, **_onboarded(), **extra
+    )
 
     terms = (await _get_me(client_as(user)))["terms"]
 
-    assert terms["must_accept"] is False
+    assert terms["must_accept"] is expected
 
 
 async def test_id_card_paths_are_never_sent(make_user: MakeUser, client_as: ClientAs) -> None:

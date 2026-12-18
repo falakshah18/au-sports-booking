@@ -355,7 +355,7 @@ def _cancelled_by_staff(ctx: SummaryContext) -> str:
 
 def _manual_booking(ctx: SummaryContext) -> str:
     student, where = _booking_parts(ctx)
-    return f"{ctx.actor} booked a spot for {student}{where}"
+    return f"{ctx.actor} booked a court for {student}{where}"
 
 
 def _block_reason(ctx: SummaryContext) -> str:
@@ -404,14 +404,38 @@ def _terms_published(ctx: SummaryContext) -> str:
     return f"{ctx.actor} published new rules & regulations (version {version})"
 
 
+def _courts_words(count: int) -> str:
+    return f"{count} court{'' if count == 1 else 's'}"
+
+
 def _sport_created(ctx: SummaryContext) -> str:
-    return f"{ctx.actor} added the sport {ctx.target.subject}"
+    courts = _int(ctx.after.get("court_count"))
+    suffix = f" with {_courts_words(courts)}" if courts is not None else ""
+    return f"{ctx.actor} added the sport {ctx.target.subject}{suffix}"
+
+
+def _court_count_clause(ctx: SummaryContext, name: str) -> str | None:
+    """``changed Badminton from 4 to 2 courts`` from the before/after ``court_count``."""
+    old, new = _int(ctx.before.get("court_count")), _int(ctx.after.get("court_count"))
+    if new is None:
+        return None
+    if old is None:
+        return f"set {name} to {_courts_words(new)}"
+    return f"changed {name} from {old} to {_courts_words(new)}"
 
 
 def _sport_updated(ctx: SummaryContext) -> str:
     name = ctx.target.subject
-    clauses = [clause for clause in (_rename_clause(ctx), _active_clause(ctx, name)) if clause]
-    other = [key for key in ctx.changed_keys() if key not in {"name", "is_active"}]
+    count = _court_count_clause(ctx, name)
+    clauses = [
+        clause for clause in (_rename_clause(ctx), count, _active_clause(ctx, name)) if clause
+    ]
+    # Cancellations are counted once, on the clause that caused them (closing says it already).
+    if count and ctx.after.get("is_active") is not False:
+        phrase = _count_phrase(ctx)
+        if phrase:
+            clauses[clauses.index(count)] = f"{count}{phrase}"
+    other = [key for key in ctx.changed_keys() if key not in {"name", "is_active", "court_count"}]
     if other:
         clauses.append(f"changed {_possessive(name)} {_field_words(other, SPORT_WORDS)}")
     return _sentence(ctx.actor, clauses, f"changed the sport {name}")

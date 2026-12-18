@@ -152,22 +152,21 @@ async def reset(session: AsyncSession, storage_dir: Path, now: datetime) -> None
             user.id_card_back_path = write_id_card(card, storage_dir)
             user.id_card_uploaded_at = user.id_card_consent_at = now
             user.approved_at = now
-            # An approved student has accepted the terms after the approval (ADR-014).
-            user.terms_accepted_at, user.terms_version = now, TERMS_VERSION
+            # Everyone with photos accepted the terms before sending them (ADR-014): a rejected
+            # or expired student has to accept again before sending new ones.
+            user.terms_accepted_at = now - timedelta(minutes=10)
+            user.terms_version = TERMS_VERSION
             if state == "pending":
                 user.verification_status = VerificationStatus.PENDING
                 set_verified_until(user, None)
                 user.approved_at = None
-                user.terms_accepted_at = user.terms_version = None
             elif state == "rejected":
                 user.verification_status = VerificationStatus.REVOKED
                 set_verified_until(user, None)
                 user.approved_at = None
                 user.rejection_code = RejectionCode.PHOTO_UNCLEAR
                 user.rejected_at = now
-                user.terms_accepted_at = user.terms_version = None
             elif state == "expired":
-                user.terms_accepted_at = user.terms_version = None
                 user.verification_status = VerificationStatus.EXPIRED
                 set_verified_until(user, now.date() - timedelta(days=1))
         session.add(user)

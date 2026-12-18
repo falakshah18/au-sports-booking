@@ -21,7 +21,7 @@ from app.models import AuditLog, EmailOutbox, User
 from app.models.enums import AuditAction, VerificationStatus
 from app.repositories import users as users_repo
 from app.services import admin_users as admin_users_service
-from app.services.onboarding import submit_onboarding
+from app.services.onboarding import accept_terms, submit_onboarding
 from app.services.terms import TERMS_VERSION
 from app.storage.id_cards import write_id_card
 from tests import imaging
@@ -52,6 +52,8 @@ async def _setup(
     async with committed_db.session() as session:
         await make_settings(session, verification_validity_months=6)
         approver = await make_staff(session)
+        # Students accepted the terms before sending photos (ADR-014).
+        student_fields.setdefault("terms_accepted_at", now_utc())
         student = await make_student(session, **student_fields)
         await session.commit()
         return student.id, approver.id
@@ -131,6 +133,41 @@ async def _count(engine: AsyncEngine, model: type[Any], **where: Any) -> int:
         for column, value in where.items():
             stmt = stmt.where(getattr(model, column) == value)
         return (await session.execute(stmt)).scalar_one()
+
+
+async def _accept(committed_db: CommittedDb, student_id: uuid.UUID) -> User:
+    async with committed_db.session() as session:
+        user = await session.get(User, student_id)
+        assert user is not None
+        return await accept_terms(session, user, version=TERMS_VERSION)
+
+
+async def test_two_simultaneous_acceptances_record_one_acceptance_and_one_audit_row(
+    committed_db: CommittedDb, storage: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A double click (or a loop) on POST /me/terms: the row lock makes the second call see that
+    nothing is owed, so the append-only audit log gets one row and the time is the first one."""
+    student_id, _ = await _setup(
+        committed_db, storage, status=S.PENDING, with_id_card=False, terms_accepted_at=None
+    )
+    _barrier_before(monkeypatch, "get_for_update", 2)
+
+    results = await run_concurrently(
+        _accept(committed_db, student_id), _accept(committed_db, student_id)
+    )
+
+    assert all(isinstance(r, User) for r in results), results
+    row = await _row(committed_db.engine, student_id)
+    assert (row.terms_version, row.verification_status) == (TERMS_VERSION, S.PENDING)
+    assert (
+        await _count(
+            committed_db.engine,
+            AuditLog,
+            action_type=AuditAction.TERMS_ACCEPTED.value,
+            target_id=str(student_id),
+        )
+        == 1
+    )
 
 
 async def test_a_double_submission_keeps_exactly_one_pair_of_photos(

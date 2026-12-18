@@ -5,7 +5,7 @@ account creates a fresh account, an upload that was in flight is refused, and st
 see the anonymised row in the student lists. Each test runs in the rolled-back ``db_session``.
 """
 
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +14,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ApiError, ErrorCode
-from app.core.time import today_ist
+from app.core.time import now_utc, today_ist
 from app.models import User
 from app.models.enums import Role, VerificationStatus
 from app.models.user import tombstone_email
@@ -108,8 +108,11 @@ async def test_an_upload_in_flight_when_the_account_is_deleted_is_refused_withou
 ) -> None:
     storage = tmp_path / "id-cards"
     storage.mkdir()
-    # The request loaded the student (get_current_user) before the job anonymised the row.
-    student = await _deleted_student(db_session, storage)
+    # The request loaded the student (get_current_user) before the job anonymised the row; they had
+    # accepted the rules for the renewal, so only the check under the row lock can refuse.
+    student = await _deleted_student(
+        db_session, storage, terms_accepted_at=now_utc() + timedelta(minutes=1)
+    )
 
     with pytest.raises(ApiError) as excinfo:
         await onboarding_service.submit_onboarding(

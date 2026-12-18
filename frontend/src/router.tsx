@@ -68,7 +68,7 @@ export const routes: RouteObject[] = [
       /* ── Student onboarding & status pages ───────────────────────────────── */
       {
         // 'pending' too: S04 "Change my photos" re-opens the photos page (the API only
-        // refuses APPROVED students). TODO(contract): pages.md doesn't list pending students here.
+        // refuses APPROVED students). pages.md lists pending students here.
         element: (
           <RequireStudent
             allow={['needs_onboarding', 'rejected', 'expired', 'pending']}
@@ -147,20 +147,16 @@ export const routes: RouteObject[] = [
       },
 
       {
-        // The terms and conditions (#150, G27): every student stage may read them. An approved
-        // student who has not accepted the current version yet (`needs_terms`) is sent here before
-        // anything else and agrees on this page (`POST /me/terms`, ADR-014). Staff never accept
-        // them and are sent to /admin.
+        // The terms and conditions (#150, G27): every student stage may read them. They are the
+        // rules gate (ADR-014, decided 18 Dec 2026): a student who has not accepted the current
+        // version is sent here BEFORE they send ID photos (first sign-in, after a rejection, at
+        // every renewal) and agrees on this page (`POST /me/terms`); an approved student only
+        // when the Super admin publishes new rules. Staff never accept them and are sent to
+        // /admin.
         element: (
           <RequireStudent
-            allow={[
-              'needs_onboarding',
-              'pending',
-              'rejected',
-              'expired',
-              'needs_terms',
-              'approved',
-            ]}
+            termsGate
+            allow={['needs_onboarding', 'pending', 'rejected', 'expired', 'approved']}
           />
         ),
         children: [
@@ -266,6 +262,10 @@ export const routes: RouteObject[] = [
                   screens: ['AD08'],
                 },
               ),
+              staffPage('sports', 'manage_setup', () => import('@/features/sports/SportsPage'), {
+                title: 'Sports & courts',
+                screens: [],
+              }),
               staffPage('rules', 'manage_setup', () => import('@/features/rules/RulesPage'), {
                 title: 'Rules & regulations',
                 screens: [],

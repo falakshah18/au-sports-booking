@@ -24,7 +24,7 @@ export const PERSONAS: readonly Persona[] = [
   { id: 'student_new', label: 'New student (not onboarded)', userId: 'u-student-new' },
   { id: 'student_pending', label: 'Student – waiting', userId: 'u-aarav' },
   { id: 'student_rejected', label: 'Student – photos rejected', userId: 'u-student-rejected' },
-  { id: 'student_terms', label: 'Student – just approved (terms)', userId: 'u-student-terms' },
+  { id: 'student_terms', label: 'Student – new rules (terms)', userId: 'u-student-terms' },
   { id: 'student_approved', label: 'Student – approved', userId: 'u-student-approved' },
   { id: 'student_expired', label: 'Student – access expired', userId: 'u-student-expired' },
   { id: 'super_admin', label: 'Super admin', userId: 'u-sonia' },

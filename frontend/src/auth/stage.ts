@@ -6,19 +6,15 @@ import { isStaffRole, type Me } from '@/lib/api/types';
  * - pending: waiting for an ID check → /pending
  * - rejected: photos not accepted (REVOKED) → /rejected
  * - expired: access ended (EXPIRED) → /reverify
- * - needs_terms: approved or renewed, terms and conditions not accepted yet → /terms
  * - approved: can book → /book
  */
-export type StudentStage =
-  'needs_onboarding' | 'pending' | 'rejected' | 'expired' | 'needs_terms' | 'approved';
+export type StudentStage = 'needs_onboarding' | 'pending' | 'rejected' | 'expired' | 'approved';
 
 export function studentStage(me: Me): StudentStage {
   if (!me.onboarding_complete) return 'needs_onboarding';
   switch (me.verification_status) {
     case 'APPROVED':
-      // The terms appear every time the ID is approved or renewed (ADR-014), and again when the
-      // Super admin publishes new rules: `terms.must_accept` is true only for an approved student.
-      return me.terms?.must_accept === true ? 'needs_terms' : 'approved';
+      return 'approved';
     case 'REVOKED':
       return 'rejected';
     case 'EXPIRED':
@@ -38,6 +34,37 @@ export function maySendPhotos(me: Me): boolean {
   return !(me.verification_status === 'REVOKED' && me.rejection?.allow_reupload === false);
 }
 
+/**
+ * Whether the student must accept the current terms and conditions before they send ID photos:
+ * `terms.must_accept` (ADR-014, decided 18 Dec 2026). The rules are part of the application, so
+ * they come BEFORE the photos every time: on first sign-in, when sending new photos after a
+ * rejection and at every renewal. Approval does not bring them back; they come back only when the
+ * Super admin publishes new rules (a new version). The API refuses the upload (`403
+ * TERMS_NOT_ACCEPTED`) until the student accepts (`POST /me/terms`).
+ */
+export function mustAcceptBeforePhotos(me: Me): boolean {
+  return me.terms?.must_accept === true;
+}
+
+/**
+ * A student who must see the rules gate (`/terms`) first, wherever they open the app: a new
+ * student, before they send their ID card photos (first sign-in), and an approved student after
+ * the Super admin published new rules (the API refuses bookings until they accept). A rejected
+ * or expired student is sent there when they go to send new photos (`mustAcceptBeforePhotos`),
+ * and a waiting student is only offered it (`PendingPage` links to `/terms`): they keep their
+ * place in the queue.
+ */
+export function owesTerms(me: Me): boolean {
+  if (!mustAcceptBeforePhotos(me)) return false;
+  const stage = studentStage(me);
+  return stage === 'needs_onboarding' || stage === 'approved';
+}
+
+/** The rules gate, with the page the student was on to go back to once they have agreed. */
+export function termsPath(next?: string): string {
+  return next ? `/terms?next=${encodeURIComponent(next)}` : '/terms';
+}
+
 /** Stages `RequireStudent` lets in when `allow` is not given. */
 export const DEFAULT_STUDENT_STAGES: readonly StudentStage[] = ['approved'];
 
@@ -46,7 +73,6 @@ export const STAGE_HOME: Record<StudentStage, string> = {
   pending: '/pending',
   rejected: '/rejected',
   expired: '/reverify',
-  needs_terms: '/terms',
   approved: '/book',
 };
 
@@ -54,5 +80,6 @@ export const STAGE_HOME: Record<StudentStage, string> = {
 export function homePathFor(me: Me | null | undefined): string {
   if (!me) return '/login';
   if (isStaffRole(me.role)) return '/admin';
+  if (owesTerms(me)) return termsPath();
   return STAGE_HOME[studentStage(me)];
 }

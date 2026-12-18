@@ -26,7 +26,7 @@ UNTIL = date(2026, 12, 31)
 UNTIL_TEXT = "31 Dec 2026"
 
 # The agreed intro line of each cause: (one booking, several bookings). ``{date}`` is the new end
-# date of a shortened ID check, ``{court}`` the court name (or "a court" when they differ).
+# date of a shortened ID check, ``{court}`` the closed court(s) and ``{sport}`` the closed sport.
 INTROS = {
     CancellationCause.STAFF_CANCEL: (
         "The sports office cancelled your booking:",
@@ -43,6 +43,10 @@ INTROS = {
     CancellationCause.COURT_CLOSED: (
         "The sports office has closed {court} for bookings, so your booking was cancelled:",
         "The sports office has closed {court} for bookings, so these bookings were cancelled:",
+    ),
+    CancellationCause.SPORT_CLOSED: (
+        "The sports office has closed {sport} for bookings, so your booking was cancelled:",
+        "The sports office has closed {sport} for bookings, so these bookings were cancelled:",
     ),
     CancellationCause.ID_PHOTOS_DELETED: (
         "Your ID photos were deleted, so your booking was cancelled:",
@@ -61,6 +65,7 @@ CAN_REBOOK = {
     CancellationCause.STAFF_CANCEL,
     CancellationCause.BLOCK,
     CancellationCause.COURT_CLOSED,
+    CancellationCause.SPORT_CLOSED,
 }
 
 
@@ -87,7 +92,11 @@ def _intro_line(mail: RenderedEmail) -> str:
 
 
 def _fill(line: str) -> str:
-    return line.replace("{date}", UNTIL_TEXT).replace("{court}", "Court 4")
+    return (
+        line.replace("{date}", UNTIL_TEXT)
+        .replace("{court}", "Court 4")
+        .replace("{sport}", "Badminton")
+    )
 
 
 def test_every_cause_has_an_agreed_intro() -> None:
@@ -207,6 +216,11 @@ def test_the_reminder_names_the_renewal_period_singular_or_plural(months: int, w
 def test_the_text_snapshots_carry_the_agreed_intro(cause: CancellationCause) -> None:
     for count, index in ((1, 0), (3, 1)):
         path = SNAPSHOTS / f"cancelled_{cause.value.lower()}_{count}.txt"
-        line = INTROS[cause][index].replace("{date}", "20 Dec 2026").replace("{court}", "Court 4")
+        line = (
+            INTROS[cause][index]
+            .replace("{date}", "20 Dec 2026")
+            .replace("{court}", "Court 4")
+            .replace("{sport}", "Badminton")
+        )
 
         assert f"\n\n{line}\n\n" in path.read_text(encoding="utf-8")

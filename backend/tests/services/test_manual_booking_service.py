@@ -204,20 +204,64 @@ async def test_the_reasons_a_student_cannot_be_booked_are_worded_for_staff(
     assert "This student" in err.message
 
 
-async def test_a_student_who_has_not_accepted_the_current_terms_is_refused_for_staff(
+@pytest.mark.parametrize(
+    "terms",
+    [
+        {"terms_accepted_at": None, "terms_version": None},
+        {"terms_version": "2026-01-01"},
+    ],
+    ids=["never-accepted", "older-version"],
+)
+async def test_a_desk_booking_skips_the_accepted_terms_check(
+    db_session: AsyncSession, terms: dict[str, Any]
+) -> None:
+    """Decided 18 Dec 2026 (api-design.md, manual booking): the terms are not checked."""
+    admin = await make_staff(db_session)
+    student = await make_student(db_session, **terms)
+    venue = await make_venue(db_session)
+
+    out = await manual(db_session, admin, student, venue, at(9))
+
+    assert out.user_id == student.id
+    row = (await db_session.execute(select(AuditLog))).scalar_one()
+    assert row.action_type == AuditAction.BOOKING_MANUAL_CREATED
+    assert row.details["student_id"] == str(student.id)
+
+
+async def test_the_students_own_booking_still_needs_the_terms_accepted(
     db_session: AsyncSession,
 ) -> None:
-    admin = await make_staff(db_session)
+    """``enforce_terms`` defaults to True: only the desk path skips it."""
     student = await make_student(db_session, terms_accepted_at=None, terms_version=None)
     venue = await make_venue(db_session)
 
-    # api-design.md (manual booking): 403 TERMS_NOT_ACCEPTED, worded for the staff member.
-    err = await refused(
-        manual(db_session, admin, student, venue, at(9)), 403, ErrorCode.TERMS_NOT_ACCEPTED
+    await refused(
+        book_spot(
+            db_session,
+            student=student,
+            venue_id=venue.id,
+            start=at(9, day=14),
+            end=at(10, day=14),
+            now=NOW,
+        ),
+        403,
+        ErrorCode.TERMS_NOT_ACCEPTED,
     )
 
-    assert err.message.startswith("This student hasn't accepted the current terms")
-    assert "Your" not in err.message and "you" not in err.message.lower().split()
+
+async def test_skipping_the_terms_still_refuses_an_unverified_student(
+    db_session: AsyncSession,
+) -> None:
+    admin = await make_staff(db_session)
+    student = await make_student(
+        db_session, status=VerificationStatus.PENDING, terms_accepted_at=None
+    )
+    venue = await make_venue(db_session)
+
+    await refused(
+        manual(db_session, admin, student, venue, at(9)), 403, ErrorCode.ACCOUNT_UNVERIFIED
+    )
+    assert (await db_session.execute(select(AuditLog))).first() is None
 
 
 async def test_a_student_promoted_to_staff_after_the_read_is_refused_under_the_lock(

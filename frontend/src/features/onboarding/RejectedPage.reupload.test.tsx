@@ -69,7 +69,9 @@ describe('RejectedPage without permission to send new photos', () => {
     expect(router.state.location.pathname).toBe('/rejected');
   });
 
-  it('a rejected student who may re-upload still reaches the photos step', async () => {
+  it('a rejected student who may re-upload reaches the photos step once they accepted the rules', async () => {
+    const student = findUser('u-student-rejected')!;
+    student.terms_accepted_at = new Date().toISOString();
     const { router } = renderApp('/onboarding/photos', { persona: 'student_rejected' });
     expect(
       await screen.findByRole('heading', { name: 'Photograph your AU ID card' }),

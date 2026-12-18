@@ -370,10 +370,10 @@ async def test_dev_students(seeded: DevSeedResult, db_session: AsyncSession) -> 
     ]
     assert all(user.approved_by == super_admin.id for user in approved)
     assert all(user.approved_at is not None for user in approved)
-    # They accepted the terms after their approval, so they can book (must_accept_terms false).
+    # They accepted the terms before sending their photos, so they can book (ADR-014).
     for user in approved:
-        assert user.terms_accepted_at is not None and user.approved_at is not None
-        assert user.terms_accepted_at > user.approved_at
+        assert user.terms_accepted_at is not None and user.id_card_uploaded_at is not None
+        assert user.terms_accepted_at < user.id_card_uploaded_at
 
     (revoked,) = [
         user for user in students.values() if user.verification_status is VerificationStatus.REVOKED
@@ -404,12 +404,14 @@ async def test_dev_students(seeded: DevSeedResult, db_session: AsyncSession) -> 
         if user is not fresh:
             assert user.onboarding_complete
             assert user.id_card_consent_at is not None
-        if user.verification_status is not VerificationStatus.APPROVED:
-            assert user.terms_accepted_at is None
+        if user is fresh:
+            assert user.terms_accepted_at is None  # asked first on sign-in (ADR-014)
         else:
-            # Accepted after the approval, so a dev student can book straight away (ADR-014).
+            # Accepted before their photos, so a dev student can book or be approved straight
+            # away; a rejected or expired one accepts again before sending new ones.
             assert user.terms_accepted_at is not None
-            assert user.approved_at is not None and user.terms_accepted_at > user.approved_at
+            assert user.id_card_uploaded_at is not None
+            assert user.terms_accepted_at < user.id_card_uploaded_at
             assert user.terms_version == TERMS_VERSION
 
 

@@ -25,7 +25,7 @@ import {
  * AD03 (desktop), AM04–AM06 (mobile) — ID checks.
  * Desktop: student list (search + status chips) beside the review panel; keyboard A / R / →.
  * Mobile: one waiting student at a time with sticky Reject… / Approve; a list for everything else.
- * "Select several" switches to select mode (approve or reject everyone ticked). Other statuses can
+ * "Select several" switches to select mode (approve everyone ticked; rejecting is one student at a time). Other statuses can
  * have their end date set or extended, be revoked and have their photos deleted.
  */
 export default function VerificationsPage() {

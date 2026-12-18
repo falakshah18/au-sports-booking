@@ -65,17 +65,23 @@ function buildCases(): Case[] {
 const CASES = buildCases();
 
 describe('the route list comes from the router', () => {
-  it('covers every page, including /terms and the photos step with the terms tick', () => {
+  it('covers every page, including /terms and the photos step (behind the rules gate)', () => {
     const paths = new Set(CASES.map((c) => c.path));
     for (const page of routeInventory(routes).pages) {
       expect(paths).toContain(page.path === '*' ? UNKNOWN_PATH : page.path);
     }
     expect(paths).toContain('/terms');
+    expect(CASES).toContainEqual({ persona: 'student_new', path: '/terms', outcome: 'page' });
+    // The photos step is behind the rules gate (ADR-014): a student who must still accept is sent
+    // to /terms, so it is scanned for the waiting student, who accepted before sending photos.
     expect(CASES).toContainEqual({
-      persona: 'student_new',
+      persona: 'student_pending',
       path: '/onboarding/photos',
       outcome: 'page',
     });
+    expect(CASES).not.toContainEqual(
+      expect.objectContaining({ persona: 'student_new', path: '/onboarding/photos' }),
+    );
     expect(CASES.filter((c) => c.outcome === 'no_access').length).toBeGreaterThan(0);
   });
 });

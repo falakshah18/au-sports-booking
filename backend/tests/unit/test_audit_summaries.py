@@ -289,7 +289,7 @@ def test_issue_examples() -> None:
         ),
         (
             AuditAction.BOOKING_MANUAL_CREATED,
-            "Sonia Mehta booked a spot for Riya Shah (Badminton Court 1, 11 Dec, 4:00 PM)",
+            "Sonia Mehta booked a court for Riya Shah (Badminton Court 1, 11 Dec, 4:00 PM)",
         ),
         (
             AuditAction.BLOCK_UPDATED,
@@ -429,7 +429,7 @@ def test_settings_words_cover_exactly_the_current_settings() -> None:
     assert set(audit_summaries.SETTING_WORDS) == set(SETTINGS_DEFAULTS)
 
 
-def test_rows_from_before_migration_0014_keep_their_words() -> None:
+def test_rows_from_before_migration_0025_keep_their_words() -> None:
     # Audit rows are append-only: the retired roles, settings and rejection code still read
     # plainly, while new rows use Admin and the terms.
     assert (
@@ -692,3 +692,53 @@ def test_personal_data_deleted_reads_as_counts(details: dict[str, Any], sentence
     ctx = _context(AuditTarget.DAILY_JOB, TargetInfo(label="Daily job"), details, actor="System")
 
     assert summarize(AuditAction.PERSONAL_DATA_DELETED.value, ctx) == sentence
+
+
+def test_a_sport_added_says_how_many_courts() -> None:
+    details = {"after": {"name": "Badminton", "court_count": 4, "is_active": True}}
+
+    assert _summary(AuditAction.SPORT_CREATED, details) == (
+        "Sonia Mehta added the sport Badminton with 4 courts"
+    )
+    one = {"after": {"name": "Squash", "court_count": 1}}
+    assert _summary(AuditAction.SPORT_CREATED, one).endswith("with 1 court")
+
+
+def test_a_sport_changed_says_the_courts_and_the_bookings_cancelled() -> None:
+    details = {
+        "before": {"court_count": 4},
+        "after": {"court_count": 2},
+        "affected_bookings_count": 7,
+    }
+
+    assert _summary(AuditAction.SPORT_UPDATED, details) == (
+        "Sonia Mehta changed Badminton from 4 to 2 courts (7 bookings cancelled)"
+    )
+    raised = {"before": {"court_count": 2}, "after": {"court_count": 5}}
+    assert _summary(AuditAction.SPORT_UPDATED, raised) == (
+        "Sonia Mehta changed Badminton from 2 to 5 courts"
+    )
+
+
+def test_a_sport_closed_and_reduced_at_once_counts_the_cancellations_once() -> None:
+    details = {
+        "before": {"court_count": 4, "is_active": True},
+        "after": {"court_count": 2, "is_active": False},
+        "affected_bookings_count": 1,
+    }
+
+    assert _summary(AuditAction.SPORT_UPDATED, details) == (
+        "Sonia Mehta changed Badminton from 4 to 2 courts and closed Badminton "
+        "(1 booking cancelled)"
+    )
+
+
+def test_a_sport_renamed_and_reopened() -> None:
+    details = {
+        "before": {"name": "Squash", "is_active": False},
+        "after": {"name": "Squash Courts", "is_active": True},
+    }
+
+    assert _summary(AuditAction.SPORT_UPDATED, details) == (
+        "Sonia Mehta renamed Squash to Squash Courts and reopened Badminton"
+    )

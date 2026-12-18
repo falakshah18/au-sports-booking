@@ -27,12 +27,12 @@ In scope: the code and configuration in this repository and the service built fr
 
 - The API (`backend/`): sign-in, sessions and CSRF, role and permission checks, access to another student's data, booking rules that can be bypassed, ID photo upload and access, injection.
 - The web app (`frontend/`): cross-site scripting, data shown to the wrong user.
-- Deployment configuration (`deploy/`, `docker-compose*.yml`, the Dockerfiles) and the CI workflows (`.github/`).
+- Deployment configuration (`deploy/`, `firebase.json`, `docker-compose*.yml`, the Dockerfiles) and the CI workflows (`.github/`).
 - A secret committed to this repository, or a dependency vulnerability that is actually exploitable here.
 
 Out of scope:
 
-- Google accounts and AU's Google Workspace, AU's network and the VM itself (report those to AU IT).
+- Google accounts and AU's Google Workspace, and AU's network (report those to AU IT); Google Cloud and Firebase themselves (report those to Google).
 - Denial-of-service or load testing, spam, and social engineering of sports-office staff.
 - Reports from automated scanners without a demonstrated impact, and missing best-practice headers with no concrete attack.
 - Vulnerabilities in third-party packages that are already public and that Dependabot tracks, unless you show they are exploitable in this application.

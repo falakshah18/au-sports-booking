@@ -40,7 +40,7 @@ ONLY_LOCKED_RULES_MESSAGE: Final = (
 
 
 class TermsResponse(BaseModel):
-    """The text a student accepts after every ID approval and renewal, and its version.
+    """The text a student accepts before they send ID photos (every time), and its version.
 
     ``rules`` are plain sentences, shown as a list (never HTML). The terms page adds the link to
     the privacy notice (#103). A student accepts by sending ``terms_accepted=true`` with

@@ -130,12 +130,12 @@ async def test_a_publication_locks_booking_until_the_student_accepts_the_new_ver
     assert (await _book(student, venue.id)).status_code == 201
 
 
-async def test_a_waiting_student_is_not_asked_after_a_publication_and_accepts_after_approval(
+async def test_a_waiting_student_agrees_to_a_new_version_and_keeps_their_place_in_the_queue(
     db_session: AsyncSession, client_as: ClientAs, admin: httpx.AsyncClient
 ) -> None:
-    """Nobody is asked while waiting (14 Dec 2026): a publication changes nothing for them, they
-    keep their photos and place in the ID-check queue, approval is never refused for the terms, and
-    the approval is what asks them to accept the version that is then current."""
+    """A publication asks a waiting student too (16 Dec 2026, #86): they only agree, with no new
+    photos, and keep their place in the ID-check queue. Approval waits for it (ADR-014) and does
+    not ask again afterwards."""
     desk = client_as(await make_staff(db_session, role=Role.ADMIN))
     waiting = await make_student(db_session, status=S.PENDING)
     photos = (waiting.id_card_front_path, waiting.id_card_back_path, waiting.id_card_uploaded_at)
@@ -144,9 +144,14 @@ async def test_a_waiting_student_is_not_asked_after_a_publication_and_accepts_af
     approve = f"/api/v1/admin/users/{waiting.id}/status"
 
     terms = await _me_terms(student)
-    assert (terms["current_version"], terms["must_accept"]) == (version, False)
-    refused = await _accept(student, version)
-    assert (refused.status_code, refused.json()["error_code"]) == (409, "INVALID_STATUS_TRANSITION")
+    assert (terms["current_version"], terms["must_accept"]) == (version, True)
+    held = await desk.patch(approve, json={"status": "APPROVED"})
+    assert (held.status_code, held.json()["error_code"]) == (400, "INVALID_ONBOARDING")
+    assert (await _accept(student, TERMS_VERSION)).status_code == 400  # the old version
+    accepted = await _accept(student, version)
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["terms"]["accepted_version"] == version
+    assert accepted.json()["verification_status"] == "PENDING"
     await db_session.refresh(waiting)
     assert (
         waiting.id_card_front_path,
@@ -159,14 +164,10 @@ async def test_a_waiting_student_is_not_asked_after_a_publication_and_accepts_af
     approved = await desk.patch(approve, json={"status": "APPROVED"})
 
     assert approved.status_code == 200, approved.text
-    assert (await _me_terms(student))["must_accept"] is True
-    assert (await _accept(student, TERMS_VERSION)).status_code == 400  # the old version
-    accepted = await _accept(student, version)
-    assert accepted.status_code == 200, accepted.text
-    assert accepted.json()["terms"]["accepted_version"] == version
+    assert (await _me_terms(student))["must_accept"] is False
 
 
-async def test_a_desk_renewal_after_a_publication_still_owes_the_new_version(
+async def test_a_desk_renewal_needs_the_new_version_accepted_first(
     db_session: AsyncSession, client_as: ClientAs, admin: httpx.AsyncClient
 ) -> None:
     venue = await make_venue(db_session, await make_sport(db_session))
@@ -174,15 +175,15 @@ async def test_a_desk_renewal_after_a_publication_still_owes_the_new_version(
     expired = await make_student(db_session, status=S.EXPIRED, verified_until=date(2026, 12, 10))
     student = client_as(expired)
     version = await _publish(admin)
+    renew = f"/api/v1/admin/users/{expired.id}/status"
 
-    renewed = await desk.patch(
-        f"/api/v1/admin/users/{expired.id}/status", json={"status": "APPROVED"}
-    )
+    held = await desk.patch(renew, json={"status": "APPROVED"})
+    assert (held.status_code, held.json()["error_code"]) == (400, "INVALID_ONBOARDING")
+    assert (await _accept(student, version)).status_code == 200
+    renewed = await desk.patch(renew, json={"status": "APPROVED"})
 
     assert renewed.status_code == 200, renewed.text
-    assert (await _me_terms(student))["must_accept"] is True
-    assert (await _book(student, venue.id)).status_code == 403
-    assert (await _accept(student, version)).status_code == 200
+    assert (await _me_terms(student))["must_accept"] is False
     assert (await _book(student, venue.id)).status_code == 201
 
 

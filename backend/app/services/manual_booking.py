@@ -2,20 +2,22 @@
 
 This is ``book_spot`` (the single booking-write function: the same locks ``users`` -> ``sports``
 -> ``venues``, the same re-checks under them, the same ``spot_no`` rule and unique-index
-backstop) with three differences, and nothing else:
+backstop) with four differences, and nothing else:
 
 * the student is looked up by id (``404 NOT_FOUND`` for an unknown id or a staff member), and
   ``book_spot`` reads the role, status and ``verified_until`` again under the ``users`` lock;
 * ``enforce_window=False``: any date from today up to the student's ``verified_until``, but the
   walk-in cutoff still applies, and ``enforce_quota=False`` only when staff send
   ``bypass_quota``;
+* ``enforce_terms=False``: the accepted-current-terms check is skipped (decided 18 Dec 2026): staff
+  book for a student at the desk even if they have not accepted the latest rules yet. Everything
+  else about the student is still checked;
 * one ``BOOKING_MANUAL_CREATED`` audit row, written in the booking's own transaction (through
   ``book_spot``'s ``before_commit``), so the booking and its audit row commit or fail together.
 
 No email: students are not emailed for booking confirmations (business-rules.md Rule 7), and
 "booked for you by the office" is not an event the rules list. A student who cannot be booked
-gets ``403 ACCOUNT_UNVERIFIED`` (or ``403 TERMS_NOT_ACCEPTED``), worded for the staff member
-who is reading it.
+gets ``403 ACCOUNT_UNVERIFIED``, worded for the staff member who is reading it.
 """
 
 import logging
@@ -41,10 +43,6 @@ UNKNOWN_STUDENT_MESSAGE = "We couldn't find that student."
 NOT_APPROVED_MESSAGE = "This student's ID check isn't approved, so they can't be booked."
 ACCESS_ENDED_MESSAGE = "This student's access ended on {date}, so they can't be booked."
 ACCESS_ENDS_MESSAGE = "This student's access ends on {date}, so they can't be booked after that."
-TERMS_MESSAGE = (
-    "This student hasn't accepted the current terms and conditions yet. "
-    "The app asks them when they next open it."
-)
 
 
 def _long_date(value: date) -> str:
@@ -55,7 +53,7 @@ def _unbookable_message(student: User, booking_date: date, today: date) -> str:
     """Why ``book_spot``'s step 3 refused ``student``, in the words a staff member needs.
 
     ``student`` is the row ``book_spot`` re-read under the lock, so this describes what it saw.
-    Follows the same order as ``assert_can_book``; the terms check has its own code.
+    Follows the same order as ``assert_can_book``.
     """
     status = effective_status(student, today)
     until = student.verified_until
@@ -110,6 +108,7 @@ async def manual_book(
             now=now,
             enforce_window=False,
             enforce_quota=not bypass_quota,
+            enforce_terms=False,
             before_commit=audit,
         )
     except ApiError as exc:
@@ -117,8 +116,6 @@ async def manual_book(
             # book_spot's "the signed-in user is gone" is about the student here: answering 401
             # would sign the staff member out.
             raise ApiError(404, ErrorCode.NOT_FOUND, UNKNOWN_STUDENT_MESSAGE) from exc
-        if exc.error_code == ErrorCode.TERMS_NOT_ACCEPTED:
-            raise ApiError(403, ErrorCode.TERMS_NOT_ACCEPTED, TERMS_MESSAGE) from exc
         if exc.error_code != ErrorCode.ACCOUNT_UNVERIFIED:
             raise
         # Step 1 passed, so the start converts to IST. ``student`` is the row re-read under the

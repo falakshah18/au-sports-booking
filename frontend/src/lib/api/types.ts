@@ -100,7 +100,7 @@ export interface Me {
 
 /**
  * `GET /me` `terms` (#150, G27; ADR-014): which version of the terms (`GET /terms`) is current,
- * which one the student last accepted and whether they must accept before booking.
+ * which one the student last accepted and whether they must accept before they send ID photos.
  */
 export interface MeTerms {
   current_version: string;
@@ -108,11 +108,12 @@ export interface MeTerms {
   accepted_version: string | null;
   accepted_at: IsoDateTime | null;
   /**
-   * True only for an approved student who has not accepted the current version since their latest
-   * approval or renewal (every approval clears the acceptance; publishing new rules makes the old
-   * version stale). The app shows `/terms` first and `POST /bookings` answers 403
-   * `TERMS_NOT_ACCEPTED` until they accept. Waiting, rejected and expired students are not asked:
-   * they accept after their next approval.
+   * True when the student has not accepted the current version (never, or the Super admin
+   * published new rules: any status), and, for a student who has not sent photos yet, a rejected
+   * one and an expired one, when their acceptance is older than their last upload, rejection or
+   * approval: the rules come BEFORE the photos every time, renewals included (ADR-014, 18 Dec
+   * 2026). The app shows `/terms` first; `POST /me/onboarding` and `POST /bookings` answer 403
+   * `TERMS_NOT_ACCEPTED` until they accept. An approval does not clear the acceptance.
    */
   must_accept: boolean;
 }
@@ -120,7 +121,6 @@ export interface MeTerms {
 /**
  * `POST /me/terms` body (ADR-014): the student ticked "I have read and agree" on `/terms`.
  * `terms_version` is the version shown (`GET /terms`); another one is 400 INVALID_ONBOARDING.
- * `409 INVALID_STATUS_TRANSITION` unless the student's ID is approved.
  */
 export interface AcceptTermsInput {
   terms_accepted: true;
@@ -302,31 +302,13 @@ export interface BulkApproveResult {
 }
 
 /**
- * `POST /admin/users/bulk-reject`: 1-100 waiting students, each once, all rejected for the same
- * reason. Like bulk approve, each carries the `id_card_uploaded_at` of the photos the approver
- * looked at; a student who sent new photos since is skipped (`PHOTOS_CHANGED`).
- */
-export interface BulkRejectInput {
-  students: { user_id: string; expected_id_card_uploaded_at: IsoDateTime }[];
-  reason_code: RejectionCode;
-  /** The text every student reads (5-300 characters); required for OTHER. */
-  reason?: string | null;
-}
-
-/** `POST /admin/users/bulk-reject` response (`200` even when some are skipped). */
-export interface BulkRejectResult {
-  rejected: { id: string; full_name: string | null }[];
-  skipped: { id: string; reason: BulkSkipReason }[];
-  rejected_count: number;
-}
-
-/**
  * `PATCH /admin/users/{id}/verification` (#42): set or extend the date a student can book until.
  * A date is today to 60 months ahead, only for APPROVED / EXPIRED students; an earlier one cancels
  * the bookings after it.
  */
 export interface UpdateVerificationInput {
-  verified_until?: IsoDate | null;
+  /** Required, never `null` (else `422`); the API checks the range (`400 VERIFICATION_EXPIRY_REQUIRED`). */
+  verified_until: IsoDate;
 }
 
 /** `status` of `GET /admin/users`; `ALL` also lists students still on `/onboarding`. */
@@ -366,8 +348,9 @@ export interface Settings {
   /** How long an approval lasts before everyone renews (ADR-012; 6 by default). */
   verification_validity_months: number;
   expiry_reminder_days: number;
-  updated_at: IsoDateTime | null;
-  updated_by_name?: string | null; // TODO(contract): DB stores updated_by (UUID); name not in api-design.md
+  /** Who saved last: `null` until a Super admin has saved (api-design.md "Booking rules"). */
+  updated_by_name: string | null;
+  updated_at: IsoDateTime;
 }
 
 export type SettingsPatch = Partial<Omit<Settings, 'updated_at' | 'updated_by_name'>>;
@@ -392,8 +375,6 @@ export interface Venue {
   /** Always 1: one booking is the whole court (decision #61; the column is kept, #153). */
   capacity: number;
   is_active: boolean;
-  /** `/admin/*` only: bookings still to come on this court. */
-  upcoming_bookings_count?: number;
 }
 
 /** A court in `GET /sports` (active courts only): exactly `{ id, name, capacity }`. */
@@ -412,15 +393,67 @@ export interface BookableSport {
   venues: BookableVenue[];
 }
 
-/** A sport as staff see it (`GET /admin/sports`, includes closed sports and courts). */
+/** A sport with its courts, as the booking pages and Block courts use it (active courts only). */
 export interface Sport {
   id: number;
   name: string;
   is_active: boolean;
   daily_quota_override: number | null;
   slot_duration_override: number | null;
-  /** Active courts (`GET /sports`) or all courts (`GET /admin/sports`). */
-  venues: Venue[]; // TODO(contract): key name not in api-design.md ("their active courts")
+  venues: Venue[];
+}
+
+/**
+ * A sport as the Super admin sees it on Sports & courts (`GET /admin/sports`, ADR-014): open or
+ * closed, with how many whole courts it has. There is no per-court object in the admin API.
+ */
+export interface AdminSport {
+  id: number;
+  name: string;
+  is_active: boolean;
+  /** Open courts, named "Court 1" to "Court N". A closed sport keeps its number. */
+  court_count: number;
+  /** `CONFIRMED` bookings that have not ended yet, on any court of the sport. */
+  upcoming_bookings_count: number;
+}
+
+/** `POST /admin/sports` body: a name and how many whole courts it has (1 to 20). */
+export interface AdminSportInput {
+  name: string;
+  court_count: number;
+}
+
+/** `PATCH /admin/sports/{id}` body: any of the three; a key left out stays as it is. */
+export interface AdminSportPatch {
+  name?: string;
+  court_count?: number;
+  is_active?: boolean;
+}
+
+/** A booking a change to a sport would cancel (names only; times in IST). */
+export interface SportChangeBooking {
+  booking_id: string;
+  student_name: string;
+  venue_name: string;
+  start_time: IsoDateTime;
+  end_time: IsoDateTime;
+}
+
+/** `PATCH /admin/sports/{id}?preview=true`: what the same body would cancel; nothing is saved. */
+export interface SportChangePreview {
+  affected_bookings_count: number;
+  affected_students_count: number;
+  /** The courts it would retire (all of them when closing), with the bookings on each. */
+  courts: Array<{ name: string; bookings_count: number }>;
+  /** The first 20 by start time; the counts cover all of them. */
+  bookings: SportChangeBooking[];
+}
+
+/** `PATCH /admin/sports/{id}` result. A repeated request changes nothing (both counts 0). */
+export interface SportChangeResult {
+  sport: AdminSport;
+  cancelled_bookings_count: number;
+  cancelled_students_count: number;
 }
 
 /**

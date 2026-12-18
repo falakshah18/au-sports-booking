@@ -14,7 +14,7 @@ export const people = {
   rejectedStudent: { email: 'farhan.ali@ahduni.edu.in', name: 'Farhan Ali' },
   expiredStudent: { email: 'tara.menon@ahduni.edu.in', name: 'Tara Menon' },
   superAdmin: { email: 'sunita.rao@ahduni.edu.in', name: 'Sunita Rao' },
-  // The two Admins (no Booking rules page; everything else a Super admin can do).
+  // The two Admins (no Sports & courts, Booking rules or Rules & regulations pages; the rest a Super admin can do).
   admin: { email: 'imran.qureshi@ahduni.edu.in', name: 'Imran Qureshi' },
   secondAdmin: { email: 'leela.iyer@ahduni.edu.in', name: 'Leela Iyer' },
 };

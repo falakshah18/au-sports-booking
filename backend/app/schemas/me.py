@@ -58,11 +58,14 @@ class MeTerms(_ResponseModel):
     """The student's acceptance of the terms and conditions (#150, G27; ``GET /terms``).
 
     ``must_accept`` says whether the student must accept ``current_version`` (``POST /me/terms``)
-    before they can book (``POST /bookings`` is ``403 TERMS_NOT_ACCEPTED`` until then): true only
-    while their effective status is ``APPROVED`` and they have not accepted the current version.
-    Every approval or renewal clears the acceptance, and publishing a new version makes the old
-    one stale (``app.services.terms.must_accept_terms``). Waiting, rejected, revoked and expired
-    students are not asked; they accept after their next approval.
+    before they send ID photos (``POST /me/onboarding``) or book (``POST /bookings``; both
+    ``403 TERMS_NOT_ACCEPTED`` until then). It is true when they have not accepted the current
+    version (never, or the rules changed: whatever their status) and, for a student who has not
+    sent photos yet, a rejected one and an expired one, also when their acceptance is older than
+    their last upload, approval or rejection: the rules are accepted again every time photos are
+    sent, including at a renewal (``app.services.terms.terms_acceptance_due``, 18 Dec 2026). An
+    approved or waiting student who accepted the current version is not asked again, and approval
+    does not clear the acceptance.
     """
 
     current_version: str

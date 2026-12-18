@@ -8,6 +8,7 @@ the email payload and the audit row, and ``POST /me/onboarding`` refuses a re-up
 """
 
 import uuid
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -17,13 +18,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import AppConfig
 from app.core.errors import ApiError, ErrorCode
+from app.core.time import now_utc
 from app.models import AuditLog, EmailOutbox, User
 from app.models.enums import VerificationStatus
 from app.services import onboarding as onboarding_service
 from app.services.onboarding import REUPLOAD_NOT_ALLOWED_MESSAGE
 from tests import imaging
 from tests.conftest import ClientAs, make_test_config
-from tests.factories import make_settings, make_staff, make_student
+from tests.factories import accept_current_terms, make_settings, make_staff, make_student
 
 pytestmark = pytest.mark.db
 
@@ -71,6 +73,7 @@ async def _revoked_email(db: AsyncSession, student: User) -> EmailOutbox:
 
 
 async def _upload(client_as: ClientAs, student: User) -> Any:
+    await accept_current_terms(client_as(student))  # the rules come before the photos, every time
     return await client_as(student).post(
         ONBOARDING,
         data={"consent": "true"},
@@ -255,7 +258,13 @@ async def test_a_refusal_committed_meanwhile_is_seen_under_the_row_lock(
 ) -> None:
     """The upload re-checks the locked row: a stop-access committed after the request read the
     user (allowed then) still refuses it, and the new files are deleted again."""
-    student = await make_student(db_session, status=S.REVOKED, allow_reupload=True)
+    # Accepted the rules for this application (after the rejection), so only the lock check fires.
+    student = await make_student(
+        db_session,
+        status=S.REVOKED,
+        allow_reupload=True,
+        terms_accepted_at=now_utc() + timedelta(minutes=1),
+    )
     await db_session.execute(
         text("UPDATE users SET allow_reupload = false WHERE id = :id"), {"id": student.id}
     )

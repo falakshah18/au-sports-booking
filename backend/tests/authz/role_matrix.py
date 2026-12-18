@@ -8,7 +8,7 @@ The table already lists endpoints that are not built yet; a row runs as soon as 
 registered and is skipped (and listed in the test summary) until then. Adding an ``/api/v1/admin``
 route without a row here fails ``test_every_admin_route_is_in_the_table``.
 
-Expected results (permissions are fixed per role since migration 0014: a Super admin holds all
+Expected results (permissions are fixed per role since migration 0025: a Super admin holds all
 ten, an Admin all but ``manage_setup``, the Booking rules page):
 
 - a role that holds the permission gets anything except ``401``/``403``. An empty JSON body may
@@ -121,7 +121,6 @@ ENDPOINTS: Final[tuple[Endpoint, ...]] = (
     _row("GET", "/admin/users", "review_ids"),
     _row("GET", "/admin/users/{id}", "review_ids", id=_UUID),
     _row("POST", "/admin/users/bulk-approve", "review_ids"),
-    _row("POST", "/admin/users/bulk-reject", "review_ids"),
     _row("PATCH", "/admin/users/{id}/status", "review_ids", id=_UUID),
     _row("PATCH", "/admin/users/{id}/verification", "review_ids", id=_UUID),
     _row("GET", "/admin/users/{id}/id-card/{side}", "review_ids", id=_UUID, side="front"),
@@ -132,11 +131,15 @@ ENDPOINTS: Final[tuple[Endpoint, ...]] = (
     _row("POST", "/admin/blocks", "block_courts"),
     _row("PATCH", "/admin/blocks/{id}", "block_courts", id=_UUID),
     _row("DELETE", "/admin/blocks/{id}", "block_courts", id=_UUID),
-    # Booking rules and the rules & regulations [SA]
+    # Booking rules, the rules & regulations and Sports & courts [SA]
     _row("GET", "/admin/settings", "manage_setup"),
     _row("PATCH", "/admin/settings", "manage_setup"),
     _row("GET", "/admin/terms", "manage_setup"),
     _row("POST", "/admin/terms", "manage_setup"),
+    # Sports & courts [SA]: add a sport with its courts, set the number of courts, close or reopen
+    _row("GET", "/admin/sports", "manage_setup"),
+    _row("POST", "/admin/sports", "manage_setup"),
+    _row("PATCH", "/admin/sports/{id}", "manage_setup", id="1"),
     # Staff & roles [All staff]: an Admin may only add, change or remove Admins (the staff scope,
     # tests/integration/test_admin_staff_scope.py), which needs a real target, not this table.
     _row("GET", "/admin/staff", "manage_staff"),
