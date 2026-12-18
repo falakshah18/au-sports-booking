@@ -26,7 +26,7 @@ from app.worker.scheduler import Scheduler
 from app.worker.sweep_orphan_id_cards import sweep_orphan_id_cards
 from tests import imaging
 from tests.conftest import ClientAs, CommittedDb, FreezeTime, make_test_config, run_concurrently
-from tests.factories import make_student
+from tests.factories import accept_current_terms, make_student
 
 pytestmark = pytest.mark.db
 
@@ -430,7 +430,9 @@ async def test_crash_after_a_real_upload_commit_leaves_only_the_old_files_for_th
     )
     # The process stops right after the commit: the previous photos are never deleted.
     monkeypatch.setattr(onboarding_service, "delete_id_card", lambda *_args: False)
-    resp = await client_as(student).post(
+    client = client_as(student)
+    await accept_current_terms(client)  # the rules come before every upload (ADR-014)
+    resp = await client.post(
         "/api/v1/me/onboarding",
         data={
             "program_id": str(program.id),
