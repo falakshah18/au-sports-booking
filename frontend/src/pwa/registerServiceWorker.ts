@@ -83,8 +83,14 @@ export function createServiceWorkerUpdater(deps: Deps): ServiceWorkerUpdater {
       deps.setInterval(check, CHECK_EVERY_MS);
 
       container.addEventListener('controllerchange', () => {
-        // Only a swap the student asked for reloads the page (not the first install's claim).
-        if (!applying || reloaded) return;
+        if (!applying) {
+          // The first install's claim: files may have loaded after the list above was sent and
+          // before the worker took control. Name them again (the worker skips what it has).
+          container.controller?.postMessage({ type: 'KEEP', urls: deps.loadedAssets() });
+          return;
+        }
+        // Only a swap the student asked for reloads the page.
+        if (reloaded) return;
         reloaded = true;
         deps.reload();
       });

@@ -20,6 +20,26 @@ test.describe('service worker', () => {
       .poll(() => page.evaluate('navigator.serviceWorker.controller !== null'))
       .toBe(true);
 
+    // On a first visit the page loaded its files before the worker existed; the page names them
+    // and the worker copies them in the background (KEEP, ADR-016). Wait until every built file
+    // this page loaded is kept, as it is a moment after any real first visit.
+    await expect
+      .poll(
+        () =>
+          page.evaluate<number>(`(async () => {
+            const loaded = performance.getEntriesByType('resource').map((e) => e.name)
+              .filter((u) => u.startsWith(location.origin + '/assets/'));
+            const names = (await caches.keys()).filter((n) => n.startsWith('au-sports-'));
+            if (names.length !== 1) return -1;
+            const cache = await caches.open(names[0]);
+            let missing = 0;
+            for (const url of loaded) if (!(await cache.match(url, { ignoreVary: true }))) missing++;
+            return missing;
+          })()`),
+        { timeout: 15_000 },
+      )
+      .toBe(0);
+
     // What it keeps: the shell and built files; never a single /api/ answer.
     const kept = await page.evaluate<{ names: number; urls: string[] }>(`(async () => {
       const names = (await caches.keys()).filter((name) => name.startsWith('au-sports-'));

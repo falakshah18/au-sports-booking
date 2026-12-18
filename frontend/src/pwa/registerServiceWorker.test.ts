@@ -76,6 +76,18 @@ describe('registering', () => {
     });
   });
 
+  it('names the loaded files again once the worker takes control (files loaded in between)', async () => {
+    const { container, updater } = setup({ controller: false });
+    await updater.start();
+    const controller = { postMessage: vi.fn() };
+    Object.assign(container, { controller });
+    container.dispatchEvent(new Event('controllerchange'));
+    expect(controller.postMessage).toHaveBeenCalledWith({
+      type: 'KEEP',
+      urls: ['https://sports.example/assets/BookPage-1.js'],
+    });
+  });
+
   it('does nothing in a browser without service workers', async () => {
     const updater = createServiceWorkerUpdater({
       loadedAssets: () => [],

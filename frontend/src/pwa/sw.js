@@ -61,9 +61,10 @@ async function keepLoaded(urls) {
     )
     .slice(0, KEEP_MAX);
   await Promise.all(
-    wanted.map((url) =>
-      cache.add(new Request(url.href, { cache: 'default' })).catch(() => undefined),
-    ),
+    wanted.map(async (url) => {
+      if (await cache.match(url.href, { ignoreVary: true })) return;
+      await cache.add(new Request(url.href, { cache: 'default' })).catch(() => undefined);
+    }),
   );
 }
 
