@@ -2,6 +2,21 @@
 
 Architecture and its trade-offs are in [ADR-013](../../docs/05-decisions/ADR-013-firebase-hosting-cloud-run.md). Tracking issue: [#296](https://github.com/falakshah18/au-sports-booking/issues/296).
 
+## Current deployment (18 Dec 2026)
+
+| Piece | Value |
+|---|---|
+| Site | https://sportsbooking-ahduni.web.app (also `.firebaseapp.com`) |
+| api | Cloud Run service `api`, asia-south1, min 1 / max 2 instances |
+| worker | Cloud Run worker pool `worker`, 1 instance |
+| migrations | Cloud Run job `migrate` |
+| database | Cloud SQL `sports-db`, PostgreSQL 16, db-f1-micro |
+| ID photos | bucket `sportsbooking-ahduni-id-cards` (private, mounted at `/data/id-cards`) |
+| secrets | `database-url`, `migration-database-url`, `jwt-secret`, `smtp-password` |
+| proxy hops | `TRUSTED_PROXY_HOPS=2` (logged client IPs are real addresses) |
+
+The Super admin and the email sender are interim (a developer's account and mailbox). How to replace them: [LAUNCH_CHECKLIST.md](../../docs/LAUNCH_CHECKLIST.md#status-18-dec-2026).
+
 ## Once
 
 1. Upgrade the project `sportsbooking-ahduni` to **Blaze** (Firebase console > Usage and billing).
