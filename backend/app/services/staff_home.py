@@ -2,8 +2,8 @@
 
 "Needs you now" cards first, then today's numbers. The cards a role cannot act on are ``null``,
 decided here from the caller's permissions (never from the UI): ``ids_waiting`` needs
-``REVIEW_IDS`` (the roles in ``id_approver_roles``), ``upcoming_blocks`` needs ``BLOCK_COURTS``
-(Super and Reception admins). ``starting_soon`` and ``today`` are for every staff role.
+``REVIEW_IDS``, ``upcoming_blocks`` needs ``BLOCK_COURTS`` (both staff roles hold both since
+14 Dec 2026). ``starting_soon`` and ``today`` are for every staff role.
 
 Read-only: no locks, no commit. A fixed number of queries however many courts, slots, bookings
 and blocks there are (no per-court query): the active courts, today's blocks on them, today's
@@ -49,7 +49,6 @@ from app.services.slots import (
     SettingsSnapshot,
     build_day_segments,
     is_past,
-    spots_offered,
 )
 
 UPCOMING_BLOCK_WINDOW: Final = timedelta(days=7)
@@ -127,8 +126,8 @@ def starting_soon(courts: Sequence[CourtDay], now: datetime) -> StartingSoonOut 
 
     ``slots`` are the open (not blocked) slots of every court that start then, each with its own
     end (sports may have different slot lengths). ``games`` counts the slots with at least one
-    booking, ``players`` sums ``booked_count`` and ``spots_free`` sums ``spots_left``. ``None``
-    when no slot starts later today (also before any court exists).
+    booking and ``courts_free`` the others (whole courts: free or taken). ``None`` when no slot
+    starts later today (also before any court exists).
     """
     upcoming = [
         (court, segment)
@@ -156,31 +155,22 @@ def starting_soon(courts: Sequence[CourtDay], now: datetime) -> StartingSoonOut 
     return StartingSoonOut(
         start=start,
         games=sum(1 for slot in slots if slot.booked_count > 0),
-        players=sum(slot.booked_count for slot in slots),
-        spots_free=sum(slot.spots_left for slot in slots),
+        courts_free=sum(1 for slot in slots if slot.booked_count == 0),
         slots=slots,
     )
 
 
-def spot_totals(
-    courts: Sequence[CourtDay], now: datetime, settings: SettingsSnapshot
-) -> tuple[int, int]:
-    """``(spots_offered_today, spots_free_today)``.
-
-    Offered: capacity x open (not blocked) slots of the whole day, past ones included
-    (``app.services.slots.spots_offered``). Free: ``spots_left`` summed over the open slots that
-    are not past yet (Rule 3: still bookable while ``walk_in_cutoff_mins`` remain).
-    """
-    offered = 0
-    free = 0
-    for court in courts:
-        offered += spots_offered(court.segments, court.capacity)
-        free += sum(
-            court.spots_left(segment)
-            for segment in court.segments
-            if segment.kind == "bookable" and not is_past(segment, now, settings)
-        )
-    return offered, free
+def free_times_today(courts: Sequence[CourtDay], now: datetime, settings: SettingsSnapshot) -> int:
+    """``free_times_today``: the open (not blocked) slots of the active courts today that are not
+    past (Rule 3: still bookable while ``walk_in_cutoff_mins`` remain) and have no booking."""
+    return sum(
+        1
+        for court in courts
+        for segment in court.segments
+        if segment.kind == "bookable"
+        and not is_past(segment, now, settings)
+        and court.booked_count(segment) == 0
+    )
 
 
 def group_upcoming_blocks(rows: Iterable[UpcomingBlock]) -> list[list[UpcomingBlock]]:
@@ -257,7 +247,7 @@ async def get_staff_home(
     permissions: frozenset[Permission],
     now: datetime,
 ) -> StaffHomeOut:
-    """The staff Home for a caller holding ``permissions`` (``permissions_for(user, settings)``).
+    """The staff Home for a caller holding ``permissions`` (``permissions_for(user)``).
 
     ``now`` is the server's clock (``app.api.deps.get_now``); "today" is its IST date.
     """
@@ -280,7 +270,6 @@ async def get_staff_home(
         ]
         confirmed = await bookings_repo.list_confirmed_for_venues_on_day(session, venue_ids, today)
     court_days = build_court_days(today, snapshot, courts, blocks, confirmed)
-    offered, free = spot_totals(court_days, now, snapshot)
 
     counts = await bookings_repo.home_booking_counts(
         session, today=today, last_week=today - SAME_WEEKDAY_LAST_WEEK, now=now
@@ -302,13 +291,10 @@ async def get_staff_home(
         today=TodayNumbersOut(
             bookings_today=counts.bookings_today,
             bookings_same_weekday_last_week=counts.bookings_same_weekday_last_week,
-            players_on_court_now=counts.players_on_court_now,
             courts_in_use_now=counts.courts_in_use_now,
             courts_active=len(courts),
-            no_shows_today=counts.no_shows_today,
             cancellations_today=counts.cancellations_today,
-            spots_offered_today=offered,
-            spots_free_today=free,
+            free_times_today=free_times_today(court_days, now, snapshot),
             access_ending_soon=access_ending,
         ),
     )
@@ -322,9 +308,9 @@ __all__ = [
     "CourtDay",
     "access_ending_last_day",
     "build_court_days",
+    "free_times_today",
     "get_staff_home",
     "group_upcoming_blocks",
-    "spot_totals",
     "starting_soon",
     "upcoming_block_item",
 ]

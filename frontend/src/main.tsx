@@ -8,6 +8,8 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { env } from './lib/env';
+import { reloadOnStaleChunk } from './pwa/reloadOnStaleChunk';
+import { serviceWorkerUpdater } from './pwa/registerServiceWorker';
 
 async function enableMocking() {
   // Inline env check (not `env.useMocks`, which the bundler cannot fold) so production builds drop
@@ -18,6 +20,13 @@ async function enableMocking() {
   await startMockWorker();
 }
 
+reloadOnStaleChunk({
+  target: window,
+  reload: () => window.location.reload(),
+  storage: window.sessionStorage,
+  now: () => Date.now(),
+});
+
 void enableMocking()
   .catch((error: unknown) => console.error('[mocks] Could not start the mock backend.', error))
   .then(() => {
@@ -26,4 +35,6 @@ void enableMocking()
         <App />
       </StrictMode>,
     );
+    // Production only: `pnpm dev` already runs the mock worker (MSW) on this scope.
+    if (import.meta.env.PROD) void serviceWorkerUpdater.start();
   });

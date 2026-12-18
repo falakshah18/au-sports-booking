@@ -30,8 +30,8 @@ router = APIRouter(
     dependencies=[Depends(require_permission(Permission.REVIEW_IDS))],
 )
 
-# Deleting photos is Super admin only (DELETE_ID_PHOTOS), whatever id_approver_roles says, so it
-# has its own router without the REVIEW_IDS dependency.
+# Deleting photos needs DELETE_ID_PHOTOS rather than REVIEW_IDS, so it has its own router without
+# the REVIEW_IDS dependency.
 delete_router = APIRouter(
     prefix="/admin/users",
     tags=["admin-users"],

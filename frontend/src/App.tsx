@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { RouterProvider } from 'react-router/dom';
 import { ToastProvider } from '@/components/ui';
 import { createQueryClient } from '@/lib/queryClient';
+import { UpdateNotifier } from '@/pwa/UpdateNotifier';
 import { createAppRouter } from '@/router';
 
 export function App() {
@@ -12,6 +13,7 @@ export function App() {
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
         <RouterProvider router={router} />
+        <UpdateNotifier />
       </ToastProvider>
     </QueryClientProvider>
   );

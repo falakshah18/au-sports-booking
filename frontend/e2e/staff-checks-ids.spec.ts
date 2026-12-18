@@ -10,7 +10,7 @@ const OTHER_MESSAGE = 'Your card photo is cut off at the top. Please send the wh
 const BLURRY_MESSAGE = 'Your photo is blurry or too dark. Please retake it in good light.';
 
 /**
- * #88: a Reception admin's ID decisions reach the student's inbox: an approval, a rejection that
+ * #88: an Admin's ID decisions reach the student's inbox: an approval, a rejection that
  * lets them send new photos, and one that sends them to the sports office (allow_reupload), one
  * email each (templates in backend/app/services/email/templates.py).
  */
@@ -20,7 +20,7 @@ test.describe.serial('staff check IDs and the student gets one email', () => {
 
   /** Opens a waiting student on ID checks. A phone opens on the oldest one: go via the list. */
   async function openStudent(page: Page, person: { name: string }, isMobile: boolean) {
-    await signInAs(page, people.reception, '/admin/verifications');
+    await signInAs(page, people.admin, '/admin/verifications');
     if (isMobile) await page.getByRole('button', { name: 'All students' }).click();
     await page.getByText(person.name).first().click();
     await expect(page.getByRole('button', { name: /^Approve( ID)?$/ })).toBeVisible();

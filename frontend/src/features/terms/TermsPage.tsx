@@ -1,8 +1,9 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Check } from 'lucide-react';
 import { useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
-import { homePathFor, owesTerms, studentStage, waitingOwesTerms } from '@/auth/stage';
+import { Link, useNavigate, useSearchParams } from 'react-router';
+import { safeNextPath } from '@/auth/next';
+import { homePathFor, mustAcceptBeforePhotos, studentStage, type StudentStage } from '@/auth/stage';
 import { useSession } from '@/auth/useSession';
 import { Banner, Button, Checkbox, PageHeader, Skeleton } from '@/components/ui';
 import { acceptTerms } from '@/lib/api/endpoints';
@@ -15,21 +16,22 @@ import type { Me } from '@/lib/api/types';
 export const PRIVACY_NOTICE_PATH = '/privacy';
 
 /**
- * Terms and conditions (#150, decision G27): the short versioned page the photos step links to.
- * The rules and their version come from `GET /terms` (hard-coded on the server until Super admins
- * can publish them, R3), shown as plain text, never HTML; the student ticks "I have read and agree"
- * on the photos step. It is also the rules gate (R6): an approved student who owes the current
- * terms (e.g. after a renewal at the desk) is sent here, ticks the box and agrees
- * (`POST /me/terms`) before they can book again. A student still waiting for their ID check when
- * new rules are published agrees here too, without new photos (decided 16 Dec 2026, #86), and goes
- * back to /pending.
+ * Terms and conditions (#150, decision G27; ADR-014): the short versioned page of rules. They come
+ * from `GET /terms` (the Super admin edits them on Rules & regulations), shown as plain text,
+ * never HTML. Every student may read them. The sports office decided on 18 Dec 2026 that the rules
+ * are part of the application and come BEFORE the ID photos, every time: on first sign-in, when
+ * sending new photos after a rejection and at every renewal. A student who has not accepted the
+ * current version (`terms.must_accept`) ticks "I have read and agree" here and agrees
+ * (`POST /me/terms`), then goes on to the photos (the page that sent them, `?next=`). Approval
+ * does not bring them back here; only new rules do (a waiting or approved student agrees again,
+ * keeping their place in the queue or going back to booking). `POST /onboarding` and
+ * `POST /bookings` are `403 TERMS_NOT_ACCEPTED` until they have agreed.
  */
 export default function TermsPage() {
   const terms = useTerms();
   const { me } = useSession();
-  const gate = me ? owesTerms(me) : false;
-  const waiting = me ? waitingOwesTerms(me) : false;
-  const firstTime = me ? studentStage(me) === 'needs_onboarding' : false;
+  const gate = me ? mustAcceptBeforePhotos(me) : false;
+  const stage = me && gate ? studentStage(me) : null;
 
   return (
     <div>
@@ -84,31 +86,47 @@ export default function TermsPage() {
             </Link>
             .
           </p>
-          {(gate || waiting) && (
-            <AcceptTerms version={terms.data.version} waiting={waiting} firstTime={firstTime} />
-          )}
+          {gate && stage && <AcceptTerms version={terms.data.version} stage={stage} />}
         </>
       )}
     </div>
   );
 }
 
+/** What the gate says to a student at each stage (ADR-014, 18 Dec 2026). */
+const GATE_COPY: Record<StudentStage, { title: string; text: string }> = {
+  needs_onboarding: {
+    title: 'Agree to the rules to get started',
+    text: 'Read the rules above and agree before you send your ID card photos.',
+  },
+  rejected: {
+    title: 'Agree to the rules before you send new photos',
+    text: 'You agree to the rules each time you send your ID card photos. Read them above and agree, then send your new photos.',
+  },
+  expired: {
+    title: 'Agree to the rules to renew',
+    text: 'You agree to the rules each time you renew. Read them above and agree, then send your new photos.',
+  },
+  pending: {
+    title: 'Agree to the new rules',
+    text: "The rules have changed since you sent your ID. Read them above and agree, so the sports office can approve you. You don't need to send your photos again, and you keep your place in the queue.",
+  },
+  approved: {
+    title: 'Please agree to the new rules',
+    text: 'The rules have changed. Read them above and agree before your next booking.',
+  },
+};
+
 /**
- * The rules gate (R6): tick, agree, and go back to booking; a waiting student (#86) goes back to
- * /pending with their photos and place in the queue kept; a new student (#86) goes on to Your
- * details.
+ * The rules gate: tick, agree (`POST /me/terms`) and go on. A new, rejected or expired student
+ * goes on to the photos (`?next=`, else their own page); a waiting student goes back to /pending
+ * with their photos and place in the queue kept; an approved student goes back to booking.
  */
-function AcceptTerms({
-  version,
-  waiting,
-  firstTime,
-}: {
-  version: string;
-  waiting: boolean;
-  firstTime: boolean;
-}) {
+function AcceptTerms({ version, stage }: { version: string; stage: StudentStage }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const next = safeNextPath(params.get('next'));
   const [ticked, setTicked] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // A double tap lands before `isPending` re-renders the button: one POST, one audit row.
@@ -117,7 +135,9 @@ function AcceptTerms({
     mutationFn: () => acceptTerms({ terms_accepted: true, terms_version: version }),
     onSuccess: (me: Me) => {
       queryClient.setQueryData(queryKeys.me, me);
-      void navigate(homePathFor(me), { replace: true });
+      // After a successful acceptance the guards let the next page through; if it is not one the
+      // student may open (e.g. a stale link), they land on their own page.
+      void navigate(next ?? homePathFor(me), { replace: true });
     },
     onError: (e) => {
       sending.current = false;
@@ -138,19 +158,9 @@ function AcceptTerms({
       className="mt-6 flex flex-col gap-3 rounded-xl border border-line bg-white p-4"
     >
       <h2 id="accept-terms-title" className="text-lg font-bold text-ink">
-        {firstTime
-          ? 'Agree to the rules to get started'
-          : waiting
-            ? 'Agree to the new rules'
-            : 'Please agree to keep booking'}
+        {GATE_COPY[stage].title}
       </h2>
-      <p className="text-[0.9375rem] text-slate">
-        {firstTime
-          ? 'Read the rules above and agree before you send your details and ID card.'
-          : waiting
-            ? "The rules have changed since you sent your ID. Read them above and agree, so the sports office can approve you. You don't need to send your photos again, and you keep your place in the queue."
-            : 'Your access was renewed, or the rules have changed. Read them above and agree before your next booking.'}
-      </p>
+      <p className="text-[0.9375rem] text-slate">{GATE_COPY[stage].text}</p>
       {error && <Banner tone="danger" text={error} />}
       <Checkbox
         label="I have read and agree to the terms and conditions."

@@ -4,7 +4,7 @@ import { http } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BulkApproveInput } from '@/lib/api/types';
 import { addDays, formatShortDate } from '@/lib/time';
-import { mockToday } from '@/mocks/clock';
+import { mockNow, mockToday } from '@/mocks/clock';
 import { db, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { PERSONAS, setPersonaId, type PersonaId } from '@/mocks/personas';
@@ -38,7 +38,7 @@ function setViewport(width: number) {
   }));
 }
 
-function renderIdChecks(persona: PersonaId = 'reception_admin') {
+function renderIdChecks(persona: PersonaId = 'admin') {
   setPersonaId(persona);
   const userId = PERSONAS.find((p) => p.id === persona)!.userId!;
   const me = toMe(findUser(userId)!);
@@ -466,23 +466,6 @@ describe('ID checks — attacks that must hold', () => {
     expect(findUser('u-riya')!.verification_status).toBe('PENDING');
   });
 
-  it('says a waiting student must agree to the new rules first, never to resend photos (#86)', async () => {
-    // New rules were published after Riya sent her ID (decided 16 Dec 2026): approval waits for
-    // her to agree, and the desk is told so in the API's words, not a generic sentence.
-    setViewport(1440);
-    findUser('u-riya')!.terms_version = '2026-01-01';
-    const user = renderIdChecks();
-    expect(await reviewHeading('Riya Shah')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Approve ID' }));
-    expect(
-      await screen.findByText(
-        "This student hasn't agreed to the current terms and conditions yet. The app asks them to agree when they next open it; you can approve them after that.",
-      ),
-    ).toBeInTheDocument();
-    expect(screen.queryByText('Some of your details are missing or not valid.')).toBeNull();
-    expect(findUser('u-riya')!.verification_status).toBe('PENDING');
-  });
-
   it('shows a rejection message with markup as plain text', async () => {
     setViewport(1440);
     findUser('u-student-rejected')!.rejection_reason = '<img src=x onerror=alert(1)> Retake it.';
@@ -515,7 +498,7 @@ describe('ID checks — approve several at once (AM06)', () => {
       }),
     );
     const user = renderIdChecks();
-    await user.click(await screen.findByRole('button', { name: 'Approve several at once' }));
+    await user.click(await screen.findByRole('button', { name: 'Select several' }));
     expect(screen.getByRole('heading', { name: 'Select students' })).toBeInTheDocument();
     expect(
       screen.getByText(/Only tick students whose photos you have looked at/),
@@ -555,7 +538,7 @@ describe('ID checks — approve several at once (AM06)', () => {
   it('says nobody was approved when everyone ticked was already decided', async () => {
     setViewport(1440);
     const user = renderIdChecks();
-    await user.click(await screen.findByRole('button', { name: 'Approve several at once' }));
+    await user.click(await screen.findByRole('button', { name: 'Select several' }));
     await user.click(screen.getByRole('checkbox', { name: 'Select Riya Shah' }));
     // Someone else rejects her after she was ticked.
     findUser('u-riya')!.verification_status = 'REVOKED';
@@ -567,32 +550,10 @@ describe('ID checks — approve several at once (AM06)', () => {
     ).toBeInTheDocument();
   });
 
-  it('names a ticked student who must agree to new rules first, instead of dropping them (#86)', async () => {
-    setViewport(1440);
-    // New rules were published after Riya sent her ID (decided 16 Dec 2026).
-    findUser('u-riya')!.terms_version = '2026-01-01';
-    const user = renderIdChecks();
-    await user.click(await screen.findByRole('button', { name: 'Approve several at once' }));
-    await user.click(screen.getByRole('checkbox', { name: 'Select Riya Shah' }));
-    await user.click(screen.getByRole('checkbox', { name: 'Select Meera Vora' }));
-
-    await user.click(screen.getByRole('button', { name: 'Approve 2 students' }));
-
-    expect(await screen.findByText('Approved 1 student')).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        "Riya Shah can't be approved yet: they still have to agree to the current terms and conditions (the app asks them) or send their details.",
-      ),
-    ).toBeInTheDocument();
-    expect(screen.getByRole('checkbox', { name: 'Select Riya Shah' })).toBeChecked();
-    expect(findUser('u-riya')!.verification_status).toBe('PENDING');
-    expect(findUser('u-meera')!.verification_status).toBe('APPROVED');
-  });
-
   it('skips only a student whose photos changed after they were looked at; the rest are approved', async () => {
     setViewport(1440);
     const user = renderIdChecks();
-    await user.click(await screen.findByRole('button', { name: 'Approve several at once' }));
+    await user.click(await screen.findByRole('button', { name: 'Select several' }));
     await user.click(screen.getByRole('button', { name: 'Select all' }));
     const button = screen.getByRole('button', { name: /^Approve \d+ students$/ });
     const total = Number(/\d+/.exec(button.textContent ?? '')?.[0]);
@@ -673,13 +634,16 @@ describe('ID checks — list, paging and the waiting-queue header', () => {
 });
 
 describe('ID checks — other statuses', () => {
-  it('extends an expired student; only Super admins see "Delete ID photos…"', async () => {
+  it('extends an expired student; an Admin can also delete ID photos', async () => {
     setViewport(1440);
-    const user = renderIdChecks('reception_admin');
+    // The student agreed to the rules for this renewal (ADR-014); the desk renewal needs it.
+    findUser('u-student-expired')!.terms_accepted_at = mockNow().toISOString();
+    const user = renderIdChecks('admin');
     await reviewHeading('Riya Shah');
     await user.click(screen.getByRole('button', { name: /^Expired/ }));
     expect(await reviewHeading('Vikram Nair')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Delete ID photos…' })).not.toBeInTheDocument();
+    // An Admin can do everything but the Booking rules page.
+    expect(screen.getByRole('button', { name: 'Delete ID photos…' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Extend access' }));
     const until = addDays(mockToday(), 90);
@@ -688,12 +652,33 @@ describe('ID checks — other statuses', () => {
     });
     await user.click(screen.getByRole('button', { name: 'Save date' }));
     expect(await screen.findByText(/Vikram Nair can book until/)).toBeInTheDocument();
-    expect(findUser('u-student-expired')).toMatchObject({ verification_status: 'APPROVED' });
+    expect(findUser('u-student-expired')).toMatchObject({
+      verification_status: 'APPROVED',
+      verified_until: until,
+    });
+    // A renewal keeps the acceptance given before it: nothing is asked after the approval.
+    expect(findUser('u-student-expired')!.terms_accepted_at).not.toBeNull();
+  });
+
+  it('Extend access is refused until the expired student has agreed to the rules', async () => {
+    setViewport(1440);
+    const user = renderIdChecks('admin');
+    await reviewHeading('Riya Shah');
+    await user.click(screen.getByRole('button', { name: /^Expired/ }));
+    expect(await reviewHeading('Vikram Nair')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Extend access' }));
+    fireEvent.change(screen.getByLabelText('Last day this student can book'), {
+      target: { value: addDays(mockToday(), 90) },
+    });
+    await user.click(screen.getByRole('button', { name: 'Save date' }));
+
+    expect(await screen.findByText(/hasn't agreed to the current terms/)).toBeInTheDocument();
+    expect(findUser('u-student-expired')).toMatchObject({ verification_status: 'EXPIRED' });
   });
 
   it('revoking says bookings are cancelled and emailed, then revokes', async () => {
     setViewport(1440);
-    const user = renderIdChecks('reception_admin');
+    const user = renderIdChecks('admin');
     await reviewHeading('Riya Shah');
     await user.click(screen.getByRole('button', { name: /^Expiring soon/ }));
     expect(await reviewHeading('Farhan Qureshi')).toBeInTheDocument();
@@ -793,28 +778,126 @@ describe('ID checks — the reject message', () => {
   });
 });
 
-describe('ID checks — graduation year (13 Dec 2026)', () => {
-  it('shows the graduation year next to the enrolment year, and leaves it out when never given', async () => {
+describe('ID checks — what the review shows (Dec 14 feedback)', () => {
+  it('shows the name, email and photos, without a checklist or programme/year', async () => {
     setViewport(1440);
-    const user = renderIdChecks('reception_admin');
-    expect(await reviewHeading('Riya Shah')).toBeInTheDocument();
-    expect(screen.getByText(/^Student said: .+ · 2026 · graduating 2030$/)).toBeInTheDocument();
-
-    // Meera onboarded before the graduation year was asked: nothing is invented for her.
-    await user.type(screen.getByRole('searchbox', { name: 'Search name or email' }), 'meera');
-    expect(await reviewHeading('Meera Vora')).toBeInTheDocument();
-    expect(screen.getByText(/^Student said: .+ · 2024$/)).toBeInTheDocument();
-    expect(screen.queryByText(/graduating/)).not.toBeInTheDocument();
+    renderIdChecks();
+    const heading = await reviewHeading('Riya Shah');
+    const panel = heading.closest('section')!;
+    expect(within(panel).getByText(new RegExp(findUser('u-riya')!.email))).toBeInTheDocument();
+    expect(screen.queryByText(/Check these 3 things/i)).not.toBeInTheDocument();
+    expect(panel).not.toHaveTextContent(/programme|admission|year\b|BTech/i);
   });
 
-  it('lists the graduation year with the other details of an approved or expired student', async () => {
+  it('mobile: the email is under the name, and there is no checklist', async () => {
+    renderIdChecks();
+    expect(await reviewHeading('Riya Shah')).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(findUser('u-riya')!.email))).toBeInTheDocument();
+    expect(screen.queryByText(/Check these 3 things/i)).not.toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/programme|admission year/i);
+  });
+});
+
+describe('ID checks — selecting several offers only Approve (no bulk reject, 18 Dec 2026)', () => {
+  function captureBulkRequests() {
+    const urls: string[] = [];
+    server.events.on('request:start', ({ request }) => {
+      if (request.method !== 'GET') urls.push(new URL(request.url).pathname);
+    });
+    return urls;
+  }
+  afterEach(() => server.events.removeAllListeners());
+
+  it('with several students ticked there is Approve and nothing to reject them together', async () => {
     setViewport(1440);
-    const user = renderIdChecks('reception_admin');
+    const urls = captureBulkRequests();
+    const user = renderIdChecks();
+    await user.click(await screen.findByRole('button', { name: 'Select several' }));
+    const panel = screen.getByRole('region', { name: 'Select students' });
+    expect(within(panel).queryByRole('button', { name: /reject/i })).not.toBeInTheDocument();
+    // Each row shows the email, so the approver can tell students apart.
+    expect(within(panel).getByText(findUser('u-riya')!.email)).toBeInTheDocument();
+    expect(panel).not.toHaveTextContent(/Check these 3 things|programme|admission/i);
+    expect(screen.getByRole('button', { name: 'Approve 0 students' })).toBeDisabled();
+
+    await user.click(screen.getByRole('checkbox', { name: 'Select Riya Shah' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Select Meera Vora' }));
+    expect(screen.getByText('2 selected')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Select all' }));
+    expect(screen.getByText('7 selected')).toBeInTheDocument();
+
+    // The only decision on offer is Approve: no Reject button, no reject sheet, nothing to send.
+    expect(screen.queryByRole('button', { name: /^Reject(?!ed)/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Approve 7 students' })).toBeEnabled();
+    expect(urls.filter((url) => url.includes('reject'))).toEqual([]);
+  });
+
+  it('a tick can be taken back, Select all becomes Clear all, and a name opens the photos to look at', async () => {
+    setViewport(1440);
+    const user = renderIdChecks();
+    await user.click(await screen.findByRole('button', { name: 'Select several' }));
+    const riya = screen.getByRole('checkbox', { name: 'Select Riya Shah' });
+    await user.click(riya);
+    expect(screen.getByText('1 selected')).toBeInTheDocument();
+    await user.click(riya);
+    expect(screen.getByText('0 selected')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Approve 0 students' })).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: 'Select all' }));
+    await user.click(screen.getByRole('button', { name: 'Clear all' }));
+    expect(screen.getByText('0 selected')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Riya Shah.*see photos/ }));
+    expect(await screen.findByRole('dialog')).toBeVisible();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('Approve decides only the ticked students and sends nothing else', async () => {
+    setViewport(1440);
+    const bodies: BulkApproveInput[] = [];
+    server.use(
+      http.post(api('/admin/users/bulk-approve'), async ({ request }) => {
+        bodies.push((await request.clone().json()) as BulkApproveInput);
+        return undefined;
+      }),
+    );
+    const user = renderIdChecks();
+    await user.click(await screen.findByRole('button', { name: 'Select several' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Select Riya Shah' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Select Meera Vora' }));
+    await user.click(screen.getByRole('button', { name: 'Approve 2 students' }));
+
+    expect(await screen.findByText('Approved 2 students')).toBeVisible();
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0].students.map((s) => s.user_id)).toEqual(['u-riya', 'u-meera']);
+    expect(findUser('u-riya')!.verification_status).toBe('APPROVED');
+    expect(findUser('u-meera')!.verification_status).toBe('APPROVED');
+    expect(findUser('u-diya')!.verification_status).toBe('PENDING');
+    expect(db.users.filter((u) => u.verification_status === 'REVOKED')).toHaveLength(1);
+  });
+
+  it('mobile: Select several shows Approve only, too', async () => {
+    const user = renderIdChecks();
     await reviewHeading('Riya Shah');
-    await user.click(screen.getByRole('button', { name: /^Expired/ }));
-    expect(await reviewHeading('Vikram Nair')).toBeInTheDocument();
-    const year = screen.getByText('Graduation year');
-    expect(year.nextElementSibling).toHaveTextContent('2026');
+    await user.click(screen.getByRole('button', { name: 'Select several' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Select Aarav Patel' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Select Kabir Mehta' }));
+    expect(screen.getByRole('button', { name: 'Approve 2 students' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: /^Reject(?!ed)/ })).not.toBeInTheDocument();
+  });
+
+  it('rejecting is still one student at a time, from the review panel', async () => {
+    setViewport(1440);
+    const user = renderIdChecks();
+    expect(await reviewHeading('Riya Shah')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Reject…' }));
+    const sheet = screen.getByRole('alertdialog', { name: 'Why are you rejecting it?' });
+    expect(within(sheet).getByRole('button', { name: 'Reject and tell Riya' })).toBeEnabled();
+    await user.click(within(sheet).getByRole('button', { name: 'Reject and tell Riya' }));
+    await waitFor(() => expect(findUser('u-riya')!.verification_status).toBe('REVOKED'));
+    expect(findUser('u-meera')!.verification_status).toBe('PENDING');
   });
 });
 
@@ -832,8 +915,9 @@ describe('ID checks — one-off end dates stay within 60 months (#88, decided 13
 
   it('Extend access offers today to 60 months and refuses a later day without calling the API', async () => {
     setViewport(1440);
+    findUser('u-student-expired')!.terms_accepted_at = mockNow().toISOString();
     const sent = trackPatches();
-    const user = renderIdChecks('reception_admin');
+    const user = renderIdChecks('admin');
     await reviewHeading('Riya Shah');
     await user.click(screen.getByRole('button', { name: /^Expired/ }));
     expect(await reviewHeading('Vikram Nair')).toBeInTheDocument();
@@ -922,7 +1006,7 @@ describe('ID checks — a double-click sends one request (browser-found)', () =>
   it('Revoke access: a double-click revokes once', async () => {
     setViewport(1440);
     const sent = track('PATCH');
-    const user = renderIdChecks('reception_admin');
+    const user = renderIdChecks('admin');
     await reviewHeading('Riya Shah');
     await user.click(screen.getByRole('button', { name: /^Expiring soon/ }));
     expect(await reviewHeading('Farhan Qureshi')).toBeInTheDocument();
@@ -940,8 +1024,9 @@ describe('ID checks — a double-click sends one request (browser-found)', () =>
 
   it('Save date: a double-click saves once', async () => {
     setViewport(1440);
+    findUser('u-student-expired')!.terms_accepted_at = mockNow().toISOString();
     const sent = track('PATCH');
-    const user = renderIdChecks('reception_admin');
+    const user = renderIdChecks('admin');
     await reviewHeading('Riya Shah');
     await user.click(screen.getByRole('button', { name: /^Expired/ }));
     expect(await reviewHeading('Vikram Nair')).toBeInTheDocument();

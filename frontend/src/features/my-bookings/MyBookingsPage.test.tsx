@@ -45,10 +45,9 @@ function fakeBooking(overrides: Partial<Booking>): Booking {
     status: 'CONFIRMED',
     spot_no: 1,
     cancellation_reason: null,
-    no_show_at: null,
     created_at: addMinutes(mockNow(), -120).toISOString(),
-    booked_count: 2,
-    capacity: 4,
+    booked_count: 1,
+    capacity: 1,
     venue_name: 'Court 1',
     sport_name: 'Badminton',
     cancel_until: null,
@@ -59,17 +58,17 @@ function fakeBooking(overrides: Partial<Booking>): Booking {
 }
 
 describe('MyBookingsPage — Upcoming (S09)', () => {
-  it('lists the booking with counts only, the free-cancel time and the office cancellation', async () => {
+  it('lists the booking (no player counts), the free-cancel time and the office cancellation', async () => {
     renderPage();
     const list = await screen.findByRole('list', { name: 'Upcoming bookings' });
     expect(screen.getByText('Upcoming (1)')).toBeInTheDocument();
     expect(within(list).getByText('Today, 5:00 – 6:00 PM')).toBeInTheDocument();
     expect(within(list).getByText('Booked')).toBeInTheDocument();
     expect(within(list).getByText('Table tennis · Table 1')).toBeInTheDocument();
-    expect(within(list).getByText('Just you so far')).toBeInTheDocument();
     expect(within(list).getByText('Free cancellation until 4:30 PM')).toBeInTheDocument();
     expect(within(list).getByRole('button', { name: 'Invite friends' })).toBeInTheDocument();
-    expect(within(list).getByRole('button', { name: 'Cancel spot' })).toBeInTheDocument();
+    expect(within(list).getByRole('button', { name: 'Cancel booking' })).toBeInTheDocument();
+    expect(list.textContent).not.toMatch(/spots?\b|Just you|You \+|\d+ of \d+|players?/i);
 
     // Yesterday's game cancelled by the office, with the reason quoted.
     expect(within(list).getByText('Cancelled by office')).toBeInTheDocument();
@@ -94,7 +93,7 @@ describe('MyBookingsPage — Upcoming (S09)', () => {
     );
     renderPage();
     expect(await screen.findByText(/^Free cancellation ended at/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Cancel spot' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel booking' })).not.toBeInTheDocument();
   });
 
   it('with a cutoff of 0 says "any time before it starts"', async () => {
@@ -105,12 +104,12 @@ describe('MyBookingsPage — Upcoming (S09)', () => {
     expect(
       await screen.findByText('Free cancellation any time before it starts at 5:00 PM'),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Cancel spot' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel booking' })).toBeInTheDocument();
   });
 
   it('explains plainly when the sports office changed the booking first', async () => {
     const { user } = renderPage();
-    await user.click(await screen.findByRole('button', { name: 'Cancel spot' }));
+    await user.click(await screen.findByRole('button', { name: 'Cancel booking' }));
     const sheet = await screen.findByRole('alertdialog');
     server.use(
       http.post(api('/bookings/:id/cancel'), () =>
@@ -120,14 +119,14 @@ describe('MyBookingsPage — Upcoming (S09)', () => {
         ),
       ),
     );
-    await user.click(within(sheet).getByRole('button', { name: 'Yes, cancel my spot' }));
+    await user.click(within(sheet).getByRole('button', { name: 'Yes, cancel it' }));
     expect(
       await screen.findByText("It's too late to cancel this booking yourself."),
     ).toBeInTheDocument();
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
 
-  it('Invite friends shares the day of a booking made ahead, not just the time', async () => {
+  it('Invite friends writes out the day of a booking made ahead, with no link', async () => {
     // Clock: Fri 11 Dec, 2:20 PM. The booking is tomorrow morning.
     server.use(
       http.get(api('/me/bookings'), () =>
@@ -146,18 +145,23 @@ describe('MyBookingsPage — Upcoming (S09)', () => {
     );
     const share = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'share', { value: share, configurable: true });
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {}); // jsdom has no canvas
     try {
       const { user } = renderPage();
       await user.click(await screen.findByRole('button', { name: 'Invite friends' }));
+      const sheet = await screen.findByRole('dialog', { name: 'Invite friends' });
+      const message =
+        "Let's play Badminton! I've booked Court 1 for Saturday 12 December, 9:00 – 10:00 AM. See you there.";
+      expect(within(sheet).getByText(message)).toBeInTheDocument();
+      await user.click(await within(sheet).findByRole('button', { name: 'Share' }));
       expect(share).toHaveBeenCalledTimes(1);
       const [data] = share.mock.calls[0] as [ShareData];
       expect(data.title).toBe('Badminton · Court 1');
-      expect(data.text).toBe(
-        'I booked Badminton · Court 1 for Sat 12 Dec at 9:00 AM. Book your own spot:',
-      );
-      expect(new URL(data.url ?? '').searchParams.get('start')).toBe('2026-12-12T09:00:00+05:30');
+      expect(data.text).toBe(message);
+      expect(data.url).toBeUndefined();
     } finally {
       Reflect.deleteProperty(navigator, 'share');
+      quiet.mockRestore();
     }
   });
 
@@ -165,32 +169,33 @@ describe('MyBookingsPage — Upcoming (S09)', () => {
     const me = makeMe();
     renderPage({ ...me, settings: { ...me.settings, enable_self_cancellation: false } });
     expect(await screen.findByText(/Cancelling yourself is turned off/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Cancel spot' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel booking' })).not.toBeInTheDocument();
   });
 });
 
-describe('MyBookingsPage — cancel your spot (S10)', () => {
+describe('MyBookingsPage — cancel your booking (S10)', () => {
   it('asks first, cancels, confirms with a toast and updates the list', async () => {
     const { user } = renderPage();
-    await user.click(await screen.findByRole('button', { name: 'Cancel spot' }));
+    await user.click(await screen.findByRole('button', { name: 'Cancel booking' }));
 
-    const sheet = await screen.findByRole('alertdialog', { name: 'Cancel your 5:00 PM spot?' });
-    expect(within(sheet).getByText('Your spot goes back to other students.')).toBeInTheDocument();
+    const sheet = await screen.findByRole('alertdialog', { name: 'Cancel your 5:00 PM booking?' });
+    expect(within(sheet).getByText('The court goes back to other students.')).toBeInTheDocument();
+    expect(sheet.textContent).not.toMatch(/spot/i);
     expect(
       await within(sheet).findByText('You get the booking back — 1 left today.'),
     ).toBeInTheDocument();
     // The safe choice has focus first.
-    expect(within(sheet).getByRole('button', { name: 'Keep my spot' })).toHaveFocus();
+    expect(within(sheet).getByRole('button', { name: 'Keep my booking' })).toHaveFocus();
 
-    await user.click(within(sheet).getByRole('button', { name: 'Yes, cancel my spot' }));
-    expect(await screen.findByText('Your 5:00 PM spot is cancelled.')).toBeInTheDocument();
+    await user.click(within(sheet).getByRole('button', { name: 'Yes, cancel it' }));
+    expect(await screen.findByText('Your 5:00 PM booking is cancelled.')).toBeInTheDocument();
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     expect(await screen.findByText('Upcoming (0)')).toBeInTheDocument();
   });
 
   it('Escape while the cancel is being sent keeps the sheet open until the answer comes', async () => {
     // Found in the browser against the real API (#86): Escape closed the sheet mid-request, the
-    // cancel still went through, and the student, who meant "keep my spot", was never told.
+    // cancel still went through, and the student, who meant "keep my booking", was never told.
     server.use(
       http.post(api('/bookings/:id/cancel'), async () => {
         await delay(300);
@@ -198,27 +203,27 @@ describe('MyBookingsPage — cancel your spot (S10)', () => {
       }),
     );
     const { user } = renderPage();
-    await user.click(await screen.findByRole('button', { name: 'Cancel spot' }));
+    await user.click(await screen.findByRole('button', { name: 'Cancel booking' }));
     const sheet = await screen.findByRole('alertdialog');
-    await user.click(within(sheet).getByRole('button', { name: 'Yes, cancel my spot' }));
+    await user.click(within(sheet).getByRole('button', { name: 'Yes, cancel it' }));
     await user.keyboard('{Escape}');
     expect(screen.getByRole('alertdialog')).toBeInTheDocument();
-    expect(await screen.findByText('Your 5:00 PM spot is cancelled.')).toBeInTheDocument();
+    expect(await screen.findByText('Your 5:00 PM booking is cancelled.')).toBeInTheDocument();
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
 
-  it('"Keep my spot" closes without cancelling', async () => {
+  it('"Keep my booking" closes without cancelling', async () => {
     const { user } = renderPage();
-    await user.click(await screen.findByRole('button', { name: 'Cancel spot' }));
+    await user.click(await screen.findByRole('button', { name: 'Cancel booking' }));
     const sheet = await screen.findByRole('alertdialog');
-    await user.click(within(sheet).getByRole('button', { name: 'Keep my spot' }));
+    await user.click(within(sheet).getByRole('button', { name: 'Keep my booking' }));
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     expect(screen.getByText('Upcoming (1)')).toBeInTheDocument();
   });
 });
 
 describe('MyBookingsPage — Past', () => {
-  it('tags past bookings Played / No-show / Cancelled / Cancelled by office', async () => {
+  it('tags past bookings Played / Cancelled / Cancelled by office (no No-show)', async () => {
     const past = (id: string, status: Booking['status'], reason: string | null = null) =>
       fakeBooking({
         id,
@@ -234,7 +239,6 @@ describe('MyBookingsPage — Past', () => {
           upcoming: [],
           past: [
             past('p1', 'CONFIRMED'),
-            past('p2', 'NO_SHOW'),
             past('p3', 'CANCELLED_BY_USER'),
             past('p4', 'CANCELLED_BY_ADMIN', 'Court maintenance'),
             past('p5', 'CANCELLED_BY_ADMIN', 'VERIFICATION_EXPIRED'),
@@ -249,9 +253,10 @@ describe('MyBookingsPage — Past', () => {
     await user.click(screen.getByRole('radio', { name: 'Past' }));
 
     const list = screen.getByRole('list', { name: 'Past bookings' });
-    for (const tag of ['Played', 'No-show', 'Cancelled']) {
+    for (const tag of ['Played', 'Cancelled']) {
       expect(within(list).getByText(tag)).toBeInTheDocument();
     }
+    expect(within(list).queryByText(/no-show/i)).not.toBeInTheDocument();
     expect(within(list).getAllByText('Cancelled by office')).toHaveLength(3);
     expect(within(list).getByText(/“Court maintenance”/)).toBeInTheDocument();
     // Every office cancellation shows its reason; the expiry code becomes a plain sentence.

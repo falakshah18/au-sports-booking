@@ -1,8 +1,9 @@
 """Daily quota rules shared by ``GET /slots``, ``POST /bookings`` and ``GET /me/quota/today``.
 
 One implementation of booking-engine.md section 2 step 7, so the numbers on the grid, in the
-booking transaction and on the quota endpoint can never disagree. Each spot counts 1 and both
-``CONFIRMED`` and ``NO_SHOW`` bookings use quota; cancelled ones do not.
+booking transaction and on the quota endpoint can never disagree. Each booking counts 1; only
+``CONFIRMED`` bookings use quota (there is no no-show since migration 0025), cancelled ones do
+not.
 
 ``quota_blocker`` loads the caller's bookings for the day (one query). A caller that checks many
 slots (the grid) loads them once with ``load_day_usage`` and calls ``blocker_for_usage`` per slot.
@@ -30,7 +31,7 @@ def effective_daily_quota(settings: SystemSettings, sport: Sport) -> int:
 
 
 async def load_day_usage(session: AsyncSession, user: User, day: dt.date) -> Sequence[DayBooking]:
-    """The user's quota-using bookings (``CONFIRMED`` + ``NO_SHOW``) on one IST date."""
+    """The user's quota-using (``CONFIRMED``) bookings on one IST date."""
     return await bookings_repo.list_quota_bookings_for_user_on_day(session, user.id, day)
 
 

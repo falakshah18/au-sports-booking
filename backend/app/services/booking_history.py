@@ -1,7 +1,7 @@
 """Booking History for staff: list, filters and CSV / Excel export (#70, api-design.md).
 
-The router checks ``VIEW_HISTORY`` (all staff, View only too). Rows carry student names, emails,
-programmes and admission years, so nothing here logs them (or the ``q`` text).
+The router checks ``VIEW_HISTORY`` (every staff role). Rows carry student names and emails, so
+nothing here logs them (or the ``q`` text).
 
 Exports (``csv_chunks`` / ``xlsx_file``) hold the same rows as the JSON ``total``. CSV streams
 batch by batch from a server-side cursor; Excel is written in openpyxl's write-only mode to a
@@ -75,20 +75,15 @@ COLUMNS: Final = (
     "Court",
     "Student name",
     "Student email",
-    "Programme",
-    "Admission year",
     "Status",
     "What happened",
     "Spot",
     "Cancellation reason",
-    "No-show marked at",
-    "No-show marked by",
     "Booked at",
 )
 _STATUS_WORDS: Final = {
     "played": "Played",
     "upcoming": "Upcoming",
-    "no_show": "No-show",
 }
 _CANCEL_WORDS: Final = {
     BookingStatus.CANCELLED_BY_USER: "Cancelled by student",
@@ -106,8 +101,6 @@ def escape_cell(value: str) -> str:
 
 def outcome_of(record: HistoryRecord, now: datetime) -> HistoryOutcome:
     """What happened to the booking, as of ``now``."""
-    if record.status is BookingStatus.NO_SHOW:
-        return HistoryOutcome.NO_SHOW
     if record.status is BookingStatus.CONFIRMED:
         return HistoryOutcome.PLAYED if record.end_time <= now else HistoryOutcome.UPCOMING
     return HistoryOutcome.CANCELLED
@@ -168,14 +161,10 @@ def _item(record: HistoryRecord, now: datetime) -> HistoryItem:
         user_id=record.user_id,
         student_name=record.full_name,
         student_email=record.email,
-        program_name=record.program_name,
-        admission_year=record.admission_year,
         spot_no=record.spot_no,
         status=record.status,
         outcome=outcome_of(record, now).value,
         cancellation_reason=record.cancellation_reason,
-        no_show_at=to_ist(record.no_show_at) if record.no_show_at else None,
-        no_show_by_name=record.no_show_by_name,
         created_at=to_ist(record.created_at),
     )
 
@@ -193,7 +182,6 @@ async def list_history(
             bookings=counts.bookings,
             played=counts.played,
             cancellations=counts.cancellations,
-            no_shows=counts.no_shows,
         )
     return HistoryPage(
         items=[_item(record, filters.now) for record in records],
@@ -237,14 +225,10 @@ def _csv_row(record: HistoryRecord, now: datetime) -> list[str | int]:
         _text(record.venue_name),
         _text(record.full_name),
         _text(record.email),
-        _text(record.program_name),
-        "" if record.admission_year is None else record.admission_year,
         record.status.value,
         _what_happened(record, now),
         record.spot_no,
         _text(record.cancellation_reason),
-        _minute(record.no_show_at) if record.no_show_at else "",
-        _text(record.no_show_by_name),
         _minute(record.created_at),
     ]
 
@@ -309,14 +293,10 @@ async def xlsx_file(
             text(r.venue_name),
             text(r.full_name),
             text(r.email),
-            text(r.program_name),
-            r.admission_year,
             r.status.value,
             _what_happened(r, filters.now),
             r.spot_no,
             text(r.cancellation_reason),
-            when(r.no_show_at),
-            text(r.no_show_by_name),
             when(r.created_at),
         ]
         sheet.append(cells)

@@ -1,6 +1,6 @@
 """Block courts endpoints under ``/admin/blocks`` (api-design.md "Block Courts"; #64).
 
-Super admins and Reception admins (``BLOCK_COURTS``). The clash previews (#65) write nothing
+Super admins and Admins (``BLOCK_COURTS``). The clash previews (#65) write nothing
 and take no lock.
 """
 

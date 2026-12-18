@@ -39,6 +39,7 @@ from app.models import Booking
 from app.models.enums import Role, VerificationStatus
 from app.models.rate_limit_counter import RateLimitCounter
 from app.models.user import User
+from app.services.terms import TERMS_VERSION
 from tests.conftest import (
     TEST_BASE_URL,
     ClientAs,
@@ -320,7 +321,7 @@ async def test_onboarding_upload_is_limited_per_student(
     first = await make_student(db_session, status=VerificationStatus.PENDING, with_id_card=False)
     second = await make_student(db_session, status=VerificationStatus.PENDING, with_id_card=False)
     one, two = client_as(first), client_as(second)
-    form = {"program_id": "1"}
+    form = {"consent": "true"}
 
     for _ in range(10):
         assert (await one.post("/api/v1/me/onboarding", data=form)).status_code == 400
@@ -330,6 +331,34 @@ async def test_onboarding_upload_is_limited_per_student(
     # 10:00:30 IST is 04:30:30 UTC, 30.5 minutes into the UTC hour window.
     _assert_limited(limited, retry_after=str(29 * 60 + 30))
     assert other.status_code == 400
+
+
+async def test_terms_acceptance_is_limited_per_student_and_staff_never_burn_it(
+    db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime
+) -> None:
+    """``POST /me/terms`` carries ``terms_accept`` (10 per hour per student): every try counts,
+    a wrong version (400) and a no-op repeat (200) alike, another student on the same campus IP
+    is unaffected and a staff member refused by the role check counts nothing."""
+    frozen_time(NOW)
+    await make_settings(db_session)
+    first = await make_student(db_session, status=VerificationStatus.PENDING, with_id_card=False)
+    second = await make_student(db_session, status=VerificationStatus.PENDING, with_id_card=False)
+    staff = await make_staff(db_session, role=Role.ADMIN)
+    one, two = client_as(first), client_as(second)
+    stale = {"terms_accepted": True, "terms_version": "1999-01-01"}
+    current = {"terms_accepted": True, "terms_version": TERMS_VERSION}
+
+    statuses = [(await one.post("/api/v1/me/terms", json=stale)).status_code for _ in range(9)]
+    statuses.append((await one.post("/api/v1/me/terms", json=current)).status_code)
+    limited = await one.post("/api/v1/me/terms", json=current)
+    other = await two.post("/api/v1/me/terms", json=current)
+    assert (await client_as(staff).post("/api/v1/me/terms", json=current)).status_code == 403
+
+    assert statuses == [400] * 9 + [200]
+    _assert_limited(limited, retry_after=str(29 * 60 + 30))
+    assert other.status_code == 200
+    keys = set((await db_session.scalars(select(RateLimitCounter.key))).all())
+    assert keys == {f"terms_accept:{first.id}", f"terms_accept:{second.id}"}
 
 
 async def test_self_cancel_is_limited_per_student_and_staff_never_burn_it(
@@ -343,7 +372,7 @@ async def test_self_cancel_is_limited_per_student_and_staff_never_burn_it(
     await make_settings(db_session)
     eager, other = await make_student(db_session), await make_student(db_session)
     eager_client, other_client = client_as(eager), client_as(other)
-    staff = client_as(await make_staff(db_session, role=Role.RECEPTION_ADMIN))
+    staff = client_as(await make_staff(db_session, role=Role.ADMIN))
 
     for _ in range(12):
         refused = await staff.post(f"/api/v1/bookings/{uuid.uuid4()}/cancel")
@@ -361,34 +390,32 @@ async def test_self_cancel_is_limited_per_student_and_staff_never_burn_it(
     assert other_response.status_code == 404
 
 
-async def test_the_real_override_route_counts_per_booking_and_never_for_view_only(
+async def test_the_real_override_route_counts_per_booking_and_never_for_a_student(
     db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime
 ) -> None:
     """#56/#57's route carries ``staff_override`` + ``staff_override_booking`` (#30's table):
     10 tries on one booking id in a minute, whatever their outcome (here ``404``, an unknown
-    booking), then ``429``; another booking is still open to the same staff member; View only,
+    booking), then ``429``; another booking is still open to the same staff member; a student,
     refused by the permission check, counts nothing."""
     frozen_time(NOW)
     await make_settings(db_session)
-    reception = client_as(await make_staff(db_session, role=Role.RECEPTION_ADMIN))
-    viewer = client_as(await make_staff(db_session, role=Role.VIEW_ONLY))
+    admin = client_as(await make_staff(db_session, role=Role.ADMIN))
+    student = client_as(await make_student(db_session))
     booking_id, other_id = uuid.uuid4(), uuid.uuid4()
-    body = {"action": "NO_SHOW"}
+    body = {"action": "CANCEL", "reason": "The court is closed."}
 
     for _ in range(12):
-        refused = await viewer.post(f"/api/v1/admin/bookings/{booking_id}/override", json=body)
-        assert refused.json()["error_code"] == "FORBIDDEN_ROLE"
+        refused = await student.post(f"/api/v1/admin/bookings/{booking_id}/override", json=body)
+        assert refused.json()["error_code"] == "FORBIDDEN"
     assert await _counter_rows(db_session) == 0
     statuses = [
-        (
-            await reception.post(f"/api/v1/admin/bookings/{booking_id}/override", json=body)
-        ).status_code
+        (await admin.post(f"/api/v1/admin/bookings/{booking_id}/override", json=body)).status_code
         for _ in range(10)
     ]
-    limited = await reception.post(
+    limited = await admin.post(
         f"/api/v1/admin/bookings/{str(booking_id).upper()}/override", json=body
     )
-    other = await reception.post(f"/api/v1/admin/bookings/{other_id}/override", json=body)
+    other = await admin.post(f"/api/v1/admin/bookings/{other_id}/override", json=body)
 
     assert set(statuses) == {404}
     _assert_limited(limited, retry_after="30")
@@ -403,7 +430,7 @@ async def test_the_real_manual_booking_route_counts_every_try_per_staff_member(
     affected, and a student, refused by the permission check, counts nothing."""
     frozen_time(NOW)
     await make_settings(db_session)
-    first = client_as(await make_staff(db_session, role=Role.RECEPTION_ADMIN))
+    first = client_as(await make_staff(db_session, role=Role.ADMIN))
     second = client_as(await make_staff(db_session, role=Role.SUPER_ADMIN))
     student = client_as(await make_student(db_session))
     body = {
@@ -425,7 +452,7 @@ async def test_the_real_manual_booking_route_counts_every_try_per_staff_member(
     assert other.status_code == 404
 
 
-@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.RECEPTION_ADMIN, Role.VIEW_ONLY])
+@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.ADMIN])
 async def test_staff_refused_by_the_role_check_never_burn_a_counter(
     db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime, role: Role
 ) -> None:
@@ -438,7 +465,7 @@ async def test_staff_refused_by_the_role_check_never_burn_a_counter(
             "/api/v1/bookings", json={"venue_id": venue_id, "start_time": start, "end_time": end}
         )
         assert response.json()["error_code"] == "FORBIDDEN_ROLE"
-        response = await staff.post("/api/v1/me/onboarding", data={"program_id": "1"})
+        response = await staff.post("/api/v1/me/onboarding", data={"consent": "true"})
         assert response.json()["error_code"] == "FORBIDDEN_ROLE"
     assert await _counter_rows(db_session) == 0
 
@@ -491,7 +518,7 @@ async def test_user_limit_dependency_is_per_user(
 
 
 async def _override_route(test_app: FastAPI, session: AsyncSession) -> None:
-    await make_settings(session)  # the permission check reads id_approver_roles
+    await make_settings(session)  # the permission check reads the settings row
     gate = require_permission(Permission.MANAGE_BOOKINGS)
 
     @test_app.post(
@@ -519,17 +546,14 @@ async def test_a_booking_counter_cannot_be_burnt_by_the_signed_out_or_a_student(
     await _override_route(test_app, db_session)
     booking_id = uuid.uuid4()
     student = client_as(await make_student(db_session))
-    viewer = client_as(await make_staff(db_session, role=Role.VIEW_ONLY))
-    reception = client_as(await make_staff(db_session, role=Role.RECEPTION_ADMIN))
+    admin = client_as(await make_staff(db_session, role=Role.ADMIN))
 
     for _ in range(12):
         assert (await client.post(f"/_override/{booking_id}", headers=ORIGIN)).status_code == 401
         assert (await student.post(f"/_override/{booking_id}")).json()["error_code"] == "FORBIDDEN"
-        refused = await viewer.post(f"/_override/{booking_id}")
-        assert refused.json()["error_code"] == "FORBIDDEN_ROLE"
     assert await _counter_rows(db_session) == 0
 
-    assert (await reception.post(f"/_override/{booking_id}")).status_code == 200
+    assert (await admin.post(f"/_override/{booking_id}")).status_code == 200
 
 
 async def test_spellings_of_one_booking_id_share_one_counter(
@@ -578,6 +602,7 @@ def test_the_email_limit_is_not_a_route_dependency() -> None:
 # route #52 and the staff override route #56/#57 are all on main).
 EXPECTED_LIMITS: dict[tuple[str, str], set[str]] = {
     ("POST", "/me/onboarding"): {"onboarding_upload"},
+    ("POST", "/me/terms"): {"terms_accept"},
     ("POST", "/bookings"): {"booking_create"},
     ("POST", "/bookings/{booking_id}/cancel"): {"booking_cancel"},
     ("POST", "/admin/bookings/{booking_id}/override"): {"staff_override", "staff_override_booking"},
@@ -623,6 +648,7 @@ def test_the_limits_follow_issue_30s_table() -> None:
         "auth_google_ip": (300, 5 * 60),
         "auth_google_email": (10, 10 * 60),
         "onboarding_upload": (10, 60 * 60),
+        "terms_accept": (10, 60 * 60),
         "booking_create": (10, 60),
         "booking_cancel": (10, 60),
         "staff_override": (60, 60),

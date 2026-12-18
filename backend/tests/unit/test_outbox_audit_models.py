@@ -274,10 +274,10 @@ async def test_add_audit_log_accepts_role_values_in_details() -> None:
         action=AuditAction.STAFF_ROLE_CHANGED,
         target_type=AuditTarget.USER,
         target_id=STUDENT_ID,
-        before={"role": Role.VIEW_ONLY},
-        after={"role": Role.RECEPTION_ADMIN},
+        before={"role": Role.SUPER_ADMIN},
+        after={"role": Role.ADMIN},
     )
-    assert entry.details == {"before": {"role": "view_only"}, "after": {"role": "reception_admin"}}
+    assert entry.details == {"before": {"role": "super_admin"}, "after": {"role": "admin"}}
 
 
 # --- enqueue_email ------------------------------------------------------------------------

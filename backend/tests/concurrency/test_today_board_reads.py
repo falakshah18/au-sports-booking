@@ -46,17 +46,13 @@ def _assert_consistent(body: dict[str, Any], venue_id: int) -> list[str]:
     ten: list[str] = []
     for slot in court["slots"]:
         players = slot["players"]
-        confirmed = [p for p in players if p["status"] == "CONFIRMED"]
-        no_shows = [p for p in players if p["status"] == "NO_SHOW"]
-        assert players == confirmed + no_shows
-        assert slot["booked_count"] == len(confirmed) <= CAPACITY
-        assert slot["no_show_count"] == len(no_shows)
-        assert slot["spots_left"] == max(CAPACITY - len(confirmed), 0)
-        spots = [p["spot_no"] for p in confirmed]
+        assert slot["booked_count"] == len(players) <= CAPACITY
+        assert slot["spots_left"] == max(CAPACITY - len(players), 0)
+        spots = [p["spot_no"] for p in players]
         assert spots == sorted(spots) and len(set(spots)) == len(spots)
         if slot["start"] == at(10).isoformat():
             ten = [p["booking_id"] for p in players]
-            assert len(confirmed) >= 1 and len(no_shows) == 1
+            assert len(players) >= 1
     return ten
 
 
@@ -68,11 +64,12 @@ async def test_board_polls_racing_bookings_are_consistent_and_never_wait(
         await make_settings(setup, closing_time=CLOSING_TIME)
         court = await make_venue(setup, capacity=CAPACITY)
         await make_booking(setup, await make_student(setup), court, at(10))
+        # Cancelled by staff: not on the board.
         await make_booking(
-            setup, await make_student(setup), court, at(10), status=BookingStatus.NO_SHOW
+            setup, await make_student(setup), court, at(10), status=BookingStatus.CANCELLED_BY_ADMIN
         )
         students = [await make_student(setup) for _ in range(6)]
-        staff = await make_staff(setup, role=Role.RECEPTION_ADMIN)
+        staff = await make_staff(setup, role=Role.ADMIN)
         await setup.commit()
 
     bookings = [race.book(student, court.id, at(10)) for student in students]
@@ -95,6 +92,6 @@ async def test_board_polls_racing_bookings_are_consistent_and_never_wait(
         _assert_consistent(response.json(), court.id)
 
     final = (await _read(race, staff)).json()
-    assert len(_assert_consistent(final, court.id)) == CAPACITY + 1
+    assert len(_assert_consistent(final, court.id)) == CAPACITY
     assert await confirmed_spots(migrated_engine, court.id, at(10)) == [1, 2, 3, 4]
     await assert_invariants(migrated_engine, now=now_ist())

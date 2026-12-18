@@ -45,7 +45,7 @@ def _clock(frozen_time: FreezeTime) -> None:
 @pytest.fixture
 async def staff(db_session: AsyncSession) -> User:
     await make_settings(db_session)
-    return await make_staff(db_session, role=Role.VIEW_ONLY)
+    return await make_staff(db_session, role=Role.ADMIN)
 
 
 async def court(session: AsyncSession, capacity: int = 4) -> Venue:
@@ -106,13 +106,11 @@ async def test_overlapping_kept_bookings_with_different_starts_get_one_segment_e
     assert sorted(map(str, listed)) == sorted([str(first.id), str(second.id)])  # once each
 
 
-async def test_a_kept_no_show_is_listed_and_a_kept_cancellation_is_not(
+async def test_a_kept_booking_is_listed_and_a_kept_cancellation_is_not(
     db_session: AsyncSession, staff: User
 ) -> None:
     venue = await court(db_session)
-    absent = await make_booking(
-        db_session, await make_student(db_session), venue, at(19), status=BookingStatus.NO_SHOW
-    )
+    kept = await make_booking(db_session, await make_student(db_session), venue, at(19))
     await make_booking(
         db_session,
         await make_student(db_session),
@@ -125,8 +123,8 @@ async def test_a_kept_no_show_is_listed_and_a_kept_cancellation_is_not(
     rosters = await build_rosters(db_session, [venue.id], DAY, at(16, 20))
     outside = {start: slot for (_, start), slot in rosters.items() if slot.outside_hours}
     assert list(outside) == [at(19)]
-    assert (outside[at(19)].booked_count, outside[at(19)].no_show_count) == (0, 1)
-    assert [p.booking_id for p in outside[at(19)].players] == [absent.id]
+    assert outside[at(19)].booked_count == 1
+    assert [p.booking_id for p in outside[at(19)].players] == [kept.id]
 
 
 async def test_only_the_segment_start_is_a_roster_start(
@@ -158,13 +156,11 @@ async def test_a_kept_booking_is_now_on_the_board_while_it_is_played(
     assert (late["outside_hours"], late["is_now"], late["is_past"]) == (True, True, False)
 
 
-async def test_a_closed_court_keeps_its_kept_no_show_on_the_board(
+async def test_a_closed_court_keeps_its_kept_booking_on_the_board(
     db_session: AsyncSession, client_as: ClientAs, staff: User
 ) -> None:
     venue = await court(db_session)
-    await make_booking(
-        db_session, await make_student(db_session), venue, at(19), status=BookingStatus.NO_SHOW
-    )
+    await make_booking(db_session, await make_student(db_session), venue, at(19))
     await make_settings(db_session, closing_time=time(18, 0))
     venue.is_active = False
     await db_session.flush()
@@ -172,7 +168,7 @@ async def test_a_closed_court_keeps_its_kept_no_show_on_the_board(
         body = (await client.get(TODAY)).json()
     slots = board_slots(body, venue)
     assert slots[-1]["outside_hours"] is True
-    assert slots[-1]["no_show_count"] == 1
+    assert (slots[-1]["booked_count"], len(slots[-1]["players"])) == (1, 1)
 
 
 async def test_students_cannot_read_an_outside_roster(

@@ -116,23 +116,19 @@ async def test_stored_bytes_are_never_sniffed_as_a_page(
     assert "default-src 'none'" in csp
 
 
-async def test_reception_admin_is_allowed_view_only_and_students_are_not(
+async def test_admins_are_allowed_and_students_are_not(
     db_session: AsyncSession, client_as: ClientAs, storage: Path
 ) -> None:
     student, front, *_ = await student_with_photos(db_session, storage)
-    reception = await make_staff(db_session, role=Role.RECEPTION_ADMIN)
-    viewer = await make_staff(db_session, role=Role.VIEW_ONLY)
+    admin = await make_staff(db_session, role=Role.ADMIN)
     other = await make_student(db_session)
 
-    ok = await client_as(reception).get(url(student.id))
-    view_only = await client_as(viewer).get(url(student.id))
+    ok = await client_as(admin).get(url(student.id))
     own = await client_as(student).get(url(student.id))
     other_student = await client_as(other).get(url(student.id))
 
     assert ok.status_code == 200
     assert ok.content == front
-    assert view_only.status_code == 403
-    assert view_only.json()["error_code"] == "FORBIDDEN_ROLE"
     assert own.status_code == 403
     assert own.json()["error_code"] == "FORBIDDEN"
     assert other_student.status_code == 403
@@ -150,25 +146,28 @@ async def test_signed_out_is_401(
     assert resp.content != front
 
 
-async def test_reception_admin_loses_access_when_removed_from_id_approver_roles(
+async def test_an_admin_loses_access_on_the_next_request_once_removed_from_staff(
     db_session: AsyncSession, client_as: ClientAs, storage: Path
 ) -> None:
     student, *_ = await student_with_photos(db_session, storage)
-    reception = await make_staff(db_session, role=Role.RECEPTION_ADMIN)
-    client = client_as(reception)
+    admin = await make_staff(db_session, role=Role.ADMIN)
+    client = client_as(admin)
     assert (await client.get(url(student.id))).status_code == 200
 
-    await db_session.execute(text("UPDATE system_settings SET id_approver_roles = '{super_admin}'"))
+    await db_session.execute(
+        text("UPDATE users SET role = 'student', verification_status = 'PENDING' WHERE id = :id"),
+        {"id": admin.id},
+    )
 
     resp = await client.get(url(student.id))
     assert resp.status_code == 403
-    assert resp.json()["error_code"] == "FORBIDDEN_ROLE"
+    assert resp.json()["error_code"] == "FORBIDDEN"
 
 
 async def test_permission_is_checked_before_the_target_or_any_file(
     db_session: AsyncSession, client_as: ClientAs, storage: Path
 ) -> None:
-    viewer = await make_staff(db_session, role=Role.VIEW_ONLY)
+    viewer = await make_student(db_session)
     missing_target = await client_as(viewer).get(url(uuid.uuid4()))
     bad_side = await client_as(viewer).get(url(uuid.uuid4(), "left"))
 
@@ -181,7 +180,7 @@ async def test_every_miss_is_the_same_404(
 ) -> None:
     student, *_ = await student_with_photos(db_session, storage)
     admin = await make_staff(db_session)
-    staff_target = await make_staff(db_session, role=Role.VIEW_ONLY)
+    staff_target = await make_staff(db_session, role=Role.ADMIN)
     no_photos = await make_student(db_session, with_id_card=False)
     client = client_as(admin)
 

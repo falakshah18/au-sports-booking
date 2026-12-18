@@ -8,9 +8,9 @@ import { StatusHero } from './StatusHero';
 
 /**
  * S11 — Photos not accepted: quotes the staff reason, fix tips, one button back to the photos
- * step (programme and year are kept from the earlier submission). When staff rejected the ID or
- * stopped access without allowing new photos (`rejection.allow_reupload` false, decision H16),
- * the page asks the student to visit the sports office instead and offers no upload.
+ * page. When staff rejected the ID or stopped access without allowing new photos
+ * (`rejection.allow_reupload` false, decision H16), the page asks the student to visit the sports
+ * office instead and offers no upload.
  */
 export default function RejectedPage() {
   const { me } = useSession();

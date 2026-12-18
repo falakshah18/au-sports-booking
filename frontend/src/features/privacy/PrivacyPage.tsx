@@ -80,11 +80,10 @@ export default function PrivacyPage() {
           <List
             items={[
               'Your name and your @ahduni.edu.in email, from your Google sign-in. So we know who is booking.',
-              'Your programme, the year you joined and your graduation year. So staff can check them against your ID card.',
               'Photos of the front and back of your AU ID card. So staff can confirm you are a current AU student, faculty or staff member. You must tick a box to agree before you send them.',
               'When you agreed to us keeping the photos, and when and which version of the terms and conditions you accepted.',
               'Your ID check: whether it was approved and until when, who decided, and the reason, if it was rejected or your access was stopped.',
-              'Your bookings: court, time, and whether you played, did not turn up or cancelled (and why).',
+              'Your bookings: court, time, and whether you played or cancelled (and why).',
               'Emails we send you about your bookings and ID check, and a record of what staff did to your account.',
               'Technical logs of requests to the app, with your account and IP address, kept for a short time to keep the app running safely.',
             ]}
@@ -102,10 +101,10 @@ export default function PrivacyPage() {
         <Section id="who-can-see" title="Who can see it">
           <List
             items={[
-              'Other students never see your name. When you look at a court, you only see how many spots are booked (for example “2 of 4 booked”), never who booked them.',
-              'Your ID card photos are shown only to the sports office staff who check IDs (Super admins, and Reception admins when the office lets them check IDs). They are never shown to other students and are not on any public web address.',
-              'Sports office staff can see your name, email, programme, years and booking history so they can run the courts.',
-              'Super admins can also see the activity log of what staff did.',
+              'Other students never see your name. When you look at a court, you only see whether a time is free or booked, never who booked it.',
+              'Your ID card photos are shown only to the sports office staff who check IDs (Super admins and Admins). They are never shown to other students and are not on any public web address.',
+              'Sports office staff can see your name, email and booking history so they can run the courts.',
+              'Super admins and Admins can also see the activity log of what staff did.',
             ]}
           />
           <p>
@@ -143,7 +142,7 @@ export default function PrivacyPage() {
         <Section id="your-choices" title="Your choices">
           <List
             items={[
-              'See and correct your details: your name and email come from Google; ask the sports office to fix your programme or years.',
+              'See and correct your details: your name and email come from Google; ask the sports office if either is wrong.',
               <>
                 Ask us to delete your ID photos, or take back your consent: visit the sports office
                 (ground floor, SAC) and bring your AU ID card. Once the office has an inbox for

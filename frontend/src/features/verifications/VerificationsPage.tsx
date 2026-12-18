@@ -5,7 +5,7 @@ import { getAdminStudent } from '@/lib/api/endpoints';
 import { useStaffHomeSummary } from '@/lib/api/queries';
 import { toIstDateString } from '@/lib/time';
 import { DESKTOP_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
-import { BulkApprovePanel } from './BulkApprovePanel';
+import { BulkDecisionPanel } from './BulkDecisionPanel';
 import { ManagePanel } from './ManagePanel';
 import { usePreloadPhotos } from './photos';
 import { useFilterCounts, useUserList } from './queries';
@@ -25,8 +25,8 @@ import {
  * AD03 (desktop), AM04–AM06 (mobile) — ID checks.
  * Desktop: student list (search + status chips) beside the review panel; keyboard A / R / →.
  * Mobile: one waiting student at a time with sticky Reject… / Approve; a list for everything else.
- * "Approve several at once" switches to select mode. Other statuses can be corrected, extended,
- * revoked and (Super admin) have their photos deleted.
+ * "Select several" switches to select mode (approve everyone ticked; rejecting is one student at a time). Other statuses can
+ * have their end date set or extended, be revoked and have their photos deleted.
  */
 export default function VerificationsPage() {
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
@@ -44,7 +44,7 @@ export default function VerificationsPage() {
   const today = summary ? toIstDateString(summary.server_time) : undefined;
 
   const counts = useFilterCounts(deferredQuery);
-  // First page of the waiting queue: the students "Approve several at once" offers.
+  // First page of the waiting queue: the students "Select several" offers.
   const waitingQuery = useUserList(paramsFor('waiting', ''));
   const listQuery = useUserList(paramsFor(filter, deferredQuery, page));
   const students = listQuery.data?.items;
@@ -130,7 +130,7 @@ export default function VerificationsPage() {
   const bulkButton =
     waitingCount >= 2 && !selecting ? (
       <Button variant="secondary" leadingIcon={ListChecks} onClick={() => setSelecting(true)}>
-        Approve several at once
+        Select several
       </Button>
     ) : undefined;
 
@@ -212,11 +212,12 @@ export default function VerificationsPage() {
   ) : null;
 
   const bulkPanel = (
-    <BulkApprovePanel
+    <BulkDecisionPanel
       students={waiting}
       today={today}
       layout={layout}
       onClose={() => setSelecting(false)}
+      onDeciding={(ids) => ids.forEach((id) => ownDecisions.current.add(id))}
     />
   );
 
@@ -274,7 +275,7 @@ export default function VerificationsPage() {
                 leadingIcon={ListChecks}
                 onClick={() => setSelecting(true)}
               >
-                Approve several
+                Select several
               </Button>
             )}
           </div>

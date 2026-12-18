@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ACTION_GROUPS,
-  ACTION_LABELS,
   actionLabel,
   actorWords,
   auditWhen,
@@ -73,14 +71,11 @@ describe('auditCopy', () => {
     ).toEqual(['Approved access lasts: 6 months → 1 month']);
   });
 
-  it('offers every action the backend writes in the filter, each once, and no dead ones', () => {
-    const offered = ACTION_GROUPS.flatMap((g) => g.actions);
-    expect(new Set(offered).size).toBe(offered.length);
-    expect(offered).not.toContain('ID_BULK_APPROVED');
-    expect(offered.every((a) => ACTION_LABELS[a])).toBe(true);
-    for (const action of Object.keys(ACTION_LABELS)) {
-      if (action !== 'ID_BULK_APPROVED') expect(offered).toContain(action);
-    }
+  it('keeps words for old rows of removed features (no-show, programmes, courts)', () => {
+    expect(actionLabel('BOOKING_NO_SHOW')).toBe('Marked a no-show');
+    expect(actionLabel('BOOKING_NO_SHOW_UNDONE')).toBe('No-show undone');
+    expect(actionLabel('VENUE_UPDATED')).toBe('Court changed');
+    expect(fieldLabel('no_show_after_mins')).toBe('No-show can be marked after');
   });
 
   it('writes dates, times and hidden or nested values in words (IST)', () => {
@@ -127,7 +122,12 @@ describe('auditCopy', () => {
     const current = new Map([['u-1', 'super_admin' as const]]);
     expect(
       actorWords(
-        { actor_id: 'u-1', actor_name: 'Sonia', actor_email: 's@x', actor_role: 'view_only' },
+        {
+          actor_id: 'u-1',
+          actor_name: 'Sonia',
+          actor_email: 's@x',
+          actor_role: 'view_only' as never,
+        },
         current,
       ),
     ).toEqual({ name: 'Sonia', role: 'View only', system: false });

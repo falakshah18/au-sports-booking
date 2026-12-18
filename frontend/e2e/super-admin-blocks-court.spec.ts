@@ -78,8 +78,8 @@ test.describe.serial('super admin blocks a court', () => {
     }
   });
 
-  test('a Reception admin can open Block courts too', async ({ page }) => {
-    await signInAs(page, people.reception, '/admin/blocks');
+  test('an Admin can open Block courts too', async ({ page }) => {
+    await signInAs(page, people.admin, '/admin/blocks');
     await expect(page.getByRole('heading', { name: 'Block courts' })).toBeVisible();
     await expect(
       page

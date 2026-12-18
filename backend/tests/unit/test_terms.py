@@ -1,10 +1,10 @@
-"""The versioned terms of use and when a student must accept them, without a database (#150).
+"""The versioned terms and when a student must accept them, without a database (#150).
 
 Decision G27 (13 Dec 2026): a short versioned terms page with its own checkbox, separate from the
-photo-storage consent, stored as ``users.terms_accepted_at`` + ``users.terms_version`` and accepted
-again at each renewal. R3 (14 Dec 2026, built later): the rules will come from what Super admins
-publish; a student who already accepted the current version is not asked again until a renewal or
-a new version.
+photo-storage consent, stored as ``users.terms_accepted_at`` + ``users.terms_version``. R3: the
+rules come from what Super admins publish. ADR-014 as amended on 18 Dec 2026: a student accepts
+BEFORE sending ID photos, every time (the first time, after a rejection, at a renewal); approval
+does not clear the acceptance and does not ask again.
 """
 
 import re
@@ -21,6 +21,7 @@ from app.services.terms import (
     TERMS_VERSION,
     current_terms,
     terms_acceptance_due,
+    terms_accepted_for_approval,
     terms_current,
 )
 
@@ -41,8 +42,8 @@ def _student(**fields: Any) -> User:
         "verification_status": S.PENDING,
         "verified_until": None,
         "approved_at": None,
-        "terms_accepted_at": BEFORE,
-        "terms_version": TERMS_VERSION,
+        "terms_accepted_at": None,
+        "terms_version": None,
     }
     values.update(fields)
     return User(**values)
@@ -79,85 +80,150 @@ def test_the_terms_are_separate_from_the_photo_consent() -> None:
     assert "keep these photos" not in joined
 
 
+UPLOADED_AT = APPROVED_AT - timedelta(days=1)
+_APPROVED = {
+    "verification_status": S.APPROVED,
+    "approved_at": APPROVED_AT,
+    "verified_until": date(2027, 6, 10),
+    "id_card_uploaded_at": UPLOADED_AT,
+}
+# Accepted before the photos were sent (the normal order), and the current version.
+_ACCEPTED_BEFORE_UPLOAD = {
+    "terms_accepted_at": UPLOADED_AT - timedelta(minutes=2),
+    "terms_version": TERMS_VERSION,
+}
+_WAITING = {
+    "verification_status": S.PENDING,
+    "id_card_uploaded_at": UPLOADED_AT,
+    "id_card_front_path": "a.webp",
+    "id_card_back_path": "b.webp",
+    "id_card_consent_at": UPLOADED_AT,
+}
+_REJECTED = {
+    **_WAITING,
+    "verification_status": S.REVOKED,
+    "rejected_at": UPLOADED_AT + timedelta(hours=3),
+}
+_EXPIRED = {
+    **_APPROVED,
+    "verification_status": S.EXPIRED,
+    "verified_until": date(2026, 12, 10),
+}
+
+
 @pytest.mark.parametrize(
     ("fields", "due"),
     [
-        # Never accepted, or an older version: always asked.
-        pytest.param({"terms_accepted_at": None, "terms_version": None}, True, id="never"),
-        pytest.param({"terms_version": "2026-01-01"}, True, id="old-version"),
-        # First registration rejected and sent again: accepted this version already, not asked.
-        pytest.param({"verification_status": S.PENDING}, False, id="pending-first"),
-        pytest.param({"verification_status": S.REVOKED}, False, id="rejected-first"),
-        # A renewal always asks again (G27, #150), even when the version did not change.
+        # A new student has accepted nothing: the rules come first.
+        pytest.param({}, True, id="new-student-never-accepted"),
         pytest.param(
-            {
-                "verification_status": S.EXPIRED,
-                "approved_at": APPROVED_AT,
-                "verified_until": date(2026, 12, 10),
-            },
-            True,
-            id="expired",
+            {"terms_accepted_at": BEFORE, "terms_version": TERMS_VERSION},
+            False,
+            id="new-student-just-accepted",
         ),
-        # Stored APPROVED but past verified_until: effectively EXPIRED, so a renewal.
         pytest.param(
-            {
-                "verification_status": S.APPROVED,
-                "approved_at": APPROVED_AT,
-                "verified_until": date(2026, 12, 13),
-            },
+            {"terms_accepted_at": BEFORE, "terms_version": "2026-01-01"},
             True,
-            id="lapsed-approval",
+            id="new-student-old-version",
         ),
-        # A renewal that was sent (accepted after the last approval), then rejected: not again.
+        # Approval does not ask again: they accepted before the photos.
+        pytest.param({**_APPROVED, **_ACCEPTED_BEFORE_UPLOAD}, False, id="approved"),
+        pytest.param({**_APPROVED}, True, id="approved-never-accepted"),
+        # An acceptance at the very instant of the rejection counts as after it (a frozen clock
+        # cannot tell them apart; the real clock never ties), one a moment earlier does not.
         pytest.param(
             {
-                "verification_status": S.REVOKED,
-                "approved_at": APPROVED_AT,
-                "terms_accepted_at": AFTER,
+                **_REJECTED,
+                "terms_accepted_at": UPLOADED_AT + timedelta(hours=3),
+                "terms_version": TERMS_VERSION,
             },
             False,
-            id="rejected-renewal",
+            id="rejected-accepted-at-the-same-instant",
         ),
+        pytest.param(
+            {
+                **_REJECTED,
+                "terms_accepted_at": UPLOADED_AT + timedelta(hours=3) - timedelta(microseconds=1),
+                "terms_version": TERMS_VERSION,
+            },
+            True,
+            id="rejected-accepted-a-microsecond-before",
+        ),
+        # A new version makes the earlier acceptance stale, whatever the status.
+        pytest.param(
+            {**_APPROVED, **_ACCEPTED_BEFORE_UPLOAD, "terms_version": "2026-01-01"},
+            True,
+            id="approved-old-version",
+        ),
+        pytest.param(
+            {**_WAITING, **_ACCEPTED_BEFORE_UPLOAD, "terms_version": "2026-01-01"},
+            True,
+            id="waiting-old-version",
+        ),
+        # A student waiting for the check, who accepted the current version, is left in the queue.
+        pytest.param({**_WAITING, **_ACCEPTED_BEFORE_UPLOAD}, False, id="waiting"),
+        # Rejected: sending new photos is another upload, so the rules come first again.
+        pytest.param({**_REJECTED, **_ACCEPTED_BEFORE_UPLOAD}, True, id="rejected"),
+        pytest.param(
+            {
+                **_REJECTED,
+                "terms_accepted_at": UPLOADED_AT + timedelta(hours=4),
+                "terms_version": TERMS_VERSION,
+            },
+            False,
+            id="rejected-accepted-again",
+        ),
+        pytest.param(
+            {**_APPROVED, "verification_status": S.REVOKED, **_ACCEPTED_BEFORE_UPLOAD},
+            True,
+            id="stopped",
+        ),
+        # Renewal: an expired student accepts again, even for the same version.
+        pytest.param({**_EXPIRED, **_ACCEPTED_BEFORE_UPLOAD}, True, id="expired"),
+        pytest.param(
+            {
+                **_EXPIRED,
+                "terms_accepted_at": datetime.fromisoformat("2026-12-14T08:00:00+05:30"),
+                "terms_version": TERMS_VERSION,
+            },
+            False,
+            id="expired-accepted-for-the-renewal",
+        ),
+        # A lapsed approval is effectively EXPIRED: the acceptance made during the old period
+        # (even after the desk renewal that kept approved_at) does not count.
+        pytest.param(
+            {
+                **_APPROVED,
+                "verified_until": date(2026, 12, 13),
+                "terms_accepted_at": datetime.fromisoformat("2026-12-01T08:00:00+05:30"),
+                "terms_version": TERMS_VERSION,
+            },
+            True,
+            id="lapsed-approval-accepted-last-period",
+        ),
+        pytest.param(
+            {
+                **_APPROVED,
+                "verified_until": date(2026, 12, 13),
+                "terms_accepted_at": datetime.fromisoformat("2026-12-14T08:00:00+05:30"),
+                "terms_version": TERMS_VERSION,
+            },
+            False,
+            id="lapsed-approval-accepted-for-the-renewal",
+        ),
+        # The last day they can book is still an approved day.
+        pytest.param(
+            {**_APPROVED, **_ACCEPTED_BEFORE_UPLOAD, "verified_until": TODAY}, False, id="last-day"
+        ),
+        # Photos deleted (#44): approved student reset to PENDING without photos: an upload again.
         pytest.param(
             {
                 "verification_status": S.PENDING,
                 "approved_at": APPROVED_AT,
-                "terms_accepted_at": AFTER,
-            },
-            False,
-            id="pending-renewal",
-        ),
-        # Access stopped after an approval: the acceptance was used by that approval.
-        pytest.param(
-            {"verification_status": S.REVOKED, "approved_at": APPROVED_AT},
-            True,
-            id="stopped-after-approval",
-        ),
-        # Photos deleted after an approval (back to PENDING): a new approval period, asked again.
-        pytest.param(
-            {"verification_status": S.PENDING, "approved_at": APPROVED_AT},
-            True,
-            id="pending-after-approval",
-        ),
-        # Approved and in date: only a new version asks (R3); the current one is not asked again.
-        pytest.param(
-            {
-                "verification_status": S.APPROVED,
-                "approved_at": APPROVED_AT,
-                "verified_until": date(2027, 6, 10),
-            },
-            False,
-            id="approved",
-        ),
-        pytest.param(
-            {
-                "verification_status": S.APPROVED,
-                "approved_at": APPROVED_AT,
-                "verified_until": date(2027, 6, 10),
-                "terms_version": "2026-01-01",
+                **_ACCEPTED_BEFORE_UPLOAD,
             },
             True,
-            id="approved-old-version",
+            id="photos-deleted-after-approval",
         ),
     ],
 )
@@ -165,7 +231,7 @@ def test_when_a_student_must_accept_the_terms(fields: dict[str, Any], due: bool)
     assert terms_acceptance_due(_student(**fields), TERMS_VERSION, TODAY) is due
 
 
-@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.RECEPTION_ADMIN, Role.VIEW_ONLY])
+@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.ADMIN])
 def test_staff_never_accept_the_terms(role: Role) -> None:
     staff = User(
         role=role,
@@ -179,20 +245,57 @@ def test_staff_never_accept_the_terms(role: Role) -> None:
 
 def test_a_version_change_asks_everyone_again() -> None:
     """R3: when the rules change (a new version), an earlier acceptance stops counting."""
-    student = _student(verification_status=S.PENDING)
+    student = _student(**_APPROVED, **_ACCEPTED_BEFORE_UPLOAD)
     assert terms_acceptance_due(student, TERMS_VERSION, TODAY) is False
     assert terms_acceptance_due(student, "2027-01-01", TODAY) is True
 
 
-def test_approval_needs_an_acceptance_of_the_current_version() -> None:
-    never = _student(terms_accepted_at=None, terms_version=None)
-    old = _student(terms_version="1999-01-01")
-    current = _student()
+def test_booking_needs_an_acceptance_of_the_current_version() -> None:
+    never = _student()
+    old = _student(terms_accepted_at=BEFORE, terms_version="1999-01-01")
+    current = _student(terms_accepted_at=BEFORE, terms_version=TERMS_VERSION)
 
     assert not terms_current(never, TERMS_VERSION)
     assert not terms_current(old, TERMS_VERSION)
     assert terms_current(current, TERMS_VERSION)
     assert not terms_current(current, "2027-01-01")
+
+
+@pytest.mark.parametrize(
+    ("fields", "ok"),
+    [
+        # Waiting: the current version is enough (they accepted before sending).
+        pytest.param({**_WAITING, **_ACCEPTED_BEFORE_UPLOAD}, True, id="waiting"),
+        pytest.param({**_WAITING}, False, id="waiting-never-accepted"),
+        pytest.param(
+            {**_WAITING, **_ACCEPTED_BEFORE_UPLOAD, "terms_version": "2026-01-01"},
+            False,
+            id="waiting-old-version",
+        ),
+        # A rejection reversed by mistake: no new acceptance is needed.
+        pytest.param({**_REJECTED, **_ACCEPTED_BEFORE_UPLOAD}, True, id="re-approve-rejected"),
+        # A renewal needs an acceptance made for it, whether or not new photos came with it.
+        pytest.param({**_EXPIRED, **_ACCEPTED_BEFORE_UPLOAD}, False, id="renewal-not-accepted"),
+        pytest.param(
+            {
+                **_EXPIRED,
+                "terms_accepted_at": datetime.fromisoformat("2026-12-14T08:00:00+05:30"),
+                "terms_version": TERMS_VERSION,
+            },
+            True,
+            id="renewal-accepted",
+        ),
+    ],
+)
+def test_what_an_approval_needs(fields: dict[str, Any], ok: bool) -> None:
+    assert terms_accepted_for_approval(_student(**fields), TERMS_VERSION, TODAY) is ok
+
+
+def test_the_built_in_terms_have_no_no_show_rule_and_say_when_to_accept() -> None:
+    joined = " ".join(current_terms().rules).lower()
+    assert "no-show" not in joined and "no show" not in joined
+    assert "accept these terms each time you send your id card photos" in joined
+    assert "approved" not in joined.split("accept these terms")[-1]
 
 
 MOCK_TERMS_FILE = Path(__file__).resolve().parents[3] / "frontend" / "src" / "mocks" / "terms.ts"

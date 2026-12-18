@@ -1,5 +1,5 @@
 {
-  "description": "Role -> permission matrix as data (permissions.md §2-§4, ADR-009). Permission values are the lowercase wire values sent in GET /me 'permissions'. 'role_permissions' are each role's fixed permissions; 'review_ids' is added for the roles in system_settings.id_approver_roles (super_admin always). backend/tests/unit/test_role_permissions_json.py checks this file against app/auth/permissions.py, the system_settings defaults and frontend/src/auth/permissions.ts.",
+  "description": "Role -> permission matrix as data (permissions.md §2-§4, ADR-009). Permission values are the lowercase wire values sent in GET /me 'permissions'. Since the sports office's decisions of 14 Dec 2026 (migration 0025) there are three roles and the permissions are fixed per role: super_admin has all ten; admin has all except manage_setup, which covers the Booking rules page (system settings), the Rules & regulations page (/admin/terms), the Sports & courts page (/admin/sports, from the decision of 18 Dec 2026) and retrying a failed email. One extra rule is not expressible as a set: an admin with manage_staff may only add, change or remove admins and may only grant the admin role; anything touching super_admin is 403 for them. backend/tests/unit/test_role_permissions_json.py checks this file against app/auth/permissions.py and frontend/src/auth/permissions.ts.",
   "permissions": [
     "view_dashboard",
     "view_bookings",
@@ -18,34 +18,6 @@
       "view_dashboard",
       "view_bookings",
       "manage_bookings",
-      "delete_id_photos",
-      "block_courts",
-      "manage_setup",
-      "manage_staff",
-      "view_history",
-      "view_audit_log"
-    ],
-    "reception_admin": [
-      "view_dashboard",
-      "view_bookings",
-      "manage_bookings",
-      "block_courts",
-      "view_history"
-    ],
-    "view_only": ["view_dashboard", "view_bookings", "view_history"]
-  },
-  "id_approver_permission": "review_ids",
-  "id_approver_roles": {
-    "always": ["super_admin"],
-    "allowed": ["super_admin", "reception_admin"],
-    "default": ["super_admin", "reception_admin"]
-  },
-  "effective_permissions_with_default_id_approver_roles": {
-    "student": [],
-    "super_admin": [
-      "view_dashboard",
-      "view_bookings",
-      "manage_bookings",
       "review_ids",
       "delete_id_photos",
       "block_courts",
@@ -54,15 +26,23 @@
       "view_history",
       "view_audit_log"
     ],
-    "reception_admin": [
+    "admin": [
       "view_dashboard",
       "view_bookings",
       "manage_bookings",
       "review_ids",
+      "delete_id_photos",
       "block_courts",
-      "view_history"
-    ],
-    "view_only": ["view_dashboard", "view_bookings", "view_history"]
+      "manage_staff",
+      "view_history",
+      "view_audit_log"
+    ]
+  },
+  "staff_scope": {
+    "permission": "manage_staff",
+    "unrestricted": ["super_admin"],
+    "admin_may_grant": ["admin"],
+    "admin_may_manage": ["admin"]
   },
   "frontend": {
     "file": "frontend/src/auth/permissions.ts",

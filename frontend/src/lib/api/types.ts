@@ -29,33 +29,22 @@ export interface Page<T> {
 
 /* ───────────────────────────── Users, roles & auth ───────────────────────────── */
 
-export type StaffRole = 'super_admin' | 'reception_admin' | 'view_only';
+/** Two staff roles: Super admin, and Admin (everything except the Booking rules page). */
+export type StaffRole = 'super_admin' | 'admin';
 export type Role = 'student' | StaffRole;
 
-export const STAFF_ROLES: readonly StaffRole[] = ['super_admin', 'reception_admin', 'view_only'];
+export const STAFF_ROLES: readonly StaffRole[] = ['super_admin', 'admin'];
 
 export function isStaffRole(role: Role | null | undefined): role is StaffRole {
-  return role === 'super_admin' || role === 'reception_admin' || role === 'view_only';
+  return role === 'super_admin' || role === 'admin';
 }
 
 /** Staff rows are always `APPROVED` with `verified_until = null` (staff never expire). */
 export type VerificationStatus = 'PENDING' | 'APPROVED' | 'REVOKED' | 'EXPIRED';
 
 /**
- * `GET /programs` returns `id`, `name`; `/admin/programs` adds `is_active`. Programmes are only a
- * list of names: expiry never depends on programme length (ADR-012).
- */
-export interface Program {
-  id: number;
-  name: string;
-  is_active?: boolean;
-  /** `/admin/programs` only: students with this programme (deactivating never changes it). */
-  students_count?: number;
-}
-
-/**
  * `settings` embedded in `GET /me` — exactly the api-design.md list. `max_block_series_days` is
- * added by #174 (Block courts for Reception admins, who can't read `GET /admin/settings`); it is
+ * added by #174 (Block courts for Admins, who can't read `GET /admin/settings`); it is
  * optional until that lands, and the block form falls back to the documented default.
  * `verification_validity_months` (#148, ADR-012) is for the student "renews every N months" copy;
  * read it through `renewalMonths()` / `renewalEvery()`, which fall back to 6.
@@ -72,7 +61,6 @@ export type PublicSettings = Partial<Pick<Settings, 'max_block_series_days'>> &
     | 'enable_self_cancellation'
     | 'self_cancel_cutoff_mins'
     | 'advance_booking_days'
-    | 'no_show_after_mins'
     | 'default_daily_quota'
     | 'walk_in_cutoff_mins'
     | 'verification_validity_months'
@@ -87,18 +75,10 @@ export interface Me {
   role: Role;
   verification_status: VerificationStatus;
   verified_until: IsoDate | null;
-  program: Program | null;
-  admission_year: number | null;
-  /**
-   * The year the student expects to graduate (asked since 13 Dec 2026). Informational only: it
-   * never changes `verified_until`. Null for staff, students who have not onboarded and students
-   * who onboarded before it was asked.
-   */
-  graduation_year: number | null;
   onboarding_complete: boolean;
   settings: PublicSettings;
   /**
-   * Effective permissions computed by the server from the role matrix and `id_approver_roles`,
+   * Effective permissions computed by the server from the role matrix,
    * as sorted lowercase values ("view_dashboard", "block_courts", …) — see `Permission` in
    * auth/permissions.ts. Students get `[]`. Read through `can()` / `useCan()`.
    */
@@ -119,8 +99,8 @@ export interface Me {
 }
 
 /**
- * `GET /me` `terms` (#150, decision G27): which version of the terms (`GET /terms`) is current,
- * which one the student last accepted and whether the photos step must ask again.
+ * `GET /me` `terms` (#150, G27; ADR-014): which version of the terms (`GET /terms`) is current,
+ * which one the student last accepted and whether they must accept before they send ID photos.
  */
 export interface MeTerms {
   current_version: string;
@@ -128,15 +108,18 @@ export interface MeTerms {
   accepted_version: string | null;
   accepted_at: IsoDateTime | null;
   /**
-   * True at first registration, at every renewal (EXPIRED), after the version changed and when
-   * re-applying after an approval; false when the student already accepted the current version for
-   * this approval period (a rejected registration or renewal sent again) and while approved.
+   * True when the student has not accepted the current version (never, or the Super admin
+   * published new rules: any status), and, for a student who has not sent photos yet, a rejected
+   * one and an expired one, when their acceptance is older than their last upload, rejection or
+   * approval: the rules come BEFORE the photos every time, renewals included (ADR-014, 18 Dec
+   * 2026). The app shows `/terms` first; `POST /me/onboarding` and `POST /bookings` answer 403
+   * `TERMS_NOT_ACCEPTED` until they accept. An approval does not clear the acceptance.
    */
   must_accept: boolean;
 }
 
 /**
- * `POST /me/terms` body (#150, R6): the student ticked "I have read and agree" on `/terms`.
+ * `POST /me/terms` body (ADR-014): the student ticked "I have read and agree" on `/terms`.
  * `terms_version` is the version shown (`GET /terms`); another one is 400 INVALID_ONBOARDING.
  */
 export interface AcceptTermsInput {
@@ -163,7 +146,7 @@ export interface AdminTerms extends Terms {
 }
 
 export interface MeRejection {
-  reason_code: 'PHOTO_UNCLEAR' | 'NOT_AU_ID' | 'NAME_MISMATCH' | 'PROGRAM_YEAR_MISMATCH' | 'OTHER';
+  reason_code: 'PHOTO_UNCLEAR' | 'NOT_AU_ID' | 'NAME_MISMATCH' | 'OTHER';
   message: string;
   rejected_at: IsoDateTime | null;
   /**
@@ -202,10 +185,6 @@ export interface AdminStudent {
   id: string;
   email: string;
   full_name: string | null;
-  program: Program | null;
-  admission_year: number | null;
-  /** Informational (13 Dec 2026); null for students who onboarded before it was asked. */
-  graduation_year: number | null;
   /** Effective status: an approval past `verified_until` reads `EXPIRED`. */
   verification_status: VerificationStatus;
   verified_until: IsoDate | null;
@@ -242,19 +221,9 @@ export interface AdminStudentList extends Page<AdminStudent> {
 
 export type IdCardSide = 'front' | 'back';
 
-/** `POST /me/onboarding` multipart fields. */
+/** `POST /me/onboarding` multipart fields: the storage consent and both ID card photos. */
 export interface OnboardingInput {
-  program_id: number;
-  admission_year: number;
-  /** Required since 13 Dec 2026: from `admission_year` to this IST year + 10. */
-  graduation_year: number;
   consent: true;
-  /**
-   * The terms version the student ticked on this step (`me.terms.current_version`), sent as
-   * `terms_accepted=true` + `terms_version`; null when they weren't asked (`must_accept` false:
-   * the acceptance already stored is kept). #150, decision G27.
-   */
-  terms_version: string | null;
   front_image: Blob;
   back_image: Blob;
 }
@@ -333,16 +302,13 @@ export interface BulkApproveResult {
 }
 
 /**
- * `PATCH /admin/users/{id}/verification` (#42): at least one field. The years are checked as at
- * onboarding (graduation from the admission year to this year + 10); correcting the programme or
- * a year never moves `verified_until` (ADR-012). A date is today to 60 months ahead, only for
- * APPROVED / EXPIRED students; an earlier one cancels the bookings after it.
+ * `PATCH /admin/users/{id}/verification` (#42): set or extend the date a student can book until.
+ * A date is today to 60 months ahead, only for APPROVED / EXPIRED students; an earlier one cancels
+ * the bookings after it.
  */
 export interface UpdateVerificationInput {
-  program_id?: number;
-  admission_year?: number;
-  graduation_year?: number;
-  verified_until?: IsoDate | null;
+  /** Required, never `null` (else `422`); the API checks the range (`400 VERIFICATION_EXPIRY_REQUIRED`). */
+  verified_until: IsoDate;
 }
 
 /** `status` of `GET /admin/users`; `ALL` also lists students still on `/onboarding`. */
@@ -379,15 +345,12 @@ export interface Settings {
   enable_self_cancellation: boolean;
   self_cancel_cutoff_mins: number;
   advance_booking_days: number;
-  /** Staff can mark a no-show only this many minutes after the slot starts (>= 0). */
-  no_show_after_mins: number;
-  /** Staff roles that may use ID checks. Must contain 'super_admin'; may add 'reception_admin'. */
-  id_approver_roles: Array<'super_admin' | 'reception_admin'>;
   /** How long an approval lasts before everyone renews (ADR-012; 6 by default). */
   verification_validity_months: number;
   expiry_reminder_days: number;
-  updated_at: IsoDateTime | null;
-  updated_by_name?: string | null; // TODO(contract): DB stores updated_by (UUID); name not in api-design.md
+  /** Who saved last: `null` until a Super admin has saved (api-design.md "Booking rules"). */
+  updated_by_name: string | null;
+  updated_at: IsoDateTime;
 }
 
 export type SettingsPatch = Partial<Omit<Settings, 'updated_at' | 'updated_by_name'>>;
@@ -409,43 +372,9 @@ export interface Venue {
   id: number;
   sport_id: number;
   name: string;
-  /** Players per time slot. 1 = whole court, >1 = shared spots. */
+  /** Always 1: one booking is the whole court (decision #61; the column is kept, #153). */
   capacity: number;
   is_active: boolean;
-  /** `/admin/*` only: bookings still to come on this court. */
-  upcoming_bookings_count?: number;
-}
-
-/**
- * `PATCH /admin/venues/{id}?preview=true` (and `/admin/sports/{id}?preview=true`) with
- * `{ "is_active": false }`: what closing it would auto-cancel, without saving.
- */
-export interface DeactivationPreview {
-  affected_bookings_count: number;
-  affected_students_count: number;
-  /** Every booking closing would cancel, by start time (names: staff may see them). */
-  bookings: ClosureBooking[];
-}
-
-/** One booking a closure would cancel (`ClosurePreview.bookings`). */
-export interface ClosureBooking {
-  booking_id: string;
-  student_name: string;
-  sport_name: string;
-  venue_name: string;
-  spot_no: number;
-  start_time: IsoDateTime;
-  end_time: IsoDateTime;
-}
-
-/** `PATCH /admin/sports/{id}` and `/admin/venues/{id}` (saved): the row plus plain warnings. */
-export interface SportUpdateResult {
-  sport: Sport;
-  warnings: string[];
-}
-export interface VenueUpdateResult {
-  venue: Venue;
-  warnings: string[];
 }
 
 /** A court in `GET /sports` (active courts only): exactly `{ id, name, capacity }`. */
@@ -464,33 +393,67 @@ export interface BookableSport {
   venues: BookableVenue[];
 }
 
-/** A sport as staff see it (`GET /admin/sports`, includes closed sports and courts). */
+/** A sport with its courts, as the booking pages and Block courts use it (active courts only). */
 export interface Sport {
   id: number;
   name: string;
   is_active: boolean;
   daily_quota_override: number | null;
   slot_duration_override: number | null;
-  /** Active courts (`GET /sports`) or all courts (`GET /admin/sports`). */
-  venues: Venue[]; // TODO(contract): key name not in api-design.md ("their active courts")
+  venues: Venue[];
 }
 
-export interface SportInput {
+/**
+ * A sport as the Super admin sees it on Sports & courts (`GET /admin/sports`, ADR-014): open or
+ * closed, with how many whole courts it has. There is no per-court object in the admin API.
+ */
+export interface AdminSport {
+  id: number;
   name: string;
-  daily_quota_override?: number | null;
-  slot_duration_override?: number | null;
+  is_active: boolean;
+  /** Open courts, named "Court 1" to "Court N". A closed sport keeps its number. */
+  court_count: number;
+  /** `CONFIRMED` bookings that have not ended yet, on any court of the sport. */
+  upcoming_bookings_count: number;
+}
+
+/** `POST /admin/sports` body: a name and how many whole courts it has (1 to 20). */
+export interface AdminSportInput {
+  name: string;
+  court_count: number;
+}
+
+/** `PATCH /admin/sports/{id}` body: any of the three; a key left out stays as it is. */
+export interface AdminSportPatch {
+  name?: string;
+  court_count?: number;
   is_active?: boolean;
 }
 
-export interface VenueInput {
-  sport_id: number;
-  name: string;
-  /**
-   * Integer >= 1; 1 = whole court. Applies to new bookings only. Optional: a court created without
-   * one gets 1, and the UI never sends it while every court is a whole court (#61, #152).
-   */
-  capacity?: number;
-  is_active?: boolean;
+/** A booking a change to a sport would cancel (names only; times in IST). */
+export interface SportChangeBooking {
+  booking_id: string;
+  student_name: string;
+  venue_name: string;
+  start_time: IsoDateTime;
+  end_time: IsoDateTime;
+}
+
+/** `PATCH /admin/sports/{id}?preview=true`: what the same body would cancel; nothing is saved. */
+export interface SportChangePreview {
+  affected_bookings_count: number;
+  affected_students_count: number;
+  /** The courts it would retire (all of them when closing), with the bookings on each. */
+  courts: Array<{ name: string; bookings_count: number }>;
+  /** The first 20 by start time; the counts cover all of them. */
+  bookings: SportChangeBooking[];
+}
+
+/** `PATCH /admin/sports/{id}` result. A repeated request changes nothing (both counts 0). */
+export interface SportChangeResult {
+  sport: AdminSport;
+  cancelled_bookings_count: number;
+  cancelled_students_count: number;
 }
 
 /**
@@ -535,7 +498,7 @@ export interface SlotGrid {
 
 /* ───────────────────────────── Bookings & quota ───────────────────────────── */
 
-export type BookingStatus = 'CONFIRMED' | 'CANCELLED_BY_USER' | 'CANCELLED_BY_ADMIN' | 'NO_SHOW';
+export type BookingStatus = 'CONFIRMED' | 'CANCELLED_BY_USER' | 'CANCELLED_BY_ADMIN';
 
 /**
  * A booking (one player's spot) as returned by `POST /bookings` and `GET /me/bookings`
@@ -559,8 +522,6 @@ export interface Booking {
    * Show it through `officeReasonForStudent()` (lib/cancellationReason.ts).
    */
   cancellation_reason: string | null;
-  /** Not in `BookingOut` (#51): present only on staff mock responses. */
-  no_show_at?: IsoDateTime | null;
   created_at: IsoDateTime;
   booked_count: number;
   capacity: number;
@@ -632,14 +593,8 @@ export interface RosterPlayer {
   full_name: string | null;
   initials: string;
   email: string;
-  program: { id: number; name: string } | null;
-  admission_year: number | null;
-  /** Informational (13 Dec 2026); null for students who onboarded before it was asked. */
-  graduation_year: number | null;
+  /** Always 1 for a whole-court booking (capacity 1). */
   spot_no: number;
-  status: 'CONFIRMED' | 'NO_SHOW';
-  no_show_at: IsoDateTime | null;
-  no_show_by_name: string | null;
   created_at: IsoDateTime;
 }
 
@@ -650,10 +605,7 @@ export interface RosterSlot {
   capacity: number;
   booked_count: number;
   spots_left: number;
-  no_show_count: number;
   block_reason: string | null;
-  /** start + no_show_after_mins: show the No-show button only from this time. */
-  no_show_allowed_from: IsoDateTime;
   is_now: boolean;
   is_past: boolean;
   /**
@@ -692,14 +644,14 @@ export interface TodayBoard {
   venues: RosterCourt[];
 }
 
-export type BookingOverrideAction = 'CANCEL' | 'NO_SHOW' | 'UNDO_NO_SHOW';
+export type BookingOverrideAction = 'CANCEL';
 
 /**
  * `POST /admin/bookings/{id}/override` body. `reason` is required for CANCEL: the API cleans it
  * like a reject reason (`cleanReason`) and then needs 5 to 500 characters the student can see
- * (else 400 INVALID_OVERRIDE); it becomes the booking's `cancellation_reason` and is emailed. It
- * is optional for NO_SHOW and unused for UNDO_NO_SHOW. If a student's self-cancel or another
- * staff action changed the booking first, the override returns 400 INVALID_OVERRIDE.
+ * (else 400 INVALID_OVERRIDE); it becomes the booking's `cancellation_reason` and is emailed. If
+ * a student's self-cancel or another staff action changed the booking first, the override returns
+ * 400 INVALID_OVERRIDE.
  */
 export interface BookingOverrideInput {
   action: BookingOverrideAction;
@@ -712,8 +664,6 @@ export interface BookingOverrideResult {
     id: string;
     status: BookingStatus;
     spot_no: number;
-    no_show_at: IsoDateTime | null;
-    no_show_by_name: string | null;
     cancellation_reason: string | null;
   };
   slot: {
@@ -724,7 +674,6 @@ export interface BookingOverrideResult {
     booked_count: number;
     /** `max(capacity - booked_count, 0)`. */
     spots_left: number;
-    no_show_count: number;
   };
 }
 
@@ -751,12 +700,14 @@ export interface StartingSoonSlot {
   spots_left: number;
 }
 
-/** The next slot start after now, today: every court's slot then, with totals. */
+/**
+ * The next slot start after now, today: every court's slot then, with totals. `games` counts the
+ * slots that are booked, `courts_free` the other ones (whole courts).
+ */
 export interface StartingSoon {
   start: IsoDateTime;
   games: number;
-  players: number;
-  spots_free: number;
+  courts_free: number;
   slots: StartingSoonSlot[];
 }
 
@@ -786,13 +737,11 @@ export interface StaffHomeSummary {
   today: {
     bookings_today: number;
     bookings_same_weekday_last_week: number;
-    players_on_court_now: number;
     courts_in_use_now: number;
     courts_active: number;
-    no_shows_today: number;
     cancellations_today: number;
-    spots_offered_today: number;
-    spots_free_today: number;
+    /** Open (not blocked) slots of active courts today that are not past and have no booking. */
+    free_times_today: number;
     access_ending_soon: number;
   };
 }
@@ -972,12 +921,7 @@ export interface StaffList {
   items: StaffMember[];
 }
 
-/** `GET /admin/staff` */
-export interface StaffList {
-  items: StaffMember[];
-}
-
-/** `POST /admin/staff` — role defaults to view_only (least privilege). */
+/** `POST /admin/staff` — role defaults to admin (least privilege). */
 export interface AddStaffInput {
   email: string;
   role?: StaffRole;
@@ -991,7 +935,7 @@ export interface UpdateStaffInput {
 /* ───────────────────────────── Staff: history & audit ───────────────────────────── */
 
 /** What happened to a booking (History's chips and `outcome` filter, #70). */
-export type HistoryOutcome = 'played' | 'upcoming' | 'no_show' | 'cancelled';
+export type HistoryOutcome = 'played' | 'upcoming' | 'cancelled';
 
 /** History's `status` filter: a booking status, or `CANCELLED` for both cancelled ones. */
 export type HistoryStatus = BookingStatus | 'CANCELLED';
@@ -1010,14 +954,10 @@ export interface HistoryRow {
   /** `null` when the student has no name on file (show the email). */
   student_name: string | null;
   student_email: string;
-  program_name: string | null;
-  admission_year: number | null;
   spot_no: number;
   status: BookingStatus;
   outcome: HistoryOutcome;
   cancellation_reason: string | null;
-  no_show_at: IsoDateTime | null;
-  no_show_by_name: string | null;
   created_at: IsoDateTime;
 }
 
@@ -1044,7 +984,6 @@ export interface HistoryUserSummary {
   bookings: number;
   played: number;
   cancellations: number;
-  no_shows: number;
 }
 
 export interface HistoryPage extends Page<HistoryRow> {
@@ -1088,7 +1027,7 @@ export interface AuditParams {
    * on main still reads one value (FastAPI keeps the last); the change is a separate backend PR.
    */
   action_type?: string | readonly string[];
-  /** Trimmed, 2–100 characters: names, emails, courts, sports, programmes. */
+  /** Trimmed, 2–100 characters: names, emails, courts, sports. */
   q?: string;
   from_date?: IsoDate;
   to_date?: IsoDate;
@@ -1150,7 +1089,7 @@ export interface EmailOutboxParams {
 /**
  * `GET /admin/analytics?from_date=&to_date=` (the three charts on History & export, G26).
  * Mirrors `AnalyticsOut` (backend/app/schemas/analytics.py, #73). Both dates are required and the
- * span is at most 366 days (else 422 VALIDATION_ERROR). `bookings` counts CONFIRMED + NO_SHOW and
+ * span is at most 366 days (else 422 VALIDATION_ERROR). `bookings` counts CONFIRMED bookings and
  * is grouped by the IST booking date; `weekday` 0 = Monday; `hour` is the IST start hour.
  * `monthly` has every month the range touches; `by_hour` every opening hour of the range plus any
  * booked hour (zeros included), in order; `by_weekday` all seven days. `peak_hours` /
@@ -1161,7 +1100,7 @@ export interface Analytics {
   from_date: IsoDate;
   to_date: IsoDate;
   pending_approvals_count: number;
-  totals: { bookings: number; played: number; cancellations: number; no_shows: number };
+  totals: { bookings: number; played: number; cancellations: number };
   monthly: Array<AnalyticsMonth>;
   by_court: Array<AnalyticsCourt>;
   by_hour: Array<{ hour: number; bookings: number }>;
@@ -1178,7 +1117,6 @@ export interface AnalyticsMonth {
   month: string;
   bookings: number;
   cancellations: number;
-  no_shows: number;
   active_users: number;
   new_users: number;
 }
@@ -1213,7 +1151,6 @@ export type KnownApiErrorCode =
   | 'INVALID_WINDOW'
   | 'CANCELLATION_WINDOW_CLOSED'
   | 'INVALID_OVERRIDE'
-  | 'NO_SHOW_TOO_EARLY'
   | 'INVALID_SETTINGS'
   | 'INVALID_ONBOARDING'
   | 'VERIFICATION_EXPIRY_REQUIRED'
@@ -1228,6 +1165,7 @@ export type KnownApiErrorCode =
   | 'LAST_SUPER_ADMIN'
   | 'INVALID_STATUS_TRANSITION'
   | 'ID_PHOTOS_CHANGED'
+  | 'TERMS_NOT_ACCEPTED'
   | 'TERMS_VERSION_CHANGED'
   | 'DUPLICATE_RESOURCE'
   | 'RATE_LIMITED'

@@ -56,17 +56,20 @@ _MONTHS: Final = (
 
 ROLE_WORDS: Final[Mapping[str, str]] = {
     Role.SUPER_ADMIN: "Super admin",
-    Role.RECEPTION_ADMIN: "Reception admin",
-    Role.VIEW_ONLY: "View only",
+    Role.ADMIN: "Admin",
     Role.STUDENT: "Student",
+    # Retired in migration 0025; older audit rows still name them.
+    "reception_admin": "Reception admin",
+    "view_only": "View only",
 }
 
 REJECTION_WORDS: Final[Mapping[str, str]] = {
     RejectionCode.PHOTO_UNCLEAR: "photo blurry or dark",
     RejectionCode.NOT_AU_ID: "not an AU ID card",
     RejectionCode.NAME_MISMATCH: "name doesn't match",
-    RejectionCode.PROGRAM_YEAR_MISMATCH: "programme or year doesn't match",
     RejectionCode.OTHER: "other reason",
+    # Retired in migration 0025; older audit rows still name it.
+    "PROGRAM_YEAR_MISMATCH": "programme or year doesn't match",
 }
 
 # ``system_settings`` columns in the words of the Booking rules page (the keys of
@@ -84,10 +87,15 @@ SETTING_WORDS: Final[Mapping[str, str]] = {
     "enable_self_cancellation": "student cancellations",
     "self_cancel_cutoff_mins": "free cancellation cutoff",
     "advance_booking_days": "days ahead students can book",
-    "no_show_after_mins": "no-show wait",
-    "id_approver_roles": "who approves IDs",
     "verification_validity_months": "how long approval lasts",
     "expiry_reminder_days": "expiry reminder",
+}
+
+# Settings dropped in migration 0025, for the older SETTINGS_UPDATED rows that name them.
+RETIRED_SETTING_WORDS: Final[Mapping[str, str]] = {
+    "terms_text": "terms and conditions",
+    "no_show_after_mins": "no-show wait",
+    "id_approver_roles": "who approves IDs",
 }
 
 VERIFICATION_WORDS: Final[Mapping[str, str]] = {
@@ -347,7 +355,7 @@ def _cancelled_by_staff(ctx: SummaryContext) -> str:
 
 def _manual_booking(ctx: SummaryContext) -> str:
     student, where = _booking_parts(ctx)
-    return f"{ctx.actor} booked a spot for {student}{where}"
+    return f"{ctx.actor} booked a court for {student}{where}"
 
 
 def _block_reason(ctx: SummaryContext) -> str:
@@ -386,7 +394,7 @@ def _settings_changed_keys(ctx: SummaryContext) -> list[str]:
 
 
 def _settings_updated(ctx: SummaryContext) -> str:
-    fields = _field_words(_settings_changed_keys(ctx), SETTING_WORDS)
+    fields = _field_words(_settings_changed_keys(ctx), {**RETIRED_SETTING_WORDS, **SETTING_WORDS})
     suffix = f": {fields}" if fields else ""
     return f"{ctx.actor} changed booking rules{suffix}"
 
@@ -396,14 +404,38 @@ def _terms_published(ctx: SummaryContext) -> str:
     return f"{ctx.actor} published new rules & regulations (version {version})"
 
 
+def _courts_words(count: int) -> str:
+    return f"{count} court{'' if count == 1 else 's'}"
+
+
 def _sport_created(ctx: SummaryContext) -> str:
-    return f"{ctx.actor} added the sport {ctx.target.subject}"
+    courts = _int(ctx.after.get("court_count"))
+    suffix = f" with {_courts_words(courts)}" if courts is not None else ""
+    return f"{ctx.actor} added the sport {ctx.target.subject}{suffix}"
+
+
+def _court_count_clause(ctx: SummaryContext, name: str) -> str | None:
+    """``changed Badminton from 4 to 2 courts`` from the before/after ``court_count``."""
+    old, new = _int(ctx.before.get("court_count")), _int(ctx.after.get("court_count"))
+    if new is None:
+        return None
+    if old is None:
+        return f"set {name} to {_courts_words(new)}"
+    return f"changed {name} from {old} to {_courts_words(new)}"
 
 
 def _sport_updated(ctx: SummaryContext) -> str:
     name = ctx.target.subject
-    clauses = [clause for clause in (_rename_clause(ctx), _active_clause(ctx, name)) if clause]
-    other = [key for key in ctx.changed_keys() if key not in {"name", "is_active"}]
+    count = _court_count_clause(ctx, name)
+    clauses = [
+        clause for clause in (_rename_clause(ctx), count, _active_clause(ctx, name)) if clause
+    ]
+    # Cancellations are counted once, on the clause that caused them (closing says it already).
+    if count and ctx.after.get("is_active") is not False:
+        phrase = _count_phrase(ctx)
+        if phrase:
+            clauses[clauses.index(count)] = f"{count}{phrase}"
+    other = [key for key in ctx.changed_keys() if key not in {"name", "is_active", "court_count"}]
     if other:
         clauses.append(f"changed {_possessive(name)} {_field_words(other, SPORT_WORDS)}")
     return _sentence(ctx.actor, clauses, f"changed the sport {name}")

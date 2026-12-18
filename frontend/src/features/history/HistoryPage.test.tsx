@@ -24,7 +24,7 @@ const historyRequests = () => {
 /** The bookings table (the charts below it have tables of their own). */
 const HISTORY_TABLE = { name: /^Bookings (today|this week|this month|in )/ };
 
-async function open(persona: 'view_only' | 'super_admin' = 'view_only') {
+async function open(persona: 'admin' | 'super_admin' = 'admin') {
   const app = renderApp('/admin/history', { persona });
   const table = await screen.findByRole('table', HISTORY_TABLE);
   return { ...app, table };
@@ -35,9 +35,9 @@ const bodyRows = (table: HTMLElement) => within(table).getAllByRole('row').slice
 describe('History & export', () => {
   afterEach(() => server.events.removeAllListeners());
 
-  it('lists this week by default with counts only from the server, and View only can use it', async () => {
+  it('lists this week by default with counts only from the server, for an Admin', async () => {
     const urls = historyRequests();
-    const { table } = await open('view_only');
+    const { table } = await open('admin');
     expect(
       within(table).getByText('Bookings this week', { selector: 'caption' }),
     ).toBeInTheDocument();
@@ -49,19 +49,21 @@ describe('History & export', () => {
     expect(await screen.findByRole('heading', { name: 'Bookings per month' })).toBeVisible();
   });
 
-  it('filters by what happened with the outcome chips the API has (#70)', async () => {
+  it('filters by what happened with the outcome chips the API has (#70): Played or Cancelled', async () => {
     const urls = historyRequests();
     const { user } = await open();
-    await user.click(screen.getByRole('button', { name: 'No-show' }));
-    await waitFor(() => expect(urls.at(-1)!.searchParams.getAll('outcome')).toEqual(['no_show']));
+    const chips = within(screen.getByRole('group', { name: 'What happened' }))
+      .getAllByRole('button')
+      .map((b) => b.textContent);
+    expect(chips).toEqual(['All', 'Played', 'Cancelled']);
+    await user.click(screen.getByRole('button', { name: 'Cancelled' }));
+    await waitFor(() => expect(urls.at(-1)!.searchParams.getAll('outcome')).toEqual(['cancelled']));
     expect(urls.at(-1)!.searchParams.has('status')).toBe(false);
     await waitFor(() =>
       bodyRows(screen.getByRole('table', HISTORY_TABLE)).forEach((row) =>
-        expect(within(row).getByText('No-show')).toBeInTheDocument(),
+        expect(row).toHaveTextContent(/Cancelled by (student|office)/),
       ),
     );
-    await user.click(screen.getByRole('button', { name: 'Cancelled' }));
-    await waitFor(() => expect(urls.at(-1)!.searchParams.getAll('outcome')).toEqual(['cancelled']));
   });
 
   it('"Played" never lists a booking that has not ended yet', async () => {
@@ -79,12 +81,12 @@ describe('History & export', () => {
     });
   });
 
-  it("shows the student's name and programme from the API's student_name / program_name", async () => {
+  it("shows the student's name from the API's student_name, and no programme", async () => {
     const { table } = await open();
     const row = bodyRows(table)[0];
     expect(within(row).getByRole('button', { name: /: show only their bookings$/ })).toBeVisible();
     expect(within(row).queryByText('undefined')).not.toBeInTheDocument();
-    expect(within(table).getAllByText(/ · 20\d\d$/).length).toBeGreaterThan(0);
+    expect(table).not.toHaveTextContent(/BTech|programme/i);
   });
 
   it('gives each student-name button a 44 px touch target without making the row taller (#92 finding 3)', async () => {
@@ -106,18 +108,12 @@ describe('History & export', () => {
     }
   });
 
-  it('writes who marked a no-show as "First L.", whatever spaces or characters the name has', async () => {
-    const noShows = db.bookings.filter(
-      (b) => b.status === 'NO_SHOW' && b.booking_date >= '2026-12-07',
-    );
-    expect(noShows.length).toBeGreaterThanOrEqual(2);
-    noShows[0].no_show_by_name = '  Ravi   Kumar ';
-    noShows[1].no_show_by_name = 'Ravi 😀Kumar';
-    const { user } = await open();
-    await user.click(screen.getByRole('button', { name: 'No-show' }));
-    expect(await screen.findAllByText('by Ravi K.')).not.toHaveLength(0);
-    expect(screen.getByText('by Ravi 😀.')).toBeInTheDocument();
-    expect(screen.queryByText(/by\s+\./)).not.toBeInTheDocument();
+  it('rows show when, court, student and what happened: no no-show or programme line', async () => {
+    const { table } = await open('super_admin');
+    for (const row of bodyRows(table)) {
+      expect(row).toHaveTextContent(/Played|Booked|Cancelled by (student|office)/);
+      expect(row).not.toHaveTextContent(/no-show|programme|BTech|admission|year/i);
+    }
   });
 
   it('searches (debounced, trimmed) and says "Nothing found" for no match', async () => {
@@ -137,7 +133,8 @@ describe('History & export', () => {
     });
     const name = nameButton.textContent.replace(': show only their bookings', '');
     await user.click(nameButton);
-    expect(await screen.findByText(new RegExp(`booking.* cancelled · \\d+ no-show`))).toBeVisible();
+    expect(await screen.findByText(/^\d+ bookings? · \d+ played · \d+ cancelled /)).toBeVisible();
+    expect(screen.queryByText(/no-show/i)).not.toBeInTheDocument();
     expect(screen.getAllByText(name).length).toBeGreaterThan(0);
     await user.click(screen.getByRole('button', { name: 'Show everyone' }));
     expect(screen.queryByRole('button', { name: 'Show everyone' })).not.toBeInTheDocument();
@@ -171,11 +168,11 @@ describe('History & export', () => {
     URL.createObjectURL = createUrl;
     URL.revokeObjectURL = vi.fn();
     const { user } = await open();
-    await user.click(screen.getByRole('button', { name: 'No-show' }));
+    await user.click(screen.getByRole('button', { name: 'Played' }));
     await user.click(screen.getByRole('button', { name: 'Download spreadsheet' }));
     expect(await screen.findByText('Spreadsheet downloaded.')).toBeVisible();
     const csv = urls.find((u) => u.searchParams.get('format') === 'csv')!;
-    expect(csv.searchParams.getAll('outcome')).toEqual(['no_show']);
+    expect(csv.searchParams.getAll('outcome')).toEqual(['played']);
     expect(csv.searchParams.get('from_date')).toBe('2026-12-07');
     expect(csv.searchParams.has('page')).toBe(false);
     expect(click).toHaveBeenCalledTimes(1);
@@ -190,7 +187,7 @@ describe('History & export', () => {
         ),
       ),
     );
-    renderApp('/admin/history', { persona: 'view_only' });
+    renderApp('/admin/history', { persona: 'admin' });
     expect(await screen.findByText("We couldn't load the history")).toBeVisible();
     expect(screen.getByText('Something went wrong on our side. Please try again.')).toBeVisible();
     expect(screen.queryByText(/psycopg/)).not.toBeInTheDocument();
@@ -309,7 +306,7 @@ describe('History & export: decisions and attacks (#90 audit)', () => {
       .sort((a, b) => Date.parse(b.start_time) - Date.parse(a.start_time))[0];
     const student = db.users.find((u) => u.id === booking.user_id)!;
     const tombstone = 'deleted-0b6f3c1e-9f2a-4c1d-8e7a-3b5d2c1a0f9e@invalid';
-    Object.assign(student, { full_name: null, email: tombstone, program_id: null });
+    Object.assign(student, { full_name: null, email: tombstone });
     const { table } = await open();
     expect(within(table).getAllByText('Deleted student').length).toBeGreaterThan(0);
     expect(screen.queryByText(tombstone)).not.toBeInTheDocument();
@@ -325,7 +322,7 @@ describe('History & export: decisions and attacks (#90 audit)', () => {
 
   it('shows exactly three charts (bookings per month, use by court, busiest hours), each with a table', async () => {
     const urls = analyticsRequests();
-    renderApp('/admin/history', { persona: 'view_only' });
+    renderApp('/admin/history', { persona: 'admin' });
     const charts = await screen.findByRole('region', { name: /Bookings over the last 12 months/ });
     const figures = await within(charts).findAllByRole('figure');
     expect(figures).toHaveLength(3);
@@ -346,7 +343,7 @@ describe('History & export: decisions and attacks (#90 audit)', () => {
   });
 
   it('lets anyone open a chart as a visible table', async () => {
-    const { user } = renderApp('/admin/history', { persona: 'view_only' });
+    const { user } = renderApp('/admin/history', { persona: 'admin' });
     const toggle = await screen.findByRole('button', {
       name: /Show the numbers for Busiest hours/,
     });
@@ -365,7 +362,7 @@ describe('History & export: decisions and attacks (#90 audit)', () => {
           from_date: p.get('from_date'),
           to_date: p.get('to_date'),
           pending_approvals_count: 0,
-          totals: { bookings: 0, played: 0, cancellations: 0, no_shows: 0 },
+          totals: { bookings: 0, played: 0, cancellations: 0 },
           monthly: [],
           by_court: [
             {
@@ -389,7 +386,7 @@ describe('History & export: decisions and attacks (#90 audit)', () => {
         });
       }),
     );
-    renderApp('/admin/history', { persona: 'view_only' });
+    renderApp('/admin/history', { persona: 'admin' });
     expect(await screen.findByText('No bookings in these 12 months yet.')).toBeVisible();
     const figures = screen.getAllByRole('figure');
     expect(figures).toHaveLength(3);
@@ -399,7 +396,7 @@ describe('History & export: decisions and attacks (#90 audit)', () => {
 
   it('keeps the page when the charts fail, with a retry', async () => {
     server.use(http.get(api('/admin/analytics'), () => HttpResponse.error()));
-    renderApp('/admin/history', { persona: 'view_only' });
+    renderApp('/admin/history', { persona: 'admin' });
     expect(await screen.findByText("We couldn't load the charts")).toBeVisible();
     expect(await screen.findByRole('table', { name: /Bookings this week/ })).toBeInTheDocument();
   });
@@ -415,7 +412,7 @@ describe('History & export: decisions and attacks (#90 audit)', () => {
         );
       }),
     );
-    const { user } = renderApp('/admin/history', { persona: 'view_only' });
+    const { user } = renderApp('/admin/history', { persona: 'admin' });
     expect(await screen.findByText("We couldn't load the charts")).toBeVisible();
     expect(screen.queryByText(/aren't ready yet/)).not.toBeInTheDocument();
     expect(screen.queryByRole('figure')).not.toBeInTheDocument();
@@ -433,13 +430,12 @@ describe('History & export: decisions and attacks (#90 audit)', () => {
             from_date: p.get('from_date'),
             to_date: p.get('to_date'),
             pending_approvals_count: 0,
-            totals: { bookings: 3, played: 3, cancellations: 1, no_shows: 0 },
+            totals: { bookings: 3, played: 3, cancellations: 1 },
             monthly: [
               {
                 month: '2026-11',
                 bookings: 3,
                 cancellations: 1,
-                no_shows: 0,
                 active_users: 2,
                 new_users: 0,
               },
@@ -471,7 +467,7 @@ describe('History & export: decisions and attacks (#90 audit)', () => {
         );
       }),
     );
-    renderApp('/admin/history', { persona: 'view_only' });
+    renderApp('/admin/history', { persona: 'admin' });
     const hoursFigure = (await screen.findByRole('heading', { name: 'Busiest hours' })).closest(
       'figure',
     )!;
@@ -499,7 +495,7 @@ describe('History & export: decisions and attacks (#90 audit)', () => {
           from_date: p.get('from_date'),
           to_date: p.get('to_date'),
           pending_approvals_count: 0,
-          totals: { bookings: 21, played: 21, cancellations: 0, no_shows: 0 },
+          totals: { bookings: 21, played: 21, cancellations: 0 },
           monthly: [],
           by_court: [
             court(1, 'Court 1', 0, 0),
@@ -516,7 +512,7 @@ describe('History & export: decisions and attacks (#90 audit)', () => {
         });
       }),
     );
-    renderApp('/admin/history', { persona: 'view_only' });
+    renderApp('/admin/history', { persona: 'admin' });
     const courts = (await screen.findByRole('heading', { name: 'Use by court' })).closest(
       'figure',
     )!;

@@ -1,6 +1,6 @@
 """The staff Today board: ``GET /admin/bookings/today`` (#63, api-design.md "Today & Bookings").
 
-Every court and slot of one IST date with counts, block reasons, no-show timing and players, so
+Every court and slot of one IST date with counts, block reasons and players, so
 the desktop board, the roster panel and the mobile Now / Next / Later list need no other call
 (polled every ~10 s, ADR-007). The slots and players are the roster's (#55,
 ``app.services.roster``), so a board cell always equals ``GET /admin/bookings/roster`` for the
@@ -42,9 +42,7 @@ def _today_slot(slot: RosterSlot) -> TodaySlot:
         capacity=slot.capacity,
         booked_count=slot.booked_count,
         spots_left=slot.spots_left,
-        no_show_count=slot.no_show_count,
         block_reason=slot.block_reason,
-        no_show_allowed_from=slot.no_show_allowed_from,
         is_now=slot.is_now,
         is_past=slot.is_past,
         outside_hours=slot.outside_hours,
@@ -64,11 +62,11 @@ async def get_today_board(
 
     Any date is answered: a later one shows advance bookings and blocks, an earlier one what
     was played (with today's slot pattern, as the roster). Courts: every open court of an open
-    sport, plus closed courts (or courts of a closed sport) with ``CONFIRMED`` or ``NO_SHOW``
-    bookings that day, by sport name then court name. ``404 NOT_FOUND`` for an unknown
+    sport, plus closed courts (or courts of a closed sport) with a ``CONFIRMED``
+    booking that day, by sport name then court name. ``404 NOT_FOUND`` for an unknown
     ``sport_id`` (a closed sport is answered). ``422 VALIDATION_ERROR`` for a date so near the
-    end of the calendar (``9999-12-31``) that a slot's ``no_show_allowed_from`` cannot be
-    represented. ``now`` is the server's clock.
+    end of the calendar (``9999-12-31``) that its slots cannot be represented. ``now`` is the
+    server's clock.
     """
     now = to_ist(now)
     day = now.date() if day is None else day

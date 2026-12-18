@@ -338,7 +338,7 @@ export function HistoryCharts({ today }: { today: IsoDate }) {
         Bookings over the last 12 months
       </h2>
       <p className="mb-3 text-[0.9375rem] text-slate">
-        {formatLongDate(range.from)} to {formatLongDate(range.to)}. Games played and no-shows count;
+        {formatLongDate(range.from)} to {formatLongDate(range.to)}. Games played count;
         cancellations don't.
       </p>
       {body}

@@ -1,4 +1,5 @@
-"""Build the ``GET /me`` body, which ``POST /auth/google`` (#24) also returns on sign-in."""
+"""Build the ``GET /me`` body, which ``POST /auth/google`` (#24) and ``POST /me/terms`` also
+return."""
 
 from datetime import time
 
@@ -7,11 +8,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.permissions import permissions_for
 from app.core.time import to_ist
 from app.models.enums import RejectionCode, VerificationStatus
-from app.models.program import Program
 from app.models.system_settings import SystemSettings
 from app.models.user import User
 from app.repositories import bookings as bookings_repo
-from app.schemas.me import MeProgram, MeRejection, MeResponse, MeSettings, MeTerms
+from app.schemas.me import MeRejection, MeResponse, MeSettings, MeTerms
 from app.services.terms import load_current_terms, terms_acceptance_due
 from app.services.verification import effective_status, rejection_message
 
@@ -35,24 +35,10 @@ def build_me_settings(settings: SystemSettings) -> MeSettings:
         enable_self_cancellation=settings.enable_self_cancellation,
         self_cancel_cutoff_mins=settings.self_cancel_cutoff_mins,
         advance_booking_days=settings.advance_booking_days,
-        no_show_after_mins=settings.no_show_after_mins,
         default_daily_quota=settings.default_daily_quota,
         walk_in_cutoff_mins=settings.walk_in_cutoff_mins,
         verification_validity_months=settings.verification_validity_months,
     )
-
-
-async def _program(user: User, session: AsyncSession) -> MeProgram | None:
-    """The user's programme, active or not (a deactivated one still describes the student)."""
-    if user.program_id is None:
-        return None
-    # session.get, not user.program: a lazy load is not allowed on an async session.
-    # populate_existing re-reads a row the session already holds, like the user and settings.
-    # Moves to app/repositories/programs.py once #21 lands.
-    program = await session.get(Program, user.program_id, populate_existing=True)
-    if program is None:
-        return None
-    return MeProgram(id=program.id, name=program.name)
 
 
 def _rejection(user: User, status: VerificationStatus) -> MeRejection | None:
@@ -68,7 +54,7 @@ def _rejection(user: User, status: VerificationStatus) -> MeRejection | None:
 
 
 def _terms(user: User, version: str) -> MeTerms | None:
-    """The student's terms acceptance and whether the next submit needs a new one (#150)."""
+    """The student's terms acceptance and whether they must accept before they send photos."""
     if not user.is_student:
         return None
     accepted_at = user.terms_accepted_at
@@ -113,15 +99,12 @@ async def build_me_response(
         role=user.role,
         verification_status=status,
         verified_until=None if staff else user.verified_until,
-        program=await _program(user, session),
-        admission_year=user.admission_year,
-        graduation_year=user.graduation_year,
         onboarding_complete=user.onboarding_complete,
         id_card_uploaded_at=uploaded_at,
         rejection=_rejection(user, status),
         expired_on=expired_on,
         cancelled_after_expiry_count=cancelled_count,
         terms=_terms(user, terms_version),
-        permissions=sorted(permissions_for(user, settings)) if staff else [],
+        permissions=sorted(permissions_for(user)) if staff else [],
         settings=build_me_settings(settings),
     )

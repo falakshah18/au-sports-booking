@@ -93,57 +93,38 @@ describe('Activity log', () => {
     expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument();
   });
 
-  it('filters by person, several kinds of change and dates, and offers to clear when nothing matches', async () => {
+  it('filters by person and dates, and offers to clear when nothing matches', async () => {
     const urls = auditRequests();
     const { user } = open();
     await changes();
-    await user.click(screen.getByRole('button', { name: /What: All changes/ }));
-    const panel = screen.getByRole('group', { name: 'Kinds of change' });
-    await user.click(within(panel).getByRole('checkbox', { name: 'Staff member removed' }));
-    await user.click(within(panel).getByRole('checkbox', { name: 'Block added' }));
-    await user.click(screen.getByRole('button', { name: 'Done' }));
-    expect(screen.getByRole('button', { name: /What: 2 kinds of change/ })).toBeVisible();
+    const who = screen.getByRole('combobox', { name: 'Who' });
+    await within(who).findByRole('option', { name: /Ravi Kumar/ });
+    await user.selectOptions(who, 'u-ravi');
     await user.type(screen.getByLabelText('From'), '2030-01-01');
     expect(await screen.findByText('Nothing matches these filters')).toBeVisible();
     const last = urls.at(-1)!;
-    // G33: several kinds are sent as repeated action_type (= any of them).
-    expect(last.searchParams.getAll('action_type').sort()).toEqual([
-      'BLOCK_CREATED',
-      'STAFF_REMOVED',
-    ]);
+    expect(last.searchParams.get('actor_id')).toBe('u-ravi');
     expect(last.searchParams.get('from_date')).toBe('2030-01-01');
+    expect(last.searchParams.has('action_type')).toBe(false);
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
     expect(await changes()).toBeVisible();
-    expect(screen.getByRole('button', { name: /What: All changes/ })).toBeVisible();
+    expect(screen.getByRole('combobox', { name: 'Who' })).toHaveValue('');
     expect(screen.getByLabelText('From')).toHaveValue('');
   });
 
-  it('removes one chosen kind with its chip', async () => {
-    const urls = auditRequests();
-    const { user } = open();
+  it('has no "What" (kind of change) filter', async () => {
+    open();
     await changes();
-    await user.click(screen.getByRole('button', { name: /What: All changes/ }));
-    const panel = screen.getByRole('group', { name: 'Kinds of change' });
-    await user.click(within(panel).getByRole('checkbox', { name: 'Block added' }));
-    await user.click(within(panel).getByRole('checkbox', { name: 'Marked a no-show' }));
-    await user.click(screen.getByRole('button', { name: 'Done' }));
-    await user.click(screen.getByRole('button', { name: 'Remove Block added' }));
-    await waitFor(() =>
-      expect(urls.at(-1)!.searchParams.getAll('action_type')).toEqual(['BOOKING_NO_SHOW']),
-    );
-    expect(screen.queryByRole('button', { name: 'Remove Block added' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'What' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('What')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /What:/ })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('combobox')).toHaveLength(1);
   });
 
-  it('does not offer a kind nothing writes any more (bulk approvals are ID approved rows)', async () => {
-    const { user } = open();
-    await changes();
-    await user.click(screen.getByRole('button', { name: /What: All changes/ }));
-    const panel = screen.getByRole('group', { name: 'Kinds of change' });
-    expect(within(panel).queryByRole('checkbox', { name: 'IDs approved together' })).toBeNull();
-    expect(within(panel).getByRole('checkbox', { name: 'ID approved' })).toBeInTheDocument();
-    // Grouped the way staff think about the work.
-    expect(within(panel).getByRole('group', { name: 'Blocks' })).toBeInTheDocument();
-    expect(within(panel).getByRole('group', { name: 'Staff and roles' })).toBeInTheDocument();
+  it('is open to an Admin too', async () => {
+    renderApp('/admin/audit', { persona: 'admin' });
+    expect(await changes()).toBeVisible();
+    expect(screen.queryByText("You don't have access to this page")).not.toBeInTheDocument();
   });
 
   it('says "No changes yet" on an empty log, without a clear button', async () => {
@@ -239,7 +220,7 @@ describe('Activity log', () => {
 describe('Activity log: who did it (G32 actor role) and readable rows (R4)', () => {
   it("shows the actor's role at the time when the API sends it", async () => {
     // Sonia is a Super admin now, but this row says she was a Reception admin then.
-    db.audit = [row({ actor_role: 'reception_admin' })];
+    db.audit = [row({ actor_role: 'reception_admin' as never })];
     open();
     const list = await changes();
     expect(within(list).getByText('Sonia Mehta')).toBeVisible();
@@ -265,7 +246,7 @@ describe('Activity log: who did it (G32 actor role) and readable rows (R4)', () 
     );
     open();
     const list = await changes();
-    expect(await within(list).findByText('Reception admin')).toBeVisible();
+    expect(await within(list).findByText('Admin')).toBeVisible();
   });
 
   it('names a student acting for themselves (terms accepted) as a Student', async () => {
@@ -315,7 +296,7 @@ describe('Activity log: who did it (G32 actor role) and readable rows (R4)', () 
         actor_id: 'u-kunal',
         actor_name: null,
         actor_email: 'kunal.shah@ahduni.edu.in',
-        actor_role: 'view_only',
+        actor_role: 'view_only' as never,
       }),
     ];
     open();
@@ -430,7 +411,7 @@ describe('Activity log: filters that cannot go wrong (R4 attacks)', () => {
   it('gives the dates half the filter row on a desktop, so the year is not cut off', async () => {
     // Browser check at 1366 px: in a quarter of the row each date box was ~125 px wide and read
     // "12/14/202", and the range error squeezed the To box below the From box. jsdom has no
-    // layout, so this pins the grid spans: Search | Who, then Dates | What, half the row each.
+    // layout, so this pins the grid spans: Search | Who, then Dates, half the row.
     open();
     await changes();
     const dates = screen.getByRole('group', { name: 'Dates' });
@@ -472,9 +453,7 @@ describe('Activity log: filters that cannot go wrong (R4 attacks)', () => {
     const { user } = open();
     await changes();
     const who = screen.getByRole('combobox', { name: 'Who' });
-    expect(
-      within(who).getByRole('option', { name: 'Ravi Kumar (Reception admin)' }),
-    ).toBeInTheDocument();
+    expect(within(who).getByRole('option', { name: 'Ravi Kumar (Admin)' })).toBeInTheDocument();
     await user.selectOptions(who, 'u-ravi');
     await waitFor(() => expect(urls.at(-1)!.searchParams.get('actor_id')).toBe('u-ravi'));
   });
@@ -489,7 +468,7 @@ describe('Activity log: filters that cannot go wrong (R4 attacks)', () => {
               id: 'u-ravi',
               email: 'ravi.k@ahduni.edu.in',
               full_name: 'Ravi Kumar',
-              role: 'reception_admin',
+              role: 'admin',
               last_sign_in_at: null,
               created_at: '2026-01-01T10:00:00+05:30',
               pending_first_sign_in: false,
@@ -504,26 +483,22 @@ describe('Activity log: filters that cannot go wrong (R4 attacks)', () => {
     await changes();
     const who = screen.getByRole('combobox', { name: 'Who' });
     expect(
-      await within(who).findByRole('option', { name: 'Ravi Kumar (Reception admin)' }),
+      await within(who).findByRole('option', { name: 'Ravi Kumar (Admin)' }),
     ).toBeInTheDocument();
   });
 
-  it('sends a demoted Super admin home mid-session instead of leaving a broken page', async () => {
+  it('stays open for a Super admin who becomes an Admin mid-session (both staff roles read the log)', async () => {
     const { user, router } = open();
     await changes();
-    db.users.find((u) => u.id === 'u-sonia')!.role = 'reception_admin';
+    db.users.find((u) => u.id === 'u-sonia')!.role = 'admin';
     await user.type(screen.getByLabelText('From'), '2026-12-01');
-    await waitFor(() => expect(router.state.location.pathname).not.toBe('/admin/audit'));
-    expect(
-      await screen.findByText(
-        "You don't have access to this. Ask a Super admin if something needs fixing.",
-      ),
-    ).toBeInTheDocument();
+    await changes();
+    expect(router.state.location.pathname).toBe('/admin/audit');
   });
 
-  it('is not reachable by a View only user (hidden, and the API says 403)', async () => {
+  it('is not reachable by a student (hidden, and the API says 403)', async () => {
     db.emailOutbox = [failedEmail()];
-    renderApp('/admin/audit', { persona: 'view_only' });
+    renderApp('/admin/audit', { persona: 'student_approved' });
     await waitFor(() => expect(screen.queryByText('Activity log')).not.toBeInTheDocument());
     expect(screen.queryByRole('list', { name: 'Changes, newest first' })).toBeNull();
     expect(screen.queryByText(/couldn't be sent/)).not.toBeInTheDocument();
@@ -655,10 +630,9 @@ describe('Email problems', () => {
     ).toBeVisible();
   });
 
-  it('is not shown to a Reception admin, who cannot open the Activity log', async () => {
+  it('is shown to an Admin too: both staff roles open the Activity log', async () => {
     db.emailOutbox = [failedEmail()];
-    renderApp('/admin/audit', { persona: 'reception_admin' });
-    await waitFor(() => expect(screen.queryByText('Activity log')).not.toBeInTheDocument());
-    expect(screen.queryByText(/couldn't be sent/)).not.toBeInTheDocument();
+    renderApp('/admin/audit', { persona: 'admin' });
+    expect(await screen.findByText(/couldn't be sent/)).toBeVisible();
   });
 });

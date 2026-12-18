@@ -243,7 +243,7 @@ async def test_staff_accounts_are_never_deleted(committed_db: CommittedDb, tmp_p
     async with committed_db.session() as s:
         staff = [
             await make_staff(s, role=role, created_at=ancient, last_sign_in_at=ancient)
-            for role in (Role.SUPER_ADMIN, Role.RECEPTION_ADMIN, Role.VIEW_ONLY)
+            for role in (Role.SUPER_ADMIN, Role.ADMIN)
         ]
         staff.append(await make_staff(s, signed_in=False, created_at=ancient))
         await s.commit()

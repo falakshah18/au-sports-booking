@@ -1,10 +1,10 @@
 # Design System & Visual Guidelines (Ahmedabad University Brand)
 
-> **Sources of truth:** the official **AU brand guidelines PDF** (colours, logo) and the **v2 Penpot wireframes** ([wireframes.md](./wireframes.md)). Brand asset, font and icon choices are recorded in [ADR-010](../05-decisions/ADR-010-brand-assets-fonts-icons.md). Logo files live in [`assets/brand/`](./assets/brand/README.md).
+> **Sources of truth:** the official **AU brand guidelines PDF** (colours; the app does not use the AU logo, #107) and the **v2 Penpot wireframes** ([wireframes.md](./wireframes.md)). Brand asset, font and icon choices are recorded in [ADR-010](../05-decisions/ADR-010-brand-assets-fonts-icons.md). Logo files live in [`assets/brand/`](./assets/brand/README.md).
 
 ## 1. Visual Philosophy
 - **Calm and institutional:** warm off-white canvas, white cards, thin warm-grey lines, and AU Red used sparingly for the header, the one primary button on each screen, and the current selection.
-- **Words first:** every state is written as a word ("3 left", "Full", "You're in"). Colour and icons support the word; they never replace it.
+- **Words first:** every state is written as a word ("Free", "Booked", "You're in"). Colour and icons support the word; they never replace it.
 - **Big and simple:** large tap targets and readable text for students on phones between lectures and for reception staff at the sports desk.
 
 ## 2. Colour Tokens
@@ -12,35 +12,36 @@
 ### 2.1 Brand colours (from the AU brand guidelines)
 | Token | Hex | Use |
 | :--- | :--- | :--- |
-| `au-red` | `#801214` | Primary. App header background, primary buttons, selected sport chip, active nav item, selected slot border. White text on AU Red is 10.4:1. |
-| `au-charcoal` | `#434747` | Logo wordmark colour; strong secondary text and dark icons (9.4:1 on white). |
-| `au-gold` | `#AE9562` | Accent only: "View only" role tag, small highlights. **Never use gold for text on white** (2.9:1); put ink text on gold instead (5.6:1). |
-| `au-grey` | `#939598` | Decorative only (illustration strokes, separators). Not for text (3.0:1 on white). |
-| `au-offwhite` | `#F2EFEC` | Light brand surface; secondary text on the AU-red header (9.1:1). |
+| `au-red` | `#801214` | Primary. App header background, primary buttons, selected sport chip, active nav item, selected slot border. White text on AU Red is 10.4:1. Hover and pressed states use `au-red-dark` `#650E10`. |
+| `charcoal` | `#434747` | Strong secondary text and dark icons (9.4:1 on white). |
+| `gold` | `#AE9562` | Accent only: the staff role tag (gold pill), avatars and the "hint" banner tone, always as a tint (`gold-tint`) with `gold-dark` `#7D6A43` text. **Never use plain gold for text on white** (2.9:1). |
+| `grey` | `#939598` | Decorative only (illustration strokes, separators). Not for text (3.0:1 on white). |
+| `offwhite` | `#F2EFEC` | Light brand surface; secondary text on the AU-red header (9.1:1). |
 
-> The earlier draft used `#9E1B32` ("AU Crimson") and generic Tailwind greys. Those values were wrong and must not be used.
+> The earlier draft used `#9E1B32` ("AU Crimson") and generic Tailwind greys. Those values were wrong and must not be used. The app switches Tailwind's default palette off (`--color-*: initial`), so only the tokens in this section exist.
 
 ### 2.2 Neutrals
 | Token | Hex | Use |
 | :--- | :--- | :--- |
 | `ink` | `#1E2222` | Body text and headings (16.1:1 on white). |
-| `slate` | `#5F6566` | Secondary text, captions, timestamps (5.9:1 on white, 5.5:1 on canvas). Also the border colour for form inputs, so field edges meet the 3:1 non-text contrast rule. |
+| `slate` | `#5F6566` | Secondary text, captions, timestamps (5.9:1 on white, 5.5:1 on canvas). |
+| `control` | `#858A8B` | Borders of inputs, chips and toggles, so field edges meet the 3:1 non-text contrast rule on white, canvas and offwhite. |
 | `canvas` | `#F7F5F2` | Page background. |
-| `surface` | `#FFFFFF` | Cards, sheets, dialogs, tables. |
+| `white` | `#FFFFFF` | Cards, sheets, dialogs, tables. |
 | `line` | `#E4E0DB` | Dividers, card outlines, table rules. |
-| `line-strong` | `#CCC6BF` | Stronger dividers, empty dots in the spots meter, segmented-control track edges. Not for input borders. |
-| `red-tint` | `#F8ECEC` | Selected slot and selected row background; active nav background. |
-| `gold-tint` | `#F6F1E7` | Hint cards ("New here?") and the rules box. |
+| `line-strong` | `#CCC6BF` | Decorative dividers only. Not for input borders. |
+| `au-red-tint` | `#F8ECEC` | Selected slot and selected row background; active nav background. |
+| `gold-tint` | `#F6F1E7` | Hint cards and the rules box. |
 
 ### 2.3 Status colours (always with an icon and a word)
 | Status | Text / icon | Tint (fill) | Line (border) | Typical use |
 | :--- | :--- | :--- | :--- | :--- |
-| Success (green) | `#166534` | `#EEF9F1` | `#93D3A8` | Open slots, "Approved", "Approve ID" button (white on green 7.1:1) |
-| Warning (amber) | `#8A5300` | `#FFF5DC` | `#EDC872` | Last spot, expiring-soon notices ("Ends in 12 days") |
-| Danger | `#B42318` | `#FEF1F0` | — | Errors, destructive buttons (white on danger 6.6:1), "Rejected" |
-| Info (blue) | `#1D4ED8` | `#EEF3FF` | — | "You're in" (your own booking), information banners, focus ring |
-| Booked / full | — | `#E9E6E2` | — | Full slots (slate text 4.8:1, ink text 12.9:1) |
-| Blocked / closed | — | `#EEF0F2` | `#9AA1A8` **dashed** | Admin blocks ("Closed · Practice") |
+| Success (`green`) | `#166534` | `#EEF9F1` | `#93D3A8` | Open slots, "Approved", "Approve ID" button (white on green 7.1:1) |
+| Warning (`amber`) | `#8A5300` | `#FFF5DC` | `#EDC872` | Limit reached, expiring-soon notices ("Ends in 12 days") |
+| Danger (`danger`) | `#B42318` | `#FEF1F0` | — | Errors, destructive buttons (white on danger 6.6:1), "Rejected" |
+| Info (`blue`) | `#1D4ED8` | `#EEF3FF` | — | "You're in" (your own booking), information banners, focus ring |
+| Booked (`booked`) | — | `#E9E6E2` | — | Booked slots (slate text 4.8:1, ink text 12.9:1) |
+| Blocked / closed (`blocked`, `blocked-line`) | — | `#EEF0F2` | `#9AA1A8` **dashed** | Admin blocks ("Closed · Practice") |
 
 Contrast ratios above were checked against WCAG 2.2 AA (4.5:1 for normal text, 3:1 for large text and UI parts).
 
@@ -51,7 +52,7 @@ Contrast ratios above were checked against WCAG 2.2 AA (4.5:1 for normal text, 3
 | Section heading | Source Sans 3 | 700 | 18/24 | |
 | Body | **Source Sans 3** (stand-in for Bliss 2) | 400 | 16/24 | Minimum 15 px for dense staff tables. |
 | Labels, buttons, tabs | Source Sans 3 | 600 | 16/20 | Buttons start with a verb. |
-| Emphasis, numbers | Source Sans 3 | 700 | as context | Stat tiles, "1 left". |
+| Emphasis, numbers | Source Sans 3 | 700 | as context | Stat tiles. |
 | Caption | Source Sans 3 | 400 | 14/20 | Secondary metadata only; never the only place important information appears. |
 
 - **Times and counts** use `font-variant-numeric: tabular-nums` so columns line up. Times are written 12-hour with AM/PM ("2:10 PM"), in IST.
@@ -70,62 +71,60 @@ Contrast ratios above were checked against WCAG 2.2 AA (4.5:1 for normal text, 3
 | My bookings | `calendar-check` | Invite friends | `share-2` |
 | Profile | `circle-user` | Whole court | `land-plot` |
 | Home | `house` | Super admin | `shield-check` |
-| Today | `calendar-clock` | Reception admin | `user-check` |
-| ID checks | `id-card` | View only | `eye` |
+| Today | `calendar-clock` | Admin | `user-check` |
+| ID checks | `id-card` | Sports & courts | `land-plot` |
 | Block courts | `ban` | Booking rules | `sliders-horizontal` |
 | Players | `users` | History & export | `history` |
-| No-show | `user-x` | Activity log | `list-checks` |
-| Warning | `triangle-alert` | Programmes | `graduation-cap` |
+| Rules & regulations | `file-text` | Activity log | `list-checks` |
+| Warning | `triangle-alert` | — | — |
 | Success | `circle-check` | Time | `clock` |
-| Court | `map-pin` | Photo | `camera` |
+| Court (block lists, confirm sheet) | `map-pin` | Photo | `camera` |
 
-Other icons used: `lock` (limit reached), `ellipsis` (More), `circle-help` (Help & how-to), `log-out` (Sign out), `download` (export), `info` (information banner), `x` (close).
+Retired on 14 Dec 2026 ([ADR-014](../05-decisions/ADR-014-sports-office-feedback-dec-2026.md)): `eye` (View only), `user-x` (No-show), `graduation-cap` (Programmes), `circle-help` (Help & how-to).
 
-## 5. Logo & Header
-- **Files:** official vector logos extracted from the AU brand guidelines PDF (pages 4–7) — see [`assets/brand/README.md`](./assets/brand/README.md).
-- **Header:** AU-red bar with the **white** horizontal logo on the left, the app name ("Sports Booking") in off-white, and the user's avatar on the right. Staff headers also show their role tag; View only users always see the gold "View only" tag.
-- **Minimum size on web:** horizontal logo **125 px wide**; vertical logo **75 px wide**. Below that, use the vertical lock-up or the mark only (`au-mark`) for very small spaces such as the favicon.
-- **Colours:** full-colour logo (mark `#801214`, wordmark `#434747`) on white or off-white; the official white version on AU Red. Nothing else.
-- **Don't:** add shadows or outlines, place it on photos or patterns, stretch or squash it, rotate it, recolour it (other than the official white reversal), rebuild it from text, or crowd it with buttons. Leave clear space around it as the AU guidelines show.
+Other icons used: `lock` (limit reached), `ellipsis` (More), `log-out` (Sign out), `download` (export), `info` (information banner), `x` (close).
+
+## 5. Wordmark & Header
+- **No logo (#107, decision of 17 Dec 2026):** the app shows the text wordmark **AU Sports Booking** (Source Sans 3, 700, `<Wordmark>`), never the AU logo. See [`assets/brand/README.md`](./assets/brand/README.md).
+- **Header:** AU-red bar with the white wordmark on the left (a link named "AU Sports Booking home"), and the user's avatar on the right. On phone app bars that also show a page title, only "AU" is drawn and the full name stays for screen readers. Staff headers also show their role tag (gold pill).
+- **Icons:** favicon, Apple touch icon and PWA icons are the Lucide `calendar-plus` glyph, white on AU Red.
+- **Emails:** no logo; the header band shows the same text wordmark.
 
 ## 6. Slot States
 
 ### 6.1 Student slot button (`<SlotButton>`, see [components.md](./components.md))
-Driven by the slots API `state` field. Each state has a word; most also have an icon or the dot meter.
+Driven by the slots API `state` field. One booking is the whole court ([ADR-014](../05-decisions/ADR-014-sports-office-feedback-dec-2026.md)), so there are no spot counts, no dot meter and no "last spot". Each state has a word and an icon. The single source of the wording and styles is `frontend/src/components/ui/slotStatus.ts`.
 
-| State | API `state` | Text shown | Icon / graphic | Look | Can tap? |
+| State | API `state` | Text shown | Icon | Look | Can tap? |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| Open | `open` | Time + "N left" (e.g. "3 left") | Dot meter: one dot per spot, filled = taken | Green tint, green line, green text | Yes |
-| Last spot | `last` | "1 left", bold | Dot meter, one empty dot | Amber tint, amber line, amber text | Yes. Shown **only when exactly one spot is really free** — never as fake urgency (India's 2023 dark-pattern guidelines). |
-| Full | `full` | "Full" | Dot meter, all filled | Booked/full fill `#E9E6E2`, slate text | No |
-| You're in | `mine` | "You're in" | `circle-check` | Blue tint, blue border, blue text | Yes — opens your booking (Invite friends, Cancel) |
-| Closed | `blocked` | "Closed" + block reason ("Practice") | `ban` | Blocked fill `#EEF0F2`, dashed `#9AA1A8` border, slate text | No |
-| Limit reached | `limit` | "Limit reached" | `lock` | Canvas fill, line border, slate text | No — the quota line above the grid says why ("You've used your 2 bookings today") |
-| Over | `past` | "Over" | — | Muted (canvas, slate text); folded away under "Show earlier times" | No |
-| Selected | client-side | "Selected" | — | 2 px AU-red border, red-tint fill, AU-red text | Confirm sheet/dialog is open |
+| Free | `open` (and `last`, which looks the same) | "Free" | `circle-check` | Green tint, green line, green text | Yes |
+| Booked | `full` | "Booked" (screen readers add "by someone else") | `users` | Booked fill `#E9E6E2`, slate text | No |
+| You booked | `mine` | "You booked" | `check` | AU-red fill, white text | Yes — opens your booking (Invite friends, Cancel) |
+| Closed | `blocked` | Block reason ("Practice"), or "Closed" | `ban` | Blocked fill `#EEF0F2`, dashed `#9AA1A8` border, slate text | No |
+| Limit reached | `limit` | "Limit reached" | `lock` | Amber tint, amber line, amber text | No — the quota line above the grid says why ("You've used your 2 bookings today") |
+| Over | `past` | "Over" | `clock` | Canvas fill, grey text; folded away under "Show earlier times" | No |
+| Selected | client-side | "Free" (screen readers add "selected") | `check` | White fill, AU-red border and text | Confirm sheet/dialog is open |
 
-- **Whole-court venues** (`capacity = 1`) show **"Available"** (`land-plot` icon, green) instead of "1 left", and **"Booked"** instead of "Full". No dot meter.
-- Students only ever see **counts** ("2 of 4 booked", "You + 2 others"), never other students' names.
-- Non-tappable states are buttons with `aria-disabled="true"` (not `disabled`): they stay in the tab order, so keyboard and screen reader users reach them and hear why, e.g. "4:00 PM, Full, Court 2, all 4 spots booked"; a click or Enter does nothing. The name starts with the visible words (time, then status) so speech users can say what they see (WCAG 2.5.3).
+- Students never see who booked another court.
+- Non-tappable states are buttons with `aria-disabled="true"` (not `disabled`): they stay in the tab order, so keyboard and screen reader users reach them and hear why, e.g. "4:00 PM, Booked, Court 2"; a click or Enter does nothing. The name starts with the visible words (time, then status) so speech users can say what they see (WCAG 2.5.3).
+- *Until 14 Dec 2026 this table had "N left" with a dot meter, an amber "Last spot" state and whole-court "Available". They were removed with shared courts.*
 
 ### 6.2 Staff "Today" board cell
 | Cell | Shows | Look |
 | :--- | :--- | :--- |
-| Has players | "3/4" + a segmented bar (one segment per spot, filled = booked) | White surface, charcoal filled segments, `line` empty segments |
-| Full | "4/4" + full bar + "Full" | Booked/full fill |
-| Empty | "0/4" | White surface, empty bar |
-| Whole court | "Booked" (with the player's name) or "Free" | As above |
+| Booked | The booker's short name ("Aisha V.") | Booked fill |
+| Free | "Free" | Green tint, green line |
 | Blocked | `ban` + reason ("Practice") | Blocked fill, dashed border |
 | Current hour | Column header labelled **"Now"** | AU-red header marker |
-| Past hours | Counts in slate | Muted |
+| Past hours | Muted | Muted |
 | Selected | Roster panel open for this cell | 2 px AU-red border |
 
-A no-show frees the spot, so the count drops (e.g. "3/4" → "2/4") and the roster shows "1 spot free".
+The board key (`<BoardKey>`) reads "Free — students can book", "Booked — shows who booked the court" and "Closed by the office". There are no player counts, bars or no-shows (removed 14 Dec 2026).
 
 ## 7. Spacing, Radius & Elevation
 - **Spacing:** 4 px base (Tailwind's default `--spacing: 0.25rem`). Common steps: 4, 8, 12, 16, 24, 32, 48. Mobile screen padding 16 px; card padding 16 px; desktop page padding 32 px.
-- **Radius:** 6 px inputs and small buttons, 8 px slot buttons and buttons, 12 px cards and panels, 16 px top corners of bottom sheets and dialogs, fully round for chips, pills and tags.
-- **Elevation:** flat by default (cards use a `line` border, not a shadow). Shadows only for things that float above the page: bottom sheets, dialogs, toasts and the sticky save bar (`0 8px 24px rgb(0 0 0 / 0.10)`). Sheets and dialogs dim the page with ink at ~40% opacity.
+- **Radius:** 8 px (`rounded-lg`) inputs, buttons and slot buttons; 12 px (`rounded-xl`) cards and panels; 16 px (`rounded-2xl`) top corners of bottom sheets and all corners of dialogs; fully round for chips, pills and tags.
+- **Elevation:** flat by default (cards use a `line` border, not a shadow). Shadows only for things that float above the page: bottom sheets, dialogs, toasts and the sticky save bar (Tailwind `shadow-lg` / `shadow-xl`). Sheets and dialogs dim the page with ink at 55% opacity.
 
 ## 8. Accessibility Rules
 - **Target:** WCAG 2.2 AA.
@@ -135,77 +134,73 @@ A no-show frees the spot, so the count drops (e.g. "3/4" → "2/4") and the rost
 - **Contrast:** 4.5:1 for normal text, 3:1 for large text, icons and input borders (see §2).
 - **Every icon has a visible text label** (see §4).
 - **Keyboard (desktop):** everything reachable with Tab, in a logical order; visible focus ring (3 px `#1D4ED8` outline with 2 px offset; white on the AU-red header). Sheets and dialogs trap focus, close with Esc and return focus to what opened them. ID checks also support **A** (approve), **R** (reject) and **→** (next student).
-- **Screen readers:** semantic HTML first (`button`, `nav`, `table`, headings in order). Grid refreshes and toasts are announced through a polite live region; errors through an assertive one. Error toasts stay until dismissed. Field, checkbox and radio-group errors are `role="alert"` and in the control's `aria-describedby`. When a sheet closes, focus returns to what opened it, or to the page heading if that is gone.
+- **Screen readers:** semantic HTML first (`button`, `nav`, `table`, headings in order). Grid refreshes and toasts are announced through a polite live region; errors through an assertive one. Error toasts stay until dismissed. Field, checkbox and radio-group errors are `role="alert"` and in the control's `aria-describedby`. When a sheet closes, focus returns to what opened it, or to the page heading if that is gone. After a move to a different page (not the first load, a query-only change or the same path) `RouteAnnouncer` announces the page heading (or the route title) politely and moves focus to the heading, or to `<main>` when there is none, unless the page has already placed focus inside it (#283). A form that fails to submit shows an `<ErrorSummary>` that takes focus, with a link to each problem field (#278).
 - **Time limits:** undo toasts are not the only way to undo — the same action stays available in the roster row or in My bookings while it is still allowed.
 - **Motion:** keep animation short; respect `prefers-reduced-motion`.
 
 ## 9. Tailwind CSS v4 Tokens
-All brand values live in one `@theme` block (`frontend/src/index.css`). Tailwind generates utilities from it, e.g. `bg-au-red`, `text-ink`, `border-line`, `bg-success-tint`, `font-heading`, `rounded-lg`, `shadow-sheet`.
+All brand values live in one `@theme` block (`frontend/src/styles/index.css`, imported by `frontend/src/main.tsx`). Tailwind generates utilities from it, e.g. `bg-au-red`, `text-ink`, `border-line`, `bg-green-tint`, `font-display`. Tailwind's default colour palette is switched off (`--color-*: initial`); radius and shadow use Tailwind's defaults (`rounded-lg` 8 px, `rounded-xl` 12 px, `shadow-sm`, `shadow-xl`), not custom tokens.
 
 ```ts
 // frontend/src/main.tsx — self-hosted fonts (no Google Fonts CDN)
-import "@fontsource/playfair-display/500.css";
-import "@fontsource/playfair-display/700.css";
-import "@fontsource/source-sans-3/400.css";
-import "@fontsource/source-sans-3/600.css";
-import "@fontsource/source-sans-3/700.css";
+import '@fontsource/playfair-display/latin-500.css';
+import '@fontsource/playfair-display/latin-700.css';
+import '@fontsource/source-sans-3/latin-400.css';
+import '@fontsource/source-sans-3/latin-600.css';
+import '@fontsource/source-sans-3/latin-700.css';
 ```
 
 ```css
-/* frontend/src/index.css */
-@import "tailwindcss";
+/* frontend/src/styles/index.css (abridged) */
+@import 'tailwindcss';
 
 @theme {
-  /* Fonts — stand-ins until AU licenses Zarah and Bliss 2 */
-  --font-heading: "Playfair Display", Georgia, "Times New Roman", serif;
-  --font-sans: "Source Sans 3", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --color-*: initial; /* only the tokens below exist */
+  --color-white: #ffffff;
+  --color-black: #000000;
 
-  /* AU brand */
+  /* Brand */
   --color-au-red: #801214;
-  --color-au-charcoal: #434747;
-  --color-au-gold: #AE9562;
-  --color-au-grey: #939598;
-  --color-au-offwhite: #F2EFEC;
+  --color-au-red-dark: #650e10; /* hover / pressed */
+  --color-au-red-tint: #f8ecec;
+  --color-charcoal: #434747;
+  --color-gold: #ae9562;
+  --color-gold-dark: #7d6a43;
+  --color-gold-tint: #f6f1e7;
+  --color-grey: #939598;
+  --color-offwhite: #f2efec;
 
   /* Neutrals */
-  --color-ink: #1E2222;
-  --color-slate: #5F6566;
-  --color-canvas: #F7F5F2;
-  --color-surface: #FFFFFF;
-  --color-line: #E4E0DB;
-  --color-line-strong: #CCC6BF;
-  --color-red-tint: #F8ECEC;
-  --color-gold-tint: #F6F1E7;
+  --color-ink: #1e2222;
+  --color-slate: #5f6566;
+  --color-canvas: #f7f5f2;
+  --color-line: #e4e0db;
+  --color-line-strong: #ccc6bf; /* decorative dividers only */
+  --color-control: #858a8b;     /* input, chip and toggle borders (3:1) */
 
-  /* Status — always paired with an icon and a word */
-  --color-success: #166534;
-  --color-success-tint: #EEF9F1;
-  --color-success-line: #93D3A8;
-  --color-warning: #8A5300;
-  --color-warning-tint: #FFF5DC;
-  --color-warning-line: #EDC872;
-  --color-danger: #B42318;
-  --color-danger-tint: #FEF1F0;
-  --color-info: #1D4ED8;
-  --color-info-tint: #EEF3FF;
+  /* Status: always paired with an icon and a word */
+  --color-green: #166534;  --color-green-tint: #eef9f1;  --color-green-line: #93d3a8;
+  --color-amber: #8a5300;  --color-amber-tint: #fff5dc;  --color-amber-line: #edc872;
+  --color-danger: #b42318; --color-danger-tint: #fef1f0;
+  --color-blue: #1d4ed8;   --color-blue-tint: #eef3ff;
 
   /* Slot fills */
-  --color-slot-full: #E9E6E2;
-  --color-slot-blocked: #EEF0F2;
-  --color-slot-blocked-line: #9AA1A8;
+  --color-booked: #e9e6e2;
+  --color-blocked: #eef0f2;
+  --color-blocked-line: #9aa1a8;
 
-  /* Radius */
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-xl: 16px;
+  /* Fonts: stand-ins until AU licenses Zarah and Bliss 2 */
+  --font-display: 'Playfair Display', Georgia, 'Times New Roman', serif;
+  --font-sans: 'Source Sans 3', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
 
-  /* Elevation */
-  --shadow-sheet: 0 8px 24px rgb(0 0 0 / 0.10);
+  /* Layout */
+  --spacing-sidebar: 248px;
+  --spacing-appbar: 56px;
+  --spacing-tabbar: 64px;
 }
 ```
 
-Hover and pressed states for AU-red buttons are derived from the token (for example `color-mix(in oklab, var(--color-au-red) 85%, black)`), not new brand colours.
+The AU-red hover and pressed colour is its own token (`au-red-dark`), not a new brand colour. The focus ring is a 3 px `blue` outline (white on the AU-red header).
 
 ## 10. Responsive Layout
 - **Mobile (< 768 px):** single column; bottom tabs; sport chips scroll sideways; court cards with a 3-column time grid; sheets slide up from the bottom; staff tables scroll sideways with a sticky first column.

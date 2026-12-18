@@ -4,16 +4,20 @@ import {
   bulkApproveUsers,
   cancelPlayerBooking,
   deleteIdCardPhotos,
+  getMe,
   getSlotRoster,
   getStaffHome,
   getTodayBoard,
   listUsers,
-  markNoShow,
-  undoNoShow,
+  overrideBooking,
   updateUserStatus,
   updateUserVerification,
 } from '@/lib/api/endpoints';
-import type { BookingOverrideResult, BulkApproveInput } from '@/lib/api/types';
+import type {
+  BookingOverrideInput,
+  BookingOverrideResult,
+  BulkApproveInput,
+} from '@/lib/api/types';
 import { VERIFICATION_EXPIRED } from '@/lib/cancellationReason';
 import { apiFetch } from '@/lib/api/client';
 import { addDays, istDateTime } from '@/lib/time';
@@ -26,7 +30,7 @@ import { ensureMockCsrfCookie } from '../utils';
 
 /*
  * Today / roster / override and ID-check endpoints, incl. the role matrix (403 FORBIDDEN_ROLE).
- * Mock clock: 2:20 PM IST, so the 2 PM slot started 20 minutes ago (no-show allowed after 10).
+ * Mock clock: 2:20 PM IST, so the 2 PM slot started 20 minutes ago. One booking is one whole court.
  */
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => server.resetHandlers());
@@ -39,6 +43,16 @@ beforeEach(() => {
 const as = (persona: PersonaId) => setPersonaId(persona);
 const at = (hhmm: string) => istDateTime(mockToday(), hhmm);
 
+/** A mutation sent without the X-CSRF-Token header (the client always adds it). */
+async function postWithoutCsrf(path: string, body: unknown) {
+  const response = await fetch(new URL(`/api/v1${path}`, location.href), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  return { status: response.status, body: (await response.json()) as { error_code: string } };
+}
+
 async function errorOf(promise: Promise<unknown>) {
   try {
     await promise;
@@ -49,7 +63,7 @@ async function errorOf(promise: Promise<unknown>) {
   throw new Error('expected the request to fail');
 }
 
-function court1Players(hhmm: string) {
+function court1Bookings(hhmm: string) {
   const start = Date.parse(at(hhmm));
   return db.bookings.filter(
     (b) => b.venue_id === 1 && Date.parse(b.start_time) === start && b.status === 'CONFIRMED',
@@ -58,7 +72,7 @@ function court1Players(hhmm: string) {
 
 describe('GET /admin/bookings/today: the courts listed, as the API (list_board_courts)', () => {
   it("keeps a closed sport's courts that had games today, with is_active false, by sport name", async () => {
-    as('reception_admin');
+    as('admin');
     db.sports.find((s) => s.id === 1)!.is_active = false; // Badminton closed after its games
     const board = await getTodayBoard();
     const badminton = board.venues.filter((v) => v.sport_id === 1);
@@ -76,7 +90,7 @@ describe('GET /admin/bookings/today: the courts listed, as the API (list_board_c
   });
 
   it('answers an unknown sport_id with 404 NOT_FOUND', async () => {
-    as('view_only');
+    as('admin');
     await expect(errorOf(getTodayBoard({ sport_id: 999 }))).resolves.toEqual({
       status: 404,
       code: 'NOT_FOUND',
@@ -86,122 +100,119 @@ describe('GET /admin/bookings/today: the courts listed, as the API (list_board_c
 });
 
 describe('Today board and roster', () => {
-  it('lists every active court with slots, players and no_show_allowed_from (all staff)', async () => {
-    as('view_only');
+  it('lists every active court with whole-court slots and the one booker (all staff)', async () => {
+    as('admin');
     const board = await getTodayBoard();
     expect(board.venues.map((v) => `${v.sport_name} ${v.venue_name}`)).toContain(
       'Badminton Court 1',
     );
     expect(board.venues.some((v) => v.venue_name === 'Court 5')).toBe(false); // closed, no bookings
+    expect(board.venues.every((v) => v.capacity === 1)).toBe(true);
     const court1 = board.venues.find((v) => v.venue_id === 1)!;
     const twoPm = court1.slots.find((s) => Date.parse(s.start) === Date.parse(at('14:00')))!;
-    expect(twoPm).toMatchObject({ capacity: 4, booked_count: 3, spots_left: 1 });
-    expect(twoPm.players).toHaveLength(3);
-    expect(Date.parse(twoPm.no_show_allowed_from)).toBe(Date.parse(at('14:10')));
+    expect(twoPm).toMatchObject({ capacity: 1, booked_count: 1, spots_left: 0 });
+    expect(twoPm.players).toHaveLength(1);
+    expect(twoPm).not.toHaveProperty('no_show_allowed_from');
+    expect(Object.keys(twoPm.players[0]).sort()).toEqual(
+      ['booking_id', 'created_at', 'email', 'full_name', 'initials', 'spot_no', 'user_id'].sort(),
+    );
+    const fourPm = court1.slots.find((s) => Date.parse(s.start) === Date.parse(at('16:00')))!;
+    expect(fourPm).toMatchObject({ booked_count: 0, spots_left: 1, players: [] });
     const sixPm = court1.slots.find((s) => Date.parse(s.start) === Date.parse(at('18:00')))!;
     expect(sixPm.block_reason).toBe('Practice');
+
+    as('super_admin');
+    await expect(getTodayBoard()).resolves.toMatchObject({ date: mockToday() });
   });
 
-  it('returns one roster, and 404 for an unknown court', async () => {
-    as('reception_admin');
+  it('returns one roster without no-show or programme fields, and 404 for an unknown court', async () => {
+    as('admin');
     const roster = await getSlotRoster({ venue_id: 1, start: at('14:00') });
     expect(roster).toMatchObject({
       venue_name: 'Court 1',
       sport_name: 'Badminton',
-      booked_count: 3,
+      booked_count: 1,
     });
+    expect(roster).not.toHaveProperty('no_show_allowed_from');
+    expect(roster.players).toHaveLength(1);
+    for (const key of ['program', 'admission_year', 'status', 'no_show_at']) {
+      expect(roster.players[0]).not.toHaveProperty(key);
+    }
     await expect(errorOf(getSlotRoster({ venue_id: 999, start: at('14:00') }))).resolves.toEqual({
       status: 404,
       code: 'NOT_FOUND',
     });
   });
+
+  it('refuses the board to a student (403)', async () => {
+    as('student_approved');
+    await expect(errorOf(getTodayBoard())).resolves.toMatchObject({ status: 403 });
+  });
 });
 
 describe('POST /admin/bookings/{id}/override', () => {
-  it('marks a no-show only after start + no_show_after_mins', async () => {
-    as('reception_admin');
-    const [player] = court1Players('14:00');
-    const updated = await markNoShow(player.id);
-    expect(updated.booking.status).toBe('NO_SHOW');
-    expect(updated.slot).toMatchObject({
-      venue_id: 1,
-      capacity: 4,
-      booked_count: 2,
-      spots_left: 2,
-      no_show_count: 1,
-    });
-    expect(court1Players('14:00')).toHaveLength(2); // the spot is free again
+  const override = (id: string, action: string, reason?: string) =>
+    overrideBooking(id, { action, reason } as unknown as BookingOverrideInput);
 
-    const [later] = court1Players('15:00');
-    await expect(errorOf(markNoShow(later.id))).resolves.toEqual({
-      status: 400,
-      code: 'NO_SHOW_TOO_EARLY',
-    });
-  });
-
-  it('undoes a no-show, but refuses with 409 SLOT_FULL once the freed spot is re-booked', async () => {
-    as('super_admin');
-    const [player] = court1Players('14:00');
-    await markNoShow(player.id);
-    expect((await undoNoShow(player.id)).booking.status).toBe('CONFIRMED');
-
-    await markNoShow(player.id);
-    // Two walk-ins take the free spots (the slot was 3/4, the no-show freed a second spot).
-    for (const userId of ['u-p100', 'u-p101']) {
-      const taken = new Set(court1Players('14:00').map((b) => b.spot_no));
-      db.bookings.push({
-        ...player,
-        id: newId('b'),
-        user_id: userId,
-        status: 'CONFIRMED',
-        spot_no: [1, 2, 3, 4].find((n) => !taken.has(n))!,
-        no_show_at: null,
-        no_show_by_name: null,
+  it.each(['NO_SHOW', 'UNDO_NO_SHOW', 'cancel', ''])(
+    'refuses the old or unknown action %j with 422 (CANCEL is the only action) and changes nothing',
+    async (action) => {
+      as('super_admin');
+      const [booking] = court1Bookings('14:00');
+      await expect(errorOf(override(booking.id, action, 'Did not turn up'))).resolves.toEqual({
+        status: 422,
+        code: 'VALIDATION_ERROR',
       });
-    }
-    expect(court1Players('14:00')).toHaveLength(4);
-    await expect(errorOf(undoNoShow(player.id))).resolves.toEqual({
-      status: 409,
-      code: 'SLOT_FULL',
-    });
-  });
+      expect(booking.status).toBe('CONFIRMED');
+      expect(db.audit.some((a) => a.target_id === booking.id)).toBe(false);
+    },
+  );
 
-  it('cancels one player only with a reason', async () => {
-    as('reception_admin');
-    const [player] = court1Players('16:00');
-    await expect(errorOf(cancelPlayerBooking(player.id, '  '))).resolves.toEqual({
+  it('cancels the booking only with a reason (Admin)', async () => {
+    as('admin');
+    const [booking] = court1Bookings('15:00');
+    await expect(errorOf(cancelPlayerBooking(booking.id, '  '))).resolves.toEqual({
       status: 400,
       code: 'INVALID_OVERRIDE',
     });
     const cancelled: BookingOverrideResult = await cancelPlayerBooking(
-      player.id,
+      booking.id,
       'Court needs repair',
     );
-    // The real API's shape (api-design.md): the booking and its slot's counts, for CANCEL too.
+    // The real API's shape (api-design.md): the booking and its slot's counts.
     expect(Object.keys(cancelled).sort()).toEqual(['booking', 'slot']);
     expect(cancelled.booking).toEqual({
-      id: player.id,
+      id: booking.id,
       status: 'CANCELLED_BY_ADMIN',
-      spot_no: player.spot_no,
-      no_show_at: null,
-      no_show_by_name: null,
+      spot_no: booking.spot_no,
       cancellation_reason: 'Court needs repair',
     });
-    expect(cancelled.slot).toMatchObject({ venue_id: 1, capacity: 4, no_show_count: 0 });
-    expect(Date.parse(cancelled.slot.start)).toBe(Date.parse(player.start_time));
-    expect(cancelled.slot.booked_count + cancelled.slot.spots_left).toBe(4);
+    expect(cancelled.slot).toMatchObject({ venue_id: 1, capacity: 1, booked_count: 0 });
+    expect(Date.parse(cancelled.slot.start)).toBe(Date.parse(booking.start_time));
+    expect(cancelled.slot.booked_count + cancelled.slot.spots_left).toBe(1);
     expect(db.audit[0].action_type).toBe('BOOKING_CANCELLED_BY_STAFF');
     // The same details as the real audit row.
     expect(db.audit[0].details).toEqual({
       before: { status: 'CONFIRMED' },
       after: { status: 'CANCELLED_BY_ADMIN', cancellation_reason: 'Court needs repair' },
-      student_id: player.user_id,
+      student_id: booking.user_id,
+    });
+    expect(court1Bookings('15:00')).toHaveLength(0); // the court is free again
+  });
+
+  it('cancels with a reason as a Super admin too, via the generic override call', async () => {
+    as('super_admin');
+    const [booking] = court1Bookings('17:00');
+    const cancelled = await override(booking.id, 'CANCEL', 'Inter-college match');
+    expect(cancelled.booking).toMatchObject({
+      status: 'CANCELLED_BY_ADMIN',
+      cancellation_reason: 'Inter-college match',
     });
   });
 
   it('a cancel reason is cleaned like the real API and needs 5 to 500 visible characters', async () => {
     as('super_admin');
-    const players = court1Players('16:00').concat(court1Players('15:00'));
+    const bookings = court1Bookings('17:00').concat(court1Bookings('15:00'));
     const auditBefore = db.audit.length;
     const refused = [
       'abcd',
@@ -213,21 +224,21 @@ describe('POST /admin/bookings/{id}/override', () => {
       'ab\ud800cde', // a lone surrogate is a 400, never a 500
     ];
     for (const reason of refused) {
-      await expect(errorOf(cancelPlayerBooking(players[0].id, reason))).resolves.toEqual({
+      await expect(errorOf(cancelPlayerBooking(bookings[0].id, reason))).resolves.toEqual({
         status: 400,
         code: 'INVALID_OVERRIDE',
       });
     }
     expect(db.audit).toHaveLength(auditBefore);
-    const ok = await cancelPlayerBooking(players[0].id, '\u{1F3F8}'.repeat(500));
+    const ok = await cancelPlayerBooking(bookings[0].id, '\u{1F3F8}'.repeat(500));
     expect([...ok.booking.cancellation_reason!]).toHaveLength(500);
-    const cleaned = await cancelPlayerBooking(players[1].id, ' Court\n\nlights\tout \u200b');
+    const cleaned = await cancelPlayerBooking(bookings[1].id, ' Court\n\nlights\tout \u200b');
     expect(cleaned.booking.cancellation_reason).toBe('Court lights out');
   });
 
   it('answers a malformed body with 422 and an unknown booking with 404, like the API', async () => {
-    as('reception_admin');
-    const [player] = court1Players('16:00');
+    as('admin');
+    const [booking] = court1Bookings('17:00');
     const post = (id: string, body: unknown) =>
       apiFetch(`/admin/bookings/${id}/override`, { method: 'POST', body });
     for (const body of [
@@ -237,139 +248,47 @@ describe('POST /admin/bookings/{id}/override', () => {
       { action: 'CANCEL', reason: 42 },
       { action: 'CANCEL', reason: 'Court needs repair', extra: true },
     ]) {
-      await expect(errorOf(post(player.id, body))).resolves.toEqual({
+      await expect(errorOf(post(booking.id, body))).resolves.toEqual({
         status: 422,
         code: 'VALIDATION_ERROR',
       });
     }
-    await expect(errorOf(post('b-nope', { action: 'NO_SHOW' }))).resolves.toEqual({
-      status: 404,
-      code: 'NOT_FOUND',
-    });
-    // The optional no-show note is at most 500 characters (else 400, nothing written).
-    const [onCourt] = court1Players('14:00');
-    await expect(errorOf(markNoShow(onCourt.id, 'n'.repeat(501)))).resolves.toEqual({
-      status: 400,
-      code: 'INVALID_OVERRIDE',
-    });
-    expect(db.bookings.find((b) => b.id === onCourt.id)!.status).toBe('CONFIRMED');
-    expect(db.bookings.find((b) => b.id === player.id)!.status).toBe('CONFIRMED');
+    await expect(
+      errorOf(post('b-nope', { action: 'CANCEL', reason: 'Court needs repair' })),
+    ).resolves.toEqual({ status: 404, code: 'NOT_FOUND' });
+    expect(db.bookings.find((b) => b.id === booking.id)!.status).toBe('CONFIRMED');
   });
 
-  it('accepts an optional no-show note, and refuses the loser of a race with INVALID_OVERRIDE', async () => {
-    as('reception_admin');
-    const [first, second] = court1Players('14:00');
-    await markNoShow(first.id, 'Did not turn up');
-    expect(db.audit[0].details.reason).toBe('Did not turn up');
+  it('refuses the loser of a race with INVALID_OVERRIDE, and a game that has ended', async () => {
+    as('admin');
+    const [booking] = court1Bookings('15:00');
     // The student self-cancelled a moment earlier: the staff action loses.
-    db.bookings.find((b) => b.id === second.id)!.status = 'CANCELLED_BY_USER';
-    await expect(errorOf(cancelPlayerBooking(second.id, 'Court repair'))).resolves.toEqual({
+    booking.status = 'CANCELLED_BY_USER';
+    await expect(errorOf(cancelPlayerBooking(booking.id, 'Court repair'))).resolves.toEqual({
       status: 400,
       code: 'INVALID_OVERRIDE',
     });
-    await expect(errorOf(markNoShow(second.id))).resolves.toEqual({
+    const [past] = court1Bookings('13:00');
+    await expect(errorOf(cancelPlayerBooking(past.id, 'Court repair'))).resolves.toEqual({
       status: 400,
       code: 'INVALID_OVERRIDE',
     });
+    expect(past.status).toBe('CONFIRMED');
   });
 
-  it('undoes a no-show after the game until midnight, but not once the freed spot is taken (G17)', async () => {
-    as('reception_admin');
-    // The seeded 1 PM no-show on Court 1 (the game ended at 2 PM; the mock clock is 2:20 PM).
-    const noShow = db.bookings.find(
-      (b) => b.venue_id === 1 && b.status === 'NO_SHOW' && b.start_time === at('13:00'),
-    )!;
-    const walkIns = ['u-p100', 'u-p101', 'u-p102', 'u-p103'].filter((id) => id !== noShow.user_id);
-    const walkIn = (userId: string) => {
-      const taken = new Set(
-        db.bookings
-          .filter(
-            (b) =>
-              b.venue_id === 1 && b.start_time === noShow.start_time && b.status === 'CONFIRMED',
-          )
-          .map((b) => b.spot_no),
-      );
-      db.bookings.push({
-        ...noShow,
-        id: newId('b'),
-        user_id: userId,
-        status: 'CONFIRMED',
-        spot_no: [1, 2, 3, 4].find((n) => !taken.has(n))!,
-        no_show_at: null,
-        no_show_by_name: null,
-      });
-    };
-    // Walk-ins took spots 2 and 3 during the game (the no-show's own spot too); 4 is free.
-    walkIn(walkIns[0]);
-    walkIn(walkIns[1]);
-    const undone = await undoNoShow(noShow.id);
-    expect(undone.booking).toMatchObject({ status: 'CONFIRMED', spot_no: 4, no_show_at: null });
-    expect(undone.slot).toMatchObject({ capacity: 4, booked_count: 4, spots_left: 0 });
-    expect(db.audit[0].details).toEqual({
-      before: { status: 'NO_SHOW' },
-      after: { status: 'CONFIRMED', spot_no: 4 },
-      student_id: noShow.user_id,
+  it('needs CSRF and a staff member (a student gets 403)', async () => {
+    as('admin');
+    const [booking] = court1Bookings('15:00');
+    const refused = await postWithoutCsrf(`/admin/bookings/${booking.id}/override`, {
+      action: 'CANCEL',
+      reason: 'Court repair',
     });
-
-    // Marked again (later the same day is allowed); a walk-in takes the last spot: refused.
-    await markNoShow(noShow.id);
-    walkIn(walkIns[2]);
-    const auditBefore = db.audit.length;
-    await expect(errorOf(undoNoShow(noShow.id))).resolves.toEqual({
-      status: 409,
-      code: 'SLOT_FULL',
-    });
-    expect(noShow.status).toBe('NO_SHOW');
-    expect(db.audit).toHaveLength(auditBefore);
-  });
-
-  it('refuses to undo a no-show from an earlier day, and while the game runs on a closed court', async () => {
-    as('super_admin');
-    const [player] = court1Players('14:00');
-    const yesterday = addDays(mockToday(), -1);
-    const old = {
-      ...player,
-      id: newId('b'),
-      booking_date: yesterday,
-      start_time: istDateTime(yesterday, '14:00'),
-      end_time: istDateTime(yesterday, '15:00'),
-      status: 'NO_SHOW' as const,
-      no_show_at: istDateTime(yesterday, '14:15'),
-    };
-    db.bookings.push(old);
-    await expect(errorOf(undoNoShow(old.id))).resolves.toEqual({
-      status: 400,
-      code: 'INVALID_OVERRIDE',
-    });
-
-    await markNoShow(player.id, 'Did not turn up');
-    expect(db.audit[0].details).toEqual({
-      before: { status: 'CONFIRMED', spot_no: player.spot_no },
-      after: { status: 'NO_SHOW' },
-      student_id: player.user_id,
-      reason: 'Did not turn up',
-    });
-    const student = db.users.find((u) => u.id === player.user_id)!;
-    student.verification_status = 'REVOKED';
-    await expect(errorOf(undoNoShow(player.id))).resolves.toEqual({
-      status: 400,
-      code: 'INVALID_OVERRIDE',
-    });
-    student.verification_status = 'APPROVED';
-    db.venues.find((v) => v.id === 1)!.is_active = false;
-    await expect(errorOf(undoNoShow(player.id))).resolves.toEqual({
-      status: 409,
-      code: 'SLOT_UNAVAILABLE',
-    });
-  });
-
-  it('is refused for View only (403 FORBIDDEN_ROLE)', async () => {
-    as('view_only');
-    const [player] = court1Players('14:00');
-    await expect(errorOf(markNoShow(player.id))).resolves.toEqual({
+    expect(refused).toMatchObject({ status: 403, body: { error_code: 'CSRF_FAILED' } });
+    as('student_approved');
+    await expect(errorOf(cancelPlayerBooking(booking.id, 'Court repair'))).resolves.toMatchObject({
       status: 403,
-      code: 'FORBIDDEN_ROLE',
     });
+    expect(booking.status).toBe('CONFIRMED');
   });
 });
 
@@ -381,10 +300,7 @@ describe('GET /admin/home (the real StaffHomeOut, api-design.md "Home & Numbers"
     'cancellations_today',
     'courts_active',
     'courts_in_use_now',
-    'no_shows_today',
-    'players_on_court_now',
-    'spots_free_today',
-    'spots_offered_today',
+    'free_times_today',
   ];
 
   it('has every key, IST times, and numbers that agree with the Today board', async () => {
@@ -406,19 +322,13 @@ describe('GET /admin/home (the real StaffHomeOut, api-design.md "Home & Numbers"
     const now = mockNow().getTime();
     const open = board.venues.filter((v) => v.is_active);
     const openSlots = open.flatMap((v) => v.slots.filter((s) => !s.block_reason));
-    // Offered: capacity x open slots of the WHOLE day, past ones included.
-    expect(home.today.spots_offered_today).toBe(openSlots.reduce((sum, s) => sum + s.capacity, 0));
-    // Free: spots left in open slots that students can still book (walk-in cut-off).
+    // Free times: open slots with no booking that students can still book (walk-in cut-off).
     const cutoffMs = db.settings.walk_in_cutoff_mins * 60_000;
     const bookable = openSlots.filter((s) => {
       const left = Date.parse(s.end) - now;
       return left > 0 && left >= cutoffMs;
     });
-    expect(home.today.spots_free_today).toBe(bookable.reduce((sum, s) => sum + s.spots_left, 0));
-    const nowSlots = open.flatMap((v) => v.slots.filter((s) => s.is_now));
-    expect(home.today.players_on_court_now).toBe(
-      nowSlots.reduce((sum, s) => sum + s.booked_count, 0),
-    );
+    expect(home.today.free_times_today).toBe(bookable.filter((s) => s.booked_count === 0).length);
     expect(home.today.courts_in_use_now).toBe(
       open.filter((v) => v.slots.some((s) => s.is_now && s.booked_count > 0)).length,
     );
@@ -426,7 +336,7 @@ describe('GET /admin/home (the real StaffHomeOut, api-design.md "Home & Numbers"
     expect(home.today.courts_active).toBe(open.length);
 
     const lastWeek = addDays(mockToday(), -7);
-    const played = (b: { status: string }) => b.status === 'CONFIRMED' || b.status === 'NO_SHOW';
+    const played = (b: { status: string }) => b.status === 'CONFIRMED';
     expect(home.today.bookings_same_weekday_last_week).toBe(
       db.bookings.filter((b) => b.booking_date === lastWeek && played(b)).length,
     );
@@ -452,7 +362,7 @@ describe('GET /admin/home (the real StaffHomeOut, api-design.md "Home & Numbers"
   });
 
   it('ids_waiting is the same queue as GET /admin/users', async () => {
-    as('reception_admin');
+    as('admin');
     const home = await getStaffHome();
     const queue = await listUsers({ status: 'PENDING' });
     expect(home.ids_waiting).toEqual({
@@ -462,14 +372,13 @@ describe('GET /admin/home (the real StaffHomeOut, api-design.md "Home & Numbers"
   });
 
   it('starting_soon lists every open court slot at the next start, by sport then court', async () => {
-    as('view_only');
+    as('admin');
     const { starting_soon: soon } = await getStaffHome();
     expect(Date.parse(soon!.start)).toBe(Date.parse(at('15:00')));
     const labels = soon!.slots.map((s) => `${s.sport_name} ${s.venue_name}`);
     expect(labels).toEqual([...labels].sort((a, b) => a.localeCompare(b)));
     expect(soon!.games).toBe(soon!.slots.filter((s) => s.booked_count > 0).length);
-    expect(soon!.players).toBe(soon!.slots.reduce((sum, s) => sum + s.booked_count, 0));
-    expect(soon!.spots_free).toBe(soon!.slots.reduce((sum, s) => sum + s.spots_left, 0));
+    expect(soon!.courts_free).toBe(soon!.slots.filter((s) => s.booked_count === 0).length);
   });
 
   it('upcoming_blocks: one item per date, times and reason across courts, the next 7 days only', async () => {
@@ -520,7 +429,7 @@ describe('GET /admin/home (the real StaffHomeOut, api-design.md "Home & Numbers"
   });
 
   it("students_notified counts distinct students the item's blocks cancelled (G39), not words", async () => {
-    as('reception_admin');
+    as('admin');
     const practiceRows = db.blocks.filter(
       (b) => b.reason === 'Practice' && b.block_date === mockToday(),
     );
@@ -549,18 +458,18 @@ describe('GET /admin/home (the real StaffHomeOut, api-design.md "Home & Numbers"
     cancelledBy('u-p102', practiceRows[0], null);
     const { upcoming_blocks: blocks } = await getStaffHome();
     expect(blocks!.items[0]).toMatchObject({ reason: 'Practice', students_notified: 2 });
-    // The seeded block in two days (the third item) told 3 students.
+    // The seeded block in two days (the third item) told 2 students.
     expect(blocks!.items[2]).toMatchObject({
       reason: 'Inter-college practice',
       venue_names: ['Badminton · Court 2'],
-      students_notified: 3,
+      students_notified: 2,
     });
   });
 });
 
 describe('ID checks', () => {
   it('lists the waiting queue oldest first, for ID approvers only', async () => {
-    as('reception_admin');
+    as('admin');
     const waiting = await listUsers({ status: 'PENDING' });
     expect(waiting).toMatchObject({ total: 7, page: 1, page_size: 25, waiting_count: 7 });
     expect(waiting.oldest_waiting_since).toBe(waiting.items[0].id_card_uploaded_at);
@@ -587,22 +496,17 @@ describe('ID checks', () => {
     // The header always describes the waiting queue, whatever the filter.
     expect(expiring).toMatchObject({ total: 2, waiting_count: 7 });
 
-    as('view_only');
-    await expect(errorOf(listUsers({ status: 'PENDING' }))).resolves.toEqual({
-      status: 403,
-      code: 'FORBIDDEN_ROLE',
-    });
+    // Both staff roles review IDs; a student never sees the queue.
     as('super_admin');
-    db.settings.id_approver_roles = ['super_admin'];
-    as('reception_admin');
-    await expect(errorOf(listUsers({ status: 'PENDING' }))).resolves.toEqual({
+    await expect(listUsers({ status: 'PENDING' })).resolves.toMatchObject({ total: 7 });
+    as('student_approved');
+    await expect(errorOf(listUsers({ status: 'PENDING' }))).resolves.toMatchObject({
       status: 403,
-      code: 'FORBIDDEN_ROLE',
     });
   });
 
   it('approves for verification_validity_months by default, or until the date the approver picked', async () => {
-    as('reception_admin');
+    as('admin');
     // ADR-012: no date needed — approval date + 6 months.
     const approved = await updateUserStatus('u-aarav', { status: 'APPROVED' });
     expect(approved).toMatchObject({
@@ -621,7 +525,7 @@ describe('ID checks', () => {
   });
 
   it('a stale approve (someone already decided) is 409 INVALID_STATUS_TRANSITION', async () => {
-    as('reception_admin');
+    as('admin');
     const until = addDays(mockToday(), 200);
     await updateUserStatus('u-aarav', { status: 'APPROVED', verified_until: until });
     await expect(
@@ -636,7 +540,7 @@ describe('ID checks', () => {
   });
 
   it('pages the list and refuses what the API refuses (422)', async () => {
-    as('reception_admin');
+    as('admin');
     const first = await listUsers({ status: 'APPROVED', page: 1, page_size: 10 });
     const second = await listUsers({ status: 'APPROVED', page: 2, page_size: 10 });
     expect(first.items).toHaveLength(10);
@@ -657,7 +561,7 @@ describe('ID checks', () => {
   });
 
   it('lists an approval past its end date as EXPIRED (effective status)', async () => {
-    as('reception_admin');
+    as('admin');
     db.users.find((u) => u.id === 'u-expiring-1')!.verified_until = addDays(mockToday(), -1);
     const expired = await listUsers({ status: 'EXPIRED' });
     expect(expired.items.map((s) => s.id)).toContain('u-expiring-1');
@@ -668,7 +572,7 @@ describe('ID checks', () => {
   // backend resolve_verified_until: a picked date must be today .. today + 60 months, else
   // 400 VERIFICATION_EXPIRY_REQUIRED (the page then shows the date field), never a 422.
   it('refuses an approval date before today or over 5 years ahead with VERIFICATION_EXPIRY_REQUIRED', async () => {
-    as('reception_admin');
+    as('admin');
     for (const verified_until of [addDays(mockToday(), -1), addDays(mockToday(), 1900)]) {
       await expect(
         errorOf(updateUserStatus('u-aarav', { status: 'APPROVED', verified_until })),
@@ -686,7 +590,7 @@ describe('ID checks', () => {
   });
 
   it('rejects with a reason code and the reason the student reads', async () => {
-    as('reception_admin');
+    as('admin');
     const rejected = await updateUserStatus('u-kabir', {
       status: 'REVOKED',
       reason_code: 'PHOTO_UNCLEAR',
@@ -702,7 +606,7 @@ describe('ID checks', () => {
   });
 
   it('needs a typed reason for every code (R1), and stores the one sent', async () => {
-    as('reception_admin');
+    as('admin');
     for (const code of ['OTHER', 'NOT_AU_ID', 'PHOTO_UNCLEAR'] as const) {
       await expect(
         errorOf(updateUserStatus('u-kabir', { status: 'REVOKED', reason_code: code })),
@@ -717,7 +621,7 @@ describe('ID checks', () => {
   });
 
   it('cleans a reject reason like the API: control characters out, then 5-300 characters', async () => {
-    as('reception_admin');
+    as('admin');
     // Only control characters and spaces: nothing left after cleaning.
     await expect(
       errorOf(
@@ -751,7 +655,7 @@ describe('ID checks', () => {
   });
 
   it('does not count invisible characters and drops direction controls, like the API', async () => {
-    as('reception_admin');
+    as('admin');
     await expect(
       errorOf(
         updateUserStatus('u-kabir', {
@@ -768,7 +672,7 @@ describe('ID checks', () => {
   });
 
   it('refuses to reject a student who has not sent their details and photos', async () => {
-    as('reception_admin');
+    as('admin');
     await expect(
       errorOf(
         updateUserStatus('u-student-new', {
@@ -782,7 +686,7 @@ describe('ID checks', () => {
   });
 
   it('refuses nonsense paging with 422 and answers a page past the end with no items', async () => {
-    as('reception_admin');
+    as('admin');
     for (const params of [
       { page: 0 },
       { page: -1 },
@@ -802,7 +706,7 @@ describe('ID checks', () => {
   });
 
   it('answers 409 INVALID_STATUS_TRANSITION when expected_status is stale', async () => {
-    as('reception_admin');
+    as('admin');
     await updateUserStatus('u-kabir', {
       status: 'APPROVED',
       verified_until: addDays(mockToday(), 100),
@@ -819,7 +723,7 @@ describe('ID checks', () => {
   });
 
   it('pages the list and refuses a one-character search', async () => {
-    as('reception_admin');
+    as('admin');
     const second = await listUsers({ status: 'PENDING', page: 2, page_size: 3 });
     expect(second).toMatchObject({ total: 7, page: 2, page_size: 3 });
     expect(second.items).toHaveLength(3);
@@ -830,7 +734,7 @@ describe('ID checks', () => {
   });
 
   it('revoking access cancels bookings that have not ended, with a reason naming the revocation', async () => {
-    as('reception_admin');
+    as('admin');
     await updateUserStatus('u-student-approved', {
       status: 'REVOKED',
       reason_code: 'OTHER',
@@ -846,7 +750,7 @@ describe('ID checks', () => {
   });
 
   it('shortening verified_until cancels later bookings as VERIFICATION_EXPIRED', async () => {
-    as('reception_admin');
+    as('admin');
     // The API refuses a past date: shorten to today, which cancels tomorrow's game only.
     const tomorrow = addDays(mockToday(), 1);
     const today = db.bookings.find(
@@ -941,7 +845,7 @@ describe('ID checks', () => {
   });
 
   it('bulk approve skips rejected, expired, staff and unknown ids, in request order', async () => {
-    as('reception_admin');
+    as('admin');
     const result = await bulkApproveUsers({
       students: seenNow('u-student-rejected', 'u-neha', 'u-student-expired', 'u-sonia', 'u-nobody'),
       verified_until: null,
@@ -959,28 +863,8 @@ describe('ID checks', () => {
     );
   });
 
-  it('refuses to approve a student without the current terms, alone or in a batch (#150)', async () => {
-    as('reception_admin');
-    const aarav = db.users.find((u) => u.id === 'u-aarav')!;
-    aarav.terms_version = '2026-01-01';
-    await expect(
-      updateUserStatus('u-aarav', { status: 'APPROVED' }).catch((error: unknown) =>
-        isApiError(error) ? `${error.code}: ${error.message}` : 'other',
-      ),
-    ).resolves.toBe(
-      "INVALID_ONBOARDING: This student hasn't agreed to the current terms and conditions yet. The app asks them to agree when they next open it; you can approve them after that.",
-    );
-    const result = await bulkApproveUsers({
-      students: seenNow('u-aarav', 'u-neha'),
-      verified_until: null,
-    });
-    expect(result.approved.map((a) => a.id)).toEqual(['u-neha']);
-    expect(result.skipped).toEqual([{ id: 'u-aarav', reason: 'INCOMPLETE' }]);
-    expect(aarav.verification_status).toBe('PENDING');
-  });
-
   it('bulk approve needs the seen photo time for every student, each listed once (422)', async () => {
-    as('reception_admin');
+    as('admin');
     for (const students of [
       [{ user_id: 'u-neha' }],
       [{ user_id: 'u-neha', expected_id_card_uploaded_at: null }],
@@ -999,7 +883,7 @@ describe('ID checks', () => {
   });
 
   it('bulk approve refuses an upload time without a UTC offset (422), as the API does', async () => {
-    as('reception_admin');
+    as('admin');
     const seen = db.users.find((u) => u.id === 'u-neha')!.id_card_uploaded_at!;
     for (const time of [seen.replace(/(Z|[+-]\d{2}:\d{2})$/, ''), '2026-12-12 10:00:00']) {
       await expect(
@@ -1022,7 +906,7 @@ describe('ID checks', () => {
   });
 
   it('bulk approve skips only the student whose photos changed since they were seen', async () => {
-    as('reception_admin');
+    as('admin');
     const batch = seenNow('u-riya', 'u-meera');
     db.users.find((u) => u.id === 'u-meera')!.id_card_uploaded_at = new Date().toISOString();
 
@@ -1037,19 +921,22 @@ describe('ID checks', () => {
   });
 
   it('extends an expired student back to APPROVED', async () => {
-    as('reception_admin');
+    // A renewal at the desk needs the student to have accepted the rules for it (ADR-014).
+    const vikram = db.users.find((u) => u.id === 'u-student-expired')!;
+    vikram.terms_accepted_at = mockNow().toISOString();
+    as('admin');
     const until = addDays(mockToday(), 60);
     const extended = await updateUserVerification('u-student-expired', { verified_until: until });
     expect(extended).toMatchObject({ verification_status: 'APPROVED', verified_until: until });
   });
 
-  it('lets only Super admins delete ID photos', async () => {
-    as('reception_admin');
-    await expect(errorOf(deleteIdCardPhotos('u-student-approved'))).resolves.toEqual({
+  it('lets staff (not students) delete ID photos', async () => {
+    as('student_approved');
+    await expect(errorOf(deleteIdCardPhotos('u-student-approved'))).resolves.toMatchObject({
       status: 403,
-      code: 'FORBIDDEN_ROLE',
     });
-    as('super_admin');
+    // An Admin can do everything but the Booking rules page, so deleting photos too.
+    as('admin');
     await deleteIdCardPhotos('u-student-approved');
     const ananya = db.users.find((u) => u.id === 'u-student-approved')!;
     expect(ananya).toMatchObject({
@@ -1108,7 +995,7 @@ describe('ID checks — one-off end dates (today to 60 months ahead, 13 Dec 2026
   const fiveYears = () => addMonths(mockToday(), 60);
 
   it('accepts today and exactly 60 months ahead, one by one and in bulk', async () => {
-    as('reception_admin');
+    as('admin');
     await approve('u-riya', mockToday());
     expect(db.users.find((u) => u.id === 'u-riya')!.verified_until).toBe(mockToday());
     const result = await bulk(['u-meera'], fiveYears());
@@ -1127,7 +1014,7 @@ describe('ID checks — one-off end dates (today to 60 months ahead, 13 Dec 2026
     ['60 months and a day ahead', () => addDays(fiveYears(), 1)],
     ['10 years ahead (the old limit)', () => addMonths(mockToday(), 120)],
   ])('refuses %s with 400 VERIFICATION_EXPIRY_REQUIRED and changes nothing', async (_l, date) => {
-    as('reception_admin');
+    as('admin');
     await expect(errorOf(approve('u-riya', date()))).resolves.toEqual({
       status: 400,
       code: 'VERIFICATION_EXPIRY_REQUIRED',
@@ -1151,7 +1038,7 @@ describe('ID checks — one-off end dates (today to 60 months ahead, 13 Dec 2026
   ])(
     'refuses %s as a malformed date (422, as the API does) and changes nothing',
     async (_l, date) => {
-      as('reception_admin');
+      as('admin');
       await expect(errorOf(approve('u-riya', date))).resolves.toEqual({
         status: 422,
         code: 'VALIDATION_ERROR',
@@ -1166,7 +1053,7 @@ describe('ID checks — one-off end dates (today to 60 months ahead, 13 Dec 2026
   );
 
   it('without a date, everyone gets today + verification_validity_months (31 Aug clamp)', async () => {
-    as('reception_admin');
+    as('admin');
     db.settings.verification_validity_months = 1;
     await approve('u-riya', null);
     expect(db.users.find((u) => u.id === 'u-riya')!.verified_until).toBe(addMonths(mockToday(), 1));
@@ -1178,7 +1065,7 @@ describe('ID checks — one-off end dates (today to 60 months ahead, 13 Dec 2026
   });
 
   it('bulk approve: an empty or missing student list is a 422, and decided students are skipped', async () => {
-    as('reception_admin');
+    as('admin');
     await expect(
       errorOf(bulkApproveUsers({ students: [], verified_until: null })),
     ).resolves.toEqual({ status: 422, code: 'VALIDATION_ERROR' });
@@ -1200,7 +1087,7 @@ describe('ID checks — bulk approve request checks (#41)', () => {
     bulkApproveUsers({ students: students as BulkApproveInput['students'], verified_until: null });
 
   it('every requested id lands in exactly one of approved / skipped, in request order', async () => {
-    as('reception_admin');
+    as('admin');
     db.users.find((u) => u.id === 'u-meera')!.id_card_uploaded_at = new Date().toISOString();
     const ids = ['u-diya', 'u-meera', 'u-nobody', 'u-riya', 'u-student-rejected'];
     const result = await send(
@@ -1225,14 +1112,14 @@ describe('ID checks — bulk approve request checks (#41)', () => {
   });
 
   it('the same instant written with another offset is not "new photos"', async () => {
-    as('reception_admin');
+    as('admin');
     const utc = new Date(Date.parse(photoTime('u-riya'))).toISOString();
     const result = await send([{ user_id: 'u-riya', expected_id_card_uploaded_at: utc }]);
     expect(result.approved.map((a) => a.id)).toEqual(['u-riya']);
   });
 
   it('refuses more than 100 students with 422 and takes exactly 100', async () => {
-    as('reception_admin');
+    as('admin');
     const many = (n: number) =>
       Array.from({ length: n }, (_, i) => ({
         user_id: `u-ghost-${i}`,
@@ -1252,7 +1139,7 @@ describe('ID checks — bulk approve request checks (#41)', () => {
     ['a number', 1765440000000],
     ['an empty string', ''],
   ])('refuses a photo time that is %s with 422', async (_l, time) => {
-    as('reception_admin');
+    as('admin');
     await expect(
       errorOf(send([{ user_id: 'u-riya', expected_id_card_uploaded_at: time }])),
     ).resolves.toEqual({ status: 422, code: 'VALIDATION_ERROR' });
@@ -1268,7 +1155,7 @@ describe('ID checks — bulk approve request checks (#41)', () => {
   ])(
     'refuses a student entry whose user_id is %s with 422 (never a 200 without an id)',
     async (_l, entry) => {
-      as('reception_admin');
+      as('admin');
       await expect(
         errorOf(
           send([{ user_id: 'u-riya', expected_id_card_uploaded_at: photoTime('u-riya') }, entry]),
@@ -1278,4 +1165,143 @@ describe('ID checks — bulk approve request checks (#41)', () => {
       expect(db.users.find((u) => u.id === 'u-riya')!.verification_status).toBe('PENDING');
     },
   );
+});
+
+describe('ID checks — there is no bulk reject (18 Dec 2026)', () => {
+  const PENDING_IDS = ['u-riya', 'u-meera', 'u-diya'];
+  const status = (id: string) => db.users.find((u) => u.id === id)!.verification_status;
+
+  it('POST /admin/users/bulk-reject is not an endpoint: nobody is rejected', async () => {
+    for (const persona of ['super_admin', 'admin'] as const) {
+      as(persona);
+      const outcome = await errorOf(
+        apiFetch('/admin/users/bulk-reject', {
+          method: 'POST',
+          body: {
+            students: PENDING_IDS.map((user_id) => ({
+              user_id,
+              expected_id_card_uploaded_at: '2026-01-01T09:00:00+05:30',
+            })),
+            reason_code: 'PHOTO_UNCLEAR',
+            reason: 'The photo is too dark to read.',
+          },
+        }),
+      );
+      expect(outcome.status).toBeGreaterThanOrEqual(400);
+    }
+    for (const id of PENDING_IDS) expect(status(id)).toBe('PENDING');
+  });
+
+  it('rejecting stays one student at a time and always needs a reason', async () => {
+    as('admin');
+    const missing = await errorOf(updateUserStatus('u-riya', { status: 'REVOKED' }));
+    expect(missing.status).toBe(422);
+    expect(status('u-riya')).toBe('PENDING');
+
+    const rejected = await updateUserStatus('u-riya', {
+      status: 'REVOKED',
+      reason_code: 'OTHER',
+      reason: 'Please send both sides of your card.',
+    });
+    expect(rejected.verification_status).toBe('REVOKED');
+    expect(status('u-riya')).toBe('REVOKED');
+    expect(status('u-meera')).toBe('PENDING');
+    expect(status('u-diya')).toBe('PENDING');
+  });
+
+  it('bulk approve is unchanged: several waiting students approved in one request', async () => {
+    as('admin');
+    const result = await bulkApproveUsers({
+      students: PENDING_IDS.map((user_id) => ({
+        user_id,
+        expected_id_card_uploaded_at: db.users.find((u) => u.id === user_id)!.id_card_uploaded_at!,
+      })),
+      verified_until: null,
+    });
+    expect(result.approved_count).toBe(3);
+    for (const id of PENDING_IDS) expect(status(id)).toBe('APPROVED');
+  });
+});
+
+describe('ID checks — approval and renewal keep the terms acceptance (ADR-014, 18 Dec 2026)', () => {
+  const ACCEPTED = '2026-08-02T15:20:00+05:30';
+  const user = (id: string) => db.users.find((u) => u.id === id)!;
+  async function mustAcceptTerms(persona: PersonaId) {
+    as(persona);
+    return (await getMe())!.terms?.must_accept;
+  }
+
+  it('approving one student keeps the acceptance they gave before their photos', async () => {
+    const accepted = user('u-aarav').terms_accepted_at;
+    expect(accepted).not.toBeNull();
+    as('admin');
+    await updateUserStatus('u-aarav', { status: 'APPROVED', expected_status: 'PENDING' });
+    expect(user('u-aarav').terms_accepted_at).toBe(accepted);
+    await expect(mustAcceptTerms('student_pending')).resolves.toBe(false);
+  });
+
+  it('approving a student who has not accepted this version is refused (400)', async () => {
+    user('u-aarav').terms_version = '2026-12-14';
+    as('admin');
+    await expect(
+      errorOf(updateUserStatus('u-aarav', { status: 'APPROVED', expected_status: 'PENDING' })),
+    ).resolves.toMatchObject({ status: 400, code: 'INVALID_ONBOARDING' });
+    expect(user('u-aarav').verification_status).toBe('PENDING');
+  });
+
+  it('bulk approval keeps the acceptance and skips a student who has not accepted this version', async () => {
+    user('u-neha').terms_version = '2026-12-14';
+    as('super_admin');
+    const result = await bulkApproveUsers({
+      students: ['u-aarav', 'u-neha'].map((id) => ({
+        user_id: id,
+        expected_id_card_uploaded_at: user(id).id_card_uploaded_at!,
+      })),
+      verified_until: null,
+    });
+    expect(result.approved.map((row) => row.id)).toEqual(['u-aarav']);
+    expect(result.skipped).toEqual([{ id: 'u-neha', reason: 'INCOMPLETE' }]);
+    expect(user('u-aarav').terms_version).not.toBeNull();
+  });
+
+  it('renewing an expired student needs their acceptance for the renewal, and keeps it', async () => {
+    as('admin');
+    const renew = () =>
+      updateUserVerification('u-student-expired', { verified_until: addDays(mockToday(), 60) });
+    await expect(errorOf(renew())).resolves.toMatchObject({
+      status: 400,
+      code: 'INVALID_ONBOARDING',
+    });
+    await expect(mustAcceptTerms('student_expired')).resolves.toBe(true);
+    user('u-student-expired').terms_accepted_at = mockNow().toISOString();
+    as('admin');
+    await renew();
+    expect(user('u-student-expired').terms_accepted_at).not.toBeNull();
+    await expect(mustAcceptTerms('student_expired')).resolves.toBe(false);
+  });
+
+  it('moving verified_until of an approved student never clears it (only a renewal does)', async () => {
+    await expect(mustAcceptTerms('student_approved')).resolves.toBe(false);
+    const ananya = user('u-student-approved');
+    const until = ananya.verified_until!;
+    ananya.terms_accepted_at = ACCEPTED;
+
+    for (const days of [-30, -30, 30]) {
+      as('admin');
+      await updateUserVerification(ananya.id, { verified_until: addDays(until, days) });
+      expect(ananya.terms_accepted_at).toBe(ACCEPTED);
+      await expect(mustAcceptTerms('student_approved')).resolves.toBe(false);
+    }
+  });
+
+  it('rejecting does not touch terms_accepted_at', async () => {
+    user('u-riya').terms_accepted_at = ACCEPTED;
+    as('admin');
+    await updateUserStatus('u-riya', {
+      status: 'REVOKED',
+      reason_code: 'PHOTO_UNCLEAR',
+      reason: 'The photo is too dark to read.',
+    });
+    expect(user('u-riya').terms_accepted_at).toBe(ACCEPTED);
+  });
 });

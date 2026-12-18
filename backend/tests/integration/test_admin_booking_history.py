@@ -22,7 +22,6 @@ from app.services import booking_history
 from tests.conftest import ClientAs
 from tests.factories import (
     make_booking,
-    make_program,
     make_settings,
     make_sport,
     make_staff,
@@ -53,14 +52,10 @@ HEADER = [
     "Court",
     "Student name",
     "Student email",
-    "Programme",
-    "Admission year",
     "Status",
     "What happened",
     "Spot",
     "Cancellation reason",
-    "No-show marked at",
-    "No-show marked by",
     "Booked at",
 ]
 
@@ -88,28 +83,12 @@ async def admin(db_session: AsyncSession) -> User:
 async def test_row_shape_and_order(
     db_session: AsyncSession, client_as: ClientAs, admin: User
 ) -> None:
-    ravi = await make_staff(db_session, role=Role.RECEPTION_ADMIN, full_name="Ravi Kumar")
-    bba = await make_program(db_session, name="BBA")
-    riya = await make_student(
-        db_session,
-        full_name="Riya Shah",
-        email="riya.s@ahduni.edu.in",
-        program=bba,
-        admission_year=2023,
-    )
+    riya = await make_student(db_session, full_name="Riya Shah", email="riya.s@ahduni.edu.in")
     court = await make_venue(
         db_session, await make_sport(db_session, name="Badminton"), name="Court 1"
     )
     early = await make_booking(db_session, riya, court, PAST - timedelta(hours=3))
-    late = await make_booking(
-        db_session,
-        riya,
-        court,
-        PAST,
-        status=BookingStatus.NO_SHOW,
-        no_show_at=PAST + timedelta(minutes=12),
-        no_show_by=ravi.id,
-    )
+    late = await make_booking(db_session, riya, court, PAST)
 
     response = await _get(client_as(admin))
 
@@ -131,14 +110,10 @@ async def test_row_shape_and_order(
         "user_id": str(riya.id),
         "student_name": "Riya Shah",
         "student_email": "riya.s@ahduni.edu.in",
-        "program_name": "BBA",
-        "admission_year": 2023,
         "spot_no": 1,
-        "status": "NO_SHOW",
-        "outcome": "no_show",
+        "status": "CONFIRMED",
+        "outcome": "played",
         "cancellation_reason": None,
-        "no_show_at": "2026-12-11T14:12:00+05:30",
-        "no_show_by_name": "Ravi Kumar",
         "created_at": row["created_at"],
     }
     assert row["created_at"].endswith("+05:30")
@@ -156,7 +131,7 @@ async def test_filters_narrow_across_statuses_sports_courts_and_dates(
     squash1 = await make_venue(db_session, squash)
     played = await make_booking(db_session, riya, court1, PAST)
     upcoming = await make_booking(db_session, riya, court1, NOW + timedelta(hours=2))
-    no_show = await make_booking(db_session, aman, court2, PAST, status=BookingStatus.NO_SHOW)
+    aman_played = await make_booking(db_session, aman, court2, PAST)
     by_user = await make_booking(
         db_session, aman, squash1, PAST, status=BookingStatus.CANCELLED_BY_USER
     )
@@ -169,25 +144,27 @@ async def test_filters_narrow_across_statuses_sports_courts_and_dates(
     def ids(*bookings: Booking) -> set[str]:
         return {str(b.id) for b in bookings}
 
-    everything = ids(played, upcoming, no_show, by_user, by_admin, old)
+    everything = ids(played, upcoming, aman_played, by_user, by_admin, old)
     assert set(_ids(await _get(client))) == everything
     assert set(_ids(await _get(client, sport_id=squash.id))) == ids(by_user, by_admin)
-    assert set(_ids(await _get(client, venue_id=court2.id))) == ids(no_show)
-    assert set(_ids(await _get(client, user_id=aman.id))) == ids(no_show, by_user)
-    assert set(_ids(await _get(client, status="CONFIRMED"))) == ids(played, upcoming, old)
-    assert set(_ids(await _get(client, status="NO_SHOW"))) == ids(no_show)
+    assert set(_ids(await _get(client, venue_id=court2.id))) == ids(aman_played)
+    assert set(_ids(await _get(client, user_id=aman.id))) == ids(aman_played, by_user)
+    assert set(_ids(await _get(client, status="CONFIRMED"))) == ids(
+        played, upcoming, aman_played, old
+    )
     assert set(_ids(await _get(client, status="CANCELLED_BY_USER"))) == ids(by_user)
     assert set(_ids(await _get(client, status="CANCELLED_BY_ADMIN"))) == ids(by_admin)
     assert set(_ids(await _get(client, status="CANCELLED"))) == ids(by_user, by_admin)
-    assert set(_ids(await _get(client, outcome="played"))) == ids(played, old)
+    assert set(_ids(await _get(client, outcome="played"))) == ids(played, aman_played, old)
     assert set(_ids(await _get(client, outcome="upcoming"))) == ids(upcoming)
-    assert set(_ids(await _get(client, outcome="no_show"))) == ids(no_show)
     assert set(_ids(await _get(client, outcome="cancelled"))) == ids(by_user, by_admin)
-    assert set(_ids(await _get(client, status="CONFIRMED", outcome="played"))) == ids(played, old)
-    assert _ids(await _get(client, status="NO_SHOW", outcome="played")) == []
+    assert set(_ids(await _get(client, status="CONFIRMED", outcome="played"))) == ids(
+        played, aman_played, old
+    )
+    assert _ids(await _get(client, status="CANCELLED_BY_USER", outcome="played")) == []
     day = "2026-12-11"
     assert set(_ids(await _get(client, from_date=day, to_date=day))) == ids(
-        played, upcoming, no_show, by_user, by_admin
+        played, upcoming, aman_played, by_user, by_admin
     )
     assert _ids(await _get(client, from_date="2026-12-06", to_date="2026-12-06")) == [str(old.id)]
     assert _ids(await _get(client, from_date="2026-12-12")) == []
@@ -244,7 +221,9 @@ async def test_pagination_and_validation(
         {"page_size": 0},
         {"page": 0},
         {"status": "BOGUS"},
+        {"status": "NO_SHOW"},  # no such status any more
         {"outcome": "bogus"},
+        {"outcome": "no_show"},  # nor outcome
         {"format": "pdf"},
         {"from_date": "2026-12-12", "to_date": "2026-12-11"},
         {"from_date": "tomorrow"},
@@ -266,20 +245,18 @@ async def test_user_summary_only_with_user_id_and_follows_the_filters(
     await make_booking(db_session, riya, court, PAST - timedelta(hours=1))
     await make_booking(db_session, riya, court, PAST)
     await make_booking(db_session, riya, court, NOW + timedelta(hours=2))
-    await make_booking(db_session, riya, court, PAST, status=BookingStatus.NO_SHOW)
     await make_booking(db_session, riya, court, PAST, status=BookingStatus.CANCELLED_BY_USER)
     await make_booking(db_session, riya, court, PAST, status=BookingStatus.CANCELLED_BY_ADMIN)
     await make_booking(db_session, aman, court, PAST)
     client = client_as(admin)
 
     summary = (await _get(client, user_id=riya.id)).json()["user_summary"]
-    assert summary == {"bookings": 6, "played": 2, "cancellations": 2, "no_shows": 1}
+    assert summary == {"bookings": 5, "played": 2, "cancellations": 2}
     filtered = (await _get(client, user_id=riya.id, status="CANCELLED")).json()
     assert filtered["user_summary"] == {
         "bookings": 2,
         "played": 0,
         "cancellations": 2,
-        "no_shows": 0,
     }
     assert filtered["total"] == 2
 
@@ -293,29 +270,13 @@ def _csv_rows(response: httpx.Response) -> list[list[str]]:
 
 
 async def _seed_export(db_session: AsyncSession) -> tuple[Booking, Booking, Booking]:
-    ravi = await make_staff(db_session, role=Role.RECEPTION_ADMIN, full_name="Ravi Kumar")
-    bba = await make_program(db_session, name="BBA")
-    riya = await make_student(
-        db_session,
-        full_name='=HYPERLINK("x")',
-        email="riya.s@ahduni.edu.in",
-        program=bba,
-        admission_year=2023,
-    )
+    riya = await make_student(db_session, full_name='=HYPERLINK("x")', email="riya.s@ahduni.edu.in")
     aman = await make_student(db_session, full_name="Ámán Joshi", email="aman.j@ahduni.edu.in")
     court = await make_venue(
         db_session, await make_sport(db_session, name="Badminton"), name="Court 1"
     )
     played = await make_booking(db_session, riya, court, PAST)
-    no_show = await make_booking(
-        db_session,
-        aman,
-        court,
-        PAST,
-        status=BookingStatus.NO_SHOW,
-        no_show_at=PAST + timedelta(minutes=12),
-        no_show_by=ravi.id,
-    )
+    second = await make_booking(db_session, aman, court, PAST)
     cancelled = await make_booking(
         db_session,
         aman,
@@ -324,11 +285,11 @@ async def _seed_export(db_session: AsyncSession) -> tuple[Booking, Booking, Book
         status=BookingStatus.CANCELLED_BY_ADMIN,
         cancellation_reason="+Court flooded",
     )
-    return played, no_show, cancelled
+    return played, second, cancelled
 
 
 async def test_csv_export(db_session: AsyncSession, client_as: ClientAs, admin: User) -> None:
-    played, no_show, cancelled = await _seed_export(db_session)
+    played, second, cancelled = await _seed_export(db_session)
     client = client_as(admin)
 
     response = await _get(client, format="csv")
@@ -353,32 +314,29 @@ async def test_csv_export(db_session: AsyncSession, client_as: ClientAs, admin: 
         "Court 1",
         '\'=HYPERLINK("x")',
         "riya.s@ahduni.edu.in",
-        "BBA",
-        "2023",
         "CONFIRMED",
         "Played",
         "1",
         "",
-        "",
-        "",
-        by_id[str(played.id)][16],
+        by_id[str(played.id)][12],
     ]
-    assert by_id[str(played.id)][16].count("-") == 2 and len(by_id[str(played.id)][16]) == 16
-    assert by_id[str(no_show.id)][6] == "Ámán Joshi"
-    assert by_id[str(no_show.id)][11] == "No-show"
-    assert by_id[str(no_show.id)][14:16] == ["2026-12-11 14:12", "Ravi Kumar"]
-    assert by_id[str(cancelled.id)][11] == "Cancelled by office"
-    assert by_id[str(cancelled.id)][13] == "'+Court flooded"
+    assert by_id[str(played.id)][12].count("-") == 2 and len(by_id[str(played.id)][12]) == 16
+    assert by_id[str(second.id)][6] == "Ámán Joshi"
+    assert by_id[str(second.id)][9] == "Played"
+    assert by_id[str(cancelled.id)][9] == "Cancelled by office"
+    assert by_id[str(cancelled.id)][11] == "'+Court flooded"
 
 
 async def test_csv_respects_filters_and_has_header_only_when_empty(
     db_session: AsyncSession, client_as: ClientAs, admin: User
 ) -> None:
-    played, _, _ = await _seed_export(db_session)
+    played, second, cancelled = await _seed_export(db_session)
     client = client_as(admin)
 
     rows = _csv_rows(await _get(client, format="csv", status="CONFIRMED", from_date="2026-12-01"))
-    assert [row[0] for row in rows[1:]] == [str(played.id)]
+    assert {row[0] for row in rows[1:]} == {str(played.id), str(second.id)}
+    rows = _csv_rows(await _get(client, format="csv", status="CANCELLED"))
+    assert [row[0] for row in rows[1:]] == [str(cancelled.id)]
     empty = await _get(client, format="csv", q="nobody", to_date="2026-12-11")
     assert _csv_rows(empty) == [HEADER]
     assert (
@@ -387,7 +345,7 @@ async def test_csv_respects_filters_and_has_header_only_when_empty(
 
 
 async def test_xlsx_export(db_session: AsyncSession, client_as: ClientAs, admin: User) -> None:
-    played, no_show, cancelled = await _seed_export(db_session)
+    played, second, cancelled = await _seed_export(db_session)
 
     response = await _get(client_as(admin), format="xlsx")
 
@@ -403,7 +361,7 @@ async def test_xlsx_export(db_session: AsyncSession, client_as: ClientAs, admin:
     rows = list(sheet.iter_rows(values_only=True))
     assert list(rows[0]) == HEADER
     assert sheet.freeze_panes == "A2"
-    assert sheet.auto_filter.ref == "A1:Q4"
+    assert sheet.auto_filter.ref == "A1:M4"
     assert len(rows) == 4
     by_id = {row[0]: row for row in rows[1:]}
     row = by_id[str(played.id)]
@@ -411,11 +369,9 @@ async def test_xlsx_export(db_session: AsyncSession, client_as: ClientAs, admin:
     assert row[2] == _naive(2026, 12, 11, 14, 0)
     assert row[3] == _naive(2026, 12, 11, 15, 0)
     assert row[6] == '\'=HYPERLINK("x")'
-    assert row[9] == 2023
-    assert row[11] == "Played"
-    assert by_id[str(no_show.id)][14] == _naive(2026, 12, 11, 14, 12)
-    assert by_id[str(no_show.id)][15] == "Ravi Kumar"
-    assert by_id[str(cancelled.id)][13] == "'+Court flooded"
+    assert row[9] == "Played"
+    assert by_id[str(second.id)][6] == "Ámán Joshi"
+    assert by_id[str(cancelled.id)][11] == "'+Court flooded"
 
 
 @pytest.mark.parametrize("start", ["=1+1", "+1", "-1", "@SUM(A1)", "\tx", "\rx"])
@@ -541,7 +497,7 @@ async def test_large_csv_memory_does_not_grow_with_the_row_count(
 
 
 @pytest.mark.parametrize("fmt", ["json", "csv", "xlsx"])
-@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.RECEPTION_ADMIN, Role.VIEW_ONLY])
+@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.ADMIN])
 async def test_every_staff_role_can_list_and_download(
     db_session: AsyncSession, client_as: ClientAs, role: Role, fmt: str
 ) -> None:
@@ -582,7 +538,7 @@ async def test_export_is_logged_without_personal_data(
     assert record.row_count == 1  # type: ignore[attr-defined]
     assert record.filters["has_q"] is True  # type: ignore[attr-defined]
     everything = " ".join(str(v) for v in vars(record).values())
-    for private in ("riya", "Riya", "ahduni", "Ravi"):
+    for private in ("riya", "Riya", "ahduni"):
         assert private not in everything
     assert uuid.UUID(record.actor_id)  # type: ignore[attr-defined]
 
@@ -596,7 +552,6 @@ async def test_repeated_status_values_mean_any_of_them(
     riya = await make_student(db_session)
     court = await make_venue(db_session, capacity=4)
     played = await make_booking(db_session, riya, court, PAST - timedelta(hours=3))
-    no_show = await make_booking(db_session, riya, court, PAST, status=BookingStatus.NO_SHOW)
     by_user = await make_booking(
         db_session, riya, court, PAST - timedelta(hours=1), status=BookingStatus.CANCELLED_BY_USER
     )
@@ -605,8 +560,8 @@ async def test_repeated_status_values_mean_any_of_them(
     )
     client = client_as(admin)
 
-    both = await client.get(PATH, params=[("status", "NO_SHOW"), ("status", "CANCELLED_BY_USER")])
-    assert set(_ids(both)) == {str(no_show.id), str(by_user.id)}
+    both = await client.get(PATH, params=[("status", "CONFIRMED"), ("status", "CANCELLED_BY_USER")])
+    assert set(_ids(both)) == {str(played.id), str(by_user.id)}
     # What the History page sends for "Cancelled": the two statuses, or CANCELLED.
     pair = await client.get(
         PATH, params=[("status", "CANCELLED_BY_USER"), ("status", "CANCELLED_BY_ADMIN")]
@@ -614,15 +569,16 @@ async def test_repeated_status_values_mean_any_of_them(
     assert set(_ids(pair)) == {str(by_user.id), str(by_admin.id)}
     alias = await client.get(PATH, params=[("status", "CANCELLED"), ("status", "CANCELLED")])
     assert set(_ids(alias)) == {str(by_user.id), str(by_admin.id)}
-    assert str(played.id) not in _ids(both) + _ids(pair)
-    bad = await client.get(PATH, params=[("status", "NO_SHOW"), ("status", "nope")])
+    assert str(played.id) not in _ids(pair)
+    bad = await client.get(PATH, params=[("status", "CONFIRMED"), ("status", "nope")])
     assert bad.status_code == 422
     csv_rows = _csv_rows(
         await client.get(
-            PATH, params=[("status", "NO_SHOW"), ("status", "CANCELLED_BY_USER"), ("format", "csv")]
+            PATH,
+            params=[("status", "CONFIRMED"), ("status", "CANCELLED_BY_USER"), ("format", "csv")],
         )
     )
-    assert {row[0] for row in csv_rows[1:]} == {str(no_show.id), str(by_user.id)}
+    assert {row[0] for row in csv_rows[1:]} == {str(played.id), str(by_user.id)}
 
 
 @pytest.mark.parametrize(
@@ -706,23 +662,11 @@ async def test_search_matches_wildcards_and_backslashes_literally(
 async def test_every_text_column_is_guarded_in_csv_and_excel(
     db_session: AsyncSession, client_as: ClientAs, admin: User
 ) -> None:
-    marker = await make_staff(db_session, role=Role.RECEPTION_ADMIN, full_name="@Marker")
-    program = await make_program(db_session, name="-Programme")
-    student = await make_student(
-        db_session, full_name="=1+1", email="+evil@ahduni.edu.in", program=program
-    )
+    student = await make_student(db_session, full_name="=1+1", email="+evil@ahduni.edu.in")
     court = await make_venue(
         db_session, await make_sport(db_session, name="\tSport"), name="\rCourt"
     )
-    no_show = await make_booking(
-        db_session,
-        student,
-        court,
-        PAST,
-        status=BookingStatus.NO_SHOW,
-        no_show_at=PAST + timedelta(minutes=12),
-        no_show_by=marker.id,
-    )
+    played = await make_booking(db_session, student, court, PAST)
     cancelled = await make_booking(
         db_session,
         student,
@@ -737,23 +681,20 @@ async def test_every_text_column_is_guarded_in_csv_and_excel(
         5: "'\rCourt",
         6: "'=1+1",
         7: "'+evil@ahduni.edu.in",
-        8: "'-Programme",
     }
 
     rows = {row[0]: row for row in _csv_rows(await _get(client, format="csv"))[1:]}
     sheet = load_workbook(io.BytesIO((await _get(client, format="xlsx")).content)).active
     assert sheet is not None
     cells = {row[0].value: row for row in sheet.iter_rows(min_row=2)}
-    for booking_id in (str(no_show.id), str(cancelled.id)):
+    for booking_id in (str(played.id), str(cancelled.id)):
         for column, value in expected.items():
             assert rows[booking_id][column] == value, (column, rows[booking_id])
             # XML may turn a CR into LF; what matters is the leading apostrophe.
             assert str(cells[booking_id][column].value).startswith("'"), column
             assert cells[booking_id][column].data_type == "s"
-    assert rows[str(no_show.id)][15] == "'@Marker"
-    assert cells[str(no_show.id)][15].value == "'@Marker"
-    assert rows[str(cancelled.id)][13].startswith("'=HYPERLINK")
-    assert cells[str(cancelled.id)][13].value.startswith("'=HYPERLINK")
+    assert rows[str(cancelled.id)][11].startswith("'=HYPERLINK")
+    assert cells[str(cancelled.id)][11].value.startswith("'=HYPERLINK")
     assert all(cell.data_type != "f" for row in cells.values() for cell in row)
 
 
@@ -783,10 +724,10 @@ async def test_control_characters_never_break_the_excel_file(
     assert row[4].value == "Badminton"
     assert row[6].value == "Riya Shah"
     # The stripped text still can't start a formula.
-    assert row[13].value == "'=1+1 then bell"
-    assert row[13].data_type == "s"
+    assert row[11].value == "'=1+1 then bell"
+    assert row[11].data_type == "s"
     csv_row = _csv_rows(await _get(client, format="csv"))[1]
-    assert csv_row[13].startswith(("'", "\x0b"))
+    assert csv_row[11].startswith(("'", "\x0b"))
 
 
 async def test_rows_never_carry_id_photo_paths_or_extra_personal_data(
@@ -807,7 +748,15 @@ async def test_rows_never_carry_id_photo_paths_or_extra_personal_data(
         assert "id_card" not in text
     assert student.id_card_front_path.encode() not in xlsx_body.content
     [item] = body.json()["items"]
-    assert "graduation_year" not in item and "verification_status" not in item
+    for gone in (
+        "program_name",
+        "admission_year",
+        "graduation_year",
+        "no_show_at",
+        "no_show_by_name",
+    ):
+        assert gone not in item
+    assert "verification_status" not in item
     assert "role" not in item and "phone" not in item
 
 

@@ -76,9 +76,9 @@ function Section({
 export const HOURS_HELP =
   'New hours count from the moment you save. Usage numbers on History keep the hours that applied on each day.';
 
-/** Under "Approved access renews every" (ADR-012: the same period for everyone, no programme end date). */
+/** Under "Approved access renews every" (ADR-012: the same period for everyone). */
 export const RENEWAL_HELP =
-  'Then everyone renews their ID check: they send new ID photos and staff check they are still at AU. The programme makes no difference. Staff can pick a different end date for one student when approving.';
+  'Then everyone renews their ID check: they send new ID photos and staff check they are still at AU. Staff can pick a different end date for one student when approving.';
 
 export default function SettingsPage() {
   const settings = useSettings();
@@ -169,8 +169,6 @@ export default function SettingsPage() {
           : 'A shorter last slot is added if time is left over.')
       : undefined;
   const lateExample = `Example: a ${clock(14 * 60)}–${clock(14 * 60 + slot)} PM game can still be booked until ${clock(14 * 60 + slot - value.walk_in_cutoff_mins)} PM.`;
-  const minutes = (n: number) => (n === 0 ? 'right' : plural(n, 'minute'));
-  const approverValue = value.id_approver_roles.includes('reception_admin') ? 'both' : 'super';
 
   return (
     <div>
@@ -258,7 +256,7 @@ export default function SettingsPage() {
             />
           </RuleSentence>
 
-          <RuleSentence help="A sport can have its own limit — set it on Courts & spots.">
+          <RuleSentence>
             <span>Each student can book up to</span>
             <PillSelect
               label="Bookings per student per day"
@@ -314,7 +312,7 @@ export default function SettingsPage() {
           </RuleSentence>
         </Section>
 
-        <Section icon={Undo2} title="Cancelling and no-shows">
+        <Section icon={Undo2} title="Cancelling">
           <RuleSentence>
             <span>Students</span>
             <PillSelect
@@ -352,40 +350,9 @@ export default function SettingsPage() {
               <span>before the start</span>
             </RuleSentence>
           )}
-
-          <RuleSentence help="The spot then opens up for someone else.">
-            <span>Staff can mark a player as no-show</span>
-            <PillSelect
-              label="No-show can be marked this long after the start"
-              value={String(value.no_show_after_mins)}
-              options={numberOptions([0, 5, 10, 15, 20, 30], value.no_show_after_mins, minutes)}
-              onChange={(v) => set('no_show_after_mins', Number(v))}
-              changed={isChanged('no_show_after_mins')}
-            />
-            <span>after the start</span>
-          </RuleSentence>
         </Section>
 
         <Section icon={IdCard} title="ID approval">
-          <RuleSentence help="Super admins can always approve IDs. View only staff never can.">
-            <span>New students are approved by</span>
-            <PillSelect
-              label="Who approves new students"
-              value={approverValue}
-              options={[
-                { value: 'both', label: 'Reception or Super admin' },
-                { value: 'super', label: 'Super admin only' },
-              ]}
-              onChange={(v) =>
-                set(
-                  'id_approver_roles',
-                  v === 'both' ? ['super_admin', 'reception_admin'] : ['super_admin'],
-                )
-              }
-              changed={isChanged('id_approver_roles')}
-            />
-          </RuleSentence>
-
           <RuleSentence help={RENEWAL_HELP}>
             <span>Approved access renews every</span>
             <PillSelect

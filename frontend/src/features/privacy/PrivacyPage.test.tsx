@@ -68,14 +68,6 @@ describe('Privacy notice (/privacy)', () => {
     );
   });
 
-  it('is linked from Help & how-to', async () => {
-    renderApp('/admin/help', { persona: 'super_admin' });
-    expect(await screen.findByRole('link', { name: 'How we use your data' })).toHaveAttribute(
-      'href',
-      '/privacy',
-    );
-  });
-
   it('covers students under 18 and leaves parental consent to AU legal (H5)', async () => {
     renderApp('/privacy', { persona: 'signed_out' });
     const under18 = await section('If you are under 18');
@@ -107,7 +99,8 @@ describe('Privacy notice (/privacy)', () => {
   it('lists what the app really collects (F10, #155, #216)', async () => {
     renderApp('/privacy', { persona: 'signed_out' });
     const collect = await section('What we collect and why');
-    expect(collect).toHaveTextContent(/graduation year/);
+    expect(collect).not.toHaveTextContent(/programme|graduation year/i);
+    expect(collect).toHaveTextContent(/whether you played or cancelled/);
     expect(collect).not.toHaveTextContent(/if you give it/);
     expect(collect).toHaveTextContent(/which version of the terms and conditions you accepted/);
     expect(collect).toHaveTextContent(/the reason, if it was rejected or your access was stopped/);
@@ -150,8 +143,7 @@ describe('Privacy notice (/privacy)', () => {
       'student_expired',
       'student_approved',
       'super_admin',
-      'reception_admin',
-      'view_only',
+      'admin',
     ];
     for (const persona of personas) {
       const view = renderApp('/privacy', { persona });
@@ -176,7 +168,7 @@ describe('Privacy notice (/privacy)', () => {
     const pages: [string, PersonaId][] = [
       ['/login', 'signed_out'],
       ['/profile', 'student_approved'],
-      ['/admin/help', 'super_admin'],
+      ['/admin/more', 'super_admin'],
     ];
     for (const [path, persona] of pages) {
       const view = renderApp(path, { persona });

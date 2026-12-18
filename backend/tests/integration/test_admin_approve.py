@@ -6,7 +6,7 @@ and checks the response, the stored row, and the one audit row and one email row
 
 import uuid
 from collections.abc import Callable
-from datetime import UTC, date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -60,7 +60,7 @@ async def _settings(db_session: AsyncSession) -> None:
 async def test_a_pending_student_is_approved_with_the_computed_date(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
-    admin = await make_staff(db_session, role=Role.RECEPTION_ADMIN, full_name="Ravi Kumar")
+    admin = await make_staff(db_session, role=Role.ADMIN, full_name="Ravi Kumar")
     student = await make_student(db_session, status=S.PENDING)
     today = today_ist()
 
@@ -245,7 +245,10 @@ async def test_an_expired_student_is_approved_again(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     admin = await make_staff(db_session)
-    student = await make_student(db_session, status=S.EXPIRED)
+    # Accepted the terms for the renewal (after the access ended, ADR-014).
+    student = await make_student(
+        db_session, status=S.EXPIRED, terms_accepted_at=datetime.now(UTC) + timedelta(minutes=1)
+    )
 
     resp = await client_as(admin).patch(_url(student), json=_body(expected_status="EXPIRED"))
 
@@ -258,7 +261,10 @@ async def test_a_lapsed_approval_the_sweep_has_not_recorded_is_renewed(
 ) -> None:
     admin = await make_staff(db_session)
     student = await make_student(
-        db_session, status=S.APPROVED, verified_until=today_ist() - timedelta(days=2)
+        db_session,
+        status=S.APPROVED,
+        verified_until=today_ist() - timedelta(days=2),
+        terms_accepted_at=datetime.now(UTC) + timedelta(minutes=1),
     )
 
     resp = await client_as(admin).patch(_url(student), json=_body(expected_status="EXPIRED"))
@@ -395,7 +401,7 @@ async def test_staff_and_unknown_ids_are_not_found(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     admin = await make_staff(db_session)
-    other_staff = await make_staff(db_session, role=Role.VIEW_ONLY)
+    other_staff = await make_staff(db_session, role=Role.ADMIN)
 
     for target in (other_staff.id, uuid.uuid4()):
         resp = await client_as(admin).patch(_url(target), json=_body())
@@ -423,34 +429,52 @@ async def test_a_malformed_body_is_a_validation_error(
     assert resp.status_code == 422
 
 
-@pytest.mark.parametrize("role", [Role.VIEW_ONLY, Role.STUDENT])
-async def test_view_only_and_students_are_forbidden(
-    db_session: AsyncSession, client_as: ClientAs, role: Role
-) -> None:
-    caller = (
-        await make_student(db_session)
-        if role == Role.STUDENT
-        else await make_staff(db_session, role=role)
-    )
+async def test_students_are_forbidden(db_session: AsyncSession, client_as: ClientAs) -> None:
+    caller = await make_student(db_session)
     student = await make_student(db_session, status=S.PENDING)
 
     resp = await client_as(caller).patch(_url(student), json=_body())
 
     assert resp.status_code == 403
+    assert resp.json()["error_code"] == "FORBIDDEN"
     await _unchanged(db_session, student, S.PENDING)
 
 
-async def test_a_reception_admin_outside_id_approver_roles_is_forbidden(
-    db_session: AsyncSession, client_as: ClientAs
+@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.ADMIN])
+async def test_every_staff_role_approves_ids(
+    db_session: AsyncSession, client_as: ClientAs, role: Role
 ) -> None:
-    await make_settings(db_session, id_approver_roles=["super_admin"])
-    reception = await make_staff(db_session, role=Role.RECEPTION_ADMIN)
+    """No setting limits ID review since migration 0025: Admins always review IDs."""
+    staff = await make_staff(db_session, role=role)
     student = await make_student(db_session, status=S.PENDING)
 
-    resp = await client_as(reception).patch(_url(student), json=_body())
+    resp = await client_as(staff).patch(_url(student), json=_body())
 
-    assert resp.status_code == 403
-    await _unchanged(db_session, student, S.PENDING)
+    assert resp.status_code == 200
+    assert resp.json()["verification_status"] == "APPROVED"
+
+
+@pytest.mark.parametrize("before", [S.PENDING, S.EXPIRED, S.REVOKED])
+async def test_an_approval_keeps_the_terms_acceptance_and_asks_nothing_more(
+    db_session: AsyncSession, client_as: ClientAs, before: VerificationStatus
+) -> None:
+    """Every approval (a first one, a renewal or a re-approval) sets a new ``verified_until`` and
+    leaves the acceptance as it was: the rules were accepted before the photos, not after the
+    approval (ADR-014, 18 Dec 2026)."""
+    admin = await make_staff(db_session)
+    accepted_at = datetime.now(UTC) + timedelta(minutes=1)  # after the photos and any expiry
+    student = await make_student(db_session, status=before, terms_accepted_at=accepted_at)
+    version = student.terms_version
+    assert version is not None
+    resp = await client_as(admin).patch(_url(student), json=_body())
+
+    assert resp.status_code == 200, resp.text
+    await db_session.refresh(student)
+    assert student.verification_status == S.APPROVED
+    assert student.terms_accepted_at == accepted_at
+    assert student.terms_version == version
+    me = await client_as(student).get("/api/v1/me")
+    assert me.json()["terms"]["must_accept"] is False
 
 
 async def test_the_list_and_detail_carry_the_proposed_date(

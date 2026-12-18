@@ -125,6 +125,12 @@ describe('LoginPage (S01)', () => {
     await waitFor(() => expect(signInWithGoogle).toHaveBeenCalledTimes(2));
   });
 
+  it('shows the text wordmark, not a logo image (#107)', () => {
+    const { container } = renderRoutes(loginRoute, { initialPath: '/login' });
+    expect(screen.getByText('AU Sports Booking')).toBeInTheDocument();
+    expect(container.querySelector('img')).toBeNull();
+  });
+
   it('explains how the app works and keeps the AU-only line', async () => {
     renderRoutes(loginRoute, { initialPath: '/login' });
     expect(

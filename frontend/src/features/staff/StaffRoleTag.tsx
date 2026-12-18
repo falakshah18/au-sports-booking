@@ -4,11 +4,10 @@ import type { StaffRole } from '@/lib/api/types';
 
 const TONES: Record<StaffRole, TagTone> = {
   super_admin: 'solidRed',
-  reception_admin: 'red',
-  view_only: 'gold',
+  admin: 'red',
 };
 
-/** Role tag as on AD05 / AD06 / AM10: Super admin (solid red), Reception admin (red tint), View only (gold). */
+/** Role tag as on AD05 / AD06 / AM10: Super admin (solid red), Admin (red tint). */
 export function StaffRoleTag({ role, className }: { role: StaffRole; className?: string }) {
   const { label, icon } = ROLE_META[role];
   return (

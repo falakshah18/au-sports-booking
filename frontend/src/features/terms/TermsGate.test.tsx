@@ -19,9 +19,10 @@ import { ensureMockCsrfCookie } from '@/mocks/utils';
 import { renderApp } from '@/test/app';
 
 /*
- * R6 (14 Dec 2026): a renewal at the desk — approving an EXPIRED student directly, or "Extend
- * access" — goes ahead whatever terms acceptance is on file, then the student must accept the
- * current terms again (the rules gate) before booking. The mock answers as the API does.
+ * ADR-014 (amended 18 Dec 2026): the rules come BEFORE the ID photos, every time (first sign-in,
+ * after a rejection, at every renewal). An approval never clears the acceptance; a renewal at the
+ * desk ("Extend access", or approving an expired student) needs the student to have accepted for
+ * it. The mock answers as the API does.
  */
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => server.resetHandlers());
@@ -42,14 +43,46 @@ async function errorOf(promise: Promise<unknown>) {
   throw new Error('expected the request to fail');
 }
 
-/** A slot later today on Badminton Court 1 (the mock clock is 2:20 PM). */
+/** A slot later today on Badminton Court 1 that nobody holds (the mock clock is 2:20 PM). */
 const lateSlot = () => ({
   venue_id: 1,
-  start_time: istDateTime(mockToday(), '19:00'),
-  end_time: istDateTime(mockToday(), '20:00'),
+  start_time: istDateTime(mockToday(), '16:00'),
+  end_time: istDateTime(mockToday(), '17:00'),
 });
 
-describe('desk renewal on the mock API', () => {
+/** The staff-facing refusal of an approval or renewal before the student agreed (400). */
+async function expectNotAgreedYet(promise: Promise<unknown>) {
+  const error = await errorOf(promise);
+  expect(error).toMatchObject({ status: 400, code: 'INVALID_ONBOARDING' });
+  expect(error.message).toContain("hasn't agreed to the current terms");
+}
+
+describe('approval and renewal on the mock API', () => {
+  it('approving a waiting student keeps the acceptance given before the photos, so they can book', async () => {
+    setPersonaId('student_pending');
+    const before = (await getMe())?.terms;
+    expect(before?.must_accept).toBe(false);
+    // Accepting is allowed at any status and never changes it.
+    const me = await acceptTerms({ terms_accepted: true, terms_version: MOCK_TERMS.version });
+    expect(me.verification_status).toBe('PENDING');
+
+    setPersonaId('admin');
+    await updateUserStatus('u-aarav', { status: 'APPROVED' });
+    setPersonaId('student_pending');
+    const approved = await getMe();
+    expect(approved?.verification_status).toBe('APPROVED');
+    expect(approved?.terms?.must_accept).toBe(false);
+    expect(approved?.terms?.accepted_version).toBe(MOCK_TERMS.version);
+    expect((await createBooking(lateSlot())).status).toBe('CONFIRMED');
+  });
+
+  it('approving a waiting student who has an older version is refused until they agree', async () => {
+    findUser('u-aarav')!.terms_version = '2026-12-14';
+    setPersonaId('admin');
+    await expectNotAgreedYet(updateUserStatus('u-aarav', { status: 'APPROVED' }));
+    expect(findUser('u-aarav')!.verification_status).toBe('PENDING');
+  });
+
   it.each([
     ['approve', () => updateUserStatus('u-student-expired', { status: 'APPROVED' })],
     [
@@ -59,22 +92,37 @@ describe('desk renewal on the mock API', () => {
           verified_until: addDays(mockToday(), 30),
         }),
     ],
-  ])('%s goes ahead with an old acceptance, then booking waits for the terms', async (_, renew) => {
-    findUser('u-student-expired')!.terms_version = '2026-01-01';
-    setPersonaId('reception_admin');
-    const renewed = await renew();
-    expect(renewed.verification_status).toBe('APPROVED');
+  ])(
+    'a desk renewal (%s) waits until the expired student agrees to the rules for it',
+    async (_, renew) => {
+      setPersonaId('admin');
+      await expectNotAgreedYet(renew());
+      expect(findUser('u-student-expired')!.verification_status).toBe('EXPIRED');
 
-    setPersonaId('student_expired');
-    expect((await getMe())?.terms?.must_accept).toBe(true);
+      // The student agrees (this is the step before sending photos or visiting the desk) ...
+      setPersonaId('student_expired');
+      expect((await getMe())?.terms?.must_accept).toBe(true);
+      await acceptTerms({ terms_accepted: true, terms_version: MOCK_TERMS.version });
+      expect((await getMe())?.terms?.must_accept).toBe(false);
+
+      // ... and the renewal goes ahead without clearing it.
+      setPersonaId('admin');
+      expect((await renew()).verification_status).toBe('APPROVED');
+      setPersonaId('student_expired');
+      const me = await getMe();
+      expect(me?.terms?.must_accept).toBe(false);
+      expect((await createBooking(lateSlot())).status).toBe('CONFIRMED');
+    },
+  );
+
+  it('booking is refused with 403 TERMS_NOT_ACCEPTED when the rules changed', async () => {
+    setPersonaId('student_terms');
     await expect(errorOf(createBooking(lateSlot()))).resolves.toEqual({
       status: 403,
-      code: 'ACCOUNT_UNVERIFIED',
+      code: 'TERMS_NOT_ACCEPTED',
       message: 'Please accept the current terms and conditions before you book.',
     });
-
-    const me = await acceptTerms({ terms_accepted: true, terms_version: MOCK_TERMS.version });
-    expect(me.terms?.must_accept).toBe(false);
+    await acceptTerms({ terms_accepted: true, terms_version: MOCK_TERMS.version });
     expect((await createBooking(lateSlot())).status).toBe('CONFIRMED');
   });
 

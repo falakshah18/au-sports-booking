@@ -1,6 +1,6 @@
 """Blocks that close a whole court for a time range (database.md ``admin_blocks``).
 
-Saved by staff with ``BLOCK_COURTS``: Super admins and Reception admins (#146, decision A5).
+Saved by staff with ``BLOCK_COURTS``: Super admins and Admins (#146, decision A5).
 """
 
 import uuid
@@ -67,7 +67,7 @@ class AdminBlock(UUIDPrimaryKey, CreatedAt, Base):
     end_time: Mapped[datetime]
     # Shown to students ("Practice", "WSP") and copied into cancelled bookings; plain text.
     reason: Mapped[str] = mapped_column(Text)
-    # The staff member with BLOCK_COURTS who saved it: a Super admin or a Reception admin (#146).
+    # The staff member with BLOCK_COURTS who saved it: a Super admin or an Admin (#146).
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
 
     venue: Mapped[Venue] = relationship()

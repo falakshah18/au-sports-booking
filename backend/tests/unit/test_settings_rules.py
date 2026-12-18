@@ -1,8 +1,8 @@
 """Booking rules validation without a database (``app.services.settings_rules``; #69).
 
-Expectations follow issue #69's validation table and api-design.md ``PATCH /admin/settings``; the
-id_approver_roles validator itself is covered in tests/authz/test_id_approver_roles.py (#45). The
-API behaviour is in tests/integration/test_admin_settings_api.py.
+Expectations follow issue #69's validation table and api-design.md ``PATCH /admin/settings``. The
+no-show wait and ``id_approver_roles`` are gone (migration 0025); naming one is an unknown field.
+The API behaviour is in tests/integration/test_admin_settings_api.py.
 """
 
 import re
@@ -16,12 +16,7 @@ from app.core.errors import ApiError, ErrorCode
 from app.core.settings_defaults import SETTINGS_DEFAULTS, settings_defaults
 from app.db.base import Base
 from app.models.enums import QuotaScope
-from app.services.admin_settings import (
-    NO_SHOW_AFTER_GAMES_END_WARNING,
-    bookings_keep_times_warning,
-    no_show_after_games_end_warning,
-    short_final_slot_no_show_warning,
-)
+from app.services.admin_settings import bookings_keep_times_warning
 from app.services.settings_rules import (
     EDITABLE_SETTINGS,
     HOURS_ORDER_MESSAGE,
@@ -32,6 +27,7 @@ from app.services.settings_rules import (
     ParsedPatch,
     invalid_settings,
     minutes_open,
+    minutes_words,
     parse_settings_patch,
     settings_errors,
     slot_longer_than_hours_message,
@@ -48,7 +44,6 @@ INT_LIMITS = {
     "walk_in_cutoff_mins": (0, 120),
     "self_cancel_cutoff_mins": (0, 1440),
     "advance_booking_days": (0, 30),
-    "no_show_after_mins": (0, 240),
     "verification_validity_months": (1, 60),
     "expiry_reminder_days": (1, 180),
 }
@@ -120,7 +115,6 @@ def test_every_rule_is_at_least_as_strict_as_the_database_checks() -> None:
         "walk_in_cutoff_mins",
         "self_cancel_cutoff_mins",
         "advance_booking_days",
-        "no_show_after_mins",
         "expiry_reminder_days",
     ):
         assert f"{key} >= 0" in checks
@@ -160,8 +154,6 @@ def _validity_check_bounds(checks: str) -> tuple[int, int]:
         ("enable_self_cancellation", False),
         ("self_cancel_cutoff_mins", 1440),
         ("advance_booking_days", 30),
-        ("no_show_after_mins", 240),
-        ("id_approver_roles", ["super_admin"]),
         ("verification_validity_months", 60),
         ("expiry_reminder_days", 180),
     ],
@@ -184,8 +176,6 @@ def test_a_valid_value_passes(key: str, value: object) -> None:
         ("enable_self_cancellation", 1),
         ("self_cancel_cutoff_mins", -1),
         ("advance_booking_days", 31),
-        ("no_show_after_mins", -1),
-        ("id_approver_roles", ["reception_admin"]),
         ("verification_validity_months", 0),
         ("expiry_reminder_days", 0),
         ("opening_time", "08:00"),
@@ -255,7 +245,6 @@ def test_parse_converts_json_values_to_stored_types() -> None:
             "closing_time": "23:59",
             "quota_scope": "per_court",
             "enable_self_cancellation": False,
-            "id_approver_roles": ["reception_admin", "super_admin"],
             "max_courts_per_day": None,
             "advance_booking_days": 3,
         }
@@ -267,7 +256,6 @@ def test_parse_converts_json_values_to_stored_types() -> None:
             "closing_time": time(23, 59),
             "quota_scope": QuotaScope.PER_COURT,
             "enable_self_cancellation": False,
-            "id_approver_roles": ["super_admin", "reception_admin"],
             "max_courts_per_day": None,
             "advance_booking_days": 3,
         },
@@ -297,9 +285,6 @@ def test_parse_converts_json_values_to_stored_types() -> None:
         ("enable_self_cancellation", "true"),
         ("enable_self_cancellation", 0),
         ("enable_self_cancellation", None),
-        ("id_approver_roles", "super_admin"),
-        ("id_approver_roles", ["super_admin", "super_admin"]),
-        ("id_approver_roles", None),
         ("verification_validity_months", None),
         ("expiry_reminder_days", [30]),
     ],
@@ -309,6 +294,20 @@ def test_parse_refuses_a_badly_typed_value(key: str, raw: object) -> None:
 
     assert parsed.errors == {key: SETTING_MESSAGES[key]}
     assert parsed.values == {"advance_booking_days": 2}
+
+
+@pytest.mark.parametrize(
+    "key", ["no_show_after_mins", "id_approver_roles", "terms_text", "no_show_allowed_from"]
+)
+def test_a_retired_setting_is_an_unknown_field(key: str) -> None:
+    """Retired in migration 0025: no longer in the editable settings, so naming one is refused."""
+    assert key not in EDITABLE_SETTINGS
+    assert key not in INT_RULES
+    parsed = parse_settings_patch({key: 10, "advance_booking_days": 2})
+
+    assert parsed.errors == {key: UNKNOWN_FIELD_MESSAGE}
+    assert parsed.values == {"advance_booking_days": 2}
+    assert _validate({key: 10}) == {key: UNKNOWN_FIELD_MESSAGE}
 
 
 def test_parse_collects_read_only_unknown_and_typing_problems_without_raising() -> None:
@@ -444,45 +443,10 @@ def test_bookings_keep_times_warning_wording() -> None:
     )
 
 
-def _no_show_warning(**changes: object) -> str | None:
-    return no_show_after_games_end_warning(settings_defaults() | changes, TODAY)
-
-
-def test_no_show_warning_compares_with_the_slot_length() -> None:
-    assert _no_show_warning(no_show_after_mins=59) is None
-    assert _no_show_warning(no_show_after_mins=60) == NO_SHOW_AFTER_GAMES_END_WARNING
-    assert _no_show_warning(no_show_after_mins=90) == NO_SHOW_AFTER_GAMES_END_WARNING
-
-
-def test_no_show_warning_compares_with_a_short_final_slot() -> None:
-    """08:10-20:00 with 60-minute slots ends with a 50-minute game (Rule 1)."""
-    assert _no_show_warning(opening_time=time(8, 10), no_show_after_mins=49) is None
-    assert _no_show_warning(opening_time=time(8, 10), no_show_after_mins=50) == (
-        short_final_slot_no_show_warning(50)
-    )
-    assert short_final_slot_no_show_warning(50) == (
-        "With these values, no-shows for the shorter last game of the day (50 minutes) "
-        "can only be marked after it ends."
-    )
-    # A leftover shorter than the late booking cutoff is not offered, so it does not count.
-    assert (
-        _no_show_warning(closing_time=time(20, 10), no_show_after_mins=10, walk_in_cutoff_mins=15)
-        is None
-    )
-    assert _no_show_warning(
-        closing_time=time(20, 10), no_show_after_mins=10, walk_in_cutoff_mins=10
-    ) == short_final_slot_no_show_warning(10)
-
-
 def test_one_minute_is_singular_in_every_sentence() -> None:
-    # 08:00-08:01 is open for one minute; 08:00-20:01 with no cutoff ends with a 1-minute game.
+    # 08:00-08:01 is open for one minute.
     assert slot_longer_than_hours_message(1) == (
         "A booking can't last longer than the courts are open (1 minute)."
     )
-    assert short_final_slot_no_show_warning(1) == (
-        "With these values, no-shows for the shorter last game of the day (1 minute) "
-        "can only be marked after it ends."
-    )
-    assert _no_show_warning(
-        closing_time=time(20, 1), no_show_after_mins=10, walk_in_cutoff_mins=0
-    ) == short_final_slot_no_show_warning(1)
+    assert minutes_words(1) == "1 minute"
+    assert minutes_words(50) == "50 minutes"

@@ -29,8 +29,8 @@ function renderAt(width: number) {
     removeListener: () => {},
     dispatchEvent: () => false,
   }));
-  setPersonaId('reception_admin');
-  const userId = PERSONAS.find((p) => p.id === 'reception_admin')!.userId!;
+  setPersonaId('admin');
+  const userId = PERSONAS.find((p) => p.id === 'admin')!.userId!;
   renderRoutes([{ path: '/admin/verifications', element: <VerificationsPage /> }], {
     initialPath: '/admin/verifications',
     session: makeSession(toMe(findUser(userId)!)),

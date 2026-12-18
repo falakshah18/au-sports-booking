@@ -1,9 +1,8 @@
-import { Eye, LogOut } from 'lucide-react';
+import { LogOut } from 'lucide-react';
 import { Link, NavLink, Outlet } from 'react-router';
 import { can } from '@/auth/permissions';
-import { VIEW_ONLY_SHORT } from '@/auth/roles';
 import { useSession } from '@/auth/useSession';
-import { Logo } from '@/components/brand/Logo';
+import { Wordmark } from '@/components/brand/Wordmark';
 import { RoleTag } from '@/components/RoleTag';
 import { useStaffHomeSummary } from '@/lib/api/queries';
 import { isStaffRole, type StaffRole } from '@/lib/api/types';
@@ -11,28 +10,20 @@ import { cn } from '@/lib/cn';
 import { BottomTabs } from './components/BottomTabs';
 import { UserMenu } from './components/UserMenu';
 import { useRouteHandle } from './routeHandle';
-import {
-  MOBILE_TABS,
-  MORE_NAV,
-  PRIMARY_NAV,
-  STAFF_NAV,
-  visibleNavItems,
-  type StaffNavItem,
-} from './staffNav';
+import { MOBILE_TABS, MORE_NAV, PRIMARY_NAV, visibleNavItems, type StaffNavItem } from './staffNav';
 
 /**
- * Staff shell (Super admin / Reception admin / View only).
- * Desktop (>=1024px): red top bar (white logo | "Sports office" | gold role tag | avatar) and a
- * white 248px sidebar with role-filtered items; Help & Sign out pinned at the bottom.
- * Mobile: red app bar (white mark, page title, role tag) and role-specific bottom tabs.
+ * Staff shell (Super admin / Admin).
+ * Desktop (>=1024px): red top bar (wordmark | "Sports office" | gold role tag | avatar) and a
+ * white 248px sidebar with role-filtered items; Sign out pinned at the bottom.
+ * Mobile: red app bar (wordmark "AU", page title, role tag) and role-specific bottom tabs.
  * Items a role can't use are hidden, not disabled.
  */
 export function StaffLayout() {
   const { me, signOut } = useSession();
   const { title } = useRouteHandle();
-  const role: StaffRole = me && isStaffRole(me.role) ? me.role : 'view_only';
+  const role: StaffRole = me && isStaffRole(me.role) ? me.role : 'admin';
   const canReviewIds = can(me, 'review_ids');
-  const isViewOnly = role === 'view_only';
 
   const { data: summary } = useStaffHomeSummary({ enabled: canReviewIds });
   const idsWaiting = canReviewIds ? summary?.ids_waiting?.count : undefined;
@@ -52,9 +43,13 @@ export function StaffLayout() {
       {/* Desktop top bar */}
       <header className="on-dark fixed inset-x-0 top-0 z-30 hidden h-16 bg-au-red text-white lg:block">
         <div className="flex h-full items-center gap-4 px-5">
-          {/* min-h-11: a 44 px touch target (#92); the 41 px logo is centred in it. */}
-          <Link to="/admin" className="inline-flex min-h-11 items-center rounded-md">
-            <Logo variant="horizontal" tone="white" height={41} />
+          {/* min-h-11: a 44 px touch target (#92). aria-label is the only name: no double reading. */}
+          <Link
+            to="/admin"
+            aria-label="AU Sports Booking home"
+            className="inline-flex min-h-11 items-center rounded-md"
+          >
+            <Wordmark />
           </Link>
           <span aria-hidden="true" className="h-8 w-px bg-white/35" />
           <span className="text-lg font-semibold">Sports office</span>
@@ -68,12 +63,13 @@ export function StaffLayout() {
       {/* Mobile app bar */}
       <header className="on-dark sticky top-0 z-30 bg-au-red text-white lg:hidden">
         <div className="flex h-appbar items-center gap-3 px-4">
-          {/* A 44 px square around the 32 px mark (#92); -mx-1.5 keeps the mark and title in place. */}
+          {/* At least a 44 px square (#92); only "AU" is drawn next to the page title. */}
           <Link
             to="/admin"
-            className="-mx-1.5 inline-flex size-11 shrink-0 items-center justify-center rounded-md"
+            aria-label="AU Sports Booking home"
+            className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md"
           >
-            <Logo variant="mark" tone="white" height={32} />
+            <Wordmark compact />
           </Link>
           <p className="min-w-0 flex-1 truncate text-lg font-semibold">
             {title ?? 'Sports office'}
@@ -115,7 +111,6 @@ export function StaffLayout() {
         </nav>
         <div className="border-t border-line px-3 py-3">
           <ul className="flex flex-col gap-0.5">
-            <SidebarLink item={STAFF_NAV.help} />
             <li>
               <button
                 type="button"
@@ -133,10 +128,7 @@ export function StaffLayout() {
       <main
         id="main"
         className={cn(
-          'px-4 pt-5 lg:pt-[calc(4rem+2rem)] lg:pr-8 lg:pb-12 lg:pl-[calc(var(--spacing-sidebar)+2rem)]',
-          isViewOnly
-            ? 'pb-[calc(var(--spacing-tabbar)+6.5rem)]'
-            : 'pb-[calc(var(--spacing-tabbar)+2rem)]',
+          'px-4 pt-5 pb-[calc(var(--spacing-tabbar)+2rem)] lg:pt-[calc(4rem+2rem)] lg:pr-8 lg:pb-12 lg:pl-[calc(var(--spacing-sidebar)+2rem)]',
         )}
       >
         <div className="mx-auto max-w-7xl">
@@ -144,17 +136,6 @@ export function StaffLayout() {
         </div>
       </main>
 
-      {/* Mobile: View only banner above the tabs, then the tabs */}
-      {isViewOnly && (
-        // A labelled landmark, so this note isn't stray content outside every landmark.
-        <aside
-          aria-label="View only"
-          className="fixed inset-x-3 bottom-[calc(var(--spacing-tabbar)+0.5rem+env(safe-area-inset-bottom))] z-30 flex items-start gap-3 rounded-xl bg-gold-tint px-4 py-3 text-[0.9375rem] text-ink shadow-sm lg:hidden"
-        >
-          <Eye aria-hidden="true" size={22} strokeWidth={2} className="shrink-0 text-gold-dark" />
-          <p>{VIEW_ONLY_SHORT}</p>
-        </aside>
-      )}
       <BottomTabs tabs={tabs} label="Staff tabs" className="lg:hidden" />
     </div>
   );

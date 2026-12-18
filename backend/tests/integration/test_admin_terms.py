@@ -175,7 +175,7 @@ async def test_a_second_change_on_the_same_day_gets_a_numbered_version(
 async def test_a_version_never_repeats_the_built_in_version(
     db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime
 ) -> None:
-    frozen_time("2026-12-14T10:00:00+05:30")  # the built-in version's date
+    frozen_time("2026-12-18T10:00:00+05:30")  # the built-in version's date
     admin = await make_staff(db_session)
 
     resp = await client_as(admin).post(PATH, json=await _body(client_as(admin), NEW_RULES))
@@ -264,11 +264,9 @@ async def test_rules_are_trimmed_and_keep_their_order(
     assert resp.json()["rules"] == ["Second", "First"]
 
 
-@pytest.mark.parametrize("role", [Role.RECEPTION_ADMIN, Role.VIEW_ONLY])
-async def test_other_staff_roles_are_refused(
-    db_session: AsyncSession, client_as: ClientAs, role: Role
-) -> None:
-    staff = await make_staff(db_session, role=role)
+async def test_an_admin_is_refused(db_session: AsyncSession, client_as: ClientAs) -> None:
+    """Rules & regulations is part of Booking rules (``MANAGE_SETUP``): Super admins only."""
+    staff = await make_staff(db_session, role=Role.ADMIN)
     client = client_as(staff)
 
     for resp in (

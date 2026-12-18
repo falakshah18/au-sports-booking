@@ -3,7 +3,7 @@ import { ToastContext, type ToastApi } from './toastContext';
 
 /**
  * Toasts for quick feedback and the Undo pattern:
- * `const toast = useToast(); toast.show({ message: 'Marked as no-show', icon: UserX,
+ * `const toast = useToast(); toast.show({ message: 'Booking made', icon: Check,
  *   action: { label: 'Undo', onClick: undo }, duration: 8000 });`
  * The returned object is stable (safe in effect deps).
  */

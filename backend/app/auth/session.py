@@ -1,13 +1,13 @@
 """Session JWT and signed double-submit CSRF cookies (docs/03-architecture/auth.md).
 
-The session is a stateless HS256 JWT in the ``HttpOnly`` ``au_session`` cookie. It carries only
+The session is a stateless HS256 JWT in the ``HttpOnly`` ``__session`` cookie. It carries only
 the user id, its times and a random ``jti``: role and verification status are read from the
 database on every request (``app.auth.dependencies.get_current_user``).
 
 The readable ``csrf_token`` cookie is ``"{nonce}.{sig}"`` where ``sig`` is an HMAC over the
 session's ``jti`` and the nonce, so a ``csrf_token`` planted on its own by a sibling
 ``*.ahduni.edu.in`` site does not work with the user's real session. A sibling planting a whole
-session of its own is handled by refusing duplicate ``au_session`` cookies (auth.md, "Cookies
+session of its own is handled by refusing duplicate ``__session`` cookies (auth.md, "Cookies
 planted by sibling sites"). ``app.middleware.csrf`` checks the token on every mutation
 (``verify_csrf_token``). ``GET /me`` gives a valid session a usable ``csrf_token`` again when
 the browser lost it (``ensure_csrf_cookie``), so the SPA's one CSRF retry can recover.
@@ -30,7 +30,8 @@ from app.core.config import AppConfig
 from app.core.time import now_utc
 from app.models.user import User
 
-SESSION_COOKIE: Final = "au_session"
+# Firebase Hosting forwards only a cookie with this exact name to Cloud Run (#296).
+SESSION_COOKIE: Final = "__session"
 CSRF_COOKIE: Final = "csrf_token"
 
 JWT_ALGORITHM: Final = "HS256"
@@ -164,7 +165,7 @@ def _set_session_cookies(
 
 
 def issue_session(response: Response, user: User, config: AppConfig) -> None:
-    """Set a new ``au_session`` JWT and a matching ``csrf_token`` cookie on ``response``.
+    """Set a new ``__session`` JWT and a matching ``csrf_token`` cookie on ``response``.
 
     Every call makes a new ``jti`` and CSRF token, replacing the old cookies (sign-in rotation,
     which prevents session fixation). There is no sliding refresh: the session ends at ``exp``.

@@ -83,8 +83,13 @@ async def test_only_bookings_that_have_not_ended_are_cancelled(
     self_cancelled = await make_booking(
         db_session, member, court, _utc(11, 10), status=BookingStatus.CANCELLED_BY_USER
     )
-    no_show = await make_booking(
-        db_session, member, court, _utc(11, 2), status=BookingStatus.NO_SHOW, no_show_at=_utc(11, 2)
+    staff_cancelled = await make_booking(
+        db_session,
+        member,
+        court,
+        _utc(11, 2),
+        status=BookingStatus.CANCELLED_BY_ADMIN,
+        cancellation_reason="Court closed",
     )
     await _promote(client_as, actor, member)
 
@@ -96,7 +101,10 @@ async def test_only_bookings_that_have_not_ended_are_cancelled(
     assert await _status(db_session, tomorrow) == cancelled
     assert await _status(db_session, past) == (BookingStatus.CONFIRMED, None)
     assert (await _status(db_session, self_cancelled))[0] == BookingStatus.CANCELLED_BY_USER
-    assert (await _status(db_session, no_show))[0] == BookingStatus.NO_SHOW
+    assert await _status(db_session, staff_cancelled) == (
+        BookingStatus.CANCELLED_BY_ADMIN,
+        "Court closed",
+    )
 
 
 async def test_other_players_in_the_same_slot_keep_their_spots(

@@ -1,7 +1,7 @@
 """Read-only aggregates for ``GET /admin/analytics`` (#73).
 
-All counts are grouped in SQL by IST ``booking_date``. ``bookings`` means ``CONFIRMED`` +
-``NO_SHOW``. Court utilisation is one SQL statement (``court_utilization``) that does the interval
+All counts are grouped in SQL by IST ``booking_date``. ``bookings`` means ``CONFIRMED``. Court
+utilisation is one SQL statement (``court_utilization``) that does the interval
 arithmetic of ``app.services.analytics_utilization`` with ``generate_series`` and window functions.
 """
 
@@ -20,7 +20,7 @@ from app.models.enums import AuditAction, BookingStatus, Role
 from app.models.sport import Sport, Venue
 from app.models.user import User
 
-_USES_QUOTA = (BookingStatus.CONFIRMED, BookingStatus.NO_SHOW)
+_USES_QUOTA = (BookingStatus.CONFIRMED,)
 _CANCELLED = (BookingStatus.CANCELLED_BY_USER, BookingStatus.CANCELLED_BY_ADMIN)
 
 
@@ -30,7 +30,6 @@ class MonthCounts:
     bookings: int
     played: int
     cancellations: int
-    no_shows: int
     active_users: int
 
 
@@ -47,7 +46,6 @@ async def month_counts(
             func.count().filter(Booking.status.in_(_USES_QUOTA)),
             func.count().filter(Booking.status == BookingStatus.CONFIRMED, Booking.end_time <= now),
             func.count().filter(Booking.status.in_(_CANCELLED)),
-            func.count().filter(Booking.status == BookingStatus.NO_SHOW),
             func.count(distinct(Booking.user_id)).filter(Booking.status.in_(_USES_QUOTA)),
         )
         .where(Booking.booking_date.between(first, last))

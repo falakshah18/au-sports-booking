@@ -16,6 +16,7 @@ from app.models import Booking, SystemSettings, User
 from app.models.enums import BookingStatus, QuotaScope, Role, VerificationStatus
 from app.models.system_settings import SETTINGS_ID
 from app.repositories.system_settings import get_system_settings
+from app.services.terms import TERMS_VERSION
 from app.storage.id_cards import is_valid_relative_path
 from tests.conftest import MakeUser
 from tests.factories import (
@@ -135,7 +136,7 @@ async def test_student_without_id_card_has_not_onboarded(db_session: AsyncSessio
 
     assert student.program_id is None
     assert student.admission_year is None
-    assert student.graduation_year is None
+    assert student.terms_accepted_at is None
     assert student.id_card_consent_at is None
     assert student.id_card_uploaded_at is None
 
@@ -146,13 +147,38 @@ async def test_explicit_none_stores_null(db_session: AsyncSession) -> None:
         await make_student(db_session, status=VerificationStatus.EXPIRED, verified_until=None),
     )
     unfinished = await _reload(
-        db_session, await make_student(db_session, program=None, admission_year=None)
+        db_session, await make_student(db_session, with_id_card=False, terms_accepted_at=None)
     )
 
     assert expired.verified_until is None
-    assert (unfinished.program_id, unfinished.admission_year) == (None, None)
-    assert unfinished.has_id_card is True
+    assert unfinished.terms_accepted_at is None
+    assert unfinished.has_id_card is False
     assert unfinished.onboarding_complete is False
+
+
+@pytest.mark.parametrize("status", list(VerificationStatus))
+async def test_a_student_with_photos_accepted_the_terms_just_before_sending_them(
+    db_session: AsyncSession, status: VerificationStatus
+) -> None:
+    """The rules come before the photos (ADR-014), so a rejected or expired one accepts again."""
+    student = await _reload(db_session, await make_student(db_session, status=status))
+
+    assert student.terms_accepted_at is not None
+    assert student.id_card_uploaded_at is not None
+    assert student.terms_accepted_at < student.id_card_uploaded_at
+    assert student.terms_version == TERMS_VERSION
+    assert (student.program_id, student.admission_year) == (None, None)
+
+
+@pytest.mark.parametrize("status", list(VerificationStatus))
+async def test_only_an_approved_student_without_photos_has_accepted_the_terms_by_default(
+    db_session: AsyncSession, status: VerificationStatus
+) -> None:
+    student = await _reload(
+        db_session, await make_student(db_session, status=status, with_id_card=False)
+    )
+
+    assert (student.terms_accepted_at is not None) is (status is VerificationStatus.APPROVED)
 
 
 async def test_approved_student_with_explicit_none_hits_the_expiry_check(
@@ -164,27 +190,15 @@ async def test_approved_student_with_explicit_none_hits_the_expiry_check(
         await make_user(verification_status=VerificationStatus.APPROVED, verified_until=None)
 
 
-async def test_student_keeps_a_given_programme_and_expiry(db_session: AsyncSession) -> None:
-    program = await make_program(db_session, name="BTech")
+async def test_student_keeps_a_given_expiry(db_session: AsyncSession) -> None:
     until = today_ist() + timedelta(days=7)
 
-    student = await make_student(
-        db_session, program=program, admission_year=2024, verified_until=until
-    )
-    pending = await make_student(
-        db_session, status=VerificationStatus.PENDING, with_id_card=False, program=program
-    )
+    student = await make_student(db_session, verified_until=until)
 
-    assert (student.program_id, student.admission_year, student.verified_until) == (
-        program.id,
-        2024,
-        until,
-    )
-    assert student.graduation_year == 2028  # four years after the admission year by default
-    assert (pending.program_id, pending.has_id_card) == (program.id, False)
+    assert student.verified_until == until
 
 
-@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.RECEPTION_ADMIN, Role.VIEW_ONLY])
+@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.ADMIN])
 async def test_staff_defaults_pass_the_checks(db_session: AsyncSession, role: Role) -> None:
     staff = await _reload(db_session, await make_staff(db_session, role=role))
     precreated = await _reload(db_session, await make_staff(db_session, role=role, signed_in=False))
@@ -239,7 +253,7 @@ async def test_booking_defaults(db_session: AsyncSession) -> None:
     assert booking.sport_id == court.sport_id
     assert booking.end_time - booking.start_time == timedelta(hours=1)
     assert booking.booking_date == SLOT.date()
-    assert (booking.cancellation_reason, booking.no_show_at) == (None, None)
+    assert booking.cancellation_reason is None
 
 
 async def test_booking_date_is_the_ist_date_of_the_start(db_session: AsyncSession) -> None:
@@ -294,7 +308,6 @@ async def test_every_booking_status_passes_the_checks(
     booking = await make_booking(db_session, student, court, SLOT, status=status)
 
     assert booking.status is status
-    assert (booking.no_show_at is not None) is (status is BookingStatus.NO_SHOW)
     if status is BookingStatus.CANCELLED_BY_ADMIN:
         assert booking.cancellation_reason
     stored = await db_session.scalar(select(func.count()).select_from(Booking))

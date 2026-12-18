@@ -12,6 +12,7 @@ import {
 } from './verificationModel';
 
 export interface RejectSheetProps {
+  /** The one student being rejected (rejecting is never done for several at once). */
   studentName: string;
   submitting: boolean;
   /**
@@ -23,10 +24,10 @@ export interface RejectSheetProps {
 }
 
 /**
- * AM05 "Why are you rejecting it?": five one-tap reasons, a short message for "Other", a preview
+ * AM05 "Why are you rejecting it?": four one-tap reasons, a short message for "Other", a preview
  * of exactly what the student will read, whether they may send new photos (ticked by default:
- * most reasons are fixable; untick to ask them to visit the sports office, H16), and a button
- * that names the outcome.
+ * most reasons are fixable; untick to ask them to visit the sports office, H16), and a button that
+ * names the outcome. One student at a time: every rejection needs its own reason (18 Dec 2026).
  */
 export function RejectSheet({ studentName, submitting, onReject, onClose }: RejectSheetProps) {
   const [reasonId, setReasonId] = useState<RejectionCode>('PHOTO_UNCLEAR');

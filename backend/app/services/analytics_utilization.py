@@ -14,8 +14,7 @@ merged, clipped block minutes)) x 100``, ``0.0`` when the denominator is ``<= 0`
   the intervals of the court's ``CONFIRMED`` bookings that day (a booking kept after a settings
   change may lie outside today's hours; it still counts).
 * **Booked minutes** are the ``CONFIRMED`` booking minutes inside that set (player-minutes: two
-  spots booked for an hour are 120). ``NO_SHOW`` minutes are never counted: the freed spot may be
-  rebooked, which would otherwise push the figure past 100%.
+  spots booked for an hour are 120). Cancelled bookings are never counted.
 * **Block minutes** are the union of the court's blocks that day, clipped to the set.
 """
 

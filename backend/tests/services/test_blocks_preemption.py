@@ -163,8 +163,8 @@ async def test_other_statuses_and_courts_are_untouched(db_session: AsyncSession)
     court = await make_venue(db_session)
     other_court = await make_venue(db_session)
     students = [await make_student(db_session) for _ in range(4)]
-    no_show = await make_booking(
-        db_session, students[0], court, at("16:00"), status=BookingStatus.NO_SHOW
+    by_admin = await make_booking(
+        db_session, students[0], court, at("16:00"), status=BookingStatus.CANCELLED_BY_ADMIN
     )
     by_user = await make_booking(
         db_session,
@@ -180,7 +180,7 @@ async def test_other_statuses_and_courts_are_untouched(db_session: AsyncSession)
     assert result.affected_bookings_count == 0
     assert await _emails(db_session) == []
     for booking, expected in (
-        (no_show, BookingStatus.NO_SHOW),
+        (by_admin, BookingStatus.CANCELLED_BY_ADMIN),
         (by_user, BookingStatus.CANCELLED_BY_USER),
         (elsewhere, BookingStatus.CONFIRMED),
     ):
@@ -208,7 +208,7 @@ async def test_quota_is_restored(db_session: AsyncSession) -> None:
     rows = await db_session.scalars(
         select(Booking.id).where(
             Booking.user_id == student.id,
-            Booking.status.in_((BookingStatus.CONFIRMED, BookingStatus.NO_SHOW)),
+            Booking.status == BookingStatus.CONFIRMED,
         )
     )
     assert booking.id not in rows.all()

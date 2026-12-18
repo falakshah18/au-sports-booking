@@ -7,16 +7,13 @@ read-only or badly typed field must answer ``400 INVALID_SETTINGS`` with ``detai
 """
 
 from datetime import datetime
-from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from app.models.enums import QuotaScope, Role
+from app.models.enums import QuotaScope
 from app.schemas.me import HhMm
 
-__all__ = ["AdminSettings", "IdApproverRole", "SettingsUpdateResult"]
-
-type IdApproverRole = Literal[Role.SUPER_ADMIN, Role.RECEPTION_ADMIN]
+__all__ = ["AdminSettings", "SettingsUpdateResult"]
 
 
 class _ResponseModel(BaseModel):
@@ -47,9 +44,6 @@ class AdminSettings(_ResponseModel):
     self_cancel_cutoff_mins: int
     # 0 = same day only.
     advance_booking_days: int
-    no_show_after_mins: int
-    # Always contains super_admin, which comes first.
-    id_approver_roles: list[IdApproverRole]
     verification_validity_months: int
     expiry_reminder_days: int
     # The last Super admin who saved; null before anyone has (the seed writes the row).

@@ -1,6 +1,6 @@
 import { Link, NavLink, Outlet } from 'react-router';
 import { useSession } from '@/auth/useSession';
-import { Logo } from '@/components/brand/Logo';
+import { Wordmark } from '@/components/brand/Wordmark';
 import { Avatar } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import { initialsOf } from '@/lib/initials';
@@ -10,8 +10,8 @@ import { STUDENT_DESKTOP_LINKS, STUDENT_TABS } from './studentNav';
 
 /**
  * Approved-student shell.
- * Mobile: AU-red app bar (white logo + avatar) and bottom tabs Book / My bookings / Profile.
- * Desktop (>=1024px): red top bar with logo, nav links and the user menu; centred content.
+ * Mobile: AU-red app bar (wordmark + avatar) and bottom tabs Book / My bookings / Profile.
+ * Desktop (>=1024px): red top bar with wordmark, nav links and the user menu; centred content.
  */
 export function StudentLayout() {
   const { me } = useSession();
@@ -19,9 +19,13 @@ export function StudentLayout() {
     <div className="flex min-h-dvh flex-col">
       <header className="on-dark sticky top-0 z-30 bg-au-red text-white">
         <div className="mx-auto flex h-appbar max-w-6xl items-center gap-5 px-4 lg:h-[72px] lg:px-6">
-          {/* min-h-11: a 44 px touch target (#92); the 41 px logo is centred in it. */}
-          <Link to="/book" className="inline-flex min-h-11 shrink-0 items-center rounded-md">
-            <Logo variant="horizontal" tone="white" height={41} />
+          {/* min-h-11: a 44 px touch target (#92). aria-label is the only name: no double reading. */}
+          <Link
+            to="/book"
+            aria-label="AU Sports Booking home"
+            className="inline-flex min-h-11 shrink-0 items-center rounded-md"
+          >
+            <Wordmark />
           </Link>
           <span aria-hidden="true" className="hidden h-8 w-px bg-white/30 lg:block" />
           <nav aria-label="Main" className="hidden lg:block">

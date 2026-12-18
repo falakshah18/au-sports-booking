@@ -1,7 +1,8 @@
 """Races on ``POST /admin/bookings/{id}/override`` (#56, #57) with real concurrent transactions.
 
 Each side runs in its own session on its own connection (``committed_db``), so the row locks
-really decide who wins: exactly one transition, one audit row, never a spot taken twice.
+really decide who wins: exactly one transition, one audit row, one email, never a court taken
+twice. Cancel is the only action (no no-show since migration 0025).
 """
 
 import asyncio
@@ -74,112 +75,59 @@ async def count(session: AsyncSession, model: Any) -> int:
     return int((await session.execute(select(func.count()).select_from(model))).scalar_one())
 
 
-async def test_two_undos_for_one_free_spot(committed_db: CommittedDb) -> None:
+async def test_two_staff_cancelling_one_booking_at_once(committed_db: CommittedDb) -> None:
     async with committed_db.session() as setup:
         await make_settings(setup)
-        ravi = await make_staff(setup, role=Role.RECEPTION_ADMIN)
+        ravi = await make_staff(setup, role=Role.ADMIN)
         sonia = await make_staff(setup, role=Role.SUPER_ADMIN)
-        venue = await make_venue(setup, await make_sport(setup), capacity=2)
-        a = await make_booking(setup, await make_student(setup), venue, START)
-        b = await make_booking(setup, await make_student(setup), venue, START)
-        for booking in (a, b):
-            booking.status = BookingStatus.NO_SHOW
-            booking.no_show_at = NOW
-        await setup.flush()
-        await make_booking(setup, await make_student(setup), venue, START)  # a walk-in
+        venue = await make_venue(setup, await make_sport(setup))
+        booking = await make_booking(setup, await make_student(setup), venue, START)
         await setup.commit()
-        ids = (ravi.id, sonia.id, a.id, b.id, venue.id)
+        ids = (ravi.id, sonia.id, booking.id)
 
     results = await asyncio.gather(
-        outcome(committed_db, override(ids[0], ids[2], "UNDO_NO_SHOW")),
-        outcome(committed_db, override(ids[1], ids[3], "UNDO_NO_SHOW")),
+        outcome(committed_db, override(ids[0], ids[2], "CANCEL", "Court lights are out")),
+        outcome(committed_db, override(ids[1], ids[2], "CANCEL", "Maintenance on the court")),
     )
 
-    assert sorted(results) == ["OK", "SLOT_FULL"]
+    assert sorted(results) == ["INVALID_OVERRIDE", "OK"]
     async with committed_db.session() as check:
-        spots = (
-            await check.scalars(
-                select(Booking.spot_no).where(
-                    Booking.venue_id == ids[4], Booking.status == BookingStatus.CONFIRMED
-                )
-            )
-        ).all()
-        assert sorted(spots) == [1, 2]
+        stored = await check.get_one(Booking, ids[2])
+        assert stored.status == BookingStatus.CANCELLED_BY_ADMIN
         assert await count(check, AuditLog) == 1
+        assert await count(check, EmailOutbox) == 1
 
 
-@pytest.mark.parametrize(
-    ("cutoff", "now"),
-    [
-        (15, NOW),
-        # Cut-off 0: the freed court can be booked until the very end of the game.
-        (0, datetime(2026, 12, 14, 16, 59, 30, tzinfo=IST)),
-    ],
-)
-async def test_undo_races_a_walk_in_for_the_last_spot(
-    committed_db: CommittedDb, cutoff: int, now: datetime
-) -> None:
+async def test_cancel_races_a_booking_of_the_same_court(committed_db: CommittedDb) -> None:
     async with committed_db.session() as setup:
-        await make_settings(setup, walk_in_cutoff_mins=cutoff)
+        await make_settings(setup)
         admin = await make_staff(setup, role=Role.SUPER_ADMIN)
         venue = await make_venue(setup, await make_sport(setup), capacity=1)
         booking = await make_booking(setup, await make_student(setup), venue, START)
-        booking.status = BookingStatus.NO_SHOW
-        booking.no_show_at = NOW
-        walk_in = await make_student(setup)
+        other = await make_student(setup)
         await setup.commit()
-        admin_id, booking_id, walk_in_id, venue_id = admin.id, booking.id, walk_in.id, venue.id
+        admin_id, booking_id, other_id, venue_id = admin.id, booking.id, other.id, venue.id
 
     async def book(session: AsyncSession) -> object:
-        student = await session.get_one(User, walk_in_id)
+        student = await session.get_one(User, other_id)
         return await book_spot(
-            session, student=student, venue_id=venue_id, start=START, end=END, now=now
+            session, student=student, venue_id=venue_id, start=START, end=END, now=NOW
         )
 
-    undo, walk_in_result = await asyncio.gather(
-        outcome(committed_db, override(admin_id, booking_id, "UNDO_NO_SHOW", now=now)),
+    cancel, booked = await asyncio.gather(
+        outcome(committed_db, override(admin_id, booking_id, "CANCEL", "Court lights are out")),
         outcome(committed_db, book),
     )
 
-    assert sorted([undo, walk_in_result]) == ["OK", "SLOT_FULL"]
-    if walk_in_result == "OK":
-        # After the game the undo is still refused: the spot is taken (never a second booking
-        # for one spot, never a 500 from the spot-number index).
-        after_game = datetime(2026, 12, 14, 17, 30, tzinfo=IST)
-        later = await outcome(
-            committed_db, override(admin_id, booking_id, "UNDO_NO_SHOW", now=after_game)
-        )
-        assert later == "SLOT_FULL"
+    # The cancel always wins; the other student gets the court only if it came after the cancel,
+    # and is never double-booked.
+    assert cancel == "OK"
+    assert booked in {"OK", "SLOT_FULL"}
     async with committed_db.session() as check:
         confirmed = await check.scalar(
             select(func.count()).where(
                 Booking.venue_id == venue_id, Booking.status == BookingStatus.CONFIRMED
             )
         )
-        assert confirmed == 1
-
-
-async def test_no_show_and_cancel_of_one_booking_at_once(committed_db: CommittedDb) -> None:
-    async with committed_db.session() as setup:
-        await make_settings(setup)
-        ravi = await make_staff(setup, role=Role.RECEPTION_ADMIN)
-        sonia = await make_staff(setup, role=Role.SUPER_ADMIN)
-        venue = await make_venue(setup, await make_sport(setup), capacity=2)
-        booking = await make_booking(setup, await make_student(setup), venue, START)
-        await setup.commit()
-        ids = (ravi.id, sonia.id, booking.id)
-
-    results = await asyncio.gather(
-        outcome(committed_db, override(ids[0], ids[2], "NO_SHOW")),
-        outcome(committed_db, override(ids[1], ids[2], "CANCEL", "Court lights are out")),
-    )
-
-    assert sorted(results) == ["INVALID_OVERRIDE", "OK"]
-    async with committed_db.session() as check:
-        stored = await check.get_one(Booking, ids[2])
+        assert confirmed == (1 if booked == "OK" else 0)
         assert await count(check, AuditLog) == 1
-        emails = await count(check, EmailOutbox)
-        if stored.status == BookingStatus.NO_SHOW:
-            assert emails == 0
-        else:
-            assert (stored.status, emails) == (BookingStatus.CANCELLED_BY_ADMIN, 1)

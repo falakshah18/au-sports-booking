@@ -103,7 +103,7 @@ async def test_leaves_staff_and_other_statuses_alone_and_is_idempotent(
 ) -> None:
     court = await setup_court(committed_db)
     async with committed_db.session() as s:
-        staff = await make_staff(s, role=Role.RECEPTION_ADMIN)
+        staff = await make_staff(s, role=Role.ADMIN)
         pending = await make_student(s, status=VerificationStatus.PENDING)
         revoked = await make_student(s, status=VerificationStatus.REVOKED, verified_until=YESTERDAY)
         revoked_booking = await make_booking(s, revoked, court, at(9, 20))

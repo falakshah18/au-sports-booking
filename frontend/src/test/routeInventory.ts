@@ -9,7 +9,14 @@ import {
   type RequireStudentProps,
 } from '@/auth/guards';
 import { can, type Permission } from '@/auth/permissions';
-import { DEFAULT_STUDENT_STAGES, studentStage, type StudentStage } from '@/auth/stage';
+import {
+  DEFAULT_STUDENT_STAGES,
+  maySendPhotos,
+  mustAcceptBeforePhotos,
+  owesTerms,
+  studentStage,
+  type StudentStage,
+} from '@/auth/stage';
 import { isStaffRole, type Me } from '@/lib/api/types';
 
 /**
@@ -20,7 +27,14 @@ import { isStaffRole, type Me } from '@/lib/api/types';
 /** A guard element on the way down to a page, read from its props. */
 export type RouteGuard =
   | { kind: 'signed_out' }
-  | { kind: 'student'; allow: readonly StudentStage[] }
+  | {
+      kind: 'student';
+      allow: readonly StudentStage[];
+      /** The photos steps: the rules gate (and the H16 office-only rule) apply. */
+      sendsPhotos: boolean;
+      /** The /terms page itself: not sent away for owing the terms. */
+      termsGate: boolean;
+    }
   | { kind: 'staff'; permission?: Permission };
 
 export interface PageRoute {
@@ -50,8 +64,13 @@ function join(base: string, path: string): string {
 function guardOf(element: ReactNode): RouteGuard | null {
   if (!isValidElement(element)) return null;
   if (element.type === RequireStudent) {
-    const { allow } = element.props as RequireStudentProps;
-    return { kind: 'student', allow: allow ?? DEFAULT_STUDENT_STAGES };
+    const { allow, sendsPhotos, termsGate } = element.props as RequireStudentProps;
+    return {
+      kind: 'student',
+      allow: allow ?? DEFAULT_STUDENT_STAGES,
+      sendsPhotos: sendsPhotos ?? false,
+      termsGate: termsGate ?? false,
+    };
   }
   if (element.type === RequireStaff) {
     const { permission } = element.props as RequireStaffProps;
@@ -106,6 +125,11 @@ export function guardOutcome(me: Me | null, guards: readonly RouteGuard[]): Guar
     if (!me) return 'redirect';
     if (guard.kind === 'student') {
       if (isStaffRole(me.role) || !guard.allow.includes(studentStage(me))) return 'redirect';
+      // Like `RequireStudent`: the rules gate (ADR-014) sends a student who owes the terms to
+      // /terms, and one who is about to send photos before that.
+      if (guard.sendsPhotos && !maySendPhotos(me)) return 'redirect';
+      if (!guard.termsGate && owesTerms(me)) return 'redirect';
+      if (guard.sendsPhotos && mustAcceptBeforePhotos(me)) return 'redirect';
       continue;
     }
     if (!isStaffRole(me.role)) return 'redirect';

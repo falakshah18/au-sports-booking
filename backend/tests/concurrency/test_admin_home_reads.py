@@ -3,8 +3,8 @@
 Every request has its own connection and transaction (see ``harness.py``). Home is read-only and
 takes no locks: it must never wait for a booking, a block save or a staff change, and every body
 must stay within what the committed rows allow. The numbers that come from one query
-(``starting_soon``, ``spots_free_today`` and ``spots_offered_today`` all come from today's
-``CONFIRMED`` bookings read once) must agree with each other in every body.
+(``starting_soon``, ``free_times_today`` and ``bookings_today`` all come from today's bookings
+read once) must agree with each other in every body.
 """
 
 import asyncio
@@ -55,7 +55,7 @@ async def test_home_reads_racing_bookings_never_wait_and_stay_within_bounds(
         court = await make_venue(setup, capacity=CAPACITY)
         await make_booking(setup, await make_student(setup), court, at(10))
         await make_booking(
-            setup, await make_student(setup), court, at(10), status=BookingStatus.NO_SHOW
+            setup, await make_student(setup), court, at(10), status=BookingStatus.CANCELLED_BY_ADMIN
         )
         students = [await make_student(setup) for _ in range(6)]
         staff = await make_staff(setup, role=Role.SUPER_ADMIN)
@@ -79,20 +79,16 @@ async def test_home_reads_racing_bookings_never_wait_and_stay_within_bounds(
     for response in read:
         assert response.status_code == 200, response.text
         today = response.json()["today"]
-        # 07:00: every slot is still ahead. The 10:00 slot holds 1 to 4 CONFIRMED players.
-        assert today["spots_offered_today"] == SLOTS * CAPACITY
-        assert SLOTS * CAPACITY - 4 <= today["spots_free_today"] <= SLOTS * CAPACITY - 1
-        assert 2 <= today["bookings_today"] <= 5
-        assert today["no_shows_today"] == 1
+        # 07:00: every slot is still ahead. The 10:00 slot holds 1 to 4 CONFIRMED players, so it
+        # is never free; the other 11 always are.
+        assert today["free_times_today"] == SLOTS - 1
+        assert 1 <= today["bookings_today"] <= 4
+        assert today["cancellations_today"] == 1
         soon = response.json()["starting_soon"]
-        assert (soon["start"], soon["spots_free"], soon["players"]) == (
-            at(8).isoformat(),
-            CAPACITY,
-            0,
-        )
+        assert (soon["start"], soon["courts_free"], soon["games"]) == (at(8).isoformat(), 1, 0)
 
     final = (await _read(race, staff)).json()["today"]
-    assert (final["spots_free_today"], final["bookings_today"]) == (SLOTS * CAPACITY - 4, 5)
+    assert (final["free_times_today"], final["bookings_today"]) == (SLOTS - 1, 4)
 
 
 async def test_home_never_waits_for_rows_locked_by_other_transactions(

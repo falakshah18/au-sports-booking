@@ -19,23 +19,19 @@ afterAll(() => server.close());
 beforeEach(() => {
   resetDb();
   ensureMockCsrfCookie();
-  setPersonaId('view_only');
+  setPersonaId('admin');
 });
 
 const ALL_DATES = { from_date: '2000-01-01', to_date: '2100-12-31' } as const;
 
 /** The keys of the backend's `HistoryItem` (app/schemas/history.py). */
 const ROW_KEYS = [
-  'admission_year',
   'booking_date',
   'booking_id',
   'cancellation_reason',
   'created_at',
   'end_time',
-  'no_show_at',
-  'no_show_by_name',
   'outcome',
-  'program_name',
   'sport_id',
   'sport_name',
   'spot_no',
@@ -58,14 +54,10 @@ const CSV_HEADER = [
   'Court',
   'Student name',
   'Student email',
-  'Programme',
-  'Admission year',
   'Status',
   'What happened',
   'Spot',
   'Cancellation reason',
-  'No-show marked at',
-  'No-show marked by',
   'Booked at',
 ];
 
@@ -117,7 +109,6 @@ describe('GET /admin/bookings/history mock = real API', () => {
       bookings: rows.length,
       played: rows.filter((b) => b.status === 'CONFIRMED' && Date.parse(b.end_time) <= now).length,
       cancellations: rows.filter((b) => b.status.startsWith('CANCELLED')).length,
-      no_shows: rows.filter((b) => b.status === 'NO_SHOW').length,
     });
   });
 

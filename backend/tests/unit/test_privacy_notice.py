@@ -47,26 +47,49 @@ def test_the_only_cookies_are_the_session_and_csrf_cookies() -> None:
         notice
     )
     assert (session_cookies.SESSION_COOKIE, session_cookies.CSRF_COOKIE) == (
-        "au_session",
+        "__session",
         "csrf_token",
     )
 
 
-def test_photos_go_to_id_approvers_only_and_deletion_is_super_admin_only() -> None:
+def test_photos_go_to_id_approvers_only() -> None:
     notice = _notice()
-    # id_approver_roles may hold super_admin and reception_admin only (never view_only).
+    # Every staff role reviews IDs (REVIEW_IDS); students never see the photos.
     photos = notice.split("Your ID card photos are shown only to")[1].split(".")[0]
-    assert "the sports office staff who check IDs (Super admins" in photos
+    assert "the sports office staff who check IDs (Super admins and Admins)" in photos
     assert "View only" not in photos
-    holders = {
-        role for role, perms in ROLE_PERMISSIONS.items() if Permission.DELETE_ID_PHOTOS in perms
-    }
-    assert holders == {Role.SUPER_ADMIN}
+    reviewers = {role for role, perms in ROLE_PERMISSIONS.items() if Permission.REVIEW_IDS in perms}
+    assert reviewers == {Role.SUPER_ADMIN, Role.ADMIN}
 
 
-def test_the_activity_log_is_super_admins_only() -> None:
-    assert "Super admins can also see the activity log" in _notice()
+def test_staff_can_see_names_emails_and_booking_history() -> None:
+    notice = _notice()
+    assert "Sports office staff can see your name, email and booking history" in notice
+    viewers = {role for role, perms in ROLE_PERMISSIONS.items() if Permission.VIEW_HISTORY in perms}
+    assert viewers == {Role.SUPER_ADMIN, Role.ADMIN}
+
+
+def test_students_see_only_whether_a_time_is_free_or_booked() -> None:
+    notice = _notice()
+    assert "you only see whether a time is free or booked, never who booked it" in notice
+
+
+def test_the_bookings_line_says_whether_you_played_or_cancelled() -> None:
+    # There is no no-show: a booking is either kept (played) or cancelled, by you or by staff.
+    assert "whether you played or cancelled (and why)" in _notice()
+
+
+def test_no_programme_is_collected_or_mentioned() -> None:
+    columns_written = {"program_id", "admission_year", "graduation_year"}
+    assert columns_written <= {
+        column.name for column in User.__table__.columns
+    }  # legacy, unwritten
+    assert "programme" not in _notice().lower()
+
+
+def test_the_activity_log_is_for_super_admins_and_admins() -> None:
+    assert "Super admins and Admins can also see the activity log" in _notice()
     holders = {
         role for role, perms in ROLE_PERMISSIONS.items() if Permission.VIEW_AUDIT_LOG in perms
     }
-    assert holders == {Role.SUPER_ADMIN}
+    assert holders == {Role.SUPER_ADMIN, Role.ADMIN}

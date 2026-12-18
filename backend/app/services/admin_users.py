@@ -44,7 +44,6 @@ from app.schemas.admin_users import (
     StudentRejection,
     VerifiedUntilSource,
 )
-from app.schemas.me import MeProgram
 from app.services.audit import changed_fields, record_audit
 from app.services.bookings import cancel_student_bookings
 from app.services.notifications import (
@@ -54,8 +53,7 @@ from app.services.notifications import (
     enqueue_verification_approved,
     enqueue_verification_revoked,
 )
-from app.services.onboarding import validate_onboarding_details
-from app.services.terms import load_current_terms, terms_current
+from app.services.terms import load_current_terms, terms_accepted_for_approval
 from app.services.verification import (
     INVALID_STATUS_TRANSITION_MESSAGE,
     ResolvedVerifiedUntil,
@@ -96,8 +94,11 @@ VERIFICATION_EXPIRED_BOOKING_REASON: Final = "VERIFICATION_EXPIRED"
 """``cancellation_reason`` of bookings cancelled because ``verified_until`` was shortened."""
 ACCESS_REVOKED_BOOKING_REASON: Final = "Your access was stopped by the sports office."
 """``cancellation_reason`` (and email reason) of bookings cancelled by a revocation."""
-# A waiting student only agrees to the new version (``POST /me/terms``): no new details or photos,
-# and they keep their place in the queue (decided 16 Dec 2026, #86).
+
+
+# A student who owes the current terms (new rules were published while they waited, or an expired
+# student renewing at the desk) only agrees to them in the app; approval never writes the
+# acceptance for them (ADR-014, 18 Dec 2026).
 TERMS_NOT_ACCEPTED_MESSAGE = (
     "This student hasn't agreed to the current terms and conditions yet. The app asks them to "
     "agree when they next open it; you can approve them after that."
@@ -123,21 +124,8 @@ def _stored_rejection(student: User) -> StudentRejection:
     )
 
 
-def _use_up_terms(student: User) -> None:
-    """A renewal done at the desk (approving an ``EXPIRED`` student, or "Extend access") does not
-    skip the terms (decision R6, 14 Dec 2026). The approver has no tick to ask for, so the renewal
-    goes ahead whatever acceptance is on file (an old version or none), and this clears it: ``GET
-    /me`` ``terms.must_accept`` is then true and booking is refused
-    (``app.services.bookings.book_spot``) until the student accepts the current terms again
-    (``POST /me/terms``, the rules gate at their next sign-in). The ``TERMS_ACCEPTED`` audit rows
-    keep the history; the renewal's own audit row records the version it used up.
-    """
-    student.terms_accepted_at = None
-    student.terms_version = None
-
-
 def build_student_item(student: User, today: date, proposal: VerifiedUntilProposal) -> AdminStudent:
-    """The response item for ``student``, whose programme, approver and rejecter must be loaded.
+    """The response item for ``student``, whose approver and rejecter must be loaded.
 
     Uses the effective status on ``today`` (IST), so an approval past ``verified_until`` reads
     ``EXPIRED``. ``proposal`` (``compute_verified_until`` for ``today``) fills
@@ -146,7 +134,6 @@ def build_student_item(student: User, today: date, proposal: VerifiedUntilPropos
     (the student re-applied after a rejection or stopped access, decision G16).
     """
     status = effective_status(student, today)
-    program = student.program
     rejection: StudentRejection | None = None
     previous: StudentRejection | None = None
     rejected_before = student.rejection_code is not None or student.rejection_message is not None
@@ -161,9 +148,6 @@ def build_student_item(student: User, today: date, proposal: VerifiedUntilPropos
         id=student.id,
         email=student.email,
         full_name=student.full_name,
-        program=None if program is None else MeProgram(id=program.id, name=program.name),
-        admission_year=student.admission_year,
-        graduation_year=student.graduation_year,
         verification_status=status,
         verified_until=student.verified_until,
         id_card_uploaded_at=(
@@ -258,21 +242,20 @@ async def approve_locked_student(
     Checks the transition (``409 INVALID_STATUS_TRANSITION``; already ``APPROVED`` is refused
     too, a lapsed approval counts as ``EXPIRED``), that the photos are still the ones the approver
     saw when ``expected_uploaded_at`` is given (``409 ID_PHOTOS_CHANGED``; compared as instants,
-    so any UTC offset works), complete onboarding including both ID photos and, except for a
-    renewal at the desk (an ``EXPIRED`` student, decision R6), an acceptance of the current
-    version of the terms (#150, ``terms_current``; both ``400 INVALID_ONBOARDING``)
-    and any typed ``requested_until`` (from today to 5 years ahead, else
-    ``400 VERIFICATION_EXPIRY_REQUIRED``). Without a typed date the student gets ``today`` +
+    so any UTC offset works), complete onboarding including both ID photos and an acceptance of
+    the terms that counts for this approval (``terms_accepted_for_approval``: the current version,
+    and for a renewal of an ``EXPIRED`` student one made for the renewal; both ``400
+    INVALID_ONBOARDING``) and any typed ``requested_until`` (from today to 5 years ahead,
+    else ``400 VERIFICATION_EXPIRY_REQUIRED``). Without a typed date the student gets ``today`` +
     ``verification_validity_months`` (ADR-012), so there is always one. Then sets the approval
-    columns, clears the rejection and the reminder stamp (approving an ``EXPIRED`` student is a
-    renewal at the desk, so the terms acceptance on file is used up, decision R6: see
-    ``_use_up_terms``), and adds the ``ID_APPROVED`` audit row
-    and the ``VERIFICATION_APPROVED`` email to ``session``, and returns the date stored and its
-    source. Every check comes before the first write. Does not commit; the caller commits (or
-    rolls everything back). Bulk approval (#41) calls it per student with the batch's
-    ``batch_id`` (the audit row then also gets ``details.bulk = true`` and ``details.batch_id``)
-    and lists a student refused with ``ID_PHOTOS_CHANGED`` or ``INVALID_ONBOARDING`` as skipped,
-    so one student never blocks the rest of the batch.
+    columns, clears the rejection and the reminder stamp (the terms acceptance on file is kept:
+    approval never asks for it again, ADR-014), adds the ``ID_APPROVED`` audit row and the
+    ``VERIFICATION_APPROVED`` email to ``session``, and returns the date stored and its source.
+    Every check comes before the first write. Does not commit; the caller commits (or rolls
+    everything back). Bulk approval (#41) calls it per student with the batch's ``batch_id`` (the
+    audit row then also gets ``details.bulk = true`` and ``details.batch_id``) and lists a student
+    refused with ``ID_PHOTOS_CHANGED`` or ``INVALID_ONBOARDING`` as skipped, so one student never
+    blocks the rest of the batch.
     """
     current = effective_status(student, today)
     if current == VerificationStatus.APPROVED:
@@ -282,9 +265,8 @@ async def approve_locked_student(
         raise ApiError(409, ErrorCode.ID_PHOTOS_CHANGED, PHOTOS_CHANGED_MESSAGE)
     if not student.onboarding_complete:
         raise ApiError(400, ErrorCode.INVALID_ONBOARDING, ONBOARDING_INCOMPLETE_MESSAGE)
-    renewal = current == VerificationStatus.EXPIRED
-    if not renewal and not terms_current(student, (await load_current_terms(session)).version):
-        # A renewal at the desk goes ahead and owes a fresh acceptance instead (R6).
+    terms_version = (await load_current_terms(session)).version
+    if not terms_accepted_for_approval(student, terms_version, today):
         raise ApiError(400, ErrorCode.INVALID_ONBOARDING, TERMS_NOT_ACCEPTED_MESSAGE)
     resolved = resolve_verified_until(
         requested_until, compute_verified_until(settings, today), today
@@ -297,11 +279,6 @@ async def approve_locked_student(
         "verification_status": VerificationStatus.APPROVED,
         "verified_until": resolved.verified_until,
     }
-    if renewal:
-        # A renewal at the desk (R6): the student owes a fresh acceptance.
-        before["terms_version"] = student.terms_version
-        after["terms_version"] = None
-        _use_up_terms(student)
     student.verification_status = VerificationStatus.APPROVED
     set_verified_until(student, resolved.verified_until)
     student.approved_by = actor.id
@@ -389,7 +366,7 @@ async def bulk_approve_students(
 ) -> BulkApproveResult:
     """Approve several waiting students in one transaction ("Approve several at once", #41).
 
-    A typed ``verified_until`` (shared by everyone) is checked first: outside today..today + 10
+    A typed ``verified_until`` (shared by everyone) is checked first: outside today..today + 5
     years the whole request is ``400 VERIFICATION_EXPIRY_REQUIRED`` and nothing changes. Then
     every named student is locked at once, ``ORDER BY id FOR NO KEY UPDATE``, and each is decided
     on their own, in request order: staff and unknown ids are skipped as ``NOT_FOUND``, anyone not
@@ -479,7 +456,8 @@ async def reject_locked_student(
     ``ACCESS_REVOKED`` audit row (with ``details.cancelled_booking_ids``), cancels the student's
     ``CONFIRMED`` bookings that have not ended (``CANCELLED_BY_ADMIN``, reason
     ``ACCESS_REVOKED_BOOKING_REASON``, quota restored) and queues one
-    ``BOOKING_CANCELLED_BY_ADMIN`` email for them. Does not commit.
+    ``BOOKING_CANCELLED_BY_ADMIN`` email for them. There is no bulk rejection (decision of
+    18 Dec 2026: every rejection has its own reason). Does not commit.
     """
     code = reason_code or RejectionCode.OTHER
     if reason is None:
@@ -579,55 +557,29 @@ async def update_verification(
     *,
     actor: User,
     user_id: uuid.UUID,
-    program_id: int | None = None,
-    admission_year: int | None = None,
-    graduation_year: int | None = None,
     verified_until: date | None = None,
 ) -> AdminStudent:
-    """Correct a student's programme / years and set or move ``verified_until`` (#42).
+    """Set or move ``verified_until`` (#42).
 
-    Locks the student ``FOR NO KEY UPDATE`` (``404 NOT_FOUND`` for staff and unknown ids). When a
-    programme or a year is given, the resulting programme, admission year and graduation year are
-    checked together by ``validate_onboarding_details`` (``400 INVALID_ONBOARDING``), so the
-    graduation year stays from the admission year to this year + 10 and the database CHECK
-    ``ck_users_graduation_after_admission`` is never what refuses it. A student who onboarded
-    before the graduation year was asked keeps ``NULL`` until staff give one (the admission year
-    stands in for it in the check). A given ``verified_until`` must be from today to 60 months
-    ahead (``400 VERIFICATION_EXPIRY_REQUIRED``) and the student ``APPROVED`` or ``EXPIRED`` (``409
-    INVALID_STATUS_TRANSITION``). Correcting the programme or a year never changes
-    ``verified_until`` (ADR-012). An ``EXPIRED`` student given a date returns to ``APPROVED``
-    (approver and approval time unchanged), but only with both ID photos on file (``400
-    INVALID_ONBOARDING``); that renewal at the desk never waits for the terms, and leaves the
-    student owing a fresh acceptance (R6, ``_use_up_terms``). A changed date clears
-    ``expiry_reminder_sent_at``; an earlier one
-    cancels the student's ``CONFIRMED`` bookings dated after it (reason ``VERIFICATION_EXPIRED``)
-    and queues one email that names the new date; an ``EXPIRED`` student brought back gets the
-    ``VERIFICATION_APPROVED`` email. One ``VERIFICATION_UPDATED`` audit row holds
-    the before/after of what changed and ``details.cancelled_booking_ids``; nothing changed, no
-    row. All checks come before the first write; commits once.
+    Locks the student ``FOR NO KEY UPDATE`` (``404 NOT_FOUND`` for staff and unknown ids). A given
+    ``verified_until`` must be from today to 60 months ahead (``400 VERIFICATION_EXPIRY_REQUIRED``)
+    and the student ``APPROVED`` or ``EXPIRED`` (``409 INVALID_STATUS_TRANSITION``). An ``EXPIRED``
+    student given a date returns to ``APPROVED`` (approver and approval time unchanged), but only
+    with both ID photos on file and an acceptance of the current terms made for the renewal
+    (``terms_accepted_for_approval``; both ``400 INVALID_ONBOARDING``). The acceptance on file is
+    never cleared (ADR-014, 18 Dec 2026).
+    A changed date clears ``expiry_reminder_sent_at``; an earlier one cancels the student's
+    ``CONFIRMED`` bookings dated after it (reason ``VERIFICATION_EXPIRED``) and queues one email
+    that names the new date; an ``EXPIRED`` student brought back gets the
+    ``VERIFICATION_APPROVED`` email. One ``VERIFICATION_UPDATED`` audit row holds the before/after
+    of what changed and ``details.cancelled_booking_ids``; nothing changed, no row. All checks
+    come before the first write; commits once.
     """
     student = await users_repo.get_student_for_no_key_update(session, user_id)
     if student is None:
         raise ApiError(404, ErrorCode.NOT_FOUND, NOT_FOUND_MESSAGE)
     today = today_ist()
     current = effective_status(student, today)
-    new_program_id = student.program_id
-    new_year = student.admission_year
-    new_graduation = student.graduation_year
-    if program_id is not None or admission_year is not None or graduation_year is not None:
-        new_program_id = program_id if program_id is not None else student.program_id
-        new_year = admission_year if admission_year is not None else student.admission_year
-        if graduation_year is not None:
-            new_graduation = graduation_year
-        program = await validate_onboarding_details(
-            session,
-            program_id=new_program_id,
-            admission_year=new_year,
-            graduation_year=new_graduation if new_graduation is not None else new_year,
-            consent=None,
-            require_consent=False,
-        )
-        new_program_id = program.id
     new_until = student.verified_until
     new_status = student.verification_status
     renewal = False
@@ -644,32 +596,22 @@ async def update_verification(
             assert_transition(current, VerificationStatus.APPROVED)
             if not student.onboarding_complete:
                 raise ApiError(400, ErrorCode.INVALID_ONBOARDING, ONBOARDING_INCOMPLETE_MESSAGE)
-            # "Extend access" is a renewal at the desk: it goes ahead whatever acceptance is on
-            # file, and the student owes a fresh one before booking (R6).
+            # "Extend access" is a renewal at the desk: the student must already have accepted the
+            # terms for it, like a renewal with new photos (ADR-014).
+            terms_version = (await load_current_terms(session)).version
+            if not terms_accepted_for_approval(student, terms_version, today):
+                raise ApiError(400, ErrorCode.INVALID_ONBOARDING, TERMS_NOT_ACCEPTED_MESSAGE)
             new_status = VerificationStatus.APPROVED
             renewal = True
     old_until = student.verified_until
     before = {
-        "program_id": student.program_id,
-        "admission_year": student.admission_year,
-        "graduation_year": student.graduation_year,
         "verified_until": old_until,
         "verification_status": student.verification_status,
-        "terms_version": student.terms_version,
     }
     after = {
-        "program_id": new_program_id,
-        "admission_year": new_year,
-        "graduation_year": new_graduation,
         "verified_until": new_until,
         "verification_status": new_status,
-        "terms_version": None if renewal else student.terms_version,
     }
-    if renewal:
-        _use_up_terms(student)
-    student.program_id = new_program_id
-    student.admission_year = new_year
-    student.graduation_year = new_graduation
     set_verified_until(student, new_until)  # a changed date clears the reminder stamp (#80)
     student.verification_status = new_status
     await session.flush()

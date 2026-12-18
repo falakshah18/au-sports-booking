@@ -12,7 +12,7 @@ export interface ToastOptions {
   message: ReactNode;
   icon?: LucideIcon;
   tone?: ToastTone;
-  /** e.g. `{ label: 'Undo', onClick: undoNoShow }` — the toast closes after the click. */
+  /** e.g. `{ label: 'Undo', onClick: undoCancel }` — the toast closes after the click. */
   action?: ToastAction;
   /**
    * Milliseconds before auto-dismiss (default 5000; 8000 with an action; errors stay until

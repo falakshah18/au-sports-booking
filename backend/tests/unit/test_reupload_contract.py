@@ -30,10 +30,6 @@ def test_the_rejection_says_whether_new_photos_may_be_sent() -> None:
     assert re.search(r"^  allow_reupload: boolean;$", _interface("MeRejection"), re.M)
 
 
-def test_the_correction_body_carries_the_graduation_year() -> None:
-    assert re.search(r"^  graduation_year\?: number;$", _interface("UpdateVerificationInput"), re.M)
-
-
 def test_the_mock_refuses_a_re_upload_with_the_api_message() -> None:
     mocks = STUDENT_MOCKS.read_text(encoding="utf-8")
     quoted = (f'"{REUPLOAD_NOT_ALLOWED_MESSAGE}"', f"'{REUPLOAD_NOT_ALLOWED_MESSAGE}'")

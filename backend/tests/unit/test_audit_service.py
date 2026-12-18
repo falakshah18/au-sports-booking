@@ -284,13 +284,13 @@ async def test_record_audit_stores_a_trimmed_target_label() -> None:
         action=AuditAction.STAFF_REMOVED,
         target_type=AuditTarget.USER,
         target_id=TARGET_ID,
-        before={"role": Role.VIEW_ONLY},
+        before={"role": Role.ADMIN},
         extra={"deleted": True},
         target_label="  kunal.shah@ahduni.edu.in ",
     )
 
     assert row.details == {
-        "before": {"role": "view_only"},
+        "before": {"role": "admin"},
         "deleted": True,
         "target_label": "kunal.shah@ahduni.edu.in",
     }
