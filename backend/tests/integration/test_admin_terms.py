@@ -171,7 +171,7 @@ async def test_a_second_change_on_the_same_day_gets_a_numbered_version(
 async def test_a_version_never_repeats_the_built_in_version(
     db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime
 ) -> None:
-    frozen_time("2026-12-18T10:00:00+05:30")  # the built-in version's date
+    frozen_time(f"{TERMS_VERSION}T10:00:00+05:30")  # the built-in version's date
     admin = await make_staff(db_session)
 
     resp = await client_as(admin).post(PATH, json=await _body(client_as(admin), NEW_RULES))
