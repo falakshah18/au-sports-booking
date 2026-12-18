@@ -1,0 +1,71 @@
+import { expect, test } from './helpers/test';
+
+// Every other spec runs with service workers blocked (playwright.config.ts), so a worker never
+// hides a request from `page.route` or serves a kept file. This one runs with them on.
+test.use({ serviceWorkers: 'allow' });
+
+/** ADR-015: the installed app opens offline, never keeps anything from the API, and is a PWA. */
+test.describe('service worker', () => {
+  test('registers, keeps the app shell and no API answer, and opens offline', async ({
+    page,
+    context,
+  }) => {
+    await page.goto('/login');
+    await expect(page).toHaveTitle(/sign in/i);
+
+    // Registered, active and in control of this page (the worker claims its first page). The
+    // scripts run in the page as text: the e2e project has no browser types.
+    await page.evaluate('navigator.serviceWorker.ready.then(() => true)');
+    await expect
+      .poll(() => page.evaluate('navigator.serviceWorker.controller !== null'))
+      .toBe(true);
+
+    // What it keeps: the shell and built files; never a single /api/ answer.
+    const kept = await page.evaluate<{ names: number; urls: string[] }>(`(async () => {
+      const names = (await caches.keys()).filter((name) => name.startsWith('au-sports-'));
+      const urls = [];
+      for (const name of names) {
+        const cache = await caches.open(name);
+        for (const request of await cache.keys()) urls.push(new URL(request.url).pathname);
+      }
+      return { names: names.length, urls };
+    })()`);
+    expect(kept.names).toBe(1);
+    expect(kept.urls).toContain('/index.html');
+    expect(kept.urls).toContain('/manifest.webmanifest');
+    expect(kept.urls.some((url) => url.startsWith('/assets/'))).toBe(true);
+    expect(kept.urls.filter((url) => url.startsWith('/api'))).toEqual([]);
+
+    // The worker script is fetched fresh every time.
+    const worker = await page.request.get('/sw.js');
+    expect(worker.headers()['cache-control']).toContain('no-cache');
+
+    // Offline: the page opens from the kept shell and the app starts (its data calls then fail
+    // and it shows its own screens, which is the app's job, not the browser's).
+    await context.setOffline(true);
+    await page.reload();
+    await expect(page.locator('#root')).not.toBeEmpty();
+    await expect(page.getByText(/AU Sports/i).first()).toBeVisible();
+    await context.setOffline(false);
+  });
+
+  test('is an installable web app: manifest, icons and a theme colour', async ({ page }) => {
+    await page.goto('/login');
+    const href = await page.locator('link[rel="manifest"]').getAttribute('href');
+    expect(href).toBeTruthy();
+    const manifest = (await (await page.request.get(href!)).json()) as {
+      display: string;
+      start_url: string;
+      scope: string;
+      icons: { src: string; sizes: string; purpose: string }[];
+    };
+    expect(manifest.display).toBe('standalone');
+    expect(manifest.start_url).toBe('/');
+    expect(manifest.scope).toBe('/');
+    expect(manifest.icons.map((icon) => icon.sizes)).toEqual(
+      expect.arrayContaining(['192x192', '512x512']),
+    );
+    expect(manifest.icons.some((icon) => icon.purpose === 'maskable')).toBe(true);
+    for (const icon of manifest.icons) expect((await page.request.get(icon.src)).ok()).toBe(true);
+  });
+});

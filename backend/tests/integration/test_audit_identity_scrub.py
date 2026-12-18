@@ -138,7 +138,7 @@ async def test_only_rows_about_the_student_or_quoting_their_email_change(
     on_booking = await add_audit_log(
         db_session,
         actor_id=None,
-        action=AuditAction.BOOKING_NO_SHOW,
+        action=AuditAction.BOOKING_CANCELLED_BY_STAFF,
         target_type=AuditTarget.BOOKING,
         target_id=booking.id,
         reason="Meera Iyer did not come",

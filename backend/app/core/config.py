@@ -254,6 +254,15 @@ class AppConfig(BaseSettings):
         default=10080, ge=_MIN_JWT_EXPIRE_MINUTES, le=_MAX_JWT_EXPIRE_MINUTES
     )
     COOKIE_SECURE: bool = False
+    # False behind Firebase Hosting (#296), which forwards only the ``__session`` cookie: the
+    # CSRF header token is then checked against the session's jti alone (it is an HMAC over it).
+    CSRF_COOKIE_FORWARDED: bool = True
+    # Proxies in front of the api that append to X-Forwarded-For (#296). 0: the socket peer is the
+    # client (nginx overwrites the header). n: the n-th entry from the right is the client.
+    TRUSTED_PROXY_HOPS: int = Field(default=0, ge=0, le=5)
+    # Set by Cloud Run itself (the service name); None anywhere else. Production on Cloud Run
+    # must run in the Firebase Hosting mode above (#296).
+    K_SERVICE: str | None = None
     # Playwright stack only (#91): moves every "now" back this many seconds (app.core.time), so
     # no journey crosses midnight. Never forward (session iat), at most a day; refused at start-up
     # unless APP_ENV is test.
@@ -490,6 +499,19 @@ class AppConfig(BaseSettings):
                 break
         if self.SMTP_SECURITY == "none":
             problems.append("SMTP_SECURITY must not be 'none' in production.")
+        # Cloud Run behind Firebase Hosting (#296): the proxy's address is not the client's, and
+        # the csrf_token cookie never arrives.
+        if self.K_SERVICE:
+            if self.TRUSTED_PROXY_HOPS == 0:
+                problems.append(
+                    "TRUSTED_PROXY_HOPS must be at least 1 on Cloud Run, or every client shares "
+                    "one rate limit."
+                )
+            if self.CSRF_COOKIE_FORWARDED:
+                problems.append(
+                    "CSRF_COOKIE_FORWARDED must be false on Cloud Run behind Firebase Hosting, "
+                    "which forwards only the __session cookie."
+                )
         # The default sender is a placeholder (#154): a deployment that forgot SMTP_FROM must not
         # start and send every email from it.
         if _is_placeholder_mail_domain(self.SMTP_FROM):

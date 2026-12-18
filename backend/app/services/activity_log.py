@@ -1,6 +1,6 @@
 """The Activity log: who changed what, when, before and after (api-design.md; #71).
 
-``list_activity()`` reads one page of ``audit_logs`` (Super admins only; the router checks
+``list_activity()`` reads one page of ``audit_logs`` (Super admins and Admins; the router checks
 ``VIEW_AUDIT_LOG``), then for each row:
 
 - looks up the target's label: the stored ``details.target_label`` if the action deleted the row,

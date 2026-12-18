@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react';
 import { Outlet, ScrollRestoration } from 'react-router';
 import { SessionProvider } from '@/auth/SessionProvider';
 import { env } from '@/lib/env';
+import { RouteAnnouncer } from './components/RouteAnnouncer';
 import { SkipLink } from './components/SkipLink';
 import { useRouteHandle } from './routeHandle';
 
@@ -18,6 +19,7 @@ export function RootLayout() {
     <SessionProvider>
       <title>{title ? `${title} · AU Sports Booking` : 'AU Sports Booking'}</title>
       <SkipLink />
+      <RouteAnnouncer />
       <Outlet />
       <ScrollRestoration />
       {PersonaSwitcher && env.mockAreas.includes('auth') && (

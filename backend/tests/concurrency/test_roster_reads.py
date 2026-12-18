@@ -33,13 +33,9 @@ async def _read(race: Race, staff: User, court: Venue) -> httpx.Response:
 
 
 def _assert_consistent(body: dict[str, object]) -> None:
-    players = body["players"]
-    assert isinstance(players, list)
-    confirmed = [p for p in players if p["status"] == "CONFIRMED"]
-    no_shows = [p for p in players if p["status"] == "NO_SHOW"]
-    assert players == confirmed + no_shows
+    confirmed = body["players"]
+    assert isinstance(confirmed, list)
     assert body["booked_count"] == len(confirmed)
-    assert body["no_show_count"] == len(no_shows) == 1
     assert body["spots_left"] == max(CAPACITY - len(confirmed), 0)
     spots = [p["spot_no"] for p in confirmed]
     assert spots == sorted(spots) and len(set(spots)) == len(spots)
@@ -55,10 +51,10 @@ async def test_roster_reads_racing_bookings_are_consistent_and_never_wait(
         court = await make_venue(setup, capacity=CAPACITY)
         await make_booking(setup, await make_student(setup), court, at(10))
         await make_booking(
-            setup, await make_student(setup), court, at(10), status=BookingStatus.NO_SHOW
+            setup, await make_student(setup), court, at(10), status=BookingStatus.CANCELLED_BY_USER
         )
         students = [await make_student(setup) for _ in range(6)]
-        staff = await make_staff(setup, role=Role.VIEW_ONLY)
+        staff = await make_staff(setup, role=Role.ADMIN)
         await setup.commit()
 
     bookings = [race.book(student, court.id, at(10)) for student in students]

@@ -35,7 +35,7 @@ async def test_load_day_usage_returns_only_the_users_quota_bookings_of_that_day(
     me = await make_student(db_session)
     other = await make_student(db_session)
     confirmed = await make_booking(db_session, me, first, at(9))
-    no_show = await make_booking(db_session, me, second, at(10), status=BookingStatus.NO_SHOW)
+    also_confirmed = await make_booking(db_session, me, second, at(10))
     for status in (BookingStatus.CANCELLED_BY_USER, BookingStatus.CANCELLED_BY_ADMIN):
         await make_booking(db_session, me, first, at(11), status=status)
     await make_booking(db_session, me, first, at(9, day=15))
@@ -44,7 +44,8 @@ async def test_load_day_usage_returns_only_the_users_quota_bookings_of_that_day(
 
     usage = await load_day_usage(db_session, me, DAY)
 
-    assert [b.id for b in usage] == [confirmed.id, no_show.id]
+    # Only CONFIRMED bookings use quota (there is no NO_SHOW since migration 0025).
+    assert [b.id for b in usage] == [confirmed.id, also_confirmed.id]
     assert {b.user_id for b in usage} == {me.id}
     assert [(b.venue_id, b.sport_id) for b in usage] == [
         (first.id, sport.id),
@@ -70,5 +71,5 @@ async def test_quota_blocker_loads_the_day_and_applies_the_rules(
     assert await quota_blocker(db_session, settings, me, roomy_court, roomy, DAY) == "max_courts"
     tomorrow = DAY.replace(day=15)
     assert await quota_blocker(db_session, settings, me, second, sport, tomorrow) is None
-    staff = await make_staff(db_session, role=Role.RECEPTION_ADMIN)
+    staff = await make_staff(db_session, role=Role.ADMIN)
     assert await quota_blocker(db_session, settings, staff, second, sport, DAY) is None

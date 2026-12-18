@@ -648,27 +648,27 @@ async def test_signed_out_callers_get_401_on_every_route(
     assert block.reason == "Practice"
 
 
-async def test_reception_admin_can_edit_and_delete_and_view_only_changes_nothing(
+async def test_admin_can_edit_and_delete_blocks_and_a_student_changes_nothing(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     court = await make_venue(db_session)
     block = await make_block(db_session, court, at("16:00"), at("17:00"))
-    view_only = client_as(await make_staff(db_session, role=Role.VIEW_ONLY))
-    _err(await view_only.delete(f"{PATH}/{block.id}"), 403, "FORBIDDEN_ROLE")
-    reception_admin = await make_staff(db_session, role=Role.RECEPTION_ADMIN)
-    reception = client_as(reception_admin)
-    resp = await reception.patch(f"{PATH}/{block.id}", json={"reason": "Mats", "confirm": True})
+    student = client_as(await make_student(db_session))
+    _err(await student.delete(f"{PATH}/{block.id}"), 403, "FORBIDDEN")
+    staff = await make_staff(db_session, role=Role.ADMIN)
+    admin = client_as(staff)
+    resp = await admin.patch(f"{PATH}/{block.id}", json={"reason": "Mats", "confirm": True})
     assert resp.status_code == 200, resp.text
-    assert (await reception.delete(f"{PATH}/{block.id}")).status_code == 200
+    assert (await admin.delete(f"{PATH}/{block.id}")).status_code == 200
     actors = (await db_session.scalars(select(AuditLog.actor_id))).all()
-    assert actors == [reception_admin.id, reception_admin.id]
+    assert actors == [staff.id, staff.id]
 
 
 async def test_a_staff_member_removed_to_student_loses_access_at_once(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     court = await make_venue(db_session)
-    staff = await make_staff(db_session, role=Role.RECEPTION_ADMIN)
+    staff = await make_staff(db_session, role=Role.ADMIN)
     client = client_as(staff)
     assert (await client.get(PATH)).status_code == 200
     staff.role = Role.STUDENT
@@ -696,9 +696,9 @@ async def test_a_block_cancels_only_confirmed_future_bookings(
     today = date(2026, 12, 14)
     student = await make_student(db_session)
     ended = await make_booking(db_session, student, court, at("05:00", today))
-    no_show = await make_booking(
+    by_staff = await make_booking(
         db_session, await make_student(db_session), court, at("06:00", today),
-        status=BookingStatus.NO_SHOW,
+        status=BookingStatus.CANCELLED_BY_ADMIN,
     )  # fmt: skip
     self_cancelled = await make_booking(
         db_session, await make_student(db_session), court, at("08:00", today),
@@ -710,6 +710,6 @@ async def test_a_block_cancels_only_confirmed_future_bookings(
     assert resp.status_code == 201, resp.text
     assert resp.json()["affected_bookings_count"] == 0
     assert await _status(db_session, ended) == BookingStatus.CONFIRMED
-    assert await _status(db_session, no_show) == BookingStatus.NO_SHOW
+    assert await _status(db_session, by_staff) == BookingStatus.CANCELLED_BY_ADMIN
     assert await _status(db_session, self_cancelled) == BookingStatus.CANCELLED_BY_USER
     assert await db_session.get(Sport, court.sport_id) is not None

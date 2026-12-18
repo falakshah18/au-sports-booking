@@ -10,7 +10,7 @@ API receives; no route opts in or out, apart from the one entry in ``TOKEN_EXEMP
    (``scheme://host[:port]``) of ``Referer`` is used instead. Neither header, ``Origin: null``,
    or an unusable ``Referer`` fails.
 3. **Token check** on every mutation except ``TOKEN_EXEMPT_ROUTES``, but only when the request
-   carries a valid ``au_session`` cookie: ``X-CSRF-Token`` must be present, equal the
+   carries a valid ``__session`` cookie: ``X-CSRF-Token`` must be present, equal the
    ``csrf_token`` cookie (constant-time compare) and be signed for that session's ``jti``.
 4. With no valid session cookie the request continues, so an endpoint that needs a user answers
    ``401 UNAUTHENTICATED`` (the SPA then goes to sign-in) and logout still answers ``204``.
@@ -173,10 +173,13 @@ class CsrfMiddleware:
 
         header_values = headers.getlist(CSRF_HEADER)
         cookie_token = cookies.get(CSRF_COOKIE)
-        if len(header_values) != 1 or not header_values[0] or not cookie_token:
+        if len(header_values) != 1 or not header_values[0]:
+            return _Refusal(CsrfFailure.TOKEN_MISSING)
+        if not cookie_token and self._config.CSRF_COOKIE_FORWARDED:
             return _Refusal(CsrfFailure.TOKEN_MISSING)
         header_token = header_values[0]
-        if not hmac.compare_digest(header_token.encode(), cookie_token.encode()):
+        # Behind Firebase Hosting the cookie never arrives; one that does must still match.
+        if cookie_token and not hmac.compare_digest(header_token.encode(), cookie_token.encode()):
             return _Refusal(CsrfFailure.TOKEN_MISMATCH)
         if not verify_csrf_token(header_token, claims.jti, self._config):
             return _Refusal(CsrfFailure.TOKEN_WRONG_SESSION)

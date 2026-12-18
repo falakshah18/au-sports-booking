@@ -18,7 +18,7 @@ __all__ = [
     "UpdateStaffRequest",
 ]
 
-type StaffRole = Literal[Role.SUPER_ADMIN, Role.RECEPTION_ADMIN, Role.VIEW_ONLY]
+type StaffRole = Literal[Role.SUPER_ADMIN, Role.ADMIN]
 
 _EMAIL_MAX_LENGTH: Final = 320
 _LOCAL_PART_MAX_LENGTH: Final = 64
@@ -65,10 +65,13 @@ def _validate_email_syntax(value: str) -> str:
 
 
 class AddStaffRequest(_StrictModel):
-    """Body of ``POST /api/v1/admin/staff``; role defaults to least privilege (``view_only``)."""
+    """Body of ``POST /api/v1/admin/staff``; role defaults to least privilege (``admin``).
+
+    An Admin may only add Admins (``403 FORBIDDEN_ROLE`` otherwise, checked by the service).
+    """
 
     email: str
-    role: StaffRole = Role.VIEW_ONLY
+    role: StaffRole = Role.ADMIN
 
     @field_validator("email")
     @classmethod

@@ -6,8 +6,7 @@ the stored values, validates the merged result (``app.services.settings_rules``)
 transaction. A request that changes nothing saves nothing and writes no audit row.
 
 Nothing is cached between requests: every request reads the row (``get_settings``), so a change
-applies from the next request on every API worker, including ``GET /me`` and the ID check routes
-that follow ``id_approver_roles``.
+applies from the next request on every API worker, including ``GET /me``.
 
 Audit ``details`` (logging.md, database.md ``audit_logs``): ``before`` / ``after`` hold only the
 changed settings, except when ``opening_time`` or ``closing_time`` changes: then both times are in
@@ -31,26 +30,16 @@ from app.repositories import users as users_repo
 from app.repositories.system_settings import get_system_settings, get_system_settings_for_update
 from app.schemas.admin_settings import AdminSettings, SettingsUpdateResult
 from app.services.audit import changed_fields, record_audit
-from app.services.settings_rules import (
-    EDITABLE_SETTINGS,
-    minutes_words,
-    parse_settings_patch,
-    validate_patch,
-)
-from app.services.slots import SettingsSnapshot, generate_windows
+from app.services.settings_rules import EDITABLE_SETTINGS, parse_settings_patch, validate_patch
 
 __all__ = [
-    "NO_SHOW_AFTER_GAMES_END_WARNING",
-    "NO_SHOW_WAIT_SETTINGS",
     "QUOTA_LOWERED_WARNING",
     "SCHEDULE_SETTINGS",
     "SLOT_SHAPE_SETTINGS",
     "bookings_keep_times_warning",
     "build_admin_settings",
     "get_admin_settings",
-    "no_show_after_games_end_warning",
     "settings_values",
-    "short_final_slot_no_show_warning",
     "update_settings",
 ]
 
@@ -61,17 +50,6 @@ before and after, and ``effective_at``."""
 SLOT_SHAPE_SETTINGS: Final = (*SCHEDULE_SETTINGS, "slot_duration_mins")
 """Changing any of these moves the slots; booked spots keep their original times (Rule 1)."""
 
-NO_SHOW_WAIT_SETTINGS: Final = (
-    "no_show_after_mins",
-    *SLOT_SHAPE_SETTINGS,
-    "walk_in_cutoff_mins",
-)
-"""Changing any of these can make the no-show wait as long as a game (``walk_in_cutoff_mins``
-decides whether a short final slot is offered)."""
-
-NO_SHOW_AFTER_GAMES_END_WARNING: Final = (
-    "With these values, no-shows can only be marked after games end."
-)
 QUOTA_LOWERED_WARNING: Final = "Bookings already made stay; the lower limit applies to new ones."
 
 
@@ -80,10 +58,8 @@ def _hhmm(value: time) -> str:
 
 
 def settings_values(row: SystemSettings) -> dict[str, object]:
-    """Every editable setting of ``row`` as stored, with its own copy of the roles list."""
-    values = {key: getattr(row, key) for key in EDITABLE_SETTINGS}
-    values["id_approver_roles"] = list(row.id_approver_roles)
-    return values
+    """Every editable setting of ``row`` as stored."""
+    return {key: getattr(row, key) for key in EDITABLE_SETTINGS}
 
 
 def build_admin_settings(row: SystemSettings, updated_by_name: str | None) -> AdminSettings:
@@ -101,8 +77,6 @@ def build_admin_settings(row: SystemSettings, updated_by_name: str | None) -> Ad
         enable_self_cancellation=row.enable_self_cancellation,
         self_cancel_cutoff_mins=row.self_cancel_cutoff_mins,
         advance_booking_days=row.advance_booking_days,
-        no_show_after_mins=row.no_show_after_mins,
-        id_approver_roles=list(row.id_approver_roles),
         verification_validity_months=row.verification_validity_months,
         expiry_reminder_days=row.expiry_reminder_days,
         updated_by_name=updated_by_name,
@@ -141,41 +115,6 @@ def bookings_keep_times_warning(counts: Mapping[date, int], today: date) -> str 
     return f"{total} upcoming {noun} {verb} original times."
 
 
-def short_final_slot_no_show_warning(minutes: int) -> str:
-    """The no-show warning when only the shorter last game of the day is affected."""
-    return (
-        "With these values, no-shows for the shorter last game of the day "
-        f"({minutes_words(minutes)}) can only be marked after it ends."
-    )
-
-
-def no_show_after_games_end_warning(values: Mapping[str, object], day: date) -> str | None:
-    """Warn when ``no_show_after_mins`` is not shorter than a game (``None`` otherwise).
-
-    Compares with the slot length and, when the hours don't divide evenly, with the shorter final
-    slot (``08:10``-``20:00`` with 60-minute slots ends with a 50-minute game). Uses the global
-    slot length; per-sport overrides are not considered. ``values`` must be valid settings.
-    """
-    no_show_after, slot = values["no_show_after_mins"], values["slot_duration_mins"]
-    opening, closing = values["opening_time"], values["closing_time"]
-    walk_in = values["walk_in_cutoff_mins"]
-    if not (
-        isinstance(no_show_after, int)
-        and isinstance(slot, int)
-        and isinstance(walk_in, int)
-        and isinstance(opening, time)
-        and isinstance(closing, time)
-    ):
-        raise TypeError("no_show_after_games_end_warning() needs valid settings.")
-    if no_show_after >= slot:
-        return NO_SHOW_AFTER_GAMES_END_WARNING
-    windows = generate_windows(day, SettingsSnapshot(opening, closing, slot, walk_in))
-    shortest = min((window.minutes for window in windows), default=slot)
-    if no_show_after >= shortest:
-        return short_final_slot_no_show_warning(shortest)
-    return None
-
-
 def _quota_lowered(before: Mapping[str, object], after: Mapping[str, object]) -> bool:
     old_quota, new_quota = before["default_daily_quota"], after["default_daily_quota"]
     if isinstance(old_quota, int) and isinstance(new_quota, int) and new_quota < old_quota:
@@ -202,10 +141,6 @@ async def _warnings(
         counts = await bookings_repo.count_confirmed_not_ended_by_date(session, now)
         if (keep := bookings_keep_times_warning(counts, to_ist(now).date())) is not None:
             warnings.append(keep)
-    if any(key in changed for key in NO_SHOW_WAIT_SETTINGS) and (
-        no_show := no_show_after_games_end_warning(after, to_ist(now).date())
-    ):
-        warnings.append(no_show)
     if _quota_lowered(before, after):
         warnings.append(QUOTA_LOWERED_WARNING)
     return warnings

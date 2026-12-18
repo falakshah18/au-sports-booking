@@ -57,6 +57,11 @@ export default defineConfig([
     languageOptions: { globals: globals.node },
   },
   {
+    // The service worker runs in a worker scope (self, caches, clients), not a window.
+    files: ['src/pwa/sw.js'],
+    languageOptions: { globals: globals.serviceworker },
+  },
+  {
     files: ['**/*.js'],
     extends: [tseslint.configs.disableTypeChecked],
   },

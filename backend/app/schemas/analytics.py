@@ -14,14 +14,12 @@ class AnalyticsTotalsOut(BaseModel):
     bookings: int
     played: int
     cancellations: int
-    no_shows: int
 
 
 class AnalyticsMonthOut(BaseModel):
     month: str = Field(pattern=r"^\d{4}-\d{2}$")
     bookings: int
     cancellations: int
-    no_shows: int
     active_users: int
     new_users: int
 

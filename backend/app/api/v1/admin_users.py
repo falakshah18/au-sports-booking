@@ -1,7 +1,12 @@
 """ID checks endpoints under ``/admin/users`` (api-design.md "ID Checks"; #38).
 
-Every route needs ``REVIEW_IDS`` (ID approvers: Super admin, plus Reception admin while listed in
-``id_approver_roles``). #39 adds approve, #40 reject, #41 bulk approve, #42 corrections and revoke.
+Every route needs ``REVIEW_IDS`` (Super admins and Admins: both roles always review IDs since
+migration 0025). #39 adds approve, #40 reject, #41 bulk approve, #42 expiry changes and revoke.
+Approval never clears or asks for the terms acceptance (ADR-014, 18 Dec 2026): the student accepts
+the terms before sending photos. An approval is refused (``400 INVALID_ONBOARDING``) while the
+student has not accepted the current version, and a renewal of an ``EXPIRED`` student (the
+approval of their new photos or "Extend access") while they have not accepted for the renewal
+(``app.services.terms.terms_accepted_for_approval``).
 """
 
 import uuid
@@ -132,7 +137,7 @@ async def change_student_status(
 @router.patch(
     "/{user_id}/verification",
     response_model=AdminStudent,
-    summary="Correct a student's programme or years, or set, extend or shorten their expiry",
+    summary="Set, extend or shorten a student's expiry",
     openapi_extra=audit_actions(AuditAction.VERIFICATION_UPDATED),
 )
 async def update_verification(
@@ -142,21 +147,17 @@ async def update_verification(
     actor: Annotated[User, Depends(get_current_user)],
     response: Response,
 ) -> AdminStudent:
-    """``404 NOT_FOUND`` (staff, unknown id), ``400 INVALID_ONBOARDING`` (bad programme or year, a
-    graduation year before the admission year or past this year + 10, or an ``EXPIRED`` student
+    """``404 NOT_FOUND`` (staff, unknown id), ``400 INVALID_ONBOARDING`` (an ``EXPIRED`` student
     without photos), ``400 VERIFICATION_EXPIRY_REQUIRED`` (a date before today or more than 60
     months ahead), ``409 INVALID_STATUS_TRANSITION`` (a date on a student who is not ``APPROVED``
-    or ``EXPIRED``). Correcting a programme or year never moves ``verified_until``; a shorter date
-    cancels later bookings (#42).
+    or ``EXPIRED``). A shorter date cancels later bookings (#42); extending an ``EXPIRED`` student
+    is a renewal: ``400 INVALID_ONBOARDING`` until they have accepted the current terms for it.
     """
     response.headers["Cache-Control"] = NO_STORE
     return await admin_users_service.update_verification(
         session,
         actor=actor,
         user_id=user_id,
-        program_id=body.program_id,
-        admission_year=body.admission_year,
-        graduation_year=body.graduation_year,
         verified_until=body.verified_until,
     )
 

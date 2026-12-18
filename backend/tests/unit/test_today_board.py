@@ -27,9 +27,7 @@ SLOT_KEYS = [
     "capacity",
     "booked_count",
     "spots_left",
-    "no_show_count",
     "block_reason",
-    "no_show_allowed_from",
     "is_now",
     "is_past",
     "outside_hours",
@@ -41,13 +39,7 @@ PLAYER_KEYS = [
     "full_name",
     "initials",
     "email",
-    "program",
-    "admission_year",
-    "graduation_year",
     "spot_no",
-    "status",
-    "no_show_at",
-    "no_show_by_name",
     "created_at",
 ]
 # What the roster slot has and a board slot does not: the court and the response carry them.
@@ -92,6 +84,12 @@ def test_no_id_card_photo_or_contact_field_exists() -> None:
     assert not every_key & {"phone", "verification_status", "verified_until", "role"}
 
 
+def test_no_programme_year_or_no_show_field_exists() -> None:
+    every_key = {*BOARD_KEYS, *VENUE_KEYS, *SLOT_KEYS, *PLAYER_KEYS}
+    assert not {key for key in every_key if "program" in key or "year" in key}
+    assert not {key for key in every_key if "no_show" in key or key == "status"}
+
+
 # --- The api-design.md example --------------------------------------------------------------
 
 API_DESIGN_DOC = Path(__file__).resolve().parents[3] / "docs" / "03-architecture" / "api-design.md"
@@ -122,12 +120,11 @@ def test_the_api_design_example_has_the_model_keys() -> None:
 
 def test_the_api_design_example_lists_every_counted_player() -> None:
     slot = _documented_example()["venues"][0]["slots"][0]
-    statuses = [player["status"] for player in slot["players"]]
+    spots = [player["spot_no"] for player in slot["players"]]
 
-    assert statuses.count("CONFIRMED") == slot["booked_count"]
-    assert statuses.count("NO_SHOW") == slot["no_show_count"]
+    assert len(spots) == slot["booked_count"]
     assert slot["spots_left"] == max(slot["capacity"] - slot["booked_count"], 0)
-    assert statuses == sorted(statuses)  # CONFIRMED first, then NO_SHOW
+    assert spots == sorted(spots)  # listed by spot_no
 
 
 def test_the_api_design_example_is_a_valid_response() -> None:

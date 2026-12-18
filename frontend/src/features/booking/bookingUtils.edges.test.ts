@@ -4,23 +4,20 @@ import type { Booking, CourtSlots, Quota, Slot, SlotGrid } from '@/lib/api/types
 import { makeMe } from '@/test/utils';
 import {
   bookingErrorNotice,
+  bookingHint,
   cancelInfo,
-  capacityHint,
   closedText,
   confirmLines,
-  dailyLimitRule,
   dayLabel,
   findSlot,
   formatSlotRange,
   formatWhen,
-  fullnessText,
   linkNotice,
   parseDeepLink,
   parseSportParam,
   quotaFor,
   quotaLine,
   remainingFor,
-  spotsLeftOf,
   undoWindowMs,
   whenPhrase,
 } from './bookingUtils';
@@ -32,9 +29,9 @@ const at = (hhmm: string, date?: string) => Date.parse(iso(hhmm, date));
 const slot = (over: Partial<Slot> = {}): Slot => ({
   start: iso('16:00'),
   end: iso('17:00'),
-  capacity: 4,
-  booked_count: 1,
-  spots_left: 3,
+  capacity: 1,
+  booked_count: 0,
+  spots_left: 1,
   state: 'open',
   is_mine: false,
   my_booking_id: null,
@@ -45,7 +42,7 @@ const slot = (over: Partial<Slot> = {}): Slot => ({
 const court = (over: Partial<CourtSlots> = {}): CourtSlots => ({
   venue_id: 1,
   name: 'Court 1',
-  capacity: 4,
+  capacity: 1,
   slots: [slot()],
   ...over,
 });
@@ -61,10 +58,9 @@ const booking = (over: Partial<Booking> = {}): Booking => ({
   status: 'CONFIRMED',
   spot_no: 1,
   cancellation_reason: null,
-  no_show_at: null,
   created_at: iso('09:00'),
   booked_count: 1,
-  capacity: 4,
+  capacity: 1,
   venue_name: 'Court 1',
   sport_name: 'Badminton',
   cancel_until: null,
@@ -106,7 +102,7 @@ describe('cancelInfo boundaries (Rule 6, mirrors the server)', () => {
   });
 
   it('never offers cancelling a booking that is no longer CONFIRMED', () => {
-    for (const status of ['NO_SHOW', 'CANCELLED_BY_USER', 'CANCELLED_BY_ADMIN'] as const) {
+    for (const status of ['CANCELLED_BY_USER', 'CANCELLED_BY_ADMIN'] as const) {
       expect(
         cancelInfo(booking({ status, created_at: iso('14:19') }), SETTINGS, at('14:20')).canCancel,
       ).toBe(false);
@@ -143,17 +139,25 @@ describe('confirmLines at the edges', () => {
     expect(zero.quota).toBe('This uses 1 of your 3 bookings on this court on Sat 12 Dec.');
   });
 
-  it('never promises the last spot on a whole court', () => {
-    const whole = slot({ capacity: 1, spots_left: 1, booked_count: 0, state: 'last' });
-    expect(
-      confirmLines({
-        slot: whole,
-        settings: SETTINGS,
-        serverNow: at('14:00'),
-        quota: null,
-        when: 'today',
-      }).lastSpot,
-    ).toBe(false);
+  it('never promises a last spot, even when the API still says `last`', () => {
+    const last = slot({ state: 'last' });
+    const lines = confirmLines({
+      slot: last,
+      settings: SETTINGS,
+      serverNow: at('14:00'),
+      quota: null,
+      when: 'today',
+    });
+    expect(lines).not.toHaveProperty('lastSpot');
+    expect(Object.values(lines).join(' ')).not.toMatch(/spot/i);
+  });
+
+  it('says the time has started exactly at the start, not a millisecond before', () => {
+    const args = { slot: slot(), settings: SETTINGS, quota: null, when: 'today' };
+    expect(confirmLines({ ...args, serverNow: at('16:00') - 1 }).started).toBeNull();
+    expect(confirmLines({ ...args, serverNow: at('16:00') }).started).toBe(
+      'This time has already started, so go to the court straight away.',
+    );
   });
 });
 
@@ -205,9 +209,11 @@ describe('quota', () => {
     const usedUp = quotaFor(quota, 1, [1])!;
     expect(quotaLine(usedUp, 'today')).toBe("You've used your bookings on every court today");
     expect(quotaLine({ ...usedUp, usedUp: false }, 'today')).toBe(
-      'You can book 2 spots per court today',
+      'You can book each court 2 times today',
     );
-    expect(dailyLimitRule(usedUp)).toBe('Up to 2 bookings per court a day');
+    expect(quotaLine({ ...usedUp, limit: 1, usedUp: false }, 'today')).toBe(
+      'You can book each court 1 time today',
+    );
   });
 
   it('only counts quota for the same day as the booking', () => {
@@ -270,27 +276,22 @@ describe('slot lookups and wording', () => {
     expect(findSlot(undefined, 1, iso('16:00'))).toBeNull();
   });
 
-  it('never shows negative spots or a fake count for whole courts', () => {
-    expect(spotsLeftOf({ booked_count: 5, capacity: 4 })).toBe(0);
-    expect(fullnessText(1, 1)).toBe('Whole court');
-    expect(fullnessText(3, 4)).toBe('3 of 4 booked');
-    expect(capacityHint([], false)).toBe('');
-    expect(capacityHint([court({ capacity: 1 })], false)).toBe(
-      'Each court is booked as a whole — one booking takes the court. Tap a time to book it.',
-    );
-    expect(capacityHint([court(), court({ capacity: 2 })], true)).toBe(
-      'Courts fit different numbers of players. Click a time to book 1 spot.',
-    );
+  it('the hint says one booking takes the whole court, with no counts', () => {
+    expect(bookingHint(false)).toBe('Tap a free time to book the whole court for your group.');
+    expect(bookingHint(true)).toBe('Click a free time to book the whole court for your group.');
+    expect(bookingHint(true)).not.toMatch(/spot|\d/);
   });
 
   it('explains every non-bookable link state in words', () => {
     const c = court();
     expect(linkNotice(c, slot({ state: 'open' }), null)).toBeNull();
-    expect(linkNotice(c, slot({ state: 'full' }), null)?.text).toBe(
-      'All 4 spots on Court 1 at 4:00 PM are booked. Pick another time below.',
-    );
-    expect(linkNotice(court({ capacity: 1 }), slot({ state: 'full' }), null)?.text).toBe(
-      'Court 1 at 4:00 PM is already booked. Pick another time below.',
+    expect(linkNotice(c, slot({ state: 'last' }), null)).toBeNull();
+    expect(linkNotice(c, slot({ state: 'full' }), null)).toMatchObject({
+      title: 'Someone booked this court',
+      text: 'Court 1 at 4:00 PM is already booked. Pick another time below.',
+    });
+    expect(linkNotice(c, slot({ state: 'blocked', block_reason: 'Practice' }), null)?.text).toBe(
+      'The sports office closed Court 1 at 4:00 PM for “Practice”. Pick another time below.',
     );
     expect(linkNotice(c, slot({ state: 'blocked', block_reason: null }), null)?.text).toBe(
       'The sports office closed Court 1 at 4:00 PM. Pick another time below.',
@@ -303,6 +304,9 @@ describe('slot lookups and wording', () => {
         usedUp: true,
       })?.text,
     ).toBe("So you can't book Court 1 at 4:00 PM. Try another court, or book again tomorrow.");
+    expect(linkNotice(c, slot({ state: 'limit' }), null)?.text).toBe(
+      "So you can't book Court 1 at 4:00 PM. You can book again tomorrow.",
+    );
     expect(linkNotice(c, slot({ state: 'past' }), null)?.title).toBe(
       "That time isn't available any more — here are today's times.",
     );
@@ -312,14 +316,12 @@ describe('slot lookups and wording', () => {
     const c = court();
     const s = slot();
     const notice = (code: string) => bookingErrorNotice(new ApiError(409, code, 'x'), c, s);
-    expect(notice('SLOT_FULL')?.title).toBe('Sorry, that spot just went.');
-    expect(
-      bookingErrorNotice(new ApiError(409, 'SLOT_FULL', 'x'), court({ capacity: 1 }), s)?.text,
-    ).toBe(
+    expect(notice('SLOT_FULL')?.title).toBe('Sorry, someone just booked that court.');
+    expect(notice('SLOT_FULL')?.text).toBe(
       'Someone booked Court 1 at 4:00 PM a moment ago. The times below are up to date — pick another one.',
     );
     expect(notice('ALREADY_BOOKED_THIS_SLOT')).toMatchObject({
-      title: 'You already have a spot at this time.',
+      title: 'You already booked a court at this time.',
       myBookingsLink: true,
     });
     expect(notice('QUOTA_EXCEEDED')?.title).toBe("You've used all your bookings for today.");

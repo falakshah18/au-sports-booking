@@ -1,0 +1,115 @@
+# V1 Launch Checklist
+
+Project: `sportsbooking-ahduni`
+Live URL: https://sportsbooking-ahduni.web.app (**live since 18 Dec 2026**, deployed by Suryaraj)
+Related issues: #296 (deploy to Firebase Hosting + Cloud Run + Cloud SQL), #297 (send emails from an @ahduni.edu.in mailbox)
+
+## Status (18 Dec 2026)
+
+Steps 1-6 are done and the app is live. Checked on 18 Dec:
+- Billing is on.
+- The api health check through Hosting answers 200.
+- The worker pool runs 1 instance on the same image as the api.
+- The api runs with `min 1` / `max 2` instances.
+- Cloud SQL `sports-db` (PostgreSQL 16, db-f1-micro) and the private `sportsbooking-ahduni-id-cards` bucket exist.
+- All four secrets are in Secret Manager.
+- The logged client IPs are real client addresses, not Google proxy addresses.
+
+**Interim set-up, to change before handover:**
+- **Super admin:** Suryaraj (a developer) is a Super admin. The sports office manager and deputy still have to be added, and the developer removed, before handover (#33, now in #296).
+- **Sender:** emails go from Suryaraj's own `@ahduni.edu.in` mailbox, with his App password. Before handover, move to a shared sports office mailbox (#297): new App password, `gcloud secrets versions add smtp-password`, update `SMTP_USERNAME` / `SMTP_FROM` and redeploy. Until then, his mailbox's daily limit (2,000) is the app's limit, and replies go to him unless `SMTP_REPLY_TO` is set.
+
+**Still to check:**
+- A test email reaching an `@ahduni.edu.in` inbox and an outside inbox, inbox not spam (#297).
+- Sign-in on Chrome, Safari and Firefox.
+- An ID card upload and approval on the Cloud Storage mount.
+- The `/assets/**` cache header from Hosting.
+
+The original steps are kept below, ticked.
+
+Steps 1 and 2 were the blockers. Steps 1, 2, 3 and 5 are done by the project owner. Steps 4 and 6 run the deploy scripts. Step 7 is the handover after launch.
+
+## Order of work
+
+1. Do step 1.
+2. Do steps 3 and 5 in parallel (they are independent).
+3. Do the first three bullets of step 2 (mailbox, 2-Step Verification, App password).
+4. Run step 4.
+5. Store the app password (the last bullet of step 2). It has to come after step 4.
+6. Run step 6.
+7. Hand over (step 7).
+
+---
+
+## 1. Upgrade Firebase to the Blaze plan
+
+- [x] Open the Firebase console and select the `sportsbooking-ahduni` project.
+- [x] Click the gear icon, then **Usage and billing**, then **Modify plan**.
+- [x] Choose **Blaze** and attach a billing account.
+- Cost: roughly $15-35 a month.
+- Why: Cloud Run and Cloud SQL need billing, so nothing deploys without it.
+
+## 2. Set up the sending mailbox (issue #297)
+
+- [x] Pick one `@ahduni.edu.in` mailbox for the app's emails (interim: Suryaraj's own mailbox; a shared one is still to come). A shared address such as `sports-booking@` is better than a person's, so emails keep working when someone leaves.
+- [x] The mailbox owner turns on **2-Step Verification** for it.
+- [x] The owner creates an **App password** in Google Account settings (Security -> App passwords).
+- [x] After step 4 has run, store the password as a secret:
+
+```bash
+echo -n "<app password>" | gcloud secrets create smtp-password --data-file=- --project sportsbooking-ahduni
+```
+
+Notes:
+- Do not paste the app password into chat, issues or commits.
+- If the owner cannot see App passwords, the AU Google Workspace admin may have disabled them. The AU IT team would need to enable them. This is the most likely blocker.
+
+## 3. Send the Super admin emails
+
+- [ ] Collect the `@ahduni.edu.in` addresses of the sports office manager and their deputy (interim: Suryaraj is the Super admin).
+- [x] Give them to the developer. They become the first Super admins.
+
+## 4. Run the setup
+
+Do this once steps 1-3 are done. It creates the database, storage and secrets. It needs `gcloud` logged in to the project.
+
+```bash
+bash deploy/gcp/setup.sh
+```
+
+- [x] Setup script finished without errors.
+
+## 5. Create the Google sign-in client
+
+- [x] In the GCP console for `sportsbooking-ahduni`, go to **APIs & Services -> Credentials -> Create OAuth client ID -> Web application**.
+- [x] Add these two authorised origins:
+  - `https://sportsbooking-ahduni.web.app`
+  - `https://sportsbooking-ahduni.firebaseapp.com`
+- [x] Set the consent screen to **External**.
+- [x] Copy the **Client ID** and give it to the developer. It is not a secret.
+
+## 6. Deploy
+
+- [x] Fill in `deploy/gcp/production.env` (Client ID, Super admin emails, SMTP sender).
+- [x] Run the deploy script:
+
+```bash
+bash deploy/gcp/deploy.sh
+```
+
+- [x] Open https://sportsbooking-ahduni.web.app and check that sign-in works.
+- [ ] Send a test email and check that it arrives (not yet confirmed).
+
+## 7. After launch
+
+- [ ] Replace the interim Super admin and sender (see Status above).
+
+- [ ] The sports office runs user acceptance testing (UAT) and signs off.
+- [ ] Transfer the project and billing to Ahmedabad University.
+
+---
+
+## Other open issues
+
+- #103 (P1): Privacy notice, consent text and DPDP data handling / ID photo deletion procedure
+- #268 (P2): Redraw wireframes AD10 / AM01 (Reception Home) with the Block courts card

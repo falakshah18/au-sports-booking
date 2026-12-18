@@ -39,7 +39,12 @@ class Sport(Base):
 
 
 class Venue(Base):
-    """A court or table belonging to one sport."""
+    """A court or table belonging to one sport: one whole court, booked by one student at a time.
+
+    Every court has ``capacity = 1`` (sports office, 14 Dec 2026; migration 0025). A Super admin
+    adds courts by setting a sport's number of courts and retires them by lowering it
+    (``is_active = false``, ``app.services.court_plan``); a court is never deleted.
+    """
 
     __tablename__ = "venues"
     __table_args__ = (
@@ -50,12 +55,11 @@ class Venue(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     sport_id: Mapped[int] = mapped_column(ForeignKey("sports.id", ondelete="RESTRICT"))
     name: Mapped[str] = mapped_column(String(100))
-    # Players per slot: 1 = whole court, > 1 = shared spots. A new capacity applies to new
-    # bookings only; lowering it never cancels bookings (the slot just shows Full).
-    # A court created without a capacity is a whole court (default and server default 1): in V1
-    # every court is, and nobody enters a capacity (decision #61, #152; ADR-008 schema kept, #153).
-    # is_active = false hides the court and cancels its future CONFIRMED bookings
-    # (booking-engine.md §3, #66).
+    # Bookings per slot: always 1, a whole court (default and server default 1; decision #61,
+    # #153, and migration 0025 set every court to 1). The column and the spot numbers stay in the
+    # schema (ADR-008), but nothing writes another value and no page or endpoint changes it.
+    # is_active = false (retired by lowering the sport's number of courts, or the sport is closed)
+    # hides the court and cancels its future CONFIRMED bookings (booking-engine.md §3).
     capacity: Mapped[int] = mapped_column(SmallInteger, default=1, server_default=text("1"))
     is_active: Mapped[bool] = mapped_column(default=True, server_default=text("true"))
 

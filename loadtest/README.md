@@ -26,10 +26,10 @@ non-local `BASE_URL` unless `ALLOW_NON_LOCAL=1` (set it only for the agreed test
 With `CANCEL=0` the 10 % cancel step and the "freed spots are re-booked" behaviour are not
 exercised. Invariant 6 stays correct either way (it subtracts successful cancels).
 
-## Assumptions (hosting is not decided)
+## Assumptions (hosting)
 
-Hosting is still open (decision F1, #112). The runbook assumes only the repository's Docker Compose
-stack (nginx the only published port) on whichever host is chosen, reached at `https://<APP_HOST>`,
+Production is decided (Firebase Hosting + Cloud Run + Cloud SQL, [ADR-013](../docs/05-decisions/ADR-013-firebase-hosting-cloud-run.md), 17 Dec 2026), but the Compose stack is what this runbook drives: it assumes only the repository's Docker Compose
+stack (nginx the only published port) on a test host, reached at `https://<APP_HOST>`, never the production project (the nginx `limit_req` steps below do not exist on Cloud Run, where the app's own per-user limits apply and the per-IP limit is the app's `X-Forwarded-For` rule),
 and a generator machine on the campus network (students are assumed to share one campus IP,
 decision F9). Commands use `docker compose`; on another orchestrator run the same image and
 entrypoint. VM sizing, `UVICORN_WORKERS`, the pool and Postgres settings are recorded per run in
@@ -45,15 +45,15 @@ docker compose run --rm -T --entrypoint python api -m scripts.loadtest_seed \
 
 Creates sport "Load test" with 5 whole courts (capacity 1: every V1 court is a whole court,
 decisions A4 and G30, so the issue's 3 × 4 + 1 × 2 + 1 × 1 = 15 spots per start became 5 and the 20
-target slots hold 20 spots, not 60), 500 `APPROVED` students
-`loadtest.s001..s500@ahduni.edu.in`, 5 staff (1 super admin, 2 reception, 2 view only), and a session
+target slots hold 20 bookings, not 60), 500 `APPROVED` students
+`loadtest.s001..s500@ahduni.edu.in`, 5 staff (1 Super admin, 4 Admins), and a session
 JWT (3 h, signed with this environment's `JWT_SECRET` by the app's own function) plus CSRF value
 for each. It refuses without `--confirm-non-production`, and when any student's email does not start
 with `loadtest.`. Re-running adds nothing twice and issues fresh tokens.
 
 ## 2. Run (generator on a separate machine; k6 in Docker if not installed)
 
-Target slots are the 16:00-19:00 IST starts on the 5 courts (20 spots). Run in the morning,
+Target slots are the 16:00-19:00 IST starts on the 5 courts (20 court-slots). Run in the morning,
 ideally at 08:00 IST, and finish before 15:30.
 
 ```sh

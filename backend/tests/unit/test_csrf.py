@@ -31,6 +31,7 @@ from app.core.logging import AccessLogMiddleware
 from app.core.request_id import RequestIdMiddleware
 from app.db.session import get_session
 from app.main import create_app
+from app.middleware.body_size import BodySizeLimitMiddleware
 from app.middleware.csrf import (
     TOKEN_EXEMPT_ROUTES,
     CsrfMiddleware,
@@ -575,12 +576,7 @@ async def test_multipart_post_is_checked_and_reaches_the_endpoint_intact(
     calls: list[str] = []
     cookies, csrf = _session_cookies(test_config)
     files = {"front_image": ("front.webp", b"RIFF\x00\x00\x00\x00WEBPVP8 " + b"\x00" * 64)}
-    data = {
-        "program_id": "1",
-        "admission_year": "2025",
-        "consent": "true",
-        "terms_accepted": "true",
-    }
+    data = {"consent": "true"}
 
     async with _client(_make_app(test_config, calls), cookies) as client:
         no_token = await client.post(
@@ -663,7 +659,8 @@ def test_middleware_order(test_config: AppConfig) -> None:
     app = create_app(test_config)
 
     # Outermost first; the security headers middleware (#31) is between access log and CORS.
-    # The unhandled-exception catch (#120) sits inside CORS and outside CSRF.
+    # The unhandled-exception catch (#120) sits inside CORS and outside CSRF; the body cap (#296)
+    # is innermost.
     classes: list[object] = [m.cls for m in app.user_middleware]
     assert classes == [
         RequestIdMiddleware,
@@ -672,6 +669,7 @@ def test_middleware_order(test_config: AppConfig) -> None:
         CORSMiddleware,
         UnhandledExceptionMiddleware,
         CsrfMiddleware,
+        BodySizeLimitMiddleware,
     ]
 
 

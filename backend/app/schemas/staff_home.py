@@ -33,12 +33,14 @@ class StartingSoonSlotOut(BaseModel):
 
 
 class StartingSoonOut(BaseModel):
-    """The next slot start after now, today: every court's slot then, with totals."""
+    """The next slot start after now, today: every court's slot then, with totals.
+
+    ``games`` counts the slots that are booked, ``courts_free`` the other ones (whole courts).
+    """
 
     start: datetime
     games: int
-    players: int
-    spots_free: int
+    courts_free: int
     slots: list[StartingSoonSlotOut]
 
 
@@ -71,13 +73,10 @@ class TodayNumbersOut(BaseModel):
 
     bookings_today: int
     bookings_same_weekday_last_week: int
-    players_on_court_now: int
     courts_in_use_now: int
     courts_active: int
-    no_shows_today: int
     cancellations_today: int
-    spots_offered_today: int
-    spots_free_today: int
+    free_times_today: int
     access_ending_soon: int
 
 

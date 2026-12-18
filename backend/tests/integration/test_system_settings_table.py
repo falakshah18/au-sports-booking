@@ -56,8 +56,8 @@ async def test_inserting_only_the_id_yields_the_documented_defaults(
     assert {name: value for name, value in row.items() if name not in BOOKKEEPING} == (
         SETTINGS_DEFAULTS
     )
-    assert row["id_approver_roles"] == ["super_admin", "reception_admin"]
-    assert row["no_show_after_mins"] == 10
+    # Retired by migration 0025 (no no-show, Admins review IDs); terms live in terms_versions.
+    assert not {"id_approver_roles", "no_show_after_mins", "terms_text"} & set(row)
     assert row["verification_validity_months"] == 6  # ADR-012: everyone renews every 6 months
     assert set(row) == set(SETTINGS_DEFAULTS) | BOOKKEEPING
     assert row["id"] == SETTINGS_ID
@@ -73,7 +73,6 @@ async def test_model_reads_the_default_row(db_session: AsyncSession) -> None:
     assert _settings_of(settings) == SETTINGS_DEFAULTS
     assert settings.quota_scope is QuotaScope.PER_SPORT
     assert settings.opening_time == time(8, 0)
-    assert settings.approver_roles == frozenset({Role.SUPER_ADMIN, Role.RECEPTION_ADMIN})
     assert settings.verification_validity_months == 6
     assert settings.updated_by is None
 
@@ -90,7 +89,6 @@ async def test_a_row_built_from_settings_defaults_equals_the_server_defaults(
 ) -> None:
     """The seed / "reset to defaults" path: explicit values, same result as the server defaults."""
     settings = SystemSettings(id=SETTINGS_ID, **settings_defaults())
-    assert settings.id_approver_roles is not SETTINGS_DEFAULTS["id_approver_roles"]
     db_session.add(settings)
     await db_session.flush()
 
@@ -111,55 +109,6 @@ async def test_a_second_row_with_id_1_is_rejected(db_session: AsyncSession) -> N
 
     async with expect_violation(db_session, "pk_system_settings"):
         await db_session.execute(INSERT_DEFAULT_ROW)
-
-
-# --- Who approves IDs ---------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    "roles",
-    [
-        # Array literals, so a NULL element and a nested array can be written without depending on
-        # how the driver encodes a Python list (the form tests/authz/test_id_approver_roles.py
-        # uses against the same CHECK).
-        '{"reception_admin"}',
-        '{"super_admin","view_only"}',
-        '{"super_admin","student"}',
-        '{"view_only"}',
-        "{}",
-        '{"super_admin",NULL}',
-        # Each role at most once (migration 0013).
-        '{"super_admin","super_admin"}',
-        '{"super_admin","reception_admin","reception_admin"}',
-        "{{super_admin},{reception_admin}}",
-    ],
-)
-async def test_invalid_id_approver_roles_are_rejected(db_session: AsyncSession, roles: str) -> None:
-    async with expect_violation(db_session, "ck_system_settings_id_approver_roles_valid"):
-        await db_session.execute(
-            text(
-                "INSERT INTO system_settings (id, id_approver_roles) "
-                "VALUES (1, CAST(:roles AS text)::text[])"
-            ),
-            {"roles": roles},
-        )
-
-
-@pytest.mark.parametrize(
-    "roles",
-    [["super_admin"], ["super_admin", "reception_admin"], ["reception_admin", "super_admin"]],
-)
-async def test_valid_id_approver_roles_are_accepted(
-    db_session: AsyncSession, roles: list[str]
-) -> None:
-    await db_session.execute(
-        text("INSERT INTO system_settings (id, id_approver_roles) VALUES (1, :roles)"),
-        {"roles": roles},
-    )
-
-    settings = await get_system_settings(db_session)
-    assert settings.id_approver_roles == roles
-    assert settings.approver_roles == frozenset(Role(role) for role in roles)
 
 
 # --- Rule CHECKs (backstops for 400 INVALID_SETTINGS) -------------------------------------
@@ -199,16 +148,8 @@ NON_NEGATIVE = [
     "walk_in_cutoff_mins",
     "self_cancel_cutoff_mins",
     "advance_booking_days",
-    "no_show_after_mins",
     "expiry_reminder_days",
 ]
-
-
-async def test_negative_no_show_after_mins_is_rejected(db_session: AsyncSession) -> None:
-    async with expect_violation(db_session, "ck_system_settings_non_negative"):
-        await db_session.execute(
-            text("INSERT INTO system_settings (id, no_show_after_mins) VALUES (1, -1)")
-        )
 
 
 @pytest.mark.parametrize("column", NON_NEGATIVE)
@@ -327,7 +268,6 @@ async def _check_values(session: AsyncSession, constraint: str) -> set[str]:
     ("constraint", "expected"),
     [
         ("ck_system_settings_quota_scope", list(QuotaScope)),
-        ("ck_system_settings_id_approver_roles_valid", [Role.SUPER_ADMIN, Role.RECEPTION_ADMIN]),
     ],
 )
 async def test_check_constraint_values_match_the_enums(
@@ -378,11 +318,11 @@ async def test_orm_update_refreshes_updated_at(db_session: AsyncSession) -> None
     settings = await get_system_settings(db_session)
     assert settings.updated_at == saved_at
 
-    settings.no_show_after_mins = 15
+    settings.walk_in_cutoff_mins = 25
     await db_session.flush()
 
     settings = await get_system_settings(db_session)
-    assert settings.no_show_after_mins == 15
+    assert settings.walk_in_cutoff_mins == 25
     assert settings.updated_at > saved_at
 
 
@@ -399,14 +339,14 @@ async def test_reading_again_in_the_same_session_returns_current_values(
 ) -> None:
     await db_session.execute(INSERT_DEFAULT_ROW)
     settings = await get_system_settings(db_session)
-    assert settings.no_show_after_mins == 10
+    assert settings.walk_in_cutoff_mins == 15
 
     # A change the identity map does not know about, e.g. from another process.
-    await db_session.execute(text("UPDATE system_settings SET no_show_after_mins = 20"))
+    await db_session.execute(text("UPDATE system_settings SET walk_in_cutoff_mins = 20"))
 
     locked = await get_system_settings_for_update(db_session)
     assert locked is settings
-    assert locked.no_show_after_mins == 20
+    assert locked.walk_in_cutoff_mins == 20
 
 
 # --- Migration ----------------------------------------------------------------------------

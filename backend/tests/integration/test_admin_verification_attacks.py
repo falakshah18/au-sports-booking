@@ -1,4 +1,4 @@
-"""Attacks on #42 (corrections, end dates, stop access) and H16 (allow_reupload), kept as
+"""Attacks on #42 (end date corrections, stop access) and H16 (allow_reupload), kept as
 regression tests: signed-out callers and missing CSRF tokens, roles, huge and odd values, IST
 midnight, and two transactions racing on one student.
 """
@@ -61,8 +61,10 @@ async def test_signed_out_or_without_csrf_nothing_changes(
     del signed_in.headers["X-CSRF-Token"]
 
     results = [
-        await client.patch(_verification(student), json={"admission_year": 2025}, headers=origin),
-        await signed_in.patch(_verification(student), json={"admission_year": 2025}),
+        await client.patch(
+            _verification(student), json={"verified_until": "2027-03-01"}, headers=origin
+        ),
+        await signed_in.patch(_verification(student), json={"verified_until": "2027-03-01"}),
         await client.patch(
             _status_url(student),
             json={"status": "REVOKED", "reason": "Left AU.", "allow_reupload": True},
@@ -84,22 +86,24 @@ async def test_signed_out_or_without_csrf_nothing_changes(
     assert await _audits(db_session, student) == []
 
 
-async def test_a_reception_admin_outside_id_approver_roles_cannot_correct_or_stop(
-    db_session: AsyncSession, client_as: ClientAs
+@pytest.mark.parametrize("role", [Role.ADMIN, Role.SUPER_ADMIN])
+async def test_both_staff_roles_may_correct_or_stop(
+    db_session: AsyncSession, client_as: ClientAs, role: Role
 ) -> None:
-    await make_settings(db_session, id_approver_roles=["super_admin"])
-    reception = await make_staff(db_session, role=Role.RECEPTION_ADMIN)
+    """Admins always review IDs (``id_approver_roles`` is gone, migration 0025)."""
+    await make_settings(db_session)
+    staff = await make_staff(db_session, role=role)
     student = await make_student(db_session, status=S.APPROVED)
 
-    correct = await client_as(reception).patch(
-        _verification(student), json={"admission_year": 2025}
+    correct = await client_as(staff).patch(
+        _verification(student), json={"verified_until": "2027-03-01"}
     )
-    stop = await client_as(reception).patch(
+    stop = await client_as(staff).patch(
         _status_url(student), json={"status": "REVOKED", "reason": "Left the university."}
     )
 
-    assert (correct.status_code, correct.json()["error_code"]) == (403, "FORBIDDEN_ROLE")
-    assert (stop.status_code, stop.json()["error_code"]) == (403, "FORBIDDEN_ROLE")
+    assert correct.status_code == 200, correct.text
+    assert stop.status_code == 200, stop.text
 
 
 async def test_a_student_cannot_stop_another_students_access(
@@ -124,16 +128,15 @@ async def test_a_student_cannot_stop_another_students_access(
     "body",
     [
         {"program_id": 2**31},
-        {"program_id": 2**63},
-        {"program_id": 0},
         {"program_id": -1},
         {"admission_year": 2**40},
-        {"admission_year": -(2**40)},
         {"admission_year": 0},
+        {"graduation_year": 2**40},
+        {"graduation_year": 0},
     ],
     ids=repr,
 )
-async def test_huge_zero_and_negative_ids_or_years_are_400_not_500(
+async def test_the_retired_fields_with_extreme_values_are_422_not_500(
     db_session: AsyncSession, client_as: ClientAs, body: dict[str, int]
 ) -> None:
     await make_settings(db_session)
@@ -142,8 +145,8 @@ async def test_huge_zero_and_negative_ids_or_years_are_400_not_500(
 
     resp = await client_as(admin).patch(_verification(student), json=body)
 
-    assert resp.status_code == 400, resp.text
-    assert resp.json()["error_code"] == "INVALID_ONBOARDING"
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["error_code"] == "VALIDATION_ERROR"
 
 
 @pytest.mark.parametrize(
@@ -218,21 +221,6 @@ async def test_today_is_the_ist_date_at_midnight(
         )
 
 
-async def test_the_graduation_year_bound_moves_with_the_ist_new_year(
-    db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime
-) -> None:
-    """At 12:00:30 AM IST on 1 Jan 2027 it is still 2026 in UTC; the bound is already 2037."""
-    frozen_time("2027-01-01T00:00:30+05:30")
-    await make_settings(db_session)
-    admin = await make_staff(db_session)
-    student = await make_student(db_session, admission_year=2026, graduation_year=2030)
-
-    resp = await client_as(admin).patch(_verification(student), json={"graduation_year": 2037})
-
-    assert resp.status_code == 200, resp.text
-    assert resp.json()["graduation_year"] == 2037
-
-
 # --- races -------------------------------------------------------------------------------------
 
 
@@ -253,7 +241,7 @@ async def test_stopping_access_racing_a_shorter_date_cancels_each_booking_once(
     async with committed_db.session() as session:
         await make_settings(session)
         first = await make_staff(session)
-        second = await make_staff(session, role=Role.RECEPTION_ADMIN)
+        second = await make_staff(session, role=Role.ADMIN)
         student = await make_student(session, status=S.APPROVED, verified_until=date(2099, 1, 1))
         court = await make_venue(session)
         bookings = [
@@ -349,12 +337,7 @@ async def test_a_rejection_without_new_photos_racing_an_upload_never_leaves_it_p
                 session,
                 me,
                 storage_root=storage,
-                program_id=me.program_id,
-                admission_year=today_ist().year - 1,
-                graduation_year=today_ist().year + 3,
                 consent=True,
-                terms_accepted=False,
-                terms_version=None,
                 front=imaging.encode((64, 64), "JPEG"),
                 back=imaging.encode((64, 64), "PNG"),
             )

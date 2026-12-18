@@ -38,7 +38,7 @@ async def test_an_export_streams_every_row_from_the_real_session(
 ) -> None:
     async with committed_db.session() as session:
         await make_settings(session)
-        admin = await make_staff(session, role=Role.VIEW_ONLY)
+        admin = await make_staff(session, role=Role.ADMIN)
         student = await make_student(session)
         court = await make_venue(session)
         session.add_all(

@@ -2,13 +2,16 @@
 
 This is ``book_spot`` (the single booking-write function: the same locks ``users`` -> ``sports``
 -> ``venues``, the same re-checks under them, the same ``spot_no`` rule and unique-index
-backstop) with three differences, and nothing else:
+backstop) with four differences, and nothing else:
 
 * the student is looked up by id (``404 NOT_FOUND`` for an unknown id or a staff member), and
   ``book_spot`` reads the role, status and ``verified_until`` again under the ``users`` lock;
 * ``enforce_window=False``: any date from today up to the student's ``verified_until``, but the
   walk-in cutoff still applies, and ``enforce_quota=False`` only when staff send
   ``bypass_quota``;
+* ``enforce_terms=False``: the accepted-current-terms check is skipped (decided 18 Dec 2026): staff
+  book for a student at the desk even if they have not accepted the latest rules yet. Everything
+  else about the student is still checked;
 * one ``BOOKING_MANUAL_CREATED`` audit row, written in the booking's own transaction (through
   ``book_spot``'s ``before_commit``), so the booking and its audit row commit or fail together.
 
@@ -40,7 +43,6 @@ UNKNOWN_STUDENT_MESSAGE = "We couldn't find that student."
 NOT_APPROVED_MESSAGE = "This student's ID check isn't approved, so they can't be booked."
 ACCESS_ENDED_MESSAGE = "This student's access ended on {date}, so they can't be booked."
 ACCESS_ENDS_MESSAGE = "This student's access ends on {date}, so they can't be booked after that."
-TERMS_MESSAGE = "This student hasn't accepted the current terms and conditions yet."
 
 
 def _long_date(value: date) -> str:
@@ -51,7 +53,7 @@ def _unbookable_message(student: User, booking_date: date, today: date) -> str:
     """Why ``book_spot``'s step 3 refused ``student``, in the words a staff member needs.
 
     ``student`` is the row ``book_spot`` re-read under the lock, so this describes what it saw.
-    Follows the same order as ``assert_can_book`` and the terms check after it.
+    Follows the same order as ``assert_can_book``.
     """
     status = effective_status(student, today)
     until = student.verified_until
@@ -61,7 +63,7 @@ def _unbookable_message(student: User, booking_date: date, today: date) -> str:
         return NOT_APPROVED_MESSAGE
     if until is None or booking_date > until:
         return ACCESS_ENDS_MESSAGE.format(date=_long_date(until)) if until else NOT_APPROVED_MESSAGE
-    return TERMS_MESSAGE
+    return NOT_APPROVED_MESSAGE
 
 
 async def manual_book(
@@ -106,6 +108,7 @@ async def manual_book(
             now=now,
             enforce_window=False,
             enforce_quota=not bypass_quota,
+            enforce_terms=False,
             before_commit=audit,
         )
     except ApiError as exc:

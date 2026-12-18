@@ -20,7 +20,7 @@ from app.models import AuditLog, EmailOutbox, User
 from app.models.enums import RejectionCode, Role, VerificationStatus
 from app.repositories import users as users_repo
 from tests.conftest import ClientAs, FreezeTime
-from tests.factories import make_program, make_settings, make_staff, make_student
+from tests.factories import make_settings, make_staff, make_student
 
 pytestmark = pytest.mark.db
 
@@ -76,7 +76,7 @@ async def test_waiting_students_are_approved_with_their_own_audit_row_and_email(
     db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime
 ) -> None:
     frozen_time("2026-12-12T10:00:00+05:30")
-    admin = await make_staff(db_session, role=Role.RECEPTION_ADMIN, full_name="Ravi Kumar")
+    admin = await make_staff(db_session, role=Role.ADMIN, full_name="Ravi Kumar")
     students = [await make_student(db_session, status=S.PENDING) for _ in range(3)]
 
     resp = await client_as(admin).post(URL, json=_body(*students))
@@ -134,7 +134,7 @@ async def test_the_activity_log_shows_each_bulk_approval_as_one(
     """``GET /admin/audit-logs`` reads a bulk row as a bulk approval (logging.md "Reading the
     Activity log": bulk adds "bulk approval"); a single approval keeps the plain sentence."""
     frozen_time("2026-12-12T10:00:00+05:30")
-    approver = await make_staff(db_session, role=Role.RECEPTION_ADMIN, full_name="Ravi Kumar")
+    approver = await make_staff(db_session, role=Role.ADMIN, full_name="Ravi Kumar")
     owner = await make_staff(db_session, full_name="Sonia Mehta")
     in_batch = await make_student(db_session, status=S.PENDING, full_name="Riya Shah")
     alone = await make_student(db_session, status=S.PENDING, full_name="Aarav Patel")
@@ -170,9 +170,16 @@ async def test_a_mixed_batch_puts_each_id_in_the_right_list_in_request_order(
     lapsed = await make_student(
         db_session, status=S.APPROVED, verified_until=today_ist() - timedelta(days=1)
     )
-    incomplete = await make_student(db_session, status=S.PENDING, admission_year=None)
+    # Onboarding is the consent and both photos: consent without photos is incomplete.
+    incomplete = await make_student(
+        db_session,
+        status=S.PENDING,
+        with_id_card=False,
+        id_card_consent_at=datetime(2026, 12, 1, 9, 0, tzinfo=UTC),
+        id_card_uploaded_at=datetime(2026, 12, 1, 9, 0, tzinfo=UTC),
+    )
     changed = await make_student(db_session, status=S.PENDING)
-    staff = await make_staff(db_session, role=Role.VIEW_ONLY)
+    staff = await make_staff(db_session, role=Role.ADMIN)
     unknown = uuid.uuid4()
     ok_last = await make_student(db_session, status=S.PENDING)
     assert changed.id_card_uploaded_at is not None
@@ -219,7 +226,7 @@ async def test_a_mixed_batch_puts_each_id_in_the_right_list_in_request_order(
     ]:
         await _untouched(db_session, student, status)
     await db_session.refresh(staff)
-    assert staff.role == Role.VIEW_ONLY
+    assert staff.role == Role.ADMIN
     assert await _audit_rows(db_session, staff) == []
     assert await _audit_rows(db_session, unknown) == []
     for student in (ok_first, ok_last):
@@ -411,10 +418,7 @@ async def test_a_full_page_of_100_students_is_approved_within_two_seconds(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     admin = await make_staff(db_session)
-    program = await make_program(db_session)
-    students = [
-        await make_student(db_session, status=S.PENDING, program=program) for _ in range(100)
-    ]
+    students = [await make_student(db_session, status=S.PENDING) for _ in range(100)]
     client = client_as(admin)
     body = _body(*students)
 
@@ -528,37 +532,29 @@ async def test_exactly_100_students_is_accepted(
     assert len(resp.json()["skipped"]) == 100
 
 
-@pytest.mark.parametrize("role", [Role.VIEW_ONLY, Role.STUDENT])
-async def test_view_only_and_students_are_forbidden(
-    db_session: AsyncSession, client_as: ClientAs, role: Role
-) -> None:
-    caller = (
-        await make_student(db_session)
-        if role == Role.STUDENT
-        else await make_staff(db_session, role=role)
-    )
+async def test_students_are_forbidden(db_session: AsyncSession, client_as: ClientAs) -> None:
+    caller = await make_student(db_session)
     student = await make_student(db_session, status=S.PENDING)
 
     resp = await client_as(caller).post(URL, json=_body(student))
 
     assert resp.status_code == 403
-    expected = "FORBIDDEN" if role == Role.STUDENT else "FORBIDDEN_ROLE"
-    assert resp.json()["error_code"] == expected
+    assert resp.json()["error_code"] == "FORBIDDEN"
     await _untouched(db_session, student, S.PENDING)
 
 
-async def test_a_reception_admin_outside_id_approver_roles_is_forbidden(
-    db_session: AsyncSession, client_as: ClientAs
+@pytest.mark.parametrize("role", [Role.ADMIN, Role.SUPER_ADMIN])
+async def test_both_staff_roles_may_bulk_approve(
+    db_session: AsyncSession, client_as: ClientAs, role: Role
 ) -> None:
-    await make_settings(db_session, id_approver_roles=["super_admin"])
-    reception = await make_staff(db_session, role=Role.RECEPTION_ADMIN)
+    """Admins always review IDs (``id_approver_roles`` is gone, migration 0025)."""
+    staff = await make_staff(db_session, role=role)
     student = await make_student(db_session, status=S.PENDING)
 
-    resp = await client_as(reception).post(URL, json=_body(student))
+    resp = await client_as(staff).post(URL, json=_body(student))
 
-    assert resp.status_code == 403
-    assert resp.json()["error_code"] == "FORBIDDEN_ROLE"
-    await _untouched(db_session, student, S.PENDING)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["approved_count"] == 1
 
 
 async def test_approved_students_can_sign_in_to_booking(

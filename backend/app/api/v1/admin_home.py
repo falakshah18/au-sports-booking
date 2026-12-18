@@ -40,9 +40,9 @@ async def read_staff_home(
     now: Annotated[datetime, Depends(get_now)],
     response: Response,
 ) -> StaffHomeOut:
-    """All staff. ``ids_waiting`` is ``null`` without ``review_ids`` (roles outside
-    ``id_approver_roles``) and ``upcoming_blocks`` without ``block_courts`` (View only)."""
+    """All staff. ``ids_waiting`` is ``null`` without ``review_ids`` and ``upcoming_blocks``
+    without ``block_courts``; both staff roles hold both since 14 Dec 2026."""
     response.headers["Cache-Control"] = NO_STORE
     return await get_staff_home(
-        session, settings=settings, permissions=permissions_for(user, settings), now=now
+        session, settings=settings, permissions=permissions_for(user), now=now
     )

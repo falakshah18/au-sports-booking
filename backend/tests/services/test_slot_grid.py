@@ -190,8 +190,8 @@ def test_past_slot_and_walk_in_cutoff() -> None:
     assert grid(1, [], now=at(16, 45))[0][2] == "open"
 
 
-def test_no_show_style_free_spot_is_open_until_cutoff_then_past() -> None:
-    # A NO_SHOW is not CONFIRMED so it is never passed in: the spot is simply free.
+def test_a_cancelled_booking_frees_the_court_until_cutoff_then_past() -> None:
+    # Only CONFIRMED bookings are passed in: a cancelled one leaves the court simply free.
     assert grid(1, [], now=at(16, 30))[0] == (0, 1, "open")
     assert grid(1, [], now=at(16, 50))[0] == (0, 1, "past")
 

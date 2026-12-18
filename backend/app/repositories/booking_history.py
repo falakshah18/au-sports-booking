@@ -1,6 +1,6 @@
 """Reads behind booking History (#70): queries only, no commits.
 
-Staff-only data (names, emails, programmes): never handed to a student-facing endpoint and never
+Staff-only data (names and emails): never handed to a student-facing endpoint and never
 logged. The list, the totals and the exports share one filter, so a CSV always has as many rows
 as the JSON ``total``.
 """
@@ -13,11 +13,9 @@ from typing import Any, NamedTuple
 
 from sqlalchemy import ColumnElement, Select, and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased
 
 from app.models.booking import Booking
 from app.models.enums import BookingStatus
-from app.models.program import Program
 from app.models.sport import Sport, Venue
 from app.models.user import User
 from app.repositories.users import LIKE_ESCAPE, escape_like
@@ -62,13 +60,9 @@ class HistoryRecord(NamedTuple):
     user_id: uuid.UUID
     full_name: str | None
     email: str
-    program_name: str | None
-    admission_year: int | None
     spot_no: int
     status: BookingStatus
     cancellation_reason: str | None
-    no_show_at: datetime | None
-    no_show_by_name: str | None
     created_at: datetime
 
 
@@ -76,10 +70,6 @@ class SummaryCounts(NamedTuple):
     bookings: int
     played: int
     cancellations: int
-    no_shows: int
-
-
-_Marker = aliased(User)
 
 
 def _conditions(f: HistoryFilters) -> list[ColumnElement[bool]]:
@@ -98,8 +88,6 @@ def _conditions(f: HistoryFilters) -> list[ColumnElement[bool]]:
         conditions.append(played)
     elif f.outcome is HistoryOutcome.UPCOMING:
         conditions.append(upcoming)
-    elif f.outcome is HistoryOutcome.NO_SHOW:
-        conditions.append(Booking.status == BookingStatus.NO_SHOW)
     elif f.outcome is HistoryOutcome.CANCELLED:
         conditions.append(Booking.status.in_(CANCELLED))
     if f.from_date is not None:
@@ -129,32 +117,24 @@ def _base(columns: list[Any]) -> Select[Any]:
 
 
 def _rows_statement(f: HistoryFilters) -> Select[Any]:
-    stmt = (
-        _base(
-            [
-                Booking.id,
-                Booking.booking_date,
-                Booking.start_time,
-                Booking.end_time,
-                Sport.id,
-                Sport.name,
-                Venue.id,
-                Venue.name,
-                User.id,
-                User.full_name,
-                User.email,
-                Program.name,
-                User.admission_year,
-                Booking.spot_no,
-                Booking.status,
-                Booking.cancellation_reason,
-                Booking.no_show_at,
-                _Marker.full_name,
-                Booking.created_at,
-            ]
-        )
-        .outerjoin(Program, Program.id == User.program_id)
-        .outerjoin(_Marker, _Marker.id == Booking.no_show_by)
+    stmt = _base(
+        [
+            Booking.id,
+            Booking.booking_date,
+            Booking.start_time,
+            Booking.end_time,
+            Sport.id,
+            Sport.name,
+            Venue.id,
+            Venue.name,
+            User.id,
+            User.full_name,
+            User.email,
+            Booking.spot_no,
+            Booking.status,
+            Booking.cancellation_reason,
+            Booking.created_at,
+        ]
     )
     return stmt.where(*_conditions(f)).order_by(
         Booking.start_time.desc(), Booking.created_at.desc(), Booking.id.desc()
@@ -186,12 +166,11 @@ async def stream_rows(session: AsyncSession, f: HistoryFilters) -> AsyncIterator
 
 
 async def summarize(session: AsyncSession, f: HistoryFilters) -> SummaryCounts:
-    """Bookings, played, cancellations and no-shows over the same filters."""
+    """Bookings, played and cancellations over the same filters."""
     played = func.count().filter(
         and_(Booking.status == BookingStatus.CONFIRMED, Booking.end_time <= f.now)
     )
     cancelled = func.count().filter(Booking.status.in_(CANCELLED))
-    no_shows = func.count().filter(Booking.status == BookingStatus.NO_SHOW)
-    stmt = _base([func.count(), played, cancelled, no_shows]).where(*_conditions(f))
+    stmt = _base([func.count(), played, cancelled]).where(*_conditions(f))
     row = (await session.execute(stmt)).one()
-    return SummaryCounts(int(row[0]), int(row[1]), int(row[2]), int(row[3]))
+    return SummaryCounts(int(row[0]), int(row[1]), int(row[2]))

@@ -1,7 +1,7 @@
 import type { StaffRole } from '@/lib/api/types';
 
 /** Top to bottom on the role picker (AD06). */
-export const ROLE_ORDER: readonly StaffRole[] = ['super_admin', 'reception_admin', 'view_only'];
+export const ROLE_ORDER: readonly StaffRole[] = ['super_admin', 'admin'];
 
 export interface RoleCopy {
   bestFor: string;
@@ -9,77 +9,63 @@ export interface RoleCopy {
   cant?: string;
 }
 
-/** "Best for / Can / Can't" per role (AD06). Reception admin depends on `id_approver_roles`. */
-export function roleCopy(role: StaffRole, receptionApprovesIds: boolean): RoleCopy {
+/** "Best for / Can / Can't" per role (AD06). The only difference is the Booking rules page. */
+export function roleCopy(role: StaffRole): RoleCopy {
   switch (role) {
     case 'super_admin':
       return {
         bestFor: 'the sports office manager',
-        can: 'Everything, including booking rules, courts and staff.',
+        can: 'Everything, including the booking rules, the terms students accept and the sports and courts.',
       };
-    case 'reception_admin':
-      return receptionApprovesIds
-        ? {
-            bestFor: 'front-desk and sports staff',
-            can: "Approve IDs, see today's bookings, mark no-shows, cancel bookings and block courts.",
-            cant: "Can't change booking rules, courts, programmes or staff.",
-          }
-        : {
-            bestFor: 'front-desk and sports staff',
-            can: "See today's bookings, mark no-shows, cancel bookings and block courts.",
-            cant: "Can't approve IDs or change booking rules, courts, programmes or staff.",
-          };
-    case 'view_only':
+    case 'admin':
       return {
-        bestFor: 'coaches, wardens, finance',
-        can: 'See bookings, courts and reports.',
-        cant: "Can't change anything.",
+        bestFor: 'front-desk and sports staff',
+        can: 'Everything else: approve IDs, cancel bookings, block courts, add Admins, see history and the activity log.',
+        cant: "Can't change the booking rules (hours, slot length, limits, terms), the sports and courts, or other Super admins.",
       };
   }
 }
 
 /** What a new Super admin will be able to change (asked once more before granting). */
 export const SUPER_ADMIN_POWERS =
-  'booking rules, courts & spots, programmes, staff & roles (including other Super admins), and court blocks that cancel students’ bookings';
+  'the booking rules (hours, slot length, limits and the terms students accept), the sports and courts, and every staff member, including other Super admins';
 
-export type Access = 'can' | 'see' | 'no';
+export type Access = 'can' | 'no';
 
 /** "What each role can do" (permissions.md matrix), in words. */
-export function roleMatrix(
-  receptionApprovesIds: boolean,
-): Array<{ capability: string; access: Record<StaffRole, Access> }> {
+export function roleMatrix(): Array<{ capability: string; access: Record<StaffRole, Access> }> {
   return [
     {
-      capability: "See Home and today's numbers",
-      access: { super_admin: 'can', reception_admin: 'see', view_only: 'see' },
+      capability: 'See Home, Today and who booked each court',
+      access: { super_admin: 'can', admin: 'can' },
     },
     {
       capability: 'Approve or reject student IDs',
-      access: {
-        super_admin: 'can',
-        reception_admin: receptionApprovesIds ? 'can' : 'no',
-        view_only: 'no',
-      },
+      access: { super_admin: 'can', admin: 'can' },
     },
     {
-      capability: 'Mark no-shows, cancel bookings',
-      access: { super_admin: 'can', reception_admin: 'can', view_only: 'see' },
+      capability: 'Cancel bookings and block courts',
+      access: { super_admin: 'can', admin: 'can' },
     },
     {
-      capability: 'Block courts',
-      access: { super_admin: 'can', reception_admin: 'can', view_only: 'no' },
+      capability: 'Add or remove Admins',
+      access: { super_admin: 'can', admin: 'can' },
     },
     {
-      capability: 'Change booking rules, courts, programmes and staff',
-      access: { super_admin: 'can', reception_admin: 'no', view_only: 'no' },
+      capability: 'See history, download it and see the activity log',
+      access: { super_admin: 'can', admin: 'can' },
     },
     {
-      capability: 'See history and download the spreadsheet',
-      access: { super_admin: 'can', reception_admin: 'can', view_only: 'can' },
+      capability: 'Change booking rules and the terms students accept',
+      access: { super_admin: 'can', admin: 'no' },
     },
     {
-      capability: 'See the activity log',
-      access: { super_admin: 'can', reception_admin: 'no', view_only: 'no' },
+      capability: 'Add sports and change how many courts each has',
+      access: { super_admin: 'can', admin: 'no' },
+    },
+    {
+      capability: 'Add, change or remove Super admins',
+      access: { super_admin: 'can', admin: 'no' },
     },
   ];
 }

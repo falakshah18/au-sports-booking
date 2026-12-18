@@ -119,7 +119,7 @@ export function IdPhoto({
 export interface IdZoomSheetProps {
   userId: string;
   name: string;
-  /** Extra line under the title (programme · year). */
+  /** Extra line under the title (for example the email). */
   detail?: string;
   initialSide: IdCardSide;
   onClose: () => void;

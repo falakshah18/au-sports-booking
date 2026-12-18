@@ -88,8 +88,39 @@ describe('ReverifyPage (S13)', () => {
     expect(screen.queryByText(/were cancelled/)).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Re-check my ID' })).toHaveAttribute(
       'href',
-      '/onboarding/details',
+      '/onboarding/photos',
     );
+  });
+});
+
+describe('ReverifyPage rules gate (ADR-014, 18 Dec 2026)', () => {
+  it('asks an expired student to agree to the rules first, before photos or a desk renewal', () => {
+    renderAt(
+      '/reverify',
+      <ReverifyPage />,
+      makeMe({
+        verification_status: 'EXPIRED',
+        verified_until: '2026-12-10',
+        terms: {
+          current_version: '2026-12-18',
+          accepted_version: '2026-12-18',
+          accepted_at: '2026-06-10T10:00:00+05:30',
+          must_accept: true,
+        },
+      }),
+    );
+    expect(screen.getByText('Agree to the rules to renew')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Read and agree' })).toHaveAttribute('href', '/terms');
+    expect(screen.getByText('Read and accept the terms')).toBeInTheDocument();
+  });
+
+  it('shows no rules banner once they agreed', () => {
+    renderAt(
+      '/reverify',
+      <ReverifyPage />,
+      makeMe({ verification_status: 'EXPIRED', verified_until: '2026-12-10' }),
+    );
+    expect(screen.queryByText('Agree to the rules to renew')).not.toBeInTheDocument();
   });
 });
 
@@ -176,9 +207,9 @@ describe('PendingPage (S04)', () => {
     ]);
     expect(steps[1]).toHaveAttribute('aria-current', 'step');
     expect(screen.getByText('aarav.patel@ahduni.edu.in')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Change my details or photos' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Change my photos' })).toHaveAttribute(
       'href',
-      '/onboarding/details',
+      '/onboarding/photos',
     );
   });
 

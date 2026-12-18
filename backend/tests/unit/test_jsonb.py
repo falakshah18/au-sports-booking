@@ -31,8 +31,8 @@ def test_json_scalars_pass_through(value: object) -> None:
 
 
 def test_str_enum_becomes_a_plain_string() -> None:
-    result = to_jsonb(Role.VIEW_ONLY)
-    assert result == "view_only"
+    result = to_jsonb(Role.ADMIN)
+    assert result == "admin"
     assert type(result) is str
 
 
@@ -66,7 +66,7 @@ def test_nested_values_are_converted() -> None:
             "block_date": date(2026, 12, 14),
             "venue_ids": (1, 2),
             "recurrence_group_id": BLOCK_ID,
-            "id_approver_roles": frozenset({Role.SUPER_ADMIN, Role.RECEPTION_ADMIN}),
+            "roles": frozenset({Role.SUPER_ADMIN, Role.ADMIN}),
         },
         "reason": "Practice",
     }
@@ -76,7 +76,7 @@ def test_nested_values_are_converted() -> None:
             "block_date": "2026-12-14",
             "venue_ids": [1, 2],
             "recurrence_group_id": str(BLOCK_ID),
-            "id_approver_roles": ["reception_admin", "super_admin"],
+            "roles": ["admin", "super_admin"],
         },
         "reason": "Practice",
     }

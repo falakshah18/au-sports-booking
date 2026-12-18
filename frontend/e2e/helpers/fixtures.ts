@@ -14,8 +14,9 @@ export const people = {
   rejectedStudent: { email: 'farhan.ali@ahduni.edu.in', name: 'Farhan Ali' },
   expiredStudent: { email: 'tara.menon@ahduni.edu.in', name: 'Tara Menon' },
   superAdmin: { email: 'sunita.rao@ahduni.edu.in', name: 'Sunita Rao' },
-  reception: { email: 'imran.qureshi@ahduni.edu.in', name: 'Imran Qureshi' },
-  viewOnly: { email: 'leela.iyer@ahduni.edu.in', name: 'Leela Iyer' },
+  // The two Admins (no Sports & courts, Booking rules or Rules & regulations pages; the rest a Super admin can do).
+  admin: { email: 'imran.qureshi@ahduni.edu.in', name: 'Imran Qureshi' },
+  secondAdmin: { email: 'leela.iyer@ahduni.edu.in', name: 'Leela Iyer' },
 };
 
 export const venues = {

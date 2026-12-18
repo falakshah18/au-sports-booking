@@ -3,7 +3,7 @@
 Written from issue #69, api-design.md "Booking Rules", business-rules.md Rules 1, 2 and 9,
 logging.md / database.md ``audit_logs`` and ADR-012 (``verification_validity_months`` is never
 ``null``; no academic-year-end settings). Clock: Monday 2026-12-14, 2:20 PM IST; documented
-defaults (08:00-20:00, 60-minute slots, walk-in cutoff 15).
+defaults (08:00-21:00, 60-minute slots, walk-in cutoff 15).
 """
 
 from datetime import datetime, timedelta
@@ -31,8 +31,8 @@ ID_CHECKS = "/api/v1/admin/users"
 AUDIT_LOGS = "/api/v1/admin/audit-logs"
 NOW = "2026-12-14T14:20:00+05:30"
 SUPER_ADMIN_NAME = "Sonia Mehta"
-# The same sentence as the frontend mock (frontend/src/mocks/handlers/staffAdmin.ts).
-ROLES_MESSAGE = "ID approvers must include Super admin and may add Reception admin."
+# Retired in migration 0025 (sports office, 14 Dec 2026): no no-show wait, Admins always review IDs.
+RETIRED_SETTINGS = ("no_show_after_mins", "id_approver_roles")
 
 # frontend/src/lib/api/types.ts `Settings` (#149): every key, nothing more.
 FRONTEND_SETTINGS_KEYS = {
@@ -48,8 +48,6 @@ FRONTEND_SETTINGS_KEYS = {
     "enable_self_cancellation",
     "self_cancel_cutoff_mins",
     "advance_booking_days",
-    "no_show_after_mins",
-    "id_approver_roles",
     "verification_validity_months",
     "expiry_reminder_days",
     "updated_at",
@@ -70,8 +68,6 @@ DEFAULTS_JSON: dict[str, Any] = {
     "enable_self_cancellation": True,
     "self_cancel_cutoff_mins": 30,
     "advance_booking_days": 0,
-    "no_show_after_mins": 10,
-    "id_approver_roles": ["super_admin", "reception_admin"],
     "verification_validity_months": 6,
     "expiry_reminder_days": 30,
 }
@@ -199,9 +195,6 @@ VALID_CHANGES: list[tuple[str, object]] = [
     ("self_cancel_cutoff_mins", 0),
     ("self_cancel_cutoff_mins", 1440),
     ("advance_booking_days", 30),
-    ("no_show_after_mins", 0),
-    ("no_show_after_mins", 240),
-    ("id_approver_roles", ["super_admin"]),
     ("verification_validity_months", 1),
     ("verification_validity_months", 60),
     ("expiry_reminder_days", 1),
@@ -266,14 +259,11 @@ INVALID_CHANGES: list[tuple[str, object]] = [
     ("self_cancel_cutoff_mins", 1441),
     ("advance_booking_days", -1),
     ("advance_booking_days", 31),
-    ("no_show_after_mins", -1),
-    ("no_show_after_mins", 241),
-    ("id_approver_roles", ["reception_admin"]),
-    ("id_approver_roles", ["view_only", "super_admin"]),
-    ("id_approver_roles", []),
-    ("id_approver_roles", ["super_admin", "super_admin"]),
-    ("id_approver_roles", "super_admin"),
-    ("id_approver_roles", None),
+    ("no_show_after_mins", 10),  # retired: an unknown field now, whatever the value
+    ("no_show_after_mins", None),
+    ("id_approver_roles", ["super_admin"]),
+    ("id_approver_roles", ["super_admin", "reception_admin"]),
+    ("terms_text", "New terms"),
     ("verification_validity_months", None),  # never null (ADR-012)
     ("verification_validity_months", 0),
     ("verification_validity_months", 61),
@@ -301,12 +291,15 @@ async def test_a_bad_value_is_refused_and_nothing_is_saved(
     assert await settings_audits(db_session) == []
 
 
-async def test_id_approver_roles_messages_match_the_frontend(admin: httpx.AsyncClient) -> None:
-    for bad in (["reception_admin"], ["view_only", "super_admin"]):
-        resp = await patch(admin, {"id_approver_roles": bad})
+@pytest.mark.parametrize("key", RETIRED_SETTINGS)
+async def test_a_retired_setting_is_an_unknown_field(admin: httpx.AsyncClient, key: str) -> None:
+    resp = await patch(admin, {key: 10})
 
-        assert field_errors(resp) == {"id_approver_roles": ROLES_MESSAGE}
-        assert resp.json()["message"] == ROLES_MESSAGE
+    assert resp.status_code == 400, resp.text
+    assert field_errors(resp) == {key: "This is not a booking rule that can be changed."}
+    assert resp.json()["error_code"] == "INVALID_SETTINGS"
+    body = await read(admin)
+    assert key not in body
 
 
 async def test_opening_and_closing_errors_name_both_times(admin: httpx.AsyncClient) -> None:
@@ -493,8 +486,6 @@ async def test_a_patch_that_changes_nothing_writes_nothing(
     for body in (
         {},
         {"opening_time": "08:00", "max_courts_per_day": None},
-        # The same roles in another order are the same choice.
-        {"id_approver_roles": ["reception_admin", "super_admin"]},
     ):
         result = await patch_ok(admin, body)
 
@@ -515,9 +506,8 @@ async def test_the_audit_row_holds_only_the_changed_settings(
         {
             "default_daily_quota": 2,
             "advance_booking_days": 0,  # unchanged
-            "no_show_after_mins": 15,
+            "walk_in_cutoff_mins": 20,
             "quota_scope": "per_court",
-            "id_approver_roles": ["super_admin"],
         },
     )
 
@@ -531,15 +521,13 @@ async def test_the_audit_row_holds_only_the_changed_settings(
     )
     assert audit.details["before"] == {
         "default_daily_quota": 1,
-        "no_show_after_mins": 10,
+        "walk_in_cutoff_mins": 15,
         "quota_scope": "per_sport",
-        "id_approver_roles": ["super_admin", "reception_admin"],
     }
     assert audit.details["after"] == {
         "default_daily_quota": 2,
-        "no_show_after_mins": 15,
+        "walk_in_cutoff_mins": 20,
         "quota_scope": "per_court",
-        "id_approver_roles": ["super_admin"],
     }
     assert "effective_at" not in audit.details
     row = await get_system_settings(db_session)
@@ -616,8 +604,8 @@ async def test_one_audit_row_per_effective_change(
         # In the order of the Booking rules page (and logging.md), not of the JSONB keys.
         ({"opening_time": "07:00", "closing_time": "22:00"}, "opening time and closing time"),
         (
-            {"no_show_after_mins": 20, "opening_time": "07:00", "default_daily_quota": 2},
-            "opening time, bookings per student per day and no-show wait",
+            {"walk_in_cutoff_mins": 20, "opening_time": "07:00", "default_daily_quota": 2},
+            "opening time, bookings per student per day and late booking cutoff",
         ),
         ({"closing_time": "22:00", "slot_duration_mins": 45}, "closing time and booking length"),
     ],
@@ -636,14 +624,6 @@ async def test_the_activity_log_names_only_the_settings_that_changed(
     assert item["summary"] == f"{SUPER_ADMIN_NAME} changed booking rules: {sentence}"
     # The details still hold both hours (issue #69, booking-engine.md §1).
     assert set(item["details"]["before"]) >= {"opening_time", "closing_time"}
-
-
-async def test_id_approver_roles_are_saved_super_admin_first(admin: httpx.AsyncClient) -> None:
-    await patch_ok(admin, {"id_approver_roles": ["super_admin"]})
-
-    result = await patch_ok(admin, {"id_approver_roles": ["reception_admin", "super_admin"]})
-
-    assert result["settings"]["id_approver_roles"] == ["super_admin", "reception_admin"]
 
 
 # --- Warnings ----------------------------------------------------------------------------------
@@ -665,7 +645,9 @@ async def _bookings_around_now(db: AsyncSession, venue: Venue) -> list[Booking]:
         await make_booking(
             db, await make_student(db), venue, at(17), status=BookingStatus.CANCELLED_BY_USER
         ),
-        await make_booking(db, await make_student(db), venue, at(12), status=BookingStatus.NO_SHOW),
+        await make_booking(
+            db, await make_student(db), venue, at(12), status=BookingStatus.CANCELLED_BY_ADMIN
+        ),
     ]
 
 
@@ -746,36 +728,6 @@ async def test_no_booking_warning_without_bookings_or_without_a_schedule_change(
     assert (await patch_ok(admin, {"walk_in_cutoff_mins": 10}))["warnings"] == []
 
 
-async def test_a_no_show_wait_as_long_as_a_booking_warns(admin: httpx.AsyncClient) -> None:
-    warning = "With these values, no-shows can only be marked after games end."
-
-    assert (await patch_ok(admin, {"no_show_after_mins": 59}))["warnings"] == []
-    assert (await patch_ok(admin, {"no_show_after_mins": 60}))["warnings"] == [warning]
-    # A shorter booking can make an unchanged wait too long.
-    assert (await patch_ok(admin, {"no_show_after_mins": 30}))["warnings"] == []
-    assert (await patch_ok(admin, {"slot_duration_mins": 30}))["warnings"] == [warning]
-    # Not repeated for unrelated changes.
-    assert (await patch_ok(admin, {"advance_booking_days": 1}))["warnings"] == []
-
-
-async def test_a_no_show_wait_as_long_as_the_short_final_slot_warns(
-    admin: httpx.AsyncClient,
-) -> None:
-    """08:10-20:00 with 60-minute slots ends with a 50-minute game (Rule 1)."""
-    short = (
-        "With these values, no-shows for the shorter last game of the day (50 minutes) "
-        "can only be marked after it ends."
-    )
-    await patch_ok(admin, {"no_show_after_mins": 50})
-
-    # Only the hours changed, and now the last game is shorter than the wait.
-    assert (await patch_ok(admin, {"opening_time": "08:10"}))["warnings"] == [short]
-    assert (await patch_ok(admin, {"no_show_after_mins": 49}))["warnings"] == []
-    assert (await patch_ok(admin, {"no_show_after_mins": 50}))["warnings"] == [short]
-    # Hours that divide evenly again: no short slot, no warning.
-    assert (await patch_ok(admin, {"opening_time": "08:00"}))["warnings"] == []
-
-
 async def test_lowering_a_limit_warns_that_bookings_stay(admin: httpx.AsyncClient) -> None:
     warning = "Bookings already made stay; the lower limit applies to new ones."
 
@@ -796,17 +748,16 @@ async def test_warnings_never_block_a_save(
     await patch_ok(admin, {"default_daily_quota": 2})
 
     result = await patch_ok(
-        admin, {"slot_duration_mins": 30, "no_show_after_mins": 30, "default_daily_quota": 1}
+        admin, {"slot_duration_mins": 30, "walk_in_cutoff_mins": 5, "default_daily_quota": 1}
     )
 
     assert result["warnings"] == [
         "1 booking later today keeps its original times.",
-        "With these values, no-shows can only be marked after games end.",
         "Bookings already made stay; the lower limit applies to new ones.",
     ]
     assert rules(await read(admin)) == DEFAULTS_JSON | {
         "slot_duration_mins": 30,
-        "no_show_after_mins": 30,
+        "walk_in_cutoff_mins": 5,
     }
 
 
@@ -828,7 +779,6 @@ async def test_me_settings_follow_the_change_on_the_next_request(
         "enable_self_cancellation": False,
         "self_cancel_cutoff_mins": 0,
         "advance_booking_days": 3,
-        "no_show_after_mins": 5,
         "default_daily_quota": 2,
         "walk_in_cutoff_mins": 20,
         # GET /me carries the renewal period since #148 (MeSettings, ADR-012).
@@ -846,10 +796,12 @@ async def test_me_settings_follow_the_change_on_the_next_request(
         assert me_settings == change
 
 
-async def test_removing_reception_admin_closes_id_checks_on_the_next_request(
+async def test_both_staff_roles_review_ids_whatever_the_booking_rules_say(
     admin: httpx.AsyncClient, db_session: AsyncSession, client_as: ClientAs
 ) -> None:
-    reception = client_as(await make_staff(db_session, role=Role.RECEPTION_ADMIN))
+    """Admins always review IDs now (``id_approver_roles`` is gone): saving booking rules, even
+    naming the retired setting, never changes who may."""
+    staff = client_as(await make_staff(db_session, role=Role.ADMIN))
 
     async def permissions(client: httpx.AsyncClient) -> list[str]:
         resp = await client.get(ME)
@@ -857,32 +809,23 @@ async def test_removing_reception_admin_closes_id_checks_on_the_next_request(
         found: list[str] = resp.json()["permissions"]
         return found
 
-    assert (await reception.get(ID_CHECKS)).status_code == 200
-    assert "review_ids" in await permissions(reception)
+    assert (await patch(admin, {"id_approver_roles": ["super_admin"]})).status_code == 400
+    await patch_ok(admin, {"walk_in_cutoff_mins": 10})
 
-    await patch_ok(admin, {"id_approver_roles": ["super_admin"]})
-
-    resp = await reception.get(ID_CHECKS)
-    assert resp.status_code == 403
-    assert resp.json()["error_code"] == "FORBIDDEN_ROLE"
-    assert "review_ids" not in await permissions(reception)
+    assert (await staff.get(ID_CHECKS)).status_code == 200
+    assert "review_ids" in await permissions(staff)
     assert "review_ids" in await permissions(admin)
     assert (await admin.get(ID_CHECKS)).status_code == 200
-
-    await patch_ok(admin, {"id_approver_roles": ["super_admin", "reception_admin"]})
-
-    assert (await reception.get(ID_CHECKS)).status_code == 200
-    assert "review_ids" in await permissions(reception)
 
 
 # --- Who may call it ----------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("role", [Role.RECEPTION_ADMIN, Role.VIEW_ONLY])
-async def test_other_staff_get_forbidden_role(
-    super_admin: User, db_session: AsyncSession, client_as: ClientAs, role: Role
+async def test_an_admin_gets_forbidden_role_on_booking_rules(
+    super_admin: User, db_session: AsyncSession, client_as: ClientAs
 ) -> None:
-    client = client_as(await make_staff(db_session, role=role))
+    """Booking rules are Super-admin only (``MANAGE_SETUP``)."""
+    client = client_as(await make_staff(db_session, role=Role.ADMIN))
 
     for resp in (
         await client.get(SETTINGS),

@@ -86,7 +86,7 @@ async def test_parallel_self_demotions_leave_one_super_admin(
     async def demote(caller: User) -> httpx.Response:
         async with _http_client_for(caller, app) as client:
             await barrier.wait()
-            return await client.patch(_staff_url(caller), json={"role": "view_only"})
+            return await client.patch(_staff_url(caller), json={"role": "admin"})
 
     resps = _unwrap_responses(await run_concurrently(demote(sa1), demote(sa2)))
     statuses = sorted(r.status_code for r in resps)
@@ -126,7 +126,7 @@ async def test_parallel_mutual_demotions_leave_one_super_admin(
 
     async def demote(caller: User, target: User) -> httpx.Response:
         async with _http_client_for(caller, app) as client:
-            return await client.patch(_staff_url(target), json={"role": "view_only"})
+            return await client.patch(_staff_url(target), json={"role": "admin"})
 
     resps = _unwrap_responses(await run_concurrently(demote(sa1, sa2), demote(sa2, sa1)))
     statuses = sorted(r.status_code for r in resps)
@@ -134,8 +134,12 @@ async def test_parallel_mutual_demotions_leave_one_super_admin(
     loser = next(r for r in resps if r.status_code == 409)
     assert loser.json()["error_code"] == "LAST_SUPER_ADMIN"
     demoted = sa1 if resps[0] is loser else sa2
+    survivor = sa2 if demoted is sa1 else sa1
+    monkeypatch.setattr(users_repo, "lock_super_admins_for_no_key_update", lock)  # no barrier
     async with _http_client_for(demoted, app) as client:
-        denied = await client.get(STAFF_PATH)
+        # Now an Admin: still lists staff, but may not touch the remaining Super admin.
+        assert (await client.get(STAFF_PATH)).status_code == 200
+        denied = await client.patch(_staff_url(survivor), json={"role": "admin"})
         assert denied.status_code == 403
         assert denied.json()["error_code"] == "FORBIDDEN_ROLE"
 
@@ -247,9 +251,9 @@ async def test_three_super_admins_stepping_down_at_once_leave_exactly_one(
 
     resps = _unwrap_responses(
         await run_concurrently(
-            step_down(admins[0], "view_only"),
+            step_down(admins[0], "admin"),
             step_down(admins[1], "delete"),
-            step_down(admins[2], "reception_admin"),
+            step_down(admins[2], "admin"),
         )
     )
 
@@ -279,7 +283,7 @@ async def test_a_role_change_racing_a_removal_of_the_same_person_ends_as_a_stude
     async def demote() -> httpx.Response:
         async with _http_client_for(sa1, app) as client:
             await barrier.wait()
-            return await client.patch(_staff_url(target), json={"role": "view_only"})
+            return await client.patch(_staff_url(target), json={"role": "admin"})
 
     async def remove() -> httpx.Response:
         async with _http_client_for(sa2, app) as client:
@@ -309,7 +313,7 @@ async def test_staff_changes_never_wait_on_another_super_admins_audited_action(
         await make_settings(setup)
         actor = await make_staff(setup, role=Role.SUPER_ADMIN)
         busy = await make_staff(setup, role=Role.SUPER_ADMIN)
-        other = await make_staff(setup, role=Role.VIEW_ONLY)
+        other = await make_staff(setup, role=Role.SUPER_ADMIN)
         await setup.commit()
 
     async with committed_db.session() as busy_tx:
@@ -333,6 +337,6 @@ async def test_staff_changes_never_wait_on_another_super_admins_audited_action(
             else:
                 target = busy.id if change == "demote_the_busy_admin" else other.id
                 await staff_service.change_staff_role(
-                    session, actor=caller, user_id=target, role=Role.RECEPTION_ADMIN
+                    session, actor=caller, user_id=target, role=Role.ADMIN
                 )
         await busy_tx.rollback()

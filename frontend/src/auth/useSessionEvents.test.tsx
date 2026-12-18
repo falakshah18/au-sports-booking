@@ -74,7 +74,7 @@ describe('useSessionEvents', () => {
     ],
     ['FORBIDDEN', "You don't have access to this page."],
   ])('%s refetches /me, toasts and goes home', async (code, sentence) => {
-    getMe.mockResolvedValue(makeMe({ role: code === 'FORBIDDEN' ? 'student' : 'reception_admin' }));
+    getMe.mockResolvedValue(makeMe({ role: code === 'FORBIDDEN' ? 'student' : 'admin' }));
     setup('/admin/settings');
     fire(ACCESS_DENIED_EVENT, new ApiError(403, code, 'x'));
     await waitFor(() =>
@@ -110,7 +110,7 @@ describe('useSessionEvents', () => {
   });
 
   it('several FORBIDDEN_ROLE at once: one GET /me, one toast', async () => {
-    getMe.mockResolvedValue(makeMe({ role: 'view_only' }));
+    getMe.mockResolvedValue(makeMe({ role: 'admin' }));
     setup('/admin/staff');
     for (let i = 0; i < 5; i++) fire(ACCESS_DENIED_EVENT, new ApiError(403, 'FORBIDDEN_ROLE', 'x'));
     await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/admin'));

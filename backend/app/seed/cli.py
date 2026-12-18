@@ -68,7 +68,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--dev",
         action="store_true",
         help=(
-            "also add sample sports and courts, programmes, staff, students, bookings and blocks "
+            "also add sample sports and courts, staff, students, bookings and blocks "
             "(local development only; needs APP_ENV explicitly set to development or test)"
         ),
     )
@@ -92,11 +92,10 @@ def _log_dev(result: DevSeedResult) -> None:
         logger.info("dev seed: nothing to do")
         return
     logger.info(
-        "dev seed: created %d sports, %d courts, %d programmes, %d staff, %d students, "
+        "dev seed: created %d sports, %d courts, %d staff, %d students, "
         "%d ID photos, %d blocks, %d bookings, %d audit rows",
         result.sports_created,
         result.courts_created,
-        result.programs_created,
         result.staff_created,
         result.students_created,
         result.photos_written,

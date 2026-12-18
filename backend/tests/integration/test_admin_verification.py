@@ -1,7 +1,8 @@
 """PATCH /api/v1/admin/users/{id}/verification and revoking via /status against PostgreSQL (#42).
 
-Corrections to the programme or admission year, setting / extending / shortening
-``verified_until`` (and what a shorter date cancels), and revoking an approved student's access.
+Setting / extending / shortening ``verified_until`` (and what a shorter date cancels), and revoking
+an approved student's access. The programme and the years are no longer collected or corrected
+(migration 0025): ``verified_until`` is the only field of the body.
 """
 
 import uuid
@@ -18,8 +19,8 @@ from app.services.admin_users import ACCESS_REVOKED_BOOKING_REASON
 from app.services.verification import add_months, assert_can_book
 from tests.conftest import ClientAs, FreezeTime
 from tests.factories import (
+    accept_current_terms,
     make_booking,
-    make_program,
     make_settings,
     make_staff,
     make_student,
@@ -52,7 +53,10 @@ async def _settings(db_session: AsyncSession) -> None:
 
 
 async def _audits(db: AsyncSession, student: User) -> list[AuditLog]:
-    stmt = select(AuditLog).where(AuditLog.target_id == str(student.id))
+    # The student's own TERMS_ACCEPTED rows (the rules come before a renewal) are not staff changes.
+    stmt = select(AuditLog).where(
+        AuditLog.target_id == str(student.id), AuditLog.action_type != "TERMS_ACCEPTED"
+    )
     return list((await db.scalars(stmt)).all())
 
 
@@ -67,83 +71,36 @@ async def _booking(db: AsyncSession, booking: Booking) -> Booking:
 
 
 async def _unchanged(db: AsyncSession, student: User) -> None:
-    before = (student.verification_status, student.verified_until, student.admission_year)
+    before = (student.verification_status, student.verified_until)
     await db.refresh(student)
-    assert (student.verification_status, student.verified_until, student.admission_year) == before
+    assert (student.verification_status, student.verified_until) == before
     assert await _audits(db, student) == []
     assert await _emails(db, student) == []
-
-
-async def test_correcting_the_programme_of_a_pending_student_changes_no_expiry(
-    db_session: AsyncSession, client_as: ClientAs
-) -> None:
-    admin = await make_staff(db_session, role=Role.RECEPTION_ADMIN)
-    student = await make_student(db_session, status=S.PENDING)
-    other = await make_program(db_session)
-    old_program_id = student.program_id
-
-    resp = await client_as(admin).patch(_verification(student), json={"program_id": other.id})
-
-    assert resp.status_code == 200, resp.text
-    assert resp.json()["program"] == {"id": other.id, "name": other.name}
-    assert resp.json()["verified_until"] is None
-    await db_session.refresh(student)
-    assert student.program_id == other.id
-    assert student.verified_until is None
-    assert student.verification_status == S.PENDING
-    (audit,) = await _audits(db_session, student)
-    assert audit.action_type == "VERIFICATION_UPDATED"
-    assert audit.actor_id == admin.id
-    assert audit.details["before"] == {"program_id": old_program_id}
-    assert audit.details["after"] == {"program_id": other.id}
-    assert audit.details["cancelled_booking_ids"] == []
-    assert await _emails(db_session, student) == []
-
-
-async def test_correcting_the_year_of_an_approved_student_keeps_verified_until(
-    db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime
-) -> None:
-    frozen_time(NOW)
-    admin = await make_staff(db_session)
-    until = TODAY + timedelta(days=90)
-    student = await make_student(
-        db_session, status=S.APPROVED, verified_until=until, admission_year=2024
-    )
-    stamp = datetime(2026, 12, 1, tzinfo=UTC)
-    student.expiry_reminder_sent_at = stamp
-    await db_session.flush()
-
-    resp = await client_as(admin).patch(_verification(student), json={"admission_year": 2025})
-
-    assert resp.status_code == 200, resp.text
-    assert resp.json()["admission_year"] == 2025
-    assert resp.json()["verified_until"] == until.isoformat()
-    await db_session.refresh(student)
-    assert student.verified_until == until
-    assert student.expiry_reminder_sent_at == stamp  # only a date change resets it
-    (audit,) = await _audits(db_session, student)
-    assert audit.details["before"] == {"admission_year": 2024}
-    assert audit.details["after"] == {"admission_year": 2025}
 
 
 @pytest.mark.parametrize(
     "body",
     [
-        {"program_id": 99_999},
-        {"admission_year": 1970},  # more than 50 years back (#88)
-        {"admission_year": 2999},
+        {"program_id": 1},
+        {"admission_year": 2025},
+        {"graduation_year": 2028},
+        {"program_id": 1, "verified_until": "2027-03-01"},
+        {"admission_year": 2025, "verified_until": "2027-03-01"},
+        {"graduation_year": 2028, "verified_until": "2027-03-01"},
     ],
 )
-async def test_a_bad_programme_or_year_is_invalid_onboarding(
+async def test_the_retired_corrections_are_refused(
     db_session: AsyncSession, client_as: ClientAs, body: dict[str, Any]
 ) -> None:
-    admin = await make_staff(db_session)
+    """The programme and the years are not collected any more: a body naming one is a ``422``
+    and nothing changes, even next to a valid date."""
+    admin = await make_staff(db_session, role=Role.ADMIN)
     student = await make_student(db_session)
 
     resp = await client_as(admin).patch(_verification(student), json=body)
 
-    assert resp.status_code == 400
-    assert resp.json()["error_code"] == "INVALID_ONBOARDING"
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["error_code"] == "VALIDATION_ERROR"
     await _unchanged(db_session, student)
 
 
@@ -186,6 +143,7 @@ async def test_extending_an_expired_student_approves_them_and_they_can_book_agai
     student = await make_student(
         db_session, status=S.EXPIRED, verified_until=TODAY - timedelta(days=3)
     )
+    await accept_current_terms(client_as(student))  # the renewal starts with the rules (ADR-014)
     new = TODAY + timedelta(days=60)
 
     resp = await client_as(admin).patch(
@@ -211,6 +169,7 @@ async def test_a_lapsed_approval_not_yet_swept_is_extended_too(
     student = await make_student(
         db_session, status=S.APPROVED, verified_until=TODAY - timedelta(days=1)
     )
+    await accept_current_terms(client_as(student))  # the renewal starts with the rules (ADR-014)
 
     resp = await client_as(admin).patch(
         _verification(student), json={"verified_until": "2027-03-01"}
@@ -373,7 +332,9 @@ async def test_unknown_and_staff_ids_are_not_found(
     other_staff = await make_staff(db_session)
 
     for target in (uuid.uuid4(), other_staff.id):
-        resp = await client_as(admin).patch(_verification(target), json={"admission_year": 2025})
+        resp = await client_as(admin).patch(
+            _verification(target), json={"verified_until": "2027-03-01"}
+        )
         assert resp.status_code == 404
         assert resp.json()["error_code"] == "NOT_FOUND"
 
@@ -383,9 +344,8 @@ async def test_unknown_and_staff_ids_are_not_found(
     [
         {},
         {"verified_until": None},
-        {"program_id": "4"},
-        {"program_id": True},
-        {"admission_year": 2023.5},
+        {"verified_until": 20270301},
+        {"verified_until": True},
         {"verified_until": "tomorrow"},
         {"verified_until": "2027-03-01", "status": "APPROVED"},
     ],
@@ -403,23 +363,29 @@ async def test_malformed_bodies_are_validation_errors(
     await _unchanged(db_session, student)
 
 
-async def test_view_only_and_students_are_refused(
-    db_session: AsyncSession, client_as: ClientAs
-) -> None:
-    view_only = await make_staff(db_session, role=Role.VIEW_ONLY)
+async def test_students_are_refused(db_session: AsyncSession, client_as: ClientAs) -> None:
     caller = await make_student(db_session)
     student = await make_student(db_session)
-    body = {"admission_year": 2025}
+    body = {"verified_until": "2027-03-01"}
 
-    forbidden_role = await client_as(view_only).patch(_verification(student), json=body)
     forbidden = await client_as(caller).patch(_verification(student), json=body)
 
-    assert (forbidden_role.status_code, forbidden_role.json()["error_code"]) == (
-        403,
-        "FORBIDDEN_ROLE",
-    )
     assert (forbidden.status_code, forbidden.json()["error_code"]) == (403, "FORBIDDEN")
     await _unchanged(db_session, student)
+
+
+@pytest.mark.parametrize("role", [Role.ADMIN, Role.SUPER_ADMIN])
+async def test_both_staff_roles_may_correct_the_date(
+    db_session: AsyncSession, client_as: ClientAs, role: Role
+) -> None:
+    staff = await make_staff(db_session, role=role)
+    student = await make_student(db_session)
+
+    resp = await client_as(staff).patch(
+        _verification(student), json={"verified_until": "2027-03-01"}
+    )
+
+    assert resp.status_code == 200, resp.text
 
 
 async def test_revoking_an_approved_student_cancels_bookings_and_sends_both_emails(

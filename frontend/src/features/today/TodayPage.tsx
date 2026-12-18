@@ -39,7 +39,7 @@ const EARLIER_HOURS_SHOWN = 2;
 /**
  * AD02 / AD11 (desktop) and AM02 / AM03 / AM12 (mobile) — Today, the live view of today's games.
  * Desktop: courts × hours board with a roster panel. Mobile: Now / Next / Later game cards with a
- * bottom-sheet roster. View only sees the same data with no buttons. Polls every 10 s.
+ * bottom-sheet with the booking. One booking is one whole court. Polls every 10 s.
  */
 export default function TodayPage() {
   const canManage = useCan(Permission.MANAGE_BOOKINGS);

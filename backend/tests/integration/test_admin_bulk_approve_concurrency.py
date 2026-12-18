@@ -44,7 +44,7 @@ async def _setup(
     async with committed_db.session() as session:
         await make_settings(session)
         first = await make_staff(session)
-        second = await make_staff(session, role=Role.RECEPTION_ADMIN)
+        second = await make_staff(session, role=Role.ADMIN)
         rows = [await make_student(session, status=S.PENDING) for _ in range(students)]
         await session.commit()
         picked = []

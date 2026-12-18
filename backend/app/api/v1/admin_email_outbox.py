@@ -1,7 +1,8 @@
-"""Email problems for Super admins: ``/admin/email-outbox`` (api-design.md; #81, ADR-005).
+"""Email problems: ``/admin/email-outbox`` (api-design.md; #81, ADR-005).
 
-Reads need ``VIEW_AUDIT_LOG`` (the Activity log's permission), the retry ``MANAGE_SETUP``; both
-are Super admin only. Responses never carry ``payload`` or the raw ``last_error``.
+Reads need ``VIEW_AUDIT_LOG`` (the Activity log's permission, held by both staff roles), the
+retry ``MANAGE_SETUP`` (Super admin only). Responses never carry ``payload`` or the raw
+``last_error``.
 """
 
 import uuid
@@ -38,7 +39,7 @@ async def email_outbox_summary(
     now: Annotated[datetime, Depends(get_now)],
     response: Response,
 ) -> EmailOutboxSummary:
-    """Super admins only. ``failed_last_7_days`` counts ``FAILED`` rows created in 7 days."""
+    """Both staff roles. ``failed_last_7_days`` counts ``FAILED`` rows created in 7 days."""
     response.headers["Cache-Control"] = NO_STORE
     return await service.get_summary(session, now=now, daily_limit=config.EMAIL_DAILY_LIMIT)
 

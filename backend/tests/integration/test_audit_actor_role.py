@@ -65,7 +65,7 @@ async def test_a_super_admin_who_demotes_themself_is_logged_as_a_super_admin(
     first = await make_staff(db_session, role=Role.SUPER_ADMIN, full_name="Sonia Mehta")
     second = await make_staff(db_session, role=Role.SUPER_ADMIN)
 
-    resp = await client_as(first).patch(f"{STAFF_PATH}/{first.id}", json={"role": "view_only"})
+    resp = await client_as(first).patch(f"{STAFF_PATH}/{first.id}", json={"role": "admin"})
     assert resp.status_code == 200, resp.text
 
     (row,) = await _rows(db_session, AuditAction.STAFF_ROLE_CHANGED)
@@ -87,21 +87,21 @@ async def test_a_super_admin_who_removes_themself_is_logged_as_a_super_admin(
     assert (row.actor_id, row.actor_role) == (first.id, "super_admin")
 
 
-async def test_demoting_someone_else_stores_the_actors_role_not_the_targets(
+async def test_changing_someone_elses_role_stores_the_actors_role_not_the_targets(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     admin = await make_staff(db_session, role=Role.SUPER_ADMIN)
-    other = await make_staff(db_session, role=Role.RECEPTION_ADMIN)
+    other = await make_staff(db_session, role=Role.ADMIN)
 
-    resp = await client_as(admin).patch(f"{STAFF_PATH}/{other.id}", json={"role": "view_only"})
+    resp = await client_as(admin).patch(f"{STAFF_PATH}/{other.id}", json={"role": "super_admin"})
     assert resp.status_code == 200, resp.text
 
     (row,) = await _rows(db_session, AuditAction.STAFF_ROLE_CHANGED)
     assert row.actor_role == "super_admin"
-    assert row.details["after"] == {"role": "view_only"}
+    assert row.details["after"] == {"role": "super_admin"}
 
 
-@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.RECEPTION_ADMIN])
+@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.ADMIN])
 async def test_block_create_edit_and_delete_record_the_acting_role(
     db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime, role: Role
 ) -> None:
@@ -140,11 +140,11 @@ async def test_a_promoted_actor_keeps_the_role_they_had(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     admin = await make_staff(db_session, role=Role.SUPER_ADMIN)
-    later_admin = await make_staff(db_session, role=Role.RECEPTION_ADMIN, full_name="Ravi Kumar")
+    later_admin = await make_staff(db_session, role=Role.ADMIN, full_name="Ravi Kumar")
     await record_audit(
         db_session,
         actor=later_admin,
-        action=AuditAction.BOOKING_NO_SHOW,
+        action=AuditAction.BOOKING_CANCELLED_BY_STAFF,
         target_type=AuditTarget.BOOKING,
         target_id=uuid.uuid4(),
     )
@@ -152,7 +152,7 @@ async def test_a_promoted_actor_keeps_the_role_they_had(
     await db_session.flush()
 
     item = (await client_as(admin).get(AUDIT_PATH)).json()["items"][0]
-    assert item["actor_role"] == "reception_admin"
+    assert item["actor_role"] == "admin"
 
 
 async def test_a_student_actor_is_stored_as_a_student(db_session: AsyncSession) -> None:
@@ -221,7 +221,7 @@ async def test_the_role_cannot_be_rewritten_even_through_the_scrub_exception(
     db_session: AsyncSession,
 ) -> None:
     """The trigger's #151 exception lets the owner change ``details`` alone: never the role."""
-    staff = await make_staff(db_session, role=Role.RECEPTION_ADMIN)
+    staff = await make_staff(db_session, role=Role.ADMIN)
     row = await record_audit(
         db_session,
         actor=staff,
@@ -243,7 +243,7 @@ async def test_the_role_cannot_be_rewritten_even_through_the_scrub_exception(
 
 async def test_the_identity_scrub_keeps_the_actor_role(db_session: AsyncSession) -> None:
     """#218's SECURITY DEFINER scrub still works on rows with a role, and leaves the role alone."""
-    staff = await make_staff(db_session, role=Role.RECEPTION_ADMIN)
+    staff = await make_staff(db_session, role=Role.ADMIN)
     student = await make_student(
         db_session,
         email="riya.shah@ahduni.edu.in",
@@ -265,7 +265,7 @@ async def test_the_identity_scrub_keeps_the_actor_role(db_session: AsyncSession)
 
     assert changed == 1
     await db_session.refresh(row)
-    assert row.actor_role == "reception_admin"
+    assert row.actor_role == "admin"
     assert row.details["reason"] == "[deleted] asked by mail from [deleted]"
 
 
@@ -296,7 +296,7 @@ async def test_an_actor_who_never_signed_in_still_shows_their_stored_role(
 ) -> None:
     """``actor_name``/``actor_email`` come from the live row; the stored role does not need it."""
     admin = await make_staff(db_session, role=Role.SUPER_ADMIN)
-    gone: User = await make_staff(db_session, role=Role.VIEW_ONLY, signed_in=False)
+    gone: User = await make_staff(db_session, role=Role.ADMIN, signed_in=False)
     await record_audit(
         db_session,
         actor=gone,
@@ -306,4 +306,4 @@ async def test_an_actor_who_never_signed_in_still_shows_their_stored_role(
     )
 
     item = (await client_as(admin).get(AUDIT_PATH)).json()["items"][0]
-    assert (item["actor_id"], item["actor_role"]) == (str(gone.id), "view_only")
+    assert (item["actor_id"], item["actor_role"]) == (str(gone.id), "admin")

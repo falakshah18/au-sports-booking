@@ -137,7 +137,7 @@ async def test_first_login_wins_add(
         response = await admin.post(STAFF_PATH, json={"email": EMAIL})
     assert response.status_code == 201
     assert not response.json()["pending_first_sign_in"]
-    assert response.json()["role"] == Role.VIEW_ONLY.value
+    assert response.json()["role"] == Role.ADMIN.value
     async with committed_db.session() as session:
         audit = (await session.scalars(select(AuditLog))).one()
         assert audit.details["before"] == {"role": "student"}

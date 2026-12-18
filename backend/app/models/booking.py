@@ -1,4 +1,9 @@
-"""Bookings on shared-capacity courts (database.md ``bookings``; ADR-008)."""
+"""Bookings on courts (database.md ``bookings``; ADR-008).
+
+The schema keeps shared capacity (``spot_no`` in ``1..venues.capacity``), but since migration 0025
+every court has ``capacity = 1``: one student books the whole court for their group (decision
+#61, #153).
+"""
 
 import uuid
 from datetime import date, datetime
@@ -13,11 +18,11 @@ from app.models.user import User
 
 
 class Booking(UUIDPrimaryKey, CreatedAt, Base):
-    """One row = one player's spot.
+    """One row = one booking of a spot (with ``capacity = 1``, the whole court).
 
     The venue row lock in the booking service is the main guard (booking-engine.md §2); the two
-    partial unique indexes are its backstop and ignore non-``CONFIRMED`` rows, so a cancelled or
-    no-show spot can be booked again. Deliberately no ``EXCLUDE`` constraint (ADR-008) and no
+    partial unique indexes are its backstop and ignore non-``CONFIRMED`` rows, so a cancelled
+    spot can be booked again. Deliberately no ``EXCLUDE`` constraint (ADR-008) and no
     check of ``spot_no`` against ``venues.capacity``.
     """
 
@@ -26,10 +31,9 @@ class Booking(UUIDPrimaryKey, CreatedAt, Base):
         # CHECK names get the "ck_bookings_" prefix from the naming convention.
         CheckConstraint("spot_no >= 1", name="spot_no_min"),
         CheckConstraint(
-            "status IN ('CONFIRMED', 'CANCELLED_BY_USER', 'CANCELLED_BY_ADMIN', 'NO_SHOW')",
+            "status IN ('CONFIRMED', 'CANCELLED_BY_USER', 'CANCELLED_BY_ADMIN')",
             name="status",
         ),
-        CheckConstraint("(status = 'NO_SHOW') = (no_show_at IS NOT NULL)", name="no_show_at"),
         CheckConstraint("start_time < end_time", name="time_order"),
         CheckConstraint(
             "status <> 'CANCELLED_BY_ADMIN' OR cancellation_reason IS NOT NULL",
@@ -59,13 +63,13 @@ class Booking(UUIDPrimaryKey, CreatedAt, Base):
             unique=True,
             postgresql_where=text("status = 'CONFIRMED'"),
         ),
-        # Daily quota checks (CONFIRMED and NO_SHOW both count).
+        # Daily quota checks (only CONFIRMED bookings count).
         Index(
             "idx_bookings_user_date_sport",
             "user_id",
             "booking_date",
             "sport_id",
-            postgresql_where=text("status IN ('CONFIRMED', 'NO_SHOW')"),
+            postgresql_where=text("status = 'CONFIRMED'"),
         ),
         # Today board and staff roster.
         Index("idx_bookings_venue_date", "venue_id", "booking_date", "status"),
@@ -96,9 +100,6 @@ class Booking(UUIDPrimaryKey, CreatedAt, Base):
     # Required for CANCELLED_BY_ADMIN and sent as-is in the cancellation email; the optional
     # student reason for CANCELLED_BY_USER. Staff input, treated as plain text.
     cancellation_reason: Mapped[str | None] = mapped_column(Text)
-    # Set together when staff mark NO_SHOW and cleared together on undo.
-    no_show_at: Mapped[datetime | None]
-    no_show_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     # The block whose save cancelled this booking (block preemption #58, decision G39), so a
     # block's "N students told by email" survives an edit of its reason. NULL for every other
     # cancellation. Deleting the block sets it back to NULL; the booking stays cancelled.
@@ -106,7 +107,6 @@ class Booking(UUIDPrimaryKey, CreatedAt, Base):
         ForeignKey("admin_blocks.id", ondelete="SET NULL")
     )
 
-    user: Mapped[User] = relationship(foreign_keys="Booking.user_id")
+    user: Mapped[User] = relationship()
     venue: Mapped[Venue] = relationship()
     sport: Mapped[Sport] = relationship()
-    no_show_staff: Mapped[User | None] = relationship(foreign_keys="Booking.no_show_by")

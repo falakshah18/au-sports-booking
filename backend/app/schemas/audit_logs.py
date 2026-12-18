@@ -1,8 +1,9 @@
 """Activity log response: ``GET /api/v1/admin/audit-logs`` (api-design.md; #71).
 
-Super admins only. Built by ``app.services.activity_log``. ``action_type`` and ``target_type``
-are plain strings, not the enums, so rows written with an action this code no longer knows still
-load. ``details`` is the stored JSON with secrets and ID photo paths masked.
+Staff with ``VIEW_AUDIT_LOG`` (Super admins and Admins). Built by ``app.services.activity_log``.
+``action_type`` and ``target_type`` are plain strings, not the enums, so rows written with an
+action this code no longer knows still load. ``details`` is the stored JSON with secrets and ID
+photo paths masked.
 """
 
 import uuid

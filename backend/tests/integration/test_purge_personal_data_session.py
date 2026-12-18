@@ -5,7 +5,7 @@ account creates a fresh account, an upload that was in flight is refused, and st
 see the anonymised row in the student lists. Each test runs in the rolled-back ``db_session``.
 """
 
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -14,8 +14,8 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ApiError, ErrorCode
-from app.core.time import today_ist
-from app.models import Program, User
+from app.core.time import now_utc, today_ist
+from app.models import User
 from app.models.enums import Role, VerificationStatus
 from app.models.user import tombstone_email
 from app.repositories import users as users_repo
@@ -23,7 +23,6 @@ from app.repositories.users import StudentListStatus
 from app.services import onboarding as onboarding_service
 from app.services.auth import sign_in_with_google
 from app.services.personal_data_retention import purge_expired_personal_data
-from app.services.terms import TERMS_VERSION
 from app.services.verification import add_months
 from tests import imaging
 from tests.conftest import ClientAs
@@ -78,7 +77,7 @@ async def test_a_session_from_before_the_deletion_ends(
         "error_code": "UNAUTHENTICATED",
         "message": "Your session has ended. Please sign in again.",
     }
-    cleared = [h for h in resp.headers.get_list("set-cookie") if h.startswith("au_session=")]
+    cleared = [h for h in resp.headers.get_list("set-cookie") if h.startswith("__session=")]
     assert cleared and "max-age=0" in cleared[0].lower()
 
 
@@ -107,26 +106,20 @@ async def test_signing_in_again_creates_a_fresh_account(
 async def test_an_upload_in_flight_when_the_account_is_deleted_is_refused_without_files(
     db_session: AsyncSession, tmp_path: Path
 ) -> None:
-    program = Program(name="BTech")
-    db_session.add(program)
-    await db_session.flush()
-    program_id = program.id  # the job's commit expires the objects this session holds
     storage = tmp_path / "id-cards"
     storage.mkdir()
-    # The request loaded the student (get_current_user) before the job anonymised the row.
-    student = await _deleted_student(db_session, storage)
+    # The request loaded the student (get_current_user) before the job anonymised the row; they had
+    # accepted the rules for the renewal, so only the check under the row lock can refuse.
+    student = await _deleted_student(
+        db_session, storage, terms_accepted_at=now_utc() + timedelta(minutes=1)
+    )
 
     with pytest.raises(ApiError) as excinfo:
         await onboarding_service.submit_onboarding(
             db_session,
             student,
             storage_root=storage,
-            program_id=program_id,
-            admission_year=today_ist().year - 1,
-            graduation_year=today_ist().year + 3,
             consent=True,
-            terms_accepted=True,
-            terms_version=TERMS_VERSION,
             front=imaging.encode((32, 32), "JPEG"),
             back=imaging.encode((32, 32), "PNG"),
         )
@@ -137,7 +130,7 @@ async def test_an_upload_in_flight_when_the_account_is_deleted_is_refused_withou
     )
     assert [p for p in storage.rglob("*") if p.is_file()] == []
     row = await db_session.get_one(User, student.id, populate_existing=True)
-    assert row.id_card_front_path is None and row.program_id is None
+    assert row.id_card_front_path is None
 
 
 @pytest.mark.parametrize("status", list(StudentListStatus))

@@ -28,7 +28,6 @@ pytestmark = pytest.mark.db
 SETTINGS = "/api/v1/admin/settings"
 SLOTS = "/api/v1/slots"
 BOOKINGS = "/api/v1/bookings"
-ROSTER = "/api/v1/admin/bookings/roster"
 NOW = "2026-12-14T14:20:00+05:30"
 
 DEFAULTS_JSON: dict[str, Any] = {
@@ -44,8 +43,6 @@ DEFAULTS_JSON: dict[str, Any] = {
     "enable_self_cancellation": True,
     "self_cancel_cutoff_mins": 30,
     "advance_booking_days": 0,
-    "no_show_after_mins": 10,
-    "id_approver_roles": ["super_admin", "reception_admin"],
     "verification_validity_months": 6,
     "expiry_reminder_days": 30,
 }
@@ -186,20 +183,6 @@ _NOT_TIMES: list[object] = [
 ]
 _NOT_BOOLEANS: list[object] = [0, 1, "true", "false", "", None, [], {}, "True"]
 _NOT_SCOPES: list[object] = ["per_sport ", "Per_Sport", "per-sport", "", 1, None, ["per_sport"]]
-_NOT_ROLE_LISTS: list[object] = [
-    [["super_admin"]],
-    [None],
-    [1],
-    [True],
-    ["super_admin", None],
-    ["super_admin", "SUPER_ADMIN"],
-    ["super_admin", "super_admin "],
-    ["super_admin", "student"],
-    {"super_admin": True},
-    "super_admin,reception_admin",
-    "",
-    0,
-]
 
 
 def _type_cases() -> list[tuple[str, object]]:
@@ -211,7 +194,6 @@ def _type_cases() -> list[tuple[str, object]]:
     cases += [(key, value) for key in ("opening_time", "closing_time") for value in _NOT_TIMES]
     cases += [("enable_self_cancellation", value) for value in _NOT_BOOLEANS]
     cases += [("quota_scope", value) for value in _NOT_SCOPES]
-    cases += [("id_approver_roles", value) for value in _NOT_ROLE_LISTS]
     return cases
 
 
@@ -231,11 +213,11 @@ async def test_non_finite_and_float_literals_are_not_numbers_of_minutes(
 ) -> None:
     resp = await admin.patch(
         SETTINGS,
-        content=b'{"no_show_after_mins": ' + literal + b"}",
+        content=b'{"walk_in_cutoff_mins": ' + literal + b"}",
         headers={"Content-Type": "application/json"},
     )
 
-    assert _field_errors(resp) == {"no_show_after_mins": SETTING_MESSAGES["no_show_after_mins"]}
+    assert _field_errors(resp) == {"walk_in_cutoff_mins": SETTING_MESSAGES["walk_in_cutoff_mins"]}
     await _assert_untouched(admin, db_session)
 
 
@@ -286,6 +268,8 @@ async def test_a_repeated_key_counts_once_with_its_last_value(
         "constructor",
         "'; DROP TABLE system_settings; --",
         "settings.opening_time",
+        "no_show_after_mins",  # retired in migration 0025
+        "id_approver_roles",
         "k" * 10_000,
         "\U0001f3f8",
     ],
@@ -317,7 +301,7 @@ async def test_thousands_of_unknown_keys_get_one_short_message(
         b'{"\\ud800": 1}',
         b'{"opening_time": "09:00", "x\\udbff\\udbff": 1}',
         b'{"opening_time": "\\ud800"}',
-        b'{"id_approver_roles": ["super_admin", "\\udfff"]}',
+        b'{"quota_scope": "\\udfff"}',
     ],
 )
 async def test_a_lone_surrogate_is_refused_never_a_server_error(
@@ -388,8 +372,6 @@ _FUZZ_VALUES: list[object] = [
     "23:59",
     "00:00",
     "per_court",
-    ["super_admin"],
-    ["reception_admin"],
     [],
     {},
 ]
@@ -407,7 +389,7 @@ async def test_random_patches_either_save_valid_rules_or_change_nothing(
         assert resp.status_code in (200, 400), (body, resp.text)
         if resp.status_code == 200:
             saved = resp.json()["settings"]
-            # Exactly what was sent is saved (roles come back super_admin first).
+            # Exactly what was sent is saved.
             assert all(saved[key] == value for key, value in body.items()), (body, saved)
             expected.update(body)
         # A refused body changes nothing; an accepted one changes only what it named.
@@ -417,7 +399,6 @@ async def test_random_patches_either_save_valid_rules_or_change_nothing(
     final = await _rules(admin)
     assert final["opening_time"] < final["closing_time"]
     assert final["walk_in_cutoff_mins"] < final["slot_duration_mins"]
-    assert final["id_approver_roles"][0] == "super_admin"
 
 
 # --- Hours, slot length and cutoffs together ---------------------------------------------------
@@ -456,13 +437,11 @@ async def test_one_minute_is_written_as_one_minute(admin: httpx.AsyncClient) -> 
         "slot_duration_mins": "A booking can't last longer than the courts are open (1 minute)."
     }
 
-    # With no late booking cutoff, 08:00-20:01 ends with a 1-minute game.
+    # With no late booking cutoff, 08:00-20:01 ends with a 1-minute game: a short final slot is
+    # fine (Rule 1), and with nothing booked there is nothing to warn about.
     saved = await admin.patch(SETTINGS, json={"closing_time": "20:01", "walk_in_cutoff_mins": 0})
     assert saved.status_code == 200, saved.text
-    assert saved.json()["warnings"] == [
-        "With these values, no-shows for the shorter last game of the day (1 minute) "
-        "can only be marked after it ends."
-    ]
+    assert saved.json()["warnings"] == []
 
 
 async def test_the_walk_in_cutoff_must_stay_below_the_slot_length_from_either_side(
@@ -523,23 +502,6 @@ async def test_a_new_walk_in_cutoff_applies_to_the_next_booking(
     grid = (await second.get(SLOTS, params={"sport_id": venue.sport_id})).json()
     (slot,) = [s for s in grid["venues"][0]["slots"] if s["start"] == at(14).isoformat()]
     assert slot["state"] == "past"
-
-
-async def test_a_new_no_show_wait_applies_to_the_next_roster(
-    admin: httpx.AsyncClient, db_session: AsyncSession
-) -> None:
-    venue = await make_venue(db_session, capacity=1)
-    params: dict[str, str | int] = {"venue_id": venue.id, "start": at(14).isoformat()}
-
-    before = await admin.get(ROSTER, params=params)
-    assert before.status_code == 200, before.text
-    assert before.json()["no_show_allowed_from"] == at(14, 10).isoformat()
-
-    saved = await admin.patch(SETTINGS, json={"no_show_after_mins": 25})
-    assert saved.status_code == 200, saved.text
-
-    after = await admin.get(ROSTER, params=params)
-    assert after.json()["no_show_allowed_from"] == at(14, 25).isoformat()
 
 
 async def test_a_higher_daily_quota_applies_to_the_next_booking(
@@ -655,7 +617,7 @@ async def test_signed_out_patch_is_unauthenticated_and_changes_nothing(
     await _assert_untouched(client_as(super_admin), db_session)
 
 
-@pytest.mark.parametrize("role", [Role.RECEPTION_ADMIN, Role.VIEW_ONLY, Role.STUDENT])
+@pytest.mark.parametrize("role", [Role.ADMIN, Role.STUDENT])
 async def test_a_refused_caller_learns_nothing_from_a_bad_body(
     super_admin: User, db_session: AsyncSession, client_as: ClientAs, role: Role
 ) -> None:
@@ -681,7 +643,7 @@ async def test_a_super_admin_demoted_mid_session_is_refused_on_the_next_request(
     other_client = client_as(other)
     assert (await other_client.get(SETTINGS)).status_code == 200
 
-    other.role = Role.VIEW_ONLY
+    other.role = Role.ADMIN
     await db_session.flush()
 
     resp = await other_client.patch(SETTINGS, json={"opening_time": "09:00"})

@@ -27,7 +27,6 @@ import type {
 } from '@/lib/api/types';
 import {
   addDays,
-  addMinutes,
   formatLongDate,
   formatTime,
   istDateTime,
@@ -49,28 +48,20 @@ import {
   cancelByOffice,
   confirmedInSlot,
   effectiveStatus,
-  findProgram,
   findSport,
   findUser,
   findVenue,
-  nextSpotNo,
   OFFICE_CANCEL_REASON,
   proposedVerifiedUntil,
   slotWindows,
+  termsAcceptedForApproval,
   toAdminStudent,
   initialsOf,
 } from '../rules';
-import { currentMockTerms } from '../terms';
 import { api, apiError, checkCsrf, paginate, readJson, requireStaff } from '../utils';
-import { ADMISSION_YEAR_LOOKBACK, GRADUATION_YEAR_LOOKAHEAD } from './student';
 
 const ts = (iso: string) => Date.parse(iso);
 
-/** `terms_current` (backend/app/services/terms.py): approval needs the current version (#150). */
-const acceptedCurrentTerms = (student: DbUser) =>
-  student.terms_accepted_at !== null && student.terms_version === currentMockTerms().version;
-const TERMS_NOT_ACCEPTED_MESSAGE =
-  "This student hasn't agreed to the current terms and conditions yet. The app asks them to agree when they next open it; you can approve them after that.";
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** ISO timestamp with the IST offset (same style as the seed: `2026-12-11T14:10:00+05:30`). */
@@ -86,8 +77,6 @@ function overrideResult(booking: DbBooking, venue: Venue): BookingOverrideResult
       id: booking.id,
       status: booking.status,
       spot_no: booking.spot_no,
-      no_show_at: booking.no_show_at ? toIstIso(booking.no_show_at) : null,
-      no_show_by_name: booking.no_show_at ? booking.no_show_by_name : null,
       cancellation_reason: booking.cancellation_reason,
     },
     slot: {
@@ -97,16 +86,12 @@ function overrideResult(booking: DbBooking, venue: Venue): BookingOverrideResult
       capacity: venue.capacity,
       booked_count: booked,
       spots_left: Math.max(venue.capacity - booked, 0),
-      no_show_count: playersInSlot(venue.id, booking.start_time).filter(
-        (b) => b.status === 'NO_SHOW',
-      ).length,
     },
   };
 }
 
-const OVERRIDE_ACTIONS = new Set(['NO_SHOW', 'UNDO_NO_SHOW', 'CANCEL']);
+const OVERRIDE_ACTIONS = new Set(['CANCEL']);
 const OVERRIDE_FIELDS = new Set(['action', 'reason']);
-const NOTE_MAX_LENGTH = 500;
 
 function actorName(user: DbUser): string {
   return user.full_name ?? user.email;
@@ -114,17 +99,9 @@ function actorName(user: DbUser): string {
 
 /* ───────────────────────────── Today board helpers ───────────────────────────── */
 
-/** CONFIRMED + NO_SHOW bookings in a slot, in booking order (cancelled ones are not listed). */
+/** The CONFIRMED booking(s) in a slot, in booking order (cancelled ones are not listed). */
 function playersInSlot(venueId: number, start: string): DbBooking[] {
-  const t = ts(start);
-  return db.bookings
-    .filter(
-      (b) =>
-        b.venue_id === venueId &&
-        ts(b.start_time) === t &&
-        (b.status === 'CONFIRMED' || b.status === 'NO_SHOW'),
-    )
-    .sort((a, b) => ts(a.created_at) - ts(b.created_at));
+  return confirmedInSlot(venueId, start).sort((a, b) => ts(a.created_at) - ts(b.created_at));
 }
 
 function toRosterPlayer(booking: DbBooking): RosterPlayer {
@@ -135,13 +112,7 @@ function toRosterPlayer(booking: DbBooking): RosterPlayer {
     full_name: student?.full_name ?? null,
     initials: initialsOf(student?.full_name ?? student?.email ?? '?'),
     email: student?.email ?? '',
-    program: findProgram(student?.program_id ?? null),
-    admission_year: student?.admission_year ?? null,
-    graduation_year: student?.graduation_year ?? null,
     spot_no: booking.spot_no,
-    status: booking.status === 'NO_SHOW' ? 'NO_SHOW' : 'CONFIRMED',
-    no_show_at: booking.no_show_at,
-    no_show_by_name: booking.no_show_by_name,
     created_at: booking.created_at,
   };
 }
@@ -157,9 +128,7 @@ function rosterSlot(venue: Venue, start: string, end: string, outsideHours = fal
     capacity: venue.capacity,
     booked_count: booked,
     spots_left: Math.max(0, venue.capacity - booked),
-    no_show_count: players.filter((p) => p.status === 'NO_SHOW').length,
     block_reason: block?.reason ?? null,
-    no_show_allowed_from: toIstIso(addMinutes(start, db.settings.no_show_after_mins)),
     is_now: ts(start) <= nowMs && nowMs < ts(end),
     is_past: ts(end) <= nowMs,
     outside_hours: outsideHours,
@@ -168,7 +137,7 @@ function rosterSlot(venue: Venue, start: string, end: string, outsideHours = fal
 }
 
 /**
- * Like the API (#190): a CONFIRMED or NO_SHOW booking that overlaps no slot of today's pattern
+ * Like the API (#190): a CONFIRMED booking that overlaps no slot of today's pattern
  * (kept after the hours or the slot length changed) gets its own segment, one per start, ending at
  * the latest end among them, flagged `outside_hours`.
  */
@@ -177,7 +146,7 @@ function rosterSlots(venue: Venue, date: string): RosterSlot[] {
   const kept = new Map<number, { start: string; end: string }>();
   for (const b of db.bookings) {
     if (b.venue_id !== venue.id || b.booking_date !== date) continue;
-    if (b.status !== 'CONFIRMED' && b.status !== 'NO_SHOW') continue;
+    if (b.status !== 'CONFIRMED') continue;
     const overlaps = windows.some(
       (w) => ts(b.start_time) < ts(w.end) && ts(b.end_time) > ts(w.start),
     );
@@ -205,10 +174,7 @@ function boardVenues(date: string, sportId: number | null): Venue[] {
     .filter((v) => {
       if (v.is_active && sportOf(v)?.is_active) return true;
       return db.bookings.some(
-        (b) =>
-          b.venue_id === v.id &&
-          b.booking_date === date &&
-          (b.status === 'CONFIRMED' || b.status === 'NO_SHOW'),
+        (b) => b.venue_id === v.id && b.booking_date === date && b.status === 'CONFIRMED',
       );
     })
     .sort(
@@ -301,6 +267,7 @@ function approveStudent(student: DbUser, until: string, actor: DbUser): void {
   student.rejected_by_name = null;
   student.allow_reupload = true;
   student.is_resubmission = false;
+  // The terms acceptance is kept: it was given before the photos, not after the approval.
   logAudit({
     actor_id: actor.id,
     actor_name: actorName(actor),
@@ -315,14 +282,9 @@ function approveStudent(student: DbUser, until: string, actor: DbUser): void {
 
 const notAStudent = () => apiError(404, 'NOT_FOUND', 'Student not found.');
 
-/**
- * `_use_up_terms` (services/admin_users.py, decision R6): a renewal at the desk clears the stored
- * acceptance, so `GET /me` `terms.must_accept` is true and booking waits for `POST /me/terms`.
- */
-function useUpTerms(student: DbUser): void {
-  student.terms_accepted_at = null;
-  student.terms_version = null;
-}
+/** Backend `TERMS_NOT_ACCEPTED_MESSAGE` (app/services/admin_users.py): approval waits for the rules. */
+const TERMS_NOT_ACCEPTED_MESSAGE =
+  "This student hasn't agreed to the current terms and conditions yet. The app asks them to agree when they next open it; you can approve them after that.";
 const invalid = (message: string) => apiError(422, 'VALIDATION_ERROR', message);
 
 /** An ISO 8601 date-time with a UTC offset (`Z` or `+05:30`), as Pydantic's `AwareDatetime`. */
@@ -422,7 +384,7 @@ export const staffOpsHandlers = [
     return HttpResponse.json(roster);
   }),
 
-  /** [SA, RA] NO_SHOW | UNDO_NO_SHOW | CANCEL (booking-engine.md §4). */
+  /** [SA, Admin] CANCEL with a reason (booking-engine.md §4). There is no no-show. */
   http.post(api('/admin/bookings/:id/override'), async ({ request, params }) => {
     const csrf = checkCsrf(request);
     if (csrf) return csrf;
@@ -448,132 +410,9 @@ export const staffOpsHandlers = [
     const studentName = findUser(booking.user_id)?.full_name ?? 'a player';
     const where = `${sport.name} ${venue.name} (${formatTime(booking.start_time)})`;
     const actor = actorName(user);
-    // The optional no-show note (audit row only): cleaned, at most 500 characters, blank = none.
-    const note = typeof body.reason === 'string' ? cleanReason(body.reason) : '';
-    if (body.action !== 'CANCEL' && [...note].length > NOTE_MAX_LENGTH) {
-      return apiError(
-        400,
-        'INVALID_OVERRIDE',
-        `Keep the note to ${NOTE_MAX_LENGTH} characters of plain text.`,
-      );
-    }
-
     // Each action rechecks the booking's status (the real API locks the row): if a student's
     // self-cancel or another staff action got there first, the loser gets 400 INVALID_OVERRIDE.
     switch (body.action) {
-      case 'NO_SHOW': {
-        if (booking.status !== 'CONFIRMED') {
-          return apiError(
-            400,
-            'INVALID_OVERRIDE',
-            'Only a confirmed booking can be marked as a no-show.',
-          );
-        }
-        if (booking.booking_date !== mockToday()) {
-          return apiError(
-            400,
-            'INVALID_OVERRIDE',
-            'A no-show can only be marked on the day of the game.',
-          );
-        }
-        const allowedFrom = addMinutes(booking.start_time, db.settings.no_show_after_mins);
-        if (now < allowedFrom) {
-          return apiError(
-            400,
-            'NO_SHOW_TOO_EARLY',
-            `A no-show can be marked ${db.settings.no_show_after_mins} minutes after the game starts.`,
-            { allowed_from: toIstIso(allowedFrom) },
-          );
-        }
-        booking.status = 'NO_SHOW';
-        booking.no_show_at = toIstIso(now);
-        booking.no_show_by_name = actor;
-        logAudit({
-          actor_id: user.id,
-          actor_name: actor,
-          action_type: 'BOOKING_NO_SHOW',
-          target_type: 'booking',
-          target_id: booking.id,
-          summary: `${actor} marked ${studentName} as no-show on ${where}.`,
-          details: {
-            before: { status: 'CONFIRMED', spot_no: booking.spot_no },
-            after: { status: 'NO_SHOW' },
-            student_id: booking.user_id,
-            ...(note ? { reason: note } : {}),
-          },
-        });
-        break;
-      }
-      case 'UNDO_NO_SHOW': {
-        if (booking.status !== 'NO_SHOW') {
-          return apiError(400, 'INVALID_OVERRIDE', "This booking isn't marked as a no-show.");
-        }
-        // G17: until midnight IST of the game's day; after the game only a free spot is needed.
-        if (booking.booking_date !== mockToday()) {
-          return apiError(
-            400,
-            'INVALID_OVERRIDE',
-            'A no-show can only be undone on the day of the game, until midnight.',
-          );
-        }
-        const running = now < new Date(booking.end_time);
-        if (running && (!venue.is_active || !sport.is_active)) {
-          return apiError(409, 'SLOT_UNAVAILABLE', "That court isn't available right now.");
-        }
-        const block = running
-          ? blockFor(venue.id, booking.start_time, booking.end_time)
-          : undefined;
-        if (block) {
-          return apiError(409, 'SLOT_UNAVAILABLE', `That slot is closed: ${block.reason}.`, {
-            block_reason: block.reason,
-          });
-        }
-        const player = findUser(booking.user_id);
-        if (running && player?.role === 'student' && effectiveStatus(player) !== 'APPROVED') {
-          return apiError(
-            400,
-            'INVALID_OVERRIDE',
-            "This player can't book any more, so the no-show can't be undone.",
-          );
-        }
-        if (
-          confirmedInSlot(venue.id, booking.start_time).some((b) => b.user_id === booking.user_id)
-        ) {
-          return apiError(
-            409,
-            'ALREADY_BOOKED_THIS_SLOT',
-            'This player already has another spot at this time.',
-          );
-        }
-        // Before or after the game: refused once the freed spot was taken and the slot is full
-        // (one spot never holds two bookings).
-        const spot = nextSpotNo(venue.id, booking.start_time, venue.capacity);
-        if (spot === null) {
-          return apiError(
-            409,
-            'SLOT_FULL',
-            "That spot has been taken, so the no-show can't be undone.",
-          );
-        }
-        booking.status = 'CONFIRMED';
-        booking.spot_no = spot;
-        booking.no_show_at = null;
-        booking.no_show_by_name = null;
-        logAudit({
-          actor_id: user.id,
-          actor_name: actor,
-          action_type: 'BOOKING_NO_SHOW_UNDONE',
-          target_type: 'booking',
-          target_id: booking.id,
-          summary: `${actor} undid the no-show for ${studentName} on ${where}.`,
-          details: {
-            before: { status: 'NO_SHOW' },
-            after: { status: 'CONFIRMED', spot_no: spot },
-            student_id: booking.user_id,
-          },
-        });
-        break;
-      }
       case 'CANCEL': {
         // Cleaned like a reject reason, then 5-500 characters the student can see (R1, H22).
         const reason =
@@ -771,8 +610,7 @@ export const staffOpsHandlers = [
         result.skipped.push({ id, reason: 'PHOTOS_CHANGED' });
         continue;
       }
-      // No current acceptance of the terms (#150) is skipped like missing details.
-      if (!student.onboarding_complete || !acceptedCurrentTerms(student)) {
+      if (!student.onboarding_complete || !termsAcceptedForApproval(student)) {
         result.skipped.push({ id, reason: 'INCOMPLETE' });
         continue;
       }
@@ -837,10 +675,8 @@ export const staffOpsHandlers = [
       if (!student.onboarding_complete) {
         return apiError(400, 'INVALID_ONBOARDING', "This student hasn't sent ID photos yet.");
       }
-      // R6: approving an EXPIRED student is a renewal at the desk — it never waits for the terms
-      // and leaves the student owing a fresh acceptance; other approvals need the current one.
-      const deskRenewal = current === 'EXPIRED';
-      if (!deskRenewal && !acceptedCurrentTerms(student)) {
+      // ADR-014: the current version, and for a renewal an acceptance made for it.
+      if (!termsAcceptedForApproval(student)) {
         return apiError(400, 'INVALID_ONBOARDING', TERMS_NOT_ACCEPTED_MESSAGE);
       }
       // backend resolve_verified_until (#148): a picked date must be today .. today + 60 months;
@@ -850,7 +686,6 @@ export const staffOpsHandlers = [
       if (outOfRange) return outOfRange;
       const until = picked ?? proposedVerifiedUntil().date;
       approveStudent(student, until, user);
-      if (deskRenewal) useUpTerms(student);
       return HttpResponse.json(toAdminStudent(student));
     }
 
@@ -871,11 +706,7 @@ export const staffOpsHandlers = [
       if (current === 'REVOKED') return stale();
       // Decision of 13 Dec 2026: like approve, reject needs a student who has sent everything.
       if (current === 'PENDING' && !student.onboarding_complete) {
-        return apiError(
-          400,
-          'INVALID_ONBOARDING',
-          "This student hasn't sent their details and photos yet.",
-        );
+        return apiError(400, 'INVALID_ONBOARDING', "This student hasn't sent their photos yet.");
       }
       const reason = cleaned;
       const wasPending = current === 'PENDING';
@@ -923,13 +754,11 @@ export const staffOpsHandlers = [
   }),
 
   /**
-   * [ID approvers] Correct programme / years and/or set, extend or shorten verified_until (#42),
-   * with the API's checks in the API's order: at least one field (422); the programme and both
-   * years together as at onboarding (400 INVALID_ONBOARDING; the admission year stands in for a
-   * graduation year never given); a date from today to 60 months ahead (400
+   * [ID approvers] Set, extend or shorten verified_until (#42), with the API's checks in the
+   * API's order: the field is required (422); a date from today to 60 months ahead (400
    * VERIFICATION_EXPIRY_REQUIRED), only for APPROVED / EXPIRED students (409), and an EXPIRED one
-   * needs both photos (400). Correcting a year never moves verified_until (ADR-012); an earlier
-   * date cancels the bookings after it as VERIFICATION_EXPIRED.
+   * needs both photos (400). An earlier date cancels the bookings after it as
+   * VERIFICATION_EXPIRED.
    */
   http.patch(api('/admin/users/:id/verification'), async ({ request, params }) => {
     const csrf = checkCsrf(request);
@@ -939,114 +768,55 @@ export const staffOpsHandlers = [
     const student = findStudent(params.id);
     if (!student) return notAStudent();
     const body = await readJson<Record<string, unknown>>(request);
-    const today = mockToday();
-    const thisYear = Number(today.slice(0, 4));
-    const allowed = new Set(['program_id', 'admission_year', 'graduation_year', 'verified_until']);
     if (
       typeof body !== 'object' ||
       body === null ||
-      Object.keys(body).some((k) => !allowed.has(k))
+      Object.keys(body).some((k) => k !== 'verified_until')
     ) {
-      return invalid('Send a programme, a year or an expiry date.');
-    }
-    const whole = (v: unknown) => v === undefined || v === null || Number.isInteger(v);
-    if (
-      !whole(body.program_id) ||
-      !whole(body.admission_year) ||
-      !whole(body.graduation_year) ||
-      typeof body.program_id === 'boolean'
-    ) {
-      return invalid('Years and the programme are whole numbers.');
+      return invalid('Send an expiry date.');
     }
     if (body.verified_until !== undefined && body.verified_until !== null) {
       if (!isRealDate(body.verified_until)) return invalid('Use a YYYY-MM-DD date.');
     }
-    const given = (v: unknown): v is number => typeof v === 'number';
-    const programId = given(body.program_id) ? body.program_id : null;
-    const admission = given(body.admission_year) ? body.admission_year : null;
-    const graduation = given(body.graduation_year) ? body.graduation_year : null;
     const until = typeof body.verified_until === 'string' ? body.verified_until : null;
-    if (programId === null && admission === null && graduation === null && until === null) {
-      return invalid('Send a programme, a year or an expiry date.');
-    }
+    if (until === null) return invalid('Send an expiry date.');
     const current = effectiveStatus(student);
     const before = {
-      program_id: student.program_id,
-      admission_year: student.admission_year,
-      graduation_year: student.graduation_year,
       verified_until: student.verified_until,
       verification_status: student.verification_status,
     };
 
-    let newProgram = student.program_id;
-    let newYear = student.admission_year;
-    let newGraduation = student.graduation_year;
-    if (programId !== null || admission !== null || graduation !== null) {
-      newProgram = programId ?? student.program_id;
-      newYear = admission ?? student.admission_year;
-      newGraduation = graduation ?? student.graduation_year;
-      // validate_onboarding_details: programme, admission year, graduation year, in that order.
-      const program = db.programs.find((p) => p.id === newProgram && p.is_active);
-      if (!program)
-        return apiError(400, 'INVALID_ONBOARDING', 'Choose your programme from the list.');
-      if (newYear === null || newYear > thisYear || newYear < thisYear - ADMISSION_YEAR_LOOKBACK) {
-        return apiError(400, 'INVALID_ONBOARDING', 'Choose the year you joined AU.');
-      }
-      const checked = newGraduation ?? newYear;
-      if (checked < newYear || checked > thisYear + GRADUATION_YEAR_LOOKAHEAD) {
-        return apiError(
-          400,
-          'INVALID_ONBOARDING',
-          `Pick your graduation year: from your enrolment year to ${thisYear + GRADUATION_YEAR_LOOKAHEAD}.`,
-        );
-      }
+    const outOfRange = expiryOutOfRange(until);
+    if (outOfRange) return outOfRange;
+    if (current !== 'APPROVED' && current !== 'EXPIRED') {
+      return apiError(
+        409,
+        'INVALID_STATUS_TRANSITION',
+        "This student's status has just changed. Please refresh.",
+      );
     }
-    let newStatus = student.verification_status;
-    if (until !== null) {
-      const outOfRange = expiryOutOfRange(until);
-      if (outOfRange) return outOfRange;
-      if (current !== 'APPROVED' && current !== 'EXPIRED') {
-        return apiError(
-          409,
-          'INVALID_STATUS_TRANSITION',
-          "This student's status has just changed. Please refresh.",
-        );
-      }
-      if (current === 'EXPIRED') {
-        if (!student.onboarding_complete) {
-          return apiError(
-            400,
-            'INVALID_ONBOARDING',
-            "This student hasn't sent their details and photos yet.",
-          );
-        }
-        newStatus = 'APPROVED';
-      }
+    if (current === 'EXPIRED' && !student.onboarding_complete) {
+      return apiError(400, 'INVALID_ONBOARDING', "This student hasn't sent their photos yet.");
     }
-    // R6: "Extend access" on an EXPIRED student is a renewal at the desk.
-    if (until !== null && current === 'EXPIRED') useUpTerms(student);
+    // "Extend access" on an EXPIRED student is a renewal at the desk: the student must have
+    // accepted the terms for it, like a renewal with new photos (ADR-014).
+    if (current === 'EXPIRED' && !termsAcceptedForApproval(student)) {
+      return apiError(400, 'INVALID_ONBOARDING', TERMS_NOT_ACCEPTED_MESSAGE);
+    }
 
-    student.program_id = newProgram;
-    student.admission_year = newYear;
-    student.graduation_year = newGraduation;
     const oldUntil = student.verified_until;
-    if (until !== null) {
-      student.verified_until = until;
-      student.verification_status = newStatus;
-      // Shortening verified_until cancels bookings dated after it (booking-engine.md §5).
-      if (oldUntil !== null && until < oldUntil) {
-        cancelStudentBookings(
-          student.id,
-          (b) => b.booking_date > until,
-          OFFICE_CANCEL_REASON.verificationExpired,
-        );
-      }
+    student.verified_until = until;
+    student.verification_status = current === 'EXPIRED' ? 'APPROVED' : student.verification_status;
+    // Shortening verified_until cancels bookings dated after it (booking-engine.md §5).
+    if (oldUntil !== null && until < oldUntil) {
+      cancelStudentBookings(
+        student.id,
+        (b) => b.booking_date > until,
+        OFFICE_CANCEL_REASON.verificationExpired,
+      );
     }
 
     const after = {
-      program_id: student.program_id,
-      admission_year: student.admission_year,
-      graduation_year: student.graduation_year,
       verified_until: student.verified_until,
       verification_status: student.verification_status,
     };

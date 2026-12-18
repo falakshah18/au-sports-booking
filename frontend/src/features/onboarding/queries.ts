@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CircleCheck } from 'lucide-react';
 import { useEffect } from 'react';
 import { useToast } from '@/components/ui/toast/useToast';
+import { isApiError } from '@/lib/api/client';
 import { submitOnboarding } from '@/lib/api/endpoints';
 import { meQueryOptions } from '@/lib/api/queries';
 import { queryKeys } from '@/lib/api/queryKeys';
@@ -25,6 +26,13 @@ export function useSubmitOnboarding() {
         queryClient.setQueryData(queryKeys.me, me);
       } else {
         await queryClient.fetchQuery({ ...meQueryOptions(), staleTime: 0 });
+      }
+    },
+    onError: (error) => {
+      // The rules changed, or were needed, since this page loaded (`403 TERMS_NOT_ACCEPTED`):
+      // re-read `GET /me` so the route guard sends the student to the rules gate (ADR-014).
+      if (isApiError(error, 'TERMS_NOT_ACCEPTED')) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.me });
       }
     },
   });

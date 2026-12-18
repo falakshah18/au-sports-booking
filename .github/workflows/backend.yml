@@ -54,7 +54,7 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run mypy
       - name: shellcheck the deploy scripts
-        run: shellcheck ../deploy/postgres/init/*.sh ../deploy/nginx/*.sh
+        run: shellcheck -x ../deploy/postgres/init/*.sh ../deploy/nginx/*.sh ../deploy/gcp/*.sh
 
   test:
     name: test

@@ -32,7 +32,7 @@ afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 beforeEach(() => {
   resetDb();
-  setPersonaId('view_only');
+  setPersonaId('admin');
   ensureMockCsrfCookie();
 });
 

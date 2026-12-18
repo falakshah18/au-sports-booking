@@ -21,7 +21,7 @@ NO_STORE: Final = "no-store"
 
 
 class SessionEndedError(ApiError):
-    """``401 UNAUTHENTICATED`` that also expires the ``au_session`` and ``csrf_token`` cookies."""
+    """``401 UNAUTHENTICATED`` that also expires the ``__session`` and ``csrf_token`` cookies."""
 
     def __init__(self, config: AppConfig) -> None:
         super().__init__(401, ErrorCode.UNAUTHENTICATED, SESSION_ENDED_MESSAGE)
@@ -33,10 +33,10 @@ class SessionEndedError(ApiError):
 
 
 def _session_cookie_count(request: Request) -> int:
-    """Count ``au_session`` cookies across every raw ``Cookie`` header of the request.
+    """Count ``__session`` cookies across every raw ``Cookie`` header of the request.
 
     ``request.cookies`` keeps only the last cookie of a name, so it cannot show that a second
-    ``au_session`` (for example one a sibling ``*.ahduni.edu.in`` site set with
+    ``__session`` (for example one a sibling ``*.ahduni.edu.in`` site set with
     ``Domain=ahduni.edu.in``) is shadowing ours. Splitting mirrors Starlette's cookie parser.
     """
     count = 0
@@ -58,7 +58,7 @@ async def get_current_user(
     """Return the signed-in ``User``, loaded from PostgreSQL on every request.
 
     Role and ``verification_status`` therefore always reflect the database, never the token. A
-    missing, invalid or expired cookie, more than one ``au_session`` cookie, or a token for a user
+    missing, invalid or expired cookie, more than one ``__session`` cookie, or a token for a user
     that no longer exists or whose personal data was deleted (#151: the row keeps a tombstone
     email; signing in again creates a fresh account) raises ``401 UNAUTHENTICATED`` and the
     response clears both (host-only) session cookies.

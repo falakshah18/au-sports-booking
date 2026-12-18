@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, Outlet, RouterProvider } from 'react-router';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ToastProvider } from '@/components/ui/toast/ToastProvider';
-import { loadPhotoDraft, saveDetailsDraft, savePhotoDraft } from '@/features/onboarding/draft';
+import { loadPhotoDraft, savePhotoDraft } from '@/features/onboarding/draft';
 import { SESSION_EXPIRED_EVENT } from '@/lib/api/client';
 import { resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
@@ -60,9 +60,15 @@ function renderSession() {
   );
 }
 
-/** A half-finished onboarding: step 1 in sessionStorage, an ID photo in memory. */
+/**
+ * A half-finished onboarding: an ID photo in memory, plus a stale copy of the removed programme
+ * step's draft in sessionStorage (from before the Dec 14 change) that must be cleared too.
+ */
 function startOnboarding(userId: string) {
-  saveDetailsDraft({ program_id: 1, admission_year: 2025, graduation_year: 2029 });
+  sessionStorage.setItem(
+    'onboarding-draft',
+    JSON.stringify({ program_id: 1, admission_year: 2025 }),
+  );
   const front = new File([new Uint8Array(8)], 'front.jpg', { type: 'image/jpeg' });
   savePhotoDraft(userId, { front });
 }

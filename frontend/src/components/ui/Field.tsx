@@ -121,7 +121,7 @@ export interface SelectOption {
 
 export interface SelectProps extends FieldPassThrough, Omit<ComponentProps<'select'>, 'children'> {
   options?: SelectOption[];
-  /** First, empty option ("Choose your programme"). */
+  /** First, empty option ("Choose one"). */
   placeholder?: string;
   children?: ReactNode;
   wrapperClassName?: string;

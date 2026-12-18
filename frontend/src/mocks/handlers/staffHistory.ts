@@ -29,7 +29,7 @@ import {
 } from '@/lib/time';
 import { mockNow, mockToday } from '../clock';
 import { db, type DbBooking } from '../db';
-import { findProgram, findSport, findUser, findVenue } from '../rules';
+import { findSport, findUser, findVenue } from '../rules';
 import { api, apiError, paginate } from '../utils';
 import { requireAdmin as requireStaff } from './adminGuard';
 
@@ -38,15 +38,13 @@ const BOOKING_STATUSES: readonly BookingStatus[] = [
   'CONFIRMED',
   'CANCELLED_BY_USER',
   'CANCELLED_BY_ADMIN',
-  'NO_SHOW',
 ];
 const CANCELLED: readonly BookingStatus[] = ['CANCELLED_BY_USER', 'CANCELLED_BY_ADMIN'];
-const OUTCOMES: readonly HistoryOutcome[] = ['played', 'upcoming', 'no_show', 'cancelled'];
+const OUTCOMES: readonly HistoryOutcome[] = ['played', 'upcoming', 'cancelled'];
 /** No dates at all means the last 30 days (IST), as the API. */
 const DEFAULT_RANGE_DAYS = 30;
 
 function outcomeOf(booking: DbBooking): HistoryOutcome {
-  if (booking.status === 'NO_SHOW') return 'no_show';
   if (booking.status === 'CONFIRMED') {
     return ts(booking.end_time) <= mockNow().getTime() ? 'played' : 'upcoming';
   }
@@ -70,14 +68,10 @@ function toHistoryRow(booking: DbBooking): HistoryRow {
     user_id: booking.user_id,
     student_name: user?.full_name ?? null,
     student_email: user?.email ?? '',
-    program_name: findProgram(user?.program_id ?? null)?.name ?? null,
-    admission_year: user?.admission_year ?? null,
     spot_no: booking.spot_no,
     status: booking.status,
     outcome: outcomeOf(booking),
     cancellation_reason: booking.cancellation_reason,
-    no_show_at: booking.no_show_at,
-    no_show_by_name: booking.no_show_by_name,
     created_at: booking.created_at,
   };
 }
@@ -143,8 +137,6 @@ function whatHappened(row: HistoryRow): string {
   switch (row.status) {
     case 'CONFIRMED':
       return row.outcome === 'played' ? 'Played' : 'Upcoming';
-    case 'NO_SHOW':
-      return 'No-show';
     case 'CANCELLED_BY_USER':
       return 'Cancelled by student';
     case 'CANCELLED_BY_ADMIN':
@@ -165,7 +157,7 @@ function csvCell(value: string | number | null | undefined): string {
 
 const minute = (iso: string) => `${toIstDateString(iso)} ${toIstTimeString(iso)}`;
 
-/** The API's CSV: the same 17 columns in the same order, IST `YYYY-MM-DD HH:MM`. */
+/** The API's CSV: the same 13 columns in the same order, IST `YYYY-MM-DD HH:MM`. */
 function toCsv(rows: HistoryRow[]): string {
   const header = [
     'Booking ID',
@@ -176,14 +168,10 @@ function toCsv(rows: HistoryRow[]): string {
     'Court',
     'Student name',
     'Student email',
-    'Programme',
-    'Admission year',
     'Status',
     'What happened',
     'Spot',
     'Cancellation reason',
-    'No-show marked at',
-    'No-show marked by',
     'Booked at',
   ];
   const lines = rows.map((r) =>
@@ -196,14 +184,10 @@ function toCsv(rows: HistoryRow[]): string {
       guard(r.venue_name),
       guard(r.student_name),
       guard(r.student_email),
-      guard(r.program_name),
-      r.admission_year,
       r.status,
       whatHappened(r),
       r.spot_no,
       guard(r.cancellation_reason),
-      r.no_show_at ? minute(r.no_show_at) : '',
-      guard(r.no_show_by_name),
       minute(r.created_at),
     ]
       .map(csvCell)
@@ -213,13 +197,12 @@ function toCsv(rows: HistoryRow[]): string {
   return `${String.fromCharCode(0xfeff)}${[header.join(','), ...lines].join('\r\n')}\r\n`;
 }
 
-/** As the API: every matching booking, then how many were played, cancelled and no-shows. */
+/** As the API: every matching booking, then how many were played and cancelled. */
 function userSummary(bookings: DbBooking[]): HistoryUserSummary {
   return {
     bookings: bookings.length,
     played: bookings.filter((b) => outcomeOf(b) === 'played').length,
     cancellations: bookings.filter((b) => CANCELLED.includes(b.status)).length,
-    no_shows: bookings.filter((b) => b.status === 'NO_SHOW').length,
   };
 }
 
@@ -262,8 +245,8 @@ const intervalMinutes = (intervals: Interval[]) =>
 function buildAnalytics(from: string, to: string): Analytics {
   const now = mockNow().getTime();
   const inRange = db.bookings.filter((b) => b.booking_date >= from && b.booking_date <= to);
-  // `bookings` = CONFIRMED + NO_SHOW (#73).
-  const counted = inRange.filter((b) => b.status === 'CONFIRMED' || b.status === 'NO_SHOW');
+  // `bookings` = CONFIRMED bookings (#73).
+  const counted = inRange.filter((b) => b.status === 'CONFIRMED');
   const month = (date: string) => date.slice(0, 7);
   const months = [...new Set(datesBetween(from, to).map(month))];
   const students = (rows: DbBooking[]) => new Set(rows.map((b) => b.user_id)).size;
@@ -281,7 +264,6 @@ function buildAnalytics(from: string, to: string): Analytics {
       month: m,
       bookings: countedInMonth.length,
       cancellations: inMonth.filter((b) => b.status.startsWith('CANCELLED')).length,
-      no_shows: inMonth.filter((b) => b.status === 'NO_SHOW').length,
       active_users: students(countedInMonth),
       new_users: newStudents(m),
     };
@@ -386,7 +368,6 @@ function buildAnalytics(from: string, to: string): Analytics {
       bookings: counted.length,
       played: counted.filter((b) => b.status === 'CONFIRMED' && ts(b.end_time) <= now).length,
       cancellations: inRange.filter((b) => b.status.startsWith('CANCELLED')).length,
-      no_shows: counted.filter((b) => b.status === 'NO_SHOW').length,
     },
     monthly,
     by_court,

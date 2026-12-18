@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# One-time setup of the GCP side of the Firebase project (#296). Needs the Blaze plan, gcloud
+# logged in as a project Owner, and psql 15+ with the Cloud SQL Auth Proxy (cloud-sql-proxy) on
+# PATH. Idempotent: every step skips what already exists, so it is safe to run again.
+#
+#   ./deploy/gcp/setup.sh
+#
+# It never asks for or prints a secret. The SMTP app password is added by the mailbox owner
+# (#297):  printf '%s' '<app password>' | gcloud secrets create smtp-password --data-file=-
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=config.env source-path=SCRIPTDIR
+source "$HERE/config.env"
+
+say() { printf '\n== %s\n' "$*"; }
+exists() { "$@" >/dev/null 2>&1; }
+random_secret() { openssl rand -base64 48 | tr -d '\n/+=' | cut -c1-48; }
+
+gcloud config set project "$PROJECT_ID" >/dev/null
+RUNTIME_SA="${RUNTIME_SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
+CONNECTION="${PROJECT_ID}:${REGION}:${SQL_INSTANCE}"
+
+say "Enabling APIs"
+gcloud services enable run.googleapis.com sqladmin.googleapis.com artifactregistry.googleapis.com \
+  secretmanager.googleapis.com cloudbuild.googleapis.com iam.googleapis.com storage.googleapis.com \
+  firebasehosting.googleapis.com
+
+say "Artifact Registry repository $AR_REPO"
+exists gcloud artifacts repositories describe "$AR_REPO" --location "$REGION" ||
+  gcloud artifacts repositories create "$AR_REPO" --repository-format docker --location "$REGION"
+
+say "Cloud SQL instance $SQL_INSTANCE ($SQL_TIER, PostgreSQL 16)"
+if ! exists gcloud sql instances describe "$SQL_INSTANCE"; then
+  # Daily backups at 02:00 IST (20:30 UTC), 14 kept, point-in-time recovery for 7 days.
+  gcloud sql instances create "$SQL_INSTANCE" --database-version POSTGRES_16 --edition ENTERPRISE \
+    --tier "$SQL_TIER" --region "$REGION" --availability-type zonal \
+    --storage-type SSD --storage-size 10 --storage-auto-increase \
+    --backup-start-time 20:30 --retained-backups-count 14 \
+    --enable-point-in-time-recovery --retained-transaction-log-days 7 \
+    --database-flags max_connections=50 --deletion-protection
+fi
+exists gcloud sql databases describe "$DB_NAME" --instance "$SQL_INSTANCE" ||
+  gcloud sql databases create "$DB_NAME" --instance "$SQL_INSTANCE"
+
+say "Database roles (least privilege, deploy/gcp/cloudsql-roles.sql)"
+# The built-in postgres user gets a fresh random password for this run only; nothing keeps it.
+POSTGRES_PASSWORD="$(random_secret)"
+gcloud sql users set-password postgres --instance "$SQL_INSTANCE" --password "$POSTGRES_PASSWORD" \
+  >/dev/null
+cloud-sql-proxy --port 15432 "$CONNECTION" >/dev/null 2>&1 &
+PROXY_PID=$!
+trap 'kill "$PROXY_PID" 2>/dev/null || true' EXIT
+for _ in $(seq 1 30); do
+  pg_isready -h 127.0.0.1 -p 15432 -q && break
+  sleep 1
+done
+PGPASSWORD="$POSTGRES_PASSWORD" psql --no-psqlrc -h 127.0.0.1 -p 15432 -U postgres -d "$DB_NAME" \
+  --set owner_user="$DB_OWNER_USER" --set app_user="$DB_APP_USER" --set db_name="$DB_NAME" \
+  -f "$HERE/cloudsql-roles.sql"
+
+say "Secrets (generated here, stored only in Secret Manager)"
+put_secret() { # put_secret <name> <value>: create once, never overwrite
+  if exists gcloud secrets describe "$1"; then
+    printf 'secret %s exists, kept\n' "$1"
+  else
+    printf '%s' "$2" | gcloud secrets create "$1" --data-file=- --replication-policy automatic
+  fi
+}
+socket="host=/cloudsql/${CONNECTION}"
+if ! exists gcloud secrets describe database-url; then
+  APP_PASSWORD="$(random_secret)"
+  gcloud sql users set-password "$DB_APP_USER" --instance "$SQL_INSTANCE" --password "$APP_PASSWORD"
+  put_secret database-url \
+    "postgresql+asyncpg://${DB_APP_USER}:${APP_PASSWORD}@/${DB_NAME}?${socket}"
+fi
+if ! exists gcloud secrets describe migration-database-url; then
+  OWNER_PASSWORD="$(random_secret)"
+  gcloud sql users set-password "$DB_OWNER_USER" --instance "$SQL_INSTANCE" \
+    --password "$OWNER_PASSWORD"
+  put_secret migration-database-url \
+    "postgresql+asyncpg://${DB_OWNER_USER}:${OWNER_PASSWORD}@/${DB_NAME}?${socket}"
+fi
+put_secret jwt-secret "$(openssl rand -hex 48)"
+
+say "ID card bucket gs://$ID_CARD_BUCKET (private)"
+exists gcloud storage buckets describe "gs://$ID_CARD_BUCKET" ||
+  gcloud storage buckets create "gs://$ID_CARD_BUCKET" --location "$REGION" \
+    --uniform-bucket-level-access --public-access-prevention
+
+say "Runtime service account $RUNTIME_SA"
+exists gcloud iam service-accounts describe "$RUNTIME_SA" ||
+  gcloud iam service-accounts create "$RUNTIME_SA_NAME" --display-name "Sports Booking runtime"
+gcloud projects add-iam-policy-binding "$PROJECT_ID" --member "serviceAccount:$RUNTIME_SA" \
+  --role roles/cloudsql.client --condition None >/dev/null
+gcloud storage buckets add-iam-policy-binding "gs://$ID_CARD_BUCKET" \
+  --member "serviceAccount:$RUNTIME_SA" --role roles/storage.objectUser >/dev/null
+for secret in database-url migration-database-url jwt-secret smtp-password; do
+  if exists gcloud secrets describe "$secret"; then
+    gcloud secrets add-iam-policy-binding "$secret" --member "serviceAccount:$RUNTIME_SA" \
+      --role roles/secretmanager.secretAccessor >/dev/null
+  fi
+done
+
+say "Done"
+cat <<MSG
+Next:
+  1. Mailbox owner adds the SMTP app password (#297):
+       printf '%s' '<app password>' | gcloud secrets create smtp-password --data-file=-
+     then run this script again to grant the runtime account access to it.
+  2. Create the OAuth web client (APIs & Services > Credentials) with authorised JavaScript
+     origins ${PUBLIC_ORIGIN} and ${EXTRA_ORIGINS}.
+  3. Fill deploy/gcp/production.env (copy production.env.example) and run deploy/gcp/deploy.sh.
+MSG

@@ -22,15 +22,13 @@ from typing import Final
 
 from app.core.errors import ApiError, ErrorCode
 from app.core.settings_defaults import SETTINGS_DEFAULTS
-from app.models.enums import QuotaScope, Role
+from app.models.enums import QuotaScope
 from app.schemas.me import HHMM_PATTERN
 
 __all__ = [
     "EDITABLE_SETTINGS",
     "HOURS_ORDER_MESSAGE",
-    "ID_APPROVER_ROLE_CHOICES",
     "INT_RULES",
-    "INVALID_ID_APPROVER_ROLES_MESSAGE",
     "READ_ONLY_FIELD_MESSAGE",
     "READ_ONLY_SETTINGS_FIELDS",
     "SETTING_MESSAGES",
@@ -43,18 +41,9 @@ __all__ = [
     "parse_settings_patch",
     "settings_errors",
     "slot_longer_than_hours_message",
-    "validate_id_approver_roles",
     "validate_patch",
     "walk_in_not_shorter_message",
 ]
-
-ID_APPROVER_ROLE_CHOICES: Final = (Role.SUPER_ADMIN.value, Role.RECEPTION_ADMIN.value)
-"""The only values ``id_approver_roles`` may hold, in the order they are stored (permissions.md
-§3). ``super_admin`` is required; ``view_only`` and ``student`` can never approve IDs."""
-
-INVALID_ID_APPROVER_ROLES_MESSAGE: Final = (
-    "ID approvers must include Super admin and may add Reception admin."
-)
 
 EDITABLE_SETTINGS: Final[tuple[str, ...]] = tuple(SETTINGS_DEFAULTS)
 """Every setting a Super admin may change, in the documented order (database.md)."""
@@ -88,10 +77,10 @@ class IntRule:
         return self.low <= value <= self.high and value % self.step == 0
 
 
-# The limits of every whole-number setting. All but no_show_after_mins >= 0 and
-# verification_validity_months 1..60 (ADR-012; the same range as its CHECK
-# ck_system_settings_validity_months_range) are proposals from #69 (docs/06-open-items.md has no
-# values for them); they must stay at least as strict as the CHECKs in database.md.
+# The limits of every whole-number setting. All but verification_validity_months 1..60 (ADR-012;
+# the same range as its CHECK ck_system_settings_validity_months_range) are proposals from #69
+# (docs/06-open-items.md has no values for them); they must stay at least as strict as the CHECKs
+# in database.md.
 _BLOCK_STEPS: Final = (5, 10, 15, 20, 30, 60)
 INT_RULES: Final[Mapping[str, IntRule]] = MappingProxyType(
     {
@@ -105,7 +94,6 @@ INT_RULES: Final[Mapping[str, IntRule]] = MappingProxyType(
         "walk_in_cutoff_mins": IntRule(0, 120),
         "self_cancel_cutoff_mins": IntRule(0, 1440),
         "advance_booking_days": IntRule(0, 30),
-        "no_show_after_mins": IntRule(0, 240),
         "verification_validity_months": IntRule(1, 60),
         "expiry_reminder_days": IntRule(1, 180),
     }
@@ -156,11 +144,6 @@ SETTING_MESSAGES: Final[Mapping[str, str]] = MappingProxyType(
             f"Students can book {_rule('advance_booking_days').low} to "
             f"{_rule('advance_booking_days').high} days ahead."
         ),
-        "no_show_after_mins": (
-            f"A no-show can be marked {_rule('no_show_after_mins').low} to "
-            f"{_rule('no_show_after_mins').high} minutes after a game starts."
-        ),
-        "id_approver_roles": INVALID_ID_APPROVER_ROLES_MESSAGE,
         "verification_validity_months": (
             f"Approved access must last {_rule('verification_validity_months').low} to "
             f"{_rule('verification_validity_months').high} months."
@@ -206,35 +189,6 @@ def invalid_settings(field_errors: Mapping[str, str]) -> ApiError:
     )
 
 
-def validate_id_approver_roles(value: object) -> list[str]:
-    """Return ``value`` as the list to store in ``system_settings.id_approver_roles``.
-
-    Valid: a list or tuple of distinct strings, each ``super_admin`` or ``reception_admin``, that
-    includes ``super_admin`` (so ID checks can never be left without an approver). Anything else
-    is rejected with ``400 INVALID_SETTINGS``: an empty list, a repeated role, another role, a
-    different spelling, and any value that is not a list or tuple. The same rule backs the
-    database as ``ck_system_settings_id_approver_roles_valid``.
-
-    The result is in ``ID_APPROVER_ROLE_CHOICES`` order (``super_admin`` first), whatever order the
-    caller sent, so the same choice is always stored (and audited) the same way.
-    """
-    if not isinstance(value, list | tuple):
-        raise _invalid_roles()
-    roles: list[object] = list(value)
-    if (
-        not all(isinstance(role, str) for role in roles)
-        or len(set(roles)) != len(roles)
-        or not set(roles) <= set(ID_APPROVER_ROLE_CHOICES)
-        or Role.SUPER_ADMIN.value not in roles
-    ):
-        raise _invalid_roles()
-    return [role for role in ID_APPROVER_ROLE_CHOICES if role in roles]
-
-
-def _invalid_roles() -> ApiError:
-    return ApiError(400, ErrorCode.INVALID_SETTINGS, INVALID_ID_APPROVER_ROLES_MESSAGE)
-
-
 class _BadValue(Exception):
     """A value of the wrong type or shape; reported with the setting's sentence."""
 
@@ -254,11 +208,6 @@ def _parse_value(key: str, raw: object) -> object:
         if type(raw) is not bool:
             raise _BadValue
         return raw
-    if key == "id_approver_roles":
-        try:
-            return validate_id_approver_roles(raw)
-        except ApiError as exc:
-            raise _BadValue from exc
     rule = INT_RULES[key]
     if raw is None and rule.nullable:
         return None
@@ -289,11 +238,10 @@ def _printable_key(key: str) -> str:
 def parse_settings_patch(body: Mapping[str, object]) -> ParsedPatch:
     """Split a ``PATCH /admin/settings`` body into stored Python values and type errors.
 
-    Times become ``datetime.time``, ``quota_scope`` a ``QuotaScope``, ``id_approver_roles`` the
-    list ``validate_id_approver_roles()`` returns; ``max_courts_per_day`` may be ``None``
-    (unlimited), nothing else may. Only types are checked here and nothing is raised: ranges and
-    the rules between settings apply to the merged result (``settings_errors()``), so the caller
-    can report every problem in one ``400`` (``validate_patch()``).
+    Times become ``datetime.time``, ``quota_scope`` a ``QuotaScope``; ``max_courts_per_day`` may be
+    ``None`` (unlimited), nothing else may. Only types are checked here and nothing is raised:
+    ranges and the rules between settings apply to the merged result (``settings_errors()``), so
+    the caller can report every problem in one ``400`` (``validate_patch()``).
     """
     errors: dict[str, str] = {}
     values: dict[str, object] = {}
@@ -346,11 +294,6 @@ def settings_errors(values: Mapping[str, object], *, skip: Collection[str] = ())
         and type(values["enable_self_cancellation"]) is not bool
     ):
         errors["enable_self_cancellation"] = SETTING_MESSAGES["enable_self_cancellation"]
-    if "id_approver_roles" not in skipped:
-        try:
-            validate_id_approver_roles(values["id_approver_roles"])
-        except ApiError:
-            errors["id_approver_roles"] = INVALID_ID_APPROVER_ROLES_MESSAGE
 
     def usable(*keys: str) -> bool:
         """Every key parsed and passed its own rule, so a rule between them can be checked."""

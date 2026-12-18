@@ -4,15 +4,14 @@
 date, keyed by ``(venue_id, start)``. The slots are the bookable **and** blocked segments of the
 slot generator (#49, ``app.services.slots``), so the roster, ``GET /slots`` and ``POST /bookings``
 always agree on where slots start. Each value is a ``RosterSlot``: counts, block reason,
-no-show timing, ``is_now`` / ``is_past`` and the players.
+``is_now`` / ``is_past`` and the players.
 
 The number of SQL statements is fixed, whatever the number of courts, slots and bookings:
 
 1. ``system_settings`` (skipped when the caller passes ``settings=``),
 2. the courts with their sports (``rosters_repo.list_courts``),
 3. the courts' ``admin_blocks`` for the date,
-4. the courts' ``CONFIRMED`` and ``NO_SHOW`` bookings for the date, joined with the players,
-   their programmes and the staff member who marked each no-show.
+4. the courts' ``CONFIRMED`` bookings for the date, joined with the players.
 
 ``build_rosters_for_courts`` does the same for courts the caller has already loaded, skipping
 statement 2. The Today board (``app.services.today_board``) loads its courts with
@@ -31,19 +30,18 @@ names or emails, and never hand these models to a student-facing endpoint.
 import uuid
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ApiError, ErrorCode
 from app.core.time import to_ist
-from app.models.enums import BookingStatus
 from app.models.system_settings import SystemSettings
 from app.repositories import admin_blocks as blocks_repo
 from app.repositories import rosters as rosters_repo
 from app.repositories.rosters import RosterBooking, RosterCourt
 from app.repositories.system_settings import get_system_settings
-from app.schemas.roster import RosterPlayer, RosterProgram, RosterSlot, RosterStatus
+from app.schemas.roster import RosterPlayer, RosterSlot
 from app.services.slots import BlockSpan, Segment, SettingsSnapshot, build_day_segments
 
 __all__ = [
@@ -61,11 +59,6 @@ UNKNOWN_SLOT_MESSAGE = "We couldn't find that slot."
 
 type RosterKey = tuple[int, datetime]
 """``(venue_id, slot start in IST)``."""
-
-_STATUS: dict[BookingStatus, RosterStatus] = {
-    BookingStatus.CONFIRMED: "CONFIRMED",
-    BookingStatus.NO_SHOW: "NO_SHOW",
-}
 
 
 def initials_for(full_name: str | None, email: str) -> str:
@@ -91,30 +84,14 @@ def _confirmed_order(booking: RosterBooking) -> tuple[int, datetime, datetime, u
     return (booking.spot_no, booking.start_time, booking.created_at, booking.booking_id)
 
 
-def _no_show_order(booking: RosterBooking) -> tuple[datetime, uuid.UUID]:
-    # ck_bookings_no_show_at guarantees no_show_at on a NO_SHOW; created_at only satisfies mypy.
-    return (booking.no_show_at or booking.created_at, booking.booking_id)
-
-
 def _player(booking: RosterBooking) -> RosterPlayer:
-    program = (
-        RosterProgram(id=booking.program_id, name=booking.program_name)
-        if booking.program_id is not None and booking.program_name is not None
-        else None
-    )
     return RosterPlayer(
         booking_id=booking.booking_id,
         user_id=booking.user_id,
         full_name=booking.full_name,
         initials=initials_for(booking.full_name, booking.email),
         email=booking.email,
-        program=program,
-        admission_year=booking.admission_year,
-        graduation_year=booking.graduation_year,
         spot_no=booking.spot_no,
-        status=_STATUS[booking.status],
-        no_show_at=to_ist(booking.no_show_at) if booking.no_show_at is not None else None,
-        no_show_by_name=booking.no_show_by_name,
         created_at=to_ist(booking.created_at),
     )
 
@@ -125,7 +102,6 @@ def _slot(
     bookings: Sequence[RosterBooking],
     *,
     now: datetime,
-    no_show_after: timedelta,
     kept: Sequence[RosterBooking] | None = None,
 ) -> RosterSlot:
     """One segment of one court with its players; ``bookings`` are the court's for the day.
@@ -135,10 +111,7 @@ def _slot(
     """
     outside_hours = kept is not None
     taken = list(kept) if kept is not None else [b for b in bookings if _overlaps(b, segment)]
-    confirmed = sorted(
-        (b for b in taken if b.status == BookingStatus.CONFIRMED), key=_confirmed_order
-    )
-    no_shows = sorted((b for b in taken if b.status == BookingStatus.NO_SHOW), key=_no_show_order)
+    confirmed = sorted(taken, key=_confirmed_order)
     blocked = segment.kind == "blocked"
     return RosterSlot(
         venue_id=court.venue_id,
@@ -150,14 +123,12 @@ def _slot(
         capacity=court.capacity,
         booked_count=len(confirmed),
         spots_left=max(court.capacity - len(confirmed), 0),
-        no_show_count=len(no_shows),
         block_reason=segment.block_reason if blocked else None,
-        no_show_allowed_from=segment.start + no_show_after,
         is_now=segment.start <= now < segment.end,
         is_past=segment.end <= now,
         server_time=now,
         outside_hours=outside_hours,
-        players=[_player(b) for b in (*confirmed, *no_shows)],
+        players=[_player(b) for b in confirmed],
     )
 
 
@@ -190,7 +161,6 @@ async def build_rosters_for_courts(
         bookings[booking.venue_id].append(booking)
 
     snapshot = SettingsSnapshot.from_row(settings)
-    no_show_after = timedelta(minutes=settings.no_show_after_mins)
     rosters: dict[RosterKey, RosterSlot] = {}
     for court in courts:
         segments = build_day_segments(
@@ -214,7 +184,6 @@ async def build_rosters_for_courts(
                 segment,
                 bookings[court.venue_id],
                 now=now,
-                no_show_after=no_show_after,
                 kept=extra.get(segment),
             )
     return rosters
@@ -239,9 +208,6 @@ async def build_rosters(
     ``settings`` row to save a query; otherwise it is loaded (never cached across requests).
     At most four SQL statements, however many courts, slots and bookings (see the module
     docstring); none for an empty ``venue_ids``.
-
-    Raises ``OverflowError`` only when a slot start plus ``no_show_after_mins`` passes the end of
-    the calendar (``9999-12-31``); callers that take the date from a request must map it.
     """
     wanted = list(dict.fromkeys(venue_ids))
     if not wanted:
@@ -276,8 +242,9 @@ async def get_roster(
             session, courts, start_ist.date(), now, settings=settings
         )
     except OverflowError:
-        # A valid ISO timestamp at the very edge of the calendar (year 1 or 9999) whose IST time,
-        # or start + no_show_after_mins, leaves the datetime range: no slot can start there.
+        # A valid ISO timestamp at the very edge of the calendar (year 1 or 9999) whose IST time
+        # leaves the datetime range: no slot can start there. Kept as a guard for any edge the
+        # slot generator cannot place either.
         raise ApiError(404, ErrorCode.NOT_FOUND, UNKNOWN_SLOT_MESSAGE) from None
     slot = rosters.get((venue_id, start_ist))
     if slot is None:

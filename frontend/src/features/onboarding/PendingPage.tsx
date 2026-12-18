@@ -64,8 +64,8 @@ export default function PendingPage() {
       </p>
 
       <ActionBar>
-        <ButtonLink to="/onboarding/details" variant="secondary" fullWidth leadingIcon={Pencil}>
-          Change my details or photos
+        <ButtonLink to="/onboarding/photos" variant="secondary" fullWidth leadingIcon={Pencil}>
+          Change my photos
         </ButtonLink>
       </ActionBar>
     </div>

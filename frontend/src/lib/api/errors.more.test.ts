@@ -19,7 +19,6 @@ const DOCUMENTED_CODES: KnownApiErrorCode[] = [
   'INVALID_WINDOW',
   'CANCELLATION_WINDOW_CLOSED',
   'INVALID_OVERRIDE',
-  'NO_SHOW_TOO_EARLY',
   'INVALID_SETTINGS',
   'INVALID_ONBOARDING',
   'VERIFICATION_EXPIRY_REQUIRED',
@@ -35,6 +34,8 @@ const DOCUMENTED_CODES: KnownApiErrorCode[] = [
   'INVALID_STATUS_TRANSITION',
   'TERMS_VERSION_CHANGED',
   'DUPLICATE_RESOURCE',
+  'ID_PHOTOS_CHANGED',
+  'TERMS_NOT_ACCEPTED',
   'RATE_LIMITED',
   'VALIDATION_ERROR',
   'SERVER_ERROR',
@@ -44,8 +45,8 @@ const DOCUMENTED_CODES: KnownApiErrorCode[] = [
 
 /** The exact sentences of the "UI Copy for Errors" table. */
 const DOCS_TABLE: Partial<Record<KnownApiErrorCode, string>> = {
-  SLOT_FULL: 'Sorry, that spot just went.',
-  ALREADY_BOOKED_THIS_SLOT: 'You already have a spot at this time.',
+  SLOT_FULL: 'Sorry, someone just booked that court.',
+  ALREADY_BOOKED_THIS_SLOT: 'You already booked a court at this time.',
   QUOTA_EXCEEDED: "You've used all your bookings for today.",
   SLOT_UNAVAILABLE: 'This time is closed now.',
   FORBIDDEN: "You don't have access to this page.",
@@ -84,7 +85,7 @@ describe('messageForCode', () => {
 describe('getErrorMessage', () => {
   it('prefers the docs copy over whatever the server wrote for a known code', () => {
     const error = new ApiError(409, 'SLOT_FULL', 'IntegrityError uq_bookings_venue_start_spot');
-    expect(getErrorMessage(error)).toBe('Sorry, that spot just went.');
+    expect(getErrorMessage(error)).toBe('Sorry, someone just booked that court.');
   });
 
   it("falls back to the server's message for an unknown (newer) code", () => {

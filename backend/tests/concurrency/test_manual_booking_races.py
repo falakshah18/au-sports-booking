@@ -1,12 +1,12 @@
 """``POST /admin/bookings/manual`` (#284) racing other writers, with real transactions (#59).
 
-Scenario 16, first half: a Super admin's manual booking racing that same Super admin's block save
-and a sport deactivation. The three take ``users`` (the student, ``FOR NO KEY UPDATE``) ->
-``sports`` (``FOR SHARE`` / ``FOR UPDATE``) -> ``venues`` (``FOR UPDATE``) -> bookings in one
-global order, and each writes an audit row whose ``actor_id`` foreign key only takes
-``FOR KEY SHARE`` on the staff member's own row, which conflicts with none of them. So whatever
-the order: no ``40P01``, nobody waits for anybody else's commit forever, and the outcome is one
-of the orders' consistent results.
+Scenario 16, first half: a Super admin's manual booking racing that same Super admin's block save.
+(The sport deactivation that used to be the third racer went with the Courts & spots page, ADR-014.)
+The two take ``users`` (the student, ``FOR NO KEY UPDATE``) -> ``sports`` (``FOR SHARE``) ->
+``venues`` (``FOR UPDATE``) -> bookings in one global order, and each writes an audit row whose
+``actor_id`` foreign key only takes ``FOR KEY SHARE`` on the staff member's own row, which
+conflicts with none of them. So whatever the order: no ``40P01``, nobody waits for anybody else's
+commit forever, and the outcome is one of the orders' consistent results.
 
 Also here: the same last spot asked for twice, one student's double submit, a manual booking
 against the student's access being revoked, and against a staff role change in flight.
@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core.errors import ErrorCode
 from app.core.time import now_ist
-from app.models import AuditLog, Booking, EmailOutbox, Sport, User, Venue
+from app.models import AuditLog, Booking, EmailOutbox, User, Venue
 from app.models.enums import AuditAction, BookingStatus, Role
 from app.repositories import users as users_repo
 from tests.concurrency.harness import (
@@ -82,11 +82,6 @@ async def _block(race: Race, staff: User, court: Venue, start_hour: int) -> http
         )
 
 
-async def _deactivate(race: Race, staff: User, sport: Sport) -> httpx.Response:
-    async with race.client(staff) as client:
-        return await client.patch(f"/api/v1/admin/sports/{sport.id}", json={"is_active": False})
-
-
 async def _scalar(engine: AsyncEngine, sql: str) -> int:
     async with engine.connect() as conn:
         return int((await conn.execute(text(sql))).scalar_one())
@@ -101,7 +96,7 @@ async def _deadlocks(engine: AsyncEngine) -> int:
 
 async def _setup_closing_race(
     committed_db: CommittedDb,
-) -> tuple[User, User, Sport, Venue]:
+) -> tuple[User, User, Venue]:
     async with committed_db.session() as setup:
         await make_settings(setup)
         ravi = await make_staff(setup, role=Role.SUPER_ADMIN)
@@ -109,7 +104,7 @@ async def _setup_closing_race(
         sport = await make_sport(setup)
         court = await make_venue(setup, sport, capacity=1)
         await setup.commit()
-    return ravi, student, sport, court
+    return ravi, student, court
 
 
 async def _assert_one_consistent_outcome(
@@ -117,18 +112,16 @@ async def _assert_one_consistent_outcome(
     responses: list[httpx.Response],
     *,
     student: User,
-    sport: Sport,
     deadlocks_before: int,
 ) -> None:
-    """Whichever order the three ran in, the end state is one of the orders' results.
+    """Whichever order the two ran in, the end state is one of the orders' results.
 
-    The block and the deactivation always commit. The manual booking either ran first (``201``:
-    then exactly one of them cancelled it, once, with one email) or found the slot blocked or the
-    sport closed (``409 SLOT_UNAVAILABLE``: no booking, no audit row, no email).
+    The block always commits. The manual booking either ran first (``201``: then the block
+    cancelled it, once, with one email) or found the slot blocked (``409 SLOT_UNAVAILABLE``: no
+    booking, no audit row, no email).
     """
-    manual, block, closing = responses
+    manual, block = responses
     assert outcome(block) == (201, None), block.text
-    assert outcome(closing) == (200, None), closing.text
     assert outcome(manual) in {CREATED, SLOT_UNAVAILABLE}, manual.text
     assert await _deadlocks(migrated_engine) == deadlocks_before, "PostgreSQL reported a deadlock"
 
@@ -145,11 +138,6 @@ async def _assert_one_consistent_outcome(
             )
         ).all()
         emails = await _scalar(migrated_engine, "SELECT count(*) FROM email_outbox")
-        sport_active = await _scalar(
-            migrated_engine,
-            f"SELECT count(*) FROM sports WHERE id = {sport.id} AND is_active",  # noqa: S608
-        )
-    assert sport_active == 0
     if outcome(manual) == CREATED:
         [(booking_id, user_id, status, reason)] = rows
         assert user_id == student.id
@@ -166,37 +154,36 @@ async def _assert_one_consistent_outcome(
 
 @pytest.mark.concurrency_fast
 @pytest.mark.parametrize("attempt", ATTEMPTS)
-async def test_a_manual_booking_racing_the_same_admins_block_save_and_a_sport_deactivation(
+async def test_a_manual_booking_racing_the_same_admins_block_save(
     race: Race, committed_db: CommittedDb, migrated_engine: AsyncEngine, attempt: int
 ) -> None:
     """Scenario 16 (#59): no ``40P01``, nobody blocked, exactly one consistent outcome."""
-    ravi, student, sport, court = await _setup_closing_race(committed_db)
+    ravi, student, court = await _setup_closing_race(committed_db)
     before = await _deadlocks(migrated_engine)
 
     responses = await asyncio.wait_for(
         race.together(
             _manual(race, ravi, student, court, at(10, day=FUTURE_DAY)),
             _block(race, ravi, court, 10),
-            _deactivate(race, ravi, sport),
         ),
         LOCK_WAIT_TIMEOUT_SECONDS * 3,
     )
 
     await _assert_one_consistent_outcome(
-        migrated_engine, responses, student=student, sport=sport, deadlocks_before=before
+        migrated_engine, responses, student=student, deadlocks_before=before
     )
 
 
 @pytest.mark.parametrize("attempt", ATTEMPTS)
-async def test_all_three_queued_on_one_court_then_released_do_not_deadlock(
+async def test_both_queued_on_one_court_then_released_do_not_deadlock(
     race: Race, committed_db: CommittedDb, migrated_engine: AsyncEngine, attempt: int
 ) -> None:
-    """Scenario 16 with the contention forced: a held court lock makes all three wait at once.
+    """Scenario 16 with the contention forced: a held court lock makes both wait at once.
 
-    Whoever is woken first, the others queue behind it on a lock that is only ever taken after
-    the one before it in the global order, so every one of them finishes.
+    Whoever is woken first, the other queues behind it on a lock that is only ever taken after
+    the one before it in the global order, so both of them finish.
     """
-    ravi, student, sport, court = await _setup_closing_race(committed_db)
+    ravi, student, court = await _setup_closing_race(committed_db)
     before = await _deadlocks(migrated_engine)
 
     async with committed_db.session() as gate:
@@ -206,24 +193,23 @@ async def test_all_three_queued_on_one_court_then_released_do_not_deadlock(
         tasks = [
             asyncio.create_task(_manual(race, ravi, student, court, at(10, day=FUTURE_DAY))),
             asyncio.create_task(_block(race, ravi, court, 10)),
-            asyncio.create_task(_deactivate(race, ravi, sport)),
         ]
-        await wait_until_lock_waiters(migrated_engine, 3)
+        await wait_until_lock_waiters(migrated_engine, 2)
         assert not any(task.done() for task in tasks)  # nobody got through the held court
         await gate.rollback()
 
     responses = list(await asyncio.wait_for(asyncio.gather(*tasks), LOCK_WAIT_TIMEOUT_SECONDS * 3))
 
     await _assert_one_consistent_outcome(
-        migrated_engine, responses, student=student, sport=sport, deadlocks_before=before
+        migrated_engine, responses, student=student, deadlocks_before=before
     )
 
 
 @pytest.mark.parametrize("attempt", ATTEMPTS)
-async def test_manual_bookings_on_two_courts_of_a_closing_sport_cancel_each_booking_once(
+async def test_manual_bookings_on_two_courts_with_a_block_on_one_cancel_each_booking_once(
     race: Race, committed_db: CommittedDb, migrated_engine: AsyncEngine, attempt: int
 ) -> None:
-    """Two courts, two students, a block on one of them and the sport closing, all at once."""
+    """Two courts, two students and a block on one of them, all at once."""
     async with committed_db.session() as setup:
         await make_settings(setup)
         ravi = await make_staff(setup, role=Role.SUPER_ADMIN)
@@ -239,23 +225,26 @@ async def test_manual_bookings_on_two_courts_of_a_closing_sport_cancel_each_book
             _manual(race, ravi, one, court_a, at(10, day=FUTURE_DAY)),
             _manual(race, ravi, two, court_b, at(10, day=FUTURE_DAY)),
             _block(race, ravi, court_a, 10),
-            _deactivate(race, ravi, sport),
         ),
         LOCK_WAIT_TIMEOUT_SECONDS * 3,
     )
 
     assert await _deadlocks(migrated_engine) == before
     assert outcome(responses[2]) == (201, None)
-    assert outcome(responses[3]) == (200, None)
     for response in responses[:2]:
         assert outcome(response) in {CREATED, SLOT_UNAVAILABLE}, response.text
-    created = sum(outcome(r) == CREATED for r in responses[:2])
     async with migrated_engine.connect() as conn:
-        statuses = [
-            row[0] for row in await conn.execute(text("SELECT status FROM bookings ORDER BY id"))
-        ]
-    assert statuses == [BookingStatus.CANCELLED_BY_ADMIN] * created
-    assert await _scalar(migrated_engine, "SELECT count(*) FROM email_outbox") == created
+        by_court: dict[int, str] = {
+            row[0]: row[1]
+            for row in await conn.execute(text("SELECT venue_id, status FROM bookings"))
+        }
+    # The block covers court A only: a booking made there is cancelled once, one made on court B
+    # stands (and was never touched by the block).
+    made_on_a = outcome(responses[0]) == CREATED
+    made_on_b = outcome(responses[1]) == CREATED
+    assert by_court.get(court_a.id) == (BookingStatus.CANCELLED_BY_ADMIN if made_on_a else None)
+    assert by_court.get(court_b.id) == (BookingStatus.CONFIRMED if made_on_b else None)
+    assert await _scalar(migrated_engine, "SELECT count(*) FROM email_outbox") == int(made_on_a)
     await assert_invariants(migrated_engine, now=now_ist())
 
 
@@ -274,7 +263,7 @@ async def test_two_staff_booking_the_last_spot_for_two_students_get_one_spot(
     async with committed_db.session() as setup:
         await make_settings(setup)
         ravi = await make_staff(setup, role=Role.SUPER_ADMIN)
-        sonia = await make_staff(setup, role=Role.RECEPTION_ADMIN)
+        sonia = await make_staff(setup, role=Role.ADMIN)
         court = await make_venue(setup, capacity=1)
         one, two = await make_student(setup), await make_student(setup)
         await setup.commit()

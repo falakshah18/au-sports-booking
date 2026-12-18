@@ -1,8 +1,5 @@
-import { findUser } from '@/mocks/rules';
-import { MOCK_TERMS } from '@/mocks/terms';
 import { waitFor } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { saveDetailsDraft } from '@/features/onboarding/draft';
 import { resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { PERSONAS, setPersonaId, type PersonaId } from '@/mocks/personas';
@@ -31,23 +28,11 @@ beforeEach(() => {
 });
 
 /**
- * State a page needs before it can be opened at all. The photos step needs step 1 (the details);
- * a new student has them only as the draft step 1 saves. A route that redirects without its state
- * fails the "stays on the page" check below, so it can't be skipped silently.
+ * State a page needs before it can be opened at all (none today: the photos step is the whole
+ * onboarding, and /terms opens for every stage). A route that redirects without its state fails
+ * the "stays on the page" check below, so it can't be skipped silently.
  */
-const acceptTermsFirst = () => {
-  // The rules gate (#86) comes before the onboarding steps: a new student has agreed by then.
-  const student = findUser('u-student-new')!;
-  student.terms_version = MOCK_TERMS.version;
-  student.terms_accepted_at = new Date().toISOString();
-};
-const PRECONDITIONS: Record<string, () => void> = {
-  '/onboarding/details': acceptTermsFirst,
-  '/onboarding/photos': () => {
-    acceptTermsFirst();
-    saveDetailsDraft({ program_id: 1, admission_year: 2025, graduation_year: 2029 });
-  },
-};
+const PRECONDITIONS: Record<string, () => void> = {};
 
 /** A path for the not-found page. */
 const UNKNOWN_PATH = '/no-such-page';
@@ -80,17 +65,23 @@ function buildCases(): Case[] {
 const CASES = buildCases();
 
 describe('the route list comes from the router', () => {
-  it('covers every page, including /terms and the photos step with the terms tick', () => {
+  it('covers every page, including /terms and the photos step (behind the rules gate)', () => {
     const paths = new Set(CASES.map((c) => c.path));
     for (const page of routeInventory(routes).pages) {
       expect(paths).toContain(page.path === '*' ? UNKNOWN_PATH : page.path);
     }
     expect(paths).toContain('/terms');
+    expect(CASES).toContainEqual({ persona: 'student_new', path: '/terms', outcome: 'page' });
+    // The photos step is behind the rules gate (ADR-014): a student who must still accept is sent
+    // to /terms, so it is scanned for the waiting student, who accepted before sending photos.
     expect(CASES).toContainEqual({
-      persona: 'student_new',
+      persona: 'student_pending',
       path: '/onboarding/photos',
       outcome: 'page',
     });
+    expect(CASES).not.toContainEqual(
+      expect.objectContaining({ persona: 'student_new', path: '/onboarding/photos' }),
+    );
     expect(CASES.filter((c) => c.outcome === 'no_access').length).toBeGreaterThan(0);
   });
 });

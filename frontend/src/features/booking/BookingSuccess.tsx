@@ -1,8 +1,8 @@
-import { CircleCheck, Clock, MapPin, Users } from 'lucide-react';
+import { CircleCheck, Clock, LandPlot, MapPin, Users } from 'lucide-react';
 import { useCallback } from 'react';
 import { Button, Card } from '@/components/ui';
 import type { Booking, IsoDate } from '@/lib/api/types';
-import { formatWhen, playersText, spotsLeftOf } from './bookingUtils';
+import { formatWhen } from './bookingUtils';
 import { DetailList } from './DetailList';
 import { InviteFriendsButton } from './InviteFriendsButton';
 
@@ -18,10 +18,9 @@ export function BookingSuccess({ booking, today, onDone }: BookingSuccessProps) 
   const focusHeading = useCallback((element: HTMLHeadingElement | null) => {
     element?.focus();
   }, []);
-  const spotsLeft = spotsLeftOf(booking);
 
   return (
-    <div className="mx-auto flex max-w-lg flex-col items-stretch pt-4 lg:pt-8">
+    <div className="mx-auto flex max-w-lg flex-col items-stretch pt-4 pb-28 lg:pt-8">
       <span className="mx-auto flex size-20 items-center justify-center rounded-full bg-green-tint text-green">
         <CircleCheck aria-hidden="true" size={44} strokeWidth={1.75} />
       </span>
@@ -46,40 +45,24 @@ export function BookingSuccess({ booking, today, onDone }: BookingSuccessProps) 
               label: 'Time',
               value: formatWhen(booking.start_time, booking.end_time, today),
             },
-            {
-              icon: Users,
-              label: booking.capacity > 1 ? 'Players' : 'Court type',
-              value: playersText(booking.booked_count, booking.capacity, { withSpotsLeft: true }),
-            },
+            { icon: LandPlot, label: 'Booking', value: 'The whole court is yours' },
           ]}
         />
       </Card>
 
-      {spotsLeft > 0 && (
-        <section
-          aria-labelledby="invite-heading"
-          className="mt-4 rounded-xl border border-gold/50 bg-gold-tint p-4 md:p-5"
-        >
-          <h2 id="invite-heading" className="flex items-center gap-2.5 text-lg font-bold text-ink">
-            <Users aria-hidden="true" size={22} strokeWidth={2} className="text-gold-dark" />
-            Playing with friends?
-          </h2>
-          <p className="mt-2 text-[0.9375rem] text-charcoal md:text-base">
-            Send them this time slot. Each friend books their own spot with their AU account —{' '}
-            {spotsLeft === 1 ? '1 spot is still open.' : `${spotsLeft} spots are still open.`}
-          </p>
-          <InviteFriendsButton
-            variant="white"
-            fullWidth
-            className="mt-4"
-            sportId={booking.sport_id}
-            venueId={booking.venue_id}
-            start={booking.start_time}
-            sportName={booking.sport_name}
-            courtName={booking.venue_name}
-          />
-        </section>
-      )}
+      <section
+        aria-labelledby="invite-heading"
+        className="mt-4 rounded-xl border border-gold/50 bg-gold-tint p-4 md:p-5"
+      >
+        <h2 id="invite-heading" className="flex items-center gap-2.5 text-lg font-bold text-ink">
+          <Users aria-hidden="true" size={22} strokeWidth={2} className="text-gold-dark" />
+          Playing with friends?
+        </h2>
+        <p className="mt-2 text-[0.9375rem] text-charcoal md:text-base">
+          Send them a card with the court and time. They don&apos;t need to book anything.
+        </p>
+        <InviteFriendsButton variant="white" fullWidth className="mt-4" booking={booking} />
+      </section>
 
       <Button variant="secondary" fullWidth className="mt-4" onClick={onDone}>
         Done

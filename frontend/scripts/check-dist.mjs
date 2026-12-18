@@ -29,8 +29,52 @@ function walk(dir) {
 }
 walk(dist);
 
+// The service worker (ADR-015): written by the build, filled in, and it lists the app shell, the
+// manifest and every hashed file under assets/, so an installed app can open offline.
+if (!existsSync(join(dist, 'sw.js'))) problems.push('dist/sw.js is missing');
+else {
+  const sw = readFileSync(join(dist, 'sw.js'), 'utf8');
+  if (sw.includes('__BUILD_ID__') || sw.includes('__PRECACHE_JSON__'))
+    problems.push('dist/sw.js still has a placeholder');
+  const listed = JSON.parse(/JSON\.parse\('(\[.*?\])'\)/.exec(sw)?.[1] ?? '[]');
+  for (const must of ['/index.html', '/manifest.webmanifest'])
+    if (!listed.includes(must)) problems.push(`dist/sw.js does not keep ${must}`);
+  const built = [];
+  const collect = (dir) => {
+    for (const name of readdirSync(dir)) {
+      const full = join(dir, name);
+      if (statSync(full).isDirectory()) collect(full);
+      else if (!name.endsWith('.map')) built.push(full);
+    }
+  };
+  collect(join(dist, 'assets'));
+  for (const file of built) {
+    const url = `/assets/${file
+      .slice(join(dist, 'assets').length + 1)
+      .split('\\')
+      .join('/')}`;
+    if (!listed.includes(url)) problems.push(`dist/sw.js does not keep ${url}`);
+  }
+  if (listed.some((url) => url.startsWith('/api')))
+    problems.push('dist/sw.js would keep something under /api');
+}
+// No AU logo may ship (#107): neither a file nor a reference to one.
+function logoFiles(dir) {
+  for (const name of readdirSync(dir)) {
+    const full = join(dir, name);
+    if (statSync(full).isDirectory()) logoFiles(full);
+    else if (/^au-(logo|mark)/i.test(name)) problems.push(`${full} is an AU logo file`);
+    else if (
+      /\.(js|html|css|webmanifest)$/.test(name) &&
+      /au-(logo|mark)/i.test(readFileSync(full, 'utf8'))
+    )
+      problems.push(`${full} refers to an AU logo file`);
+  }
+}
+logoFiles(dist);
+
 if (problems.length) {
-  console.error(`Mock backend leaked into the production build:\n- ${problems.join('\n- ')}`);
+  console.error(`The production build has problems:\n- ${problems.join('\n- ')}`);
   process.exit(1);
 }
 console.log('dist/ is clean: no mock worker, no MSW code.');
@@ -47,10 +91,13 @@ if (/<style\b/i.test(html)) csp.push('index.html has an inline <style>');
 if (/\sstyle=/i.test(html)) csp.push('index.html has a style="" attribute');
 if (/\son[a-z]+=/i.test(html)) csp.push('index.html has an inline event handler');
 for (const [, url] of html.matchAll(/\b(?:src|href)="([^"]*)"/gi)) {
-  if (!url.startsWith('/') || url.startsWith('//')) csp.push(`index.html loads ${url} (not 'self')`);
+  if (!url.startsWith('/') || url.startsWith('//'))
+    csp.push(`index.html loads ${url} (not 'self')`);
 }
 if ((html.match(/<meta name="csp-nonce" content="__CSP_NONCE__" \/>/g) ?? []).length !== 1)
-  csp.push('index.html needs exactly one <meta name="csp-nonce" content="__CSP_NONCE__" /> for nginx');
+  csp.push(
+    'index.html needs exactly one <meta name="csp-nonce" content="__CSP_NONCE__" /> for nginx',
+  );
 
 const files = [];
 (function list(dir) {
@@ -64,8 +111,13 @@ const text = (f) => readFileSync(f, 'utf8');
 for (const file of files.filter((f) => f.endsWith('.css'))) {
   const css = text(file);
   if (/url\(\s*['"]?data:(?:font|application\/(?:x-)?font)/i.test(css))
-    csp.push(`${file} inlines a font as data: (font-src is 'self' only; raise no assetsInlineLimit)`);
-  if (/url\(\s*['"]?(?:https?:)?\/\//i.test(css) || /@import\s+(?:url\()?['"]?(?:https?:)?\/\//i.test(css))
+    csp.push(
+      `${file} inlines a font as data: (font-src is 'self' only; raise no assetsInlineLimit)`,
+    );
+  if (
+    /url\(\s*['"]?(?:https?:)?\/\//i.test(css) ||
+    /@import\s+(?:url\()?['"]?(?:https?:)?\/\//i.test(css)
+  )
     csp.push(`${file} loads from another origin`);
 }
 const scripts = files.filter((f) => /\.(js|mjs)$/.test(f));

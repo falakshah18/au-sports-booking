@@ -26,7 +26,7 @@ detection) on every commit. Run them on the whole repo with
 
 ## Branches, commits and PRs
 
-- Branch names: `feat/<issue-number>-<slug>`, `fix/<issue-number>-<slug>`,
+- Branch names: `feat/<issue-number>-<slug>` (a branch that carries several issues may use a topic slug instead), `fix/<issue-number>-<slug>`,
   `docs/<issue-number>-<slug>`, `chore/<issue-number>-<slug>`.
 - [Conventional Commits](https://www.conventionalcommits.org/), for example
   `feat(booking): add slot hold endpoint (#42)`.
@@ -60,7 +60,11 @@ pnpm lint
 pnpm typecheck
 pnpm test
 pnpm build
+pnpm check:dist && pnpm check:budget   # after the build, as the Frontend workflow does
 ```
+
+The browser end-to-end tests (Playwright, the `E2E` workflow, #91) run against the Docker Compose stack:
+`pnpm e2e:up`, then `pnpm e2e`, then `pnpm e2e:down` (from `frontend/`; they sign in with `AUTH_TEST_MODE`, never with Google).
 
 ## Branch protection proposal (for the repo owner)
 

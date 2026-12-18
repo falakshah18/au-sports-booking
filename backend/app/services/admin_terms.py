@@ -1,11 +1,14 @@
 """Rules & regulations a Super admin publishes (R3, decided 14 Dec 2026; #89).
 
 ``GET /admin/terms`` shows the version students accept now; ``POST /admin/terms`` publishes a new
-list of rules as a new version. A new version means every student sees the rules gate again at
-their next sign-in: ``GET /me`` ``terms.must_accept`` becomes ``true``, booking is refused until
-they accept (``POST /me/terms``) and approval/ onboarding ask for the new version (the existing
-version logic of #150). Rules identical to the current ones publish nothing (``200``, no audit
-row), so a double click never makes everyone accept twice.
+list of rules as a new version. A new version means every student, approved ones included, sees
+the rules again at their next sign-in: ``GET /me`` ``terms.must_accept`` becomes ``true``, and
+sending photos or booking is refused until they accept (``POST /me/terms``). Apart from that,
+students accept the current version before sending their ID photos (the first time, after a
+rejection and at a renewal) and an approval does not clear the acceptance (ADR-014, amended 18 Dec
+2026; ``app.services.terms``).
+Rules identical to the current ones publish nothing (``200``, no audit row), so a double click
+never makes everyone accept twice.
 
 The eligibility rule is locked (decided 16 Dec 2026, #89): it is not part of the editable list
 (``AdminTerms.locked_rules``), and every published version starts with it, whatever the editor

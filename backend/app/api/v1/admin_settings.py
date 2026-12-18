@@ -21,7 +21,7 @@ router = APIRouter(
     dependencies=[Depends(require_permission(Permission.MANAGE_SETUP))],
 )
 
-_PATCH_EXAMPLE = {"opening_time": "08:30", "no_show_after_mins": 15}
+_PATCH_EXAMPLE = {"opening_time": "08:30", "walk_in_cutoff_mins": 15}
 
 
 @router.get(

@@ -6,10 +6,11 @@ The sports office reviews the wording in UAT with this command (``docker compose
         --out preview.html
 
 ``--format text`` writes the subject and the plain-text part instead of the HTML page. The HTML
-page shows the logo inline (a ``data:`` URI replaces the ``cid:`` reference, which only a mail
-client can resolve). The samples are fixed, made-up values: no database, no personal data, and
-nothing is sent. Links use ``APP_BASE_URL`` and the footer follows ``SMTP_REPLY_TO``, as in a
-real email. The golden files in ``tests/email/snapshots`` are these samples.
+page inlines any ``cid:`` image as a ``data:`` URI (a browser cannot resolve ``cid:``); the emails
+carry no logo, only the text wordmark. The samples are fixed, made-up values: no database, no
+personal data, and nothing is sent. Links use ``APP_BASE_URL`` and the footer follows
+``SMTP_REPLY_TO``, as in a real email. The golden files in ``tests/email/snapshots`` are these
+samples.
 """
 
 import argparse
@@ -53,7 +54,7 @@ def sample_payload(
             "reason": (
                 "Your photo is blurry or too dark. Please retake it in good light."
                 if kind == "id_rejected"
-                else "Your card shows you finished your programme in May."
+                else "Your card shows you left the university in May."
             ),
             "reason_code": "PHOTO_UNCLEAR" if kind == "id_rejected" else "OTHER",
             "reupload_path": REUPLOAD_PATH,
@@ -85,6 +86,7 @@ def sample_payload(
         CancellationCause.BLOCK: "Inter-university tournament practice",
         CancellationCause.VERIFICATION_SHORTENED: "VERIFICATION_EXPIRED",
         CancellationCause.COURT_CLOSED: "The sports office has closed Court 4 for bookings.",
+        CancellationCause.SPORT_CLOSED: "The sports office has closed Badminton for bookings.",
         CancellationCause.ID_PHOTOS_DELETED: "Your ID photos were deleted at your request.",
         CancellationCause.ACCESS_REVOKED: "Your access was stopped by the sports office.",
         CancellationCause.STAFF_REMOVED: "Your staff access was removed by the sports office.",

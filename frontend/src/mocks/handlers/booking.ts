@@ -10,7 +10,6 @@ import { addDays, toIstDateString } from '@/lib/time';
 import { mockNow, mockToday } from '../clock';
 import { db, newId, type DbBooking } from '../db';
 import { getSimulateRace, setSimulateRace } from '../personas';
-import { currentMockTerms } from '../terms';
 import {
   blockFor,
   bookableSport,
@@ -22,9 +21,9 @@ import {
   findSport,
   findVenue,
   isLimitReached,
-  nextSpotNo,
   slotIsOver,
   slotWindows,
+  termsCurrent,
   toBooking,
   toIstIso,
 } from '../rules';
@@ -52,7 +51,7 @@ export const bookingHandlers = [
     );
   }),
 
-  /** Slot grid with capacity, spots left and the state for the current user. */
+  /** Slot grid with the state of each court for the current user (one booking = whole court). */
   http.get(api('/slots'), ({ request }) => {
     const user = requireUser();
     if (user instanceof Response) return user;
@@ -119,9 +118,9 @@ export const bookingHandlers = [
   }),
 
   /**
-   * Book ONE spot, with the checks of the real `book_spot` (#169) in the same order: body (422) →
-   * window shape (400) → court exists (404) → verified student, date within verified_until (403)
-   * → court and sport open, no block (409 SLOT_UNAVAILABLE, `details.block_reason` for a block) →
+   * Book the whole court, with the checks of the real `book_spot` (#169) in the same order: body
+   * (422) → window shape (400) → court exists (404) → verified student, date within verified_until
+   * (403) → terms accepted (403 TERMS_NOT_ACCEPTED) → court and sport open, no block (409 SLOT_UNAVAILABLE, `details.block_reason` for a block) →
    * booking window, exact slot, not over (400 INVALID_WINDOW) → not already in the slot → quota →
    * capacity (409 SLOT_FULL).
    */
@@ -154,11 +153,12 @@ export const bookingHandlers = [
         "Your access ends before then, so you can't book it.",
       );
     }
-    // R6: after a renewal at the desk the student accepts the current terms (POST /me/terms) first.
-    if (!user.terms_accepted_at || user.terms_version !== currentMockTerms().version) {
+    // The student has accepted the current version of the rules (`terms_current`): normally before
+    // their photos, and again when the Super admin publishes new rules (ADR-014).
+    if (!termsCurrent(user)) {
       return apiError(
         403,
-        'ACCOUNT_UNVERIFIED',
+        'TERMS_NOT_ACCEPTED',
         'Please accept the current terms and conditions before you book.',
       );
     }
@@ -189,14 +189,14 @@ export const bookingHandlers = [
     }
     const confirmed = confirmedInSlot(venue.id, window.start);
     if (confirmed.some((b) => b.user_id === user.id)) {
-      return apiError(409, 'ALREADY_BOOKED_THIS_SLOT', 'You already have a spot at this time.');
+      return apiError(409, 'ALREADY_BOOKED_THIS_SLOT', 'You already booked a court at this time.');
     }
     if (isLimitReached(user, venue.id, date)) {
       return apiError(409, 'QUOTA_EXCEEDED', "You've used all your bookings for today.");
     }
 
-    // Dev toggle: someone else grabs the last spot just before you (screen S08).
-    if (getSimulateRace() && venue.capacity - confirmed.length === 1) {
+    // Dev toggle: someone else books the court just before you (screen S08).
+    if (getSimulateRace() && confirmed.length === 0) {
       setSimulateRace(false);
       const other = db.users.find(
         (u) =>
@@ -205,22 +205,14 @@ export const bookingHandlers = [
           u.id !== user.id &&
           !confirmed.some((b) => b.user_id === u.id),
       )!;
-      db.bookings.push(
-        newBooking(
-          other.id,
-          venue.id,
-          sport.id,
-          date,
-          window,
-          nextSpotNo(venue.id, window.start, venue.capacity)!,
-        ),
-      );
-      return apiError(409, 'SLOT_FULL', 'Sorry, that spot just went.');
+      db.bookings.push(newBooking(other.id, venue.id, sport.id, date, window));
+      return apiError(409, 'SLOT_FULL', 'Sorry, someone just booked that court.');
     }
 
-    const spot = nextSpotNo(venue.id, window.start, venue.capacity);
-    if (spot === null) return apiError(409, 'SLOT_FULL', 'Sorry, that spot just went.');
-    const booking = newBooking(user.id, venue.id, sport.id, date, window, spot);
+    if (confirmed.length > 0) {
+      return apiError(409, 'SLOT_FULL', 'Sorry, someone just booked that court.');
+    }
+    const booking = newBooking(user.id, venue.id, sport.id, date, window);
     db.bookings.push(booking);
     return HttpResponse.json(toBooking(booking), { status: 201 });
   }),
@@ -266,7 +258,7 @@ export const bookingHandlers = [
    * time strictly before the start), or within 3 minutes of created_at while now < end_time.
    * Checks in the order of the real `cancel_own_booking` (#52): body (422) → self-cancel off (403
    * FEATURE_DISABLED, before the booking is looked up) → own booking (404) → window, or a booking
-   * staff already cancelled / marked no-show (400 CANCELLATION_WINDOW_CLOSED).
+   * staff already cancelled (400 CANCELLATION_WINDOW_CLOSED).
    */
   http.post(api('/bookings/:id/cancel'), async ({ request, params }) => {
     const csrf = checkCsrf(request);
@@ -306,7 +298,6 @@ function newBooking(
   sportId: number,
   date: string,
   window: { start: string; end: string },
-  spot: number,
 ): DbBooking {
   return {
     id: newId('b'),
@@ -318,10 +309,8 @@ function newBooking(
     end_time: window.end,
     status: 'CONFIRMED',
     cancellation_reason: null,
-    spot_no: spot,
+    spot_no: 1,
     created_at: mockNow().toISOString(),
-    no_show_at: null,
-    no_show_by_name: null,
   };
 }
 

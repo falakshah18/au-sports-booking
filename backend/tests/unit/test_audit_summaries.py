@@ -289,7 +289,7 @@ def test_issue_examples() -> None:
         ),
         (
             AuditAction.BOOKING_MANUAL_CREATED,
-            "Sonia Mehta booked a spot for Riya Shah (Badminton Court 1, 11 Dec, 4:00 PM)",
+            "Sonia Mehta booked a court for Riya Shah (Badminton Court 1, 11 Dec, 4:00 PM)",
         ),
         (
             AuditAction.BLOCK_UPDATED,
@@ -427,6 +427,42 @@ def test_settings_words_cover_exactly_the_current_settings() -> None:
     # One plain word per system_settings column of today's schema (migration 0012 dropped the
     # academic-year-end pair; ADR-012), so a new setting cannot slip in unnamed.
     assert set(audit_summaries.SETTING_WORDS) == set(SETTINGS_DEFAULTS)
+
+
+def test_rows_from_before_migration_0025_keep_their_words() -> None:
+    # Audit rows are append-only: the retired roles, settings and rejection code still read
+    # plainly, while new rows use Admin and the terms.
+    assert (
+        _summary(
+            AuditAction.STAFF_ROLE_CHANGED,
+            {"before": {"role": "view_only"}, "after": {"role": "reception_admin"}},
+        )
+        == "Sonia Mehta changed Ravi Kumar's role from View only to Reception admin"
+    )
+    assert (
+        _summary(
+            AuditAction.STAFF_ROLE_CHANGED,
+            {"before": {"role": "admin"}, "after": {"role": "super_admin"}},
+        )
+        == "Sonia Mehta changed Ravi Kumar's role from Admin to Super admin"
+    )
+    assert (
+        _summary(
+            AuditAction.SETTINGS_UPDATED,
+            {
+                "before": {"no_show_after_mins": 10, "id_approver_roles": ["super_admin"]},
+                "after": {"no_show_after_mins": 15, "id_approver_roles": []},
+            },
+        )
+        == "Sonia Mehta changed booking rules: no-show wait and who approves IDs"
+    )
+    assert (
+        _summary(
+            AuditAction.SETTINGS_UPDATED,
+            {"before": {"terms_text": "Old"}, "after": {"terms_text": "New"}},
+        )
+        == "Sonia Mehta changed booking rules: terms and conditions"
+    )
 
 
 def test_a_key_of_a_removed_column_still_reads_plainly() -> None:
@@ -656,3 +692,53 @@ def test_personal_data_deleted_reads_as_counts(details: dict[str, Any], sentence
     ctx = _context(AuditTarget.DAILY_JOB, TargetInfo(label="Daily job"), details, actor="System")
 
     assert summarize(AuditAction.PERSONAL_DATA_DELETED.value, ctx) == sentence
+
+
+def test_a_sport_added_says_how_many_courts() -> None:
+    details = {"after": {"name": "Badminton", "court_count": 4, "is_active": True}}
+
+    assert _summary(AuditAction.SPORT_CREATED, details) == (
+        "Sonia Mehta added the sport Badminton with 4 courts"
+    )
+    one = {"after": {"name": "Squash", "court_count": 1}}
+    assert _summary(AuditAction.SPORT_CREATED, one).endswith("with 1 court")
+
+
+def test_a_sport_changed_says_the_courts_and_the_bookings_cancelled() -> None:
+    details = {
+        "before": {"court_count": 4},
+        "after": {"court_count": 2},
+        "affected_bookings_count": 7,
+    }
+
+    assert _summary(AuditAction.SPORT_UPDATED, details) == (
+        "Sonia Mehta changed Badminton from 4 to 2 courts (7 bookings cancelled)"
+    )
+    raised = {"before": {"court_count": 2}, "after": {"court_count": 5}}
+    assert _summary(AuditAction.SPORT_UPDATED, raised) == (
+        "Sonia Mehta changed Badminton from 2 to 5 courts"
+    )
+
+
+def test_a_sport_closed_and_reduced_at_once_counts_the_cancellations_once() -> None:
+    details = {
+        "before": {"court_count": 4, "is_active": True},
+        "after": {"court_count": 2, "is_active": False},
+        "affected_bookings_count": 1,
+    }
+
+    assert _summary(AuditAction.SPORT_UPDATED, details) == (
+        "Sonia Mehta changed Badminton from 4 to 2 courts and closed Badminton "
+        "(1 booking cancelled)"
+    )
+
+
+def test_a_sport_renamed_and_reopened() -> None:
+    details = {
+        "before": {"name": "Squash", "is_active": False},
+        "after": {"name": "Squash Courts", "is_active": True},
+    }
+
+    assert _summary(AuditAction.SPORT_UPDATED, details) == (
+        "Sonia Mehta renamed Squash to Squash Courts and reopened Badminton"
+    )

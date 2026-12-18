@@ -1,9 +1,9 @@
 """Staff booking views under ``/admin/bookings`` (api-design.md "Today & Bookings").
 
 ``GET /admin/bookings/today`` (#63), ``GET /admin/bookings/roster`` (#55) and
-``GET /admin/bookings/history`` (#70). The overrides
-(#56, #57) and the manual booking (#284) add their routes here; each route declares its own
-permission, because the views need ``VIEW_BOOKINGS`` and the actions ``MANAGE_BOOKINGS``.
+``GET /admin/bookings/history`` (#70). The staff cancel (#57; there is no no-show since migration
+0025) and the manual booking (#284) add their routes here; each route declares its own permission,
+because the views need ``VIEW_BOOKINGS`` and the actions ``MANAGE_BOOKINGS``.
 """
 
 import uuid
@@ -64,7 +64,7 @@ async def read_today_board(
         int | None, Query(ge=INT4_MIN, le=INT4_MAX, description="Only this sport's courts.")
     ] = None,
 ) -> TodayBoard:
-    """All staff (``VIEW_BOOKINGS``); View only gets the same data as the admins.
+    """All staff (``VIEW_BOOKINGS``).
 
     Each court's slots carry the counts and players (every field) of
     ``GET /admin/bookings/roster``, so the roster panel needs no other request.
@@ -96,10 +96,10 @@ async def read_roster(
         Query(description="Slot start in ISO 8601 with a UTC offset: 2026-12-11T16:00:00+05:30."),
     ],
 ) -> RosterSlot:
-    """All staff (``VIEW_BOOKINGS``); View only gets the same data as the admins.
+    """All staff (``VIEW_BOOKINGS``).
 
-    Players are the slot's ``CONFIRMED`` and ``NO_SHOW`` bookings with name, email, programme
-    and admission year. ``start`` must be a slot (or blocked segment) start on that court.
+    Players are the slot's ``CONFIRMED`` bookings with name and email. ``start`` must be a slot
+    (or blocked segment) start on that court.
     """
     response.headers["Cache-Control"] = NO_STORE
     return await get_roster(session, venue_id, start, now, settings=settings)
@@ -116,17 +116,13 @@ MANAGE_BOOKINGS = require_permission(Permission.MANAGE_BOOKINGS)
     responses=UNAUTHENTICATED_RESPONSE
     | {
         400: {
-            "description": "`INVALID_OVERRIDE` (a cancel reason missing or not 5-500 characters, "
-            "or the booking changed or ended) or `NO_SHOW_TOO_EARLY` (`details.allowed_from`)."
+            "description": "`INVALID_OVERRIDE`: a cancel reason missing or not 5-500 characters, "
+            "or the booking changed or ended."
         },
-        403: {"description": "`FORBIDDEN_ROLE` (View only), `FORBIDDEN` or `CSRF_FAILED`."},
+        403: {"description": "`FORBIDDEN`, `FORBIDDEN_ROLE` or `CSRF_FAILED`."},
         404: {"description": "`NOT_FOUND`: unknown booking."},
-        409: {
-            "description": "Undo only: `ALREADY_BOOKED_THIS_SLOT` or `SLOT_FULL` (the freed spot "
-            "was taken); while the game runs also `SLOT_UNAVAILABLE` (court closed or blocked)."
-        },
         429: {
-            "description": "`RATE_LIMITED`: more than 60 overrides by this staff member, or 10 on "
+            "description": "`RATE_LIMITED`: more than 60 cancels by this staff member, or 10 on "
             "this booking, in a minute; `Retry-After` gives the seconds to wait."
         },
     },
@@ -134,12 +130,8 @@ MANAGE_BOOKINGS = require_permission(Permission.MANAGE_BOOKINGS)
         Depends(rate_limit("staff_override", requires=MANAGE_BOOKINGS)),
         Depends(rate_limit("staff_override_booking", requires=MANAGE_BOOKINGS)),
     ],
-    summary="Staff override of one booking: no-show, undo a no-show, or cancel with a reason",
-    openapi_extra=audit_actions(
-        AuditAction.BOOKING_NO_SHOW,
-        AuditAction.BOOKING_NO_SHOW_UNDONE,
-        AuditAction.BOOKING_CANCELLED_BY_STAFF,
-    ),
+    summary="Staff cancel of one booking, with a reason the student reads",
+    openapi_extra=audit_actions(AuditAction.BOOKING_CANCELLED_BY_STAFF),
 )
 async def override_booking_route(
     body: BookingOverrideRequest,
@@ -149,13 +141,11 @@ async def override_booking_route(
     now: Annotated[datetime, Depends(get_now)],
     response: Response,
 ) -> BookingOverrideResult:
-    """Super admin or Reception admin (``MANAGE_BOOKINGS``); booking-engine.md §4.
+    """Super admin or Admin (``MANAGE_BOOKINGS``); booking-engine.md §4.
 
-    ``NO_SHOW`` / ``UNDO_NO_SHOW`` (#56) send no email and leave the quota alone; a no-show can
-    be undone until midnight IST the same day while a spot is free (409 if it was re-taken).
-    ``CANCEL`` (#57) needs a ``reason`` the student will read (5-500 characters after cleaning):
-    the booking becomes ``CANCELLED_BY_ADMIN``, the student's quota and the spot come back, and
-    one email is queued.
+    ``CANCEL`` (#57, the only action) needs a ``reason`` the student will read (5-500 characters
+    after cleaning): the booking becomes ``CANCELLED_BY_ADMIN``, the student's quota and the court
+    come back, and one email is queued.
     """
     response.headers["Cache-Control"] = NO_STORE
     return await override_booking(
@@ -176,8 +166,7 @@ async def override_booking_route(
         403: {
             "description": "`FORBIDDEN_ROLE` (a staff role without the permission), `FORBIDDEN` "
             "(a student), `CSRF_FAILED`, or `ACCOUNT_UNVERIFIED` (the student's ID check is not "
-            "approved, their access ends before that day, or they have not accepted the current "
-            "terms)."
+            "approved, or their access ends before that day; the terms acceptance is not checked)."
         },
         404: {"description": "`NOT_FOUND`: unknown court, unknown student, or `user_id` is staff."},
         409: {
@@ -200,7 +189,7 @@ async def create_manual_booking(
     now: Annotated[datetime, Depends(get_now)],
     response: Response,
 ) -> BookingOut:
-    """Super admin or Reception admin (``MANAGE_BOOKINGS``); booking-engine.md §3.
+    """Super admin or Admin (``MANAGE_BOOKINGS``); booking-engine.md §3.
 
     The same transaction as ``POST /bookings``, for ``user_id`` (an approved student): any day from
     today up to the student's ``verified_until`` (``advance_booking_days`` does not apply), but a
@@ -264,7 +253,7 @@ async def read_booking_history(
     page_size: Annotated[int, Query(ge=1, le=100)] = 25,
     format: Annotated[Literal["json", "csv", "xlsx"], Query()] = "json",
 ) -> HistoryPage | StreamingResponse:
-    """All staff (``VIEW_HISTORY``), View only included. No dates means the last 30 days (IST).
+    """All staff (``VIEW_HISTORY``). No dates means the last 30 days (IST).
 
     Newest start first. ``format=csv`` / ``xlsx`` ignore ``page`` and ``page_size`` and download
     every matching row (at most 100,000; ``422`` above that).

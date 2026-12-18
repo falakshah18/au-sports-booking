@@ -29,7 +29,8 @@ async def _revoke(client: httpx.AsyncClient, actor: User, remove: bool) -> None:
     if remove:
         assert (await client.delete(_staff_url(actor))).status_code == 204
     else:
-        response = await client.patch(_staff_url(actor), json={"role": "view_only"})
+        # Demoted to Admin: still manages staff, but may no longer grant Super admin.
+        response = await client.patch(_staff_url(actor), json={"role": "admin"})
         assert response.status_code == 200
 
 
@@ -93,7 +94,7 @@ async def test_grant_and_revocation_serialize(
             else:
                 await _revoke(admin, actor, remove)
             resume.set()
-        assert (await caller.get(STAFF_PATH)).status_code == 403
+        assert (await caller.get(STAFF_PATH)).status_code == (403 if remove else 200)
     response = grant.result()
     if grant_first:
         assert response.status_code == 201

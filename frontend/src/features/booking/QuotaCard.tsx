@@ -74,10 +74,10 @@ export function QuotaCard({ summary, when, loading, settings, compact = false }:
           className="mt-2 ml-9 flex list-disc flex-col gap-1 pl-4 text-[0.9375rem] text-charcoal"
         >
           <li>
-            Each spot you book counts as 1 booking
+            Each court you book counts as 1 booking
             {summary.scope === 'per_court' ? ' on that court' : ''}.
           </li>
-          <li>Cancel in time and you get the booking back. A no-show still counts.</li>
+          <li>Cancel in time and you get the booking back.</li>
           {settings?.max_courts_per_day ? (
             <li>You can play on up to {settings.max_courts_per_day} different courts a day.</li>
           ) : null}
