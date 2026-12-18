@@ -585,8 +585,10 @@ export { initialsOf };
 
 /** "Badminton · Court 2", as `upcoming_blocks.items[].venue_names` names a court. */
 const courtLabelOf = (venueId: number) => {
-  const venue = findVenue(venueId)!;
-  return `${findSport(venue.sport_id)!.name} · ${venue.name}`;
+  const venue = findVenue(venueId);
+  // A block can outlive its court when a Super admin retires courts or an empty-state test clears them.
+  if (!venue) return `Court ${venueId}`;
+  return `${findSport(venue.sport_id)?.name ?? 'Sport'} · ${venue.name}`;
 };
 
 /**

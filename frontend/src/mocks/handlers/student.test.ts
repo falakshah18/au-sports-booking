@@ -251,7 +251,8 @@ describe('POST /me/onboarding needs the rules first (ADR-014, 18 Dec 2026)', () 
     await submitOnboarding(input());
     const student = db.users.find((u) => u.id === 'u-student-new')!;
     student.verification_status = 'REVOKED';
-    student.rejected_at = mockNow().toISOString();
+    // A minute later, so the rejection can never tie with the acceptance on the same millisecond.
+    student.rejected_at = new Date(mockNow().getTime() + 60_000).toISOString();
     expect((await getMe())!.terms?.must_accept).toBe(true);
     await expect(errorOf(submitOnboarding(input()))).resolves.toEqual(REFUSAL);
   });
