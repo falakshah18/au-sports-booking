@@ -47,6 +47,7 @@ Each scenario has an ID. Phones run all scenarios marked P; desktops run those m
 | S13 | Slow 4G | yes | yes |
 | S14 | Back button while a sheet is open | yes | yes |
 | S15 | Polling stops in a background tab | yes | yes |
+| S16 | Install to the home screen, open offline, then update to a new version | yes | yes (install from the address bar) |
 
 ## Step-by-step scripts
 
@@ -132,6 +133,13 @@ Open any bottom sheet (cancel reason, booking details). Press the browser or sys
 1. Open Book and leave it visible for 30 seconds with the browser developer tools Network tab open (desktop) or a second device taking bookings (phone).
 2. Switch to another tab or app for 2 minutes. Expected: no `/slots` requests while hidden (desktop: check Network). On returning, the grid refreshes quickly.
 
+### S16 Install, offline and update (ADR-015)
+
+1. Open the live app in Chrome (Android, desktop) or Safari (iPhone: Share, Add to Home Screen). Install it. Expected: it opens in its own window without the browser's address bar, with the AU Red icon.
+2. Close it, switch on airplane mode and open it again. Expected: the app opens (not the browser's offline page) and shows its own "could not load" message where data is needed. Switch airplane mode off: the data loads again.
+3. With the app open, deploy a new version (or ask the developer to). Bring the app to the front again. Expected within a minute: a message "A new version of the app is ready" with a **Reload** button. Nothing reloads by itself. Tap Reload. Expected: the page reloads once and shows the new version; the message does not come back.
+4. Sign out, then check Settings, Site data (or DevTools, Application, Cache Storage): only `au-sports-…` with the app's own files; nothing from `/api/`.
+
 ## Results table (copy per device)
 
 | Scenario | Result (PASS / FAIL / N/A / PENDING) | Seconds, if timed | Issue link | Notes |
@@ -151,6 +159,7 @@ Open any bottom sheet (cancel reason, booking details). Press the browser or sys
 | S13 | PENDING | | | |
 | S14 | PENDING | | | |
 | S15 | PENDING | | | |
+| S16 | PENDING | | | |
 
 ## Reporting a problem
 

@@ -103,3 +103,9 @@ def test_hsts_is_on() -> None:
 def test_pages_revalidate_and_hashed_assets_are_immutable() -> None:
     assert _headers_for("**")["Cache-Control"] == "no-cache"
     assert _headers_for("/assets/**")["Cache-Control"] == "public, max-age=31536000, immutable"
+
+
+def test_the_service_worker_is_never_cached_by_the_browser() -> None:
+    # A worker the browser keeps for a day would hide every new release for a day (ADR-015).
+    assert _headers_for("/sw.js")["Cache-Control"] == "no-cache"
+    assert (REPO / "frontend" / "src" / "pwa" / "sw.js").is_file()

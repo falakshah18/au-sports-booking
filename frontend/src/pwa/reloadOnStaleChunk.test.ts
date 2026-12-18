@@ -1,0 +1,71 @@
+/**
+ * A page left open across a release asks for a lazy file the new deploy no longer has. Vite then
+ * fires `vite:preloadError`: reload once to get the new version, but never in a loop.
+ */
+import { describe, expect, it, vi } from 'vitest';
+import { reloadOnStaleChunk } from './reloadOnStaleChunk';
+
+function setup(now = 1_000_000) {
+  const target = new EventTarget();
+  const store = new Map<string, string>();
+  const reload = vi.fn();
+  let clock = now;
+  reloadOnStaleChunk({
+    target,
+    reload,
+    storage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => void store.set(k, v) },
+    now: () => clock,
+  });
+  const fire = () => {
+    const event = new Event('vite:preloadError', { cancelable: true });
+    target.dispatchEvent(event);
+    return event;
+  };
+  return { fire, reload, advance: (ms: number) => (clock += ms) };
+}
+
+describe('reloadOnStaleChunk', () => {
+  it('reloads once and stops the error from reaching the screen', () => {
+    const { fire, reload } = setup();
+    const event = fire();
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it('does not reload again within a minute, and lets the error through then', () => {
+    const { fire, reload, advance } = setup();
+    fire();
+    advance(30_000);
+    const second = fire();
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(second.defaultPrevented).toBe(false);
+  });
+
+  it('may reload again after a minute (a later release)', () => {
+    const { fire, reload, advance } = setup();
+    fire();
+    advance(61_000);
+    fire();
+    expect(reload).toHaveBeenCalledTimes(2);
+  });
+
+  it('still reloads once when the storage is blocked', () => {
+    const target = new EventTarget();
+    const reload = vi.fn();
+    reloadOnStaleChunk({
+      target,
+      reload,
+      storage: {
+        getItem: () => {
+          throw new Error('blocked');
+        },
+        setItem: () => {
+          throw new Error('blocked');
+        },
+      },
+      now: () => 1_000_000,
+    });
+    target.dispatchEvent(new Event('vite:preloadError', { cancelable: true }));
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+});
