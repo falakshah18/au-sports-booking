@@ -1,6 +1,6 @@
 # ADR-013: Deploy on Firebase Hosting + Cloud Run + Cloud SQL
 
-- **Status:** Accepted (2026-12-17). Replaces the AU VM plan (#106). Tracked in [#296](https://github.com/falakshah18/au-sports-booking/issues/296).
+- **Status:** Accepted (2026-12-17). **Implemented 2026-12-18**: live at https://sportsbooking-ahduni.web.app. Replaces the AU VM plan (#106). Tracked in [#296](https://github.com/falakshah18/au-sports-booking/issues/296).
 - **Context:** The team will deploy to the Firebase project `sportsbooking-ahduni` and hand it over to AU, instead of waiting for an AU VM. The app stays FastAPI + PostgreSQL + a long-running worker ([ADR-001](./ADR-001-fastapi-react-stack.md), [ADR-005](./ADR-005-email-outbox.md)). Rewriting it for Firestore and Cloud Functions would throw away the tested booking rules, constraints and outbox.
 - **Decision:**
   - **Firebase Hosting** serves the built SPA with the same security headers as nginx (`firebase.json`), and rewrites `/api/**` to the Cloud Run service `api` (asia-south1).
