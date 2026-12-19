@@ -134,6 +134,10 @@ export function HistoryCharts({ today }: { today: IsoDate }) {
     const monthTotal = months.reduce((sum, m) => sum + m.bookings, 0);
     const monthMax = Math.max(0, ...months.map((m) => m.bookings));
     const busiestMonth = months.find((m) => m.bookings === monthMax && monthMax > 0);
+    // Staff members' own bookings are counted like any other and named (open item 36).
+    const staffBookings = data.totals?.staff_bookings ?? 0;
+    const ofWhichStaff =
+      staffBookings > 0 ? `, ${formatCount(staffBookings)} of them by staff` : '';
 
     const courts = courtSeries(data.by_court ?? []);
     const topCourt = courts.find((c) => c.used);
@@ -156,7 +160,7 @@ export function HistoryCharts({ today }: { today: IsoDate }) {
             title="Bookings per month"
             summary={
               busiestMonth
-                ? `${plural(monthTotal, 'booking', 'bookings')} in all; the busiest month was ${busiestMonth.long} (${formatCount(busiestMonth.bookings)}).`
+                ? `${plural(monthTotal, 'booking', 'bookings')} in all${ofWhichStaff}; the busiest month was ${busiestMonth.long} (${formatCount(busiestMonth.bookings)}).`
                 : 'Each month is zero so far.'
             }
             bars={

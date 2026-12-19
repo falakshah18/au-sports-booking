@@ -63,7 +63,8 @@ async def get_current_user(
     that no longer exists or whose personal data was deleted (#151: the row keeps a tombstone
     email; signing in again creates a fresh account) raises ``401 UNAUTHENTICATED`` and the
     response clears both (host-only) session cookies. So does a personal (non-``@ahduni.edu.in``)
-    account unless it is a Super admin still listed in ``SUPER_ADMIN_EMAILS`` (ADR-017).
+    account unless it is a Super admin still listed in ``SUPER_ADMIN_EMAILS`` on a domain still in
+    ``SUPER_ADMIN_PERSONAL_DOMAINS`` (ADR-017).
     """
     if _session_cookie_count(request) > 1:
         # Which copy is ours can't be told apart, so neither is trusted (no login CSRF).
@@ -77,9 +78,12 @@ async def get_current_user(
     user = await session.get(User, claims.user_id, populate_existing=True)
     if user is None or user.is_anonymised:
         raise SessionEndedError(config)
-    if not session_account_allowed(user.email, user.role, config.SUPER_ADMIN_EMAILS):
-        # A personal (non-AU) account taken out of SUPER_ADMIN_EMAILS or no longer a Super admin
-        # (ADR-017): its session ends here, as signing in again is refused.
+    if not session_account_allowed(
+        user.email, user.role, config.SUPER_ADMIN_EMAILS, config.SUPER_ADMIN_PERSONAL_DOMAINS
+    ):
+        # A personal (non-AU) account taken out of SUPER_ADMIN_EMAILS (or its domain out of
+        # SUPER_ADMIN_PERSONAL_DOMAINS) or no longer a Super admin (ADR-017): its session ends
+        # here, as signing in again is refused.
         logger.warning("Ended the session of a personal account that may no longer sign in")
         raise SessionEndedError(config)
     # Read by AccessLogMiddleware for the ``user_id`` field of the app.access line.

@@ -449,6 +449,8 @@ export interface AdminSportPatch {
 export interface SportChangeBooking {
   booking_id: string;
   student_name: string;
+  /** A staff member's own booking (ADR-017): shown with a "Staff" mark. */
+  booked_by_staff: boolean;
   venue_name: string;
   start_time: IsoDateTime;
   end_time: IsoDateTime;
@@ -611,6 +613,8 @@ export interface RosterPlayer {
   /** Always 1 for a whole-court booking (capacity 1). */
   spot_no: number;
   created_at: IsoDateTime;
+  /** A staff member's own booking (ADR-017, open item 35): shown with a "Staff" mark. */
+  booked_by_staff: boolean;
 }
 
 /** One slot of one court on the Today board (`TodaySlot`; roster slot fields minus the court). */
@@ -864,6 +868,8 @@ export interface AffectedBooking {
   user_id: string;
   student_name: string;
   student_short_name: string;
+  /** A staff member's own booking (ADR-017): shown with a "Staff" mark. */
+  booked_by_staff: boolean;
   venue_id: number;
   venue_name: string;
   sport_name: string;
@@ -969,6 +975,8 @@ export interface HistoryRow {
   /** `null` when the student has no name on file (show the email). */
   student_name: string | null;
   student_email: string;
+  /** A staff member's own booking (ADR-017, open item 35): "Staff" in the table and exports. */
+  booked_by_staff: boolean;
   spot_no: number;
   status: BookingStatus;
   outcome: HistoryOutcome;
@@ -1115,7 +1123,8 @@ export interface Analytics {
   from_date: IsoDate;
   to_date: IsoDate;
   pending_approvals_count: number;
-  totals: { bookings: number; played: number; cancellations: number };
+  /** `staff_bookings`: of `bookings`, the staff members' own (open item 36: counted, shown). */
+  totals: { bookings: number; played: number; cancellations: number; staff_bookings: number };
   monthly: Array<AnalyticsMonth>;
   by_court: Array<AnalyticsCourt>;
   by_hour: Array<{ hour: number; bookings: number }>;

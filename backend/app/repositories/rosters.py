@@ -16,6 +16,7 @@ from app.models.booking import Booking
 from app.models.enums import BookingStatus
 from app.models.sport import Sport, Venue
 from app.models.user import User
+from app.repositories.staff_bookings import booked_by_staff
 
 
 class RosterCourt(NamedTuple):
@@ -48,6 +49,8 @@ class RosterBooking(NamedTuple):
     created_at: datetime
     full_name: str | None
     email: str
+    # A staff member's own booking (``app.repositories.staff_bookings``).
+    booked_by_staff: bool
 
 
 async def list_courts(session: AsyncSession, venue_ids: Collection[int]) -> list[RosterCourt]:
@@ -123,7 +126,8 @@ async def list_roster_bookings(
 ) -> list[RosterBooking]:
     """``CONFIRMED`` bookings on the courts for one IST date, in one query.
 
-    Cancelled bookings are only in History. Joined with the player (name and email). Uses
+    Cancelled bookings are only in History. Joined with the player (name and email) and whether
+    it is a staff member's own booking (ADR-017). Uses
     ``idx_bookings_venue_date``. Ordered by court, start time, then booking id.
     """
     stmt = (
@@ -137,6 +141,7 @@ async def list_roster_bookings(
             Booking.created_at,
             User.full_name,
             User.email,
+            booked_by_staff(),
         )
         .join(User, User.id == Booking.user_id)
         .where(
@@ -146,5 +151,5 @@ async def list_roster_bookings(
         )
         .order_by(Booking.venue_id, Booking.start_time, Booking.id)
     )
-    # _make: a 9-column select is past the arity SQLAlchemy's Row types spell out.
+    # _make: a 10-column select is past the arity SQLAlchemy's Row types spell out.
     return [RosterBooking._make(row) for row in await session.execute(stmt)]

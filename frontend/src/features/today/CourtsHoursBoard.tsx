@@ -2,6 +2,7 @@ import { Ban, Radio } from 'lucide-react';
 import { useRef, useState, type KeyboardEvent } from 'react';
 import type { RosterCourt, RosterSlot } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
+import { STAFF_BOOKING_LABEL } from '@/lib/staffBooking';
 import { formatTimeShort } from '@/lib/time';
 import {
   booker,
@@ -235,6 +236,13 @@ function BoardCell({
           <span className="w-full truncate text-center text-[0.9375rem] font-semibold">
             {shortName(playerName(who))}
           </span>
+          {who.booked_by_staff && (
+            // A word, not colour alone (open item 35); the space keeps it apart from the name.
+            <>
+              {' '}
+              <span className="text-xs font-semibold">{STAFF_BOOKING_LABEL}</span>
+            </>
+          )}
           {slot.outside_hours && (
             // The space keeps the name and "Outside hours" apart in the text (WCAG 2.5.3).
             <>

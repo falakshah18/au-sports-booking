@@ -1,4 +1,5 @@
 import { Ban, ChevronRight } from 'lucide-react';
+import { StaffBookingTag } from '@/components/StaffBookingTag';
 import { EmptyState, Tag } from '@/components/ui';
 import type { RosterCourt, RosterSlot } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
@@ -106,6 +107,12 @@ function GameCard({
             )}
           >
             {who ? `Booked by ${playerName(who)}` : 'Free'}
+            {who?.booked_by_staff && (
+              <>
+                {' '}
+                <StaffBookingTag className="align-middle" />
+              </>
+            )}
           </span>
           {slot.outside_hours && (
             <span className="block text-[0.9375rem] font-semibold text-slate">

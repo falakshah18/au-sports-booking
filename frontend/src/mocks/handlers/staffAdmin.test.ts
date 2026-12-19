@@ -523,7 +523,7 @@ describe('reports mocks follow the real contracts', () => {
     expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
     const text = await response.text();
     expect(text.replace(/^\ufeff/, '').split('\r\n')[0]).toBe(
-      'Booking ID,Date,Start,End,Sport,Court,Student name,Student email,Status,What happened,Spot,Cancellation reason,Booked at',
+      'Booking ID,Date,Start,End,Sport,Court,Student name,Student email,Booked by,Status,What happened,Spot,Cancellation reason,Booked at',
     );
   });
 

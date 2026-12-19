@@ -12,7 +12,12 @@ from typing import Final
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.responses import Response
 
-from app.auth.accounts import AU_EMAIL_DOMAIN, is_au_account, is_listed_personal_account
+from app.auth.accounts import (
+    AU_EMAIL_DOMAIN,
+    DEFAULT_PERSONAL_DOMAINS,
+    is_au_account,
+    is_listed_personal_account,
+)
 from app.auth.dependencies import NO_STORE
 from app.auth.google import (
     GoogleIdentity,
@@ -218,6 +223,7 @@ async def sign_in_with_google(
     id_token: str,
     super_admin_emails: Collection[str] = (),
     on_verified: Callable[[str], Awaitable[None]] | None = None,
+    personal_domains: Collection[str] = DEFAULT_PERSONAL_DOMAINS,
 ) -> User:
     """Verify ``id_token``, check it is an AU account, and find or create its ``users`` row.
 
@@ -226,8 +232,9 @@ async def sign_in_with_google(
     that is not ``@ahduni.edu.in`` with ``hd = ahduni.edu.in``, and ``503 SERVICE_UNAVAILABLE``
     when Google's certificates cannot be fetched. Nothing is written for a refused attempt.
 
-    The one exception to the AU rule (ADR-017, 19 Dec 2026): a personal ``@gmail.com`` account
-    listed in ``super_admin_emails`` (``app.auth.accounts.is_listed_personal_account``) signs
+    The one exception to the AU rule (ADR-017, 19 Dec 2026): a personal account on a domain in
+    ``personal_domains`` (``SUPER_ADMIN_PERSONAL_DOMAINS``, default ``gmail.com``) and listed
+    in ``super_admin_emails`` (``app.auth.accounts.is_listed_personal_account``) signs
     in, but only as a Super admin: a new row is bootstrapped as ``super_admin`` and an existing
     row with any other role (removed on Staff & roles) is refused with ``403 DOMAIN_RESTRICTED``.
 
@@ -245,7 +252,7 @@ async def sign_in_with_google(
         raise SignInError(ErrorCode.UNAUTHENTICATED, SIGN_IN_FAILED_MESSAGE)
     personal = not is_au_account(identity.email, identity.hosted_domain)
     if personal and not is_listed_personal_account(
-        identity.email, identity.hosted_domain, super_admin_emails
+        identity.email, identity.hosted_domain, super_admin_emails, personal_domains
     ):
         _log_refused(SignInOutcome.DOMAIN_RESTRICTED)
         raise SignInError(ErrorCode.DOMAIN_RESTRICTED, DOMAIN_RESTRICTED_MESSAGE)

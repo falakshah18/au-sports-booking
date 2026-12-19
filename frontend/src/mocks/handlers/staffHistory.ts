@@ -19,6 +19,7 @@ import type {
   HistoryUserSummary,
   Weekday,
 } from '@/lib/api/types';
+import { STAFF_BOOKING_LABEL } from '@/lib/staffBooking';
 import {
   addDays,
   hhmmToMinutes,
@@ -28,7 +29,7 @@ import {
   toIstTimeString,
 } from '@/lib/time';
 import { mockNow, mockToday } from '../clock';
-import { db, type DbBooking } from '../db';
+import { db, isStaffBooking, type DbBooking } from '../db';
 import { findSport, findUser, findVenue } from '../rules';
 import { api, apiError, paginate } from '../utils';
 import { requireAdmin as requireStaff } from './adminGuard';
@@ -68,6 +69,7 @@ function toHistoryRow(booking: DbBooking): HistoryRow {
     user_id: booking.user_id,
     student_name: user?.full_name ?? null,
     student_email: user?.email ?? '',
+    booked_by_staff: isStaffBooking(booking),
     spot_no: booking.spot_no,
     status: booking.status,
     outcome: outcomeOf(booking),
@@ -138,7 +140,8 @@ function whatHappened(row: HistoryRow): string {
     case 'CONFIRMED':
       return row.outcome === 'played' ? 'Played' : 'Upcoming';
     case 'CANCELLED_BY_USER':
-      return 'Cancelled by student';
+      // A staff member who cancelled their own booking (ADR-017) is not a student.
+      return row.booked_by_staff ? 'Cancelled by staff member' : 'Cancelled by student';
     case 'CANCELLED_BY_ADMIN':
       return 'Cancelled by office';
   }
@@ -157,7 +160,7 @@ function csvCell(value: string | number | null | undefined): string {
 
 const minute = (iso: string) => `${toIstDateString(iso)} ${toIstTimeString(iso)}`;
 
-/** The API's CSV: the same 13 columns in the same order, IST `YYYY-MM-DD HH:MM`. */
+/** The API's CSV: the same 14 columns in the same order, IST `YYYY-MM-DD HH:MM`. */
 function toCsv(rows: HistoryRow[]): string {
   const header = [
     'Booking ID',
@@ -168,6 +171,7 @@ function toCsv(rows: HistoryRow[]): string {
     'Court',
     'Student name',
     'Student email',
+    'Booked by',
     'Status',
     'What happened',
     'Spot',
@@ -184,6 +188,7 @@ function toCsv(rows: HistoryRow[]): string {
       guard(r.venue_name),
       guard(r.student_name),
       guard(r.student_email),
+      r.booked_by_staff ? STAFF_BOOKING_LABEL : 'Student',
       r.status,
       whatHappened(r),
       r.spot_no,
@@ -368,6 +373,7 @@ function buildAnalytics(from: string, to: string): Analytics {
       bookings: counted.length,
       played: counted.filter((b) => b.status === 'CONFIRMED' && ts(b.end_time) <= now).length,
       cancellations: inRange.filter((b) => b.status.startsWith('CANCELLED')).length,
+      staff_bookings: counted.filter(isStaffBooking).length,
     },
     monthly,
     by_court,

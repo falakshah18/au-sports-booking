@@ -108,6 +108,8 @@ class AffectedBooking(_StrictModel):
     user_id: uuid.UUID
     student_name: str
     student_short_name: str
+    # A staff member's own booking (ADR-017, open item 35).
+    booked_by_staff: bool
     venue_id: int
     venue_name: str
     sport_name: str

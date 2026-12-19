@@ -2,10 +2,13 @@
 
 Everyone signs in with a verified ``@ahduni.edu.in`` Google account (the email's domain and the
 ``hd`` claim). The one exception (product owner, 19 Dec 2026): an address listed in the
-deploy-time ``SUPER_ADMIN_EMAILS`` setting may be a personal ``@gmail.com`` account, and it is
-then only ever a Super admin. Only ``gmail.com``: Google is authoritative for those addresses, so
-``email_verified`` proves the person owns the mailbox; for other domains it does not (Google's
-"Authenticate with a backend server" guidance on ``email``, ``email_verified`` and ``hd``).
+deploy-time ``SUPER_ADMIN_EMAILS`` setting may be a personal account on a domain in
+``SUPER_ADMIN_PERSONAL_DOMAINS`` (default ``gmail.com``; open item 37, 19 Dec 2026: another
+domain is added in the deploy settings, not in code), and it is then only ever a Super admin.
+Google is authoritative for ``gmail.com`` addresses, so ``email_verified`` proves the person
+owns the mailbox; for other domains it is weaker (Google's "Authenticate with a backend server"
+guidance on ``email``, ``email_verified`` and ``hd``), which is why the default lists only
+``gmail.com`` and each address must still be listed one by one.
 
 The list is read from the deployment, never from the database: Staff & roles and the
 ``grant-super-admin`` CLI still accept only ``@ahduni.edu.in`` addresses.
@@ -21,8 +24,8 @@ from app.models.enums import Role
 
 __all__ = [
     "AU_EMAIL_DOMAIN",
+    "DEFAULT_PERSONAL_DOMAINS",
     "PERSONAL_ACCOUNT_BOOKING_MESSAGE",
-    "PERSONAL_EMAIL_DOMAIN",
     "is_au_account",
     "is_au_email",
     "is_listed_personal_account",
@@ -31,8 +34,8 @@ __all__ = [
 ]
 
 AU_EMAIL_DOMAIN: Final = "ahduni.edu.in"
-# The only domain a personal Super admin address may use (see the module docstring).
-PERSONAL_EMAIL_DOMAIN: Final = "gmail.com"
+# SUPER_ADMIN_PERSONAL_DOMAINS when it is not set (see the module docstring).
+DEFAULT_PERSONAL_DOMAINS: Final = ("gmail.com",)
 
 PERSONAL_ACCOUNT_BOOKING_MESSAGE: Final = (
     "Please sign in with your @ahduni.edu.in account to book courts."
@@ -72,21 +75,31 @@ def is_au_account(email: str, hosted_domain: str | None) -> bool:
     return domain.lower() == AU_EMAIL_DOMAIN and hosted_domain == AU_EMAIL_DOMAIN
 
 
-def is_listed_personal_account(
-    email: str, hosted_domain: str | None, super_admin_emails: Collection[str]
-) -> bool:
-    """True for a personal ``@gmail.com`` account listed in ``SUPER_ADMIN_EMAILS``.
+def _personal_domain_allowed(domain: str, personal_domains: Collection[str]) -> bool:
+    """``domain`` (lowercase) is in ``SUPER_ADMIN_PERSONAL_DOMAINS`` and is not AU's own."""
+    return domain != AU_EMAIL_DOMAIN and domain in personal_domains
 
-    Same character rules as ``is_au_account``; no ``hd`` claim (a Gmail account never has one);
-    the domain is exactly ``gmail.com`` once lowercased; and the address, stripped and
-    lowercased exactly as ``SUPER_ADMIN_EMAILS`` is parsed, is in the list. ``email_verified`` is
-    checked by the caller first, as for every sign-in.
+
+def is_listed_personal_account(
+    email: str,
+    hosted_domain: str | None,
+    super_admin_emails: Collection[str],
+    personal_domains: Collection[str] = DEFAULT_PERSONAL_DOMAINS,
+) -> bool:
+    """True for a personal account listed in ``SUPER_ADMIN_EMAILS``.
+
+    Same character rules as ``is_au_account``; no ``hd`` claim (a consumer Google account never
+    has one); the domain, lowercased, is exactly one of ``personal_domains``
+    (``SUPER_ADMIN_PERSONAL_DOMAINS``, never ``ahduni.edu.in``); and the address, lowercased
+    exactly as ``SUPER_ADMIN_EMAILS`` is parsed, is in the list. ``email_verified`` is checked by
+    the caller first, as for every sign-in.
     """
     if not _well_formed(email) or hosted_domain is not None:
         return False
     normalized = email.lower()
     return (
-        normalized.partition("@")[2] == PERSONAL_EMAIL_DOMAIN and normalized in super_admin_emails
+        _personal_domain_allowed(normalized.partition("@")[2], personal_domains)
+        and normalized in super_admin_emails
     )
 
 
@@ -96,16 +109,26 @@ def is_au_email(email: str) -> bool:
     return bool(local) and bool(at) and domain == AU_EMAIL_DOMAIN
 
 
-def session_account_allowed(email: str, role: Role, super_admin_emails: Collection[str]) -> bool:
+def session_account_allowed(
+    email: str,
+    role: Role,
+    super_admin_emails: Collection[str],
+    personal_domains: Collection[str] = DEFAULT_PERSONAL_DOMAINS,
+) -> bool:
     """Whether the account behind a session may still use it (``get_current_user``).
 
-    Every ``@ahduni.edu.in`` row may. Any other row may only while it is a Super admin **and** its
-    address is still in ``SUPER_ADMIN_EMAILS``: taking it out of the list (a new deployment) or
-    removing it on Staff & roles ends its sessions at their next request.
+    Every ``@ahduni.edu.in`` row may. Any other row may only while it is a Super admin, its
+    address is still in ``SUPER_ADMIN_EMAILS`` **and** its domain is still in
+    ``SUPER_ADMIN_PERSONAL_DOMAINS``: taking it out of either (a new deployment) or removing it on
+    Staff & roles ends its sessions at their next request.
     """
     if is_au_email(email):
         return True
-    return role == Role.SUPER_ADMIN and email in super_admin_emails
+    return (
+        role == Role.SUPER_ADMIN
+        and email in super_admin_emails
+        and _personal_domain_allowed(email.partition("@")[2], personal_domains)
+    )
 
 
 def may_book_as_staff(email: str) -> bool:

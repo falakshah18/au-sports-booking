@@ -4,6 +4,7 @@
  */
 import type { RosterCourt, RosterPlayer, RosterSlot } from '@/lib/api/types';
 import { withoutDirectionControls } from '@/lib/names';
+import { STAFF_BOOKING_LABEL } from '@/lib/staffBooking';
 import { formatTime, formatTimeRange, formatTimeShort, minutesBetween } from '@/lib/time';
 import { cleanReason, visibleLength } from '@/features/verifications/verificationModel';
 
@@ -140,8 +141,9 @@ export function cellAccessibleName(
   const who = booker(slot);
   if (!who) return `${where}${outside}: ${past ? 'Not booked' : 'Free'}`;
   const name = playerName(who);
-  const shown = `${shortName(name)}${slot.outside_hours ? ' Outside hours' : ''}`;
-  return `${where}: ${shown}, booked by ${name}`;
+  const staff = who.booked_by_staff ? ` ${STAFF_BOOKING_LABEL}` : '';
+  const shown = `${shortName(name)}${staff}${slot.outside_hours ? ' Outside hours' : ''}`;
+  return `${where}: ${shown}, booked by ${name}${who.booked_by_staff ? ' (staff)' : ''}`;
 }
 
 /** "Practice" → "practice" (for "Closed · practice"). */

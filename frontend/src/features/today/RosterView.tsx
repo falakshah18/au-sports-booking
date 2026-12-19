@@ -1,5 +1,6 @@
 import { Ban, CalendarX2, CirclePlus, Info, Radio, X } from 'lucide-react';
 import { useState } from 'react';
+import { StaffBookingTag } from '@/components/StaffBookingTag';
 import { Avatar, Button, IconButton } from '@/components/ui';
 import type { RosterCourt, RosterPlayer, RosterSlot } from '@/lib/api/types';
 import {
@@ -144,6 +145,7 @@ function RosterBody({
           <span className="block font-semibold break-words text-ink">{playerName(who)}</span>
           <span className="block truncate text-sm text-slate">{who.email}</span>
         </span>
+        {who.booked_by_staff && <StaffBookingTag className="shrink-0" />}
       </div>
 
       {canManage && !ended && (

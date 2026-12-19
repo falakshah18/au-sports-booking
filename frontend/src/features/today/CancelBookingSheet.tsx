@@ -69,7 +69,7 @@ export function CancelBookingSheet({
       onClose={onClose}
       role="alertdialog"
       title={`Cancel ${firstName(name)}'s booking?`}
-      description={`${courtLabel(court)}, ${formatTimeRange(slot.start, slot.end)}. ${name} gets an email with your reason, and the booking goes back to their limit for today.`}
+      description={`${courtLabel(court)}, ${formatTimeRange(slot.start, slot.end)}.${player.booked_by_staff ? ' A staff booking.' : ''} ${name} gets an email with your reason, and the booking goes back to their limit for today.`}
       footer={
         <>
           <Button variant="danger" loading={submitting} onClick={() => void submit()}>

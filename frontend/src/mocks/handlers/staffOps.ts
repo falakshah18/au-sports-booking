@@ -40,7 +40,7 @@ import {
   validCancelReason,
 } from '@/features/today/boardModel';
 import { mockNow, mockToday } from '../clock';
-import { db, idCardSvg, logAudit, type DbBooking, type DbUser } from '../db';
+import { db, idCardSvg, isStaffBooking, logAudit, type DbBooking, type DbUser } from '../db';
 import {
   addMonths,
   blockFor,
@@ -114,6 +114,7 @@ function toRosterPlayer(booking: DbBooking): RosterPlayer {
     email: student?.email ?? '',
     spot_no: booking.spot_no,
     created_at: booking.created_at,
+    booked_by_staff: isStaffBooking(booking),
   };
 }
 

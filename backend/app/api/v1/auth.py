@@ -112,7 +112,12 @@ async def google_sign_in(
 
     try:
         user = await sign_in_with_google(
-            session, verifier, body.id_token, config.SUPER_ADMIN_EMAILS, on_verified=limit_email
+            session,
+            verifier,
+            body.id_token,
+            config.SUPER_ADMIN_EMAILS,
+            on_verified=limit_email,
+            personal_domains=config.SUPER_ADMIN_PERSONAL_DOMAINS,
         )
     except SignInError as refused:
         # Only refused attempts count per IP (not 503: Google, not the caller), so one person

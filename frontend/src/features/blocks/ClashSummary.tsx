@@ -1,10 +1,11 @@
 import { ChevronDown, CircleAlert, CircleCheck, TriangleAlert } from 'lucide-react';
 import { useId, useState } from 'react';
+import { StaffBookingTag } from '@/components/StaffBookingTag';
 import { Spinner } from '@/components/ui';
 import type { BlockPreview } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
 import { formatDate, formatTimeRange, toIstDateString } from '@/lib/time';
-import { blockErrorText, listShortDates, namesPhrase, previewRefuses } from './blockModel';
+import { blockErrorText, bookersPhrase, listShortDates, previewRefuses } from './blockModel';
 
 /** The create preview (`can_create`) or the edit preview (`can_update`) — same clash fields. */
 export type ClashPreview = Pick<
@@ -153,7 +154,8 @@ export function ClashSummary({
       </p>
       {variant === 'wizard' ? (
         <p className="mt-2 text-sm text-slate">
-          {namesPhrase(preview.bookings.map((b) => b.student_name))}
+          {/* A staff member's own booking says so in words (open item 35). */}
+          {bookersPhrase(preview.bookings)}
         </p>
       ) : (
         <>
@@ -180,6 +182,7 @@ export function ClashSummary({
               {preview.bookings.map((b) => (
                 <li key={b.booking_id} className="flex flex-wrap gap-x-2">
                   <span className="font-semibold text-ink">{b.student_name}</span>
+                  {b.booked_by_staff && <StaffBookingTag />}
                   <span className="text-slate">
                     {b.sport_name} · {b.venue_name} · {formatDate(b.start_time)},{' '}
                     {formatTimeRange(b.start_time, b.end_time)}
