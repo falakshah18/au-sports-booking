@@ -143,7 +143,7 @@ classDiagram
             <<service>>
             +compute_verified_until(approval_date_ist, settings) approval date + 6 months
             +approve, bulk approve (no bulk reject), reject or revoke, correct, extend
-            approval needs the current terms accepted and keeps the acceptance
+            approval needs an acceptance for this application, any version, and keeps it
             revoke and shortened expiry cancel future bookings
         }
         class SportsAdminService["services/sports_admin.py and court_plan.py"] {

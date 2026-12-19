@@ -1,3 +1,4 @@
+import adminUsersPy from '../../../../backend/app/services/admin_users.py?raw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { isApiError } from '@/lib/api/client';
 import {
@@ -26,6 +27,7 @@ import { db, newId, resetDb } from '../db';
 import { addMonths, effectiveStatus, OFFICE_CANCEL_REASON, runExpirySweep } from '../rules';
 import { server } from '../node';
 import { setPersonaId, type PersonaId } from '../personas';
+import { TERMS_NOT_ACCEPTED_MESSAGE } from './staffOps';
 import { ensureMockCsrfCookie } from '../utils';
 
 /*
@@ -68,6 +70,13 @@ function court1Bookings(hhmm: string) {
   return db.bookings.filter(
     (b) => b.venue_id === 1 && Date.parse(b.start_time) === start && b.status === 'CONFIRMED',
   );
+}
+
+/** Backend `TERMS_NOT_ACCEPTED_MESSAGE`, joined from its string literals. */
+function serverTermsNotAcceptedMessage(): string {
+  const block = adminUsersPy.slice(adminUsersPy.indexOf('TERMS_NOT_ACCEPTED_MESSAGE = ('));
+  const body = block.slice(0, block.indexOf('\n)'));
+  return [...body.matchAll(/"([^"]*)"/g)].map((m) => m[1]).join('');
 }
 
 describe('GET /admin/bookings/today: the courts listed, as the API (list_board_courts)', () => {
@@ -1240,17 +1249,36 @@ describe('ID checks — approval and renewal keep the terms acceptance (ADR-014,
     await expect(mustAcceptTerms('student_pending')).resolves.toBe(false);
   });
 
-  it('approving a student who has not accepted this version is refused (400)', async () => {
-    user('u-aarav').terms_version = '2026-12-14';
+  it('approving a student who never accepted the rules is refused (400), as the API words it', async () => {
+    user('u-aarav').terms_accepted_at = null;
+    user('u-aarav').terms_version = null;
     as('admin');
-    await expect(
-      errorOf(updateUserStatus('u-aarav', { status: 'APPROVED', expected_status: 'PENDING' })),
-    ).resolves.toMatchObject({ status: 400, code: 'INVALID_ONBOARDING' });
+    const failure = await updateUserStatus('u-aarav', {
+      status: 'APPROVED',
+      expected_status: 'PENDING',
+    }).catch((error: unknown) => error);
+    expect(isApiError(failure) && [failure.status, failure.code, failure.message]).toEqual([
+      400,
+      'INVALID_ONBOARDING',
+      TERMS_NOT_ACCEPTED_MESSAGE,
+    ]);
     expect(user('u-aarav').verification_status).toBe('PENDING');
+    expect(TERMS_NOT_ACCEPTED_MESSAGE).toBe(serverTermsNotAcceptedMessage());
   });
 
-  it('bulk approval keeps the acceptance and skips a student who has not accepted this version', async () => {
+  it('rules published after a student accepted never hold up an approval (open item 23)', async () => {
+    user('u-aarav').terms_version = '2026-12-14';
+    as('admin');
+    await updateUserStatus('u-aarav', { status: 'APPROVED', expected_status: 'PENDING' });
+    expect(user('u-aarav').verification_status).toBe('APPROVED');
+    // The acceptance is kept as it was: the student agrees to the new version before booking.
+    expect(user('u-aarav').terms_version).toBe('2026-12-14');
+  });
+
+  it('bulk approval approves a student who accepted an older version, skips only one who never did', async () => {
     user('u-neha').terms_version = '2026-12-14';
+    user('u-aarav').terms_accepted_at = null;
+    user('u-aarav').terms_version = null;
     as('super_admin');
     const result = await bulkApproveUsers({
       students: ['u-aarav', 'u-neha'].map((id) => ({
@@ -1259,9 +1287,9 @@ describe('ID checks — approval and renewal keep the terms acceptance (ADR-014,
       })),
       verified_until: null,
     });
-    expect(result.approved.map((row) => row.id)).toEqual(['u-aarav']);
-    expect(result.skipped).toEqual([{ id: 'u-neha', reason: 'INCOMPLETE' }]);
-    expect(user('u-aarav').terms_version).not.toBeNull();
+    expect(result.approved.map((row) => row.id)).toEqual(['u-neha']);
+    expect(result.skipped).toEqual([{ id: 'u-aarav', reason: 'INCOMPLETE' }]);
+    expect(user('u-neha').terms_version).toBe('2026-12-14');
   });
 
   it('renewing an expired student needs their acceptance for the renewal, and keeps it', async () => {

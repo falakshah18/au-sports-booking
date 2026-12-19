@@ -355,8 +355,9 @@ describe('ID checks — bulk approve against the #41 response shape', () => {
     );
   });
 
-  // The API skips a waiting student who owes the rules (new version published after they sent
-  // their photos) as INCOMPLETE: say so, never "already decided".
+  // The API skips a waiting student who never agreed to the rules for this application (photos
+  // sent before the rules came first) as INCOMPLETE: say so, never "already decided". A version
+  // published after they agreed never leaves anyone out (open item 23, 19 Dec 2026).
   it('INCOMPLETE skips are announced in words, singular, and the panel stays to show who', async () => {
     respond({
       approved: [approvedEntry('u-diya', 'Diya Joshi')],
@@ -367,7 +368,9 @@ describe('ID checks — bulk approve against the #41 response shape', () => {
     await user.click(screen.getByRole('button', { name: 'Approve 2 students' }));
     expect(await screen.findByText('Approved 1 student')).toBeVisible();
     expect(
-      screen.getByText("1 student hasn't agreed to the current rules yet and was left out."),
+      screen.getByText(
+        "1 student hasn't agreed to the rules yet and was left out. The app asks them when they next open it.",
+      ),
     ).toBeVisible();
     expect(screen.getByRole('heading', { name: 'Select students' })).toBeVisible();
     expect(screen.getByRole('checkbox', { name: 'Select Meera Vora' })).toBeChecked();
@@ -387,7 +390,7 @@ describe('ID checks — bulk approve against the #41 response shape', () => {
     await user.click(screen.getByRole('button', { name: 'Approve 2 students' }));
     expect(
       await screen.findByText(
-        "2 students haven't agreed to the current rules yet and were left out.",
+        "2 students haven't agreed to the rules yet and were left out. The app asks them when they next open it.",
       ),
     ).toBeVisible();
     expect(screen.queryByText(/already decided|Nobody was approved/)).not.toBeInTheDocument();
@@ -407,7 +410,7 @@ describe('ID checks — bulk approve against the #41 response shape', () => {
     await user.click(screen.getByRole('button', { name: 'Approve 2 students' }));
     expect(await screen.findByText(/sent new photos after you looked/)).toBeVisible();
     expect(
-      screen.getByText(/1 student hasn't agreed to the current rules yet and was left out\./),
+      screen.getByText(/1 student hasn't agreed to the rules yet and was left out\./),
     ).toBeVisible();
     expect(screen.getByRole('checkbox', { name: 'Select Riya Shah' })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'Select Meera Vora' })).toBeChecked();

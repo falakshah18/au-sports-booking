@@ -114,7 +114,8 @@ class BulkSkipReason(StrEnum):
     NOT_PENDING = "NOT_PENDING"
     # Photos changed (new or deleted) since the approver looked: ``id_card_uploaded_at`` differs.
     PHOTOS_CHANGED = "PHOTOS_CHANGED"
-    # Details or ID photos missing (not in the waiting queue).
+    # Details or ID photos missing (not in the waiting queue), or the rules never accepted for this
+    # application (photos sent before the rules gate). Never because newer rules were published.
     INCOMPLETE = "INCOMPLETE"
 
 

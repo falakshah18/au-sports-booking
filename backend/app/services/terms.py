@@ -17,6 +17,11 @@ send new photos (``terms_acceptance_due``). A student who is waiting or approved
 again when the rules change (a new version). Staff booking for a student at the desk skips the
 check (``app.services.manual_booking``).
 
+Approval never waits for new rules (open item 23, product owner, 19 Dec 2026): staff approve,
+bulk approve and renew at the desk whenever the student accepted the rules for this application,
+in whatever version was current then (``terms_accepted_for_approval``). Only booking needs the
+current version (``terms_current``).
+
 The text is versioned (G27, R3, #89): the built-in text below is the first version, current until
 a Super admin publishes one from the app (``app.services.admin_terms``, Booking rules). Published
 versions are stored in ``terms_versions`` and every reader goes through
@@ -176,15 +181,30 @@ def terms_acceptance_due(user: User, version: str, today: date | None = None) ->
     return last_event is not None and accepted_at < last_event
 
 
-def terms_accepted_for_approval(user: User, version: str, today: date | None = None) -> bool:
-    """Whether ``user`` has accepted what an approval of them needs (``400 INVALID_ONBOARDING``).
+def terms_accepted_for_approval(user: User, today: date | None = None) -> bool:
+    """Whether ``user`` has accepted the rules for what an approval of them decides.
 
-    Every approval needs the current version (``terms_current``: a student waiting when new rules
-    were published agrees first). Renewing a student whose access ended (``EXPIRED``, e.g.
-    "Extend access" at the desk, with no new photos) needs an acceptance made for the renewal
-    (``not terms_acceptance_due``), like a renewal with new photos. A rejected student re-approved
-    by mistake is not asked again: they accepted before sending the photos.
+    ``False`` means ``400 INVALID_ONBOARDING`` for a single approval and "Extend access", and an
+    ``INCOMPLETE`` skip in a bulk approval. Open item 23 (product owner, 19 Dec 2026): a rules
+    version published AFTER the student accepted never blocks the desk, so the version is not an
+    input at all; the booking gate (``terms_current``) asks the student for the current version
+    before they book instead. What is still needed is an acceptance for this application:
+
+    - waiting (``PENDING``) or rejected (``REVOKED``, a rejection reversed by mistake): any
+      acceptance on file. The upload is refused without one (``terms_acceptance_due``), so only
+      photos sent before the rules gate existed (migration 0025 cleared every acceptance) can be
+      waiting without one;
+    - renewing a student whose access ended (``EXPIRED``, e.g. "Extend access" at the desk, with
+      no new photos): an acceptance made after the access ended, like a renewal with new photos
+      (decision of 18 Dec 2026, unchanged).
+
+    An acceptance at the very instant of the event counts as after it, as in
+    ``terms_acceptance_due``.
     """
-    if effective_status(user, today) == VerificationStatus.EXPIRED:
-        return not terms_acceptance_due(user, version, today)
-    return terms_current(user, version)
+    accepted_at = user.terms_accepted_at
+    if accepted_at is None:
+        return False
+    if effective_status(user, today) != VerificationStatus.EXPIRED:
+        return True
+    last_event = last_application_event(user)
+    return last_event is None or accepted_at >= last_event
