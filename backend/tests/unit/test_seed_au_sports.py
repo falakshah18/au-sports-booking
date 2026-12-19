@@ -1,7 +1,9 @@
 """AU's real sports and courts (open item 21, answered 19 Dec 2026), without a database.
 
 The expected list is written out from the sports office's paper (18 Dec 2026) with cricket at 2
-nets, not imported from the seed, so a change to the seed has to change this test too.
+nets and lawn tennis and pickleball as one sport on their shared 2 courts (open item 33, product
+owner, 19 Dec 2026), not imported from the seed, so a change to the seed has to change this test
+too.
 """
 
 import re
@@ -24,8 +26,7 @@ PAPER_LIST = {
     "Futsal": ["Court 1"],
     "Football": ["Ground 1"],
     "Basketball": ["Court 1"],
-    "Lawn Tennis": ["Court 1", "Court 2"],
-    "Pickleball": ["Court 1", "Court 2"],
+    "Tennis / Pickleball": ["Court 1", "Court 2"],
     "Cricket": ["Net 1", "Net 2"],
     "Volleyball": ["Court 1", "Court 2"],
 }
@@ -33,10 +34,45 @@ PAPER_LIST = {
 
 def test_the_list_is_the_paper_list_with_two_cricket_nets() -> None:
     assert {sport.name: list(sport.court_names) for sport in AU_SPORTS} == PAPER_LIST
-    assert len(AU_SPORTS) == 10
-    assert sum(sport.court_count for sport in AU_SPORTS) == 20
+    assert len(AU_SPORTS) == 9
+    assert sum(sport.court_count for sport in AU_SPORTS) == 18
     cricket = next(sport for sport in AU_SPORTS if sport.name == "Cricket")
     assert cricket.court_count == 2
+
+
+def test_lawn_tennis_and_pickleball_are_one_sport_on_the_shared_courts() -> None:
+    # Open item 33 (product owner, 19 Dec 2026): both games are played on the same 2 tennis
+    # courts. As one sport with 2 whole courts, a booking for either game takes the court, so
+    # nobody can book pickleball on a court someone else has for lawn tennis at the same time.
+    names = {s.name.casefold(): s for s in AU_SPORTS}
+    shared = [s for key, s in names.items() if "tennis" in key and "table" not in key]
+    assert [s.name for s in shared] == ["Tennis / Pickleball"]
+    assert shared[0].court_count == 2
+    assert [s.name for key, s in names.items() if "pickleball" in key] == ["Tennis / Pickleball"]
+    keys = {sport_name_key(s.name) for s in AU_SPORTS}
+    assert sport_name_key("Lawn Tennis") not in keys
+    assert sport_name_key("Pickleball") not in keys
+
+
+@pytest.mark.parametrize(
+    ("sport_name", "label"),
+    [
+        ("Badminton", "Badminton · Court 1"),
+        ("Squash", "Squash · Court 2"),
+        ("Table Tennis", "Table Tennis · Table 1"),
+        ("Futsal", "Futsal · Court 1"),
+        ("Football", "Football · Ground 1"),
+        ("Basketball", "Basketball · Court 1"),
+        ("Tennis / Pickleball", "Tennis / Pickleball · Court 2"),
+        ("Cricket", "Cricket · Net 1"),
+        ("Volleyball", "Volleyball · Court 2"),
+    ],
+)
+def test_sport_and_court_read_naturally_together(sport_name: str, label: str) -> None:
+    # Every screen and email names a court as "<sport> · <court>" (booking confirmation, My
+    # bookings, history, staff Today, the invite card), so the pair must read as the place.
+    sport = next(s for s in AU_SPORTS if s.name == sport_name)
+    assert label in {f"{sport.name} · {court}" for court in sport.court_names}
 
 
 @pytest.mark.parametrize("sport", AU_SPORTS, ids=lambda sport: sport.name)
@@ -69,6 +105,7 @@ def test_court_names_follow_the_pages_numbering() -> None:
         ("Table Tennis", "Table 3"),
         ("Football", "Ground 2"),
         ("Squash", "Court 3"),
+        ("Tennis / Pickleball", "Court 3"),
     ],
 )
 def test_one_more_court_on_the_page_keeps_the_sports_word(sport_name: str, next_court: str) -> None:

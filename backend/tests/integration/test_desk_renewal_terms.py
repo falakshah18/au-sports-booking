@@ -1,12 +1,13 @@
-"""A renewal done at the desk needs the terms accepted for it (ADR-014, 18 Dec 2026; #42, #150).
+"""A renewal done at the desk needs an agreement to the rules on file (ADR-014; #42, #150).
 
 Approving an ``EXPIRED`` student directly, or "Extend access" (``PATCH /admin/users/{id}/
-verification`` with a date), is a renewal. The rules are part of every renewal and come BEFORE it,
-not after the approval: the renewal is refused (``400 INVALID_ONBOARDING``) until the student has
-accepted the current terms since their access ended (``POST /me/terms``), and once it goes ahead
-the acceptance on file is kept: ``GET /me`` ``terms.must_accept`` stays ``false`` and the student
-books straight away. Changing the date of a student who is still approved is not a renewal and
-asks nothing.
+verification`` with a date), is a renewal. Product owner, 19 Dec 2026: any agreement on file is
+enough, in any version and from any time (also one made before the access ended), so the desk is
+never held up by the rules. Only a student with no agreement at all (photos sent before the rules
+gate existed: migration 0025 cleared every acceptance) is refused (``400 INVALID_ONBOARDING``)
+until they agree in the app (``POST /me/terms``). The acceptance on file is kept, and booking still
+needs the current version (``403 TERMS_NOT_ACCEPTED`` until they agree to it). Changing the date
+of a student who is still approved is not a renewal and asks nothing.
 """
 
 from datetime import date, datetime, timedelta
@@ -103,32 +104,76 @@ async def _terms_audits(db: AsyncSession, student: User) -> list[AuditLog]:
     return list((await db.scalars(stmt)).all())
 
 
-# --- the rules come before the renewal -----------------------------------------------
+# --- any agreement on file is enough for a renewal at the desk --------------------------
 
 
 @pytest.mark.parametrize("renewal", RENEWALS)
-@pytest.mark.parametrize(
-    "terms",
-    [
-        pytest.param({"terms_accepted_at": None, "terms_version": None}, id="never-accepted"),
-        pytest.param({"terms_version": "2026-01-01"}, id="older-version"),
-        pytest.param({}, id="accepted-in-the-old-period"),
-    ],
-)
-async def test_a_desk_renewal_is_refused_until_the_student_has_accepted_for_it(
-    db_session: AsyncSession, client_as: ClientAs, renewal: Any, terms: dict[str, Any]
+async def test_a_desk_renewal_is_refused_while_no_agreement_is_on_file(
+    db_session: AsyncSession, client_as: ClientAs, renewal: Any
 ) -> None:
+    # Everyone must have an agreement on file (the app asks everyone the first time).
     staff = client_as(await make_staff(db_session, role=Role.ADMIN))
-    student = await _expired(db_session, **terms)
+    student = await _expired(db_session, terms_accepted_at=None, terms_version=None)
     url, body = renewal(student)
 
     resp = await staff.patch(url, json=body)
 
     assert (resp.status_code, resp.json()["error_code"]) == (400, "INVALID_ONBOARDING")
-    assert "terms" in resp.json()["message"]
+    assert resp.json()["message"] == (
+        "This student hasn't agreed to the terms and conditions yet. The app asks them to agree "
+        "when they next open it; you can approve them after that."
+    )
     await db_session.refresh(student)
     assert student.verification_status == S.EXPIRED
     assert student.verified_until == EXPIRED_ON
+    assert student.terms_accepted_at is None
+
+
+@pytest.mark.parametrize("renewal", RENEWALS)
+async def test_an_agreement_from_the_old_period_is_enough_for_a_desk_renewal(
+    db_session: AsyncSession, client_as: ClientAs, renewal: Any
+) -> None:
+    """Product owner, 19 Dec 2026: "Extend access" needs no new agreement after the access
+    ended. The student agreed to the current rules when they first applied, so they book at once."""
+    sport = await make_sport(db_session)
+    venue = await make_venue(db_session, sport)
+    staff = client_as(await make_staff(db_session, role=Role.ADMIN))
+    student = await _expired(db_session)
+    agreed_at = student.terms_accepted_at
+    me_client = client_as(student)
+
+    renewed = await _renew(staff, renewal, student)
+
+    assert renewed.status_code == 200, renewed.text
+    assert renewed.json()["verification_status"] == "APPROVED"
+    await db_session.refresh(student)
+    # The desk never writes an agreement: the one on file is kept as it was.
+    assert (student.terms_accepted_at, student.terms_version) == (agreed_at, VERSION)
+    assert await _terms_audits(db_session, student) == []
+    assert (await _terms(me_client))["must_accept"] is False
+    assert (await _book(me_client, venue.id)).status_code == 201
+
+
+@pytest.mark.parametrize("renewal", RENEWALS)
+async def test_an_agreement_to_older_rules_renews_and_booking_asks_for_the_current_ones(
+    db_session: AsyncSession, client_as: ClientAs, renewal: Any
+) -> None:
+    sport = await make_sport(db_session)
+    venue = await make_venue(db_session, sport)
+    staff = client_as(await make_staff(db_session, role=Role.ADMIN))
+    student = await _expired(db_session, terms_version="2026-01-01")
+    me_client = client_as(student)
+
+    renewed = await _renew(staff, renewal, student)
+
+    assert renewed.status_code == 200, renewed.text
+    assert renewed.json()["verification_status"] == "APPROVED"
+    # Booking is the gate for the current version: refused until they agree to it.
+    assert (await _terms(me_client))["must_accept"] is True
+    refused = await _book(me_client, venue.id)
+    assert (refused.status_code, refused.json()["error_code"]) == (403, "TERMS_NOT_ACCEPTED")
+    assert (await _accept(me_client)).status_code == 200
+    assert (await _book(me_client, venue.id)).status_code == 201
 
 
 @pytest.mark.parametrize("renewal", RENEWALS)
@@ -186,23 +231,24 @@ async def test_the_renewal_audit_row_does_not_touch_the_terms(
     assert "terms_version" not in renewal.details["after"]
 
 
-async def test_a_renewal_needs_a_fresh_acceptance_each_time(
+async def test_every_later_desk_renewal_takes_the_same_agreement_on_file(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
-    """The acceptance given for one renewal does not cover the next one (a year later)."""
+    """The agreement on file covers the next renewal at the desk too (a year later)."""
     staff = client_as(await make_staff(db_session, role=Role.ADMIN))
-    # Accepted for the first renewal (after the access ended 10 Dec), extended to 31 Mar 2027 ...
+    # Agreed after the access ended 10 Dec, extended to 31 Mar 2027 ...
     student = await _expired(
         db_session, terms_accepted_at=datetime(2026, 12, 12, 9, tzinfo=IST), terms_version=VERSION
     )
     assert (await _renew(staff, _extend, student)).status_code == 200
-    # ... and expired again on 31 March: that acceptance is from the previous period.
+    # ... and expired again: the app would ask them before new photos, the desk does not wait.
     await db_session.refresh(student)
     student.verified_until = date(2026, 12, 13)
     await db_session.flush()
     assert (await _terms(client_as(student)))["must_accept"] is True
     again = await _renew(staff, _extend, student)
-    assert (again.status_code, again.json()["error_code"]) == (400, "INVALID_ONBOARDING")
+    assert again.status_code == 200, again.text
+    assert again.json()["verification_status"] == "APPROVED"
 
 
 async def test_bulk_approve_leaves_an_expired_student_to_a_desk_renewal(
@@ -251,15 +297,16 @@ async def test_changing_the_date_of_an_approved_student_is_not_a_renewal(
 async def test_a_lapsed_approval_not_yet_swept_counts_as_a_renewal(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
-    """Stored APPROVED but past ``verified_until`` (the nightly sweep has not run): a renewal."""
+    """Stored APPROVED but past ``verified_until`` (the nightly sweep has not run): a renewal,
+    so it needs an agreement on file like any other (and none was ever given here)."""
     staff = client_as(await make_staff(db_session, role=Role.ADMIN))
     student = await make_student(
         db_session,
         status=S.APPROVED,
         verified_until=EXPIRED_ON,
         approved_at=now_utc() - timedelta(days=190),
-        terms_accepted_at=now_utc() - timedelta(days=200),
-        terms_version=VERSION,
+        terms_accepted_at=None,
+        terms_version=None,
     )
     url, body = _extend(student)
 

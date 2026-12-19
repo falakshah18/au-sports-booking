@@ -15,9 +15,12 @@ tennis "Table 1" and "Table 2" and football "Ground 1", as the paper calls them.
 a sport's word when the Super admin later raises the number ("Net 3",
 ``app.services.court_plan``).
 
-Lawn tennis and pickleball are bracketed "same 2 courts" on the paper. The app has no shared
-courts (removed 14 Dec 2026), so they are two sports with 2 courts each until the sports office
-says otherwise (open item 33).
+Lawn tennis and pickleball are played on the same 2 courts (bracketed "same 2 courts" on the
+paper; product owner, 19 Dec 2026, open item 33). They are one sport, "Tennis / Pickleball", with
+2 whole courts, so a booking for either game takes the court and nobody can book the other game
+on it at the same time. Screens and emails name a court "<sport> · <court>", so every name reads
+as the place: "Tennis / Pickleball · Court 1", "Cricket · Net 2", "Table Tennis · Table 1",
+"Football · Ground 1".
 
 Writes no audit rows (the seed has no actor; the base and dev seeds write none for their rows
 either) and no emails. Never commits: ``app.seed.cli.run_seed`` owns the transaction.
@@ -56,12 +59,12 @@ AU_SPORTS: Final[tuple[AuSport, ...]] = (
     AuSport("Futsal", 1),
     AuSport("Football", 1, "Ground"),
     AuSport("Basketball", 1),
-    AuSport("Lawn Tennis", 2),
-    AuSport("Pickleball", 2),
+    AuSport("Tennis / Pickleball", 2),
     AuSport("Cricket", 2, "Net"),
     AuSport("Volleyball", 2),
 )
-"""The sports office's list (18 Dec 2026, cricket 2 nets per 19 Dec): 10 sports, 20 courts."""
+"""The sports office's list (18 Dec 2026; per 19 Dec cricket has 2 nets and lawn tennis and
+pickleball are one sport on their shared 2 courts): 9 sports, 18 courts."""
 
 
 @dataclass(frozen=True, slots=True)

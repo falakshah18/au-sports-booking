@@ -930,9 +930,8 @@ describe('ID checks', () => {
   });
 
   it('extends an expired student back to APPROVED', async () => {
-    // A renewal at the desk needs the student to have accepted the rules for it (ADR-014).
-    const vikram = db.users.find((u) => u.id === 'u-student-expired')!;
-    vikram.terms_accepted_at = mockNow().toISOString();
+    // The agreement Vikram gave before his first photos is on file: enough for the desk (19 Dec).
+    expect(db.users.find((u) => u.id === 'u-student-expired')!.terms_accepted_at).not.toBeNull();
     as('admin');
     const until = addDays(mockToday(), 60);
     const extended = await updateUserVerification('u-student-expired', { verified_until: until });
@@ -1292,20 +1291,36 @@ describe('ID checks — approval and renewal keep the terms acceptance (ADR-014,
     expect(user('u-neha').terms_version).toBe('2026-12-14');
   });
 
-  it('renewing an expired student needs their acceptance for the renewal, and keeps it', async () => {
+  it('renewing an expired student takes any agreement on file, and keeps it', async () => {
+    // Product owner, 19 Dec 2026: "Extend access" needs no new agreement after the access ended.
+    const agreed = user('u-student-expired').terms_accepted_at;
+    expect(agreed).not.toBeNull();
+    await expect(mustAcceptTerms('student_expired')).resolves.toBe(true);
+    as('admin');
+    await updateUserVerification('u-student-expired', { verified_until: addDays(mockToday(), 60) });
+    expect(user('u-student-expired').verification_status).toBe('APPROVED');
+    expect(user('u-student-expired').terms_accepted_at).toBe(agreed);
+    await expect(mustAcceptTerms('student_expired')).resolves.toBe(false);
+  });
+
+  it('renewing an expired student with no agreement on file is refused until they agree', async () => {
+    user('u-student-expired').terms_accepted_at = null;
+    user('u-student-expired').terms_version = null;
     as('admin');
     const renew = () =>
       updateUserVerification('u-student-expired', { verified_until: addDays(mockToday(), 60) });
-    await expect(errorOf(renew())).resolves.toMatchObject({
-      status: 400,
-      code: 'INVALID_ONBOARDING',
-    });
-    await expect(mustAcceptTerms('student_expired')).resolves.toBe(true);
+    const failure = await renew().catch((error: unknown) => error);
+    expect(isApiError(failure) && [failure.status, failure.code, failure.message]).toEqual([
+      400,
+      'INVALID_ONBOARDING',
+      TERMS_NOT_ACCEPTED_MESSAGE,
+    ]);
+    expect(user('u-student-expired').verification_status).toBe('EXPIRED');
     user('u-student-expired').terms_accepted_at = mockNow().toISOString();
+    user('u-student-expired').terms_version = '2026-12-14'; // any version will do
     as('admin');
     await renew();
-    expect(user('u-student-expired').terms_accepted_at).not.toBeNull();
-    await expect(mustAcceptTerms('student_expired')).resolves.toBe(false);
+    expect(user('u-student-expired').verification_status).toBe('APPROVED');
   });
 
   it('moving verified_until of an approved student never clears it (only a renewal does)', async () => {

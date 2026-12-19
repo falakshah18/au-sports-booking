@@ -96,10 +96,10 @@ ACCESS_REVOKED_BOOKING_REASON: Final = "Your access was stopped by the sports of
 """``cancellation_reason`` (and email reason) of bookings cancelled by a revocation."""
 
 
-# A student who has not accepted the rules for this application (an expired student renewing at
-# the desk, or photos sent before the rules gate existed) only agrees to them in the app; approval
-# never writes the acceptance for them (ADR-014, 18 Dec 2026). Rules published after they accepted
-# never cause this (open item 23, 19 Dec 2026).
+# A student with no agreement to the rules on file at all (photos sent before the rules gate
+# existed: migration 0025 cleared every acceptance) only agrees to them in the app; approval never
+# writes the acceptance for them (ADR-014, 18 Dec 2026). Rules published after they agreed, and a
+# renewal at the desk, never cause this (open item 23 and the answer of 19 Dec 2026).
 TERMS_NOT_ACCEPTED_MESSAGE = (
     "This student hasn't agreed to the terms and conditions yet. The app asks them to "
     "agree when they next open it; you can approve them after that."
@@ -244,9 +244,9 @@ async def approve_locked_student(
     too, a lapsed approval counts as ``EXPIRED``), that the photos are still the ones the approver
     saw when ``expected_uploaded_at`` is given (``409 ID_PHOTOS_CHANGED``; compared as instants,
     so any UTC offset works), complete onboarding including both ID photos and an acceptance of
-    the terms for this application (``terms_accepted_for_approval``: any version, so rules
-    published later never block it, open item 23; for a renewal of an ``EXPIRED`` student one
-    made for the renewal; both ``400 INVALID_ONBOARDING``) and any typed ``requested_until``
+    the terms on file (``terms_accepted_for_approval``: any version from any time, so rules
+    published later never block it and a renewal of an ``EXPIRED`` student needs no new one, open
+    item 23 and 19 Dec 2026; both ``400 INVALID_ONBOARDING``) and any typed ``requested_until``
     (from today to 5 years ahead, else ``400 VERIFICATION_EXPIRY_REQUIRED``). Without a typed
     date the student gets ``today`` + ``verification_validity_months`` (ADR-012), so there is
     always one. Then sets the approval
@@ -267,7 +267,7 @@ async def approve_locked_student(
         raise ApiError(409, ErrorCode.ID_PHOTOS_CHANGED, PHOTOS_CHANGED_MESSAGE)
     if not student.onboarding_complete:
         raise ApiError(400, ErrorCode.INVALID_ONBOARDING, ONBOARDING_INCOMPLETE_MESSAGE)
-    if not terms_accepted_for_approval(student, today):
+    if not terms_accepted_for_approval(student):
         raise ApiError(400, ErrorCode.INVALID_ONBOARDING, TERMS_NOT_ACCEPTED_MESSAGE)
     resolved = resolve_verified_until(
         requested_until, compute_verified_until(settings, today), today
@@ -374,8 +374,7 @@ async def bulk_approve_students(
     ``PENDING`` (someone else acted, or a resend of the same batch) as ``NOT_PENDING``; the rest go
     through ``approve_locked_student`` exactly like a single approval, which skips a student with
     new photos as ``PHOTOS_CHANGED`` and one with missing details or photos, or who never accepted
-    the rules for this application, as ``INCOMPLETE`` (never for rules published later, open item
-    23).
+    the rules at all, as ``INCOMPLETE`` (never for rules published later, open item 23).
     Each approved student gets their own ``ID_APPROVED`` audit row (``details.bulk = true`` and one
     ``details.batch_id`` for the whole request) and their own ``VERIFICATION_APPROVED`` email,
     which is only queued: the worker throttles sending. Commits once at the end.
@@ -568,8 +567,8 @@ async def update_verification(
     ``verified_until`` must be from today to 60 months ahead (``400 VERIFICATION_EXPIRY_REQUIRED``)
     and the student ``APPROVED`` or ``EXPIRED`` (``409 INVALID_STATUS_TRANSITION``). An ``EXPIRED``
     student given a date returns to ``APPROVED`` (approver and approval time unchanged), but only
-    with both ID photos on file and an acceptance of the terms made for the renewal, in any
-    version (``terms_accepted_for_approval``, open item 23; both ``400 INVALID_ONBOARDING``).
+    with both ID photos on file and any agreement to the terms on file, of any version and from
+    any time (``terms_accepted_for_approval``, 19 Dec 2026; both ``400 INVALID_ONBOARDING``).
     The acceptance on file is never cleared (ADR-014, 18 Dec 2026).
     A changed date clears ``expiry_reminder_sent_at``; an earlier one cancels the student's
     ``CONFIRMED`` bookings dated after it (reason ``VERIFICATION_EXPIRED``) and queues one email
@@ -599,9 +598,9 @@ async def update_verification(
             assert_transition(current, VerificationStatus.APPROVED)
             if not student.onboarding_complete:
                 raise ApiError(400, ErrorCode.INVALID_ONBOARDING, ONBOARDING_INCOMPLETE_MESSAGE)
-            # "Extend access" is a renewal at the desk: the student must already have accepted the
-            # terms for it, like a renewal with new photos (ADR-014), in any version (open item 23).
-            if not terms_accepted_for_approval(student, today):
+            # "Extend access" is a renewal at the desk: any agreement to the rules on file is
+            # enough, in any version and from any time (product owner, 19 Dec 2026).
+            if not terms_accepted_for_approval(student):
                 raise ApiError(400, ErrorCode.INVALID_ONBOARDING, TERMS_NOT_ACCEPTED_MESSAGE)
             new_status = VerificationStatus.APPROVED
             renewal = True

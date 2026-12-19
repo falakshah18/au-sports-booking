@@ -2,7 +2,8 @@
 
 ``python -m app.seed`` (the ``migrate`` job, every deploy) adds the sports office's list while the
 database has no sports at all, and never touches the Super admin's Sports & courts after that.
-Expected rows are written out here, not imported from the seed.
+Lawn tennis and pickleball share 2 courts, so they are one sport (open item 33, product owner,
+19 Dec 2026). Expected rows are written out here, not imported from the seed.
 """
 
 from datetime import datetime
@@ -12,16 +13,17 @@ import pytest
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.errors import ApiError
+from app.core.errors import ApiError, ErrorCode
 from app.core.time import IST
 from app.models import AuditLog, EmailOutbox, Sport, User, Venue
 from app.models.enums import Role
 from app.repositories.sports import SPORT_NAMES_LOCK_KEY
 from app.seed.cli import run_seed
 from app.seed.courts import AuSportsSeedResult, seed_au_sports
+from app.services.bookings import book_spot
 from app.services.sports_admin import create_sport, update_sport
 from tests.conftest import CommittedDb, run_concurrently
-from tests.factories import make_staff
+from tests.factories import make_settings, make_staff, make_student
 
 pytestmark = pytest.mark.db
 
@@ -33,10 +35,9 @@ EXPECTED = {
     "Cricket": ["Net 1", "Net 2"],
     "Football": ["Ground 1"],
     "Futsal": ["Court 1"],
-    "Lawn Tennis": ["Court 1", "Court 2"],
-    "Pickleball": ["Court 1", "Court 2"],
     "Squash": ["Court 1", "Court 2"],
     "Table Tennis": ["Table 1", "Table 2"],
+    "Tennis / Pickleball": ["Court 1", "Court 2"],
     "Volleyball": ["Court 1", "Court 2"],
 }
 
@@ -67,7 +68,7 @@ async def _snapshot(session: AsyncSession) -> list[tuple[object, ...]]:
 async def test_an_empty_database_gets_exactly_the_paper_list(db_session: AsyncSession) -> None:
     result = await seed_au_sports(db_session)
 
-    assert result == AuSportsSeedResult(sports_created=10, courts_created=20)
+    assert result == AuSportsSeedResult(sports_created=9, courts_created=18)
     assert result.changed
     assert await _sports(db_session) == EXPECTED
     sports = list(await db_session.scalars(select(Sport)))
@@ -75,7 +76,7 @@ async def test_an_empty_database_gets_exactly_the_paper_list(db_session: AsyncSe
     # Every sport uses the booking rules' defaults, like one added on the page.
     assert all(s.daily_quota_override is None and s.slot_duration_override is None for s in sports)
     venues = list(await db_session.scalars(select(Venue)))
-    assert len(venues) == 20
+    assert len(venues) == 18
     assert all(v.capacity == 1 and v.is_whole_court and v.is_active for v in venues)
     # No actor, so no audit rows; and nobody is emailed.
     assert await db_session.scalar(select(func.count()).select_from(AuditLog)) == 0
@@ -180,7 +181,46 @@ async def test_super_admin_can_add_another_sport_after_the_seed(db_session: Asyn
 
     assert created.court_count == 1
     assert await seed_au_sports(db_session) == AuSportsSeedResult()
-    assert len(await _sports(db_session)) == 11
+    assert len(await _sports(db_session)) == 10
+
+
+@pytest.mark.slow
+async def test_a_pickleball_booking_takes_the_court_from_lawn_tennis(
+    committed_db: CommittedDb,
+) -> None:
+    # Open item 33 (product owner, 19 Dec 2026): lawn tennis and pickleball are played on the
+    # same 2 courts. Seeded as one sport, a booking of "Tennis / Pickleball · Court 1" for either
+    # game is the only booking that court has in that hour; the other court stays free.
+    async with committed_db.session() as setup:
+        await make_settings(setup)
+        await seed_au_sports(setup)
+        first = await make_student(setup)
+        second = await make_student(setup)
+        await setup.commit()
+        courts = dict(
+            (
+                await setup.execute(
+                    select(Venue.name, Venue.id)
+                    .join(Sport, Sport.id == Venue.sport_id)
+                    .where(Sport.name == "Tennis / Pickleball")
+                )
+            ).all()
+        )
+    assert sorted(courts) == ["Court 1", "Court 2"]
+    start = datetime(2026, 12, 21, 17, 0, tzinfo=IST)
+    end = datetime(2026, 12, 21, 18, 0, tzinfo=IST)
+
+    async def book(student: User, court: str) -> object:
+        async with committed_db.session() as session:
+            return await book_spot(
+                session, student=student, venue_id=courts[court], start=start, end=end, now=NOW
+            )
+
+    await book(first, "Court 1")
+    with pytest.raises(ApiError) as taken:
+        await book(second, "Court 1")
+    assert taken.value.error_code is ErrorCode.SLOT_FULL
+    await book(second, "Court 2")
 
 
 # --- The real command path, committed -----------------------------------------------------------

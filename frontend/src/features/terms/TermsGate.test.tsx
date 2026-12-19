@@ -21,8 +21,8 @@ import { renderApp } from '@/test/app';
 /*
  * ADR-014 (amended 18 Dec 2026): the rules come BEFORE the ID photos, every time (first sign-in,
  * after a rejection, at every renewal). An approval never clears the acceptance; a renewal at the
- * desk ("Extend access", or approving an expired student) needs the student to have accepted for
- * it. The mock answers as the API does.
+ * desk ("Extend access", or approving an expired student) takes any agreement on file (product
+ * owner, 19 Dec 2026), and only a student with none is held. The mock answers as the API does.
  */
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => server.resetHandlers());
@@ -112,7 +112,7 @@ describe('approval and renewal on the mock API', () => {
     expect(renewed.verification_status).toBe('APPROVED');
   });
 
-  it.each([
+  const renewals = [
     ['approve', () => updateUserStatus('u-student-expired', { status: 'APPROVED' })],
     [
       'extend access',
@@ -121,25 +121,40 @@ describe('approval and renewal on the mock API', () => {
           verified_until: addDays(mockToday(), 30),
         }),
     ],
-  ])(
-    'a desk renewal (%s) waits until the expired student agrees to the rules for it',
+  ] as const;
+
+  it.each(renewals)(
+    'a desk renewal (%s) takes the agreement already on file, from before the access ended',
     async (_, renew) => {
+      // Product owner, 19 Dec 2026: any agreement on file is enough for the desk.
+      setPersonaId('student_expired');
+      expect((await getMe())?.terms?.must_accept).toBe(true); // the app still asks before photos
+      setPersonaId('admin');
+      expect((await renew()).verification_status).toBe('APPROVED');
+      setPersonaId('student_expired');
+      expect((await getMe())?.terms?.must_accept).toBe(false);
+      expect((await createBooking(lateSlot())).status).toBe('CONFIRMED');
+    },
+  );
+
+  it.each(renewals)(
+    'a desk renewal (%s) waits while the expired student has no agreement on file',
+    async (_, renew) => {
+      findUser('u-student-expired')!.terms_accepted_at = null;
+      findUser('u-student-expired')!.terms_version = null;
       setPersonaId('admin');
       await expectNotAgreedYet(renew());
       expect(findUser('u-student-expired')!.verification_status).toBe('EXPIRED');
 
-      // The student agrees (this is the step before sending photos or visiting the desk) ...
+      // The student agrees in the app ...
       setPersonaId('student_expired');
-      expect((await getMe())?.terms?.must_accept).toBe(true);
       await acceptTerms({ terms_accepted: true, terms_version: MOCK_TERMS.version });
-      expect((await getMe())?.terms?.must_accept).toBe(false);
 
       // ... and the renewal goes ahead without clearing it.
       setPersonaId('admin');
       expect((await renew()).verification_status).toBe('APPROVED');
       setPersonaId('student_expired');
-      const me = await getMe();
-      expect(me?.terms?.must_accept).toBe(false);
+      expect((await getMe())?.terms?.must_accept).toBe(false);
       expect((await createBooking(lateSlot())).status).toBe('CONFIRMED');
     },
   );

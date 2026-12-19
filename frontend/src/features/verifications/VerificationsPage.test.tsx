@@ -627,8 +627,10 @@ describe('ID checks — list, paging and the waiting-queue header', () => {
 describe('ID checks — other statuses', () => {
   it('extends an expired student; an Admin can also delete ID photos', async () => {
     setViewport(1440);
-    // The student agreed to the rules for this renewal (ADR-014); the desk renewal needs it.
-    findUser('u-student-expired')!.terms_accepted_at = mockNow().toISOString();
+    // Vikram agreed to the rules before his first photos: any agreement on file is enough for
+    // the desk (product owner, 19 Dec 2026), so nothing new is needed after his access ended.
+    const agreed = findUser('u-student-expired')!.terms_accepted_at;
+    expect(agreed).not.toBeNull();
     const user = renderIdChecks('admin');
     await reviewHeading('Riya Shah');
     await user.click(screen.getByRole('button', { name: /^Expired/ }));
@@ -647,12 +649,14 @@ describe('ID checks — other statuses', () => {
       verification_status: 'APPROVED',
       verified_until: until,
     });
-    // A renewal keeps the acceptance given before it: nothing is asked after the approval.
-    expect(findUser('u-student-expired')!.terms_accepted_at).not.toBeNull();
+    // A renewal keeps the agreement on file as it was.
+    expect(findUser('u-student-expired')!.terms_accepted_at).toBe(agreed);
   });
 
-  it('Extend access is refused until the expired student has agreed to the rules', async () => {
+  it('Extend access is refused while the expired student has no agreement on file', async () => {
     setViewport(1440);
+    findUser('u-student-expired')!.terms_accepted_at = null;
+    findUser('u-student-expired')!.terms_version = null;
     const user = renderIdChecks('admin');
     await reviewHeading('Riya Shah');
     await user.click(screen.getByRole('button', { name: /^Expired/ }));

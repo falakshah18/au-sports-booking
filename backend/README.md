@@ -88,7 +88,7 @@ uv run pytest tests/integration/test_db_privileges.py
 uv run python -m app.worker
 
 # Idempotent seed, as the owner role (same URL rule as Alembic): the settings row, and AU's 10
-# real sports with 20 whole courts only while there are no sports at all (open item 21). No
+# real sports with 18 whole courts only while there are no sports at all (open item 21). No
 # programmes or users. A Super admin's later Sports & courts changes are never overwritten.
 uv run python -m app.seed
 

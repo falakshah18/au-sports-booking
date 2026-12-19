@@ -178,7 +178,7 @@ cd frontend && VITE_USE_MOCKS=false pnpm dev
 
 ## Sample data
 
-Every start runs the seed in the `migrate` service. `python -m app.seed` creates the booking-rules row with its defaults and, only while the database has no sports at all, AU's real sports and courts (10 sports, 20 whole courts, from the sports office's list; open item 21, answered 19 Dec 2026); after that a Super admin changes them on the Sports & courts page. No programmes and no users (the first Super admin comes from `SUPER_ADMIN_EMAILS` at first sign-in). Re-runs never overwrite what a Super admin changed.
+Every start runs the seed in the `migrate` service. `python -m app.seed` creates the booking-rules row with its defaults and, only while the database has no sports at all, AU's real sports and courts (9 sports, 18 whole courts, from the sports office's list, with lawn tennis and pickleball as one sport on their shared courts; open items 21 and 33, answered 19 Dec 2026); after that a Super admin changes them on the Sports & courts page. No programmes and no users (the first Super admin comes from `SUPER_ADMIN_EMAILS` at first sign-in). Re-runs never overwrite what a Super admin changed.
 
 In development, `docker compose up` runs `python -m app.seed --dev` instead, which adds sample data (its own sample courts, not AU's) so every screen has something to show:
 

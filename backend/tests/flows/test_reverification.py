@@ -2,9 +2,9 @@
 
 The rules come before the photos, every time (sports office, 18 Dec 2026, ADR-014): a new
 student, a rejected one sending new photos and an expired one renewing accept the current terms
-first, and a renewal at the desk needs them accepted for it. An approval neither clears nor asks
-for them again. Onboarding is the consent and both photos only; the programme and the years are
-not collected any more (migration 0025).
+first. A renewal at the desk takes the agreement already on file (product owner, 19 Dec 2026).
+An approval neither clears nor asks for them again. Onboarding is the consent and both photos
+only; the programme and the years are not collected any more (migration 0025).
 
 Business rules Rule 5 "Renewal", user-flows.md Flow 1 step 6 and Flow 4, ADR-012. Each test drives
 the HTTP API as the student and as staff, against PostgreSQL, with a frozen clock (the
@@ -260,16 +260,12 @@ async def test_an_expired_student_extended_by_staff_can_book_without_re_uploadin
     me_client = client_as(student)
     assert (await _me(me_client))["expired_on"] == "2026-12-10"
 
-    # The renewal needs the rules accepted for it: staff are told to ask the student first.
+    # The student agreed to the current rules before their first photos. The app would ask them
+    # again before new photos, but a renewal at the desk takes the agreement on file (19 Dec).
     approved_at = student.approved_at
+    agreed_at = student.terms_accepted_at
     url = f"/api/v1/admin/users/{student.id}/verification"
-    refused_renewal = await staff.patch(url, json={"verified_until": "2027-01-31"})
-    assert (refused_renewal.status_code, refused_renewal.json()["error_code"]) == (
-        400,
-        "INVALID_ONBOARDING",
-    )
     assert (await _me(me_client))["terms"]["must_accept"] is True
-    await _accept_terms(me_client)
 
     # Staff extend with the #42 endpoint: an EXPIRED student with the photos on file goes
     # straight back to APPROVED, approver and approval time unchanged.
@@ -284,7 +280,8 @@ async def test_an_expired_student_extended_by_staff_can_book_without_re_uploadin
     assert (student.id_card_front_path, student.id_card_back_path) == photos_before
     assert student.id_card_uploaded_at == uploaded_before
     assert student.approved_at == approved_at
-    # Accepted for the renewal, before it: nothing is asked afterwards and they book.
+    assert (student.terms_accepted_at, student.terms_version) == (agreed_at, TERMS_VERSION)
+    # Their agreement covers the current rules: nothing is asked afterwards and they book.
     await _book_straight_away(me_client, venue.id, datetime(2026, 12, 14, 9, tzinfo=IST))
 
 
