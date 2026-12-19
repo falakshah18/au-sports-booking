@@ -17,7 +17,7 @@ from typing import Final
 import anyio.to_thread
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.permissions import FORBIDDEN_ROLE_MESSAGE
+from app.auth.accounts import PERSONAL_ACCOUNT_BOOKING_MESSAGE, may_book_as_staff
 from app.core.errors import ApiError, ErrorCode
 from app.core.time import now_utc
 from app.models.enums import AuditAction, AuditTarget, VerificationStatus
@@ -46,15 +46,17 @@ class InvalidOnboardingError(ApiError):
 
 
 async def accept_terms(session: AsyncSession, user: User, *, version: str) -> User:
-    """``POST /me/terms``: record that the student accepted ``version`` of the terms (ADR-014).
+    """``POST /me/terms``: record that the user accepted ``version`` of the terms (ADR-014).
 
     The rules step before the ID photos: a new student, a rejected one sending new photos, an
     expired one renewing, and anyone (approved or waiting) when the rules change accept the
-    current version here. ``version`` must be the current one (``400 INVALID_ONBOARDING`` "The
-    terms and conditions have changed..."). Locks the user row ``FOR NO KEY UPDATE`` and re-reads
-    it (``401`` if it is gone, ``403 FORBIDDEN_ROLE`` if it became staff). When the student owes
-    the acceptance (``terms_acceptance_due``) it stamps ``terms_accepted_at`` and
-    ``terms_version``, adds a ``TERMS_ACCEPTED`` audit row (the student is the actor) and commits.
+    current version here. Staff with an ``@ahduni.edu.in`` account accept here before they book
+    for themselves (ADR-017); a personal-account Super admin gets ``403 FORBIDDEN_ROLE``.
+    ``version`` must be the current one (``400 INVALID_ONBOARDING`` "The terms and conditions
+    have changed..."). Locks the user row ``FOR NO KEY UPDATE`` and re-reads it (``401`` if it is
+    gone). When the user owes the acceptance (``terms_acceptance_due``) it stamps
+    ``terms_accepted_at`` and ``terms_version``, adds a ``TERMS_ACCEPTED`` audit row (the user is
+    the actor) and commits.
     When nothing is owed (a repeat, a double submit) it writes nothing: no audit row (the table
     is append-only) and no new timestamp, so an acceptance stays dated by when it was made. It
     never changes the verification status. Returns the locked row.
@@ -65,9 +67,10 @@ async def accept_terms(session: AsyncSession, user: User, *, version: str) -> Us
     locked = await users_repo.get_for_update(session, user.id)
     if locked is None or locked.is_anonymised:
         raise ApiError(401, ErrorCode.UNAUTHENTICATED, SESSION_ENDED_MESSAGE)
-    if not locked.is_student:
-        # Made staff since the route guard ran: staff never accept terms.
-        raise ApiError(403, ErrorCode.FORBIDDEN_ROLE, FORBIDDEN_ROLE_MESSAGE)
+    if locked.is_staff and not may_book_as_staff(locked.email):
+        # Staff accept the rules to book courts for themselves (ADR-017); a personal-account
+        # Super admin does not book, so has nothing to accept.
+        raise ApiError(403, ErrorCode.FORBIDDEN_ROLE, PERSONAL_ACCOUNT_BOOKING_MESSAGE)
     if not terms_acceptance_due(locked, terms.version):
         # Already accepted for this application (or this version): nothing to record.
         return locked

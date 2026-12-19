@@ -5,6 +5,8 @@ import {
   homePathFor,
   mustAcceptBeforePhotos,
   owesTerms,
+  staffMayBook,
+  staffOwesTerms,
   STAGE_HOME,
   studentStage,
   termsPath,
@@ -131,5 +133,50 @@ describe('studentStage / homePathFor', () => {
         }
       }
     }
+  });
+});
+
+describe('staff booking for themselves (ADR-017)', () => {
+  const staff = (overrides: Parameters<typeof makeMe>[0] = {}) =>
+    makeMe({ role: 'admin', verified_until: null, id_card_uploaded_at: null, ...overrides });
+
+  it('follows can_book from GET /me', () => {
+    expect(staffMayBook(staff())).toBe(true);
+    expect(staffMayBook(staff({ can_book: false }))).toBe(false);
+    // A personal-account Super admin: the server sends can_book false and no terms.
+    expect(
+      staffMayBook(
+        makeMe({ role: 'super_admin', email: 'owner@gmail.com', can_book: false, terms: null }),
+      ),
+    ).toBe(false);
+    // Never a student, whatever can_book says: they use their stage.
+    expect(staffMayBook(makeMe({ can_book: true }))).toBe(false);
+  });
+
+  it('owes the rules only when the server says so, and only if they can book', () => {
+    const owing = {
+      current_version: '2026-12-19',
+      accepted_version: null,
+      accepted_at: null,
+      must_accept: true,
+    };
+    expect(staffOwesTerms(staff({ terms: owing }))).toBe(true);
+    expect(staffOwesTerms(staff())).toBe(false);
+    expect(staffOwesTerms(staff({ terms: owing, can_book: false }))).toBe(false);
+  });
+
+  it('keeps staff landing on /admin, even when they owe the rules', () => {
+    expect(
+      homePathFor(
+        staff({
+          terms: {
+            current_version: '2026-12-19',
+            accepted_version: null,
+            accepted_at: null,
+            must_accept: true,
+          },
+        }),
+      ),
+    ).toBe('/admin');
   });
 });

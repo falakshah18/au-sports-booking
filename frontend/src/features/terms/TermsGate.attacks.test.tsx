@@ -131,14 +131,56 @@ describe('the gate in every student stage: who is sent to /terms, and who is not
     expect(router.state.location.pathname).toBe('/book');
   });
 
-  it.each(['super_admin', 'admin'] as const)(
-    '%s never sees the gate: /terms goes to /admin',
-    async (persona) => {
-      const { router } = renderApp('/terms?next=/book', { persona });
+  it('staff never meet the gate on their own pages, even when they owe the rules (ADR-017)', async () => {
+    // Sonia (Super admin) has never accepted the rules: the staff pages stay open.
+    for (const path of ['/admin', '/admin/today', '/admin/settings']) {
+      const { router, unmount } = renderApp(path, { persona: 'super_admin' });
+      await screen.findByRole('heading', { level: 1 });
+      expect(router.state.location.pathname).toBe(path);
+      unmount();
+    }
+  });
+
+  it('staff who owe the rules: /book and /my-bookings go to the gate and come back after agreeing', async () => {
+    for (const path of ['/book', '/my-bookings']) {
+      const { router, unmount } = renderApp(path, { persona: 'super_admin' });
+      await waitFor(() => expect(router.state.location.pathname).toBe('/terms'));
+      expect(router.state.location.search).toBe(`?next=${encodeURIComponent(path)}`);
+      unmount();
+    }
+    const { user, router } = renderApp('/book?sport=1', { persona: 'super_admin' });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/terms'));
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'Agree to the rules before you book' }),
+    ).toBeInTheDocument();
+    await agree(user);
+    await waitFor(() => expect(router.state.location.pathname).toBe('/book'));
+    expect(router.state.location.search).toBe('?sport=1');
+  });
+
+  it('staff who already agreed are not sent to the gate', async () => {
+    const { router } = renderApp('/book', { persona: 'admin' });
+    await screen.findByRole('heading', { level: 1 });
+    expect(router.state.location.pathname).toBe('/book');
+  });
+
+  it('a crafted ?next= on the staff gate is ignored: agreeing lands on /admin, never off-site', async () => {
+    const { user, router } = renderApp('/terms?next=//evil.example/book', {
+      persona: 'super_admin',
+    });
+    await agree(user);
+    await waitFor(() => expect(router.state.location.pathname).toBe('/admin'));
+  });
+
+  it('a personal-account Super admin (can_book false) never sees the gate: /terms goes to /admin', async () => {
+    findUser('u-sonia')!.email = 'sonia.personal@gmail.com';
+    for (const path of ['/terms?next=/book', '/book', '/my-bookings']) {
+      const { router, unmount } = renderApp(path, { persona: 'super_admin' });
       await waitFor(() => expect(router.state.location.pathname).toBe('/admin'));
       expect(screen.queryByRole('button', { name: 'Agree and continue' })).toBeNull();
-    },
-  );
+      unmount();
+    }
+  });
 
   it('signed out: /terms asks to sign in and comes back to it', async () => {
     const { router } = renderApp('/terms', { persona: 'signed_out' });
@@ -294,8 +336,14 @@ describe('history and the Back button', () => {
     await agree(user);
     await waitFor(() => expect(router.state.location.pathname).toBe('/onboarding/photos'));
     await router.navigate('/terms');
-    expect(await screen.findByRole('list', { name: 'The rules' })).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Agree and continue' })).toBeNull();
+    // The page re-renders once the /me refetch that followed the agreement settles (the lazy
+    // route and the session both resolve), so check the settled page, not the first paint.
+    await waitFor(() => {
+      expect(screen.getByRole('list', { name: 'The rules' })).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Agree and continue' })).toBeNull();
+      expect(screen.queryByRole('checkbox')).toBeNull();
+    });
+    expect(router.state.location.pathname).toBe('/terms');
   });
 
   it('the gate has no Back arrow and no Home link to leave it by', async () => {

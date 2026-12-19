@@ -61,11 +61,28 @@ describe('booking when the session ended in the meantime (401 mid-flow)', () => 
   });
 });
 
-describe('booking after the account became staff (403 FORBIDDEN_ROLE)', () => {
+describe('booking after the account became staff (ADR-017: staff book too)', () => {
+  it('still books the court: an AU staff member books for themselves', async () => {
+    const { user, where } = renderApp('/book');
+    const dialog = await openFourPm(user);
+    const before = db.bookings.length;
+    db.users.find((u) => u.id === 'u-student-approved')!.role = 'admin';
+    await user.click(within(dialog).getByRole('button', { name: 'Book the court' }));
+    expect(await screen.findByRole('heading', { name: "You're in!" })).toBeInTheDocument();
+    expect(db.bookings.length).toBe(before + 1);
+    expect(where()).toBe('/book');
+  });
+});
+
+describe('booking refused with 403 FORBIDDEN_ROLE (a staff account that cannot book)', () => {
   it('refetches /me, says so and sends them to /admin', async () => {
     const { user, where } = renderApp('/book');
     const dialog = await openFourPm(user);
-    db.users.find((u) => u.id === 'u-student-approved')!.role = 'admin';
+    const ananya = db.users.find((u) => u.id === 'u-student-approved')!;
+    // Became a Super admin signing in with a personal account (can_book false).
+    ananya.role = 'super_admin';
+    ananya.email = 'ananya.personal@gmail.com';
+    const before = db.bookings.length;
     await user.click(within(dialog).getByRole('button', { name: 'Book the court' }));
     await waitFor(() => expect(where()).toBe('/admin'));
     expect(
@@ -73,6 +90,21 @@ describe('booking after the account became staff (403 FORBIDDEN_ROLE)', () => {
         "You don't have access to this. Ask a Super admin if something needs fixing.",
       ),
     ).toBeInTheDocument();
+    expect(db.bookings.length).toBe(before);
+  });
+});
+
+describe('an Admin booking a court for themselves (ADR-017)', () => {
+  it('books from the staff pages and sees it in My bookings', async () => {
+    setPersonaId('admin'); // Ravi has accepted the current rules
+    const { user, where } = renderApp('/admin');
+    await user.click((await screen.findAllByRole('link', { name: 'Book a court' }))[0]);
+    await waitFor(() => expect(where()).toBe('/book'));
+    const dialog = await openFourPm(user);
+    await user.click(within(dialog).getByRole('button', { name: 'Book the court' }));
+    expect(await screen.findByRole('heading', { name: "You're in!" })).toBeInTheDocument();
+    expect(db.bookings.at(-1)).toMatchObject({ user_id: 'u-ravi', status: 'CONFIRMED' });
+    expect(db.audit[0]).toMatchObject({ action_type: 'BOOKING_STAFF_SELF_CREATED' });
   });
 });
 

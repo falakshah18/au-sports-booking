@@ -61,7 +61,7 @@ describe('GET /me', () => {
     expect(sa.permissions).toHaveLength(10);
   });
 
-  it('asks a just-approved student to accept the terms, and nobody else', async () => {
+  it('asks a just-approved student to accept the terms, and no other student', async () => {
     as('student_terms');
     const meher = (await getMe()) as Me;
     expect(meher.full_name).toBe('Meher Shah');
@@ -71,8 +71,10 @@ describe('GET /me', () => {
 
     as('student_approved');
     expect(((await getMe()) as Me).terms?.must_accept).toBe(false);
+    // Staff who book have their own acceptance (ADR-017); Ravi has accepted the current rules.
     as('admin');
-    expect(((await getMe()) as Me).terms).toBeNull();
+    expect(((await getMe()) as Me).terms?.must_accept).toBe(false);
+    expect(((await getMe()) as Me).can_book).toBe(true);
   });
 
   it('returns null when signed out', async () => {

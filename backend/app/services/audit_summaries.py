@@ -358,6 +358,16 @@ def _manual_booking(ctx: SummaryContext) -> str:
     return f"{ctx.actor} booked a court for {student}{where}"
 
 
+def _staff_self_booking(ctx: SummaryContext) -> str:
+    _, where = _booking_parts(ctx)
+    return f"{ctx.actor} booked a court for themselves{where}"
+
+
+def _staff_self_cancelled(ctx: SummaryContext) -> str:
+    _, where = _booking_parts(ctx)
+    return f"{ctx.actor} cancelled their own booking{where}"
+
+
 def _block_reason(ctx: SummaryContext) -> str:
     reason = _text(ctx.value("reason"))
     return f' for "{reason}"' if reason else ""
@@ -561,6 +571,8 @@ TEMPLATES: Final[Mapping[AuditAction, Template]] = {
     AuditAction.BOOKING_NO_SHOW_UNDONE: _no_show_undone,
     AuditAction.BOOKING_CANCELLED_BY_STAFF: _cancelled_by_staff,
     AuditAction.BOOKING_MANUAL_CREATED: _manual_booking,
+    AuditAction.BOOKING_STAFF_SELF_CREATED: _staff_self_booking,
+    AuditAction.BOOKING_STAFF_SELF_CANCELLED: _staff_self_cancelled,
     AuditAction.BLOCK_CREATED: _block_created,
     AuditAction.BLOCK_UPDATED: _block_updated,
     AuditAction.BLOCK_DELETED: _block_deleted,

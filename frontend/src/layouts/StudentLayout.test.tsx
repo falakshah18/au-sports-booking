@@ -27,3 +27,52 @@ describe('StudentLayout wordmark link (#107)', () => {
     expect(document.querySelector('img, svg[role="img"]')).toBeNull();
   });
 });
+
+describe('StudentLayout for staff booking a court for themselves (ADR-017)', () => {
+  function renderAs(role: 'student' | 'admin' | 'super_admin') {
+    renderRoutes(
+      [
+        {
+          path: '/book',
+          element: <StudentLayout />,
+          children: [{ index: true, element: <p>Book page</p> }],
+        },
+      ],
+      {
+        initialPath: '/book',
+        session: makeSession(
+          makeMe({
+            role,
+            full_name: 'Ravi Kumar',
+            ...(role === 'student' ? {} : { verified_until: null }),
+          }),
+        ),
+      },
+    );
+  }
+
+  const linkNames = () =>
+    screen.getAllByRole('link').map((link) => link.getAttribute('href') ?? '');
+
+  it.each(['admin', 'super_admin'] as const)(
+    'gives %s a way back to the sports office instead of the student Profile',
+    (role) => {
+      renderAs(role);
+      const back = screen.getAllByRole('link', { name: 'Sports office' });
+      // Desktop top bar and the mobile bottom tab.
+      expect(back).toHaveLength(2);
+      for (const link of back) expect(link).toHaveAttribute('href', '/admin');
+      expect(linkNames()).not.toContain('/profile');
+      for (const nav of screen.getAllByRole('navigation', { name: 'Main' })) {
+        expect(within(nav).queryByText('Profile')).toBeNull();
+      }
+    },
+  );
+
+  it('never shows a student a link to the staff pages', () => {
+    renderAs('student');
+    expect(screen.queryByRole('link', { name: 'Sports office' })).not.toBeInTheDocument();
+    expect(linkNames().some((href) => href.startsWith('/admin'))).toBe(false);
+    expect(linkNames()).toContain('/profile');
+  });
+});

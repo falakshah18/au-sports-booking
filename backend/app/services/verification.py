@@ -26,6 +26,7 @@ from datetime import date
 from types import MappingProxyType
 from typing import Final, NamedTuple
 
+from app.auth.accounts import PERSONAL_ACCOUNT_BOOKING_MESSAGE, may_book_as_staff
 from app.core.errors import ApiError, ErrorCode
 from app.core.time import today_ist
 from app.models.enums import RejectionCode, VerificationStatus
@@ -50,6 +51,7 @@ __all__ = [
     "compute_verified_until",
     "effective_status",
     "is_allowed_transition",
+    "may_book",
     "onboarding_complete",
     "rejection_message",
     "resolve_verified_until",
@@ -202,7 +204,15 @@ def assert_can_book(user: User, booking_date: date, today: date | None = None) -
     student being booked for. Call it after the ``users`` row is locked and re-read, so a
     concurrent revoke or ``verified_until`` shortening is seen; the ``require_verified_student``
     route dependency is only the early, unlocked check.
+
+    Staff booking for themselves (ADR-017, 19 Dec 2026) have no ID check and never expire, so
+    only the account is checked: an ``@ahduni.edu.in`` one passes, a personal-account Super admin
+    gets ``403 FORBIDDEN_ROLE`` (``PERSONAL_ACCOUNT_BOOKING_MESSAGE``).
     """
+    if user.is_staff:
+        if not may_book_as_staff(user.email):
+            raise ApiError(403, ErrorCode.FORBIDDEN_ROLE, PERSONAL_ACCOUNT_BOOKING_MESSAGE)
+        return
     assert_verified_student(user, today)
     verified_until = user.verified_until
     if verified_until is None or booking_date > verified_until:
@@ -212,6 +222,22 @@ def assert_can_book(user: User, booking_date: date, today: date | None = None) -
             ErrorCode.ACCOUNT_UNVERIFIED,
             f"Your access ends{until}, so you can't book after that.",
         )
+
+
+def may_book(user: User, today: date | None = None) -> bool:
+    """``GET /me`` ``can_book``: whether ``user`` may book courts for themselves today.
+
+    A student who passes ``assert_verified_student`` (approved, onboarded, not expired), or a
+    staff member with an ``@ahduni.edu.in`` account (ADR-017). Accepting the current rules is
+    separate (``terms.must_accept``); the booking date's own checks run at booking time.
+    """
+    if user.is_staff:
+        return may_book_as_staff(user.email)
+    try:
+        assert_verified_student(user, today)
+    except ApiError:
+        return False
+    return True
 
 
 MANUAL_SOURCE: Final = "manual"

@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
+import { findUser } from '@/mocks/rules';
 import { renderApp } from '@/test/app';
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
@@ -51,5 +52,29 @@ describe('More (AM10)', () => {
     const nav = await screen.findByRole('navigation', { name: 'More pages' });
     await user.click(within(nav).getByRole('link', { name: /Activity log/ }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/admin/audit'));
+  });
+
+  it('offers staff who can book their own booking pages (ADR-017)', async () => {
+    const { user, router } = renderApp('/admin/more', { persona: 'admin' });
+    const nav = await screen.findByRole('navigation', { name: 'Your bookings' });
+    expect(
+      within(nav)
+        .getAllByRole('link')
+        .map((a) => [a.querySelector('span span')?.textContent, a.getAttribute('href')]),
+    ).toEqual([
+      ['Book a court', '/book'],
+      ['My bookings', '/my-bookings'],
+    ]);
+    expect(screen.getByText('Book a court for yourself')).toBeInTheDocument();
+    await user.click(within(nav).getByRole('link', { name: /My bookings/ }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/my-bookings'));
+  });
+
+  it('hides them from a personal-account Super admin, who never books', async () => {
+    findUser('u-sonia')!.email = 'sonia.personal@gmail.com';
+    renderApp('/admin/more', { persona: 'super_admin' });
+    await screen.findByRole('navigation', { name: 'More pages' });
+    expect(screen.queryByRole('navigation', { name: 'Your bookings' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Book a court/ })).not.toBeInTheDocument();
   });
 });

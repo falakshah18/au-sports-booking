@@ -3,10 +3,11 @@
  * Owners: onboarding pages (S02–S04, S11, S13) and profile (S12).
  */
 import { http, HttpResponse } from 'msw';
-import type { IdCardSide } from '@/lib/api/types';
+import { isStaffRole, type IdCardSide } from '@/lib/api/types';
 import { mockNow } from '../clock';
 import { logAudit } from '../db';
-import { effectiveStatus, mustAcceptTerms, toIstIso, toMe } from '../rules';
+import { canBook, effectiveStatus, mustAcceptTerms, toIstIso, toMe } from '../rules';
+import { PERSONAL_ACCOUNT_BOOKING_MESSAGE } from './booking';
 import { currentMockTerms } from '../terms';
 import { api, apiError, checkCsrf, requireStudent, requireUser } from '../utils';
 
@@ -95,15 +96,19 @@ export const studentHandlers = [
   }),
 
   /**
-   * [Students only] `POST /me/terms` (ADR-014, 18 Dec 2026): `{ terms_accepted: true,
-   * terms_version }` records that the student accepted the current version: the step before the
-   * ID photos (first time, after a rejection, at a renewal) or when the rules change, whatever the
-   * status; it never changes the status. Another version is 400 INVALID_ONBOARDING; any other body
-   * 422. A repeat records a fresh acceptance.
+   * `POST /me/terms` (ADR-014, 18 Dec 2026): `{ terms_accepted: true, terms_version }` records
+   * that the student accepted the current version: the step before the ID photos (first time,
+   * after a rejection, at a renewal) or when the rules change, whatever the status; it never
+   * changes the status. Staff who book accept here too (ADR-017); a personal-account Super admin
+   * gets 403 FORBIDDEN_ROLE. Another version is 400 INVALID_ONBOARDING; any other body 422. A
+   * repeat records a fresh acceptance.
    */
   http.post(api('/me/terms'), async ({ request }) => {
-    const user = requireStudent();
+    const user = requireUser();
     if (user instanceof Response) return user;
+    if (isStaffRole(user.role) && !canBook(user)) {
+      return apiError(403, 'FORBIDDEN_ROLE', PERSONAL_ACCOUNT_BOOKING_MESSAGE);
+    }
     const csrf = checkCsrf(request);
     if (csrf) return csrf;
     const body: unknown = await request.json().catch(() => undefined);

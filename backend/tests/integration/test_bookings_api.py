@@ -20,6 +20,7 @@ from app.core.time import IST
 from app.models import AuditLog, Booking, EmailOutbox, Sport, Venue
 from app.models.enums import BookingStatus, QuotaScope, Role, VerificationStatus
 from app.repositories import bookings as bookings_repo
+from app.services.terms import load_current_terms
 from tests.conftest import ClientAs, FreezeTime
 from tests.factories import (
     make_block,
@@ -188,13 +189,28 @@ async def test_naive_timestamps_are_rejected(db_session: AsyncSession, client_as
 
 
 @pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.ADMIN])
-async def test_staff_caller_gets_forbidden_role(
+async def test_staff_book_for_themselves_after_accepting_the_rules(
     db_session: AsyncSession, client_as: ClientAs, role: Role
 ) -> None:
+    """ADR-017 (19 Dec 2026): staff play too. Rules first, as for every student; more cases in
+    test_staff_self_booking.py."""
     venue = await court(db_session)
     staff = await make_staff(db_session, role=role)
-    assert_error(await book(client_as(staff), venue, at(9)), 403, "FORBIDDEN_ROLE")
+    assert_error(await book(client_as(staff), venue, at(9)), 403, "TERMS_NOT_ACCEPTED")
     assert await confirmed_count(db_session, venue) == 0
+
+    accepted = await client_as(staff).post(
+        "/api/v1/me/terms",
+        json={
+            "terms_accepted": True,
+            "terms_version": (await load_current_terms(db_session)).version,
+        },
+    )
+    assert accepted.status_code == 200, accepted.text
+    resp = await book(client_as(staff), venue, at(9))
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["user_id"] == str(staff.id)
+    assert await confirmed_count(db_session, venue) == 1
 
 
 async def test_missing_csrf_header_is_refused(

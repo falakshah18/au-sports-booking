@@ -66,9 +66,48 @@ describe('landing pages per user', () => {
     await expectPage(approved.router, '/book', 'Book a court');
   });
 
-  it('sends staff away from student pages to /admin', async () => {
-    const { router } = renderApp('/my-bookings', { persona: 'admin' });
-    await expectPage(router, '/admin', 'Home');
+  it.each(['/profile', '/onboarding/photos', '/pending', '/rejected', '/reverify'])(
+    'sends staff away from the student-only page %s to /admin',
+    async (path) => {
+      const { router } = renderApp(path, { persona: 'admin' });
+      await expectPage(router, '/admin', 'Home');
+    },
+  );
+
+  it('lets staff who can book open Book a court and My bookings (ADR-017)', async () => {
+    const book = renderApp('/book', { persona: 'admin' });
+    await expectPage(book.router, '/book', 'Book a court');
+    // The way back to the staff pages; never the student Profile.
+    expect((await screen.findAllByRole('link', { name: 'Sports office' }))[0]).toHaveAttribute(
+      'href',
+      '/admin',
+    );
+    expect(screen.queryByRole('link', { name: 'Profile' })).not.toBeInTheDocument();
+    book.unmount();
+    const mine = renderApp('/my-bookings', { persona: 'admin' });
+    await expectPage(mine.router, '/my-bookings', 'My bookings');
+  });
+
+  it('sends staff who owe the rules to the gate first, with the page to come back to', async () => {
+    const { router } = renderApp('/my-bookings', { persona: 'super_admin' });
+    await expectPage(router, '/terms', 'Terms and conditions');
+    expect(router.state.location.search).toBe(`?next=${encodeURIComponent('/my-bookings')}`);
+  });
+
+  it('keeps a personal-account Super admin (can_book false) off the booking pages', async () => {
+    findUser('u-sonia')!.email = 'sonia.personal@gmail.com';
+    for (const path of ['/book', '/my-bookings', '/terms']) {
+      const { router, unmount } = renderApp(path, { persona: 'super_admin' });
+      await expectPage(router, '/admin', 'Home');
+      unmount();
+    }
+  });
+
+  it('never shows a student a link to the staff pages', async () => {
+    renderApp('/book', { persona: 'student_approved' });
+    await screen.findByRole('heading', { level: 1 });
+    expect(screen.queryByRole('link', { name: 'Sports office' })).not.toBeInTheDocument();
+    expect(document.querySelector('a[href^="/admin"]')).toBeNull();
   });
 
   it.each(['/onboarding', '/onboarding/details'])(
@@ -106,14 +145,12 @@ describe('terms and conditions (accepted after every ID approval, ADR-014)', () 
     },
   );
 
-  it('every other student can still read /terms, and staff are sent to /admin', async () => {
-    for (const persona of ['student_pending', 'student_approved'] as const) {
+  it('every other student, and staff who book, can still read /terms', async () => {
+    for (const persona of ['student_pending', 'student_approved', 'admin'] as const) {
       const view = renderApp('/terms', { persona });
       await expectPage(view.router, '/terms', 'Terms and conditions');
       view.unmount();
     }
-    const staff = renderApp('/terms', { persona: 'admin' });
-    await expectPage(staff.router, '/admin', 'Home');
   });
 
   it('accepting the terms opens booking', async () => {
@@ -153,6 +190,8 @@ const STAFF_PAGES: Array<[string, string, Record<'super_admin' | 'admin', boolea
   ['/admin/settings', 'Booking rules', { super_admin: true, admin: false }],
   // 18 Dec: only the Super admin adds sports and sets how many courts each has.
   ['/admin/sports', 'Sports & courts', { super_admin: true, admin: false }],
+  // Only a Super admin publishes the rules (18 Dec); an Admin typing the URL is refused too.
+  ['/admin/rules', 'Rules & regulations', { super_admin: true, admin: false }],
   ['/admin/history', 'History & export', { super_admin: true, admin: true }],
   ['/admin/audit', 'Activity log', { super_admin: true, admin: true }],
   ['/admin/more', 'More', { super_admin: true, admin: true }],

@@ -33,7 +33,7 @@ from app.schemas.me import MeResponse
 from app.schemas.roster import RosterSlot
 from app.schemas.staff_home import StaffHomeOut
 from app.schemas.today_board import TodayBoard
-from tests.authz.role_matrix import ENDPOINTS, STUDENTS_ONLY, route_key
+from tests.authz.role_matrix import ENDPOINTS, PLAYERS, STUDENTS_ONLY, route_key
 
 REPO_ROOT: Final = Path(__file__).resolve().parents[3]
 API_DESIGN: Final = REPO_ROOT / "docs" / "03-architecture" / "api-design.md"
@@ -211,8 +211,9 @@ def test_the_role_matrix_names_the_permission_each_route_requires(
     for endpoint in ENDPOINTS:
         assert endpoint.key in real, f"{endpoint}: no such route"
         needs, student_only = real[endpoint.key]
-        if endpoint.needs == STUDENTS_ONLY:
-            assert student_only and not needs, f"{endpoint}: not a students-only route"
+        if endpoint.needs in (STUDENTS_ONLY, PLAYERS):
+            # Role checks only, never a staff permission (players: ADR-017).
+            assert student_only and not needs, f"{endpoint}: not a role-checked route"
         else:
             assert needs == {endpoint.needs}, f"{endpoint}: the route requires {sorted(needs)}"
 
@@ -222,7 +223,8 @@ def test_only_a_super_admin_reaches_booking_rules_rules_and_sports() -> None:
     super_admin_only = {
         str(endpoint)
         for endpoint in ENDPOINTS
-        if endpoint.needs != STUDENTS_ONLY and endpoint.allowed == frozenset({"super_admin"})
+        if endpoint.needs not in (STUDENTS_ONLY, PLAYERS)
+        and endpoint.allowed == frozenset({"super_admin"})
     }
     assert super_admin_only == {
         "GET /admin/settings",

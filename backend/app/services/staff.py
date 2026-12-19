@@ -16,6 +16,7 @@ from typing import Final
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.accounts import AU_EMAIL_DOMAIN, is_au_account, is_au_email
 from app.auth.permissions import (
     FORBIDDEN_MESSAGE,
     FORBIDDEN_ROLE_MESSAGE,
@@ -30,7 +31,6 @@ from app.models.user import User, normalize_email
 from app.repositories import users as users_repo
 from app.schemas.staff import StaffList, StaffMember, StaffRole
 from app.services.audit import record_audit
-from app.services.auth import AU_EMAIL_DOMAIN, is_au_account
 from app.services.bookings import cancel_student_bookings
 from app.services.notifications import CancellationCause, enqueue_booking_cancelled
 from app.services.verification import set_verified_until
@@ -41,6 +41,7 @@ __all__ = [
     "DOMAIN_RESTRICTED_STAFF_MESSAGE",
     "LAST_SUPER_ADMIN_MESSAGE",
     "NOT_FOUND_MESSAGE",
+    "PERSONAL_ACCOUNT_ROLE_MESSAGE",
     "STAFF_REMOVED_BOOKING_REASON",
     "add_staff",
     "build_staff_member",
@@ -51,6 +52,7 @@ __all__ = [
 ]
 
 DOMAIN_RESTRICTED_STAFF_MESSAGE: Final = "Only @ahduni.edu.in accounts can be added as staff."
+PERSONAL_ACCOUNT_ROLE_MESSAGE: Final = "Only @ahduni.edu.in accounts can be Admins."
 ALREADY_STAFF_MESSAGE: Final = "This person is already on the staff list."
 NOT_FOUND_MESSAGE: Final = "We couldn't find that staff member."
 # The cancellation_reason (and email reason) of bookings a removed staff member kept from their
@@ -271,6 +273,10 @@ async def change_staff_role(
     if target is None:
         raise ApiError(404, ErrorCode.NOT_FOUND, NOT_FOUND_MESSAGE)
     _assert_in_scope(current_actor, grants=role, target=target)
+    if role != Role.SUPER_ADMIN and not is_au_email(target.email):
+        # A personal account listed in SUPER_ADMIN_EMAILS is only ever a Super admin (ADR-017);
+        # as an Admin it could no longer sign in. Removing it is allowed.
+        raise ApiError(403, ErrorCode.DOMAIN_RESTRICTED, PERSONAL_ACCOUNT_ROLE_MESSAGE)
     actor_role = current_actor.role
 
     old_role = target.role

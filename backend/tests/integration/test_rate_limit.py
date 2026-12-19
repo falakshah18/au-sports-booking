@@ -333,12 +333,12 @@ async def test_onboarding_upload_is_limited_per_student(
     assert other.status_code == 400
 
 
-async def test_terms_acceptance_is_limited_per_student_and_staff_never_burn_it(
+async def test_terms_acceptance_is_limited_per_user(
     db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime
 ) -> None:
-    """``POST /me/terms`` carries ``terms_accept`` (10 per hour per student): every try counts,
-    a wrong version (400) and a no-op repeat (200) alike, another student on the same campus IP
-    is unaffected and a staff member refused by the role check counts nothing."""
+    """``POST /me/terms`` carries ``terms_accept`` (10 per hour per signed-in user): every try
+    counts, a wrong version (400) and a no-op repeat (200) alike, and another student on the same
+    campus IP is unaffected. Staff accept it too before booking (ADR-017), on their own count."""
     frozen_time(NOW)
     await make_settings(db_session)
     first = await make_student(db_session, status=VerificationStatus.PENDING, with_id_card=False)
@@ -352,32 +352,38 @@ async def test_terms_acceptance_is_limited_per_student_and_staff_never_burn_it(
     statuses.append((await one.post("/api/v1/me/terms", json=current)).status_code)
     limited = await one.post("/api/v1/me/terms", json=current)
     other = await two.post("/api/v1/me/terms", json=current)
-    assert (await client_as(staff).post("/api/v1/me/terms", json=current)).status_code == 403
+    assert (await client_as(staff).post("/api/v1/me/terms", json=current)).status_code == 200
 
     assert statuses == [400] * 9 + [200]
     _assert_limited(limited, retry_after=str(29 * 60 + 30))
     assert other.status_code == 200
     keys = set((await db_session.scalars(select(RateLimitCounter.key))).all())
-    assert keys == {f"terms_accept:{first.id}", f"terms_accept:{second.id}"}
+    assert keys == {
+        f"terms_accept:{first.id}",
+        f"terms_accept:{second.id}",
+        f"terms_accept:{staff.id}",
+    }
 
 
-async def test_self_cancel_is_limited_per_student_and_staff_never_burn_it(
+async def test_self_cancel_is_limited_per_user(
     db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime
 ) -> None:
-    """#52's route carries ``booking_cancel`` (10 per minute per student, H9): every try counts,
-    whatever its outcome (here another student's or an unknown booking: 404), another student
-    on the same campus IP is unaffected, and a staff member refused by the role check counts
-    nothing."""
+    """#52's route carries ``booking_cancel`` (10 per minute per signed-in user, H9): every try
+    counts, whatever its outcome (here another person's or an unknown booking: 404), and another
+    student on the same campus IP is unaffected. Staff cancel their own bookings here too
+    (ADR-017) and are limited the same way, on their own count."""
     frozen_time(NOW)
     await make_settings(db_session)
     eager, other = await make_student(db_session), await make_student(db_session)
     eager_client, other_client = client_as(eager), client_as(other)
     staff = client_as(await make_staff(db_session, role=Role.ADMIN))
 
-    for _ in range(12):
-        refused = await staff.post(f"/api/v1/bookings/{uuid.uuid4()}/cancel")
-        assert refused.json()["error_code"] == "FORBIDDEN_ROLE"
-    assert await _counter_rows(db_session) == 0
+    staff_statuses = [
+        (await staff.post(f"/api/v1/bookings/{uuid.uuid4()}/cancel")).status_code for _ in range(10)
+    ]
+    assert set(staff_statuses) == {404}
+    _assert_limited(await staff.post(f"/api/v1/bookings/{uuid.uuid4()}/cancel"), retry_after="30")
+    assert await _counter_rows(db_session) == 1
     statuses = [
         (await eager_client.post(f"/api/v1/bookings/{uuid.uuid4()}/cancel")).status_code
         for _ in range(10)
@@ -456,18 +462,35 @@ async def test_the_real_manual_booking_route_counts_every_try_per_staff_member(
 async def test_staff_refused_by_the_role_check_never_burn_a_counter(
     db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime, role: Role
 ) -> None:
+    """Staff never upload ID photos (``POST /me/onboarding`` stays students-only)."""
     frozen_time(NOW)
-    venue_id, start, end = await _bookable_court(db_session)
+    await make_settings(db_session)
     staff = client_as(await make_staff(db_session, role=role))
 
     for _ in range(12):
-        response = await staff.post(
-            "/api/v1/bookings", json={"venue_id": venue_id, "start_time": start, "end_time": end}
-        )
-        assert response.json()["error_code"] == "FORBIDDEN_ROLE"
         response = await staff.post("/api/v1/me/onboarding", data={"consent": "true"})
         assert response.json()["error_code"] == "FORBIDDEN_ROLE"
     assert await _counter_rows(db_session) == 0
+
+
+@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.ADMIN])
+async def test_staff_booking_tries_count_per_staff_member(
+    db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime, role: Role
+) -> None:
+    """Staff book for themselves (ADR-017): their tries count like a student's, refused or not
+    (here ``403 TERMS_NOT_ACCEPTED``), and only on their own key."""
+    frozen_time(NOW)
+    venue_id, start, end = await _bookable_court(db_session)
+    member = await make_staff(db_session, role=role)
+    staff = client_as(member)
+    body = {"venue_id": venue_id, "start_time": start, "end_time": end}
+
+    for _ in range(10):
+        response = await staff.post("/api/v1/bookings", json=body)
+        assert response.json()["error_code"] == "TERMS_NOT_ACCEPTED"
+    _assert_limited(await staff.post("/api/v1/bookings", json=body), retry_after="30")
+    keys = set((await db_session.scalars(select(RateLimitCounter.key))).all())
+    assert keys == {f"booking_create:{member.id}"}
 
 
 async def test_signed_out_and_csrf_failures_never_burn_a_counter(

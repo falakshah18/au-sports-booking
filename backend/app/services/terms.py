@@ -156,9 +156,9 @@ def last_application_event(user: User) -> datetime | None:
 def terms_acceptance_due(user: User, version: str, today: date | None = None) -> bool:
     """Whether the student must accept ``version`` (the current one) before they send photos.
 
-    ``GET /me`` ``terms.must_accept``; ``POST /me/onboarding`` is refused while it is true. Never
-    for staff. Always when they have not accepted ``version`` (never accepted, or an older one:
-    publishing new rules asks everyone again, whatever their status). An ``APPROVED`` student, or
+    ``GET /me`` ``terms.must_accept``; ``POST /me/onboarding`` is refused while it is true.
+    Always when they have not accepted ``version`` (never accepted, or an older one: publishing
+    new rules asks everyone again, whatever their status). An ``APPROVED`` student, or
     one who is ``PENDING`` with photos on file (waiting for the check, who may swap them within the
     same application), is not asked again for the version they have accepted. Everyone else is
     asked every time, even for the same version: a student who has not sent photos yet, a
@@ -167,9 +167,12 @@ def terms_acceptance_due(user: User, version: str, today: date | None = None) ->
     (decision of 18 Dec 2026). A new student has no such event: their first acceptance counts. An
     acceptance at the very instant of the event counts as after it (the real clock never ties;
     a frozen test clock does).
+
+    Staff booking for themselves (ADR-017, 19 Dec 2026) owe it only when they have not accepted
+    the current version: they send no photos, and the rules are asked only when they go to book.
     """
-    if not user.is_student:
-        return False
+    if user.is_staff:
+        return not terms_current(user, version)
     accepted_at = user.terms_accepted_at
     if accepted_at is None or user.terms_version != version:
         return True

@@ -303,17 +303,22 @@ async def test_students_who_cannot_book_can_still_view_both_reads(
     assert {s["state"] for s in resp.json()["venues"][0]["slots"]} == {"open"}
 
 
-async def test_staff_can_read_the_grid_and_never_see_limit(
+async def test_staff_who_booked_see_the_same_limit_as_students(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
+    """Staff book for themselves under the same per-person quota (ADR-017, 19 Dec 2026)."""
     await make_settings(db_session)
     venue = await court(db_session)
     staff = await make_staff(db_session, role=Role.ADMIN)
-    await make_booking(db_session, staff, venue, at(9))  # as if booked: still no quota for staff
+    other = await make_staff(db_session, role=Role.SUPER_ADMIN)
+    await make_booking(db_session, staff, venue, at(9))
 
-    body = await grid(client_as(staff), await db_session.get_one(Sport, venue.sport_id))
+    sport = await db_session.get_one(Sport, venue.sport_id)
+    body = await grid(client_as(staff), sport)
+    fresh = await grid(client_as(other), sport)
 
-    assert slot_at(body, venue, 10)["state"] == "open"
+    assert slot_at(body, venue, 10)["state"] == "limit"
+    assert slot_at(fresh, venue, 10)["state"] == "open"
 
 
 # --- GET /slots: counts and states ---------------------------------------------------------

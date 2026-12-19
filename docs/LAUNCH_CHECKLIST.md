@@ -106,7 +106,8 @@ bash deploy/gcp/setup.sh
 cp deploy/gcp/production.env.example deploy/gcp/production.env
 ```
 
-  Set `GOOGLE_CLIENT_ID`, `SUPER_ADMIN_EMAILS`, and `SMTP_USERNAME` / `SMTP_FROM` to the real mailbox from step 2 (the example values are placeholders). The file is git-ignored.
+  Set `GOOGLE_CLIENT_ID`, `SUPER_ADMIN_EMAILS`, and `SMTP_USERNAME` / `SMTP_FROM` to the real mailbox from step 2 (the example values are placeholders). The file is git-ignored. `SUPER_ADMIN_EMAILS` may hold `@ahduni.edu.in` addresses and, since 19 Dec 2026, personal `@gmail.com` ones (Super admin only, up to four for now, [ADR-017](05-decisions/ADR-017-staff-book-and-personal-super-admin.md)); any other domain stops the API at startup.
+- [ ] Before handover, take every personal `@gmail.com` address out of `SUPER_ADMIN_EMAILS` that AU does not want to keep, and redeploy: those accounts are signed out at their next request ([ADR-017](05-decisions/ADR-017-staff-book-and-personal-super-admin.md)).
 - [x] Run the deploy script:
 
 ```bash

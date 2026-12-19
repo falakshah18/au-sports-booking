@@ -328,6 +328,10 @@ function createSeed(): MockDb {
       full_name: 'Ravi Kumar',
       role: 'admin',
       last_sign_in_at: at(today, '07:58'),
+      // Has booked a court for himself before, so he accepted the rules (ADR-017); Sonia has not
+      // yet and is asked on her first "Book a court".
+      terms_accepted_at: at(addDays(today, -3), '18:00'),
+      terms_version: MOCK_TERMS.version,
     }),
     baseUser({
       id: 'u-pooja',

@@ -11,6 +11,7 @@
 - Admin multi-day and recurring (weekday + date range) slot blocking with 15-minute granularity for WSP & team training
 - Automatic cancellation of every overlapping student booking, quota refund, and email alert on admin block conflicts, and when courts are retired or a sport is closed
 - Staff cancellation with a reason from the staff Today view; staff booking on behalf of a student (`POST /admin/bookings/manual`; the page action is not built yet)
+- Staff booking courts for themselves on the student Book page, under the student rules (19 Dec 2026, ADR-017)
 - **Sports & courts** for Super admins only (`/admin/sports`): add a sport with its number of whole courts, change the number, rename, close or reopen
 - **Two staff roles** — Super admin and Admin (Admin can do everything except Sports & courts, the Booking rules and publishing the rules) — with a Staff & roles page and a role-aware staff UI (hidden, not disabled, actions; task-first Home)
 - Email notifications: approval, revocation, expiry reminder, admin cancellation

@@ -2,19 +2,30 @@ import { Link, NavLink, Outlet } from 'react-router';
 import { useSession } from '@/auth/useSession';
 import { Wordmark } from '@/components/brand/Wordmark';
 import { Avatar } from '@/components/ui';
+import { isStaffRole } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
 import { initialsOf } from '@/lib/initials';
 import { BottomTabs } from './components/BottomTabs';
 import { UserMenu } from './components/UserMenu';
-import { STUDENT_DESKTOP_LINKS, STUDENT_TABS } from './studentNav';
+import {
+  STAFF_BOOKING_DESKTOP_LINKS,
+  STAFF_BOOKING_TABS,
+  STUDENT_DESKTOP_LINKS,
+  STUDENT_TABS,
+} from './studentNav';
 
 /**
- * Approved-student shell.
+ * Approved-student shell, also used by staff booking a court for themselves (ADR-017).
  * Mobile: AU-red app bar (wordmark + avatar) and bottom tabs Book / My bookings / Profile.
  * Desktop (>=1024px): red top bar with wordmark, nav links and the user menu; centred content.
+ * Staff get "Sports office" (back to /admin) instead of Profile, which is a student page; students
+ * never see a link to the staff pages.
  */
 export function StudentLayout() {
   const { me } = useSession();
+  const staff = isStaffRole(me?.role);
+  const desktopLinks = staff ? STAFF_BOOKING_DESKTOP_LINKS : STUDENT_DESKTOP_LINKS;
+  const tabs = staff ? STAFF_BOOKING_TABS : STUDENT_TABS;
   return (
     <div className="flex min-h-dvh flex-col">
       <header className="on-dark sticky top-0 z-30 bg-au-red text-white">
@@ -30,7 +41,7 @@ export function StudentLayout() {
           <span aria-hidden="true" className="hidden h-8 w-px bg-white/30 lg:block" />
           <nav aria-label="Main" className="hidden lg:block">
             <ul className="flex items-center gap-2">
-              {STUDENT_DESKTOP_LINKS.map(({ to, label, icon: Icon }) => (
+              {desktopLinks.map(({ to, label, icon: Icon }) => (
                 <li key={to}>
                   <NavLink
                     to={to}
@@ -51,7 +62,7 @@ export function StudentLayout() {
             </ul>
           </nav>
           <div className="ml-auto flex items-center">
-            {me && (
+            {me && !staff && (
               <Link
                 to="/profile"
                 aria-label={`Profile, ${initialsOf(me.full_name)}`}
@@ -60,8 +71,9 @@ export function StudentLayout() {
                 <Avatar name={me.full_name} tone="onDark" />
               </Link>
             )}
-            <div className="hidden lg:block">
-              <UserMenu profileTo="/profile" />
+            {/* Staff: the account menu (name, email, Sign out) on every width; no student Profile. */}
+            <div className={staff ? undefined : 'hidden lg:block'}>
+              <UserMenu profileTo={staff ? undefined : '/profile'} showName={!staff} />
             </div>
           </div>
         </div>
@@ -74,7 +86,7 @@ export function StudentLayout() {
         <Outlet />
       </main>
 
-      <BottomTabs tabs={STUDENT_TABS} className="lg:hidden" />
+      <BottomTabs tabs={tabs} className="lg:hidden" />
     </div>
   );
 }

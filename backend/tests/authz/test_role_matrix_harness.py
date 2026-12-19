@@ -51,6 +51,7 @@ from tests.authz.role_matrix import (
     ENDPOINTS,
     FORBIDDEN,
     FORBIDDEN_ROLE,
+    PLAYERS,
     STUDENT,
     STUDENTS_ONLY,
     SUPER_ADMIN,
@@ -103,6 +104,8 @@ def _documented_dependency(endpoint: Endpoint) -> PermissionDependency | RoleDep
     """How the docs say ``endpoint`` is protected, built with the real dependencies."""
     if endpoint.needs == STUDENTS_ONLY:
         return require_roles(Role.STUDENT)
+    if endpoint.needs == PLAYERS:
+        return require_roles(Role.STUDENT, Role.ADMIN, Role.SUPER_ADMIN)
     return require_permission(Permission(endpoint.needs))
 
 

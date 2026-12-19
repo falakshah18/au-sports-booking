@@ -65,7 +65,8 @@ class MeTerms(_ResponseModel):
     their last upload, approval or rejection: the rules are accepted again every time photos are
     sent, including at a renewal (``app.services.terms.terms_acceptance_due``, 18 Dec 2026). An
     approved or waiting student who accepted the current version is not asked again, and approval
-    does not clear the acceptance.
+    does not clear the acceptance. For staff booking for themselves (ADR-017) it is true only
+    while they have not accepted the current version.
     """
 
     current_version: str
@@ -110,8 +111,8 @@ class MeResponse(_ResponseModel):
 
     ``verification_status`` is the *effective* status (``app.services.verification``): an
     ``APPROVED`` student past ``verified_until`` reads ``EXPIRED`` before the nightly sweep runs.
-    ``id_card_uploaded_at``, ``rejection`` and ``terms`` are student fields, always ``null`` for
-    staff.
+    ``id_card_uploaded_at`` and ``rejection`` are student fields, always ``null`` for staff;
+    ``terms`` is also set for staff who book for themselves (ADR-017).
     """
 
     id: uuid.UUID
@@ -134,8 +135,13 @@ class MeResponse(_ResponseModel):
     expired_on: date | None
     # Bookings cancelled as VERIFICATION_EXPIRED and dated after expired_on; 0 when not expired.
     cancelled_after_expiry_count: int
-    # Students only (#150); always null for staff, who never accept the terms.
+    # Students (#150), and staff who may book for themselves (ADR-017, 19 Dec 2026: they accept
+    # the rules before booking); null for a personal-account Super admin, who does not book.
     terms: MeTerms | None
+    # Whether this account may book courts for itself today: an approved, onboarded, unexpired
+    # student, or staff with an @ahduni.edu.in account (ADR-017). Accepting the current rules is
+    # separate (terms.must_accept). A UI hint; POST /bookings checks again.
+    can_book: bool
     # Staff: the effective permissions, sorted. Students: []. A UI hint only; every endpoint
     # still checks on the server.
     permissions: list[Permission]

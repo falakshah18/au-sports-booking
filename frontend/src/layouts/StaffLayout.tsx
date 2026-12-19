@@ -10,14 +10,22 @@ import { cn } from '@/lib/cn';
 import { BottomTabs } from './components/BottomTabs';
 import { UserMenu } from './components/UserMenu';
 import { useRouteHandle } from './routeHandle';
-import { MOBILE_TABS, MORE_NAV, PRIMARY_NAV, visibleNavItems, type StaffNavItem } from './staffNav';
+import {
+  BOOKING_NAV,
+  MOBILE_TABS,
+  MORE_NAV,
+  PRIMARY_NAV,
+  visibleNavItems,
+  type StaffNavItem,
+} from './staffNav';
 
 /**
  * Staff shell (Super admin / Admin).
  * Desktop (>=1024px): red top bar (wordmark | "Sports office" | gold role tag | avatar) and a
  * white 248px sidebar with role-filtered items; Sign out pinned at the bottom.
  * Mobile: red app bar (wordmark "AU", page title, role tag) and role-specific bottom tabs.
- * Items a role can't use are hidden, not disabled.
+ * Items a role can't use are hidden, not disabled. Staff who can book (`can_book`, ADR-017) also
+ * get "Book a court" and "My bookings", which open the student booking pages.
  */
 export function StaffLayout() {
   const { me, signOut } = useSession();
@@ -30,6 +38,7 @@ export function StaffLayout() {
 
   const primary = visibleNavItems(me, PRIMARY_NAV);
   const more = visibleNavItems(me, MORE_NAV);
+  const booking = visibleNavItems(me, BOOKING_NAV);
   const tabs = visibleNavItems(me, MOBILE_TABS[role]).map((item) => ({
     to: item.to,
     label: item.tabLabel,
@@ -93,6 +102,21 @@ export function StaffLayout() {
               />
             ))}
           </ul>
+          {booking.length > 0 && (
+            <>
+              <p
+                id="staff-nav-booking"
+                className="px-3 pt-6 pb-1.5 text-xs font-bold tracking-wider text-slate uppercase"
+              >
+                Your bookings
+              </p>
+              <ul aria-labelledby="staff-nav-booking" className="flex flex-col gap-0.5">
+                {booking.map((item) => (
+                  <SidebarLink key={item.id} item={item} />
+                ))}
+              </ul>
+            </>
+          )}
           {more.length > 0 && (
             <>
               <p

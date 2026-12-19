@@ -77,9 +77,31 @@ describe('Terms and conditions page (/terms, #150)', () => {
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
   });
 
-  it('sends staff to their own home (they never accept the terms)', async () => {
-    const { router } = renderApp('/terms', { persona: 'super_admin' });
-    await waitFor(() => expect(router.state.location.pathname).toBe('/admin'));
+  it('lets staff who book read and accept the rules, with a link back to the sports office (ADR-017)', async () => {
+    const { user, router } = renderApp('/terms?next=/my-bookings', { persona: 'super_admin' });
+    expect(await screen.findByRole('list', { name: 'The rules' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to the sports office' })).toHaveAttribute(
+      'href',
+      '/admin',
+    );
+    await user.click(screen.getByRole('checkbox', { name: /I have read and agree/ }));
+    await user.click(screen.getByRole('button', { name: 'Agree and continue' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/my-bookings'));
+    expect(findUser('u-sonia')!.terms_version).toBe(MOCK_TERMS.version);
+  });
+
+  it('staff who agreed to older rules are asked again with the "rules have changed" copy', async () => {
+    findUser('u-ravi')!.terms_version = '2026-12-14';
+    renderApp('/terms', { persona: 'admin' });
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'Please agree to the new rules' }),
+    ).toBeInTheDocument();
+  });
+
+  it('students never get the link to the sports office', async () => {
+    renderApp('/terms', { persona: 'student_terms' });
+    expect(await screen.findByRole('list', { name: 'The rules' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Back to the sports office' })).toBeNull();
   });
 
   it('a student waiting for the ID check who accepted this version is not asked again', async () => {

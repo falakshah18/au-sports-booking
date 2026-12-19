@@ -15,7 +15,7 @@ from typing import Literal
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.enums import QuotaScope, Role
+from app.models.enums import QuotaScope
 from app.models.sport import Sport, Venue
 from app.models.system_settings import SystemSettings
 from app.models.user import User
@@ -47,10 +47,10 @@ def blocker_for_usage(
     ``usage`` is ``load_day_usage`` for that day. ``'daily'`` = the per-sport quota is used up
     (``quota_scope = 'per_sport'``), ``'per_court'`` = the quota on this court is used up
     (``'per_court'``), ``'max_courts'`` = the student already plays on ``max_courts_per_day``
-    other courts. Staff never have a quota.
+    other courts. Staff booking for themselves count the same way (ADR-017, 19 Dec 2026): one
+    per-person quota for everyone who plays. The desk booking for a student may skip it
+    (``bypass_quota``) before calling this.
     """
-    if user.role != Role.STUDENT:
-        return None
     quota = effective_daily_quota(settings, sport)
     if settings.quota_scope == QuotaScope.PER_SPORT:
         if sum(1 for b in usage if b.sport_id == sport.id) >= quota:

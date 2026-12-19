@@ -3,8 +3,8 @@
 Read-only, always scoped to the signed-in user. Quota numbers come from ``app.services.quota``,
 the same functions as ``GET /slots`` and ``POST /bookings``; the cancel window of every booking
 comes from ``app.services.cancellation.self_cancel_window``, the function the cancel endpoint
-uses, so My bookings never offers a Cancel the server refuses. Staff have no bookings or quota
-here (staff never have a quota): a booking kept from before a promotion is not listed.
+uses, so My bookings never offers a Cancel the server refuses. Staff see their own bookings and
+quota the same way: they book courts for themselves with the same per-person quota (ADR-017).
 """
 
 from datetime import date, datetime
@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ApiError, ErrorCode
 from app.core.time import to_ist
-from app.models.enums import QuotaScope, Role
+from app.models.enums import QuotaScope
 from app.models.system_settings import SystemSettings
 from app.models.user import User
 from app.repositories import bookings as bookings_repo
@@ -55,10 +55,11 @@ def _out(row: MyBookingRow, settings: SystemSettings, now: datetime) -> BookingO
 async def get_my_bookings(
     session: AsyncSession, settings: SystemSettings, user: User, now: datetime, past_limit: int
 ) -> MyBookingsOut:
-    """The caller's ``upcoming`` and ``past`` bookings and the server clock (staff: empty)."""
+    """The caller's own ``upcoming`` and ``past`` bookings and the server clock.
+
+    Staff get theirs too: they book courts for themselves (ADR-017, 19 Dec 2026).
+    """
     now = to_ist(now)
-    if user.role != Role.STUDENT:
-        return MyBookingsOut(upcoming=[], past=[], server_time=now)
     upcoming, past = await bookings_repo.list_my_bookings(
         session, user.id, now, past_limit=past_limit
     )
@@ -86,9 +87,7 @@ async def get_quota_today(
         raise ApiError(
             400, ErrorCode.INVALID_WINDOW, WINDOW_MESSAGE.format(days=settings.advance_booking_days)
         )
-    usage: list[DayBooking] = (
-        list(await load_day_usage(session, user, day)) if user.role == Role.STUDENT else []
-    )
+    usage: list[DayBooking] = list(await load_day_usage(session, user, day))
     sports_out: list[SportQuotaOut] = []
     venues_out: list[VenueQuotaOut] = []
     per_court = settings.quota_scope == QuotaScope.PER_COURT

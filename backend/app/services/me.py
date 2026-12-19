@@ -5,6 +5,7 @@ from datetime import time
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.accounts import may_book_as_staff
 from app.auth.permissions import permissions_for
 from app.core.time import to_ist
 from app.models.enums import RejectionCode, VerificationStatus
@@ -13,7 +14,7 @@ from app.models.user import User
 from app.repositories import bookings as bookings_repo
 from app.schemas.me import MeRejection, MeResponse, MeSettings, MeTerms
 from app.services.terms import load_current_terms, terms_acceptance_due
-from app.services.verification import effective_status, rejection_message
+from app.services.verification import effective_status, may_book, rejection_message
 
 __all__ = ["build_me_response", "build_me_settings"]
 
@@ -54,8 +55,12 @@ def _rejection(user: User, status: VerificationStatus) -> MeRejection | None:
 
 
 def _terms(user: User, version: str) -> MeTerms | None:
-    """The student's terms acceptance and whether they must accept before they send photos."""
-    if not user.is_student:
+    """The user's terms acceptance and whether they must accept before photos or booking.
+
+    Students always; staff only when they may book for themselves (ADR-017: an
+    ``@ahduni.edu.in`` account), else ``None`` (a personal-account Super admin).
+    """
+    if user.is_staff and not may_book_as_staff(user.email):
         return None
     accepted_at = user.terms_accepted_at
     return MeTerms(
@@ -73,13 +78,16 @@ async def build_me_response(
 
     ``user`` and ``settings`` must be the rows loaded for this request (``get_current_user``,
     ``get_settings``), so a role, status or settings change shows on the next call. Staff always
-    get ``verified_until = null``, ``onboarding_complete = true`` and no student fields
-    (``id_card_uploaded_at``, ``rejection``, ``terms``); students get ``permissions = []`` and the
-    effective ``verification_status`` (``effective_status``, so a lapsed approval reads
-    ``EXPIRED``). Reads only; never commits.
+    get ``verified_until = null``, ``onboarding_complete = true`` and no ID fields
+    (``id_card_uploaded_at``, ``rejection``); ``terms`` and ``can_book`` cover booking for
+    themselves (ADR-017). Students get ``permissions = []`` and the effective
+    ``verification_status`` (``effective_status``, so a lapsed approval reads ``EXPIRED``). Reads
+    only; never commits.
     """
     staff = user.is_staff
-    terms_version = (await load_current_terms(session)).version if user.is_student else ""
+    # A personal-account Super admin never books, so has no terms to read (ADR-017).
+    plays = not staff or may_book_as_staff(user.email)
+    terms_version = (await load_current_terms(session)).version if plays else ""
     status = effective_status(user)
     uploaded_at = None if staff or user.id_card_uploaded_at is None else user.id_card_uploaded_at
     if uploaded_at is not None:
@@ -105,6 +113,7 @@ async def build_me_response(
         expired_on=expired_on,
         cancelled_after_expiry_count=cancelled_count,
         terms=_terms(user, terms_version),
+        can_book=may_book(user),
         permissions=sorted(permissions_for(user)) if staff else [],
         settings=build_me_settings(settings),
     )

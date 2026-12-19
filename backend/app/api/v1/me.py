@@ -3,7 +3,8 @@
 ``POST /me/onboarding`` (#35) takes the storage consent and the two ID card photos as
 ``multipart/form-data`` (no programme, admission year or graduation year since migration 0025).
 ``POST /me/terms`` records that the student accepted the current terms and conditions: the step
-before the photos, every time (the first time, after a rejection and at a renewal).
+before the photos, every time (the first time, after a rejection and at a renewal). Staff accept
+there too before they book courts for themselves (ADR-017).
 """
 
 from typing import Annotated, Any, Final
@@ -35,6 +36,8 @@ router = APIRouter(prefix="/me", tags=["me"])
 # One object for the route and its limit: the role check runs once and only students are counted
 # (#30, decision H9: uploads limited per signed-in student, never per IP).
 STUDENTS_ONLY = require_roles(Role.STUDENT)
+# Accepting the rules: students, and staff before they book for themselves (ADR-017).
+PLAYERS = require_roles(Role.STUDENT, Role.ADMIN, Role.SUPER_ADMIN)
 
 # OpenAPI only: the 401 body is the standard error envelope (error-handling.md).
 UNAUTHENTICATED_RESPONSE: Final[dict[int | str, dict[str, Any]]] = {
@@ -91,23 +94,24 @@ async def read_me(
 @router.post(
     "/terms",
     response_model=MeResponse,
-    dependencies=[Depends(rate_limit("terms_accept", requires=STUDENTS_ONLY))],
+    dependencies=[Depends(rate_limit("terms_accept", requires=PLAYERS))],
     responses=UNAUTHENTICATED_RESPONSE
     | {
         400: {"description": "`INVALID_ONBOARDING`: `terms_version` is not the current version."},
-        403: {"description": "`FORBIDDEN_ROLE` (staff) or `CSRF_FAILED`."},
+        403: {"description": "`FORBIDDEN_ROLE` (a personal-account Super admin) or `CSRF_FAILED`."},
         429: {"description": "`RATE_LIMITED`: more than 10 tries in an hour."},
     },
     summary="Accept the current terms and conditions (the step before the ID photos)",
 )
 async def post_terms(
     body: AcceptTermsRequest,
-    user: Annotated[User, Depends(STUDENTS_ONLY)],
+    user: Annotated[User, Depends(PLAYERS)],
     settings: Annotated[SystemSettings, Depends(get_settings)],
     session: Annotated[AsyncSession, Depends(get_session)],
     response: Response,
 ) -> MeResponse:
-    """Students only (staff: ``403 FORBIDDEN_ROLE``). Returns the ``GET /me`` body.
+    """Students, and staff before they book for themselves (ADR-017; a personal-account Super
+    admin: ``403 FORBIDDEN_ROLE``). Returns the ``GET /me`` body.
 
     ``{"terms_accepted": true, "terms_version": "<GET /terms version>"}``: records an acceptance of
     the current version, whatever the student's status (ADR-014, 18 Dec 2026): a new student, a

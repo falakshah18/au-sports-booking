@@ -422,13 +422,19 @@ def test_super_admin_emails_normalizes_valid_au_address() -> None:
     assert cfg.SUPER_ADMIN_EMAILS == ["boss@ahduni.edu.in"]
 
 
-def test_super_admin_emails_rejects_non_au_domain_and_names_variable() -> None:
+def test_super_admin_emails_rejects_other_domains_and_names_variable() -> None:
+    """Only @ahduni.edu.in, and personal @gmail.com (Super admin only, ADR-017)."""
     with pytest.raises(ValidationError) as exc_info:
-        make_test_config(SUPER_ADMIN_EMAILS=" Boss@AhdUni.edu.in ,x@gmail.com")
+        make_test_config(SUPER_ADMIN_EMAILS=" Boss@AhdUni.edu.in ,x@yahoo.com")
 
     err = str(exc_info.value)
     assert "SUPER_ADMIN_EMAILS" in err
-    assert "x@gmail.com" not in err
+    assert "x@yahoo.com" not in err
+
+
+def test_super_admin_emails_accepts_a_personal_gmail_address() -> None:
+    cfg = make_test_config(SUPER_ADMIN_EMAILS=" Boss@AhdUni.edu.in , Owner.Personal@GMAIL.com ")
+    assert cfg.SUPER_ADMIN_EMAILS == ["boss@ahduni.edu.in", "owner.personal@gmail.com"]
 
 
 def test_database_url_requires_asyncpg_scheme_without_leaking_secret() -> None:
@@ -657,6 +663,17 @@ def test_cors_origin_with_a_default_port_is_refused(origin: str) -> None:
         "boss@ahduni..edu.in",
         "BOSS@AHDUNİ.EDU.IN",  # dotted capital I lower-cases to "i" plus a combining dot
         "boss@ahduni.edu.in;evil@example.com",
+        # Personal accounts: gmail.com exactly (ADR-017), nothing that only looks like it.
+        "boss@gmail.com.evil.example",
+        "boss@sub.gmail.com",
+        "boss@evilgmail.com",
+        "boss@googlemail.com",
+        "boss@gmail.co",
+        "boss@b@gmail.com",
+        "@gmail.com",
+        "bo\u200bss@gmail.com",
+        "\u212aevin@gmail.com",  # Kelvin sign: lower-cases to "k"
+        "boss@gmail.com;evil@example.com",
     ],
 )
 def test_super_admin_email_lookalikes_are_refused_without_echo(bad_email: str) -> None:

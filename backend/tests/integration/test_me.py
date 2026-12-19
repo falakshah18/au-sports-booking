@@ -126,6 +126,7 @@ async def test_new_student_is_pending_and_not_onboarded(
             "accepted_at": None,
             "must_accept": True,
         },
+        "can_book": False,
         "permissions": [],
         "settings": DEFAULT_SETTINGS,
     }
@@ -176,6 +177,7 @@ async def test_approved_student(make_user: MakeUser, client_as: ClientAs) -> Non
             "accepted_at": "2026-08-01T09:55:00+05:30",
             "must_accept": False,
         },
+        "can_book": True,
         "permissions": [],
         "settings": DEFAULT_SETTINGS,
     }
@@ -323,7 +325,14 @@ async def test_staff_get_their_permissions_and_never_onboard(
         "cancelled_after_expiry_count": 0,
         "id_card_uploaded_at": None,
         "rejection": None,
-        "terms": None,
+        # Staff book for themselves after accepting the rules (ADR-017, 19 Dec 2026).
+        "terms": {
+            "current_version": TERMS_VERSION,
+            "accepted_version": None,
+            "accepted_at": None,
+            "must_accept": True,
+        },
+        "can_book": True,
         "permissions": STAFF_PERMISSIONS[role],
         "settings": DEFAULT_SETTINGS,
     }
@@ -333,7 +342,8 @@ async def test_a_promoted_student_never_shows_student_fields(
     make_user: MakeUser, client_as: ClientAs
 ) -> None:
     # Adding staff by an email that is already a student changes that row's role (database.md),
-    # so the student columns stay. Staff still never expire, onboard or accept terms.
+    # so the student columns stay. Staff still never expire or onboard; they accept the rules
+    # only to book for themselves (ADR-017).
     columns = _onboarded()
     user = await make_user(role=Role.ADMIN, admission_year=2024, **columns)
 
@@ -343,7 +353,7 @@ async def test_a_promoted_student_never_shows_student_fields(
     body = resp.json()
     assert body["role"] == "admin"
     assert "2024" not in resp.text
-    assert body["terms"] is None
+    assert body["terms"]["must_accept"] is True  # owes the rules only to book
     assert body["verified_until"] is None
     assert body["onboarding_complete"] is True
     # Student fields are null for staff, even on a row that was a student.

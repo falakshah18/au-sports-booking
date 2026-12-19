@@ -32,7 +32,7 @@ async def read_my_bookings(
     response: Response,
     past_limit: Annotated[int, Query(ge=1, le=PAST_LIMIT_MAX)] = PAST_LIMIT_DEFAULT,
 ) -> MyBookingsOut:
-    """Any signed-in user; staff get empty lists. Only the caller's own bookings."""
+    """Any signed-in user, staff included (ADR-017). Only the caller's own bookings."""
     response.headers["Cache-Control"] = NO_STORE
     return await get_my_bookings(session, settings, user, now, past_limit)
 

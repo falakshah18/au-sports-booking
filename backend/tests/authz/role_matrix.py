@@ -17,7 +17,10 @@ ten, an Admin all but ``manage_setup``, the Booking rules page):
 - a staff role without it gets exactly ``403 FORBIDDEN_ROLE``;
 - a student on any ``/admin/*`` endpoint gets exactly ``403 FORBIDDEN``;
 - staff on a students-only endpoint (``require_roles(Role.STUDENT)``) get exactly
-  ``403 FORBIDDEN_ROLE``.
+  ``403 FORBIDDEN_ROLE``;
+- every role passes the role check of a "players" endpoint (booking for yourself and accepting
+  the rules: students, and since 19 Dec 2026 staff booking for themselves, ADR-017). What each
+  may then book is checked in the service (tests/integration/test_staff_self_booking.py).
 """
 
 import re
@@ -36,6 +39,8 @@ ALL_STAFF: Final = frozenset({SUPER_ADMIN, ADMIN})
 # The roles that hold each permission (permissions.md §4 table; api-design.md tags: [All staff],
 # [SA]). An Admin is a Super admin without the Booking rules page.
 STUDENTS_ONLY: Final = "students_only"
+# Booking for yourself and accepting the rules: every role (ADR-017, 19 Dec 2026).
+PLAYERS: Final = "players"
 WHO_HAS: Final[dict[str, frozenset[str]]] = {
     "view_dashboard": ALL_STAFF,
     "view_bookings": ALL_STAFF,
@@ -48,6 +53,7 @@ WHO_HAS: Final[dict[str, frozenset[str]]] = {
     "view_history": ALL_STAFF,
     "view_audit_log": ALL_STAFF,
     STUDENTS_ONLY: frozenset({STUDENT}),
+    PLAYERS: frozenset(ROLES),
 }
 
 FORBIDDEN: Final = {"error_code": "FORBIDDEN", "message": "You don't have access to this."}
@@ -153,12 +159,13 @@ ENDPOINTS: Final[tuple[Endpoint, ...]] = (
     _row("GET", "/admin/email-outbox/summary", "view_audit_log"),
     _row("GET", "/admin/email-outbox", "view_audit_log"),
     _row("POST", "/admin/email-outbox/{id}/retry", "manage_setup", id=_UUID),
-    # Students only: staff never book courts or upload ID cards.
-    _row("POST", "/bookings", STUDENTS_ONLY),
-    _row("POST", "/bookings/{id}/cancel", STUDENTS_ONLY, id=_UUID),
+    # Students only: staff never upload ID cards.
     _row("POST", "/me/onboarding", STUDENTS_ONLY),
-    # The rules gate: accept the current terms (#150, R6).
-    _row("POST", "/me/terms", STUDENTS_ONLY),
+    # Everyone who plays: staff book courts for themselves too (ADR-017, 19 Dec 2026).
+    _row("POST", "/bookings", PLAYERS),
+    _row("POST", "/bookings/{id}/cancel", PLAYERS, id=_UUID),
+    # The rules gate: accept the current terms (#150, R6), before photos or before booking.
+    _row("POST", "/me/terms", PLAYERS),
 )
 
 ENDPOINT_KEYS: Final = frozenset(endpoint.key for endpoint in ENDPOINTS)

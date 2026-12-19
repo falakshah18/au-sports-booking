@@ -1,6 +1,8 @@
 import {
   Ban,
+  CalendarCheck,
   CalendarClock,
+  CalendarPlus,
   Ellipsis,
   FileText,
   History,
@@ -26,6 +28,8 @@ export type StaffNavId =
   | 'settings'
   | 'rules'
   | 'audit'
+  | 'book'
+  | 'mybookings'
   | 'more';
 
 export interface StaffNavItem {
@@ -40,6 +44,11 @@ export interface StaffNavItem {
   permission: Permission | null;
   /** Match the path exactly (Home). */
   end?: boolean;
+  /**
+   * The staff member's own booking pages (ADR-017): shown only when `GET /me` `can_book` is true
+   * (never to a personal-account Super admin).
+   */
+  bookingOnly?: boolean;
 }
 
 export const STAFF_NAV: Record<StaffNavId, StaffNavItem> = {
@@ -124,6 +133,24 @@ export const STAFF_NAV: Record<StaffNavId, StaffNavItem> = {
     icon: ListChecks,
     permission: 'view_audit_log',
   },
+  book: {
+    id: 'book',
+    label: 'Book a court',
+    tabLabel: 'Book',
+    to: '/book',
+    icon: CalendarPlus,
+    permission: null,
+    bookingOnly: true,
+  },
+  mybookings: {
+    id: 'mybookings',
+    label: 'My bookings',
+    tabLabel: 'My bookings',
+    to: '/my-bookings',
+    icon: CalendarCheck,
+    permission: null,
+    bookingOnly: true,
+  },
   more: {
     id: 'more',
     label: 'More',
@@ -146,6 +173,12 @@ export const MORE_NAV: readonly StaffNavId[] = [
   'audit',
 ];
 
+/**
+ * Sidebar "YOUR BOOKINGS" group (also on the mobile More page): staff book courts for themselves on
+ * the student booking pages (ADR-017, 19 Dec 2026).
+ */
+export const BOOKING_NAV: readonly StaffNavId[] = ['book', 'mybookings'];
+
 /** Mobile bottom tabs per role (permissions.md §6); items the user can't use are dropped. */
 export const MOBILE_TABS: Record<StaffRole, readonly StaffNavId[]> = {
   super_admin: ['home', 'today', 'ids', 'blocks', 'more'],
@@ -159,5 +192,11 @@ export function visibleNavItems(
 ): StaffNavItem[] {
   return ids
     .map((id) => STAFF_NAV[id])
+    .filter((item) => !item.bookingOnly || canBookCourts(user))
     .filter((item) => item.permission === null || can(user, item.permission));
+}
+
+/** `GET /me` `can_book` for a staff member (a bare role never books). */
+function canBookCourts(user: PermissionSubject): boolean {
+  return typeof user === 'object' && user !== null && 'can_book' in user && user.can_book === true;
 }

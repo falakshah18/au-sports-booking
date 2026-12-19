@@ -17,6 +17,8 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from app.core.time import MAX_TEST_CLOCK_OFFSET_SECONDS
 
 _AU_EMAIL_DOMAIN = "@ahduni.edu.in"
+# SUPER_ADMIN_EMAILS may also list personal Gmail accounts (Super admin only, ADR-017).
+_SUPER_ADMIN_EMAIL_DOMAINS = (_AU_EMAIL_DOMAIN, "@gmail.com")
 _GOOGLE_CLIENT_ID_SUFFIX = ".apps.googleusercontent.com"
 _PLACEHOLDER_MARKERS = ("change_me", "change-me", "changeme", "replace_me")
 _MIN_JWT_SECRET_CHARS = 32
@@ -386,9 +388,17 @@ class AppConfig(BaseSettings):
         normalized: list[str] = []
         for item in items:
             email = item.lower()
-            if not _is_valid_email_address(email) or not email.endswith(_AU_EMAIL_DOMAIN):
+            # @ahduni.edu.in, or a personal @gmail.com account that may only ever be a Super
+            # admin (ADR-017): Google is authoritative for gmail.com addresses, not for others.
+            if (
+                not _is_valid_email_address(email)
+                # Checked before lowercasing too: a Kelvin sign lowercases to an ASCII "k".
+                or not item.isascii()
+                or not item.isprintable()
+                or not email.endswith(_SUPER_ADMIN_EMAIL_DOMAINS)
+            ):
                 raise ValueError(
-                    "SUPER_ADMIN_EMAILS entries must be valid @ahduni.edu.in addresses."
+                    "SUPER_ADMIN_EMAILS entries must be @ahduni.edu.in or @gmail.com addresses."
                 )
             if email not in normalized:
                 normalized.append(email)
