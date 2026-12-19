@@ -189,3 +189,10 @@ describe('auditCopy: an email sent again (EMAIL_RETRIED, #234) reads in words', 
     expect(valueWords('template', 'SOMETHING_NEW')).toBe('Email');
   });
 });
+
+describe('auditCopy: staff booking a court for themselves (ADR-017)', () => {
+  it('names both actions in words, never the raw code', () => {
+    expect(actionLabel('BOOKING_STAFF_SELF_CREATED')).toBe('Staff booked a court');
+    expect(actionLabel('BOOKING_STAFF_SELF_CANCELLED')).toBe('Staff cancelled their booking');
+  });
+});

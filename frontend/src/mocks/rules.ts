@@ -127,8 +127,8 @@ function countingBookings(userId: string, date: string): DbBooking[] {
 }
 
 export function buildQuota(user: DbUser, date: string): Quota {
-  // Staff never have a quota (#53): a booking kept from student days is not counted.
-  const mine = isStaffRole(user.role) ? [] : countingBookings(user.id, date);
+  // The same per-person quota for everyone who books, staff included (ADR-017).
+  const mine = countingBookings(user.id, date);
   const sports = db.sports
     .filter((s) => s.is_active)
     .map((sport) => {
@@ -169,7 +169,7 @@ export function buildQuota(user: DbUser, date: string): Quota {
   };
 }
 
-/** Has the student used their limit for this venue/sport on this date? */
+/** Has the student (or staff member, ADR-017) used their limit for this venue/sport on this date? */
 export function isLimitReached(user: DbUser, venueId: number, date: string): boolean {
   const venue = findVenue(venueId);
   if (!venue) return true;
@@ -219,7 +219,6 @@ export function buildSlotGrid(user: DbUser | null, sportId: number, date: string
   const sport = findSport(sportId);
   if (!sport || !sport.is_active) return null;
   const now = mockNow();
-  const isStudent = user?.role === 'student';
   // Courts by name, then id, like the API (#165).
   const venues = db.venues
     .filter((v) => v.sport_id === sportId && v.is_active)
@@ -248,7 +247,7 @@ export function buildSlotGrid(user: DbUser | null, sportId: number, date: string
         else if (myBooking) state = 'mine';
         else if (slotIsOver(now, end, db.settings.walk_in_cutoff_mins)) state = 'past';
         else if (spotsLeft === 0) state = 'full';
-        else if (isStudent && isLimitReached(user, venue.id, date)) state = 'limit';
+        else if (user && isLimitReached(user, venue.id, date)) state = 'limit';
         else state = 'open';
 
         return {
@@ -355,6 +354,21 @@ export function permissionsFor(user: DbUser): string[] {
   return [...rolePermissions(user.role)].sort();
 }
 
+/** An @ahduni.edu.in address (the AU Google Workspace domain). */
+export function isAuEmail(email: string): boolean {
+  return email.toLowerCase().endsWith('@ahduni.edu.in');
+}
+
+/**
+ * `GET /me` `can_book` (ADR-017, 19 Dec 2026): an approved, onboarded student whose access has not
+ * ended, or a staff member with an @ahduni.edu.in account. A personal-account Super admin (listed
+ * in `SUPER_ADMIN_EMAILS`, e.g. @gmail.com) never books.
+ */
+export function canBook(user: DbUser): boolean {
+  if (isStaffRole(user.role)) return isAuEmail(user.email);
+  return effectiveStatus(user) === 'APPROVED' && user.onboarding_complete;
+}
+
 /** `GET /me` (and `POST /auth/google`) body, shaped as in api-design.md. */
 export function toMe(user: DbUser): Me {
   const s = db.settings;
@@ -396,14 +410,18 @@ export function toMe(user: DbUser): Me {
             allow_reupload: user.allow_reupload ?? true,
           }
         : null,
-    terms: staff
-      ? null
-      : {
-          current_version: currentMockTerms().version,
-          accepted_version: user.terms_version,
-          accepted_at: toIst(user.terms_accepted_at),
-          must_accept: mustAcceptTerms(user),
-        },
+    // Students always; staff only when they can book (ADR-017): a personal-account Super admin
+    // never books, so has no terms.
+    terms:
+      staff && !canBook(user)
+        ? null
+        : {
+            current_version: currentMockTerms().version,
+            accepted_version: user.terms_version,
+            accepted_at: toIst(user.terms_accepted_at),
+            must_accept: mustAcceptTerms(user),
+          },
+    can_book: canBook(user),
     // #43: the re-verify page's date and count, as the API computes them.
     ...expiryFields(user, staff),
   };
@@ -456,10 +474,12 @@ function lastApplicationEvent(user: DbUser): number | null {
  * (never, or new rules were published: any status). An approved student, or a waiting one with
  * photos on file, is not asked again for a version they accepted. Everyone else (a student who
  * has not sent photos, a rejected one, an expired one renewing) must have accepted after their
- * last upload, approval or rejection. An approval never clears the acceptance. Never for staff.
+ * last upload, approval or rejection. An approval never clears the acceptance. Staff who can book
+ * (ADR-017) only owe it while they have not accepted the current version.
  */
 export function mustAcceptTerms(user: DbUser): boolean {
-  if (isStaffRole(user.role)) return false;
+  // Staff who book accept the current version once (and again when new rules are published).
+  if (isStaffRole(user.role)) return canBook(user) && !termsCurrent(user);
   if (!termsCurrent(user) || user.terms_accepted_at === null) return true;
   const status = effectiveStatus(user);
   if (status === 'APPROVED') return false;

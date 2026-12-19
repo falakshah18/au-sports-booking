@@ -87,8 +87,21 @@ export interface Me {
   id_card_uploaded_at: IsoDateTime | null;
   /** Set only while REVOKED (S11); plain text, never HTML; no staff name. Null otherwise. */
   rejection: MeRejection | null;
-  /** The student's acceptance of the terms and conditions (#150); always null for staff. */
+  /**
+   * The acceptance of the terms and conditions (#150). Students always; staff who can book courts
+   * too (ADR-017: the same rules for everyone who plays). Null for a personal-account Super admin,
+   * who never books.
+   */
   terms: MeTerms | null;
+  /**
+   * Whether this account may book courts for itself (ADR-017, 19 Dec 2026): an approved,
+   * onboarded student whose access has not ended, or a staff member (Super admin or Admin) signed
+   * in with an @ahduni.edu.in account. False for a personal-account Super admin (an address in
+   * `SUPER_ADMIN_EMAILS` outside AU) and for students who are not approved. Booking still needs
+   * the current rules accepted (`terms.must_accept`). A UI hint only: the API checks every
+   * booking.
+   */
+  can_book: boolean;
   /**
    * Re-verify page (S13, #43): the date access ended (`verified_until` while the effective status
    * is EXPIRED, also before the nightly sweep), else null; always null for staff.
@@ -101,6 +114,8 @@ export interface Me {
 /**
  * `GET /me` `terms` (#150, G27; ADR-014): which version of the terms (`GET /terms`) is current,
  * which one the student last accepted and whether they must accept before they send ID photos.
+ * For staff who can book (ADR-017) `must_accept` is simply "has not accepted the current version":
+ * they accept on `/terms` before their first booking and again when new rules are published.
  */
 export interface MeTerms {
   current_version: string;

@@ -60,6 +60,22 @@ export function owesTerms(me: Me): boolean {
   return stage === 'needs_onboarding' || stage === 'approved';
 }
 
+/**
+ * Staff (Super admin or Admin) may book courts for themselves (ADR-017, 19 Dec 2026) when the
+ * server says so (`can_book`: an @ahduni.edu.in account; never a personal-account Super admin).
+ */
+export function staffMayBook(me: Me): boolean {
+  return isStaffRole(me.role) && me.can_book === true;
+}
+
+/**
+ * Staff who book accept the same rules as students before their first booking and again when the
+ * Super admin publishes new rules (`terms.must_accept`, ADR-017). It never blocks the staff pages.
+ */
+export function staffOwesTerms(me: Me): boolean {
+  return staffMayBook(me) && me.terms?.must_accept === true;
+}
+
 /** The rules gate, with the page the student was on to go back to once they have agreed. */
 export function termsPath(next?: string): string {
   return next ? `/terms?next=${encodeURIComponent(next)}` : '/terms';

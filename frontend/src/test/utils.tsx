@@ -10,7 +10,8 @@ import { isStaffRole } from '@/lib/api/types';
 
 /**
  * A realistic `Me` for tests; override any field. Like `GET /me`, `permissions` is the server's
- * list for the role, and `[]` for students.
+ * list for the role, and `[]` for students. `can_book` follows the server's rule (ADR-017) unless
+ * a test sets it: an approved, onboarded student, or staff with an @ahduni.edu.in address.
  */
 export function makeMe(overrides: Partial<Me> = {}): Me {
   const role = overrides.role ?? 'student';
@@ -19,10 +20,11 @@ export function makeMe(overrides: Partial<Me> = {}): Me {
     accepted_version: '2026-12-17',
     accepted_at: '2026-08-01T10:00:00+05:30',
   };
-  return {
-    // Like the server (ADR-014): null for staff; a student has accepted the current terms unless
-    // a test says otherwise (`must_accept` is only ever true for an approved student who has not).
-    terms: isStaffRole(role) ? null : { ...accepted, must_accept: false },
+  const me: Me = {
+    // Like the server (ADR-014, ADR-017): students and staff who book have accepted the current
+    // terms unless a test says otherwise.
+    terms: { ...accepted, must_accept: false },
+    can_book: false,
     permissions: isStaffRole(role) ? [...rolePermissions(role)].sort() : [],
     id: 'u-test',
     email: 'test.user@ahduni.edu.in',
@@ -51,6 +53,15 @@ export function makeMe(overrides: Partial<Me> = {}): Me {
     },
     ...overrides,
   };
+  if (!('can_book' in overrides)) me.can_book = defaultCanBook(me);
+  return me;
+}
+
+/** `GET /me` `can_book` as the server computes it (ADR-017). */
+function defaultCanBook(me: Me): boolean {
+  if (isStaffRole(me.role)) return me.email.toLowerCase().endsWith('@ahduni.edu.in');
+  // `verification_status` is already the effective one (an ended approval reads EXPIRED).
+  return me.verification_status === 'APPROVED' && me.onboarding_complete;
 }
 
 export function makeSession(me: Me | null, overrides: Partial<Session> = {}): Session {

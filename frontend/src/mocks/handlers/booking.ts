@@ -8,12 +8,13 @@ import { isStaffRole, type CreateBookingInput } from '@/lib/api/types';
 import { cleanReason } from '@/features/verifications/verificationModel';
 import { addDays, toIstDateString } from '@/lib/time';
 import { mockNow, mockToday } from '../clock';
-import { db, newId, type DbBooking } from '../db';
+import { db, logAudit, newId, type DbBooking, type DbUser } from '../db';
 import { getSimulateRace, setSimulateRace } from '../personas';
 import {
   blockFor,
   bookableSport,
   buildQuota,
+  canBook,
   buildSlotGrid,
   cancelWindow,
   confirmedInSlot,
@@ -34,7 +35,6 @@ import {
   currentUser,
   validationError,
   type ValidationIssue,
-  requireStudent,
   requireUser,
 } from '../utils';
 
@@ -90,8 +90,8 @@ export const bookingHandlers = [
   }),
 
   /**
-   * Any signed-in user, like the real endpoint (#53): staff get the rows with nothing used. The
-   * date is strict `YYYY-MM-DD` (422) inside `[today, today + advance_booking_days]` (400).
+   * Any signed-in user, like the real endpoint (#53): staff get their own usage too (ADR-017, the
+   * same per-person quota). The date is strict `YYYY-MM-DD` (422) inside `[today, today + advance_booking_days]` (400).
    */
   http.get(api('/me/quota/today'), ({ request }) => {
     const user = requireUser();
@@ -120,14 +120,15 @@ export const bookingHandlers = [
   /**
    * Book the whole court, with the checks of the real `book_spot` (#169) in the same order: body
    * (422) → window shape (400) → court exists (404) → verified student, date within verified_until
-   * (403) → terms accepted (403 TERMS_NOT_ACCEPTED) → court and sport open, no block (409 SLOT_UNAVAILABLE, `details.block_reason` for a block) →
+   * (403; staff with an @ahduni.edu.in account skip the ID check, a personal-account Super admin
+   * gets 403 FORBIDDEN_ROLE, ADR-017) → terms accepted (403 TERMS_NOT_ACCEPTED) → court and sport open, no block (409 SLOT_UNAVAILABLE, `details.block_reason` for a block) →
    * booking window, exact slot, not over (400 INVALID_WINDOW) → not already in the slot → quota →
    * capacity (409 SLOT_FULL).
    */
   http.post(api('/bookings'), async ({ request }) => {
     const csrf = checkCsrf(request);
     if (csrf) return csrf;
-    const user = requireStudent();
+    const user = requireUser();
     if (user instanceof Response) return user;
     const input = parseBookingBody(await request.json().catch(() => undefined));
     if (input instanceof Response) return input;
@@ -139,20 +140,10 @@ export const bookingHandlers = [
     const venue = findVenue(input.venue_id);
     if (!venue) return apiError(404, 'NOT_FOUND', "We couldn't find that court.");
     const sport = findSport(venue.sport_id)!;
-    const status = effectiveStatus(user);
-    if (status === 'EXPIRED') {
-      return apiError(403, 'ACCOUNT_UNVERIFIED', 'Your access has ended. Please re-check your ID.');
-    }
-    if (status !== 'APPROVED' || !user.onboarding_complete) {
-      return apiError(403, 'ACCOUNT_UNVERIFIED', "Your ID check isn't approved yet.");
-    }
-    if (!user.verified_until || date > user.verified_until) {
-      return apiError(
-        403,
-        'ACCOUNT_UNVERIFIED',
-        "Your access ends before then, so you can't book it.",
-      );
-    }
+    const refused = isStaffRole(user.role)
+      ? staffBookingRefusal(user)
+      : studentBookingRefusal(user, date);
+    if (refused) return refused;
     // The student has accepted the current version of the rules (`terms_current`): normally before
     // their photos, and again when the Super admin publishes new rules (ADR-014).
     if (!termsCurrent(user)) {
@@ -214,11 +205,13 @@ export const bookingHandlers = [
     }
     const booking = newBooking(user.id, venue.id, sport.id, date, window);
     db.bookings.push(booking);
+    if (isStaffRole(user.role)) auditStaffSelfBooking(user, booking, 'created');
     return HttpResponse.json(toBooking(booking), { status: 201 });
   }),
 
   /**
-   * Any signed-in user, like the real endpoint (#53); staff get empty lists. `past_limit` is an
+   * Any signed-in user, like the real endpoint (#53): only the caller's own bookings, staff
+   * included (ADR-017). `past_limit` is an
    * integer 1-200 (default 50), else 422. `server_time` is the server's IST clock.
    */
   http.get(api('/me/bookings'), ({ request }) => {
@@ -236,11 +229,9 @@ export const bookingHandlers = [
       ]);
     }
     const now = mockNow().getTime();
-    const mine = isStaffRole(user.role)
-      ? []
-      : db.bookings
-          .filter((b) => b.user_id === user.id)
-          .sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time));
+    const mine = db.bookings
+      .filter((b) => b.user_id === user.id)
+      .sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time));
     const upcoming = mine.filter((b) => b.status === 'CONFIRMED' && Date.parse(b.end_time) > now);
     const past = mine
       .filter((b) => !upcoming.includes(b))
@@ -263,7 +254,8 @@ export const bookingHandlers = [
   http.post(api('/bookings/:id/cancel'), async ({ request, params }) => {
     const csrf = checkCsrf(request);
     if (csrf) return csrf;
-    const user = requireStudent();
+    // Students and staff alike, own bookings only (ADR-017).
+    const user = requireUser();
     if (user instanceof Response) return user;
     const text = await request.text();
     const reason = parseCancelBody(text ? safeJson(text) : null);
@@ -278,9 +270,67 @@ export const bookingHandlers = [
     }
     booking.status = 'CANCELLED_BY_USER';
     booking.cancellation_reason = reason;
+    if (isStaffRole(user.role)) auditStaffSelfBooking(user, booking, 'cancelled');
     return HttpResponse.json(toBooking(booking));
   }),
 ];
+
+/** The message the API gives a personal-account Super admin who tries to book (ADR-017). */
+export const PERSONAL_ACCOUNT_BOOKING_MESSAGE =
+  'Please sign in with your @ahduni.edu.in account to book courts.';
+
+/** Staff book for themselves without an ID check, but only with an AU account (ADR-017). */
+function staffBookingRefusal(user: DbUser): Response | null {
+  return canBook(user) ? null : apiError(403, 'FORBIDDEN_ROLE', PERSONAL_ACCOUNT_BOOKING_MESSAGE);
+}
+
+/** The student's ID check, and the date within `verified_until`. */
+function studentBookingRefusal(user: DbUser, date: string): Response | null {
+  const status = effectiveStatus(user);
+  if (status === 'EXPIRED') {
+    return apiError(403, 'ACCOUNT_UNVERIFIED', 'Your access has ended. Please re-check your ID.');
+  }
+  if (status !== 'APPROVED' || !user.onboarding_complete) {
+    return apiError(403, 'ACCOUNT_UNVERIFIED', "Your ID check isn't approved yet.");
+  }
+  if (!user.verified_until || date > user.verified_until) {
+    return apiError(
+      403,
+      'ACCOUNT_UNVERIFIED',
+      "Your access ends before then, so you can't book it.",
+    );
+  }
+  return null;
+}
+
+/**
+ * A staff member's own booking or self-cancellation is a staff action: one Activity log row
+ * (`BOOKING_STAFF_SELF_CREATED` / `BOOKING_STAFF_SELF_CANCELLED`, ADR-017), as the API writes it.
+ */
+function auditStaffSelfBooking(user: DbUser, booking: DbBooking, what: 'created' | 'cancelled') {
+  const venue = findVenue(booking.venue_id);
+  const sport = findSport(booking.sport_id);
+  const name = user.full_name ?? user.email;
+  const where = `${sport?.name ?? 'a sport'} ${venue?.name ?? 'court'}`;
+  logAudit({
+    actor_id: user.id,
+    actor_name: name,
+    actor_email: user.email,
+    actor_role: user.role,
+    action_type: what === 'created' ? 'BOOKING_STAFF_SELF_CREATED' : 'BOOKING_STAFF_SELF_CANCELLED',
+    target_type: 'booking',
+    target_id: booking.id,
+    target_label: where,
+    details:
+      what === 'created'
+        ? { after: { status: 'CONFIRMED', spot_no: booking.spot_no } }
+        : { before: { status: 'CONFIRMED' }, after: { status: 'CANCELLED_BY_USER' } },
+    summary:
+      what === 'created'
+        ? `${name} booked ${where} for themselves`
+        : `${name} cancelled their own booking of ${where}`,
+  });
+}
 
 /** Rule 1: `[today, today + advance_booking_days]` (IST). */
 function inBookingWindow(date: string): boolean {

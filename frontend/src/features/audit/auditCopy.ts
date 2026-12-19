@@ -21,6 +21,9 @@ export const ACTION_LABELS: Record<string, string> = {
   TERMS_ACCEPTED: 'Terms accepted',
   BOOKING_MANUAL_CREATED: 'Booking added by staff',
   BOOKING_CANCELLED_BY_STAFF: 'Booking cancelled by staff',
+  // A staff member's own booking and cancelling it (ADR-017, 19 Dec 2026).
+  BOOKING_STAFF_SELF_CREATED: 'Staff booked a court',
+  BOOKING_STAFF_SELF_CANCELLED: 'Staff cancelled their booking',
   BOOKING_NO_SHOW: 'Marked a no-show',
   BOOKING_NO_SHOW_UNDONE: 'No-show undone',
   BLOCK_CREATED: 'Block added',

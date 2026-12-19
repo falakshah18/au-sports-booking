@@ -405,8 +405,9 @@ describe('terms and conditions (ADR-014), as the API answers', () => {
     // Waiting and approved students accepted this version before their photos.
     await expect(mustAccept('student_pending')).resolves.toBe(false);
     await expect(mustAccept('student_approved')).resolves.toBe(false);
-    as('super_admin');
-    expect((await getMe())!.terms).toBeNull();
+    // Staff who book (ADR-017): owed until they accept the current version (Sonia never has).
+    await expect(mustAccept('super_admin')).resolves.toBe(true);
+    await expect(mustAccept('admin')).resolves.toBe(false);
     as('student_approved');
     const me = (await getMe())!;
     expect(me).not.toHaveProperty('must_accept_terms');
@@ -465,9 +466,20 @@ describe('terms and conditions (ADR-014), as the API answers', () => {
     },
   );
 
-  it('refuses staff and a signed-out caller', async () => {
-    as('admin');
+  it('lets staff who book accept (ADR-017), with one audit row', async () => {
+    as('super_admin');
+    const me = await accept();
+    expect(me.terms).toMatchObject({ accepted_version: MOCK_TERMS.version, must_accept: false });
+    expect(me.can_book).toBe(true);
+    expect(termsAudits('u-sonia')).toHaveLength(1);
+  });
+
+  it('refuses a personal-account Super admin and a signed-out caller', async () => {
+    user('u-sonia').email = 'sonia.personal@gmail.com';
+    as('super_admin');
+    expect((await getMe())!).toMatchObject({ can_book: false, terms: null });
     await expect(errorOf(accept())).resolves.toEqual({ status: 403, code: 'FORBIDDEN_ROLE' });
+    expect(user('u-sonia').terms_accepted_at).toBeNull();
     as('signed_out');
     await expect(errorOf(accept())).resolves.toEqual({ status: 401, code: 'UNAUTHENTICATED' });
   });

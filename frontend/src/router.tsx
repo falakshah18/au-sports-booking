@@ -151,11 +151,12 @@ export const routes: RouteObject[] = [
         // rules gate (ADR-014, decided 18 Dec 2026): a student who has not accepted the current
         // version is sent here BEFORE they send ID photos (first sign-in, after a rejection, at
         // every renewal) and agrees on this page (`POST /me/terms`); an approved student only
-        // when the Super admin publishes new rules. Staff never accept them and are sent to
-        // /admin.
+        // when the Super admin publishes new rules. Staff who book courts for themselves accept
+        // them here too, before their first booking (ADR-017); other staff go to /admin.
         element: (
           <RequireStudent
             termsGate
+            staffToo
             allow={['needs_onboarding', 'pending', 'rejected', 'expired', 'approved']}
           />
         ),
@@ -179,8 +180,9 @@ export const routes: RouteObject[] = [
       /* ── Approved students ────────────────────────────────────────────────── */
       {
         // Students who aren't approved yet can look at the times (read-only, with a banner back to
-        // their status page — pages.md); booking itself is refused by the server.
-        element: <RequireStudent allow={['pending', 'rejected', 'expired', 'approved']} />,
+        // their status page — pages.md); booking itself is refused by the server. Staff book
+        // courts for themselves here too (ADR-017, 19 Dec 2026).
+        element: <RequireStudent staffToo allow={['pending', 'rejected', 'expired', 'approved']} />,
         children: [
           {
             element: <StudentLayout />,
@@ -199,7 +201,8 @@ export const routes: RouteObject[] = [
         ],
       },
       {
-        element: <RequireStudent />,
+        // Staff see and cancel their own bookings here too (ADR-017).
+        element: <RequireStudent staffToo />,
         children: [
           {
             element: <StudentLayout />,
@@ -209,6 +212,17 @@ export const routes: RouteObject[] = [
                 lazy: page(() => import('@/features/my-bookings/MyBookingsPage')),
                 handle: { title: 'My bookings', screens: ['S09', 'S10'] } satisfies RouteHandle,
               },
+            ],
+          },
+        ],
+      },
+      {
+        // Student only: the ID check and renewal copy do not apply to staff (sent to /admin).
+        element: <RequireStudent />,
+        children: [
+          {
+            element: <StudentLayout />,
+            children: [
               {
                 path: 'profile',
                 lazy: page(() => import('@/features/profile/ProfilePage')),

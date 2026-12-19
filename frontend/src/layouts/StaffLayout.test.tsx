@@ -1,7 +1,7 @@
 import { screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { queryKeys } from '@/lib/api/queryKeys';
-import type { StaffHomeSummary, StaffRole } from '@/lib/api/types';
+import type { Me, StaffHomeSummary, StaffRole } from '@/lib/api/types';
 import { createTestQueryClient, makeMe, makeSession, renderRoutes } from '@/test/utils';
 import { StaffLayout } from './StaffLayout';
 
@@ -22,11 +22,12 @@ const SUMMARY: StaffHomeSummary = {
   },
 };
 
-function renderAs(role: StaffRole) {
+function renderAs(role: StaffRole, overrides: Partial<Me> = {}) {
   const queryClient = createTestQueryClient();
   queryClient.setQueryData(queryKeys.admin.home, SUMMARY);
-  // makeMe gives staff the server's permission list for the role (as GET /me does).
-  const me = makeMe({ role, full_name: 'Sonia Mehta', verified_until: null });
+  // makeMe gives staff the server's permission list for the role (as GET /me does), and
+  // can_book true for an @ahduni.edu.in address (ADR-017).
+  const me = makeMe({ role, full_name: 'Sonia Mehta', verified_until: null, ...overrides });
   return renderRoutes(
     [
       {
@@ -64,6 +65,8 @@ describe('StaffLayout navigation by role (hidden, not disabled)', () => {
       'Today',
       'ID checks',
       'Block courts',
+      'Book a court',
+      'My bookings',
       'History & export',
       'Staff & roles',
       'Sports & courts',
@@ -82,6 +85,8 @@ describe('StaffLayout navigation by role (hidden, not disabled)', () => {
       'Today',
       'ID checks',
       'Block courts',
+      'Book a court',
+      'My bookings',
       'History & export',
       'Staff & roles',
       'Activity log',
@@ -116,6 +121,37 @@ describe('StaffLayout navigation by role (hidden, not disabled)', () => {
   });
 });
 
+describe('StaffLayout: booking a court for yourself (ADR-017)', () => {
+  it('lists Book a court and My bookings under "Your bookings", opening the booking pages', () => {
+    renderAs('admin');
+    const group = screen.getByRole('list', { name: 'Your bookings' });
+    expect(within(group).getByRole('link', { name: 'Book a court' })).toHaveAttribute(
+      'href',
+      '/book',
+    );
+    expect(within(group).getByRole('link', { name: 'My bookings' })).toHaveAttribute(
+      'href',
+      '/my-bookings',
+    );
+    // The mobile tabs stay the five staff tabs; booking is on the More page.
+    expect(tabLabels()).toEqual(['Home', 'Today', 'IDs', 'Block', 'More']);
+  });
+
+  it('hides them (never disabled) from a personal-account Super admin who cannot book', () => {
+    renderAs('super_admin', { email: 'owner.personal@gmail.com' });
+    expect(screen.queryByRole('list', { name: 'Your bookings' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Book a court' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'My bookings' })).not.toBeInTheDocument();
+    // Every Super admin page is still there.
+    expect(screen.getByRole('link', { name: 'Booking rules' })).toBeInTheDocument();
+  });
+
+  it('follows can_book from GET /me, not the email', () => {
+    renderAs('admin', { can_book: false });
+    expect(screen.queryByRole('link', { name: 'Book a court' })).not.toBeInTheDocument();
+  });
+});
+
 describe('StaffLayout wordmark link (#107)', () => {
   it('is a 44 px touch target in the desktop and the mobile header, named once, with no image', () => {
     renderAs('admin');
@@ -139,6 +175,8 @@ describe('StaffLayout with server permissions from GET /me', () => {
       role: 'admin',
       verified_until: null,
       permissions,
+      // Only the permission-driven items are under test here.
+      can_book: false,
     });
     renderRoutes(
       [

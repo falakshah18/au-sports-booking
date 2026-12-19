@@ -12,6 +12,8 @@ import {
   mustAcceptBeforePhotos,
   owesTerms,
   STAGE_HOME,
+  staffMayBook,
+  staffOwesTerms,
   studentStage,
   termsPath,
   type StudentStage,
@@ -56,17 +58,31 @@ export interface RequireStudentProps {
   sendsPhotos?: boolean;
   /** The terms page itself: a student who owes the terms is not sent away from it. */
   termsGate?: boolean;
+  /**
+   * Staff who may book (`can_book`, ADR-017) may open this route too: the booking pages (/book,
+   * /my-bookings) and the rules gate (/terms). Staff who owe the rules are sent to /terms first
+   * and come back here; staff who can't book (a personal-account Super admin) go to /admin. Every
+   * other student page sends staff to /admin.
+   */
+  staffToo?: boolean;
 }
 
 export function RequireStudent({
   allow = DEFAULT_STUDENT_STAGES,
   sendsPhotos = false,
   termsGate = false,
+  staffToo = false,
 }: RequireStudentProps) {
   const gate = useSessionGate();
   const location = useLocation();
   if (!gate.me) return gate.element;
-  if (isStaffRole(gate.me.role)) return <Navigate to="/admin" replace />;
+  if (isStaffRole(gate.me.role)) {
+    if (!staffToo || !staffMayBook(gate.me)) return <Navigate to="/admin" replace />;
+    if (!termsGate && staffOwesTerms(gate.me)) {
+      return <Navigate to={termsPath(location.pathname + location.search)} replace />;
+    }
+    return <Outlet />;
+  }
   const stage = studentStage(gate.me);
   if (!allow.includes(stage)) return <Navigate to={STAGE_HOME[stage]} replace />;
   if (sendsPhotos && !maySendPhotos(gate.me)) return <Navigate to={STAGE_HOME[stage]} replace />;

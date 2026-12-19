@@ -319,11 +319,58 @@ describe('POST /bookings (#169)', () => {
     expect(db.bookings.length).toBe(before);
   });
 
-  it('staff get 403 FORBIDDEN_ROLE before the body is looked at', async () => {
-    setPersonaId('super_admin');
+  it('staff book a court for themselves: 201 and one Activity log row (ADR-017)', async () => {
+    setPersonaId('admin'); // Ravi accepted the current rules; staff have no ID check
+    const before = db.audit.length;
+    const booking = await createBooking({
+      venue_id: 1,
+      start_time: at('16:00'),
+      end_time: at('17:00'),
+    });
+    expect(booking).toMatchObject({ user_id: 'u-ravi', status: 'CONFIRMED' });
+    expect(db.audit.length).toBe(before + 1);
+    expect(db.audit[0]).toMatchObject({
+      actor_id: 'u-ravi',
+      actor_role: 'admin',
+      action_type: 'BOOKING_STAFF_SELF_CREATED',
+      target_type: 'booking',
+      target_id: booking.id,
+    });
+  });
+
+  it('staff who have not accepted the current rules get 403 TERMS_NOT_ACCEPTED', async () => {
+    setPersonaId('super_admin'); // Sonia has never accepted the rules
+    const before = db.bookings.length;
     expect(
-      await failure(apiFetch('/bookings', { method: 'POST', body: { nonsense: true } })),
-    ).toMatchObject({ status: 403, code: 'FORBIDDEN_ROLE' });
+      await failure(createBooking({ venue_id: 1, start_time: at('16:00'), end_time: at('17:00') })),
+    ).toMatchObject({ status: 403, code: 'TERMS_NOT_ACCEPTED' });
+    expect(db.bookings.length).toBe(before);
+  });
+
+  it('staff use the same per-person quota as students (409 QUOTA_EXCEEDED)', async () => {
+    setPersonaId('admin');
+    await createBooking({ venue_id: 1, start_time: at('16:00'), end_time: at('17:00') });
+    // Default daily quota 1 per sport: a second tennis court the same day is refused.
+    expect(
+      await failure(createBooking({ venue_id: 2, start_time: at('17:00'), end_time: at('18:00') })),
+    ).toMatchObject({ status: 409, code: 'QUOTA_EXCEEDED' });
+  });
+
+  it('a personal-account Super admin gets 403 FORBIDDEN_ROLE and books nothing', async () => {
+    const sonia = db.users.find((u) => u.id === 'u-sonia')!;
+    sonia.email = 'sonia.personal@gmail.com';
+    sonia.terms_accepted_at = at('08:00');
+    sonia.terms_version = db.users.find((u) => u.id === 'u-ravi')!.terms_version;
+    setPersonaId('super_admin');
+    const before = db.bookings.length;
+    expect(
+      await failure(createBooking({ venue_id: 1, start_time: at('16:00'), end_time: at('17:00') })),
+    ).toMatchObject({
+      status: 403,
+      code: 'FORBIDDEN_ROLE',
+      message: 'Please sign in with your @ahduni.edu.in account to book courts.',
+    });
+    expect(db.bookings.length).toBe(before);
   });
 });
 
@@ -393,12 +440,26 @@ describe('POST /bookings/{id}/cancel (#52)', () => {
     });
   });
 
-  it('staff get 403 FORBIDDEN_ROLE before the body is looked at', async () => {
-    setPersonaId('super_admin');
-    expect(await failure(cancelRaw('b-nobody', { nonsense: true }))).toMatchObject({
-      status: 403,
-      code: 'FORBIDDEN_ROLE',
+  it('staff cancel their own booking, with an Activity log row (ADR-017)', async () => {
+    setPersonaId('admin');
+    const booking = await createBooking(fourPm());
+    const cancelled = await cancelBooking(booking.id);
+    expect(cancelled).toMatchObject({ id: booking.id, status: 'CANCELLED_BY_USER' });
+    expect(db.audit[0]).toMatchObject({
+      actor_id: 'u-ravi',
+      action_type: 'BOOKING_STAFF_SELF_CANCELLED',
+      target_id: booking.id,
     });
+  });
+
+  it("staff can't cancel a student's booking here: 404, like another student", async () => {
+    const theirs = await createBooking(fourPm()); // Ananya's
+    setPersonaId('admin');
+    expect(await failure(cancelBooking(theirs.id))).toMatchObject({
+      status: 404,
+      code: 'NOT_FOUND',
+    });
+    expect(db.bookings.find((b) => b.id === theirs.id)!.status).toBe('CONFIRMED');
   });
 });
 
@@ -418,14 +479,26 @@ describe('GET /me/bookings (#53)', () => {
   });
 
   it.each(['super_admin', 'admin'] as const)(
-    '%s gets empty lists, not 403 (any signed-in user)',
+    "%s gets only their own bookings, never a student's (ADR-017)",
     async (persona) => {
+      addMyBooking(1, at('16:00'), at('17:00')); // Ananya's
       setPersonaId(persona);
       const mine = await getMyBookings();
       expect(mine).toMatchObject({ upcoming: [], past: [] });
       expect(mine.server_time).toMatch(IST_ANY);
     },
   );
+
+  it("lists an Admin's own booking", async () => {
+    setPersonaId('admin');
+    const booked = await createBooking({
+      venue_id: 1,
+      start_time: at('16:00'),
+      end_time: at('17:00'),
+    });
+    const mine = await getMyBookings();
+    expect(mine.upcoming.map((b) => b.id)).toEqual([booked.id]);
+  });
 
   it.each(['0', '201', 'x', '1.5', 'true'])('past_limit=%s is 422 VALIDATION_ERROR', async (v) => {
     expect(await failure(apiFetch(`/me/bookings?past_limit=${v}`))).toMatchObject({
@@ -480,10 +553,23 @@ describe('GET /me/quota/today (#53)', () => {
     }
   });
 
-  it('staff get the rows with nothing used, not 403', async () => {
+  it("staff get their own usage, not a student's (the same per-person quota, ADR-017)", async () => {
+    addMyBooking(1, at('16:00'), at('17:00')); // Ananya's
     setPersonaId('admin');
     const quota = await getQuota();
     expect(quota.courts_used).toBe(0);
     expect(quota.sports.every((s) => s.used === 0)).toBe(true);
+    const grid = await getSlots(1);
+    const open = grid.venues
+      .flatMap((v) => v.slots.map((slot) => ({ venue_id: v.venue_id, slot })))
+      .find(({ slot }) => slot.state === 'open')!;
+    await createBooking({
+      venue_id: open.venue_id,
+      start_time: open.slot.start,
+      end_time: open.slot.end,
+    });
+    const after = await getQuota();
+    expect(after.courts_used).toBe(1);
+    expect(after.sports.find((s) => s.sport_id === 1)).toMatchObject({ used: 1, remaining: 0 });
   });
 });

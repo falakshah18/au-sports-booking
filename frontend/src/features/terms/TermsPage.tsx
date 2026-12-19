@@ -3,7 +3,13 @@ import { Check } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { safeNextPath } from '@/auth/next';
-import { homePathFor, mustAcceptBeforePhotos, studentStage, type StudentStage } from '@/auth/stage';
+import {
+  homePathFor,
+  mustAcceptBeforePhotos,
+  staffMayBook,
+  studentStage,
+  type StudentStage,
+} from '@/auth/stage';
 import { useSession } from '@/auth/useSession';
 import { Banner, Button, Checkbox, PageHeader, Skeleton } from '@/components/ui';
 import { acceptTerms } from '@/lib/api/endpoints';
@@ -26,12 +32,16 @@ export const PRIVACY_NOTICE_PATH = '/privacy';
  * does not bring them back here; only new rules do (a waiting or approved student agrees again,
  * keeping their place in the queue or going back to booking). `POST /onboarding` and
  * `POST /bookings` are `403 TERMS_NOT_ACCEPTED` until they have agreed.
+ *
+ * Staff who book courts for themselves (ADR-017, 19 Dec 2026) agree here too, before their first
+ * booking and again when new rules are published, and then go back to the booking page (`?next=`).
  */
 export default function TermsPage() {
   const terms = useTerms();
   const { me } = useSession();
   const gate = me ? mustAcceptBeforePhotos(me) : false;
-  const stage = me && gate ? studentStage(me) : null;
+  const stage = me && gate ? gateKey(me) : null;
+  const staff = me ? staffMayBook(me) : false;
 
   return (
     <div>
@@ -87,14 +97,40 @@ export default function TermsPage() {
             .
           </p>
           {gate && stage && <AcceptTerms version={terms.data.version} stage={stage} />}
+          {staff && (
+            <p className="mt-4">
+              <Link
+                to="/admin"
+                className="inline-flex min-h-11 items-center font-semibold text-au-red underline"
+              >
+                Back to the sports office
+              </Link>
+            </p>
+          )}
         </>
       )}
     </div>
   );
 }
 
-/** What the gate says to a student at each stage (ADR-014, 18 Dec 2026). */
-const GATE_COPY: Record<StudentStage, { title: string; text: string }> = {
+/** Who the gate is talking to: a student at their stage, or staff booking for the first time. */
+type GateKey = StudentStage | 'staff_first';
+
+/**
+ * A staff member who has never agreed sees the first-booking copy; one who agreed to older rules
+ * sees the approved student's "the rules have changed" copy (staff are always APPROVED).
+ */
+function gateKey(me: Me): GateKey {
+  if (staffMayBook(me) && !me.terms?.accepted_version) return 'staff_first';
+  return studentStage(me);
+}
+
+/** What the gate says at each stage (ADR-014, 18 Dec 2026; staff: ADR-017, 19 Dec 2026). */
+const GATE_COPY: Record<GateKey, { title: string; text: string }> = {
+  staff_first: {
+    title: 'Agree to the rules before you book',
+    text: 'Everyone who plays on AU courts agrees to the same rules, staff too. Read them above and agree, then book your court.',
+  },
   needs_onboarding: {
     title: 'Agree to the rules to get started',
     text: 'Read the rules above and agree before you send your ID card photos.',
@@ -122,7 +158,7 @@ const GATE_COPY: Record<StudentStage, { title: string; text: string }> = {
  * goes on to the photos (`?next=`, else their own page); a waiting student goes back to /pending
  * with their photos and place in the queue kept; an approved student goes back to booking.
  */
-function AcceptTerms({ version, stage }: { version: string; stage: StudentStage }) {
+function AcceptTerms({ version, stage }: { version: string; stage: GateKey }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [params] = useSearchParams();
