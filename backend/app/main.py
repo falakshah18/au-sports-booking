@@ -60,6 +60,8 @@ def _sign_in_verifier(config: AppConfig, google: GoogleIdTokenVerifier) -> Googl
         return google
     if config.APP_ENV not in ("development", "test"):
         raise RuntimeError("AUTH_TEST_MODE can only be true when APP_ENV is development or test.")
+    if config.K_SERVICE:
+        raise RuntimeError("AUTH_TEST_MODE can never be true on Cloud Run (K_SERVICE is set).")
     from app.auth.test_mode import TestModeVerifier  # here, so production never imports it
 
     logger.warning(
