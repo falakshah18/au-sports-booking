@@ -134,12 +134,12 @@ jobs:
             uv run alembic upgrade head
             uv run python -m app.seed
           done
-          # The production seed writes the settings row and AU's 10 sports with 20 whole courts
-          # (open item 21, 19 Dec 2026), once: the second run adds nothing. No users.
+          # The production seed writes the settings row and AU's 9 sports with 18 whole courts
+          # (open items 21 and 33, 19 Dec 2026; lawn tennis and pickleball share one sport), once: the second run adds nothing. No users.
           counts="$(psql --no-psqlrc -tA -v ON_ERROR_STOP=1 -U postgres -d au_sports -c \
             "SELECT (SELECT count(*) FROM system_settings), (SELECT count(*) FROM sports), (SELECT count(*) FROM venues), (SELECT count(*) FROM venues WHERE capacity = 1), (SELECT count(*) FROM users)")"
           echo "settings|sports|courts|whole courts|users: $counts"
-          test "$counts" = "1|10|20|20|0"
+          test "$counts" = "1|9|18|18|0"
       - name: Re-run 01-roles.sh on the migrated database (it must keep migration 0011's REVOKE)
         env:
           PGHOST: localhost
