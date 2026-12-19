@@ -57,6 +57,7 @@ set +a
 
 gcloud config set project "$PROJECT_ID" >/dev/null
 RUNTIME_SA="${RUNTIME_SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
+MIGRATE_SA="${MIGRATE_SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
 CONNECTION="${PROJECT_ID}:${REGION}:${SQL_INSTANCE}"
 TAG="$(git -C "$REPO" rev-parse --short=12 HEAD)"
 IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${AR_REPO}/backend:${TAG}"
@@ -89,7 +90,7 @@ if [[ "$ONLY" == "all" || "$ONLY" == "backend" ]]; then
 
   say "Migrations (job $MIGRATE_JOB, owner role)"
   gcloud run jobs deploy "$MIGRATE_JOB" --image "$IMAGE" --region "$REGION" \
-    --service-account "$RUNTIME_SA" --set-cloudsql-instances "$CONNECTION" \
+    --service-account "$MIGRATE_SA" --set-cloudsql-instances "$CONNECTION" \
     --command sh --args=-c,"alembic upgrade head && python -m app.seed" \
     --set-env-vars "^|^APP_ENV=production|LOG_LEVEL=INFO" \
     --set-secrets "MIGRATION_DATABASE_URL=migration-database-url:latest" \

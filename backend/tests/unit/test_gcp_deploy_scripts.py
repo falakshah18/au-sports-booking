@@ -152,6 +152,15 @@ def setup_run(
 
 
 @pytest.fixture(scope="module", params=["lf", "crlf"])
+def setup_rerun(
+    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+) -> ScriptRun:
+    """setup.sh run again on a project where everything exists (the live project's case)."""
+    root = tmp_path_factory.mktemp(f"setup-again-{request.param}")
+    return _run_script(root, "setup.sh", crlf=request.param == "crlf", describe_exists=True)
+
+
+@pytest.fixture(scope="module", params=["lf", "crlf"])
 def deploy_run(
     request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
 ) -> ScriptRun:
@@ -367,3 +376,58 @@ def test_unquoted_display_name_breaks_source(tmp_path: Path) -> None:
 
     assert result.returncode != 0
     assert result.stdout != EXPECTED_SMTP_FROM
+
+
+# --- Least privilege and database hardening (cloud audit, 19 Dec 2026) -----------------------
+
+RUNTIME = "serviceAccount:sports-runtime@sportsbooking-ahduni.iam.gserviceaccount.com"
+MIGRATE = "serviceAccount:sports-migrate@sportsbooking-ahduni.iam.gserviceaccount.com"
+
+
+def test_setup_sh_gives_the_owner_login_only_to_the_migrate_account(
+    setup_rerun: ScriptRun,
+) -> None:
+    setup_run = setup_rerun
+    # The api runs as sports-runtime: code running in it must never be able to read the
+    # database owner's URL (DDL rights). Only the migrate job's own account may.
+    granted = {
+        (call[2], _option(call, "--member"))
+        for call in setup_run.calls
+        if call[:2] == ["secrets", "add-iam-policy-binding"]
+    }
+    removed = {
+        (call[2], _option(call, "--member"))
+        for call in setup_run.calls
+        if call[:2] == ["secrets", "remove-iam-policy-binding"]
+    }
+    assert ("migration-database-url", MIGRATE) in granted
+    assert ("migration-database-url", RUNTIME) not in granted
+    assert ("migration-database-url", RUNTIME) in removed  # an older setup.sh granted it
+    for secret in ("database-url", "jwt-secret", "smtp-password"):
+        assert (secret, MIGRATE) not in granted
+    assert ("database-url", RUNTIME) in granted
+
+
+def test_setup_sh_hardens_the_database(setup_run: ScriptRun) -> None:
+    create = _call(setup_run, "sql", "instances", "create")
+    patch = _call(setup_run, "sql", "instances", "patch")
+    for call in (create, patch):
+        # Encrypted connections only, and only through the Cloud SQL connectors (Cloud Run's
+        # socket, cloud-sql-proxy): the public IP can't be reached with a plain password.
+        assert _option(call, "--ssl-mode") == "ENCRYPTED_ONLY"
+        assert _option(call, "--connector-enforcement") == "REQUIRED"
+        assert _option(call, "--password-policy-min-length") == "16"
+        assert "--password-policy-disallow-username-substring" in call
+        # Sunday 02:30 IST is Saturday 21:00 UTC (gcloud's day and hour are UTC).
+        assert _option(call, "--maintenance-window-day") == "SAT"
+        assert _option(call, "--maintenance-window-hour") == "21"
+    # The generated passwords (48 letters and digits) satisfy that policy: no symbols needed.
+    assert "--password-policy-complexity" not in patch
+
+
+def test_deploy_sh_runs_migrations_as_their_own_account(deploy_run: ScriptRun) -> None:
+    job = _call(deploy_run, "run", "jobs", "deploy", "migrate")
+    assert _option(job, "--service-account") == MIGRATE.removeprefix("serviceAccount:")
+    api = _call(deploy_run, "run", "deploy", "api")
+    assert _option(api, "--service-account") == RUNTIME.removeprefix("serviceAccount:")
+    assert "migration-database-url" not in _option(api, "--set-secrets")

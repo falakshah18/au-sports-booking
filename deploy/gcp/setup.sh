@@ -20,6 +20,7 @@ random_secret() { openssl rand -base64 48 | tr -d '\n/+=' | cut -c1-48; }
 
 gcloud config set project "$PROJECT_ID" >/dev/null
 RUNTIME_SA="${RUNTIME_SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
+MIGRATE_SA="${MIGRATE_SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
 CONNECTION="${PROJECT_ID}:${REGION}:${SQL_INSTANCE}"
 
 say "Enabling APIs"
@@ -45,6 +46,14 @@ gcloud artifacts repositories set-cleanup-policies "$AR_REPO" --location "$REGIO
 rm -f "$POLICY"
 
 say "Cloud SQL instance $SQL_INSTANCE ($SQL_TIER, PostgreSQL 16)"
+# Hardening (cloud audit, 19 Dec 2026): encrypted connections only, and only through the Cloud SQL
+# connectors (Cloud Run's socket, cloud-sql-proxy), so the public IP never takes a plain password
+# login; passwords of 16+ characters that don't contain the user name (the generated ones are 48
+# letters and digits); maintenance early on Sunday, 02:30 IST (gcloud takes the day and hour in UTC:
+# Saturday 21:00). Run setup.sh outside booking hours, in case a change needs a restart.
+SQL_HARDENING=(--ssl-mode ENCRYPTED_ONLY --connector-enforcement REQUIRED
+  --password-policy-min-length 16 --password-policy-disallow-username-substring
+  --maintenance-window-day SAT --maintenance-window-hour 21)
 if ! exists gcloud sql instances describe "$SQL_INSTANCE"; then
   # Daily backups at 02:00 IST (20:30 UTC), 14 kept, point-in-time recovery for 7 days.
   gcloud sql instances create "$SQL_INSTANCE" --database-version POSTGRES_16 --edition ENTERPRISE \
@@ -52,8 +61,10 @@ if ! exists gcloud sql instances describe "$SQL_INSTANCE"; then
     --storage-type SSD --storage-size 10 --storage-auto-increase \
     --backup-start-time 20:30 --retained-backups-count 14 \
     --enable-point-in-time-recovery --retained-transaction-log-days 7 \
-    --database-flags max_connections=50 --deletion-protection
+    --database-flags max_connections=50 --deletion-protection "${SQL_HARDENING[@]}"
 fi
+# Also for an instance created by an older setup.sh (the first deploy).
+gcloud sql instances patch "$SQL_INSTANCE" "${SQL_HARDENING[@]}" --quiet >/dev/null
 exists gcloud sql databases describe "$DB_NAME" --instance "$SQL_INSTANCE" ||
   gcloud sql databases create "$DB_NAME" --instance "$SQL_INSTANCE"
 
@@ -109,12 +120,38 @@ gcloud projects add-iam-policy-binding "$PROJECT_ID" --member "serviceAccount:$R
   --role roles/cloudsql.client --condition None >/dev/null
 gcloud storage buckets add-iam-policy-binding "gs://$ID_CARD_BUCKET" \
   --member "serviceAccount:$RUNTIME_SA" --role roles/storage.objectUser >/dev/null
-for secret in database-url migration-database-url jwt-secret smtp-password; do
+# The api never gets the owner login (DDL rights): only the migrate job's own account reads it.
+for secret in database-url jwt-secret smtp-password; do
   if exists gcloud secrets describe "$secret"; then
     gcloud secrets add-iam-policy-binding "$secret" --member "serviceAccount:$RUNTIME_SA" \
       --role roles/secretmanager.secretAccessor >/dev/null
   fi
 done
+
+say "Migrate service account $MIGRATE_SA (only the owner login and the database)"
+exists gcloud iam service-accounts describe "$MIGRATE_SA" ||
+  gcloud iam service-accounts create "$MIGRATE_SA_NAME" --display-name "Sports Booking migrations"
+gcloud projects add-iam-policy-binding "$PROJECT_ID" --member "serviceAccount:$MIGRATE_SA" \
+  --role roles/cloudsql.client --condition None >/dev/null
+if exists gcloud secrets describe migration-database-url; then
+  gcloud secrets add-iam-policy-binding migration-database-url \
+    --member "serviceAccount:$MIGRATE_SA" --role roles/secretmanager.secretAccessor >/dev/null
+  # An older setup.sh gave it to the runtime account too.
+  gcloud secrets remove-iam-policy-binding migration-database-url \
+    --member "serviceAccount:$RUNTIME_SA" --role roles/secretmanager.secretAccessor \
+    >/dev/null 2>&1 || true
+fi
+
+# Cloud Build's source bucket (created by the first build): no per-object ACLs, never public,
+# and old source tarballs deleted after 30 days.
+BUILD_BUCKET="gs://${PROJECT_ID}_cloudbuild"
+if exists gcloud storage buckets describe "$BUILD_BUCKET"; then
+  LIFECYCLE="$(mktemp)"
+  printf '{"rule":[{"action":{"type":"Delete"},"condition":{"age":30}}]}' >"$LIFECYCLE"
+  gcloud storage buckets update "$BUILD_BUCKET" --uniform-bucket-level-access \
+    --public-access-prevention --lifecycle-file "$LIFECYCLE" >/dev/null
+  rm -f "$LIFECYCLE"
+fi
 
 say "Scheduler service account $SCHEDULER_SA_NAME (wakes the worker's duties, ADR-016)"
 SCHEDULER_SA="${SCHEDULER_SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"

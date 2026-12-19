@@ -82,3 +82,21 @@ Nothing is billed by the second while nobody uses the app, apart from Cloud SQL.
 - **Check it works:** `gcloud scheduler jobs describe worker-tick --location asia-south1` shows `lastAttemptTime` and a `status` with no error; the api log has a `POST /api/v1/internal/tick` with `200` every minute. A `403` there means `TICK_CALLER_EMAIL` or the audience does not match the job.
 - **After the deploy:** `curl -sI https://sportsbooking-ahduni.web.app/api/v1/health` shows `Cache-Control: no-store` and `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, and `curl -s -o /dev/null -w '%{http_code}' https://sportsbooking-ahduni.web.app/assets/missing.js` answers `404`.
 - **Budget alert:** in the console, Billing > Budgets & alerts, set a budget of $15 a month with alerts at 50%, 90% and 100%, so any surprise is seen early.
+
+## Security hardening in `setup.sh` (cloud audit, 19 Dec 2026)
+
+Re-running `setup.sh` applies these to the live project; it creates nothing twice. Run it outside booking hours.
+
+- **Migrations run as their own account, `sports-migrate`.** Only it can read `migration-database-url`, the database owner's login. The api's `sports-runtime` loses that access, so code running in the api can never alter the schema.
+- **Cloud SQL:** encrypted connections only (`--ssl-mode ENCRYPTED_ONLY`), and only through the Cloud SQL connectors (`--connector-enforcement REQUIRED`), so the public IP never accepts a plain password login. Also passwords of at least 16 characters that don't contain the user name, and maintenance on Sunday at 02:30 IST.
+- **Cloud Build's source bucket** gets uniform access, public access prevention, and old source tarballs are deleted after 30 days.
+
+Left to a person with the right access (not scripted):
+
+- Trim project Owners and Editors to the people who need them.
+- Remove `roles/editor` from the default compute service account.
+- Set a budget alert and an uptime check.
+- Disable old secret versions once `latest` works.
+- Check the OAuth consent screen is **Published**.
+
+**Direct `run.app` URL:** the api must stay public for Hosting, so a caller can skip Hosting and write their own `X-Forwarded-For` to change the IP that the per-IP limits see. Sign-in is also limited per email, and everything after sign-in per account, so this only weakens the per-IP sign-in limit. Closing it fully needs a load balancer with Cloud Armor (a monthly cost).
