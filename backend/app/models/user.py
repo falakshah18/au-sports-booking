@@ -144,7 +144,8 @@ class User(UUIDPrimaryKey, CreatedAt, Base):
     # When the student last accepted the terms and conditions, and which version (#150). Set
     # together by POST /me/terms before the ID photos are sent (every upload, rejection re-upload
     # and renewal: ADR-014, sports office 18 Dec 2026), never cleared by an approval; a new terms
-    # version makes it stale (app.services.terms). Always NULL for staff.
+    # version makes it stale (app.services.terms). Staff set it the same way before they book
+    # courts for themselves (ADR-017); NULL for staff who never have.
     terms_accepted_at: Mapped[datetime | None]
     terms_version: Mapped[str | None] = mapped_column(String(20))
     role: Mapped[Role] = mapped_column(
