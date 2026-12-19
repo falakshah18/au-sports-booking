@@ -478,6 +478,10 @@ class AppConfig(BaseSettings):
 
         if self.AUTH_TEST_MODE and self.APP_ENV not in ("development", "test"):
             problems.append("AUTH_TEST_MODE can only be true when APP_ENV is development or test.")
+        # Cloud Run is always on the public internet: refused there even if APP_ENV was lost
+        # (it defaults to development). Security review, 19 Dec 2026.
+        if self.AUTH_TEST_MODE and self.K_SERVICE:
+            problems.append("AUTH_TEST_MODE can never be true on Cloud Run (K_SERVICE is set).")
         if self.TEST_CLOCK_OFFSET_SECONDS and self.APP_ENV != "test":
             problems.append("TEST_CLOCK_OFFSET_SECONDS is allowed only when APP_ENV is test.")
 

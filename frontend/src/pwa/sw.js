@@ -88,6 +88,9 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  // An encoded or dot-segment path (/%61pi/..., /assets/%2e%2e/...) is never ours to answer:
+  // no app route or built file has one, and it could slip past the /api check below.
+  if (url.pathname.includes('%') || url.pathname.includes('/.')) return;
   if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return;
   if (url.pathname === '/sw.js') return;
 

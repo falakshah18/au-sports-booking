@@ -283,6 +283,9 @@ describe('fetch: what it never touches', () => {
     ['an ID card photo', new FakeRequest('/api/v1/admin/users/1/id-photos/front')],
     ['the worker itself', new FakeRequest('/sw.js')],
     ['an unhashed file', new FakeRequest('/robots.txt')],
+    ['an encoded API path', new FakeRequest('/%61pi/v1/me')],
+    ['an encoded API page', new FakeRequest('/%61pi/v1/admin/export', { mode: 'navigate' })],
+    ['an encoded asset path', new FakeRequest('/assets/%2e%2e/secret.js')],
   ])('lets %s go straight to the network', async (_name, request) => {
     const w = loadWorker();
     expect(await w.fetchEvent(request)).toBeUndefined();

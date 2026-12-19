@@ -24,14 +24,19 @@ export function signInErrorMessage(error: unknown): string {
 
 /**
  * Google ID token (the `credential` from Google's button) → `POST /auth/google` → session cookies.
- * The returned `Me` goes straight into the `['me']` cache; /login's guard then moves the user on
- * (to `?next=` when it is a safe path, else their home page). The token is never stored.
+ * Every cached query is dropped, then the returned `Me` goes straight into the `['me']` cache;
+ * /login's guard then moves the user on (to `?next=` when it is a safe path, else their home
+ * page). The token is never stored.
  */
 export function useGoogleSignIn() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (idToken: string) => signInWithGoogle(idToken),
     onSuccess: (me) => {
+      // Nothing cached for whoever used this browser before may survive into the new session
+      // (a shared reception PC: their bookings, the ID queue). Sign-out clears it too.
+      // `['me']` itself is replaced, not removed: the session guard is observing it.
+      queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== queryKeys.me[0] });
       queryClient.setQueryData(queryKeys.me, me);
     },
   });
