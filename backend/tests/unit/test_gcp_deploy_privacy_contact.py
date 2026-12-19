@@ -116,11 +116,12 @@ def test_deploy_stops_on_a_value_that_would_inject_another_cloud_run_setting(
     assert calls == ""
 
 
-def test_api_and_worker_get_it_and_the_spa_is_built_with_it(tmp_path: Path) -> None:
+def test_the_api_gets_it_and_the_spa_is_built_with_it(tmp_path: Path) -> None:
     code, stderr, calls = _run(tmp_path, "PRIVACY_CONTACT_EMAIL=privacy-office@ahduni.edu.in")
     assert code == 0, stderr
 
-    # The settings the api and the worker share (the migrate job gets only APP_ENV / LOG_LEVEL).
+    # The api's settings (no worker pool since ADR-016; the migrate job gets only APP_ENV and
+    # LOG_LEVEL).
     shared = [
         line.removeprefix("SET-ENV-VARS ^|^").split("|")
         for line in calls.splitlines()

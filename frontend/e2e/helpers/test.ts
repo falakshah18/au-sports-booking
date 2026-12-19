@@ -30,7 +30,7 @@ export async function waitForSlotHeadroom(headroomMs = 5 * 60_000): Promise<void
 }
 
 // Google is never needed (sign-in uses AUTH_TEST_MODE): any request to it fails the page loudly.
-const GOOGLE = /^https:\/\/([a-z0-9-]+\.)*(google\.com|googleapis\.com|gstatic\.com)\//;
+export const GOOGLE = /^https:\/\/([a-z0-9-]+\.)*(google\.com|googleapis\.com|gstatic\.com)\//;
 
 /** Puts a context on the server's clock (time keeps flowing) and cuts it off from Google. */
 export async function prepareContext(context: BrowserContext): Promise<void> {

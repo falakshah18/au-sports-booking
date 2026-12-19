@@ -78,7 +78,8 @@ outside the dev server, so a production build always talks to the real API.
 
 `src/pwa/sw.js` is the app's service worker. The build (`appServiceWorker` in `vite.config.ts`) fills in
 the list of built files and writes `dist/sw.js`; `main.tsx` registers it in production builds only (in
-`pnpm dev` the mock backend's worker owns the scope). It keeps the app shell and `/assets/*`, never touches
+`pnpm dev` the mock backend's worker owns the scope). It keeps the shell and the files `index.html` loads on install, other
+`/assets/*` files when first used (ADR-016), never touches
 `/api/`, and never takes over by itself: a new version shows "A new version of the app is ready" with a
 Reload button (`src/pwa/UpdateNotifier.tsx`). To try it by hand: `pnpm build && pnpm preview`, open
 `http://localhost:4173`, then change something, build again and bring the tab to the front. DevTools,

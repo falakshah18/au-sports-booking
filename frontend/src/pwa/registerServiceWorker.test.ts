@@ -38,7 +38,10 @@ function setup({ controller = true }: { controller?: boolean } = {}) {
   });
   const reload = vi.fn();
   const timers: Array<() => void> = [];
+  const active = { postMessage: vi.fn() };
+  Object.assign(container, { ready: Promise.resolve({ active }) });
   const updater = createServiceWorkerUpdater({
+    loadedAssets: () => ['https://sports.example/assets/BookPage-1.js'],
     container: container as unknown as ServiceWorkerContainer,
     document: doc as unknown as Document,
     reload,
@@ -47,7 +50,7 @@ function setup({ controller = true }: { controller?: boolean } = {}) {
       return 1;
     },
   });
-  return { registration, container, doc, reload, timers, updater };
+  return { registration, container, doc, reload, timers, updater, active };
 }
 
 beforeEach(() => vi.spyOn(console, 'warn').mockImplementation(() => undefined));
@@ -63,8 +66,31 @@ describe('registering', () => {
     });
   });
 
+  it('tells the worker which built files this page already loaded, so they are kept', async () => {
+    const { updater, active } = setup();
+    await updater.start();
+    await Promise.resolve();
+    expect(active.postMessage).toHaveBeenCalledWith({
+      type: 'KEEP',
+      urls: ['https://sports.example/assets/BookPage-1.js'],
+    });
+  });
+
+  it('names the loaded files again once the worker takes control (files loaded in between)', async () => {
+    const { container, updater } = setup({ controller: false });
+    await updater.start();
+    const controller = { postMessage: vi.fn() };
+    Object.assign(container, { controller });
+    container.dispatchEvent(new Event('controllerchange'));
+    expect(controller.postMessage).toHaveBeenCalledWith({
+      type: 'KEEP',
+      urls: ['https://sports.example/assets/BookPage-1.js'],
+    });
+  });
+
   it('does nothing in a browser without service workers', async () => {
     const updater = createServiceWorkerUpdater({
+      loadedAssets: () => [],
       container: undefined,
       document: document,
       reload: vi.fn(),

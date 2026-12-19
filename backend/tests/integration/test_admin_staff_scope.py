@@ -95,6 +95,35 @@ async def test_an_admin_adds_promotes_and_removes_admins(
     assert actions == ["STAFF_ADDED", "STAFF_ADDED", "STAFF_ADDED", "STAFF_REMOVED"]
     actors = set((await db_session.scalars(select(AuditLog.actor_id))).all())
     assert actors == {admin.id}
+    # Security review (19 Dec 2026): the Activity log must show the role the actor really had,
+    # never "Super admin" for an Admin's change (the role was hard-coded before ADR-014).
+    roles = set((await db_session.scalars(select(AuditLog.actor_role))).all())
+    assert roles == {Role.ADMIN}
+
+
+async def test_an_admins_role_change_and_self_removal_are_audited_as_an_admin(
+    db_session: AsyncSession, client_as: ClientAs, admin: User
+) -> None:
+    other = await make_staff(db_session, role=Role.ADMIN, signed_in=False)
+    client = client_as(admin)
+    removed_other = await client.delete(_url(other))
+    removed_self = await client.delete(_url(admin))
+
+    assert (removed_other.status_code, removed_self.status_code) == (204, 204)
+    rows = (await db_session.execute(select(AuditLog.action_type, AuditLog.actor_role))).all()
+    assert rows
+    assert {row.actor_role for row in rows} == {Role.ADMIN}
+
+
+async def test_a_super_admin_demoting_themself_is_still_audited_as_a_super_admin(
+    db_session: AsyncSession, client_as: ClientAs, super_admin: User
+) -> None:
+    await make_staff(db_session, role=Role.SUPER_ADMIN)  # signed in, so one remains
+    resp = await client_as(super_admin).patch(_url(super_admin), json={"role": "admin"})
+
+    assert resp.status_code == 200, resp.text
+    row = (await db_session.execute(select(AuditLog.action_type, AuditLog.actor_role))).one()
+    assert (row.action_type, row.actor_role) == (AuditAction.STAFF_ROLE_CHANGED, Role.SUPER_ADMIN)
 
 
 async def test_an_admin_may_remove_themselves(

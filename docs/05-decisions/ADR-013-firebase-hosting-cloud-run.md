@@ -4,7 +4,7 @@
 - **Context:** The team will deploy to the Firebase project `sportsbooking-ahduni` and hand it over to AU, instead of waiting for an AU VM. The app stays FastAPI + PostgreSQL + a long-running worker ([ADR-001](./ADR-001-fastapi-react-stack.md), [ADR-005](./ADR-005-email-outbox.md)). Rewriting it for Firestore and Cloud Functions would throw away the tested booking rules, constraints and outbox.
 - **Decision:**
   - **Firebase Hosting** serves the built SPA with the same security headers as nginx (`firebase.json`), and rewrites `/api/**` to the Cloud Run service `api` (asia-south1).
-  - **Cloud Run service `api`** runs the backend image without Uvicorn `--proxy-headers`. **Cloud Run worker pool `worker`** runs one always-on `python -m app.worker`. **Cloud Run job `migrate`** runs `alembic upgrade head && python -m app.seed` as the owner role.
+  - **Cloud Run service `api`** runs the backend image without Uvicorn `--proxy-headers`. **Cloud Run worker pool `worker`** runs one always-on `python -m app.worker` (*replaced on 19 Dec 2026 by a Cloud Scheduler wake-up every minute, [ADR-016](./ADR-016-scale-to-zero-scheduler-tick.md)*). **Cloud Run job `migrate`** runs `alembic upgrade head && python -m app.seed` as the owner role.
   - **Cloud SQL for PostgreSQL 16** (db-f1-micro, `max_connections=50`, daily backups kept 14 days, 7-day point-in-time recovery). The same two roles as Compose: `deploy/gcp/cloudsql-roles.sql` stands in for `deploy/postgres/init/01-roles.sh`, which needs a real superuser that Cloud SQL does not give.
   - **ID card photos** stay files ([ADR-006](./ADR-006-id-card-storage.md)), in a private Cloud Storage bucket mounted as a volume at `ID_CARD_STORAGE_DIR` (uid/gid 10001).
   - **Secrets** (`DATABASE_URL`, `MIGRATION_DATABASE_URL`, `JWT_SECRET`, `SMTP_PASSWORD`) live in Secret Manager only.
@@ -18,7 +18,7 @@
   - Request bodies are capped in the app (1 MiB, 15 MiB for the ID upload), where nginx used to cap them.
   - A static host can't send a per-response nonce, so the SPA's CSP allows `style-src 'unsafe-inline'` for Google's sign-in `<style>`. Scripts stay `'self'` plus Google's client only.
 - **Consequences:**
-  - The project must be on the **Blaze** plan. Expected cost is about $15–35 a month (Cloud SQL, one warm `api` instance, the always-on worker).
+  - The project must be on the **Blaze** plan. Expected cost was about $15–35 a month (Cloud SQL, one warm `api` instance, the always-on worker); since [ADR-016](./ADR-016-scale-to-zero-scheduler-tick.md) it is about $10 a month (Cloud SQL alone).
   - The nginx config and Docker Compose stay for development, CI and e2e. Hosting and nginx are kept in step by `backend/tests/unit/test_firebase_config.py`.
   - Residual risk: the `run.app` URL is public (Hosting rewrites need ingress `all`). A client calling it directly can choose its rate-limit key. That weakens only the throttle, not authentication, CSRF or the booking rules.
   - Runbook: [deploy/gcp/README.md](../../deploy/gcp/README.md).

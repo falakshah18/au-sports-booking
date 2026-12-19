@@ -324,6 +324,13 @@ class AppConfig(BaseSettings):
     # and addresses). PENDING rows are never deleted.
     EMAIL_OUTBOX_RETENTION_DAYS: int = Field(default=90, ge=1)
 
+    # Cloud Scheduler wakes the worker's duties through POST /api/v1/internal/tick (ADR-016).
+    # Both set: the route exists and accepts only a Google-signed token for TICK_CALLER_EMAIL
+    # with this audience (the URL Scheduler calls). Both unset (Compose, CI, development): no
+    # route; `python -m app.worker` runs the loops instead.
+    TICK_AUDIENCE: str | None = None
+    TICK_CALLER_EMAIL: str | None = None
+
     @field_validator("LOG_LEVEL", mode="before")
     @classmethod
     def _normalize_log_level(cls, value: object) -> object:
@@ -451,6 +458,12 @@ class AppConfig(BaseSettings):
             problems.append("SMTP_SECURITY must be ssl when SMTP_PORT is 465.")
         if self.SMTP_SECURITY == "ssl" and self.SMTP_PORT in _SMTP_PLAIN_GREETING_PORTS:
             problems.append("SMTP_SECURITY must be starttls, not ssl, when SMTP_PORT is 587 or 25.")
+        if (self.TICK_AUDIENCE is None) != (self.TICK_CALLER_EMAIL is None):
+            problems.append(
+                "TICK_AUDIENCE and TICK_CALLER_EMAIL must both be set or both be omitted."
+            )
+        if self.TICK_AUDIENCE is not None and not self.TICK_AUDIENCE.startswith("https://"):
+            problems.append("TICK_AUDIENCE must be the https:// URL that Cloud Scheduler calls.")
         if self.EMAIL_BACKOFF_MAX_SECONDS < self.EMAIL_BACKOFF_BASE_SECONDS:
             problems.append(
                 "EMAIL_BACKOFF_MAX_SECONDS must be at least EMAIL_BACKOFF_BASE_SECONDS."
@@ -465,6 +478,10 @@ class AppConfig(BaseSettings):
 
         if self.AUTH_TEST_MODE and self.APP_ENV not in ("development", "test"):
             problems.append("AUTH_TEST_MODE can only be true when APP_ENV is development or test.")
+        # Cloud Run is always on the public internet: refused there even if APP_ENV was lost
+        # (it defaults to development). Security review, 19 Dec 2026.
+        if self.AUTH_TEST_MODE and self.K_SERVICE:
+            problems.append("AUTH_TEST_MODE can never be true on Cloud Run (K_SERVICE is set).")
         if self.TEST_CLOCK_OFFSET_SECONDS and self.APP_ENV != "test":
             problems.append("TEST_CLOCK_OFFSET_SECONDS is allowed only when APP_ENV is test.")
 

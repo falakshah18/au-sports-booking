@@ -4,7 +4,7 @@ import { fileURLToPath, URL } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
-import { renderServiceWorker } from './src/pwa/buildServiceWorker.ts';
+import { precacheList, renderServiceWorker } from './src/pwa/buildServiceWorker.ts';
 
 // `/api` requests the mock backend does not handle (all of them with VITE_MOCK_AREAS empty) are
 // proxied to the FastAPI backend (the compose nginx is http://localhost:8080). Override the target with API_PROXY_TARGET if it runs elsewhere.
@@ -103,7 +103,8 @@ function appServiceWorker(): Plugin {
       root = config.root;
     },
     closeBundle() {
-      // The shell, the manifest and everything Vite hashed; never source maps or the worker itself.
+      // Every built file feeds the build id; only the shell and what index.html loads are kept on
+      // install (precacheList). Never source maps or the worker itself.
       const files = listFiles(outDir)
         .map((file) => `/${relative(outDir, file).split('\\').join('/')}`)
         .filter(
@@ -113,7 +114,8 @@ function appServiceWorker(): Plugin {
             (file.startsWith('/assets/') && !file.endsWith('.map')),
         );
       const template = readFileSync(resolve(root, 'src/pwa/sw.js'), 'utf8');
-      writeFileSync(resolve(outDir, 'sw.js'), renderServiceWorker(template, files).source);
+      const keep = precacheList(readFileSync(resolve(outDir, 'index.html'), 'utf8'));
+      writeFileSync(resolve(outDir, 'sw.js'), renderServiceWorker(template, keep, files).source);
     },
   };
 }
