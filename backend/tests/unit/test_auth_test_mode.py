@@ -5,6 +5,7 @@ import subprocess
 import sys
 
 import pytest
+from pydantic import ValidationError
 
 import app.auth.google as google_module
 from app.auth.google import GoogleIdTokenVerifier, InvalidGoogleTokenError
@@ -139,3 +140,18 @@ def test_an_app_without_the_flag_never_imports_the_test_verifier() -> None:
     )
 
     assert result.stdout.strip() == "False"
+
+
+# Security review (19 Dec 2026): Cloud Run is always on the public internet. A deployment that
+# lost APP_ENV=production (the default is development) must still never accept test tokens.
+@pytest.mark.parametrize("app_env", ["development", "test"])
+def test_it_is_refused_on_cloud_run_whatever_app_env_says(app_env: str) -> None:
+    with pytest.raises(ValidationError, match="AUTH_TEST_MODE can never be true on Cloud Run"):
+        make_test_config(APP_ENV=app_env, AUTH_TEST_MODE=True, K_SERVICE="api")
+
+
+def test_create_app_refuses_it_on_cloud_run_even_without_config_validation() -> None:
+    unchecked = make_test_config(K_SERVICE="api").model_copy(update={"AUTH_TEST_MODE": True})
+
+    with pytest.raises(RuntimeError, match="AUTH_TEST_MODE"):
+        create_app(unchecked)

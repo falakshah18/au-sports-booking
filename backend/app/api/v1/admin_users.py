@@ -3,10 +3,11 @@
 Every route needs ``REVIEW_IDS`` (Super admins and Admins: both roles always review IDs since
 migration 0025). #39 adds approve, #40 reject, #41 bulk approve, #42 expiry changes and revoke.
 Approval never clears or asks for the terms acceptance (ADR-014, 18 Dec 2026): the student accepts
-the terms before sending photos. An approval is refused (``400 INVALID_ONBOARDING``) while the
-student has not accepted the current version, and a renewal of an ``EXPIRED`` student (the
-approval of their new photos or "Extend access") while they have not accepted for the renewal
-(``app.services.terms.terms_accepted_for_approval``).
+the terms before sending photos. An approval, a bulk approval and a renewal of an ``EXPIRED``
+student ("Approve" or "Extend access") are refused (``400 INVALID_ONBOARDING``) only while the
+student has no agreement to the terms on file at all; any version from any time is enough (open
+item 23 and the product owner's answer of 19 Dec 2026,
+``app.services.terms.terms_accepted_for_approval``).
 """
 
 import uuid

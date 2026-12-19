@@ -15,6 +15,7 @@
 | [ADR-011](./ADR-011-data-retention.md) | Delete Personal Data 6 Months After a Student Stops Using the System | Accepted (amends ADR-006) |
 | [ADR-012](./ADR-012-six-month-renewal.md) | Verification by 6-Month Renewal | Accepted (replaces ADR-003's expiry logic), amended by ADR-014 |
 | [ADR-013](./ADR-013-firebase-hosting-cloud-run.md) | Deploy on Firebase Hosting + Cloud Run + Cloud SQL | Accepted |
-| [ADR-014](./ADR-014-sports-office-feedback-dec-2026.md) | Sports Office Feedback of 14 Dec 2026 (Whole Courts, Two Staff Roles, Terms and Conditions) | Accepted, amended 2026-12-18 and by ADR-017 (supersedes ADR-008 and ADR-009) |
-| [ADR-015](./ADR-015-installable-app-service-worker.md) | Installable App with a Service Worker (Updates Wait for the Student) | Accepted |
+| [ADR-014](./ADR-014-sports-office-feedback-dec-2026.md) | Sports Office Feedback of 14 Dec 2026 (Whole Courts, Two Staff Roles, Terms and Conditions) | Accepted, amended 2026-12-18, 2026-12-19 and by ADR-017 (supersedes ADR-008 and ADR-009) |
+| [ADR-015](./ADR-015-installable-app-service-worker.md) | Installable App with a Service Worker (Updates Wait for the Student) | Accepted, install list amended by ADR-016 |
+| [ADR-016](./ADR-016-scale-to-zero-scheduler-tick.md) | Scale to Zero (Cloud Scheduler Wake-ups Instead of an Always-on Worker) | Accepted (amends ADR-013, ADR-015) |
 | [ADR-017](./ADR-017-staff-book-and-personal-super-admin.md) | Staff Book Courts for Themselves; Personal Gmail Only for Listed Super Admins | Accepted (amends ADR-004 and ADR-014) |

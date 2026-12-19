@@ -70,9 +70,10 @@ export function BulkDecisionPanel({
 
   /**
    * Students left out for a reason the approver can act on stay ticked, with a sentence each: new
-   * photos after they were looked at (#41), or the rules not agreed to yet (the API's INCOMPLETE:
-   * a new version was published after they sent their photos; they agree on /terms and keep their
-   * place). Anything else (already decided, not found) is not worth a sentence.
+   * photos after they were looked at (#41), or the rules never agreed to for this application (the
+   * API's INCOMPLETE: photos sent before the rules came first; they agree on /terms and keep their
+   * place). Rules published after a student agreed never leave anyone out (open item 23, 19 Dec
+   * 2026). Anything else (already decided, not found) is not worth a sentence.
    */
   function keepLeftOut(skipped: { id: string; reason: string }[]): boolean {
     const changed = skipped.filter((s) => s.reason === 'PHOTOS_CHANGED').map((s) => s.id);
@@ -87,7 +88,7 @@ export function BulkDecisionPanel({
     }
     if (owing.length > 0) {
       sentences.push(
-        `${plural(owing.length)} ${owing.length === 1 ? "hasn't" : "haven't"} agreed to the current rules yet and ${owing.length === 1 ? 'was' : 'were'} left out.`,
+        `${plural(owing.length)} ${owing.length === 1 ? "hasn't" : "haven't"} agreed to the rules yet and ${owing.length === 1 ? 'was' : 'were'} left out. The app asks them when they next open it.`,
       );
     }
     setProblem(sentences.join(' '));

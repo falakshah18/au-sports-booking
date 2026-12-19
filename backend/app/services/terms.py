@@ -17,6 +17,12 @@ send new photos (``terms_acceptance_due``). A student who is waiting or approved
 again when the rules change (a new version). Staff booking for a student at the desk skips the
 check (``app.services.manual_booking``).
 
+Approval never waits for new rules (open item 23, product owner, 19 Dec 2026): staff approve,
+bulk approve and renew at the desk ("Extend access" included) whenever the student has any
+agreement to the rules on file, in any version and from any time (``terms_accepted_for_approval``).
+Only a student with no agreement at all is held. Booking needs the current version
+(``terms_current``).
+
 The text is versioned (G27, R3, #89): the built-in text below is the first version, current until
 a Super admin publishes one from the app (``app.services.admin_terms``, Booking rules). Published
 versions are stored in ``terms_versions`` and every reader goes through
@@ -179,15 +185,21 @@ def terms_acceptance_due(user: User, version: str, today: date | None = None) ->
     return last_event is not None and accepted_at < last_event
 
 
-def terms_accepted_for_approval(user: User, version: str, today: date | None = None) -> bool:
-    """Whether ``user`` has accepted what an approval of them needs (``400 INVALID_ONBOARDING``).
+def terms_accepted_for_approval(user: User) -> bool:
+    """Whether ``user`` has an agreement to the rules on file, which is all the desk needs.
 
-    Every approval needs the current version (``terms_current``: a student waiting when new rules
-    were published agrees first). Renewing a student whose access ended (``EXPIRED``, e.g.
-    "Extend access" at the desk, with no new photos) needs an acceptance made for the renewal
-    (``not terms_acceptance_due``), like a renewal with new photos. A rejected student re-approved
-    by mistake is not asked again: they accepted before sending the photos.
+    ``False`` means ``400 INVALID_ONBOARDING`` for a single approval and "Extend access", and an
+    ``INCOMPLETE`` skip in a bulk approval. Product owner, 19 Dec 2026: any agreement on file is
+    enough, whatever its version and whenever it was made, for every status:
+
+    - a rules version published AFTER the student agreed never blocks the desk (open item 23);
+      the booking gate (``terms_current``) asks the student for the current version instead;
+    - renewing a student whose access ended (``EXPIRED``, e.g. "Extend access" with no new
+      photos) needs no new agreement made after the access ended. A renewal with new photos still
+      starts with the rules, because the upload asks for them (``terms_acceptance_due``).
+
+    Everyone must have an agreement on file (the app asks everyone the first time), so a student
+    with none at all (photos sent before the rules gate existed: migration 0025 cleared every
+    acceptance) is still held until they agree in the app. Approval never writes one for them.
     """
-    if effective_status(user, today) == VerificationStatus.EXPIRED:
-        return not terms_acceptance_due(user, version, today)
-    return terms_current(user, version)
+    return user.terms_accepted_at is not None

@@ -33,6 +33,7 @@ from app.db.session import get_session
 from app.main import create_app
 from app.middleware.body_size import BodySizeLimitMiddleware
 from app.middleware.csrf import (
+    MACHINE_ROUTES,
     TOKEN_EXEMPT_ROUTES,
     CsrfMiddleware,
     loggable_origin,
@@ -499,6 +500,48 @@ def test_request_origin(raw_headers: list[tuple[str, str]], expected: str | None
     headers = Headers(raw=[(k.encode(), v.encode()) for k, v in raw_headers])
 
     assert request_origin(headers) == expected
+
+
+# --- Machine routes: Cloud Scheduler's wake-up (ADR-016) -----------------------------------------
+
+
+def test_machine_routes_are_exactly_the_scheduler_wake_up() -> None:
+    # Adding a route here removes both checks for it: update this test and auth.md together.
+    assert frozenset({("POST", "/api/v1/internal/tick")}) == MACHINE_ROUTES
+
+
+async def test_the_machine_route_needs_no_origin_and_no_token(test_config: AppConfig) -> None:
+    calls: list[str] = []
+    app = _make_app(test_config, calls)
+
+    @app.post("/api/v1/internal/tick")
+    async def _tick() -> dict[str, str]:
+        calls.append("tick")
+        return {}
+
+    cookies, _ = _session_cookies(test_config)
+    async with _client(app, cookies) as client:
+        resp = await client.post("/api/v1/internal/tick")  # no Origin, a session, no token
+    assert resp.status_code == 200
+    assert calls == ["tick"]
+
+
+@pytest.mark.parametrize(
+    "path", ["/api/v1/internal/tick/", "/api/v1/internal/TICK", "/api/v1/internal/tick2"]
+)
+async def test_a_look_alike_path_is_still_checked(test_config: AppConfig, path: str) -> None:
+    calls: list[str] = []
+    app = _make_app(test_config, calls)
+
+    @app.post(path)
+    async def _other() -> dict[str, str]:
+        calls.append("other")
+        return {}
+
+    async with _client(app) as client:
+        resp = await client.post(path)  # no Origin
+    _assert_csrf_failed(resp)
+    assert calls == []
 
 
 # --- POST /auth/google: no token, but the Origin check -----------------------------------------

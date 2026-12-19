@@ -47,14 +47,14 @@ export default function ReverifyPage() {
         courts stay for current AU students.
       </StatusHero>
 
-      {/* ADR-014 (18 Dec 2026): every renewal starts with the rules, whether the student sends new
-          photos or staff renew at the desk (which waits for this). */}
+      {/* ADR-014 (18 Dec 2026): a renewal with new photos starts with the rules. Staff renewing at
+          the desk take the agreement already on file (product owner, 19 Dec 2026). */}
       {me.terms?.must_accept && (
         <Banner
           tone="warn"
           className="mt-6"
           title="Agree to the rules to renew"
-          text="You agree to the terms and conditions each time you renew. Do it first, then send your photos or let the sports office renew you at the desk."
+          text="You agree to the terms and conditions each time you renew. Do it first, then send your new photos."
           action={
             <ButtonLink to="/terms" size="sm" variant="secondary">
               Read and agree

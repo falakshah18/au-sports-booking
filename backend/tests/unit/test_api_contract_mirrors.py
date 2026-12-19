@@ -48,6 +48,9 @@ DOC_ONLY: Final = frozenset(
     {
         ("GET", "/health"),
         ("GET", "/health/live"),
+        # Cloud Scheduler's wake-up (ADR-016): mounted only with the TICK_* settings, so the
+        # default app does not serve it; never called by the SPA.
+        ("POST", "/internal/tick"),
         ("GET", "/programs"),
         ("POST", "/admin/venues"),
         ("PATCH", "/admin/venues/{}"),

@@ -218,6 +218,7 @@ async def add_staff(session: AsyncSession, *, actor: User, email: str, role: Rol
     # lock. Never acquire a second admin lock here (including after a race).
     current_actor = await _assert_still_staff_manager(session, actor.id, lock_actor=True)
     _assert_in_scope(current_actor, grants=role)
+    actor_role = current_actor.role
     before: dict[str, object] | None = None
     if new_id is None:
         student = await users_repo.get_student_for_no_key_update(session, staff_user.id)
@@ -233,9 +234,9 @@ async def add_staff(session: AsyncSession, *, actor: User, email: str, role: Rol
     await record_audit(
         session,
         actor=current_actor,
-        # Checked under the lock above; read before this change, which may be to the
-        # actor's own row (a Super admin demoting or removing themself, G32).
-        actor_role=Role.SUPER_ADMIN,
+        # Read under the lock above, before this change, which may be to the actor's own row
+        # (a Super admin demoting or removing themself, G32). An Admin's change says Admin.
+        actor_role=actor_role,
         action=AuditAction.STAFF_ADDED,
         target_type=AuditTarget.USER,
         target_id=staff_user.id,
@@ -276,6 +277,7 @@ async def change_staff_role(
         # A personal account listed in SUPER_ADMIN_EMAILS is only ever a Super admin (ADR-017);
         # as an Admin it could no longer sign in. Removing it is allowed.
         raise ApiError(403, ErrorCode.DOMAIN_RESTRICTED, PERSONAL_ACCOUNT_ROLE_MESSAGE)
+    actor_role = current_actor.role
 
     old_role = target.role
     if old_role == role:
@@ -292,9 +294,9 @@ async def change_staff_role(
     await record_audit(
         session,
         actor=current_actor,
-        # Checked under the lock above; read before this change, which may be to the
-        # actor's own row (a Super admin demoting or removing themself, G32).
-        actor_role=Role.SUPER_ADMIN,
+        # Read under the lock above, before this change, which may be to the actor's own row
+        # (a Super admin demoting or removing themself, G32). An Admin's change says Admin.
+        actor_role=actor_role,
         action=AuditAction.STAFF_ROLE_CHANGED,
         target_type=AuditTarget.USER,
         target_id=target.id,
@@ -324,6 +326,7 @@ async def remove_staff(
     if target is None:
         raise ApiError(404, ErrorCode.NOT_FOUND, NOT_FOUND_MESSAGE)
     _assert_in_scope(current_actor, target=target)
+    actor_role = current_actor.role
 
     old_role = target.role
     if old_role == Role.SUPER_ADMIN:
@@ -344,9 +347,8 @@ async def remove_staff(
         await record_audit(
             session,
             actor=current_actor,
-            # Checked under the lock above; read before this change, which may be to the
-            # actor's own row (a Super admin demoting or removing themself, G32).
-            actor_role=Role.SUPER_ADMIN,
+            # Read under the lock above, before this change (see change_staff_role).
+            actor_role=actor_role,
             action=AuditAction.STAFF_REMOVED,
             target_type=AuditTarget.USER,
             target_id=user_id,
@@ -365,9 +367,8 @@ async def remove_staff(
         await record_audit(
             session,
             actor=current_actor,
-            # Checked under the lock above; read before this change, which may be to the
-            # actor's own row (a Super admin demoting or removing themself, G32).
-            actor_role=Role.SUPER_ADMIN,
+            # Read under the lock above, before this change (see change_staff_role).
+            actor_role=actor_role,
             action=AuditAction.STAFF_REMOVED,
             target_type=AuditTarget.USER,
             target_id=user_id,

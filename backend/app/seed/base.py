@@ -1,10 +1,10 @@
 """Base seed for every environment, production included: the settings row, nothing else.
 
 Idempotent and never overwrites what a Super admin changed: the settings row is only inserted when
-missing (its server defaults are the documented ones, #17). No sports or courts (decision #61,
-#152): a Super admin adds the real ones on Sports & courts (``/admin/sports``: a sport
-with a number of whole courts, ``venues.capacity`` 1); sample courts are only in the dev seed
-(``app/seed/dev.py``).
+missing (its server defaults are the documented ones, #17). No sports or courts here: AU's real
+list is ``app/seed/courts.py`` (run after this one by ``python -m app.seed`` without ``--dev``,
+open item 21, 19 Dec 2026), the Super admin changes it on Sports & courts (``/admin/sports``),
+and sample courts are only in the dev seed (``app/seed/dev.py``).
 No programmes and no users: production gets its first Super admin from ``SUPER_ADMIN_EMAILS`` at
 first sign-in.
 """

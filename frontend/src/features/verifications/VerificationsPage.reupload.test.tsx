@@ -66,6 +66,7 @@ describe('Reject: may the student send new photos? (H16)', () => {
     await user.click(screen.getByRole('button', { name: 'Reject…' }));
     const sheet = screen.getByRole('alertdialog', { name: 'Why are you rejecting it?' });
     expect(within(sheet).getByRole('checkbox', { name: /Let Riya send new photos/ })).toBeChecked();
+    await user.click(within(sheet).getByRole('button', { name: 'Photo is blurry or too dark' }));
     await user.click(within(sheet).getByRole('button', { name: 'Reject and tell Riya' }));
     await screen.findByText('Rejected. Riya will get an email.');
     expect(bodies[0]).toMatchObject({ status: 'REVOKED', allow_reupload: true });
@@ -80,6 +81,7 @@ describe('Reject: may the student send new photos? (H16)', () => {
     const sheet = screen.getByRole('alertdialog', { name: 'Why are you rejecting it?' });
     await user.click(within(sheet).getByRole('checkbox', { name: /Let Riya send new photos/ }));
     expect(within(sheet).getAllByText(/visit the sports office/).length).toBeGreaterThan(0);
+    await user.click(within(sheet).getByRole('button', { name: 'Photo is blurry or too dark' }));
     await user.click(within(sheet).getByRole('button', { name: 'Reject and tell Riya' }));
     await screen.findByText('Rejected. Riya will get an email.');
     expect(bodies[0]).toMatchObject({ allow_reupload: false });

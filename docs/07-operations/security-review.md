@@ -61,6 +61,23 @@ Severity: `P0` = a student or outsider could exploit it, or ID photos or persona
 
 No open `P0` finding. No open `P1` finding in code once this PR merges; the `P1`/`P0` risk that remains is the **Unverified** deployment checks below, which cannot be closed before a deployment exists.
 
+### Review of 19 Dec 2026 (branch `audit/security`, on #305)
+
+Looked again at what changed since: the Cloud Scheduler wake-up (`POST /internal/tick`, ADR-016), the service worker (ADR-015), the Firebase / Cloud Run deployment scripts, the privacy contact setting, `/admin/sports`, the rules gate and the two-role staff scope (ADR-014). Dependency scans: `pip-audit` (runtime and dev) and `pnpm audit` (prod and full) report no known vulnerability. The tick route checks signature, audience, issuer, the one service account and `email_verified`, skips only CSRF, and answers nothing useful to anyone else; nothing to fix there.
+
+| ID | Check | Severity | Status |
+|---|---|---|---|
+| F-9 | The api's runtime service account could read `migration-database-url` (the owner role) from Secret Manager, so a compromise of the public api would give DDL rights | P1 | **Fixed**: the migrate job runs as its own `sports-migrate` account, the only one with that secret; `setup.sh` takes the runtime account's old grant back (`tests/unit/test_gcp_deploy_scripts.py`). Run `setup.sh` once more on the live project |
+| F-10 | Staff changes made by an Admin were audited as `super_admin` (hard-coded since before ADR-014) | P1 | **Fixed** (`tests/integration/test_admin_staff_scope.py`) |
+| F-11 | `AUTH_TEST_MODE` was refused only by `APP_ENV`, which defaults to `development` | P1 | **Fixed**: also refused whenever `K_SERVICE` is set (Cloud Run) (`tests/unit/test_auth_test_mode.py`) |
+| F-12 | `deploy.sh` built the SPA from the deployer's local `.env` files without pinning `VITE_API_BASE_URL` and skipped `pnpm check:dist` | P1 | **Fixed** (`test_deploy_sh_builds_the_spa_with_a_relative_api_and_checks_dist`) |
+| F-13 | Signing in did not clear the previous person's cached queries (another tab on a shared PC); the unreachable mock sign-in button shipped in the bundle | P1 | **Fixed** (`useGoogleSignIn.test.tsx`; `check:dist` marker `mock-google-id-token`) |
+| F-14 | `firebase.json` sends the SPA's headers on `**`, which may include the `/api/**` rewrite: if Hosting replaces the api's `Cache-Control: no-store, private` with `no-cache`, ID photos and personal JSON may be stored in the browser's disk cache | P1 | **Unverified**: check the live headers of `/api/v1/health` and an ID photo; if replaced, give `/api/**` its own `no-store` block |
+| F-15 | `sw.js` caches any successful same-origin `/assets/` answer: Hosting answers a missing asset with `index.html` (`200`), which is then kept under a `.js` name; the `/api` check compares the raw path (`/%61pi/...`) | Info | Open (reliability and defence in depth, not a leak: the worker never sees other sites' requests). Cache only non-HTML answers and skip any `no-store` answer |
+| F-16 | Dependabot alerts are switched off for the repository, while this document and security-scanning.md count on them for dev dependencies, images and actions | Info | Open: switch them on in the repository settings |
+| F-17 | Cloud Run's own request log keeps full URLs, so staff search terms (`?q=` on users, history, Activity log) can hold a student's name or email for the log's retention | Info | Open: decide with #100 (log retention or an exclusion filter) |
+| F-18 | Accounts are found by email, not Google's `sub`; a reused AU address would inherit the old account | Info | Open: needs a decision (ask AU IT whether addresses are ever reused; storing `sub` would need a migration) |
+
 ## Checklist
 
 ### V6 / V10 Authentication and OAuth
@@ -116,7 +133,7 @@ No open `P0` finding. No open `P1` finding in code once this PR merges; the `P1`
 
 | ID | Check | Result | Evidence |
 |---|---|---|---|
-| API-1 | Signed double-submit CSRF on every mutation except `POST /auth/google`, `hmac.compare_digest`, `Origin` on all mutations | **Pass** | `app/middleware/csrf.py` (deny by default; only `("POST", "/api/v1/auth/google")` skips the token, never the Origin check); `app/auth/session.py::verify_csrf_token` uses `hmac.compare_digest`. Ran: `tests/unit/test_csrf.py` (`test_token_exempt_list_is_exactly_sign_in`, `::test_google_sign_in_is_refused_from_a_bad_origin`, `::test_every_mutating_method_needs_the_token`, `::test_unknown_methods_are_treated_as_mutations`), `tests/unit/test_csrf_attacks.py`, `tests/integration/test_csrf_session.py` |
+| API-1 | Signed double-submit CSRF on every mutation except `POST /auth/google`, `hmac.compare_digest`, `Origin` on all mutations | **Pass** | `app/middleware/csrf.py` (deny by default; only `("POST", "/api/v1/auth/google")` skips the token, never the Origin check; `MACHINE_ROUTES` = only Cloud Scheduler's `POST /api/v1/internal/tick`, which takes no cookie and checks a Google-signed token, ADR-016, `test_machine_routes_are_exactly_the_scheduler_wake_up`); `app/auth/session.py::verify_csrf_token` uses `hmac.compare_digest`. Ran: `tests/unit/test_csrf.py` (`test_token_exempt_list_is_exactly_sign_in`, `::test_google_sign_in_is_refused_from_a_bad_origin`, `::test_every_mutating_method_needs_the_token`, `::test_unknown_methods_are_treated_as_mutations`), `tests/unit/test_csrf_attacks.py`, `tests/integration/test_csrf_session.py` |
 | API-2 | CORS: no wildcard; credentials only for the app origin | **Pass** | `AppConfig` rejects `*` and, in production, any non-`https` or non-exact origin (`app/core/config.py::_validate_origin`); `CORSMiddleware` allows only `CORS_ORIGINS` and the listed methods and headers (`app/main.py`). Ran: `tests/unit/test_config.py` (CORS cases) |
 | API-3 | `/docs`, `/redoc`, `/openapi.json` disabled in production | **Pass** | `app/main.py` (`openapi_url`, `docs_url` are `None` in production, `redoc_url=None`). Ran: `tests/unit/test_app.py::test_openapi_and_docs_disabled_in_production` |
 | API-4 | Errors never leak stack traces, SQL or echoed input; `{error_code, message}` envelope | **Pass** (tests) / **Unverified** (UAT stack) | Ran: `tests/integration/test_db_error_http.py::test_a_check_violation_is_the_500_envelope_without_database_text`, `tests/unit/test_errors.py::test_unhandled_exception_does_not_reraise_and_keeps_cors_headers`, `tests/integration/test_bookings_api.py::test_a_large_unknown_field_is_refused_without_echoing_it`. Forcing a `500` and `422` on the deployed stack needs UAT |

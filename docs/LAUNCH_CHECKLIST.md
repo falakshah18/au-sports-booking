@@ -9,8 +9,8 @@ Related issues: #296 (deploy to Firebase Hosting + Cloud Run + Cloud SQL), #297 
 Steps 1-6 are done and the app is live. Checked on 18 Dec:
 - Billing is on.
 - The api health check through Hosting answers 200.
-- The worker pool runs 1 instance on the same image as the api.
-- The api runs with `min 1` / `max 2` instances.
+- The worker pool runs 1 instance on the same image as the api (*replaced by the Cloud Scheduler job `worker-tick` on the next deploy, ADR-016*).
+- The api runs with `min 1` / `max 2` instances (*`min 0` from the next deploy, ADR-016*).
 - Cloud SQL `sports-db` (PostgreSQL 16, db-f1-micro) and the private `sportsbooking-ahduni-id-cards` bucket exist.
 - All four secrets are in Secret Manager.
 - The logged client IPs are real client addresses, not Google proxy addresses.

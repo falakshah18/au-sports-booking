@@ -39,7 +39,11 @@ pytestmark = pytest.mark.skipif(BASH is None, reason="bash is not installed")
 _GCLOUD_STUB = """#!/usr/bin/env bash
 n=$(find "$LOG_DIR" -type f | wc -l)
 printf '%s\\0' "$@" >"$LOG_DIR/$(printf '%04d' "$n")"
+# The project always exists (setup.sh reads its number for the scheduler's agent, ADR-016).
+if [[ "$1" == projects && "$2" == describe ]]; then printf '123456789012\n'; exit 0; fi
 case " $* " in *" describe "*) [[ "${DESCRIBE_EXISTS:-0}" == 1 ]] || exit 1 ;; esac
+# An existing api service answers with its URL (the scheduler calls it, ADR-016).
+if [[ "$1 $2 $3" == "run services describe" ]]; then printf '%s\n' "$API_URL_STUB"; fi
 if [[ "$1" == secrets && "$2" == create ]]; then cat >"$CAPTURE_DIR/$3"; fi
 exit 0
 """
@@ -54,6 +58,13 @@ exit 0
 """
 _GIT_STUB = f"#!/usr/bin/env bash\nprintf '{IMAGE_TAG}\\n'\n"
 _OK_STUB = "#!/usr/bin/env bash\nexit 0\n"
+# pnpm is logged like gcloud (first argument "pnpm"), with the build settings it ran under last.
+_PNPM_STUB = """#!/usr/bin/env bash
+n=$(find "$LOG_DIR" -type f | wc -l)
+printf '%s\\0' pnpm "$@" "env:VITE_API_BASE_URL=${VITE_API_BASE_URL-<unset>}" \\
+  "env:VITE_USE_MOCKS=${VITE_USE_MOCKS-<unset>}" >"$LOG_DIR/$(printf '%04d' "$n")"
+exit 0
+"""
 
 
 @dataclass
@@ -75,6 +86,8 @@ def _write_stub(directory: Path, name: str, body: str) -> None:
 
 
 PRIVACY_CONTACT = "sports-admin@ahduni.edu.in"
+API_URL = "https://api-abc123-el.a.run.app"
+SCHEDULER_SA = "sports-scheduler@sportsbooking-ahduni.iam.gserviceaccount.com"
 
 
 def _production_env() -> str:
@@ -112,7 +125,8 @@ def _run_script(root: Path, script: str, *, crlf: bool, describe_exists: bool) -
     _write_stub(stubs, "openssl", _OPENSSL_STUB)
     _write_stub(stubs, "curl", _CURL_STUB)
     _write_stub(stubs, "git", _GIT_STUB)
-    for name in ("psql", "pg_isready", "cloud-sql-proxy", "pnpm", "firebase"):
+    _write_stub(stubs, "pnpm", _PNPM_STUB)
+    for name in ("psql", "pg_isready", "cloud-sql-proxy", "firebase"):
         _write_stub(stubs, name, _OK_STUB)
 
     env = {
@@ -121,6 +135,7 @@ def _run_script(root: Path, script: str, *, crlf: bool, describe_exists: bool) -
         "LOG_DIR": str(logs),
         "CAPTURE_DIR": str(capture),
         "DESCRIBE_EXISTS": "1" if describe_exists else "0",
+        "API_URL_STUB": API_URL,
     }
     result = subprocess.run(  # noqa: S603 (copied repo script, stub tools)
         [BASH, str(here / script)],
@@ -142,6 +157,15 @@ def setup_run(
 ) -> ScriptRun:
     root = tmp_path_factory.mktemp(f"setup-{request.param}")
     return _run_script(root, "setup.sh", crlf=request.param == "crlf", describe_exists=False)
+
+
+@pytest.fixture(scope="module", params=["lf", "crlf"])
+def setup_rerun(
+    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+) -> ScriptRun:
+    """setup.sh run again on a project where everything exists (the live project's case)."""
+    root = tmp_path_factory.mktemp(f"setup-again-{request.param}")
+    return _run_script(root, "setup.sh", crlf=request.param == "crlf", describe_exists=True)
 
 
 @pytest.fixture(scope="module", params=["lf", "crlf"])
@@ -249,14 +273,8 @@ def test_deploy_sh_builds_with_buildkit(deploy_run: ScriptRun) -> None:
     assert 'images: ["${_IMAGE}"]' in cloudbuild
 
 
-@pytest.mark.parametrize(
-    "prefix",
-    [("run", "deploy", "api"), ("beta", "run", "worker-pools", "deploy", "worker")],
-)
-def test_deploy_sh_sends_the_production_settings_unchanged(
-    deploy_run: ScriptRun, prefix: tuple[str, ...]
-) -> None:
-    call = _call(deploy_run, *prefix)
+def test_deploy_sh_sends_the_production_settings_unchanged(deploy_run: ScriptRun) -> None:
+    call = _call(deploy_run, "run", "deploy", "api")
     raw = _option(call, "--set-env-vars")
     assert raw.startswith("^|^")
     settings = dict(item.split("=", 1) for item in raw.removeprefix("^|^").split("|"))
@@ -274,7 +292,38 @@ def test_deploy_sh_sends_the_production_settings_unchanged(
     assert settings["TRUSTED_PROXY_HOPS"] == "2"
     assert settings["EMAIL_DAILY_LIMIT"] == "1500"
     assert "SMTP_REPLY_TO" not in settings
+    # Cloud Scheduler's wake-up (ADR-016): the audience is the URL the job calls.
+    assert settings["TICK_AUDIENCE"] == f"{API_URL}/api/v1/internal/tick"
+    assert settings["TICK_CALLER_EMAIL"] == SCHEDULER_SA
     assert _option(call, "--add-volume-mount") == "volume=id-cards,mount-path=/data/id-cards"
+    # Scale to zero (ADR-016): no idle instance is billed.
+    assert _option(call, "--min-instances") == "0"
+    assert "--cpu-boost" in call
+    assert _option(call, "--timeout") == "300"
+
+
+def test_deploy_sh_points_the_scheduler_at_the_api_with_its_service_account(
+    deploy_run: ScriptRun,
+) -> None:
+    job = _call(deploy_run, "scheduler", "jobs", "update", "http", "worker-tick")
+    tick = f"{API_URL}/api/v1/internal/tick"
+    assert _option(job, "--uri") == tick
+    assert _option(job, "--oidc-token-audience") == tick
+    assert _option(job, "--oidc-service-account-email") == SCHEDULER_SA
+    assert _option(job, "--schedule") == "* * * * *"
+    assert _option(job, "--http-method") == "POST"
+
+
+def test_deploy_sh_removes_the_worker_pool_only_after_the_wake_up_ran(
+    deploy_run: ScriptRun,
+) -> None:
+    order = [" ".join(call[:4]) for call in deploy_run.calls]
+    ran = order.index("scheduler jobs run worker-tick")
+    deleted = order.index("beta run worker-pools delete")
+    assert ran < deleted
+    assert not [
+        call for call in deploy_run.calls if call[:4] == ["beta", "run", "worker-pools", "deploy"]
+    ]
 
 
 def test_deploy_sh_never_sends_a_carriage_return(deploy_run: ScriptRun) -> None:
@@ -335,3 +384,120 @@ def test_unquoted_display_name_breaks_source(tmp_path: Path) -> None:
 
     assert result.returncode != 0
     assert result.stdout != EXPECTED_SMTP_FROM
+
+
+# --- Least privilege and database hardening (cloud audit, 19 Dec 2026) -----------------------
+
+RUNTIME = "serviceAccount:sports-runtime@sportsbooking-ahduni.iam.gserviceaccount.com"
+MIGRATE = "serviceAccount:sports-migrate@sportsbooking-ahduni.iam.gserviceaccount.com"
+
+
+def test_setup_sh_gives_the_owner_login_only_to_the_migrate_account(
+    setup_rerun: ScriptRun,
+) -> None:
+    setup_run = setup_rerun
+    # The api runs as sports-runtime: code running in it must never be able to read the
+    # database owner's URL (DDL rights). Only the migrate job's own account may.
+    granted = {
+        (call[2], _option(call, "--member"))
+        for call in setup_run.calls
+        if call[:2] == ["secrets", "add-iam-policy-binding"]
+    }
+    removed = {
+        (call[2], _option(call, "--member"))
+        for call in setup_run.calls
+        if call[:2] == ["secrets", "remove-iam-policy-binding"]
+    }
+    assert ("migration-database-url", MIGRATE) in granted
+    assert ("migration-database-url", RUNTIME) not in granted
+    assert ("migration-database-url", RUNTIME) in removed  # an older setup.sh granted it
+    for secret in ("database-url", "jwt-secret", "smtp-password"):
+        assert (secret, MIGRATE) not in granted
+    assert ("database-url", RUNTIME) in granted
+
+
+def test_setup_sh_hardens_the_database(setup_run: ScriptRun) -> None:
+    create = _call(setup_run, "sql", "instances", "create")
+    patch = _call(setup_run, "sql", "instances", "patch")
+    for call in (create, patch):
+        # Encrypted connections only, and only through the Cloud SQL connectors (Cloud Run's
+        # socket, cloud-sql-proxy): the public IP can't be reached with a plain password.
+        assert _option(call, "--ssl-mode") == "ENCRYPTED_ONLY"
+        assert _option(call, "--connector-enforcement") == "REQUIRED"
+        assert _option(call, "--password-policy-min-length") == "16"
+        assert "--password-policy-disallow-username-substring" in call
+        # Sunday 02:30 IST is Saturday 21:00 UTC (gcloud's day and hour are UTC).
+        assert _option(call, "--maintenance-window-day") == "SAT"
+        assert _option(call, "--maintenance-window-hour") == "21"
+    # The generated passwords (48 letters and digits) satisfy that policy: no symbols needed.
+    assert "--password-policy-complexity" not in patch
+
+
+def test_deploy_sh_runs_migrations_as_their_own_account(deploy_run: ScriptRun) -> None:
+    job = _call(deploy_run, "run", "jobs", "deploy", "migrate")
+    assert _option(job, "--service-account") == MIGRATE.removeprefix("serviceAccount:")
+    api = _call(deploy_run, "run", "deploy", "api")
+    assert _option(api, "--service-account") == RUNTIME.removeprefix("serviceAccount:")
+    assert "migration-database-url" not in _option(api, "--set-secrets")
+
+
+# --- Security review (19 Dec 2026): least privilege for the public api ------------------------
+
+RUNTIME_SA = "sports-runtime@sportsbooking-ahduni.iam.gserviceaccount.com"
+MIGRATE_SA = "sports-migrate@sportsbooking-ahduni.iam.gserviceaccount.com"
+
+
+def test_setup_sh_gives_the_owner_database_url_only_to_the_migration_account(
+    setup_rerun: ScriptRun,
+) -> None:
+    """The api answers the internet; a bug that lets it read Secret Manager must not hand out
+    the owner role (DDL, and the right to rewrite the audit log's scrub function)."""
+    granted = {
+        (call[2], _option(call, "--member"))
+        for call in setup_rerun.calls
+        if call[:2] == ["secrets", "add-iam-policy-binding"]
+    }
+    assert ("migration-database-url", f"serviceAccount:{MIGRATE_SA}") in granted
+    assert ("migration-database-url", f"serviceAccount:{RUNTIME_SA}") not in granted
+    for secret in ("database-url", "jwt-secret", "smtp-password"):
+        assert (secret, f"serviceAccount:{RUNTIME_SA}") in granted
+        assert (secret, f"serviceAccount:{MIGRATE_SA}") not in granted
+    # A project set up before this change loses the runtime's old grant.
+    revoked = _call(setup_rerun, "secrets", "remove-iam-policy-binding", "migration-database-url")
+    assert _option(revoked, "--member") == f"serviceAccount:{RUNTIME_SA}"
+    assert _option(revoked, "--role") == "roles/secretmanager.secretAccessor"
+    # The migration account reaches Cloud SQL and nothing else (no bucket, no other secret).
+    project_roles = {
+        (_option(call, "--member"), _option(call, "--role"))
+        for call in setup_rerun.calls
+        if call[:2] == ["projects", "add-iam-policy-binding"]
+    }
+    assert (f"serviceAccount:{MIGRATE_SA}", "roles/cloudsql.client") in project_roles
+    bucket_members = {
+        _option(call, "--member")
+        for call in setup_rerun.calls
+        if call[:3] == ["storage", "buckets", "add-iam-policy-binding"]
+    }
+    assert bucket_members == {f"serviceAccount:{RUNTIME_SA}"}
+
+
+def test_deploy_sh_runs_migrations_as_the_migration_account(deploy_run: ScriptRun) -> None:
+    job = _call(deploy_run, "run", "jobs", "deploy", "migrate")
+    assert _option(job, "--service-account") == MIGRATE_SA
+    assert _option(job, "--set-secrets") == "MIGRATION_DATABASE_URL=migration-database-url:latest"
+    api = _call(deploy_run, "run", "deploy", "api")
+    assert _option(api, "--service-account") == RUNTIME_SA
+    assert "migration-database-url" not in _option(api, "--set-secrets")
+
+
+def test_deploy_sh_builds_the_spa_with_a_relative_api_and_checks_dist(
+    deploy_run: ScriptRun,
+) -> None:
+    """A deployer's frontend/.env.local must not point the SPA (and its CSRF header) at
+    another origin, and the CI dist check (no mocks, CSP, worker) runs on what is deployed."""
+    pnpm = [call[1:] for call in deploy_run.calls if call[:1] == ["pnpm"]]
+    commands = [call[0] for call in pnpm]
+    assert commands == ["install", "build", "check:dist"]
+    build = pnpm[1]
+    assert "env:VITE_API_BASE_URL=/api/v1" in build
+    assert "env:VITE_USE_MOCKS=false" in build

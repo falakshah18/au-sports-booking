@@ -31,13 +31,17 @@ class FakeResponse {
   body: string;
   ok: boolean;
   type: string;
-  constructor(body: string, ok = true, type = 'basic') {
+  headers: { get: (name: string) => string | null };
+  constructor(body: string, ok = true, type = 'basic', contentType = 'text/javascript') {
     this.body = body;
     this.ok = ok;
     this.type = type;
+    this.headers = {
+      get: (name: string) => (name.toLowerCase() === 'content-type' ? contentType : null),
+    };
   }
   clone() {
-    return new FakeResponse(this.body, this.ok, this.type);
+    return new FakeResponse(this.body, this.ok, this.type, this.headers.get('content-type') ?? '');
   }
   static error() {
     return new FakeResponse('error', false, 'error');
@@ -118,6 +122,16 @@ describe('renderServiceWorker', () => {
     expect(source).toContain('/assets/a-1.js');
   });
 
+  it('changes the id when any built file changes, even one it does not keep', () => {
+    const kept = ['/index.html', '/assets/entry-1.js'];
+    const a = renderServiceWorker(template, kept, [...kept, '/assets/AdminPage-1.js']).buildId;
+    const b = renderServiceWorker(template, kept, [...kept, '/assets/AdminPage-2.js']).buildId;
+    expect(a).not.toBe(b);
+    // ...and keeps only the files it was given.
+    const { source } = renderServiceWorker(template, kept, [...kept, '/assets/AdminPage-1.js']);
+    expect(source).not.toContain('AdminPage');
+  });
+
   it('gives the same id for the same files in any order, and a new one when a file changes', () => {
     const a = renderServiceWorker(template, ['/assets/a-1.js', '/index.html']).buildId;
     expect(renderServiceWorker(template, ['/index.html', '/assets/a-1.js']).buildId).toBe(a);
@@ -132,7 +146,7 @@ describe('renderServiceWorker', () => {
 });
 
 describe('install', () => {
-  it('keeps the app shell and every built file, asking the network and not the browser cache', async () => {
+  it('keeps the app shell and the files it names, re-asking the server only for unhashed ones', async () => {
     const w = loadWorker();
     await w.fire('install');
     const cache = w.caches.get(`au-sports-${w.buildId}`)!;
@@ -143,7 +157,15 @@ describe('install', () => {
       '/index.html',
       '/manifest.webmanifest',
     ]);
-    expect(asked.every((r) => r.cache === 'reload')).toBe(true);
+    // index.html and the manifest have stable names: ask the server. A hashed file can never be
+    // stale, and the page has just downloaded it, so the browser cache answers (no second download).
+    const mode = Object.fromEntries(asked.map((r) => [new URL(r.url).pathname, r.cache]));
+    expect(mode).toEqual({
+      '/index.html': 'reload',
+      '/manifest.webmanifest': 'reload',
+      '/assets/app-abc.js': 'default',
+      '/assets/app-abc.css': 'default',
+    });
   });
 
   it('does not take over by itself: a new version waits until the student agrees', async () => {
@@ -172,6 +194,70 @@ describe('messages', () => {
   });
 });
 
+describe('keeping what the page already loaded', () => {
+  it('keeps the /assets/ files the page names, from the browser cache, and nothing else', async () => {
+    const w = loadWorker();
+    await w.fire('install');
+    const cache = w.caches.get(`au-sports-${w.buildId}`)!;
+    const added: FakeRequest[] = [];
+    cache.addAll.mockClear();
+    (cache as unknown as { add: (r: FakeRequest) => Promise<void> }).add = vi.fn(
+      async (r: FakeRequest) => {
+        added.push(r);
+      },
+    );
+    await w.fire('message', {
+      data: {
+        type: 'KEEP',
+        urls: [
+          'https://sports.example/assets/BookPage-1.js',
+          'https://sports.example/assets/font-2.woff2',
+          'https://sports.example/api/v1/me',
+          'https://evil.example/assets/x.js',
+          'https://sports.example/assets/../index.html',
+          'https://sports.example/sw.js',
+          42,
+        ],
+      },
+    });
+    expect(added.map((r) => new URL(r.url).pathname)).toEqual([
+      '/assets/BookPage-1.js',
+      '/assets/font-2.woff2',
+    ]);
+    expect(added.every((r) => r.cache === 'default')).toBe(true);
+  });
+
+  it('ignores a list that is not a list, and caps a very long one', async () => {
+    const w = loadWorker();
+    await w.fire('install');
+    const cache = w.caches.get(`au-sports-${w.buildId}`)!;
+    const add = vi.fn(async () => undefined);
+    (cache as unknown as { add: typeof add }).add = add;
+    await w.fire('message', { data: { type: 'KEEP', urls: 'nope' } });
+    expect(add).not.toHaveBeenCalled();
+    const many = Array.from({ length: 500 }, (_, i) => `https://sports.example/assets/f${i}.js`);
+    await w.fire('message', { data: { type: 'KEEP', urls: many } });
+    expect(add).toHaveBeenCalledTimes(200);
+  });
+
+  it('a file that cannot be kept does not break the others', async () => {
+    const w = loadWorker();
+    await w.fire('install');
+    const cache = w.caches.get(`au-sports-${w.buildId}`)!;
+    const add = vi.fn(async () => undefined).mockRejectedValueOnce(new Error('gone'));
+    (cache as unknown as { add: typeof add }).add = add;
+    await expect(
+      w.fire('message', {
+        data: {
+          type: 'KEEP',
+          urls: ['https://sports.example/assets/a.js', 'https://sports.example/assets/b.js'],
+        },
+      }),
+    ).resolves.toBeUndefined();
+    expect(add).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('activate', () => {
   it('deletes the caches of older versions, keeps its own and other apps, and claims the pages', async () => {
     const w = loadWorker();
@@ -197,6 +283,9 @@ describe('fetch: what it never touches', () => {
     ['an ID card photo', new FakeRequest('/api/v1/admin/users/1/id-photos/front')],
     ['the worker itself', new FakeRequest('/sw.js')],
     ['an unhashed file', new FakeRequest('/robots.txt')],
+    ['an encoded API path', new FakeRequest('/%61pi/v1/me')],
+    ['an encoded API page', new FakeRequest('/%61pi/v1/admin/export', { mode: 'navigate' })],
+    ['an encoded asset path', new FakeRequest('/assets/%2e%2e/secret.js')],
   ])('lets %s go straight to the network', async (_name, request) => {
     const w = loadWorker();
     expect(await w.fetchEvent(request)).toBeUndefined();
@@ -279,6 +368,17 @@ describe('fetch: built files under /assets/', () => {
     w.fetchMock.mockResolvedValueOnce(new FakeResponse('nope', false));
     const answer = await w.fetchEvent(new FakeRequest('/assets/gone.js'));
     expect(answer?.ok).toBe(false);
+    expect(w.caches.get(`au-sports-${w.buildId}`)!.put).not.toHaveBeenCalled();
+  });
+
+  it('does not keep a page of HTML under a file name (a host that answers 200 for anything)', async () => {
+    const w = loadWorker();
+    await w.fire('install');
+    w.fetchMock.mockResolvedValueOnce(
+      new FakeResponse('<html>app</html>', true, 'basic', 'text/html; charset=utf-8'),
+    );
+    const answer = await w.fetchEvent(new FakeRequest('/assets/gone-after-release.js'));
+    expect(answer?.body).toBe('<html>app</html>');
     expect(w.caches.get(`au-sports-${w.buildId}`)!.put).not.toHaveBeenCalled();
   });
 

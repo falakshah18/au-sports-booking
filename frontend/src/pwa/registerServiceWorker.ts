@@ -15,6 +15,8 @@ export interface ServiceWorkerUpdater {
 
 interface Deps {
   container: ServiceWorkerContainer | undefined;
+  /** The same-origin `/assets/` files this page has loaded (Resource Timing). */
+  loadedAssets: () => string[];
   document: Document;
   reload: () => void;
   setInterval: (callback: () => void, ms: number) => unknown;
@@ -61,6 +63,11 @@ export function createServiceWorkerUpdater(deps: Deps): ServiceWorkerUpdater {
         return;
       }
       if (registration.waiting && container.controller) markReady(registration.waiting);
+      // On a first visit this page loaded its files before the worker existed: name them, so
+      // the worker keeps them (from the browser cache) and the app also opens offline.
+      void container.ready
+        .then((ready) => ready.active?.postMessage({ type: 'KEEP', urls: deps.loadedAssets() }))
+        .catch(() => undefined);
       if (registration.installing) watch(registration.installing);
       registration.addEventListener('updatefound', () => {
         if (registration.installing) watch(registration.installing);
@@ -76,8 +83,14 @@ export function createServiceWorkerUpdater(deps: Deps): ServiceWorkerUpdater {
       deps.setInterval(check, CHECK_EVERY_MS);
 
       container.addEventListener('controllerchange', () => {
-        // Only a swap the student asked for reloads the page (not the first install's claim).
-        if (!applying || reloaded) return;
+        if (!applying) {
+          // The first install's claim: files may have loaded after the list above was sent and
+          // before the worker took control. Name them again (the worker skips what it has).
+          container.controller?.postMessage({ type: 'KEEP', urls: deps.loadedAssets() });
+          return;
+        }
+        // Only a swap the student asked for reloads the page.
+        if (reloaded) return;
         reloaded = true;
         deps.reload();
       });
@@ -100,6 +113,11 @@ export function createServiceWorkerUpdater(deps: Deps): ServiceWorkerUpdater {
 /** The app's one updater, wired to the real browser. */
 export const serviceWorkerUpdater = createServiceWorkerUpdater({
   container: typeof navigator === 'undefined' ? undefined : navigator.serviceWorker,
+  loadedAssets: () =>
+    performance
+      .getEntriesByType('resource')
+      .map((entry) => entry.name)
+      .filter((url) => url.startsWith(`${window.location.origin}/assets/`)),
   document,
   reload: () => window.location.reload(),
   setInterval: (callback, ms) => window.setInterval(callback, ms),

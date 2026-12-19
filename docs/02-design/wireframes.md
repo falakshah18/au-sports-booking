@@ -71,7 +71,7 @@ The older "v1 · …" pages (one booking = whole court, single admin role) are k
 | AM2 | Today — list of games | Now / Next / Later tabs; one row per game with "3/4". | One hour at a time instead of a wide board. |
 | AM3 | Who's playing (game sheet) | Bottom-sheet roster with No-show per player and undo toast. | Big targets; undo, not confirm. |
 | AM4 | ID check — one at a time | Front / Back tabs, checklist (as drawn; not built), big Approve / Reject kept apart. | No swipe-to-approve — approving must be deliberate. |
-| AM5 | Reject — pick a reason | 5 one-tap reasons as drawn (4 are built: the programme/year reason was removed), short message for "other", preview of the student's message. | Staff see exactly what the student will read. |
+| AM5 | Reject — pick a reason | 5 one-tap reasons as drawn. Built (open item 22, 19 Dec 2026): 4 quick-reason buttons (blurry or dark photo, not an AU ID card, name doesn't match, ID card has expired; the programme/year reason was removed) that fill an always-visible, editable message box, which is the student's message itself (no separate preview). | Staff see exactly what the student will read. |
 | AM6 | Approve several at once | Photo thumbnails, reminder to look first, exact count on the button. | Speed for the start of term without skipping the photos. |
 | AM7 | Block courts — Super admin and Admin (drawn as "Reception admin") | Upcoming and repeating blocks; New block. | List first; "New block" is the one primary button. |
 | AM8 | New block — step 2: when? | Start / end time, first day, repeat weekdays until a date. | One question per step. |

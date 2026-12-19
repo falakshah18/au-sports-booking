@@ -52,6 +52,15 @@ Only sign-in: it runs before a session exists, so there is no token to send yet.
 this set; adding to it needs that test, and the docs, updated in the same change.
 """
 
+MACHINE_ROUTES: Final[frozenset[tuple[str, str]]] = frozenset({("POST", "/api/v1/internal/tick")})
+"""``(method, path)`` pairs that skip both checks: called by a machine, never a browser.
+
+Only Cloud Scheduler's wake-up (ADR-016). It sends no ``Origin`` and no cookie, and the route
+reads neither: it accepts only a Google-signed bearer token for one service account, which a
+browser cannot attach on a cross-site request, so there is nothing for CSRF to protect. A test
+pins this set; adding to it needs that test, and the docs, updated in the same change.
+"""
+
 _REFERER_SCHEMES: Final = frozenset({"http", "https"})
 
 # A refused origin is logged so a CORS_ORIGINS typo can be diagnosed. Only a value shaped like
@@ -133,7 +142,11 @@ class CsrfMiddleware:
         self._allowed_origins = frozenset(config.CORS_ORIGINS)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or scope["method"] in SAFE_METHODS:
+        if (
+            scope["type"] != "http"
+            or scope["method"] in SAFE_METHODS
+            or (scope["method"], scope["path"]) in MACHINE_ROUTES
+        ):
             await self.app(scope, receive, send)
             return
 

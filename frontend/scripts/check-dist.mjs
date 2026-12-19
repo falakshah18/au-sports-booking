@@ -15,7 +15,13 @@ if (existsSync(join(dist, 'mockServiceWorker.js')))
   problems.push('dist/mockServiceWorker.js exists');
 
 // Markers that only appear in the MSW library or our mock code.
-const MARKERS = ['mockServiceWorker', 'setupWorker', 'Mock persona', 'mock-csrf-token'];
+const MARKERS = [
+  'mockServiceWorker',
+  'setupWorker',
+  'Mock persona',
+  'mock-csrf-token',
+  'mock-google-id-token',
+];
 function walk(dir) {
   for (const name of readdirSync(dir)) {
     const full = join(dir, name);
@@ -29,32 +35,21 @@ function walk(dir) {
 }
 walk(dist);
 
-// The service worker (ADR-015): written by the build, filled in, and it lists the app shell, the
-// manifest and every hashed file under assets/, so an installed app can open offline.
+// The service worker (ADR-015): written by the build and filled in. It keeps the shell, the
+// manifest and every file index.html loads (so the installed app opens offline), and nothing
+// else on install (a lazy page is kept when first used, ADR-016's cost note).
 if (!existsSync(join(dist, 'sw.js'))) problems.push('dist/sw.js is missing');
 else {
   const sw = readFileSync(join(dist, 'sw.js'), 'utf8');
   if (sw.includes('__BUILD_ID__') || sw.includes('__PRECACHE_JSON__'))
     problems.push('dist/sw.js still has a placeholder');
   const listed = JSON.parse(/JSON\.parse\('(\[.*?\])'\)/.exec(sw)?.[1] ?? '[]');
-  for (const must of ['/index.html', '/manifest.webmanifest'])
+  const index = readFileSync(join(dist, 'index.html'), 'utf8');
+  const loaded = [...index.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]);
+  for (const must of ['/index.html', '/manifest.webmanifest', ...loaded])
     if (!listed.includes(must)) problems.push(`dist/sw.js does not keep ${must}`);
-  const built = [];
-  const collect = (dir) => {
-    for (const name of readdirSync(dir)) {
-      const full = join(dir, name);
-      if (statSync(full).isDirectory()) collect(full);
-      else if (!name.endsWith('.map')) built.push(full);
-    }
-  };
-  collect(join(dist, 'assets'));
-  for (const file of built) {
-    const url = `/assets/${file
-      .slice(join(dist, 'assets').length + 1)
-      .split('\\')
-      .join('/')}`;
-    if (!listed.includes(url)) problems.push(`dist/sw.js does not keep ${url}`);
-  }
+  for (const url of listed)
+    if (!existsSync(join(dist, url))) problems.push(`dist/sw.js keeps ${url}, which is not built`);
   if (listed.some((url) => url.startsWith('/api')))
     problems.push('dist/sw.js would keep something under /api');
 }

@@ -84,6 +84,7 @@ describe('ID checks under attack', () => {
     await user.click(screen.getByRole('button', { name: 'Reject…' }));
     const sheet = screen.getByRole('alertdialog', { name: 'Why are you rejecting it?' });
     expect(within(sheet).getByRole('checkbox', { name: /Let Riya send new photos/ })).toBeVisible();
+    await user.click(within(sheet).getByRole('button', { name: 'Photo is blurry or too dark' }));
     await user.click(within(sheet).getByRole('button', { name: 'Reject and tell Riya' }));
     const toast = await screen.findByText('Rejected. Riya will get an email.');
     expect(toast.textContent).not.toMatch(/[\u202a-\u202e\u2066-\u2069]/u);
@@ -131,14 +132,12 @@ describe('ID checks under attack — rejecting one student (there is no bulk rej
   it('cleans HTML-looking and control characters from the message and shows it as text', async () => {
     const bodies = trackRejections();
     const { user, sheet } = await openRejectSheet();
-    await user.click(within(sheet).getByRole('radio', { name: 'Other — write a short message' }));
     fireEvent.change(within(sheet).getByLabelText(/Message for Riya/), {
       target: {
         value: '  <b>Retake</b>\u0000 the \u202ephoto\u202c <img src=x onerror=alert(1)>\u0007 ',
       },
     });
     const cleaned = '<b>Retake</b> the photo <img src=x onerror=alert(1)>';
-    expect(within(sheet).getByText(`Riya will see: “${cleaned}”`)).toBeInTheDocument();
     await user.click(within(sheet).getByRole('button', { name: 'Reject and tell Riya' }));
 
     expect(await screen.findByText('Rejected. Riya will get an email.')).toBeVisible();
@@ -164,7 +163,6 @@ describe('ID checks under attack — rejecting one student (there is no bulk rej
   it('a message of only invisible characters is refused in the sheet and never sent', async () => {
     const bodies = trackRejections();
     const { user, sheet } = await openRejectSheet();
-    await user.click(within(sheet).getByRole('radio', { name: 'Other — write a short message' }));
     fireEvent.change(within(sheet).getByLabelText(/Message for Riya/), {
       target: { value: '\u200b\u200c\u200d\u2060\u202e\u0001\u0002' },
     });
@@ -179,7 +177,6 @@ describe('ID checks under attack — rejecting one student (there is no bulk rej
   it('the message needs 5 visible characters: 4 is refused with the reason, 5 goes through', async () => {
     const bodies = trackRejections();
     const { user, sheet } = await openRejectSheet();
-    await user.click(within(sheet).getByRole('radio', { name: 'Other — write a short message' }));
     const field = within(sheet).getByLabelText(/Message for Riya/);
     fireEvent.change(field, { target: { value: '  abcd  ' } });
     await user.click(within(sheet).getByRole('button', { name: 'Reject and tell Riya' }));
@@ -199,10 +196,35 @@ describe('ID checks under attack — rejecting one student (there is no bulk rej
     expect(bodies[0]).toMatchObject({ reason_code: 'OTHER', reason: 'مرحبا' });
   });
 
-  it('the message box stops at 300 characters', async () => {
+  it('the message box stops at 300 characters, also after a quick reason filled it', async () => {
     const { user, sheet } = await openRejectSheet();
-    await user.click(within(sheet).getByRole('radio', { name: 'Other — write a short message' }));
-    expect(within(sheet).getByLabelText(/Message for Riya/)).toHaveAttribute('maxlength', '300');
+    const box = within(sheet).getByLabelText(/Message for Riya/);
+    expect(box).toHaveAttribute('maxlength', '300');
+    await user.click(within(sheet).getByRole('button', { name: 'Not an AU ID card' }));
+    await user.type(box, 'x'.repeat(300));
+    expect((box as HTMLTextAreaElement).value.length).toBe(300);
+  });
+
+  it('a quick reason tapped many times, or all of them in turn, sends one request with the last', async () => {
+    const bodies = trackRejections();
+    const { user, sheet } = await openRejectSheet();
+    for (const label of [
+      'Photo is blurry or too dark',
+      'Not an AU ID card',
+      "Name doesn't match",
+      'ID card has expired',
+      'ID card has expired',
+    ]) {
+      await user.click(within(sheet).getByRole('button', { name: label }));
+    }
+    expect(within(sheet).getAllByRole('button', { pressed: true })).toHaveLength(1);
+    await user.click(within(sheet).getByRole('button', { name: 'Reject and tell Riya' }));
+    expect(await screen.findByText('Rejected. Riya will get an email.')).toBeVisible();
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({
+      reason_code: 'OTHER',
+      reason: 'Your ID card has expired. Please send photos of your current AU ID card.',
+    });
   });
 
   it('Escape closes the reject sheet and rejects nobody', async () => {
@@ -217,6 +239,7 @@ describe('ID checks under attack — rejecting one student (there is no bulk rej
   it('rejecting a student someone else already decided says so and changes nothing more', async () => {
     const { user, sheet } = await openRejectSheet();
     Object.assign(findUser('u-riya')!, { verification_status: 'APPROVED' });
+    await user.click(within(sheet).getByRole('button', { name: 'Photo is blurry or too dark' }));
     await user.click(within(sheet).getByRole('button', { name: 'Reject and tell Riya' }));
     expect(await screen.findByText(/Someone else already checked this student/)).toBeVisible();
     expect(findUser('u-riya')!.verification_status).toBe('APPROVED');
@@ -226,6 +249,7 @@ describe('ID checks under attack — rejecting one student (there is no bulk rej
   it('a double click on "Reject and tell Riya" sends one request', async () => {
     const bodies = trackRejections();
     const { user, sheet } = await openRejectSheet();
+    await user.click(within(sheet).getByRole('button', { name: 'Photo is blurry or too dark' }));
     await user.dblClick(within(sheet).getByRole('button', { name: 'Reject and tell Riya' }));
     expect(await screen.findByText('Rejected. Riya will get an email.')).toBeVisible();
     await waitFor(() => expect(bodies).toHaveLength(1));
@@ -234,6 +258,7 @@ describe('ID checks under attack — rejecting one student (there is no bulk rej
   it('a missing CSRF cookie is explained and rejects nobody', async () => {
     const { user, sheet } = await openRejectSheet();
     clearCsrfCookie();
+    await user.click(within(sheet).getByRole('button', { name: 'Photo is blurry or too dark' }));
     await user.click(within(sheet).getByRole('button', { name: 'Reject and tell Riya' }));
     expect(
       await screen.findByText('Your session needs a refresh. Reload the page and try again.'),

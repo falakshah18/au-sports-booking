@@ -282,9 +282,13 @@ function approveStudent(student: DbUser, until: string, actor: DbUser): void {
 
 const notAStudent = () => apiError(404, 'NOT_FOUND', 'Student not found.');
 
-/** Backend `TERMS_NOT_ACCEPTED_MESSAGE` (app/services/admin_users.py): approval waits for the rules. */
-const TERMS_NOT_ACCEPTED_MESSAGE =
-  "This student hasn't agreed to the current terms and conditions yet. The app asks them to agree when they next open it; you can approve them after that.";
+/**
+ * Backend `TERMS_NOT_ACCEPTED_MESSAGE` (app/services/admin_users.py, a test compares them):
+ * approval and renewal at the desk wait only for a student with no agreement on file at all,
+ * never for rules published later or a renewal (open item 23, 19 Dec 2026).
+ */
+export const TERMS_NOT_ACCEPTED_MESSAGE =
+  "This student hasn't agreed to the terms and conditions yet. The app asks them to agree when they next open it; you can approve them after that.";
 const invalid = (message: string) => apiError(422, 'VALIDATION_ERROR', message);
 
 /** An ISO 8601 date-time with a UTC offset (`Z` or `+05:30`), as Pydantic's `AwareDatetime`. */
@@ -675,7 +679,8 @@ export const staffOpsHandlers = [
       if (!student.onboarding_complete) {
         return apiError(400, 'INVALID_ONBOARDING', "This student hasn't sent ID photos yet.");
       }
-      // ADR-014: the current version, and for a renewal an acceptance made for it.
+      // ADR-014: any agreement on file, in any version (open item 23), renewals included
+      // (19 Dec 2026).
       if (!termsAcceptedForApproval(student)) {
         return apiError(400, 'INVALID_ONBOARDING', TERMS_NOT_ACCEPTED_MESSAGE);
       }
@@ -798,8 +803,8 @@ export const staffOpsHandlers = [
     if (current === 'EXPIRED' && !student.onboarding_complete) {
       return apiError(400, 'INVALID_ONBOARDING', "This student hasn't sent their photos yet.");
     }
-    // "Extend access" on an EXPIRED student is a renewal at the desk: the student must have
-    // accepted the terms for it, like a renewal with new photos (ADR-014).
+    // "Extend access" on an EXPIRED student is a renewal at the desk: any agreement to the rules
+    // on file is enough (product owner, 19 Dec 2026); only a student with none is held.
     if (current === 'EXPIRED' && !termsAcceptedForApproval(student)) {
       return apiError(400, 'INVALID_ONBOARDING', TERMS_NOT_ACCEPTED_MESSAGE);
     }

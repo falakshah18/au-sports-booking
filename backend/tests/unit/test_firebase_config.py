@@ -56,7 +56,10 @@ def test_api_goes_to_cloud_run_before_the_spa_fallback() -> None:
         "source": "/api/**",
         "run": {"serviceId": "api", "region": "asia-south1", "pinTag": False},
     }
-    assert rewrites[-1] == {"source": "**", "destination": "/index.html"}
+    # Only paths without a dot fall back to the app: a missing /assets/x.js, /sw.js, /.env or
+    # /firebase.json is a real 404, never the app's HTML with 200 (which a browser or the service
+    # worker could keep under a script's name after a release). App routes have no dots.
+    assert rewrites[-1] == {"source": "**/!(*.*)", "destination": "/index.html"}
     assert len(rewrites) == 2
 
 
@@ -109,3 +112,23 @@ def test_the_service_worker_is_never_cached_by_the_browser() -> None:
     # A worker the browser keeps for a day would hide every new release for a day (ADR-015).
     assert _headers_for("/sw.js")["Cache-Control"] == "no-cache"
     assert (REPO / "frontend" / "src" / "pwa" / "sw.js").is_file()
+
+
+def test_api_answers_keep_the_apis_own_no_store_and_strict_csp() -> None:
+    # Hosting headers replace what Cloud Run sends, and the catch-all `**` block (the app's
+    # page headers, Cache-Control: no-cache) also matches /api/**. A later /api/** block puts back
+    # what the API itself sends: personal JSON is never stored by the browser, and its CSP is
+    # default-src 'none' (security_headers.py).
+    blocks = [block["source"] for block in _hosting()["headers"]]
+    assert blocks[-1] == "/api/**", "the /api/** block must come last so it wins"
+    api = _headers_for("/api/**")
+    assert api["Cache-Control"] == "no-store"
+    assert api["Content-Security-Policy"] == "default-src 'none'; frame-ancestors 'none'"
+
+
+def test_no_route_of_the_app_has_a_dot() -> None:
+    # The fallback rewrite skips dotted paths; a route with a dot would be a 404 on Hosting.
+    router = (REPO / "frontend" / "src" / "router.tsx").read_text(encoding="utf-8")
+    paths = re.findall(r"path:\s*['\"]([^'\"]+)['\"]", router)
+    assert paths
+    assert [p for p in paths if "." in p] == []
