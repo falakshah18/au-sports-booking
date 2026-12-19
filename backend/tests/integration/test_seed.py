@@ -50,8 +50,8 @@ NOW = datetime(2026, 12, 14, 14, 20, tzinfo=IST)  # Monday
 TODAY = NOW.date()
 
 # The dev seed's sample courts (database.md): 3 + 2 + 1 + 1 + 1 + 1 = 9, each booked whole by one
-# student (capacity 1, #61 / #153). The production seed has none (#152): a Super admin enters the
-# real courts.
+# student (capacity 1, #61 / #153). The production seed adds AU's real list instead
+# (tests/integration/test_seed_au_sports.py, open item 21).
 EXPECTED_SAMPLE_COURTS = {
     ("Badminton", "Badminton Court 1"): 1,
     ("Badminton", "Badminton Court 2"): 1,
@@ -819,11 +819,12 @@ def _run_seed_cli(*args: str, **env: str) -> subprocess.CompletedProcess[str]:
 
 
 @pytest.mark.slow
-async def test_production_seed_creates_the_settings_row_only(
+async def test_production_seed_creates_the_settings_row_and_aus_sports(
     committed_db: CommittedDb, tmp_path: Path
 ) -> None:
-    # #152's acceptance check, end to end: a fresh production database has no sports or courts
-    # until a Super admin adds them, and a second run (every deploy) adds none either.
+    # End to end, as the migrate job runs it: a fresh production database gets the settings row
+    # and AU's 10 sports with 20 whole courts (open item 21, 19 Dec 2026; #152 had none), and a
+    # second run (every deploy) adds nothing. No users, bookings or photos.
     env = {
         "APP_ENV": "production",
         "LOG_LEVEL": "INFO",
@@ -837,11 +838,14 @@ async def test_production_seed_creates_the_settings_row_only(
 
     assert first.returncode == 0, first.stdout + first.stderr
     assert "base seed: created the settings row" in first.stdout
+    assert "sports seed: created 10 sports, 20 courts" in first.stdout
     assert second.returncode == 0, second.stdout + second.stderr
     assert "base seed: nothing to do" in second.stdout
+    assert "sports seed: nothing to do (sports already exist)" in second.stdout
     assert "dev seed" not in first.stdout + second.stdout
     async with committed_db.session() as check:
-        assert await _counts(check) == {
-            table: int(table == "system_settings") for table in COUNTED_TABLES
-        }
+        expected = {table: 0 for table in COUNTED_TABLES}
+        expected.update(system_settings=1, sports=10, venues=20)
+        assert await _counts(check) == expected
+        assert all(v.capacity == 1 for v in (await _courts(check)).values())
     assert _webp_files(tmp_path) == []

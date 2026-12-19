@@ -309,23 +309,41 @@ async def test_approval_keeps_the_acceptance_and_does_not_ask_again(
     }
 
 
-@pytest.mark.parametrize("version", [None, "2026-01-01"])
-async def test_a_student_who_has_not_accepted_the_current_version_cannot_be_approved(
-    db_session: AsyncSession, client_as: ClientAs, version: str | None
+async def test_a_student_who_never_accepted_the_rules_cannot_be_approved(
+    db_session: AsyncSession, client_as: ClientAs
 ) -> None:
-    student = await make_student(
-        db_session,
-        status=S.PENDING,
-        terms_accepted_at=None if version is None else APPROVED_AT,
-        terms_version=version,
-    )
+    # Only a student whose photos predate the rules gate (migration 0025 cleared every stored
+    # acceptance) can be waiting without one; they agree in the app first.
+    student = await make_student(db_session, status=S.PENDING, terms_accepted_at=None)
 
     resp = await _approve(db_session, client_as, student)
 
     assert (resp.status_code, resp.json()["error_code"]) == (400, "INVALID_ONBOARDING")
-    assert "terms" in resp.json()["message"]
+    assert resp.json()["message"] == (
+        "This student hasn't agreed to the terms and conditions yet. The app asks them to agree "
+        "when they next open it; you can approve them after that."
+    )
     await db_session.refresh(student)
     assert student.verification_status == S.PENDING
+
+
+async def test_a_student_who_accepted_an_older_version_is_approved(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    # Open item 23 (19 Dec 2026): rules published after they accepted never block the approval.
+    student = await make_student(
+        db_session, status=S.PENDING, terms_accepted_at=APPROVED_AT, terms_version="2026-01-01"
+    )
+
+    resp = await _approve(db_session, client_as, student)
+
+    assert resp.status_code == 200, resp.text
+    await db_session.refresh(student)
+    assert student.verification_status == S.APPROVED
+    # The acceptance on file is kept as it was, so the app still asks for the current version
+    # before the first booking.
+    assert (student.terms_accepted_at, student.terms_version) == (APPROVED_AT, "2026-01-01")
+    assert _must_accept(await _me_terms(client_as(student))) is True
 
 
 async def test_a_re_approval_after_rejection_is_not_refused_for_the_terms(
@@ -347,32 +365,36 @@ async def test_a_re_approval_after_rejection_is_not_refused_for_the_terms(
     assert _must_accept(await _me_terms(client_as(student))) is False
 
 
-async def test_bulk_approval_keeps_acceptances_and_skips_a_student_who_owes_the_terms(
+async def test_bulk_approval_keeps_acceptances_and_skips_only_a_student_who_never_accepted(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     approver = await make_staff(db_session, role=Role.ADMIN)
     accepted = await make_student(db_session, status=S.PENDING)
-    stale = await make_student(
+    older = await make_student(
         db_session, status=S.PENDING, terms_accepted_at=APPROVED_AT, terms_version="2026-01-01"
     )
+    never = await make_student(db_session, status=S.PENDING, terms_accepted_at=None)
     body = {
         "students": [
             {
                 "user_id": str(s.id),
                 "expected_id_card_uploaded_at": s.id_card_uploaded_at.isoformat(),  # type: ignore[union-attr]
             }
-            for s in (accepted, stale)
+            for s in (accepted, older, never)
         ]
     }
 
     resp = await client_as(approver).post("/api/v1/admin/users/bulk-approve", json=body)
 
     assert resp.status_code == 200, resp.text
-    assert [item["id"] for item in resp.json()["approved"]] == [str(accepted.id)]
-    assert [item["id"] for item in resp.json()["skipped"]] == [str(stale.id)]
+    assert [item["id"] for item in resp.json()["approved"]] == [str(accepted.id), str(older.id)]
+    assert resp.json()["skipped"] == [{"id": str(never.id), "reason": "INCOMPLETE"}]
     await db_session.refresh(accepted)
+    await db_session.refresh(older)
     assert accepted.terms_version == VERSION
+    assert older.terms_version == "2026-01-01"
     assert _must_accept(await _me_terms(client_as(accepted))) is False
+    assert _must_accept(await _me_terms(client_as(older))) is True
 
 
 async def test_an_approved_student_who_accepted_is_not_asked_again(
@@ -428,10 +450,7 @@ async def test_a_new_version_asks_a_waiting_student_who_keeps_their_place_in_the
     terms = await _me_terms(client)
     assert (terms["current_version"], terms["must_accept"]) == ("2026-12-18.2", True)
     uploaded_at = student.id_card_uploaded_at
-    # Approval waits for the agreement ...
-    refused = await _approve(db_session, client_as, student)
-    assert (refused.status_code, refused.json()["error_code"]) == (400, "INVALID_ONBOARDING")
-    # ... which needs no new photos.
+    # Agreeing needs no new photos and keeps the place in the queue ...
     fresh = await client.post(
         ACCEPT, json={"terms_accepted": True, "terms_version": "2026-12-18.2"}
     )
@@ -440,6 +459,21 @@ async def test_a_new_version_asks_a_waiting_student_who_keeps_their_place_in_the
     await db_session.refresh(student)
     assert student.id_card_uploaded_at == uploaded_at
     assert (await _approve(db_session, client_as, student)).status_code == 200
+
+
+async def test_a_new_version_never_holds_up_the_approval_of_a_waiting_student(
+    db_session: AsyncSession, client_as: ClientAs
+) -> None:
+    # ... but the desk need not wait for it (open item 23, 19 Dec 2026).
+    student = await make_student(db_session, status=S.PENDING)
+    db_session.add(TermsVersion(version="2026-12-18.2", rules=["Be kind."]))
+    await db_session.flush()
+
+    resp = await _approve(db_session, client_as, student)
+
+    assert resp.status_code == 200, resp.text
+    terms = await _me_terms(client_as(student))
+    assert (terms["accepted_version"], terms["must_accept"]) == (VERSION, True)
 
 
 # --- POST /me/terms -----------------------------------------------

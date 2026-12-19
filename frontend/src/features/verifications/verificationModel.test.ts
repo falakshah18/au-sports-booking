@@ -5,7 +5,9 @@ import { addMonths } from '@/mocks/rules';
 import {
   cleanReason,
   paramsFor,
-  REJECT_REASONS,
+  QUICK_REASONS,
+  REASON_MAX_LENGTH,
+  REASON_MIN_LENGTH,
   renewalLabel,
   searchTerm,
   studentName,
@@ -28,8 +30,8 @@ function serverDefaults(): Record<string, string> {
   return entries;
 }
 
-describe('reject reasons', () => {
-  it('offers the four codes with the same default messages as the server (no programme/year)', () => {
+describe('quick reject reasons (open item 22, 19 Dec 2026)', () => {
+  it('offers 3 to 4 one-tap reasons whose texts are the server defaults for their codes', () => {
     const defaults = serverDefaults();
     expect(Object.keys(defaults).sort()).toEqual([
       'NAME_MISMATCH',
@@ -37,10 +39,32 @@ describe('reject reasons', () => {
       'OTHER',
       'PHOTO_UNCLEAR',
     ]);
-    expect(REJECT_REASONS.map((r) => r.code).sort()).toEqual(Object.keys(defaults).sort());
-    for (const reason of REJECT_REASONS) {
-      if (reason.code !== 'OTHER') expect(reason.message).toBe(defaults[reason.code]);
+    expect(QUICK_REASONS.length).toBeGreaterThanOrEqual(3);
+    expect(QUICK_REASONS.length).toBeLessThanOrEqual(4);
+    // Every reason code the server knows, except the catch-all OTHER, has its own button with the
+    // server's default sentence word for word (what the student reads on /rejected and by email).
+    for (const code of ['PHOTO_UNCLEAR', 'NOT_AU_ID', 'NAME_MISMATCH'] as const) {
+      const reason = QUICK_REASONS.find((r) => r.code === code);
+      expect(reason?.message).toBe(defaults[code]);
     }
+    expect(QUICK_REASONS.map((r) => r.label)).toEqual([
+      'Photo is blurry or too dark',
+      'Not an AU ID card',
+      "Name doesn't match",
+      'ID card has expired',
+    ]);
+    expect(QUICK_REASONS.find((r) => r.id === 'expired')).toMatchObject({ code: 'OTHER' });
+  });
+
+  it('every quick reason is a message the server accepts as it is', () => {
+    const ids = new Set<string>();
+    for (const reason of QUICK_REASONS) {
+      ids.add(reason.id);
+      expect(cleanReason(reason.message)).toBe(reason.message);
+      expect(visibleLength(reason.message)).toBeGreaterThanOrEqual(REASON_MIN_LENGTH);
+      expect(reason.message.length).toBeLessThanOrEqual(REASON_MAX_LENGTH);
+    }
+    expect(ids.size).toBe(QUICK_REASONS.length);
   });
 });
 

@@ -54,7 +54,7 @@ function renderIdChecks(persona: PersonaId = 'admin') {
 const reviewHeading = (name: string) => screen.findByRole('heading', { level: 2, name });
 
 describe('ID checks — desktop review (AD03)', () => {
-  it('rejects with a one-tap reason, previews what the student reads, then opens the next', async () => {
+  it('rejects with a one-tap reason that fills the editable message, then opens the next', async () => {
     setViewport(1440);
     const user = renderIdChecks();
     expect(await reviewHeading('Riya Shah')).toBeInTheDocument();
@@ -66,39 +66,28 @@ describe('ID checks — desktop review (AD03)', () => {
 
     await user.click(screen.getByRole('button', { name: 'Reject…' }));
     const sheet = screen.getByRole('alertdialog', { name: 'Why are you rejecting it?' });
-    expect(
-      within(sheet).getByText(
-        'Riya will see: “Your photo is blurry or too dark. Please retake it in good light.”',
-      ),
-    ).toBeInTheDocument();
-
-    await user.click(within(sheet).getByRole('radio', { name: "Name doesn't match" }));
-    expect(
-      within(sheet).getByText(
-        "Riya will see: “The name on the ID card doesn't match your AU account. Please send photos of your own AU ID card.”",
-      ),
-    ).toBeInTheDocument();
-
-    await user.click(within(sheet).getByRole('radio', { name: 'Other — write a short message' }));
-    expect(within(sheet).getByText(/Riya will see:/)).toHaveTextContent(
-      'Riya will see: your message',
-    );
+    const box = within(sheet).getByRole('textbox', { name: /Message for Riya/ });
+    // Nothing is chosen for the approver: the reason is compulsory (open item 22, 19 Dec 2026).
+    expect(box).toHaveValue('');
     await user.click(within(sheet).getByRole('button', { name: 'Reject and tell Riya' }));
     expect(
       within(sheet).getByText('Write a short message for Riya (5 to 300 characters).'),
     ).toBeInTheDocument();
-    fireEvent.change(within(sheet).getByLabelText(/Message for Riya/), {
-      target: { value: 'Please send both sides of the card.' },
-    });
-    expect(
-      within(sheet).getByText('Riya will see: “Please send both sides of the card.”'),
-    ).toBeInTheDocument();
+
+    // One tap fills the box with the sentence Riya reads ...
+    await user.click(within(sheet).getByRole('button', { name: "Name doesn't match" }));
+    expect(box).toHaveValue(
+      "The name on the ID card doesn't match your AU account. Please send photos of your own AU ID card.",
+    );
+    // ... and the box stays editable: what is in it is what is sent.
+    fireEvent.change(box, { target: { value: 'Please send both sides of the card.' } });
     await user.click(within(sheet).getByRole('button', { name: 'Reject and tell Riya' }));
 
     expect(await screen.findByText('Rejected. Riya will get an email.')).toBeInTheDocument();
     expect(findUser('u-riya')).toMatchObject({
       verification_status: 'REVOKED',
-      rejection_code: 'OTHER',
+      // The tapped reason's code stays with its edited text.
+      rejection_code: 'NAME_MISMATCH',
       rejection_reason: 'Please send both sides of the card.',
     });
     expect(await reviewHeading('Meera Vora')).toBeInTheDocument();
@@ -222,6 +211,7 @@ describe('ID checks — approve with and without a date', () => {
     expect(await reviewHeading('Riya Shah')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Reject…' }));
     const sheet = screen.getByRole('alertdialog', { name: 'Why are you rejecting it?' });
+    await user.click(within(sheet).getByRole('button', { name: 'Photo is blurry or too dark' }));
     await user.click(within(sheet).getByRole('button', { name: 'Reject and tell Riya' }));
     expect(
       await screen.findByText('Someone else already checked this student.'),
@@ -243,7 +233,7 @@ describe('ID checks — approve with and without a date', () => {
     await reviewHeading('Riya Shah');
     await user.click(screen.getByRole('button', { name: 'Reject…' }));
     const sheet = screen.getByRole('alertdialog', { name: 'Why are you rejecting it?' });
-    await user.click(within(sheet).getByRole('radio', { name: 'Not an AU ID card' }));
+    await user.click(within(sheet).getByRole('button', { name: 'Not an AU ID card' }));
     await user.click(within(sheet).getByRole('button', { name: 'Reject and tell Riya' }));
     await screen.findByText('Rejected. Riya will get an email.');
     expect(body).toEqual({
@@ -296,6 +286,7 @@ describe('ID checks — a quick double approve or reject', () => {
     expect(await reviewHeading('Riya Shah')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Reject…' }));
     const sheet = screen.getByRole('alertdialog', { name: 'Why are you rejecting it?' });
+    await user.click(within(sheet).getByRole('button', { name: 'Photo is blurry or too dark' }));
     const button = within(sheet).getByRole('button', { name: 'Reject and tell Riya' });
 
     fireEvent.click(button);
@@ -672,7 +663,9 @@ describe('ID checks — other statuses', () => {
     });
     await user.click(screen.getByRole('button', { name: 'Save date' }));
 
-    expect(await screen.findByText(/hasn't agreed to the current terms/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/hasn't agreed to the terms and conditions yet/),
+    ).toBeInTheDocument();
     expect(findUser('u-student-expired')).toMatchObject({ verification_status: 'EXPIRED' });
   });
 
@@ -765,7 +758,6 @@ describe('ID checks — the reject message', () => {
     expect(await reviewHeading('Riya Shah')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Reject…' }));
     const sheet = screen.getByRole('alertdialog', { name: 'Why are you rejecting it?' });
-    await user.click(within(sheet).getByRole('radio', { name: 'Other — write a short message' }));
     fireEvent.change(within(sheet).getByLabelText(/Message for Riya/), {
       target: { value: '\u200b\u200c\u200d\u2060\u202e\u200b' },
     });
@@ -895,6 +887,7 @@ describe('ID checks — selecting several offers only Approve (no bulk reject, 1
     await user.click(screen.getByRole('button', { name: 'Reject…' }));
     const sheet = screen.getByRole('alertdialog', { name: 'Why are you rejecting it?' });
     expect(within(sheet).getByRole('button', { name: 'Reject and tell Riya' })).toBeEnabled();
+    await user.click(within(sheet).getByRole('button', { name: 'Photo is blurry or too dark' }));
     await user.click(within(sheet).getByRole('button', { name: 'Reject and tell Riya' }));
     await waitFor(() => expect(findUser('u-riya')!.verification_status).toBe('REVOKED'));
     expect(findUser('u-meera')!.verification_status).toBe('PENDING');

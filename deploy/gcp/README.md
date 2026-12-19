@@ -40,12 +40,12 @@ The Super admin and the email sender are interim (a developer's account and mail
 
 After the first deploy, also run `./deploy/gcp/deploy.sh --print-forwarded-for`. Check that `client_ip` in the api log is your own public IP. If it isn't, set `TRUSTED_PROXY_HOPS` in `config.env` so it is, and deploy again.
 
-## First run: add the real sports and courts
+## First run: check the real sports and courts
 
-The production seed (`python -m app.seed`, run by the `migrate` job on every deploy) creates only the booking rules: **no sports and no courts**, so students see nothing to book until a Super admin adds them. After the first deploy:
+The production seed (`python -m app.seed`, run by the `migrate` job on every deploy) creates the booking rules and, **only while the database has no sports at all**, AU's real sports and courts (open item 21, answered 19 Dec 2026): Badminton 5 courts, Squash 2, Table Tennis 2 ("Table 1", "Table 2"), Futsal 1, Football 1 ("Ground 1"), Basketball 1, Lawn Tennis 2, Pickleball 2, Cricket 2 nets ("Net 1", "Net 2") and Volleyball 2, each court booked whole by one student. A database where a Super admin already added any sport gets nothing from it; a later deploy never changes the Super admin's Sports & courts. After the first deploy:
 
 1. Sign in at `https://sportsbooking-ahduni.web.app` with an address from `SUPER_ADMIN_EMAILS`.
-2. Open More > **Sports & courts** (`/admin/sports`; Super admins only, an Admin does not see it) and press **Add a sport**. Give the name and the number of courts (1 to 20): the courts are named "Court 1" to "Court N" and each is booked whole by one student.
+2. Open More > **Sports & courts** (`/admin/sports`; Super admins only, an Admin does not see it) and check the list. **Add a sport** adds another one: give the name and the number of courts (1 to 20); its courts are named "Court 1" to "Court N".
 3. Later changes (more or fewer courts, rename, close or reopen a sport) are made on the same page. Retiring courts or closing a sport cancels their future bookings and emails each student once; the page shows how many first.
 4. Check Booking rules (opening hours, daily limit) and Rules & regulations (the real terms text, [open item 20](../../docs/06-open-items.md)) before students sign in.
 
@@ -54,7 +54,7 @@ The production seed (`python -m app.seed`, run by the `migrate` job on every dep
 Only needed when a database already exists (a first deploy has nothing to migrate).
 
 - **Rules text.** The built-in terms text and its version (`2026-12-19`: the sports rules, no alumni sentence) apply only while `terms_versions` has no published row. If a Super admin already published a version on Rules & regulations, students keep seeing that text, and an older one may still say "accept again each time your ID is approved", start with the alumni sentence and lack the sports rules. Before or right after the deploy, a Super admin opens Rules & regulations and publishes the text again without those sentences (publishing a new version also asks everyone to agree again, which is intended).
-- **Everyone agrees again.** Migration 0025 cleared every stored terms acceptance (`terms_accepted_at`, `terms_version`). Every student who is waiting at deploy time must therefore agree on `/terms` (they keep their photos and their place in the queue) before they can be approved: approving one student is refused with "This student hasn't agreed to the current terms and conditions yet...", and Select several / Approve N leaves those students out without a message (skip reason `INCOMPLETE`). Tell the front desk to expect a few extra clicks on the first day.
+- **Everyone agrees again.** Migration 0025 cleared every stored terms acceptance (`terms_accepted_at`, `terms_version`). Every student who is waiting at deploy time must therefore agree on `/terms` (they keep their photos and their place in the queue) before they can be approved: approving one student is refused with "This student hasn't agreed to the terms and conditions yet...", and Select several / Approve N leaves those students out and says how many (skip reason `INCOMPLETE`). (Rules published later never hold up an approval: open item 23, 19 Dec 2026. Only these students, who have no acceptance on file at all, wait.) Tell the front desk to expect a few extra clicks on the first day.
 - **Approved students** are sent to `/terms` once before their next booking, for the same reason.
 - [Open item 30](../../docs/06-open-items.md) tracks this until it is done.
 

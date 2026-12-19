@@ -282,9 +282,13 @@ function approveStudent(student: DbUser, until: string, actor: DbUser): void {
 
 const notAStudent = () => apiError(404, 'NOT_FOUND', 'Student not found.');
 
-/** Backend `TERMS_NOT_ACCEPTED_MESSAGE` (app/services/admin_users.py): approval waits for the rules. */
-const TERMS_NOT_ACCEPTED_MESSAGE =
-  "This student hasn't agreed to the current terms and conditions yet. The app asks them to agree when they next open it; you can approve them after that.";
+/**
+ * Backend `TERMS_NOT_ACCEPTED_MESSAGE` (app/services/admin_users.py, a test compares them):
+ * approval waits only for a student who never accepted the rules for this application, never for
+ * rules published later (open item 23, 19 Dec 2026).
+ */
+export const TERMS_NOT_ACCEPTED_MESSAGE =
+  "This student hasn't agreed to the terms and conditions yet. The app asks them to agree when they next open it; you can approve them after that.";
 const invalid = (message: string) => apiError(422, 'VALIDATION_ERROR', message);
 
 /** An ISO 8601 date-time with a UTC offset (`Z` or `+05:30`), as Pydantic's `AwareDatetime`. */
@@ -675,7 +679,8 @@ export const staffOpsHandlers = [
       if (!student.onboarding_complete) {
         return apiError(400, 'INVALID_ONBOARDING', "This student hasn't sent ID photos yet.");
       }
-      // ADR-014: the current version, and for a renewal an acceptance made for it.
+      // ADR-014: an acceptance for this application, in any version (open item 23); for a
+      // renewal one made for it.
       if (!termsAcceptedForApproval(student)) {
         return apiError(400, 'INVALID_ONBOARDING', TERMS_NOT_ACCEPTED_MESSAGE);
       }

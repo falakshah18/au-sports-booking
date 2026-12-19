@@ -109,7 +109,7 @@ const GATE_COPY: Record<StudentStage, { title: string; text: string }> = {
   },
   pending: {
     title: 'Agree to the new rules',
-    text: "The rules have changed since you sent your ID. Read them above and agree, so the sports office can approve you. You don't need to send your photos again, and you keep your place in the queue.",
+    text: "The rules have changed since you sent your ID. Read them above and agree before your first booking. You don't need to send your photos again, and you keep your place in the queue.",
   },
   approved: {
     title: 'Please agree to the new rules',

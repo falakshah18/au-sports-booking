@@ -5,8 +5,10 @@ these tests render what was queued with the real renderers, so a payload the pro
 the template that reads it can never drift apart.
 """
 
+import re
 import uuid
 from datetime import date
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -306,6 +308,73 @@ async def test_a_rejection_that_refuses_new_photos_says_so_in_the_email(
 
     row, _mail = await _only_email(db_session, student)
     assert (row.payload["kind"], row.payload["allow_reupload"]) == ("id_rejected", False)
+
+
+# The reject sheet's one-tap quick reasons (open item 22, 19 Dec 2026), read from the frontend so
+# the sentences the page fills in are exactly the ones tested here.
+_MODEL_TS = (
+    Path(__file__).resolve().parents[3]
+    / "frontend"
+    / "src"
+    / "features"
+    / "verifications"
+    / "verificationModel.ts"
+)
+_QUICK_REASON = re.compile(
+    r"code: '(?P<code>\w+)',\s*label: (?P<lq>['\"]).*?(?P=lq),\s*"
+    r"message:\s*(?P<q>['\"])(?P<text>.*?)(?P=q),",
+    re.DOTALL,
+)
+
+
+def _quick_reasons() -> list[tuple[str, str]]:
+    source = _MODEL_TS.read_text(encoding="utf-8")
+    block = source[source.index("export const QUICK_REASONS") :]
+    block = block[: block.index("];")]
+    return [(m["code"], m["text"]) for m in _QUICK_REASON.finditer(block)]
+
+
+def test_the_page_offers_three_or_four_quick_reasons_the_api_accepts() -> None:
+    reasons = _quick_reasons()
+    assert 3 <= len(reasons) <= 4
+    assert {code for code, _ in reasons} <= {c.value for c in RejectionCode}
+    for code, text in reasons:
+        if code != RejectionCode.OTHER:
+            assert text == DEFAULT_REJECTION_MESSAGES[RejectionCode(code)]
+
+
+@pytest.mark.parametrize("allow_reupload", [True, False], ids=["send-again", "visit-office"])
+@pytest.mark.parametrize(("code", "text"), _quick_reasons(), ids=lambda v: str(v)[:24])
+async def test_every_quick_reason_emails_the_rejected_student_once(
+    db_session: AsyncSession, client_as: ClientAs, code: str, text: str, allow_reupload: bool
+) -> None:
+    """Open item 22: single rejection only, and it emails the student, in both variants."""
+    admin = await make_staff(db_session, role=Role.ADMIN)
+    student = await make_student(db_session, status=S.PENDING, full_name="Isha Patel")
+    bystander = await make_student(db_session, status=S.PENDING)
+
+    await _reject(
+        client_as,
+        admin,
+        student,
+        reason_code=code,
+        reason=text,
+        expected_status="PENDING",
+        allow_reupload=allow_reupload,
+    )
+
+    row, mail = await _only_email(db_session, student)
+    assert row.template == EmailTemplate.VERIFICATION_REVOKED
+    assert row.payload["reason"] == text
+    assert (row.payload["reason_code"], row.payload["allow_reupload"]) == (code, allow_reupload)
+    assert f'Message from the sports office:\n"{text}"' in mail.text
+    if allow_reupload:
+        assert mail.subject == "Please send your AU ID photos again"
+        assert "Please visit the sports office" not in mail.text
+    else:
+        assert mail.subject == "The sports office couldn't accept your AU ID photos"
+        assert "Please visit the sports office to sort this out." in mail.text
+    assert await _emails(db_session, bystander) == []
 
 
 async def test_extending_an_expired_student_queues_the_approved_email(

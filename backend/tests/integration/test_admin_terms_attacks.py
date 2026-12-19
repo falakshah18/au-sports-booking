@@ -3,8 +3,9 @@
 Every held defence is pinned here: odd bodies, limits at and past the edge, Unicode, CSRF,
 methods, callers without the role, IST dates at midnight, the Activity log row; and, end to end
 through a real publication, that booking is refused for an approved student who accepted only the
-older version until they accept the new one (``POST /me/terms``), that a waiting student is not
-asked, and that a renewal at the desk asks again.
+older version until they accept the new one (``POST /me/terms``), and that a publication never
+holds up an approval, a bulk approval or a renewal at the desk (open item 23, 19 Dec 2026) while
+a renewal still starts with an acceptance made for it.
 """
 
 from datetime import date, datetime, timedelta
@@ -130,46 +131,77 @@ async def test_a_publication_locks_booking_until_the_student_accepts_the_new_ver
     assert (await _book(student, venue.id)).status_code == 201
 
 
-async def test_a_waiting_student_agrees_to_a_new_version_and_keeps_their_place_in_the_queue(
+async def test_a_publication_never_holds_up_the_approval_of_a_waiting_student(
     db_session: AsyncSession, client_as: ClientAs, admin: httpx.AsyncClient
 ) -> None:
-    """A publication asks a waiting student too (16 Dec 2026, #86): they only agree, with no new
-    photos, and keep their place in the ID-check queue. Approval waits for it (ADR-014) and does
-    not ask again afterwards."""
+    """Open item 23 (19 Dec 2026): rules published after a student accepted never block the
+    desk. The waiting student is approved at once, keeps their photos and the acceptance they
+    made, and agrees to the new version in the app before their first booking (the booking gate,
+    which stays)."""
+    venue = await make_venue(db_session, await make_sport(db_session))
     desk = client_as(await make_staff(db_session, role=Role.ADMIN))
     waiting = await make_student(db_session, status=S.PENDING)
+    accepted_at = waiting.terms_accepted_at
     photos = (waiting.id_card_front_path, waiting.id_card_back_path, waiting.id_card_uploaded_at)
     student = client_as(waiting)
     version = await _publish(admin)
-    approve = f"/api/v1/admin/users/{waiting.id}/status"
-
     terms = await _me_terms(student)
     assert (terms["current_version"], terms["must_accept"]) == (version, True)
-    held = await desk.patch(approve, json={"status": "APPROVED"})
-    assert (held.status_code, held.json()["error_code"]) == (400, "INVALID_ONBOARDING")
-    assert (await _accept(student, TERMS_VERSION)).status_code == 400  # the old version
-    accepted = await _accept(student, version)
-    assert accepted.status_code == 200, accepted.text
-    assert accepted.json()["terms"]["accepted_version"] == version
-    assert accepted.json()["verification_status"] == "PENDING"
+
+    approved = await desk.patch(
+        f"/api/v1/admin/users/{waiting.id}/status", json={"status": "APPROVED"}
+    )
+
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["verification_status"] == "APPROVED"
     await db_session.refresh(waiting)
     assert (
         waiting.id_card_front_path,
         waiting.id_card_back_path,
         waiting.id_card_uploaded_at,
     ) == photos
-    queue = await desk.get("/api/v1/admin/users", params={"status": "PENDING"})
-    assert [item["id"] for item in queue.json()["items"]] == [str(waiting.id)]
+    # Approval never writes an acceptance for the student.
+    assert (waiting.terms_accepted_at, waiting.terms_version) == (accepted_at, TERMS_VERSION)
+    assert (await _me_terms(student))["must_accept"] is True
+    refused = await _book(student, venue.id)
+    assert (refused.status_code, refused.json()["error_code"]) == (403, "TERMS_NOT_ACCEPTED")
+    assert (await _accept(student, version)).status_code == 200
+    assert (await _book(student, venue.id)).status_code == 201
 
-    approved = await desk.patch(approve, json={"status": "APPROVED"})
 
-    assert approved.status_code == 200, approved.text
-    assert (await _me_terms(student))["must_accept"] is False
-
-
-async def test_a_desk_renewal_needs_the_new_version_accepted_first(
+async def test_a_publication_never_holds_up_bulk_approval(
     db_session: AsyncSession, client_as: ClientAs, admin: httpx.AsyncClient
 ) -> None:
+    """Open item 23: "Select several" approves students who accepted an older version too; only a
+    student who never accepted the rules for this application is left out (INCOMPLETE)."""
+    desk = client_as(await make_staff(db_session, role=Role.ADMIN))
+    older = await make_student(db_session, status=S.PENDING)
+    never = await make_student(
+        db_session, status=S.PENDING, terms_accepted_at=None, terms_version=None
+    )
+    version = await _publish(admin)
+    fresh = await make_student(db_session, status=S.PENDING, terms_version=version)
+    body = {
+        "students": [
+            {
+                "user_id": str(s.id),
+                "expected_id_card_uploaded_at": s.id_card_uploaded_at.isoformat(),  # type: ignore[union-attr]
+            }
+            for s in (older, never, fresh)
+        ]
+    }
+
+    resp = await desk.post("/api/v1/admin/users/bulk-approve", json=body)
+
+    assert resp.status_code == 200, resp.text
+    assert {item["id"] for item in resp.json()["approved"]} == {str(older.id), str(fresh.id)}
+    assert resp.json()["skipped"] == [{"id": str(never.id), "reason": "INCOMPLETE"}]
+
+
+async def test_a_desk_renewal_needs_an_acceptance_made_for_it(
+    db_session: AsyncSession, client_as: ClientAs, admin: httpx.AsyncClient
+) -> None:
+    """The 18 Dec rule stays: a renewal starts with the rules (accepted after the access ended)."""
     venue = await make_venue(db_session, await make_sport(db_session))
     desk = client_as(await make_staff(db_session, role=Role.ADMIN))
     expired = await make_student(db_session, status=S.EXPIRED, verified_until=date(2026, 12, 10))
@@ -184,6 +216,35 @@ async def test_a_desk_renewal_needs_the_new_version_accepted_first(
 
     assert renewed.status_code == 200, renewed.text
     assert (await _me_terms(student))["must_accept"] is False
+    assert (await _book(student, venue.id)).status_code == 201
+
+
+@pytest.mark.parametrize("how", ["approve", "extend"])
+async def test_rules_published_after_a_renewal_acceptance_never_hold_up_the_desk(
+    db_session: AsyncSession, client_as: ClientAs, admin: httpx.AsyncClient, how: str
+) -> None:
+    """Open item 23: the student accepted for this renewal, then a Super admin published new
+    rules. The desk renews ("Approve" or "Extend access" with a date) without waiting; the
+    student agrees to the new version before booking."""
+    venue = await make_venue(db_session, await make_sport(db_session))
+    desk = client_as(await make_staff(db_session, role=Role.ADMIN))
+    expired = await make_student(db_session, status=S.EXPIRED, verified_until=date(2026, 12, 10))
+    student = client_as(expired)
+    assert (await _accept(student, TERMS_VERSION)).status_code == 200
+    version = await _publish(admin)
+    assert (await _me_terms(student))["must_accept"] is True
+    path = f"/api/v1/admin/users/{expired.id}"
+
+    if how == "approve":
+        renewed = await desk.patch(f"{path}/status", json={"status": "APPROVED"})
+    else:
+        renewed = await desk.patch(f"{path}/verification", json={"verified_until": "2027-06-15"})
+
+    assert renewed.status_code == 200, renewed.text
+    assert renewed.json()["verification_status"] == "APPROVED"
+    refused = await _book(student, venue.id)
+    assert (refused.status_code, refused.json()["error_code"]) == (403, "TERMS_NOT_ACCEPTED")
+    assert (await _accept(student, version)).status_code == 200
     assert (await _book(student, venue.id)).status_code == 201
 
 

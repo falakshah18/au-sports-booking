@@ -50,34 +50,46 @@ export const REASON_MAX_LENGTH = 300;
 export { cleanReason, visibleLength } from '@/lib/text';
 
 /**
- * The four one-tap reasons (AM05), their `reason_code`, and exactly what the student reads for
- * each. `message` mirrors `DEFAULT_REJECTION_MESSAGES` in backend/app/services/verification.py
- * word for word (a test compares them); the preview shows it and it is sent as `reason`, so the
- * stored and emailed text is what the approver saw.
+ * The one-tap quick reasons of the reject sheet (AM05; open item 22, product owner, 19 Dec 2026).
+ * A tap fills the message box with `message` (still editable) and picks `code` as the
+ * `reason_code`. The three with their own code mirror `DEFAULT_REJECTION_MESSAGES` in
+ * backend/app/services/verification.py word for word (a test compares them); "ID card has
+ * expired" has no code of its own and is sent as `OTHER`. A message typed without a tap is `OTHER`
+ * too. Whatever is in the box is sent as `reason`, so the stored and emailed text is what the
+ * approver saw.
  */
-export const REJECT_REASONS: ReadonlyArray<{
+export const QUICK_REASONS: ReadonlyArray<{
+  id: string;
   code: RejectionCode;
   label: string;
-  message: string | null;
+  message: string;
 }> = [
   {
+    id: 'blurry',
     code: 'PHOTO_UNCLEAR',
     label: 'Photo is blurry or too dark',
     message: 'Your photo is blurry or too dark. Please retake it in good light.',
   },
   {
+    id: 'not-au-id',
     code: 'NOT_AU_ID',
     label: 'Not an AU ID card',
     message:
       "This doesn't look like an Ahmedabad University ID card. Please send photos of the front and back of your AU ID card.",
   },
   {
+    id: 'name',
     code: 'NAME_MISMATCH',
     label: "Name doesn't match",
     message:
       "The name on the ID card doesn't match your AU account. Please send photos of your own AU ID card.",
   },
-  { code: 'OTHER', label: 'Other — write a short message', message: null },
+  {
+    id: 'expired',
+    code: 'OTHER',
+    label: 'ID card has expired',
+    message: 'Your ID card has expired. Please send photos of your current AU ID card.',
+  },
 ];
 
 /**

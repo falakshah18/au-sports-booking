@@ -1,5 +1,9 @@
 """``python -m app.seed [--dev]``: the idempotent seed run by the one-shot ``migrate`` service.
 
+Without ``--dev`` (production, every deploy): the settings row, then AU's real sports and courts
+while the database has no sports (``app/seed/courts.py``, open item 21, 19 Dec 2026). With
+``--dev``: the settings row, then the dev seed's sample data instead.
+
 Connects like Alembic, as the owner role (``MIGRATION_DATABASE_URL``; ``DATABASE_URL`` only outside
 production, ``app/db/migration_url.py``), not through ``AppConfig``. Everything runs in one
 transaction under an advisory lock, so two runs at once cannot both insert. Logs counts only.
@@ -32,6 +36,7 @@ from app.core.time import now_ist
 from app.db.errors import constraint_name
 from app.db.migration_url import MigrationEnv, migration_database_url
 from app.seed.base import BaseSeedResult, seed_base
+from app.seed.courts import AuSportsSeedResult, seed_au_sports
 from app.seed.dev import DevSeedResult, remove_files, seed_dev
 
 logger = logging.getLogger("app.seed")
@@ -60,16 +65,17 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m app.seed",
         description=(
-            "Create the settings row if missing (no sports, courts, programmes or users). "
-            "Safe to re-run."
+            "Create the settings row if missing and, while there are no sports at all, AU's "
+            "sports and courts (no programmes or users). Safe to re-run: a Super admin's "
+            "Sports & courts are never changed."
         ),
     )
     parser.add_argument(
         "--dev",
         action="store_true",
         help=(
-            "also add sample sports and courts, staff, students, bookings and blocks "
-            "(local development only; needs APP_ENV explicitly set to development or test)"
+            "add sample sports and courts instead of AU's, and staff, students, bookings and "
+            "blocks (local development only; needs APP_ENV explicitly set to development or test)"
         ),
     )
     return parser
@@ -85,6 +91,17 @@ def _log_base(result: BaseSeedResult) -> None:
         logger.info("base seed: nothing to do")
         return
     logger.info("base seed: created the settings row")
+
+
+def _log_au_sports(result: AuSportsSeedResult) -> None:
+    if not result.changed:
+        logger.info("sports seed: nothing to do (sports already exist)")
+        return
+    logger.info(
+        "sports seed: created %d sports, %d courts",
+        result.sports_created,
+        result.courts_created,
+    )
 
 
 def _log_dev(result: DevSeedResult) -> None:
@@ -106,7 +123,11 @@ def _log_dev(result: DevSeedResult) -> None:
 
 
 async def run_seed(url: str, *, dev: bool, storage_dir: Path, now: datetime) -> None:
-    """Run the base seed (and the dev seed) in one transaction and commit."""
+    """Run the base seed, then AU's sports (or, with ``dev``, the dev seed); one transaction.
+
+    The dev seed brings its own sample sports, so ``dev`` never adds AU's: both only add sports
+    to a database that has none.
+    """
     # hide_parameters keeps bound values out of SQLAlchemy's error text, but the server's DETAIL
     # can still quote row values, so main() never logs an error's message.
     engine = create_async_engine(url, poolclass=NullPool, hide_parameters=True)
@@ -117,6 +138,7 @@ async def run_seed(url: str, *, dev: bool, storage_dir: Path, now: datetime) -> 
                 async with session.begin():
                     await session.execute(_LOCK, {"key": SEED_LOCK_KEY})
                     base = await seed_base(session)
+                    au_sports = None if dev else await seed_au_sports(session)
                     dev_result = await seed_dev(session, storage_dir, now) if dev else None
                     if dev_result is not None:
                         written = dev_result.written_files
@@ -125,6 +147,8 @@ async def run_seed(url: str, *, dev: bool, storage_dir: Path, now: datetime) -> 
                 remove_files(written)
                 raise
         _log_base(base)
+        if au_sports is not None:
+            _log_au_sports(au_sports)
         if dev_result is not None:
             _log_dev(dev_result)
     finally:
