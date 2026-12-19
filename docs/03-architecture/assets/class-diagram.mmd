@@ -23,9 +23,9 @@ classDiagram
         class BookingsRouter["router: student pages"] {
             <<router>>
             +GET /slots: get_current_user()
-            +POST /bookings: require_roles(Role.STUDENT)
-            +POST /bookings/:id/cancel: require_roles(Role.STUDENT)
-            +POST /me/terms: require_roles(Role.STUDENT)
+            +POST /bookings: require_roles(STUDENT, ADMIN, SUPER_ADMIN)
+            +POST /bookings/:id/cancel: require_roles(STUDENT, ADMIN, SUPER_ADMIN)
+            +POST /me/terms: require_roles(STUDENT, ADMIN, SUPER_ADMIN)
             +POST /me/onboarding: require_roles(Role.STUDENT)
         }
         class AdminBookingsRouter["router /admin/bookings"] {
@@ -274,7 +274,7 @@ classDiagram
     SportsAdminService --> BookingsRepo : cancel bookings
     SportsAdminService --> AuditRepo
     SportsAdminService --> Notifications
-    BookingService --> TermsService : students only
+    BookingService --> TermsService : students and staff
     StaffService --> AuditRepo
     SettingsService --> SettingsRepo
     SettingsService --> AuditRepo

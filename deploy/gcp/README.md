@@ -28,7 +28,7 @@ The Super admin and the email sender are interim (a developer's account and mail
    - type **Web application**;
    - authorised JavaScript origins `https://sportsbooking-ahduni.web.app` and `https://sportsbooking-ahduni.firebaseapp.com`;
    - consent screen **External**, with the app name and the support email, then **Publish app** (while it is in Testing, only listed test users can sign in).
-6. `cp deploy/gcp/production.env.example deploy/gcp/production.env` and fill it in (client ID, Super admins, sender, privacy grievance contact). The file is git-ignored. `deploy.sh` refuses to run without `GOOGLE_CLIENT_ID`, `SUPER_ADMIN_EMAILS` and one plain address in `PRIVACY_CONTACT_EMAIL` (#103: the api needs it in production, and the SPA is built with it for `/privacy`).
+6. `cp deploy/gcp/production.env.example deploy/gcp/production.env` and fill it in (client ID, Super admins, sender, privacy grievance contact). `SUPER_ADMIN_EMAILS` takes `@ahduni.edu.in` addresses and, since 19 Dec 2026, personal `@gmail.com` addresses that may sign in as Super admins only (the owner wants up to four for now; any other domain stops the API at startup; [ADR-017](../../docs/05-decisions/ADR-017-staff-book-and-personal-super-admin.md)). Taking a Gmail out of the list and redeploying locks it out at its next request. The file is git-ignored. `deploy.sh` refuses to run without `GOOGLE_CLIENT_ID`, `SUPER_ADMIN_EMAILS` and one plain address in `PRIVACY_CONTACT_EMAIL` (#103: the api needs it in production, and the SPA is built with it for `/privacy`).
 
 ## Every release
 
