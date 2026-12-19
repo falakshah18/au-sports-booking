@@ -6,7 +6,8 @@ record the outcome, commit. The row lock is held while the email is sent, so two
 send the same row. A crash between the send and the commit makes the one email in flight go out
 again: delivery is at-least-once, never silently lost.
 
-Logs carry ``outbox_id``, ``template``, ``attempts`` and ``smtp_code``; never the recipient, the
+Logs carry ``outbox_id``, ``template``, ``attempts``, ``smtp_code`` and, for a failed send, ``error_type``
+(the exception class only); never the recipient, the
 payload or the body (logging.md). ``last_error`` holds the exception class, the SMTP code and at
 most 1,000 characters of the server's message with the SMTP password removed.
 """
@@ -320,6 +321,10 @@ def _fields(email: EmailOutbox, exc: Exception | None = None) -> dict[str, objec
         "template": email.template.value,
         "attempts": email.attempts,
     }
+    if exc is not None:
+        # The class name only (TimeoutError, ConnectionRefusedError, SSLError...): enough to tell
+        # why a send failed, and it can never hold the recipient or the server's text.
+        fields["error_type"] = type(exc).__name__
     if isinstance(exc, EmailSendError) and exc.smtp_code is not None:
         fields["smtp_code"] = exc.smtp_code
     return fields
