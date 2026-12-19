@@ -424,6 +424,9 @@ def test_setup_sh_hardens_the_database(setup_run: ScriptRun) -> None:
         # socket, cloud-sql-proxy): the public IP can't be reached with a plain password.
         assert _option(call, "--ssl-mode") == "ENCRYPTED_ONLY"
         assert _option(call, "--connector-enforcement") == "REQUIRED"
+        # Cloud SQL refuses any password-policy flag unless the policy itself is switched on
+        # (live, 19 Dec 2026: "field 'enable_password_policy' needs to be set explicitly").
+        assert "--enable-password-policy" in call
         assert _option(call, "--password-policy-min-length") == "16"
         assert "--password-policy-disallow-username-substring" in call
         # Sunday 02:30 IST is Saturday 21:00 UTC (gcloud's day and hour are UTC).

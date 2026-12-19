@@ -52,7 +52,8 @@ say "Cloud SQL instance $SQL_INSTANCE ($SQL_TIER, PostgreSQL 16)"
 # letters and digits); maintenance early on Sunday, 02:30 IST (gcloud takes the day and hour in UTC:
 # Saturday 21:00). Run setup.sh outside booking hours, in case a change needs a restart.
 SQL_HARDENING=(--ssl-mode ENCRYPTED_ONLY --connector-enforcement REQUIRED
-  --password-policy-min-length 16 --password-policy-disallow-username-substring
+  --enable-password-policy --password-policy-min-length 16
+  --password-policy-disallow-username-substring
   --maintenance-window-day SAT --maintenance-window-hour 21)
 if ! exists gcloud sql instances describe "$SQL_INSTANCE"; then
   # Daily backups at 02:00 IST (20:30 UTC), 14 kept, point-in-time recovery for 7 days.
