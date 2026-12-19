@@ -1,13 +1,12 @@
-import { Eye } from 'lucide-react';
 import { useState } from 'react';
-import { Button, Checkbox, Radio, RadioGroup, Sheet, Textarea } from '@/components/ui';
+import { Button, Checkbox, Chip, Sheet, Textarea } from '@/components/ui';
 import type { RejectionCode } from '@/lib/api/types';
 import {
   cleanReason,
   firstName,
+  QUICK_REASONS,
   REASON_MAX_LENGTH,
   REASON_MIN_LENGTH,
-  REJECT_REASONS,
   visibleLength,
 } from './verificationModel';
 
@@ -24,28 +23,31 @@ export interface RejectSheetProps {
 }
 
 /**
- * AM05 "Why are you rejecting it?": four one-tap reasons, a short message for "Other", a preview
- * of exactly what the student will read, whether they may send new photos (ticked by default:
- * most reasons are fixable; untick to ask them to visit the sports office, H16), and a button that
- * names the outcome. One student at a time: every rejection needs its own reason (18 Dec 2026).
+ * AM05 "Why are you rejecting it?" (open item 22, product owner, 19 Dec 2026): four one-tap quick
+ * reasons that fill the message box, the box itself (compulsory, still editable, exactly what the
+ * student reads on /rejected and in the email), whether they may send new photos (ticked by
+ * default: most reasons are fixable; untick to ask them to visit the sports office, H16), and a
+ * button that names the outcome. One student at a time: every rejection needs its own reason
+ * (18 Dec 2026). The tapped reason gives the `reason_code` while its text is in the box (edited or
+ * not); a message written from scratch, or after clearing the box, is `OTHER`.
  */
 export function RejectSheet({ studentName, submitting, onReject, onClose }: RejectSheetProps) {
-  const [reasonId, setReasonId] = useState<RejectionCode>('PHOTO_UNCLEAR');
-  const [other, setOther] = useState('');
+  const [quickId, setQuickId] = useState<string | null>(null);
+  const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [allowReupload, setAllowReupload] = useState(true);
   const first = firstName(studentName);
-  const reason = REJECT_REASONS.find((r) => r.code === reasonId)!;
-  const message = reason.message ?? cleanReason(other);
+  const quick = QUICK_REASONS.find((r) => r.id === quickId);
 
   function submit() {
+    const message = cleanReason(text);
     if (visibleLength(message) < REASON_MIN_LENGTH) {
       setError(
         `Write a short message for ${first} (${REASON_MIN_LENGTH} to ${REASON_MAX_LENGTH} characters).`,
       );
       return;
     }
-    onReject(reasonId, message, allowReupload);
+    onReject(quick?.code ?? 'OTHER', message, allowReupload);
   }
 
   return (
@@ -56,8 +58,8 @@ export function RejectSheet({ studentName, submitting, onReject, onClose }: Reje
       title="Why are you rejecting it?"
       description={
         allowReupload
-          ? 'Pick one. The student sees this message and can send new photos.'
-          : 'Pick one. The student sees this message and is asked to visit the sports office.'
+          ? `Tap a reason or write your own. ${first} sees this message and can send new photos.`
+          : `Tap a reason or write your own. ${first} sees this message and is asked to visit the sports office.`
       }
       footer={
         <Button variant="danger" fullWidth loading={submitting} onClick={submit}>
@@ -66,47 +68,37 @@ export function RejectSheet({ studentName, submitting, onReject, onClose }: Reje
       }
     >
       <div className="flex flex-col gap-4 pt-2">
-        <RadioGroup legend="Reason" hideLegend>
-          {REJECT_REASONS.map((r) => (
-            <Radio
-              key={r.code}
-              name="reject-reason"
-              value={r.code}
-              checked={reasonId === r.code}
-              onChange={() => {
-                setReasonId(r.code);
+        <div role="group" aria-label="Quick reasons" className="flex flex-wrap gap-2">
+          {QUICK_REASONS.map((r) => (
+            <Chip
+              key={r.id}
+              selected={quickId === r.id}
+              className="h-auto min-h-11 py-2 text-left"
+              onClick={() => {
+                setQuickId(r.id);
+                setText(r.message);
                 setError(null);
               }}
-              label={r.label}
-              className="rounded-xl border border-line px-4 py-3 has-[:checked]:border-2 has-[:checked]:border-au-red has-[:checked]:bg-au-red-tint/60"
-            />
+            >
+              {r.label}
+            </Chip>
           ))}
-        </RadioGroup>
-        {reasonId === 'OTHER' && (
-          <Textarea
-            label={`Message for ${first}`}
-            hint="One or two short sentences: what's wrong and what to do."
-            value={other}
-            maxLength={REASON_MAX_LENGTH}
-            onChange={(event) => {
-              setOther(event.target.value);
-              setError(null);
-            }}
-            error={error ?? undefined}
-            required
-          />
-        )}
-        <p className="flex items-start gap-3 rounded-xl bg-offwhite px-4 py-3 text-[0.9375rem] text-ink">
-          <Eye
-            aria-hidden="true"
-            size={20}
-            strokeWidth={2}
-            className="mt-0.5 shrink-0 text-slate"
-          />
-          <span className={message ? undefined : 'text-slate'}>
-            {message ? `${first} will see: “${message}”` : `${first} will see: your message`}
-          </span>
-        </p>
+        </div>
+        <Textarea
+          label={`Message for ${first}`}
+          hint={`${first} reads exactly this. One or two short sentences: what's wrong and what to do.`}
+          value={text}
+          rows={4}
+          maxLength={REASON_MAX_LENGTH}
+          onChange={(event) => {
+            const value = event.target.value;
+            setText(value);
+            if (value.trim() === '') setQuickId(null);
+            setError(null);
+          }}
+          error={error ?? undefined}
+          required
+        />
         <Checkbox
           label={`Let ${first} send new photos`}
           description={

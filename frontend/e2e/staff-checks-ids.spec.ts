@@ -6,7 +6,7 @@ import { asSuperAdmin, expectOnlyEmailTo } from './helpers/outbox';
 import { expect, test } from './helpers/test';
 
 const OTHER_MESSAGE = 'Your card photo is cut off at the top. Please send the whole card.';
-// The sentence the "Photo is blurry or too dark" reason sends (verificationModel.ts).
+// The sentence the "Photo is blurry or too dark" quick reason fills in (verificationModel.ts).
 const BLURRY_MESSAGE = 'Your photo is blurry or too dark. Please retake it in good light.';
 
 /**
@@ -53,7 +53,7 @@ test.describe.serial('staff check IDs and the student gets one email', () => {
     await openStudent(page, people.pendingIsha, isMobile);
     await rejectButton(page).click();
     const sheet = page.getByRole('alertdialog', { name: 'Why are you rejecting it?' });
-    await sheet.getByRole('radio', { name: 'Other — write a short message' }).check();
+    // No quick reason: the message is written from scratch (sent as OTHER).
     await sheet.getByLabel('Message for Isha').fill(OTHER_MESSAGE);
     await expect(sheet.getByLabel('Let Isha send new photos')).toBeChecked(); // the default
     await sheet.getByRole('button', { name: 'Reject and tell Isha' }).click();
@@ -78,7 +78,9 @@ test.describe.serial('staff check IDs and the student gets one email', () => {
     await openStudent(page, people.pendingStudent, isMobile);
     await rejectButton(page).click();
     const sheet = page.getByRole('alertdialog', { name: 'Why are you rejecting it?' });
-    await sheet.getByRole('radio', { name: 'Photo is blurry or too dark' }).check();
+    // One tap on a quick reason fills the message (open item 22, 19 Dec 2026).
+    await sheet.getByRole('button', { name: 'Photo is blurry or too dark' }).click();
+    await expect(sheet.getByLabel('Message for Meera')).toHaveValue(BLURRY_MESSAGE);
     await sheet.getByLabel('Let Meera send new photos').uncheck();
     await sheet.getByRole('button', { name: 'Reject and tell Meera' }).click();
     await expect(page.getByText('Rejected. Meera will get an email.')).toBeVisible();

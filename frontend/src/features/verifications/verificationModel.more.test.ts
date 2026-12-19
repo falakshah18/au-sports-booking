@@ -4,7 +4,7 @@ import {
   firstName,
   latestVerifiedUntil,
   MAX_VERIFIED_UNTIL_MONTHS,
-  REJECT_REASONS,
+  QUICK_REASONS,
   studentName,
   paramsFor,
   renewalLabel,
@@ -81,8 +81,8 @@ describe('labels', () => {
 
 describe('reject reasons', () => {
   it('has no programme/year reject reason any more', () => {
-    expect(REJECT_REASONS.map((r) => r.code)).not.toContain('PROGRAM_YEAR_MISMATCH');
-    expect(REJECT_REASONS.map((r) => r.label).join(' ')).not.toMatch(/programme|year/i);
+    expect(QUICK_REASONS.map((r) => r.code)).not.toContain('PROGRAM_YEAR_MISMATCH');
+    expect(QUICK_REASONS.map((r) => r.label).join(' ')).not.toMatch(/programme|year/i);
   });
 });
 
