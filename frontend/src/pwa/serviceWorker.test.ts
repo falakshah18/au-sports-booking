@@ -31,13 +31,17 @@ class FakeResponse {
   body: string;
   ok: boolean;
   type: string;
-  constructor(body: string, ok = true, type = 'basic') {
+  headers: { get: (name: string) => string | null };
+  constructor(body: string, ok = true, type = 'basic', contentType = 'text/javascript') {
     this.body = body;
     this.ok = ok;
     this.type = type;
+    this.headers = {
+      get: (name: string) => (name.toLowerCase() === 'content-type' ? contentType : null),
+    };
   }
   clone() {
-    return new FakeResponse(this.body, this.ok, this.type);
+    return new FakeResponse(this.body, this.ok, this.type, this.headers.get('content-type') ?? '');
   }
   static error() {
     return new FakeResponse('error', false, 'error');
@@ -361,6 +365,17 @@ describe('fetch: built files under /assets/', () => {
     w.fetchMock.mockResolvedValueOnce(new FakeResponse('nope', false));
     const answer = await w.fetchEvent(new FakeRequest('/assets/gone.js'));
     expect(answer?.ok).toBe(false);
+    expect(w.caches.get(`au-sports-${w.buildId}`)!.put).not.toHaveBeenCalled();
+  });
+
+  it('does not keep a page of HTML under a file name (a host that answers 200 for anything)', async () => {
+    const w = loadWorker();
+    await w.fire('install');
+    w.fetchMock.mockResolvedValueOnce(
+      new FakeResponse('<html>app</html>', true, 'basic', 'text/html; charset=utf-8'),
+    );
+    const answer = await w.fetchEvent(new FakeRequest('/assets/gone-after-release.js'));
+    expect(answer?.body).toBe('<html>app</html>');
     expect(w.caches.get(`au-sports-${w.buildId}`)!.put).not.toHaveBeenCalled();
   });
 

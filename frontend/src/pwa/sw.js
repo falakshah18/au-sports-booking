@@ -116,6 +116,15 @@ async function keptFileOrNetwork(request) {
   const kept = await cache.match(request, { ignoreVary: true });
   if (kept) return kept;
   const response = await fetch(request);
-  if (response.ok && response.type === 'basic') await cache.put(request, response.clone());
+  if (isBuiltFile(response)) await cache.put(request, response.clone());
   return response;
+}
+
+/**
+ * A plain 200 that is a built file. A host that answers a missing file with the app's page
+ * (HTML, 200) must never have that page kept under a script's name.
+ */
+function isBuiltFile(response) {
+  const type = (response.headers.get('content-type') || '').toLowerCase();
+  return response.ok && response.type === 'basic' && !type.startsWith('text/html');
 }

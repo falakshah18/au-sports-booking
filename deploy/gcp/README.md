@@ -80,4 +80,5 @@ Nothing is billed by the second while nobody uses the app, apart from Cloud SQL.
 - **Artifact Registry** keeps the newest 2 images (`AR_KEEP_IMAGES`).
 - **Re-run `setup.sh` once** before that deploy: it enables Cloud Scheduler, creates `sports-scheduler` and sets the image cleanup policy. It creates nothing twice.
 - **Check it works:** `gcloud scheduler jobs describe worker-tick --location asia-south1` shows `lastAttemptTime` and a `status` with no error; the api log has a `POST /api/v1/internal/tick` with `200` every minute. A `403` there means `TICK_CALLER_EMAIL` or the audience does not match the job.
+- **After the deploy:** `curl -sI https://sportsbooking-ahduni.web.app/api/v1/health` shows `Cache-Control: no-store` and `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, and `curl -s -o /dev/null -w '%{http_code}' https://sportsbooking-ahduni.web.app/assets/missing.js` answers `404`.
 - **Budget alert:** in the console, Billing > Budgets & alerts, set a budget of $15 a month with alerts at 50%, 90% and 100%, so any surprise is seen early.
