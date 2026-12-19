@@ -336,8 +336,14 @@ describe('history and the Back button', () => {
     await agree(user);
     await waitFor(() => expect(router.state.location.pathname).toBe('/onboarding/photos'));
     await router.navigate('/terms');
-    expect(await screen.findByRole('list', { name: 'The rules' })).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Agree and continue' })).toBeNull();
+    // The page re-renders once the /me refetch that followed the agreement settles (the lazy
+    // route and the session both resolve), so check the settled page, not the first paint.
+    await waitFor(() => {
+      expect(screen.getByRole('list', { name: 'The rules' })).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Agree and continue' })).toBeNull();
+      expect(screen.queryByRole('checkbox')).toBeNull();
+    });
+    expect(router.state.location.pathname).toBe('/terms');
   });
 
   it('the gate has no Back arrow and no Home link to leave it by', async () => {
