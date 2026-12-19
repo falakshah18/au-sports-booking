@@ -24,6 +24,7 @@ from app.services.verification import (
     compute_verified_until,
     effective_status,
     is_allowed_transition,
+    may_book,
     onboarding_complete,
     rejection_message,
     resolve_verified_until,
@@ -228,10 +229,34 @@ def test_an_incomplete_student_is_refused(missing: str) -> None:
     assert _refused(user, TODAY).message == "Your ID check isn't approved yet."
 
 
-def test_staff_cannot_be_booked_for() -> None:
+def test_staff_are_not_verified_students() -> None:
+    """The desk booking's "verified student" guard still refuses staff."""
     user = User(email="s@ahduni.edu.in", role=Role.SUPER_ADMIN, verification_status=A)
 
-    _refused(user, TODAY)
+    _refused(user)
+
+
+@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.ADMIN])
+def test_au_staff_may_book_for_themselves_on_any_date(role: Role) -> None:
+    """ADR-017: no ID check and no expiry for staff; the advance window is checked elsewhere."""
+    user = User(email="s@ahduni.edu.in", role=role, verification_status=A, verified_until=None)
+
+    assert_can_book(user, TODAY, TODAY)
+    assert_can_book(user, date(2030, 1, 1), TODAY)
+    assert may_book(user, TODAY) is True
+
+
+def test_a_personal_account_super_admin_may_not_book() -> None:
+    user = User(email="owner@gmail.com", role=Role.SUPER_ADMIN, verification_status=A)
+
+    with pytest.raises(ApiError) as caught:
+        assert_can_book(user, TODAY, TODAY)
+    assert caught.value.status_code == 403
+    assert caught.value.error_code == ErrorCode.FORBIDDEN_ROLE
+    assert caught.value.message == (
+        "Please sign in with your @ahduni.edu.in account to book courts."
+    )
+    assert may_book(user, TODAY) is False
 
 
 # --- rejection_message ----------------------------------------------------------------------

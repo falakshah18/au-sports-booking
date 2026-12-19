@@ -187,13 +187,25 @@ async def test_a_desk_renewal_needs_the_new_version_accepted_first(
     assert (await _book(student, venue.id)).status_code == 201
 
 
-async def test_staff_have_no_terms_in_me_after_a_publication(
+async def test_staff_owe_the_new_rules_only_to_book_after_a_publication(
     db_session: AsyncSession, client_as: ClientAs, admin: httpx.AsyncClient
 ) -> None:
-    await _publish(admin)
-    desk = client_as(await make_staff(db_session, role=Role.ADMIN))
+    """Staff who play accept each new version before booking (ADR-017); their staff pages never
+    depend on it."""
+    desk_user = await make_staff(db_session, role=Role.ADMIN)
+    desk = client_as(desk_user)
+    old_version = (await desk.get("/api/v1/me")).json()["terms"]["current_version"]
+    accepted = await desk.post(
+        "/api/v1/me/terms", json={"terms_accepted": True, "terms_version": old_version}
+    )
+    assert accepted.json()["terms"]["must_accept"] is False
 
-    assert (await desk.get("/api/v1/me")).json()["terms"] is None
+    await _publish(admin)
+
+    terms = (await desk.get("/api/v1/me")).json()["terms"]
+    assert terms["must_accept"] is True
+    assert terms["accepted_version"] == old_version
+    assert (await desk.get("/api/v1/admin/home")).status_code == 200
 
 
 # --- bodies --------------------------------------------------------------------------------------

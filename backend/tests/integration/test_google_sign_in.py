@@ -162,16 +162,16 @@ def _expected_body(user: User, **overrides: Any) -> dict[str, Any]:
         "cancelled_after_expiry_count": 0,
         "id_card_uploaded_at": None,
         "rejection": None,
-        # A new student accepts the terms before they send their photos (ADR-014); staff have
-        # none.
-        "terms": None
-        if user.role != Role.STUDENT
-        else {
+        # A new student accepts the terms before they send their photos (ADR-014); AU staff
+        # before they book for themselves (ADR-017).
+        "terms": {
             "current_version": TERMS_VERSION,
             "accepted_version": None,
             "accepted_at": None,
             "must_accept": True,
         },
+        # Staff with an AU account may book; a new student not until approved (ADR-017).
+        "can_book": user.role != Role.STUDENT,
         "permissions": [],
         "settings": DEFAULT_SETTINGS,
     }

@@ -98,6 +98,16 @@ FIXTURES: dict[AuditAction, tuple[AuditTarget, TargetInfo, dict[str, Any]]] = {
         BOOKING,
         {"after": {"status": "CONFIRMED"}, "bypass_quota": False},
     ),
+    AuditAction.BOOKING_STAFF_SELF_CREATED: (
+        AuditTarget.BOOKING,
+        BOOKING,
+        {"after": {"status": "CONFIRMED", "spot_no": 1}},
+    ),
+    AuditAction.BOOKING_STAFF_SELF_CANCELLED: (
+        AuditTarget.BOOKING,
+        BOOKING,
+        {"before": {"status": "CONFIRMED"}, "after": {"status": "CANCELLED_BY_USER"}},
+    ),
     AuditAction.BLOCK_CREATED: (
         AuditTarget.ADMIN_BLOCK,
         BLOCK,
@@ -290,6 +300,14 @@ def test_issue_examples() -> None:
         (
             AuditAction.BOOKING_MANUAL_CREATED,
             "Sonia Mehta booked a court for Riya Shah (Badminton Court 1, 11 Dec, 4:00 PM)",
+        ),
+        (
+            AuditAction.BOOKING_STAFF_SELF_CREATED,
+            "Sonia Mehta booked a court for themselves (Badminton Court 1, 11 Dec, 4:00 PM)",
+        ),
+        (
+            AuditAction.BOOKING_STAFF_SELF_CANCELLED,
+            "Sonia Mehta cancelled their own booking (Badminton Court 1, 11 Dec, 4:00 PM)",
         ),
         (
             AuditAction.BLOCK_UPDATED,

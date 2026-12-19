@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.responses import Response
 
 from app.api.deps import get_app_config
+from app.auth.accounts import session_account_allowed
 from app.auth.session import SESSION_COOKIE, clear_session, decode_session_token
 from app.core.config import AppConfig
 from app.core.errors import ApiError, ErrorCode
@@ -61,7 +62,8 @@ async def get_current_user(
     missing, invalid or expired cookie, more than one ``__session`` cookie, or a token for a user
     that no longer exists or whose personal data was deleted (#151: the row keeps a tombstone
     email; signing in again creates a fresh account) raises ``401 UNAUTHENTICATED`` and the
-    response clears both (host-only) session cookies.
+    response clears both (host-only) session cookies. So does a personal (non-``@ahduni.edu.in``)
+    account unless it is a Super admin still listed in ``SUPER_ADMIN_EMAILS`` (ADR-017).
     """
     if _session_cookie_count(request) > 1:
         # Which copy is ours can't be told apart, so neither is trusted (no login CSRF).
@@ -74,6 +76,11 @@ async def get_current_user(
     # populate_existing: re-read the row even if this session already holds the object.
     user = await session.get(User, claims.user_id, populate_existing=True)
     if user is None or user.is_anonymised:
+        raise SessionEndedError(config)
+    if not session_account_allowed(user.email, user.role, config.SUPER_ADMIN_EMAILS):
+        # A personal (non-AU) account taken out of SUPER_ADMIN_EMAILS or no longer a Super admin
+        # (ADR-017): its session ends here, as signing in again is refused.
+        logger.warning("Ended the session of a personal account that may no longer sign in")
         raise SessionEndedError(config)
     # Read by AccessLogMiddleware for the ``user_id`` field of the app.access line.
     request.state.user_id = str(user.id)

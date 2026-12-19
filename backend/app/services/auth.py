@@ -12,6 +12,7 @@ from typing import Final
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.responses import Response
 
+from app.auth.accounts import AU_EMAIL_DOMAIN, is_au_account, is_listed_personal_account
 from app.auth.dependencies import NO_STORE
 from app.auth.google import (
     GoogleIdentity,
@@ -44,7 +45,6 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-AU_EMAIL_DOMAIN: Final = "ahduni.edu.in"
 FULL_NAME_MAX_LENGTH: Final = 200  # users.full_name is VARCHAR(200)
 SUPER_ADMIN_EMAILS_SOURCE: Final = "SUPER_ADMIN_EMAILS"  # audit details.source of a bootstrap
 
@@ -76,28 +76,6 @@ class SignInError(ApiError):
 
     def apply_to_response(self, response: Response) -> None:
         response.headers["Cache-Control"] = NO_STORE
-
-
-def is_au_account(email: str, hosted_domain: str | None) -> bool:
-    """True only for ``<local>@ahduni.edu.in`` (any case) with ``hd`` exactly ``ahduni.edu.in``.
-
-    The email needs exactly one ``@``, a non-empty local part, only printable ASCII and no
-    whitespace anywhere, and the domain ``ahduni.edu.in`` once lowercased. AU Workspace usernames
-    are ASCII; anything else (for example the Kelvin sign, which lowercases to ``k``, so it would
-    sign in to another person's row) is refused.
-    ``x@ahduni.edu.in.evil.com``, ``x@sub.ahduni.edu.in``, ``x@evil.com@ahduni.edu.in``,
-    ``" x@ahduni.edu.in"``, a NUL, control, zero-width or lone-surrogate character (PostgreSQL
-    cannot store some of them), a missing or different ``hd`` and an empty local part all fail.
-    """
-    if (
-        email.count("@") != 1
-        or not email.isascii()
-        or not email.isprintable()
-        or any(char.isspace() for char in email)
-    ):
-        return False
-    local, _, domain = email.partition("@")
-    return bool(local) and domain.lower() == AU_EMAIL_DOMAIN and hosted_domain == AU_EMAIL_DOMAIN
 
 
 def _storable(text: str) -> str:
@@ -248,6 +226,11 @@ async def sign_in_with_google(
     that is not ``@ahduni.edu.in`` with ``hd = ahduni.edu.in``, and ``503 SERVICE_UNAVAILABLE``
     when Google's certificates cannot be fetched. Nothing is written for a refused attempt.
 
+    The one exception to the AU rule (ADR-017, 19 Dec 2026): a personal ``@gmail.com`` account
+    listed in ``super_admin_emails`` (``app.auth.accounts.is_listed_personal_account``) signs
+    in, but only as a Super admin: a new row is bootstrapped as ``super_admin`` and an existing
+    row with any other role (removed on Staff & roles) is refused with ``403 DOMAIN_RESTRICTED``.
+
     ``on_verified`` is awaited with the verified email right after the token check (the route's
     per-email rate limit); whatever it raises, for example ``429``, ends the attempt.
 
@@ -260,13 +243,23 @@ async def sign_in_with_google(
     if not identity.email_verified:
         _log_refused(SignInOutcome.EMAIL_UNVERIFIED)
         raise SignInError(ErrorCode.UNAUTHENTICATED, SIGN_IN_FAILED_MESSAGE)
-    if not is_au_account(identity.email, identity.hosted_domain):
+    personal = not is_au_account(identity.email, identity.hosted_domain)
+    if personal and not is_listed_personal_account(
+        identity.email, identity.hosted_domain, super_admin_emails
+    ):
         _log_refused(SignInOutcome.DOMAIN_RESTRICTED)
         raise SignInError(ErrorCode.DOMAIN_RESTRICTED, DOMAIN_RESTRICTED_MESSAGE)
 
     user, created = await _find_or_create_user(
         session, normalize_email(identity.email), identity, super_admin_emails
     )
+    if personal and user.role != Role.SUPER_ADMIN:
+        # A listed personal account is only ever a Super admin. Its row was made something else
+        # on Staff & roles (removed: a pending student row is kept): refuse, and the rollback
+        # undoes the name and last_sign_in_at updates, so nothing is written.
+        await session.rollback()
+        _log_refused(SignInOutcome.DOMAIN_RESTRICTED)
+        raise SignInError(ErrorCode.DOMAIN_RESTRICTED, DOMAIN_RESTRICTED_MESSAGE)
     await session.commit()
     logger.info(
         _LOG_MESSAGE,

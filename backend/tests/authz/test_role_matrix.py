@@ -23,6 +23,7 @@ from tests.authz.role_matrix import (
     API_PREFIX,
     ENDPOINT_KEYS,
     ENDPOINTS,
+    PLAYERS,
     ROLES,
     STUDENTS_ONLY,
     WHO_HAS,
@@ -42,10 +43,11 @@ PERMISSION_VALUES = {
     "view_history",
     "view_audit_log",
 }
-STUDENT_ONLY_PATHS = {
+STUDENT_ONLY_PATHS = {"/api/v1/me/onboarding"}
+# Booking for yourself and accepting the rules: every role (ADR-017).
+PLAYER_PATHS = {
     "/api/v1/bookings",
     "/api/v1/bookings/{id}/cancel",
-    "/api/v1/me/onboarding",
     "/api/v1/me/terms",
 }
 
@@ -74,7 +76,7 @@ def test_every_admin_route_is_in_the_table(test_config: AppConfig) -> None:
 
 
 def test_table_covers_every_permission_and_role() -> None:
-    assert set(WHO_HAS) == PERMISSION_VALUES | {STUDENTS_ONLY}
+    assert set(WHO_HAS) == PERMISSION_VALUES | {STUDENTS_ONLY, PLAYERS}
     assert {endpoint.needs for endpoint in ENDPOINTS} == set(WHO_HAS)
     for allowed in WHO_HAS.values():
         assert allowed <= set(ROLES)
@@ -88,6 +90,8 @@ def test_table_paths_are_admin_or_students_only() -> None:
     for endpoint in ENDPOINTS:
         if endpoint.needs == STUDENTS_ONLY:
             assert endpoint.template in STUDENT_ONLY_PATHS
+        elif endpoint.needs == PLAYERS:
+            assert endpoint.template in PLAYER_PATHS
         else:
             assert endpoint.template.startswith(f"{ADMIN_PREFIX}/")
         assert endpoint.url.startswith(API_PREFIX)

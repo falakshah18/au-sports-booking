@@ -213,15 +213,19 @@ async def test_other_students_booking_is_404_and_unchanged(
     assert row is not None and row.status is BookingStatus.CONFIRMED
 
 
-async def test_staff_is_forbidden(
+async def test_staff_cannot_cancel_a_students_booking_here(
     db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime
 ) -> None:
+    """Staff may cancel only their own bookings here (ADR-017); a student's booking is someone
+    else's: ``404``, as for another student. Staff cancel it with a reason on Today instead."""
     frozen_time(at(7))
     venue = await court(db_session)
     owner = await make_student(db_session)
     booking = await make_booking(db_session, owner, venue, at(17), created_at=at(6))
     staff = await make_staff(db_session)
-    error(await client_as(staff).post(url(booking)), 403, "FORBIDDEN_ROLE")
+    error(await client_as(staff).post(url(booking)), 404, "NOT_FOUND")
+    row = await db_session.get(Booking, booking.id, populate_existing=True)
+    assert row is not None and row.status is BookingStatus.CONFIRMED
 
 
 @pytest.mark.parametrize(

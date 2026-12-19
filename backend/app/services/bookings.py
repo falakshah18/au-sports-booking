@@ -18,9 +18,15 @@ blocked [409 SLOT_UNAVAILABLE]; 5 time [400 INVALID_WINDOW]; 6 one spot per stud
 ALREADY_BOOKED_THIS_SLOT]; 7 quota [409 QUOTA_EXCEEDED]; 8 capacity [409 SLOT_FULL]; 9 spot
 number; 10 insert and commit; 11 unique-index backstop [409 ALREADY_BOOKED_THIS_SLOT / SLOT_FULL].
 
-No audit row and no email: a student's own booking is not a staff mutation (audit_logs) and has
-no email trigger (business-rules.md Rule 7). The staff manual booking (``app/services/
-manual_booking.py``) adds its audit row through ``before_commit``; it sends no email either.
+No email: a booking has no email trigger (business-rules.md Rule 7). No audit row for a student's
+own booking (not a staff mutation); a staff member booking or cancelling for themselves (ADR-017,
+19 Dec 2026) writes ``BOOKING_STAFF_SELF_CREATED`` / ``BOOKING_STAFF_SELF_CANCELLED`` in the same
+transaction. The staff manual booking (``app/services/manual_booking.py``) adds its audit row
+through ``before_commit``; it sends no email either.
+
+``student`` is whoever books for themselves: a student, or since 19 Dec 2026 a staff member
+(step 3 then checks only that the account is ``@ahduni.edu.in``; the quota and the current-terms
+check apply the same way).
 """
 
 import logging
@@ -36,7 +42,7 @@ from app.core.errors import ApiError, ErrorCode
 from app.core.time import to_ist
 from app.db.errors import map_integrity_error
 from app.models.booking import Booking
-from app.models.enums import BookingStatus
+from app.models.enums import AuditAction, AuditTarget, BookingStatus
 from app.models.sport import Sport, Venue
 from app.models.system_settings import SystemSettings
 from app.models.user import User
@@ -46,6 +52,7 @@ from app.repositories import sports as sports_repo
 from app.repositories import users as users_repo
 from app.repositories.system_settings import get_system_settings
 from app.schemas.booking import BookingOut
+from app.services.audit import record_audit
 from app.services.cancellation import self_cancel_window
 from app.services.quota import QuotaBlocker, quota_blocker
 from app.services.slots import (
@@ -213,6 +220,17 @@ async def book_spot(
             spot_no=spot_no,
             created_at=now,
         )
+        if user.is_staff:
+            # A staff member's own booking is a staff mutation (permissions.md §5): one audit row
+            # with the role they acted with, in the booking's transaction (ADR-017).
+            await record_audit(
+                session,
+                actor=user,
+                action=AuditAction.BOOKING_STAFF_SELF_CREATED,
+                target_type=AuditTarget.BOOKING,
+                target_id=booking.id,
+                after={"status": BookingStatus.CONFIRMED, "spot_no": booking.spot_no},
+            )
         if before_commit is not None:
             await before_commit(booking)
         await session.commit()
@@ -328,7 +346,8 @@ async def cancel_own_booking(
     ``FOR UPDATE`` and filtered by ``user_id``, so another student's id is [404 NOT_FOUND]; then
     ``self_cancel_window`` (the same function that sets ``can_cancel``) [400
     CANCELLATION_WINDOW_CLOSED], which also covers a booking that is no longer ``CONFIRMED``.
-    No venue lock, audit row or email (Rules 6 and 7).
+    No venue lock or email (Rules 6 and 7); an audit row only when ``student`` is staff
+    (``BOOKING_STAFF_SELF_CANCELLED``, ADR-017).
     """
     now = to_ist(now)
     settings = await get_system_settings(session)
@@ -342,6 +361,16 @@ async def cancel_own_booking(
     booking.status = BookingStatus.CANCELLED_BY_USER
     booking.cancellation_reason = reason
     await session.flush()
+    if student.is_staff:
+        await record_audit(
+            session,
+            actor=student,
+            action=AuditAction.BOOKING_STAFF_SELF_CANCELLED,
+            target_type=AuditTarget.BOOKING,
+            target_id=booking.id,
+            before={"status": BookingStatus.CONFIRMED},
+            after={"status": BookingStatus.CANCELLED_BY_USER},
+        )
     booked_count = await bookings_repo.count_confirmed_overlapping(
         session, booking.venue_id, to_ist(booking.start_time), to_ist(booking.end_time)
     )

@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from app.core.time import now_utc
 from app.models import User
 from app.models.enums import Role, VerificationStatus
 from app.services import terms
@@ -257,7 +258,8 @@ def test_when_a_student_must_accept_the_terms(fields: dict[str, Any], due: bool)
 
 
 @pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.ADMIN])
-def test_staff_never_accept_the_terms(role: Role) -> None:
+def test_staff_owe_only_the_current_version_to_book(role: Role) -> None:
+    """ADR-017: staff who book accept the current rules once per version; no photos involved."""
     staff = User(
         role=role,
         verification_status=S.APPROVED,
@@ -265,6 +267,11 @@ def test_staff_never_accept_the_terms(role: Role) -> None:
         terms_accepted_at=None,
         terms_version=None,
     )
+    assert terms_acceptance_due(staff, TERMS_VERSION, TODAY) is True
+    staff.terms_accepted_at = now_utc()
+    staff.terms_version = "2026-01-01"
+    assert terms_acceptance_due(staff, TERMS_VERSION, TODAY) is True
+    staff.terms_version = TERMS_VERSION
     assert terms_acceptance_due(staff, TERMS_VERSION, TODAY) is False
 
 

@@ -512,7 +512,8 @@ async def test_a_rejected_student_who_accepted_before_the_rejection_records_agai
     [
         pytest.param("gone", 401, "UNAUTHENTICATED", id="deleted-meanwhile"),
         pytest.param("anonymised", 401, "UNAUTHENTICATED", id="personal-data-deleted-meanwhile"),
-        pytest.param("staff", 403, "FORBIDDEN_ROLE", id="made-staff-meanwhile"),
+        # Staff accept the rules too (ADR-017), but a personal-account Super admin never books.
+        pytest.param("personal", 403, "FORBIDDEN_ROLE", id="made-personal-super-admin-meanwhile"),
     ],
 )
 async def test_the_acceptance_checks_the_account_again_under_the_row_lock(
@@ -536,7 +537,8 @@ async def test_the_acceptance_checks_the_account_again_under_the_row_lock(
         if change == "anonymised":
             locked.email = tombstone_email(locked.id)
         else:
-            locked.role = Role.ADMIN
+            locked.role = Role.SUPER_ADMIN
+            locked.email = "someone.personal@gmail.com"
         return locked
 
     monkeypatch.setattr(users_repo, "get_for_update", changed_meanwhile)
@@ -550,25 +552,44 @@ async def test_the_acceptance_checks_the_account_again_under_the_row_lock(
 
 
 @pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.ADMIN])
-async def test_staff_cannot_accept_terms(
+async def test_staff_accept_the_rules_before_they_book(
     db_session: AsyncSession, client_as: ClientAs, role: Role
 ) -> None:
+    """ADR-017 (19 Dec 2026): staff who play accept the same rules, once per version."""
     staff = await make_staff(db_session, role=role)
+    client = client_as(staff)
 
-    resp = await client_as(staff).post(ACCEPT, json=ACCEPT_BODY)
+    resp = await client.post(ACCEPT, json=ACCEPT_BODY)
 
-    assert (resp.status_code, resp.json()["error_code"]) == (403, "FORBIDDEN_ROLE")
+    assert resp.status_code == 200, resp.text
+    terms = resp.json()["terms"]
+    assert terms["accepted_version"] == VERSION
+    assert terms["must_accept"] is False
+    assert resp.json()["verification_status"] == "APPROVED"
+    assert resp.json()["role"] == role
+    (row,) = await _audits(db_session, staff, "TERMS_ACCEPTED")
+    assert row.actor_id == staff.id
+    assert row.actor_role == role
+    # A repeat records nothing more.
+    assert (await client.post(ACCEPT, json=ACCEPT_BODY)).status_code == 200
+    assert len(await _audits(db_session, staff, "TERMS_ACCEPTED")) == 1
 
 
 # --- GET /me and GET /terms -----------------------------------------------
 
 
 @pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.ADMIN])
-async def test_staff_have_no_terms_in_me(
+async def test_staff_see_the_rules_they_owe_in_me(
     db_session: AsyncSession, client_as: ClientAs, role: Role
 ) -> None:
+    """Staff with an AU account owe the current rules before booking (ADR-017)."""
     staff = await make_staff(db_session, role=role)
-    assert await _me_terms(client_as(staff)) is None
+    assert await _me_terms(client_as(staff)) == {
+        "current_version": VERSION,
+        "accepted_version": None,
+        "accepted_at": None,
+        "must_accept": True,
+    }
 
 
 @pytest.mark.parametrize("role", [Role.STUDENT, Role.SUPER_ADMIN, Role.ADMIN])

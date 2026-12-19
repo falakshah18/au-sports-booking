@@ -114,20 +114,26 @@ async def test_a_walk_in_undo_window_is_capped_at_the_end(
 
 
 @pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.ADMIN])
-async def test_staff_get_empty_lists_even_with_bookings_kept_from_student_days(
+async def test_staff_see_only_their_own_bookings_and_quota(
     db_session: AsyncSession, client_as: ClientAs, role: Role
 ) -> None:
+    """Staff book for themselves since 19 Dec 2026 (ADR-017): their own bookings and quota are
+    listed, never anyone else's."""
     court = await make_venue(db_session, await make_sport(db_session))
     staff = await make_staff(db_session, role=role)
-    await make_booking(db_session, staff, court, at(17))  # kept from before the promotion
-    await make_booking(db_session, staff, court, at(8))
+    other = await make_student(db_session)
+    mine_later = await make_booking(db_session, staff, court, at(17))
+    mine_past = await make_booking(db_session, staff, court, at(8))
+    await make_booking(db_session, other, court, at(18))
     client = client_as(staff)
     resp = await _get(client, BOOKINGS)
     assert resp.status_code == 200
-    assert resp.json() == {"upcoming": [], "past": [], "server_time": NOW}
+    body = resp.json()
+    assert [b["id"] for b in body["upcoming"]] == [str(mine_later.id)]
+    assert [b["id"] for b in body["past"]] == [str(mine_past.id)]
+    assert str(other.id) not in resp.text
     quota = (await _get(client, QUOTA)).json()
-    assert quota["courts_used"] == 0
-    assert [s["used"] for s in quota["sports"]] == [0]
+    assert [s["used"] for s in quota["sports"]] == [2]
 
 
 async def test_writes_are_not_allowed(db_session: AsyncSession, client_as: ClientAs) -> None:

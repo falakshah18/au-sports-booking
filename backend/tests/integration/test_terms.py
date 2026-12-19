@@ -145,13 +145,16 @@ async def test_an_approval_past_its_date_reads_expired_and_asks_again_for_the_re
 
 
 @pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.ADMIN])
-async def test_staff_never_have_to_accept(
+async def test_staff_owe_the_rules_only_for_booking(
     db_session: AsyncSession, client_as: ClientAs, role: Role
 ) -> None:
+    """ADR-017: staff accept the current version before booking for themselves; nothing else."""
     staff = await make_staff(db_session, role=role)
     assert staff.terms_accepted_at is None
 
-    assert (await _me(client_as(staff)))["terms"] is None
+    body = await _me(client_as(staff))
+    assert body["terms"]["must_accept"] is True
+    assert body["can_book"] is True
 
 
 # --- POST /me/terms ---------------------------------------------------------------------------

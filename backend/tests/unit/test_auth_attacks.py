@@ -513,7 +513,11 @@ async def test_email_verified_must_be_the_json_true_in_a_real_signed_token(value
         pytest.param("a@@ahduni.edu.in", id="double-at"),
         pytest.param("<a@ahduni.edu.in>", id="angle-brackets"),
         pytest.param("Boss <a@ahduni.edu.in>", id="display-name"),
-        pytest.param("a@ahduni.edu.in,x@gmail.com", id="one-bad-entry"),
+        pytest.param("a@ahduni.edu.in,x@yahoo.com", id="one-bad-entry"),
+        # A personal account may be listed, but only @gmail.com exactly (ADR-017).
+        pytest.param("x@gmail.com.evil.com", id="gmail-prefix-domain"),
+        pytest.param("x@sub.gmail.com", id="gmail-sub-domain"),
+        pytest.param("x@gmai\u0142.com", id="lookalike-gmail-domain"),
     ],
 )
 def test_super_admin_emails_refuse_anything_but_plain_au_addresses(value: str) -> None:

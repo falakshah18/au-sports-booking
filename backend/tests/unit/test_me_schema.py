@@ -37,6 +37,7 @@ ME_KEYS = [
     "expired_on",
     "cancelled_after_expiry_count",
     "terms",
+    "can_book",
     "permissions",
     "settings",
 ]
@@ -148,6 +149,7 @@ def test_a_full_body_round_trips_unchanged() -> None:
             "accepted_at": "2026-12-11T10:42:00+05:30",
             "must_accept": False,
         },
+        "can_book": False,
         "permissions": [],
         "settings": DEFAULT_SETTINGS_JSON,
     }
@@ -170,6 +172,7 @@ def test_nested_objects_refuse_extra_keys(nested: str) -> None:
         "expired_on": None,
         "cancelled_after_expiry_count": 0,
         "terms": None,
+        "can_book": True,
         "permissions": ["view_bookings", "view_dashboard", "view_history"],
         "settings": {**DEFAULT_SETTINGS_JSON},
     }
@@ -241,21 +244,28 @@ def test_retired_fields_are_refused(retired: dict[str, Any]) -> None:
 
 
 @pytest.mark.parametrize("role", [Role.ADMIN, Role.SUPER_ADMIN])
-async def test_a_staff_me_response_has_the_fixed_permissions_and_no_terms(role: Role) -> None:
+async def test_a_personal_account_me_response_has_the_fixed_permissions_and_no_terms(
+    role: Role,
+) -> None:
+    """A personal (non-AU) staff account never books (ADR-017): no terms, ``can_book`` false.
+
+    (Only a Super admin can sign in with one; the permissions part holds for both roles.)
+    """
     user = User(
         id=uuid4(),
-        email="staff@ahduni.edu.in",
+        email="owner.personal@gmail.com",
         full_name="Ravi Shah",
         role=role,
         verification_status=VerificationStatus.APPROVED,
     )
     settings = SystemSettings(id=SETTINGS_ID, **settings_defaults())
-    session = cast(AsyncSession, object())  # staff never read the terms, so no query is made
+    session = cast(AsyncSession, object())  # no terms to read, so no query is made
 
     me = await build_me_response(user, settings, session)
 
     assert me.settings.max_block_series_days == 183
     assert me.terms is None
+    assert me.can_book is False
     expected = [
         "block_courts",
         "delete_id_photos",

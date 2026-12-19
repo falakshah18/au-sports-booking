@@ -255,7 +255,7 @@ async def test_a_role_change_applies_to_every_row_on_the_next_request(
     )
     assert await _check_role(client, rows, STUDENT) == []
     for endpoint in rows:
-        if endpoint.needs != "students_only":
+        if endpoint.needs not in ("students_only", "players"):
             resp = await call(client, endpoint)
             assert resp.json() == FORBIDDEN, endpoint
 
