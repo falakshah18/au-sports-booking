@@ -21,7 +21,7 @@ The Super admin and the email sender are interim (a developer's account and mail
 
 1. Upgrade the project `sportsbooking-ahduni` to **Blaze** (Firebase console > Usage and billing).
 2. Install `gcloud`, `firebase-tools`, `pnpm`, `psql` 15+, `cloud-sql-proxy` and `openssl`, then sign in with `gcloud auth login` (as a project Owner) and `firebase login`. On Windows, run the scripts from Git Bash.
-3. `./deploy/gcp/setup.sh` enables the APIs and creates Artifact Registry, Cloud SQL (with roles and backups), the private ID card bucket, the runtime service account and the generated secrets. It is safe to run again.
+3. `./deploy/gcp/setup.sh` enables the APIs and creates Artifact Registry, Cloud SQL (with roles and backups), the private ID card bucket, the runtime service account (the api: its database URL, `JWT_SECRET` and the SMTP password), a separate migration service account (the migrate job only: the only identity that can read the owner role's `migration-database-url`, so a compromised api cannot get DDL rights from Secret Manager) and the generated secrets. It is safe to run again; on a project set up before 19 Dec 2026 it also removes the runtime account's old access to `migration-database-url`.
 4. The mailbox owner adds the SMTP app password ([#297](https://github.com/falakshah18/au-sports-booking/issues/297)), then runs `setup.sh` again so the runtime account can read it:
    `printf '%s' '<app password>' | gcloud secrets create smtp-password --data-file=-`
 5. Create the OAuth web client in the GCP console (APIs & Services > Credentials):

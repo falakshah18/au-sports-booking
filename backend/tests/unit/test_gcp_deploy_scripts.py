@@ -58,6 +58,13 @@ exit 0
 """
 _GIT_STUB = f"#!/usr/bin/env bash\nprintf '{IMAGE_TAG}\\n'\n"
 _OK_STUB = "#!/usr/bin/env bash\nexit 0\n"
+# pnpm is logged like gcloud (first argument "pnpm"), with the build settings it ran under last.
+_PNPM_STUB = """#!/usr/bin/env bash
+n=$(find "$LOG_DIR" -type f | wc -l)
+printf '%s\\0' pnpm "$@" "env:VITE_API_BASE_URL=${VITE_API_BASE_URL-<unset>}" \\
+  "env:VITE_USE_MOCKS=${VITE_USE_MOCKS-<unset>}" >"$LOG_DIR/$(printf '%04d' "$n")"
+exit 0
+"""
 
 
 @dataclass
@@ -118,7 +125,8 @@ def _run_script(root: Path, script: str, *, crlf: bool, describe_exists: bool) -
     _write_stub(stubs, "openssl", _OPENSSL_STUB)
     _write_stub(stubs, "curl", _CURL_STUB)
     _write_stub(stubs, "git", _GIT_STUB)
-    for name in ("psql", "pg_isready", "cloud-sql-proxy", "pnpm", "firebase"):
+    _write_stub(stubs, "pnpm", _PNPM_STUB)
+    for name in ("psql", "pg_isready", "cloud-sql-proxy", "firebase"):
         _write_stub(stubs, name, _OK_STUB)
 
     env = {
@@ -157,6 +165,13 @@ def deploy_run(
 ) -> ScriptRun:
     root = tmp_path_factory.mktemp(f"deploy-{request.param}")
     return _run_script(root, "deploy.sh", crlf=request.param == "crlf", describe_exists=True)
+
+
+@pytest.fixture(scope="module")
+def setup_rerun(tmp_path_factory: pytest.TempPathFactory) -> ScriptRun:
+    """setup.sh run again on a project where everything (secrets included) already exists."""
+    root = tmp_path_factory.mktemp("setup-rerun")
+    return _run_script(root, "setup.sh", crlf=False, describe_exists=True)
 
 
 def _call(run: ScriptRun, *prefix: str) -> list[str]:
@@ -367,3 +382,65 @@ def test_unquoted_display_name_breaks_source(tmp_path: Path) -> None:
 
     assert result.returncode != 0
     assert result.stdout != EXPECTED_SMTP_FROM
+
+
+# --- Security review (19 Dec 2026): least privilege for the public api ------------------------
+
+RUNTIME_SA = "sports-runtime@sportsbooking-ahduni.iam.gserviceaccount.com"
+MIGRATE_SA = "sports-migrate@sportsbooking-ahduni.iam.gserviceaccount.com"
+
+
+def test_setup_sh_gives_the_owner_database_url_only_to_the_migration_account(
+    setup_rerun: ScriptRun,
+) -> None:
+    """The api answers the internet; a bug that lets it read Secret Manager must not hand out
+    the owner role (DDL, and the right to rewrite the audit log's scrub function)."""
+    granted = {
+        (call[2], _option(call, "--member"))
+        for call in setup_rerun.calls
+        if call[:2] == ["secrets", "add-iam-policy-binding"]
+    }
+    assert ("migration-database-url", f"serviceAccount:{MIGRATE_SA}") in granted
+    assert ("migration-database-url", f"serviceAccount:{RUNTIME_SA}") not in granted
+    for secret in ("database-url", "jwt-secret", "smtp-password"):
+        assert (secret, f"serviceAccount:{RUNTIME_SA}") in granted
+        assert (secret, f"serviceAccount:{MIGRATE_SA}") not in granted
+    # A project set up before this change loses the runtime's old grant.
+    revoked = _call(setup_rerun, "secrets", "remove-iam-policy-binding", "migration-database-url")
+    assert _option(revoked, "--member") == f"serviceAccount:{RUNTIME_SA}"
+    assert _option(revoked, "--role") == "roles/secretmanager.secretAccessor"
+    # The migration account reaches Cloud SQL and nothing else (no bucket, no other secret).
+    project_roles = {
+        (_option(call, "--member"), _option(call, "--role"))
+        for call in setup_rerun.calls
+        if call[:2] == ["projects", "add-iam-policy-binding"]
+    }
+    assert (f"serviceAccount:{MIGRATE_SA}", "roles/cloudsql.client") in project_roles
+    bucket_members = {
+        _option(call, "--member")
+        for call in setup_rerun.calls
+        if call[:3] == ["storage", "buckets", "add-iam-policy-binding"]
+    }
+    assert bucket_members == {f"serviceAccount:{RUNTIME_SA}"}
+
+
+def test_deploy_sh_runs_migrations_as_the_migration_account(deploy_run: ScriptRun) -> None:
+    job = _call(deploy_run, "run", "jobs", "deploy", "migrate")
+    assert _option(job, "--service-account") == MIGRATE_SA
+    assert _option(job, "--set-secrets") == "MIGRATION_DATABASE_URL=migration-database-url:latest"
+    api = _call(deploy_run, "run", "deploy", "api")
+    assert _option(api, "--service-account") == RUNTIME_SA
+    assert "migration-database-url" not in _option(api, "--set-secrets")
+
+
+def test_deploy_sh_builds_the_spa_with_a_relative_api_and_checks_dist(
+    deploy_run: ScriptRun,
+) -> None:
+    """A deployer's frontend/.env.local must not point the SPA (and its CSRF header) at
+    another origin, and the CI dist check (no mocks, CSP, worker) runs on what is deployed."""
+    pnpm = [call[1:] for call in deploy_run.calls if call[:1] == ["pnpm"]]
+    commands = [call[0] for call in pnpm]
+    assert commands == ["install", "build", "check:dist"]
+    build = pnpm[1]
+    assert "env:VITE_API_BASE_URL=/api/v1" in build
+    assert "env:VITE_USE_MOCKS=false" in build

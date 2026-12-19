@@ -20,6 +20,7 @@ random_secret() { openssl rand -base64 48 | tr -d '\n/+=' | cut -c1-48; }
 
 gcloud config set project "$PROJECT_ID" >/dev/null
 RUNTIME_SA="${RUNTIME_SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
+MIGRATE_SA="${MIGRATE_SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
 CONNECTION="${PROJECT_ID}:${REGION}:${SQL_INSTANCE}"
 
 say "Enabling APIs"
@@ -109,12 +110,27 @@ gcloud projects add-iam-policy-binding "$PROJECT_ID" --member "serviceAccount:$R
   --role roles/cloudsql.client --condition None >/dev/null
 gcloud storage buckets add-iam-policy-binding "gs://$ID_CARD_BUCKET" \
   --member "serviceAccount:$RUNTIME_SA" --role roles/storage.objectUser >/dev/null
-for secret in database-url migration-database-url jwt-secret smtp-password; do
+# The api answers the internet, so it reads only its own secrets: never the owner role's URL.
+for secret in database-url jwt-secret smtp-password; do
   if exists gcloud secrets describe "$secret"; then
     gcloud secrets add-iam-policy-binding "$secret" --member "serviceAccount:$RUNTIME_SA" \
       --role roles/secretmanager.secretAccessor >/dev/null
   fi
 done
+
+say "Migration service account $MIGRATE_SA_NAME (only the migrate job; owner database role)"
+exists gcloud iam service-accounts describe "$MIGRATE_SA" ||
+  gcloud iam service-accounts create "$MIGRATE_SA_NAME" --display-name "Sports Booking migrations"
+gcloud projects add-iam-policy-binding "$PROJECT_ID" --member "serviceAccount:$MIGRATE_SA" \
+  --role roles/cloudsql.client --condition None >/dev/null
+if exists gcloud secrets describe migration-database-url; then
+  gcloud secrets add-iam-policy-binding migration-database-url \
+    --member "serviceAccount:$MIGRATE_SA" --role roles/secretmanager.secretAccessor >/dev/null
+  # Projects set up before 19 Dec 2026 gave the runtime account this secret too: take it back.
+  gcloud secrets remove-iam-policy-binding migration-database-url \
+    --member "serviceAccount:$RUNTIME_SA" --role roles/secretmanager.secretAccessor \
+    >/dev/null 2>&1 || true
+fi
 
 say "Scheduler service account $SCHEDULER_SA_NAME (wakes the worker's duties, ADR-016)"
 SCHEDULER_SA="${SCHEDULER_SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"

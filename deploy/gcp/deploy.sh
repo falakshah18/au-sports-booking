@@ -57,6 +57,7 @@ set +a
 
 gcloud config set project "$PROJECT_ID" >/dev/null
 RUNTIME_SA="${RUNTIME_SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
+MIGRATE_SA="${MIGRATE_SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
 CONNECTION="${PROJECT_ID}:${REGION}:${SQL_INSTANCE}"
 TAG="$(git -C "$REPO" rev-parse --short=12 HEAD)"
 IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${AR_REPO}/backend:${TAG}"
@@ -88,8 +89,9 @@ if [[ "$ONLY" == "all" || "$ONLY" == "backend" ]]; then
     --substitutions "_IMAGE=$IMAGE"
 
   say "Migrations (job $MIGRATE_JOB, owner role)"
+  # Its own account: the only one that may read the owner role's URL (setup.sh).
   gcloud run jobs deploy "$MIGRATE_JOB" --image "$IMAGE" --region "$REGION" \
-    --service-account "$RUNTIME_SA" --set-cloudsql-instances "$CONNECTION" \
+    --service-account "$MIGRATE_SA" --set-cloudsql-instances "$CONNECTION" \
     --command sh --args=-c,"alembic upgrade head && python -m app.seed" \
     --set-env-vars "^|^APP_ENV=production|LOG_LEVEL=INFO" \
     --set-secrets "MIGRATION_DATABASE_URL=migration-database-url:latest" \
@@ -148,9 +150,13 @@ fi
 
 if [[ "$ONLY" == "all" || "$ONLY" == "hosting" ]]; then
   say "SPA -> Firebase Hosting"
+  # The API base and mocks are set here, so a deployer's frontend/.env.local (which Vite also
+  # reads) can never point the SPA, its cookies and its CSRF header at another origin. Then the
+  # same dist check as CI: no mock code, fits the CSP, a complete service worker.
   (cd "$REPO/frontend" && pnpm install --frozen-lockfile &&
-    VITE_GOOGLE_CLIENT_ID="$GOOGLE_CLIENT_ID" VITE_PRIVACY_CONTACT_EMAIL="$PRIVACY_CONTACT_EMAIL" \
-      pnpm build)
+    VITE_API_BASE_URL=/api/v1 VITE_USE_MOCKS=false VITE_GOOGLE_CLIENT_ID="$GOOGLE_CLIENT_ID" \
+      VITE_PRIVACY_CONTACT_EMAIL="$PRIVACY_CONTACT_EMAIL" pnpm build &&
+    pnpm check:dist)
   (cd "$REPO" && firebase deploy --only hosting --project "$PROJECT_ID")
 fi
 
