@@ -469,18 +469,15 @@ export function mustAcceptTerms(user: DbUser): boolean {
 }
 
 /**
- * `terms_accepted_for_approval` (backend/app/services/terms.py): what an approval needs. Any
- * acceptance on file, in any version: rules published after the student accepted never block
- * the desk (open item 23, 19 Dec 2026; booking still needs the current version). For a renewal
- * of an EXPIRED student (including "Extend access" with no new photos) the acceptance must have
- * been made for the renewal, after the access ended. A rejected student re-approved by mistake is
- * not asked again.
+ * `terms_accepted_for_approval` (backend/app/services/terms.py): what an approval, a bulk
+ * approval and a renewal at the desk need. Any agreement on file, in any version and from any
+ * time: rules published after the student agreed never block the desk (open item 23), and
+ * "Extend access" on an EXPIRED student needs no new agreement after the access ended (product
+ * owner, 19 Dec 2026). Only a student with none at all is held. Booking still needs the current
+ * version (`termsCurrent`).
  */
 export function termsAcceptedForApproval(user: DbUser): boolean {
-  if (user.terms_accepted_at === null) return false;
-  if (effectiveStatus(user) !== 'EXPIRED') return true;
-  const last = lastApplicationEvent(user);
-  return last === null || Date.parse(user.terms_accepted_at) >= last;
+  return user.terms_accepted_at !== null;
 }
 
 /** The student has accepted the current version of the terms (what booking needs). */

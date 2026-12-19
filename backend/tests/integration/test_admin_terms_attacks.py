@@ -4,8 +4,9 @@ Every held defence is pinned here: odd bodies, limits at and past the edge, Unic
 methods, callers without the role, IST dates at midnight, the Activity log row; and, end to end
 through a real publication, that booking is refused for an approved student who accepted only the
 older version until they accept the new one (``POST /me/terms``), and that a publication never
-holds up an approval, a bulk approval or a renewal at the desk (open item 23, 19 Dec 2026) while
-a renewal still starts with an acceptance made for it.
+holds up an approval, a bulk approval or a renewal at the desk (open item 23, 19 Dec 2026): any
+agreement on file is enough for each (the renewal too, 19 Dec 2026), and only a student with no
+agreement at all is held.
 """
 
 from datetime import date, datetime, timedelta
@@ -198,25 +199,62 @@ async def test_a_publication_never_holds_up_bulk_approval(
     assert resp.json()["skipped"] == [{"id": str(never.id), "reason": "INCOMPLETE"}]
 
 
-async def test_a_desk_renewal_needs_an_acceptance_made_for_it(
-    db_session: AsyncSession, client_as: ClientAs, admin: httpx.AsyncClient
+@pytest.mark.parametrize("how", ["approve", "extend"])
+async def test_a_desk_renewal_takes_any_agreement_on_file_even_after_a_publication(
+    db_session: AsyncSession, client_as: ClientAs, admin: httpx.AsyncClient, how: str
 ) -> None:
-    """The 18 Dec rule stays: a renewal starts with the rules (accepted after the access ended)."""
+    """Product owner, 19 Dec 2026: the agreement the student gave before their access ended (an
+    older version, since a Super admin has published new rules) is enough to renew at the desk.
+    Booking still asks for the new version."""
     venue = await make_venue(db_session, await make_sport(db_session))
     desk = client_as(await make_staff(db_session, role=Role.ADMIN))
     expired = await make_student(db_session, status=S.EXPIRED, verified_until=date(2026, 12, 10))
     student = client_as(expired)
     version = await _publish(admin)
-    renew = f"/api/v1/admin/users/{expired.id}/status"
+    path = f"/api/v1/admin/users/{expired.id}"
 
-    held = await desk.patch(renew, json={"status": "APPROVED"})
-    assert (held.status_code, held.json()["error_code"]) == (400, "INVALID_ONBOARDING")
-    assert (await _accept(student, version)).status_code == 200
-    renewed = await desk.patch(renew, json={"status": "APPROVED"})
+    if how == "approve":
+        renewed = await desk.patch(f"{path}/status", json={"status": "APPROVED"})
+    else:
+        renewed = await desk.patch(f"{path}/verification", json={"verified_until": "2027-06-15"})
 
     assert renewed.status_code == 200, renewed.text
-    assert (await _me_terms(student))["must_accept"] is False
+    assert renewed.json()["verification_status"] == "APPROVED"
+    assert (await _me_terms(student))["must_accept"] is True
+    refused = await _book(student, venue.id)
+    assert (refused.status_code, refused.json()["error_code"]) == (403, "TERMS_NOT_ACCEPTED")
+    assert (await _accept(student, version)).status_code == 200
     assert (await _book(student, venue.id)).status_code == 201
+
+
+@pytest.mark.parametrize("how", ["approve", "extend"])
+async def test_a_desk_renewal_with_no_agreement_on_file_is_held(
+    db_session: AsyncSession, client_as: ClientAs, admin: httpx.AsyncClient, how: str
+) -> None:
+    """Attack: staff cannot renew a student who never agreed to any rules (nor slip one in by
+    sending fields the endpoint does not take); the student agrees in the app first."""
+    desk = client_as(await make_staff(db_session, role=Role.ADMIN))
+    expired = await make_student(
+        db_session, status=S.EXPIRED, verified_until=date(2026, 12, 10), terms_accepted_at=None
+    )
+    await _publish(admin)
+    path = f"/api/v1/admin/users/{expired.id}"
+    sneaky = {"terms_accepted_at": NOW, "terms_version": TERMS_VERSION}
+
+    if how == "approve":
+        held = await desk.patch(f"{path}/status", json={"status": "APPROVED"})
+        smuggled = await desk.patch(f"{path}/status", json={"status": "APPROVED", **sneaky})
+    else:
+        held = await desk.patch(f"{path}/verification", json={"verified_until": "2027-06-15"})
+        smuggled = await desk.patch(
+            f"{path}/verification", json={"verified_until": "2027-06-15", **sneaky}
+        )
+
+    assert (held.status_code, held.json()["error_code"]) == (400, "INVALID_ONBOARDING")
+    assert smuggled.status_code in (400, 422)
+    await db_session.refresh(expired)
+    assert expired.verification_status == S.EXPIRED
+    assert expired.terms_accepted_at is None and expired.terms_version is None
 
 
 @pytest.mark.parametrize("how", ["approve", "extend"])
