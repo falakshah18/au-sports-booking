@@ -6,8 +6,8 @@ record the outcome, commit. The row lock is held while the email is sent, so two
 send the same row. A crash between the send and the commit makes the one email in flight go out
 again: delivery is at-least-once, never silently lost.
 
-Logs carry ``outbox_id``, ``template``, ``attempts``, ``smtp_code`` and, for a failed send, ``error_type``
-(the exception class only); never the recipient, the
+Logs carry ``outbox_id``, ``template``, ``attempts``, ``smtp_code`` and, for a failed send,
+``error_type`` (the exception class only); never the recipient, the
 payload or the body (logging.md). ``last_error`` holds the exception class, the SMTP code and at
 most 1,000 characters of the server's message with the SMTP password removed.
 """
