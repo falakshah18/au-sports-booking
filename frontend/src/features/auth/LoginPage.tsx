@@ -66,7 +66,8 @@ export default function LoginPage() {
 
       <div className="mx-auto -mt-20 max-w-lg px-4 pb-12">
         <div className="rounded-3xl bg-white p-6 shadow-xl md:p-8">
-          {env.authMocked ? (
+          {/* DEV first, so a production build drops the mock button entirely (check:dist). */}
+          {import.meta.env.DEV && env.authMocked ? (
             <Button
               variant="secondary"
               fullWidth

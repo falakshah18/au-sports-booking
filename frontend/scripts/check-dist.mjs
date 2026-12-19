@@ -15,7 +15,13 @@ if (existsSync(join(dist, 'mockServiceWorker.js')))
   problems.push('dist/mockServiceWorker.js exists');
 
 // Markers that only appear in the MSW library or our mock code.
-const MARKERS = ['mockServiceWorker', 'setupWorker', 'Mock persona', 'mock-csrf-token'];
+const MARKERS = [
+  'mockServiceWorker',
+  'setupWorker',
+  'Mock persona',
+  'mock-csrf-token',
+  'mock-google-id-token',
+];
 function walk(dir) {
   for (const name of readdirSync(dir)) {
     const full = join(dir, name);
