@@ -230,7 +230,7 @@ describe('PendingPage (S04)', () => {
     expect(screen.getByText('The terms and conditions have changed')).toBeInTheDocument();
     expect(
       screen.getByText(
-        "The sports office can approve you once you agree to the new version. You keep your place in the queue and don't need to send your photos again.",
+        "Agree to the new version before your first booking. You keep your place in the queue and don't need to send your photos again.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Agree to the new terms' })).toHaveAttribute(

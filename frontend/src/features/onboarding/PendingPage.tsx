@@ -23,14 +23,15 @@ export default function PendingPage() {
         The sports office looks at every ID card by hand. You can book as soon as they approve it.
       </StatusHero>
 
-      {/* #150: approval needs the current version; the terms changed after this student sent. They
-          only agree on /terms, keeping their photos and place in the queue (16 Dec 2026, #86). */}
+      {/* #150: the terms changed after this student sent their photos. Approval does not wait for
+          it (open item 23, 19 Dec 2026), but booking does: they agree on /terms, keeping their
+          photos and place in the queue (16 Dec 2026, #86). */}
       {me.terms?.must_accept && (
         <Banner
           tone="warn"
           className="mt-6"
           title="The terms and conditions have changed"
-          text="The sports office can approve you once you agree to the new version. You keep your place in the queue and don't need to send your photos again."
+          text="Agree to the new version before your first booking. You keep your place in the queue and don't need to send your photos again."
           action={
             <ButtonLink to="/terms" size="sm" variant="secondary">
               Agree to the new terms
