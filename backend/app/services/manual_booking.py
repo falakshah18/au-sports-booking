@@ -109,6 +109,7 @@ async def manual_book(
             enforce_window=False,
             enforce_quota=not bypass_quota,
             enforce_terms=False,
+            students_only=True,
             before_commit=audit,
         )
     except ApiError as exc:

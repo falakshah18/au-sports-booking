@@ -116,10 +116,15 @@ def test_scope_blocker_wins_over_max_courts() -> None:
 
 
 @pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.ADMIN])
-def test_staff_never_have_a_blocker(role: Role) -> None:
+def test_staff_have_the_same_blockers_as_students(role: Role) -> None:
+    """Staff book for themselves under the same per-person quota (ADR-017, 19 Dec 2026)."""
     settings = make_settings(max_courts=1)
+    usage = [used(1)]
 
-    assert blocker_for_usage(settings, user(role), court(2), sport(), [used(1)]) is None
+    staff = blocker_for_usage(settings, user(role), court(2), sport(), usage)
+    student = blocker_for_usage(settings, user(), court(2), sport(), usage)
+
+    assert staff == student == "daily"
 
 
 def test_per_court_scope_uses_the_sport_override() -> None:

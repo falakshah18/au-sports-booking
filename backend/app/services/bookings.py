@@ -63,7 +63,7 @@ from app.services.slots import (
     is_past,
 )
 from app.services.terms import load_current_terms, terms_current
-from app.services.verification import assert_can_book
+from app.services.verification import assert_can_book, assert_verified_student
 
 logger = logging.getLogger(__name__)
 
@@ -100,6 +100,7 @@ async def book_spot(
     enforce_window: bool = True,
     enforce_quota: bool = True,
     enforce_terms: bool = True,
+    students_only: bool = False,
     before_commit: Callable[[Booking], Awaitable[None]] | None = None,
 ) -> BookingOut:
     """Book one spot for ``student`` in ``[start, end)`` on ``venue_id`` and commit.
@@ -112,6 +113,9 @@ async def book_spot(
     ``enforce_quota=False`` skips step 7 (``bypass_quota``).
     ``enforce_terms=False`` skips the accepted-current-terms check of step 3 (staff booking for a
     student at the desk, decided 18 Dec 2026): the student is still checked as verified.
+    ``students_only=True`` (the desk booking, which books only for students) refuses a row that
+    is staff once locked, with ``403 ACCOUNT_UNVERIFIED``: someone promoted to staff after the
+    caller's read is not booked for, even though staff may book for themselves (ADR-017).
     ``before_commit`` (the staff manual booking's audit row, #284) runs once with the new booking,
     after the insert and before the commit, so what it writes commits or rolls back with the
     booking; it is never called for a refused booking.
@@ -150,6 +154,8 @@ async def book_spot(
     settings = await get_system_settings(session)
 
     # Step 3. First check after the locks: a concurrent revoke or shortened verified_until is seen.
+    if students_only and not user.is_student:
+        assert_verified_student(user, now.date())  # always raises for staff
     assert_can_book(user, booking_date, now.date())
     # ... and so are new rules (``terms_current``: a student who has not accepted the current
     # version accepts first). A normal approved student accepted before sending their photos.

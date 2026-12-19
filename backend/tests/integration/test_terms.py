@@ -264,15 +264,18 @@ async def test_an_approval_past_its_date_accepts_for_the_renewal_and_stays_expir
 
 
 @pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.ADMIN])
-async def test_staff_cannot_accept(
+async def test_staff_accept_before_booking_for_themselves(
     db_session: AsyncSession, client_as: ClientAs, role: Role
 ) -> None:
+    """ADR-017 (19 Dec 2026): staff who book accept the same rules."""
     staff = await make_staff(db_session, role=role)
 
     resp = await client_as(staff).post(ACCEPT, json=ACCEPT_BODY)
 
-    assert (resp.status_code, resp.json()["error_code"]) == (403, "FORBIDDEN_ROLE")
-    assert await _stored(db_session, staff) == (None, None)
+    assert resp.status_code == 200, resp.text
+    stored_at, stored_version = await _stored(db_session, staff)
+    assert stored_at is not None
+    assert stored_version == ACCEPT_BODY["terms_version"]
 
 
 async def test_a_version_that_is_not_the_current_one_is_refused(

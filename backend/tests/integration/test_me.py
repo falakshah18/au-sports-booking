@@ -177,6 +177,7 @@ async def test_approved_student(make_user: MakeUser, client_as: ClientAs) -> Non
             "accepted_at": "2026-08-01T09:55:00+05:30",
             "must_accept": False,
         },
+        "can_book": True,
         "permissions": [],
         "settings": DEFAULT_SETTINGS,
     }

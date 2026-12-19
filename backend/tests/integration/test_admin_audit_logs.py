@@ -563,6 +563,12 @@ async def test_every_action_type_renders_a_summary(
 ) -> None:
     target_type, _, details = FIXTURES[action]
     target_id, name = await _target_for(db_session, target_type, admin)
+    if action in (
+        AuditAction.BOOKING_STAFF_SELF_CREATED,
+        AuditAction.BOOKING_STAFF_SELF_CANCELLED,
+    ):
+        # The actor's own booking (ADR-017): the sentence names the court, not the booker.
+        name = "Badminton · Court 1"
     await _log(
         db_session,
         actor=admin,

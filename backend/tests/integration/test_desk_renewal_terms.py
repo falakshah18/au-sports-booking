@@ -373,7 +373,7 @@ async def test_a_bad_acceptance_body_is_a_validation_error(
     assert await _terms_audits(db_session, student) == []
 
 
-async def test_only_signed_in_students_with_a_csrf_token_can_accept(
+async def test_only_the_signed_in_user_with_a_csrf_token_can_accept(
     db_session: AsyncSession,
     client_as: ClientAs,
     client: httpx.AsyncClient,
@@ -391,7 +391,9 @@ async def test_only_signed_in_students_with_a_csrf_token_can_accept(
     )
     without_token = await no_csrf.post("/api/v1/me/terms", json=body)
 
-    assert (as_staff.status_code, as_staff.json()["error_code"]) == (403, "FORBIDDEN_ROLE")
+    # Staff accept for themselves (ADR-017): it never touches the student's row.
+    assert as_staff.status_code == 200, as_staff.text
+    assert as_staff.json()["id"] == str(staff.id)
     assert (signed_out.status_code, signed_out.json()["error_code"]) == (401, "UNAUTHENTICATED")
     assert (without_token.status_code, without_token.json()["error_code"]) == (403, "CSRF_FAILED")
     await db_session.refresh(student)
