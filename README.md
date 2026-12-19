@@ -178,9 +178,9 @@ cd frontend && VITE_USE_MOCKS=false pnpm dev
 
 ## Sample data
 
-Every start runs the seed in the `migrate` service. In every environment, `python -m app.seed` creates the booking-rules row with its defaults, and nothing else: no sports or courts (sample courts are only in the development seed; a Super admin adds the real ones on the Sports & courts page, decisions #61, #152 and 18 Dec 2026), no programmes and no users (the first Super admin comes from `SUPER_ADMIN_EMAILS` at first sign-in). Re-runs never overwrite what a Super admin changed.
+Every start runs the seed in the `migrate` service. `python -m app.seed` creates the booking-rules row with its defaults and, only while the database has no sports at all, AU's real sports and courts (10 sports, 20 whole courts, from the sports office's list; open item 21, answered 19 Dec 2026); after that a Super admin changes them on the Sports & courts page. No programmes and no users (the first Super admin comes from `SUPER_ADMIN_EMAILS` at first sign-in). Re-runs never overwrite what a Super admin changed.
 
-In development, `docker compose up` runs `python -m app.seed --dev` instead, which adds sample data so every screen has something to show:
+In development, `docker compose up` runs `python -m app.seed --dev` instead, which adds sample data (its own sample courts, not AU's) so every screen has something to show:
 
 - Sports and courts, added only while there are no sports: Badminton Courts 1–3, Table Tennis Tables 1–2, and Tennis, Basketball, Football and Hockey, every one a whole court. They are samples, not AU's courts.
 - Staff: `devseed.superadmin@` and `devseed.superadmin2@` (Super admins, the second added but never signed in), `devseed.admin@` and `devseed.admin2@` (Admins), all `@ahduni.edu.in`. No programmes: they are no longer collected.
