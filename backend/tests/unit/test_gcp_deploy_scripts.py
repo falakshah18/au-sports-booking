@@ -90,8 +90,11 @@ API_URL = "https://api-abc123-el.a.run.app"
 SCHEDULER_SA = "sports-scheduler@sportsbooking-ahduni.iam.gserviceaccount.com"
 
 
-def _production_env() -> str:
-    """The example as an operator fills it in: only the three values it leaves empty."""
+def _production_env(personal_domains: str = "") -> str:
+    """The example as an operator fills it in: only the three values it leaves empty.
+
+    ``personal_domains`` fills the optional ``SUPER_ADMIN_PERSONAL_DOMAINS`` (open item 37).
+    """
     text = (GCP_DIR / "production.env.example").read_bytes().decode("utf-8")
     text = text.replace("\r\n", "\n")
     text = text.replace("\nGOOGLE_CLIENT_ID=\n", f"\nGOOGLE_CLIENT_ID={CLIENT_ID}\n")
@@ -100,13 +103,21 @@ def _production_env() -> str:
     text = text.replace(
         "\nPRIVACY_CONTACT_EMAIL=\n", f"\nPRIVACY_CONTACT_EMAIL={PRIVACY_CONTACT}\n"
     )
+    if personal_domains:
+        text = text.replace(
+            "\nSUPER_ADMIN_PERSONAL_DOMAINS=\n",
+            f"\nSUPER_ADMIN_PERSONAL_DOMAINS={personal_domains}\n",
+        )
+        assert personal_domains in text
     assert CLIENT_ID in text
     assert SUPER_ADMINS in text
     assert PRIVACY_CONTACT in text
     return text
 
 
-def _run_script(root: Path, script: str, *, crlf: bool, describe_exists: bool) -> ScriptRun:
+def _run_script(
+    root: Path, script: str, *, crlf: bool, describe_exists: bool, personal_domains: str = ""
+) -> ScriptRun:
     """Copy deploy/gcp into root/repo, run one script with stub tools, return what it sent."""
     assert BASH is not None
     here = root / "repo" / "deploy" / "gcp"
@@ -116,7 +127,7 @@ def _run_script(root: Path, script: str, *, crlf: bool, describe_exists: bool) -
     for name in ("setup.sh", "deploy.sh", "cloudbuild.yaml", "cloudsql-roles.sql"):
         shutil.copyfile(GCP_DIR / name, here / name)
     _write(here / "config.env", (GCP_DIR / "config.env").read_bytes().decode("utf-8"), crlf=crlf)
-    _write(here / "production.env", _production_env(), crlf=crlf)
+    _write(here / "production.env", _production_env(personal_domains), crlf=crlf)
 
     stubs, logs, capture = root / "bin", root / "calls", root / "secrets"
     for directory in (stubs, logs, capture):
@@ -292,6 +303,8 @@ def test_deploy_sh_sends_the_production_settings_unchanged(deploy_run: ScriptRun
     assert settings["TRUSTED_PROXY_HOPS"] == "2"
     assert settings["EMAIL_DAILY_LIMIT"] == "1500"
     assert "SMTP_REPLY_TO" not in settings
+    # Optional and left empty in the example: not sent, so the api keeps gmail.com (item 37).
+    assert "SUPER_ADMIN_PERSONAL_DOMAINS" not in settings
     # Cloud Scheduler's wake-up (ADR-016): the audience is the URL the job calls.
     assert settings["TICK_AUDIENCE"] == f"{API_URL}/api/v1/internal/tick"
     assert settings["TICK_CALLER_EMAIL"] == SCHEDULER_SA
@@ -300,6 +313,27 @@ def test_deploy_sh_sends_the_production_settings_unchanged(deploy_run: ScriptRun
     assert _option(call, "--min-instances") == "0"
     assert "--cpu-boost" in call
     assert _option(call, "--timeout") == "300"
+
+
+@pytest.mark.parametrize("crlf", [False, True], ids=["lf", "crlf"])
+def test_deploy_sh_passes_personal_domains_only_when_set(tmp_path: Path, crlf: bool) -> None:
+    """Open item 37: another personal domain is added in production.env ("on Firebase")."""
+    run = _run_script(
+        tmp_path,
+        "deploy.sh",
+        crlf=crlf,
+        describe_exists=True,
+        personal_domains="gmail.com,outlook.com",
+    )
+    raw = _option(_call(run, "run", "deploy", "api"), "--set-env-vars")
+    settings = dict(item.split("=", 1) for item in raw.removeprefix("^|^").split("|"))
+    assert settings["SUPER_ADMIN_PERSONAL_DOMAINS"] == "gmail.com,outlook.com"
+    # What Cloud Run receives starts the api.
+    cfg = make_prod_config(
+        SUPER_ADMIN_EMAILS=settings["SUPER_ADMIN_EMAILS"],
+        SUPER_ADMIN_PERSONAL_DOMAINS=settings["SUPER_ADMIN_PERSONAL_DOMAINS"],
+    )
+    assert cfg.SUPER_ADMIN_PERSONAL_DOMAINS == ["gmail.com", "outlook.com"]
 
 
 def test_deploy_sh_points_the_scheduler_at_the_api_with_its_service_account(

@@ -42,6 +42,7 @@ PLAYER_KEYS = {
     "email",
     "spot_no",
     "created_at",
+    "booked_by_staff",  # ADR-017, open item 35
 }
 
 
@@ -131,6 +132,7 @@ async def test_three_confirmed_and_the_cancelled_are_left_out(
         "email": "aarav.p@ahduni.edu.in",
         "spot_no": 1,
         "created_at": "2026-12-14T09:12:00+05:30",
+        "booked_by_staff": False,
     }
     assert str(cancelled.id) not in resp.text
 

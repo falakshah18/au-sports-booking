@@ -123,7 +123,16 @@ describe('Today board and roster', () => {
     expect(twoPm.players).toHaveLength(1);
     expect(twoPm).not.toHaveProperty('no_show_allowed_from');
     expect(Object.keys(twoPm.players[0]).sort()).toEqual(
-      ['booking_id', 'created_at', 'email', 'full_name', 'initials', 'spot_no', 'user_id'].sort(),
+      [
+        'booked_by_staff',
+        'booking_id',
+        'created_at',
+        'email',
+        'full_name',
+        'initials',
+        'spot_no',
+        'user_id',
+      ].sort(),
     );
     const fourPm = court1.slots.find((s) => Date.parse(s.start) === Date.parse(at('16:00')))!;
     expect(fourPm).toMatchObject({ booked_count: 0, spots_left: 1, players: [] });

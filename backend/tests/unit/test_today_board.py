@@ -41,6 +41,8 @@ PLAYER_KEYS = [
     "email",
     "spot_no",
     "created_at",
+    # A staff member's own booking (ADR-017, open item 35).
+    "booked_by_staff",
 ]
 # What the roster slot has and a board slot does not: the court and the response carry them.
 ROSTER_ONLY_KEYS = {"venue_id", "venue_name", "sport_id", "sport_name", "server_time"}

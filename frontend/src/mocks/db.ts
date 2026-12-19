@@ -492,6 +492,21 @@ function createSeed(): MockDb {
       });
     });
   }
+  // Pooja (Admin) played Badminton Court 1 yesterday at 6 PM, booked for herself (ADR-017):
+  // History marks it "Staff" (open item 35). Its Activity log row below is what makes it a staff
+  // booking. Not a persona's, so the staff personas' own bookings and quota start empty.
+  const staffBookingId = 'b-pooja-staff';
+  addBooking({
+    id: staffBookingId,
+    user_id: 'u-pooja',
+    venue_id: 1,
+    booking_date: yesterday,
+    start_time: at(yesterday, '18:00'),
+    end_time: at(yesterday, '19:00'),
+    status: 'CONFIRMED',
+    cancellation_reason: null,
+    created_at: at(yesterday, '07:40'),
+  });
   // A self-cancelled booking today (does not count as booked).
   addBooking({
     user_id: pool[7].id,
@@ -777,6 +792,18 @@ function createSeed(): MockDb {
       { after: { role: 'admin' } },
       '2026-09-01T10:00:00+05:30',
     ),
+    entry(
+      'u-pooja',
+      'Pooja Desai',
+      'admin',
+      'BOOKING_STAFF_SELF_CREATED',
+      'booking',
+      staffBookingId,
+      'Badminton Court 1',
+      'Pooja Desai booked Badminton Court 1 for themselves',
+      { after: { status: 'CONFIRMED', spot_no: 1 } },
+      at(yesterday, '07:40'),
+    ),
   ];
 
   return {
@@ -821,6 +848,21 @@ function entry(
 }
 
 export const db: MockDb = createSeed();
+
+/**
+ * A staff member's own booking (ADR-017, open item 35), as the API decides it
+ * (app/repositories/staff_bookings.py): its holder wrote a `BOOKING_STAFF_SELF_CREATED` row for
+ * it. Read from the Activity log, so a later role change does not move the mark.
+ */
+export function isStaffBooking(booking: Pick<DbBooking, 'id' | 'user_id'>): boolean {
+  return db.audit.some(
+    (row) =>
+      row.action_type === 'BOOKING_STAFF_SELF_CREATED' &&
+      row.target_type === 'booking' &&
+      row.target_id === booking.id &&
+      row.actor_id === booking.user_id,
+  );
+}
 
 /** Rebuild the seed (used by tests). */
 export function resetDb(): void {

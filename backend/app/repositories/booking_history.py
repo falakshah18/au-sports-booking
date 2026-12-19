@@ -18,6 +18,7 @@ from app.models.booking import Booking
 from app.models.enums import BookingStatus
 from app.models.sport import Sport, Venue
 from app.models.user import User
+from app.repositories.staff_bookings import booked_by_staff
 from app.repositories.users import LIKE_ESCAPE, escape_like
 from app.schemas.history import HistoryOutcome, HistoryStatus
 
@@ -64,6 +65,8 @@ class HistoryRecord(NamedTuple):
     status: BookingStatus
     cancellation_reason: str | None
     created_at: datetime
+    # A staff member's own booking (``app.repositories.staff_bookings``, ADR-017).
+    booked_by_staff: bool
 
 
 class SummaryCounts(NamedTuple):
@@ -134,6 +137,7 @@ def _rows_statement(f: HistoryFilters) -> Select[Any]:
             Booking.status,
             Booking.cancellation_reason,
             Booking.created_at,
+            booked_by_staff(),
         ]
     )
     return stmt.where(*_conditions(f)).order_by(

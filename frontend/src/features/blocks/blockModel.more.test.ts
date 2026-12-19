@@ -13,6 +13,7 @@ import {
   listShortDates,
   longShortDate,
   namesPhrase,
+  bookersPhrase,
   seriesLimitLabel,
   shortName,
   targetsFor,
@@ -85,6 +86,21 @@ describe('names and ranges', () => {
     expect(namesPhrase(['Aarav Patel', 'Neha Sharma'])).toBe('Aarav P. and Neha S.');
     expect(namesPhrase(['A B', 'C D', 'E F', 'G H', 'I J'])).toBe('A B., C D., E F. and 2 more');
     expect(namesPhrase([])).toBe('');
+  });
+
+  it('bookersPhrase says (staff) after a staff booking only (open item 35)', () => {
+    const b = (student_name: string, booked_by_staff = false) => ({
+      student_name,
+      booked_by_staff,
+    });
+    expect(bookersPhrase([b('Aarav Patel'), b('Ravi Kumar', true)])).toBe(
+      'Aarav P. and Ravi K. (staff)',
+    );
+    expect(bookersPhrase([b('Ravi Kumar', true), b('Ravi Kumar', true)])).toBe('Ravi K. (staff)');
+    expect(bookersPhrase([b('A B'), b('C D'), b('E F', true), b('G H')])).toBe(
+      'A B., C D., E F. (staff) and 1 more',
+    );
+    expect(bookersPhrase([])).toBe('');
   });
 
   it('never cuts an emoji or astral letter in half in a short name', () => {

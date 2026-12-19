@@ -14,6 +14,8 @@ class AnalyticsTotalsOut(BaseModel):
     bookings: int
     played: int
     cancellations: int
+    # Of ``bookings``, the staff members' own (ADR-017, open item 36: counted, shown as staff).
+    staff_bookings: int
 
 
 class AnalyticsMonthOut(BaseModel):

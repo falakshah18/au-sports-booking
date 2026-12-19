@@ -191,6 +191,7 @@ async def _preview(
             AffectedBooking(
                 booking_id=str(row.booking_id),
                 student_name=row.student_name,
+                booked_by_staff=row.booked_by_staff,
                 venue_name=row.venue_name,
                 start_time=to_ist(row.start_time),
                 end_time=to_ist(row.end_time),

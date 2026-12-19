@@ -34,6 +34,7 @@ function player(overrides: Partial<RosterPlayer> = {}): RosterPlayer {
     spot_no: 1,
     email: 'ananya.rao@ahduni.edu.in',
     created_at: at('10:00'),
+    booked_by_staff: false,
     ...overrides,
   };
 }

@@ -38,6 +38,7 @@ from app.models.sport import Venue
 from app.models.system_settings import SystemSettings
 from app.models.user import User
 from app.repositories import admin_blocks as blocks_repo
+from app.repositories.staff_bookings import staff_booking_ids
 from app.repositories.system_settings import get_system_settings
 from app.schemas.admin_users import clean_reason, visible_length
 from app.schemas.blocks import (
@@ -684,19 +685,22 @@ async def _clash_preview(
         await _bookings_the_save_cancels(session, rows, exclude_ids, now),
         key=lambda b: (b.start_time, b.id),
     )
+    listed = bookings[:MAX_PREVIEW_BOOKINGS]
+    staff_ids = await staff_booking_ids(session, [b.id for b in listed])
     items = [
         AffectedBooking(
             booking_id=b.id,
             user_id=b.user_id,
             student_name=(b.user.full_name or "").strip() or "Student",
             student_short_name=_short_name(b.user.full_name),
+            booked_by_staff=b.id in staff_ids,
             venue_id=b.venue_id,
             venue_name=b.venue.name,
             sport_name=b.sport.name,
             start_time=b.start_time.astimezone(IST),
             end_time=b.end_time.astimezone(IST),
         )
-        for b in bookings[:MAX_PREVIEW_BOOKINGS]
+        for b in listed
     ]
     return (
         conflicts,

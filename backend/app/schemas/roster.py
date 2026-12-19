@@ -31,6 +31,8 @@ class RosterPlayer(_ResponseModel):
     email: str
     spot_no: int
     created_at: datetime
+    # A staff member's own booking (ADR-017, open item 35): shown "Staff" wherever staff see it.
+    booked_by_staff: bool
 
 
 class RosterSlot(_ResponseModel):

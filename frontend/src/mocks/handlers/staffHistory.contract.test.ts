@@ -26,6 +26,7 @@ const ALL_DATES = { from_date: '2000-01-01', to_date: '2100-12-31' } as const;
 
 /** The keys of the backend's `HistoryItem` (app/schemas/history.py). */
 const ROW_KEYS = [
+  'booked_by_staff',
   'booking_date',
   'booking_id',
   'cancellation_reason',
@@ -54,6 +55,7 @@ const CSV_HEADER = [
   'Court',
   'Student name',
   'Student email',
+  'Booked by',
   'Status',
   'What happened',
   'Spot',

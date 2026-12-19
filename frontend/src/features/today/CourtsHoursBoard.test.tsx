@@ -58,6 +58,7 @@ describe('CourtsHoursBoard: every cell says what it shows (WCAG 2.5.3, #92)', ()
     spot_no: 1,
     email: `player.${n}@ahduni.edu.in`,
     created_at: at('10:00'),
+    booked_by_staff: false,
   });
   const booked = (start: string, end: string, extra = {}) => ({
     ...slot(start, end, null),

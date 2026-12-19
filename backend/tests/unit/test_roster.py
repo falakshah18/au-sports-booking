@@ -42,6 +42,8 @@ PLAYER_KEYS = [
     "email",
     "spot_no",
     "created_at",
+    # A staff member's own booking (ADR-017, open item 35).
+    "booked_by_staff",
 ]
 
 MODELS = [

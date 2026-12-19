@@ -1,5 +1,6 @@
 import { Search } from 'lucide-react';
 import { useId, useState } from 'react';
+import { StaffBookingTag } from '@/components/StaffBookingTag';
 import { controlClasses } from '@/components/ui';
 import type { RosterCourt } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
@@ -75,7 +76,15 @@ export function PlayerSearch({ courts, onPick }: PlayerSearchProps) {
                     }}
                     className="flex w-full flex-col items-start px-4 py-2.5 text-left hover:bg-offwhite"
                   >
-                    <span className="font-semibold text-ink">{playerName(player)}</span>
+                    <span className="font-semibold text-ink">
+                      {playerName(player)}
+                      {player.booked_by_staff && (
+                        <>
+                          {' '}
+                          <StaffBookingTag className="align-middle" />
+                        </>
+                      )}
+                    </span>
                     <span className="text-sm text-slate">
                       {courtLabel(court)} · {formatTimeShort(slot.start)}
                     </span>

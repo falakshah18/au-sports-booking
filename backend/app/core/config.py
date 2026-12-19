@@ -17,8 +17,14 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from app.core.time import MAX_TEST_CLOCK_OFFSET_SECONDS
 
 _AU_EMAIL_DOMAIN = "@ahduni.edu.in"
-# SUPER_ADMIN_EMAILS may also list personal Gmail accounts (Super admin only, ADR-017).
-_SUPER_ADMIN_EMAIL_DOMAINS = (_AU_EMAIL_DOMAIN, "@gmail.com")
+_AU_DOMAIN = _AU_EMAIL_DOMAIN.removeprefix("@")
+# SUPER_ADMIN_EMAILS may also list personal accounts on these domains (Super admin only, ADR-017;
+# open item 37: more are added in the deploy settings, not in code).
+_DEFAULT_PERSONAL_DOMAINS = ("gmail.com",)
+# A plain lowercase DNS name with at least two labels and a letter-only top-level label: no "@",
+# no wildcard, no leading or trailing dot, no IP address, no internationalised (non-ASCII) name.
+_DOMAIN_RE = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
+_MAX_DOMAIN_CHARS = 253
 _GOOGLE_CLIENT_ID_SUFFIX = ".apps.googleusercontent.com"
 _PLACEHOLDER_MARKERS = ("change_me", "change-me", "changeme", "replace_me")
 _MIN_JWT_SECRET_CHARS = 32
@@ -294,6 +300,11 @@ class AppConfig(BaseSettings):
     APP_BASE_URL: str = "http://localhost:5173"  # links in emails
 
     SUPER_ADMIN_EMAILS: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    # Domains a personal (non-AU) Super admin address in SUPER_ADMIN_EMAILS may use (ADR-017,
+    # open item 37). Comma separated; trimmed and lowercased; empty means none (AU only).
+    SUPER_ADMIN_PERSONAL_DOMAINS: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: list(_DEFAULT_PERSONAL_DOMAINS)
+    )
     CORS_ORIGINS: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: ["http://localhost:5173", "http://localhost:8080"]
     )
@@ -388,21 +399,42 @@ class AppConfig(BaseSettings):
         normalized: list[str] = []
         for item in items:
             email = item.lower()
-            # @ahduni.edu.in, or a personal @gmail.com account that may only ever be a Super
-            # admin (ADR-017): Google is authoritative for gmail.com addresses, not for others.
+            # The domain (@ahduni.edu.in, or one in SUPER_ADMIN_PERSONAL_DOMAINS for a personal
+            # account that may only ever be a Super admin, ADR-017) is checked once both
+            # settings are read (_validate_cross_field_rules).
             if (
                 not _is_valid_email_address(email)
                 # Checked before lowercasing too: a Kelvin sign lowercases to an ASCII "k".
                 or not item.isascii()
                 or not item.isprintable()
-                or not email.endswith(_SUPER_ADMIN_EMAIL_DOMAINS)
             ):
-                raise ValueError(
-                    "SUPER_ADMIN_EMAILS entries must be @ahduni.edu.in or @gmail.com addresses."
-                )
+                raise ValueError("SUPER_ADMIN_EMAILS entries must be plain email addresses.")
             if email not in normalized:
                 normalized.append(email)
         return normalized
+
+    @field_validator("SUPER_ADMIN_PERSONAL_DOMAINS", mode="before")
+    @classmethod
+    def _parse_personal_domains(cls, value: object) -> list[str]:
+        domains: list[str] = []
+        for item in _parse_csv_list(value):
+            # ASCII before lowercasing (a Kelvin sign lowercases to "k"); then a plain DNS name.
+            domain = item.lower()
+            if (
+                not item.isascii()
+                or len(domain) > _MAX_DOMAIN_CHARS
+                or not _DOMAIN_RE.fullmatch(domain)
+            ):
+                raise ValueError(
+                    "SUPER_ADMIN_PERSONAL_DOMAINS entries must be plain domain names such as "
+                    "gmail.com (no @, no wildcard)."
+                )
+            if domain == _AU_DOMAIN or domain.endswith("." + _AU_DOMAIN):
+                # AU accounts are the normal sign-in (with the hd claim), never "personal".
+                raise ValueError("SUPER_ADMIN_PERSONAL_DOMAINS must not list ahduni.edu.in.")
+            if domain not in domains:
+                domains.append(domain)
+        return domains
 
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod
@@ -456,6 +488,12 @@ class AppConfig(BaseSettings):
         # Collect every violation so one failed start-up names all variables to fix.
         # Messages name variables only, never their values.
         problems: list[str] = []
+        allowed_domains = {_AU_DOMAIN, *self.SUPER_ADMIN_PERSONAL_DOMAINS}
+        if any(email.partition("@")[2] not in allowed_domains for email in self.SUPER_ADMIN_EMAILS):
+            problems.append(
+                "SUPER_ADMIN_EMAILS entries must be @ahduni.edu.in addresses or use a domain in "
+                "SUPER_ADMIN_PERSONAL_DOMAINS."
+            )
         has_smtp_user = self.SMTP_USERNAME is not None
         has_smtp_password = self.SMTP_PASSWORD is not None
         if has_smtp_user != has_smtp_password:
@@ -603,6 +641,7 @@ class AppConfig(BaseSettings):
             "AUTH_TEST_MODE": self.AUTH_TEST_MODE,
             "TEST_CLOCK_OFFSET_SECONDS": self.TEST_CLOCK_OFFSET_SECONDS,
             "SUPER_ADMIN_EMAILS_COUNT": len(self.SUPER_ADMIN_EMAILS),
+            "SUPER_ADMIN_PERSONAL_DOMAINS": list(self.SUPER_ADMIN_PERSONAL_DOMAINS),
             "CORS_ORIGINS": list(self.CORS_ORIGINS),
             "ID_CARD_STORAGE_DIR": self.ID_CARD_STORAGE_DIR.as_posix(),
             "SMTP_HOST": self.SMTP_HOST,

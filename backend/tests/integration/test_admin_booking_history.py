@@ -52,6 +52,7 @@ HEADER = [
     "Court",
     "Student name",
     "Student email",
+    "Booked by",
     "Status",
     "What happened",
     "Spot",
@@ -110,6 +111,7 @@ async def test_row_shape_and_order(
         "user_id": str(riya.id),
         "student_name": "Riya Shah",
         "student_email": "riya.s@ahduni.edu.in",
+        "booked_by_staff": False,
         "spot_no": 1,
         "status": "CONFIRMED",
         "outcome": "played",
@@ -314,17 +316,18 @@ async def test_csv_export(db_session: AsyncSession, client_as: ClientAs, admin: 
         "Court 1",
         '\'=HYPERLINK("x")',
         "riya.s@ahduni.edu.in",
+        "Student",
         "CONFIRMED",
         "Played",
         "1",
         "",
-        by_id[str(played.id)][12],
+        by_id[str(played.id)][13],
     ]
-    assert by_id[str(played.id)][12].count("-") == 2 and len(by_id[str(played.id)][12]) == 16
+    assert by_id[str(played.id)][13].count("-") == 2 and len(by_id[str(played.id)][13]) == 16
     assert by_id[str(second.id)][6] == "Ámán Joshi"
-    assert by_id[str(second.id)][9] == "Played"
-    assert by_id[str(cancelled.id)][9] == "Cancelled by office"
-    assert by_id[str(cancelled.id)][11] == "'+Court flooded"
+    assert by_id[str(second.id)][10] == "Played"
+    assert by_id[str(cancelled.id)][10] == "Cancelled by office"
+    assert by_id[str(cancelled.id)][12] == "'+Court flooded"
 
 
 async def test_csv_respects_filters_and_has_header_only_when_empty(
@@ -361,7 +364,7 @@ async def test_xlsx_export(db_session: AsyncSession, client_as: ClientAs, admin:
     rows = list(sheet.iter_rows(values_only=True))
     assert list(rows[0]) == HEADER
     assert sheet.freeze_panes == "A2"
-    assert sheet.auto_filter.ref == "A1:M4"
+    assert sheet.auto_filter.ref == "A1:N4"
     assert len(rows) == 4
     by_id = {row[0]: row for row in rows[1:]}
     row = by_id[str(played.id)]
@@ -369,9 +372,9 @@ async def test_xlsx_export(db_session: AsyncSession, client_as: ClientAs, admin:
     assert row[2] == _naive(2026, 12, 11, 14, 0)
     assert row[3] == _naive(2026, 12, 11, 15, 0)
     assert row[6] == '\'=HYPERLINK("x")'
-    assert row[9] == "Played"
+    assert row[10] == "Played"
     assert by_id[str(second.id)][6] == "Ámán Joshi"
-    assert by_id[str(cancelled.id)][11] == "'+Court flooded"
+    assert by_id[str(cancelled.id)][12] == "'+Court flooded"
 
 
 @pytest.mark.parametrize("start", ["=1+1", "+1", "-1", "@SUM(A1)", "\tx", "\rx"])
@@ -693,8 +696,8 @@ async def test_every_text_column_is_guarded_in_csv_and_excel(
             # XML may turn a CR into LF; what matters is the leading apostrophe.
             assert str(cells[booking_id][column].value).startswith("'"), column
             assert cells[booking_id][column].data_type == "s"
-    assert rows[str(cancelled.id)][11].startswith("'=HYPERLINK")
-    assert cells[str(cancelled.id)][11].value.startswith("'=HYPERLINK")
+    assert rows[str(cancelled.id)][12].startswith("'=HYPERLINK")
+    assert cells[str(cancelled.id)][12].value.startswith("'=HYPERLINK")
     assert all(cell.data_type != "f" for row in cells.values() for cell in row)
 
 
@@ -724,10 +727,10 @@ async def test_control_characters_never_break_the_excel_file(
     assert row[4].value == "Badminton"
     assert row[6].value == "Riya Shah"
     # The stripped text still can't start a formula.
-    assert row[11].value == "'=1+1 then bell"
-    assert row[11].data_type == "s"
+    assert row[12].value == "'=1+1 then bell"
+    assert row[12].data_type == "s"
     csv_row = _csv_rows(await _get(client, format="csv"))[1]
-    assert csv_row[11].startswith(("'", "\x0b"))
+    assert csv_row[12].startswith(("'", "\x0b"))
 
 
 async def test_rows_never_carry_id_photo_paths_or_extra_personal_data(

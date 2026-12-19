@@ -23,6 +23,7 @@ import {
   useToast,
   type TagTone,
 } from '@/components/ui';
+import { StaffBookingTag } from '@/components/StaffBookingTag';
 import { useDebouncedValue } from '@/features/blocks/hooks';
 import { isApiError } from '@/lib/api/client';
 import { getErrorMessage } from '@/lib/api/errors';
@@ -98,7 +99,8 @@ function outcome(row: HistoryRow): {
   }
   if (row.status === 'CANCELLED_BY_USER') {
     return {
-      label: 'Cancelled by student',
+      // A staff member who cancelled their own booking is not a student (ADR-017).
+      label: row.booked_by_staff ? 'Cancelled by staff member' : 'Cancelled by student',
       tone: 'neutral',
       icon: X,
       extra: row.cancellation_reason,
@@ -397,6 +399,12 @@ export default function HistoryPage() {
                         {studentName(row)}
                         <span className="sr-only">: show only their bookings</span>
                       </button>
+                      {row.booked_by_staff && (
+                        <>
+                          {' '}
+                          <StaffBookingTag className="ml-1 align-middle" />
+                        </>
+                      )}
                     </td>
                     <td
                       className={`${cell} md:border-r max-md:p-0 max-md:pt-1 ${last ? 'md:rounded-br-xl' : ''}`}

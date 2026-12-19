@@ -19,6 +19,7 @@ from app.models.booking import Booking
 from app.models.enums import AuditAction, BookingStatus, Role
 from app.models.sport import Sport, Venue
 from app.models.user import User
+from app.repositories.staff_bookings import booked_by_staff
 
 _USES_QUOTA = (BookingStatus.CONFIRMED,)
 _CANCELLED = (BookingStatus.CANCELLED_BY_USER, BookingStatus.CANCELLED_BY_ADMIN)
@@ -31,6 +32,8 @@ class MonthCounts:
     played: int
     cancellations: int
     active_users: int
+    # Of ``bookings``, the staff members' own (ADR-017, open item 36).
+    staff_bookings: int
 
 
 def _month(column: Any) -> Any:
@@ -47,6 +50,7 @@ async def month_counts(
             func.count().filter(Booking.status == BookingStatus.CONFIRMED, Booking.end_time <= now),
             func.count().filter(Booking.status.in_(_CANCELLED)),
             func.count(distinct(Booking.user_id)).filter(Booking.status.in_(_USES_QUOTA)),
+            func.count().filter(Booking.status.in_(_USES_QUOTA), booked_by_staff()),
         )
         .where(Booking.booking_date.between(first, last))
         .group_by("month")

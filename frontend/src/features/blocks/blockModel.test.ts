@@ -59,6 +59,7 @@ describe('block clash labels', () => {
       user_id: 'u1',
       student_name: 'A',
       student_short_name: 'A',
+      booked_by_staff: false,
       venue_id: 1,
       venue_name: 'Court 1',
       sport_name: 'Badminton',

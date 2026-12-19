@@ -99,7 +99,24 @@ export function shortName(fullName: string): string {
 
 /** "Aarav P., Neha S., Kabir M. and 2 more" */
 export function namesPhrase(names: readonly string[], max = 3): string {
-  const unique = [...new Set(names)].map(shortName);
+  return joinNames([...new Set(names)].map(shortName), max);
+}
+
+/**
+ * `namesPhrase` for the bookings a block would cancel, with "(staff)" after a staff member's own
+ * booking (ADR-017, open item 35): "Ananya R. and Ravi K. (staff)".
+ */
+export function bookersPhrase(
+  bookings: ReadonlyArray<{ student_name: string; booked_by_staff: boolean }>,
+  max = 3,
+): string {
+  const labels = bookings.map(
+    (b) => `${shortName(b.student_name)}${b.booked_by_staff ? ' (staff)' : ''}`,
+  );
+  return joinNames([...new Set(labels)], max);
+}
+
+function joinNames(unique: readonly string[], max: number): string {
   if (unique.length <= max) {
     return unique.length <= 1
       ? (unique[0] ?? '')

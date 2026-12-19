@@ -74,6 +74,9 @@ ENV_VARS+="|SMTP_USERNAME=${SMTP_USERNAME}|SMTP_FROM=${SMTP_FROM}"
 ENV_VARS+="|EMAIL_DAILY_LIMIT=${EMAIL_DAILY_LIMIT:-1500}"
 ENV_VARS+="|PRIVACY_CONTACT_EMAIL=${PRIVACY_CONTACT_EMAIL}"
 [[ -z "${SMTP_REPLY_TO:-}" ]] || ENV_VARS+="|SMTP_REPLY_TO=${SMTP_REPLY_TO}"
+# Optional (open item 37): unset keeps the api's default, gmail.com.
+[[ -z "${SUPER_ADMIN_PERSONAL_DOMAINS:-}" ]] ||
+  ENV_VARS+="|SUPER_ADMIN_PERSONAL_DOMAINS=${SUPER_ADMIN_PERSONAL_DOMAINS}"
 SECRETS="DATABASE_URL=database-url:latest,JWT_SECRET=jwt-secret:latest"
 gcloud secrets describe smtp-password >/dev/null 2>&1 ||
   fail "secret smtp-password is missing: the mailbox owner adds it (#297)"

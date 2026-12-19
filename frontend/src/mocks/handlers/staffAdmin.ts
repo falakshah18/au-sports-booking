@@ -52,7 +52,15 @@ import {
   toIstTimeString,
 } from '@/lib/time';
 import { mockNow, mockToday } from '../clock';
-import { db, logAudit, newId, type DbBlock, type DbBooking, type DbUser } from '../db';
+import {
+  db,
+  isStaffBooking,
+  logAudit,
+  newId,
+  type DbBlock,
+  type DbBooking,
+  type DbUser,
+} from '../db';
 import { cancelByOffice, findSport, findUser, findVenue } from '../rules';
 import { api, apiError, checkCsrf, paginate, readJson } from '../utils';
 import { requireAdmin as requireStaff } from './adminGuard';
@@ -517,6 +525,7 @@ function toAffected(b: DbBooking): AffectedBooking {
     user_id: b.user_id,
     student_name: user?.full_name ?? 'Student',
     student_short_name: shortName(user?.full_name ?? 'Student'),
+    booked_by_staff: isStaffBooking(b),
     venue_id: b.venue_id,
     venue_name: findVenue(b.venue_id)?.name ?? '',
     sport_name: findSport(findVenue(b.venue_id)?.sport_id ?? 0)?.name ?? '',

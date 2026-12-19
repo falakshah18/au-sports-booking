@@ -50,6 +50,8 @@ class HistoryItem(_ResponseModel):
     user_id: uuid.UUID
     student_name: str | None
     student_email: str
+    # A staff member's own booking (ADR-017, open item 35); the exports' "Booked by" column.
+    booked_by_staff: bool
     spot_no: int
     status: BookingStatus
     outcome: Literal["played", "upcoming", "cancelled"]

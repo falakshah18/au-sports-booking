@@ -1,5 +1,6 @@
 import { Archive, Ban } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
+import { StaffBookingTag } from '@/components/StaffBookingTag';
 import { Banner, Button, Sheet, Spinner, useToast } from '@/components/ui';
 import { getErrorMessage } from '@/lib/api/errors';
 import type { AdminSport, AdminSportPatch, SportChangePreview } from '@/lib/api/types';
@@ -192,6 +193,7 @@ function Impact({
             <span className="font-semibold text-ink [overflow-wrap:anywhere]">
               {b.student_name}
             </span>
+            {b.booked_by_staff && <StaffBookingTag />}
             <span className="text-slate">
               {b.venue_name} · {formatDate(b.start_time)},{' '}
               {formatTimeRange(b.start_time, b.end_time)}

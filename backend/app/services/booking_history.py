@@ -41,10 +41,14 @@ from app.schemas.history import (
 logger = logging.getLogger(__name__)
 
 __all__ = [
+    "BOOKED_BY_STAFF",
+    "BOOKED_BY_STUDENT",
+    "CANCELLED_BY_STAFF_MEMBER",
     "COLUMNS",
     "DATE_RANGE_INVALID",
     "DEFAULT_RANGE_DAYS",
     "MAX_EXPORT_ROWS",
+    "booked_by",
     "build_filters",
     "count_for_export",
     "csv_chunks",
@@ -75,6 +79,7 @@ COLUMNS: Final = (
     "Court",
     "Student name",
     "Student email",
+    "Booked by",
     "Status",
     "What happened",
     "Spot",
@@ -89,6 +94,10 @@ _CANCEL_WORDS: Final = {
     BookingStatus.CANCELLED_BY_USER: "Cancelled by student",
     BookingStatus.CANCELLED_BY_ADMIN: "Cancelled by office",
 }
+# "Booked by": a staff member's own booking (ADR-017, open item 35) or a student's.
+BOOKED_BY_STAFF: Final = "Staff"
+BOOKED_BY_STUDENT: Final = "Student"
+CANCELLED_BY_STAFF_MEMBER: Final = "Cancelled by staff member"
 _FORMULA_STARTS: Final = ("=", "+", "-", "@", "\t", "\r")
 _SPREADSHEET_BATCH: Final = 500
 UTF8_BOM: Final = "\ufeff"
@@ -107,6 +116,9 @@ def outcome_of(record: HistoryRecord, now: datetime) -> HistoryOutcome:
 
 
 def _what_happened(record: HistoryRecord, now: datetime) -> str:
+    if record.booked_by_staff and record.status is BookingStatus.CANCELLED_BY_USER:
+        # A staff member cancelled their own booking (ADR-017): not "by student".
+        return CANCELLED_BY_STAFF_MEMBER
     if record.status in _CANCEL_WORDS:
         return _CANCEL_WORDS[record.status]
     return _STATUS_WORDS[outcome_of(record, now).value]
@@ -161,6 +173,7 @@ def _item(record: HistoryRecord, now: datetime) -> HistoryItem:
         user_id=record.user_id,
         student_name=record.full_name,
         student_email=record.email,
+        booked_by_staff=record.booked_by_staff,
         spot_no=record.spot_no,
         status=record.status,
         outcome=outcome_of(record, now).value,
@@ -215,6 +228,11 @@ def _text(value: str | None) -> str:
     return escape_cell(value) if value else ""
 
 
+def booked_by(record: HistoryRecord) -> str:
+    """The "Booked by" cell: ``Staff`` or ``Student``."""
+    return BOOKED_BY_STAFF if record.booked_by_staff else BOOKED_BY_STUDENT
+
+
 def _csv_row(record: HistoryRecord, now: datetime) -> list[str | int]:
     return [
         str(record.booking_id),
@@ -225,6 +243,7 @@ def _csv_row(record: HistoryRecord, now: datetime) -> list[str | int]:
         _text(record.venue_name),
         _text(record.full_name),
         _text(record.email),
+        booked_by(record),
         record.status.value,
         _what_happened(record, now),
         record.spot_no,
@@ -293,6 +312,7 @@ async def xlsx_file(
             text(r.venue_name),
             text(r.full_name),
             text(r.email),
+            booked_by(r),
             r.status.value,
             _what_happened(r, filters.now),
             r.spot_no,

@@ -16,6 +16,7 @@ from app.models.booking import Booking
 from app.models.enums import BookingStatus
 from app.models.sport import Sport, Venue
 from app.models.user import User
+from app.repositories.staff_bookings import booked_by_staff
 
 SPORT_NAMES_LOCK_KEY: Final = 0x53504F52
 """``pg_advisory_xact_lock`` key that serialises sport creation and renames ("SPOR" in hex).
@@ -272,6 +273,7 @@ class SampleBooking(NamedTuple):
     venue_name: str
     start_time: datetime
     end_time: datetime
+    booked_by_staff: bool  # a staff member's own booking (ADR-017)
 
 
 async def sample_closure_bookings(
@@ -287,6 +289,7 @@ async def sample_closure_bookings(
             Venue.name,
             Booking.start_time,
             Booking.end_time,
+            booked_by_staff(),
         )
         .join(User, User.id == Booking.user_id)
         .join(Venue, Venue.id == Booking.venue_id)

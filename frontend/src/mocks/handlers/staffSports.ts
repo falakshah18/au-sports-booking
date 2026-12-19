@@ -20,7 +20,7 @@ import {
 import type { AdminSport, SportChangeBooking, SportChangeResult } from '@/lib/api/types';
 import { nameKey } from '@/lib/text';
 import { mockNow } from '../clock';
-import { db, logAudit, type DbBooking, type DbUser } from '../db';
+import { db, isStaffBooking, logAudit, type DbBooking, type DbUser } from '../db';
 import { cancelByOffice, findSport, OFFICE_CANCEL_REASON } from '../rules';
 import { api, apiError, checkCsrf, readJson } from '../utils';
 import { requireAdmin as requireStaff } from './adminGuard';
@@ -251,6 +251,7 @@ export const staffSportsHandlers = [
       const listed: SportChangeBooking[] = bookings.slice(0, PREVIEW_LISTED).map((b) => ({
         booking_id: b.id,
         student_name: db.users.find((u) => u.id === b.user_id)?.full_name ?? 'Student',
+        booked_by_staff: isStaffBooking(b),
         venue_name: db.venues.find((v) => v.id === b.venue_id)?.name ?? '',
         start_time: b.start_time,
         end_time: b.end_time,

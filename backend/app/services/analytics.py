@@ -133,6 +133,7 @@ async def get_analytics(
         bookings=sum(c.bookings for c in counts.values()),
         played=sum(c.played for c in counts.values()),
         cancellations=sum(c.cancellations for c in counts.values()),
+        staff_bookings=sum(c.staff_bookings for c in counts.values()),
     )
 
     timeline = build_timeline(settings, await repo.schedule_audit_details(session))
