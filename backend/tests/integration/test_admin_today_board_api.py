@@ -65,6 +65,7 @@ PLAYER_KEYS = [
     "email",
     "spot_no",
     "created_at",
+    "booked_by_staff",  # ADR-017, open item 35
 ]
 HOURS = [f"2026-12-14T{h:02d}:00:00+05:30" for h in range(8, 20)]
 
@@ -190,6 +191,7 @@ async def test_one_court_with_players_and_cancelled_bookings(
         "email": "aarav.p@ahduni.edu.in",
         "spot_no": 1,
         "created_at": "2026-12-14T09:12:00+05:30",
+        "booked_by_staff": False,
     }
     assert str(cancelled.id) not in resp.text
     other_slots = [s for s in entry["slots"] if s["start"] != slot["start"]]
@@ -606,19 +608,19 @@ async def _representative_board(
 async def test_a_representative_board_of_ten_courts_of_four_players(
     db_session: AsyncSession, client_as: ClientAs, staff: User
 ) -> None:
-    """Shared courts (480 players): 142,086 bytes when measured, ~296 bytes a player (the
+    """Shared courts (480 players): 153,628 bytes when measured, ~320 bytes a player (the
     programme, admission and graduation years and the no-show fields left the player, 16 Dec
-    2026).
+    2026; ``booked_by_staff`` joined it, ~24 bytes, 19 Dec 2026, open item 35).
 
-    Within #63's ~150 KB even for shared courts, though that target is set for V1's whole courts
-    (the next test). Not a server-side limit (none exists): the bounds catch a field creeping into
-    a player or a slot, and keep api-design.md's figure honest.
+    Just over #63's ~150 KB for shared courts, which V1 does not have: that target is set for
+    V1's whole courts (the next test, about 56 KB). Not a server-side limit (none exists): the
+    bounds catch a field creeping into a player or a slot, and keep api-design.md's figure honest.
     """
     content = await _representative_board(db_session, client_as(staff))
 
-    assert len(content) < 145 * 1024, len(content)
+    assert len(content) < 155 * 1024, len(content)
     slot = dict(json.loads(content)["venues"][0]["slots"][0])
-    assert len(json.dumps(slot.pop("players")[0], separators=(",", ":"))) < 260
+    assert len(json.dumps(slot.pop("players")[0], separators=(",", ":"))) < 285
     assert len(json.dumps(slot, separators=(",", ":"))) < 210
 
 
@@ -628,11 +630,12 @@ async def test_a_v1_whole_court_board_meets_the_150_kb_target(
     """#63's ~150 KB target, for V1: every court is a whole court (#61, #152), one player a slot.
 
     Decided 2026-12-13: the target applies to whole courts with the full roster player on the
-    board (no trimming, no gzip under /api). 54,615 bytes when measured, ~53 KB.
+    board (no trimming, no gzip under /api). 57,515 bytes when measured, ~56 KB (with
+    ``booked_by_staff``, 19 Dec 2026).
     """
     content = await _representative_board(db_session, client_as(staff), players_per_slot=1)
 
-    assert len(content) < 56 * 1024, len(content)
+    assert len(content) < 58 * 1024, len(content)
 
 
 @pytest.mark.parametrize(

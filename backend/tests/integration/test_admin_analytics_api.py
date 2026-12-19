@@ -143,7 +143,12 @@ async def test_fixture_month_matches_hand_computed_numbers(
     body = resp.json()
 
     # bookings = CONFIRMED: 3 + 1 + 1 = 5; all ended; 2 cancellations.
-    assert body["totals"] == {"bookings": 5, "played": 5, "cancellations": 2}
+    assert body["totals"] == {
+        "bookings": 5,
+        "played": 5,
+        "cancellations": 2,
+        "staff_bookings": 0,
+    }
     assert body["monthly"] == [
         {
             "month": "2026-11", "bookings": 5, "cancellations": 2,
@@ -292,7 +297,12 @@ async def test_empty_range_has_every_month_and_weekday_as_zero(
     assert [w["weekday"] for w in body["by_weekday"]] == list(range(7))
     assert body["by_court"] == []
     assert [h["hour"] for h in body["by_hour"]] == list(range(8, 20))
-    assert body["totals"] == {"bookings": 0, "played": 0, "cancellations": 0}
+    assert body["totals"] == {
+        "bookings": 0,
+        "played": 0,
+        "cancellations": 0,
+        "staff_bookings": 0,
+    }
 
 
 async def test_ist_midnight_and_month_boundaries(
