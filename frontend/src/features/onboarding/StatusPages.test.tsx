@@ -94,7 +94,7 @@ describe('ReverifyPage (S13)', () => {
 });
 
 describe('ReverifyPage rules gate (ADR-014, 18 Dec 2026)', () => {
-  it('asks an expired student to agree to the rules first, before photos or a desk renewal', () => {
+  it('asks an expired student to agree to the rules first, before new photos', () => {
     renderAt(
       '/reverify',
       <ReverifyPage />,
@@ -110,6 +110,8 @@ describe('ReverifyPage rules gate (ADR-014, 18 Dec 2026)', () => {
       }),
     );
     expect(screen.getByText('Agree to the rules to renew')).toBeInTheDocument();
+    // Staff renewing at the desk take the agreement on file (19 Dec 2026): not a step for them.
+    expect(screen.queryByText(/renew you at the desk/)).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Read and agree' })).toHaveAttribute('href', '/terms');
     expect(screen.getByText('Read and accept the terms')).toBeInTheDocument();
   });

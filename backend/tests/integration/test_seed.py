@@ -823,8 +823,8 @@ async def test_production_seed_creates_the_settings_row_and_aus_sports(
     committed_db: CommittedDb, tmp_path: Path
 ) -> None:
     # End to end, as the migrate job runs it: a fresh production database gets the settings row
-    # and AU's 10 sports with 20 whole courts (open item 21, 19 Dec 2026; #152 had none), and a
-    # second run (every deploy) adds nothing. No users, bookings or photos.
+    # and AU's 9 sports with 18 whole courts (open items 21 and 33, 19 Dec 2026; #152 had none),
+    # and a second run (every deploy) adds nothing. No users, bookings or photos.
     env = {
         "APP_ENV": "production",
         "LOG_LEVEL": "INFO",
@@ -838,14 +838,14 @@ async def test_production_seed_creates_the_settings_row_and_aus_sports(
 
     assert first.returncode == 0, first.stdout + first.stderr
     assert "base seed: created the settings row" in first.stdout
-    assert "sports seed: created 10 sports, 20 courts" in first.stdout
+    assert "sports seed: created 9 sports, 18 courts" in first.stdout
     assert second.returncode == 0, second.stdout + second.stderr
     assert "base seed: nothing to do" in second.stdout
     assert "sports seed: nothing to do (sports already exist)" in second.stdout
     assert "dev seed" not in first.stdout + second.stdout
     async with committed_db.session() as check:
         expected = {table: 0 for table in COUNTED_TABLES}
-        expected.update(system_settings=1, sports=10, venues=20)
+        expected.update(system_settings=1, sports=9, venues=18)
         assert await _counts(check) == expected
         assert all(v.capacity == 1 for v in (await _courts(check)).values())
     assert _webp_files(tmp_path) == []

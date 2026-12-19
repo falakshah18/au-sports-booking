@@ -311,8 +311,9 @@ _OLDER_VERSION = "2026-01-01"
             id="re-approve-rejected-rules-changed-since",
         ),
         pytest.param({**_REJECTED}, False, id="re-approve-never-accepted"),
-        # A renewal needs an acceptance made for it, whether or not new photos came with it.
-        pytest.param({**_EXPIRED, **_ACCEPTED_BEFORE_UPLOAD}, False, id="renewal-not-accepted"),
+        # A renewal at the desk ("Extend access", no new photos): any agreement on file is enough
+        # (product owner, 19 Dec 2026), even one made before the access ended ...
+        pytest.param({**_EXPIRED, **_ACCEPTED_BEFORE_UPLOAD}, True, id="renewal-earlier-agreement"),
         pytest.param(
             {**_EXPIRED, "terms_accepted_at": _RENEWAL_ACCEPTANCE, "terms_version": TERMS_VERSION},
             True,
@@ -326,13 +327,29 @@ _OLDER_VERSION = "2026-01-01"
         ),
         pytest.param(
             {**_EXPIRED, **_ACCEPTED_BEFORE_UPLOAD, "terms_version": _OLDER_VERSION},
-            False,
+            True,
             id="renewal-old-acceptance-of-an-older-version",
         ),
+        # Everyone must have an agreement on file: a student who never agreed is still held.
+        pytest.param({**_EXPIRED, "terms_accepted_at": None}, False, id="renewal-never-accepted"),
     ],
 )
 def test_what_an_approval_needs(fields: dict[str, Any], ok: bool) -> None:
-    assert terms_accepted_for_approval(_student(**fields), TODAY) is ok
+    assert terms_accepted_for_approval(_student(**fields)) is ok
+
+
+@pytest.mark.parametrize(
+    "status", [VerificationStatus.PENDING, VerificationStatus.REVOKED, VerificationStatus.EXPIRED]
+)
+def test_an_approval_only_asks_whether_an_agreement_is_on_file(status: VerificationStatus) -> None:
+    # Any agreement, of any version and from any time, lets the desk approve or renew; none at
+    # all never does. Booking is the gate for the current version.
+    student = _student(verification_status=status, terms_accepted_at=None, terms_version=None)
+    assert not terms_accepted_for_approval(student)
+    student.terms_accepted_at = datetime.fromisoformat("2026-01-02T09:00:00+05:30")
+    student.terms_version = "2026-01-01"
+    assert terms_accepted_for_approval(student)
+    assert not terms_current(student, TERMS_VERSION)
 
 
 @pytest.mark.parametrize("version", [TERMS_VERSION, _OLDER_VERSION, "9999-12-31"])
@@ -341,7 +358,7 @@ def test_no_rules_version_can_block_an_approval(version: str) -> None:
     # for this application: the version is not even an input any more.
     student = _student(**_WAITING, **_ACCEPTED_BEFORE_UPLOAD)
     student.terms_version = version
-    assert terms_accepted_for_approval(student, TODAY)
+    assert terms_accepted_for_approval(student)
     # Booking still needs the current version (the gate that stays).
     assert terms_current(student, TERMS_VERSION) is (version == TERMS_VERSION)
 
