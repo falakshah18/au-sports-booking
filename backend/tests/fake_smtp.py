@@ -58,7 +58,9 @@ class FakeSmtpServer:
     """Runs on a free local port; ``messages`` holds what it accepted.
 
     ``envelopes`` holds each accepted message's ``(MAIL FROM, [RCPT TO...])`` and ``tls_used``
-    whether its session was encrypted. Set ``mail_reply`` / ``rcpt_reply`` / ``data_reply`` to
+    whether its session was encrypted. ``gmail_auth`` behaves like smtp.gmail.com: it offers AUTH
+    LOGIN and PLAIN and hangs up on a refused PLAIN login instead of replying 535.
+    Set ``mail_reply`` / ``rcpt_reply`` / ``data_reply`` to
     answer that command with a reply instead, and ``auth_failure_reply`` to change the reply to a
     failed login (aiosmtpd's default is ``535 5.7.8``). ``tls_context`` offers STARTTLS (and then
     allows a login only after it); ``ssl_context`` makes the whole connection TLS (port 465 style).
@@ -71,6 +73,7 @@ class FakeSmtpServer:
         tls_context: ssl.SSLContext | None = None,
         ssl_context: ssl.SSLContext | None = None,
         data_size_limit: int | None = None,
+        gmail_auth: bool = False,
     ) -> None:
         self.messages: list[EmailMessage] = []
         self.envelopes: list[tuple[str, list[str]]] = []
@@ -80,6 +83,10 @@ class FakeSmtpServer:
         self.data_reply: str | None = None
         self.auth_failure_reply: str | None = None
         self.logins: list[tuple[str, str]] = []
+        self.mechanisms: list[str] = []
+        # Gmail offers LOGIN and PLAIN, and after a refused AUTH PLAIN it closes the connection
+        # without a reply (seen on smtp.gmail.com, 20 Dec 2026, #297); only LOGIN gets a 535.
+        self._gmail_auth = gmail_auth
         options: dict[str, Any] = {"auth_require_tls": tls_context is not None}
         if tls_context is not None:
             options["tls_context"] = tls_context
@@ -92,7 +99,8 @@ class FakeSmtpServer:
             ssl_context=ssl_context,
             authenticator=self._authenticate,
             auth_required=require_auth,
-            auth_exclude_mechanism=["LOGIN"],  # one mechanism, so one 535 like Gmail replies
+            # One mechanism, so one 535; the Gmail-like server offers LOGIN and PLAIN as Gmail does.
+            auth_exclude_mechanism=[] if gmail_auth else ["LOGIN"],
             **options,
         )
 
@@ -103,9 +111,12 @@ class FakeSmtpServer:
             return AuthResult(success=False, handled=False)
         username, password = data.login.decode(), data.password.decode()
         self.logins.append((username, password))
+        self.mechanisms.append(mechanism)
         ok = (username, password) == (GOOD_USERNAME, GOOD_PASSWORD)
         if ok:
             return AuthResult(success=True)
+        if self._gmail_auth and mechanism == "PLAIN":
+            server.transport.close()
         return AuthResult(success=False, handled=False, message=self.auth_failure_reply)
 
     @property

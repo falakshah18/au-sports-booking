@@ -127,7 +127,7 @@ class SmtpEmailSender:
                     client.starttls(context=ssl.create_default_context())
                     client.ehlo()
                 if settings.username is not None and settings.password is not None:
-                    client.login(settings.username, settings.password)
+                    _login(client, settings.username, settings.password)
                 # The envelope recipient is given explicitly, never derived from the headers.
                 client.send_message(mime, to_addrs=[to_email])
         except smtplib.SMTPAuthenticationError as exc:
@@ -158,6 +158,23 @@ class SmtpEmailSender:
                 context=ssl.create_default_context(),
             )
         return smtplib.SMTP(settings.host, settings.port, timeout=settings.timeout)
+
+
+def _login(client: smtplib.SMTP, username: str, password: str) -> None:
+    """Log in with AUTH LOGIN when the server offers it, else let ``smtplib`` choose.
+
+    smtp.gmail.com closes the connection after a refused AUTH PLAIN (the mechanism ``smtplib``
+    prefers) instead of replying 535, which read as a connection problem and was retried for
+    ever (#297, 20 Dec 2026). After AUTH LOGIN it replies 535, so a wrong or revoked App password
+    becomes an ``SmtpAuthError``: sending pauses and Email problems says why.
+    """
+    client.ehlo_or_helo_if_needed()
+    offered = client.esmtp_features.get("auth", "").upper().split()
+    if "LOGIN" not in offered:
+        client.login(username, password)
+        return
+    client.user, client.password = username, password
+    client.auth("LOGIN", client.auth_login, initial_response_ok=False)
 
 
 def build_smtp_sender(config: AppConfig) -> SmtpEmailSender:
