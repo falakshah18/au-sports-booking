@@ -19,3 +19,4 @@
 | [ADR-015](./ADR-015-installable-app-service-worker.md) | Installable App with a Service Worker (Updates Wait for the Student) | Accepted, install list amended by ADR-016 |
 | [ADR-016](./ADR-016-scale-to-zero-scheduler-tick.md) | Scale to Zero (Cloud Scheduler Wake-ups Instead of an Always-on Worker) | Accepted (amends ADR-013, ADR-015) |
 | [ADR-017](./ADR-017-staff-book-and-personal-super-admin.md) | Staff Book Courts for Themselves; Personal Gmail Only for Listed Super Admins | Accepted (amends ADR-004 and ADR-014) |
+| [ADR-018](./ADR-018-au-native-student-panel.md) | AU Native Look for the Student Panel | Accepted (student pages; shared buttons and tabs) |

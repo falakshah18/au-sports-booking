@@ -125,24 +125,44 @@ describe('LoginPage (S01)', () => {
     await waitFor(() => expect(signInWithGoogle).toHaveBeenCalledTimes(2));
   });
 
-  it('shows the text wordmark, not a logo image (#107)', () => {
+  it('shows the text wordmark on a decorative campus photo, with its caption (#107, SPEC 4.10)', () => {
     const { container } = renderRoutes(loginRoute, { initialPath: '/login' });
-    expect(screen.getByText('AU Sports Booking')).toBeInTheDocument();
-    expect(container.querySelector('img')).toBeNull();
+    expect(screen.getByText('AU Sports')).toBeInTheDocument();
+    // The only picture is the University Centre photo: decorative, the caption carries it.
+    const images = container.querySelectorAll('img');
+    expect(images).toHaveLength(1);
+    expect(images[0]).toHaveAttribute('alt', '');
+    expect(images[0].getAttribute('src')).toMatch(/university-centre-aerial/);
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+    const caption = container.querySelector('figcaption');
+    expect(caption).toHaveTextContent('The University Centre. Futsal is on the roof.');
+    expect(caption).toHaveTextContent('Photo: AU');
   });
 
-  it('explains how the app works and keeps the AU-only line', async () => {
+  it('says what the app is and keeps the AU-only line under the Google button', async () => {
     renderRoutes(loginRoute, { initialPath: '/login' });
     expect(
-      screen.getByRole('heading', { level: 1, name: 'Book a sports court in under a minute' }),
+      screen.getByRole('heading', { level: 1, name: 'Book a court on campus' }),
     ).toBeInTheDocument();
-    expect(await screen.findByRole('button', { name: 'Google OK' })).toBeInTheDocument();
-    expect(screen.getByText('Only @ahduni.edu.in accounts can sign in')).toBeInTheDocument();
-    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
-      'Sign in with your AU Google account',
-      'Upload your ID card once — staff approve it',
-      'Pick a court and time, tap Book',
-    ]);
+    expect(screen.getByText('Ahmedabad University')).toHaveClass('eyebrow-au');
+    expect(
+      screen.getByText(
+        'Ten sports, one booking app. Reserve the whole court, then invite your friends.',
+      ),
+    ).toBeInTheDocument();
+    const google = await screen.findByRole('button', { name: 'Google OK' });
+    const hint = screen.getByText('Use your @ahduni.edu.in account.');
+    expect(google.compareDocumentPosition(hint) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole('list')).not.toBeInTheDocument();
+  });
+
+  it('ends with where to get help and the privacy notice link', () => {
+    renderRoutes(loginRoute, { initialPath: '/login' });
+    expect(screen.getByText('Help: Sports office, ground floor, SAC')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'How we use your data' })).toHaveAttribute(
+      'href',
+      '/privacy',
+    );
   });
 
   it('sends the Google credential as the id token and caches the returned Me', async () => {

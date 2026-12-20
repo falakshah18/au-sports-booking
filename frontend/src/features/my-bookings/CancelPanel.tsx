@@ -1,0 +1,130 @@
+import { CircleAlert, CircleCheck } from 'lucide-react';
+import { useEffect, useId, useRef } from 'react';
+import { Banner, Button, useToast } from '@/components/ui';
+import { isApiError, useCancelBooking } from '@/lib/api';
+import type { Booking } from '@/lib/api/types';
+import { formatTime, formatTimeShort } from '@/lib/time';
+import { cancelErrorMessage } from '@/features/booking/bookingUtils';
+
+export interface CancelPanelProps {
+  booking: Booking;
+  /** Id for `aria-controls` on the row's Cancel button. */
+  id: string;
+  /** "Keep it" or Escape: close and give focus back to the row's Cancel button. */
+  onKeep: () => void;
+  /** The booking is gone (cancelled, or can no longer be cancelled): close the panel. */
+  onDone: () => void;
+}
+
+/** Errors that mean "this can't be cancelled any more": close and explain in a toast. */
+const FINAL_ERRORS = ['CANCELLATION_WINDOW_CLOSED', 'FEATURE_DISABLED', 'NOT_FOUND'] as const;
+
+/**
+ * S10 in AU Native (handoff SPEC §4.8): an inline stone panel inside the booking's row instead of
+ * a sheet. "Cancel this booking?" / "Court 3 at 7 PM goes back to Free and you get the booking
+ * back." / "Cancel booking" | "Keep it". Focus starts on "Keep it", the safe choice.
+ */
+export function CancelPanel({ booking, id, onKeep, onDone }: CancelPanelProps) {
+  const toast = useToast();
+  const cancel = useCancelBooking();
+  const keepRef = useRef<HTMLButtonElement>(null);
+  const titleId = useId();
+  // Both clicks of a double-click arrive before the button re-renders as busy: send one cancel.
+  const inFlight = useRef(false);
+
+  const panelRef = useRef<HTMLDivElement>(null);
+  const keepLatest = useRef<() => void>(() => {});
+  useEffect(() => {
+    keepLatest.current = keep;
+  });
+
+  useEffect(() => {
+    keepRef.current?.focus();
+    // Escape works like "Keep it" while focus is inside the panel.
+    const panel = panelRef.current;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      keepLatest.current();
+    }
+    panel?.addEventListener('keydown', onKeyDown);
+    return () => panel?.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const time = formatTime(booking.start_time);
+
+  function keep() {
+    // Ignored while the cancel is being sent, so its result is always shown.
+    if (inFlight.current) return;
+    cancel.reset();
+    onKeep();
+  }
+
+  function confirm() {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    cancel.mutate(
+      { bookingId: booking.id },
+      {
+        onSuccess: () => {
+          toast.show({ message: `Your ${time} booking is cancelled.`, icon: CircleCheck });
+          onDone();
+        },
+        onError: (error) => {
+          if (FINAL_ERRORS.some((code) => isApiError(error, code))) {
+            toast.show({ message: cancelErrorMessage(error), icon: CircleAlert, tone: 'danger' });
+            onDone();
+          }
+        },
+        onSettled: () => {
+          inFlight.current = false;
+        },
+      },
+    );
+  }
+
+  return (
+    <div
+      id={id}
+      role="group"
+      aria-labelledby={titleId}
+      ref={panelRef}
+      className="mt-2.5 mb-2 rounded-au bg-offwhite px-3 pt-3 pb-2.5"
+    >
+      <p id={titleId} className="text-[0.9375rem] font-semibold text-ink">
+        Cancel this booking?
+      </p>
+      <p className="mt-0.5 text-[0.84375rem] leading-[1.4] text-charcoal">
+        {booking.venue_name} at {formatTimeShort(booking.start_time)} goes back to Free and you get
+        the booking back.
+      </p>
+      {cancel.isError && (
+        <Banner
+          tone="danger"
+          className="mt-2.5 rounded-au"
+          text={cancelErrorMessage(cancel.error)}
+        />
+      )}
+      <div className="mt-2.5 grid grid-cols-2 gap-2">
+        <Button
+          variant="secondary"
+          size="sm"
+          loading={cancel.isPending}
+          onClick={confirm}
+          className="border-au-red! text-au-red!"
+        >
+          Cancel booking
+        </Button>
+        <button
+          ref={keepRef}
+          type="button"
+          onClick={keep}
+          disabled={cancel.isPending}
+          className="inline-flex min-h-11 items-center justify-center rounded-au bg-ink px-4 text-[0.90625rem] font-semibold text-white transition-colors select-none hover:bg-charcoal active:bg-charcoal disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          Keep it
+        </button>
+      </div>
+    </div>
+  );
+}

@@ -10,6 +10,7 @@ import { setPersonaId } from '@/mocks/personas';
 import { ensureMockCsrfCookie } from '@/mocks/utils';
 import { routes } from '@/router';
 import { createTestQueryClient } from '@/test/utils';
+import { findCourtCell } from './hourList.testUtils';
 
 /*
  * A real double-click (or a double tap) lands both clicks before React re-renders the button as
@@ -65,9 +66,7 @@ function doubleClick(button: HTMLElement) {
 }
 
 async function openFourPm(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(
-    await screen.findByRole('button', { name: '4:00 PM, Free, Court 1, book the whole court' }),
-  );
+  await user.click(await findCourtCell('4:00 PM, Free, Court 1, book the whole court', user));
   return screen.findByRole('dialog', { name: 'Book this court?' });
 }
 
@@ -98,12 +97,13 @@ describe('double-click never sends a booking or cancel twice', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('"Yes, cancel it": one cancel and the success toast, never a "too late" error', async () => {
+  it('"Cancel booking": one cancel and the success toast, never a "too late" error', async () => {
     const cancels = countPosts(/\/bookings\/[^/]+\/cancel$/);
     const { user } = renderApp('/my-bookings');
-    await user.click(await screen.findByRole('button', { name: 'Cancel booking' }));
-    const sheet = await screen.findByRole('alertdialog');
-    doubleClick(within(sheet).getByRole('button', { name: 'Yes, cancel it' }));
+    // My bookings cancels in an inline panel (AU Native SPEC §4.8), not a sheet.
+    await user.click((await screen.findAllByRole('button', { name: 'Cancel' }))[0]);
+    const panel = await screen.findByRole('group', { name: 'Cancel this booking?' });
+    doubleClick(within(panel).getByRole('button', { name: 'Cancel booking' }));
     expect(await screen.findByText(/^Your .+ booking is cancelled\.$/)).toBeInTheDocument();
     expect(cancels.count).toBe(1);
     expect(

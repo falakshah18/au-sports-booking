@@ -13,7 +13,14 @@ describe('sportMeta', () => {
     expect(sportMeta('Badminton').caption).toBe('Badminton hall, University Centre, Level 1');
   });
 
-  it('uses the first sport of a shared court name', () => {
+  it('knows the production names, including the shared tennis court', () => {
+    expect(sportMeta('Table Tennis').initials).toBe('Tt');
+    expect(sportMeta('Tennis / Pickleball').initials).toBe('Tp');
+    expect(sportMeta('Tennis / Pickleball').photo).toBe(sportMeta('Lawn tennis').photo);
+    expect(sportMeta('Tennis').initials).toBe('Tn');
+  });
+
+  it('falls back to the first sport of an unknown shared name', () => {
     expect(sportMeta('Lawn tennis / Pickleball').initials).toBe('Lt');
   });
 

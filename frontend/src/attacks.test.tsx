@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { db, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { api } from '@/mocks/utils';
+import { findCourtCell, findHourRow } from '@/features/booking/hourList.testUtils';
 import { clearCsrfCookie, renderApp } from '@/test/app';
 
 /*
@@ -34,7 +35,8 @@ const FOUR_PM = '4:00 PM, Free, Court 1, book the whole court';
 
 async function openSheet() {
   const app = renderApp('/book');
-  await app.user.click(await screen.findByRole('button', { name: FOUR_PM }));
+  // AU Native time list: the courts of 4 PM show once that hour is open.
+  await app.user.click(await findCourtCell(FOUR_PM, app.user));
   const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
   return { ...app, dialog };
 }
@@ -123,8 +125,13 @@ describe('booking under attack', () => {
 
   it('can be done with the keyboard only, and Escape closes the sheet', async () => {
     const { user } = renderApp('/book');
-    const slot = await screen.findByRole('button', { name: FOUR_PM });
-    slot.focus();
+    // Enter on the 4 PM hour opens it and puts focus on its first free court (Court 1).
+    const hour = await findHourRow('4:00 PM');
+    hour.focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: FOUR_PM })),
+    );
     await user.keyboard('{Enter}');
     const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
     await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
@@ -147,8 +154,15 @@ describe('booking under attack', () => {
     db.venues.find((v) => v.id === 1)!.name = long;
     db.venues.find((v) => v.id === 2)!.name = 'ملعب ٢ 🏸';
     renderApp('/book');
-    expect(await screen.findByRole('region', { name: long })).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'ملعب ٢ 🏸' })).toBeInTheDocument();
+    // The 2 PM hour is open on load: every court cell names its court, as text.
+    expect(
+      await screen.findByRole('button', { name: `2:00 PM, Booked, ${long}, by someone else` }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: '2:00 PM, Booked, ملعب ٢ 🏸, by someone else' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(long)).toBeInTheDocument();
+    expect(screen.getByText('ملعب ٢ 🏸')).toBeInTheDocument();
   });
 });
 

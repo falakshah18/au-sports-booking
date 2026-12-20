@@ -14,6 +14,7 @@ import { api, apiError, ensureMockCsrfCookie } from '@/mocks/utils';
 import { createTestQueryClient, makeMe, makeSession, renderRoutes } from '@/test/utils';
 import BookPage from './BookPage';
 import { formatLongDay } from './bookingUtils';
+import { byWholeText, findCourtCell, findHourRow } from './hourList.testUtils';
 
 /*
  * Attacks on Book a court with the MSW mock backend (persona "Student – approved", mock clock
@@ -59,7 +60,7 @@ function renderBook() {
 }
 
 async function openFourPm(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole('button', { name: FOUR_PM }));
+  await user.click(await findCourtCell(FOUR_PM, user));
   const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
   return { dialog, book: within(dialog).getByRole('button', { name: 'Book the court' }) };
 }
@@ -156,7 +157,7 @@ describe('polling (GET /slots every 15 s)', () => {
     try {
       const slots = countRequests('GET', '/slots');
       renderBook();
-      await screen.findByRole('button', { name: FOUR_PM });
+      await findHourRow('4:00 PM');
       const first = slots.count;
       await act(() => vi.advanceTimersByTimeAsync(15_500));
       await waitFor(() => expect(slots.count).toBe(first + 1));
@@ -198,13 +199,16 @@ describe('IST midnight', () => {
       }),
     );
     const { queryClient } = renderBook();
-    await screen.findByText(`Today · ${formatLongDay(today)}`);
-    expect(await screen.findByText("You've used your 1 booking today")).toBeInTheDocument();
+    const selectedDay = () =>
+      within(screen.getByRole('group', { name: 'Day' })).getByRole('button', { pressed: true });
+    await waitFor(() => expect(selectedDay()).toHaveAttribute('data-date', today));
+    expect(await screen.findByText(byWholeText('Limit reached for today'))).toBeInTheDocument();
 
     day = tomorrow; // midnight passes; the next poll returns the new day
     await act(() => queryClient.refetchQueries({ queryKey: queryKeys.slots.all }));
-    expect(await screen.findByText(`Today · ${formatLongDay(tomorrow)}`)).toBeInTheDocument();
-    expect(await screen.findByText('You can book 1 more today')).toBeInTheDocument();
+    await waitFor(() => expect(selectedDay()).toHaveAttribute('data-date', tomorrow));
+    expect(selectedDay()).toHaveAccessibleName(/^Today, /);
+    expect(await screen.findByText(byWholeText('You can book 1 more today'))).toBeInTheDocument();
   });
 
   it('a grid that cannot load at all (a day now outside the window) offers Try again', async () => {
@@ -218,16 +222,19 @@ describe('IST midnight', () => {
 describe('the sport is closed while the page is open', () => {
   it('the next poll (404) drops it and shows another sport instead of a stale grid', async () => {
     const { queryClient } = renderBook();
-    await screen.findByRole('button', { name: FOUR_PM });
+    await findHourRow('4:00 PM');
     db.sports.find((s) => s.id === 1)!.is_active = false; // a Super admin closes Badminton
     await act(() => queryClient.refetchQueries({ queryKey: queryKeys.slots.all }));
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: 'Badminton' })).not.toBeInTheDocument(),
     );
     expect(screen.queryByText(/Couldn't refresh/)).not.toBeInTheDocument();
-    expect((await screen.findAllByRole('button', { name: /, Table 1, / })).length).toBeGreaterThan(
-      0,
-    );
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'Table tennis' }),
+    ).toBeInTheDocument();
+    expect(
+      (await screen.findAllByRole('button', { name: /^\d+:00 [AP]M, .* tables free$/ })).length,
+    ).toBeGreaterThan(0);
   });
 });
 
@@ -254,12 +261,11 @@ describe('hostile sport and court names', () => {
     db.venues.find((v) => v.id === 1)!.name = evilCourt;
     const { user } = renderBook();
 
-    const slot = await screen.findByRole('button', {
-      name: `4:00 PM, Free, ${evilCourt}, book the whole court`,
-    });
+    const slot = await findCourtCell(`4:00 PM, Free, ${evilCourt}, book the whole court`, user);
     await user.click(slot);
     const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
-    expect(within(dialog).getByText(`${evilSport} · ${evilCourt}`)).toBeInTheDocument();
+    expect(within(dialog).getByText(evilSport)).toBeInTheDocument();
+    expect(within(dialog).getByText(evilCourt)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Book the court' }));
     await screen.findByRole('heading', { name: "You're in!" });
 

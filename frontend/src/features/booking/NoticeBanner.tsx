@@ -22,7 +22,7 @@ export function NoticeBanner({ notice, text, onDismiss }: NoticeBannerProps) {
   );
 
   return (
-    <div ref={focusOnMount} tabIndex={-1} className="mb-4 rounded-xl outline-none">
+    <div ref={focusOnMount} tabIndex={-1} className="mb-4 rounded-au outline-none">
       <Banner
         tone={notice.tone}
         title={notice.title}

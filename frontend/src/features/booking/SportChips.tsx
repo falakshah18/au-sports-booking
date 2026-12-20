@@ -30,7 +30,7 @@ export function SportChips({ sports, selectedId, onSelect, loading }: SportChips
     <div
       role="group"
       aria-label="Sport"
-      className="-mx-5 flex gap-2 overflow-x-auto border-b border-line px-5 py-3 lg:mx-0 lg:flex-wrap lg:overflow-visible lg:px-0"
+      className="-mx-5 flex gap-2 overflow-x-auto [scrollbar-width:none] border-b border-line px-5 py-3 lg:mx-0 lg:flex-wrap lg:overflow-visible lg:px-0"
     >
       {sports.map((sport) => {
         const selected = sport.id === selectedId;
@@ -39,6 +39,9 @@ export function SportChips({ sports, selectedId, onSelect, loading }: SportChips
             key={sport.id}
             variant="native"
             selected={selected}
+            // The mark's initials are aria-hidden; the explicit name keeps them out of every
+            // browser's name computation ("Badminton", not "Bd Badminton").
+            aria-label={sport.name}
             mark={<SportMark sportName={sport.name} size={28} mode={selected ? 'on' : 'line'} />}
             onClick={() => onSelect(sport.id)}
           >

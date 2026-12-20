@@ -72,7 +72,16 @@ describe('GoogleSignInButton', () => {
       text: 'continue_with',
       size: 'large',
       shape: 'rectangular',
+      theme: 'outline',
+      logo_alignment: 'center',
     });
+  });
+
+  it("sits in the 52px AU Native button row, and leaves the width to Google's default without layout", () => {
+    const { container } = setup();
+    expect(container.querySelector('.min-h-\\[52px\\]')).not.toBeNull();
+    // jsdom measures 0px, so no width is asked for (a real browser asks for min(column, 400)).
+    expect(google.props.width).toBeUndefined();
   });
 
   it('passes the credential on, and a success without one is an error', async () => {

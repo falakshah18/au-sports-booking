@@ -11,6 +11,7 @@ import { setPersonaId } from '@/mocks/personas';
 import { api, ensureMockCsrfCookie } from '@/mocks/utils';
 import { routes } from '@/router';
 import { createTestQueryClient } from '@/test/utils';
+import { findCourtCell } from './hourList.testUtils';
 
 /*
  * Booking through the whole app (real routes, SessionProvider, guards, useSessionEvents) with the
@@ -42,9 +43,7 @@ function renderApp(path: string) {
 }
 
 async function openFourPm(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(
-    await screen.findByRole('button', { name: '4:00 PM, Free, Court 1, book the whole court' }),
-  );
+  await user.click(await findCourtCell('4:00 PM, Free, Court 1, book the whole court', user));
   return screen.findByRole('dialog', { name: 'Book this court?' });
 }
 

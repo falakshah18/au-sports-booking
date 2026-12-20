@@ -1,14 +1,7 @@
 import { lazy, Suspense, useRef, useState } from 'react';
-import {
-  CalendarCheck,
-  IdCard,
-  LogIn,
-  ShieldCheck,
-  TriangleAlert,
-  type LucideIcon,
-} from 'lucide-react';
-import { Wordmark } from '@/components/brand/Wordmark';
+import { CircleHelp, TriangleAlert } from 'lucide-react';
 import { Link } from 'react-router';
+import { CAMPUS_CAPTION, CAMPUS_PHOTO } from '@/components/brand/sportMeta';
 import { Banner, Button } from '@/components/ui';
 import { AU_EMAIL_DOMAIN } from '@/lib/constants';
 import { env } from '@/lib/env';
@@ -25,13 +18,35 @@ const GoogleSignInButton = lazy(() => import('./GoogleSignInButton'));
 // import (and the chunk). CI greps dist/ for "Developer sign-in" to keep it that way.
 const DevSignIn = import.meta.env.DEV ? lazy(() => import('./DevSignIn')) : null;
 
-const HOW_IT_WORKS: Array<{ icon: LucideIcon; text: string }> = [
-  { icon: LogIn, text: 'Sign in with your AU Google account' },
-  { icon: IdCard, text: 'Upload your ID card once — staff approve it' },
-  { icon: CalendarCheck, text: 'Pick a court and time, tap Book' },
-];
+/** Google's four-colour "G", for the mock button only (the real one is Google's own). */
+function GoogleG() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+      <path
+        fill="#EA4335"
+        d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+      />
+      <path
+        fill="#4285F4"
+        d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+      />
+      <path
+        fill="#34A853"
+        d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+      />
+    </svg>
+  );
+}
 
-/** S01 — Sign in: one action (Google, AU accounts only) and how the app works in 3 steps. */
+/**
+ * S01 — Sign in (AU Native, handoff SPEC §4.10): the University Centre photo, the title and one
+ * action (Google, AU accounts only). Phones stack photo over text; from lg the photo is the left
+ * half of the screen.
+ */
 export default function LoginPage() {
   const signIn = useGoogleSignIn();
   const [notice, setNotice] = useState<string | null>(null);
@@ -51,21 +66,39 @@ export default function LoginPage() {
   const message = signIn.isError ? signInErrorMessage(signIn.error) : notice;
 
   return (
-    <main id="main" className="min-h-dvh bg-canvas">
-      <section className="on-dark bg-au-red text-white">
-        <div className="mx-auto max-w-lg px-6 pt-14 pb-32 md:pt-20 md:pb-36">
-          <Wordmark className="text-2xl" />
-          <h1 className="mt-10 font-display text-[2.5rem] leading-[1.1] font-bold md:text-5xl">
-            Book a sports court in under a minute
-          </h1>
-          <p className="mt-5 text-lg text-white/85">
-            Badminton, tennis, table tennis and more at AU sports facilities.
+    <main id="main" className="min-h-dvh bg-white lg:grid lg:grid-cols-2">
+      <figure className="m-0 lg:sticky lg:top-0 lg:flex lg:h-dvh lg:flex-col">
+        <div className="relative h-[388px] overflow-hidden lg:h-auto lg:flex-1">
+          <img
+            src={CAMPUS_PHOTO}
+            alt=""
+            className="block size-full object-cover object-[50%_40%]"
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-x-0 top-0 h-[90px] bg-linear-to-b from-[rgba(20,22,26,0.5)] to-[rgba(20,22,26,0)]"
+          />
+          <p className="absolute top-[max(54px,calc(env(safe-area-inset-top)+20px))] left-5 font-display text-xl leading-none font-bold text-white lg:left-10">
+            AU Sports
           </p>
         </div>
-      </section>
+        <figcaption className="flex justify-between gap-4 px-5 pt-2 text-[0.78125rem] leading-[1.4] text-slate lg:px-10 lg:pb-3">
+          <span>{CAMPUS_CAPTION}</span>
+          <span className="shrink-0">Photo: AU</span>
+        </figcaption>
+      </figure>
 
-      <div className="mx-auto -mt-20 max-w-lg px-4 pb-12">
-        <div className="rounded-3xl bg-white p-6 shadow-xl md:p-8">
+      <div className="mx-auto w-full max-w-md px-5 pb-10 lg:flex lg:flex-col lg:justify-center lg:px-10 lg:py-16">
+        <p className="eyebrow-au mt-6 lg:mt-0">Ahmedabad University</p>
+        <h1 className="mt-1 font-display text-[2.25rem] leading-[1.1] font-bold text-au-red lg:text-[2.75rem]">
+          Book a court <br />
+          on campus
+        </h1>
+        <p className="mt-3 text-[1.03125rem] leading-[1.45] text-charcoal">
+          Ten sports, one booking app. Reserve the whole court, then invite your friends.
+        </p>
+
+        <div className="mt-6">
           {/* DEV first, so a production build drops the mock button entirely (check:dist). */}
           {import.meta.env.DEV && env.authMocked ? (
             <Button
@@ -73,12 +106,19 @@ export default function LoginPage() {
               fullWidth
               loading={signIn.isPending}
               onClick={() => signIn.mutate('mock-google-id-token')}
-              className="min-h-14 rounded-xl border-2 px-3 text-[1.0625rem] sm:text-lg"
+              className="border-google-line"
             >
+              {!signIn.isPending && <GoogleG />}
               {signIn.isPending ? 'Signing you in…' : 'Continue with AU Google account (mock)'}
             </Button>
           ) : env.googleClientId ? (
-            <Suspense fallback={<p className="text-center text-slate">Loading Google sign-in…</p>}>
+            <Suspense
+              fallback={
+                <p className="flex min-h-[52px] items-center justify-center text-slate">
+                  Loading Google sign-in…
+                </p>
+              }
+            >
               <GoogleSignInButton
                 clientId={env.googleClientId}
                 disabled={signIn.isPending}
@@ -97,59 +137,40 @@ export default function LoginPage() {
               text={GOOGLE_NOT_CONFIGURED_COPY}
             />
           )}
-
-          {DevSignIn && env.devLogin && (
-            <Suspense fallback={null}>
-              <DevSignIn disabled={signIn.isPending} onSubmit={devSignIn} />
-            </Suspense>
-          )}
-
-          <div role="status" aria-live="polite" className="mt-3 text-center">
-            {signIn.isPending && <p className="text-slate">Signing you in…</p>}
-            {message && !signIn.isPending && (
-              <p className="flex items-start justify-center gap-2 text-left font-semibold text-danger">
-                <TriangleAlert aria-hidden="true" size={20} className="mt-0.5 shrink-0" />
-                {message}
-              </p>
-            )}
-          </div>
-
-          <p className="mt-4 flex items-center gap-2.5 text-[0.9375rem] text-slate">
-            <ShieldCheck
-              aria-hidden="true"
-              size={22}
-              strokeWidth={2}
-              className="shrink-0 text-green"
-            />
-            Only @{AU_EMAIL_DOMAIN} accounts can sign in
-          </p>
-
-          <h2 className="mt-8 text-sm font-bold tracking-wider text-slate uppercase">
-            How it works
-          </h2>
-          <ol className="mt-4 flex flex-col gap-4">
-            {HOW_IT_WORKS.map(({ icon: Icon, text }) => (
-              <li key={text} className="flex items-center gap-4 text-[1.0625rem] text-ink">
-                <span
-                  aria-hidden="true"
-                  className="flex size-12 shrink-0 items-center justify-center rounded-full bg-au-red-tint text-au-red"
-                >
-                  <Icon size={22} strokeWidth={2} />
-                </span>
-                {text}
-              </li>
-            ))}
-          </ol>
-
-          <p className="mt-6 text-[0.9375rem] text-slate">
-            <Link
-              to="/privacy"
-              className="inline-flex min-h-11 items-center font-semibold text-au-red underline"
-            >
-              How we use your data
-            </Link>
-          </p>
         </div>
+
+        <p className="mt-3 text-center text-[0.8125rem] text-slate">
+          Use your @{AU_EMAIL_DOMAIN} account.
+        </p>
+
+        <div role="status" aria-live="polite" className="mt-3 text-center">
+          {signIn.isPending && <p className="text-slate">Signing you in…</p>}
+          {message && !signIn.isPending && (
+            <p className="flex items-start justify-center gap-2 text-left font-semibold text-danger">
+              <TriangleAlert aria-hidden="true" size={20} className="mt-0.5 shrink-0" />
+              {message}
+            </p>
+          )}
+        </div>
+
+        {DevSignIn && env.devLogin && (
+          <Suspense fallback={null}>
+            <DevSignIn disabled={signIn.isPending} onSubmit={devSignIn} />
+          </Suspense>
+        )}
+
+        <footer className="mt-6 border-t border-line pt-3 text-[0.78125rem] text-slate">
+          <p className="flex items-center gap-[7px]">
+            <CircleHelp aria-hidden="true" size={15} strokeWidth={1.7} className="shrink-0" />
+            Help: Sports office, ground floor, SAC
+          </p>
+          <Link
+            to="/privacy"
+            className="inline-flex min-h-11 items-center text-au-red underline underline-offset-[3px]"
+          >
+            How we use your data
+          </Link>
+        </footer>
       </div>
     </main>
   );

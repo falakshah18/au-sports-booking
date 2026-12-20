@@ -514,3 +514,139 @@ export function cancelErrorMessage(error: unknown): string {
   }
   return getErrorMessage(error);
 }
+
+/* ───────────────────────────── AU Native: day strip, hours, venue ───────────────────────────── */
+
+const weekdayShortFormatter = new Intl.DateTimeFormat('en-GB', {
+  timeZone: IST_TIME_ZONE,
+  weekday: 'short',
+});
+const monthLongFormatter = new Intl.DateTimeFormat('en-GB', {
+  timeZone: IST_TIME_ZONE,
+  month: 'long',
+});
+
+export interface StripDay {
+  date: IsoDate;
+  /** "Today", then "Sun", "Mon"… */
+  label: string;
+  /** Day of the month, "19". */
+  dayOfMonth: string;
+  /** "December" (screen readers only). */
+  month: string;
+  /** Inside the booking window (`today … today + advance_booking_days`). */
+  open: boolean;
+}
+
+/** The 7 days of the AU Native day strip (SPEC §4.3), starting today (IST). */
+export function stripDays(today: IsoDate, advanceDays: number, count = 7): StripDay[] {
+  return Array.from({ length: count }, (_, index) => {
+    const date = addDays(today, index);
+    const noon = new Date(`${date}T12:00:00+05:30`);
+    return {
+      date,
+      label: index === 0 ? 'Today' : weekdayShortFormatter.format(noon),
+      dayOfMonth: String(Number(date.slice(8, 10))),
+      month: monthLongFormatter.format(noon),
+      open: index <= Math.max(0, advanceDays),
+    };
+  });
+}
+
+export interface HourCell {
+  court: CourtSlots;
+  slot: Slot;
+}
+
+export interface HourGroup {
+  /** ISO start of the hour (as the API sent it for the first court). */
+  start: string;
+  cells: HourCell[];
+  /** Courts free to book (`open` + `last`). */
+  free: number;
+  /** The student's own court at this hour, if any. */
+  mine: CourtSlots | null;
+  /** Every court's time is over. */
+  past: boolean;
+}
+
+/** The grid as hours (AU Native time list, SPEC §4.5): one group per start time, in time order. */
+export function hourGroups(courts: CourtSlots[]): HourGroup[] {
+  const byStart = new Map<number, HourGroup>();
+  for (const court of courts) {
+    for (const slot of court.slots) {
+      const at = ts(slot.start);
+      let group = byStart.get(at);
+      if (!group) {
+        group = { start: slot.start, cells: [], free: 0, mine: null, past: true };
+        byStart.set(at, group);
+      }
+      group.cells.push({ court, slot });
+      if (isBookable(slot.state)) group.free += 1;
+      if (slot.state === 'mine' && !group.mine) group.mine = court;
+      if (slot.state !== 'past') group.past = false;
+    }
+  }
+  return [...byStart.entries()].sort(([a], [b]) => a - b).map(([, group]) => group);
+}
+
+/** The hour to open when the page loads: the first one that still has a free court, or null. */
+export function firstFreeHour(groups: HourGroup[]): string | null {
+  return groups.find((group) => !group.past && group.free > 0)?.start ?? null;
+}
+
+/** Free courts across the whole visible grid (`open` + `last`): the venue header's count. */
+export function freeCount(courts: CourtSlots[]): number {
+  return courts.reduce(
+    (sum, court) => sum + court.slots.filter((slot) => isBookable(slot.state)).length,
+    0,
+  );
+}
+
+/**
+ * What the sport's courts are called, plural and lower case: "tables" when every name is
+ * "Table 1", "Table 2"…, "nets", "grounds"; "courts" otherwise.
+ */
+export function courtNoun(courts: CourtSlots[], count = courts.length): string {
+  const words = new Set(courts.map((court) => court.name.trim().split(/\s+/)[0]?.toLowerCase()));
+  const word = words.size === 1 ? [...words][0] : undefined;
+  const singular = word && ['court', 'table', 'net', 'ground'].includes(word) ? word : 'court';
+  return count === 1 ? singular : `${singular}s`;
+}
+
+/** "7:00 PM" → { clock: "7:00", period: "PM" } for the Playfair hour and its small caps. */
+export function hourParts(start: string): { clock: string; period: string } {
+  const [clock, period = ''] = formatTime(start).split(/\s+/);
+  return { clock, period };
+}
+
+/**
+ * The banner when the poll shows the court in the open sheet was booked by someone else
+ * (same words as a `409 SLOT_FULL`): the sheet closes and the student picks again.
+ */
+export function takenNotice(court: CourtSlots, slot: Slot): Notice {
+  noticeCounter += 1;
+  return {
+    id: `taken-${slotKey(court.venue_id, slot.start)}-${noticeCounter}`,
+    source: 'booking',
+    tone: 'warn',
+    title: messageForCode('SLOT_FULL'),
+    text: `Someone booked ${court.name} at ${formatTime(slot.start)} a moment ago. The times below are up to date — pick another one.`,
+  };
+}
+
+/**
+ * `?date=YYYY-MM-DD` on /book (e.g. "Book another time" from My bookings): the day to show, when
+ * it is a real date inside the booking window `[today, today + advanceDays]`; otherwise undefined
+ * (the page shows today).
+ */
+export function parseDateParam(
+  params: URLSearchParams,
+  today: IsoDate,
+  advanceDays: number,
+): IsoDate | undefined {
+  const raw = params.get('date');
+  if (!raw || !/^\d{4}-\d{2}-\d{2}$/.test(raw) || !isRealDateTime(`${raw}T12:00`)) return undefined;
+  if (raw < today || raw > addDays(today, Math.max(0, advanceDays))) return undefined;
+  return raw;
+}

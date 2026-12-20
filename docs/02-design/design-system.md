@@ -3,6 +3,8 @@
 > **Sources of truth:** the official **AU brand guidelines PDF** (colours; the app does not use the AU logo, #107) and the **v2 Penpot wireframes** ([wireframes.md](./wireframes.md)). Brand asset, font and icon choices are recorded in [ADR-010](../05-decisions/ADR-010-brand-assets-fonts-icons.md). Logo files live in [`assets/brand/`](./assets/brand/README.md).
 
 ## 1. Visual Philosophy
+> **Student pages (20 Dec 2026):** the student side now follows **AU Native** ([ADR-018](../05-decisions/ADR-018-au-native-student-panel.md), full spec in [au-native-spec.md](./au-native-spec.md)): white ground, 1px rules instead of cards, 2px corners, Playfair for names and numbers, AU's own captioned facility photos, sport marks. The rules below still hold for staff pages; where they differ for students, the AU Native spec wins.
+
 - **Calm and institutional:** warm off-white canvas, white cards, thin warm-grey lines, and AU Red used sparingly for the header, the one primary button on each screen, and the current selection.
 - **Words first:** every state is written as a word ("Free", "Booked", "You're in"). Colour and icons support the word; they never replace it.
 - **Big and simple:** large tap targets and readable text for students on phones between lectures and for reception staff at the sports desk.
@@ -48,7 +50,7 @@ Contrast ratios above were checked against WCAG 2.2 AA (4.5:1 for normal text, 3
 ## 3. Typography
 | Role | Font | Weight | Size / line height | Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| Page title, greeting | **Playfair Display** (stand-in for Zarah) | 700 (500 for greetings) | 28/34 mobile, 32/40 desktop | Page titles and greetings only ("Book a court", "Good morning, Aarav"). Never for buttons, tables, numbers or body text. |
+| Page title, greeting | **Playfair Display** (stand-in for Zarah) | 700 | 28/34 mobile, 32/40 desktop (student pages: 31/34, AU Red) | Page titles and greetings. On student pages (AU Native) also hours, dates in the day strip, venue names, the student's name and sport-mark initials, with lining numerals. Never for buttons or body text. |
 | Section heading | Source Sans 3 | 700 | 18/24 | |
 | Body | **Source Sans 3** (stand-in for Bliss 2) | 400 | 16/24 | Minimum 15 px for dense staff tables. |
 | Labels, buttons, tabs | Source Sans 3 | 600 | 16/20 | Buttons start with a verb. |
@@ -57,7 +59,7 @@ Contrast ratios above were checked against WCAG 2.2 AA (4.5:1 for normal text, 3
 
 - **Times and counts** use `font-variant-numeric: tabular-nums` so columns line up. Times are written 12-hour with AM/PM ("2:10 PM"), in IST.
 - **Brand fonts:** AU's brand fonts are **Zarah** (headlines) and **Bliss 2** (secondary). The brand guidelines PDF has no embedded fonts (all text is converted to outlines), so the fonts **cannot be extracted** from it. Both are commercial fonts and need **AU web licences** before they can be used on the site. Until then we use the free stand-ins above (open question in [Open Items](../06-open-items.md)).
-- **Self-hosted:** fonts are installed from npm with `@fontsource/playfair-display` (weights 500, 700) and `@fontsource/source-sans-3` (weights 400, 600, 700) and bundled by Vite. **No Google Fonts CDN** — it would send every visitor's IP address to Google and would need extra domains in our Content Security Policy. Fontsource files use `font-display: swap`, so text shows immediately in the fallback font.
+- **Self-hosted:** fonts are installed from npm with `@fontsource/playfair-display` (weights 600, 700; 600 replaced 500 for AU Native's hours and dates, keeping five font files) and `@fontsource/source-sans-3` (weights 400, 600, 700) and bundled by Vite. **No Google Fonts CDN** — it would send every visitor's IP address to Google and would need extra domains in our Content Security Policy. Fontsource files use `font-display: swap`, so text shows immediately in the fallback font.
 - **Swapping in the licensed fonts later** means changing only the two `--font-*` tokens in §9 and the font files.
 
 ## 4. Icons
@@ -97,14 +99,15 @@ Driven by the slots API `state` field. One booking is the whole court ([ADR-014]
 
 | State | API `state` | Text shown | Icon | Look | Can tap? |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| Free | `open` (and `last`, which looks the same) | "Free" | `circle-check` | Green tint, green line, green text | Yes |
-| Booked | `full` | "Booked" (screen readers add "by someone else") | `users` | Booked fill `#E9E6E2`, slate text | No |
-| You booked | `mine` | "You booked" | `check` | AU-red fill, white text | Yes — opens your booking (Invite friends, Cancel) |
-| Closed | `blocked` | Block reason ("Practice"), or "Closed" | `ban` | Blocked fill `#EEF0F2`, dashed `#9AA1A8` border, slate text | No |
+| Free | `open` (and `last`, which looks the same) | "Free" | `circle-check` | White, 1px ink border, green "Free" (AU Native court cell) | Yes |
+| Booked | `full` | "Booked" (screen readers add "by someone else") | `users` | Stone fill `#F2EFEC`, line border, slate text | No |
+| Yours | `mine` | "Yours" | `check` | Ink fill, white text | Yes — opens your booking (Invite friends, Cancel) |
+| Closed | `blocked` | "Closed · {reason}" ("Closed · Practice"), or "Closed" | `ban` | White, dashed `#A9A39C` border, slate text | No |
 | Limit reached | `limit` | "Limit reached" | `lock` | Amber tint, amber line, amber text | No — the quota line above the grid says why ("You've used your 2 bookings today") |
-| Over | `past` | "Over" | `clock` | Canvas fill, grey text; folded away under "Show earlier times" | No |
-| Selected | client-side | "Free" (screen readers add "selected") | `check` | White fill, AU-red border and text | Confirm sheet/dialog is open |
+| Over | `past` | "Over" | `clock` | On phones the whole hour is a dim row reading "Over"; earlier ones fold under "Earlier times" | No |
+| Selected | client-side | "Selected" | `check` | AU-red fill, white text | Confirm sheet/dialog is open |
 
+- On phones the student picks an hour first: each hour is a row ("7:00 PM · 3 of 5 free") that opens in place to show every court as a cell with its state in words (AU Native, `HourList`). Desktop keeps the courts x times board with the same cell looks.
 - Students never see who booked another court.
 - Non-tappable states are buttons with `aria-disabled="true"` (not `disabled`): they stay in the tab order, so keyboard and screen reader users reach them and hear why, e.g. "4:00 PM, Booked, Court 2"; a click or Enter does nothing. The name starts with the visible words (time, then status) so speech users can say what they see (WCAG 2.5.3).
 - *Until 14 Dec 2026 this table had "N left" with a dot meter, an amber "Last spot" state and whole-court "Available". They were removed with shared courts.*
@@ -123,7 +126,7 @@ The board key (`<BoardKey>`) reads "Free — students can book", "Booked — sho
 
 ## 7. Spacing, Radius & Elevation
 - **Spacing:** 4 px base (Tailwind's default `--spacing: 0.25rem`). Common steps: 4, 8, 12, 16, 24, 32, 48. Mobile screen padding 16 px; card padding 16 px; desktop page padding 32 px.
-- **Radius:** 8 px (`rounded-lg`) inputs, buttons and slot buttons; 12 px (`rounded-xl`) cards and panels; 16 px (`rounded-2xl`) top corners of bottom sheets and all corners of dialogs; fully round for chips, pills and tags.
+- **Radius:** buttons and every student-page element (chips, court cells, sheets, photos, panels) use **2 px** (`rounded-au`, AU Native). Staff pages otherwise keep: 8 px (`rounded-lg`) inputs and slot buttons; 12 px (`rounded-xl`) cards and panels; 16 px (`rounded-2xl`) top corners of bottom sheets and all corners of dialogs; fully round for chips, pills and tags.
 - **Elevation:** flat by default (cards use a `line` border, not a shadow). Shadows only for things that float above the page: bottom sheets, dialogs, toasts and the sticky save bar (Tailwind `shadow-lg` / `shadow-xl`). Sheets and dialogs dim the page with ink at 55% opacity.
 
 ## 8. Accessibility Rules

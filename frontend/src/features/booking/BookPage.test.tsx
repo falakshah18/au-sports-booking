@@ -5,18 +5,23 @@ import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { queryKeys } from '@/lib/api';
 import type { Me } from '@/lib/api/types';
+import { addDays } from '@/lib/time';
 import { mockToday } from '@/mocks/clock';
-import { resetDb } from '@/mocks/db';
+import { db, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { setSimulateRace } from '@/mocks/personas';
 import { api, apiError, ensureMockCsrfCookie } from '@/mocks/utils';
 import { createTestQueryClient, makeMe, makeSession, renderRoutes } from '@/test/utils';
 import BookPage from './BookPage';
+import { byWholeText, findCourtCell, findHourRow } from './hourList.testUtils';
 
 /*
  * Runs against the real mock backend (MSW): persona "Student – approved" (Ananya), mock clock
  * 2:20 PM IST. One booking takes the whole court. Badminton Court 1 today: 2 PM Booked ·
- * 3 PM Booked · 4 PM Free · 5 PM Booked · 6 PM Practice · 7 PM Booked.
+ * 3 PM Booked · 4 PM Free · 5 PM Booked · 6 PM Practice · 7 PM Booked. Badminton has 4 open
+ * courts; at 2 PM only Court 4 is free (a walk-in), so 2 PM is the hour open on load.
+ * On phones the courts of an hour only exist while that hour is open (AU Native time list), so
+ * `slotButton` opens the hour first.
  */
 // Multi-step flows against the mock backend; give them room when the whole suite runs in parallel.
 vi.setConfig({ testTimeout: 20_000 });
@@ -42,85 +47,261 @@ function renderBook(path = '/book', me: Me = makeMe()) {
   return { user, queryClient, ...view };
 }
 
-const slotButton = (name: string) => screen.findByRole('button', { name });
+const slotButton = (name: string) => findCourtCell(name);
 const at = (hhmm: string) => encodeURIComponent(`${mockToday()}T${hhmm}:00+05:30`);
 
 describe('BookPage — slot states (S05)', () => {
-  it('shows every state in words, folds earlier times and writes the quota in plain words', async () => {
+  it('shows every state in words, folds earlier hours and writes the quota in plain words', async () => {
     const { user } = renderBook();
 
-    expect(await slotButton('2:00 PM, Booked, Court 1, by someone else')).toHaveAttribute(
-      'aria-disabled',
-      'true',
-    );
+    // 2 PM opens on load: the first hour that still has a free court.
+    const twoPm = await findHourRow('2:00 PM');
+    expect(twoPm).toHaveAttribute('aria-expanded', 'true');
+    expect(twoPm).toHaveAccessibleName('2:00 PM, 1 of 4 courts free');
     expect(
-      screen.getByRole('button', { name: '3:00 PM, Booked, Court 1, by someone else' }),
+      screen.getByRole('button', { name: '2:00 PM, Booked, Court 1, by someone else' }),
     ).toHaveAttribute('aria-disabled', 'true');
-    expect(
-      screen.getByRole('button', { name: '4:00 PM, Free, Court 1, book the whole court' }),
-    ).not.toHaveAttribute('aria-disabled');
     // A walk-in time that has started but is still bookable reads plain "Free".
     expect(
       screen.getByRole('button', { name: '2:00 PM, Free, Court 4, book the whole court' }),
     ).not.toHaveAttribute('aria-disabled');
+    expect(screen.getByText("Pick one court. It's yours for the hour.")).toBeInTheDocument();
+
+    expect(await slotButton('3:00 PM, Booked, Court 1, by someone else')).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    expect(await slotButton('4:00 PM, Free, Court 1, book the whole court')).not.toHaveAttribute(
+      'aria-disabled',
+    );
+    const practice = await slotButton('6:00 PM, Closed · Practice, Court 1');
+    expect(practice).toHaveAttribute('aria-disabled', 'true');
+    expect(practice).toHaveTextContent('Court 1Closed · Practice');
+
+    // The quota line and the venue header.
+    expect(screen.getByText(byWholeText('You can book 1 more today'))).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Badminton' })).toBeInTheDocument();
+    expect(screen.getByText('University Centre, Level 1')).toBeInTheDocument();
+    expect(screen.getByText(byWholeText(/^4 courts · \d+ free today$/))).toBeInTheDocument();
+    // Today is the selected day in the strip.
     expect(
-      screen.getByRole('button', { name: '6:00 PM, Practice, Court 1, court closed' }),
-    ).toHaveAttribute('aria-disabled', 'true');
-    expect(screen.getByText('You can book 1 more today')).toBeInTheDocument();
-    expect(
-      screen.getByText('Tap a free time to book the whole court for your group.'),
-    ).toBeInTheDocument();
-    // Whole-court bookings: no spot counts or player numbers anywhere on the grid.
-    expect(document.body.textContent).not.toMatch(/spots?\b|\d+ left|\d+ of \d+|players?/i);
+      within(screen.getByRole('group', { name: 'Day' })).getByRole('button', { pressed: true }),
+    ).toHaveAccessibleName(/^Today, \d+ \w+$/);
+
+    // Whole-court bookings: an hour says "N of M free" courts, never spots or players.
+    expect(document.body.textContent).not.toMatch(/spots?\b|\d+ left|players?/i);
     for (const button of screen.getAllByRole('button')) {
       expect(button.getAttribute('aria-label') ?? '').not.toMatch(/spot|left|last/i);
     }
-    expect(screen.getByText(/^Today · /)).toBeInTheDocument();
 
-    // Past times are folded per court.
-    expect(
-      screen.queryByRole('button', { name: '8:00 AM, Over, Court 1' }),
-    ).not.toBeInTheDocument();
-    const court1 = screen.getByRole('region', { name: 'Court 1' });
-    await user.click(within(court1).getByRole('button', { name: 'Show earlier times (6)' }));
-    expect(screen.getByRole('button', { name: '8:00 AM, Over, Court 1' })).toHaveAttribute(
-      'aria-disabled',
+    // Hours that are over: the latest one shows "Over"; earlier ones are folded. Not controls.
+    const times = screen.getByRole('list', { name: 'Times' });
+    const onePm = within(times).getByText('1:00').closest('li')!;
+    expect(onePm).toHaveTextContent('1:00 PM, Over');
+    expect(within(onePm).queryByRole('button')).toBeNull();
+    expect(times).not.toHaveTextContent('8:00 AM, Over');
+    await user.click(screen.getByRole('button', { name: 'Earlier times (5)' }));
+    expect(times).toHaveTextContent('8:00 AM, Over');
+    expect(screen.getByRole('button', { name: 'Hide earlier times' })).toHaveAttribute(
+      'aria-expanded',
       'true',
     );
 
     // Table tennis: Ananya already has 5 PM on Table 1, so the rest says "Limit reached".
     await user.click(screen.getByRole('button', { name: 'Table tennis' }));
-    expect(await slotButton('5:00 PM, You booked, Table 1')).not.toHaveAttribute('aria-disabled');
+    const fivePm = await findHourRow('5:00 PM');
+    expect(fivePm).toHaveAccessibleName('5:00 PM, Yours · Table 1, 0 of 2 tables free');
+    expect(await slotButton('5:00 PM, Yours, Table 1')).not.toHaveAttribute('aria-disabled');
     expect(
-      screen.getByRole('button', {
-        name: "4:00 PM, Limit reached, Table 2, you've used your bookings for today",
-      }),
+      await slotButton("4:00 PM, Limit reached, Table 2, you've used your bookings for today"),
     ).toHaveAttribute('aria-disabled', 'true');
-    expect(screen.getByText("You've used your 1 booking today")).toBeInTheDocument();
+    expect(screen.getByText(byWholeText('Limit reached for today'))).toBeInTheDocument();
+    // Nothing is free, so no hour opened by itself (4 PM was opened above by the test).
+    expect(screen.getAllByRole('button', { expanded: true })).toHaveLength(1);
   });
 
-  it('shows the colour key under the board on phones', async () => {
+  it('every court-cell state in the AU Native table reads in words (SPEC §4.5)', async () => {
+    const { user } = renderBook();
+    // Closed · Practice and Booked (6 PM), Free (7 PM)
+    expect(await slotButton('6:00 PM, Closed · Practice, Court 2')).toHaveTextContent(
+      'Court 2Closed · Practice',
+    );
+    expect(
+      screen.getByRole('button', { name: '6:00 PM, Booked, Court 4, by someone else' }),
+    ).toHaveTextContent('Court 4Booked');
+    expect(await slotButton('7:00 PM, Free, Court 3, book the whole court')).toHaveTextContent(
+      'Court 3Free',
+    );
+    // ✓ Selected while the sheet is open
+    await user.click(screen.getByRole('button', { name: /^7:00 PM, Free, Court 3/ }));
+    await screen.findByRole('dialog', { name: 'Book this court?' });
+    const selected = document.querySelector('[data-state="selected"]');
+    expect(selected).toHaveTextContent('Court 3Selected');
+    expect(selected).toHaveAttribute('aria-label', '7:00 PM, Selected, Court 3');
+    expect(selected?.querySelector('svg')).not.toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Not now' }));
+    // Yours and Limit reached (Table tennis)
+    await user.click(screen.getByRole('button', { name: 'Table tennis' }));
+    expect(await slotButton('5:00 PM, Yours, Table 1')).toHaveTextContent('Table 1Yours');
+    expect(
+      await slotButton("6:00 PM, Limit reached, Table 2, you've used your bookings for today"),
+    ).toHaveTextContent('Table 2Limit reached');
+  });
+});
+
+describe('BookPage — the time list (phones)', () => {
+  it('keeps one hour open, focuses its first free court and leaves past hours out of the tab order', async () => {
+    const { user } = renderBook();
+    const twoPm = await findHourRow('2:00 PM');
+    expect(twoPm).toHaveAttribute('aria-expanded', 'true');
+    const twoPmCourts = screen.getByRole('group', { name: '2:00 PM courts' });
+    expect(twoPm).toHaveAttribute('aria-controls', twoPmCourts.id);
+    expect(within(twoPmCourts).getAllByRole('button')).toHaveLength(4);
+
+    const fourPm = await findHourRow('4:00 PM');
+    expect(fourPm).toHaveAttribute('aria-expanded', 'false');
+    await user.click(fourPm);
+    expect(fourPm).toHaveAttribute('aria-expanded', 'true');
+    // One hour open at a time: 2 PM closed and its courts are gone.
+    expect(twoPm).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('group', { name: '2:00 PM courts' })).not.toBeInTheDocument();
+    // Focus moved to the first free court of 4 PM.
+    expect(
+      screen.getByRole('button', { name: '4:00 PM, Free, Court 1, book the whole court' }),
+    ).toHaveFocus();
+
+    // Tapping the open hour closes it.
+    await user.click(fourPm);
+    expect(fourPm).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryAllByRole('button', { expanded: true })).toHaveLength(0);
+
+    // Past hours are text, not controls: tabbing never lands on them.
+    const pastRow = screen.getByText('1:00').closest('li')!;
+    expect(pastRow.querySelector('button, [tabindex]')).toBeNull();
+  });
+
+  it('a "Change" link in the sheet closes it and focuses the control it names', async () => {
+    const { user } = renderBook();
+    const cell = await slotButton('4:00 PM, Free, Court 1, book the whole court');
+
+    for (const [link, focused] of [
+      ['Change time', () => screen.getByRole('button', { name: /^4:00 PM, .* free$/ })],
+      ['Change court', () => screen.getByRole('button', { name: /^4:00 PM, Free, Court 1/ })],
+      [
+        'Change day',
+        () =>
+          within(screen.getByRole('group', { name: 'Day' })).getByRole('button', {
+            pressed: true,
+          }),
+      ],
+      ['Change sport', () => screen.getByRole('button', { name: 'Badminton' })],
+    ] as const) {
+      await user.click(screen.getByRole('button', { name: /^4:00 PM, Free, Court 1/ }));
+      const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
+      await user.click(within(dialog).getByRole('button', { name: link }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      await waitFor(() => expect(focused()).toHaveFocus());
+    }
+    expect(cell).toBeInTheDocument();
+  });
+});
+
+describe('BookPage — ?date= (Book another time from My bookings)', () => {
+  function withWindow(days: number) {
+    const me = makeMe();
+    db.settings.advance_booking_days = days;
+    return { ...me, settings: { ...me.settings, advance_booking_days: days } };
+  }
+
+  it('opens the sport on that day when the day is inside the booking window', async () => {
+    const tomorrow = addDays(mockToday(), 1);
+    renderBook(`/book?sport=2&date=${tomorrow}`, withWindow(3));
+    expect(await screen.findByText(byWholeText(/^2 tables · .+ on /))).toBeInTheDocument();
+    const strip = screen.getByRole('group', { name: 'Day' });
+    expect(within(strip).getByRole('button', { pressed: true })).toHaveAttribute(
+      'data-date',
+      tomorrow,
+    );
+    expect(screen.getByRole('button', { name: 'Table tennis' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+  });
+
+  it.each([
+    ['outside the window', () => addDays(mockToday(), 5)],
+    ['in the past', () => addDays(mockToday(), -1)],
+    ['not a real date', () => '2026-02-30'],
+    ['not a date', () => 'tomorrow'],
+  ])('ignores a date %s and shows today', async (_why, date) => {
+    renderBook(`/book?sport=1&date=${encodeURIComponent(date())}`, withWindow(3));
+    expect(await screen.findByText(byWholeText(/^4 courts · \d+ free today$/))).toBeInTheDocument();
+    const strip = screen.getByRole('group', { name: 'Day' });
+    expect(within(strip).getByRole('button', { pressed: true })).toHaveAttribute(
+      'data-date',
+      mockToday(),
+    );
+  });
+});
+
+describe('BookPage — phones need no colour key', () => {
+  it('writes the state in every court cell instead of a separate key', async () => {
     renderBook();
     await slotButton('4:00 PM, Free, Court 1, book the whole court');
-    const key = screen.getByRole('region', { name: 'Colour key' });
-    expect(
-      within(key)
-        .getAllByRole('listitem')
-        .map((li) => li.textContent),
-    ).toEqual([
-      'Free — tap to book the whole court',
-      'Yours — you booked it',
-      'Booked — someone else has it',
-      'Closed — by the sports office (reason shown)',
-      "Limit reached — you've used today's bookings",
-      'Over — the time has passed',
-    ]);
-    // After the last court on the board.
-    const courts = screen.getAllByRole('region', { name: /^Court \d$/ });
-    const lastCourt = courts[courts.length - 1];
-    expect(lastCourt.compareDocumentPosition(key) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.queryByText('What the times mean')).not.toBeInTheDocument();
-    expect(screen.queryByText('Good to know')).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Colour key' })).not.toBeInTheDocument();
+    for (const cell of document.querySelectorAll('[data-state]')) {
+      expect(cell.querySelector('[data-status]')?.textContent).toMatch(
+        /^(Free|Selected|Booked|Closed( · .+)?|Yours|Limit reached|Over)$/,
+      );
+    }
+  });
+});
+
+describe('BookPage — day strip', () => {
+  it('shows 7 days and dims the ones outside the booking window as "not open yet"', async () => {
+    renderBook();
+    await findHourRow('2:00 PM');
+    const strip = screen.getByRole('group', { name: 'Day' });
+    const days = within(strip).getAllByRole('button');
+    expect(days).toHaveLength(7);
+    // advance_booking_days is 0 in the mock: only today is open.
+    expect(days[0]).toHaveAttribute('aria-pressed', 'true');
+    for (const day of days.slice(1)) {
+      expect(day).toHaveAttribute('aria-disabled', 'true');
+      expect(day).toHaveAccessibleName(/^\w{3}, \d+ \w+, not open yet$/);
+    }
+  });
+
+  it('picking another day loads that day and moves the selection', async () => {
+    const me = makeMe();
+    const tomorrow = addDays(mockToday(), 1);
+    const asked: string[] = [];
+    server.events.on('request:start', ({ request }) => {
+      const url = new URL(request.url);
+      if (url.pathname.endsWith('/slots')) asked.push(url.searchParams.get('date') ?? 'today');
+    });
+    // Both the app and the mock backend allow 3 days ahead.
+    db.settings.advance_booking_days = 3;
+    const { user } = renderBook('/book', {
+      ...me,
+      settings: { ...me.settings, advance_booking_days: 3 },
+    });
+    await findHourRow('2:00 PM');
+    const strip = screen.getByRole('group', { name: 'Day' });
+    const days = within(strip).getAllByRole('button');
+    expect(days.slice(0, 4).every((day) => !day.hasAttribute('aria-disabled'))).toBe(true);
+    expect(days[4]).toHaveAttribute('aria-disabled', 'true');
+
+    // A day not open yet does nothing.
+    await user.click(days[5]);
+    expect(days[0]).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(days[1]);
+    expect(days[1]).toHaveAttribute('aria-pressed', 'true');
+    expect(days[0]).toHaveAttribute('aria-pressed', 'false');
+    await waitFor(() => expect(asked).toContain(tomorrow));
+    expect(await screen.findByText(byWholeText(/^4 courts · \d+ free on /))).toBeInTheDocument();
+    server.events.removeAllListeners();
   });
 });
 
@@ -130,23 +311,27 @@ describe('BookPage — booking (S06, S07)', () => {
     await user.click(await slotButton('4:00 PM, Free, Court 1, book the whole court'));
 
     const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
-    expect(within(dialog).getByText('Badminton · Court 1')).toBeInTheDocument();
-    expect(within(dialog).getByText('Today, 4:00 – 5:00 PM')).toBeInTheDocument();
+    expect(within(dialog).getByText('Badminton')).toBeInTheDocument();
+    expect(within(dialog).getByText('Court 1')).toBeInTheDocument();
+    expect(within(dialog).getByText('Today, Fri 11 Dec')).toBeInTheDocument();
+    expect(within(dialog).getByText('4:00 – 5:00 PM')).toBeInTheDocument();
     expect(
-      within(dialog).getByText('The whole court, for you and your friends'),
+      within(dialog).getByText('The whole court, for you and your friends.'),
     ).toBeInTheDocument();
     expect(within(dialog).queryByText(/already started/)).not.toBeInTheDocument();
     expect(dialog.textContent).not.toMatch(/spot|arrive|\d+ of \d+/i);
     expect(
       within(dialog).getByText('Changed your mind? Cancel free until 3:30 PM.'),
     ).toBeInTheDocument();
-    expect(within(dialog).getByText('This uses your 1 booking today.')).toBeInTheDocument();
+    expect(within(dialog).getByText(/This uses your 1 booking today\./)).toBeInTheDocument();
 
     await user.click(within(dialog).getByRole('button', { name: 'Book the court' }));
     expect(await screen.findByRole('heading', { name: "You're in!" })).toHaveFocus();
-    expect(screen.getByText('The whole court is yours')).toBeInTheDocument();
+    // The quota known when booking: 1 a day, so that was the day's booking.
+    expect(
+      screen.getByText('The whole court is yours. That was your 1 booking today.'),
+    ).toBeInTheDocument();
     expect(screen.getByText('Booked. Undo within 3 min')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Playing with friends?' })).toBeInTheDocument();
 
     // Invite friends: a card and a message, no link (no Web Share API in jsdom, so Copy message).
     vi.spyOn(console, 'error').mockImplementation(() => {}); // jsdom has no canvas
@@ -316,9 +501,11 @@ describe('BookPage — Invite friends deep link', () => {
     // Old links keep working. A raw "+" in the offset (as pasted from a chat app) still works.
     renderBook(`/book?sport=1&venue=2&start=${mockToday()}T15:00:00+05:30`);
 
+    // The linked hour (3 PM) opens instead of the first free one.
     const linked = await screen.findByRole('button', {
       name: '3:00 PM, Free, Court 2, book the whole court',
     });
+    expect(await findHourRow('3:00 PM')).toHaveAttribute('aria-expanded', 'true');
     await waitFor(() => expect(linked).toHaveFocus());
     expect(linked.closest('[data-highlighted]')).not.toBeNull();
     expect(linked).toHaveAccessibleDescription('The time from your link');
@@ -343,7 +530,9 @@ describe('BookPage — Invite friends deep link', () => {
       ),
     ).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    const linked = screen.getByRole('button', { name: '6:00 PM, Practice, Court 1, court closed' });
+    // The linked hour is open and its court ringed.
+    expect(await findHourRow('6:00 PM')).toHaveAttribute('aria-expanded', 'true');
+    const linked = screen.getByRole('button', { name: '6:00 PM, Closed · Practice, Court 1' });
     expect(linked.closest('[data-highlighted]')).not.toBeNull();
   });
 
@@ -375,8 +564,11 @@ describe('BookPage — Invite friends deep link', () => {
     expect(
       await screen.findByText("That time isn't available any more — here are today's times."),
     ).toBeInTheDocument();
-    const linked = screen.getByRole('button', { name: '10:00 AM, Over, Court 3' });
-    expect(linked.closest('[data-highlighted]')).not.toBeNull();
+    // Phones: a past hour is a row that says "Over" (no court cells); it is unfolded and ringed.
+    const row = screen.getByText('10:00').closest('li')!;
+    expect(row).toHaveAttribute('data-highlighted', 'true');
+    expect(row).toHaveTextContent('10:00 AM, Over');
+    expect(screen.getByRole('button', { name: 'Hide earlier times' })).toBeInTheDocument();
   });
 });
 

@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { queryKeys } from '@/lib/api/queryKeys';
 import type { Quota, Sport } from '@/lib/api/types';
 import { createTestQueryClient, makeMe, makeSession, renderRoutes } from '@/test/utils';
-import { bookingRules } from './bookingRules';
+import { bookingRules, bookingsSummary } from './bookingRules';
 import ProfilePage from './ProfilePage';
 
 const SPORTS: Sport[] = [
@@ -68,8 +68,11 @@ describe('ProfilePage (S12)', () => {
       queryClient,
     });
 
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Aarav Patel');
-    expect(screen.getByText('ID approved')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Profile');
+    expect(screen.getByRole('heading', { level: 2, name: 'Aarav Patel' })).toBeInTheDocument();
+    expect(screen.getByText('aarav.patel@ahduni.edu.in')).toBeInTheDocument();
+    expect(screen.getByText('AP')).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getByText('Approved')).toHaveClass('text-green');
     expect(screen.getByText('30 June 2027')).toBeInTheDocument();
     // The programme and admission year are no longer collected.
     expect(screen.queryByText(/joined \d{4}|BTech|programme/i)).not.toBeInTheDocument();
@@ -79,6 +82,30 @@ describe('ProfilePage (S12)', () => {
         "Everyone renews their ID check every 6 months. We'll email you a reminder before yours ends.",
       ),
     ).toBeInTheDocument();
+
+    // The detail rows (SPEC §4.9): label and value.
+    const rows = Object.fromEntries(
+      [...screen.getByLabelText('Your details').querySelectorAll('dt')].map((dt) => [
+        dt.textContent,
+        dt.nextElementSibling?.textContent,
+      ]),
+    );
+    expect(Object.keys(rows)).toEqual(['ID check', 'Terms', 'Bookings', 'Signed in']);
+    expect(rows['Terms']).toBe('Agreed on 1 Aug 2026');
+    expect(rows['Bookings']).toBe('2 a day, today only');
+    expect(rows['Signed in']).toBe('Google, AU account');
+
+    expect(screen.getByText('Need a hand?')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Sports office, ground floor, SAC. Ask about a court, a closure or your ID check.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText('AU Sports · Ahmedabad University')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'How we use your data' })).toHaveAttribute(
+      'href',
+      '/privacy',
+    );
 
     const rules = within(screen.getByRole('region', { name: 'How booking works' }))
       .getAllByRole('listitem')
@@ -111,7 +138,7 @@ describe('ProfilePage — renewal period from GET /me (ADR-012)', () => {
       queryClient,
     });
   }
-  const card = () => within(screen.getByRole('region', { name: 'Your ID check' }));
+  const card = () => within(screen.getByLabelText('Your details'));
 
   it.each([
     [12, 'every 12 months'],
@@ -178,8 +205,61 @@ describe('ProfilePage — the rules and regulations (#86)', () => {
       queryClient,
     });
 
-    expect(
-      screen.getByRole('link', { name: 'Rules and regulations you agreed to' }),
-    ).toHaveAttribute('href', '/terms');
+    expect(screen.getByRole('link', { name: 'Terms and conditions' })).toHaveAttribute(
+      'href',
+      '/terms',
+    );
+  });
+});
+
+describe('ProfilePage — ID check and terms rows', () => {
+  function renderMe(me: ReturnType<typeof makeMe>) {
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(queryKeys.quota.byDate(), quota([2, 2]));
+    queryClient.setQueryData(queryKeys.sports, SPORTS);
+    renderRoutes([{ path: '/profile', element: <ProfilePage /> }], {
+      initialPath: '/profile',
+      session: makeSession(me),
+      queryClient,
+    });
+  }
+
+  it.each([
+    ['PENDING', 'Waiting for a check', 'text-amber'],
+    ['EXPIRED', 'Ended', 'text-danger'],
+    ['REVOKED', 'Not approved', 'text-danger'],
+  ] as const)('writes the %s status in words', (status, words, tone) => {
+    renderMe(makeMe({ verification_status: status }));
+    expect(screen.getByText(words)).toHaveClass(tone);
+    expect(screen.queryByText('Approved')).not.toBeInTheDocument();
+  });
+
+  it('says "Not agreed yet" before the first acceptance and leaves the row out without terms', () => {
+    const me = makeMe();
+    renderMe({ ...me, terms: { ...me.terms!, accepted_at: null, accepted_version: null } });
+    expect(screen.getByText('Not agreed yet')).toBeInTheDocument();
+  });
+
+  it('has no Terms row when the account has no terms', () => {
+    renderMe({ ...makeMe(), terms: null });
+    expect(screen.queryByText('Terms', { selector: 'dt' })).not.toBeInTheDocument();
+  });
+});
+
+describe('bookingsSummary', () => {
+  const settings = { ...ME.settings, advance_booking_days: 3 };
+  it('gives the daily limit and how far ahead', () => {
+    expect(bookingsSummary(settings, quota([2, 2]))).toBe('2 a day, up to 3 days ahead');
+    expect(bookingsSummary({ ...settings, advance_booking_days: 1 }, quota([1]))).toBe(
+      '1 a day, up to 1 day ahead',
+    );
+    expect(bookingsSummary({ ...settings, quota_scope: 'per_court' }, quota([2]))).toBe(
+      '2 a day on each court, up to 3 days ahead',
+    );
+  });
+  it('gives only the window while loading or when limits differ by sport', () => {
+    expect(bookingsSummary(settings, undefined)).toBe('Up to 3 days ahead');
+    expect(bookingsSummary(settings, quota([1, 3]))).toBe('Up to 3 days ahead');
+    expect(bookingsSummary({ ...settings, advance_booking_days: 0 }, undefined)).toBe('Today only');
   });
 });

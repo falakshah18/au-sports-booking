@@ -77,6 +77,19 @@ const META: Record<string, SportMeta> = {
     photo: lawnTennis,
     caption: 'Lawn tennis, Sports Complex',
   },
+  // Production has one shared sport for the tennis court (open item 33, #307).
+  'tennis / pickleball': {
+    initials: 'Tp',
+    where: 'Sports Complex',
+    photo: lawnTennis,
+    caption: 'Tennis and pickleball court, Sports Complex',
+  },
+  tennis: {
+    initials: 'Tn',
+    where: 'Sports Complex',
+    photo: lawnTennis,
+    caption: 'Tennis court, Sports Complex',
+  },
   pickleball: {
     initials: 'Pb',
     where: 'Sports Complex',
@@ -103,7 +116,7 @@ const META: Record<string, SportMeta> = {
   },
 };
 
-/** "Lawn tennis / Pickleball" (a shared court, #307) uses its first sport's photo and place. */
+/** Case and spacing never matter: "Table Tennis" (production) and "Table tennis" (mocks) match. */
 function lookupKey(sportName: string): string {
   return sportName.trim().toLowerCase().replace(/\s+/g, ' ');
 }

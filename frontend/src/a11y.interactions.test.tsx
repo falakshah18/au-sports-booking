@@ -39,10 +39,10 @@ describe('axe with sheets, menus, errors and toasts open', () => {
   it('the cancel-your-spot sheet and the toast after cancelling', async () => {
     setViewport(PHONE);
     const { user } = renderApp('/my-bookings', { persona: 'student_approved' });
-    await user.click(await screen.findByRole('button', { name: 'Cancel booking' }));
-    const sheet = await screen.findByRole('alertdialog');
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+    const panel = await screen.findByRole('group', { name: 'Cancel this booking?' });
     expect(await axeViolations()).toEqual([]);
-    await user.click(within(sheet).getByRole('button', { name: 'Yes, cancel it' }));
+    await user.click(within(panel).getByRole('button', { name: 'Cancel booking' }));
     await screen.findByText(/booking is cancelled/);
     expect(await axeViolations()).toEqual([]);
   });
@@ -183,15 +183,15 @@ describe('keyboard only', () => {
 
   it('cancelling a spot never drops focus on the page body', async () => {
     const { user } = renderApp('/my-bookings', { persona: 'student_approved' });
-    const cancel = await screen.findByRole('button', { name: 'Cancel booking' });
+    const cancel = await screen.findByRole('button', { name: 'Cancel' });
     cancel.focus();
     await user.keyboard('{Enter}');
-    const sheet = await screen.findByRole('alertdialog');
-    expect(within(sheet).getByRole('button', { name: 'Keep my booking' })).toHaveFocus();
+    const panel = await screen.findByRole('group', { name: 'Cancel this booking?' });
+    expect(within(panel).getByRole('button', { name: 'Keep it' })).toHaveFocus();
     await user.tab({ shift: true });
     await user.keyboard('{Enter}');
     await screen.findByText(/booking is cancelled/);
-    await screen.findByText('Upcoming (0)');
+    await screen.findByRole('radio', { name: 'Upcoming 0' });
     await waitFor(() => expect(document.activeElement).not.toBe(document.body));
     expect(screen.getByRole('main')).toContainElement(document.activeElement as HTMLElement);
   });
