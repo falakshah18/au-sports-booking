@@ -203,6 +203,16 @@ describe('IST midnight', () => {
       within(screen.getByRole('group', { name: 'Day' })).getByRole('button', { pressed: true });
     await waitFor(() => expect(selectedDay()).toHaveAttribute('data-date', today));
     expect(await screen.findByText(byWholeText('Limit reached for today'))).toBeInTheDocument();
+    // Today's grid must be on screen before midnight passes (the day strip and the quota line
+    // can show before it): otherwise the first grid already answers for tomorrow and there is no
+    // day change to see.
+    await waitFor(() =>
+      expect(
+        queryClient
+          .getQueriesData<SlotGrid>({ queryKey: queryKeys.slots.all })
+          .some(([, grid]) => grid?.date === today),
+      ).toBe(true),
+    );
 
     day = tomorrow; // midnight passes; the next poll returns the new day
     await act(() => queryClient.refetchQueries({ queryKey: queryKeys.slots.all }));
