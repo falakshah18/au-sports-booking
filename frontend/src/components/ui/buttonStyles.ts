@@ -6,13 +6,13 @@ export type ButtonVariant =
 export type ButtonSize = 'md' | 'sm';
 
 const base =
-  'relative inline-flex items-center justify-center gap-2 rounded-lg font-semibold leading-tight ' +
+  'relative inline-flex items-center justify-center gap-[9px] rounded-au font-semibold leading-tight ' +
   'transition-[background-color,border-color,color,filter] select-none text-center ' +
   'disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
 
 const variants: Record<ButtonVariant, string> = {
   primary: 'bg-au-red text-white hover:bg-au-red-dark active:bg-au-red-dark',
-  secondary: 'border border-control bg-white text-ink hover:bg-offwhite active:bg-offwhite',
+  secondary: 'border border-ink bg-white text-ink hover:bg-offwhite active:bg-offwhite',
   ghost: 'bg-transparent text-au-red hover:bg-au-red-tint active:bg-au-red-tint',
   danger: 'bg-danger text-white hover:brightness-90 active:brightness-90',
   dangerOutline:
@@ -22,10 +22,10 @@ const variants: Record<ButtonVariant, string> = {
   white: 'bg-white text-au-red hover:bg-offwhite active:bg-offwhite',
 };
 
-/* md = 48px; sm = 40px visual with an invisible hit area extended to 44px. */
+/* AU Native (handoff SPEC §4.12): 2px corners, md = 52px at 16.5px, sm = 44px at 14.5px. */
 const sizes: Record<ButtonSize, string> = {
-  md: 'min-h-12 px-5 py-2.5 text-base',
-  sm: "min-h-10 px-4 py-2 text-[0.9375rem] before:absolute before:inset-x-0 before:-inset-y-0.5 before:content-['']",
+  md: 'min-h-13 px-5 py-2.5 text-[1.03125rem]',
+  sm: 'min-h-11 px-4 py-2 text-[0.90625rem]',
 };
 
 export const buttonIconSize: Record<ButtonSize, number> = { md: 20, sm: 18 };

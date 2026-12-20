@@ -16,7 +16,8 @@ import {
 
 /**
  * Approved-student shell, also used by staff booking a court for themselves (ADR-017).
- * Mobile: AU-red app bar (wordmark + avatar) and bottom tabs Book / My bookings / Profile.
+ * AU Native (handoff of 19 Dec 2026): white ground. Phones: no app bar for students, each page
+ * opens with its own eyebrow and Playfair title; bottom tabs Book / My bookings / Profile.
  * Desktop (>=1024px): red top bar with wordmark, nav links and the user menu; centred content.
  * Staff get "Sports office" (back to /admin) instead of Profile, which is a student page; students
  * never see a link to the staff pages.
@@ -27,8 +28,15 @@ export function StudentLayout() {
   const desktopLinks = staff ? STAFF_BOOKING_DESKTOP_LINKS : STUDENT_DESKTOP_LINKS;
   const tabs = staff ? STAFF_BOOKING_TABS : STUDENT_TABS;
   return (
-    <div className="flex min-h-dvh flex-col">
-      <header className="on-dark sticky top-0 z-30 bg-au-red text-white">
+    <div className="student-shell flex min-h-dvh flex-col">
+      <header
+        className={cn(
+          'on-dark sticky top-0 z-30 bg-au-red text-white',
+          // Students on phones: the page itself carries the title (AU Native); staff keep the bar
+          // on every width, it holds their account menu.
+          !staff && 'hidden lg:block',
+        )}
+      >
         <div className="mx-auto flex h-appbar max-w-6xl items-center gap-5 px-4 lg:h-[72px] lg:px-6">
           {/* min-h-11: a 44 px touch target (#92). aria-label is the only name: no double reading. */}
           <Link
@@ -81,7 +89,10 @@ export function StudentLayout() {
 
       <main
         id="main"
-        className="mx-auto w-full max-w-6xl flex-1 px-4 pt-5 pb-[calc(var(--spacing-tabbar)+2rem)] lg:px-6 lg:pt-8 lg:pb-12"
+        className={cn(
+          'mx-auto w-full max-w-6xl flex-1 px-5 pb-[calc(var(--spacing-tabbar)+2rem)] lg:px-6 lg:pt-8 lg:pb-12',
+          staff ? 'pt-5' : 'pt-[max(1.5rem,env(safe-area-inset-top))]',
+        )}
       >
         <Outlet />
       </main>

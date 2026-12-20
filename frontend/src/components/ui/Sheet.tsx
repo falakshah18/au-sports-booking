@@ -21,6 +21,15 @@ export interface SheetProps {
   initialFocusRef?: RefObject<HTMLElement | null>;
   hideCloseButton?: boolean;
   closeLabel?: string;
+  /**
+   * 'native' is the AU Native sheet (handoff SPEC §4.6): 3px AU Red top rule, 2px corners, an
+   * eyebrow line with a worded "Close" button, a Playfair title in AU Red, footer without a rule.
+   */
+  variant?: 'default' | 'native';
+  /** Native only: the small-caps line above the title ("Check before you book"). */
+  eyebrow?: ReactNode;
+  /** Native only: a decorative graphic before the title (a SportMark). */
+  titleMark?: ReactNode;
   className?: string;
 }
 
@@ -46,8 +55,12 @@ function SheetPanel({
   initialFocusRef,
   hideCloseButton = false,
   closeLabel = 'Close',
+  variant = 'default',
+  eyebrow,
+  titleMark,
   className,
 }: SheetProps) {
+  const native = variant === 'native';
   const panelRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const descriptionId = useId();
@@ -57,7 +70,13 @@ function SheetPanel({
     <div className="fixed inset-0 z-50 flex items-end justify-center md:items-center md:p-6">
       {/* Scrim: pointer-only shortcut; keyboard users close with Esc or the close button. */}
       {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
-      <div className="absolute inset-0 animate-fade-in bg-ink/55" onClick={onClose} />
+      <div
+        className={cn(
+          'absolute inset-0 animate-fade-in',
+          native ? 'bg-[rgba(20,22,26,0.48)]' : 'bg-ink/55',
+        )}
+        onClick={onClose}
+      />
       <div
         ref={panelRef}
         role={role}
@@ -67,33 +86,82 @@ function SheetPanel({
         tabIndex={-1}
         className={cn(
           'relative flex max-h-[92dvh] w-full animate-sheet-up flex-col overflow-hidden bg-white shadow-xl',
-          'rounded-t-2xl md:rounded-2xl',
+          native
+            ? 'rounded-t-au border-t-3 border-au-red md:rounded-au'
+            : 'rounded-t-2xl md:rounded-2xl',
           sizes[size],
           className,
         )}
       >
-        <div
-          aria-hidden="true"
-          className="mx-auto mt-2 h-1.5 w-10 rounded-full bg-line-strong md:hidden"
-        />
-        <div className="flex items-start gap-3 px-5 pt-3 pb-2 md:px-6 md:pt-5">
-          <div className="min-w-0 flex-1 pt-1.5">
-            <h2 id={titleId} className="text-xl leading-snug font-bold text-ink">
-              {title}
-            </h2>
-            {description && (
-              <div id={descriptionId} className="mt-1 text-[0.9375rem] text-slate">
-                {description}
+        {native ? (
+          <>
+            <div
+              aria-hidden="true"
+              className="mx-auto mt-2.5 h-1 w-9 rounded-[2px] bg-handle md:hidden"
+            />
+            <div className="flex items-center justify-between gap-3 px-5 pt-2 md:px-6 md:pt-4">
+              <span className="eyebrow-au">{eyebrow}</span>
+              {!hideCloseButton && (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="-mr-2 inline-flex min-h-11 items-center gap-1 rounded-au px-2 text-[0.9375rem] font-semibold text-ink"
+                >
+                  <X aria-hidden="true" size={18} strokeWidth={2} />
+                  {closeLabel}
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-3.5 px-5 pb-2 md:px-6">
+              {titleMark}
+              <div className="min-w-0 flex-1">
+                <h2
+                  id={titleId}
+                  className="font-display text-[1.8125rem] leading-[1.1] font-bold text-au-red"
+                >
+                  {title}
+                </h2>
+                {description && (
+                  <div id={descriptionId} className="mt-1 text-[0.9375rem] text-charcoal">
+                    {description}
+                  </div>
+                )}
               </div>
-            )}
-          </div>
-          {!hideCloseButton && (
-            <IconButton icon={X} label={closeLabel} onClick={onClose} className="-mr-2" />
-          )}
-        </div>
+            </div>
+          </>
+        ) : (
+          <>
+            <div
+              aria-hidden="true"
+              className="mx-auto mt-2 h-1.5 w-10 rounded-full bg-line-strong md:hidden"
+            />
+            <div className="flex items-start gap-3 px-5 pt-3 pb-2 md:px-6 md:pt-5">
+              <div className="min-w-0 flex-1 pt-1.5">
+                <h2 id={titleId} className="text-xl leading-snug font-bold text-ink">
+                  {title}
+                </h2>
+                {description && (
+                  <div id={descriptionId} className="mt-1 text-[0.9375rem] text-slate">
+                    {description}
+                  </div>
+                )}
+              </div>
+              {!hideCloseButton && (
+                <IconButton icon={X} label={closeLabel} onClick={onClose} className="-mr-2" />
+              )}
+            </div>
+          </>
+        )}
         {children && <div className="flex-1 overflow-y-auto px-5 pb-4 md:px-6">{children}</div>}
         {footer && (
-          <div className="flex flex-col gap-2 border-t border-line px-5 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:flex-row-reverse md:justify-start md:px-6">
+          <div
+            className={cn(
+              'flex flex-col gap-2 px-5 pb-[max(1rem,env(safe-area-inset-bottom))] md:px-6',
+              native
+                ? 'gap-1 pt-1 pb-[max(1.875rem,env(safe-area-inset-bottom))]'
+                : 'border-t border-line pt-4 md:flex-row-reverse md:justify-start',
+            )}
+          >
             {footer}
           </div>
         )}

@@ -61,6 +61,17 @@
     'Source Sans 3', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
     sans-serif;
 
+  /* AU Native (student panel, handoff of 19 Dec 2026): 2px corners on everything, dim greys for
+     text that is never a control (past hours, days not open yet), the dashed closed-court border,
+     and the AU Native tab bar height. */
+  --radius-au: 2px;
+  --color-dim: #ada8a2; /* past hours: never on a control (about 2.3:1) */
+  --color-dim-day: #b9b4ae; /* days not open yet: aria-disabled, named "Not open yet" */
+  --color-closed-line: #a9a39c;
+  --color-handle: #d9d4ce;
+  --color-google-line: #c9c3bc;
+  --color-open-tint: #fbf7f6;
+
   /* Layout */
   --spacing-sidebar: 248px;
   --spacing-appbar: 56px;
@@ -99,6 +110,16 @@
     outline-color: var(--color-white);
   }
 
+  /* AU Native: the student panel sits on white, staff pages keep canvas. */
+  .student-shell {
+    background-color: var(--color-white);
+  }
+
+  /* Playfair numerals line up ("7:00 PM", "19"). */
+  .font-display {
+    font-variant-numeric: lining-nums;
+  }
+
   /* Tabular figures for times and counts. */
   time,
   .tabular-nums {
@@ -115,6 +136,25 @@
       scroll-behavior: auto !important;
     }
   }
+}
+
+/* AU Native small caps ("AHMEDABAD UNIVERSITY", "CHECK BEFORE YOU BOOK", day headers). */
+@utility eyebrow-au {
+  text-transform: uppercase;
+  letter-spacing: 0.11em;
+  font-size: 0.71875rem; /* 11.5px */
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--color-slate);
+}
+
+/* AU Native detail-row label ("SPORT", "COURT"). */
+@utility label-au {
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  font-size: 0.6875rem; /* 11px */
+  font-weight: 600;
+  color: var(--color-slate);
 }
 
 @keyframes sheet-up {
