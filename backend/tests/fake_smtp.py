@@ -115,7 +115,7 @@ class FakeSmtpServer:
         ok = (username, password) == (GOOD_USERNAME, GOOD_PASSWORD)
         if ok:
             return AuthResult(success=True)
-        if self._gmail_auth and mechanism == "PLAIN":
+        if self._gmail_auth and mechanism == "PLAIN" and server.transport is not None:
             server.transport.close()
         return AuthResult(success=False, handled=False, message=self.auth_failure_reply)
 
