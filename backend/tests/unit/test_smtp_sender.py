@@ -91,6 +91,41 @@ async def test_wrong_password_is_an_auth_error_that_never_shows_the_password(
     assert smtp_server.messages == []
 
 
+async def test_a_gmail_like_server_gets_auth_login_so_a_wrong_password_is_an_auth_error(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # smtp.gmail.com hangs up on a refused AUTH PLAIN, which read as a connection problem and
+    # was retried for ever (#297). AUTH LOGIN gets its 535, so sending pauses and says why.
+    wrong = "wrong-app-password-9999"
+    caplog.set_level(logging.DEBUG)
+    server = FakeSmtpServer(gmail_auth=True)
+    server.start()
+    try:
+        with pytest.raises(SmtpAuthError) as caught:
+            await _sender(server, password=wrong).send("student@example.test", MESSAGE)
+    finally:
+        server.stop()
+
+    assert caught.value.smtp_code == 535
+    assert str(caught.value) == AUTH_FAILED_MESSAGE
+    assert server.mechanisms == ["LOGIN"]
+    assert all(wrong not in text for text in (str(caught.value), repr(caught.value), caplog.text))
+    assert server.messages == []
+
+
+async def test_a_gmail_like_server_delivers_with_auth_login() -> None:
+    server = FakeSmtpServer(gmail_auth=True)
+    server.start()
+    try:
+        await _sender(server).send("student@example.test", MESSAGE)
+    finally:
+        server.stop()
+
+    assert server.logins == [(GOOD_USERNAME, GOOD_PASSWORD)]
+    assert server.mechanisms == ["LOGIN"]
+    assert len(server.messages) == 1
+
+
 async def test_a_refused_recipient_is_permanent(smtp_server: FakeSmtpServer) -> None:  # noqa: F811
     smtp_server.rcpt_reply = "550 5.1.1 No such user"
 
