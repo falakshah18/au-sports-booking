@@ -39,9 +39,9 @@ export function SportChips({ sports, selectedId, onSelect, loading }: SportChips
             key={sport.id}
             variant="native"
             selected={selected}
-            // The mark's initials are aria-hidden; the explicit name keeps them out of every
-            // browser's name computation ("Badminton", not "Bd Badminton").
-            aria-label={sport.name}
+            // The name comes from the text ("Badminton"): the mark is aria-hidden, so its initials
+            // stay out of it. No aria-label: the visible initials would then be text missing from
+            // the name (WCAG 2.5.3, axe label-content-name-mismatch).
             mark={<SportMark sportName={sport.name} size={28} mode={selected ? 'on' : 'line'} />}
             onClick={() => onSelect(sport.id)}
           >

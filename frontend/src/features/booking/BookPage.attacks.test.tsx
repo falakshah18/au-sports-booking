@@ -35,7 +35,7 @@ beforeEach(() => {
   ensureMockCsrfCookie();
 });
 
-const FOUR_PM = '4:00 PM, Free, Court 1, book the whole court';
+const FOUR_PM = '4:00 PM, Court 1, Free, book the whole court';
 
 function countRequests(method: string, suffix: string) {
   const seen = { count: 0 };
@@ -271,7 +271,7 @@ describe('hostile sport and court names', () => {
     db.venues.find((v) => v.id === 1)!.name = evilCourt;
     const { user } = renderBook();
 
-    const slot = await findCourtCell(`4:00 PM, Free, ${evilCourt}, book the whole court`, user);
+    const slot = await findCourtCell(`4:00 PM, ${evilCourt}, Free, book the whole court`, user);
     await user.click(slot);
     const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
     expect(within(dialog).getByText(evilSport)).toBeInTheDocument();

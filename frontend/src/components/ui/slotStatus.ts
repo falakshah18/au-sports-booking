@@ -76,16 +76,24 @@ export function slotStatus({ state, selected = false, blockReason }: SlotStatusI
 }
 
 /**
- * Accessible name for a slot: "2:00 PM, Free, Court 1, book the whole court". The visible words
- * (time, then status) come first and together, so speech users can say what they see (WCAG 2.5.3
- * label in name); the court and the extra detail follow.
+ * Accessible name for a slot. The visible words sit together and in the order they are drawn, so
+ * speech users can say what they see (WCAG 2.5.3 label in name):
+ * - `time` cell (desktop board, "2:00 PM" over "Free"): "2:00 PM, Free, Court 1, book the whole
+ *   court".
+ * - `court` cell (an open hour on phones, "Court 1" over "Free"; the hour is the row above):
+ *   "2:00 PM, Court 1, Free, book the whole court".
  */
 export function slotAccessibleName(
   time: string,
   status: SlotStatus,
   contextLabel?: string,
+  variant: 'time' | 'court' = 'time',
 ): string {
-  return [time, status.text, contextLabel, status.srExtra].filter(Boolean).join(', ');
+  const words =
+    variant === 'court'
+      ? [time, contextLabel, status.text, status.srExtra]
+      : [time, status.text, contextLabel, status.srExtra];
+  return words.filter(Boolean).join(', ');
 }
 
 /**

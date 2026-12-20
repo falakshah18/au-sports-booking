@@ -31,7 +31,7 @@ function countRequests(method: string, suffix: string) {
   return seen;
 }
 
-const FOUR_PM = '4:00 PM, Free, Court 1, book the whole court';
+const FOUR_PM = '4:00 PM, Court 1, Free, book the whole court';
 
 async function openSheet() {
   const app = renderApp('/book');
@@ -156,10 +156,10 @@ describe('booking under attack', () => {
     renderApp('/book');
     // The 2 PM hour is open on load: every court cell names its court, as text.
     expect(
-      await screen.findByRole('button', { name: `2:00 PM, Booked, ${long}, by someone else` }),
+      await screen.findByRole('button', { name: `2:00 PM, ${long}, Booked, by someone else` }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: '2:00 PM, Booked, ملعب ٢ 🏸, by someone else' }),
+      screen.getByRole('button', { name: '2:00 PM, ملعب ٢ 🏸, Booked, by someone else' }),
     ).toBeInTheDocument();
     expect(screen.getByText(long)).toBeInTheDocument();
     expect(screen.getByText('ملعب ٢ 🏸')).toBeInTheDocument();

@@ -59,24 +59,24 @@ describe('BookPage — slot states (S05)', () => {
     expect(twoPm).toHaveAttribute('aria-expanded', 'true');
     expect(twoPm).toHaveAccessibleName('2:00 PM, 1 of 4 courts free');
     expect(
-      screen.getByRole('button', { name: '2:00 PM, Booked, Court 1, by someone else' }),
+      screen.getByRole('button', { name: '2:00 PM, Court 1, Booked, by someone else' }),
     ).toHaveAttribute('aria-disabled', 'true');
     // A walk-in time that has started but is still bookable reads plain "Free".
     expect(
-      screen.getByRole('button', { name: '2:00 PM, Free, Court 4, book the whole court' }),
+      screen.getByRole('button', { name: '2:00 PM, Court 4, Free, book the whole court' }),
     ).not.toHaveAttribute('aria-disabled');
     expect(screen.getByText("Pick one court. It's yours for the hour.")).toBeInTheDocument();
 
-    expect(await slotButton('3:00 PM, Booked, Court 1, by someone else')).toHaveAttribute(
+    expect(await slotButton('3:00 PM, Court 1, Booked, by someone else')).toHaveAttribute(
       'aria-disabled',
       'true',
     );
-    expect(await slotButton('4:00 PM, Free, Court 1, book the whole court')).not.toHaveAttribute(
+    expect(await slotButton('4:00 PM, Court 1, Free, book the whole court')).not.toHaveAttribute(
       'aria-disabled',
     );
-    const practice = await slotButton('6:00 PM, Closed · Practice, Court 1');
+    const practice = await slotButton('6:00 PM, Court 1, Closed · Practice');
     expect(practice).toHaveAttribute('aria-disabled', 'true');
-    expect(practice).toHaveTextContent('Court 1Closed · Practice');
+    expect(practice).toHaveTextContent('Court 1 Closed · Practice');
 
     // The quota line and the venue header.
     expect(screen.getByText(byWholeText('You can book 1 more today'))).toBeInTheDocument();
@@ -111,9 +111,9 @@ describe('BookPage — slot states (S05)', () => {
     await user.click(screen.getByRole('button', { name: 'Table tennis' }));
     const fivePm = await findHourRow('5:00 PM');
     expect(fivePm).toHaveAccessibleName('5:00 PM, Yours · Table 1, 0 of 2 tables free');
-    expect(await slotButton('5:00 PM, Yours, Table 1')).not.toHaveAttribute('aria-disabled');
+    expect(await slotButton('5:00 PM, Table 1, Yours')).not.toHaveAttribute('aria-disabled');
     expect(
-      await slotButton("4:00 PM, Limit reached, Table 2, you've used your bookings for today"),
+      await slotButton("4:00 PM, Table 2, Limit reached, you've used your bookings for today"),
     ).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByText(byWholeText('Limit reached for today'))).toBeInTheDocument();
     // Nothing is free, so no hour opened by itself (4 PM was opened above by the test).
@@ -123,29 +123,29 @@ describe('BookPage — slot states (S05)', () => {
   it('every court-cell state in the AU Native table reads in words (SPEC §4.5)', async () => {
     const { user } = renderBook();
     // Closed · Practice and Booked (6 PM), Free (7 PM)
-    expect(await slotButton('6:00 PM, Closed · Practice, Court 2')).toHaveTextContent(
-      'Court 2Closed · Practice',
+    expect(await slotButton('6:00 PM, Court 2, Closed · Practice')).toHaveTextContent(
+      'Court 2 Closed · Practice',
     );
     expect(
-      screen.getByRole('button', { name: '6:00 PM, Booked, Court 4, by someone else' }),
-    ).toHaveTextContent('Court 4Booked');
-    expect(await slotButton('7:00 PM, Free, Court 3, book the whole court')).toHaveTextContent(
-      'Court 3Free',
+      screen.getByRole('button', { name: '6:00 PM, Court 4, Booked, by someone else' }),
+    ).toHaveTextContent('Court 4 Booked');
+    expect(await slotButton('7:00 PM, Court 3, Free, book the whole court')).toHaveTextContent(
+      'Court 3 Free',
     );
     // ✓ Selected while the sheet is open
-    await user.click(screen.getByRole('button', { name: /^7:00 PM, Free, Court 3/ }));
+    await user.click(screen.getByRole('button', { name: /^7:00 PM, Court 3, Free/ }));
     await screen.findByRole('dialog', { name: 'Book this court?' });
     const selected = document.querySelector('[data-state="selected"]');
-    expect(selected).toHaveTextContent('Court 3Selected');
-    expect(selected).toHaveAttribute('aria-label', '7:00 PM, Selected, Court 3');
+    expect(selected).toHaveTextContent('Court 3 Selected');
+    expect(selected).toHaveAttribute('aria-label', '7:00 PM, Court 3, Selected');
     expect(selected?.querySelector('svg')).not.toBeNull();
     await user.click(screen.getByRole('button', { name: 'Not now' }));
     // Yours and Limit reached (Table tennis)
     await user.click(screen.getByRole('button', { name: 'Table tennis' }));
-    expect(await slotButton('5:00 PM, Yours, Table 1')).toHaveTextContent('Table 1Yours');
+    expect(await slotButton('5:00 PM, Table 1, Yours')).toHaveTextContent('Table 1 Yours');
     expect(
-      await slotButton("6:00 PM, Limit reached, Table 2, you've used your bookings for today"),
-    ).toHaveTextContent('Table 2Limit reached');
+      await slotButton("6:00 PM, Table 2, Limit reached, you've used your bookings for today"),
+    ).toHaveTextContent('Table 2 Limit reached');
   });
 });
 
@@ -167,7 +167,7 @@ describe('BookPage — the time list (phones)', () => {
     expect(screen.queryByRole('group', { name: '2:00 PM courts' })).not.toBeInTheDocument();
     // Focus moved to the first free court of 4 PM.
     expect(
-      screen.getByRole('button', { name: '4:00 PM, Free, Court 1, book the whole court' }),
+      screen.getByRole('button', { name: '4:00 PM, Court 1, Free, book the whole court' }),
     ).toHaveFocus();
 
     // Tapping the open hour closes it.
@@ -182,11 +182,11 @@ describe('BookPage — the time list (phones)', () => {
 
   it('a "Change" link in the sheet closes it and focuses the control it names', async () => {
     const { user } = renderBook();
-    const cell = await slotButton('4:00 PM, Free, Court 1, book the whole court');
+    const cell = await slotButton('4:00 PM, Court 1, Free, book the whole court');
 
     for (const [link, focused] of [
       ['Change time', () => screen.getByRole('button', { name: /^4:00 PM, .* free$/ })],
-      ['Change court', () => screen.getByRole('button', { name: /^4:00 PM, Free, Court 1/ })],
+      ['Change court', () => screen.getByRole('button', { name: /^4:00 PM, Court 1, Free/ })],
       [
         'Change day',
         () =>
@@ -196,7 +196,7 @@ describe('BookPage — the time list (phones)', () => {
       ],
       ['Change sport', () => screen.getByRole('button', { name: 'Badminton' })],
     ] as const) {
-      await user.click(screen.getByRole('button', { name: /^4:00 PM, Free, Court 1/ }));
+      await user.click(screen.getByRole('button', { name: /^4:00 PM, Court 1, Free/ }));
       const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
       await user.click(within(dialog).getByRole('button', { name: link }));
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -247,7 +247,7 @@ describe('BookPage — ?date= (Book another time from My bookings)', () => {
 describe('BookPage — phones need no colour key', () => {
   it('writes the state in every court cell instead of a separate key', async () => {
     renderBook();
-    await slotButton('4:00 PM, Free, Court 1, book the whole court');
+    await slotButton('4:00 PM, Court 1, Free, book the whole court');
     expect(screen.queryByRole('region', { name: 'Colour key' })).not.toBeInTheDocument();
     for (const cell of document.querySelectorAll('[data-state]')) {
       expect(cell.querySelector('[data-status]')?.textContent).toMatch(
@@ -321,7 +321,7 @@ describe('BookPage — venue header in the evening (SPEC §4.4)', () => {
 describe('BookPage — booking (S06, S07)', () => {
   it('confirms with pre-computed times, shows "You\'re in!" and undoes within the grace window', async () => {
     const { user } = renderBook();
-    await user.click(await slotButton('4:00 PM, Free, Court 1, book the whole court'));
+    await user.click(await slotButton('4:00 PM, Court 1, Free, book the whole court'));
 
     const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
     expect(within(dialog).getByText('Badminton')).toBeInTheDocument();
@@ -373,7 +373,7 @@ describe('BookPage — booking (S06, S07)', () => {
 
     await user.click(screen.getByRole('button', { name: 'Undo' }));
     expect(await screen.findByText('Booking undone. The court is free again.')).toBeInTheDocument();
-    expect(await slotButton('4:00 PM, Free, Court 1, book the whole court')).not.toHaveAttribute(
+    expect(await slotButton('4:00 PM, Court 1, Free, book the whole court')).not.toHaveAttribute(
       'aria-disabled',
     );
   });
@@ -384,7 +384,7 @@ describe('BookPage — booking (S06, S07)', () => {
       ...me,
       settings: { ...me.settings, enable_self_cancellation: false },
     });
-    await user.click(await slotButton('4:00 PM, Free, Court 1, book the whole court'));
+    await user.click(await slotButton('4:00 PM, Court 1, Free, book the whole court'));
     const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
     expect(within(dialog).getByText(/Cancelling is turned off/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Book the court' }));
@@ -402,7 +402,7 @@ describe('BookPage — someone booked the court first (S08)', () => {
     });
     const { user } = renderBook();
 
-    await user.click(await slotButton('4:00 PM, Free, Court 1, book the whole court'));
+    await user.click(await slotButton('4:00 PM, Court 1, Free, book the whole court'));
     const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
     const before = slotRequests.mock.calls.length;
     await user.click(within(dialog).getByRole('button', { name: 'Book the court' }));
@@ -414,7 +414,7 @@ describe('BookPage — someone booked the court first (S08)', () => {
       ),
     ).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(await slotButton('4:00 PM, Booked, Court 1, by someone else')).toHaveAttribute(
+    expect(await slotButton('4:00 PM, Court 1, Booked, by someone else')).toHaveAttribute(
       'aria-disabled',
       'true',
     );
@@ -428,7 +428,7 @@ describe('BookPage — other booking errors keep the student on the grid', () =>
   async function bookFourPm(code: string, status: number, details?: unknown) {
     server.use(http.post(api('/bookings'), () => apiError(status, code, 'x', details)));
     const view = renderBook();
-    await view.user.click(await slotButton('4:00 PM, Free, Court 1, book the whole court'));
+    await view.user.click(await slotButton('4:00 PM, Court 1, Free, book the whole court'));
     const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
     await view.user.click(within(dialog).getByRole('button', { name: 'Book the court' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -465,7 +465,7 @@ describe('BookPage — other booking errors keep the student on the grid', () =>
     const invalidate = vi.spyOn(QueryClient.prototype, 'invalidateQueries');
     server.use(http.post(api('/bookings'), () => apiError(403, 'TERMS_NOT_ACCEPTED', 'x')));
     const { user } = renderBook();
-    await user.click(await slotButton('4:00 PM, Free, Court 1, book the whole court'));
+    await user.click(await slotButton('4:00 PM, Court 1, Free, book the whole court'));
     const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
     await user.click(within(dialog).getByRole('button', { name: 'Book the court' }));
     expect(
@@ -488,7 +488,7 @@ describe('BookPage — other booking errors keep the student on the grid', () =>
 describe('BookPage — states', () => {
   it('keeps the grid and offers Try again when a poll fails', async () => {
     const { user, queryClient } = renderBook();
-    await slotButton('4:00 PM, Free, Court 1, book the whole court');
+    await slotButton('4:00 PM, Court 1, Free, book the whole court');
     server.use(http.get(api('/slots'), () => apiError(500, 'SERVER_ERROR', 'x')));
     await act(() => queryClient.refetchQueries({ queryKey: queryKeys.slots.all }));
 
@@ -496,7 +496,7 @@ describe('BookPage — states', () => {
       await screen.findByText(/Couldn't refresh — showing times from 2:20 PM/),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: '4:00 PM, Free, Court 1, book the whole court' }),
+      screen.getByRole('button', { name: '4:00 PM, Court 1, Free, book the whole court' }),
     ).not.toHaveAttribute('aria-disabled');
     server.resetHandlers();
     await user.click(screen.getByRole('button', { name: 'Try again' }));
@@ -505,7 +505,7 @@ describe('BookPage — states', () => {
 
   it('shows a read-only grid and a status banner for a student who is not approved', async () => {
     renderBook('/book', makeMe({ verification_status: 'PENDING' }));
-    const slot = await slotButton('4:00 PM, Free, Court 1, book the whole court');
+    const slot = await slotButton('4:00 PM, Court 1, Free, book the whole court');
     expect(slot).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByRole('link', { name: 'See my status' })).toHaveAttribute('href', '/pending');
   });
@@ -524,7 +524,7 @@ describe('BookPage — Invite friends deep link', () => {
 
     // The linked hour (3 PM) opens instead of the first free one.
     const linked = await screen.findByRole('button', {
-      name: '3:00 PM, Free, Court 2, book the whole court',
+      name: '3:00 PM, Court 2, Free, book the whole court',
     });
     expect(await findHourRow('3:00 PM')).toHaveAttribute('aria-expanded', 'true');
     await waitFor(() => expect(linked).toHaveFocus());
@@ -553,7 +553,7 @@ describe('BookPage — Invite friends deep link', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     // The linked hour is open and its court ringed.
     expect(await findHourRow('6:00 PM')).toHaveAttribute('aria-expanded', 'true');
-    const linked = screen.getByRole('button', { name: '6:00 PM, Closed · Practice, Court 1' });
+    const linked = screen.getByRole('button', { name: '6:00 PM, Court 1, Closed · Practice' });
     expect(linked.closest('[data-highlighted]')).not.toBeNull();
   });
 

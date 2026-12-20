@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import { expectNoSeriousA11yIssues } from './helpers/a11y';
 import { signInAs } from './helpers/auth';
 import { people, resetData } from './helpers/fixtures';
+import { showSlot } from './helpers/slots';
 import { expect, test } from './helpers/test';
 
 /*
@@ -88,8 +89,9 @@ test.describe('axe: every route for every role', () => {
     await signInAs(page, people.ananya, '/book');
     await pageReady(page);
     await page.getByRole('button', { name: 'Badminton', exact: true }).click();
-    // The last slot of the day is always still ahead (e2e/clock.ts keeps the stack before noon).
-    await page.getByRole('button', { name: /^11:00 PM, (.*, )?Badminton Court 1(,|$)/ }).click();
+    // The last slot of the day is always still ahead (e2e/clock.ts keeps the stack before noon);
+    // on phones its hour opens first.
+    await (await showSlot(page, 'Badminton Court 1')).click();
     await expect(page.getByRole('button', { name: 'Book the court' })).toBeVisible();
     await expectNoSeriousA11yIssues(page);
     await page.keyboard.press('Escape');

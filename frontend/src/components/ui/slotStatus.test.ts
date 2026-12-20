@@ -67,6 +67,20 @@ describe('slotAccessibleName', () => {
     );
     expect(slotAccessibleName('2:00 PM', slotStatus({ state: 'past' }))).toBe('2:00 PM, Over');
   });
+
+  it('puts the court before the state in a court cell, the order they are drawn (WCAG 2.5.3)', () => {
+    expect(slotAccessibleName('2:00 PM', slotStatus({ state: 'open' }), 'Court 1', 'court')).toBe(
+      '2:00 PM, Court 1, Free, book the whole court',
+    );
+    expect(
+      slotAccessibleName(
+        '2:00 PM',
+        slotStatus({ state: 'blocked', blockReason: 'Practice' }),
+        'Court 1',
+        'court',
+      ),
+    ).toBe('2:00 PM, Court 1, Closed · Practice');
+  });
 });
 
 describe('SLOT_KEY', () => {

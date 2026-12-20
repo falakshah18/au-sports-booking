@@ -66,7 +66,7 @@ function doubleClick(button: HTMLElement) {
 }
 
 async function openFourPm(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await findCourtCell('4:00 PM, Free, Court 1, book the whole court', user));
+  await user.click(await findCourtCell('4:00 PM, Court 1, Free, book the whole court', user));
   return screen.findByRole('dialog', { name: 'Book this court?' });
 }
 

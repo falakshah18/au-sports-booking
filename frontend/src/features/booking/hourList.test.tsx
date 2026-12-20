@@ -190,7 +190,13 @@ describe('HourList', () => {
       within(cells)
         .getAllByRole('button')
         .map((b) => b.textContent),
-    ).toEqual(['Court 1Free', 'Court 2Yours', 'Court 3Booked', 'Court 4Booked', 'Court 5Booked']);
+    ).toEqual([
+      'Court 1 Free',
+      'Court 2 Yours',
+      'Court 3 Booked',
+      'Court 4 Booked',
+      'Court 5 Booked',
+    ]);
     expect(within(cells).getByText("Pick one court. It's yours for the hour.")).toBeVisible();
   });
 
@@ -203,23 +209,23 @@ describe('HourList', () => {
     const cells = screen.getByRole('group', { name: '7:00 PM courts' });
     expect(row('7:00 PM')).toHaveAttribute('aria-controls', cells.id);
     expect(
-      screen.getByRole('button', { name: '7:00 PM, Free, Court 1, book the whole court' }),
+      screen.getByRole('button', { name: '7:00 PM, Court 1, Free, book the whole court' }),
     ).toHaveFocus();
     expect(
       within(cells)
         .getAllByRole('button')
         .map((b) => b.textContent),
     ).toEqual([
-      'Court 1Free',
-      'Court 2Free',
-      'Court 3Booked',
-      'Court 4Closed · Practice',
-      'Court 5Limit reached',
+      'Court 1 Free',
+      'Court 2 Free',
+      'Court 3 Booked',
+      'Court 4 Closed · Practice',
+      'Court 5 Limit reached',
     ]);
     // No free court: focus goes to the first court, and the hint is not shown.
     await user.click(row('5:00 PM'));
     expect(
-      screen.getByRole('button', { name: '5:00 PM, Booked, Court 1, by someone else' }),
+      screen.getByRole('button', { name: '5:00 PM, Court 1, Booked, by someone else' }),
     ).toHaveFocus();
     expect(screen.queryByText("Pick one court. It's yours for the hour.")).toBeNull();
   });
@@ -263,7 +269,7 @@ describe('HourList', () => {
         <ControlledList />
       </SlotsReadOnlyContext.Provider>,
     );
-    const free = screen.getByRole('button', { name: /^6:00 PM, Free, Court 1/ });
+    const free = screen.getByRole('button', { name: /^6:00 PM, Court 1, Free/ });
     expect(free).toHaveAttribute('aria-disabled', 'true');
     expect(screen.queryByText("Pick one court. It's yours for the hour.")).toBeNull();
   });

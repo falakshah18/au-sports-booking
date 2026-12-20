@@ -56,7 +56,7 @@ export function SlotButton({
       type={type}
       aria-disabled={inactive || undefined}
       aria-pressed={!inactive && state !== 'mine' ? selected : undefined}
-      aria-label={slotAccessibleName(time, status, contextLabel)}
+      aria-label={slotAccessibleName(time, status, contextLabel, variant)}
       data-state={status.display}
       className={cn(
         'flex w-full rounded-au border transition-colors',
@@ -76,18 +76,20 @@ export function SlotButton({
       }}
       {...props}
     >
-      {/* Court cell: the court name is already in the accessible name (after the time), so it is
-          hidden here and the visible state word is what speech users say (WCAG 2.5.3). */}
+      {/* Court cell: the court name over the state, in the accessible name in the same order
+          ("4:00 PM, Court 1, Free, …"), so the visible words are one phrase of it (WCAG 2.5.3). */}
       {court && contextLabel && (
-        <span
-          aria-hidden="true"
-          className={cn(
-            'max-w-full truncate text-[0.9375rem] leading-tight font-semibold',
-            status.display === 'open' && 'text-ink',
-          )}
-        >
-          {contextLabel}
-        </span>
+        <>
+          <span
+            aria-hidden="true"
+            className={cn(
+              'max-w-full truncate text-[0.9375rem] leading-tight font-semibold',
+              status.display === 'open' && 'text-ink',
+            )}
+          >
+            {contextLabel}
+          </span>{' '}
+        </>
       )}
       {/* The space keeps "4:00 PM" and "Free" apart in the text a speech user reads (WCAG 2.5.3);
           a flex container does not draw it. */}

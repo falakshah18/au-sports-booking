@@ -166,27 +166,27 @@ describe('SlotButton', () => {
       state: 'open',
       selected: false,
       words: 'Free',
-      name: '7:00 PM, Free, Court 3, book the whole court',
+      name: '7:00 PM, Court 3, Free, book the whole court',
     },
-    { state: 'open', selected: true, words: 'Selected', name: '7:00 PM, Selected, Court 3' },
+    { state: 'open', selected: true, words: 'Selected', name: '7:00 PM, Court 3, Selected' },
     {
       state: 'full',
       selected: false,
       words: 'Booked',
-      name: '7:00 PM, Booked, Court 3, by someone else',
+      name: '7:00 PM, Court 3, Booked, by someone else',
     },
     {
       state: 'blocked',
       selected: false,
       words: 'Closed · Practice',
-      name: '7:00 PM, Closed · Practice, Court 3',
+      name: '7:00 PM, Court 3, Closed · Practice',
     },
-    { state: 'mine', selected: false, words: 'Yours', name: '7:00 PM, Yours, Court 3' },
+    { state: 'mine', selected: false, words: 'Yours', name: '7:00 PM, Court 3, Yours' },
     {
       state: 'limit',
       selected: false,
       words: 'Limit reached',
-      name: "7:00 PM, Limit reached, Court 3, you've used your bookings for today",
+      name: "7:00 PM, Court 3, Limit reached, you've used your bookings for today",
     },
   ] as const)('court cell: $state (selected: $selected) reads "Court 3 / $words"', (c) => {
     render(
@@ -200,7 +200,7 @@ describe('SlotButton', () => {
       />,
     );
     const button = screen.getByRole('button', { name: c.name });
-    expect(button).toHaveTextContent(`Court 3${c.words}`);
+    expect(button).toHaveTextContent(`Court 3 ${c.words}`);
     expect(button.querySelector('[data-status]')).toHaveTextContent(c.words);
     expect(screen.queryByText('7:00 PM')).not.toBeInTheDocument();
     expect(labelInNameMismatch(button)).toBeNull();

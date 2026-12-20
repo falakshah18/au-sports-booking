@@ -65,7 +65,10 @@
      text that is never a control (past hours, days not open yet), the dashed closed-court border,
      and the AU Native tab bar height. */
   --radius-au: 2px;
-  --color-dim: #ada8a2; /* past hours: never on a control (about 2.3:1) */
+  /* Past hours. The handoff's #ADA8A2 is 2.35:1 on white, and WCAG 1.4.3 has no exception for text
+     that is not a control (axe fails it), so it is the lightest grey of the same hue that reaches
+     4.5:1. */
+  --color-dim: #7a7672;
   --color-dim-day: #b9b4ae; /* days not open yet: aria-disabled, named "Not open yet" */
   --color-closed-line: #a9a39c;
   --color-handle: #d9d4ce;

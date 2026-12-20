@@ -124,7 +124,14 @@ const PHRASING = new Set([
 
 function visibleText(node: Node): string {
   if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? '';
-  if (!(node instanceof Element) || node.getAttribute('aria-hidden') === 'true') return '';
+  // axe reads what is drawn: aria-hidden text still counts (it is on screen); `hidden` and
+  // sr-only text do not.
+  if (
+    !(node instanceof Element) ||
+    node.hasAttribute('hidden') ||
+    node.classList.contains('sr-only')
+  )
+    return '';
   const inner = Array.from(node.childNodes, visibleText).join('');
   return PHRASING.has(node.tagName) || !inner ? inner : ` ${inner} `;
 }
@@ -139,7 +146,7 @@ const curate = (text: string) =>
 
 /**
  * WCAG 2.5.3 label in name, the way axe's `label-content-name-mismatch` reads it in a real
- * browser (jsdom's axe run cannot): the element's text, without aria-hidden parts and with
+ * browser (jsdom's axe run cannot): the element's drawn text, aria-hidden parts included, with
  * sibling spans joined with no space, must appear as one phrase in its accessible name
  * (`aria-label`). Returns the two strings when it does not, so a failure shows both.
  */

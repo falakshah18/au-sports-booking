@@ -43,7 +43,7 @@ The app's `@theme` in `frontend/src/styles/index.css` already has almost everyth
 | `green` | #166534 (prototype #1B6B3A) | "Free" in a court cell, "10 free", "Booked ✓", "Approved" |
 | `danger` | #B42318 | "CANCELLED BY OFFICE" label |
 | white | #FFFFFF | Page ground (the student panel moves from `canvas` to white) |
-| — | #ADA8A2 / #B9B4AE | Past hours and days you can't book yet (text only, never on a control you can tap) |
+| — | #ADA8A2 (built as #7A7672, see §8) / #B9B4AE | Past hours and days you can't book yet (text only, never on a control you can tap) |
 | — | #A9A39C | Dashed border of a closed court cell |
 | — | #9A9590 | Sport mark `off` (cancelled booking) |
 
@@ -121,7 +121,7 @@ This is the heart of AU Native. One row per start time.
   - Left: the hour in Playfair 19px ("7:00") plus "PM" in 12px slate caps.
   - Right, in 14px slate: "**3 of 5 free**" (ink), then a chevron pointing down.
   - If the student has this hour, "**Yours · Court 2**" (AU Red 600) and a 1px separator come before the count.
-- **Past row (36px):** all text #ADA8A2, and the right side just says "Over". It isn't tappable. Fold earlier past hours behind "Earlier", as `CourtsTimesBoard` already does.
+- **Past row (36px):** all text #ADA8A2 (built as #7A7672 for 4.5:1), and the right side just says "Over". It isn't tappable. Fold earlier past hours behind "Earlier", as `CourtsTimesBoard` already does.
 - **Open row:**
   - The row: a 3px AU Red bar on the left edge, a faint tint `linear-gradient(90deg,#FBF7F6,#fff)`, the hour in AU Red and the chevron pointing up.
   - Below it, a 2-column grid of court cells (5px gap, 10px bottom padding), then a `line` rule.
@@ -295,7 +295,7 @@ Dates are written out the way the app does today. Use "Today, Sat 19 Dec" in the
   - AU Red on white is 10.4:1.
   - Slate on white is 5.9:1.
   - Green #166534 on white is 7.1:1.
-  - The dim grey #ADA8A2 used for past hours is about 2.3:1. That is allowed only because those rows are not controls and also say "Over"; keep them out of the tab order and give them an accessible name.
+  - The dim grey #ADA8A2 drawn for past hours is about 2.3:1. WCAG 1.4.3 has no exception for text that is not a control, and the e2e axe scan fails it, so the app uses #7A7672 (the lightest grey of the same hue at 4.5:1 on white). The rows are still not controls, say "Over", stay out of the tab order and have an accessible name.
 - **Focus order:** day strip → sport chips → hours → courts → Change links. Change returns focus to the control it names.
 - **Expanding hour rows:** `aria-expanded` and `aria-controls`. Announce "3 of 5 courts free" in the accessible name.
 - **Decorative elements:** SportMark and the photos are `aria-hidden` / `alt=""`, because the caption and the name carry the meaning.
