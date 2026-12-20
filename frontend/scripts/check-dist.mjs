@@ -125,9 +125,25 @@ const libUrl = scripts
   .find(Boolean);
 if (!libUrl || !existsSync(join(dist, libUrl)))
   csp.push('the self-hosted browser-image-compression library (libURL) is missing from /assets/');
-const apiBase = process.env.VITE_API_BASE_URL ?? '';
-if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(apiBase))
-  csp.push(`VITE_API_BASE_URL=${apiBase} is another origin; connect-src only allows 'self'`);
+// The API base as built into the bundle, not as this process sees it: deploy.sh sets
+// VITE_API_BASE_URL for `pnpm build` only. On 20 Dec 2026 a Git Bash build on Windows rewrote
+// "/api/v1" into "C:/Program Files/Git/api/v1" and every API call failed in production.
+const builtBases = [
+  ...new Set(
+    scripts.flatMap((f) =>
+      [...text(f).matchAll(/apiBaseUrl:\s*["'`]([^"'`]*)["'`]/g)].map((m) => m[1]),
+    ),
+  ),
+];
+if (builtBases.length === 0) csp.push('the API base (apiBaseUrl) was not found in the bundle');
+for (const apiBase of builtBases) {
+  if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(apiBase))
+    csp.push(
+      `the API base "${apiBase}" is another origin or a file path; connect-src only allows 'self'`,
+    );
+  else if (!apiBase.startsWith('/'))
+    csp.push(`the API base "${apiBase}" is not a path on this site`);
+}
 
 if (csp.length) {
   console.error(`The production build breaks the Content-Security-Policy:\n- ${csp.join('\n- ')}`);

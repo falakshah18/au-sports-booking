@@ -18,6 +18,9 @@ set -euo pipefail
 # needs the rewriting.
 # Harmless on Linux and macOS.
 export MSYS2_ARG_CONV_EXCL='volume=;^|^;https:'
+# Git Bash also rewrites environment variables that look like paths: VITE_API_BASE_URL=/api/v1
+# became "C:/Program Files/Git/api/v1" in the built SPA on 20 Dec 2026 and every API call failed.
+export MSYS2_ENV_CONV_EXCL='VITE_'
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
