@@ -110,7 +110,7 @@ export function successLine(
   if (left === null) return base;
   if (left > 0) return `${base} You can book ${left} more ${when}.`;
   const max = count(limit);
-  if (max === 1) return `${base} That was your 1 booking ${when}.`;
+  if (max === 1) return `${base} That was your only booking ${when}.`;
   if (max) return `${base} That was your ${ordinal(max)} booking ${when}.`;
   return `${base} That was your last booking ${when}.`;
 }

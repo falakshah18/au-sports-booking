@@ -71,6 +71,10 @@ LIMITS: Final[dict[str, Limit]] = {
     "staff_override": Limit(60, 60, "user"),
     "staff_override_booking": Limit(10, 60, "booking_id"),
     "staff_manual_booking": Limit(60, 60, "user"),
+    # Link previews of Invite friends links (GET /invite, /invite/card.jpg; ADR-018), per IP:
+    # chat apps fetch from a few shared addresses, so it is generous. Enforced by the routes,
+    # which answer the generic preview past it.
+    "invite_preview": Limit(120, 60, "ip"),
 }
 
 # Which limit each dependency made by ``rate_limit`` counts (read by ``limits_of``).

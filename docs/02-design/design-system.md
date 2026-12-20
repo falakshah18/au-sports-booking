@@ -3,7 +3,7 @@
 > **Sources of truth:** the official **AU brand guidelines PDF** (colours; the app does not use the AU logo, #107) and the **v2 Penpot wireframes** ([wireframes.md](./wireframes.md)). Brand asset, font and icon choices are recorded in [ADR-010](../05-decisions/ADR-010-brand-assets-fonts-icons.md). Logo files live in [`assets/brand/`](./assets/brand/README.md).
 
 ## 1. Visual Philosophy
-> **Student pages (20 Dec 2026):** the student side now follows **AU Native** ([ADR-018](../05-decisions/ADR-018-au-native-student-panel.md), full spec in [au-native-spec.md](./au-native-spec.md)): white ground, 1px rules instead of cards, 2px corners, Playfair for names and numbers, AU's own captioned facility photos, sport marks. The rules below still hold for staff pages; where they differ for students, the AU Native spec wins.
+> **Student pages (20 Dec 2026):** the student side now follows **AU Native** ([ADR-018](../05-decisions/ADR-018-au-native-student-panel.md), full spec in [au-native/SPEC.md](./au-native/SPEC.md)): white ground, 1px rules instead of cards, 2px corners, Playfair for names and numbers, AU's own captioned facility photos, sport marks. The rules below still hold for staff pages; where they differ for students, the AU Native spec wins.
 
 - **Calm and institutional:** warm off-white canvas, white cards, thin warm-grey lines, and AU Red used sparingly for the header, the one primary button on each screen, and the current selection.
 - **Words first:** every state is written as a word ("Free", "Booked", "You're in"). Colour and icons support the word; they never replace it.
@@ -88,7 +88,7 @@ Other icons used: `lock` (limit reached), `ellipsis` (More), `log-out` (Sign out
 
 ## 5. Wordmark & Header
 - **No logo (#107, decision of 17 Dec 2026):** the app shows the text wordmark **AU Sports Booking** (Source Sans 3, 700, `<Wordmark>`), never the AU logo. See [`assets/brand/README.md`](./assets/brand/README.md).
-- **Header:** AU-red bar with the white wordmark on the left (a link named "AU Sports Booking home"), and the user's avatar on the right. On phone app bars that also show a page title, only "AU" is drawn and the full name stays for screen readers. Staff headers also show their role tag (gold pill).
+- **Header:** AU-red bar with the white wordmark on the left (a link named "AU Sports Booking home"), and the user's avatar on the right. On phone app bars that also show a page title, only "AU" is drawn and the full name stays for screen readers. Staff headers also show their role tag (gold pill). **Student pages (AU Native, ADR-018):** no app bar on phones; on desktop a white bar with a bottom rule, the wordmark in Playfair Display, text links with an AU-red underline and a square initials avatar.
 - **Icons:** favicon, Apple touch icon and PWA icons are the Lucide `calendar-plus` glyph, white on AU Red.
 - **Emails:** no logo; the header band shows the same text wordmark.
 

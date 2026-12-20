@@ -44,6 +44,11 @@ class Booking(UUIDPrimaryKey, CreatedAt, Base):
             "cancelled_by_block_id IS NULL OR status = 'CANCELLED_BY_ADMIN'",
             name="block_cancel_is_admin_cancel",
         ),
+        # A CONFIRMED booking has no cancellation time (migration 0026).
+        CheckConstraint(
+            "cancelled_at IS NULL OR status <> 'CONFIRMED'",
+            name="cancelled_at_only_when_cancelled",
+        ),
         # A student holds at most one spot per slot (409 ALREADY_BOOKED_THIS_SLOT).
         Index(
             "uq_bookings_venue_start_user",
@@ -106,6 +111,10 @@ class Booking(UUIDPrimaryKey, CreatedAt, Base):
     cancelled_by_block_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("admin_blocks.id", ondelete="SET NULL")
     )
+    # When the booking was cancelled, by the student or the office (migration 0026). Set by
+    # every cancel path; NULL while CONFIRMED and for rows cancelled before 0026. Students see
+    # it on their own bookings ("Sports office, 18 Dec"), never who cancelled.
+    cancelled_at: Mapped[datetime | None]
 
     user: Mapped[User] = relationship()
     venue: Mapped[Venue] = relationship()

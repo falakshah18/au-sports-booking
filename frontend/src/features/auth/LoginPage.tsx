@@ -5,6 +5,7 @@ import { CAMPUS_CAPTION, CAMPUS_PHOTO } from '@/components/brand/sportMeta';
 import { Banner, Button } from '@/components/ui';
 import { AU_EMAIL_DOMAIN } from '@/lib/constants';
 import { env } from '@/lib/env';
+import { useInstallPrompt } from './installPrompt';
 import {
   GOOGLE_ERROR_COPY,
   GOOGLE_NOT_CONFIGURED_COPY,
@@ -44,11 +45,15 @@ function GoogleG() {
 
 /**
  * S01 — Sign in (AU Native, handoff SPEC §4.10): the University Centre photo, the title and one
- * action (Google, AU accounts only). Phones stack photo over text; from lg the photo is the left
- * half of the screen.
+ * action (Google, AU accounts only), then a quiet footer (EKI-style): help, the privacy notice,
+ * "Install the app" when the browser offers it, and "© 2026 AU Sports · Ahmedabad, India".
+ * Phones stack a full-bleed photo over the text. From md the photo is contained at about its real
+ * size (AU's photos are 400px wide, so it is never blown up), above the text on tablets and
+ * beside it from lg.
  */
 export default function LoginPage() {
   const signIn = useGoogleSignIn();
+  const install = useInstallPrompt();
   const [notice, setNotice] = useState<string | null>(null);
   // Set from the developer form's submit until the request settles: `isPending` only arrives with a
   // later render, so a double-click would otherwise send two sign-ins.
@@ -66,112 +71,148 @@ export default function LoginPage() {
   const message = signIn.isError ? signInErrorMessage(signIn.error) : notice;
 
   return (
-    <main id="main" className="min-h-dvh bg-white lg:grid lg:grid-cols-2">
-      <figure className="m-0 lg:sticky lg:top-0 lg:flex lg:h-dvh lg:flex-col">
-        <div className="relative h-[388px] overflow-hidden lg:h-auto lg:flex-1">
-          <img
-            src={CAMPUS_PHOTO}
-            alt=""
-            className="block size-full object-cover object-[50%_40%]"
-          />
-          <div
-            aria-hidden="true"
-            className="absolute inset-x-0 top-0 h-[90px] bg-linear-to-b from-[rgba(20,22,26,0.5)] to-[rgba(20,22,26,0)]"
-          />
-          <p className="absolute top-[max(54px,calc(env(safe-area-inset-top)+20px))] left-5 font-display text-xl leading-none font-bold text-white lg:left-10">
-            AU Sports
-          </p>
-        </div>
-        <figcaption className="flex justify-between gap-4 px-5 pt-2 text-[0.78125rem] leading-[1.4] text-slate lg:px-10 lg:pb-3">
-          <span>{CAMPUS_CAPTION}</span>
-          <span className="shrink-0">Photo: AU</span>
-        </figcaption>
-      </figure>
-
-      <div className="mx-auto w-full max-w-md px-5 pb-10 lg:flex lg:flex-col lg:justify-center lg:px-10 lg:py-16">
-        <p className="eyebrow-au mt-6 lg:mt-0">Ahmedabad University</p>
-        <h1 className="mt-1 font-display text-[2.25rem] leading-[1.1] font-bold text-au-red lg:text-[2.75rem]">
-          Book a court <br />
-          on campus
-        </h1>
-        <p className="mt-3 text-[1.03125rem] leading-[1.45] text-charcoal">
-          Ten sports, one booking app. Reserve the whole court, then invite your friends.
-        </p>
-
-        <div className="mt-6">
-          {/* DEV first, so a production build drops the mock button entirely (check:dist). */}
-          {import.meta.env.DEV && env.authMocked ? (
-            <Button
-              variant="secondary"
-              fullWidth
-              loading={signIn.isPending}
-              onClick={() => signIn.mutate('mock-google-id-token')}
-              className="border-google-line"
-            >
-              {!signIn.isPending && <GoogleG />}
-              {signIn.isPending ? 'Signing you in…' : 'Continue with AU Google account (mock)'}
-            </Button>
-          ) : env.googleClientId ? (
-            <Suspense
-              fallback={
-                <p className="flex min-h-[52px] items-center justify-center text-slate">
-                  Loading Google sign-in…
-                </p>
-              }
-            >
-              <GoogleSignInButton
-                clientId={env.googleClientId}
-                disabled={signIn.isPending}
-                onCredential={(credential) => {
-                  setNotice(null);
-                  signIn.mutate(credential);
-                }}
-                onError={() => setNotice(GOOGLE_ERROR_COPY)}
-                onLoadTimeout={() => setNotice(GOOGLE_NOT_LOADED_COPY)}
+    <div className="flex min-h-dvh flex-col bg-white">
+      <main
+        id="main"
+        className="flex-1 lg:flex lg:items-center lg:justify-center lg:px-10 lg:pt-16 lg:pb-10"
+      >
+        <div className="lg:grid lg:w-full lg:max-w-5xl lg:grid-cols-[minmax(0,27rem)_minmax(0,25rem)] lg:items-center lg:justify-between lg:gap-16">
+          <figure className="m-0 md:mx-auto md:w-full md:max-w-md md:px-5 md:pt-12 lg:mx-0 lg:max-w-none lg:px-0 lg:pt-0">
+            <div className="relative h-[min(388px,50dvh)] overflow-hidden md:aspect-[8/7] md:h-auto md:rounded-au">
+              <img
+                src={CAMPUS_PHOTO}
+                alt=""
+                className="block size-full object-cover object-[50%_40%]"
               />
-            </Suspense>
-          ) : (
-            <Banner
-              tone="danger"
-              title="Sign-in isn't available"
-              text={GOOGLE_NOT_CONFIGURED_COPY}
-            />
-          )}
-        </div>
+              <div
+                aria-hidden="true"
+                className="absolute inset-x-0 top-0 h-[90px] bg-linear-to-b from-[rgba(20,22,26,0.5)] to-[rgba(20,22,26,0)]"
+              />
+              <p className="absolute top-[max(54px,calc(env(safe-area-inset-top)+20px))] left-5 font-display text-xl leading-none font-bold text-white md:top-6 md:left-6">
+                AU Sports
+              </p>
+            </div>
+            <figcaption className="flex justify-between gap-4 px-5 pt-2 text-[0.78125rem] leading-[1.4] text-slate md:px-0">
+              <span>{CAMPUS_CAPTION}</span>
+              <span className="shrink-0">Photo: AU</span>
+            </figcaption>
+          </figure>
 
-        <p className="mt-3 text-center text-[0.8125rem] text-slate">
-          Use your @{AU_EMAIL_DOMAIN} account.
-        </p>
-
-        <div role="status" aria-live="polite" className="mt-3 text-center">
-          {signIn.isPending && <p className="text-slate">Signing you in…</p>}
-          {message && !signIn.isPending && (
-            <p className="flex items-start justify-center gap-2 text-left font-semibold text-danger">
-              <TriangleAlert aria-hidden="true" size={20} className="mt-0.5 shrink-0" />
-              {message}
+          <div className="mx-auto w-full max-w-md px-5 lg:mx-0 lg:max-w-none lg:px-0">
+            <p className="eyebrow-au mt-6 lg:mt-0">Ahmedabad University</p>
+            <h1 className="mt-1 font-display text-[2.25rem] leading-[1.1] font-bold text-au-red lg:text-[2.75rem]">
+              Book a court <br />
+              on campus
+            </h1>
+            <p className="mt-3 text-[1.03125rem] leading-[1.45] text-charcoal">
+              Ten sports, one booking app. Reserve the whole court, then invite your friends.
             </p>
-          )}
+
+            <div className="mt-6">
+              {/* DEV first, so a production build drops the mock button entirely (check:dist). */}
+              {import.meta.env.DEV && env.authMocked ? (
+                <Button
+                  variant="secondary"
+                  fullWidth
+                  loading={signIn.isPending}
+                  onClick={() => signIn.mutate('mock-google-id-token')}
+                  className="border-google-line!"
+                >
+                  {signIn.isPending ? (
+                    'Signing you in…'
+                  ) : (
+                    // One line, like Google's own button; "(mock)" says it is the dev stand-in.
+                    <span className="inline-flex items-center gap-[9px] whitespace-nowrap">
+                      <GoogleG />
+                      <span>
+                        Continue with Google <span className="font-normal text-slate">(mock)</span>
+                      </span>
+                    </span>
+                  )}
+                </Button>
+              ) : env.googleClientId ? (
+                <Suspense
+                  fallback={
+                    <p className="flex min-h-[52px] items-center justify-center text-slate">
+                      Loading Google sign-in…
+                    </p>
+                  }
+                >
+                  <GoogleSignInButton
+                    clientId={env.googleClientId}
+                    disabled={signIn.isPending}
+                    onCredential={(credential) => {
+                      setNotice(null);
+                      signIn.mutate(credential);
+                    }}
+                    onError={() => setNotice(GOOGLE_ERROR_COPY)}
+                    onLoadTimeout={() => setNotice(GOOGLE_NOT_LOADED_COPY)}
+                  />
+                </Suspense>
+              ) : (
+                <Banner
+                  tone="danger"
+                  variant="native"
+                  title="Sign-in isn't available"
+                  text={GOOGLE_NOT_CONFIGURED_COPY}
+                />
+              )}
+            </div>
+
+            <p className="mt-3 text-center text-[0.8125rem] text-slate">
+              Use your @{AU_EMAIL_DOMAIN} account.
+            </p>
+
+            <div role="status" aria-live="polite" className="mt-3 text-center">
+              {signIn.isPending && <p className="text-slate">Signing you in…</p>}
+              {message && !signIn.isPending && (
+                <p className="flex items-start justify-center gap-2 text-left font-semibold text-danger">
+                  <TriangleAlert aria-hidden="true" size={20} className="mt-0.5 shrink-0" />
+                  {message}
+                </p>
+              )}
+            </div>
+
+            {DevSignIn && env.devLogin && (
+              <Suspense fallback={null}>
+                <DevSignIn disabled={signIn.isPending} onSubmit={devSignIn} />
+              </Suspense>
+            )}
+
+            <div className="mt-6 border-t border-line pt-3 text-[0.78125rem] text-slate">
+              <p className="flex items-center gap-[7px]">
+                <CircleHelp aria-hidden="true" size={15} strokeWidth={1.7} className="shrink-0" />
+                Help: Sports office, ground floor, SAC
+              </p>
+              <div className="flex flex-wrap items-center justify-between gap-x-6">
+                <Link
+                  to="/privacy"
+                  className="inline-flex min-h-11 items-center rounded-au text-au-red underline decoration-1 underline-offset-[3px]"
+                >
+                  How we use your data
+                </Link>
+                {install && (
+                  <button
+                    type="button"
+                    onClick={() => void install()}
+                    className="inline-flex min-h-11 items-center rounded-au text-au-red underline decoration-1 underline-offset-[3px]"
+                  >
+                    Install the app
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
         </div>
+      </main>
 
-        {DevSignIn && env.devLogin && (
-          <Suspense fallback={null}>
-            <DevSignIn disabled={signIn.isPending} onSubmit={devSignIn} />
-          </Suspense>
-        )}
-
-        <footer className="mt-6 border-t border-line pt-3 text-[0.78125rem] text-slate">
-          <p className="flex items-center gap-[7px]">
-            <CircleHelp aria-hidden="true" size={15} strokeWidth={1.7} className="shrink-0" />
-            Help: Sports office, ground floor, SAC
-          </p>
-          <Link
-            to="/privacy"
-            className="inline-flex min-h-11 items-center text-au-red underline underline-offset-[3px]"
-          >
-            How we use your data
-          </Link>
-        </footer>
-      </div>
-    </main>
+      {/* EKI-style: one quiet line at the very bottom, in small slate caps. */}
+      <footer className="mx-auto w-full max-w-md px-5 pt-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] lg:max-w-[69rem] lg:px-10 lg:pt-0 lg:pb-8">
+        <div className="flex items-center justify-between gap-4 text-[0.6875rem] leading-none font-semibold tracking-[0.11em] text-slate uppercase lg:border-t lg:border-line lg:pt-5">
+          <p>© {new Date().getFullYear()} AU Sports</p>
+          <p>Ahmedabad, India</p>
+        </div>
+      </footer>
+    </div>
   );
 }

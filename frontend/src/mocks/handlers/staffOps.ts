@@ -440,6 +440,7 @@ export const staffOpsHandlers = [
         }
         booking.status = 'CANCELLED_BY_ADMIN';
         booking.cancellation_reason = reason;
+        booking.cancelled_at = now.toISOString();
         logAudit({
           actor_id: user.id,
           actor_name: actor,

@@ -17,6 +17,7 @@ const booking: Booking = {
   status: 'CONFIRMED',
   spot_no: 1,
   cancellation_reason: null,
+  cancelled_at: null,
   created_at: '2026-12-19T14:20:00+05:30',
   cancel_until: '2026-12-19T18:30:00+05:30',
   undo_until: '2026-12-19T14:23:00+05:30',

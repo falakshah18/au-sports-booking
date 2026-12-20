@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { queryKeys } from '@/lib/api';
 import type { Me } from '@/lib/api/types';
 import { addDays } from '@/lib/time';
-import { mockToday } from '@/mocks/clock';
+import { mockToday, setClockSetting } from '@/mocks/clock';
 import { db, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { setSimulateRace } from '@/mocks/personas';
@@ -305,6 +305,19 @@ describe('BookPage — day strip', () => {
   });
 });
 
+describe('BookPage — venue header in the evening (SPEC §4.4)', () => {
+  afterEach(() => setClockSetting('14:20'));
+
+  it('says "this evening" when only hours from 5 PM on are left today', async () => {
+    setClockSetting('18:40');
+    resetDb();
+    renderBook();
+    expect(
+      await screen.findByText(byWholeText(/^4 courts · (\d+ free|none free) this evening$/)),
+    ).toBeInTheDocument();
+  });
+});
+
 describe('BookPage — booking (S06, S07)', () => {
   it('confirms with pre-computed times, shows "You\'re in!" and undoes within the grace window', async () => {
     const { user } = renderBook();
@@ -320,16 +333,15 @@ describe('BookPage — booking (S06, S07)', () => {
     ).toBeInTheDocument();
     expect(within(dialog).queryByText(/already started/)).not.toBeInTheDocument();
     expect(dialog.textContent).not.toMatch(/spot|arrive|\d+ of \d+/i);
-    expect(
-      within(dialog).getByText('Changed your mind? Cancel free until 3:30 PM.'),
-    ).toBeInTheDocument();
+    // The cancel window is on the My bookings row, not in the sheet.
+    expect(within(dialog).queryByText(/Cancel free until/)).not.toBeInTheDocument();
     expect(within(dialog).getByText(/This uses your 1 booking today\./)).toBeInTheDocument();
 
     await user.click(within(dialog).getByRole('button', { name: 'Book the court' }));
     expect(await screen.findByRole('heading', { name: "You're in!" })).toHaveFocus();
     // The quota known when booking: 1 a day, so that was the day's booking.
     expect(
-      screen.getByText('The whole court is yours. That was your 1 booking today.'),
+      screen.getByText('The whole court is yours. That was your only booking today.'),
     ).toBeInTheDocument();
     expect(screen.getByText('Booked. Undo within 3 min')).toBeInTheDocument();
 
@@ -343,10 +355,19 @@ describe('BookPage — booking (S06, S07)', () => {
     await user.click(await within(invite).findByRole('button', { name: 'Copy message' }));
     expect(await screen.findByText('Message copied')).toBeInTheDocument();
     const copied = await navigator.clipboard.readText();
-    expect(copied).toBe(
+    const [sentence, link, ...rest] = copied.split('\n');
+    expect(sentence).toBe(
       "Let's play Badminton! I've booked Court 1 for Friday 11 December, 4:00 – 5:00 PM. See you there.",
     );
-    expect(copied).not.toMatch(/https?:|\/book|\?sport=/);
+    expect(rest).toEqual([]);
+    // The invite link: this app's /invite page for the court and start, nothing else (ADR-018).
+    const url = new URL(link);
+    expect(url.origin + url.pathname).toBe(`${window.location.origin}/invite`);
+    expect([...url.searchParams.keys()]).toEqual(['venue', 'start']);
+    expect(new Date(url.searchParams.get('start')!).toISOString()).toBe(
+      new Date('2026-12-11T16:00:00+05:30').toISOString(),
+    );
+    expect(copied).not.toMatch(/\/book|\?sport=/);
     await user.click(within(invite).getByRole('button', { name: 'Close' }));
     vi.mocked(console.error).mockRestore();
 

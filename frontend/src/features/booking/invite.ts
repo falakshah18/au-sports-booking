@@ -1,7 +1,7 @@
 /**
- * Invite friends (item 9 of the Dec 14 feedback): share a picture card, like music apps do, instead
- * of a bare link. One booking takes the whole court, so friends don't book anything themselves:
- * the card and message just tell them where and when to come.
+ * Invite friends (item 9 of the Dec 14 feedback): share a picture card, like music apps do, with a
+ * message that ends in the invite link. One booking takes the whole court, so friends don't book
+ * anything themselves: the card, the message and the link's preview tell them where and when.
  */
 
 export type ShareResult = 'shared' | 'cancelled' | 'unsupported' | 'failed';
@@ -14,6 +14,8 @@ export function canShare(): boolean {
 /**
  * Opens the share sheet with the card picture and the message. Falls back to the message alone
  * when the browser can't share files. A dismissed sheet counts as "cancelled" (no toast).
+ * The link travels inside `text`, never as `url`: Android apps append `url` to the text (the link
+ * would appear twice) and some drop `text` when `url` is set.
  */
 export async function shareInvite({
   title,

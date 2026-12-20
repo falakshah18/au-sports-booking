@@ -6,14 +6,19 @@ import { InviteFriendsButton } from './InviteFriendsButton';
 import type { InviteBooking } from './inviteCard';
 
 const booking: InviteBooking = {
+  venue_id: 3,
   sport_name: 'Badminton',
   venue_name: 'Court 2',
   start_time: '2026-12-11T17:00:00+05:30',
   end_time: '2026-12-11T18:00:00+05:30',
 };
 
-const MESSAGE =
+const LINK = `${window.location.origin}/invite?venue=3&start=2026-12-11T17%3A00%3A00%2B05%3A30`;
+const SENTENCE =
   "Let's play Badminton! I've booked Court 2 for Friday 11 December, 5:00 – 6:00 PM. See you there.";
+const MESSAGE = `${SENTENCE}\n${LINK}`;
+/** The message as the page shows it (Testing Library folds the line break into a space). */
+const SHOWN = `${SENTENCE} ${LINK}`;
 const ALT =
   'Invite card: Badminton, Court 2, Friday 11 December, 5:00 – 6:00 PM. Ananya booked the whole court.';
 
@@ -54,7 +59,7 @@ describe('InviteFriendsButton', () => {
   it('opens the "Invite friends" sheet with the card preview and the message', async () => {
     const { dialog } = await openSheet();
     expect(within(dialog).getByRole('figure', { name: ALT })).toBeInTheDocument();
-    expect(within(dialog).getByText(MESSAGE)).toBeVisible();
+    expect(within(dialog).getByText(SHOWN)).toBeVisible();
     expect(within(dialog).getByText('Badminton')).toBeInTheDocument();
     expect(within(dialog).getByText('Friday 11 December')).toBeInTheDocument();
     expect(within(dialog).getByText('5:00 – 6:00 PM')).toBeInTheDocument();
@@ -78,9 +83,12 @@ describe('InviteFriendsButton', () => {
     expect(within(dialog).queryByRole('button', { name: 'Save image' })).not.toBeInTheDocument();
   });
 
-  it('never puts a link or URL in the sheet', async () => {
+  it('ends the message with the invite link, as text: nothing to /book, nothing to click', async () => {
     const { dialog } = await openSheet();
-    expect(dialog.textContent).not.toMatch(/https?:|www\.|\/book|\?sport=|localhost/);
+    const message = within(dialog).getByText(SHOWN);
+    expect(message.textContent?.match(/https?:\/\/\S+/g)).toEqual([LINK]);
+    expect(dialog.textContent?.match(/https?:\/\//g)).toHaveLength(1);
+    expect(dialog.textContent).not.toMatch(/www\.|\/book|\?sport=|sports\.ahduni\.edu\.in/);
     expect(within(dialog).queryAllByRole('link')).toHaveLength(0);
     expect(dialog.querySelector('a[href]')).toBeNull();
   });
@@ -103,7 +111,7 @@ describe('InviteFriendsButton', () => {
     expect(within(dialog).getByRole('button', { name: 'Copy message' })).toBeInTheDocument();
   });
 
-  it('shows Share when navigator.share exists; sharing sends the message (no url) and closes', async () => {
+  it('shows Share when navigator.share exists; sharing sends the message with its link (no url field) and closes', async () => {
     const share = vi.fn().mockResolvedValue(undefined);
     setNav('share', share);
     const { user, dialog } = await openSheet();
@@ -154,7 +162,7 @@ describe('InviteFriendsButton — hostile names (attack)', () => {
     expect(dialog.querySelector('b')).toBeNull();
     expect(
       within(dialog).getByText(
-        `Let's play <img src=x onerror="alert(1)">! I've booked <script>alert("court")</script> for Friday 11 December, 5:00 – 6:00 PM. See you there.`,
+        `Let's play <img src=x onerror="alert(1)">! I've booked <script>alert("court")</script> for Friday 11 December, 5:00 – 6:00 PM. See you there. ${LINK}`,
       ),
     ).toBeInTheDocument();
     expect(within(dialog).getByText(/<b>Mallory<\/b> booked the whole court/)).toBeInTheDocument();

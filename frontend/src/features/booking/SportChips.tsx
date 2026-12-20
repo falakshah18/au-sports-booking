@@ -17,7 +17,7 @@ export function SportChips({ sports, selectedId, onSelect, loading }: SportChips
   if (loading) {
     return (
       <div
-        className="-mx-5 flex gap-2 border-b border-line px-5 py-3 lg:mx-0 lg:px-0"
+        className="-mx-5 flex gap-2 border-b border-line px-5 py-3 md:mx-0 md:px-0"
         aria-hidden="true"
       >
         {[0, 1, 2].map((index) => (
@@ -30,7 +30,7 @@ export function SportChips({ sports, selectedId, onSelect, loading }: SportChips
     <div
       role="group"
       aria-label="Sport"
-      className="-mx-5 flex gap-2 overflow-x-auto [scrollbar-width:none] border-b border-line px-5 py-3 lg:mx-0 lg:flex-wrap lg:overflow-visible lg:px-0"
+      className="-mx-5 flex gap-2 overflow-x-auto [scrollbar-width:none] border-b border-line px-5 py-3 md:mx-0 md:px-0 lg:flex-wrap lg:overflow-visible"
     >
       {sports.map((sport) => {
         const selected = sport.id === selectedId;

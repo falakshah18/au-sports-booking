@@ -8,7 +8,7 @@ import { cn } from '@/lib/cn';
 import { formatTime } from '@/lib/time';
 import { formatSlotRange, type CancelInfo } from '@/features/booking/bookingUtils';
 import { InviteFriendsButton } from '@/features/booking/InviteFriendsButton';
-import { dayHeading } from './bookingDays';
+import { dayHeading, officeSignOff } from './bookingDays';
 import { CancelPanel } from './CancelPanel';
 
 /* ───────────────────────────── Day groups ───────────────────────────── */
@@ -75,8 +75,19 @@ function StatusLabel({ tone, children }: { tone: 'danger' | 'slate'; children: R
   );
 }
 
-/** The office's reason with a 2px AU Red rule; free text is quoted and signed. */
-function OfficeReason({ reason }: { reason: string | null }) {
+/**
+ * The office's reason with a 2px AU Red rule; free text is quoted and signed "Sports office, 18
+ * Dec" (the day the office cancelled it, or "Sports office" when the booking has no date).
+ */
+function OfficeReason({
+  reason,
+  cancelledAt,
+  today,
+}: {
+  reason: string | null;
+  cancelledAt: string | null;
+  today: IsoDate | undefined;
+}) {
   const { text, quoted } = officeReasonForStudent(reason);
   return (
     <div className="mt-2 border-l-2 border-au-red pl-2.5 text-sm leading-[1.4] text-ink">
@@ -85,8 +96,9 @@ function OfficeReason({ reason }: { reason: string | null }) {
           <blockquote>
             <p>“{text}”</p>
           </blockquote>
-          {/* TODO(contract): bookings carry no cancelled_at yet, so the office's date is left out. */}
-          <figcaption className="text-[0.78125rem] text-slate">Sports office</figcaption>
+          <figcaption className="text-[0.78125rem] text-slate">
+            {officeSignOff(cancelledAt, today)}
+          </figcaption>
         </figure>
       ) : (
         <p>{text}</p>
@@ -209,10 +221,13 @@ export function UpcomingBookingRow({
 export function CancelledBookingRow({
   booking,
   bookAgain = false,
+  today,
 }: {
   booking: Booking;
   /** Offer "Book another time" (office cancellations shown on Upcoming). */
   bookAgain?: boolean;
+  /** The server's IST date, so the sign-off adds a year only for another year. */
+  today?: IsoDate;
 }) {
   const byOffice = booking.status === 'CANCELLED_BY_ADMIN';
   return (
@@ -226,7 +241,13 @@ export function CancelledBookingRow({
       <p className="text-sm text-slate">
         {booking.sport_name}, {booking.venue_name}
       </p>
-      {byOffice && <OfficeReason reason={booking.cancellation_reason} />}
+      {byOffice && (
+        <OfficeReason
+          reason={booking.cancellation_reason}
+          cancelledAt={booking.cancelled_at}
+          today={today}
+        />
+      )}
       {bookAgain && (
         <ButtonLink
           // BookPage ignores a day that is past or not open yet and shows today instead.
@@ -245,8 +266,9 @@ export function CancelledBookingRow({
 /* ───────────────────────────── Past ───────────────────────────── */
 
 /** Past item: Played, or the cancelled row (with the office's reason). */
-export function PastBookingRow({ booking }: { booking: Booking }) {
-  if (booking.status !== 'CONFIRMED') return <CancelledBookingRow booking={booking} />;
+export function PastBookingRow({ booking, today }: { booking: Booking; today?: IsoDate }) {
+  if (booking.status !== 'CONFIRMED')
+    return <CancelledBookingRow booking={booking} today={today} />;
   return (
     <Row booking={booking}>
       <StatusLabel tone="slate">Played</StatusLabel>

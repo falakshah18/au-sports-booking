@@ -97,7 +97,7 @@ export function HourList({
           aria-expanded={showEarlier}
           aria-controls={listId}
           onClick={onToggleEarlier}
-          className="flex min-h-11 w-full items-center justify-between rounded-au border-b border-line text-left text-sm font-semibold text-slate"
+          className="flex min-h-11 w-full items-center justify-between rounded-au border-b border-line text-left text-sm font-semibold text-slate focus-visible:-outline-offset-3"
         >
           <span>{showEarlier ? 'Hide earlier times' : `Earlier times (${folded.length})`}</span>
           {showEarlier ? (
@@ -143,7 +143,7 @@ function HourLabel({ start, className }: { start: string; className?: string }) 
       {clock}{' '}
       <span
         className={cn(
-          'ml-1 font-sans text-xs font-semibold tracking-[0.04em]',
+          'ml-0.5 font-sans text-xs font-semibold tracking-[0.04em]',
           className ? undefined : 'text-slate',
         )}
       >
@@ -213,7 +213,9 @@ function HourRow({
         aria-controls={courtsId}
         onClick={onToggle}
         className={cn(
-          'flex h-12 items-center justify-between gap-3 rounded-au text-left',
+          // The ring sits inside the row: the open row reaches the screen edge, where an outside
+          // ring would be cut off.
+          'flex h-12 items-center justify-between gap-3 rounded-au text-left focus-visible:-outline-offset-3',
           open
             ? '-ml-5 w-[calc(100%+1.25rem)] bg-linear-to-r from-open-tint to-white pl-3 shadow-[inset_3px_0_0_var(--color-au-red)]'
             : 'w-full border-b border-line',

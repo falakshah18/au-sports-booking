@@ -1,0 +1,55 @@
+{
+  "lede": "About 290 references across five tracks (Behance and Dribbble, Awwwards and galleries, 48 shipped apps, art direction, 51 UX articles), each checked against a real page and image. AI-disclosed and generated-looking work was thrown out. These are the conclusions every direction is built on.",
+  "groups": [
+    {
+      "title": "1. Booking is a weekly habit: make it one calm screen",
+      "items": [
+        "<b>One screen, not a wizard.</b> Day strip, sport chips and the court-by-time grid together; wizards only for the one-time ID check. <i>NN/g Wizards; Playbypoint; Rallo (Behance)</i>",
+        "<b>A day strip, not a calendar.</b> Bookings open a few days ahead, so 7 day chips beat a month picker; grey out days you can't book. <i>NN/g Date input; PureGym; MATCHi</i>",
+        "<b>Keep the grid stable.</b> Booked, closed and past times stay where they are, struck through or hatched, so 6 PM is always in the same place. <i>Playtomic; Skedda's hatched 'Unavailable'</i>",
+        "<b>Say scarcity exactly.</b> '10 free', '1 court left', '2 left today'; make impossible taps impossible instead of erroring after. <i>Smashing booking case study; NN/g Slips; PureGym '20 spaces left'</i>",
+        "<b>Let people skip the court choice.</b> 'Any court' as the default, a specific court as an option; offer the 3 times nearest now. <i>Clubspark Booker; OpenTable</i>",
+        "<b>Cut long days into bands.</b> Morning / Afternoon / Evening chips. <i>KheloMore</i>"
+      ]
+    },
+    {
+      "title": "2. The confirm and success moments carry the product",
+      "items": [
+        "<b>Confirm sheet = check your answers.</b> Rows with Change links, the rules right there, a button that names the action ('Book Court 2, 6-7 PM'); no 'Are you sure?'. <i>GOV.UK Check answers; Resy 'Need to know'; Apple HIG Sheets</i>",
+        "<b>One sheet at a time</b>, a visible Close, and Android Back closes it. <i>NN/g Bottom sheets</i>",
+        "<b>The success screen is the peak.</b> Clear details and a booking code, then the next actions: Invite friends, Add to calendar, Done. Calm, not confetti. <i>Laws of UX Peak-end; Fresha; GOV.UK confirmation pages</i>",
+        "<b>Invites should show who's coming</b>, because students otherwise drift to WhatsApp to organise. <i>Spond, TeamSnap; padel redesign research (Behance); STENKA</i>",
+        "<b>A booking can look like a ticket.</b> Big court and time, small labelled fields, a code. <i>Tendulkar 200th ticket, Neftchi (Behance); District by Zomato</i>",
+        "<b>Office cancellations stay visible with the reason</b>, and cancel needs outcome-labelled buttons ('Cancel booking' / 'Keep it'). <i>Recreation.gov; NN/g Confirmation dialogs</i>"
+      ]
+    },
+    {
+      "title": "3. What makes it read as real, not AI-made",
+      "items": [
+        "<b>Real photos of the real place</b>, no filters: AU's own courts and University Centre. Generated or 'too perfect' imagery is the first tell. <i>Tennis Club Oderzo, Lobb's Padel (Awwwards); ONE Padel by adidas (Behance)</i>",
+        "<b>One brand colour used as a hard element</b> (a tile, a stripe, one button), never a wash or gradient. <i>London Film School, Club Athletic, CCO Padel</i>",
+        "<b>Type does the work.</b> A serif + grotesk pair for institutional calm, or big condensed numerals where times are the hero. <i>Elm Ridge, Bryanston; 922 Padel Club; Navalny Running Club</i>",
+        "<b>Commit to a point of view</b>: named typefaces, exact hex values, one radius rule. Averaged, competent work with no opinion is what reads as AI. <i>Superdesign; Built In; Creative Bloq</i>",
+        "<b>Avoid the tells</b>: Inter-everywhere with violet gradients, glass, blobs, 3D phones, acid-lime-on-black padel look, three icon cards, carousel onboarding, mascots, stock smiles. <i>Behance and Awwwards rejects</i>",
+        "<b>Spend craft on identity and the peak screens</b>; keep the plumbing (forms, the stock Google button) standard. <i>It's Nice That; Google sign-in branding rules</i>",
+        "<b>Write like the sports office</b>, specific to AU courts, especially in empty states and errors. <i>NN/g Handmade designs</i>"
+      ]
+    },
+    {
+      "title": "4. What AU already looks like",
+      "items": [
+        "ahduni.edu.in uses <b>Playfair Display + Roboto</b>, a single maroon <b>#801214</b> (same as the app's AU Red token), white and #F2F2F2 grounds, and real 1600x900 photos. No illustration.",
+        "AU's sports page has real photos of every facility: the University Centre badminton hall (wood floor, concrete), glass squash courts, a red-floored table-tennis room, rooftop futsal, outdoor courts under trees, cricket nets.",
+        "So the app should feel like a well-crafted sibling of the university site, not a startup template."
+      ]
+    },
+    {
+      "title": "5. Performance and sharing",
+      "items": [
+        "Test on a Galaxy A51-class phone; no runtime image filters or heavy art. <i>Alex Russell, Performance inequality gap</i>",
+        "Ask to 'Add to home screen' only after the first booking. <i>web.dev Promote install</i>",
+        "Share card: OG tags rendered on the server, image under ~300 KB (WhatsApp's limit is 600 KB), title in two lines. <i>WhatsApp link previews; ogp.me</i>"
+      ]
+    }
+  ]
+}

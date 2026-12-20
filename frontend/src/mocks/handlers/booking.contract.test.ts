@@ -10,7 +10,7 @@ import {
 } from '@/lib/api/endpoints';
 import type { Slot } from '@/lib/api/types';
 import { istDateTime } from '@/lib/time';
-import { mockToday } from '../clock';
+import { mockNow, mockToday } from '../clock';
 import { db, newId, resetDb } from '../db';
 import { server } from '../node';
 import { setPersonaId } from '../personas';
@@ -195,6 +195,7 @@ describe('POST /bookings (#169)', () => {
         'can_cancel',
         'cancel_until',
         'cancellation_reason',
+        'cancelled_at',
         'capacity',
         'created_at',
         'end_time',
@@ -216,6 +217,7 @@ describe('POST /bookings (#169)', () => {
       status: 'CONFIRMED',
       capacity: 1,
       booked_count: 1,
+      cancelled_at: null,
     });
     // #52: the self-cancel window, from the same rule as the cancel endpoint.
     expect(booking.cancel_until).toBe(at('15:30'));
@@ -381,7 +383,9 @@ describe('POST /bookings/{id}/cancel (#52)', () => {
 
   it('answers 200 with the BookingOut keys, cancelled, can_cancel false', async () => {
     const booking = await createBooking(fourPm());
+    const before = Math.floor(mockNow().getTime() / 1000) * 1000;
     const cancelled = await cancelBooking(booking.id);
+    const after = mockNow().getTime();
     expect(Object.keys(cancelled).sort()).toEqual(Object.keys(booking).sort());
     expect(cancelled).toMatchObject({
       id: booking.id,
@@ -391,6 +395,10 @@ describe('POST /bookings/{id}/cancel (#52)', () => {
       cancel_until: at('15:30'),
       undo_until: booking.undo_until,
     });
+    // When it was cancelled: the server clock, in IST with no fraction (an IstDateTime).
+    expect(cancelled.cancelled_at).toMatch(IST);
+    expect(Date.parse(cancelled.cancelled_at!)).toBeGreaterThanOrEqual(before);
+    expect(Date.parse(cancelled.cancelled_at!)).toBeLessThanOrEqual(after);
   });
 
   it('cleans the reason like the API: plain text, trimmed, blank is null', async () => {

@@ -273,7 +273,11 @@ describe('hostile sport and court names', () => {
     const invite = await screen.findByRole('dialog', { name: 'Invite friends' });
     expect(
       within(invite).getByText(
-        `Let's play ${evilSport}! I've booked ${evilCourt} for ${formatLongDay(mockToday())}, 4:00 – 5:00 PM. See you there.`,
+        (text) =>
+          text.startsWith(
+            `Let's play ${evilSport}! I've booked ${evilCourt} for ${formatLongDay(mockToday())}, 4:00 – 5:00 PM. See you there. ${window.location.origin}/invite?venue=`,
+          ),
+        { selector: 'p' },
       ),
     ).toBeInTheDocument();
     expect(document.querySelector('script')).toBeNull();

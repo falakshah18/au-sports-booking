@@ -80,7 +80,9 @@ describe('ConfirmBookingSheet (AU Native, SPEC §4.6)', () => {
     expect(
       within(dialog).getByText('This is your second booking today, so it uses the last one.'),
     ).toBeInTheDocument();
-    expect(within(dialog).getByText('Changed your mind? Cancel free until 6:30 PM.')).toBeVisible();
+    // No cancel-window line in the sheet (the prototype has none; My bookings shows it).
+    expect(within(dialog).queryByText(/Cancel free|Changed your mind|undo it within/)).toBeNull();
+    expect(within(dialog).queryByText(/Cancelling is turned off/)).toBeNull();
   });
 
   it('says "1 of your 2" when bookings are left after this one', () => {
@@ -158,6 +160,20 @@ describe('ConfirmBookingSheet (AU Native, SPEC §4.6)', () => {
     expect(
       within(dialog).getByText('This time has already started, so go to the court straight away.'),
     ).toBeInTheDocument();
+    // Past the cancel cut-off: still no "Tapped by mistake? …" line (the Undo toast says it).
+    expect(within(dialog).queryByText(/undo it within/)).toBeNull();
+  });
+
+  it('says when cancelling is turned off, since then a booking cannot be taken back', () => {
+    const { dialog } = renderSheet({
+      settings: { ...SETTINGS, enable_self_cancellation: false },
+    });
+    expect(
+      within(dialog).getByText(
+        'Cancelling is turned off by the sports office right now, so only book if you can come.',
+      ),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByText(/Cancel free/)).toBeNull();
   });
 
   it('has no axe violations, and every Change name starts with its visible word', async () => {

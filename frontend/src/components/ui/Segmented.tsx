@@ -53,17 +53,18 @@ export function Segmented<T extends string>({
             <label
               key={option.value}
               className={cn(
-                'flex min-h-11 cursor-pointer items-center gap-1.5 whitespace-nowrap transition-colors',
+                'flex min-h-11 cursor-pointer items-center whitespace-nowrap transition-colors',
                 'has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-1 has-[:focus-visible]:outline-blue',
                 tabs
                   ? cn(
-                      '-mb-px rounded-au pt-2 pb-2.5 text-base',
+                      // "Upcoming 2": one word space between label and count, as designed.
+                      '-mb-px gap-1 rounded-au pt-2 pb-2.5 text-base',
                       selected
                         ? 'font-semibold text-au-red shadow-[inset_0_-2px_0_var(--color-au-red)]'
                         : 'text-slate hover:text-ink',
                     )
                   : cn(
-                      'flex-1 justify-center rounded-lg px-3 text-[0.9375rem] font-semibold',
+                      'flex-1 justify-center gap-1.5 rounded-lg px-3 text-[0.9375rem] font-semibold',
                       selected ? 'bg-white text-au-red shadow-sm' : 'text-slate hover:text-ink',
                     ),
               )}

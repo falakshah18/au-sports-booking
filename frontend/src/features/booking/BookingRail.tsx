@@ -1,7 +1,6 @@
-import { X } from 'lucide-react';
 import { useState } from 'react';
 import { SportMark } from '@/components/brand/SportMark';
-import { Button, Skeleton, SLOT_KEY, SLOT_STYLES } from '@/components/ui';
+import { Skeleton, SLOT_KEY, SLOT_STYLES } from '@/components/ui';
 import type { Booking, PublicSettings } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
 import { CancelSpotSheet } from '@/features/my-bookings/CancelSpotSheet';
@@ -65,24 +64,24 @@ function TodayBookings({ bookings, loading, settings, serverNow }: BookingRailPr
                   </div>
                 </div>
                 {(canInvite || info?.canCancel) && (
-                  <div className="mt-2 grid grid-cols-2 gap-2">
+                  // The same two text actions as a My bookings row (AU Native SPEC §4.8).
+                  <div className="mt-1 flex flex-wrap gap-x-[22px] pl-12">
                     {canInvite && (
                       <InviteFriendsButton
-                        size="sm"
                         booking={booking}
-                        className={info?.canCancel ? undefined : 'col-span-2'}
+                        variant="ghost"
+                        size="sm"
+                        className="min-h-11! gap-1.5! px-0! py-0! text-[0.9375rem]! hover:bg-transparent! hover:underline active:bg-transparent!"
                       />
                     )}
                     {info?.canCancel && (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        leadingIcon={X}
+                      <button
+                        type="button"
                         onClick={() => setCancelling(booking)}
-                        className={canInvite ? undefined : 'col-span-2'}
+                        className="inline-flex min-h-11 items-center rounded-au text-[0.9375rem] font-semibold text-ink hover:underline"
                       >
                         Cancel
-                      </Button>
+                      </button>
                     )}
                   </div>
                 )}

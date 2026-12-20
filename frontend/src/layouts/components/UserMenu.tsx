@@ -4,15 +4,20 @@ import { Link } from 'react-router';
 import { useSession } from '@/auth/useSession';
 import { Avatar } from '@/components/ui';
 import { cn } from '@/lib/cn';
+import { initialsOf } from '@/lib/initials';
 
 /** Desktop avatar button with a small popover: name, email, optional Profile link, Sign out. */
 export function UserMenu({
   profileTo,
   showName = true,
+  tone = 'onDark',
 }: {
   profileTo?: string;
   showName?: boolean;
+  /** 'onDark' on the AU-red staff bars; 'light' on the AU Native white bar (student shell). */
+  tone?: 'onDark' | 'light';
 }) {
+  const light = tone === 'light';
   const { me, signOut } = useSession();
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -48,9 +53,24 @@ export function UserMenu({
         aria-expanded={open}
         aria-controls={menuId}
         onClick={() => setOpen((value) => !value)}
-        className="flex min-h-11 items-center gap-2 rounded-lg px-2 text-white hover:bg-white/10"
+        className={cn(
+          'flex min-h-11 items-center gap-2 px-2',
+          light
+            ? 'rounded-au text-ink hover:bg-offwhite'
+            : 'rounded-lg text-white hover:bg-white/10',
+        )}
       >
-        <Avatar name={me.full_name} tone="onDark" size="sm" />
+        {light ? (
+          // AU Native: the Profile page's square AU Red avatar, small.
+          <span
+            aria-hidden="true"
+            className="grid size-8 shrink-0 place-items-center rounded-au bg-au-red font-display text-[0.8125rem] font-bold text-white select-none"
+          >
+            {initialsOf(me.full_name)}
+          </span>
+        ) : (
+          <Avatar name={me.full_name} tone="onDark" size="sm" />
+        )}
         {showName && <span className="max-w-40 truncate font-semibold">{me.full_name}</span>}
         <ChevronDown
           aria-hidden="true"
@@ -63,7 +83,10 @@ export function UserMenu({
       {open && (
         <div
           id={menuId}
-          className="absolute top-full right-0 z-40 mt-2 w-64 rounded-xl border border-line bg-white p-2 text-ink shadow-lg"
+          className={cn(
+            'absolute top-full right-0 z-40 mt-2 w-64 border border-line bg-white p-2 text-ink shadow-lg',
+            light ? 'rounded-au' : 'rounded-xl',
+          )}
         >
           <div className="px-3 py-2">
             <p className="font-semibold wrap-anywhere">{me.full_name}</p>
@@ -75,7 +98,10 @@ export function UserMenu({
                 <Link
                   to={profileTo}
                   onClick={() => setOpen(false)}
-                  className="flex min-h-11 items-center gap-2 rounded-lg px-3 font-semibold hover:bg-offwhite"
+                  className={cn(
+                    'flex min-h-11 items-center gap-2 px-3 font-semibold hover:bg-offwhite',
+                    light ? 'rounded-au' : 'rounded-lg',
+                  )}
                 >
                   <CircleUser aria-hidden="true" size={20} strokeWidth={2} />
                   Profile
@@ -86,7 +112,10 @@ export function UserMenu({
               <button
                 type="button"
                 onClick={() => void signOut()}
-                className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 font-semibold text-au-red hover:bg-au-red-tint"
+                className={cn(
+                  'flex min-h-11 w-full items-center gap-2 px-3 font-semibold text-au-red hover:bg-au-red-tint',
+                  light ? 'rounded-au' : 'rounded-lg',
+                )}
               >
                 <LogOut aria-hidden="true" size={20} strokeWidth={2} />
                 Sign out

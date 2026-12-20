@@ -5,6 +5,10 @@
  * the venue, the sport mark, the sport in Playfair and Day / Time / Court columns.
  * No dependencies: the canvas uses the app's own self-hosted fonts and the bundled (same-origin)
  * photos, so it is never tainted.
+ *
+ * The message carries a link to the slot (`/invite?venue=…&start=…`). Chat apps show the server's
+ * own 1200 × 630 preview of it (backend `app/api/invite.py`, ADR-018); a friend who taps it lands
+ * on the Book page with that time picked out.
  */
 import { sportMeta } from '@/components/brand/sportMeta';
 import type { Booking } from '@/lib/api/types';
@@ -20,9 +24,42 @@ export interface InviteCardModel {
   time: string;
   /** First name of the student who booked, or null when unknown. */
   host: string | null;
+  /** The invite link (`https://<this app>/invite?venue=…&start=…`); null outside a browser. */
+  link: string | null;
 }
 
-export type InviteBooking = Pick<Booking, 'sport_name' | 'venue_name' | 'start_time' | 'end_time'>;
+export type InviteBooking = Pick<
+  Booking,
+  'venue_id' | 'sport_name' | 'venue_name' | 'start_time' | 'end_time'
+>;
+
+/** The origin the student is using ("https://sportsbooking-ahduni.web.app"); '' if unknown. */
+function appOrigin(): string {
+  const origin = typeof window === 'undefined' ? '' : window.location?.origin;
+  return origin && /^https?:\/\/[^/]+$/.test(origin) ? origin : '';
+}
+
+/**
+ * The link in the message: the server's preview page for this court and time, which sends people
+ * on to `/book?sport=&venue=&start=`. It names only the court and the time, like the card.
+ */
+export function inviteLink(
+  booking: Pick<InviteBooking, 'venue_id' | 'start_time'>,
+  origin: string = appOrigin(),
+): string | null {
+  if (!origin || !Number.isInteger(booking.venue_id) || booking.venue_id <= 0) return null;
+  const query = new URLSearchParams({ venue: String(booking.venue_id), start: booking.start_time });
+  return `${origin}/invite?${query.toString()}`;
+}
+
+/**
+ * The address printed on the card: the host this app is served from (there is no
+ * `sports.ahduni.edu.in`). Empty outside a browser, and then nothing is printed.
+ */
+export function inviteAddress(): string {
+  const host = typeof window === 'undefined' ? '' : window.location?.host;
+  return host ?? '';
+}
 
 export function firstName(fullName: string | null | undefined): string | null {
   const first = fullName?.trim().split(/\s+/)[0];
@@ -39,12 +76,17 @@ export function inviteCardModel(
     day: formatLongDay(toIstDateString(booking.start_time)),
     time: formatSlotRange(booking.start_time, booking.end_time),
     host: firstName(hostFullName),
+    link: inviteLink(booking),
   };
 }
 
-/** "Let's play Badminton! I've booked Court 2 for Friday 11 December, 5:00 – 6:00 PM. See you there." */
+/**
+ * "Let's play Badminton! I've booked Court 2 for Friday 11 December, 5:00 – 6:00 PM. See you there."
+ * and, on the next line, the invite link (chat apps turn it into the picture preview).
+ */
 export function inviteMessage(model: InviteCardModel): string {
-  return `Let's play ${model.sport}! I've booked ${model.court} for ${model.day}, ${model.time}. See you there.`;
+  const text = `Let's play ${model.sport}! I've booked ${model.court} for ${model.day}, ${model.time}. See you there.`;
+  return model.link ? `${text}\n${model.link}` : text;
 }
 
 /** Accessible description of the card picture. */
@@ -89,7 +131,6 @@ export function shortDay(day: string): string {
 
 export const CARD_WIDTH = 1080;
 export const CARD_HEIGHT = 1350;
-export const INVITE_URL = 'sports.ahduni.edu.in';
 /** Longest wait for the venue photo; after that the card is drawn without it. */
 export const PHOTO_TIMEOUT_MS = 4000;
 
@@ -395,18 +436,30 @@ export async function renderInviteCard(model: InviteCardModel): Promise<File | n
     ctx.fillText(fit.text, x, COLUMNS_Y + 104);
   });
 
-  // 6. Where (slate) and the app's address (AU Red).
-  ctx.font = `600 30px ${SANS}`;
-  const urlW = ctx.measureText(INVITE_URL).width;
-  ctx.fillStyle = RED;
-  ctx.fillText(INVITE_URL, CARD_WIDTH - MARGIN - urlW, FOOT_BASELINE);
+  // 6. Where (slate) and the app's address (AU Red), the host the student is using.
+  const address = inviteAddress()
+    ? fitText(ctx, inviteAddress(), {
+        weight: 600,
+        family: SANS,
+        max: 30,
+        min: 22,
+        maxWidth: INNER * 0.6,
+      })
+    : null;
+  let urlW = 0;
+  if (address) {
+    ctx.font = `600 ${address.size}px ${SANS}`;
+    urlW = ctx.measureText(address.text).width;
+    ctx.fillStyle = RED;
+    ctx.fillText(address.text, CARD_WIDTH - MARGIN - urlW, FOOT_BASELINE);
+  }
   if (meta.where) {
     const where = fitText(ctx, meta.where, {
       weight: 400,
       family: SANS,
       max: 30,
       min: 22,
-      maxWidth: INNER - urlW - 32,
+      maxWidth: INNER - urlW - (address ? 32 : 0),
     });
     ctx.fillStyle = SLATE;
     ctx.font = `400 ${where.size}px ${SANS}`;

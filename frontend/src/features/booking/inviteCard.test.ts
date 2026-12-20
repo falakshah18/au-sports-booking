@@ -3,7 +3,9 @@ import {
   firstName,
   inviteCardAlt,
   inviteCardModel,
+  inviteAddress,
   inviteFileName,
+  inviteLink,
   inviteMessage,
   inviteUnit,
   renderInviteCard,
@@ -13,6 +15,7 @@ import {
 } from './inviteCard';
 
 const booking: InviteBooking = {
+  venue_id: 3,
   sport_name: 'Badminton',
   venue_name: 'Court 2',
   start_time: '2026-12-11T17:00:00+05:30',
@@ -25,6 +28,7 @@ const model: InviteCardModel = {
   day: 'Friday 11 December',
   time: '5:00 – 6:00 PM',
   host: 'Ananya',
+  link: `${window.location.origin}/invite?venue=3&start=2026-12-11T17%3A00%3A00%2B05%3A30`,
 };
 
 describe('firstName', () => {
@@ -85,13 +89,66 @@ describe('inviteCardModel', () => {
   });
 });
 
+describe('inviteLink', () => {
+  it("points at this app's /invite page with the court and the start, encoded", () => {
+    expect(inviteLink(booking, 'https://sportsbooking-ahduni.web.app')).toBe(
+      'https://sportsbooking-ahduni.web.app/invite?venue=3&start=2026-12-11T17%3A00%3A00%2B05%3A30',
+    );
+  });
+
+  it('uses the origin the student is on by default', () => {
+    expect(inviteLink(booking)).toBe(model.link);
+    expect(new URL(model.link!).origin).toBe(window.location.origin);
+  });
+
+  it('round-trips the start exactly (a raw "+" would arrive as a space)', () => {
+    const url = new URL(inviteLink(booking, 'https://a.example')!);
+    expect(url.pathname).toBe('/invite');
+    expect(url.searchParams.get('start')).toBe(booking.start_time);
+    expect(url.searchParams.get('venue')).toBe('3');
+    expect([...url.searchParams.keys()]).toEqual(['venue', 'start']);
+  });
+
+  it('carries nothing about who booked', () => {
+    const link = inviteLink(booking, 'https://a.example')!;
+    expect(link).not.toMatch(/ananya|iyer|user|host|name|email/i);
+  });
+
+  it.each([
+    ['no origin', booking, ''],
+    ['a venue id of 0', { ...booking, venue_id: 0 }, 'https://a.example'],
+    ['a fractional venue id', { ...booking, venue_id: 1.5 }, 'https://a.example'],
+  ])('is null with %s', (_name, b, origin) => {
+    expect(inviteLink(b, origin)).toBeNull();
+  });
+});
+
+describe('inviteAddress', () => {
+  it('is the host this app is served from, never the made-up sports.ahduni.edu.in', () => {
+    expect(inviteAddress()).toBe(window.location.host);
+    expect(inviteAddress()).not.toBe('sports.ahduni.edu.in');
+  });
+});
+
 describe('inviteMessage', () => {
-  it('names the sport, court, day and time, with no link', () => {
-    const message = inviteMessage(model);
+  it('names the sport, court, day and time, then the invite link on its own line', () => {
+    expect(inviteMessage(model)).toBe(
+      "Let's play Badminton! I've booked Court 2 for Friday 11 December, 5:00 – 6:00 PM. See you there.\n" +
+        model.link,
+    );
+  });
+
+  it('is the sentence alone when there is no link', () => {
+    const message = inviteMessage({ ...model, link: null });
     expect(message).toBe(
       "Let's play Badminton! I've booked Court 2 for Friday 11 December, 5:00 – 6:00 PM. See you there.",
     );
     expect(message).not.toMatch(/https?:|\/book|www\.|\?sport=/);
+  });
+
+  it('never links to /book directly or names the host', () => {
+    const message = inviteMessage(model);
+    expect(message).not.toMatch(/\/book|\?sport=|Ananya/);
   });
 
   it('does not change with the host (the message is in their own voice)', () => {
@@ -283,15 +340,18 @@ describe('renderInviteCard', () => {
       '5:00 – 6:00 PM',
       'COURT',
       'Court 2',
-      'sports.ahduni.edu.in',
+      window.location.host,
       'University Centre, Level 1',
     ]);
     const find = (text: string) => texts.find((t) => t.text === text)!;
     expect(find('AU Sports')).toMatchObject({ fill: '#801214' });
     expect(find('AU Sports').font).toMatch(/700 .*Playfair Display/);
     expect(find("YOU'RE INVITED TO PLAY").fill).toBe('#801214');
-    expect(find('sports.ahduni.edu.in')).toMatchObject({ fill: '#801214' });
-    expect(find('sports.ahduni.edu.in').font).toMatch(/^600 /);
+    expect(find(window.location.host)).toMatchObject({ fill: '#801214' });
+    expect(find(window.location.host).font).toMatch(/^600 /);
+    expect(order).not.toContain('sports.ahduni.edu.in');
+    // The picture never prints the link's query (court id, start).
+    expect(order.join(' ')).not.toMatch(/invite\?|venue=/);
     expect(find('University Centre, Level 1').fill).toBe('#5F6566');
     expect(find('Badminton').font).toMatch(/^700 160px .*Playfair Display/);
     expect(find('Court 2').font).toMatch(/^600 .*Playfair Display/);
@@ -368,7 +428,7 @@ describe('renderInviteCard', () => {
     const drawn = texts.map((t) => t.text);
     expect(drawn).toContain('Kabaddi');
     expect(drawn.filter((t) => t === 'Ka')).toHaveLength(2); // stone-panel mark + "on" mark
-    expect(drawn).toContain('sports.ahduni.edu.in');
+    expect(drawn).toContain(window.location.host);
   });
 
   it('draws tracked caps letter by letter where the canvas has no letterSpacing', async () => {

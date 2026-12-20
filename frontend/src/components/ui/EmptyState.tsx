@@ -1,6 +1,7 @@
 import { Inbox, type LucideIcon } from 'lucide-react';
 import { type ReactNode } from 'react';
 import { cn } from '@/lib/cn';
+import { useSurface, type Surface } from './surface';
 
 export interface EmptyStateProps {
   icon?: LucideIcon;
@@ -11,6 +12,11 @@ export interface EmptyStateProps {
   action?: ReactNode;
   /** Make the title a heading when the empty state is the whole page (not-found, no access). */
   headingLevel?: 1 | 2;
+  /**
+   * 'native': AU Native (student pages): words under an ink rule, left-aligned, a small line
+   * icon beside the title, no grey disc. Defaults to the nearest SurfaceContext.
+   */
+  variant?: Surface;
   className?: string;
 }
 
@@ -20,9 +26,27 @@ export function EmptyState({
   text,
   action,
   headingLevel,
+  variant,
   className,
 }: EmptyStateProps) {
+  const native = useSurface(variant) === 'native';
   const Title = headingLevel ? (`h${headingLevel}` as const) : 'p';
+  if (native) {
+    return (
+      <div className={cn('border-t border-ink pt-5 pb-8', className)}>
+        <div className="flex items-center gap-2.5">
+          <Icon aria-hidden="true" size={22} strokeWidth={1.6} className="shrink-0 text-slate" />
+          <Title className="font-display text-[1.375rem] leading-[1.15] font-bold text-ink">
+            {title}
+          </Title>
+        </div>
+        {text && (
+          <p className="mt-1.5 max-w-md text-[0.9375rem] leading-[1.45] text-charcoal">{text}</p>
+        )}
+        {action && <div className="mt-5 flex flex-wrap gap-2">{action}</div>}
+      </div>
+    );
+  }
   return (
     <div className={cn('flex flex-col items-center px-6 py-10 text-center', className)}>
       <span className="mb-3 flex size-14 items-center justify-center rounded-full bg-offwhite text-slate">

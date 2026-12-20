@@ -16,7 +16,15 @@ import type {
   SlotGrid,
   SlotState,
 } from '@/lib/api/types';
-import { addDays, formatDate, formatTime, IST_TIME_ZONE, toIstDateString } from '@/lib/time';
+import {
+  addDays,
+  formatDate,
+  formatTime,
+  hhmmToMinutes,
+  IST_TIME_ZONE,
+  toIstDateString,
+  toIstTimeString,
+} from '@/lib/time';
 
 const MINUTE_MS = 60_000;
 const ts = (iso: string) => Date.parse(iso);
@@ -601,6 +609,28 @@ export function freeCount(courts: CourtSlots[]): number {
     (sum, court) => sum + court.slots.filter((slot) => isBookable(slot.state)).length,
     0,
   );
+}
+
+/** Hours from this time (IST) on are "the evening" in the venue header. */
+export const EVENING_FROM_MINUTES = 17 * 60;
+
+/**
+ * The day words after the venue header's count (SPEC §4.4, "5 courts · 10 free this evening"):
+ * "this evening" when the grid is today's and every hour still to come starts at 5 PM or later;
+ * "today" otherwise on today (and when nothing is left); "on Sat 12 Dec" for any other day.
+ */
+export function venueWhen(
+  courts: CourtSlots[],
+  date: IsoDate | undefined,
+  today: IsoDate | undefined,
+): string {
+  const phrase = whenPhrase(date, today);
+  if (phrase !== 'today') return phrase;
+  const upcoming = hourGroups(courts).filter((group) => !group.past);
+  const evening =
+    upcoming.length > 0 &&
+    upcoming.every((group) => hhmmToMinutes(toIstTimeString(group.start)) >= EVENING_FROM_MINUTES);
+  return evening ? 'this evening' : 'today';
 }
 
 /**

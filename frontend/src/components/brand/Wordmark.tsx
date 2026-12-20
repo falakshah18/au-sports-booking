@@ -8,6 +8,11 @@ export interface WordmarkProps {
    * DOM for screen readers, so the accessible text is "AU Sports Booking" either way.
    */
   compact?: boolean;
+  /**
+   * 'display': AU Native (student shell): Playfair Display 700 in AU Red, the same face as the
+   * "AU Sports" mark on the sign-in photo. Default: Source Sans 3 700 in the inherited colour.
+   */
+  look?: 'sans' | 'display';
   className?: string;
 }
 
@@ -16,11 +21,12 @@ export interface WordmarkProps {
  * office was not asked and the fallback is used (decision of 17 Dec 2026, #107). It inherits the
  * text colour, so it is white on the AU-red bars and stays legible in forced-colours mode.
  */
-export function Wordmark({ compact = false, className }: WordmarkProps) {
+export function Wordmark({ compact = false, look = 'sans', className }: WordmarkProps) {
   return (
     <span
       className={cn(
-        'inline-block text-xl leading-none font-bold tracking-tight select-none',
+        'inline-block leading-none font-bold select-none',
+        look === 'display' ? 'font-display text-[1.3125rem] text-au-red' : 'text-xl tracking-tight',
         compact ? 'shrink-0' : 'min-w-0 break-words',
         className,
       )}

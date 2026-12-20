@@ -41,6 +41,8 @@ export interface ConfirmBookingSheetProps {
  * S06 / SD02 "Book this court?" in AU Native (SPEC §4.6): bottom sheet on phones, dialog on
  * desktop. Sport, court, day, time and where, each with a Change link, then one note with the
  * whole-court line and the quota sentence. One booking takes the whole court (decision #61).
+ * Only two more lines can appear, when they matter: the amber "already started" warning and
+ * "Cancelling is turned off…" when the office has switched self-cancel off.
  */
 export function ConfirmBookingSheet({
   court,
@@ -113,7 +115,11 @@ export function ConfirmBookingSheet({
         <span>The whole court, for you and your friends.</span>
         {quotaSentence && <span> {quotaSentence}</span>}
       </p>
-      <p className="mt-1.5 text-sm leading-[1.45] text-charcoal">{lines.cancel}</p>
+      {/* No cancel-window line (the prototype has none; My bookings shows "Free cancellation
+          until …" on the row). Only the case that changes the decision is said here. */}
+      {!settings.enable_self_cancellation && (
+        <p className="mt-1.5 text-sm leading-[1.45] text-charcoal">{lines.cancel}</p>
+      )}
       {unavailableText ? (
         <p role="status" className="mt-3 text-sm font-semibold text-amber">
           {unavailableText}

@@ -1,4 +1,4 @@
-import { CalendarPlus } from 'lucide-react';
+import { CalendarCheck, CalendarPlus, History, type LucideIcon } from 'lucide-react';
 import { useRef, useState, type ReactNode } from 'react';
 import { useSession } from '@/auth/useSession';
 import { Banner, Button, ButtonLink, Segmented, Skeleton } from '@/components/ui';
@@ -11,13 +11,29 @@ import { groupByDay } from './bookingDays';
 
 type Tab = 'upcoming' | 'past';
 
-/** Empty list in AU Native: words over a 1px rule, no illustration. */
-function EmptyList({ title, text, action }: { title: string; text: string; action?: ReactNode }) {
+/**
+ * Empty list in AU Native: the same look as EmptyState's native variant (a line icon beside a
+ * Playfair line, then what to do), without its top rule: the tabs already draw one.
+ */
+function EmptyList({
+  icon: Icon,
+  title,
+  text,
+  action,
+}: {
+  icon: LucideIcon;
+  title: string;
+  text: string;
+  action?: ReactNode;
+}) {
   return (
-    <div className="pt-5">
-      <p className="text-lg font-semibold text-ink">{title}</p>
-      <p className="mt-1 text-[0.9375rem] text-charcoal">{text}</p>
-      {action && <div className="mt-4">{action}</div>}
+    <div className="pt-6 pb-8">
+      <div className="flex items-center gap-2.5">
+        <Icon aria-hidden="true" size={22} strokeWidth={1.6} className="shrink-0 text-slate" />
+        <p className="font-display text-[1.375rem] leading-[1.15] font-bold text-ink">{title}</p>
+      </div>
+      <p className="mt-1.5 text-[0.9375rem] leading-[1.45] text-charcoal">{text}</p>
+      {action && <div className="mt-5">{action}</div>}
     </div>
   );
 }
@@ -94,7 +110,7 @@ export default function MyBookingsPage() {
     body = (
       <Banner
         tone="danger"
-        className="mt-4 rounded-au"
+        className="mt-4"
         title="We couldn't load your bookings."
         text={getErrorMessage(query.error)}
         action={
@@ -108,6 +124,7 @@ export default function MyBookingsPage() {
     body =
       upcomingRows.length === 0 ? (
         <EmptyList
+          icon={CalendarCheck}
           title="No upcoming bookings"
           text="Book a court and it will show up here."
           action={
@@ -136,7 +153,7 @@ export default function MyBookingsPage() {
                     onCancelled={cancelled}
                   />
                 ) : (
-                  <CancelledBookingRow key={booking.id} booking={booking} bookAgain />
+                  <CancelledBookingRow key={booking.id} booking={booking} bookAgain today={today} />
                 ),
               )}
             </DayGroup>
@@ -147,6 +164,7 @@ export default function MyBookingsPage() {
     body =
       past.length === 0 ? (
         <EmptyList
+          icon={History}
           title="Nothing here yet"
           text="Games you've played or cancelled will show up here."
         />
@@ -155,7 +173,7 @@ export default function MyBookingsPage() {
           {groupByDay(past).map(([date, bookings]) => (
             <DayGroup key={date} date={date} today={today}>
               {bookings.map((booking) => (
-                <PastBookingRow key={booking.id} booking={booking} />
+                <PastBookingRow key={booking.id} booking={booking} today={today} />
               ))}
             </DayGroup>
           ))}

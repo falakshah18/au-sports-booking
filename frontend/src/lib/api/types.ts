@@ -539,6 +539,12 @@ export interface Booking {
    * Show it through `officeReasonForStudent()` (lib/cancellationReason.ts).
    */
   cancellation_reason: string | null;
+  /**
+   * When the booking was cancelled (by the student or the office), in IST; null while
+   * CONFIRMED and for bookings cancelled before migration 0026. My bookings signs an office
+   * cancellation "Sports office, 18 Dec" from it. Never says who cancelled.
+   */
+  cancelled_at: IsoDateTime | null;
   created_at: IsoDateTime;
   booked_count: number;
   capacity: number;

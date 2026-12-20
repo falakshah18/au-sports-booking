@@ -165,6 +165,62 @@ describe('LoginPage (S01)', () => {
     );
   });
 
+  it('ends with a quiet footer: the year, AU Sports and the place', () => {
+    renderRoutes(loginRoute, { initialPath: '/login' });
+    const footer = screen.getByRole('contentinfo');
+    expect(footer).toHaveTextContent(`© ${new Date().getFullYear()} AU Sports`);
+    expect(footer).toHaveTextContent('Ahmedabad, India');
+    // Outside main, so the skip link lands on the sign-in itself.
+    expect(screen.getByRole('main')).not.toContainElement(footer);
+  });
+
+  it('offers "Install the app" only once the browser says the app can be installed', async () => {
+    const user = userEvent.setup();
+    renderRoutes(loginRoute, { initialPath: '/login' });
+    expect(screen.queryByRole('button', { name: 'Install the app' })).not.toBeInTheDocument();
+
+    const prompt = vi.fn().mockResolvedValue(undefined);
+    const event = Object.assign(new Event('beforeinstallprompt', { cancelable: true }), {
+      prompt,
+      userChoice: Promise.resolve({ outcome: 'accepted' as const }),
+    });
+    act(() => {
+      window.dispatchEvent(event);
+    });
+    // The browser's own mini-infobar is kept away; the footer link offers it instead.
+    expect(event.defaultPrevented).toBe(true);
+    await user.click(await screen.findByRole('button', { name: 'Install the app' }));
+    expect(prompt).toHaveBeenCalledTimes(1);
+    // The event can be used once: the link goes away.
+    expect(screen.queryByRole('button', { name: 'Install the app' })).not.toBeInTheDocument();
+  });
+
+  it('drops "Install the app" when the app gets installed another way', async () => {
+    renderRoutes(loginRoute, { initialPath: '/login' });
+    act(() => {
+      window.dispatchEvent(
+        Object.assign(new Event('beforeinstallprompt', { cancelable: true }), {
+          prompt: vi.fn(),
+          userChoice: Promise.resolve({ outcome: 'dismissed' as const }),
+        }),
+      );
+    });
+    expect(await screen.findByRole('button', { name: 'Install the app' })).toBeInTheDocument();
+    act(() => {
+      window.dispatchEvent(new Event('appinstalled'));
+    });
+    expect(screen.queryByRole('button', { name: 'Install the app' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the mock Google button on one line, as "Continue with Google (mock)"', () => {
+    envMock.authMocked = true;
+    renderRoutes(loginRoute, { initialPath: '/login' });
+    const button = screen.getByRole('button', { name: 'Continue with Google (mock)' });
+    expect(button.querySelector('.whitespace-nowrap')).toHaveTextContent(
+      'Continue with Google (mock)',
+    );
+  });
+
   it('sends the Google credential as the id token and caches the returned Me', async () => {
     const user = userEvent.setup();
     const me = makeMe();
@@ -268,13 +324,13 @@ describe('LoginPage (S01)', () => {
     envMock.authMocked = true;
     vi.mocked(signInWithGoogle).mockResolvedValue(makeMe());
     renderRoutes(loginRoute, { initialPath: '/login' });
-    await user.click(screen.getByRole('button', { name: /Continue with AU Google account/ }));
+    await user.click(screen.getByRole('button', { name: 'Continue with Google (mock)' }));
     expect(signInWithGoogle).toHaveBeenCalledWith('mock-google-id-token');
   });
 
   it.each([
     ['Google', false, 'Google OK'],
-    ['mock', true, /Continue with AU Google account/],
+    ['mock', true, 'Continue with Google (mock)'],
   ])(
     'says "Signing you in…" (a real ellipsis) while the %s sign-in is in flight',
     async (_name, mocked, button) => {

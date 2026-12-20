@@ -109,7 +109,9 @@ export function SlotButton({
         {status.display === 'selected' && (
           <Icon aria-hidden="true" size={15} strokeWidth={2.2} className="shrink-0" />
         )}
-        <span className="truncate">{status.text}</span>
+        {/* Court cells truncate (the name is in the accessible name); board cells are narrow, so
+            "Closed · Inter-college practice" takes two lines there instead of an ellipsis. */}
+        <span className={court ? 'truncate' : 'line-clamp-2 break-words'}>{status.text}</span>
       </span>
     </button>
   );

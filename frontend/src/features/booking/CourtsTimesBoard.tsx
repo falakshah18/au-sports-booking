@@ -59,7 +59,7 @@ export function CourtsTimesBoard({
           <tr className="border-b border-line">
             <th
               scope="col"
-              className="sticky left-0 z-10 w-28 bg-white px-2 py-1.5 text-left font-semibold"
+              className="sticky left-0 z-10 w-24 bg-white px-2 py-1.5 text-left font-semibold"
             >
               <span className="sr-only">Court</span>
               {pastCount > 0 && (
@@ -96,7 +96,7 @@ export function CourtsTimesBoard({
                   <span className="font-display text-[1.1875rem] leading-none font-semibold text-ink">
                     {clock}
                   </span>
-                  <span className="ml-1 text-xs font-semibold tracking-[0.04em] text-slate">
+                  <span className="ml-0.5 text-xs font-semibold tracking-[0.04em] text-slate">
                     {period}
                   </span>
                 </th>
@@ -122,7 +122,7 @@ export function CourtsTimesBoard({
                 const key = slotKey(court.venue_id, start);
                 const slot = byKey.get(key);
                 return (
-                  <td key={start} className="min-w-[6.25rem] px-[2.5px] py-1 align-middle">
+                  <td key={start} className="min-w-20 px-[2.5px] py-[2.5px] align-middle">
                     {slot ? (
                       <SlotCell
                         court={court}

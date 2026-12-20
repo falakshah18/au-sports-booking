@@ -43,6 +43,7 @@ import {
   slotKey,
   takenNotice,
   undoWindowMs,
+  venueWhen,
   whenPhrase,
   type Notice,
 } from './bookingUtils';
@@ -457,7 +458,7 @@ export default function BookPage() {
       {readOnly && (
         <Banner
           tone="info"
-          className="mt-4 rounded-au"
+          className="mt-4 mb-1"
           title={
             stage === 'pending'
               ? "Your ID check isn't finished yet"
@@ -497,7 +498,7 @@ export default function BookPage() {
         <VenueHeader
           sportName={gridSport.name}
           courts={courts}
-          when={whenPhrase(gridDate, today)}
+          when={venueWhen(courts, gridDate, today)}
         />
       )}
       {isDesktop && courts.length > 0 && (
@@ -519,18 +520,28 @@ export default function BookPage() {
 
   return (
     <SlotsReadOnlyContext.Provider value={readOnly}>
-      <div aria-busy={slotsQuery.isPlaceholderData || undefined}>
-        <header className="pt-5 lg:pt-0">
-          <div className="flex items-baseline justify-between gap-3">
-            <p className="eyebrow-au">Ahmedabad University</p>
-            <QuotaLine summary={quota} when={when} loading={quotaQuery.isPending} />
+      {/* Tablets: the phone layout in a centred column instead of stretched to the edges. */}
+      <div
+        aria-busy={slotsQuery.isPlaceholderData || undefined}
+        className="md:mx-auto md:max-w-2xl lg:max-w-none"
+      >
+        <header>
+          {/* Wraps under the eyebrow on narrow phones (320px) instead of breaking either line. */}
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+            <p className="eyebrow-au whitespace-nowrap">Ahmedabad University</p>
+            <QuotaLine
+              summary={quota}
+              when={when}
+              loading={quotaQuery.isPending}
+              className="whitespace-nowrap"
+            />
           </div>
           <h1 className="mt-1.5 font-display text-[1.9375rem] leading-[1.1] font-bold tracking-[-0.005em] text-au-red">
             Book a court
           </h1>
         </header>
         {isDesktop ? (
-          <div className="grid grid-cols-[minmax(0,1fr)_22rem] items-start gap-6">
+          <div className="grid grid-cols-[minmax(0,1fr)_20rem] items-start gap-8">
             <div className="min-w-0">{controls}</div>
             {settings && (
               <BookingRail
@@ -587,8 +598,9 @@ function GridSkeleton() {
 
 /**
  * Venue header (SPEC §4.4): the facility photo, the sport in Playfair, where it is played, and
- * "4 courts · 10 free today". The count is every free court-hour (`open` + `last`) in the grid on
- * screen; "today" or "on Sat, 12 Dec" says which day, so it is true on any day.
+ * "4 courts · 10 free this evening". The count is every free court-hour (`open` + `last`) in the
+ * grid on screen; `venueWhen` says which part of which day ("this evening", "today", "on Sat 12
+ * Dec"), so it is true on any day.
  */
 function VenueHeader({
   sportName,
@@ -615,7 +627,7 @@ function VenueHeader({
         <span aria-hidden="true" className="h-[72px] w-24 rounded-au bg-offwhite" />
       )}
       <div className="min-w-0">
-        <h2 className="font-display text-[1.375rem] leading-[1.1] font-bold text-ink">
+        <h2 className="font-display text-[1.375rem] leading-[1.1] font-bold break-words text-ink">
           {sportName}
         </h2>
         {meta.where && <p className="mt-[3px] text-sm text-slate">{meta.where}</p>}

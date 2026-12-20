@@ -4,7 +4,9 @@ import { canShare, copyText, downloadFile, shareInvite } from './invite';
 const file = new File(['png'], 'badminton-court-2-friday-11-december.png', { type: 'image/png' });
 const data = {
   title: 'Badminton · Court 2',
-  text: "Let's play Badminton! I've booked Court 2 for Friday 11 December, 5:00 – 6:00 PM. See you there.",
+  text:
+    "Let's play Badminton! I've booked Court 2 for Friday 11 December, 5:00 – 6:00 PM. See you there.\n" +
+    'https://sportsbooking-ahduni.web.app/invite?venue=3&start=2026-12-11T17%3A00%3A00%2B05%3A30',
 };
 
 function setNavigator(nav: Record<string, unknown>) {
@@ -82,11 +84,13 @@ describe('shareInvite (Invite friends)', () => {
     await expect(shareInvite({ ...data, file: null })).resolves.toBe('failed');
   });
 
-  it('never sends a url (friends book nothing themselves)', async () => {
+  it('sends the link inside the text, never as a separate url (Android would print it twice)', async () => {
     const share = vi.fn().mockResolvedValue(undefined);
     setNavigator({ share, canShare: () => true });
     await shareInvite({ ...data, file });
     expect(share.mock.calls[0][0]).not.toHaveProperty('url');
+    const sent = share.mock.calls[0][0] as ShareData;
+    expect(sent.text).toContain('/invite?venue=3&start=');
   });
 });
 

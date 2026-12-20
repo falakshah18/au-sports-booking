@@ -1,7 +1,5 @@
 # AU Native: build spec for the student panel
 
-> Copied from the design handoff kit (`AU-Sports-AU-Native-handoff.zip`, 19 Dec 2026). The kit's `prototype/`, `screens/` (2x PNGs of every phone screen) and `assets/` are not in the repository because of their size; the photos and the sport-mark code now live in `frontend/src/assets/sports/` and `frontend/src/components/brand/`. Decision: [ADR-018](../05-decisions/ADR-018-au-native-student-panel.md). Where the build departs from this spec, ADR-018 says so.
-
 This spec covers the student side of AU Sports: sign in, book, confirm, "You're in!", my bookings, profile and the invite card. Its goal is to rebuild that side in the AU Native design so it matches the prototype exactly. Staff pages are out of scope.
 
 **How to use it:** open `prototype/d/au-native.html` (see README), keep the screenshots in `screens/` next to you, and work through the sections in order. Every measurement below comes from the prototype's CSS, which is in `prototype/d/au-native.html`, `css:` block, scoped `.an`. If this spec and the prototype ever disagree, the prototype wins.

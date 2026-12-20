@@ -106,7 +106,7 @@ describe('successLine (SPEC §4.7)', () => {
       'The whole court is yours. That was your fourth booking today.',
     );
     expect(successLine(0, 1, 'today')).toBe(
-      'The whole court is yours. That was your 1 booking today.',
+      'The whole court is yours. That was your only booking today.',
     );
     expect(successLine(0, undefined, 'on Mon, 21 Dec')).toBe(
       'The whole court is yours. That was your last booking on Mon, 21 Dec.',

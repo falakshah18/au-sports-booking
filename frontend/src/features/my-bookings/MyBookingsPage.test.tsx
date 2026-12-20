@@ -45,6 +45,7 @@ function fakeBooking(overrides: Partial<Booking>): Booking {
     status: 'CONFIRMED',
     spot_no: 1,
     cancellation_reason: null,
+    cancelled_at: null,
     created_at: addMinutes(mockNow(), -120).toISOString(),
     booked_count: 1,
     capacity: 1,
@@ -80,13 +81,14 @@ describe('MyBookingsPage — Upcoming (S09)', () => {
       'Table tennis, Table 1',
     );
 
-    // Yesterday's game cancelled by the office, with the reason quoted and signed.
+    // Yesterday's game cancelled by the office, with the reason quoted and signed with the day
+    // the office cancelled it.
     const yesterday = within(list).getByRole('list', { name: 'Yesterday, Thursday 10 December' });
     expect(within(yesterday).getByText('Cancelled by office')).toHaveClass('text-danger');
     expect(
       within(yesterday).getByText('“Court closed for inter-college practice. Sorry!”'),
     ).toBeInTheDocument();
-    expect(within(yesterday).getByText('Sports office')).toBeInTheDocument();
+    expect(within(yesterday).getByText('Sports office, 10 Dec')).toBeInTheDocument();
     expect(yesterday.querySelector('[data-sport-mark="off"]')).not.toBeNull();
     expect(within(yesterday).getByRole('heading', { level: 3 })).toHaveClass(
       'line-through',
@@ -171,9 +173,18 @@ describe('MyBookingsPage — Upcoming (S09)', () => {
       const { user } = renderPage();
       await user.click(await screen.findByRole('button', { name: 'Invite friends' }));
       const sheet = await screen.findByRole('dialog', { name: 'Invite friends' });
-      const message =
+      const sentence =
         "Let's play Badminton! I've booked Court 1 for Saturday 12 December, 9:00 – 10:00 AM. See you there.";
-      expect(within(sheet).getByText(message)).toBeInTheDocument();
+      // The message ends with the invite link on its own line (ADR-018).
+      const shown = within(sheet).getByText((text) => text.startsWith(`${sentence} `), {
+        selector: 'p',
+      });
+      const message = shown.textContent;
+      expect(message).toMatch(
+        new RegExp(
+          `^${sentence.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\n${window.location.origin}/invite\\?venue=\\d+&start=\\S+$`,
+        ),
+      );
       await user.click(await within(sheet).findByRole('button', { name: 'Share' }));
       expect(share).toHaveBeenCalledTimes(1);
       const [data] = share.mock.calls[0] as [ShareData];
@@ -336,5 +347,54 @@ describe('MyBookingsPage — Past', () => {
     expect(
       within(list).getByText(/“The sports office closed Badminton Court 5.”/),
     ).toBeInTheDocument();
+  });
+
+  it('signs an office cancellation with the IST day it was cancelled, or "Sports office" alone', async () => {
+    const cancelled = (
+      id: string,
+      status: Booking['status'],
+      reason: string | null,
+      cancelledAt: string | null,
+    ) =>
+      fakeBooking({
+        id,
+        status,
+        cancellation_reason: reason,
+        cancelled_at: cancelledAt,
+        start_time: '2026-12-08T18:00:00+05:30',
+        end_time: '2026-12-08T19:00:00+05:30',
+        booking_date: '2026-12-08',
+      });
+    server.use(
+      http.get(api('/me/bookings'), () =>
+        HttpResponse.json<MyBookings>({
+          upcoming: [],
+          past: [
+            // 19:00 UTC on 6 Dec is 00:30 IST on 7 Dec: the IST day counts.
+            cancelled('d1', 'CANCELLED_BY_ADMIN', 'Court maintenance', '2026-12-06T19:00:00Z'),
+            // Cancelled before the API recorded the time.
+            cancelled('d2', 'CANCELLED_BY_ADMIN', 'Practice', null),
+            // Another year (the server says it is 2026): the year is added.
+            cancelled('d3', 'CANCELLED_BY_ADMIN', 'Floor polishing', '2025-12-30T10:00:00+05:30'),
+            // The student's own cancel: no quote, no sign-off, whatever the time.
+            cancelled('d4', 'CANCELLED_BY_USER', null, '2026-12-07T09:00:00+05:30'),
+          ],
+          server_time: mockNow().toISOString(),
+        }),
+      ),
+    );
+    const { user } = renderPage();
+    expect(await screen.findByText('No upcoming bookings')).toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: 'Past' }));
+
+    const list = screen.getByRole('list', { name: 'Past bookings' });
+    const signOffOf = (quote: string) =>
+      within(list).getByText(quote).closest('figure')!.querySelector('figcaption')!.textContent;
+    expect(signOffOf('“Court maintenance”')).toBe('Sports office, 7 Dec');
+    expect(signOffOf('“Practice”')).toBe('Sports office');
+    expect(signOffOf('“Floor polishing”')).toBe('Sports office, 30 Dec 2025');
+    const mine = within(list).getByText('Cancelled').closest('li')!;
+    expect(mine.querySelector('figcaption')).toBeNull();
+    expect(mine.textContent).not.toMatch(/Sports office/);
   });
 });
