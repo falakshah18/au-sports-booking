@@ -65,6 +65,9 @@ def test_every_proxy_location_overwrites_x_forwarded_for_with_the_socket_peer() 
     proxies = [
         _location("location = /api/v1/me/onboarding"),
         _location("location ^~ /api/"),
+        # Invite friends link previews (ADR-018), answered by the API.
+        _location("location = /invite"),
+        _location("location ^~ /invite/"),
     ]
     assert SITE_CONF.count("proxy_pass ") == len(proxies)
     for body in proxies:

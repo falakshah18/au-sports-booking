@@ -11,7 +11,10 @@ export interface BottomTab {
   badge?: number;
 }
 
-/** Fixed mobile bottom navigation: icon + visible label, 64px tall, safe-area aware. */
+/**
+ * Fixed mobile bottom navigation in AU Native (handoff SPEC §4.11): white, a 1px top rule, icon +
+ * visible label; the active tab is AU Red 600 with a 2px bar on top. 64px tall, safe-area aware.
+ */
 export function BottomTabs({
   tabs,
   label = 'Main',
@@ -40,13 +43,15 @@ export function BottomTabs({
               end={end}
               className={({ isActive }) =>
                 cn(
-                  'group flex flex-1 flex-col items-center justify-center gap-0.5 text-xs transition-colors',
-                  isActive ? 'font-bold text-au-red' : 'font-semibold text-slate hover:text-ink',
+                  'group relative flex flex-1 flex-col items-center justify-center gap-1 text-[0.78125rem] transition-colors',
+                  isActive
+                    ? 'font-semibold text-au-red before:absolute before:inset-x-[30%] before:-top-px before:h-0.5 before:bg-au-red'
+                    : 'font-normal text-slate hover:text-ink',
                 )
               }
             >
-              <span className="relative flex h-8 w-14 items-center justify-center rounded-full group-aria-[current=page]:bg-au-red-tint">
-                <Icon aria-hidden="true" size={24} strokeWidth={2} />
+              <span className="relative flex h-6 w-14 items-center justify-center">
+                <Icon aria-hidden="true" size={22} strokeWidth={1.6} />
                 {badge !== undefined && badge > 0 && (
                   <span
                     aria-hidden="true"

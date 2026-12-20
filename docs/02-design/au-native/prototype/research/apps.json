@@ -1,0 +1,937 @@
+[
+ {
+  "app": "Playtomic",
+  "url": "https://apps.apple.com/in/app/playtomic-play-padel/id1242321076",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/62/ec/16/62ec1660-cd1b-20df-1120-e423ed5ded9a/Screen3.png/392x696bb.png",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/37/21/12/37211272-33c9-77e7-79f6-2907969f8f51/Screen4.png/392x696bb.png",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/be/f2/ff/bef2ff72-c595-caa0-3cd9-9bde2d3183b6/Screen5.png/392x696bb.png"
+  ],
+  "slots": "Club page has Home/Book/Open matches tabs; a horizontal day strip (weekday over big date number, selected day filled black), then duration chips (60/90/120 min), then a grid of time buttons 4 per row; past or taken times are struck through rather than hidden.",
+  "flow": "Home -> 'Book a court' -> sport, location, date+time, then court and duration -> pay. Club-first route: open club -> Book tab -> day -> duration -> time -> court.",
+  "share": "Open matches show 4 seats as avatar circles with level badges and a dashed '+ Available' circle for each empty seat; split payment so each player pays their share.",
+  "good": "Struck-through unavailable times keep the grid stable so the eye learns where 18:00 sits every day.",
+  "tags": [
+   "court-booking",
+   "padel",
+   "day-strip",
+   "time-grid",
+   "duration-chips",
+   "open-seats",
+   "split-pay"
+  ]
+ },
+ {
+  "app": "Padel Mates",
+  "url": "https://apps.apple.com/gb/app/padel-mates/id1531797995",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/64/16/4d/64164d14-af02-32de-38de-6e8f986afdd8/c922ae8f-4053-40c2-8d14-98c8124e7479_3.png/392x696bb.png",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/9d/34/74/9d347422-7c85-9009-61bb-7c091ce4705f/524a03bd-d6c6-4861-bb93-a682e0841901_2.png/392x696bb.png",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/06/93/37/06933768-afa1-42f2-4822-ce307ddddcf9/c511f38d-6aef-464d-b199-21c6bcd199f4_1.png/392x696bb.png"
+  ],
+  "slots": "Game cards list date, time and centre; level-filtered feed of joinable games rather than a raw slot grid.",
+  "flow": "Discover games by centre, level and availability -> join, or create a game/tournament.",
+  "share": "Profile shows sports pills (Padel/Tennis/Badminton/Squash), level and stats; games list players with level numbers.",
+  "good": "Profile sport pills double as a filter, so a multi-sport player sees only relevant games.",
+  "tags": [
+   "padel",
+   "matchmaking",
+   "profile-stats",
+   "dark-navy"
+  ]
+ },
+ {
+  "app": "MATCHi",
+  "url": "https://apps.apple.com/se/app/matchi/id720782039",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/40/fb/d5/40fbd53a-2814-aa8c-1090-162c4fd1c589/04.png/392x696bb.png",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/10/9a/d0/109ad049-47be-89d3-bf7d-681c58ad134d/01.png/392x696bb.png",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/3e/05/61/3e05614b-474b-7f44-f85b-598e07b4e984/06.png/392x696bb.png"
+  ],
+  "slots": "Day strip of 8 days (weekday label over number) pinned at the top; venue cards show a 4-column grid of free start times (07:00, 07:30 ...); after tapping a time, the court list expands inline with '60 min 16:00-17:00' and a price button.",
+  "flow": "Spela (Play) tab -> day -> favourite venue card -> time -> court row expands -> price button -> book. Bookings tab has Kommande (upcoming) / Historik (past) segmented tabs.",
+  "share": "In-booking group chat for the match; open matches show 4 seats with 'Available' placeholders; booking rows show the participant avatars.",
+  "good": "Times are shown per venue card on the home list, so you can book from the first screen without opening the venue.",
+  "tags": [
+   "court-booking",
+   "padel",
+   "day-strip",
+   "time-grid",
+   "upcoming-past-tabs",
+   "chat",
+   "calm-white"
+  ]
+ },
+ {
+  "app": "Playo",
+  "url": "https://apps.apple.com/in/app/playo-sports-community-app/id1018786950",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/b6/a6/20/b6a62004-7153-261e-34f6-6e1c66b0fa8b/3-Play.png/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/2f/8c/10/2f8c1016-2639-bad0-c654-592f570eb0ba/4-Players.png/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/33/d1/f3/33d1f388-af04-34dc-f6ce-d39628bed8f2/5-Book.png/320x480bb.jpg"
+  ],
+  "slots": "Home has a 'Today' + 6-day date strip with a filled circle on the selected day; game cards show the time range in a pill '7:00 PM - 9:00 PM', price per player and '1/7 Going'.",
+  "flow": "Book tab: sport, time, location -> venue list (Venues/Coaching/Events tabs) -> venue -> slot -> pay small advance or full ('Book Now & Pay Later', 'Partial Payment' tags).",
+  "share": "Players (4) list with Host / Co-Host labels and skill chips; 'Sync contacts' to find Playpals; split payment with teammates.",
+  "good": "Host and Co-Host labels on the player list make it obvious who owns the booking and who can change it.",
+  "tags": [
+   "india",
+   "court-booking",
+   "date-strip",
+   "host-cohost",
+   "player-list",
+   "split-pay",
+   "sports-community"
+  ]
+ },
+ {
+  "app": "Hudle",
+  "url": "https://apps.apple.com/in/app/hudle-find-sports-activities/id1380053168",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/79/f2/da/79f2daa8-dee8-6531-b828-9050341b9be3/app_store_02_1179x2556.png/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/47/f0/7c/47f07c93-5e95-d32c-f4f0-463148349684/app_store_05_1179x2556.png/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/71/4f/0f/714f0f19-b41f-841d-6a21-24b6bc27e7f7/app_store_03_1179x2556.png/320x480bb.jpg"
+  ],
+  "slots": "Booking Summary lists each chosen slot as a row (date, '5v5 (Turf)', time range, price) with checkboxes and a 'Select All'.",
+  "flow": "Home: 'Pick a sport' icon row -> venue -> pick one or more slots -> Booking Summary -> pay.",
+  "share": "Split Payment toggle with a slider 'How many players?' (min 2 / max 16) and a per-player amount; 'stop chasing friends for money'. Hudle Squad lets you host a game or create a group.",
+  "good": "A single toggle plus player-count slider turns a whole-court booking into a shared one without a separate invite flow.",
+  "tags": [
+   "india",
+   "turf",
+   "multi-slot",
+   "booking-summary",
+   "split-pay",
+   "host-game"
+  ]
+ },
+ {
+  "app": "KheloMore",
+  "url": "https://apps.apple.com/in/app/khelomore-book-sports-venues/id1536558207",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/9f/0a/6a/9f0a6abe-824f-32a4-7a33-20232a8b567a/95e34387-6d75-45b8-b59c-e80233fb1a79_5.5_3.jpg/392x696bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/11/62/07/116207ca-bee3-f3ec-90a6-26eeaf83b6ee/92324a9b-8482-4a38-9070-e5aa8316a32b_5.5_6.jpg/392x696bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/e8/e0/44/e8e044ea-9688-afc2-3d96-cff17a04c2ea/d66f9621-a6a5-4a11-943c-d86ad46c9b8d_5.5_4.jpg/392x696bb.jpg"
+  ],
+  "slots": "Date chip 'Wed 28th' plus time-band chips '12 Noon - 6PM' / 'After 6PM'; facility dropdown 'Pitch 1 - Box Cricket & Football'; vertical list of 30-minute slots '5:30 PM - 6:00 PM - Rs 1,000' each with a plus button; 'Slot Selection (14)' counter and 'Min 60 mins slot' note.",
+  "flow": "Venue -> date chip -> time band -> facility -> add consecutive 30-min slots -> bill with coupon -> pay.",
+  "share": "Split Payment toggle: 'Only pay your share & send the payment link to your friends', with No. of players dropdown and per-head amount.",
+  "good": "Time-band chips (morning/afternoon/evening) shorten a long slot list to the part of the day the user wants.",
+  "tags": [
+   "india",
+   "court-booking",
+   "time-bands",
+   "slot-list",
+   "facility-picker",
+   "split-pay"
+  ]
+ },
+ {
+  "app": "ClassPass",
+  "url": "https://apps.apple.com/us/app/classpass-fitness-wellness/id912947244",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/e6/b0/11/e6b01108-3fdc-bdd0-458c-02f0565248c1/Screen-5_Apple-6.5_US.png/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/76/d6/21/76d62145-dbbc-b8ae-0bcf-9f1e6e06c5c0/Screen-4_Apple-6.5_US.png/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/fc/a9/e1/fca9e130-2cbe-3c3d-e391-acd17bbb8716/Screen-2_Apple-6.5_US.png/320x480bb.jpg"
+  ],
+  "slots": "Search results have a date strip (Today, Tue 10, Wed 11 ...) and each venue row shows a horizontal run of time pills with the credit cost under each.",
+  "flow": "Search/map -> filter (sort, time, distance) -> tap a time pill under a venue -> reserve. Venue page has Save / Share / Invite buttons and 'View schedule'.",
+  "share": "Venue page has an 'Invite' action alongside Share; social proof line '250+ bookings this week'.",
+  "good": "Showing the next few times directly in the result row removes a whole screen from the booking flow.",
+  "tags": [
+   "booking",
+   "time-pills-in-list",
+   "date-strip",
+   "invite",
+   "social-proof"
+  ]
+ },
+ {
+  "app": "Mindbody",
+  "url": "https://apps.apple.com/us/app/mindbody-fitness-wellness/id689501356",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/5d/bc/b9/5dbcb9dd-39b9-f88f-77e8-3211c42c4800/mindbody-app-thumbnails-ios-5.5-04.jpg/392x696bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/3b/5f/81/3b5f819c-1f7c-eaa6-90fb-6a8849966263/mindbody-app-thumbnails-ios-5.5-05.jpg/392x696bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/a0/40/f5/a040f540-4996-f609-5b5f-a511fe41992b/mindbody-app-thumbnails-ios-5.5-03.jpg/392x696bb.jpg"
+  ],
+  "slots": "Class detail states '9:45am (60min) | Saturday, July 9' as one line; search has Category / Time / Date dropdown chips.",
+  "flow": "Discover -> search with filters -> business -> class/service -> 'Book now' full-width dark button.",
+  "share": "Favourites tab with Businesses / Classes / Staff; little explicit friend invite.",
+  "good": "One-line time + duration + date summary above the CTA is all the confirmation a user needs.",
+  "tags": [
+   "booking",
+   "filters",
+   "class-detail",
+   "favourites"
+  ]
+ },
+ {
+  "app": "CourtReserve",
+  "url": "https://apps.apple.com/us/app/courtreserve/id1392556575",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/a0/e4/44/a0e444e1-0fa8-bfb7-157f-c2983ebab025/8255cfa8-7fae-4e0f-9c1c-df47f8fb08c5_5.5-inch_Screenshot_2.png/392x696bb.png",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/c0/40/74/c04074b4-201f-849a-11f8-3dd6ed3a2201/9055e924-71d6-43eb-aa0e-10b0acdb188f_5.5-inch_Screenshot_3.png/392x696bb.png",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/8f/84/9c/8f849cee-9e60-0013-0804-91bea040adb3/98c25b18-e002-4ced-8ae0-6892e93b1fe5_5.5-inch_Screenshot_1.png/392x696bb.png"
+  ],
+  "slots": "Court scheduler grid: time rows down the left (2:30, 3:00 ...), one column per court; free cells say 'RESERVE', booked blocks are grey 'Reserved' or coloured event blocks with names.",
+  "flow": "Home menu (Clinics, Reservations, Player Directory) -> court grid -> tap RESERVE cell -> details -> pay. Clinics show a red 'FULL' marker with 'JOIN WAITLIST'.",
+  "share": "Player Directory to add partners to a reservation; upcoming reservations listed on home with 'UNPAID' badge.",
+  "good": "A time x court grid is the clearest way to see every court at once when a sport has several courts.",
+  "tags": [
+   "court-booking",
+   "club-software",
+   "time-by-court-grid",
+   "waitlist",
+   "full-state"
+  ]
+ },
+ {
+  "app": "Pickleball+",
+  "url": "https://apps.apple.com/us/app/pickleball/id1262785848",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/29/e4/20/29e4203e-9319-fb88-3545-0b65dc175ce2/6bcd3457-d44f-4230-9683-59db85372095_5.5-inch_Screenshot_2.png/392x696bb.png",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/17/eb/75/17eb75e3-50ae-f4b4-1b98-a856896d4b51/39864d0a-627e-4730-b279-6c8e68c3a6c8_5.5-inch_Screenshot_3.png/392x696bb.png",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/91/a8/e3/91a8e37f-a464-1ed5-fe68-a3ffa00653fa/ebf70a44-e87f-46c5-a4d9-f84923be5aa6_5.5-inch_Screenshot_4.png/392x696bb.png"
+  ],
+  "slots": "No slot booking; map of courts with count badges.",
+  "flow": "Map -> court page (photo, Directions, Share, Edit, Report) -> info and reviews.",
+  "share": "Share button on each court page; users add new courts.",
+  "good": "Court page with a real photo plus four icon actions (Directions/Share/Edit/Report) is a compact venue header.",
+  "tags": [
+   "courts-directory",
+   "map",
+   "share"
+  ]
+ },
+ {
+  "app": "Strava",
+  "url": "https://apps.apple.com/in/app/strava-run-bike-walk/id426826309",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/fc/ab/c4/fcabc403-2942-baad-52a6-7b632e3ed42f/02ASO-5.5-ShareWithFriends-en-US.jpg/392x696bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/63/8c/8b/638c8bbf-4d18-5e02-d2fb-919d2dfae685/05ASO-5.5-Community-en-US-CopyA.jpg/392x696bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/dc/b6/b9/dcb6b9a3-940e-157b-84be-d9a7f77a3368/01ASO-5.5-Track_Workouts-en-US.jpg/392x696bb.jpg"
+  ],
+  "slots": "Not a booking app; 'Choose a Sport' sheet lists 'Your Top Sports' as round icons then the full list.",
+  "flow": "Record activity -> post to feed; group activities and clubs.",
+  "share": "Activity cards show co-participant avatars ('Squad Run' with tagged friends); kudos and comments; share card with stats over photo.",
+  "good": "Pinning 'Your top sports' above the full list makes a 10-sport picker fast for repeat users.",
+  "tags": [
+   "social",
+   "sport-picker",
+   "recent-first",
+   "activity-card",
+   "dark"
+  ]
+ },
+ {
+  "app": "Nike Run Club",
+  "url": "https://apps.apple.com/in/app/nike-run-club-running-coach/id387771637",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/58/00/2f/58002fc5-e727-f10c-54b3-fe82b79f54ef/2ecca1a4-a726-436a-b350-f45dcb133838_Nike_NikeRunClub_en-GB_iOS_5.5_ScreenshotMockup_240805_02.png/392x696bb.png",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/f4/e6/9e/f4e69e53-d270-3a9b-1f0a-8a11c27fc891/7cd545b2-abcf-4967-b7f8-bf61e8b19f06_Nike_NikeRunClub_en-GB_iOS_5.5_ScreenshotMockup_240805_03.png/392x696bb.png",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/41/ea/06/41ea06e4-c7e5-60c5-0fe0-8e5731dcf062/57182986-57f6-462b-9064-02e1b2492b7b_Nike_NikeRunClub_en-GB_iOS_5.5_ScreenshotMockup_240805_05.png/392x696bb.png"
+  ],
+  "slots": "Not a booking app; W/M/Y/All segmented control over a big '20.6 Kilometers' figure.",
+  "flow": "Plans -> plan overview with icon rows (8 weeks, up to 5 runs a week, best for all levels).",
+  "share": "Shareable run summaries; Club tab.",
+  "good": "One huge number with a plain unit under it is a strong pattern for a 'your week' summary.",
+  "tags": [
+   "editorial-type",
+   "big-number",
+   "plan-overview"
+  ]
+ },
+ {
+  "app": "Nike Training Club",
+  "url": "https://apps.apple.com/in/app/nike-training-club/id301521403",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/ed/a3/d2/eda3d254-eefe-95e9-eecb-2ce700f08ab8/Nike_NTC_iOS_5.5_UK_Screenshot-Mockups_03.png/392x696bb.png",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/83/1e/44/831e44fb-48d0-57ee-c67f-f5bba08aacc3/Nike_NTC_iOS_5.5_UK_Screenshot-Mockups_07.png/392x696bb.png",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/7b/e3/c9/7be3c938-c197-712f-ea89-80f2602cb4f1/Nike_NTC_iOS_5.5_UK_Screenshot-Mockups_01.png/392x696bb.png"
+  ],
+  "slots": "Not a booking app; workouts browsed by category tiles with photos.",
+  "flow": "Browse category -> workout detail with icon rows (25 minutes, intermediate, dumbbells, class format).",
+  "share": "Minimal sharing.",
+  "good": "Detail screen lists facts as icon rows instead of a paragraph, scannable in two seconds.",
+  "tags": [
+   "category-tiles",
+   "fact-rows",
+   "photo-led"
+  ]
+ },
+ {
+  "app": "Peloton",
+  "url": "https://apps.apple.com/us/app/peloton-fitness-workouts/id792750948",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/a4/dd/c3/a4ddc37e-9137-f800-031c-1ea6575c3f47/agnostic_2.png/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/a7/8a/fe/a78afe56-bb34-fd85-1e1a-de6a1fad6e91/agnostic_4.png/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/04/c7/b3/04c7b34c-bf88-5319-bbc7-1c5089002885/agnostic_5.png/320x480bb.jpg"
+  ],
+  "slots": "Plan shows a weekday letter list (M Intervals Cycling / T Recovery ...); progress month calendar with filled circles on active days and ticks.",
+  "flow": "Home 'Your Plan' card -> 'Today is a cardio day. Let's go!' -> class.",
+  "share": "Achievements, streak counts and Club Peloton tiers.",
+  "good": "A month calendar with filled day circles reads instantly as 'days I played'.",
+  "tags": [
+   "calendar-history",
+   "streaks",
+   "plan",
+   "dark"
+  ]
+ },
+ {
+  "app": "OpenTable",
+  "url": "https://apps.apple.com/us/app/opentable/id296581815",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/66/2f/1b/662f1b12-e922-2f1a-c075-b1ee857ac056/AppStore2026_5x12_Template_grid.jpg/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/cb/46/86/cb46864b-3339-69a4-f9ea-76aada2248c6/Apple_App_Store_Mobile_Diners_10.jpg/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/03/21/40/032140a0-4798-19f2-8c23-228846f5d374/Apple_App_Store_Mobile_Diners_08.jpg/320x480bb.jpg"
+  ],
+  "slots": "Each restaurant card shows three red time pills (6:30 PM / 7:00 PM / 7:30 PM) around the requested time, with points under some; top filter pill '2 . Now . Nearby'.",
+  "flow": "Home 'Book for dinner tonight' -> card -> tap a time pill -> confirm. Restaurant page has 'Book a table' with the same three pills, middle one emphasised.",
+  "share": "Shares reservation details; Gold status perks.",
+  "good": "Offering the nearest three times around the request (not the whole day) makes the decision instant.",
+  "tags": [
+   "reservations",
+   "nearest-times",
+   "time-pills",
+   "party-size-pill"
+  ]
+ },
+ {
+  "app": "Resy",
+  "url": "https://apps.apple.com/us/app/resy/id866163372",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/6e/21/69/6e2169ac-e8e7-2051-69ac-f5c19df01cdf/2df8060c-5b5b-4e0a-9e1b-9c8056704cea_iPhone_Pro_-_en-US_-_03.jpg/392x696bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/18/9c/22/189c2269-9c48-e7b8-5836-f09e22ca70a4/8f8a3fac-13eb-459f-9650-b19565d122bd_iPhone_Pro_-_en-US_-_04.jpg/392x696bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/e0/3e/f9/e03ef985-cd5b-10d4-3535-04d5931901e1/899ccfb3-8987-4e63-911f-3e759500544e_iPhone_Pro_-_en-US_-_05.jpg/392x696bb.jpg"
+  ],
+  "slots": "Times are blue pills with the seating type under the time ('7:30 PM DINING ROOM', 'BAR SEATS'); when nothing fits, a grey '+ Notify' pill takes the place of a time.",
+  "flow": "Map/list -> venue -> time pill -> booking sheet with occasion, allergies, special requests and 'Need to Know' rules -> book ('two taps and the table is yours').",
+  "share": "'Invite Your Party' row of guest avatars with an 'Unknown Guest' placeholder and a share icon; Add to Calendar and Get Directions links at the bottom.",
+  "good": "Rules ('Need to Know') sit on the confirm sheet, right before commitment, not on a separate terms page.",
+  "tags": [
+   "reservations",
+   "time-pills",
+   "notify-when-full",
+   "invite-party",
+   "add-to-calendar",
+   "rules-inline"
+  ]
+ },
+ {
+  "app": "Airbnb",
+  "url": "https://apps.apple.com/in/app/airbnb/id401626263",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/f7/8c/3b/f78c3b0a-e44d-0f84-acd3-d238120bcfca/01_AppStore_iPhone_en-GB.jpg/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/fd/89/a7/fd89a762-4899-389b-e92f-e3b682e39d4f/03_AppStore_iPhone_en-GB.jpg/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/9d/cb/14/9dcb14c0-3dcd-d804-d408-be5420f40598/06_AppStore_iPhone_en-GB.jpg/320x480bb.jpg"
+  ],
+  "slots": "Home is search-first ('Start your search') with category pills; trip card shows dates '15-19 May' with a calendar icon.",
+  "flow": "Search -> listing -> dates -> reserve; trip itinerary shows Check-in 'After 16:00' and timed items in a vertical timeline.",
+  "share": "Trip shows co-traveller avatars; 'See where to go from people you know' travel map.",
+  "good": "Trip itinerary as a vertical timeline with day numbers is a calm way to show a booking's details.",
+  "tags": [
+   "date-picking",
+   "itinerary-timeline",
+   "warm-neutral",
+   "search-first"
+  ]
+ },
+ {
+  "app": "Google Calendar",
+  "url": "https://apps.apple.com/in/app/google-calendar-get-organised/id909319292",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/1b/45/89/1b45899a-f422-2fac-15c3-735d87241fcb/APP_IPHONE_65-1.png/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/02/8a/ca/028aca1f-c3bb-9d8e-b8d9-8de829f22ac5/APP_IPHONE_65-2.png/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/73/1b/60/731b6058-e0d3-6c0a-3722-a7e0ce7ba5df/APP_IPHONE_65-4.png/320x480bb.jpg"
+  ],
+  "slots": "Day view with hour rails; new event drawn as an outlined block at the chosen time; month grid.",
+  "flow": "Tap empty time -> draft block -> title -> guests -> save.",
+  "share": "Guest list with RSVP counts ('6 guests: 3 yes, 1 awaiting') and Yes / No / Maybe at the bottom of the event.",
+  "good": "Guest summary '3 yes, 1 awaiting' is the right density for showing who has accepted an invite.",
+  "tags": [
+   "calendar",
+   "rsvp",
+   "guest-list",
+   "hour-rail"
+  ]
+ },
+ {
+  "app": "Notion Calendar",
+  "url": "https://apps.apple.com/in/app/notion-calendar/id1607562761",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/fa/aa/24/faaa249f-9029-2e86-4c8c-d0bf1092d40f/NC-2026-10-27-iphone-04-share-availability.png/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/13/02/2e/13022e09-60b5-8148-d33c-27fe31ef5b00/NC-2026-10-27-iphone-05-join-meetings.png/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/67/c3/44/67c3447e-64c1-3b2a-4314-9ab2b4bbf3b7/NC-2026-10-27-iphone-02-calendar-views.png/320x480bb.jpg"
+  ],
+  "slots": "Scheduling links grouped Recurring / One-off with duration ('30 min') and calendar colour; event sheet shows date and time range on one row.",
+  "flow": "Create scheduling link -> copy/share icons per link.",
+  "share": "Each link row has copy and share buttons; participants '1 yes, 1 awaiting'.",
+  "good": "Copy and share icons on the item itself means sharing is never more than one tap away.",
+  "tags": [
+   "calendar",
+   "share-link",
+   "calm-ui",
+   "rsvp"
+  ]
+ },
+ {
+  "app": "Calendly",
+  "url": "https://apps.apple.com/in/app/calendly-meeting-scheduling/id1451094657",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/77/1b/27/771b2770-2943-887c-a7aa-65f80e413ec8/2@3x.png/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/c8/63/7f/c8637f41-b501-120b-5c11-f69398db0bbb/5@3x.png/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/f9/a5/11/f9a5118e-5c5c-b11c-6de6-4531d7ea6efb/1.png/320x480bb.jpg"
+  ],
+  "slots": "Invitee booking page: host photo, event name, '1 hr', then a month calendar where available dates are tinted circles and unavailable dates are plain grey numbers.",
+  "flow": "Open link -> 'Select a Day' -> time list -> confirm.",
+  "share": "Event types each with 'Copy link' plus share icon; one-off single-use links.",
+  "good": "Available dates get a tinted circle while others stay plain, so free days are visible before any tap.",
+  "tags": [
+   "scheduling",
+   "month-calendar",
+   "availability-tint",
+   "copy-link"
+  ]
+ },
+ {
+  "app": "Cal.com",
+  "url": "https://apps.apple.com/in/app/cal-com/id6757157271",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/22/0f/27/220f2767-a091-3b1a-bf1c-cbe27a146228/Group_2.png/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/7a/dc/97/7adc9734-9d63-31cf-6873-a58107828848/Group_4.png/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/8e/39/eb/8e39eb77-7891-fbf3-9f1d-26d21b2b96eb/Group_3.png/320x480bb.jpg"
+  ],
+  "slots": "Bookings list grouped by date with time ranges; availability schedules list with 'Default' badge.",
+  "flow": "Event type -> booking page (web) -> slot -> confirm; app manages bookings with long-press menu (Mark as No-Show, Report Booking).",
+  "share": "Event types shareable as links.",
+  "good": "Bookings list grouped under date headers is the simplest 'My bookings' structure.",
+  "tags": [
+   "scheduling",
+   "bookings-list",
+   "date-headers",
+   "calm-ui"
+  ]
+ },
+ {
+  "app": "Innosoft Fusion Play",
+  "url": "https://apps.apple.com/us/app/fusion-play/id1590163866",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource122/v4/21/20/c4/2120c4db-1a5a-2645-6a43-cf2ed8e09c16/4a558b0a-d7bd-4a98-8aaf-03ddd2629fe4_Simulator_Screen_Shot_-_iPhone_8_Plus_-_2022-08-05_at_09.53.42.png/392x696bb.png",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource122/v4/a5/47/9b/a5479b75-d9c0-6c2e-0c73-1901c11b7fbd/70598dd3-519c-4796-8a6a-bfb8e474c9df_Simulator_Screen_Shot_-_iPhone_8_Plus_-_2022-08-05_at_09.54.28.png/392x696bb.png",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource122/v4/a5/a1/0a/a5a10a5e-3ef3-53e4-24d3-7059879191f6/cdfaaea7-029c-4334-ae4a-8836e9fc3d1e_Simulator_Screen_Shot_-_iPhone_8_Plus_-_2022-08-05_at_09.54.24.png/392x696bb.png"
+  ],
+  "slots": "'My games' is a vertical timeline with weekday + date on the left rail (MON 8, MON 15) and match cards on the right.",
+  "flow": "Onboarding carousel (3 slides) -> Login; home shows next game and 'Registration closing soon' cards with 'Register by Aug 05 at 1:00 pm'.",
+  "share": "Create teams and invite friends.",
+  "good": "A left date rail with cards on the right is a strong layout for a student's list of upcoming bookings.",
+  "tags": [
+   "campus-rec",
+   "intramurals",
+   "timeline-list",
+   "deadlines",
+   "dark"
+  ]
+ },
+ {
+  "app": "IMLeagues",
+  "url": "https://apps.apple.com/us/app/imleagues/id1259009536",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/84/e0/7c/84e07c15-255a-a91f-e0fa-64804efa4163/f801c928-93f4-4687-99c2-90399d47b65a_Simulator_Screenshot_-_iPhone_15_Plus_-_2024-08-20_at_01.11.02.png/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/3c/c3/d3/3cc3d323-ae48-2114-87f1-f885b8a29b0c/9a72d911-3f17-45ff-b269-c3362b419cb0_Simulator_Screenshot_-_iPhone_15_Plus_-_2024-08-20_at_01.10.25.png/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/37/4d/a5/374da5c8-2a16-cedf-105e-fd90f022a895/0b6ed10a-7993-4328-a58b-2eee4486761f_Simulator_Screenshot_-_iPhone_15_Plus_-_2024-08-20_at_01.10.15.png/320x480bb.jpg"
+  ],
+  "slots": "Fitness schedule: month strip of weekday + date (selected day circled), classes as rows with a ring-shaped time badge; league list with 'Open' / 'Closed' pills.",
+  "flow": "Network -> school -> Sports / Schedule / Facilities / Leaders tabs -> join session ('Join Session' bar at bottom).",
+  "share": "Team pages, chat tab; 'No participants' empty state with a group silhouette.",
+  "good": "Open/Closed pills next to each league make registration state readable at a glance.",
+  "tags": [
+   "campus-rec",
+   "intramurals",
+   "open-closed-pills",
+   "empty-state"
+  ]
+ },
+ {
+  "app": "Oakland University Rec Well (Innosoft Fusion)",
+  "url": "https://apps.apple.com/us/app/oakland-university-rec-well/id1576010185",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource115/v4/94/b2/24/94b2245a-078c-f8ea-9da8-2c6be9f7cec5/5e79ef90-9e39-4a6e-8fac-f5b7137bc0cd_Simulator_Screen_Shot_-_iPhone_6s_Plus_-_2021-07-23_at_10.25.20.png/392x696bb.png",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource115/v4/1c/a0/c4/1ca0c47b-66c7-f699-494e-c9f30d07fb20/86de1bfc-4856-463c-8a59-746ea1709264_Simulator_Screen_Shot_-_iPhone_6s_Plus_-_2021-07-23_at_10.25.00.png/392x696bb.png",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource125/v4/bb/62/bb/bb62bb01-f92c-4c22-869a-5b4694906586/611f65fe-0ba9-4f52-b297-01e0b3c2693c_Simulator_Screen_Shot_-_iPhone_6s_Plus_-_2021-07-23_at_10.25.25.png/392x696bb.png"
+  ],
+  "slots": "GroupX: five-day strip with month over date number, selected day inverted black; classes as rows with room and time range right-aligned.",
+  "flow": "Icon grid home (Member ID, Facility info, Occupancy, Reservations...) -> schedule -> class -> Register.",
+  "share": "Favourite star; little social.",
+  "good": "Typical white-label campus app: an icon grid home that hides the one action students actually want; useful mostly as what to avoid.",
+  "tags": [
+   "campus-rec",
+   "icon-grid-home",
+   "day-strip",
+   "anti-pattern"
+  ]
+ },
+ {
+  "app": "ODU Rec Well (Innosoft Fusion)",
+  "url": "https://apps.apple.com/us/app/odu-rec-well/id1599160487",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/Purple112/v4/c6/26/88/c626881c-4777-1e49-47e8-ea4f117dcb20/2487b037-5dce-497f-bd00-403aa0d57d5b_Simulator_Screen_Shot_-_iPhone_8_Plus_-_2021-12-13_at_10.43.38.png/392x696bb.png",
+   "https://is1-ssl.mzstatic.com/image/thumb/Purple112/v4/4b/0a/d1/4b0ad12b-11a8-adac-025f-0ce6b462574b/657d706f-d79a-446e-8b6d-f8bbf51344a7_Simulator_Screen_Shot_-_iPhone_8_Plus_-_2021-12-13_at_10.43.54.png/392x696bb.png",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource112/v4/28/b5/7a/28b57a1c-7724-011e-b1c2-c342ea8386e4/7f7692a2-0ea2-43d5-839a-a330c5be7104_Simulator_Screen_Shot_-_iPhone_8_Plus_-_2022-08-19_at_16.23.00.png/392x696bb.png"
+  ],
+  "slots": "Not shown; icon grid of 20 services.",
+  "flow": "Rec ID barcode screen; announcements.",
+  "share": "Social media link list.",
+  "good": "'You're all caught up! No new notifications at this time.' is a friendly empty state with a single icon.",
+  "tags": [
+   "campus-rec",
+   "empty-state",
+   "icon-grid-home",
+   "anti-pattern"
+  ]
+ },
+ {
+  "app": "Apple Fitness",
+  "url": "https://apps.apple.com/us/app/apple-fitness/id1208224953",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/da/b7/a7/dab7a7b4-b941-d6c7-8ee9-58c8512c8398/Fitness-iPhone18Pro-Vert-RaveC-USEN-Wrapper1.png/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/b9/3a/55/b93a5510-61f1-4d02-9e38-379622779a28/Fitness-iPhone18Pro-Vert-RaveC-USEN-Wrapper2.png/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/1e/f1/25/1ef1256e-0c31-c02c-ee80-6ba1160df6c0/Fitness-iPhone18Pro-Vert-RaveC-USEN-Wrapper3.png/320x480bb.jpg"
+  ],
+  "slots": "Not a booking app; summary tiles in a two-column grid.",
+  "flow": "Workout type grid with selectable tiles (selected get an outline) -> Get Started / Skip.",
+  "share": "Sharing tab with friends' rings.",
+  "good": "Selectable photo tiles with a clear selected outline and a Skip option is a good multi-select onboarding pattern.",
+  "tags": [
+   "tiles",
+   "multi-select",
+   "onboarding",
+   "dark"
+  ]
+ },
+ {
+  "app": "Fitbod",
+  "url": "https://apps.apple.com/us/app/fitbod-workout-gym-planner/id1041517543",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/e0/83/4b/e0834b03-efef-a419-82cb-8ae76132539d/41b79018-e13d-4d60-94bf-5c77bdb8d205_Page_1_5_SIZE.png/392x696bb.png",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/e0/61/be/e061bee9-d732-7f5c-d7f3-06be55110e05/Slice_3.jpg/392x696bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/ae/2f/00/ae2f0015-42ff-26dc-9bc3-739bff04f191/Slice_2.jpg/392x696bb.jpg"
+  ],
+  "slots": "Not a booking app; filter chips (45m, Recovered Muscles, Equipment) at the top of the plan.",
+  "flow": "Plan -> exercise -> set rows with reps and weight inputs.",
+  "share": "Minimal.",
+  "good": "Filter chips that state the current setting ('45m') instead of a generic 'Filter' label.",
+  "tags": [
+   "chips-as-state",
+   "dark",
+   "data-dense"
+  ]
+ },
+ {
+  "app": "Linear Mobile",
+  "url": "https://apps.apple.com/us/app/linear-mobile/id1645587184",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/7f/ee/d8/7feed884-5d24-9a29-4850-a1301f0f761a/inbox.png/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/48/51/85/48518554-130d-d9f9-4de1-367dc530f6a0/initiatives.png/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/57/66/29/57662942-c3b8-202c-ead9-48e27a9889be/projects.png/320x480bb.jpg"
+  ],
+  "slots": "Not a booking app; inbox list with Priority/Other tabs, status icons per row.",
+  "flow": "Project overview with Overview/Activity/Customers tabs; properties shown as small inline chips.",
+  "share": "Notifications on lock screen.",
+  "good": "Small monochrome status icons and tight type give a calm, serious tone without decoration.",
+  "tags": [
+   "calm-ui",
+   "dark",
+   "status-icons",
+   "typography"
+  ]
+ },
+ {
+  "app": "CRED",
+  "url": "https://apps.apple.com/in/app/cred-credit-cards-bills-upi/id1428580080",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/c6/c4/2f/c6c42fdf-91d4-bcc8-1d2d-7d49d8fd458f/04_1290_x_2796.png/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/17/76/74/1776747d-ed4f-c6d5-ecc4-32b424cd82b2/05_1290_x_2796.png/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/ad/ff/b9/adffb911-b283-6e43-7608-3389207d0181/01_1290_x_2796.png/320x480bb.jpg"
+  ],
+  "slots": "Not a booking app; serif lowercase headlines, one hero object per screen.",
+  "flow": "Single-purpose screens with a dark pill CTA at the bottom.",
+  "share": "Rewards claim flows.",
+  "good": "One object, one sentence, one button per screen: a confident, premium Indian reference.",
+  "tags": [
+   "india",
+   "premium",
+   "serif-type",
+   "one-thing-per-screen"
+  ]
+ },
+ {
+  "app": "District by Zomato",
+  "url": "https://apps.apple.com/in/app/district-movies-events-dining/id6670536058",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/23/7a/b5/237ab5b6-1a65-9ebe-3274-6b251ccaa304/2_Events_Screen_2_6.9.jpg/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/f3/5d/04/f35d0483-6783-7624-4d3c-4c571e940736/4_Dining_Screen_2_6.9.jpg/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/50/5c/ce/505cce93-7858-7729-045d-4469600e2bb4/6_Movies_Screen_1_6.9.jpg/320x480bb.jpg"
+  ],
+  "slots": "Events: Today / Tomorrow / This weekend / Date chips; dining 'Date, time & guests' filter chip.",
+  "flow": "Category tiles (Dining, Movies, Events, Stores, Activities, Play) -> list -> book; 'Play' tile books sports courts.",
+  "share": "'Split the bill' toggle: 'Equally split into 4' showing Your share vs Others' share.",
+  "good": "Today / Tomorrow / This weekend chips cover most real date choices before a calendar is needed.",
+  "tags": [
+   "india",
+   "relative-date-chips",
+   "split-bill",
+   "category-tiles",
+   "dark-purple"
+  ]
+ },
+ {
+  "app": "BookMyShow",
+  "url": "https://apps.apple.com/in/app/bookmyshow-movies-events/id405894842",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/b3/31/73/b331735b-4290-e1db-20bf-988e2e18698a/6_02.jpg/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/43/4f/96/434f9611-084b-a9d1-04b5-ae19c7853441/6_03.jpg/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/e0/6d/21/e06d21bd-fbf4-4987-c22b-331f89673a29/6_05.jpg/320x480bb.jpg"
+  ],
+  "slots": "Event detail lists date range, duration, age limit, language as icon rows; 'Book Now' sticky with 'Rs 799 onwards'.",
+  "flow": "Category -> event -> Book Now -> seats/tickets.",
+  "share": "'617 are interested' plus 'I'm interested' button.",
+  "good": "Sticky bottom bar pairs the price with the CTA so commitment is always one tap.",
+  "tags": [
+   "india",
+   "sticky-cta",
+   "icon-rows",
+   "busy"
+  ]
+ },
+ {
+  "app": "Swiggy",
+  "url": "https://apps.apple.com/in/app/swiggy-food-instamart-dineout/id989540920",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/8a/56/f1/8a56f193-1d38-de5d-bb4a-1befa1140d76/IOS_Swiggy__U0028without_Giftables_U0029-.png/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/5a/ad/2c/5aad2ca5-c636-e558-153d-1b6f56f992aa/IOS-6.5_Frame_2.png/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/53/ad/9c/53ad9caf-721a-cc27-12e3-97057354f34d/IOS-6.5__Frame_5.png/320x480bb.jpg"
+  ],
+  "slots": "Not a booking app; 'What's on your mind?' round food tiles.",
+  "flow": "Address header -> search -> category tiles -> restaurant.",
+  "share": "Minimal.",
+  "good": "Round illustrated category tiles under a question headline are familiar to every Indian student.",
+  "tags": [
+   "india",
+   "category-tiles",
+   "promo-heavy",
+   "anti-pattern"
+  ]
+ },
+ {
+  "app": "Zomato",
+  "url": "https://apps.apple.com/in/app/zomato-food-delivery-dining/id434613896",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/5f/cc/c1/5fccc1b8-26ee-d5dd-7afa-86aef56c0c4f/5.5inch_-_3.jpg/392x696bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/67/83/7f/67837fd0-518d-192d-2de5-60892ecdfaf3/5.5inch_-_4.jpg/392x696bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/3d/02/5b/3d025bb6-11c4-cb66-9411-d99db09f1f65/5.5inch_-_5.jpg/392x696bb.jpg"
+  ],
+  "slots": "'Schedule for later' pill on the restaurant page; 'Deliver now' vs 'Schedule' toggle.",
+  "flow": "Home with Order again / Recommended / Favourites -> restaurant -> add -> checkout.",
+  "share": "Share icon on restaurant page.",
+  "good": "Veg Mode is a single global toggle that filters everything, a clean model for a 'my sport' preference.",
+  "tags": [
+   "india",
+   "schedule-later",
+   "global-toggle",
+   "order-again"
+  ]
+ },
+ {
+  "app": "Rapido",
+  "url": "https://apps.apple.com/in/app/rapido-bike-taxi-auto-cabs/id1198464606",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/da/65/89/da658949-51ae-eb8a-417a-df18886b0149/9491c959-38f5-4ff2-9110-6a7610047c69_Appstore-5.5inch_2.jpg/392x696bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/d1/38/8f/d1388f48-e769-6c26-fea3-209904edbcfd/6be66a1e-eefa-4842-8d74-4856838f5a02_Appstore-5.5inch_5.jpg/392x696bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/5d/86/49/5d86492b-3ae5-8a0a-59c0-c11697e94978/44cdc98b-9ce8-4ccc-b3f0-1c31cb2e6a3b_Appstore-5.5inch_3.jpg/392x696bb.jpg"
+  ],
+  "slots": "Not slots; vehicle options as rows with ETA and price (Bike 4 mins Rs 41 / Auto Rs 60 / Cab Rs 133).",
+  "flow": "Map -> choose option row -> Book Cab big yellow button.",
+  "share": "Emergency contacts and 'Share details with trusted contacts'.",
+  "good": "Options as full-width rows with the key number right-aligned make comparison effortless.",
+  "tags": [
+   "india",
+   "option-rows",
+   "big-cta",
+   "yellow"
+  ]
+ },
+ {
+  "app": "cult.fit",
+  "url": "https://apps.apple.com/in/app/cult-fit-gym-workout-fitness/id1217794588",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/a0/32/26/a0322632-f770-7a68-af35-eff3efdd2291/87ed6d30-f58e-46c4-9112-64d63c47c16c_1242_U200a_U00d7_U200a2208.jpg/392x696bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/df/fd/1c/dffd1ce6-34d1-5e1c-3594-f19c8e478e04/0954f6b7-e14a-4a0c-b96e-47d4e54af883_1242_U200a_U00d7_U200a2208-2.jpg/392x696bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/5a/c4/94/5ac4947c-29f3-87a9-40fe-5ed4dadb409b/9fbf97aa-f459-4f37-ad9b-e7f1e0540e7a_1242_U200a_U00d7_U200a2208-1.jpg/392x696bb.jpg"
+  ],
+  "slots": "Class schedule: 4-day strip (27 WED, 28 THU ...), format filter chips (Dance +, Strength +), then a time-led list: '5:00 PM' on the left, class pills on the right grouped by time.",
+  "flow": "Center -> date -> time-ordered list of classes -> book; cultpass PLAY lists sports (badminton, swimming, table tennis) and centres near you.",
+  "share": "Weekly streak and 'most cult athletes' comparison.",
+  "good": "Times as left-column headings with options stacked to the right is a clean slot list for several courts at the same hour.",
+  "tags": [
+   "india",
+   "time-led-list",
+   "day-strip",
+   "sports",
+   "dark-glass"
+  ]
+ },
+ {
+  "app": "FITPASS",
+  "url": "https://apps.apple.com/in/app/fitpass-fitness-wellness/id1049745078",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/32/16/ee/3216ee62-0f20-fd6f-3ceb-db9589057489/iPhone_6_7_1290x2796_6.png/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/2a/10/8e/2a108e13-4f17-b783-f3bd-f19b728845b9/iPhone_6_7_1290x2796_2.png/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/f5/83/d0/f583d0e4-e29e-64d8-d782-14aa79354ed6/iPhone_6_7_1290x2796_3.png/320x480bb.jpg"
+  ],
+  "slots": "Not shown; heavy marketing frames.",
+  "flow": "Challenges and leaderboards; 'Invite your friends to a challenge'.",
+  "share": "Challenge invites with leaderboards.",
+  "good": "Mostly a warning: huge condensed type and stacked claims feel like an ad, not a tool.",
+  "tags": [
+   "india",
+   "anti-pattern",
+   "loud-marketing"
+  ]
+ },
+ {
+  "app": "Spond",
+  "url": "https://apps.apple.com/gb/app/spond/id755596884",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/c0/5d/d4/c05dd407-c6a4-e4ca-1abe-ec08cd70644b/97c3c1d8-d5cd-4754-a238-3d29b963f72e_Frame_1.jpg/392x696bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/22/f1/b1/22f1b11c-7b14-9106-9b49-a15fa7abc8af/b037bf3d-9f37-4976-bd18-44e0f5ff9130_Frame_3.jpg/392x696bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/dc/01/f3/dc01f3bb-7323-ea1a-b89b-84ef667a0076/6a64b368-eb91-420a-8eab-e50c530d2f34_Frame_6.jpg/392x696bb.jpg"
+  ],
+  "slots": "Event list grouped by month with big day numbers on the left (APR 14 Tournament / MAY 5 Weekly meeting).",
+  "flow": "Event -> 'Answering on behalf of Yourself' -> Attending / Decline buttons; Responses: 25 attending, 15 unanswered, 5 declined.",
+  "share": "Recipients screen with Attending / Waiting list / Not answered / Declined tabs and 'Send reminder to unanswered'.",
+  "good": "Attending / Not answered / Declined counts plus a one-tap reminder is exactly the invite tracking a court booking needs.",
+  "tags": [
+   "team",
+   "rsvp",
+   "reminder",
+   "date-left-list",
+   "invite"
+  ]
+ },
+ {
+  "app": "TeamSnap",
+  "url": "https://apps.apple.com/us/app/teamsnap/id393048976",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/fa/b5/f1/fab5f1a0-92d1-bb95-9cdc-11d040c07db8/iOS-feature-screen_App-Store_4_availability.jpg/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/e4/ab/ff/e4abff5b-0fbf-f067-f369-b52716703131/iOS-feature-screen_App-Store_2_scheduling.jpg/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/7e/66/bd/7e66bd66-36c1-3eac-be4d-aa5d42eef5f9/iOS-feature-screen_App-Store_1_home.jpg/320x480bb.jpg"
+  ],
+  "slots": "Game detail with map, date, arrival time; Availability tab lists Going (4) with green ticks, Maybe (1) with '?', Not Going (2) with red x.",
+  "flow": "Schedule -> game -> Details / Availability / Assignments tabs.",
+  "share": "Players mark availability; team chat.",
+  "good": "Grouping invitees by Going / Maybe / Not going with coloured marks is clear even in black and white.",
+  "tags": [
+   "team",
+   "availability",
+   "rsvp",
+   "grouped-list"
+  ]
+ },
+ {
+  "app": "BookMe Sport",
+  "url": "https://apps.apple.com/gb/app/bookme-sport/id6468929234",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/e7/24/85/e72485f2-7cf9-adf4-4d73-672319efb6b7/e2a2e27e-4c2a-4e8b-a230-c2ed01433aee_Frame_1__U00281_U0029__U00283_U0029.png/392x696bb.png",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/b3/4c/15/b34c15a4-4cd3-c799-5411-b8bfc6a95c6c/ad23a001-f1ca-47a2-89b5-bdd87ed625b0_Frame_5__U00281_U0029__U00283_U0029.png/392x696bb.png",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/da/77/7e/da777e1c-81f2-3308-f134-3d55c3e3d800/fa7fdca1-0ed8-4bdf-abec-2df18bbf9463_Frame_6__U00281_U0029__U00283_U0029.png/392x696bb.png"
+  ],
+  "slots": "Not clearly shown; marketing frames.",
+  "flow": "Search sport, city -> venue -> book; sparring room with 'Book a place and time'.",
+  "share": "Sparring invites between two players.",
+  "good": "Weak reference: stock photos and gradient blobs make it feel generic.",
+  "tags": [
+   "anti-pattern",
+   "stock-photo",
+   "generic"
+  ]
+ },
+ {
+  "app": "Sportas",
+  "url": "https://apps.apple.com/gb/app/sportas-play-casual-sports/id1605677585",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource122/v4/ae/07/28/ae07289e-f5f9-c11d-e585-1afc8fa1c443/a2a73733-34b7-4bbf-8259-bc1b16fc2340_Frame_7.png/392x696bb.png",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource112/v4/98/41/08/98410863-d048-495d-9718-f228217e353b/6bfd38f7-6996-4eb7-a254-a8a45f880fbb_Frame_8.png/392x696bb.png",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource122/v4/5f/87/03/5f8703be-8908-1961-cc41-121559a6ab5e/6332c34a-c9a2-4f3e-96a0-51ad158def9c_Frame_11.png/392x696bb.png"
+  ],
+  "slots": "Game rows show date, time range and a capacity count '16/18' with a person icon; 'Full games' toggle; 'Full' red tag on profile list.",
+  "flow": "Choose sport dropdown -> games list -> game detail (date, time, ability, price, host) -> join; Edit Booking / Share buttons.",
+  "share": "Share button on the game; friends' activity feed; week streak.",
+  "good": "A 'Full games' toggle lets people hide or show full sessions instead of cluttering the list.",
+  "tags": [
+   "sports",
+   "capacity-count",
+   "full-state",
+   "share",
+   "week-streak"
+  ]
+ },
+ {
+  "app": "Skedda",
+  "url": "https://apps.apple.com/us/app/skedda/id1583935231",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource115/v4/3a/7b/ae/3a7baea5-e366-1ba0-30dc-512c5b142f37/4fd9e13b-719e-4e69-9dea-2ccaf41fc03e_5.5-1.png/392x696bb.png",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource115/v4/d2/84/c4/d284c495-e914-c652-af9b-ba1031f3c192/9633cf86-b189-466d-9e3f-ea8669e40dcb_5.5-2.png/392x696bb.png",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource115/v4/9a/f9/26/9af926f7-9f5a-a9af-e44c-a327ca79cb3c/6d6511ad-23fd-42c8-ae9c-b4aba16d728c_5.5-4.png/392x696bb.png"
+  ],
+  "slots": "Day view with spaces as columns and hours as rows; unavailable time shown as a diagonally hatched block labelled 'Unavailable'; Day / Month / Grid / List / Map tabs.",
+  "flow": "Pick view -> tap free time -> New Booking form (date & time, space, name) -> 'Booking Confirmed' green bar.",
+  "share": "Not social.",
+  "good": "Diagonal hatching for 'unavailable' reads as blocked without needing colour, good for a 2-colour print-style UI.",
+  "tags": [
+   "space-booking",
+   "hatched-unavailable",
+   "time-by-space-grid",
+   "view-switcher"
+  ]
+ },
+ {
+  "app": "PureGym",
+  "url": "https://apps.apple.com/gb/app/puregym/id588860938",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/65/62/ea/6562eaf7-45c4-314b-2b4c-2290d69bdbc9/iPhone__U00285.5_inch_U0029_-_04.jpg/392x696bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/fa/53/03/fa5303b9-2b59-c343-d55f-02ffc2acf629/iPhone__U00285.5_inch_U0029_-_01.jpg/392x696bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/96/55/89/9655890c-5662-bf58-6311-fbf0ecc602b8/iPhone__U00285.5_inch_U0029_-_02.jpg/392x696bb.jpg"
+  ],
+  "slots": "Bookings: Gym classes / Booked tabs; Today / Tomorrow / In 1 week / In 2 weeks chips; class rows show '20 spaces left' as a big number on the right.",
+  "flow": "Gym -> class list -> book; 'Plan your visit' busy-ness bar chart by hour with 'Live: 10 or fewer'.",
+  "share": "Not social.",
+  "good": "'20 spaces left' as a large right-aligned number states availability more clearly than a colour.",
+  "tags": [
+   "gym",
+   "spaces-left",
+   "relative-date-chips",
+   "busy-chart",
+   "warm-neutral"
+  ]
+ },
+ {
+  "app": "Playbypoint",
+  "url": "https://apps.apple.com/us/app/playbypoint/id1555133217",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/a7/34/05/a7340503-3259-25f1-ca67-211907cce617/iOS_03__U00281_U0029.jpg/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/cd/86/45/cd8645ae-9dc1-2ae5-8a60-c9624113fbf7/iOS_04.jpg/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/e7/95/29/e7952964-714a-9224-5320-89511f4787dc/iOS_07.jpg/320x480bb.jpg"
+  ],
+  "slots": "Book screen: Reservation / Request toggle, date strip (Today 26, Tue 27 ...), sport chips (Tennis, Pickleball, Padel, Golf simulator), then a 3-column grid of time ranges '1-2pm / 2-3pm / 3-4pm' with the chosen one filled black; summary line above a full-width black NEXT button.",
+  "flow": "Single scrolling form: date -> sport -> time -> NEXT -> court/payment. Onboarding asks 'Which experiences would you like to try?' with list choices and Skip.",
+  "share": "Game Matches section; club credits.",
+  "good": "Date, sport and time on one calm screen with a live summary line above NEXT is the closest real match to our Book tab.",
+  "tags": [
+   "court-booking",
+   "single-screen",
+   "sport-chips",
+   "time-range-grid",
+   "summary-line",
+   "warm-neutral"
+  ]
+ },
+ {
+  "app": "Recreation.gov",
+  "url": "https://apps.apple.com/us/app/recreation-gov/id1440487780",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/27/34/ed/2734ed3b-bdfc-0bc4-b5d0-0af8e1667e7c/6.9_-_screenshot_5.png/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/6d/1d/54/6d1d54cf-459e-4662-dbf4-405e4039caa7/6.9_-_screenshot_6.png/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/66/40/4e/66404e68-2ba8-fcc9-ccd2-5398bcea1ea0/6.9_-_screenshot_2.png/320x480bb.jpg"
+  ],
+  "slots": "'Availability alert' button on a site page; site detail facts (Check-in, Check-out, Max/Min people) as icon rows; '9 May - 11 May Modify Dates' summary next to 'Book Now'.",
+  "flow": "Explore -> map/list -> site details -> Book Now; My Reservations with Upcoming / Past / Cancelled / Lotteries tabs.",
+  "share": "Not social.",
+  "good": "A 'Cancelled' tab next to Upcoming and Past keeps office-cancelled bookings visible with their reason instead of silently disappearing.",
+  "tags": [
+   "government",
+   "reservations",
+   "cancelled-tab",
+   "availability-alert",
+   "date-summary"
+  ]
+ },
+ {
+  "app": "Turf Town",
+  "url": "https://apps.apple.com/in/app/turf-town-book-sports-venues/id1490231308",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource126/v4/16/f0/97/16f097bd-0103-799e-1f1d-6b9dc3ebb42d/fe8188d0-d114-4f74-9cc2-d50e2a6f8d7e_5-2.png/392x696bb.png",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource126/v4/8b/f7/2d/8bf72d90-294c-9853-ff42-375d2eb65d15/e5e20725-6525-4889-9ae0-e508669422c8_5-3.png/392x696bb.png",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource116/v4/38/ad/16/38ad16b3-b16f-a4f5-2daa-0e16f7ea3726/6528399b-b778-4d77-b494-4553195d99f1_5-5.png/392x696bb.png"
+  ],
+  "slots": "Game card shows 'Today, Aug 28th', '10:00 pm - 12:00 am', venue, 'Rs 160 / person', a 'Booked' tag and a progress bar '3/10' players.",
+  "flow": "Discover games nearby -> game info -> Join button full width.",
+  "share": "Player list with positions; rewards claim after the game.",
+  "good": "A thin progress bar with '3/10' shows how full a shared booking is better than a list of names.",
+  "tags": [
+   "india",
+   "turf",
+   "capacity-bar",
+   "join",
+   "dark"
+  ]
+ },
+ {
+  "app": "Fresha",
+  "url": "https://apps.apple.com/gb/app/fresha-for-customers/id1297230801",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/1e/f3/b8/1ef3b8a6-5741-205b-9195-990b27888163/5_APP_IPHONE_65_5.png/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/0f/56/b6/0f56b67d-8476-df66-45c4-94ca8c3a0e08/4_APP_IPHONE_65_4.png/320x480bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/15/73/f6/1573f681-dbdf-f097-7014-27cca82538d9/1_APP_IPHONE_65_1.png/320x480bb.jpg"
+  ],
+  "slots": "Select time: month label, horizontal row of day circles (selected filled), then a vertical list of times with price and discount, each with a radio circle on the right.",
+  "flow": "Venue -> service -> team member -> time list -> confirm. Confirmed screen: 'Confirmed' chip, 'Tue 3 Apr at 12:30pm', rows for Getting there, Add to calendar, Manage appointment, Venue details.",
+  "share": "Share on venue page.",
+  "good": "The confirmation screen is a list of next actions (Getting there, Add to calendar, Manage) rather than a celebration.",
+  "tags": [
+   "booking",
+   "time-list",
+   "confirmation-actions",
+   "add-to-calendar"
+  ]
+ },
+ {
+  "app": "Booksy",
+  "url": "https://apps.apple.com/us/app/booksy-for-customers/id723961236",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/04/e0/bb/04e0bb40-5315-90a6-579d-c983b20271e5/iOS-1242x2208-v1-3_US.png/392x696bb.png",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/9d/4b/88/9d4b88d6-bc97-b527-bf34-03cf4c05baaf/iOS-1242x2208-v1-5_US.png/392x696bb.png",
+   "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/5b/c3/3f/5bc33fcc-3e9c-51ab-dd75-585e985106fc/iOS-1242x2208-v1-6_US.png/392x696bb.png"
+  ],
+  "slots": "Month calendar with availability density legend ('Available slots: 10+ / 6-10 / 1-5' shown as coloured underlines under each date), then time pills under the calendar; staff avatars with 'No preference' first.",
+  "flow": "Service -> date & time -> confirm; appointments list with 'Reschedule appointment' and 'Cancel appointment' and a 'Prefer to reschedule?' prompt before cancel.",
+  "share": "Not social.",
+  "good": "Before cancelling it asks 'Prefer to reschedule?', which saves bookings and is kind copy.",
+  "tags": [
+   "booking",
+   "availability-density",
+   "reschedule-before-cancel",
+   "month-calendar"
+  ]
+ },
+ {
+  "app": "Clubspark Booker",
+  "url": "https://apps.apple.com/gb/app/clubspark-booker/id1028325841",
+  "images": [
+   "https://is1-ssl.mzstatic.com/image/thumb/Purple123/v4/7a/43/64/7a436417-90a3-1a70-bd58-399615deba54/mzl.orndrtyv.jpg/392x696bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/Purple113/v4/cb/f1/08/cbf10859-5bc5-313b-da16-7a1cc18cf4ce/mzl.ddxjbwae.jpg/392x696bb.jpg",
+   "https://is1-ssl.mzstatic.com/image/thumb/Purple113/v4/c3/42/e5/c342e5d7-864e-b1fc-d146-c73a4bf0439f/mzl.psurdxbo.jpg/392x696bb.jpg"
+  ],
+  "slots": "Make a Booking: rows for venue, 'Any Court', 'Today', '120 mins', and an iOS wheel picker for the start time (11:00 am ... 3:00 pm) with a Book Now button.",
+  "flow": "Get Started -> one form screen -> Book Now -> Booking Detail (map, venue, Tomorrow, 6:00 pm - 8:00 pm, Court 1, Free) with red 'Cancel Booking'.",
+  "share": "Share icon on Booking Detail.",
+  "good": "'Any Court' as the default lets the system pick a free court, so users only think about time.",
+  "tags": [
+   "court-booking",
+   "any-court",
+   "one-form",
+   "booking-detail",
+   "uk-tennis"
+  ]
+ }
+]

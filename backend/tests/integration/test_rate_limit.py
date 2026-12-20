@@ -677,6 +677,7 @@ def test_the_limits_follow_issue_30s_table() -> None:
         "staff_override": (60, 60),
         "staff_override_booking": (10, 60),
         "staff_manual_booking": (60, 60),
+        "invite_preview": (120, 60),
     }
 
 

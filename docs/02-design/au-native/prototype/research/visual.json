@@ -1,0 +1,524 @@
+[
+  {
+    "title": "Ahmedabad University homepage",
+    "url": "https://ahduni.edu.in/",
+    "image": "https://s3.ahduni.edu.in/site/assets/files/1108/aboutahmedabad.jpg",
+    "source": "ahduni.edu.in",
+    "why": "The university's own register: Playfair Display Bold headings in maroon #801214 over Roboto Light body, white and #F2F2F2 grounds, #333 text, photo carousels of real campus events and people; the app should read as a sibling of this, not a separate brand.",
+    "fonts": "Playfair Display (Bold, Regular) + Roboto (Light, Regular, Medium), self-hosted",
+    "tags": ["university", "maroon", "india", "photography", "typography"]
+  },
+  {
+    "title": "Ahmedabad University SEAS student amenities banner",
+    "url": "https://ahduni.edu.in/academics/schools-centres/school-of-engineering-and-applied-science/students-engineering/student-amenities/",
+    "image": "https://s3.ahduni.edu.in/site/assets/files/6373/1980_x_1080_seas_student_life_student_amenities_banner_image_masked-min.png",
+    "source": "ahduni.edu.in",
+    "why": "AU already shoots real student-life photography at 1600x900 and 1980x1080; the app can borrow or commission the same kind of natural campus shots of the University Centre courts instead of drawing anything.",
+    "fonts": "Playfair Display + Roboto",
+    "tags": ["university", "india", "photography"]
+  },
+  {
+    "title": "Syracuse University identity (Pentagram)",
+    "url": "https://www.pentagram.com/work/syracuse-university",
+    "image": "https://pentagram-production.imgix.net/nullb118b8f9-e46b-48f7-bb4c-b732865a2e44/MB_Syracuse.jpg?auto=compress%2Cformat&crop=entropy&fit=crop&fm=jpg&h=470&q=80&rect=0%2C28%2C3000%2C1876&w=900&s=eeb8a4e66912ef2ee3c14ec9cfd29267",
+    "source": "Pentagram",
+    "why": "A revived serif from the university's own archive plus an 'S-band' lifted from the athletics mark shows how a sports product can share the academic typeface and only borrow one graphic device from athletics.",
+    "fonts": "Sherman (Goudy revival by Chester Jenkins, proprietary)",
+    "tags": ["university", "athletics", "typography", "colour"]
+  },
+  {
+    "title": "Loyola Marymount University identity and spirit mark (Pentagram)",
+    "url": "https://www.pentagram.com/news/loyola-marymount-university-rolls-out-new-identity",
+    "image": "https://pentagram-production.imgix.net/9600cf38-79d6-480a-a451-946fee920d17/djs_lmu_spirit-mark-white.gif?auto=compress%2Cformat&crop=entropy&fit=crop&fm=jpg&h=470&q=80&rect=0%2C0%2C620%2C349&w=900&s=478eb00333f6f09ec1174281f018866a",
+    "source": "Pentagram",
+    "why": "Separates a formal academic identity from a looser 'spirit mark' used for athletics and student life, which is the right two-layer model for an AU sports app.",
+    "fonts": null,
+    "tags": ["university", "athletics", "typography"]
+  },
+  {
+    "title": "Pitt Panthers athletics rebrand and venue graphics",
+    "url": "https://segd.org/?p=9820",
+    "image": "https://cdn.segd.org/wp-content/uploads/2023/06/DI_Pitt-Panthers_7_Mailchimp.png",
+    "source": "SEGD",
+    "why": "Two school colours 'punched up' and applied consistently across seven venues while each space keeps its own character; a model for giving each AU court a consistent but specific identity.",
+    "fonts": null,
+    "tags": ["university", "athletics", "wayfinding", "colour"]
+  },
+  {
+    "title": "Stanford Cardinal official athletics site",
+    "url": "https://gostanford.com/",
+    "image": "https://gostanford.com/imgproxy/RsHjYRY55YjU01tQQmUScCdvUIJHi7YbZVNU5sa2Skc/rs:fit:1200:630:0:0/g:ce:0:0/q:70/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL3N0YW5mb3JkLXByb2QvMjAyNC8wNS8xMC8zUHlwMGc5U21Wd3VFd2FCa0FTN1R4NVE1NFdscll3V0JaN1VUT1JtLmpwZw.jpg",
+    "source": "gostanford.com",
+    "why": "A university whose one colour is a deep red close to AU maroon, carried by real action photography of its own students; shows that one dark red plus real photos is enough.",
+    "fonts": null,
+    "tags": ["university", "athletics", "photography", "maroon"]
+  },
+  {
+    "title": "Stanford Identity Guide",
+    "url": "https://identity.stanford.edu/",
+    "image": "http://identity.stanford.edu/wp-content/uploads/sites/3/2020/07/ucomm.jpg",
+    "source": "identity.stanford.edu",
+    "why": "Its colour page shows proportion bars for how much cardinal versus neutrals to use; copy that habit: write down how much maroon a screen may hold.",
+    "fonts": null,
+    "tags": ["university", "colour", "maroon"]
+  },
+  {
+    "title": "Stanford Athletics 2024-2025 graphics (Kenan Flagg)",
+    "url": "https://www.behance.net/gallery/229717689/Stanford-Athletics-2024-2025",
+    "image": "https://mir-s3-cdn-cf.behance.net/projects/max_808/6a646e229717689.Y3JvcCwxMzgwLDEwODAsMjcwLDA.jpg",
+    "source": "Behance",
+    "why": "An in-season graphics system for a cardinal-red programme: game-day and result posts built from real player photos, type and one red, no illustration.",
+    "fonts": null,
+    "tags": ["university", "athletics", "photography", "maroon"]
+  },
+  {
+    "title": "Northeastern University Athletics rebrand (with Upstatement)",
+    "url": "https://www.behance.net/gallery/71833647/Northeastern-University-Athletics-Rebrand",
+    "image": "https://mir-s3-cdn-cf.behance.net/project_modules/1400/20e02f71833647.5bd72c77640cf.jpg",
+    "source": "Behance",
+    "why": "University athletics system shown on tickets, billboards and the university's own photo team's pictures; shows how a red-and-black school applies its mark to real-world stubs.",
+    "fonts": null,
+    "tags": ["university", "athletics", "ticket", "photography"]
+  },
+  {
+    "title": "Pune University Athletics logo and identity",
+    "url": "https://www.behance.net/gallery/224300291/Pune-University-Athletics-Logo-Identity-Design",
+    "image": "https://mir-s3-cdn-cf.behance.net/projects/max_808/c92908224300291.Y3JvcCwxNDAwLDEwOTUsMCwz.png",
+    "source": "Behance",
+    "why": "One of very few Indian university athletics identities on Behance: a useful check on what Indian campus sport looks like when treated as a brand.",
+    "fonts": null,
+    "tags": ["university", "athletics", "india"]
+  },
+  {
+    "title": "Cambridge University Boat Club website",
+    "url": "https://www.cubc.org.uk/",
+    "image": "https://cubc.org.uk/wp-content/uploads/2024/01/bt1_0802.jpg",
+    "source": "cubc.org.uk",
+    "why": "University sport told through plain, well-shot documentary photos of crews training and racing, with quiet type around it; the photos carry the credibility.",
+    "fonts": null,
+    "tags": ["university", "club", "photography"]
+  },
+  {
+    "title": "ASVZ academic sports association (ETH Zurich / University of Zurich)",
+    "url": "https://www.asvz.ch/",
+    "image": "https://www.asvz.ch/sites/default/files/images/page/ASVZ_Ski-%20und%20Snowboardtouren_2023_Nadine%20Frankhauser.jpg",
+    "source": "asvz.ch",
+    "why": "A Swiss university sports service whose booking-heavy site relies on credited, natural-light photos of students doing the sport; the closest real-world analogue to this app's job.",
+    "fonts": null,
+    "tags": ["university", "swiss", "photography", "athletics"]
+  },
+  {
+    "title": "Tracksmith (Fonts In Use)",
+    "url": "https://fontsinuse.com/uses/43122/tracksmith",
+    "image": "https://assets.fontsinuse.com/static/use-media-items/150/149090/upto-700xauto/69b579ac/244768499_578245450064628_7000943061030781536_n.jpeg",
+    "source": "Fonts In Use",
+    "why": "A collegiate, New England track look built from a sharp serif with a plain grotesk and documentary lookbook photography; the clearest model for 'heritage campus sport without pastiche'.",
+    "fonts": "Sainte Colombe (Production Type) + Akzidenz-Grotesk",
+    "tags": ["campaign", "typography", "photography", "editorial"]
+  },
+  {
+    "title": "Tracksmith Journal",
+    "url": "https://www.tracksmith.com/journal",
+    "image": "https://cdn-image.tracksmith.com/1652448332-ts_spring19_sf-21299-1.jpeg",
+    "source": "tracksmith.com",
+    "why": "Long-form editorial pages with natural-light, slightly grainy photos of ordinary runners; the tone the owner means by 'natural, human'.",
+    "fonts": "Sainte Colombe + Akzidenz-Grotesk",
+    "tags": ["campaign", "photography", "editorial"]
+  },
+  {
+    "title": "Rapha rebrand with six bespoke typefaces (Six and Frost)",
+    "url": "https://www.itsnicethat.com/articles/six-frost-rapha-branding-project-250626",
+    "image": "https://m.itsnicethat.com/original_images/ezgif.com-video-to-gif-converter_2_yE7TGtb.gif?class=w1440",
+    "source": "It's Nice That",
+    "why": "Type drawn from old cycling magazines and race graphics, described as 'heritage-informed but not nostalgic'; a pairing of serif, sans and mono that can be copied with free fonts.",
+    "fonts": "Rapha Sans, Rapha Serif, Rapha Mono, Semi-Mono (proprietary)",
+    "tags": ["campaign", "typography", "editorial"]
+  },
+  {
+    "title": "Feyenoord identity (Studio Dumbar/DEPT and Jacob Wise)",
+    "url": "https://www.itsnicethat.com/articles/studio-dumbar-dept-jacob-wise-feyenoord-graphic-design-project-010525",
+    "image": "https://m.itsnicethat.com/original_images/Studio-Dumbar-Jacob-Wise-Feyenoord-graphic-design-project-itsnicethat6_PO32oo0.png?class=w1440",
+    "source": "It's Nice That",
+    "why": "Red, white and black only; black-and-white player portraits with bold red type; reworked numerals taken from the stadium's own lettering, which shows how to make one dark red feel owned.",
+    "fonts": "Skrappa (Jacob Wise), customised",
+    "tags": ["club", "typography", "numerals", "colour", "photography"]
+  },
+  {
+    "title": "Ajax rebrand (Smorgasbord Studio)",
+    "url": "https://www.itsnicethat.com/articles/smorgasbord-studio-ajax-brand-identity-graphic-design-project-080925",
+    "image": "https://m.itsnicethat.com/original_images/ajax_sizzle_social_01_1080x1350_10s-ezgif.com-resize.gif?class=w1440",
+    "source": "It's Nice That",
+    "why": "Grainy close-ups of real players and fans mixed with archive photos, an editorial custom type family, and a digital match ticket on a phone screen; the closest club precedent for a booking confirmation.",
+    "fonts": "Custom family with Cotype Foundry (15 cuts)",
+    "tags": ["club", "photography", "ticket", "typography"]
+  },
+  {
+    "title": "Common Goal identity (Barkas)",
+    "url": "https://itsnicethat.com/articles/barkas-common-goal-graphic-design-project-100225",
+    "image": "https://m.itsnicethat.com/original_images/Screenshot_2025-02-10_at_10.54.19.png?class=w1440",
+    "source": "It's Nice That",
+    "why": "Deliberately avoids sports neon: soft yellow, earthy green, deep maroon and blush, pairs tested for accessibility, and a system that works even without photos; proof that maroon can feel friendly, not stiff.",
+    "fonts": "Raw (Out of the Dark)",
+    "tags": ["club", "colour", "maroon", "typography"]
+  },
+  {
+    "title": "Brighton and Hove Albion 2024/25 results publication (Alfie Wheatley)",
+    "url": "https://www.itsnicethat.com/articles/alfie-wheatley-brighton-and-hove-albion-2024-25-results-publication-graphic-design-290725",
+    "image": "https://m.itsnicethat.com/original_images/ipswich.jpg?class=w1440",
+    "source": "It's Nice That",
+    "why": "Every match gets one spread: line-up and score set large, mostly blue on white, with a pitch diagram; a direct model for a 'my booking' card that pairs a court diagram with big time numerals.",
+    "fonts": "Varies per opponent (Johnston, Calvert road-sign lettering, scripts)",
+    "tags": ["scoreboard", "numerals", "editorial", "club"]
+  },
+  {
+    "title": "Game changers: the designers innovating graphics for sports",
+    "url": "https://www.itsnicethat.com/features/forward-thinking-sports-graphic-design-080124",
+    "image": "https://m.itsnicethat.com/original_images/Meta_-_FT_24_-_Article_5.png?class=w1440",
+    "source": "It's Nice That",
+    "why": "Survey of ten current sports systems (Premier League, Paris 2024, Zak Group for Nike, BBC Cricket); useful to see where the mainstream sits so the app can step away from gradients and 3D.",
+    "fonts": null,
+    "tags": ["campaign", "typography", "editorial"]
+  },
+  {
+    "title": "Nike Chelsea store typeface (Two Points.Net)",
+    "url": "https://www.itsnicethat.com/articles/two-points-net-nike-graphic-design-150520",
+    "image": "https://m.itsnicethat.com/original_images/TPN_NIKE_Lettering3.jpg?class=w1440",
+    "source": "It's Nice That",
+    "why": "'Designing fonts is designing tools': a type family treated as the whole visual system, so a sports product can get its character from type instead of pictures.",
+    "fonts": "Custom three-style display family (Two Points.Net)",
+    "tags": ["campaign", "typography"]
+  },
+  {
+    "title": "ESPN magazine 'Next' typeface (Two Points.Net)",
+    "url": "https://www.itsnicethat.com/articles/two-points-net-espn-next-graphic-design-040919",
+    "image": "https://m.itsnicethat.com/original_images/5d6f8b547fa44c712800498c.jpg?class=w1440",
+    "source": "It's Nice That",
+    "why": "A monospaced modular face in two widths where one wide letter equals two regular ones, so everything aligns; the right logic for a time-slot grid.",
+    "fonts": "Next (custom, Two Points.Net)",
+    "tags": ["editorial", "typography", "numerals"]
+  },
+  {
+    "title": "Padel Social Club identity (Thisaway)",
+    "url": "https://www.creativeboom.com/news/thisaway-incorporates-shapes-of-the-sport-into-padel-social-clubs-identity-/",
+    "image": "https://media.creativeboom.com/7363e96b-2273-4b80-acd1-a4be199c196e/conversions/69886a8a78bec84d47e7d1551c2a4947b3c43a53-medium.webp",
+    "source": "Creative Boom",
+    "why": "Court lines used as the only graphic element, plus Matt Davis photos that sit between still life, sport and fashion; court geometry is a non-illustrative motif AU can own.",
+    "fonts": "Cy (Supertype)",
+    "tags": ["club", "photography", "typography"]
+  },
+  {
+    "title": "Premier League rebrand (DesignStudio, now Further)",
+    "url": "https://www.further.group/work/premier-league",
+    "image": "https://cdn.prod.website-files.com/6849da698cb78e39e81215c3/686e376e380c28378b5608d3_1_PremierLeague_Players.jpg",
+    "source": "Further (DesignStudio) case study",
+    "why": "Photography art-directed from real moments at games, fans and communities included; a brief worth copying for an AU shoot.",
+    "fonts": "Bespoke Premier League typeface",
+    "tags": ["club", "photography", "campaign"]
+  },
+  {
+    "title": "Formula 1 identity (Wieden+Kennedy London)",
+    "url": "https://wklondon.com/work/formula-1/",
+    "image": "https://cdn.sanity.io/images/u6tii9cj/production/d596d15dbef580791884c6dcebc7ca1a97d91aa3-2400x1260.png?rect=0,3,2400,1254&w=1200&h=627&q=100&fit=crop&auto=format",
+    "source": "Wieden+Kennedy London",
+    "why": "A red-on-black-and-white system whose display type does the heavy lifting on timing screens; a reference for big lap-time style numerals for slot times.",
+    "fonts": "Formula1 Display family (custom)",
+    "tags": ["campaign", "typography", "numerals", "scoreboard"]
+  },
+  {
+    "title": "Munich 1972 Olympics design guidelines (Otl Aicher)",
+    "url": "https://fontsinuse.com/uses/38873/organisationskomitee-fuer-die-spiele-der-xx-o",
+    "image": "https://assets.fontsinuse.com/static/use-media-items/135/134335/upto-700xauto/69b56b80/0_Richtlinien%20M%C3%BCnchen%2072_Cover_klein_2.png",
+    "source": "Fonts In Use",
+    "why": "The original systematic sports identity: one grotesk, a strict grid and a fixed palette applied to everything; the root of a calm Swiss-grid route.",
+    "fonts": "Univers",
+    "tags": ["swiss", "typography", "colour", "athletics"]
+  },
+  {
+    "title": "Munich 1972 Olympics tickets",
+    "url": "https://fontsinuse.com/uses/5404/1972-munich-olympics-tickets",
+    "image": "https://assets.fontsinuse.com/use-media/16255/upto-700xauto/69b3d129/1/jpeg/equestrian_military_31-8_lrg.jpeg",
+    "source": "Fonts In Use",
+    "why": "Tickets where sport, venue, date and seat sit in a strict information grid with one colour band per sport; a direct template for a booking pass.",
+    "fonts": "Univers",
+    "tags": ["ticket", "swiss", "numerals"]
+  },
+  {
+    "title": "Mexico 68 Olympic lettering (Lance Wyman)",
+    "url": "https://fontsinuse.com/uses/46810/the-olympics-in-mexico-movie-posters",
+    "image": "https://assets.fontsinuse.com/static/use-media-items/163/162485/upto-700xauto/69b58577/15812244%255D%26call=url%255Bfile:product.jpeg",
+    "source": "Fonts In Use",
+    "why": "A lettering system drawn from local craft patterns; the lesson for AU is to take a motif from Ahmedabad itself (stepwells, pol doors, brick) rather than from generic sport.",
+    "fonts": "Mexico Olympic (Wyman), with Folio and Helvetica Condensed",
+    "tags": ["typography", "wayfinding", "athletics"]
+  },
+  {
+    "title": "Aviva Stadium wayfinding",
+    "url": "https://fontsinuse.com/uses/1610/aviva-stadium-wayfinding",
+    "image": "https://assets.fontsinuse.com/use-media/5193/upto-700xauto/69b3c4e0/1/jpeg/4731261258_68377fbcbb_b.jpeg",
+    "source": "Fonts In Use",
+    "why": "Large, plain block and gate numbers on solid colour panels; the app's court and slot labels can work like stadium signs.",
+    "fonts": "FF Unit",
+    "tags": ["wayfinding", "numerals", "typography"]
+  },
+  {
+    "title": "Pacaembu Stadium wayfinding (Nacione Branding)",
+    "url": "https://fontsinuse.com/uses/68470/pacaembu-stadium-wayfinding",
+    "image": "https://assets.fontsinuse.com/static/use-media-items/257/256972/upto-700xauto/69b6040b/NacioneBranding_MercadoLivreArena_Sinalizacao_SQ%20%287%29.jpeg",
+    "source": "Fonts In Use",
+    "why": "A typeface revived from the stadium's own 1940s lettering and put back on its walls; AU could take its type cue from lettering already on campus buildings.",
+    "fonts": "Pacaembu (custom revival)",
+    "tags": ["wayfinding", "typography"]
+  },
+  {
+    "title": "Lonza Arena signage, Visp (kong.)",
+    "url": "https://fontsinuse.com/uses/54913/lonza-arena-signage-visp",
+    "image": "https://assets.fontsinuse.com/static/use-media-items/198/197221/upto-700xauto/69b5aae4/kong%20signaletik%20lonza%20arena%20visp%202019%2002.jpeg",
+    "source": "Fonts In Use",
+    "why": "Swiss arena signs where huge sector letters are the decoration; for the app, court letters or numbers set very large can replace hero imagery.",
+    "fonts": "FRAC (custom Lonza cut)",
+    "tags": ["wayfinding", "swiss", "numerals"]
+  },
+  {
+    "title": "Stade de la Tuiliere signage, Lausanne (kong.)",
+    "url": "https://fontsinuse.com/uses/38924/signage-for-the-stade-de-la-tuiliere-in-lausa",
+    "image": "https://assets.fontsinuse.com/static/use-media-items/135/134265/upto-700xauto/69b56b80/kong_signaletik_mlzd_stade_de_la_tuiliere_2020_13-jpg__3000x3000_q85_subsampling-2.jpeg",
+    "source": "Fonts In Use",
+    "why": "Sector letters wrap around the building's corners; a functional, architectural way to say 'you are at court B' that feels real, not decorative.",
+    "fonts": "Formale Grotesque (Binnenland)",
+    "tags": ["wayfinding", "swiss", "typography"]
+  },
+  {
+    "title": "Wrigley Field signs",
+    "url": "https://fontsinuse.com/uses/13039/wrigley-field-signs",
+    "image": "https://assets.fontsinuse.com/use-media/40211/upto-700xauto/69b3e8b8/1/jpeg/Wrigley%20Field%20signage.jpeg",
+    "source": "Fonts In Use",
+    "why": "Heritage ballpark signage in a heavy Clarendon on a single dark colour; proof that a slab serif plus one deep colour reads as 'established venue'.",
+    "fonts": "Clarendon (Extra Bold)",
+    "tags": ["wayfinding", "typography", "colour"]
+  },
+  {
+    "title": "Haas Unica at the Olympiastadion Berlin",
+    "url": "https://fontsinuse.com/uses/346/haas-unica-at-olympiastadion-2",
+    "image": "https://assets.fontsinuse.com/use-media/284/upto-700xauto/69b3c1d8/1/jpeg/2457761456_a61f03db72_o.jpeg",
+    "source": "Fonts In Use",
+    "why": "Plain neo-grotesk lettering on stone; restraint that lets the building speak, as AU's brick campus could in photos.",
+    "fonts": "Haas Unica",
+    "tags": ["wayfinding", "swiss", "typography"]
+  },
+  {
+    "title": "Wycombe Wanderers football match ticket",
+    "url": "https://fontsinuse.com/uses/13854/wycombe-wanderers-football-match-ticket",
+    "image": "https://assets.fontsinuse.com/use-media/41588/upto-700xauto/69b423cd/1/jpeg/8696989314_2a973f5986_o.jpeg",
+    "source": "Fonts In Use",
+    "why": "A cheap, honest stub: club name, match, price and seat in two plain faces on coloured stock; the confirmation screen can be this plain and still feel special.",
+    "fonts": "Metro + Helvetica",
+    "tags": ["ticket", "typography", "club"]
+  },
+  {
+    "title": "Boston Sports Temples exhibition logo",
+    "url": "https://fontsinuse.com/uses/3726/boston-sports-temples-exhibition",
+    "image": "https://assets.fontsinuse.com/use-media/11214/upto-700xauto/69b3cadd/1/png/DPLA%20Exhibition-Boston%20Sports%20Temples.png",
+    "source": "Fonts In Use",
+    "why": "Letters set one per box like a manual scoreboard; a ready pattern for slot cells and availability counts.",
+    "fonts": "Trade Gothic",
+    "tags": ["scoreboard", "numerals", "typography"]
+  },
+  {
+    "title": "L'Equipe Mag covers",
+    "url": "https://fontsinuse.com/uses/737/l-equipe-mag-covers",
+    "image": "https://assets.fontsinuse.com/use-media/2746/upto-700xauto/69b3c1d8/1/jpeg/03LEquipeMag.jpeg",
+    "source": "Fonts In Use",
+    "why": "Sports magazine covers built from one big photo and a heavy Gothic headline; the editorial hierarchy for a home screen with one featured court.",
+    "fonts": "ITC Franklin (per Fonts In Use)",
+    "tags": ["editorial", "photography", "typography"]
+  },
+  {
+    "title": "Tennis Club de Saint-Priest identity (Martin Lavielle)",
+    "url": "https://fontsinuse.com/uses/54404/tennis-club-de-st-priest",
+    "image": "https://assets.fontsinuse.com/static/use-media-items/195/194546/upto-700xauto/69b5a89e/Tennis-club-de-Saint-Priest_TCSP_Martin-Lavielle_graphic-design-logo-identite_bandeau_05_WEB.jpeg",
+    "source": "Fonts In Use",
+    "why": "A small local tennis and padel club identity built on a free Google font (Lexend) with one display face; shows a modest budget can still look designed.",
+    "fonts": "Lexend (Google Fonts) + Mars",
+    "tags": ["club", "typography"]
+  },
+  {
+    "title": "Tennis Australia identity (Hulsbosch)",
+    "url": "https://www.underconsideration.com/brandnew/archives/new_logo_and_identity_for_tennis_australia_by_hulsbosch.php",
+    "image": "https://www.underconsideration.com/brandnew/wp/wp-content/uploads/2023/10/tennis_australia_logo_before_after.png",
+    "source": "Brand New (UnderConsideration)",
+    "why": "A national body bringing several formats (Hot Shots, Cardio Tennis, Padel) under one lowercase sans system; relevant for 10 sports sharing one look.",
+    "fonts": null,
+    "tags": ["club", "typography", "colour"]
+  },
+  {
+    "title": "Open Era Society racket club brand and art direction",
+    "url": "https://www.behance.net/gallery/253663003/Open-Era-Society-Brand-Identity-Art-Direction",
+    "image": "https://mir-s3-cdn-cf.behance.net/project_modules/1400/921b32253663003.6ab695c895ef7.png",
+    "source": "Behance",
+    "why": "Racket sport framed as private-club heritage plus contemporary fashion, carried by art-directed photography rather than graphics; a mood reference for the squash and badminton courts.",
+    "fonts": null,
+    "tags": ["club", "photography", "editorial"]
+  },
+  {
+    "title": "Playtomic app design",
+    "url": "https://www.behance.net/gallery/154827807/Playtomic-App-Design",
+    "image": "https://mir-s3-cdn-cf.behance.net/project_modules/1400/114dc6154827807.6380a87e8dfde.gif",
+    "source": "Behance",
+    "why": "The leading real padel court-booking app; a baseline for booking flow density, to beat on tone rather than copy its generic UI.",
+    "fonts": null,
+    "tags": ["club", "typography"]
+  },
+  {
+    "title": "VARZEA: Suor e Honra amateur football publication",
+    "url": "https://www.behance.net/gallery/250721921/VARZEA-SUOR-E-HONRA-Editorial-Publication-Design",
+    "image": "https://mir-s3-cdn-cf.behance.net/project_modules/1400/d5a329250721921.6af12e28f0a0d.jpg",
+    "source": "Behance",
+    "why": "An editorial record of an amateur football club using first-hand accounts and documentary photos; the right tone for student sport, which is amateur and local, not pro.",
+    "fonts": null,
+    "tags": ["editorial", "photography", "club"]
+  },
+  {
+    "title": "ParticipACTION brand refresh",
+    "url": "https://www.behance.net/gallery/231322709/ParticipACTION",
+    "image": "https://mir-s3-cdn-cf.behance.net/project_modules/1400/14b539231322709.688767cd15c59.gif",
+    "source": "Behance",
+    "why": "Everyday-movement brand built on a custom typeface and a photo style of diverse ordinary people in action; that brief fits students better than elite-athlete imagery.",
+    "fonts": "Custom dynamic typeface",
+    "tags": ["campaign", "photography", "typography"]
+  },
+  {
+    "title": "Star Sports Pro Kabaddi broadcast packaging",
+    "url": "https://www.behance.net/gallery/189289527/Star-Kabaddi",
+    "image": "https://mir-s3-cdn-cf.behance.net/project_modules/1400/86b2ce189289527.65c25ac67db3c.gif",
+    "source": "Behance",
+    "why": "How Indian TV packages an indigenous court sport (kabaddi is played on AU's outdoor courts too); use it as the high-energy end of the scale to stay well short of.",
+    "fonts": null,
+    "tags": ["india", "scoreboard", "campaign"]
+  },
+  {
+    "title": "Padel India brand identity",
+    "url": "https://www.behance.net/gallery/249054275/Padel-India-Brand-Identity",
+    "image": "https://mir-s3-cdn-cf.behance.net/project_modules/1400/76e2a1249054275.6a54f8f033c2d.jpg",
+    "source": "Behance",
+    "why": "A current Indian racket-sport brand; a local benchmark for how court-sport identity is being styled in India now.",
+    "fonts": null,
+    "tags": ["india", "club"]
+  },
+  {
+    "title": "Decathlon India local store creatives",
+    "url": "https://www.behance.net/gallery/148403389/Decathlon-Creatives-2017-18",
+    "image": "https://mir-s3-cdn-cf.behance.net/project_modules/1400/3eb974148403389.62d7e60b4def7.png",
+    "source": "Behance",
+    "why": "Store-level signage for Indian Decathlon stores, partly from hand sketches; shows the plain, practical register Indian students already associate with doing sport.",
+    "fonts": null,
+    "tags": ["india", "wayfinding", "campaign"]
+  },
+  {
+    "title": "Nike India 'Da Da Ding' (Wieden+Kennedy Delhi)",
+    "url": "https://wk.com/work/nike-da-da-ding",
+    "image": "https://images.ctfassets.net/ckso4uqg4vio/2RQvZg5aBG4e2aQCMWSgKI/00f890fe7ce0f5a175964cfa7bf2f070/Nike-dadading-heroshot.jpg?w=1200&h=630&fm=jpg",
+    "source": "Wieden+Kennedy",
+    "why": "Portraits by Aman Makkar of everyday Indian women athletes alongside national players; the reference for photographing AU students as athletes on their own courts.",
+    "fonts": null,
+    "tags": ["india", "photography", "campaign"]
+  },
+  {
+    "title": "CRED NeoPOP design system",
+    "url": "https://github.com/CRED-CLUB/neopop-web",
+    "image": "https://repository-images.githubusercontent.com/502013366/9b717981-64e4-4417-a0d4-a33c6daa1323",
+    "source": "GitHub (CRED)",
+    "why": "Indian product craft at its most opinionated: hard-edged 'elevated' buttons with visible depth and strict black/white with sharp accents; borrow the tactile press feedback, not the darkness.",
+    "fonts": null,
+    "tags": ["india", "typography", "colour"]
+  },
+  {
+    "title": "District by Zomato (App Store)",
+    "url": "https://apps.apple.com/in/app/district-movies-events-dining/id6670536058",
+    "image": "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/10/62/b3/1062b3c7-4616-0f6c-d90a-6eb754b86bbc/Placeholder.mill/1200x630wa.jpg",
+    "source": "Apple App Store",
+    "why": "The current Indian 'going out' booking app students use for tickets; its event and ticket cards set what students expect from a booking confirmation.",
+    "fonts": null,
+    "tags": ["india", "ticket"]
+  },
+  {
+    "title": "Developing the Zomato design system",
+    "url": "https://uxdesign.cc/developing-the-zomato-design-system-438357188904",
+    "image": "https://miro.medium.com/v2/resize:fit:1200/1*DfdALWzMaUpIuIZSXEEDHQ.png",
+    "source": "UX Collective (Medium)",
+    "why": "How an Indian consumer app ties one strong brand red to a token system; a red-led system that still reads calm in dense lists.",
+    "fonts": null,
+    "tags": ["india", "colour"]
+  },
+  {
+    "title": "Royal Roosters polo team brandmark (Codesign)",
+    "url": "https://www.codesign.in/codesign-projects/royalroosterspolo",
+    "image": "https://www.codesign.in/codesign/wp-content/uploads/2016/06/RR-01.jpg",
+    "source": "Codesign",
+    "why": "An Indian studio taking an elite club sport toward a wider audience with a drawn mark and an earthy blue and dark gold palette; restrained heritage colours, Indian context.",
+    "fonts": null,
+    "tags": ["india", "club", "colour"]
+  },
+  {
+    "title": "MPL 'Enter the Arena' identity (Codesign)",
+    "url": "https://www.codesign.in/codesign-projects/enter-the-arena",
+    "image": "https://www.codesign.in/codesign/wp-content/uploads/2021/03/Codesign-MPL-Main-Overview.jpg",
+    "source": "Codesign",
+    "why": "Sports-inspired type with an intense palette built on the line 'Josh, Junoon, Jeet'; shows how Indian youth sport gets loud, which is useful as a limit for an official university tool.",
+    "fonts": null,
+    "tags": ["india", "typography", "colour"]
+  },
+  {
+    "title": "Kartavya Path wayfinding, New Delhi (Lopez Design)",
+    "url": "https://thisislopez.com/project/a-walk-along-kartavya-path",
+    "image": "https://thisislopez.com/wp-content/uploads/2022/10/CVA-thumbnail-2024.webp",
+    "source": "Lopez Design",
+    "why": "Indian public wayfinding with a bespoke typeface, English and Hindi set together, and coloured inlays for amenities; the model for bilingual (English and Gujarati) court signs in the app.",
+    "fonts": "Ashoka TPTQ (custom November with Typotheque)",
+    "tags": ["india", "wayfinding", "typography"]
+  },
+  {
+    "title": "Elm Ridge Country Club website (Awwwards nominee)",
+    "url": "https://www.awwwards.com/sites/elm-ridge-country-club",
+    "image": "https://assets.awwwards.com/awards/submissions/2026/12/6b1214eda2efa724227389.png",
+    "source": "Awwwards",
+    "why": "A century-old club site in two deep greens (#101D11, #213F30); shows one dark heritage colour used as large calm fields, which is how maroon could behave.",
+    "fonts": null,
+    "tags": ["club", "colour", "editorial"]
+  },
+  {
+    "title": "Zalgiris Arena website (Awwwards nominee)",
+    "url": "https://www.awwwards.com/sites/zalgiris-arena",
+    "image": "https://assets.awwwards.com/awards/submissions/2026/11/6afc909c937d5101396669.jpg",
+    "source": "Awwwards",
+    "why": "Bold type, a two-colour checker motif, an events calendar and arena maps; a venue site where the calendar and the map are the design.",
+    "fonts": null,
+    "tags": ["wayfinding", "typography", "colour"]
+  },
+  {
+    "title": "SC Cambuur website (Awwwards nominee)",
+    "url": "https://www.awwwards.com/sites/sportclub-cambuur",
+    "image": "https://assets.awwwards.com/awards/submissions/2026/11/6afaddb57fd91424359025.png",
+    "source": "Awwwards",
+    "why": "A small-city football club platform run entirely on its two kit colours (blue and yellow); a lesson in committing to club colours instead of adding accents.",
+    "fonts": null,
+    "tags": ["club", "colour"]
+  },
+  {
+    "title": "Breakpoint tennis club website and booking (Awwwards nominee)",
+    "url": "https://www.awwwards.com/sites/breakpoint-tennis-club",
+    "image": "https://assets.awwwards.com/awards/submissions/2026/11/6af775c267087275311618.png",
+    "source": "Awwwards",
+    "why": "Near-black and off-white (#0E0E0D, #F1F1EF) with a booking view synced to real court availability and time of day; time-of-day as a visual cue is worth stealing in a simpler 2D form.",
+    "fonts": null,
+    "tags": ["club", "colour"]
+  },
+  {
+    "title": "Garuda 2026: The Locker Room (Awwwards honorable mention)",
+    "url": "https://www.awwwards.com/sites/garuda-2026-the-locker-room",
+    "image": "https://assets.awwwards.com/awards/submissions/2026/11/6ae7a959799a1850107299.jpg",
+    "source": "Awwwards",
+    "why": "An Asian national-team site in near-black and a deep red (#B3121D) with white cards; a close match to AU red #A32035 used on a dark ground.",
+    "fonts": null,
+    "tags": ["colour", "maroon", "campaign"]
+  }
+]

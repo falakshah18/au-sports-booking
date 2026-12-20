@@ -78,6 +78,8 @@ export interface DbBooking {
   end_time: string;
   status: BookingStatus;
   cancellation_reason: string | null;
+  /** When it was cancelled (`bookings.cancelled_at`, migration 0026); null/absent otherwise. */
+  cancelled_at?: string | null;
   /** Always 1: one booking takes the whole court. */
   spot_no: number;
   created_at: string;
@@ -517,6 +519,7 @@ function createSeed(): MockDb {
     status: 'CANCELLED_BY_USER',
     cancellation_reason: null,
     created_at: at(today, '09:30'),
+    cancelled_at: at(today, '11:10'),
   });
 
   // The approved persona: one court today (Table tennis, Table 1, 5 PM) + some history.
@@ -550,6 +553,7 @@ function createSeed(): MockDb {
     status: 'CANCELLED_BY_USER',
     cancellation_reason: null,
     created_at: at(addDays(today, -5), '07:20'),
+    cancelled_at: at(addDays(today, -5), '07:45'),
   });
   addBooking({
     user_id: ananya,
@@ -560,6 +564,8 @@ function createSeed(): MockDb {
     status: 'CANCELLED_BY_ADMIN',
     cancellation_reason: 'Practice',
     created_at: at(addDays(today, -8), '11:00'),
+    // Cancelled before migration 0026: no time on record, so My bookings signs "Sports office".
+    cancelled_at: null,
   });
   // Yesterday's game cancelled by the office (S09 "Cancelled by office" card with the reason).
   addBooking({
@@ -571,6 +577,7 @@ function createSeed(): MockDb {
     status: 'CANCELLED_BY_ADMIN',
     cancellation_reason: 'Court closed for inter-college practice. Sorry!',
     created_at: at(yesterday, '09:40'),
+    cancelled_at: at(yesterday, '14:15'),
   });
 
   // The expired persona: tonight's booking was cancelled by the expiry sweep (no email that day).
@@ -583,6 +590,8 @@ function createSeed(): MockDb {
     status: 'CANCELLED_BY_ADMIN',
     cancellation_reason: VERIFICATION_EXPIRED,
     created_at: at(addDays(today, -2), '18:30'),
+    // The nightly sweep, just after midnight.
+    cancelled_at: at(today, '00:05'),
   });
 
   // Previous 7 days for History & export
@@ -606,6 +615,7 @@ function createSeed(): MockDb {
           status,
           cancellation_reason: status === 'CANCELLED_BY_ADMIN' ? 'Court maintenance' : null,
           created_at: addMinutes(start, -120).toISOString(),
+          cancelled_at: status === 'CONFIRMED' ? null : addMinutes(start, -60).toISOString(),
         });
       }
     }
@@ -679,6 +689,7 @@ function createSeed(): MockDb {
       cancellation_reason: 'Inter-college practice',
       cancelled_by_block_id: practiceBlockId,
       created_at: at(today, '08:30'),
+      cancelled_at: at(today, '08:45'),
     });
   }
 

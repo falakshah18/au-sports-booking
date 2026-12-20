@@ -312,9 +312,11 @@ export const OFFICE_CANCEL_REASON = {
 
 /** CANCELLED_BY_ADMIN + reason for these bookings (quota is restored by the status change). */
 export function cancelByOffice(bookings: DbBooking[], reason: string) {
+  const cancelledAt = mockNow().toISOString();
   for (const booking of bookings) {
     booking.status = 'CANCELLED_BY_ADMIN';
     booking.cancellation_reason = reason;
+    booking.cancelled_at = cancelledAt;
   }
   return { bookings: bookings.length, students: new Set(bookings.map((b) => b.user_id)).size };
 }
@@ -525,6 +527,10 @@ export function toBooking(booking: DbBooking): Booking {
     status: booking.status,
     spot_no: booking.spot_no,
     cancellation_reason: booking.cancellation_reason,
+    // An `IstDateTime` like start_time: whole seconds (the API drops the fraction).
+    cancelled_at: booking.cancelled_at
+      ? toIstIso(new Date(Math.floor(Date.parse(booking.cancelled_at) / 1000) * 1000))
+      : null,
     created_at: toIstIso(booking.created_at),
     booked_count: confirmedInSlot(venue.id, booking.start_time).length,
     capacity: venue.capacity,

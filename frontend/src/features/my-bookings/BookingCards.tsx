@@ -1,43 +1,138 @@
-import {
-  Ban,
-  Check,
-  ChevronRight,
-  CircleCheck,
-  Clock,
-  MapPin,
-  MessageCircle,
-  Undo2,
-  X,
-} from 'lucide-react';
-import { Link } from 'react-router';
-import { Button, Card, Tag, type TagTone } from '@/components/ui';
-import type { Booking, BookingStatus, IsoDate } from '@/lib/api/types';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { SportMark, type SportMarkMode } from '@/components/brand/SportMark';
+import { sportMeta } from '@/components/brand/sportMeta';
+import { ButtonLink } from '@/components/ui';
+import type { Booking, IsoDate } from '@/lib/api/types';
 import { officeReasonForStudent } from '@/lib/cancellationReason';
 import { cn } from '@/lib/cn';
-import { formatTime, toIstDateString } from '@/lib/time';
-import { dayLabel, formatWhen, type CancelInfo } from '@/features/booking/bookingUtils';
-import { DetailList } from '@/features/booking/DetailList';
+import { formatTime } from '@/lib/time';
+import { formatSlotRange, type CancelInfo } from '@/features/booking/bookingUtils';
 import { InviteFriendsButton } from '@/features/booking/InviteFriendsButton';
+import { dayHeading, officeSignOff } from './bookingDays';
+import { CancelPanel } from './CancelPanel';
+
+/* ───────────────────────────── Day groups ───────────────────────────── */
+
+/** One day: the eyebrow ("TODAY, SATURDAY 19 DECEMBER") and its rows. */
+export function DayGroup({
+  date,
+  today,
+  children,
+}: {
+  date: IsoDate;
+  today: IsoDate | undefined;
+  children: ReactNode;
+}) {
+  const headingId = useId();
+  return (
+    <li className="mt-4 first:mt-0">
+      <h2 id={headingId} className="eyebrow-au">
+        {dayHeading(date, today)}
+      </h2>
+      <ul aria-labelledby={headingId}>{children}</ul>
+    </li>
+  );
+}
+
+/* ───────────────────────────── Row parts ───────────────────────────── */
+
+const TIME =
+  'font-display text-[1.1875rem] leading-[1.15] font-semibold [font-variant-numeric:lining-nums]';
+
+function Row({
+  booking,
+  mark = 'line',
+  children,
+}: {
+  booking: Booking;
+  mark?: SportMarkMode;
+  children: ReactNode;
+}) {
+  return (
+    <li className="grid grid-cols-[44px_1fr] gap-3 border-b border-line pt-3 pb-3">
+      <SportMark sportName={booking.sport_name} size={44} mode={mark} />
+      <div className="min-w-0">{children}</div>
+    </li>
+  );
+}
+
+function Where({ sportName }: { sportName: string }) {
+  const where = sportMeta(sportName).where;
+  return where ? <p className="text-[0.84375rem] text-slate">{where}</p> : null;
+}
+
+/** "CANCELLED BY OFFICE" (danger) / "CANCELLED" / "PLAYED" (slate). */
+function StatusLabel({ tone, children }: { tone: 'danger' | 'slate'; children: ReactNode }) {
+  return (
+    <p
+      className={cn(
+        'text-[0.8125rem] font-bold tracking-[0.02em] uppercase',
+        tone === 'danger' ? 'text-danger' : 'text-slate',
+      )}
+    >
+      {children}
+    </p>
+  );
+}
+
+/**
+ * The office's reason with a 2px AU Red rule; free text is quoted and signed "Sports office, 18
+ * Dec" (the day the office cancelled it, or "Sports office" when the booking has no date).
+ */
+function OfficeReason({
+  reason,
+  cancelledAt,
+  today,
+}: {
+  reason: string | null;
+  cancelledAt: string | null;
+  today: IsoDate | undefined;
+}) {
+  const { text, quoted } = officeReasonForStudent(reason);
+  return (
+    <div className="mt-2 border-l-2 border-au-red pl-2.5 text-sm leading-[1.4] text-ink">
+      {quoted ? (
+        <figure>
+          <blockquote>
+            <p>“{text}”</p>
+          </blockquote>
+          <figcaption className="text-[0.78125rem] text-slate">
+            {officeSignOff(cancelledAt, today)}
+          </figcaption>
+        </figure>
+      ) : (
+        <p>{text}</p>
+      )}
+    </div>
+  );
+}
 
 /* ───────────────────────────── Upcoming (S09) ───────────────────────────── */
 
-export interface UpcomingBookingCardProps {
+export interface UpcomingBookingRowProps {
   booking: Booking;
-  today: IsoDate | undefined;
   /** null while the server clock is unknown. */
   info: CancelInfo | null;
   serverNow: number | undefined;
-  onCancel: (booking: Booking) => void;
+  /** This row's inline "Cancel this booking?" panel is open. */
+  cancelOpen: boolean;
+  onCancelOpen: (open: boolean) => void;
+  /** Called after the booking was cancelled (or can't be any more) and the panel closed. */
+  onCancelled: () => void;
 }
 
-/** "Today, 2:00 – 3:00 PM · Booked", court, "You + 2 others", cancellation line, actions. */
-export function UpcomingBookingCard({
+/** "6:00 – 7:00 PM" / "Badminton, Court 2" / where / cancellation line / Invite friends · Cancel. */
+export function UpcomingBookingRow({
   booking,
-  today,
   info,
   serverNow,
-  onCancel,
-}: UpcomingBookingCardProps) {
+  cancelOpen,
+  onCancelOpen,
+  onCancelled,
+}: UpcomingBookingRowProps) {
+  const timeId = useId();
+  const panelId = useId();
+  const cancelRef = useRef<HTMLButtonElement>(null);
   const started = serverNow !== undefined && serverNow >= Date.parse(booking.start_time);
   const canInvite = !started;
   const canCancel = info?.canCancel ?? false;
@@ -55,136 +150,135 @@ export function UpcomingBookingCard({
     } else if (started) {
       cancelLine = 'Your game has started.';
     } else if (info.cancelUntil !== null && !info.untilStart) {
-      cancelLine = `Free cancellation ended at ${formatTime(info.cancelUntil)}. If you can't come, tell the sports office.`;
+      cancelLine =
+        "It's too late to cancel this booking yourself. If you can't come, tell the sports office.";
     }
   }
 
+  // "Keep it" closes the panel: once Cancel is back on screen, it gets the focus again.
+  const returnFocus = useRef(false);
+  useEffect(() => {
+    if (!cancelOpen && returnFocus.current) {
+      returnFocus.current = false;
+      cancelRef.current?.focus();
+    }
+  }, [cancelOpen]);
+
+  function keep() {
+    returnFocus.current = true;
+    onCancelOpen(false);
+  }
+
   return (
-    <Card as="li" className="list-none">
-      <div className="flex items-start justify-between gap-3">
-        <h2 className="text-lg font-bold text-ink md:text-xl">
-          {formatWhen(booking.start_time, booking.end_time, today)}
-        </h2>
-        <Tag tone="green" icon={Check}>
-          Booked
-        </Tag>
-      </div>
-      <DetailList
-        className="mt-3"
-        rows={[
-          { icon: MapPin, label: 'Court', value: `${booking.sport_name} · ${booking.venue_name}` },
-        ]}
-      />
-      {cancelLine && (
-        <p className="mt-3 flex items-start gap-2 text-[0.9375rem] text-slate">
-          <Clock aria-hidden="true" size={18} strokeWidth={2} className="mt-0.5 shrink-0" />
-          {cancelLine}
-        </p>
-      )}
-      {(canInvite || canCancel) && (
-        <div className={cn('mt-4 grid gap-3', canInvite && canCancel && 'min-[420px]:grid-cols-2')}>
-          {canInvite && <InviteFriendsButton booking={booking} />}
+    <Row booking={booking}>
+      <h3 id={timeId} className={cn(TIME, 'text-ink')}>
+        {formatSlotRange(booking.start_time, booking.end_time)}
+      </h3>
+      <p className="mt-[3px] text-[0.9375rem] text-ink">
+        {booking.sport_name}, {booking.venue_name}
+      </p>
+      <Where sportName={booking.sport_name} />
+      {cancelLine && <p className="mt-1 text-[0.84375rem] text-slate">{cancelLine}</p>}
+      {(canInvite || canCancel) && !cancelOpen && (
+        <div className="flex flex-wrap gap-x-[22px]">
+          {canInvite && (
+            <InviteFriendsButton
+              booking={booking}
+              variant="ghost"
+              size="sm"
+              className="min-h-11! gap-1.5! px-0! py-0! text-[0.9375rem]! hover:bg-transparent! hover:underline active:bg-transparent!"
+            />
+          )}
           {canCancel && (
-            <Button variant="secondary" leadingIcon={X} onClick={() => onCancel(booking)}>
-              Cancel booking
-            </Button>
+            <button
+              ref={cancelRef}
+              type="button"
+              aria-describedby={timeId}
+              aria-expanded={false}
+              aria-controls={panelId}
+              onClick={() => onCancelOpen(true)}
+              className="inline-flex min-h-11 items-center rounded-au text-[0.9375rem] font-semibold text-ink hover:underline"
+            >
+              Cancel
+            </button>
           )}
         </div>
       )}
-    </Card>
-  );
-}
-
-/* ───────────────────────────── Cancelled by the office ───────────────────────────── */
-
-/** The office's reason in plain words (codes such as VERIFICATION_EXPIRED become a sentence). */
-function OfficeReason({ reason }: { reason: string | null }) {
-  const { text, quoted } = officeReasonForStudent(reason);
-  return (
-    <p className="mt-3 flex items-start gap-2.5 rounded-lg bg-danger-tint p-3 text-[0.9375rem] text-ink md:text-base">
-      <MessageCircle
-        aria-hidden="true"
-        size={20}
-        strokeWidth={2}
-        className="mt-0.5 shrink-0 text-danger"
-      />
-      {quoted ? (
-        <span>
-          “{text}” <span className="whitespace-nowrap">— Sports office</span>
-        </span>
-      ) : (
-        <span>{text}</span>
+      {cancelOpen && canCancel && (
+        <CancelPanel booking={booking} id={panelId} onKeep={keep} onDone={onCancelled} />
       )}
-    </p>
+    </Row>
   );
 }
 
-/** S09 office-cancelled card: tag, the office's reason quoted, "Book another time". */
-export function OfficeCancelledCard({
+/* ───────────────────────────── Cancelled ───────────────────────────── */
+
+/**
+ * Cancelled by the office (`CANCELLED_BY_ADMIN`) or by the student (`CANCELLED_BY_USER`): grey
+ * mark, the label, the time struck through and the court in slate (5.9:1, never the prototype's
+ * #8A8580), the office's reason quoted, and on Upcoming "Book another time".
+ */
+export function CancelledBookingRow({
   booking,
+  bookAgain = false,
   today,
 }: {
   booking: Booking;
-  today: IsoDate | undefined;
+  /** Offer "Book another time" (office cancellations shown on Upcoming). */
+  bookAgain?: boolean;
+  /** The server's IST date, so the sign-off adds a year only for another year. */
+  today?: IsoDate;
 }) {
+  const byOffice = booking.status === 'CANCELLED_BY_ADMIN';
   return (
-    <Card as="li" className="list-none border-danger/30">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <h2 className="text-lg font-bold text-slate md:text-xl">
-          {dayLabel(toIstDateString(booking.start_time), today)}, {formatTime(booking.start_time)}
-        </h2>
-        <Tag tone="danger" icon={Ban}>
-          Cancelled by office
-        </Tag>
-      </div>
-      <p className="mt-2 text-[0.9375rem] text-slate md:text-base">
-        {booking.sport_name} · {booking.venue_name}
+    <Row booking={booking} mark="off">
+      <StatusLabel tone={byOffice ? 'danger' : 'slate'}>
+        {byOffice ? 'Cancelled by office' : 'Cancelled'}
+      </StatusLabel>
+      <h3 className={cn(TIME, 'mt-0.5 text-slate line-through decoration-1')}>
+        {formatSlotRange(booking.start_time, booking.end_time)}
+      </h3>
+      <p className="text-sm text-slate">
+        {booking.sport_name}, {booking.venue_name}
       </p>
-      <OfficeReason reason={booking.cancellation_reason} />
-      <Link
-        to={`/book?sport=${booking.sport_id}`}
-        className="mt-2 -ml-1 inline-flex min-h-11 items-center gap-1 rounded-lg px-1 font-bold text-au-red hover:underline"
-      >
-        Book another time
-        <ChevronRight aria-hidden="true" size={20} strokeWidth={2} />
-      </Link>
-    </Card>
+      {byOffice && (
+        <OfficeReason
+          reason={booking.cancellation_reason}
+          cancelledAt={booking.cancelled_at}
+          today={today}
+        />
+      )}
+      {bookAgain && (
+        <ButtonLink
+          // BookPage ignores a day that is past or not open yet and shows today instead.
+          to={`/book?sport=${booking.sport_id}&date=${booking.booking_date}`}
+          variant="secondary"
+          size="sm"
+          className="mt-2.5"
+        >
+          Book another time
+        </ButtonLink>
+      )}
+    </Row>
   );
 }
 
 /* ───────────────────────────── Past ───────────────────────────── */
 
-const PAST_TAGS: Record<BookingStatus, { label: string; tone: TagTone; icon: typeof Check }> = {
-  CONFIRMED: { label: 'Played', tone: 'green', icon: CircleCheck },
-  CANCELLED_BY_USER: { label: 'Cancelled', tone: 'neutral', icon: Undo2 },
-  CANCELLED_BY_ADMIN: { label: 'Cancelled by office', tone: 'danger', icon: Ban },
-};
-
-/** Past item: Played / Cancelled / Cancelled by office (+ the office's reason). */
-export function PastBookingCard({
-  booking,
-  today,
-}: {
-  booking: Booking;
-  today: IsoDate | undefined;
-}) {
-  const tag = PAST_TAGS[booking.status];
+/** Past item: Played, or the cancelled row (with the office's reason). */
+export function PastBookingRow({ booking, today }: { booking: Booking; today?: IsoDate }) {
+  if (booking.status !== 'CONFIRMED')
+    return <CancelledBookingRow booking={booking} today={today} />;
   return (
-    <Card as="li" className="list-none">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <h2 className="font-bold text-ink md:text-lg">
-          {formatWhen(booking.start_time, booking.end_time, today)}
-        </h2>
-        <Tag tone={tag.tone} icon={tag.icon}>
-          {tag.label}
-        </Tag>
-      </div>
-      <p className="mt-1 text-[0.9375rem] text-slate">
-        {booking.sport_name} · {booking.venue_name}
+    <Row booking={booking}>
+      <StatusLabel tone="slate">Played</StatusLabel>
+      <h3 className={cn(TIME, 'mt-0.5 text-ink')}>
+        {formatSlotRange(booking.start_time, booking.end_time)}
+      </h3>
+      <p className="mt-[3px] text-[0.9375rem] text-ink">
+        {booking.sport_name}, {booking.venue_name}
       </p>
-      {booking.status === 'CANCELLED_BY_ADMIN' && (
-        <OfficeReason reason={booking.cancellation_reason} />
-      )}
-    </Card>
+      <Where sportName={booking.sport_name} />
+    </Row>
   );
 }

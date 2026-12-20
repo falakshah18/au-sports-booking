@@ -43,6 +43,7 @@ def _out(row: MyBookingRow, settings: SystemSettings, now: datetime) -> BookingO
         status=b.status,
         spot_no=b.spot_no,
         cancellation_reason=b.cancellation_reason,
+        cancelled_at=to_ist(b.cancelled_at) if b.cancelled_at else None,
         created_at=to_ist(b.created_at),
         capacity=row.capacity,
         booked_count=row.booked_count,

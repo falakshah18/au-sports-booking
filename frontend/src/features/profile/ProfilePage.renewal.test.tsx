@@ -29,7 +29,7 @@ describe('renewal period on student screens', () => {
   it('Profile says the period a Super admin set on Booking rules', async () => {
     db.settings.verification_validity_months = 9;
     renderApp('/profile', { persona: 'student_approved' });
-    const card = within(await screen.findByRole('region', { name: 'Your ID check' }));
+    const card = within(await screen.findByLabelText('Your details'));
     expect(card.getByText(/Everyone renews their ID check every 9 months\./)).toBeVisible();
   });
 

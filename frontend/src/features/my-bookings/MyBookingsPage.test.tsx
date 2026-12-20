@@ -45,6 +45,7 @@ function fakeBooking(overrides: Partial<Booking>): Booking {
     status: 'CONFIRMED',
     spot_no: 1,
     cancellation_reason: null,
+    cancelled_at: null,
     created_at: addMinutes(mockNow(), -120).toISOString(),
     booked_count: 1,
     capacity: 1,
@@ -61,24 +62,42 @@ describe('MyBookingsPage — Upcoming (S09)', () => {
   it('lists the booking (no player counts), the free-cancel time and the office cancellation', async () => {
     renderPage();
     const list = await screen.findByRole('list', { name: 'Upcoming bookings' });
-    expect(screen.getByText('Upcoming (1)')).toBeInTheDocument();
-    expect(within(list).getByText('Today, 5:00 – 6:00 PM')).toBeInTheDocument();
-    expect(within(list).getByText('Booked')).toBeInTheDocument();
-    expect(within(list).getByText('Table tennis · Table 1')).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Upcoming 1' })).toBeChecked();
+    expect(within(list).getByRole('heading', { name: '5:00 – 6:00 PM' })).toBeInTheDocument();
+    expect(within(list).getByText('Table tennis, Table 1')).toBeInTheDocument();
+    expect(within(list).getByText('University Centre')).toBeInTheDocument();
     expect(within(list).getByText('Free cancellation until 4:30 PM')).toBeInTheDocument();
     expect(within(list).getByRole('button', { name: 'Invite friends' })).toBeInTheDocument();
-    expect(within(list).getByRole('button', { name: 'Cancel booking' })).toBeInTheDocument();
+    expect(within(list).getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
     expect(list.textContent).not.toMatch(/spots?\b|Just you|You \+|\d+ of \d+|players?/i);
 
-    // Yesterday's game cancelled by the office, with the reason quoted.
-    expect(within(list).getByText('Cancelled by office')).toBeInTheDocument();
+    // Bookings are grouped by day, oldest first, under an eyebrow heading.
     expect(
-      within(list).getByText(/“Court closed for inter-college practice. Sorry!”/),
-    ).toBeInTheDocument();
-    expect(within(list).getByRole('link', { name: 'Book another time' })).toHaveAttribute(
-      'href',
-      '/book?sport=1',
+      within(list)
+        .getAllByRole('heading', { level: 2 })
+        .map((heading) => heading.textContent),
+    ).toEqual(['Yesterday, Thursday 10 December', 'Today, Friday 11 December']);
+    expect(within(list).getByRole('list', { name: 'Today, Friday 11 December' })).toHaveTextContent(
+      'Table tennis, Table 1',
     );
+
+    // Yesterday's game cancelled by the office, with the reason quoted and signed with the day
+    // the office cancelled it.
+    const yesterday = within(list).getByRole('list', { name: 'Yesterday, Thursday 10 December' });
+    expect(within(yesterday).getByText('Cancelled by office')).toHaveClass('text-danger');
+    expect(
+      within(yesterday).getByText('“Court closed for inter-college practice. Sorry!”'),
+    ).toBeInTheDocument();
+    expect(within(yesterday).getByText('Sports office, 10 Dec')).toBeInTheDocument();
+    expect(yesterday.querySelector('[data-sport-mark="off"]')).not.toBeNull();
+    expect(within(yesterday).getByRole('heading', { level: 3 })).toHaveClass(
+      'line-through',
+      'text-slate',
+    );
+    expect(within(yesterday).queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+    expect(
+      within(list).getByRole('link', { name: 'Book another time' }).getAttribute('href'),
+    ).toMatch(/^\/book\?sport=1&date=\d{4}-\d{2}-\d{2}$/);
   });
 
   it('hides Cancel and explains once the cancellation cutoff has passed', async () => {
@@ -92,8 +111,12 @@ describe('MyBookingsPage — Upcoming (S09)', () => {
       ),
     );
     renderPage();
-    expect(await screen.findByText(/^Free cancellation ended at/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Cancel booking' })).not.toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        "It's too late to cancel this booking yourself. If you can't come, tell the sports office.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
   });
 
   it('with a cutoff of 0 says "any time before it starts"', async () => {
@@ -104,13 +127,13 @@ describe('MyBookingsPage — Upcoming (S09)', () => {
     expect(
       await screen.findByText('Free cancellation any time before it starts at 5:00 PM'),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Cancel booking' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
   });
 
   it('explains plainly when the sports office changed the booking first', async () => {
     const { user } = renderPage();
-    await user.click(await screen.findByRole('button', { name: 'Cancel booking' }));
-    const sheet = await screen.findByRole('alertdialog');
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+    const panel = await screen.findByRole('group', { name: 'Cancel this booking?' });
     server.use(
       http.post(api('/bookings/:id/cancel'), () =>
         HttpResponse.json(
@@ -119,11 +142,11 @@ describe('MyBookingsPage — Upcoming (S09)', () => {
         ),
       ),
     );
-    await user.click(within(sheet).getByRole('button', { name: 'Yes, cancel it' }));
+    await user.click(within(panel).getByRole('button', { name: 'Cancel booking' }));
     expect(
       await screen.findByText("It's too late to cancel this booking yourself."),
     ).toBeInTheDocument();
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Cancel this booking?' })).not.toBeInTheDocument();
   });
 
   it('Invite friends writes out the day of a booking made ahead, with no link', async () => {
@@ -150,9 +173,18 @@ describe('MyBookingsPage — Upcoming (S09)', () => {
       const { user } = renderPage();
       await user.click(await screen.findByRole('button', { name: 'Invite friends' }));
       const sheet = await screen.findByRole('dialog', { name: 'Invite friends' });
-      const message =
+      const sentence =
         "Let's play Badminton! I've booked Court 1 for Saturday 12 December, 9:00 – 10:00 AM. See you there.";
-      expect(within(sheet).getByText(message)).toBeInTheDocument();
+      // The message ends with the invite link on its own line (ADR-018).
+      const shown = within(sheet).getByText((text) => text.startsWith(`${sentence} `), {
+        selector: 'p',
+      });
+      const message = shown.textContent;
+      expect(message).toMatch(
+        new RegExp(
+          `^${sentence.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\n${window.location.origin}/invite\\?venue=\\d+&start=\\S+$`,
+        ),
+      );
       await user.click(await within(sheet).findByRole('button', { name: 'Share' }));
       expect(share).toHaveBeenCalledTimes(1);
       const [data] = share.mock.calls[0] as [ShareData];
@@ -169,31 +201,36 @@ describe('MyBookingsPage — Upcoming (S09)', () => {
     const me = makeMe();
     renderPage({ ...me, settings: { ...me.settings, enable_self_cancellation: false } });
     expect(await screen.findByText(/Cancelling yourself is turned off/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Cancel booking' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
   });
 });
 
 describe('MyBookingsPage — cancel your booking (S10)', () => {
-  it('asks first, cancels, confirms with a toast and updates the list', async () => {
+  it('opens an inline panel, focuses "Keep it", cancels, toasts and updates the list', async () => {
     const { user } = renderPage();
-    await user.click(await screen.findByRole('button', { name: 'Cancel booking' }));
+    const cancel = await screen.findByRole('button', { name: 'Cancel' });
+    expect(cancel).toHaveAccessibleDescription('5:00 – 6:00 PM');
+    await user.click(cancel);
 
-    const sheet = await screen.findByRole('alertdialog', { name: 'Cancel your 5:00 PM booking?' });
-    expect(within(sheet).getByText('The court goes back to other students.')).toBeInTheDocument();
-    expect(sheet.textContent).not.toMatch(/spot/i);
+    const panel = await screen.findByRole('group', { name: 'Cancel this booking?' });
     expect(
-      await within(sheet).findByText('You get the booking back — 1 left today.'),
+      within(panel).getByText('Table 1 at 5 PM goes back to Free and you get the booking back.'),
     ).toBeInTheDocument();
-    // The safe choice has focus first.
-    expect(within(sheet).getByRole('button', { name: 'Keep my booking' })).toHaveFocus();
-
-    await user.click(within(sheet).getByRole('button', { name: 'Yes, cancel it' }));
-    expect(await screen.findByText('Your 5:00 PM booking is cancelled.')).toBeInTheDocument();
+    expect(panel.textContent).not.toMatch(/spot/i);
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
-    expect(await screen.findByText('Upcoming (0)')).toBeInTheDocument();
+    // The safe choice has focus first; the row's Cancel and Invite friends make way for the panel.
+    expect(within(panel).getByRole('button', { name: 'Keep it' })).toHaveFocus();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+
+    await user.click(within(panel).getByRole('button', { name: 'Cancel booking' }));
+    expect(await screen.findByText('Your 5:00 PM booking is cancelled.')).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Cancel this booking?' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('radio', { name: 'Upcoming 0' })).toBeChecked();
+    // The row is gone: focus lands on the page title, not the page body.
+    expect(screen.getByRole('heading', { level: 1, name: 'My bookings' })).toHaveFocus();
   });
 
-  it('Escape while the cancel is being sent keeps the sheet open until the answer comes', async () => {
+  it('Escape while the cancel is being sent keeps the panel open until the answer comes', async () => {
     // Found in the browser against the real API (#86): Escape closed the sheet mid-request, the
     // cancel still went through, and the student, who meant "keep my booking", was never told.
     server.use(
@@ -203,22 +240,54 @@ describe('MyBookingsPage — cancel your booking (S10)', () => {
       }),
     );
     const { user } = renderPage();
-    await user.click(await screen.findByRole('button', { name: 'Cancel booking' }));
-    const sheet = await screen.findByRole('alertdialog');
-    await user.click(within(sheet).getByRole('button', { name: 'Yes, cancel it' }));
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+    const panel = await screen.findByRole('group', { name: 'Cancel this booking?' });
+    await user.click(within(panel).getByRole('button', { name: 'Cancel booking' }));
     await user.keyboard('{Escape}');
-    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Cancel this booking?' })).toBeInTheDocument();
     expect(await screen.findByText('Your 5:00 PM booking is cancelled.')).toBeInTheDocument();
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Cancel this booking?' })).not.toBeInTheDocument();
   });
 
-  it('"Keep my booking" closes without cancelling', async () => {
+  it('"Keep it" closes without cancelling and gives focus back to Cancel', async () => {
+    const cancelled = vi.fn();
+    server.use(
+      http.post(api('/bookings/:id/cancel'), () => {
+        cancelled();
+        return undefined;
+      }),
+    );
     const { user } = renderPage();
-    await user.click(await screen.findByRole('button', { name: 'Cancel booking' }));
-    const sheet = await screen.findByRole('alertdialog');
-    await user.click(within(sheet).getByRole('button', { name: 'Keep my booking' }));
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
-    expect(screen.getByText('Upcoming (1)')).toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+    const panel = await screen.findByRole('group', { name: 'Cancel this booking?' });
+    await user.click(within(panel).getByRole('button', { name: 'Keep it' }));
+    expect(screen.queryByRole('group', { name: 'Cancel this booking?' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    expect(screen.getByRole('radio', { name: 'Upcoming 1' })).toBeChecked();
+    expect(cancelled).not.toHaveBeenCalled();
+  });
+
+  it('Escape works like "Keep it"', async () => {
+    const { user } = renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+    await screen.findByRole('group', { name: 'Cancel this booking?' });
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('group', { name: 'Cancel this booking?' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+  });
+
+  it('keeps the panel open with the reason when the cancel fails for another reason', async () => {
+    server.use(
+      http.post(api('/bookings/:id/cancel'), () =>
+        HttpResponse.json({ error_code: 'INTERNAL', message: 'Boom.' }, { status: 500 }),
+      ),
+    );
+    const { user } = renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+    const panel = await screen.findByRole('group', { name: 'Cancel this booking?' });
+    await user.click(within(panel).getByRole('button', { name: 'Cancel booking' }));
+    expect(await within(panel).findByRole('alert')).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Cancel this booking?' })).toBeInTheDocument();
   });
 });
 
@@ -257,6 +326,15 @@ describe('MyBookingsPage — Past', () => {
       expect(within(list).getByText(tag)).toBeInTheDocument();
     }
     expect(within(list).queryByText(/no-show/i)).not.toBeInTheDocument();
+    // One day, under its eyebrow; no "Book another time" or Cancel on Past.
+    expect(within(list).getByRole('heading', { level: 2 })).toHaveTextContent('Tuesday 8 December');
+    expect(within(list).queryByRole('link', { name: 'Book another time' })).not.toBeInTheDocument();
+    expect(within(list).queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+    // Cancelled by the student: slate label, struck time, no quote.
+    const mine = within(list).getByText('Cancelled').closest('li')!;
+    expect(within(list).getByText('Cancelled')).toHaveClass('text-slate');
+    expect(mine.querySelector('blockquote')).toBeNull();
+    expect(mine.querySelector('[data-sport-mark="off"]')).not.toBeNull();
     expect(within(list).getAllByText('Cancelled by office')).toHaveLength(3);
     expect(within(list).getByText(/“Court maintenance”/)).toBeInTheDocument();
     // Every office cancellation shows its reason; the expiry code becomes a plain sentence.
@@ -269,5 +347,54 @@ describe('MyBookingsPage — Past', () => {
     expect(
       within(list).getByText(/“The sports office closed Badminton Court 5.”/),
     ).toBeInTheDocument();
+  });
+
+  it('signs an office cancellation with the IST day it was cancelled, or "Sports office" alone', async () => {
+    const cancelled = (
+      id: string,
+      status: Booking['status'],
+      reason: string | null,
+      cancelledAt: string | null,
+    ) =>
+      fakeBooking({
+        id,
+        status,
+        cancellation_reason: reason,
+        cancelled_at: cancelledAt,
+        start_time: '2026-12-08T18:00:00+05:30',
+        end_time: '2026-12-08T19:00:00+05:30',
+        booking_date: '2026-12-08',
+      });
+    server.use(
+      http.get(api('/me/bookings'), () =>
+        HttpResponse.json<MyBookings>({
+          upcoming: [],
+          past: [
+            // 19:00 UTC on 6 Dec is 00:30 IST on 7 Dec: the IST day counts.
+            cancelled('d1', 'CANCELLED_BY_ADMIN', 'Court maintenance', '2026-12-06T19:00:00Z'),
+            // Cancelled before the API recorded the time.
+            cancelled('d2', 'CANCELLED_BY_ADMIN', 'Practice', null),
+            // Another year (the server says it is 2026): the year is added.
+            cancelled('d3', 'CANCELLED_BY_ADMIN', 'Floor polishing', '2025-12-30T10:00:00+05:30'),
+            // The student's own cancel: no quote, no sign-off, whatever the time.
+            cancelled('d4', 'CANCELLED_BY_USER', null, '2026-12-07T09:00:00+05:30'),
+          ],
+          server_time: mockNow().toISOString(),
+        }),
+      ),
+    );
+    const { user } = renderPage();
+    expect(await screen.findByText('No upcoming bookings')).toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: 'Past' }));
+
+    const list = screen.getByRole('list', { name: 'Past bookings' });
+    const signOffOf = (quote: string) =>
+      within(list).getByText(quote).closest('figure')!.querySelector('figcaption')!.textContent;
+    expect(signOffOf('“Court maintenance”')).toBe('Sports office, 7 Dec');
+    expect(signOffOf('“Practice”')).toBe('Sports office');
+    expect(signOffOf('“Floor polishing”')).toBe('Sports office, 30 Dec 2025');
+    const mine = within(list).getByText('Cancelled').closest('li')!;
+    expect(mine.querySelector('figcaption')).toBeNull();
+    expect(mine.textContent).not.toMatch(/Sports office/);
   });
 });

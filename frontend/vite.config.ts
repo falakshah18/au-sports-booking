@@ -131,6 +131,8 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': { target: apiProxyTarget, changeOrigin: false },
+      // Invite friends link previews (ADR-018): the API answers /invite and /invite/card.jpg.
+      '^/invite(/|$|\\?)': { target: apiProxyTarget, changeOrigin: false },
     },
   },
   preview: {

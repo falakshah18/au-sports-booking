@@ -1,0 +1,712 @@
+[
+  {
+    "title": "Date-Input Form Fields: UX Design Guidelines",
+    "url": "https://www.nngroup.com/articles/date-input/",
+    "publisher": "Nielsen Norman Group",
+    "year": 2017,
+    "key_points": [
+      "For about 10 or fewer possible dates, show a short list of options instead of a calendar",
+      "Calendar pickers suit dates within roughly a year; never split day/month/year into drop-downs",
+      "Grey out impossible dates (past dates, dates outside the booking window)",
+      "Spell out month names so day and month can't be confused"
+    ],
+    "applies_to": "Book tab date selector: bookings open only a few days ahead, so use a horizontal strip of day chips ('Today', 'Tue 22') rather than a month calendar; disable days outside the window",
+    "image": null
+  },
+  {
+    "title": "Bottom Sheets: Definition and UX Guidelines",
+    "url": "https://www.nngroup.com/articles/bottom-sheet/",
+    "publisher": "Nielsen Norman Group",
+    "year": 2023,
+    "key_points": [
+      "Android Back button/gesture must close the sheet, not leave the page",
+      "Always show a visible Close button; the grab handle alone is easy to miss",
+      "Never stack one bottom sheet on another",
+      "Don't replace page-to-page flows with sheets; keep sheet tasks short"
+    ],
+    "applies_to": "Booking confirm sheet, cancel-booking sheet, invite sheet: one sheet at a time, visible Close, Back closes it; the main booking flow itself stays on a page",
+    "image": null
+  },
+  {
+    "title": "Progressive Disclosure",
+    "url": "https://www.nngroup.com/articles/progressive-disclosure/",
+    "publisher": "Nielsen Norman Group",
+    "year": 2006,
+    "key_points": [
+      "Show only the few most important options first; reveal the rest on request",
+      "Get the primary/secondary split right using frequency-of-use data",
+      "Make the way to secondary options obvious and well labelled",
+      "Never go beyond two levels of disclosure"
+    ],
+    "applies_to": "Book tab: sport, then day, then free slots; court number and rules only after a slot is chosen. Booking card: details (court, rules, cancel) behind one tap",
+    "image": null
+  },
+  {
+    "title": "Preventing User Errors: Avoiding Unconscious Slips",
+    "url": "https://www.nngroup.com/articles/slips/",
+    "publisher": "Nielsen Norman Group",
+    "year": 2015,
+    "key_points": [
+      "Constrain inputs so invalid combinations can't be chosen",
+      "Preset sensible defaults (e.g. 'Today', last sport played)",
+      "Accept input in the user's natural format",
+      "Give contextual suggestions while the user acts"
+    ],
+    "applies_to": "Slot grid: full and past slots not tappable; daily limit of 2 enforced by disabling further slots with a reason, not by an error after tapping Book; default to the last sport",
+    "image": null
+  },
+  {
+    "title": "Preventing User Errors: Avoiding Conscious Mistakes",
+    "url": "https://www.nngroup.com/articles/user-mistakes/",
+    "publisher": "Nielsen Norman Group",
+    "year": 2015,
+    "key_points": [
+      "Follow common conventions; users bring mental models from other apps",
+      "Preview the result before committing to wide-scope actions",
+      "Warn while the error is being made, not after submission",
+      "Support undo; use confirmations sparingly"
+    ],
+    "applies_to": "Booking summary before confirm (sport, court, time, 'this is booking 2 of 2 today'); daily-limit warning shown on the slot screen",
+    "image": null
+  },
+  {
+    "title": "Designing Empty States in Complex Applications: 3 Guidelines",
+    "url": "https://www.nngroup.com/articles/empty-state-interface-design/",
+    "publisher": "Nielsen Norman Group",
+    "year": 2021,
+    "key_points": [
+      "Never leave an empty state blank: users can't tell loading from failure from 'nothing here'",
+      "Use the empty state to teach what will appear there",
+      "Give a direct link to the task that fills it",
+      "Say explicitly when a finished process returned nothing"
+    ],
+    "applies_to": "My bookings with no upcoming bookings: one line of real copy plus a 'Book a court' button; Book tab when a day is fully booked: say so and jump to the next day with free slots",
+    "image": null
+  },
+  {
+    "title": "Confirmation Dialogs Can Prevent User Errors (If Not Overused)",
+    "url": "https://www.nngroup.com/articles/confirmation-dialog/",
+    "publisher": "Nielsen Norman Group",
+    "year": 2018,
+    "key_points": [
+      "Reserve confirmations for destructive or costly, irreversible actions",
+      "Never confirm routine actions; overuse trains people to click through",
+      "Name the specific consequence, not 'Are you sure?'",
+      "Label buttons with outcomes ('Cancel booking' / 'Keep booking'), never Yes/No; don't preselect the destructive one"
+    ],
+    "applies_to": "Cancel booking: confirm with 'Cancel booking' / 'Keep it'. Booking a slot: no 'Are you sure?' dialog, the summary sheet is the confirmation",
+    "image": null
+  },
+  {
+    "title": "Error-Message Guidelines",
+    "url": "https://www.nngroup.com/articles/error-message-guidelines/",
+    "publisher": "Nielsen Norman Group",
+    "year": 2023,
+    "key_points": [
+      "Put the error next to its source, high contrast, not colour alone",
+      "Say what went wrong in plain words and offer a remedy",
+      "Preserve input; don't make people start over",
+      "Don't blame the user and avoid humour"
+    ],
+    "applies_to": "Slot taken by someone else between view and tap: 'Court 2 at 6 pm was just booked. Courts 1 and 3 are free' with those as buttons; ID photo rejected: say why and keep the flow one tap from retake",
+    "image": null
+  },
+  {
+    "title": "Visibility of System Status",
+    "url": "https://www.nngroup.com/articles/visibility-system-status/",
+    "publisher": "Nielsen Norman Group",
+    "year": 2018,
+    "key_points": [
+      "Confirm every action immediately",
+      "Show stock/availability only when it matters (e.g. 'last court')",
+      "Communicate backstage changes (made by someone else) that affect the user",
+      "Never change content silently"
+    ],
+    "applies_to": "ID check status (pending / approved / rejected) always visible on Profile and gating the Book button; office-cancelled bookings shown with the office's reason, not just removed",
+    "image": null
+  },
+  {
+    "title": "Skeleton Screens 101",
+    "url": "https://www.nngroup.com/articles/skeleton-screens/",
+    "publisher": "Nielsen Norman Group",
+    "year": 2023,
+    "key_points": [
+      "Under 1 s: show no loading indicator at all",
+      "Full-page loads under 10 s: skeleton screen that mirrors the real layout",
+      "Single module loading: spinner",
+      "Uploads: progress bar; avoid header/footer-only 'frame' skeletons"
+    ],
+    "applies_to": "Slot grid loading on day change (skeleton of the grid), ID photo upload (progress bar), booking submit (inline button state)",
+    "image": null
+  },
+  {
+    "title": "Wizards: Definition and Design Recommendations",
+    "url": "https://www.nngroup.com/articles/wizards/",
+    "publisher": "Nielsen Norman Group",
+    "year": 2017,
+    "key_points": [
+      "Wizards suit novices and infrequent tasks; repeated tasks need a faster path",
+      "Use specific button labels, not 'Next'",
+      "Pre-fill with the user's previous choices",
+      "Each step must be self-sufficient; no need to remember earlier steps"
+    ],
+    "applies_to": "Booking is repeated weekly, so it should be one screen (sport chips, day strip, slot list) not a 4-step wizard; the one-time ID check can be a short wizard",
+    "image": null
+  },
+  {
+    "title": "Touch Targets on Touchscreens",
+    "url": "https://www.nngroup.com/articles/touch-target-size/",
+    "publisher": "Nielsen Norman Group",
+    "year": 2019,
+    "key_points": [
+      "Targets at least 1 cm x 1 cm physical size (about 44-48 CSS px)",
+      "Size first, then spacing (about 2 mm between targets)",
+      "Primary actions can be larger (up to 2 cm)",
+      "Fewer competing elements lets key targets be bigger"
+    ],
+    "applies_to": "Slot chips and court buttons: min 48 px tall with 8 px gaps; the Book button full-width",
+    "image": null
+  },
+  {
+    "title": "Basic Patterns for Mobile Navigation",
+    "url": "https://www.nngroup.com/articles/mobile-navigation-patterns/",
+    "publisher": "Nielsen Norman Group",
+    "year": 2015,
+    "key_points": [
+      "Tab bars suit apps with up to about 5 top-level options",
+      "Persistent tab bars keep options visible at all times",
+      "Label icons",
+      "Hamburger menus are the least discoverable; avoid for core destinations"
+    ],
+    "applies_to": "Three-tab bottom bar (Book, My bookings, Profile) with text labels; no hamburger",
+    "image": null
+  },
+  {
+    "title": "Tabs, Used Right",
+    "url": "https://www.nngroup.com/articles/tabs-used-right/",
+    "publisher": "Nielsen Norman Group",
+    "year": 2024,
+    "key_points": [
+      "Use at least two selected-state cues (e.g. weight + underline/fill); avoid thin 1 px lines",
+      "Short plain labels, never all caps",
+      "Highest-use content first and selected by default",
+      "Don't mix navigation tabs and in-page tabs in one control"
+    ],
+    "applies_to": "Upcoming / Past switch in My bookings (Upcoming default) and sport switch; visibly different from the bottom navigation",
+    "image": null
+  },
+  {
+    "title": "Handmade Designs: The New Trust Signal",
+    "url": "https://www.nngroup.com/articles/handmade-designs/",
+    "publisher": "Nielsen Norman Group",
+    "year": 2026,
+    "key_points": [
+      "Polish no longer signals quality because AI makes polish cheap",
+      "Hand-drawn marks, paper texture and imperfection read as care and intention",
+      "Works best paired with a human story (credit the illustrator/photographer)",
+      "Start small, match the copy voice, and don't use warmth to hide real problems"
+    ],
+    "applies_to": "Brand layer: real campus court photos or hand-made illustration credited to a student, copy that sounds like the sports office, not a template",
+    "image": null
+  },
+  {
+    "title": "Hick's Law",
+    "url": "https://lawsofux.com/hicks-law/",
+    "publisher": "Laws of UX (Jon Yablonski)",
+    "year": null,
+    "key_points": [
+      "Decision time grows with the number and complexity of choices",
+      "Break complex tasks into smaller steps",
+      "Highlight a recommended option",
+      "Don't oversimplify to the point of losing meaning"
+    ],
+    "applies_to": "Slot list: show only free slots by default for the chosen day, with a 'show full slots' toggle; ten sports as a scrollable chip row with last-played first",
+    "image": null
+  },
+  {
+    "title": "Fitts's Law",
+    "url": "https://lawsofux.com/fittss-law/",
+    "publisher": "Laws of UX (Jon Yablonski)",
+    "year": null,
+    "key_points": [
+      "Time to hit a target depends on its size and distance",
+      "Make touch targets large",
+      "Leave room between targets",
+      "Place targets near where attention already is"
+    ],
+    "applies_to": "Sticky Book button at the bottom of the screen, near the thumb, appearing once a slot is selected",
+    "image": null
+  },
+  {
+    "title": "Goal-Gradient Effect",
+    "url": "https://lawsofux.com/goal-gradient-effect/",
+    "publisher": "Laws of UX (Jon Yablonski)",
+    "year": null,
+    "key_points": [
+      "People speed up as they near a goal",
+      "Visible progress raises motivation to finish",
+      "Clear progress indicators help completion"
+    ],
+    "applies_to": "ID check onboarding: 'Step 2 of 2' with a short visible end; booking summary that visibly fills in (sport, day, time, court) as choices are made",
+    "image": null
+  },
+  {
+    "title": "Peak-End Rule",
+    "url": "https://lawsofux.com/peak-end-rule/",
+    "publisher": "Laws of UX (Jon Yablonski)",
+    "year": null,
+    "key_points": [
+      "Experiences are judged by their peak and their end, not the average",
+      "Invest in the most valuable moments",
+      "Negative peaks are remembered more vividly than positive ones"
+    ],
+    "applies_to": "Booking-confirmed screen is the peak: make it the most crafted moment (ticket-like card, court, time, invite button); make cancellation by the office feel respectful",
+    "image": null
+  },
+  {
+    "title": "Doherty Threshold",
+    "url": "https://lawsofux.com/doherty-threshold/",
+    "publisher": "Laws of UX (Jon Yablonski)",
+    "year": null,
+    "key_points": [
+      "Respond within about 400 ms to keep users engaged",
+      "Perceived performance matters as much as real performance",
+      "Progress indicators make waits tolerable"
+    ],
+    "applies_to": "Optimistic UI on slot select (instant highlight), prefetch next day's slots, press states that react on touch",
+    "image": null
+  },
+  {
+    "title": "Jakob's Law",
+    "url": "https://lawsofux.com/jakobs-law/",
+    "publisher": "Laws of UX (Jon Yablonski)",
+    "year": null,
+    "key_points": [
+      "Users expect your app to work like the apps they already use",
+      "Reusing familiar patterns frees attention for the task",
+      "When changing things, ease the transition"
+    ],
+    "applies_to": "Students already use Playo, BookMyShow, Swiggy, Zomato: horizontal date strip + slot chips + sticky bottom CTA are familiar; innovate in look and voice, not in interaction mechanics",
+    "image": null
+  },
+  {
+    "title": "Designing The Perfect Date And Time Picker",
+    "url": "https://www.smashingmagazine.com/2017/07/designing-perfect-date-time-picker/",
+    "publisher": "Smashing Magazine (Vitaly Friedman)",
+    "year": 2017,
+    "key_points": [
+      "On mobile, a horizontal day strip with a vertical list of slots keeps date and time in one view",
+      "Show availability inside the picker so users never hit a zero-result dead end",
+      "A coarse range first (morning / afternoon / evening) beats a wall of 36 buttons",
+      "Any date selection within at most three taps; advance automatically to the next control"
+    ],
+    "applies_to": "Book tab core layout: day strip on top, slots grouped Morning / Evening, fully-booked days visibly marked in the strip",
+    "image": null
+  },
+  {
+    "title": "Removing Friction In UX: Last-Minute Travel Planning And Activity Booking (A Case Study)",
+    "url": "https://www.smashingmagazine.com/2017/08/removing-friction-ux-last-minute-travel-planning-activity-booking/",
+    "publisher": "Smashing Magazine",
+    "year": 2017,
+    "key_points": [
+      "Query live availability and disable sold-out days before the user commits",
+      "State low availability exactly ('3 left') rather than vaguely",
+      "Cut the booking widget to a single tap; replace awkward native controls with touch-sized custom ones",
+      "Keep the main call to action prominent and always reachable"
+    ],
+    "applies_to": "Slot chips show '1 court left'; day strip marks full days; one tap selects slot + auto-assigns a free court with option to change",
+    "image": null
+  },
+  {
+    "title": "The Thumb Zone: Designing For Mobile Users",
+    "url": "https://www.smashingmagazine.com/2016/09/the-thumb-zone-designing-for-mobile-users/",
+    "publisher": "Smashing Magazine (Samantha Ingram)",
+    "year": 2016,
+    "key_points": [
+      "49% of people use phones one-handed; 75% of interactions are thumb-driven",
+      "Keep frequently used controls in the easy bottom zone",
+      "Bottom sticky menus for common destinations",
+      "Corner close buttons sit at the edge of reach; consider a bottom close"
+    ],
+    "applies_to": "Bottom tab bar, bottom-anchored Book CTA, sheet actions at the bottom of sheets",
+    "image": null
+  },
+  {
+    "title": "Time Booking Interface: design examples and research findings",
+    "url": "https://www.baymard.com/ecommerce-design-examples/time-booking-interface",
+    "publisher": "Baymard Institute",
+    "year": 2026,
+    "key_points": [
+      "Testers struggled to understand which dates and times were available purely because of presentation",
+      "Confusion made users underestimate options and miss workable alternatives",
+      "Best performer: date and time slots in a clear visual hierarchy",
+      "Users need all options and any fee or condition visible together"
+    ],
+    "applies_to": "Slot list hierarchy: day is the heading, time is the large label, court count secondary; conditions (whole court, max 2/day) stated beside the slots",
+    "image": null
+  },
+  {
+    "title": "Designing the Date and Time Selector (guideline #1944)",
+    "url": "https://baymard.com/guidelines/1944-designing-the-date-and-time-selector",
+    "publisher": "Baymard Institute",
+    "year": 2026,
+    "key_points": [
+      "On mobile, users can't tell slots on different dates apart when shown in one unorganised list",
+      "Hidden slots (behind extra taps) cause missed options",
+      "Applies to mobile web and apps specifically (not desktop)",
+      "Full advice is paywalled; free summary only"
+    ],
+    "applies_to": "Never show a flat list mixing days; group slots under one selected day",
+    "image": null
+  },
+  {
+    "title": "Sheets (Human Interface Guidelines)",
+    "url": "https://developer.apple.com/design/human-interface-guidelines/sheets",
+    "publisher": "Apple",
+    "year": 2025,
+    "key_points": [
+      "Use a sheet for a simple task closely related to the current context; complex flows go full screen",
+      "Medium (half) detent enables progressive disclosure; include a grabber on resizable sheets",
+      "Support swipe-to-dismiss; ask before discarding unsaved changes",
+      "Only one sheet at a time; Cancel leading, Done trailing; don't show Cancel, Done and Back together"
+    ],
+    "applies_to": "Half-height booking summary sheet after picking a slot; Invite sheet; cancel sheet with reason",
+    "image": null
+  },
+  {
+    "title": "Segmented Controls (Human Interface Guidelines)",
+    "url": "https://developer.apple.com/design/human-interface-guidelines/segmented-controls",
+    "publisher": "Apple",
+    "year": 2025,
+    "key_points": [
+      "No more than about five segments on iPhone",
+      "Equal segment widths and similar content length",
+      "Text or icons, not a mix; noun labels",
+      "For closely related subviews; separate sections belong in a tab bar"
+    ],
+    "applies_to": "Upcoming / Past in My bookings; Morning / Evening slot filter; not for the ten sports (use scrollable chips)",
+    "image": null
+  },
+  {
+    "title": "Tab Bars (Human Interface Guidelines)",
+    "url": "https://developer.apple.com/design/human-interface-guidelines/tab-bars",
+    "publisher": "Apple",
+    "year": 2025,
+    "key_points": [
+      "Tab bars are for navigation, never actions",
+      "Keep the bar visible across sections",
+      "Don't disable or hide tabs; if a section is empty explain why",
+      "Single-word labels; badges only for critical information"
+    ],
+    "applies_to": "Book tab stays visible but explains 'ID check pending' instead of being disabled; badge on My bookings only when the office cancelled something",
+    "image": null
+  },
+  {
+    "title": "Bottom sheets (Material Design 1 spec, still the most detailed public text)",
+    "url": "https://m1.material.io/components/bottom-sheets.html",
+    "publisher": "Google Material Design",
+    "year": 2014,
+    "key_points": [
+      "Modal sheets dim the screen and must be dismissed before interacting underneath",
+      "Show only after a user action; initial height set by content, not arbitrary",
+      "Dismiss by swipe down, explicit X, system Back, or tap outside (modal)",
+      "List items 48 dp tall with 16 dp side margins"
+    ],
+    "applies_to": "Sheet behaviour on Android (our main platform): Back closes, scrim tap closes, height fits content",
+    "image": null
+  },
+  {
+    "title": "Bottom sheets (Jetpack Compose, Material 3)",
+    "url": "https://developer.android.com/develop/ui/compose/components/bottom-sheets",
+    "publisher": "Android Developers (Google)",
+    "year": 2025,
+    "key_points": [
+      "M3 modal bottom sheet has an onDismissRequest for scrim tap, swipe and Back",
+      "Sheet state can be expanded/hidden programmatically after an action completes",
+      "Remove the sheet from the tree once hidden",
+      "Links to the M3 bottom-sheet spec as the reference pattern"
+    ],
+    "applies_to": "Reference for how Android users expect sheets to behave (our users are mostly on Android)",
+    "image": "https://developer.android.com/static/develop/ui/compose/images/layouts/material/m3-bottom-sheet.png"
+  },
+  {
+    "title": "Question pages",
+    "url": "https://design-system.service.gov.uk/patterns/question-pages/",
+    "publisher": "GOV.UK Design System",
+    "year": 2025,
+    "key_points": [
+      "One question per page unless research supports grouping",
+      "Back link on every page, and browser Back must restore the previous state",
+      "Specific heading per page; never reuse the same heading",
+      "Ask only for what you need; never ask twice; mark optional fields, not mandatory ones"
+    ],
+    "applies_to": "ID check onboarding: one page for the photo, one for confirmation; pre-fill name and email from Google",
+    "image": null
+  },
+  {
+    "title": "Check answers",
+    "url": "https://design-system.service.gov.uk/patterns/check-answers/",
+    "publisher": "GOV.UK Design System",
+    "year": 2025,
+    "key_points": [
+      "One review page just before confirming",
+      "State that nothing is done until the user confirms",
+      "Change link beside each answer that returns to the review page",
+      "Submit button names the specific action"
+    ],
+    "applies_to": "Booking summary sheet: sport, day, time, court each with 'Change'; button reads 'Book Court 2, 6-7 pm'",
+    "image": null
+  },
+  {
+    "title": "Confirmation pages",
+    "url": "https://design-system.service.gov.uk/patterns/confirmation-pages/",
+    "publisher": "GOV.UK Design System",
+    "year": 2025,
+    "key_points": [
+      "Confirm completion clearly with a reference",
+      "Explain what happens next and when",
+      "Link to the next thing users are likely to need",
+      "Let users return to the confirmation later (people bookmark it as a receipt)"
+    ],
+    "applies_to": "Booking confirmed screen: booking reference, 'show this at the court', rules, Invite friends, Add to calendar; the same card reachable from My bookings",
+    "image": null
+  },
+  {
+    "title": "Installation prompt (Learn PWA)",
+    "url": "https://web.dev/learn/pwa/installation-prompt",
+    "publisher": "web.dev (Google)",
+    "year": 2024,
+    "key_points": [
+      "Capture beforeinstallprompt and show your own UI at a meaningful moment",
+      "Don't prompt on arrival; prompt after a critical journey such as a completed order",
+      "prompt() can be called once per event; track userChoice",
+      "Add description and screenshots to the manifest for a richer Android install dialog"
+    ],
+    "applies_to": "Offer 'Add to home screen' on the booking-confirmed screen, never on first load or during sign-in",
+    "image": null
+  },
+  {
+    "title": "Patterns for promoting PWA installation",
+    "url": "https://web.dev/articles/promote-install",
+    "publisher": "web.dev (Google)",
+    "year": 2024,
+    "key_points": [
+      "Never interrupt key flows such as forms or checkout",
+      "Wait for engagement signals (repeat visit, conversion)",
+      "Respect dismissal and remember it",
+      "Explain the benefit to this user in one line"
+    ],
+    "applies_to": "Install card after first successful booking: 'Book in two taps next time'; dismissed = gone until next booking",
+    "image": null
+  },
+  {
+    "title": "Flipkart triples time-on-site with Progressive Web App",
+    "url": "https://web.dev/case-studies/flipkart",
+    "publisher": "web.dev (Google)",
+    "year": 2016,
+    "key_points": [
+      "Indian PWA case study: service worker + Add to Home Screen in two taps",
+      "Time on site 70 s to 3.5 min, re-engagement +40%",
+      "Home-screen users converted 70% more",
+      "Used 3x less data than the native app for a first transaction"
+    ],
+    "applies_to": "Evidence that the PWA + install-after-success approach works for Indian Android users",
+    "image": null
+  },
+  {
+    "title": "The Performance Inequality Gap, 2024",
+    "url": "https://infrequently.org/2024/01/performance-inequality-gap-2024/",
+    "publisher": "Infrequently Noted (Alex Russell)",
+    "year": 2024,
+    "key_points": [
+      "Baseline device: Samsung Galaxy A51 class, 15-25% the speed of developer phones",
+      "JS-based app for a 3 s load: about 365 KiB JS + 365 KiB markup total",
+      "JS is at least 3x costlier than other bytes",
+      "India: iOS share about 7%; test on budget Android, measure P75 not median"
+    ],
+    "applies_to": "Visual design budget: no heavy JS animation libraries, no runtime image filters; textures as small static images/CSS; test on a mid-range Android",
+    "image": null
+  },
+  {
+    "title": "Design with reduced motion in mind (prefers-reduced-motion)",
+    "url": "https://web.dev/articles/prefers-reduced-motion",
+    "publisher": "web.dev (Google)",
+    "year": 2019,
+    "key_points": [
+      "Wrap decorative animation in prefers-reduced-motion: no-preference",
+      "Remove parallax, zoom and autoplay under reduce",
+      "Stop JS animations when the preference changes",
+      "Keep only motion that gives meaningful feedback"
+    ],
+    "applies_to": "Sheet slide-ins, confirm animation and any stamp/ticket effect must degrade to a fade or nothing",
+    "image": null
+  },
+  {
+    "title": "Link Previews (WhatsApp Business Platform)",
+    "url": "https://developers.facebook.com/documentation/business-messaging/whatsapp/link-previews/",
+    "publisher": "Meta / WhatsApp",
+    "year": 2025,
+    "key_points": [
+      "og:title, og:description, og:url required and non-empty; og:image an absolute URL",
+      "The <head> with the tags must be within the first 300 KB of HTML",
+      "Image under 600 KB, at least 300 px wide, aspect ratio 4:1 or less",
+      "Title shown bold on max 2 lines; description about 80 characters; canonical URL without tracking params"
+    ],
+    "applies_to": "Share card 1200x630: keep JPEG/PNG under ~300 KB to be safe, title 'Badminton, Court 2, Fri 6 pm' fits 2 lines, server-render OG tags (SPA shells won't preview)",
+    "image": null
+  },
+  {
+    "title": "The Open Graph protocol",
+    "url": "https://ogp.me/",
+    "publisher": "Open Graph protocol",
+    "year": null,
+    "key_points": [
+      "Required: og:title, og:type, og:image, og:url",
+      "Add og:image:width and og:image:height so the crawler doesn't need to fetch the image first",
+      "Always include og:image:alt",
+      "og:image:secure_url for HTTPS"
+    ],
+    "applies_to": "Invite link page meta tags",
+    "image": null
+  },
+  {
+    "title": "Sign in with Google branding guidelines",
+    "url": "https://developers.google.com/identity/branding-guidelines",
+    "publisher": "Google for Developers",
+    "year": 2025,
+    "key_points": [
+      "Use 'Sign in with Google' / 'Continue with Google', never 'Google' alone",
+      "Standard multicolour G on white, light (#FFFFFF, #747775 stroke), dark (#131314) or neutral (#F2F2F2) button only",
+      "Don't recolour or redraw the G; keep aspect ratio",
+      "Prefer the official GIS SDK button so it stays compliant"
+    ],
+    "applies_to": "Sign-in screen: the Google button must be the stock button; craft goes into everything around it, not into restyling it",
+    "image": null
+  },
+  {
+    "title": "Personalized button (Google Identity Services)",
+    "url": "https://developers.google.com/identity/gsi/web/guides/personalized-button",
+    "publisher": "Google for Developers",
+    "year": 2025,
+    "key_points": [
+      "Personalized button (shows the user's name/email) needs width of at least 200 px and standard size",
+      "Enable FedCM so it survives third-party cookie blocking",
+      "Design for long names/emails being truncated",
+      "button_auto_select lets returning users skip the account chooser"
+    ],
+    "applies_to": "Returning students see 'Continue as Riya' (personalised) on sign-in; layout tolerant of long university emails",
+    "image": null
+  },
+  {
+    "title": "ID Capture Design",
+    "url": "https://developer.incode.com/design-and-ux/id-capture-design/",
+    "publisher": "Incode",
+    "year": 2025,
+    "key_points": [
+      "Short actionable instructions ('Place your ID on a flat surface. Avoid glare.')",
+      "Clearly visible capture frame; keep UI out of the camera area",
+      "Specific feedback for glare, blur and cut-off edges; offer retake",
+      "Don't convey status by colour alone"
+    ],
+    "applies_to": "One-time ID photo step: frame overlay for the AU ID card, a preview with 'Retake' / 'Use this photo', status chip with icon + text",
+    "image": null
+  },
+  {
+    "title": "Why AI Design Looks Generic (2026)",
+    "url": "https://superdesign.dev/blog/why-ai-design-looks-generic",
+    "publisher": "Superdesign (Jason Zhou)",
+    "year": 2026,
+    "key_points": [
+      "Tells: Inter/Roboto, indigo/violet gradients (#6366F1, #8B5CF6), gray-50 backgrounds",
+      "Tells: centred hero + one CTA, three icon cards in a row, badge above headline, coloured left-border cards, 1-2-3 steps",
+      "Tells: rounded corners on everything, 0.1-opacity shadows, glassmorphism",
+      "Fix: deliberate direction, exact hex and named fonts, real references, explore several directions before code, pin a spec"
+    ],
+    "applies_to": "Checklist to audit every mockup before showing it",
+    "image": null
+  },
+  {
+    "title": "AI Makes Bad Design Look Good Enough",
+    "url": "https://builtin.com/articles/ai-design-slop-era",
+    "publisher": "Built In (Tanya Donska)",
+    "year": 2026,
+    "key_points": [
+      "'AI design slop' is competent, technically correct, averaged work with no point of view",
+      "Tells: 3-step onboarding with dots, generic empty-state illustration + two lines, polite but useless errors",
+      "Tells: gradient blobs, floating-figure hero art, card dashboards with a donut chart",
+      "Antidote: a specific point of view about this product and its users"
+    ],
+    "applies_to": "Avoid carousel onboarding and stock-illustration empty states; write empty states and errors specific to AU courts",
+    "image": "https://cdn.builtin.com/cdn-cgi/image/f=auto,fit=cover,w=480,h=300,q=90/sites/www.builtin.com/files/2026-06/ai-slop-design-era.jpg"
+  },
+  {
+    "title": "Everything looks the same. Now what?",
+    "url": "https://www.creativebloq.com/ai/everything-looks-the-same-now-what",
+    "publisher": "Creative Bloq (Vanessa Porter)",
+    "year": 2026,
+    "key_points": [
+      "AI outputs the statistically most common design; it feeds back into training, narrowing 'good design'",
+      "When everything looks alike, users fall back on familiarity and price",
+      "Source references outside the algorithm: print, architecture, material culture",
+      "Use AI for exploration, humans for the distinctive choices; make friction and imperfection intentional"
+    ],
+    "applies_to": "Look for references in AU's own campus (architecture, signage, court floor markings, scoreboards) rather than Dribbble",
+    "image": "https://cdn.mos.cms.futurecdn.net/dksg85maHtxuGQL6vcViKL.jpg"
+  },
+  {
+    "title": "Texture, warmth and tactile rebellion: the big graphic design trends for 2026",
+    "url": "https://www.creativebloq.com/design/graphic-design/texture-warmth-and-tactile-rebellion-the-big-graphic-design-trends-for-2026",
+    "publisher": "Creative Bloq (Tom May)",
+    "year": 2025,
+    "key_points": [
+      "'Anti-AI crafting': hand-built sets, textiles, collage, analogue surfaces",
+      "Visible handmade marks used as deliberate contrast to digital flatness",
+      "Natural light and real materials",
+      "Bold layered illustration for storytelling"
+    ],
+    "applies_to": "Hero/sport imagery: real photographed court textures (wood grain, line paint, net mesh) over synthetic gradients",
+    "image": null
+  },
+  {
+    "title": "The great sameness: a comic on how AI makes us more alike",
+    "url": "https://www.itsnicethat.com/features/the-great-sameness-light-and-shade-digital-220925",
+    "publisher": "It's Nice That (Liz Gorny, comic by Jordan Bolton)",
+    "year": 2025,
+    "key_points": [
+      "Sameness came first from shared defaults, templates and plug-ins; AI amplifies it",
+      "2024 studies: AI raises individual output but narrows group-level variety",
+      "Decide which parts to template and which need your own judgement",
+      "Use steerable tools and leave time to explore"
+    ],
+    "applies_to": "Template the plumbing (forms, sheets), hand-make the identity (type pairing, imagery, copy)",
+    "image": null
+  },
+  {
+    "title": "Playo: A complete guide on how to use it",
+    "url": "https://blog.playo.co/playo-a-complete-guide-into-how-to-use-it-2020",
+    "publisher": "Playo",
+    "year": 2025,
+    "key_points": [
+      "Flow: Book tab, then sport, venue, time with real-time availability",
+      "Recurring weekly slots for regular games",
+      "Host a game, invite teammates, co-host and manage RSVPs; split cost",
+      "Cancellation rules vary by venue and are shown per booking"
+    ],
+    "applies_to": "Benchmark Indian students already know: Book tab starting with sport; invite as part of the booking, not an afterthought",
+    "image": null
+  },
+  {
+    "title": "Playtomic app reviews and product notes (App Store listing)",
+    "url": "https://apps.apple.com/us/app/playtomic/id1242321076",
+    "publisher": "Apple App Store / Playtomic",
+    "year": 2025,
+    "key_points": [
+      "Users complain of inconsistent cancellation terms stated in two places",
+      "Rigid time filters and 'way too much going on when all I want is to book a court'",
+      "Release notes list a simplified booking process as a key fix",
+      "Social layer (find players, rate games) is the differentiator once booking is easy"
+    ],
+    "applies_to": "Say the cancellation rule once, in one place, the same everywhere; keep the Book tab single-purpose",
+    "image": null
+  }
+]

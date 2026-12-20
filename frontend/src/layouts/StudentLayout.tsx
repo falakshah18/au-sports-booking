@@ -1,10 +1,9 @@
 import { Link, NavLink, Outlet } from 'react-router';
 import { useSession } from '@/auth/useSession';
 import { Wordmark } from '@/components/brand/Wordmark';
-import { Avatar } from '@/components/ui';
+import { SurfaceContext } from '@/components/ui';
 import { isStaffRole } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
-import { initialsOf } from '@/lib/initials';
 import { BottomTabs } from './components/BottomTabs';
 import { UserMenu } from './components/UserMenu';
 import {
@@ -16,8 +15,11 @@ import {
 
 /**
  * Approved-student shell, also used by staff booking a court for themselves (ADR-017).
- * Mobile: AU-red app bar (wordmark + avatar) and bottom tabs Book / My bookings / Profile.
- * Desktop (>=1024px): red top bar with wordmark, nav links and the user menu; centred content.
+ * AU Native (handoff of 19 Dec 2026): white ground, and Banner / EmptyState / Skeleton take the
+ * native look through SurfaceContext. Phones: no app bar for students, each page opens with its
+ * own eyebrow and Playfair title; bottom tabs Book / My bookings / Profile.
+ * Desktop (>=1024px): a white top bar with a 1px rule: the wordmark in Playfair AU Red, text links
+ * (the current one AU Red with a 2px bar, like the bottom tabs) and the user menu.
  * Staff get "Sports office" (back to /admin) instead of Profile, which is a student page; students
  * never see a link to the staff pages.
  */
@@ -27,66 +29,73 @@ export function StudentLayout() {
   const desktopLinks = staff ? STAFF_BOOKING_DESKTOP_LINKS : STUDENT_DESKTOP_LINKS;
   const tabs = staff ? STAFF_BOOKING_TABS : STUDENT_TABS;
   return (
-    <div className="flex min-h-dvh flex-col">
-      <header className="on-dark sticky top-0 z-30 bg-au-red text-white">
-        <div className="mx-auto flex h-appbar max-w-6xl items-center gap-5 px-4 lg:h-[72px] lg:px-6">
-          {/* min-h-11: a 44 px touch target (#92). aria-label is the only name: no double reading. */}
-          <Link
-            to="/book"
-            aria-label="AU Sports Booking home"
-            className="inline-flex min-h-11 shrink-0 items-center rounded-md"
-          >
-            <Wordmark />
-          </Link>
-          <span aria-hidden="true" className="hidden h-8 w-px bg-white/30 lg:block" />
-          <nav aria-label="Main" className="hidden lg:block">
-            <ul className="flex items-center gap-2">
-              {desktopLinks.map(({ to, label, icon: Icon }) => (
-                <li key={to}>
-                  <NavLink
-                    to={to}
-                    className={({ isActive }) =>
-                      cn(
-                        'flex min-h-11 items-center gap-2 rounded-lg px-3.5 font-semibold transition-colors',
-                        isActive
-                          ? 'bg-white/15 text-white'
-                          : 'text-white/85 hover:bg-white/10 hover:text-white',
-                      )
-                    }
-                  >
-                    <Icon aria-hidden="true" size={20} strokeWidth={2} />
-                    {label}
-                  </NavLink>
-                </li>
-              ))}
-            </ul>
-          </nav>
-          <div className="ml-auto flex items-center">
-            {me && !staff && (
-              <Link
-                to="/profile"
-                aria-label={`Profile, ${initialsOf(me.full_name)}`}
-                className="inline-flex size-11 items-center justify-center rounded-full lg:hidden"
-              >
-                <Avatar name={me.full_name} tone="onDark" />
-              </Link>
-            )}
-            {/* Staff: the account menu (name, email, Sign out) on every width; no student Profile. */}
-            <div className={staff ? undefined : 'hidden lg:block'}>
-              <UserMenu profileTo={staff ? undefined : '/profile'} showName={!staff} />
+    <SurfaceContext.Provider value="native">
+      <div className="student-shell flex min-h-dvh flex-col">
+        <header
+          className={cn(
+            'sticky top-0 z-30 border-b border-line bg-white pt-[env(safe-area-inset-top)]',
+            // Students on phones: the page itself carries the title (AU Native); staff keep the
+            // bar on every width, it holds their account menu.
+            !staff && 'hidden lg:block',
+          )}
+        >
+          <div className="mx-auto flex h-appbar max-w-6xl items-center gap-6 px-4 lg:h-16 lg:gap-8 lg:px-6">
+            {/* min-h-11: a 44 px touch target (#92). aria-label is the only name: no double reading. */}
+            <Link
+              to="/book"
+              aria-label="AU Sports Booking home"
+              className="inline-flex min-h-11 shrink-0 items-center rounded-au"
+            >
+              <Wordmark look="display" />
+            </Link>
+            <nav aria-label="Main" className="hidden self-stretch lg:block">
+              <ul className="flex h-full items-stretch gap-7">
+                {desktopLinks.map(({ to, label }) => (
+                  <li key={to} className="flex">
+                    <NavLink
+                      to={to}
+                      className={({ isActive }) =>
+                        cn(
+                          'relative flex items-center rounded-au text-[0.9375rem] transition-colors',
+                          isActive
+                            ? 'font-semibold text-au-red after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:bg-au-red after:content-[""]'
+                            : 'text-slate hover:text-ink',
+                        )
+                      }
+                    >
+                      {label}
+                    </NavLink>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+            <div className="ml-auto flex items-center">
+              {/* Staff: the account menu (name, email, Sign out) on every width; no student Profile. */}
+              <div className={staff ? undefined : 'hidden lg:block'}>
+                <UserMenu
+                  tone="light"
+                  profileTo={staff ? undefined : '/profile'}
+                  showName={!staff}
+                />
+              </div>
             </div>
           </div>
-        </div>
-      </header>
+        </header>
 
-      <main
-        id="main"
-        className="mx-auto w-full max-w-6xl flex-1 px-4 pt-5 pb-[calc(var(--spacing-tabbar)+2rem)] lg:px-6 lg:pt-8 lg:pb-12"
-      >
-        <Outlet />
-      </main>
+        <main
+          id="main"
+          className={cn(
+            'mx-auto w-full max-w-6xl flex-1 px-5 pb-[calc(var(--spacing-tabbar)+2rem)] lg:px-6 lg:pt-10 lg:pb-16',
+            // Phones: the same space above every page's first line (Book's eyebrow, the titles of
+            // My bookings and Profile), and clear of the status bar in the installed app.
+            staff ? 'pt-5' : 'pt-[max(1.75rem,calc(env(safe-area-inset-top)+0.75rem))]',
+          )}
+        >
+          <Outlet />
+        </main>
 
-      <BottomTabs tabs={tabs} className="lg:hidden" />
-    </div>
+        <BottomTabs tabs={tabs} className="lg:hidden" />
+      </div>
+    </SurfaceContext.Provider>
   );
 }

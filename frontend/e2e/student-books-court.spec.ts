@@ -1,15 +1,13 @@
 import path from 'node:path';
-import type { Browser, BrowserContext, Page } from '@playwright/test';
+import type { Browser, BrowserContext, Page, Route } from '@playwright/test';
 import { expectNoSeriousA11yIssues } from './helpers/a11y';
 import { myBookings } from './helpers/api';
 import { signInAs } from './helpers/auth';
 import { people, resetData } from './helpers/fixtures';
 import { mailpit } from './helpers/mailpit';
+import { showSlot, slotButton } from './helpers/slots';
 import { expect, newContext, serverDay, test } from './helpers/test';
 
-// The last slot of the day. The stack's clock is at most a few hours past noon IST during a run
-// (helpers/test.ts, e2e/clock.ts), so this slot is always still ahead.
-const SLOT = '11:00 PM';
 const fixtures = path.resolve(process.cwd(), 'e2e/fixtures');
 
 /**
@@ -19,12 +17,6 @@ const fixtures = path.resolve(process.cwd(), 'e2e/fixtures');
 test.describe.serial('student books a court', () => {
   test.beforeAll(() => resetData());
   test.beforeEach(() => mailpit.clear());
-
-  // The slot's accessible name is "11:00 PM, <state>, <court>, whole court" (#92 a11y audit);
-  // match the time and the court wherever the state sits, so a wording change in the state
-  // ("Free", "You booked", "Booked") does not break the selector.
-  const slotButton = (page: Page, court: string) =>
-    page.getByRole('button', { name: new RegExp(`^${SLOT}, (.*, )?${court}(,|$)`) });
 
   /** A second person in their own browser context, with clipboard access where supported. */
   async function newPerson(
@@ -91,13 +83,13 @@ test.describe.serial('student books a court', () => {
     await student.getByRole('button', { name: 'Badminton', exact: true }).click();
     await expectNoSeriousA11yIssues(student);
 
-    await slotButton(student, 'Badminton Court 1').click();
+    await (await showSlot(student, 'Badminton Court 1')).click();
     await student.getByRole('button', { name: 'Book the court' }).click();
     await expect(student.getByRole('heading', { name: "You're in!" })).toBeVisible();
     await expectNoSeriousA11yIssues(student);
 
     await student.getByRole('button', { name: 'Done' }).click();
-    await expect(slotButton(student, 'Badminton Court 1')).toContainText('You booked');
+    await expect(await showSlot(student, 'Badminton Court 1')).toContainText('Yours');
     expect(await myBookings(student, 'Badminton Court 1')).toEqual([
       expect.objectContaining({ start_time: `${serverDay()}T23:00:00+05:30`, status: 'CONFIRMED' }),
     ]);
@@ -112,15 +104,19 @@ test.describe.serial('student books a court', () => {
     await student.getByRole('button', { name: 'Badminton', exact: true }).click();
     await student.getByRole('button', { name: 'Undo', exact: true }).click();
     await expect(student.getByText('Booking undone. The court is free again.')).toBeVisible();
-    await expect(slotButton(student, 'Badminton Court 1')).toContainText('Free');
+    // On a phone the toast sits over the last hour (11:00 PM); close it before opening that hour.
+    await student.getByRole('button', { name: 'Dismiss message' }).click();
+    await expect(await showSlot(student, 'Badminton Court 1')).toContainText('Free');
     expect(await myBookings(student, 'Badminton Court 1')).toEqual([
       expect.objectContaining({ status: 'CANCELLED_BY_USER' }),
     ]);
   });
 
-  // "Invite friends" is a shareable card and message with no link (14 Dec 2026), covered by unit
-  // tests. Links made before that still open the same slot, highlighted:
-  test('an older invite link opens the same slot, highlighted, for a second student', async ({
+  // "Invite friends" shares a card and a message ending in `/invite?venue=&start=` (ADR-018): the
+  // API answers it with a link preview whose meta refresh sends people on to
+  // `/book?sport=&venue=&start=`. Older links went straight to /book. Both open the same slot,
+  // highlighted and focused, for a second student, and never book anything.
+  test('an invite link opens the same slot, highlighted, for a second student', async ({
     page,
   }) => {
     await signInAs(page, people.rohan);
@@ -133,10 +129,16 @@ test.describe.serial('student books a court', () => {
     const court = badminton?.venues.find((c) => c.name === 'Badminton Court 1');
     const start = encodeURIComponent(`${serverDay()}T23:00:00+05:30`);
 
-    await page.goto(`/book?sport=${badminton?.id}&venue=${court?.id}&start=${start}`);
-
+    await page.goto(`/invite?venue=${court?.id}&start=${start}`);
+    await expect(page).toHaveURL(new RegExp(`/book\\?sport=${badminton?.id}&`));
     await expect(slotButton(page, 'Badminton Court 1')).toBeFocused();
     await expectNoSeriousA11yIssues(page);
+
+    // A link made before the preview page.
+    await page.goto(`/book?sport=${badminton?.id}&venue=${court?.id}&start=${start}`);
+    await expect(slotButton(page, 'Badminton Court 1')).toBeFocused();
+    await expectNoSeriousA11yIssues(page);
+    expect(await myBookings(page, 'Badminton Court 1')).toEqual([]);
   });
 
   test('SLOT_FULL: the second student gets "Sorry, someone just booked that court."', async ({
@@ -147,16 +149,35 @@ test.describe.serial('student books a court', () => {
     const second = await newPerson(browser, baseURL, people.kavya, '/book');
     for (const { page } of [first, second]) {
       await page.getByRole('button', { name: 'Table tennis', exact: true }).click();
-      await slotButton(page, 'Table tennis Table 1').click();
+      await (await showSlot(page, 'Table tennis Table 1')).click();
       await expect(page.getByRole('button', { name: 'Book the court' })).toBeVisible();
     }
+
+    // Hold the second student's grid polls (every 15 s) until their own POST has answered: a poll
+    // that sees the court taken closes the open sheet with the same words, and this test is about
+    // the server's 409 SLOT_FULL, not the poll.
+    const held: Route[] = [];
+    await second.page.route('**/api/v1/slots?**', (route) => {
+      held.push(route);
+    });
 
     await first.page.getByRole('button', { name: 'Book the court' }).click();
     await expect(first.page.getByRole('heading', { name: "You're in!" })).toBeVisible();
 
+    const refused = second.page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/api/v1/bookings') && response.request().method() === 'POST',
+    );
     await second.page.getByRole('button', { name: 'Book the court' }).click();
+    const response = await refused;
+    expect(response.status()).toBe(409);
+    expect(((await response.json()) as { error_code?: string }).error_code).toBe('SLOT_FULL');
+    // The 409 refetches the grid before the sheet closes: let the held requests through. (One
+    // cancelled by that refetch may already be gone.)
+    await second.page.unroute('**/api/v1/slots?**');
+    await Promise.all(held.map((route) => route.continue().catch(() => undefined)));
     await expect(second.page.getByText('Sorry, someone just booked that court.')).toBeVisible();
-    await expect(slotButton(second.page, 'Table tennis Table 1')).toContainText('Booked');
+    await expect(await showSlot(second.page, 'Table tennis Table 1')).toContainText('Booked');
     // The server kept the first booking only.
     expect(await myBookings(first.page, 'Table tennis Table 1')).toEqual([
       expect.objectContaining({ status: 'CONFIRMED' }),

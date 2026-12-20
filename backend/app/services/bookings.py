@@ -39,7 +39,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import SESSION_ENDED_MESSAGE
 from app.core.errors import ApiError, ErrorCode
-from app.core.time import to_ist
+from app.core.time import now_utc, to_ist
 from app.db.errors import map_integrity_error
 from app.models.booking import Booking
 from app.models.enums import AuditAction, AuditTarget, BookingStatus
@@ -298,6 +298,7 @@ def _booking_out(
         status=booking.status,
         spot_no=booking.spot_no,
         cancellation_reason=booking.cancellation_reason,
+        cancelled_at=to_ist(booking.cancelled_at) if booking.cancelled_at else None,
         created_at=to_ist(booking.created_at),
         capacity=venue.capacity,
         booked_count=booked_count,
@@ -331,9 +332,11 @@ async def cancel_student_bookings(
     bookings = await bookings_repo.lock_confirmed_for_user_ending_after(
         session, user.id, after, dated_after=dated_after
     )
+    cancelled_at = now_utc()
     for booking in bookings:
         booking.status = BookingStatus.CANCELLED_BY_ADMIN
         booking.cancellation_reason = reason
+        booking.cancelled_at = cancelled_at
     await session.flush()
     return bookings
 
@@ -366,6 +369,7 @@ async def cancel_own_booking(
         raise ApiError(400, ErrorCode.CANCELLATION_WINDOW_CLOSED, CANCEL_CLOSED_MESSAGE)
     booking.status = BookingStatus.CANCELLED_BY_USER
     booking.cancellation_reason = reason
+    booking.cancelled_at = now
     await session.flush()
     if student.is_staff:
         await record_audit(

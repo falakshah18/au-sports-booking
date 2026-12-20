@@ -233,6 +233,7 @@ async def _cancel_bookings(
         for booking in student_bookings:
             booking.status = BookingStatus.CANCELLED_BY_ADMIN
             booking.cancellation_reason = reasons[user_id]
+            booking.cancelled_at = now
     await session.flush()
     for user_id, student_bookings in by_student.items():
         await enqueue_booking_cancelled(

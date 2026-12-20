@@ -49,6 +49,7 @@ BOOKING_KEYS = {
     "status",
     "spot_no",
     "cancellation_reason",
+    "cancelled_at",
     "created_at",
     "capacity",
     "booked_count",

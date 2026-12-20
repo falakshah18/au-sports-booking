@@ -1,12 +1,9 @@
-import type { Page } from '@playwright/test';
 import { expectNoSeriousA11yIssues } from './helpers/a11y';
 import { myBookings } from './helpers/api';
 import { signInAs } from './helpers/auth';
 import { people, resetData, venues } from './helpers/fixtures';
+import { showSlot } from './helpers/slots';
 import { expect, serverDay, test } from './helpers/test';
-
-// The last slot of the day: always still ahead while the suite runs (see student-books-court).
-const SLOT = '11:00 PM';
 
 /**
  * Journey: an Admin books a court for themselves (ADR-017, 19 Dec 2026). Staff have no ID check;
@@ -15,9 +12,6 @@ const SLOT = '11:00 PM';
  */
 test.describe.serial('staff book a court for themselves', () => {
   test.beforeAll(() => resetData());
-
-  const slotButton = (page: Page, court: string) =>
-    page.getByRole('button', { name: new RegExp(`^${SLOT}, (.*, )?${court}(,|$)`) });
 
   test('an Admin agrees to the rules, books Table tennis and goes back to the sports office', async ({
     page,
@@ -38,7 +32,8 @@ test.describe.serial('staff book a court for themselves', () => {
     await expect(page).toHaveURL(/\/book$/);
 
     await page.getByRole('button', { name: 'Table tennis', exact: true }).click();
-    await slotButton(page, venues.tableTennis).click();
+    // The last slot of the day (helpers/slots.ts); on phones its hour opens first.
+    await (await showSlot(page, venues.tableTennis)).click();
     await page.getByRole('button', { name: 'Book the court' }).click();
     await expect(page.getByRole('heading', { name: "You're in!" })).toBeVisible();
     await expectNoSeriousA11yIssues(page);

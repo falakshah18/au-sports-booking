@@ -33,6 +33,7 @@ def test_check_constraint_names() -> None:
         "ck_bookings_time_order",
         "ck_bookings_admin_cancel_has_reason",
         "ck_bookings_block_cancel_is_admin_cancel",
+        "ck_bookings_cancelled_at_only_when_cancelled",
     }
 
 

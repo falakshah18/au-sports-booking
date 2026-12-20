@@ -1,0 +1,318 @@
+# AU Native: build spec for the student panel
+
+This spec covers the student side of AU Sports: sign in, book, confirm, "You're in!", my bookings, profile and the invite card. Its goal is to rebuild that side in the AU Native design so it matches the prototype exactly. Staff pages are out of scope.
+
+**How to use it:** open `prototype/d/au-native.html` (see README), keep the screenshots in `screens/` next to you, and work through the sections in order. Every measurement below comes from the prototype's CSS, which is in `prototype/d/au-native.html`, `css:` block, scoped `.an`. If this spec and the prototype ever disagree, the prototype wins.
+
+---
+
+## 1. The idea in one paragraph
+
+AU Native is the app as a sibling of ahduni.edu.in: the look the university's own web team would build if they took real care over it.
+
+- **Type:** Playfair Display headings in AU Red. Source Sans 3 for everything you read.
+- **Surfaces:** white and stone (#F2EFEC) grounds, thin 1px rules, 2px corners everywhere.
+- **Photos:** AU's own facility photos, used as honest editorial pictures with a caption and "Photo: AU".
+- **Booking:** time first. You see the evening as a list of hours. Tapping an hour opens it in place to show every court, and each court says its state in words (Free, Booked, Closed · Practice).
+- **What it avoids:** illustration, gradients other than a faint tint on the open hour, glass, icons as decoration, and rounded pills.
+
+## 2. Principles (use these to settle anything not covered here)
+
+1. **Words first.** Every state is written as a word. Colour and border only reinforce it, as the app already does (`slotStatus.ts`).
+2. **One colour.** AU Red #801214 is the only brand colour on screen. Gold #AE9562 appears only as the hairline inside a selected sport mark. It is never text.
+3. **Rules, not boxes.** Group content with 1px rules (#E4E0DB, or ink #1E2222 for a section's top rule), not with cards and shadows.
+4. **Serif for names and numbers, sans for everything else.** Playfair is used for page titles, hours, dates in the day strip, venue names, the student's name and avatar initials. Everything else uses Source Sans 3.
+5. **2px corners on everything.** That covers chips, buttons, cells, photos, panels and sheets. The only exception is the grab handle on a sheet.
+6. **Real photos only.** Each photo has a caption line under it, with "Photo: AU" on the right. Never filter or tint a photo. The only overlay allowed is a dark gradient at the top of a photo, so the white status bar and wordmark stay readable.
+
+## 3. Tokens
+
+The app's `@theme` in `frontend/src/styles/index.css` already has almost everything. `code/tokens.css` lists the small additions.
+
+### Colour, and where each one is used
+
+| Token (existing) | Hex | Used for |
+|---|---|---|
+| `au-red` | #801214 | Page titles (h1), selected day and chip, open hour, selected court cell, primary button, Change links, active tab, "Yours · Court 2", Sign out |
+| `ink` | #1E2222 | Body text, section top rules, free-court cell border, secondary button border, "Keep it" button fill |
+| `charcoal` | #434747 | Sub-copy paragraphs (sign-in body, confirm note, help text) |
+| `slate` | #5F6566 | Labels, eyebrows, captions, counts ("2 of 5 free" label), inactive tabs |
+| `line` | #E4E0DB | Hairline rules, chip borders, booked-cell border |
+| `offwhite` (stone) | #F2EFEC | Booked cell fill, help panel, inline cancel-confirm panel |
+| `gold` | #AE9562 | Inner hairline of a selected sport mark (`on`) only |
+| `green` | #166534 (prototype #1B6B3A) | "Free" in a court cell, "10 free", "Booked ✓", "Approved" |
+| `danger` | #B42318 | "CANCELLED BY OFFICE" label |
+| white | #FFFFFF | Page ground (the student panel moves from `canvas` to white) |
+| — | #ADA8A2 (built as #7A7672, see §8) / #B9B4AE | Past hours and days you can't book yet (text only, never on a control you can tap) |
+| — | #A9A39C | Dashed border of a closed court cell |
+| — | #9A9590 | Sport mark `off` (cancelled booking) |
+
+Overlays: the sheet scrim is `rgba(20,22,26,.48)`. The top gradient on photos runs from `rgba(20,22,26,.5)` to `rgba(20,22,26,0)` over 80–90px. Neither is ever maroon.
+
+### Type (mobile; base 15px)
+
+| Role | Font | Size / line | Weight | Colour |
+|---|---|---|---|---|
+| Sign-in title | Playfair Display | 36px / 1.1 | 700 | au-red |
+| "You're in!" | Playfair Display | 44px / 1.1 | 700 | au-red |
+| Page title (Book a court, My bookings, Profile) | Playfair Display | 31px / 1.1 | 700 | au-red |
+| Sheet title "Book this court?" | Playfair Display | 29px | 700 | au-red |
+| Venue name ("Badminton") | Playfair Display | 22px / 1.1 | 700 | ink |
+| Student name (profile) | Playfair Display | 23px | 700 | ink |
+| Day-strip date ("19") | Playfair Display, lining nums | 21px | 600 | ink / au-red when selected |
+| Hour in the time list ("7:00") | Playfair Display, lining nums | 19px | 600 | ink / au-red when open |
+| Booking time in My bookings | Playfair Display | 19px / 1.15 | 600 | ink |
+| Wordmark "AU Sports" on photo | Playfair Display | 20px | 700 | white |
+| Eyebrow / small caps ("AHMEDABAD UNIVERSITY", "CHECK BEFORE YOU BOOK", day headers) | Source Sans 3, uppercase, 0.11em tracking | 11.5px | 600 | slate |
+| Detail-row label ("SPORT", "COURT") | Source Sans 3, uppercase, 0.10em | 11px | 600 | slate |
+| Detail-row value | Source Sans 3 | 16px | 600 | ink |
+| Body | Source Sans 3 | 15–16.5px / 1.45 | 400 | charcoal |
+| Button | Source Sans 3 | 16.5px (15.5 in a 2-up row, 14.5 in a small one) | 600 | — |
+| Chip label | Source Sans 3 | 15px | 500 (600 selected) | ink / au-red |
+| Court-cell name / state | Source Sans 3 | 15px / 13px | 600 | ink / green |
+| Caption | Source Sans 3 | 12.5px / 1.4 | 400 | slate |
+| Tab label | Source Sans 3 | 12.5px | 400 (600 active) | slate / au-red |
+
+Set `font-variant-numeric: lining-nums` on Playfair numerals so times line up. The app already uses `tabular-nums` for times.
+
+### Spacing, sizes, radius
+
+- **Page padding:** 20px left and right on phones.
+- **Touch targets:** at least 44px for chips, text buttons and Close. Hour rows are 48px and court cells 48px; buttons are 52px (44px for the small ones inside a card).
+- **Radius:** 2px everywhere, including the sheet's top corners and the avatar. Replace `rounded-lg`, `rounded-xl`, `rounded-full` and `rounded-t-2xl` in student screens.
+- **Rules:** 1px. The top rule of a list or detail block is ink; the rules between rows are `line`.
+- **Tab bar:** 84px including the home-indicator area. It has a 1px top rule, and the active tab gets a 2px AU Red bar on top (30% inset from each side).
+
+## 4. Components
+
+New components go in `frontend/src/components/brand/` or `features/booking/`. Restyled ones keep their files.
+
+### 4.1 SportMark (new): `code/SportMark.tsx` + `code/sportMeta.ts`
+A plaque with chamfered corners, a double rule, and the sport's initials in Playfair (Bd, Sq, Tt, Fs, Fb, Bb, Lt, Pb, Cr, Vb).
+- **Modes:** `line` (default), `on` (selected: red fill, white initials, gold inner rule) and `off` (cancelled).
+- **Small sizes:** under 36px it drops the inner rule and thickens the stroke.
+- **Sizes used:** 28 in chips, 44 in My bookings, 54 in the confirm sheet, 84 on the share card.
+- **Reference art:** all 30 SVGs and a contact sheet are in `assets/sport-marks/`.
+- **Accessibility:** always `aria-hidden`; the sport name is always written next to it.
+
+### 4.2 Sport chip: restyle `components/ui/Chip.tsx` (or add a `variant="mark"`) and `SportChips.tsx`
+- **Size and layout:** 44px tall, 2px radius, 1px `line` border, padding `0 13px 0 8px`, a 28px SportMark, then the name in 15px/500.
+- **Selected:** AU Red border plus a 0.5px inset AU Red ring, AU Red text at weight 600, SportMark `on`. The chip is not filled red. This differs from today's red fill.
+- **Row:** scrolls sideways on phones, 8px gap, 12px vertical padding, a 1px `line` rule under it, full-bleed (no side padding cut-off).
+
+### 4.3 Day strip (new): `features/booking/DayStrip.tsx`
+- **Layout:** 7 equal columns. Each has a small label (12px slate: "Today", then Sun/Mon…) over the date in Playfair 21px/600. There is a 1px `line` rule under the whole strip.
+- **Selected day:** AU Red label (600) and date, plus a 2px AU Red bar on the bottom rule, inset 8px each side.
+- **Days outside the booking window:** dimmed to #B9B4AE and not tappable. Use `aria-disabled` and give them the accessible name "Not open yet". This covers days beyond `advance_booking_days` from `GET /settings` / rules.
+- **Data:** the API already takes a day: `getSlots(sportId, date)` and `getQuota(date)`. `BookPage` has `viewDate` state today (it is only used by Invite links), so the strip simply sets it.
+
+### 4.4 Venue header (new, replaces the plain sport title above the grid)
+- **Layout:** a 96×72 photo (2px radius, `object-fit: cover`), 14px gap, then three lines:
+  - the venue name (Playfair 22px),
+  - where it is (14px slate),
+  - "5 courts · **10 free** this evening" (ink, with the number in green 600).
+- **Data:** the free count is the number of `open` + `last` slots in the visible grid. Photo and `where` come from `sportMeta()` until the API has them.
+
+### 4.5 Time list with hours that open in place: replaces `CourtCard` on phones
+This is the heart of AU Native. One row per start time.
+
+- **Top rule:** the list starts with a 1px ink rule.
+- **Collapsed row (48px, `line` rule under it):**
+  - Left: the hour in Playfair 19px ("7:00") plus "PM" in 12px slate caps.
+  - Right, in 14px slate: "**3 of 5 free**" (ink), then a chevron pointing down.
+  - If the student has this hour, "**Yours · Court 2**" (AU Red 600) and a 1px separator come before the count.
+- **Past row (36px):** all text #ADA8A2 (built as #7A7672 for 4.5:1), and the right side just says "Over". It isn't tappable. Fold earlier past hours behind "Earlier", as `CourtsTimesBoard` already does.
+- **Open row:**
+  - The row: a 3px AU Red bar on the left edge, a faint tint `linear-gradient(90deg,#FBF7F6,#fff)`, the hour in AU Red and the chevron pointing up.
+  - Below it, a 2-column grid of court cells (5px gap, 10px bottom padding), then a `line` rule.
+  - The last empty grid cell holds the hint "Pick one court. It's yours for the hour." (12.5px slate).
+- **Court cell (48px, 2px radius, padding 0 12px):** the court name sits on top (15px/600 ink) and the state underneath (13px).
+
+  | App state (`slotStatus`) | Cell look | Words |
+  |---|---|---|
+  | `open` / `last` | 1px ink border, white | "Free" in green 600 |
+  | `selected` (sheet open) | AU Red fill, white text, check icon | "✓ Selected" |
+  | `full` | Stone fill, `line` border, slate | "Booked" |
+  | `blocked` | 1px dashed #A9A39C border, slate | "Closed · {block_reason}" (e.g. "Closed · Practice") |
+  | `mine` | Ink fill, white text (same as the Day Sheet "Yours") | "Yours" |
+  | `limit` | Amber tint and border, as today | "Limit reached" |
+  | `past` | Not shown: the whole hour shows as a past row | — |
+
+- **Behaviour:**
+  - Only one hour is open at a time.
+  - When the page loads, open the first hour that still has a free court. If nothing is free, open nothing.
+  - Tapping a closed row opens it and moves focus to its first free cell.
+  - Use `<button aria-expanded>` on the row and a `role="group"` labelled "7:00 PM courts" on the cells.
+  - Court cells keep `SlotButton`'s accessible names ("7:00 PM, Free, Court 3, book the whole court").
+  - Keep the deep-link highlight (gold ring) from `SlotCell`.
+  - Keep the 15-second polling. If the open hour's selected court is taken by someone else, close the sheet and show the existing "Sorry, someone just booked that court." banner.
+- **Desktop (lg and up):** the prototype is phone-only. Keep `CourtsTimesBoard` on desktop and restyle it with the same tokens: Playfair hours as column heads, 2px cells, words in cells, white ground, ink top rule. Or show the time list in a 640px column with the venue photo on the right. Either works; pick one and stay consistent.
+
+### 4.6 Confirm sheet: restyle `ConfirmBookingSheet.tsx` + `components/ui/Sheet.tsx`
+- **Sheet:** white, a 3px AU Red top border, 2px top corners. Grab handle 36×4 #D9D4CE (radius 2). Padding `10px 20px 30px`. Scrim `rgba(20,22,26,.48)`.
+- **Header row:** the eyebrow "CHECK BEFORE YOU BOOK" on the left; on the right, "✕ Close" in 15px/600 with a 44px target.
+- **Title line:** a 54px SportMark `on`, a 14px gap, then "Book this court?" (Playfair 29px, AU Red).
+- **Detail rows:** a `<dl>` with an ink top rule. Each row is a 3-column grid `96px 1fr auto`, padding 12px 0, with a `line` rule under it.
+  - Rows: SPORT, COURT, DAY ("Today, Sat 19 Dec"), TIME ("7:00 – 8:00 PM"), WHERE.
+  - Each row except WHERE has a **Change** link (AU Red, 14px, underline offset 3px). Change closes the sheet and puts focus back on that control: the sport chips, the court cells, the day strip, or the hour list.
+- **Note** (14px charcoal): "The whole court, for you and your friends." plus the quota sentence:
+  - "This is your second booking today, so it uses the last one." when `remaining === 1`;
+  - "This uses 1 of your 2 bookings today." otherwise.
+- **Buttons:** primary "Book the court" (52px, AU Red), then the text button "Not now" (48px).
+- **Keep as they are today:** the double-submit guard, the 409 handling and focus return.
+
+### 4.7 "You're in!": restyle `BookingSuccess.tsx`
+- **Photo:**
+  - Full-bleed photo at the top, 262px tall, under the status bar, with the dark top gradient.
+  - Under it a caption row: "Badminton hall, University Centre, Level 1" on the left and "Photo: AU" on the right.
+- **Status line:** a green check + "Booked" (14px/600), 22px below the caption.
+- **Heading:** "You're in!" in Playfair 44px AU Red. Keep the focus-on-heading behaviour.
+- **Detail rows** (same `<dl>` as the sheet; no Change links; label column 76px): COURT "Badminton, Court 3", DAY "Today, Saturday 19 Dec", TIME, WHERE.
+- **Line** (14px slate): "The whole court is yours. That was your second booking today." Use "You can book 1 more today." when there is quota left.
+- **Buttons:** **Invite friends** (primary, share icon), then a 2-up row: **Add to calendar** (secondary, calendar-plus icon) | **Done** (secondary).
+  - "Add to calendar" is new: generate an `.ics` file from the booking (start, end, sport, court, where) in the browser.
+- **Keep:** the 3-minute Undo toast stays exactly as now.
+- **Remove:** the gold "Playing with friends?" box. Invite friends moves up to be the main action.
+
+### 4.8 My bookings: restyle `MyBookingsPage.tsx`, `BookingCards.tsx`, `CancelSpotSheet.tsx`
+- **Tabs:** "Upcoming 2" | "Past", 16px, 26px gap. The active tab is AU Red 600 with a 2px AU Red underline; the count is slate 400. Keep the `Segmented` semantics.
+- **Grouping:** group by day under an eyebrow ("TODAY, SATURDAY 19 DECEMBER", "SUNDAY 20 DECEMBER").
+- **Row:** a 2-column grid `44px 1fr`, 12px gap, with a `line` rule under it.
+  - Left: a 44px SportMark.
+  - Right: the time (Playfair 19px), then "Badminton, Court 2" (15px), then where it is (13.5px slate).
+  - Actions on one line, 44px tall, 22px apart: **Invite friends** (AU Red, share icon) and **Cancel** (ink).
+- **Cancel** opens an inline stone panel inside the row instead of a sheet. If you keep the sheet, use the same content.
+  - Panel: "**Cancel this booking?**", then "Court 3 at 7 PM goes back to Free and you get the booking back."
+  - Two 44px buttons: **Cancel booking** (white, 1px AU Red border, AU Red text) | **Keep it** (ink fill, white).
+  - Keep the cutoff rule: past `cancel_until`, show "It's too late to cancel this booking yourself." and no Cancel button.
+- **Cancelled by the office** (`CANCELLED_BY_ADMIN`):
+  - SportMark `off`, then the label "CANCELLED BY OFFICE" (13px/700, danger, 0.02em tracking).
+  - The time struck through and the court, both in slate #5F6566 (5.9:1). The prototype uses #8A8580, which is only 3.6:1 on white, so do not copy that value.
+  - Then the reason, quoted, with a 2px AU Red left rule: “Court 4 is closed for floor repairs on Sunday.”, followed by "Sports office, 18 Dec" (12.5px slate). Use `officeReasonForStudent()`.
+  - Then a secondary 44px button: **Book another time**, which goes to /book for that sport and day.
+- **Cancelled by you** (`CANCELLED_BY_USER`): same as the office version but with the label "CANCELLED" in slate and no quote.
+
+### 4.9 Profile: restyle `ProfilePage.tsx`
+- **Title:** "Profile" (page title style).
+- **Identity:** a 60px AU Red square avatar (2px radius) with the initials in Playfair 23px white, then the name (Playfair 23px) and email (14.5px slate). An ink rule sits under this block.
+- **Detail rows** (label column 96px, value 16px/500, padding 14px 0):
+  - ID CHECK "✓ Approved" (green), or the real status with its colour from the existing status logic
+  - TERMS "Agreed on 12 Dec 2026"
+  - BOOKINGS "2 a day, up to 3 days ahead" (from rules: quota and `advance_booking_days`)
+  - SIGNED IN "Google, AU account"
+- **Help panel:** stone, 16px padding, 2px radius. A help icon, then "**Need a hand?**", then "Sports office, ground floor, SAC. Ask about a court, a closure or your ID check."
+- **List rows** (52px, `line` rules): "Terms and conditions" (doc icon) and "Sign out" (AU Red 600, log-out icon).
+- **Footer:** the eyebrow "AU SPORTS · AHMEDABAD UNIVERSITY", centred, 28px below.
+
+### 4.10 Sign in: restyle `features/auth/LoginPage.tsx`
+- **Photo:**
+  - Full-bleed, 388px tall, `object-position: 50% 40%`, with the dark top gradient (90px).
+  - "AU Sports" in Playfair 20px white sits on the photo at left 20px, top 54px.
+  - The photo is the University Centre aerial: `assets/photos/university-centre-aerial.jpg`. Use a larger original from AU's media team if one exists.
+- **Caption row:** "The University Centre. Futsal is on the roof." with "Photo: AU" on the right. *Check that caption with the office.*
+- **Text block:**
+  - Eyebrow "AHMEDABAD UNIVERSITY", 24px below the caption.
+  - Title "Book a court / on campus" (Playfair 36px AU Red, line break after "court").
+  - Body (16.5px charcoal): "Ten sports, one booking app. Reserve the whole court, then invite your friends."
+- **Sign-in button:** the Google button, 24px below the body, as a 52px secondary button with a #C9C3BC border, the G logo and "Continue with Google". Keep Google's own button rules.
+- **Under the button:** "Use your @ahduni.edu.in account." (13px slate, centred).
+- **Footer line:** a `line` rule, then a help icon + "Help: Sports office, ground floor, SAC" (12.5px slate).
+
+### 4.11 Bottom tabs: restyle `layouts/components/BottomTabs`
+Three tabs: Book (calendar-plus), My bookings (calendar-check) and Profile (circle-user). Lucide icons at 22px with 1.6 stroke, labels 12.5px. The active tab is AU Red 600 with a 2px bar on top. White ground with a 1px `line` top rule.
+
+### 4.12 Buttons: restyle `buttonStyles.ts`
+- **Primary:** AU Red fill, white text.
+- **Secondary:** 1px ink border, ink text, white ground.
+- **Text:** ink text, no border.
+- **All:** 2px radius, height 52 (44 small), 16.5px/600, 9px gap between icon and text.
+- **Hover/pressed:** primary goes to `au-red-dark`; secondary gets an offwhite fill.
+- **Focus ring:** unchanged (blue, 3px).
+
+### 4.13 Invite card and link preview: `inviteCard.ts`
+Today the app draws a **1080 × 1350 PNG on a canvas** for the share sheet. Restyle that canvas in AU Native and keep its size and its no-dependency approach. The layout, top to bottom:
+1. "AU Sports" (Playfair, AU Red) on the left and "AHMEDABAD UNIVERSITY" (slate caps) on the right, with an ink rule under them.
+2. The venue photo, full width, about 46% of the height, with a white caption tab at the bottom-left: "Badminton, University Centre".
+3. A SportMark `on` (84px at 1080 width) beside "YOU'RE INVITED TO PLAY" (AU Red caps, 0.16em tracking).
+4. The sport name in Playfair 700, very large.
+5. Three columns under an ink rule: DAY / TIME / COURT. The values are in Playfair 600. The label changes with the sport's unit: Court, Table, Net or Ground.
+6. Where it is (slate) on the left and `sports.ahduni.edu.in` (AU Red 600) on the right.
+
+The 1200×630 cards in `screens/share-*.png` are the **landscape link-preview version**. Use them only if the backend later serves an `og:image` for invite links. That is a separate, optional backend task: render it on the server, keep it under 300 KB, and put the title in two lines.
+
+## 5. Screen by screen (the student's flow)
+
+| # | Screen | Screenshot | Files |
+|---|---|---|---|
+| 1 | Sign in | `screens/01-sign-in.png` | `features/auth/LoginPage.tsx`, `GoogleSignInButton.tsx` |
+| 2 | Book a court | `screens/02-book.png` | `features/booking/BookPage.tsx`, new `DayStrip.tsx`, new time list (replaces `CourtCard` on phones), `SportChips.tsx`, `QuotaCard.tsx` → the one line "You can book **1 more** today" top right |
+| 3 | Book this court? | `screens/03-confirm-sheet.png` | `ConfirmBookingSheet.tsx`, `DetailList.tsx`, `components/ui/Sheet.tsx` |
+| 4 | You're in! | `screens/04-youre-in.png` | `BookingSuccess.tsx`, `InviteFriendsButton.tsx`, new `.ics` helper |
+| 5 | My bookings | `screens/05-my-bookings.png` | `features/my-bookings/*` |
+| 6 | Profile | `screens/06-profile.png` | `features/profile/ProfilePage.tsx` |
+| 7 | Invite card | `screens/share-*.png` | `features/booking/inviteCard.ts` |
+
+**Book screen, top to bottom:**
+1. The eyebrow "AHMEDABAD UNIVERSITY" on the left, with "You can book **1 more** today" (13.5px slate, number in ink 600) on the right. At zero it reads "Limit reached for today" in amber, and the hours still show.
+2. The title "Book a court".
+3. The day strip.
+4. The full-bleed sport chip row.
+5. The venue header.
+6. The time list.
+7. The tab bar.
+
+Keep these existing pieces of `BookPage`, restyled to the tokens:
+- `NoticeBanner`, for "someone just booked" and the office notice.
+- The ID-check read-only state, "You can look at the times, but booking opens once your ID is approved.", via `SlotsReadOnlyContext`.
+- The empty and error states, and the skeletons (2px radius).
+
+## 6. Copy (exact strings)
+
+Everything comes from the current app unless marked *new*.
+
+| Where | String |
+|---|---|
+| Sign in | "Book a court on campus" · "Ten sports, one booking app. Reserve the whole court, then invite your friends." · "Continue with Google" · *new* "Use your @ahduni.edu.in account." · "Help: Sports office, ground floor, SAC" |
+| Book | "Book a court" · "You can book 1 more today" · *new* "5 courts · 10 free this evening" · "3 of 5 free" · "Yours · Court 2" · "Over" · "Free" · "Booked" · "Closed · {reason}" · *new* "Pick one court. It's yours for the hour." |
+| Confirm | *new* "Check before you book" · "Close" · "Book this court?" · "Change" · "The whole court, for you and your friends." · *new* "This is your second booking today, so it uses the last one." · "Book the court" · "Not now" |
+| Success | "Booked" · "You're in!" · *new* "The whole court is yours. That was your second booking today." · "Invite friends" · *new* "Add to calendar" · "Done" |
+| My bookings | "Upcoming" · "Past" · "Invite friends" · "Cancel" · *new* "Cancel this booking?" · *new* "{Court} at {time} goes back to Free and you get the booking back." · "Cancel booking" · "Keep it" · "Cancelled by office" · "Book another time" |
+| Profile | "Profile" · "ID check" · "Approved" · "Terms" · "Bookings" · *new* "Signed in: Google, AU account" · *new* "Need a hand?" · "Terms and conditions" · "Sign out" |
+| Invite card | "You're invited to play" · "sports.ahduni.edu.in" |
+
+Dates are written out the way the app does today. Use "Today, Sat 19 Dec" in the sheet and "Today, Saturday 19 Dec" on success. Times use an en dash with spaces: "7:00 – 8:00 PM".
+
+## 7. Assets
+
+- **Fonts:** `@fontsource/playfair-display` and `@fontsource/source-sans-3` are already installed. Import the weights you need: Playfair 600 and 700; Source Sans 400, 500 and 600. Don't use a Google Fonts CDN.
+- **Photos:** `assets/photos/*.jpg` contains AU's own facility photos from ahduni.edu.in, at 400×350. They are good enough for the 96px venue thumbnail and the 400px-wide phone hero. For the sign-in and "You're in!" heroes on desktop, and for the 1080px invite card, **ask AU's media office for the originals or a new shoot** (golden hour, real students mid-play). Serve them as WebP/AVIF under 120 KB each.
+- **Sport marks:** draw them in code (`SportMark.tsx`). The SVGs in `assets/sport-marks/` are for reference and design tools. They use `font-family: Playfair Display`, so they only render correctly where that font is installed.
+- **Icons:** Lucide (already a dependency): calendar-plus, calendar-check, circle-user, share-2, calendar-plus, x, check, chevron-down, circle-help, file-text, log-out. Stroke 1.6–2.4 as in the prototype. Icons always sit next to a word, never alone, except Close, which has the word too.
+
+## 8. Accessibility checks (must still pass the app's axe and contrast tests)
+
+- **Contrast:**
+  - AU Red on white is 10.4:1.
+  - Slate on white is 5.9:1.
+  - Green #166534 on white is 7.1:1.
+  - The dim grey #ADA8A2 drawn for past hours is about 2.3:1. WCAG 1.4.3 has no exception for text that is not a control, and the e2e axe scan fails it, so the app uses #7A7672 (the lightest grey of the same hue at 4.5:1 on white). The rows are still not controls, say "Over", stay out of the tab order and have an accessible name.
+- **Focus order:** day strip → sport chips → hours → courts → Change links. Change returns focus to the control it names.
+- **Expanding hour rows:** `aria-expanded` and `aria-controls`. Announce "3 of 5 courts free" in the accessible name.
+- **Decorative elements:** SportMark and the photos are `aria-hidden` / `alt=""`, because the caption and the name carry the meaning.
+- **Motion:** the sheet keeps `animate-sheet-up`. The hour expand is instant or 150ms, and respects reduced motion.
+
+## 9. Open questions for the owner and the sports office
+
+1. Confirm where each sport is played (`sportMeta.where`) and the photo captions, especially "Futsal is on the roof."
+2. Can AU's media office share higher-resolution originals of the facility photos (or allow a shoot)?
+3. Should the API carry `where` and `photo_url` on each sport, so the office can change them without a release?
+4. Do we want a server-rendered `og:image` for invite links (the 1200×630 cards), or is the existing share-image PNG enough?
+5. Desktop layout: restyle the courts × times board, or use the time list in a column with a photo? (See 4.5.)
+
+## 10. Done when
+
+- All six phone screens match `screens/0*.png` side by side at 390×844 (DevTools, iPhone 12/13/14 size).
+- The invite card follows section 4.13.
+- Every slot state in the table in 4.5 appears in a test fixture, and its words show up in a Testing Library assertion. Existing tests in `BookPage.test.tsx`, `slotStatus.test.ts` and `MyBookingsPage.test.tsx` are updated, not deleted.
+- `pnpm lint`, `pnpm typecheck`, `pnpm test` and the axe tests pass, and `check:budget` still passes with the new photos.
+- It has been tested on a low-end Android phone (Galaxy A51 class) and on an iPhone.

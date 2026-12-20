@@ -1,7 +1,10 @@
 import { GoogleLogin, GoogleOAuthProvider } from '@react-oauth/google';
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AU_EMAIL_DOMAIN } from '@/lib/constants';
 import { cspNonce } from '@/lib/cspNonce';
+
+/** Google draws its button at most 400px wide. */
+export const GOOGLE_MAX_WIDTH = 400;
 
 /** How long to wait for Google's script to draw its button before saying it couldn't load. */
 export const GOOGLE_LOAD_TIMEOUT_MS = 8000;
@@ -29,6 +32,13 @@ export default function GoogleSignInButton({
   onLoadTimeout,
 }: GoogleSignInButtonProps) {
   const box = useRef<HTMLDivElement>(null);
+  // Google's button is a fixed-width iframe: ask for the column's width (up to Google's 400px) so
+  // it lines up with the text above it. jsdom has no layout (0), so tests get Google's default.
+  const [width, setWidth] = useState<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    const measured = Math.floor(box.current?.clientWidth ?? 0);
+    if (measured > 0) setWidth(Math.min(GOOGLE_MAX_WIDTH, measured));
+  }, []);
   const timeoutRef = useRef(onLoadTimeout);
   useEffect(() => {
     timeoutRef.current = onLoadTimeout;
@@ -50,7 +60,9 @@ export default function GoogleSignInButton({
         className={disabled ? 'pointer-events-none opacity-60' : undefined}
         aria-busy={disabled || undefined}
       >
-        <div className="flex min-h-10 justify-center">
+        {/* AU Native (SPEC §4.10): the 52px row the secondary buttons use; the button inside is
+            Google's own (its outline theme, G logo and wording), never a copy of it. */}
+        <div className="flex min-h-[52px] items-center justify-center">
           <GoogleLogin
             onSuccess={({ credential }) => {
               if (credential) onCredential(credential);
@@ -61,6 +73,9 @@ export default function GoogleSignInButton({
             text="continue_with"
             size="large"
             shape="rectangular"
+            theme="outline"
+            logo_alignment="center"
+            width={width}
           />
         </div>
       </div>

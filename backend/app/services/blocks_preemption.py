@@ -226,6 +226,7 @@ async def preempt(
         booking.status = BookingStatus.CANCELLED_BY_ADMIN
         booking.cancellation_reason = reason
         booking.cancelled_by_block_id = block_id
+        booking.cancelled_at = now
         bookings.append(booking)
     await session.flush()
     by_student = sorted(bookings, key=lambda b: b.user_id)

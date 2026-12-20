@@ -282,6 +282,11 @@ describe('fetch: what it never touches', () => {
     ['a page that is an API link', new FakeRequest('/api/v1/admin/export', { mode: 'navigate' })],
     ['an ID card photo', new FakeRequest('/api/v1/admin/users/1/id-photos/front')],
     ['the worker itself', new FakeRequest('/sw.js')],
+    [
+      'an invite link (the server preview page)',
+      new FakeRequest('/invite?venue=1', { mode: 'navigate' }),
+    ],
+    ['an invite preview picture', new FakeRequest('/invite/card.jpg?venue=1')],
     ['an unhashed file', new FakeRequest('/robots.txt')],
     ['an encoded API path', new FakeRequest('/%61pi/v1/me')],
     ['an encoded API page', new FakeRequest('/%61pi/v1/admin/export', { mode: 'navigate' })],

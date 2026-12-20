@@ -7,7 +7,7 @@
  *    Other built files (lazy pages) are kept the first time they are used, so no one downloads
  *    pages they never open;
  *  - never touches /api/: bookings, ID photos and sign-in always come live from the server and are
- *    never written to a cache;
+ *    never written to a cache; nor /invite (the server's link-preview page and picture);
  *  - never takes over by itself. A new version waits until the student taps "Reload" (the page
  *    then sends SKIP_WAITING), so a page is never swapped under someone who is booking.
  *
@@ -93,6 +93,8 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.includes('%') || url.pathname.includes('/.')) return;
   if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return;
   if (url.pathname === '/sw.js') return;
+  // Invite friends link previews (ADR-018) are the server's page and picture, never the app's.
+  if (url.pathname === '/invite' || url.pathname.startsWith('/invite/')) return;
 
   if (request.mode === 'navigate') {
     event.respondWith(pageOrShell(request));

@@ -16,6 +16,12 @@ export interface SegmentedProps<T extends string> {
   /** Group name read by screen readers ("Show games for"). */
   label: string;
   fullWidth?: boolean;
+  /**
+   * `pill` (default): rounded segments on an off-white track (staff pages).
+   * `tabs`: AU Native text tabs (handoff SPEC §4.8): 16px, 26px apart over a 1px rule; the chosen
+   * one is AU Red 600 with a 2px AU Red underline; a count is slate 400.
+   */
+  variant?: 'pill' | 'tabs';
   className?: string;
 }
 
@@ -26,13 +32,20 @@ export function Segmented<T extends string>({
   onChange,
   label,
   fullWidth,
+  variant = 'pill',
   className,
 }: SegmentedProps<T>) {
   const name = useId();
+  const tabs = variant === 'tabs';
   return (
     <fieldset className={cn('min-w-0', fullWidth ? 'flex' : 'inline-flex', className)}>
       <legend className="sr-only">{label}</legend>
-      <div className={cn('flex gap-1 rounded-xl bg-offwhite p-1', fullWidth && 'w-full')}>
+      <div
+        className={cn(
+          tabs ? 'flex gap-[26px] border-b border-line' : 'flex gap-1 rounded-xl bg-offwhite p-1',
+          fullWidth && 'w-full',
+        )}
+      >
         {options.map((option) => {
           const Icon = option.icon;
           const selected = option.value === value;
@@ -40,9 +53,20 @@ export function Segmented<T extends string>({
             <label
               key={option.value}
               className={cn(
-                'flex min-h-11 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3 text-[0.9375rem] font-semibold whitespace-nowrap transition-colors',
+                'flex min-h-11 cursor-pointer items-center whitespace-nowrap transition-colors',
                 'has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-1 has-[:focus-visible]:outline-blue',
-                selected ? 'bg-white text-au-red shadow-sm' : 'text-slate hover:text-ink',
+                tabs
+                  ? cn(
+                      // "Upcoming 2": one word space between label and count, as designed.
+                      '-mb-px gap-1 rounded-au pt-2 pb-2.5 text-base',
+                      selected
+                        ? 'font-semibold text-au-red shadow-[inset_0_-2px_0_var(--color-au-red)]'
+                        : 'text-slate hover:text-ink',
+                    )
+                  : cn(
+                      'flex-1 justify-center gap-1.5 rounded-lg px-3 text-[0.9375rem] font-semibold',
+                      selected ? 'bg-white text-au-red shadow-sm' : 'text-slate hover:text-ink',
+                    ),
               )}
             >
               <input
@@ -55,11 +79,18 @@ export function Segmented<T extends string>({
               />
               {Icon && <Icon aria-hidden="true" size={18} strokeWidth={2} />}
               {option.label}
-              {option.count !== undefined && (
-                <span className="rounded-full bg-offwhite px-1.5 text-sm tabular-nums">
-                  {option.count}
-                </span>
-              )}
+              {option.count !== undefined &&
+                (tabs ? (
+                  // The space keeps "Upcoming 2" two words for screen readers (flex drops it).
+                  <>
+                    {' '}
+                    <span className="font-normal text-slate tabular-nums">{option.count}</span>
+                  </>
+                ) : (
+                  <span className="rounded-full bg-offwhite px-1.5 text-sm tabular-nums">
+                    {option.count}
+                  </span>
+                ))}
             </label>
           );
         })}

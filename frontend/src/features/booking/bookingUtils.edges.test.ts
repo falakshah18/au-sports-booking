@@ -19,6 +19,7 @@ import {
   quotaLine,
   remainingFor,
   undoWindowMs,
+  venueWhen,
   whenPhrase,
 } from './bookingUtils';
 
@@ -58,6 +59,7 @@ const booking = (over: Partial<Booking> = {}): Booking => ({
   status: 'CONFIRMED',
   spot_no: 1,
   cancellation_reason: null,
+  cancelled_at: null,
   created_at: iso('09:00'),
   booked_count: 1,
   capacity: 1,
@@ -158,6 +160,53 @@ describe('confirmLines at the edges', () => {
     expect(confirmLines({ ...args, serverNow: at('16:00') }).started).toBe(
       'This time has already started, so go to the court straight away.',
     );
+  });
+});
+
+describe('venueWhen (venue header, SPEC §4.4)', () => {
+  /** One court with these hours (HH:MM IST, on 11 Dec) in these states. */
+  const hours = (...cells: [string, Slot['state']][]) => [
+    court({
+      slots: cells.map(([start, state]) =>
+        slot({
+          start: iso(start),
+          end: iso(`${String(Number(start.slice(0, 2)) + 1).padStart(2, '0')}:00`),
+          state,
+        }),
+      ),
+    }),
+  ];
+
+  it('says "this evening" on today when every hour still to come starts at 5 PM or later', () => {
+    const courts = hours(
+      ['16:00', 'past'],
+      ['17:00', 'open'],
+      ['18:00', 'full'],
+      ['20:00', 'open'],
+    );
+    expect(venueWhen(courts, '2026-12-11', '2026-12-11')).toBe('this evening');
+    // Before the grid has a date (first load), it is today's grid.
+    expect(venueWhen(courts, undefined, '2026-12-11')).toBe('this evening');
+  });
+
+  it('says "today" when an hour before 5 PM is still to come, even a full or closed one', () => {
+    expect(venueWhen(hours(['16:00', 'full'], ['17:00', 'open']), '2026-12-11', '2026-12-11')).toBe(
+      'today',
+    );
+    expect(
+      venueWhen(hours(['16:30', 'blocked'], ['19:00', 'open']), '2026-12-11', '2026-12-11'),
+    ).toBe('today');
+  });
+
+  it('says "today" when every hour is over (nothing left to call an evening)', () => {
+    expect(venueWhen(hours(['17:00', 'past'], ['18:00', 'past']), '2026-12-11', '2026-12-11')).toBe(
+      'today',
+    );
+  });
+
+  it('names any other day, evening hours or not', () => {
+    expect(venueWhen(hours(['18:00', 'open']), '2026-12-12', '2026-12-11')).toBe('on Sat 12 Dec');
+    expect(venueWhen(hours(['09:00', 'open']), '2026-12-12', '2026-12-11')).toBe('on Sat 12 Dec');
   });
 });
 

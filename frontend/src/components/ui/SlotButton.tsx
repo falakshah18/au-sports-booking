@@ -15,14 +15,20 @@ export interface SlotButtonProps extends Omit<ComponentProps<'button'>, 'childre
   contextLabel?: string;
   /** Hide the time line (when a column header already shows it). */
   hideTime?: boolean;
+  /**
+   * `time` (default): the time over the state, centred (the desktop board).
+   * `court`: AU Native court cell inside an open hour (SPEC §4.5): the court name over the state,
+   * left-aligned, 48px. The hour is the row above, so the time is not drawn.
+   */
+  variant?: 'time' | 'court';
 }
 
 /**
  * One time slot in the student grid. States: open · full · mine · blocked · limit · past
- * (+ `selected`). Always words + an icon. Non-bookable states (and `disabled`, the read-only
- * grid) are `aria-disabled`, not `disabled`: they stay in the tab order so keyboard and screen
- * reader users can reach them and hear why ("Booked", "Closed"), and clicks do nothing (#92).
- * "mine" stays clickable so the student can open their booking.
+ * (+ `selected`). Always words; the selected cell adds a check. Non-bookable states (and
+ * `disabled`, the read-only grid) are `aria-disabled`, not `disabled`: they stay in the tab order
+ * so keyboard and screen reader users can reach them and hear why ("Booked", "Closed"), and
+ * clicks do nothing (#92). "mine" stays clickable so the student can open their booking.
  */
 export function SlotButton({
   state,
@@ -31,6 +37,7 @@ export function SlotButton({
   blockReason,
   contextLabel,
   hideTime = false,
+  variant = 'time',
   className,
   type = 'button',
   disabled = false,
@@ -40,16 +47,22 @@ export function SlotButton({
   const status = slotStatus({ state, selected, blockReason });
   const Icon = status.icon;
   const inactive = disabled || !status.actionable;
+  const strong =
+    status.display === 'open' || status.display === 'selected' || status.display === 'mine';
+  const court = variant === 'court';
 
   return (
     <button
       type={type}
       aria-disabled={inactive || undefined}
       aria-pressed={!inactive && state !== 'mine' ? selected : undefined}
-      aria-label={slotAccessibleName(time, status, contextLabel)}
+      aria-label={slotAccessibleName(time, status, contextLabel, variant)}
       data-state={status.display}
       className={cn(
-        'flex min-h-14 w-full flex-col items-center justify-center gap-0.5 rounded-lg border px-2 py-2 text-center transition-colors',
+        'flex w-full rounded-au border transition-colors',
+        court
+          ? 'min-h-12 flex-col items-start justify-center px-3 py-1 text-left'
+          : 'min-h-12 flex-col items-center justify-center gap-0.5 px-2 py-1.5 text-center',
         'aria-disabled:cursor-not-allowed',
         SLOT_STYLES[status.display],
         className,
@@ -63,19 +76,44 @@ export function SlotButton({
       }}
       {...props}
     >
+      {/* Court cell: the court name over the state, in the accessible name in the same order
+          ("4:00 PM, Court 1, Free, …"), so the visible words are one phrase of it (WCAG 2.5.3). */}
+      {court && contextLabel && (
+        <>
+          <span
+            aria-hidden="true"
+            className={cn(
+              'max-w-full truncate text-[0.9375rem] leading-tight font-semibold',
+              status.display === 'open' && 'text-ink',
+            )}
+          >
+            {contextLabel}
+          </span>{' '}
+        </>
+      )}
       {/* The space keeps "4:00 PM" and "Free" apart in the text a speech user reads (WCAG 2.5.3);
           a flex container does not draw it. */}
-      {!hideTime && (
+      {!court && !hideTime && (
         <>
-          <span className="text-[0.9375rem] leading-tight font-bold tabular-nums">{time}</span>{' '}
+          <span className="text-[0.9375rem] leading-tight font-semibold tabular-nums">
+            {time}
+          </span>{' '}
         </>
       )}
       <span
         data-status
-        className="flex max-w-full items-center gap-1.5 text-sm leading-tight font-semibold"
+        className={cn(
+          'flex max-w-full items-center gap-1 leading-tight',
+          court ? 'text-[0.8125rem]' : 'text-sm',
+          strong ? 'font-semibold' : 'font-normal',
+        )}
       >
-        <Icon aria-hidden="true" size={15} strokeWidth={2} className="shrink-0" />
-        <span className="truncate">{status.text}</span>
+        {status.display === 'selected' && (
+          <Icon aria-hidden="true" size={15} strokeWidth={2.2} className="shrink-0" />
+        )}
+        {/* Court cells truncate (the name is in the accessible name); board cells are narrow, so
+            "Closed · Inter-college practice" takes two lines there instead of an ellipsis. */}
+        <span className={court ? 'truncate' : 'line-clamp-2 break-words'}>{status.text}</span>
       </span>
     </button>
   );

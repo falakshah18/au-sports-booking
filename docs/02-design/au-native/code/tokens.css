@@ -1,0 +1,43 @@
+/*
+ * AU Native: changes to frontend/src/styles/index.css.
+ * Every colour already exists in the app's @theme except --color-green-au (see note), so most
+ * of AU Native is about HOW the tokens are used, not new tokens. Merge these into the existing
+ * @theme block; do not replace it.
+ */
+@theme {
+  /* Radius: AU Native uses 2px corners on everything (chips, buttons, cards, sheets, slots, photos).
+     The app today uses rounded-lg / rounded-xl / rounded-full / rounded-t-2xl. */
+  --radius-au: 2px;
+
+  /* Stone panels (help box, cancel confirm, booked cells) = existing --color-offwhite #F2EFEC. */
+
+  /* "10 free", "Free", "Approved", "Booked ✓" text in the prototype is #1B6B3A. The app's
+     --color-green #166534 is close and already passes contrast tests: use --color-green and
+     keep this token only if the team wants the exact prototype colour. */
+  --color-green-au: #1b6b3a;
+
+  /* Body text on photos and in sub-copy: existing --color-charcoal #434747. */
+}
+
+@layer base {
+  /* AU Native puts the student panel on white, not canvas. Staff pages can keep canvas. */
+  .student-shell {
+    background-color: var(--color-white);
+  }
+
+  /* Playfair numerals: lining, not old-style, so times line up ("7:00 PM", "19"). */
+  .font-display {
+    font-variant-numeric: lining-nums;
+  }
+}
+
+/* Small-caps label used across AU Native ("AHMEDABAD UNIVERSITY", "CHECK BEFORE YOU BOOK",
+   row labels in detail lists). Tailwind equivalent:
+   uppercase tracking-[0.11em] text-[0.71875rem] font-semibold text-slate */
+@utility eyebrow-au {
+  text-transform: uppercase;
+  letter-spacing: 0.11em;
+  font-size: 0.71875rem; /* 11.5px */
+  font-weight: 600;
+  color: var(--color-slate);
+}

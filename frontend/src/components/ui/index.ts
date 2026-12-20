@@ -36,6 +36,7 @@ export {
 export { Segmented, type SegmentedOption, type SegmentedProps } from './Segmented';
 export { Sheet, type SheetProps } from './Sheet';
 export { Skeleton, type SkeletonProps } from './Skeleton';
+export { SurfaceContext, useSurface, type Surface } from './surface';
 export { SlotButton, type SlotButtonProps } from './SlotButton';
 export {
   SLOT_KEY,

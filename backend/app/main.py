@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.api import invite
 from app.api.v1 import internal
 from app.api.v1.router import api_router
 from app.auth.google import GoogleIdTokenVerifier, GoogleTokenVerifier
@@ -159,6 +160,8 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
     application.add_middleware(RequestIdMiddleware)
 
     application.include_router(api_router, prefix="/api/v1")
+    # Link previews of Invite friends links, outside /api/v1 (ADR-018): /invite, /invite/card.jpg.
+    application.include_router(invite.router)
     if scheduler_verifier is not None:
         application.include_router(internal.router, prefix="/api/v1")
     # Deny by default: refuse to build an app with an /api/v1/admin route that declares no

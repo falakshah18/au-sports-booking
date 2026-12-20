@@ -9,7 +9,7 @@ describe('slotStatus', () => {
     ['open', 'open', 'Free', 'book the whole court', true],
     ['last', 'open', 'Free', 'book the whole court', true],
     ['full', 'full', 'Booked', 'by someone else', false],
-    ['mine', 'mine', 'You booked', null, true],
+    ['mine', 'mine', 'Yours', null, true],
     ['blocked', 'blocked', 'Closed', null, false],
     ['limit', 'limit', 'Limit reached', "you've used your bookings for today", false],
     ['past', 'past', 'Over', null, false],
@@ -28,10 +28,10 @@ describe('slotStatus', () => {
     );
   });
 
-  it('blocked shows the reason when there is one', () => {
+  it('blocked shows the reason when there is one ("Closed · Practice")', () => {
     const s = slotStatus({ state: 'blocked', blockReason: 'Tournament' });
-    expect(s.text).toBe('Tournament');
-    expect(s.srExtra).toBe('court closed');
+    expect(s.text).toBe('Closed · Tournament');
+    expect(s.srExtra).toBeNull();
   });
 
   it('blank block reason falls back to "Closed"', () => {
@@ -42,8 +42,8 @@ describe('slotStatus', () => {
   it('selected only applies to bookable slots', () => {
     expect(slotStatus({ state: 'open', selected: true })).toMatchObject({
       display: 'selected',
-      text: 'Free',
-      srExtra: 'selected',
+      text: 'Selected',
+      srExtra: null,
       actionable: true,
     });
     expect(slotStatus({ state: 'full', selected: true }).display).toBe('full');
@@ -66,6 +66,20 @@ describe('slotAccessibleName', () => {
       '2:00 PM, Free, Court 1, book the whole court',
     );
     expect(slotAccessibleName('2:00 PM', slotStatus({ state: 'past' }))).toBe('2:00 PM, Over');
+  });
+
+  it('puts the court before the state in a court cell, the order they are drawn (WCAG 2.5.3)', () => {
+    expect(slotAccessibleName('2:00 PM', slotStatus({ state: 'open' }), 'Court 1', 'court')).toBe(
+      '2:00 PM, Court 1, Free, book the whole court',
+    );
+    expect(
+      slotAccessibleName(
+        '2:00 PM',
+        slotStatus({ state: 'blocked', blockReason: 'Practice' }),
+        'Court 1',
+        'court',
+      ),
+    ).toBe('2:00 PM, Court 1, Closed · Practice');
   });
 });
 

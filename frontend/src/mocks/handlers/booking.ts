@@ -270,6 +270,7 @@ export const bookingHandlers = [
     }
     booking.status = 'CANCELLED_BY_USER';
     booking.cancellation_reason = reason;
+    booking.cancelled_at = mockNow().toISOString();
     if (isStaffRole(user.role)) auditStaffSelfBooking(user, booking, 'cancelled');
     return HttpResponse.json(toBooking(booking));
   }),

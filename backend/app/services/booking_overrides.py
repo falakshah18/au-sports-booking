@@ -115,6 +115,7 @@ async def _cancel(
         raise ApiError(400, ErrorCode.INVALID_OVERRIDE, NOT_CANCELLABLE_MESSAGE)
     booking.status = BookingStatus.CANCELLED_BY_ADMIN
     booking.cancellation_reason = cleaned
+    booking.cancelled_at = now
     await session.flush()
     # No target_label: the booking row stays, so the Activity log reads the student, court and
     # time from it (record_audit).

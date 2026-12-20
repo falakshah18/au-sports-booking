@@ -139,6 +139,8 @@ class BookingOut(BaseModel):
     status: BookingStatus
     spot_no: int
     cancellation_reason: str | None
+    # When it was cancelled (IST), or null: still CONFIRMED, or cancelled before migration 0026.
+    cancelled_at: IstDateTime | None
     created_at: datetime
     capacity: int
     booked_count: int

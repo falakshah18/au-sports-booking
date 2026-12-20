@@ -12,7 +12,7 @@ export interface SlotStatusInput {
 
 export interface SlotStatus {
   display: SlotDisplayState;
-  /** Visible short text ("Free", "Booked", "You booked", "Practice"). */
+  /** Visible short text ("Free", "Booked", "Yours", "Closed · Practice"). */
   text: string;
   /** Extra words for screen readers (appended to the accessible name). */
   srExtra: string | null;
@@ -21,8 +21,8 @@ export interface SlotStatus {
 }
 
 /**
- * Single source of the slot wording (brief §1, wireframe A01): always words + an icon, never
- * colour alone. One booking is the whole court (decision #61), so a time is Free, Booked by
+ * Single source of the slot wording (brief §1, AU Native SPEC §4.5): always words, never colour
+ * alone. One booking is the whole court (decision #61), so a time is Free, Booked by
  * someone else, yours, closed, over your limit or over — never a count of spots.
  */
 export function slotStatus({ state, selected = false, blockReason }: SlotStatusInput): SlotStatus {
@@ -33,8 +33,7 @@ export function slotStatus({ state, selected = false, blockReason }: SlotStatusI
     return {
       ...base,
       display: 'selected',
-      text: 'Free',
-      srExtra: 'selected',
+      text: 'Selected',
       icon: Check,
       actionable: true,
     };
@@ -54,13 +53,12 @@ export function slotStatus({ state, selected = false, blockReason }: SlotStatusI
     case 'full':
       return { ...base, display: 'full', text: 'Booked', srExtra: 'by someone else', icon: Users };
     case 'mine':
-      return { ...base, display: 'mine', text: 'You booked', icon: Check, actionable: true };
+      return { ...base, display: 'mine', text: 'Yours', icon: Check, actionable: true };
     case 'blocked':
       return {
         ...base,
         display: 'blocked',
-        text: blockReason || 'Closed',
-        srExtra: blockReason ? 'court closed' : null,
+        text: blockReason ? `Closed · ${blockReason}` : 'Closed',
         icon: Ban,
       };
     case 'limit':
@@ -78,27 +76,39 @@ export function slotStatus({ state, selected = false, blockReason }: SlotStatusI
 }
 
 /**
- * Accessible name for a slot: "2:00 PM, Free, Court 1, book the whole court". The visible words
- * (time, then status) come first and together, so speech users can say what they see (WCAG 2.5.3
- * label in name); the court and the extra detail follow.
+ * Accessible name for a slot. The visible words sit together and in the order they are drawn, so
+ * speech users can say what they see (WCAG 2.5.3 label in name):
+ * - `time` cell (desktop board, "2:00 PM" over "Free"): "2:00 PM, Free, Court 1, book the whole
+ *   court".
+ * - `court` cell (an open hour on phones, "Court 1" over "Free"; the hour is the row above):
+ *   "2:00 PM, Court 1, Free, book the whole court".
  */
 export function slotAccessibleName(
   time: string,
   status: SlotStatus,
   contextLabel?: string,
+  variant: 'time' | 'court' = 'time',
 ): string {
-  return [time, status.text, contextLabel, status.srExtra].filter(Boolean).join(', ');
+  const words =
+    variant === 'court'
+      ? [time, contextLabel, status.text, status.srExtra]
+      : [time, status.text, contextLabel, status.srExtra];
+  return words.filter(Boolean).join(', ');
 }
 
-/** Visual per state — wireframe A01 "Court slots — what students see". Also the colour key. */
+/**
+ * Visual per state (AU Native SPEC §4.5 court cells). Also the colour key. Free is a white cell
+ * with an ink border and the word in green; selected is filled AU Red; yours is filled ink;
+ * booked is stone; closed has a dashed border.
+ */
 export const SLOT_STYLES: Record<SlotDisplayState, string> = {
-  open: 'border-green-line bg-green-tint text-green hover:border-green',
-  full: 'border-booked bg-booked text-slate',
-  mine: 'border-au-red bg-au-red text-white hover:bg-au-red-dark',
-  blocked: 'border-dashed border-blocked-line bg-blocked text-slate',
+  open: 'border-ink bg-white text-green hover:bg-offwhite',
+  full: 'border-line bg-offwhite text-slate',
+  mine: 'border-ink bg-ink text-white hover:bg-charcoal',
+  blocked: 'border-dashed border-closed-line bg-white text-slate',
   limit: 'border-amber-line bg-amber-tint text-amber',
-  past: 'border-line bg-canvas text-slate',
-  selected: 'border-au-red bg-white text-au-red ring-1 ring-au-red ring-inset',
+  past: 'border-line bg-white text-slate',
+  selected: 'border-au-red bg-au-red text-white',
 };
 
 /**

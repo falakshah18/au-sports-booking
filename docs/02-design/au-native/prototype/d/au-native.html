@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>AU Native</title></head><body>
+<script src="../kit.js"></script>
+<script>
+const { ic, G, status, DATA: D } = KIT;
+const R = '#801214';
+const PHOTO = { badminton: 'badminton', squash: 'squash', 'table-tennis': 'table_tennis', futsal: 'futsal-1', football: 'football-1', basketball: 'basketball', 'lawn-tennis': 'lawn_tennis', pickleball: 'pickleball', cricket: 'cricket', volleyball: 'volley_ball' };
+const photo = (id) => `../au/400_x_350_${PHOTO[id]}.jpg`;
+const INI = { badminton: 'Bd', squash: 'Sq', 'table-tennis': 'Tt', futsal: 'Fs', football: 'Fb', basketball: 'Bb', 'lawn-tennis': 'Lt', pickleball: 'Pb', cricket: 'Cr', volleyball: 'Vb' };
+/* Sport mark: a plaque with chamfered corners, a double rule, and the sport's initials set in Playfair. */
+const plaque = (id, s = 40, mode = 'line') => {
+  const on = mode === 'on', off = mode === 'off';
+  const fg = on ? '#fff' : off ? '#9A9590' : R;
+  return `<svg class="pq" width="${s}" height="${s}" viewBox="0 0 100 100" aria-hidden="true">
+    <path d="M17 1.5H83L98.5 17V83L83 98.5H17L1.5 83V17Z" fill="${on ? R : '#fff'}" stroke="${on ? R : fg}" stroke-width="${s < 36 ? 4 : 2.6}"/>
+    ${s >= 36 ? `<path d="M19.5 8H80.5L92 19.5V80.5L80.5 92H19.5L8 80.5V19.5Z" fill="none" stroke="${on ? '#AE9562' : fg}" stroke-width="1.2" opacity="${on ? 1 : .55}"/>` : ''}
+    <text x="50" y="53" text-anchor="middle" dominant-baseline="middle" font-family="Playfair Display" font-weight="700" font-size="${s < 36 ? 46 : 42}" letter-spacing="-1" fill="${fg}">${INI[id]}</text></svg>`;
+};
+const sp = D.sports[0];
+const B = D.board(sp);
+const tabs = (on) => `<nav class="tb">${[['book', 'Book'], ['mine', 'My bookings'], ['user', 'Profile']].map(([k, l], i) => `<span class="${i === on ? 'on' : ''}">${ic(k, 22, 1.6)}${l}</span>`).join('')}</nav>`;
+const hourRow = (j) => {
+  const h = D.hours[j];
+  const col = B.map((r) => r.slots[j].state);
+  const free = col.filter((s) => s === 'open').length;
+  const mine = col.indexOf('mine');
+  const t = `${D.hh(h)} <small>${D.ampm(h)}</small>`;
+  if (col.every((s) => s === 'past')) return `<div class="hr past"><span class="t">${t}</span><span class="st">Over</span></div>`;
+  if (j === 3) {
+    const cells = B.map((r, i) => {
+      const s = r.slots[j].state;
+      if (i === 2) return `<span class="ct sel"><b>${r.court}</b>${ic('check', 15, 2.2)} Selected</span>`;
+      if (s === 'blocked') return `<span class="ct blk"><b>${r.court}</b>Closed · Practice</span>`;
+      if (s === 'full') return `<span class="ct full"><b>${r.court}</b>Booked</span>`;
+      return `<span class="ct"><b>${r.court}</b>Free</span>`;
+    }).join('');
+    return `<div class="hr open"><span class="t">${t}</span><span class="st"><em>${free} of 5 free</em>${ic('back', 18, 1.8).replace('<svg', '<svg style="transform:rotate(90deg)"')}</span></div><div class="cts">${cells}<span class="ct ghost">Pick one court. It's yours for the hour.</span></div>`;
+  }
+  return `<div class="hr"><span class="t">${t}</span><span class="st">${mine >= 0 ? `<i>Yours · ${B[mine].court}</i><span class="sep"></span>` : ''}<em>${free} of 5 free</em>${ic('back', 18, 1.8).replace('<svg', '<svg style="transform:rotate(-90deg)"')}</span></div>`;
+};
+const book = () => `${status()}
+  <div class="pad" style="padding-top:54px">
+    <div class="top"><span class="sc">Ahmedabad University</span><span class="q">You can book <b>1 more</b> today</span></div>
+    <h1 class="h1" style="margin-top:6px">Book a court</h1>
+    <div class="days">${D.week.map(([d, n], i) => `<span class="${i === 0 ? 'on' : i > 3 ? 'off' : ''}"><small>${i ? d : 'Today'}</small><b>${n}</b></span>`).join('')}</div>
+  </div>
+  <div class="chips">${D.sports.map((s, i) => `<span class="${i ? '' : 'on'}">${plaque(s.id, 28, i ? 'line' : 'on')}${s.name}</span>`).join('')}</div>
+  <div class="pad">
+    <div class="venue"><img src="${photo('badminton')}" alt=""><div><h3>Badminton</h3><p>University Centre, Level 1</p><p class="cnt">5 courts · <b>10 free</b> this evening</p></div></div>
+    <div class="hrs">${D.hours.map((h, j) => hourRow(j)).join('')}</div>
+  </div>${tabs(0)}`;
+
+window.DIR = {
+  slug: 'an', num: '01', name: 'AU Native',
+  idea: 'What the university\'s own web team would ship if they took real care: the same Playfair Display headings and AU Red as ahduni.edu.in, Source Sans 3 for reading, white and stone grounds, thin rules, and AU\'s own facility photos used as honest editorial pictures with captions. You pick a time first; the hour opens to show every court and its state in words.',
+  meta: [['Type', 'Playfair Display + Source Sans 3'], ['Colour', 'AU Red #801214 · Ink #1E2222 · Stone #F2EFEC · Gold #AE9562 hairline'], ['Corners', '2px everywhere'], ['Sport marks', 'Chamfered plaque monograms']],
+  why: [
+    'Type and colour lifted from ahduni.edu.in itself: Playfair headings in #801214 over a light sans, real campus photos (visual.json: AU homepage).',
+    'One heritage colour used as calm fields and hairlines, a quiet utility bar on top (Awwwards: Elm Ridge Country Club, The Overlake School).',
+    'A single serif statement over a real photo, institution name small and confident (Awwwards: Bryanston School, Tilton School viewbook).',
+    'Time first, then court: the hour opens in place, booked and closed courts stay listed with words (NN/g Progressive Disclosure; GOV.UK Check answers for the sheet).',
+  ],
+  css: `
+  .an{background:#fff;color:#1E2222;font-family:'Source Sans 3',sans-serif;font-feature-settings:'lnum';--r:#801214;--line:#E4E0DB;--stone:#F2EFEC;--sl:#5F6566;font-size:15px}
+  .an .pad{padding:0 20px}
+  .an .pq{flex:none;display:block}
+  .an .sc{text-transform:uppercase;letter-spacing:.11em;font-weight:600;font-size:11.5px;color:var(--sl)}
+  .an .h1{font:700 31px/1.1 'Playfair Display',serif;color:var(--r);letter-spacing:-.005em}
+  .an .top{display:flex;justify-content:space-between;align-items:baseline}
+  .an .q{font-size:13.5px;color:var(--sl)}.an .q b{color:#1E2222;font-weight:600}
+  .an .days{display:grid;grid-template-columns:repeat(7,1fr);margin-top:14px;border-bottom:1px solid var(--line)}
+  .an .days span{display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 0 8px;position:relative}
+  .an .days small{font-size:12px;color:var(--sl)}
+  .an .days b{font:600 21px/1.1 'Playfair Display';font-variant-numeric:lining-nums}
+  .an .days .on b,.an .days .on small{color:var(--r)}.an .days .on small{font-weight:600}
+  .an .days .on:after{content:'';position:absolute;left:8px;right:8px;bottom:-1px;height:2px;background:var(--r)}
+  .an .days .off b,.an .days .off small{color:#B9B4AE}
+  .an .dnote{font-size:12.5px;color:var(--sl);margin-top:7px}
+  .an .chips{display:flex;gap:8px;overflow:hidden;padding:12px 20px 12px;border-bottom:1px solid var(--line)}
+  .an .chips span{display:flex;align-items:center;gap:8px;flex:none;height:44px;padding:0 13px 0 8px;border:1px solid var(--line);border-radius:2px;font-size:15px;font-weight:500}
+  .an .chips .on{border-color:var(--r);color:var(--r);font-weight:600;box-shadow:inset 0 0 0 .5px var(--r)}
+  .an .venue{display:grid;grid-template-columns:96px 1fr;gap:14px;align-items:center;padding:12px 0 11px}
+  .an .venue img{width:96px;height:72px;object-fit:cover;display:block;border-radius:2px}
+  .an .venue h3{font:700 22px/1.1 'Playfair Display';color:#1E2222}
+  .an .venue p{font-size:14px;color:var(--sl);margin-top:3px}.an .venue .cnt{color:#1E2222}.an .venue .cnt b{color:#1B6B3A;font-weight:600}
+  .an .hrs{border-top:1px solid #1E2222}
+  .an .hr{display:flex;justify-content:space-between;align-items:center;height:48px;border-bottom:1px solid var(--line)}
+  .an .hr .t{font:600 19px/1 'Playfair Display';font-variant-numeric:lining-nums}.an .hr .t small{font:600 12px 'Source Sans 3';letter-spacing:.04em;margin-left:2px;color:var(--sl)}
+  .an .hr .st{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--sl)}.an .hr .st em{font-style:normal;color:#1E2222}
+  .an .hr .st i{font-style:normal;color:var(--r);font-weight:600}.an .hr .sep{width:1px;height:14px;background:var(--line)}
+  .an .hr.past{height:36px}.an .hr.past .t{color:#ADA8A2}.an .hr.past .st{color:#ADA8A2;padding-right:2px}
+  .an .hr.open{border-bottom:0;box-shadow:inset 3px 0 0 var(--r);padding-left:12px;margin-left:-20px;padding-right:0;background:linear-gradient(90deg,#FBF7F6,#fff)}
+  .an .hr.open .t{color:var(--r)}
+  .an .cts{display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:2px 0 10px;border-bottom:1px solid var(--line)}
+  .an .ct{height:48px;border:1px solid #1E2222;border-radius:2px;display:flex;flex-direction:column;justify-content:center;padding:0 12px;font-size:13px;color:#1B6B3A;font-weight:600}
+  .an .ct b{font-size:15px;color:#1E2222;font-weight:600;margin-bottom:1px}
+  .an .ct.full{border-color:var(--line);background:var(--stone);color:var(--sl);font-weight:400}.an .ct.full b{color:var(--sl);font-weight:500}
+  .an .ct.blk{border:1px dashed #A9A39C;color:var(--sl);font-weight:400}.an .ct.blk b{color:var(--sl);font-weight:500}
+  .an .ct.sel{background:var(--r);border-color:var(--r);color:#fff;flex-direction:row;flex-wrap:wrap;justify-content:flex-start;align-items:center;align-content:center;gap:0 4px}.an .ct.sel b{color:#fff;width:100%}
+  .an .ct.ghost{border:0;padding:0 4px;font-weight:400;color:var(--sl);font-size:12.5px;line-height:1.35}
+  .an .tb{position:absolute;left:0;right:0;bottom:0;height:84px;display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--line);background:#fff;padding-bottom:24px}
+  .an .tb span{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:12.5px;color:var(--sl);position:relative}
+  .an .tb .on{color:var(--r);font-weight:600}.an .tb .on:before{content:'';position:absolute;top:-1px;left:30%;right:30%;height:2px;background:var(--r)}
+  .an .btn{height:52px;display:flex;align-items:center;justify-content:center;gap:9px;font-size:16.5px;font-weight:600;border-radius:2px}
+  .an .btn.pri{background:var(--r);color:#fff}.an .btn.sec{border:1px solid #1E2222;color:#1E2222}.an .btn.txt{color:#1E2222;height:48px}
+  .an dl.rows>div{display:grid;grid-template-columns:96px 1fr auto;gap:10px;align-items:baseline;padding:12px 0;border-bottom:1px solid var(--line)}
+  .an dl.rows dt{text-transform:uppercase;letter-spacing:.1em;font-weight:600;font-size:11px;color:var(--sl)}
+  .an dl.rows dd{font-size:16px;font-weight:600}.an dl.rows a{color:var(--r);font-size:14px;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
+  .an figcaption{font-size:12.5px;color:var(--sl);line-height:1.4}
+  `,
+  screens: {
+    signin: (d) => `${status('#fff')}
+      <figure style="position:relative;height:388px;margin:0"><img src="../au/400_x_350_athletics.jpg" alt="" style="width:100%;height:100%;object-fit:cover;object-position:50% 40%;display:block">
+        <div style="position:absolute;inset:0 0 auto;height:90px;background:linear-gradient(rgba(20,22,26,.5),rgba(20,22,26,0))"></div>
+        <div style="position:absolute;left:20px;top:54px;color:#fff;font:700 20px/1 'Playfair Display'">AU Sports</div></figure>
+      <div class="pad"><figcaption style="padding:8px 0 0;display:flex;justify-content:space-between"><span>The University Centre. Futsal is on the roof.</span><span>Photo: AU</span></figcaption>
+        <div class="sc" style="margin-top:24px">Ahmedabad University</div>
+        <h1 class="h1" style="font-size:36px;margin-top:4px">Book a court<br>on campus</h1>
+        <p style="font-size:16.5px;line-height:1.45;color:#434747;margin-top:12px;font-weight:400">${d.copy.signinBody}</p>
+        <div class="btn sec" style="margin-top:24px;border-color:#C9C3BC;font-weight:600;color:#1E2222">${G}${d.copy.google}</div>
+        <p style="font-size:13px;color:#5F6566;margin-top:12px;text-align:center">Use your @ahduni.edu.in account.</p>
+        <p style="font-size:12.5px;color:#5F6566;margin-top:26px;padding-top:12px;border-top:1px solid #E4E0DB;display:flex;gap:7px;align-items:center">${ic('help', 15, 1.7)}${d.copy.help}</p>
+      </div>`,
+    book: () => book(),
+    confirm: (d) => `${book()}<div style="position:absolute;inset:0;background:rgba(20,22,26,.48);z-index:30"></div>
+      <div style="position:absolute;left:0;right:0;bottom:0;background:#fff;z-index:31;padding:10px 20px 30px;border-top:3px solid #801214">
+        <div style="width:36px;height:4px;border-radius:2px;background:#D9D4CE;margin:0 auto"></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px"><span class="sc">Check before you book</span><span style="display:flex;align-items:center;gap:4px;font-size:15px;height:44px;font-weight:600">${ic('x', 18, 2)}Close</span></div>
+        <div style="display:flex;gap:14px;align-items:center;margin-top:2px">${plaque('badminton', 54, 'on')}<h2 class="h1" style="font-size:29px">Book this court?</h2></div>
+        <dl class="rows" style="margin-top:14px;border-top:1px solid #1E2222">${[['Sport', 'Badminton', 1], ['Court', 'Court 3', 1], ['Day', 'Today, Sat 19 Dec', 1], ['Time', '7:00 – 8:00 PM', 1], ['Where', 'University Centre, Level 1', 0]].map(([k, v, c]) => `<div><dt>${k}</dt><dd>${v}</dd>${c ? '<a>Change</a>' : '<span></span>'}</div>`).join('')}</dl>
+        <p style="font-size:14px;color:#434747;margin:12px 0 16px;line-height:1.45">${d.copy.whole}. This is your second booking today, so it uses the last one.</p>
+        <div class="btn pri">${d.copy.confirmCta}</div><div class="btn txt" style="margin-top:4px">${d.copy.notNow}</div>
+      </div>`,
+    done: (d) => `${status('#fff')}
+      <figure style="position:relative;margin:0"><img src="${photo('badminton')}" alt="" style="width:100%;height:262px;object-fit:cover;display:block">
+        <div style="position:absolute;inset:0 0 auto;height:80px;background:linear-gradient(rgba(20,22,26,.45),rgba(20,22,26,0))"></div></figure>
+      <div class="pad"><figcaption style="padding:8px 0 0;display:flex;justify-content:space-between"><span>Badminton hall, University Centre, Level 1</span><span>Photo: AU</span></figcaption>
+        <div style="display:flex;align-items:center;gap:6px;margin-top:22px;color:#1B6B3A;font-weight:600;font-size:14px">${ic('check', 16, 2.4)}Booked</div>
+        <h1 class="h1" style="font-size:44px;margin-top:4px">${d.copy.youreIn}</h1>
+        <dl class="rows" style="margin-top:14px;border-top:1px solid #1E2222">${[['Court', 'Badminton, Court 3'], ['Day', 'Today, Saturday 19 Dec'], ['Time', '7:00 – 8:00 PM'], ['Where', 'University Centre, Level 1']].map(([k, v]) => `<div style="grid-template-columns:76px 1fr;padding:11px 0"><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
+        <p style="font-size:14px;color:#5F6566;margin-top:10px;line-height:1.4">The whole court is yours. That was your second booking today.</p>
+        <div class="btn pri" style="margin-top:16px">${ic('share', 18, 2)}${d.copy.invite}</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px"><div class="btn sec" style="font-size:15.5px">${ic('calplus', 18, 1.8)}Add to calendar</div><div class="btn sec" style="font-size:15.5px">${d.copy.done}</div></div>
+      </div>`,
+    mine: (d) => `${status()}
+      <div class="pad" style="padding-top:58px"><h1 class="h1">My bookings</h1>
+        <div style="display:flex;gap:26px;margin-top:12px;border-bottom:1px solid #E4E0DB;font-size:16px"><span style="padding:8px 0 10px;box-shadow:inset 0 -2px 0 #801214;font-weight:600;color:#801214">Upcoming <span style="font-weight:400;color:#5F6566">2</span></span><span style="padding:8px 0 10px;color:#5F6566">Past</span></div>
+        <div class="sc" style="margin-top:16px">Today, Saturday 19 December</div>
+        <div style="display:grid;grid-template-columns:44px 1fr;gap:12px;padding:12px 0 6px;border-bottom:1px solid #E4E0DB">${plaque('badminton', 44)}
+          <div><div style="font:600 19px/1.15 'Playfair Display'">6:00 – 7:00 PM</div><div style="font-size:15px;margin-top:3px">Badminton, Court 2</div><div style="font-size:13.5px;color:#5F6566">University Centre, Level 1</div>
+          <div style="display:flex;gap:22px;font-size:15px;font-weight:600"><span style="height:44px;display:flex;align-items:center;gap:6px;color:#801214">${ic('share', 16, 2)}Invite friends</span><span style="height:44px;display:flex;align-items:center;color:#1E2222">Cancel</span></div></div></div>
+        <div style="display:grid;grid-template-columns:44px 1fr;gap:12px;padding:12px 0 14px;border-bottom:1px solid #E4E0DB">${plaque('badminton', 44)}
+          <div><div style="font:600 19px/1.15 'Playfair Display'">7:00 – 8:00 PM</div><div style="font-size:15px;margin-top:3px">Badminton, Court 3</div>
+          <div style="margin-top:10px;background:#F2EFEC;padding:12px 12px 10px;border-radius:2px"><b style="font-size:15px">Cancel this booking?</b><p style="font-size:13.5px;color:#434747;margin-top:2px;line-height:1.4">Court 3 at 7 PM goes back to Free and you get the booking back.</p>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px"><span class="btn" style="height:44px;font-size:14.5px;border:1px solid #801214;color:#801214;background:#fff">Cancel booking</span><span class="btn" style="height:44px;font-size:14.5px;background:#1E2222;color:#fff">Keep it</span></div></div></div></div>
+        <div class="sc" style="margin-top:16px">Sunday 20 December</div>
+        <div style="display:grid;grid-template-columns:44px 1fr;gap:12px;padding:12px 0">${plaque('badminton', 44, 'off')}
+          <div><div style="font-size:13px;font-weight:700;color:#B42318;letter-spacing:.02em">${d.copy.cancelledByOffice.toUpperCase()}</div><div style="font:600 19px/1.15 'Playfair Display';color:#8A8580;text-decoration:line-through;text-decoration-thickness:1px;margin-top:2px">7:00 – 8:00 AM</div><div style="font-size:14px;color:#8A8580">Badminton, Court 4</div>
+          <p style="font-size:14px;margin-top:8px;padding-left:10px;border-left:2px solid #801214;line-height:1.4">"${d.copy.officeNote}" <span style="color:#5F6566;font-size:12.5px;display:block">Sports office, 18 Dec</span></p>
+          <span class="btn sec" style="height:44px;font-size:14.5px;margin-top:10px;display:inline-flex;padding:0 16px">${d.copy.another}</span></div></div>
+      </div>${tabs(1)}`,
+    profile: (d) => `${status()}
+      <div class="pad" style="padding-top:58px"><h1 class="h1">Profile</h1>
+        <div style="display:flex;gap:14px;align-items:center;margin-top:18px;padding-bottom:18px;border-bottom:1px solid #1E2222"><span style="width:60px;height:60px;background:#801214;color:#fff;display:grid;place-items:center;font:700 23px 'Playfair Display';border-radius:2px">AM</span>
+          <div><div style="font:700 23px/1.15 'Playfair Display'">${d.student.name}</div><div style="font-size:14.5px;color:#5F6566;margin-top:2px">${d.student.email}</div></div></div>
+        <dl class="rows">${[['ID check', `<span style="color:#1B6B3A;display:inline-flex;gap:5px;align-items:center">${ic('check', 16, 2.4)}Approved</span>`], ['Terms', 'Agreed on 12 Dec 2026'], ['Bookings', '2 a day, up to 3 days ahead'], ['Signed in', 'Google, AU account']].map(([k, v]) => `<div style="grid-template-columns:96px 1fr;padding:14px 0"><dt>${k}</dt><dd style="font-weight:500">${v}</dd></div>`).join('')}</dl>
+        <div style="margin-top:22px;background:#F2EFEC;padding:16px;border-radius:2px;display:grid;grid-template-columns:24px 1fr;gap:10px">${ic('help', 20, 1.7)}<div><b style="font-size:16px">Need a hand?</b><p style="font-size:14.5px;color:#434747;margin-top:2px;line-height:1.4">Sports office, ground floor, SAC. Ask about a court, a closure or your ID check.</p></div></div>
+        <div style="margin-top:12px;font-size:16px">${[['doc', 'Terms and conditions', ''], ['out', d.copy.signOut, 'color:#801214;font-weight:600']].map(([i, t, st]) => `<div style="display:flex;gap:12px;align-items:center;height:52px;border-bottom:1px solid #E4E0DB;${st}">${ic(i, 19, 1.7)}${t}</div>`).join('')}</div>
+        <p class="sc" style="text-align:center;margin-top:28px;font-size:12.5px">AU Sports · Ahmedabad University</p>
+      </div>${tabs(2)}`,
+    share: (d, s) => {
+      const court = s.courts[Math.min(2, s.courts.length - 1)];
+      return `<div class="og an" style="background:#fff;display:grid;grid-template-columns:1fr 470px">
+      <div style="padding:52px 60px 48px;display:flex;flex-direction:column">
+        <div style="display:flex;align-items:center;justify-content:space-between"><span style="font:700 34px 'Playfair Display';color:#801214">AU Sports</span><span class="sc" style="font-size:22px">Ahmedabad University</span></div>
+        <div style="height:1px;background:#1E2222;margin-top:22px"></div>
+        <div style="margin-top:auto;display:flex;gap:22px;align-items:center">${plaque(s.id, 84, 'on')}<div class="sc" style="font-size:22px;color:#801214;letter-spacing:.16em">You're invited to play</div></div>
+          <div style="font:700 ${s.name.length > 10 ? 100 : 118}px/1 'Playfair Display';color:#1E2222;letter-spacing:-.015em;margin-top:18px;white-space:nowrap">${s.name}</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;margin-top:30px;border-top:1px solid #1E2222">${[['Day', 'Sat 19 Dec'], ['Time', '7 – 8 PM'], [s.unit === 'nets' ? 'Net' : s.unit === 'tables' ? 'Table' : 'Court', court]].map(([k, v]) => `<div style="padding-top:16px"><div class="sc" style="font-size:17px">${k}</div><div style="font:600 36px 'Playfair Display';margin-top:4px">${v}</div></div>`).join('')}</div>
+        <div style="display:flex;justify-content:space-between;margin-top:26px;font-size:22px;color:#5F6566"><span>${s.where}</span><span style="color:#801214;font-weight:600">${d.copy.url}</span></div>
+      </div>
+      <div style="position:relative;background:#1E2222"><img src="${photo(s.id)}" alt="" style="width:100%;height:100%;object-fit:cover;display:block">
+        <div style="position:absolute;left:0;bottom:0;background:#fff;padding:12px 20px 0 0;font-size:20px;color:#5F6566">${s.name}, ${s.where}</div></div>
+    </div>`;
+    },
+    share2: true,
+  },
+  refs: [
+    { title: 'Ahmedabad University homepage', url: 'https://ahduni.edu.in/', image: 'https://ahduni.edu.in/site/templates/images/RIBA_1920.jpg' },
+    { title: 'Elm Ridge Country Club (Awwwards)', url: 'https://www.awwwards.com/sites/elm-ridge-country-club', image: 'https://assets.awwwards.com/awards/submissions/2026/12/6b1214eda2efa724227389.png' },
+    { title: 'The Overlake School (Awwwards)', url: 'https://www.awwwards.com/sites/the-overlake-school', image: 'https://assets.awwwards.com/awards/submissions/2026/03/69c43c344d80b952967409.jpg' },
+    { title: 'Bryanston School (Awwwards)', url: 'https://www.awwwards.com/sites/bryanston-school', image: 'https://assets.awwwards.com/awards/submissions/2024/11/6749bf95358f5841044333.png' },
+    { title: 'Tilton School Digital Viewbook (Awwwards)', url: 'https://www.awwwards.com/sites/tilton-school-digital-viewbook', image: 'https://assets.awwwards.com/awards/submissions/2024/02/65c6a4986872c752400475.png' },
+  ],
+};
+KIT.render();
+</script></body></html>

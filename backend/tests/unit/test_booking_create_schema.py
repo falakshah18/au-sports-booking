@@ -90,6 +90,7 @@ def test_booking_out_has_exactly_the_documented_fields() -> None:
         "status",
         "spot_no",
         "cancellation_reason",
+        "cancelled_at",
         "created_at",
         "capacity",
         "booked_count",
@@ -113,6 +114,7 @@ def test_booking_out_serialises_ist_times_with_their_offset() -> None:
         status=BookingStatus.CONFIRMED,
         spot_no=1,
         cancellation_reason=None,
+        cancelled_at=None,
         created_at=datetime(2026, 12, 14, 7, tzinfo=timezone(timedelta(hours=5, minutes=30))),
         capacity=4,
         booked_count=1,
@@ -125,6 +127,16 @@ def test_booking_out_serialises_ist_times_with_their_offset() -> None:
     assert data["created_at"] == "2026-12-14T07:00:00+05:30"
     assert data["status"] == "CONFIRMED"
     assert data["booking_date"] == "2026-12-14"
+    assert data["cancelled_at"] is None
+
+    # A cancellation time is an IstDateTime: IST, whole seconds, whatever zone it was stored in.
+    cancelled = out.model_copy(
+        update={
+            "status": BookingStatus.CANCELLED_BY_ADMIN,
+            "cancelled_at": datetime(2026, 12, 13, 19, 0, 5, 123456, tzinfo=UTC),
+        }
+    )
+    assert cancelled.model_dump(mode="json")["cancelled_at"] == "2026-12-14T00:30:05+05:30"
 
 
 @pytest.mark.parametrize(

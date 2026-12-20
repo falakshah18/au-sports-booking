@@ -1,9 +1,15 @@
-import { CalendarCheck, Check, Clock, LandPlot, MapPin, Timer, Undo2 } from 'lucide-react';
+import { SportMark } from '@/components/brand/SportMark';
+import { sportMeta } from '@/components/brand/sportMeta';
 import { Banner, Button, Sheet } from '@/components/ui';
 import { getErrorMessage } from '@/lib/api';
 import type { CourtSlots, IsoDate, PublicSettings, Slot } from '@/lib/api/types';
-import { confirmLines, formatWhen, type QuotaSummary } from './bookingUtils';
-import { DetailList } from './DetailList';
+import { toIstDateString } from '@/lib/time';
+import { confirmQuotaSentence, sheetDay } from './bookingCopy';
+import { confirmLines, formatSlotRange, type QuotaSummary } from './bookingUtils';
+import { DetailRows, type DetailRowsItem } from './DetailList';
+
+/** The detail a "Change" link sends the student back to. */
+export type ConfirmChangeField = 'sport' | 'court' | 'day' | 'time';
 
 export interface ConfirmBookingSheetProps {
   court: CourtSlots;
@@ -24,12 +30,19 @@ export interface ConfirmBookingSheetProps {
   coolingDown?: boolean;
   onConfirm: () => void;
   onClose: () => void;
+  /**
+   * "Change" on the Sport, Court, Day and Time rows. The page closes the sheet and moves focus to
+   * that control (SPEC §4.6). Without it the rows have no Change links.
+   */
+  onChange?: (field: ConfirmChangeField) => void;
 }
 
 /**
- * S06 / SD02 "Book this court?" — bottom sheet on phones, dialog on desktop. Repeats court and
- * time, then pre-computed times so nobody has to work out the rules. One booking takes the whole
- * court (decision #61).
+ * S06 / SD02 "Book this court?" in AU Native (SPEC §4.6): bottom sheet on phones, dialog on
+ * desktop. Sport, court, day, time and where, each with a Change link, then one note with the
+ * whole-court line and the quota sentence. One booking takes the whole court (decision #61).
+ * Only two more lines can appear, when they matter: the amber "already started" warning and
+ * "Cancelling is turned off…" when the office has switched self-cancel off.
  */
 export function ConfirmBookingSheet({
   court,
@@ -46,69 +59,73 @@ export function ConfirmBookingSheet({
   coolingDown = false,
   onConfirm,
   onClose,
+  onChange,
 }: ConfirmBookingSheetProps) {
   const lines = confirmLines({ slot, settings, serverNow, quota, when });
-  const lineClass = 'flex items-start gap-3';
-  const iconClass = 'mt-0.5 shrink-0 text-slate';
+  const quotaSentence = confirmQuotaSentence(quota, when);
+  const { where } = sportMeta(sportName);
+  const change = (field: ConfirmChangeField) => (onChange ? () => onChange(field) : undefined);
+  const rows: DetailRowsItem[] = [
+    { label: 'Sport', value: sportName, onChange: change('sport') },
+    { label: 'Court', value: court.name, onChange: change('court') },
+    {
+      label: 'Day',
+      value: sheetDay(toIstDateString(slot.start), today),
+      onChange: change('day'),
+    },
+    { label: 'Time', value: formatSlotRange(slot.start, slot.end), onChange: change('time') },
+  ];
+  if (where) rows.push({ label: 'Where', value: where });
 
   return (
     <Sheet
       open
       onClose={onClose}
-      title={<span className="font-display text-2xl md:text-[1.75rem]">Book this court?</span>}
+      variant="native"
+      eyebrow="Check before you book"
+      titleMark={<SportMark sportName={sportName} size={54} mode="on" />}
+      title="Book this court?"
       footer={
         <>
           <Button
-            leadingIcon={Check}
+            fullWidth
             loading={submitting}
             disabled={Boolean(unavailableText) || coolingDown}
             onClick={onConfirm}
           >
             Book the court
           </Button>
-          <Button
-            variant="secondary"
+          <button
+            type="button"
             onClick={onClose}
             disabled={submitting}
-            className="max-md:border-transparent max-md:bg-transparent max-md:text-au-red"
+            className="inline-flex min-h-12 w-full items-center justify-center rounded-au text-[1.03125rem] font-semibold text-ink hover:bg-offwhite active:bg-offwhite disabled:cursor-not-allowed disabled:opacity-50"
           >
             Not now
-          </Button>
+          </button>
         </>
       }
     >
-      <DetailList
-        tinted
-        rows={[
-          { icon: MapPin, label: 'Court', value: `${sportName} · ${court.name}` },
-          { icon: Clock, label: 'Time', value: formatWhen(slot.start, slot.end, today) },
-          { icon: LandPlot, label: 'Booking', value: 'The whole court, for you and your friends' },
-        ]}
-      />
-      <ul className="mt-4 flex flex-col gap-3 text-[0.9375rem] text-charcoal md:text-base">
-        {lines.started && (
-          <li className={`${lineClass} font-semibold text-amber`}>
-            <Timer aria-hidden="true" size={20} strokeWidth={2} className="mt-0.5 shrink-0" />
-            {lines.started}
-          </li>
-        )}
-        <li className={lineClass}>
-          <Undo2 aria-hidden="true" size={20} strokeWidth={2} className={iconClass} />
-          {lines.cancel}
-        </li>
-        {lines.quota && (
-          <li className={lineClass}>
-            <CalendarCheck aria-hidden="true" size={20} strokeWidth={2} className={iconClass} />
-            {lines.quota}
-          </li>
-        )}
-      </ul>
+      <DetailRows className="mt-1.5" rows={rows} />
+      {lines.started && (
+        <p className="mt-3 text-sm leading-[1.45] font-semibold text-amber">{lines.started}</p>
+      )}
+      {/* Each sentence is its own span, so it can be found and read on its own. */}
+      <p className="mt-3 text-sm leading-[1.45] text-charcoal">
+        <span>The whole court, for you and your friends.</span>
+        {quotaSentence && <span> {quotaSentence}</span>}
+      </p>
+      {/* No cancel-window line (the prototype has none; My bookings shows "Free cancellation
+          until …" on the row). Only the case that changes the decision is said here. */}
+      {!settings.enable_self_cancellation && (
+        <p className="mt-1.5 text-sm leading-[1.45] text-charcoal">{lines.cancel}</p>
+      )}
       {unavailableText ? (
-        <p role="status" className="mt-4 font-semibold text-amber">
+        <p role="status" className="mt-3 text-sm font-semibold text-amber">
           {unavailableText}
         </p>
       ) : null}
-      {error ? <Banner tone="danger" className="mt-4" text={getErrorMessage(error)} /> : null}
+      {error ? <Banner tone="danger" className="mt-3" text={getErrorMessage(error)} /> : null}
     </Sheet>
   );
 }

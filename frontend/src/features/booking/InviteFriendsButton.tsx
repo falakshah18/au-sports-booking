@@ -23,7 +23,8 @@ export interface InviteFriendsButtonProps {
 
 /**
  * "Invite friends" opens a share card (like music apps do): a picture with the sport, court, day
- * and time, plus a ready-made message. One booking takes the whole court, so friends just come
+ * and time, plus a ready-made message ending in the invite link (chat apps show the server's
+ * preview picture for it, ADR-018). One booking takes the whole court, so friends just come
  * along; there is nothing for them to book.
  */
 export function InviteFriendsButton({
@@ -62,17 +63,17 @@ function InviteSheet({ booking, onClose }: { booking: InviteBooking; onClose: ()
   const [file, setFile] = useState<File | null | undefined>(undefined);
   const [copied, setCopied] = useState(false);
 
-  const { sport, court, day, time, host } = model;
+  const { sport, court, day, time, host, link } = model;
   useEffect(() => {
     let active = true;
-    renderInviteCard({ sport, court, day, time, host }).then(
+    renderInviteCard({ sport, court, day, time, host, link }).then(
       (picture) => active && setFile(picture),
       () => active && setFile(null),
     );
     return () => {
       active = false;
     };
-  }, [sport, court, day, time, host]);
+  }, [sport, court, day, time, host, link]);
 
   const drawing = file === undefined;
 
@@ -139,7 +140,7 @@ function InviteSheet({ booking, onClose }: { booking: InviteBooking; onClose: ()
       }
     >
       <InviteCardPreview model={model} />
-      <p className="mt-4 rounded-lg bg-offwhite px-4 py-3 text-[0.9375rem] text-slate select-all">
+      <p className="mt-4 rounded-lg bg-offwhite px-4 py-3 text-[0.9375rem] whitespace-pre-line text-slate select-all [overflow-wrap:anywhere]">
         {message}
       </p>
     </Sheet>

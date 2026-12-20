@@ -1,155 +1,195 @@
 import {
-  BadgeCheck,
-  CalendarCheck,
-  CalendarDays,
-  CalendarRange,
+  Check,
+  CircleAlert,
   CircleHelp,
   Clock,
-  LandPlot,
+  FileText,
   LogOut,
-  Undo2,
+  ShieldCheck,
   type LucideIcon,
 } from 'lucide-react';
+import { type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useSession } from '@/auth/useSession';
-import { Avatar, Button, Card, Skeleton, Tag } from '@/components/ui';
+import { Skeleton } from '@/components/ui';
 import { useQuota, useSports } from '@/lib/api/queries';
-import type { Me } from '@/lib/api/types';
+import type { Me, VerificationStatus } from '@/lib/api/types';
+import { initialsOf } from '@/lib/initials';
+import { cn } from '@/lib/cn';
 import { renewalEvery } from '@/lib/renewal';
-import { formatLongDate } from '@/lib/time';
-import { bookingRules, type RuleId } from './bookingRules';
-
-const RULE_ICONS: Record<RuleId, LucideIcon> = {
-  quota: CalendarCheck,
-  courts: CalendarCheck,
-  duration: Clock,
-  hours: CalendarRange,
-  cancel: Undo2,
-  'whole-court': LandPlot,
-};
+import { formatLongDate, formatShortDate } from '@/lib/time';
+import { bookingRules, bookingsSummary } from './bookingRules';
 
 /**
  * Where to get help in person.
- * TODO(contract): not in settings or GET /me; copy from wireframe S12 until it is configurable.
+ * TODO(contract): not in settings or GET /me; copy from the AU Native spec (§4.9) until it is
+ * configurable.
  */
-const HELP_LINE = 'Help: Sports office, ground floor, SAC';
+const HELP_TEXT =
+  'Sports office, ground floor, SAC. Ask about a court, a closure or your ID check.';
 
-/** S12 — Profile & rules: who you are, your ID check, the booking rules as sentences, Sign out. */
+/** The ID check in words, with its colour (words first: the colour only backs them up). */
+const ID_STATUS: Record<VerificationStatus, { label: string; tone: string; icon: LucideIcon }> = {
+  APPROVED: { label: 'Approved', tone: 'text-green', icon: Check },
+  PENDING: { label: 'Waiting for a check', tone: 'text-amber', icon: Clock },
+  REVOKED: { label: 'Not approved', tone: 'text-danger', icon: CircleAlert },
+  EXPIRED: { label: 'Ended', tone: 'text-danger', icon: CircleAlert },
+};
+
+const ROW_LINK =
+  'flex min-h-11 w-full items-center gap-3 border-b border-line py-3.5 text-left text-base leading-6 ' +
+  'hover:bg-offwhite focus-visible:bg-offwhite';
+
+/**
+ * S12 Profile in AU Native (handoff SPEC §4.9): who you are, your ID check, terms, the booking
+ * rules, where to get help, the terms and privacy pages, and Sign out.
+ */
 export default function ProfilePage() {
   const { me, signOut } = useSession();
   if (!me) return null;
 
   return (
     <div className="mx-auto max-w-xl">
-      <header className="flex items-center gap-4">
-        <Avatar name={me.full_name} tone="gold" size="lg" className="size-16 text-xl" />
+      <h1 className="font-display text-[1.9375rem] leading-[1.1] font-bold tracking-[-0.005em] text-au-red">
+        Profile
+      </h1>
+
+      <div className="mt-[18px] flex items-center gap-3.5 border-b border-ink pb-[18px]">
+        <span
+          aria-hidden="true"
+          className="grid size-15 shrink-0 place-items-center rounded-au bg-au-red font-display text-[1.4375rem] font-bold text-white"
+        >
+          {initialsOf(me.full_name)}
+        </span>
         <div className="min-w-0">
-          <h1 className="text-2xl leading-tight font-bold wrap-anywhere text-ink">
-            <span className="sr-only">Profile: </span>
+          <h2 className="font-display text-[1.4375rem] leading-[1.15] font-bold wrap-anywhere text-ink">
             {me.full_name}
-          </h1>
-          <p className="wrap-anywhere text-slate">{me.email}</p>
+          </h2>
+          <p className="mt-0.5 text-[0.90625rem] wrap-anywhere text-slate">{me.email}</p>
         </div>
-      </header>
+      </div>
 
-      <IdCheckCard me={me} />
-      <RulesCard me={me} />
+      <Details me={me} />
+      <RulesSection me={me} />
 
-      <p className="mt-6 flex items-center gap-2.5 font-semibold text-au-red">
-        <CircleHelp aria-hidden="true" size={24} strokeWidth={2} className="shrink-0" />
-        {HELP_LINE}
+      <div className="mt-[22px] grid grid-cols-[24px_1fr] gap-2.5 rounded-au bg-offwhite p-4">
+        <CircleHelp aria-hidden="true" size={20} strokeWidth={1.7} className="mt-0.5 text-ink" />
+        <div>
+          <h2 className="text-base font-semibold text-ink">Need a hand?</h2>
+          <p className="mt-0.5 text-[0.90625rem] leading-[1.4] text-charcoal">{HELP_TEXT}</p>
+        </div>
+      </div>
+
+      <ul className="mt-3">
+        {/* #86: the same rules and regulations the student agreed to on the gate. */}
+        <li>
+          <Link to="/terms" className={cn(ROW_LINK, 'text-ink')}>
+            <FileText aria-hidden="true" size={19} strokeWidth={1.7} className="shrink-0" />
+            Terms and conditions
+          </Link>
+        </li>
+        <li>
+          <Link to="/privacy" className={cn(ROW_LINK, 'text-ink')}>
+            <ShieldCheck aria-hidden="true" size={19} strokeWidth={1.7} className="shrink-0" />
+            How we use your data
+          </Link>
+        </li>
+        <li>
+          <button
+            type="button"
+            onClick={() => void signOut()}
+            className={cn(ROW_LINK, 'cursor-pointer font-semibold text-au-red')}
+          >
+            <LogOut aria-hidden="true" size={19} strokeWidth={1.7} className="shrink-0" />
+            Sign out
+          </button>
+        </li>
+      </ul>
+
+      <p className="mt-7 text-center eyebrow-au text-[0.78125rem]">
+        AU Sports · Ahmedabad University
       </p>
-
-      {/* #86: the same rules and regulations the student agreed to on the gate. */}
-      <p className="mt-4">
-        <Link
-          to="/terms"
-          className="inline-flex min-h-11 items-center font-semibold text-au-red underline"
-        >
-          Rules and regulations you agreed to
-        </Link>
-      </p>
-
-      <p>
-        <Link
-          to="/privacy"
-          className="inline-flex min-h-11 items-center font-semibold text-au-red underline"
-        >
-          How we use your data
-        </Link>
-      </p>
-
-      <Button
-        variant="secondary"
-        fullWidth
-        leadingIcon={LogOut}
-        className="mt-6"
-        onClick={() => void signOut()}
-      >
-        Sign out
-      </Button>
     </div>
   );
 }
 
-function IdCheckCard({ me }: { me: Me }) {
+function DetailRow({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <Card as="section" padding="lg" className="mt-6" aria-label="Your ID check">
-      <Tag tone="green" icon={BadgeCheck}>
-        ID approved
-      </Tag>
-      <dl className="mt-4 flex flex-col gap-3">
-        <div className="flex items-center justify-between gap-4">
-          <dt className="flex items-center gap-2.5 text-slate">
-            <CalendarDays aria-hidden="true" size={22} strokeWidth={2} className="shrink-0" />
-            Your ID check is valid until
-          </dt>
-          <dd className="text-right font-semibold text-ink">
-            {me.verified_until ? (
-              <time dateTime={me.verified_until}>{formatLongDate(me.verified_until)}</time>
-            ) : (
-              'No end date'
-            )}
-          </dd>
-        </div>
-      </dl>
-      {/* TODO(contract): expiry_reminder_days isn't in GET /me settings, so no day count here. */}
-      <p className="mt-3 text-[0.9375rem] text-slate">
-        Everyone renews their ID check {renewalEvery(me.settings.verification_validity_months)}.
-        {me.verified_until && " We'll email you a reminder before yours ends."}
-      </p>
-    </Card>
+    <div className="grid grid-cols-[96px_1fr] items-baseline gap-x-2 border-b border-line py-3.5">
+      <dt className="label-au">{label}</dt>
+      <dd className="min-w-0 text-base text-ink">{children}</dd>
+    </div>
   );
 }
 
-function RulesCard({ me }: { me: Me }) {
+function Details({ me }: { me: Me }) {
+  const quota = useQuota();
+  const status = ID_STATUS[me.verification_status] ?? ID_STATUS.APPROVED;
+  const StatusIcon = status.icon;
+  const accepted = me.terms?.accepted_at;
+
+  return (
+    <dl aria-label="Your details">
+      <DetailRow label="ID check">
+        <span className={cn('inline-flex items-center gap-1.5', status.tone)}>
+          <StatusIcon aria-hidden="true" size={16} strokeWidth={2.4} className="shrink-0" />
+          {status.label}
+        </span>
+        <span className="mt-1 block text-sm text-slate">
+          {me.verified_until ? (
+            <>
+              Valid until{' '}
+              <time dateTime={me.verified_until}>{formatLongDate(me.verified_until)}</time>
+            </>
+          ) : (
+            'No end date'
+          )}
+        </span>
+        {/* TODO(contract): expiry_reminder_days isn't in GET /me settings, so no day count here. */}
+        <span className="mt-1 block text-[0.84375rem] leading-[1.4] text-slate">
+          Everyone renews their ID check {renewalEvery(me.settings.verification_validity_months)}.
+          {me.verified_until && " We'll email you a reminder before yours ends."}
+        </span>
+      </DetailRow>
+      {me.terms && (
+        <DetailRow label="Terms">
+          {accepted ? (
+            <>
+              Agreed on <time dateTime={accepted}>{formatShortDate(accepted)}</time>
+            </>
+          ) : (
+            'Not agreed yet'
+          )}
+        </DetailRow>
+      )}
+      <DetailRow label="Bookings">{bookingsSummary(me.settings, quota.data)}</DetailRow>
+      <DetailRow label="Signed in">Google, AU account</DetailRow>
+    </dl>
+  );
+}
+
+function RulesSection({ me }: { me: Me }) {
   const quota = useQuota();
   const sports = useSports();
   const loading = quota.isPending || sports.isPending;
   const rules = bookingRules({ settings: me.settings, quota: quota.data, sports: sports.data });
 
   return (
-    <Card as="section" padding="lg" className="mt-4" aria-labelledby="booking-rules-title">
-      <h2 id="booking-rules-title" className="text-lg font-bold text-ink">
+    <section className="mt-7" aria-labelledby="booking-rules-title">
+      <h2 id="booking-rules-title" className="eyebrow-au">
         How booking works
       </h2>
-      <ul className="mt-3 flex flex-col gap-3" aria-busy={loading || undefined}>
-        {rules.map((rule) => {
-          const Icon = RULE_ICONS[rule.id];
-          return (
-            <li key={rule.key} className="flex items-start gap-3 text-[1.0625rem] text-ink">
-              <Icon
-                aria-hidden="true"
-                size={22}
-                strokeWidth={2}
-                className="mt-0.5 shrink-0 text-charcoal"
-              />
-              {rule.text}
-            </li>
-          );
-        })}
+      <ul className="mt-2 border-t border-ink" aria-busy={loading || undefined}>
+        {rules.map((rule) => (
+          <li
+            key={rule.key}
+            className="border-b border-line py-2.5 text-[0.9375rem] leading-[1.4] text-ink"
+          >
+            {rule.text}
+          </li>
+        ))}
       </ul>
       {loading && <Skeleton lines={2} className="mt-3" />}
-    </Card>
+    </section>
   );
 }

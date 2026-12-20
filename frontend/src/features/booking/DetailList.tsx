@@ -37,3 +37,58 @@ export function DetailList({ rows, tinted = false, className }: DetailListProps)
     </dl>
   );
 }
+
+export interface DetailRowsItem {
+  /** "Sport", "Court"… shown in small caps. Also the row's React key. */
+  label: string;
+  value: ReactNode;
+  /** A "Change" link-button at the end of the row (confirm sheet). */
+  onChange?: () => void;
+}
+
+export interface DetailRowsProps {
+  rows: DetailRowsItem[];
+  /** Label column: 96px in the confirm sheet, 76px on "You're in!" (SPEC §4.6, §4.7). */
+  labelWidth?: 'wide' | 'narrow';
+  className?: string;
+}
+
+/**
+ * AU Native detail rows (`dl.rows` in the prototype): an ink top rule, then one grid row per
+ * detail (label · value · Change) with a hairline under each. The Change link-button sits inside
+ * the `<dd>` (a `<dl>` row may only hold dt and dd) and is named "Change sport".
+ */
+export function DetailRows({ rows, labelWidth = 'wide', className }: DetailRowsProps) {
+  return (
+    <dl className={cn('border-t border-ink', className)}>
+      {rows.map(({ label, value, onChange }) => (
+        <div
+          key={label}
+          className={cn(
+            'grid items-baseline gap-2.5 border-b border-line',
+            labelWidth === 'wide'
+              ? 'grid-cols-[96px_minmax(0,1fr)] py-3'
+              : 'grid-cols-[76px_minmax(0,1fr)] py-[11px]',
+          )}
+        >
+          <dt className="label-au">{label}</dt>
+          <dd className="flex min-w-0 items-baseline justify-between gap-2.5">
+            <span className="min-w-0 text-base font-semibold break-words text-ink">{value}</span>
+            {onChange && (
+              <button
+                type="button"
+                onClick={onChange}
+                // Read as "Change sport": the visible word starts the name (WCAG 2.5.3).
+                aria-label={`Change ${label.toLowerCase()}`}
+                // The visible link is 14px; the ::after box makes the target 44px tall.
+                className="relative shrink-0 rounded-au text-sm text-au-red underline decoration-1 underline-offset-3 after:absolute after:-inset-x-2 after:-inset-y-3 after:content-[''] hover:decoration-2"
+              >
+                Change
+              </button>
+            )}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}

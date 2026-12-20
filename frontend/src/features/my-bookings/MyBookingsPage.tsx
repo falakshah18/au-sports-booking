@@ -1,29 +1,49 @@
-import { CalendarPlus, History } from 'lucide-react';
-import { useState } from 'react';
+import { CalendarCheck, CalendarPlus, History, type LucideIcon } from 'lucide-react';
+import { useRef, useState, type ReactNode } from 'react';
 import { useSession } from '@/auth/useSession';
-import {
-  Banner,
-  Button,
-  ButtonLink,
-  EmptyState,
-  PageHeader,
-  Segmented,
-  Skeleton,
-} from '@/components/ui';
+import { Banner, Button, ButtonLink, Segmented, Skeleton } from '@/components/ui';
 import { getErrorMessage, useMyBookings } from '@/lib/api';
-import type { Booking } from '@/lib/api/types';
 import { addDays, toIstDateString } from '@/lib/time';
 import { cancelInfo } from '@/features/booking/bookingUtils';
 import { useServerNow } from '@/features/booking/hooks';
-import { OfficeCancelledCard, PastBookingCard, UpcomingBookingCard } from './BookingCards';
-import { CancelSpotSheet } from './CancelSpotSheet';
+import { CancelledBookingRow, DayGroup, PastBookingRow, UpcomingBookingRow } from './BookingCards';
+import { groupByDay } from './bookingDays';
 
 type Tab = 'upcoming' | 'past';
 
 /**
- * S09 My bookings (Upcoming / Past) and S10 Cancel a booking. Never other players'
- * names. Cancel is hidden when self-cancellation is off or the cutoff (and the 3-minute grace)
- * has passed, with a line saying why.
+ * Empty list in AU Native: the same look as EmptyState's native variant (a line icon beside a
+ * Playfair line, then what to do), without its top rule: the tabs already draw one.
+ */
+function EmptyList({
+  icon: Icon,
+  title,
+  text,
+  action,
+}: {
+  icon: LucideIcon;
+  title: string;
+  text: string;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="pt-6 pb-8">
+      <div className="flex items-center gap-2.5">
+        <Icon aria-hidden="true" size={22} strokeWidth={1.6} className="shrink-0 text-slate" />
+        <p className="font-display text-[1.375rem] leading-[1.15] font-bold text-ink">{title}</p>
+      </div>
+      <p className="mt-1.5 text-[0.9375rem] leading-[1.45] text-charcoal">{text}</p>
+      {action && <div className="mt-5">{action}</div>}
+    </div>
+  );
+}
+
+/**
+ * S09 My bookings (Upcoming / Past) and S10 Cancel a booking, in AU Native (handoff SPEC §4.8):
+ * text tabs, bookings grouped by day under an eyebrow, one ruled row per booking, and Cancel
+ * opening an inline panel in the row. Never other players' names. Cancel is hidden when
+ * self-cancellation is off or the cutoff (and the 3-minute grace) has passed, with a line saying
+ * why.
  */
 export default function MyBookingsPage() {
   const { me } = useSession();
@@ -37,7 +57,8 @@ export default function MyBookingsPage() {
   const serverNow = useServerNow(anchor, query.dataUpdatedAt);
   const today = anchor ? toIstDateString(anchor) : undefined;
   const [tab, setTab] = useState<Tab>('upcoming');
-  const [cancelling, setCancelling] = useState<Booking | null>(null);
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
 
   const upcoming = data?.upcoming ?? [];
   const past = data?.past ?? [];
@@ -50,18 +71,37 @@ export default function MyBookingsPage() {
           booking.status === 'CANCELLED_BY_ADMIN' && booking.booking_date >= addDays(today, -1),
       )
     : [];
+  // Upcoming and the office's recent cancellations, in time order, so each day reads in order.
+  const upcomingRows = [...upcoming, ...officeNotices].sort(
+    (a, b) => Date.parse(a.start_time) - Date.parse(b.start_time),
+  );
+
+  function cancelled() {
+    setCancellingId(null);
+    // The row goes away: put focus somewhere stable instead of on the page body.
+    titleRef.current?.focus();
+  }
 
   let body;
   if (query.isPending) {
     body = (
-      <div className="flex flex-col gap-4" aria-busy="true">
+      <div aria-busy="true" className="pt-4">
         <span className="sr-only" role="status">
           Loading your bookings
         </span>
+        <Skeleton className="h-3 w-48 rounded-au" />
         {[0, 1].map((index) => (
-          <div key={index} className="rounded-xl border border-line bg-white p-5">
-            <Skeleton className="mb-4 h-6 w-48" />
-            <Skeleton lines={3} />
+          <div
+            key={index}
+            className="grid grid-cols-[44px_1fr] gap-3 border-b border-line py-3"
+            aria-hidden="true"
+          >
+            <Skeleton className="size-11 rounded-au" />
+            <div>
+              <Skeleton className="mb-2 h-5 w-40 rounded-au" />
+              <Skeleton className="mb-1.5 w-48 rounded-au" />
+              <Skeleton className="w-32 rounded-au" />
+            </div>
           </div>
         ))}
       </div>
@@ -70,6 +110,7 @@ export default function MyBookingsPage() {
     body = (
       <Banner
         tone="danger"
+        className="mt-4"
         title="We couldn't load your bookings."
         text={getErrorMessage(query.error)}
         action={
@@ -81,9 +122,9 @@ export default function MyBookingsPage() {
     );
   } else if (tab === 'upcoming') {
     body =
-      upcoming.length === 0 && officeNotices.length === 0 ? (
-        <EmptyState
-          icon={CalendarPlus}
+      upcomingRows.length === 0 ? (
+        <EmptyList
+          icon={CalendarCheck}
           title="No upcoming bookings"
           text="Book a court and it will show up here."
           action={
@@ -93,38 +134,48 @@ export default function MyBookingsPage() {
           }
         />
       ) : (
-        <ul aria-label="Upcoming bookings" className="flex flex-col gap-4">
-          {upcoming.map((booking) => (
-            <UpcomingBookingCard
-              key={booking.id}
-              booking={booking}
-              today={today}
-              serverNow={serverNow}
-              info={
-                settings && serverNow !== undefined
-                  ? cancelInfo(booking, settings, serverNow)
-                  : null
-              }
-              onCancel={setCancelling}
-            />
-          ))}
-          {officeNotices.map((booking) => (
-            <OfficeCancelledCard key={booking.id} booking={booking} today={today} />
+        <ul aria-label="Upcoming bookings" className="pt-4">
+          {groupByDay(upcomingRows).map(([date, bookings]) => (
+            <DayGroup key={date} date={date} today={today}>
+              {bookings.map((booking) =>
+                booking.status === 'CONFIRMED' ? (
+                  <UpcomingBookingRow
+                    key={booking.id}
+                    booking={booking}
+                    serverNow={serverNow}
+                    info={
+                      settings && serverNow !== undefined
+                        ? cancelInfo(booking, settings, serverNow)
+                        : null
+                    }
+                    cancelOpen={cancellingId === booking.id}
+                    onCancelOpen={(open) => setCancellingId(open ? booking.id : null)}
+                    onCancelled={cancelled}
+                  />
+                ) : (
+                  <CancelledBookingRow key={booking.id} booking={booking} bookAgain today={today} />
+                ),
+              )}
+            </DayGroup>
           ))}
         </ul>
       );
   } else {
     body =
       past.length === 0 ? (
-        <EmptyState
+        <EmptyList
           icon={History}
           title="Nothing here yet"
           text="Games you've played or cancelled will show up here."
         />
       ) : (
-        <ul aria-label="Past bookings" className="flex flex-col gap-3">
-          {past.map((booking) => (
-            <PastBookingCard key={booking.id} booking={booking} today={today} />
+        <ul aria-label="Past bookings" className="pt-4">
+          {groupByDay(past).map(([date, bookings]) => (
+            <DayGroup key={date} date={date} today={today}>
+              {bookings.map((booking) => (
+                <PastBookingRow key={booking.id} booking={booking} today={today} />
+              ))}
+            </DayGroup>
           ))}
         </ul>
       );
@@ -132,20 +183,26 @@ export default function MyBookingsPage() {
 
   return (
     <div className="mx-auto max-w-2xl">
-      <PageHeader title="My bookings" />
+      <h1
+        ref={titleRef}
+        tabIndex={-1}
+        className="font-display text-[1.9375rem] leading-[1.1] font-bold tracking-[-0.005em] text-au-red focus:outline-none"
+      >
+        My bookings
+      </h1>
       <Segmented<Tab>
         label="Show bookings"
+        variant="tabs"
         fullWidth
-        className="mb-5"
+        className="mt-3"
         value={tab}
         onChange={setTab}
         options={[
-          { value: 'upcoming', label: `Upcoming (${upcoming.length})` },
+          { value: 'upcoming', label: 'Upcoming', count: upcoming.length },
           { value: 'past', label: 'Past' },
         ]}
       />
       {body}
-      <CancelSpotSheet booking={cancelling} onClose={() => setCancelling(null)} />
     </div>
   );
 }

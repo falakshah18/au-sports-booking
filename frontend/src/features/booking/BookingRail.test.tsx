@@ -20,6 +20,7 @@ const booking: Booking = {
   status: 'CONFIRMED',
   spot_no: 1,
   cancellation_reason: null,
+  cancelled_at: null,
   created_at: '2026-12-11T09:00:00+05:30',
   cancel_until: '2026-12-11T16:30:00+05:30',
   undo_until: null,
@@ -135,18 +136,18 @@ describe('BookingRail (desktop)', () => {
 });
 
 describe('BookingSuccess ("You\'re in!")', () => {
-  it('says the whole court is yours and offers Invite friends under "Playing with friends?"', async () => {
+  it('says the whole court is yours and offers Invite friends as the main action', async () => {
     const onDone = vi.fn();
     renderWithProviders(<BookingSuccess booking={booking} today="2026-12-11" onDone={onDone} />, {
       session: makeSession(makeMe()),
     });
     expect(screen.getByRole('heading', { name: "You're in!" })).toHaveFocus();
-    expect(screen.getByText('Badminton · Court 2')).toBeInTheDocument();
-    expect(screen.getByText('Today, 5:00 – 6:00 PM')).toBeInTheDocument();
-    expect(screen.getByText('The whole court is yours')).toBeInTheDocument();
-    const invite = screen.getByRole('region', { name: 'Playing with friends?' });
-    expect(within(invite).getByRole('button', { name: 'Invite friends' })).toBeInTheDocument();
-    expect(invite).toHaveTextContent("They don't need to book anything.");
+    expect(screen.getByText('Badminton, Court 2')).toBeInTheDocument();
+    expect(screen.getByText('Today, Friday 11 Dec')).toBeInTheDocument();
+    expect(screen.getByText('5:00 – 6:00 PM')).toBeInTheDocument();
+    expect(screen.getByText('The whole court is yours.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Invite friends' })).toBeInTheDocument();
+    expect(screen.queryByText('Playing with friends?')).not.toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/spot|\d+ of \d+|players?/i);
     await userEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(onDone).toHaveBeenCalledTimes(1);

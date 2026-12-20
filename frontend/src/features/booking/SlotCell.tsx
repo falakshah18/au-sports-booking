@@ -3,6 +3,7 @@ import { SlotButton } from '@/components/ui';
 import type { CourtSlots, Slot } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
 import { formatTime } from '@/lib/time';
+import { slotKey } from './bookingUtils';
 import { SlotsReadOnlyContext } from './slotsReadOnly';
 
 export interface SlotCellProps {
@@ -13,6 +14,10 @@ export interface SlotCellProps {
   /** Opened from an Invite friends link: ring + scrolled into view. */
   highlighted: boolean;
   onPick: (court: CourtSlots, slot: Slot) => void;
+  /** `court`: AU Native court cell in an open hour; `time`: a cell of the desktop board. */
+  variant?: 'time' | 'court';
+  /** Hide the time (the board's column head shows it). */
+  hideTime?: boolean;
 }
 
 function prefersReducedMotion() {
@@ -22,8 +27,16 @@ function prefersReducedMotion() {
   );
 }
 
-/** One slot (SlotButton) with the deep-link highlight. Used by court cards and the board. */
-export function SlotCell({ court, slot, selected, highlighted, onPick }: SlotCellProps) {
+/** One slot (SlotButton) with the deep-link highlight. Used by the hour list and the board. */
+export function SlotCell({
+  court,
+  slot,
+  selected,
+  highlighted,
+  onPick,
+  variant = 'time',
+  hideTime = false,
+}: SlotCellProps) {
   const noteId = useId();
   const readOnly = useContext(SlotsReadOnlyContext);
   // Scroll the linked slot into view and focus it (never books anything). Full or closed slots
@@ -42,8 +55,9 @@ export function SlotCell({ court, slot, selected, highlighted, onPick }: SlotCel
     <div
       ref={highlighted ? reveal : undefined}
       data-highlighted={highlighted || undefined}
+      data-slot-key={slotKey(court.venue_id, slot.start)}
       className={cn(
-        'rounded-lg',
+        'rounded-au',
         highlighted && 'ring-4 ring-gold ring-offset-2 ring-offset-white',
       )}
     >
@@ -53,6 +67,8 @@ export function SlotCell({ court, slot, selected, highlighted, onPick }: SlotCel
         time={formatTime(slot.start)}
         blockReason={slot.block_reason}
         contextLabel={court.name}
+        variant={variant}
+        hideTime={hideTime}
         aria-describedby={highlighted ? noteId : undefined}
         {...(readOnly ? { disabled: true } : {})}
         onClick={() => onPick(court, slot)}
