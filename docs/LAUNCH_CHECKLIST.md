@@ -9,8 +9,7 @@ Related issues: #296 (deploy to Firebase Hosting + Cloud Run + Cloud SQL), #297 
 Steps 1-6 are done and the app is live. Checked on 18 Dec:
 - Billing is on.
 - The api health check through Hosting answers 200.
-- The worker pool runs 1 instance on the same image as the api (*replaced by the Cloud Scheduler job `worker-tick` on the next deploy, ADR-016*).
-- The api runs with `min 1` / `max 2` instances (*`min 0` from the next deploy, ADR-016*).
+- The worker pool ran 1 instance on the same image as the api, and the api ran with `min 1` / `max 2` instances. `deploy.sh` as written now (ADR-016) replaces the pool with the Cloud Scheduler job `worker-tick` and sets the api to `min 0` / `max 2`. Not verified: needs gcloud access, to see whether a deploy since 18 Dec 2026 has already done this (`gcloud scheduler jobs describe worker-tick --location asia-south1`).
 - Cloud SQL `sports-db` (PostgreSQL 16, db-f1-micro) and the private `sportsbooking-ahduni-id-cards` bucket exist.
 - All four secrets are in Secret Manager.
 - The logged client IPs are real client addresses, not Google proxy addresses.
@@ -26,6 +25,8 @@ Steps 1-6 are done and the app is live. Checked on 18 Dec:
 - An ID card upload and approval on the Cloud Storage mount.
 - The `/assets/**` cache header from Hosting.
 - That the OAuth consent screen is published (step 5). While it is in Testing, only listed test users can sign in.
+
+**Deploys:** after the one-time setup in [07-operations/ci-cd.md](07-operations/ci-cd.md), every push to `main` whose tests and scans all pass deploys itself through GitHub Actions. Until that setup is done, `bash deploy/gcp/deploy.sh` is the only way.
 
 The original steps are kept below, ticked.
 
@@ -48,7 +49,7 @@ Steps 1 and 2 were the blockers. Steps 1, 2, 3 and 5 are done by the project own
 - [x] Open the Firebase console and select the `sportsbooking-ahduni` project.
 - [x] Click the gear icon, then **Usage and billing**, then **Modify plan**.
 - [x] Choose **Blaze** and attach a billing account.
-- Cost: roughly $15-35 a month.
+- Cost: about $10 a month at list prices ([ADR-016](05-decisions/ADR-016-scale-to-zero-scheduler-tick.md)); not checked against a real bill.
 - Why: Cloud Run and Cloud SQL need billing, so nothing deploys without it.
 
 ## 2. Set up the sending mailbox (issue #297)

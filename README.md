@@ -30,8 +30,8 @@ Students sign in with their `@ahduni.edu.in` Google account, accept the terms an
 - **Backend:** Python 3.13, FastAPI, SQLAlchemy 2 (async, `asyncpg`), Uvicorn, Alembic (`uv`)
 - **Database:** PostgreSQL 16
 - **Auth:** Google sign-in via a GCP OAuth client (no Firebase)
-- **Email:** SMTP through a PostgreSQL outbox + worker (an `@ahduni.edu.in` mailbox in production, [ADR-013](docs/05-decisions/ADR-013-firebase-hosting-cloud-run.md); a team-controlled Gmail mailbox until it is ready, decision #82)
-- **Production:** Firebase Hosting (the SPA) + Cloud Run (`api`, a `worker` pool, a `migrate` job) + Cloud SQL for PostgreSQL 16, in the Firebase project `sportsbooking-ahduni` (ADR-013; steps in [deploy/gcp/README.md](deploy/gcp/README.md))
+- **Email:** SMTP through a PostgreSQL outbox. In production Cloud Scheduler calls `POST /api/v1/internal/tick` every minute and the `api` sends what is due ([ADR-016](docs/05-decisions/ADR-016-scale-to-zero-scheduler-tick.md)); in Docker Compose a `worker` container does it. The sender is an `@ahduni.edu.in` mailbox with an app password kept in Secret Manager ([ADR-013](docs/05-decisions/ADR-013-firebase-hosting-cloud-run.md)); whether mail is being delivered is tracked in [#297](https://github.com/falakshah18/au-sports-booking/issues/297)
+- **Production:** Firebase Hosting (the SPA) + Cloud Run (`api`, scaled to zero, and a `migrate` job) + Cloud Scheduler (`worker-tick`) + Cloud SQL for PostgreSQL 16, in the Firebase project `sportsbooking-ahduni` (ADR-013, ADR-016; steps in [deploy/gcp/README.md](deploy/gcp/README.md))
 - **Development, CI and e2e:** Docker Compose with Nginx in front (`docker-compose.yml`, `docker-compose.e2e.yml`)
 - **Testing & CI:** pytest, Vitest, Playwright, GitHub Actions
 - **Time zone:** `Asia/Kolkata` (IST)
@@ -44,7 +44,7 @@ Browser                                        Browser
                     │                                                    │
                     ├── Cloud SQL (PostgreSQL)                           ├── Worker ── SMTP (Mailpit)
                     ├── ID card bucket (WebP)                            └── ID card storage (WebP)
-                    └── Cloud Run worker ── SMTP
+                    └── Cloud Scheduler ── /internal/tick (every minute) ── SMTP
 ```
 
 ## Repository Documentation
@@ -99,7 +99,10 @@ Browser                                        Browser
 - [Data Retention](docs/05-decisions/ADR-011-data-retention.md)
 - [Six-Month Renewal](docs/05-decisions/ADR-012-six-month-renewal.md)
 - [Firebase Hosting + Cloud Run + Cloud SQL](docs/05-decisions/ADR-013-firebase-hosting-cloud-run.md)
-- [Sports Office Feedback, 14 Dec 2026 (amended 18 Dec)](docs/05-decisions/ADR-014-sports-office-feedback-dec-2026.md)
+- [Sports Office Feedback, 14 Dec 2026 (amended 18 and 19 Dec)](docs/05-decisions/ADR-014-sports-office-feedback-dec-2026.md)
+- [Installable App with a Service Worker](docs/05-decisions/ADR-015-installable-app-service-worker.md)
+- [Scale to Zero with a Scheduler Tick](docs/05-decisions/ADR-016-scale-to-zero-scheduler-tick.md)
+- [Staff Book for Themselves; Personal Gmail Only for Listed Super Admins](docs/05-decisions/ADR-017-staff-book-and-personal-super-admin.md)
 
 ### Open Items
 
@@ -131,9 +134,9 @@ Browser                                        Browser
 | Recurring block span | Max 183 days |
 | Court capacity | 1 for every court: one booking takes the whole court |
 | Who approves IDs | Super admin and Admin (fixed) |
-| Terms and conditions | Accepted before the ID photos, every time (first sign-in, after a rejection, every renewal); placeholder text until the sports office provides it (versioned, edited by a Super admin) |
+| Terms and conditions | Accepted before the ID photos, every time (first sign-in, after a rejection, every renewal); built-in text (version `2026-12-19`) until a Super admin publishes the sports office's final text (versioned) |
 
-Super admins change these values on the Booking rules page. Sports and courts are not in the seed either: the base seed creates none in production, so after first sign-in a Super admin adds each real sport and says how many courts it has on the Sports & courts page (More menu, Super admin only; ADR-014, decision of 18 Dec 2026). Every court is a whole court named "Court 1" to "Court N".
+Super admins change these values on the Booking rules page. Sports and courts are loaded once by the production seed from the sports office's list (see Sample data below); after that only a Super admin changes them, on the Sports & courts page (More menu, Super admin only; ADR-014, decision of 18 Dec 2026). Every court is a whole court.
 
 ## Local development
 
@@ -197,7 +200,7 @@ docker compose exec db psql -U postgres -d au_sports -c "SELECT email, verificat
 
 ## Project Status
 
-The repository contains the product, design, architecture, engineering and decision documentation, the Penpot wireframes, the backend in `backend/` (FastAPI, migrations up to 0025, the worker and the seeds), the frontend in `frontend/` (every screen, on the real API; `VITE_USE_MOCKS=true` runs it against a built-in mock backend), the Docker Compose development stack and the Firebase / Cloud Run deployment scripts in `deploy/gcp/`. What is left before launch is in [Open Items](docs/06-open-items.md): the real terms text, AU legal's answers on the privacy notice, the Blaze plan and the mailbox, and the Super admin adding the real sports and courts after the first deploy.
+The repository contains the product, design, architecture, engineering and decision documentation, the Penpot wireframes, the backend in `backend/` (FastAPI, migrations up to 0025, the worker and the seeds), the frontend in `frontend/` (every screen, on the real API; `VITE_USE_MOCKS=true` runs it against a built-in mock backend), the Docker Compose development stack and the Firebase / Cloud Run deployment scripts in `deploy/gcp/`. V1 is live at https://sportsbooking-ahduni.web.app (since 18 Dec 2026). What is left is in [Open Items](docs/06-open-items.md) and [LAUNCH_CHECKLIST.md](docs/LAUNCH_CHECKLIST.md): the final terms text, AU legal's answers on the privacy notice, an email sender that delivers ([#297](https://github.com/falakshah18/au-sports-booking/issues/297)), real Super admins in place of the interim developer account, and moving the Google Cloud project and billing to AU. New to the project? Start with [handover/README.md](handover/README.md).
 
 ## Contributing
 

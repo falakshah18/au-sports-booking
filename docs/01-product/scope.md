@@ -18,6 +18,7 @@
 - Compressed (WebP) ID card photo storage for staff re-verification, deleted 6 months after the student stops using the system (ADR-011), or earlier on a Super admin's deletion on the student's request
 - Historical booking logs and monthly utilization statistics
 - Auto-refreshing (polling) slot grid and staff Today view
+- Installable app (PWA) with a service worker: the app shell is kept for fast opening, `/api` answers are never cached, and a new version waits for the student to press Reload (ADR-015)
 
 ## Explicitly Out of Scope (V1)
 - **SIS / Academic Registrar Integration:** No API or database link with university enrollment systems.

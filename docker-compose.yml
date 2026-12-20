@@ -169,6 +169,13 @@ services:
       - no-new-privileges:true
     ports:
       - "${NGINX_PORT:-8080}:8080"
+    healthcheck:
+      # Serves the SPA's index.html (the image has busybox wget, no curl).
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
     depends_on:
       api:
         condition: service_healthy

@@ -1,0 +1,729 @@
+# Frontend code reference
+
+For the developers who take over the web app in `frontend/`. Everything here was read from the
+code in this repository. Where a statement could not be checked it says `unverified`.
+
+Install and run commands are in [`frontend/README.md`](../../frontend/README.md). The API the app
+calls is described in [`docs/03-architecture/api-design.md`](../../docs/03-architecture/api-design.md).
+
+## Contents
+
+1. [Stack](#1-stack)
+2. [Folder structure](#2-folder-structure)
+3. [Routes](#3-routes)
+4. [Sessions, student stages and roles](#4-sessions-student-stages-and-roles)
+5. [API client, cookies, CSRF and polling](#5-api-client-cookies-csrf-and-polling)
+6. [Features, folder by folder](#6-features-folder-by-folder)
+7. [Shared code](#7-shared-code)
+8. [Mock mode](#8-mock-mode)
+9. [Environment variables](#9-environment-variables)
+10. [npm scripts](#10-npm-scripts)
+11. [Tests](#11-tests)
+12. [PWA and service worker](#12-pwa-and-service-worker)
+13. [Build checks and performance budget](#13-build-checks-and-performance-budget)
+14. [Known issues](#14-known-issues)
+
+## 1. Stack
+
+| Part          | Choice                                                                           |
+| ------------- | -------------------------------------------------------------------------------- |
+| UI            | React 19, TypeScript (strict), function components                               |
+| Build         | Vite 8, `@vitejs/plugin-react`                                                   |
+| Styling       | Tailwind CSS 4 (theme tokens in `src/styles/index.css`), `clsx`                  |
+| Routing       | React Router 8, `createBrowserRouter`, every page lazy-loaded                    |
+| Server state  | TanStack Query 5 (no `useEffect` fetching)                                       |
+| Icons, fonts  | `lucide-react`; Playfair Display and Source Sans 3 self-hosted via `@fontsource` |
+| Sign-in       | `@react-oauth/google` (Google Identity Services)                                 |
+| Photos        | `browser-image-compression`, `heic2any` (dev builds only, see 6.2)               |
+| Tests         | Vitest, Testing Library, MSW, axe-core, Playwright                               |
+
+Path alias: `@/` means `frontend/src/`. The app is a single-page app served as static files by
+nginx (`deploy/nginx/Dockerfile` builds `dist/` and copies it in).
+
+## 2. Folder structure
+
+```
+frontend/
+  index.html            shell; preloads two font files; has the CSP nonce meta tag
+  public/               mockServiceWorker.js (dev only; the build deletes it from dist/)
+  scripts/              check-dist.mjs, check-budget.mjs, build-brand-assets.mjs
+  e2e/                  Playwright specs, helpers, fixtures, stack.ts (start/stop the Docker stack)
+  src/
+    main.tsx            entry: fonts, CSS, optional mock backend (dev), render, register service worker (prod)
+    App.tsx             QueryClientProvider, ToastProvider, RouterProvider, UpdateNotifier
+    router.tsx          every route, its guard and its metadata
+    auth/               session, student stages, permissions, route guards
+    components/         shared pieces; components/ui is the UI kit, import it from '@/components/ui'
+    layouts/            page shells (Root, Student, Onboarding, Staff) and navigation config
+    lib/                api/ (client, endpoints, types, query keys, error copy), env, time, text helpers
+    features/<name>/    one folder per page area (section 6)
+    mocks/              in-browser mock backend (MSW)
+    dev/                PersonaSwitcher (dev only)
+    pwa/                service worker source and its page-side code
+    styles/index.css    Tailwind theme tokens and base styles
+    assets/brand/       generated icons and manifest.json
+    test/               shared test set-up and helpers
+```
+
+Tests sit next to the code they test as `*.test.ts(x)`.
+
+## 3. Routes
+
+All routes are in `src/router.tsx` under one root route (`RootLayout`, error boundary
+`RouteErrorBoundary`). Unknown paths show `NotFoundPage`. Section 4 explains the guards and stages.
+
+Student pages change when pull request #317 ("AU Native" redesign) merges. The routes, guards and
+data stay as listed; the look of Login, Book, My bookings and Profile will differ from what the
+current code draws.
+
+### Everyone
+
+| Path       | Who can open it                                | Page component                 | Purpose                                                                  |
+| ---------- | ---------------------------------------------- | ------------------------------ | ------------------------------------------------------------------------ |
+| `/`        | Any signed-in user; signed out goes to /login  | `RootRedirect` (`auth/guards`) | Sends the user to their home (section 4).                                |
+| `/login`   | Signed-out only (signed in is redirected away) | `features/auth/LoginPage`      | Google sign-in. Honours `?next=` for a same-site return path.            |
+| `/privacy` | Anyone, signed in or not                       | `features/privacy/PrivacyPage` | Privacy notice and the grievance contact (`VITE_PRIVACY_CONTACT_EMAIL`). |
+
+### Students (and staff who may book)
+
+| Path                  | Who can open it                                                                                      | Page component                        | Purpose                                                                                 |
+| --------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------- | --------------------------------------------------------------------------------------- |
+| `/onboarding`         | Same as `/onboarding/photos`                                                                         | redirect                              | Goes to `/onboarding/photos`.                                                           |
+| `/onboarding/details` | Same as `/onboarding/photos`                                                                         | redirect                              | Old link; goes to `/onboarding/photos`.                                                 |
+| `/onboarding/photos`  | Student who is new, rejected, expired or pending and allowed to send photos; terms accepted first    | `features/onboarding/PhotosPage`      | Pick and send both ID card photos with a consent tick.                                  |
+| `/pending`            | Student waiting for an ID check                                                                      | `features/onboarding/PendingPage`     | Waiting screen. Re-checks `GET /me` every 30 s and moves on once approved.              |
+| `/rejected`           | Student whose photos were rejected                                                                   | `features/onboarding/RejectedPage`    | Shows the staff reason and the way back to the photos page.                             |
+| `/reverify`           | Student whose access ended                                                                           | `features/onboarding/ReverifyPage`    | Explains the expiry and starts a new ID check.                                          |
+| `/terms`              | Any student stage; staff who can book                                                                | `features/terms/TermsPage`            | Shows the current rules and records agreement (`POST /me/terms`).                       |
+| `/book`               | Students who are pending, rejected, expired (read-only) or approved; staff who can book              | `features/booking/BookPage`           | Pick a sport, see the day's grid, book a whole court. Also opens from invite links `?sport=&venue=&start=`. |
+| `/my-bookings`        | Approved students; staff who can book                                                                | `features/my-bookings/MyBookingsPage` | Upcoming and past bookings, cancel.                                                     |
+| `/profile`            | Approved students only (staff are sent to `/admin`)                                                  | `features/profile/ProfilePage`        | The student's details and the booking rules in plain words.                             |
+
+### Staff (`/admin/*`)
+
+`/admin` requires a staff role. A staff member without the permission for a page sees "You don't
+have access to this page" (`components/NoAccess`). Students opening any `/admin` URL are sent to
+their own home.
+
+| Path                   | Permission needed | Page component                             | Purpose                                                           |
+| ---------------------- | ----------------- | ------------------------------------------ | ----------------------------------------------------------------- |
+| `/admin`               | any staff role    | `features/staff-home/StaffHomePage`        | Home: tasks that need action, today's numbers, next hour's games. |
+| `/admin/today`         | `view_bookings`   | `features/today/TodayPage`                 | Today's courts and bookings; open a booking, cancel with a reason. |
+| `/admin/verifications` | `review_ids`      | `features/verifications/VerificationsPage` | ID checks: review, approve, reject, manage access, delete photos. |
+| `/admin/blocks`        | `block_courts`    | `features/blocks/BlocksPage`               | Block courts (single day or weekly series) with a clash preview.  |
+| `/admin/staff`         | `manage_staff`    | `features/staff/StaffPage`                 | Staff list, add, change role, remove.                             |
+| `/admin/settings`      | `manage_setup`    | `features/settings/SettingsPage`           | Booking rules (hours, slot length, limits, renewal period).       |
+| `/admin/sports`        | `manage_setup`    | `features/sports/SportsPage`               | Sports and how many whole courts each has.                        |
+| `/admin/rules`         | `manage_setup`    | `features/rules/RulesPage`                 | Edit and publish the rules students agree to.                     |
+| `/admin/history`       | `view_history`    | `features/history/HistoryPage`             | Booking history, three charts, export.                            |
+| `/admin/audit`         | `view_audit_log`  | `features/audit/AuditPage`                 | Activity log and email problems.                                  |
+| `/admin/more`          | any staff role    | `features/more/MorePage`                   | Mobile menu of the pages that do not fit in the bottom tabs.      |
+
+Each route has a `handle` object (`layouts/routeHandle.ts`) with the page `title` (used for the
+browser tab title and the staff mobile app bar) and the wireframe screen ids it implements.
+
+## 4. Sessions, student stages and roles
+
+### Session
+
+`auth/SessionProvider.tsx` runs `GET /me` (TanStack Query key `['me']`) and exposes it through
+`useSession()`. Status is `loading`, `authenticated`, `unauthenticated` or `error`. `signOut()` calls
+`POST /auth/logout`, clears the query cache and the in-memory photo draft, and goes to `/login`.
+
+`auth/useSessionEvents.ts` listens to two window events the API client fires:
+
+| Event                | Fired on                                                | Reaction                                                                                   |
+| -------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `au:session-expired` | any 401 except `/auth/*` and `GET /me`                  | Clear cached data, set `me` to null, one toast, go to `/login?next=<current path>`.        |
+| `au:access-denied`   | 403 `FORBIDDEN`, `FORBIDDEN_ROLE`, `ACCOUNT_UNVERIFIED` | Re-fetch `GET /me`. First two: toast and go home. `ACCOUNT_UNVERIFIED`: the route guard moves the student on. |
+
+Repeated events inside 3 seconds are handled once.
+
+### Student stages
+
+`auth/stage.ts` turns `GET /me` into one stage (`studentStage(me)`):
+
+| Stage              | When                           | Home path            |
+| ------------------ | ------------------------------ | -------------------- |
+| `needs_onboarding` | `onboarding_complete` is false | `/onboarding/photos` |
+| `pending`          | status `PENDING`               | `/pending`           |
+| `rejected`         | status `REVOKED`               | `/rejected`          |
+| `expired`          | status `EXPIRED`               | `/reverify`          |
+| `approved`         | status `APPROVED`              | `/book`              |
+
+Home for staff is `/admin`. A student who must accept new terms (`me.terms.must_accept`) goes to
+`/terms` first when new or approved; a rejected or expired student is sent there only when they go
+to send photos. A student told to visit the sports office (`rejection.allow_reupload` false) cannot
+open the photos page and is sent back to `/rejected`.
+
+### Guards (`auth/guards.tsx`)
+
+| Guard                | Used by                | Rule                                                                                                   |
+| -------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------ |
+| `RequireStudent`     | student routes         | `allow` lists stages (default: approved only). Other stages go to their own home. Staff go to `/admin`, unless `staffToo` is set and `me.can_book` is true. |
+| `RequireStaff`       | `/admin` and each page | Students go to their home. With `permission`, staff without it see `NoAccess`.                         |
+| `RedirectIfSignedIn` | `/login`               | Signed-in users go to `?next=` (if a safe same-site path, `auth/next.ts`) or home.                     |
+| `RootRedirect`       | `/`                    | Sends the user home.                                                                                   |
+
+### Roles and permissions
+
+There are three roles: `student`, `admin`, `super_admin` (`lib/api/types.ts`). Permissions are the
+ten lowercase strings in `auth/permissions.ts`.
+
+| Permission         | Student | Admin | Super admin | Used for                                                       |
+| ------------------ | :-----: | :---: | :---------: | -------------------------------------------------------------- |
+| `view_dashboard`   |   no    |  yes  |     yes     | Staff Home                                                     |
+| `view_bookings`    |   no    |  yes  |     yes     | Today                                                          |
+| `manage_bookings`  |   no    |  yes  |     yes     | Cancel and override bookings                                   |
+| `review_ids`       |   no    |  yes  |     yes     | ID checks                                                      |
+| `delete_id_photos` |   no    |  yes  |     yes     | Delete a student's ID photos                                   |
+| `block_courts`     |   no    |  yes  |     yes     | Block courts                                                   |
+| `manage_setup`     |   no    |  no   |     yes     | Booking rules, Sports & courts, Rules & regulations, retrying a failed email |
+| `manage_staff`     |   no    |  yes  |     yes     | Staff & roles (an Admin may only add, change or remove Admins) |
+| `view_history`     |   no    |  yes  |     yes     | History & export                                               |
+| `view_audit_log`   |   no    |  yes  |     yes     | Activity log                                                   |
+
+How the frontend applies them:
+
+- `can(subject, permission)` in `auth/permissions.ts`. If the subject has a `permissions` list
+  (from `GET /me`), that list decides. Otherwise the built-in role table decides. Students never pass.
+- `useCan(permission)` in `auth/useSession.ts` does the same for the signed-in user.
+- The UI hides what a role cannot use instead of disabling it. The API is the real check.
+- "An Admin manages Admins only" is not a permission. The UI hides the Super admin role choice from
+  Admins (`features/staff`); the API refuses anything else.
+- Booking a court is not a permission. `me.can_book` (sent by the API) decides whether staff see and
+  may open `/book` and `/my-bookings`. Staff who book also agree to the rules (`terms`).
+
+The role table in `auth/permissions.ts` must equal
+[`docs/03-architecture/role-permissions.json`](../../docs/03-architecture/role-permissions.json).
+That file says a backend test (`backend/tests/unit/test_role_permissions_json.py`) compares it with
+both the backend and `permissions.ts`. Change all three together.
+
+Staff navigation (`layouts/staffNav.ts`) maps each page to its permission; `visibleNavItems()` drops
+items the user cannot use. The "Book a court" and "My bookings" items show only when `can_book` is
+true. Mobile bottom tabs for both staff roles: Home, Today, IDs, Block, More.
+
+## 5. API client, cookies, CSRF and polling
+
+All calls go through `src/lib/api/client.ts`. Pages do not call `fetch` themselves (the one
+exception is the CSRF cookie refresh inside the client).
+
+### Request rules (`apiFetch`)
+
+| Topic          | Behaviour                                                                                                                  |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| URL            | `VITE_API_BASE_URL` (default `/api/v1`) plus the path. Query values that are null, undefined or empty are skipped.         |
+| Cookies        | `credentials: 'include'` on every request. The API sets the session cookie; the app never reads or writes it.              |
+| Body           | Plain objects are sent as JSON. `FormData`, `Blob`, strings and similar are sent as they are.                              |
+| CSRF           | On every method except GET, HEAD and OPTIONS, the `csrf_token` cookie is copied into the `X-CSRF-Token` header. A value that cannot be a header (not visible ASCII) is left out. |
+| CSRF retry     | On `403` with code `CSRF_FAILED`, the client fetches `GET /me` (which re-issues the cookie) and sends the request once more. Nothing else is ever retried by the client. |
+| Timeouts       | 20 s for JSON, 60 s when the body is `FormData` or `Blob`, 5 minutes for file downloads (`apiDownload`). A timeout is `ApiError` code `TIMEOUT`; a network failure is `NETWORK_ERROR`. |
+| Errors         | Every non-2xx becomes an `ApiError { status, code, message, details, requestId, retryAfterSeconds }`. The client reads the API's `{ error_code, message, details }` body and FastAPI's `{ detail }`, and falls back to a code from the status. `requestId` comes from `X-Request-ID`. |
+| 429            | `retryAfterSeconds` from the `Retry-After` header (whole seconds), 5 if missing or unusable. `useRetryAfter` counts it down. |
+| Session events | 401 fires `au:session-expired`; the three 403 codes in section 4 fire `au:access-denied`. Paths under `/auth/` fire neither. `GET /me` passes `silent401`, so a 401 there just means signed out. |
+
+Files in `src/lib/api/` (all re-exported from `lib/api/index.ts`):
+
+| File               | Contents                                                                                      |
+| ------------------ | --------------------------------------------------------------------------------------------- |
+| `client.ts`        | `apiFetch`, `apiFetchWithStatus` (also returns the status code), `apiDownload`, `apiUrl`, `ApiError`, `isApiError`, `readCookie` |
+| `endpoints.ts`     | One typed function per API endpoint (`getMe`, `createBooking`, `listUsers`, `createBlock`, ...) |
+| `types.ts`         | TypeScript types for requests and responses (`Me`, `Booking`, `Settings`, `Role`, ...)         |
+| `queryKeys.ts`     | The `queryKeys` factory. Keys are nested so a prefix invalidates everything below it.         |
+| `queries.ts`       | Shared hooks: `useMe`, `useSports`, `useVenues`, `useTerms`, `useSlots`, `useQuota`, `useMyBookings`, `useCreateBooking`, `useCancelBooking`, `useSettings`, `useStaffHomeSummary`, plus `invalidateBookingData` and `couldntRefresh` |
+| `errors.ts`        | `messageForCode` and `getErrorMessage`: the plain-English sentence for each error code        |
+| `useRetryAfter.ts` | Hook that says whether a 429 wait is still running                                            |
+
+Endpoints the app calls (paths under `/api/v1`):
+
+| Area       | Calls                                                                                                        |
+| ---------- | ------------------------------------------------------------------------------------------------------------ |
+| Session    | `GET /health`, `POST /auth/google`, `POST /auth/logout`, `GET /me`                                           |
+| Terms      | `GET /terms`, `POST /me/terms`, `GET` and `POST /admin/terms`                                                |
+| Onboarding | `POST /me/onboarding` (multipart photos)                                                                     |
+| Booking    | `GET /sports`, `GET /slots`, `GET /me/quota/today`, `POST /bookings`, `GET /me/bookings`, `POST /bookings/{id}/cancel` |
+| Staff home | `GET /admin/home`, `GET /admin/analytics`                                                                    |
+| Today      | `GET /admin/bookings/today`, `GET /admin/bookings/roster`, `POST /admin/bookings/{id}/override`, `POST /admin/bookings/manual` |
+| ID checks  | `GET /admin/users`, `GET /admin/users/{id}`, `PATCH /admin/users/{id}/status`, `PATCH /admin/users/{id}/verification`, `POST /admin/users/bulk-approve`, `GET /admin/users/{id}/id-card/{side}` (used as an image URL), `DELETE /admin/users/{id}/id-card` |
+| Blocks     | `GET` and `POST /admin/blocks`, `POST /admin/blocks/preview`, `PATCH` and `DELETE /admin/blocks/{id}`        |
+| Setup      | `GET` and `PATCH /admin/settings`; `GET` and `POST /admin/sports`; `PATCH /admin/sports/{id}` (also as a preview) |
+| Staff      | `GET` and `POST /admin/staff`; `PATCH` and `DELETE /admin/staff/{id}`                                        |
+| Reports    | `GET /admin/bookings/history` (also the export download), `GET /admin/audit-logs`                            |
+| Email      | `GET /admin/email-outbox/summary`, `GET /admin/email-outbox`, `POST /admin/email-outbox/{id}/retry`         |
+
+### Polling
+
+There are no websockets. Pages poll with TanStack Query `refetchInterval`. Polling pauses in hidden
+tabs (`refetchIntervalInBackground: false`) and queries refetch when the window regains focus. A
+failed poll keeps the last good data; pages show a notice using `couldntRefresh(query)`.
+
+| Data                                  | Interval | Where                                                       |
+| ------------------------------------- | -------- | ----------------------------------------------------------- |
+| Slot grid (`/slots`)                  | 15 s     | `useSlots` (`POLL_SLOTS_MS`)                                |
+| Staff Home summary                    | 15 s     | `useStaffHomeSummary` (`POLL_STAFF_SUMMARY_MS`)             |
+| Today board                           | 10 s     | `features/today/queries.ts` (`POLL_STAFF_LIVE_MS`)          |
+| ID checks queue (waiting filter only) | 30 s     | `features/verifications/queries.ts` (`POLL_STAFF_QUEUE_MS`) |
+| Waiting page (`GET /me`)              | 30 s     | `features/onboarding/queries.ts` (`PENDING_RECHECK_MS`)     |
+| Email problems summary                | 60 s     | `features/audit/EmailProblems.tsx`                          |
+
+Query client defaults (`lib/queryClient.ts`): stale after 15 s; one retry for network and 5xx errors;
+no retry for 4xx; mutations are never retried.
+
+Time: slot logic uses the server's clock (`server_time` in responses, the `useServerNow` hooks), not
+the device clock. Display helpers are in `lib/time.ts` and use the `Asia/Kolkata` zone.
+
+## 6. Features, folder by folder
+
+Each folder under `src/features/` belongs to one page area. `queries.ts` holds that area's TanStack
+Query hooks; `*Model.ts` and similar files hold plain functions with no React.
+
+### 6.1 `auth`: sign-in (`/login`)
+
+| File                     | What it does                                                                             |
+| ------------------------ | ---------------------------------------------------------------------------------------- |
+| `LoginPage.tsx`          | The sign-in page. Shows the Google button, or the mock sign-in when `auth` is mocked.    |
+| `GoogleSignInButton.tsx` | Loads Google's script and draws the button; says so if the script cannot load in time.   |
+| `useGoogleSignIn.ts`     | Sends Google's token to `POST /auth/google`; maps errors (for example wrong domain) to sentences. |
+| `DevSignIn.tsx`          | Developer form (`VITE_DEV_LOGIN=true`, dev server only). Sends a `test:` token that the API accepts only with `AUTH_TEST_MODE`. Never in production builds. |
+
+### 6.2 `onboarding` and `terms`: first sign-in and status pages
+
+| File                                                      | What it does                                                          |
+| --------------------------------------------------------- | --------------------------------------------------------------------- |
+| `PhotosPage.tsx`                                          | Front and back ID photo tiles, consent tick, submit.                  |
+| `IdPhotoTile.tsx`                                         | One photo picker with preview and error text.                         |
+| `PhotoTips.tsx`                                           | The "all four corners, readable, no glare" tips.                      |
+| `PendingPage.tsx`, `RejectedPage.tsx`, `ReverifyPage.tsx` | The three status pages.                                               |
+| `StatusHero.tsx`, `ActionBar.tsx`                         | Shared icon-and-title block and the pinned bottom action bar.         |
+| `imagePipeline.ts`                                        | Prepares a photo: refuse over 25 MB; convert HEIC to JPEG (dev builds only); compress to about 1 MB and 2000 px; final limit 5 MB. In production HEIC goes up as it is and the server converts it, because the converter's worker needs `new Function`, which the Content-Security-Policy blocks. |
+| `imageSize.ts`                                            | Reads image pixel size (split out so tests can stub it).              |
+| `draft.ts`                                                | Keeps the picked photos in memory only; cleared on submit, sign-out and session end. |
+| `submitErrors.ts`                                         | Maps a failed `POST /me/onboarding` to what the page shows.           |
+| `sentAt.ts`                                               | "Today, 10:42 AM" style text for when photos were sent.               |
+| `queries.ts`                                              | `useSubmitOnboarding`, `useMeRecheck` (30 s re-check; toast when approved). |
+| `terms/TermsPage.tsx`                                     | Shows the current rules, records agreement, then goes on to the next page (`?next=`). |
+
+### 6.3 `booking`: Book a court (`/book`)
+
+| File                         | What it does                                                                      |
+| ---------------------------- | --------------------------------------------------------------------------------- |
+| `BookPage.tsx`               | The page: sport chips, day grid, confirm, success, `409 SLOT_FULL` handling, invite links. |
+| `SportChips.tsx`             | Sport picker.                                                                     |
+| `CourtCard.tsx`              | Phone layout: one card per court with its times.                                  |
+| `CourtsTimesBoard.tsx`       | Desktop layout: courts as rows, times as columns.                                 |
+| `SlotCell.tsx`               | One time slot (wraps `SlotButton`) with the deep-link highlight.                  |
+| `ConfirmBookingSheet.tsx`    | "Book this court?" sheet or dialog.                                               |
+| `BookingSuccess.tsx`         | "You're in" screen.                                                               |
+| `InviteFriendsButton.tsx`    | Opens the share card.                                                             |
+| `invite.ts`, `inviteCard.ts` | Share through the browser share sheet, copy text, and draw the 1080 x 1350 PNG card on a canvas. |
+| `BookingRail.tsx`            | Desktop side rail: your bookings today and the colour key.                        |
+| `QuotaCard.tsx`              | "You can book N more today".                                                      |
+| `NoticeBanner.tsx`           | Banner above the grid for errors and invite-link explanations.                    |
+| `DetailList.tsx`             | Court, sport and time summary list.                                               |
+| `slotsReadOnly.ts`           | Context that makes the grid read-only for students who are not approved.          |
+| `bookingUtils.ts`            | Wording, pre-computed times, quota lines, old invite links, self-cancel rules.    |
+| `hooks.ts`                   | `useServerNow` (server time plus elapsed), `useIsDesktop`.                        |
+
+### 6.4 `my-bookings` and `profile`
+
+| File                      | What it does                                                                           |
+| ------------------------- | -------------------------------------------------------------------------------------- |
+| `MyBookingsPage.tsx`      | Upcoming and Past lists. Cancel is hidden when the cutoff has passed, with the reason. |
+| `BookingCards.tsx`        | `UpcomingBookingCard`, `OfficeCancelledCard`, `PastBookingCard`.                       |
+| `CancelSpotSheet.tsx`     | Cancel confirmation; closes with a toast when the API says it can no longer be cancelled. |
+| `profile/ProfilePage.tsx` | Account details and "How booking works".                                               |
+| `profile/bookingRules.ts` | Builds the rule sentences from live settings, quota and sports; no hard-coded numbers. |
+
+### 6.5 `staff-home` and `more`
+
+| File                | What it does                                                          |
+| ------------------- | --------------------------------------------------------------------- |
+| `StaffHomePage.tsx` | Greeting, "Needs you now" cards, today's numbers, next hour's games.  |
+| `TaskCard.tsx`      | One task: icon, one sentence, one button.                             |
+| `StatTile.tsx`      | One number with a label and subtitle.                                 |
+| `homeCopy.ts`       | Greeting by IST hour, "waited long", "starts in", court list wording. |
+| `more/MorePage.tsx` | Mobile menu with one line under each item, plus Sign out.             |
+
+### 6.6 `today`: Today board (`/admin/today`)
+
+| File                     | What it does                                                                        |
+| ------------------------ | ----------------------------------------------------------------------------------- |
+| `TodayPage.tsx`          | The page: sport chips, board or list, player search, booking panel.                 |
+| `CourtsHoursBoard.tsx`   | Desktop grid, courts by hours, keyboard navigation (arrows, Home, End, Enter).      |
+| `GameList.tsx`           | Phone list, one card per court for the chosen hour.                                 |
+| `RosterView.tsx`         | Booking details panel: time line, who booked, cancel button.                        |
+| `PlayerSearch.tsx`       | Find a student by name among today's bookings.                                      |
+| `CancelBookingSheet.tsx` | Cancel with a reason (5 to 500 visible characters; the student reads it in the email). |
+| `useRosterActions.ts`    | Cancel action kept at page level so its toast survives the panel closing.           |
+| `boardModel.ts`          | Pure helpers: columns, current hour, cell kind, reason validation.                  |
+| `queries.ts`             | `useTodayBoard` (10 s poll), `useServerNow`, `useOverrideBooking`.                  |
+
+### 6.7 `verifications`: ID checks (`/admin/verifications`)
+
+| File                        | What it does                                                                     |
+| --------------------------- | -------------------------------------------------------------------------------- |
+| `VerificationsPage.tsx`     | Desktop: list beside review panel (keys A approve, R reject, arrows to move). Phone: one waiting student at a time. |
+| `QueueList.tsx`             | Search, status chips with counts, student rows.                                  |
+| `ReviewPanel.tsx`           | One waiting student: name, both photos, access end date, Approve and Reject.     |
+| `RejectSheet.tsx`           | Reason (quick reasons fill the box) and whether new photos are allowed.          |
+| `BulkDecisionPanel.tsx`     | "Select several": approve many at once. There is no bulk reject.                 |
+| `ManagePanel.tsx`           | For students who are not waiting: change end date, revoke access, delete ID photos (Super admin). |
+| `ExpiryLine.tsx`            | "Access lasts until ..." with a change option.                                   |
+| `PreviousRejectionNote.tsx` | The earlier rejection reason for a student who re-applied.                       |
+| `IdPhoto.tsx`               | One photo with loading, retry and zoom (`IdZoomSheet`, `IdThumb`).               |
+| `photos.ts`                 | Photo URL helper and `usePreloadPhotos`.                                         |
+| `verificationModel.ts`      | Filters, paging, search term, reason texts, request params.                      |
+| `useDebouncedValue.ts`      | 300 ms debounce for the search box.                                              |
+| `queries.ts`                | `useUserList`, `useFilterCounts`, `useUpdateUserStatus`, `useUpdateVerification`, `useBulkApprove`, `useDeleteIdPhotos`. |
+
+### 6.8 `blocks`: Block courts (`/admin/blocks`)
+
+| File                                        | What it does                                                          |
+| ------------------------------------------- | --------------------------------------------------------------------- |
+| `BlocksPage.tsx`                            | "Coming up" cards; desktop side panel or phone wizard; edit sheet.    |
+| `NewBlockForm.tsx`                          | Desktop form: courts, when, reason, clash check, one button.          |
+| `NewBlockWizard.tsx`                        | Phone version in three steps.                                         |
+| `useNewBlock.ts`                            | Draft, clash check and save, shared by form and wizard.               |
+| `CourtPicker.tsx`                           | Court chips per sport plus an "All" chip.                             |
+| `WhenFields.tsx`, `whenErrors.ts`           | Time, first day, weekly repeat; error ids for the error summary.      |
+| `ClashSummary.tsx`                          | Shows the clash preview (whose bookings would be cancelled).          |
+| `EditBlockForm.tsx`, `RemoveBlockSheet.tsx` | Change or remove one day or the whole series.                         |
+| `BlockCard.tsx`, `BlockPanel.tsx`           | Card and side-panel shell.                                            |
+| `blockModel.ts`                             | Draft, validation, API body, grouping and wording.                    |
+| `hooks.ts`, `useIsDesktop.ts`               | Debounce, server time, block rules, court list, breakpoint.           |
+| `queries.ts`                                | `useBlocks`, `useBlockPreview`, `useBlockUpdatePreview`, `useCreateBlock`, `useUpdateBlocks`, `useDeleteBlocks`. |
+
+### 6.9 `staff`, `settings`, `sports`, `rules`: setup pages
+
+| Folder     | Main files                                                                                                                        |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `staff`    | `StaffPage` (list), `AddStaffSheet`, `ChangeRoleSheet`, `RoleCards` (role picker), `RoleMatrix` ("what each role can do"), `SuperAdminConfirm`, `StaffRoleTag`, `roleCopy.ts`, `queries.ts` (`useStaff`, `useAddStaff`, `useUpdateStaffRole`, `useRemoveStaff`). |
+| `settings` | `SettingsPage` (rules as sentences with inline selects), `RuleParts.tsx` (`PillSelect`, `PillTime`, `RuleSentence`), `StickySaveBar.tsx`, `settingsPatch.ts` (sends only changed keys). |
+| `sports`   | `SportsPage` (one card per sport: court stepper, rename, close or reopen), `NameSheet` (add or rename), `ConfirmSheet` (warning with numbers before cancelling bookings), `sportsModel.ts` (name checks, wording), `queries.ts` (`useAdminSports`, `useChangePreview`, `useCreateSport`, `useUpdateSport`). |
+| `rules`    | `RulesPage` (one rule per line, preview; publishing makes a new version), `rulesModel.ts` (text to list and back, validation), `queries.ts` (`useAdminTerms`, `usePublishTerms`). |
+
+### 6.10 `history` and `audit`
+
+| File                                       | What it does                                                                   |
+| ------------------------------------------ | ------------------------------------------------------------------------------ |
+| `history/HistoryPage.tsx`                  | Filters, "Show more" paging, export download.                                  |
+| `history/HistoryCharts.tsx`                | Three charts (bookings per month, use by court, busiest hours). Bars are drawn in HTML; each chart has a text summary and a real table. No chart library is installed. |
+| `history/chartData.ts`                     | Turns analytics numbers into chart series.                                     |
+| `history/dates.ts`                         | Plain date labels (display only).                                              |
+| `history/queries.ts`                       | `useHistory`, `useAnalytics`, `downloadHistory`.                               |
+| `audit/AuditPage.tsx`                      | Activity log with search and paging.                                           |
+| `audit/EmailProblems.tsx`                  | Failed or delayed emails, "Try again" (Super admin), last run of each daily job. |
+| `audit/auditCopy.ts`, `audit/emailCopy.ts` | Plain-word labels for log actions, fields and email templates.                 |
+
+### 6.11 `privacy` and `errors`
+
+| File                            | What it does                                                                     |
+| ------------------------------- | -------------------------------------------------------------------------------- |
+| `privacy/PrivacyPage.tsx`       | Privacy notice. Open items are marked `{{TO_CONFIRM: ...}}` in the file; `grep -rn TO_CONFIRM frontend/src docs` lists every gap. |
+| `errors/NotFoundPage.tsx`       | 404 page.                                                                        |
+| `errors/RouteErrorBoundary.tsx` | Shows router errors, failed lazy imports and render errors.                      |
+
+## 7. Shared code
+
+### `src/components`
+
+| File                                 | What it does                                                            |
+| ------------------------------------ | ----------------------------------------------------------------------- |
+| `FullPageError.tsx`                  | Whole-page error with a retry button.                                   |
+| `NoAccess.tsx`                       | "You don't have access to this page".                                   |
+| `RoleTag.tsx`, `StaffBookingTag.tsx` | Role tag; "Staff" tag on a staff member's own booking.                  |
+| `PagePlaceholder.tsx`                | Placeholder body for a page not built yet.                              |
+| `brand/Wordmark.tsx`                 | The text wordmark "AU Sports Booking". The app has no AU logo.          |
+
+### `src/components/ui` (the UI kit)
+
+Import from `@/components/ui`. Components: `Avatar`, `Banner`, `Button` and `ButtonLink`, `Card`,
+`Checkbox`, `Chip`, `ConfirmDialog`, `EmptyState`, `ErrorSummary`, `Field` with `Input`, `Select` and
+`Textarea`, `IconButton`, `PageHeader`, `ProgressBar`, `Radio` and `RadioCard`, `Segmented`, `Sheet`
+(bottom sheet on phones, dialog on larger screens), `Skeleton`, `SlotButton`, `Spinner` and
+`FullPageSpinner`, `Stepper`, `Tag`, `Toggle`, `VisuallyHidden`, and toasts (`ToastProvider`,
+`useToast`). Helpers: `buttonClasses`, `slotStatus` (what a slot looks like), `useFocusTrap`.
+The kit's rules: every icon-only button has a label, tap targets are at least 44 px, colour is never
+the only cue.
+
+### `src/layouts`
+
+| File                                       | What it does                                                                        |
+| ------------------------------------------ | ----------------------------------------------------------------------------------- |
+| `RootLayout.tsx`                           | Wraps every route: `SessionProvider`, page title, skip link, route announcer, scroll restoration, dev persona switcher. |
+| `StudentLayout.tsx`                        | Student shell: app bar and bottom tabs on phones, top bar with links on desktop. Staff who book use it too. |
+| `OnboardingLayout.tsx`                     | Shell for onboarding, status pages and `/terms`: title bar, step progress, back button. |
+| `StaffLayout.tsx`                          | Staff shell: top bar and permission-filtered sidebar (desktop), bottom tabs (phone). |
+| `staffNav.ts`, `studentNav.ts`             | Navigation items, groups and mobile tabs.                                           |
+| `routeHandle.ts`                           | The `RouteHandle` type and `useRouteHandle()`.                                      |
+| `components/BottomTabs`, `SkipLink`, `RouteAnnouncer`, `UserMenu` | Bottom tab bar; skip-to-content link; screen-reader route announcements; desktop account menu. |
+
+### `src/lib`
+
+| File                                       | What it does                                                                          |
+| ------------------------------------------ | ------------------------------------------------------------------------------------- |
+| `env.ts`                                   | Typed build-time env (section 9); `parseMockAreas`, `parsePlainEmail`.                |
+| `constants.ts`                             | Polling intervals, the 3-minute self-cancel grace, the allowed email domain.          |
+| `time.ts`                                  | IST date and time helpers and formatters.                                             |
+| `text.ts`, `names.ts`                      | Clean and check typed text the way the API does (invisible and direction characters, lengths). |
+| `queryClient.ts`                           | Query client defaults.                                                                |
+| `renewal.ts`                               | "Renews every N months" wording from the `verification_validity_months` setting.      |
+| `cancellationReason.ts`                    | Words for why a booking was cancelled, for students and for staff.                    |
+| `deletedUser.ts`                           | Shows "Deleted user" for anonymised accounts.                                         |
+| `staffBooking.ts`                          | The "Staff" label for staff members' own bookings.                                    |
+| `cspNonce.ts`                              | Reads the CSP nonce that nginx writes into `index.html`.                              |
+| `useMediaQuery.ts`, `cn.ts`, `initials.ts` | Breakpoint hook (desktop is 1024 px and up), class joiner, avatar initials.           |
+
+### Styles
+
+`src/styles/index.css` defines the Tailwind theme. The default palette is switched off; only the brand
+and status tokens exist (AU red `#801214`, gold, charcoal, grey tones, green, amber, danger, blue and
+the slot colours). Fonts: Playfair Display for page titles and greetings, Source Sans 3 for the rest.
+`src/styles/contrast.test.ts` checks the token pairs for contrast.
+
+## 8. Mock mode
+
+The mock backend is MSW (Mock Service Worker), running in the browser. It serves the API's shapes from
+an in-memory database, so screens work without the API.
+
+### Turning it on
+
+| Command          | Env file loaded    | Result                                                                    |
+| ---------------- | ------------------ | ------------------------------------------------------------------------- |
+| `pnpm dev:mocks` | `.env.mocks`       | Every area mocked.                                                        |
+| `pnpm dev:api`   | `.env.api`         | No mocks; `/api` is proxied to `API_PROXY_TARGET` (default `http://localhost:8000`). |
+| `pnpm dev`       | `.env.development` | `VITE_USE_MOCKS=true` but `VITE_MOCK_AREAS` is empty, so no area is mocked (section 14). |
+
+`main.tsx` starts the worker only when `import.meta.env.DEV` is true, `VITE_USE_MOCKS` is `true` and
+at least one area is listed.
+
+### Areas
+
+`VITE_MOCK_AREAS` is a comma-separated list. Unset means all areas; empty means none; unknown names
+are ignored; names are case-sensitive. A request whose path belongs to a listed area is answered by
+the mock after 300 ms of fake latency (0 in tests). Any other `/api/v1` request passes through to the
+real API, so mock and real can be mixed. The path patterns are in `src/mocks/areas.ts`.
+
+| Area             | Paths (relative to `/api/v1`)                                                                    |
+| ---------------- | ------------------------------------------------------------------------------------------------ |
+| `auth`           | `/auth/*`, `/me`, `/health`                                                                      |
+| `onboarding`     | `/me/onboarding`                                                                                 |
+| `booking`        | `/sports`, `/slots`, `/bookings`                                                                 |
+| `myBookings`     | `/bookings/{id}/...`, `/me/bookings`, `/me/quota/*`                                              |
+| `staffToday`     | `/admin/home`, `/admin/bookings/today`, `/admin/bookings/roster`, `/admin/bookings/{id}/override` |
+| `idChecks`       | `/admin/users`, `/admin/users/{id}`, `.../status`, `.../id-card/{side}`                          |
+| `idCheckTools`   | `/admin/users/{id}/verification`, `/admin/users/{id}/id-card`                                    |
+| `staffSetup`     | `/admin/blocks*`, `/admin/staff*`, `/admin/sports*`, `/admin/settings`                           |
+| `staffReports`   | `/admin/bookings/history`, `/admin/audit-logs`, `/admin/email-outbox*`                           |
+| `staffAnalytics` | `/admin/analytics`                                                                               |
+
+### Persona switcher and clock
+
+With the `auth` area mocked, a "Mock persona" button appears (`src/dev/PersonaSwitcher.tsx`). It
+changes who `GET /me` returns, resets cached data and goes to that persona's home.
+
+Personas (`src/mocks/personas.ts`): New student (not onboarded), Student waiting, Student photos
+rejected, Student new rules (terms), Student approved, Student access expired, Super admin, Admin,
+Signed out. The choice is kept in `localStorage` (`au-mock-persona`). The mock "Sign in with Google"
+signs in as the last persona used.
+
+The mock server clock starts at 2:20 PM IST on every page load and then runs in real time. The persona
+menu can set other times (kept in `localStorage`, `au-mock-clock`). A "race" toggle makes the next
+last-spot booking fail with `SLOT_FULL`.
+
+### Mock code
+
+| File                                  | What it does                                                                |
+| ------------------------------------- | --------------------------------------------------------------------------- |
+| `mocks/db.ts`                         | In-memory database seed (today, sample sports and courts, students, staff). Rebuilt on every page load. |
+| `mocks/rules.ts`                      | The booking rules and database-row-to-API mappers the handlers share.       |
+| `mocks/handlers/*.ts`                 | `auth`, `student`, `booking`, `staffOps`, `staffAdmin`, `staffSports`, `staffHistory`, `staffEmail`, plus `adminGuard.ts` and `index.ts` (handler order, latency, and a `501 NOT_IMPLEMENTED` catch-all so gaps are obvious). |
+| `mocks/areas.ts`                      | Area path patterns and handler filtering.                                   |
+| `mocks/personas.ts`, `mocks/clock.ts` | Persona and clock storage.                                                  |
+| `mocks/terms.ts`                      | Copy of the backend's terms. `backend/tests/unit/test_terms.py` fails if the two differ; change both together. |
+| `mocks/browser.ts`                    | Starts the worker; if a service worker cannot register, patches `window.fetch` instead (ID-card `<img>` requests are not intercepted then). |
+| `mocks/node.ts`                       | The same handlers for Vitest (`server.listen()`).                           |
+| `mocks/utils.ts`                      | URL helper, error envelope, auth, permission and CSRF guards for handlers.  |
+
+### How it is kept out of production
+
+1. `main.tsx`, `RootLayout.tsx` and `LoginPage.tsx` check `import.meta.env.DEV` and load the mock,
+   persona and developer sign-in code with dynamic `import()`. In a production build those branches
+   are constant false and the bundler drops the code. `lib/env.ts` also forces mocks off outside the
+   dev server, so a `VITE_USE_MOCKS=true` left in `.env` or `.env.local` has no effect on a build.
+2. The `drop-mock-service-worker` plugin in `vite.config.ts` deletes `dist/mockServiceWorker.js`; the
+   nginx Dockerfile removes it again.
+3. `pnpm check:dist` fails if `dist/` has the worker file or marker strings (`mockServiceWorker`,
+   `setupWorker`, `Mock persona`, `mock-csrf-token`, `mock-google-id-token`). CI also greps `dist/`
+   for "Developer sign-in".
+
+## 9. Environment variables
+
+Read at build time by Vite and typed in `src/lib/env.ts`. Files: `.env.example` (documentation),
+`.env.development`, `.env.mocks`, `.env.api`, and the git-ignored `.env.local` and
+`.env.development.local`.
+
+| Variable                     | Default (in code)    | Effect                                                                                          |
+| ---------------------------- | -------------------- | ----------------------------------------------------------------------------------------------- |
+| `VITE_API_BASE_URL`          | `/api/v1`            | Prefix of every API call. Trailing slashes are removed.                                         |
+| `VITE_USE_MOCKS`             | unset (off)          | `true` enables mocks. Dev server only.                                                          |
+| `VITE_MOCK_AREAS`            | all areas when unset | Areas the mock serves (section 8). Empty string: none.                                          |
+| `VITE_GOOGLE_CLIENT_ID`      | empty                | Google OAuth client ID, the same value as the backend's `GOOGLE_CLIENT_ID`. Empty: /login says sign-in is not set up. |
+| `VITE_PRIVACY_CONTACT_EMAIL` | empty                | Contact shown on /privacy. Accepted only as one plain ASCII address (the backend's `PRIVACY_CONTACT_EMAIL` uses the same rule); anything else shows the "not configured" gap. |
+| `VITE_DEV_LOGIN`             | `false`              | `true` shows the developer sign-in on /login. Dev server only.                                  |
+
+Not Vite variables: `API_PROXY_TARGET` (read by `vite.config.ts`, default `http://localhost:8000`,
+where the dev server proxies `/api`) and `E2E_BASE_URL` (Playwright base URL, default
+`http://localhost:8080`).
+
+The production image (`deploy/nginx/Dockerfile`) takes four build arguments: `VITE_API_BASE_URL`
+(default `/api/v1`), `VITE_USE_MOCKS` (default `false`), `VITE_GOOGLE_CLIENT_ID` and
+`VITE_PRIVACY_CONTACT_EMAIL`. `VITE_DEV_LOGIN` is not passed. The values are baked into the bundle, so
+changing one means rebuilding the image.
+
+## 10. npm scripts
+
+From `frontend/package.json`. Run with `pnpm <name>`.
+
+| Script         | Runs                                  | What it does                                                                    |
+| -------------- | ------------------------------------- | ------------------------------------------------------------------------------- |
+| `dev`          | `vite`                                | Dev server on port 5173, `.env.development`.                                    |
+| `dev:mocks`    | `vite --mode mocks`                   | Dev server, all areas mocked (`.env.mocks`).                                    |
+| `dev:api`      | `vite --mode api`                     | Dev server, no mocks (`.env.api`).                                              |
+| `build`        | `tsc -b && vite build`                | Type-check, then build to `dist/` (also writes `dist/sw.js` and `manifest.webmanifest`). |
+| `preview`      | `vite preview`                        | Serves `dist/` on port 4173.                                                    |
+| `check:dist`   | `node scripts/check-dist.mjs`         | Verifies `dist/` (section 13).                                                  |
+| `check:budget` | `node scripts/check-budget.mjs`       | Enforces the size budget (section 13).                                          |
+| `typecheck`    | `tsc -b`                              | TypeScript check only.                                                          |
+| `lint`         | `eslint . --max-warnings=0`           | ESLint with typescript-eslint, react-hooks, react-refresh and jsx-a11y.         |
+| `test`         | `vitest run`                          | Unit and page tests once.                                                       |
+| `test:watch`   | `vitest`                              | The same, watching files.                                                       |
+| `e2e`          | `playwright test`                     | Browser tests against the Docker stack.                                         |
+| `e2e:up`       | `node e2e/stack.ts up`                | `docker compose up -d --build --wait` for the e2e stack, clock moved back to at most noon IST. |
+| `e2e:down`     | `node e2e/stack.ts down`              | `docker compose down -v` for the e2e stack.                                     |
+| `format`       | `prettier --write .`                  | Format all files.                                                               |
+| `format:check` | `prettier --check .`                  | Check formatting.                                                               |
+| `brand:build`  | `node scripts/build-brand-assets.mjs` | Regenerate the favicon, Apple touch icon and PWA icons with `sharp`. Commit the output. |
+
+TypeScript is strict (`tsconfig.app.json`) and also sets `noUnusedLocals`, `noUnusedParameters`,
+`erasableSyntaxOnly` and `verbatimModuleSyntax`.
+
+## 11. Tests
+
+### Unit and page tests (Vitest)
+
+- Config: `vitest.config.ts` (extends `vite.config.ts`). Environment jsdom, set-up file
+  `src/test/setup.ts`, 20 s test timeout.
+- Includes `src/**/*.test.ts(x)` (about 140 files, next to the code) and `e2e/**/*.test.ts` (pure
+  helpers of the e2e suite; no stack needed).
+- `setup.ts` fixes the clock at Friday 11 December 2026, 2:20 PM IST. Only `Date` is faked and it keeps
+  ticking.
+- Page tests render whole flows (router, guards, layouts, Query, mock backend through `mocks/node.ts`)
+  using `src/test/app.tsx` (signs in as a mock persona) and `src/test/utils.tsx` (`makeMe`,
+  `makeSession`, `renderRoutes`).
+- Accessibility: `src/a11y.axe.test.tsx` scans every route (`src/test/routeInventory.ts` reads the list
+  from `router.tsx`) for each role and stage at 375 and 1280 px. `src/a11y.interactions.test.tsx` and
+  `components/ui/a11y.components.test.tsx` cover open sheets, keyboard flows and shared components.
+  jsdom cannot measure contrast, so `styles/contrast.test.ts` checks the token pairs.
+- Build-script tests: `src/test/checkBudget.test.ts`, `src/test/brandAssets.test.ts`.
+
+### End-to-end tests (Playwright)
+
+- Config: `playwright.config.ts`. A real browser against the Docker Compose stack (API, database,
+  worker, mail catcher, nginx) at `E2E_BASE_URL` (default `http://localhost:8080`). Start it with
+  `pnpm e2e:up`. It uses its own Compose project, so it cannot reset the development database.
+- One worker only, because the specs share one database. Service workers are blocked except in the PWA
+  spec. Time zone `Asia/Kolkata`. Retries: 1 in CI, 0 locally. `global-setup.ts` resets the data and
+  refuses to start when the stack's clock is too close to midnight.
+- Sign-in uses the API's `AUTH_TEST_MODE`; the browsers block Google hosts.
+
+| Project            | Device                     | Specs                                                          |
+| ------------------ | -------------------------- | -------------------------------------------------------------- |
+| `desktop-chromium` | Desktop Chrome, 1366 x 768 | shared, student, staff and super-admin specs, PWA              |
+| `mobile-webkit`    | iPhone 13                  | shared and student specs                                       |
+| `mobile-chromium`  | Pixel 7                    | staff and super-admin specs, `a11y.spec.ts`                    |
+
+Specs in `e2e/`: `a11y` (axe on every route, role and state), `sign-in-google-script`,
+`student-books-court`, `staff-books-own-court`, `staff-cancels-booking`, `staff-checks-ids`,
+`super-admin-blocks-court`, `super-admin-repeating-block`, `super-admin-retries-email`,
+`super-admin-sets-up-sports`, `pwa-service-worker`. Helpers are in `e2e/helpers/` (API, auth,
+fixtures, mail catcher, outbox, axe). `e2e/fixtures/` holds two sample ID photos.
+
+### What runs where
+
+| Check                                                                          | Local command                              | CI workflow                                                                                    |
+| ------------------------------------------------------------------------------ | ------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| Lint, typecheck, Vitest, build, `check:dist`, `check:budget`, no developer sign-in in `dist/` | section 10                                 | `.github/workflows/frontend.yml` (changes under `frontend/`, on pull requests and pushes to `main`) |
+| Playwright                                                                     | `pnpm e2e:up`, `pnpm e2e`, `pnpm e2e:down` | `.github/workflows/e2e.yml` (every pull request and push to `main`)                            |
+
+`format:check` is not run by `frontend.yml` or `e2e.yml`.
+
+## 12. PWA and service worker
+
+The app is installable and, offline, opens to its own error screens. Design record:
+[`docs/05-decisions/ADR-015-installable-app-service-worker.md`](../../docs/05-decisions/ADR-015-installable-app-service-worker.md).
+
+| Piece                              | What it does                                                                          |
+| ---------------------------------- | ------------------------------------------------------------------------------------- |
+| `src/pwa/sw.js`                    | The worker source, with two placeholders.                                             |
+| `src/pwa/buildServiceWorker.ts`    | Fills the placeholders: the files to keep on install and a build id made from every built file's name. |
+| `vite.config.ts`                   | Plugin `app-service-worker` writes `dist/sw.js` after the build. Plugin `web-manifest` serves and emits `/manifest.webmanifest`, with content-hashed icon URLs, from `src/assets/brand/manifest.json`. |
+| `src/pwa/registerServiceWorker.ts` | Registers `/sw.js` (production only, from `main.tsx`), notices a waiting version, swaps only when the user asks, then reloads once. |
+| `src/pwa/UpdateNotifier.tsx`       | Toast "A new version of the app is ready" with a Reload button. Never reloads by itself. |
+| `src/pwa/reloadOnStaleChunk.ts`    | If a lazy file is gone after a release (`vite:preloadError`), reload once; never in a loop (one reload per minute). |
+
+Worker behaviour (`sw.js`): on install it keeps `/index.html`, the manifest and the files `index.html`
+loads. Other `/assets/*` files are kept the first time they are used. It ignores `/api/*`, non-GET
+requests, other origins and `/sw.js`. Page navigations try the network first and fall back to the kept
+`/index.html`. Old caches (prefix `au-sports-`) are deleted on activate. A new worker waits until the
+page sends `SKIP_WAITING`.
+
+In `pnpm dev` there is no app worker (the mock worker owns the scope). To try it: `pnpm build`,
+`pnpm preview`, open `http://localhost:4173` in Chrome, rebuild, and bring the tab to the front.
+
+## 13. Build checks and performance budget
+
+### `scripts/check-dist.mjs` (`pnpm check:dist`)
+
+Run after `pnpm build`. It fails when:
+
+- `dist/mockServiceWorker.js` exists, or any built file contains a mock marker (section 8);
+- `dist/sw.js` is missing, still has a placeholder, does not keep `/index.html`, the manifest and every
+  file `index.html` loads, lists a file that is not built, or lists anything under `/api`;
+- any file name or reference matches an AU logo file (`au-logo*`, `au-mark*`);
+- `index.html` or the bundle would break the Content-Security-Policy nginx sends: an inline script or
+  style, a `style=` attribute, an inline event handler, a source that is not the same origin, not exactly
+  one `<meta name="csp-nonce" content="__CSP_NONCE__" />`, a font inlined as a data URL, CSS loading
+  from another origin, or the `heic2any` worker code.
+
+### `scripts/check-budget.mjs` (`pnpm check:budget`)
+
+Measures bytes, never time, so the result does not depend on the machine. JavaScript and CSS are
+measured gzipped (level 9). 1 KB is 1000 bytes.
+
+| Limit                                        | Value                                                                  |
+| -------------------------------------------- | ---------------------------------------------------------------------- |
+| First visit to `/login`, JavaScript, gzipped | 200 KB                                                                 |
+| First visit to `/book`                       | 200 KB                                                                 |
+| First visit to `/admin`                      | 250 KB                                                                 |
+| CSS, gzipped                                 | 35 KB                                                                  |
+| `.woff2` files in `dist/`                    | at most 5, Latin subsets only                                          |
+| Preloaded fonts                              | Source Sans 3 weights 400 and 600, and the files must exist in `dist/assets` |
+
+"First visit" means the entry chunk and preloads in `index.html`, the route's page chunk and the chunks
+it imports statically. The check also fails if `heic2any`, `browser-image-compression`, `recharts` or
+`msw` (and `@react-oauth/google` for `/book` and `/admin`) appear in those first-visit graphs. To change
+a limit, edit `BUDGET` in the script and the matching test in `src/test/checkBudget.test.ts`.
+
+## 14. Known issues
+
+Found while writing this reference. Not fixed here.
+
+1. **`pnpm dev` does not mock.** `.env.development` sets `VITE_USE_MOCKS=true` with an empty
+   `VITE_MOCK_AREAS`, which means no areas. Use `pnpm dev:mocks` for the offline demo. The old
+   frontend README said `pnpm dev` mocks everything.
+2. **Terms endpoints are not mocked in the browser.** `src/mocks/areas.ts` has no pattern for `/terms`,
+   `/me/terms` or `/admin/terms`, and the browser mock keeps only handlers that belong to a listed
+   area. In `pnpm dev:mocks` those three calls therefore go to the real API; the Vitest mock server has
+   no such filter and serves them. Without a running API, `/terms` and the Rules & regulations page
+   cannot load in the browser mock. Found by reading `areas.ts`; not run in a browser (unverified).
