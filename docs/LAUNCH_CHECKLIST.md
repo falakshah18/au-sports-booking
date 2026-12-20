@@ -67,6 +67,7 @@ echo -n "<app password>" | gcloud secrets create smtp-password --data-file=- --p
 Notes:
 - Do not paste the app password into chat, issues or commits.
 - If the owner cannot see App passwords, the AU Google Workspace admin may have disabled them. The AU IT team would need to enable them. This is the most likely blocker.
+- **20 Dec 2026:** Gmail refused the stored App password (`535 5.7.8 Username and Password not accepted`), so no email has gone out yet. Gmail hangs up after a refused AUTH PLAIN instead of replying, which the app logged as `SMTPServerDisconnected` and retried; since #316 the app logs in with AUTH LOGIN, so a refused password shows as an auth problem on Email problems and sending pauses. Fix: the mailbox owner checks 2-Step Verification is on, creates a new App password, and adds it with `gcloud secrets versions add smtp-password --data-file=-`; then redeploy the backend (`deploy.sh --only backend`) and run the test email.
 
 ## 3. Send the Super admin emails
 
