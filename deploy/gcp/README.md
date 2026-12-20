@@ -38,6 +38,8 @@ The Super admin and the email sender are interim (a developer's account and mail
 ./deploy/gcp/deploy.sh --only backend  # image, migrations, api, scheduler job
 ```
 
+On Windows, run it from Git Bash as before: `deploy.sh` stops Git Bash from rewriting the `VITE_*` values (on 20 Dec 2026 a build turned `/api/v1` into `C:/Program Files/Git/api/v1` and the live site could not reach the API), and `pnpm check:dist` now refuses a bundle whose API base is not a path on the site. After a hosting deploy, open the site and check the sign-in page loads, not "We couldn't reach the server".
+
 After the first deploy, also run `./deploy/gcp/deploy.sh --print-forwarded-for`. Check that `client_ip` in the api log is your own public IP. If it isn't, set `TRUSTED_PROXY_HOPS` in `config.env` so it is, and deploy again.
 
 ## First run: check the real sports and courts
