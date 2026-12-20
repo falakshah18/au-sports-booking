@@ -66,6 +66,10 @@ pnpm check:dist && pnpm check:budget   # after the build, as the Frontend workfl
 The browser end-to-end tests (Playwright, the `E2E` workflow, #91) run against the Docker Compose stack:
 `pnpm e2e:up`, then `pnpm e2e`, then `pnpm e2e:down` (from `frontend/`; they sign in with `AUTH_TEST_MODE`, never with Google).
 
+## What happens after a merge
+
+A push to `main` deploys to production by itself, but only after every test and scan for that commit has passed (`.github/workflows/deploy.yml`). The workflows, the gate, rollback and the one-time setup are in [docs/07-operations/ci-cd.md](docs/07-operations/ci-cd.md). Treat a merge as a release.
+
 ## Branch protection proposal (for the repo owner)
 
 Contributors cannot change repository settings, so this is a proposal for the repo owner to
@@ -141,6 +145,7 @@ Caveats:
   `workflow / ` prefix and `(pull_request)` suffix the PR's checks list shows (`lint`, not
   `backend / lint`). Compare with a recent PR before saving.
 - `trivy-config (warn only)` in `security.yml` never fails, so it is not a required check.
-- Code Owner review only works once `.github/CODEOWNERS` contains real usernames or teams.
+- Code Owner review only works once `.github/CODEOWNERS` contains real usernames or teams; the placeholder lines in it are commented out until AU fills them (see the TODO at its top).
+- `E2E` (`Playwright`) has no `paths` filter and is not in the list above. Add it if a failing browser test should block a merge; it already blocks the deploy.
 - Settings for Dependabot, secret scanning, push protection, CodeQL and private vulnerability
   reporting: [docs/07-operations/security-scanning.md](docs/07-operations/security-scanning.md#repository-settings-repo-owner).

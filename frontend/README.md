@@ -1,221 +1,87 @@
-# AU Sports Booking — frontend
+# AU Sports Booking: frontend
 
-React 19 + TypeScript (strict) + Vite + Tailwind CSS v4 + React Router v7 + TanStack Query v5.
-The backend contract is `docs/03-architecture/api-design.md` (FastAPI under `/api/v1`); in
-development the app runs against an in-browser mock backend (MSW) so every screen works without
-the API.
+The web app students and sports office staff use. React 19, TypeScript (strict), Vite 8,
+Tailwind CSS 4, React Router 8 and TanStack Query 5. It talks to the FastAPI backend under
+`/api/v1`.
 
-## Run it
+The full developer reference (routes, permissions, API client, mocks, tests, PWA) is in
+[`handover/code-reference/frontend.md`](../handover/code-reference/frontend.md).
+The API contract is [`docs/03-architecture/api-design.md`](../docs/03-architecture/api-design.md).
+
+## Requirements
+
+| Tool    | Version                                                                      |
+| ------- | ---------------------------------------------------------------------------- |
+| Node.js | 24 or newer (`engines` in `package.json`; CI and the Docker build use 24)    |
+| pnpm    | the version in `packageManager` in `package.json` (`corepack enable` gets it) |
+
+There is no `.nvmrc`. Docker is only needed for the end-to-end tests.
+
+## Install
 
 ```bash
-pnpm install
-pnpm dev          # http://localhost:5173 with the mock backend (VITE_USE_MOCKS=true in .env.development)
+cd frontend
+pnpm install --frozen-lockfile
 ```
 
-| Script                         | What it does                                                             |
-| ------------------------------ | ------------------------------------------------------------------------ |
-| `pnpm dev`                     | Vite dev server (mock areas from `.env.development`, all by default)     |
-| `pnpm dev:mocks`               | Dev server with every area mocked (demos, design reviews, personas)      |
-| `pnpm dev:api`                 | Dev server with no mocks: everything goes to the real API                |
-| `pnpm check:dist`              | After `pnpm build`: no mock code in `dist/`, `sw.js` complete            |
-| `pnpm build`                   | Type-check + production build into `dist/` (mock code is not included)   |
-| `pnpm preview`                 | Serve `dist/`                                                            |
-| `pnpm typecheck`               | `tsc -b`                                                                 |
-| `pnpm lint`                    | ESLint (typescript-eslint, react-hooks, jsx-a11y), zero warnings allowed |
-| `pnpm test`                    | Vitest + Testing Library (jsdom)                                         |
-| `pnpm format` / `format:check` | Prettier                                                                 |
+## Run
 
-Environment (see `.env.example`; put overrides in `.env.local` / `.env.development.local`):
+| Command            | What you get                                                                                                   |
+| ------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `pnpm dev:mocks`   | Dev server at http://localhost:5173 with the whole backend faked in the browser. No API needed. Start here.     |
+| `pnpm dev:api`     | Dev server with no mocks. `/api` is proxied to `API_PROXY_TARGET` (default `http://localhost:8000`).          |
+| `pnpm dev`         | Dev server using `.env.development`. As committed that file lists no mock areas, so it behaves like `dev:api`. |
+| `pnpm build`       | `tsc -b`, then a production build into `dist/`.                                                                |
+| `pnpm preview`     | Serves `dist/` at http://localhost:4173.                                                                       |
 
-| Variable                     | Default       | Meaning                                                                                                                                                                                                                                                                                                                    |
-| ---------------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `VITE_API_BASE_URL`          | `/api/v1`     | Base of the versioned API. The client calls `${VITE_API_BASE_URL}/me` etc.                                                                                                                                                                                                                                                 |
-| `VITE_USE_MOCKS`             | `true` in dev | `'true'` starts MSW. Anything else uses the real API (`/api` is proxied to `API_PROXY_TARGET`, default `http://localhost:8000`).                                                                                                                                                                                           |
-| `VITE_GOOGLE_CLIENT_ID`      | (empty)       | Google OAuth client ID for /login (same value as the backend's `GOOGLE_CLIENT_ID`). Unset = /login says sign-in isn't set up. Not needed while `auth` is mocked (`pnpm dev:mocks`).                                                                                                                                        |
-| `VITE_PRIVACY_CONTACT_EMAIL` | (empty)       | Grievance contact shown on /privacy (#103). Interim: the Super admin's address; must be an official AU legal / privacy address before launch. One plain `name@domain`; unset or anything else = /privacy shows a visible "contact not configured" gap. Docker builds take it from the root `.env` `PRIVACY_CONTACT_EMAIL`. |
-| `VITE_MOCK_AREAS`            | see below     | Comma-separated areas MSW serves when `VITE_USE_MOCKS=true` (table below). Empty = MSW does not start.                                                                                                                                                                                                                     |
+To run against the Docker stack from the repo root: `docker compose up`, then
+`API_PROXY_TARGET=http://localhost:8080 pnpm dev:api`. The API checks the `Origin` header on every
+write, so its `CORS_ORIGINS` setting must include `http://localhost:5173`.
 
-### Per-area mocks and the real API
+## Check
 
-With `VITE_USE_MOCKS=true` the mock worker registers only the handlers whose path belongs to a
-listed area and bypasses everything else, so the other `/api/v1/*` requests go through Vite's
-proxy to the real backend (`API_PROXY_TARGET`, default `http://localhost:8000`; the compose
-nginx is `http://localhost:8080`). Example, student pages real and Block courts mocked:
-`VITE_MOCK_AREAS=staffSetup pnpm dev` (put it in `.env.development.local`).
+| Command                | What it does                                                                                       |
+| ---------------------- | -------------------------------------------------------------------------------------------------- |
+| `pnpm lint`            | ESLint, zero warnings allowed.                                                                     |
+| `pnpm typecheck`       | `tsc -b`.                                                                                          |
+| `pnpm test`            | Vitest, once (jsdom, mock backend in memory).                                                      |
+| `pnpm test:watch`      | Vitest in watch mode.                                                                              |
+| `pnpm format`          | Prettier, rewrites files.                                                                          |
+| `pnpm format:check`    | Prettier, check only.                                                                              |
+| `pnpm check:dist`      | After `pnpm build`: no mock code in `dist/`, `sw.js` complete, no AU logo, bundle fits the CSP.    |
+| `pnpm check:budget`    | After `pnpm build`: gzipped JavaScript per route, CSS size and font file count against the limits. |
+| `pnpm e2e:up`          | Builds and starts the Docker stack for the browser tests (own Compose project, own database).      |
+| `pnpm e2e`             | Playwright tests against that stack (`E2E_BASE_URL`, default `http://localhost:8080`).             |
+| `pnpm e2e:down`        | Stops the stack and deletes its volumes.                                                           |
+| `pnpm brand:build`     | Regenerates the app icons in `src/assets/brand/` from the glyph in `scripts/build-brand-assets.mjs`. |
 
-| Area             | Endpoints                                                                                                                             | Switched off by |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
-| `auth`           | `/auth/*`, `GET /me`                                                                                                                  | #83             |
-| `onboarding`     | `/programs`, `/me/onboarding`                                                                                                         | #85 (done)      |
-| `booking`        | `/sports`, `/slots`, `POST /bookings`                                                                                                 | #86 (done)      |
-| `myBookings`     | `POST /bookings/{id}/cancel`, `/me/bookings`, `/me/quota/*`                                                                           | #52, #53 (done) |
-| `staffToday`     | `/admin/home`, `/admin/bookings/today`, `/admin/bookings/roster`, `/admin/bookings/*/override`                                        | #87 (done)      |
-| `idChecks`       | `/admin/users`, `/admin/users/{id}`, `/admin/users/{id}/status`, `/admin/users/{id}/id-card/{side}`, `POST /admin/users/bulk-approve` | #88, #41 (done) |
-| `idCheckTools`   | `PATCH /admin/users/{id}/verification`, `DELETE /admin/users/{id}/id-card`                                                            | #42, #44        |
-| `staffSetup`     | `/admin/blocks*`, `/admin/sports*`, `/admin/venues*`, `/admin/programs*`, `/admin/staff*`, `/admin/settings`                          | #89 (done)      |
-| `staffReports`   | `/admin/bookings/history`, `/admin/audit-logs`, `/admin/email-outbox*`                                                                | #90 (built)     |
-| `staffAnalytics` | `/admin/analytics`                                                                                                                    | #73, #90 (done) |
+CI (`.github/workflows/frontend.yml`) runs lint, typecheck, test, build, `check:dist` and
+`check:budget` on every change under `frontend/`. `.github/workflows/e2e.yml` runs the browser tests.
 
-"Stop access" for an approved student (#42) uses the built `PATCH /admin/users/{id}/status`, so with
-`idChecks` on the real API it gets the API's `409 INVALID_STATUS_TRANSITION` until #42 lands; use
-`pnpm dev:mocks` to demo it.
+## Environment variables
 
-Area names are case-sensitive and unknown names are ignored, so a typo can leave an area (or, if
-nothing valid is left, MSW itself) off. When a feature moves to the real API, remove its area from `VITE_MOCK_AREAS` in `.env.development`
-and `.env.mocks`. The Mock persona button only shows while `auth` is mocked.
+Set them in `.env.local` or `.env.development.local` (both git-ignored). All are read at build
+time; the production Docker image bakes in the four it is given (`deploy/nginx/Dockerfile`).
 
-**Running against the Docker stack:** `docker compose up`, then
-`API_PROXY_TARGET=http://localhost:8080 pnpm dev:api`. The API checks `Origin` on every mutation
-(POST/PATCH/DELETE), so `CORS_ORIGINS` must include `http://localhost:5173` (Vite) and
-`http://localhost:8080` (compose nginx) in development, or mutations fail with `CSRF_FAILED`.
+| Variable                     | Default   | Effect                                                                                                         |
+| ---------------------------- | --------- | -------------------------------------------------------------------------------------------------------------- |
+| `VITE_API_BASE_URL`          | `/api/v1` | Prefix of every API call.                                                                                      |
+| `VITE_USE_MOCKS`             | unset     | `true` starts the in-browser mock backend. Dev server only; production builds ignore it.                       |
+| `VITE_MOCK_AREAS`            | all areas | Which parts of the API the mock serves (see the reference). Empty means none.                                  |
+| `VITE_GOOGLE_CLIENT_ID`      | empty     | Google OAuth client ID for the sign-in button. Empty: /login says sign-in is not set up.                       |
+| `VITE_PRIVACY_CONTACT_EMAIL` | empty     | Contact address on /privacy. Must be one plain address; otherwise the page shows a "not configured" gap.       |
+| `VITE_DEV_LOGIN`             | `false`   | `true` shows a developer sign-in form on /login. Dev server only; needs `AUTH_TEST_MODE=true` on the API.      |
 
-Production builds never start MSW (dev-only dynamic `import()`), and the build removes
-`public/mockServiceWorker.js` from `dist/`; CI runs `pnpm check:dist` to verify both. A
-`VITE_USE_MOCKS=true` left in `.env` or `.env.local` (which `vite build` also reads) is ignored
-outside the dev server, so a production build always talks to the real API.
-
-## Installable app and service worker (ADR-015)
-
-`src/pwa/sw.js` is the app's service worker. The build (`appServiceWorker` in `vite.config.ts`) fills in
-the list of built files and writes `dist/sw.js`; `main.tsx` registers it in production builds only (in
-`pnpm dev` the mock backend's worker owns the scope). It keeps the shell and the files `index.html` loads on install, other
-`/assets/*` files when first used (ADR-016), never touches
-`/api/`, and never takes over by itself: a new version shows "A new version of the app is ready" with a
-Reload button (`src/pwa/UpdateNotifier.tsx`). To try it by hand: `pnpm build && pnpm preview`, open
-`http://localhost:4173`, then change something, build again and bring the tab to the front. DevTools,
-Application, Service Workers shows its state. The built-in browser pane of Claude Desktop does not
-support service workers; use Chrome.
-
-### API client behaviour
-
-`apiFetch` copies the `csrf_token` cookie into `X-CSRF-Token` on mutations (a value that can't be a
-header is left out); on `403 CSRF_FAILED` it refetches `GET /me` and retries once. No other failure is
-retried, so a mutation the server may already have applied is never sent twice. A 401 clears the cache and goes to `/login?next=<path>` with
-one toast; 403 `FORBIDDEN` / `FORBIDDEN_ROLE` / `ACCOUNT_UNVERIFIED` refetch `/me` and send the user
-home (guards handle unverified students). 429 errors carry `retryAfterSeconds` (see
-`useRetryAfter`); requests time out after 20 s (60 s uploads) as `TIMEOUT`; `ApiError.requestId`
-comes from `X-Request-ID`. Error copy is `messageForCode` / `getErrorMessage` (error-handling.md).
-
-CI: `.github/workflows/frontend.yml` runs lint, typecheck, test and build on every PR touching
-`frontend/**` (pnpm + Node 24, `pnpm install --frozen-lockfile`).
-
-## Mock backend and personas
-
-- `src/mocks/db.ts` seeds **today** (IST) with sample courts, not AU's (real courts are whole
-  courts a Super admin adds, #61; production starts with none, #152): Badminton Courts 1–4 (4 spots
-  each, Court 5 closed) and Table tennis Tables 1–2 (2 spots) keep the shared-spots screens covered
-  until #153, Tennis Court 1 is a whole court; 8 AM–8 PM, 60-min slots;
-  a recurring "Practice" block 6–7 PM on Badminton Courts 1–2; a tennis tournament block tomorrow;
-  7 students waiting for an ID check; staff Sonia Mehta (Super admin), Ravi Kumar and Pooja Desai
-  (Reception admins), Amit Trivedi (View only) and kunal.shah@ (View only, not signed in yet);
-  programmes BTech/BSc/BA/BBA/BCom/IMBA/IMBTech/Life Sciences (names only); approved access lasts
-  6 months (`verification_validity_months`, ADR-012); activity-log and 7 days of history rows.
-- The seed is rebuilt on every page load. Requests take ~300 ms (0 in tests).
-- **Mock persona** button (bottom right, dev only): New student (not onboarded) · Student – waiting ·
-  Student – photos rejected · Student – approved · Student – access expired · Super admin ·
-  Reception admin · View only · Signed out. `GET /me` returns the chosen persona; switching
-  navigates to that persona's home. Stored in `localStorage` (`au-mock-persona`).
-  Mock "Sign in with Google" signs back in as the last persona used.
-- **Mock clock**: the server's "now" starts at 2:20 PM IST on page load (so the grid shows a mix of
-  past / open / last spot / full / closed). Change it in the persona menu (9:10 AM, 6:40 PM, real time).
-- **Race toggle**: "Next last-spot booking fails with SLOT_FULL" lets you test screen S08.
-- If the browser can't register a Service Worker (plain-http LAN address on a phone, embedded
-  browsers), the mocks fall back to patching `window.fetch` (ID-card `<img>`s won't load then).
-- Unwritten endpoints answer `501 NOT_IMPLEMENTED` with the method and path, so gaps are obvious.
-
-## Folder structure
+## Folder map
 
 ```
-src/
-  main.tsx, App.tsx        entry: fonts, CSS, MSW (dev), QueryClient, toasts, router
-  router.tsx               every route (lazy pages), guards and route `handle` metadata
-  styles/index.css         Tailwind v4 `@theme` brand tokens (default palette switched off)
-  assets/brand/            the neutral icon (icon.svg, icons/ favicon, Apple touch and PWA PNGs)
-                           and manifest.json. No AU logo (#107). The icons are generated by
-                           `pnpm brand:build`; don't edit by hand. Vite hashes the URLs; the webManifest plugin emits
-                           /manifest.webmanifest.
-  auth/                    SessionProvider, useSession/useCan, permissions, guards, student stages, role labels
-  components/ui/           the UI kit (import from '@/components/ui')
-  components/              brand/Wordmark, RoleTag, PagePlaceholder, NoAccess, FullPageError
-  layouts/                 RootLayout, StudentLayout, OnboardingLayout, StaffLayout, nav config
-  lib/api/                 client (apiFetch), types (DTOs), endpoints, queryKeys, core queries, error copy
-  lib/                     env, time (IST helpers), constants, cn, initials, queryClient
-  features/<feature>/      one folder per page (see table below)
-  mocks/                   MSW: db seed, rules, personas, clock, handlers/<area>.ts, browser/node setup
-  dev/                     PersonaSwitcher (dev only)
-  test/                    Vitest setup + render helpers (makeMe, makeSession, renderRoutes)
+src/            application code (see the reference for each folder)
+public/         mockServiceWorker.js (dev only, removed from dist/ by the build)
+scripts/        check-dist.mjs, check-budget.mjs, build-brand-assets.mjs
+e2e/            Playwright specs, helpers and fixtures
 ```
 
-## Conventions for page work
+## Known mismatch
 
-- **Your page** is `src/features/<feature>/<Name>Page.tsx` with a default export (already wired in
-  `router.tsx`; replace the `PagePlaceholder`). Put feature components next to it
-  (`features/today/RosterPanel.tsx`) and feature hooks in `features/<feature>/queries.ts`.
-- **Data**: always TanStack Query — no `useEffect` fetching. Call the typed functions in
-  `lib/api/endpoints.ts`; build keys from `queryKeys` (nest new keys under the existing roots, e.g.
-  `queryKeys.admin.today(...)`); poll live views with `refetchInterval` (`POLL_STAFF_LIVE_MS`,
-  `POLL_SLOTS_MS`). Core hooks: `useMe`, `useSports`, `useVenues`, `useSlots`, `useQuota`,
-  `useMyBookings`, `useCreateBooking`, `useCancelBooking`, `useSettings`, `usePrograms`,
-  `useStaffHomeSummary`.
-- **Errors**: `apiFetch` throws `ApiError { status, code, message, details }`. Use
-  `isApiError(e, 'SLOT_FULL')` to branch and `getErrorMessage(e)` for the plain-English copy from
-  `docs/04-engineering/error-handling.md`. A 401 anywhere signs the user out automatically.
-- **Permissions**: `useCan(Permission.MANAGE_BOOKINGS)` (or `can(me, …)`). Values are the
-  lowercase strings `GET /me` sends in `permissions` (`'manage_bookings'`); the role table is the
-  fallback. **Hide, don't disable** what a role can't use. View only copy lives in `auth/roles.ts`.
-- **Time**: use `server_time` from responses and the helpers in `lib/time.ts` (`formatTime`,
-  `formatTimeRange`, `formatDate`, `istDateTime`), never the device clock, for slot logic.
-- **UI**: build from `@/components/ui`; Playfair (`font-display`) only for page titles and
-  greetings (`PageHeader`); every icon-only button needs a label; tap targets ≥ 44 px; colour is
-  never the only cue (slot words come from `slotStatus()`).
-- **Mocks**: add handlers to your area file and stay inside your marked section to avoid merge
-  conflicts. Guard with `requireStaff(Permission.X)` / `requireStudent()`, call
-  `checkCsrf(request)` on mutations and `logAudit({...})` after staff mutations; use
-  `mockNow()` / `mockToday()`; reuse `rules.ts` (`slotWindows`, `confirmedInSlot`, `blockFor`,
-  `nextSpotNo`, `toBooking`, `toQueueItem`, …). Write a test with `src/mocks/node.ts` if useful.
-
-| Mock handler file        | Owns                                                                                                                                  |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `handlers/auth.ts`       | `/health`, `/auth/google`, `/auth/logout`, `/me` (done)                                                                               |
-| `handlers/student.ts`    | `/programs` (done); TODO `POST /me/onboarding` (onboarding pages)                                                                     |
-| `handlers/booking.ts`    | `/sports`, `/slots`, `/me/quota/today`, `/bookings`, `/me/bookings`, `/bookings/{id}/cancel` (done)                                   |
-| `handlers/staffOps.ts`   | `/admin/home` (done); TODO Today/roster/override (today page), `/admin/users*` (verifications page), history/analytics (history page) |
-| `handlers/staffAdmin.ts` | `GET/PATCH /admin/settings` (done); TODO sports/venues (venues page), programmes, blocks, staff, audit-logs                           |
-
-## Routes and wireframes
-
-| Route                             | Page file                                      | Guard                                       | Wireframes                     |
-| --------------------------------- | ---------------------------------------------- | ------------------------------------------- | ------------------------------ |
-| `/login`                          | `features/auth/LoginPage.tsx`                  | signed-out only                             | S01                            |
-| `/onboarding/details`             | `features/onboarding/DetailsPage.tsx`          | student: not onboarded / rejected / expired | S02                            |
-| `/onboarding/photos`              | `features/onboarding/PhotosPage.tsx`           | same                                        | S03                            |
-| `/pending`                        | `features/onboarding/PendingPage.tsx`          | student: waiting                            | S04                            |
-| `/rejected`                       | `features/onboarding/RejectedPage.tsx`         | student: rejected                           | S11                            |
-| `/reverify`                       | `features/onboarding/ReverifyPage.tsx`         | student: expired                            | S13                            |
-| `/book` (`?sport=&venue=&start=`) | `features/booking/BookPage.tsx`                | approved student                            | S05, S06, S07, S08, SD01, SD02 |
-| `/my-bookings`                    | `features/my-bookings/MyBookingsPage.tsx`      | approved student                            | S09, S10                       |
-| `/profile`                        | `features/profile/ProfilePage.tsx`             | approved student                            | S12                            |
-| `/admin`                          | `features/staff-home/StaffHomePage.tsx`        | staff                                       | AD01, AD10, AM01               |
-| `/admin/today`                    | `features/today/TodayPage.tsx`                 | `view_bookings`                             | AD02, AD11, AM02, AM03, AM12   |
-| `/admin/verifications`            | `features/verifications/VerificationsPage.tsx` | `review_ids`                                | AD03, AM04, AM05, AM06         |
-| `/admin/blocks`                   | `features/blocks/BlocksPage.tsx`               | `block_courts`                              | AD04, AM07, AM08, AM09         |
-| `/admin/venues`                   | `features/venues/VenuesPage.tsx`               | `manage_setup`                              | AD07, AM11                     |
-| `/admin/programs`                 | `features/programs/ProgramsPage.tsx`           | `manage_setup`                              | —                              |
-| `/admin/staff`                    | `features/staff/StaffPage.tsx`                 | `manage_staff`                              | AD05, AD06                     |
-| `/admin/settings`                 | `features/settings/SettingsPage.tsx`           | `manage_setup`                              | AD08                           |
-| `/admin/history`                  | `features/history/HistoryPage.tsx`             | `view_history`                              | AD09                           |
-| `/admin/audit`                    | `features/audit/AuditPage.tsx`                 | `view_audit_log`                            | —                              |
-| `/admin/more`                     | `features/more/MorePage.tsx`                   | staff                                       | AM10                           |
-| `/admin/help`                     | `features/help/HelpPage.tsx`                   | staff                                       | —                              |
-| `/`                               | redirect to the user's home                    |                                             |                                |
-| `*`                               | `features/errors/NotFoundPage.tsx`             |                                             |                                |
-
-Student stages: not onboarded → `/onboarding/details`, waiting → `/pending`, rejected → `/rejected`,
-expired → `/reverify`, approved → `/book`; staff → `/admin`; signed out → `/login`. A staff member
-opening a page their role can't use sees "You don't have access to this page"; students opening
-`/admin/*` go to their own home. Wireframe PNGs use the same IDs (`S05-book-a-court.png`, …).
-
-## Contract notes
-
-`lib/api/types.ts` mirrors api-design.md field-for-field. Anything the docs don't define is marked
-`// TODO(contract): not in api-design.md` — search for it before relying on such a field.
+`.env.development` sets `VITE_USE_MOCKS=true` with an empty `VITE_MOCK_AREAS`, which means no mock
+area is served, so plain `pnpm dev` talks to the real API. Use `pnpm dev:mocks` for the offline demo.

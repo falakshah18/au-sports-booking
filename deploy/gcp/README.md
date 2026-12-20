@@ -1,19 +1,24 @@
 # Deploying to Firebase (Hosting + Cloud Run + Cloud SQL)
 
-Architecture and its trade-offs are in [ADR-013](../../docs/05-decisions/ADR-013-firebase-hosting-cloud-run.md). Tracking issue: [#296](https://github.com/falakshah18/au-sports-booking/issues/296).
+Architecture and its trade-offs are in [ADR-013](../../docs/05-decisions/ADR-013-firebase-hosting-cloud-run.md) and [ADR-016](../../docs/05-decisions/ADR-016-scale-to-zero-scheduler-tick.md). Tracking issue: [#296](https://github.com/falakshah18/au-sports-booking/issues/296). Deploying from GitHub on every push to `main` (the one-time setup, the test gate, rollback): [docs/07-operations/ci-cd.md](../../docs/07-operations/ci-cd.md).
 
-## Current deployment (18 Dec 2026)
+## What a deploy sets up
+
+This is what `deploy.sh` and `setup.sh` create, read from the scripts and `config.env`. The live project was last checked by hand on 18 Dec 2026, before ADR-016 was deployed. Anything marked "as set by deploy.sh" has not been checked against the live project since: not verified, needs gcloud access.
 
 | Piece | Value |
 |---|---|
 | Site | https://sportsbooking-ahduni.web.app (also `.firebaseapp.com`) |
-| api | Cloud Run service `api`, asia-south1, min 1 / max 2 instances (*min 0 from the next deploy*) |
-| worker | Cloud Run worker pool `worker`, 1 instance (*replaced on the next deploy by the Cloud Scheduler job `worker-tick`, which calls `POST /api/v1/internal/tick` once a minute*) |
-| migrations | Cloud Run job `migrate` |
-| database | Cloud SQL `sports-db`, PostgreSQL 16, db-f1-micro |
+| api | Cloud Run service `api`, asia-south1, 1 CPU, 1 GiB, max 2 instances (`API_MAX_INSTANCES`), **min 0** (`API_MIN_INSTANCES`): as set by deploy.sh |
+| background work | No worker pool. Cloud Scheduler job `worker-tick` (every minute, time zone Asia/Kolkata, signs in as `sports-scheduler`) calls `POST /api/v1/internal/tick`; the api sends the due emails and runs the daily jobs in that request: as set by deploy.sh. `deploy.sh` deletes the old Cloud Run worker pool `worker` if it still exists |
+| migrations | Cloud Run job `migrate` (runs as `sports-migrate`, executed on every deploy) |
+| database | Cloud SQL `sports-db`, PostgreSQL 16, `db-f1-micro` (`SQL_TIER`) |
 | ID photos | bucket `sportsbooking-ahduni-id-cards` (private, mounted at `/data/id-cards`) |
-| secrets | `database-url`, `migration-database-url`, `jwt-secret`, `smtp-password` |
-| proxy hops | `TRUSTED_PROXY_HOPS=2` (logged client IPs are real addresses) |
+| secrets | `database-url`, `migration-database-url`, `jwt-secret`, `smtp-password` (Secret Manager) |
+| images | Artifact Registry `sports`, newest 2 kept (`AR_KEEP_IMAGES`) |
+| proxy hops | `TRUSTED_PROXY_HOPS=2` (on 18 Dec 2026 the logged client IPs were real addresses) |
+
+The compose stack in the repository root (`docker compose up`) is for development and tests only; production does not use nginx or the compose `worker` service (Hosting and Cloud Run replace nginx, the scheduler job replaces `worker`).
 
 The Super admin and the email sender are interim (a developer's account and mailbox). How to replace them: [LAUNCH_CHECKLIST.md](../../docs/LAUNCH_CHECKLIST.md#status-18-dec-2026).
 
@@ -31,6 +36,8 @@ The Super admin and the email sender are interim (a developer's account and mail
 6. `cp deploy/gcp/production.env.example deploy/gcp/production.env` and fill it in (client ID, Super admins, sender, privacy grievance contact). `SUPER_ADMIN_EMAILS` takes `@ahduni.edu.in` addresses and, since 19 Dec 2026, personal `@gmail.com` addresses that may sign in as Super admins only (the owner wants up to four for now; any other domain stops the API at startup unless it is added to the optional `SUPER_ADMIN_PERSONAL_DOMAINS`, default `gmail.com`, which `deploy.sh` passes to Cloud Run only when set: open item 37, "we can add it on Firebase", so no code change is needed; [ADR-017](../../docs/05-decisions/ADR-017-staff-book-and-personal-super-admin.md)). Taking a Gmail out of the list and redeploying locks it out at its next request. The file is git-ignored. `deploy.sh` refuses to run without `GOOGLE_CLIENT_ID`, `SUPER_ADMIN_EMAILS` and one plain address in `PRIVACY_CONTACT_EMAIL` (#103: the api needs it in production, and the SPA is built with it for `/privacy`).
 
 ## Every release
+
+Pushing to `main` deploys by itself once the GitHub setup in [ci-cd.md](../../docs/07-operations/ci-cd.md) is done (`.github/workflows/deploy.yml`, after every test and scan has passed; it runs the script below). By hand:
 
 ```bash
 ./deploy/gcp/deploy.sh                 # image, migrations, api, scheduler job, hosting, smoke test
@@ -67,9 +74,9 @@ Only needed when a database already exists (a first deploy has nothing to migrat
 | Roll back the api | `gcloud run services update-traffic api --region asia-south1 --to-revisions <previous>=100` |
 | Roll back the SPA | Firebase console > Hosting > release history > Roll back |
 | Restore the database | `gcloud sql backups list --instance sports-db`, then `gcloud sql backups restore <id> --restore-instance sports-db` (or a point-in-time clone with `gcloud sql instances clone ... --point-in-time`) |
-| Sign everyone out | Add a new `jwt-secret` version, then `gcloud run services update api --region asia-south1 --update-secrets JWT_SECRET=jwt-secret:latest` (same for the worker pool) |
+| Sign everyone out | Add a new `jwt-secret` version, then `gcloud run services update api --region asia-south1 --update-secrets JWT_SECRET=jwt-secret:latest` |
 | Rotate the SMTP password | Add a new `smtp-password` version, then redeploy the backend |
-| Logs | Cloud Console > Cloud Run > api / worker > Logs (JSON lines, one per request) |
+| Logs | Cloud Console > Cloud Run > api > Logs (JSON lines, one per request), and Cloud Scheduler > `worker-tick` for the wake-up calls |
 | Test email | Run `python -m app.cli send-test-email <address>` as a one-off Cloud Run job, with the api image, settings and secrets ([#297](https://github.com/falakshah18/au-sports-booking/issues/297)) |
 | Handover | Add AU's owners in IAM and Firebase, move billing to AU's account, then remove developer access |
 
@@ -83,7 +90,7 @@ Nothing is billed by the second while nobody uses the app, apart from Cloud SQL.
 - **Re-run `setup.sh` once** before that deploy: it enables Cloud Scheduler, creates `sports-scheduler` and sets the image cleanup policy. It creates nothing twice.
 - **Check it works:** `gcloud scheduler jobs describe worker-tick --location asia-south1` shows `lastAttemptTime` and a `status` with no error; the api log has a `POST /api/v1/internal/tick` with `200` every minute. A `403` there means `TICK_CALLER_EMAIL` or the audience does not match the job.
 - **After the deploy:** `curl -sI https://sportsbooking-ahduni.web.app/api/v1/health` shows `Cache-Control: no-store` and `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, and `curl -s -o /dev/null -w '%{http_code}' https://sportsbooking-ahduni.web.app/assets/missing.js` answers `404`.
-- **Budget alert:** in the console, Billing > Budgets & alerts, set a budget of $15 a month with alerts at 50%, 90% and 100%, so any surprise is seen early.
+- **Budget alert:** in the console, Billing > Budgets & alerts, a budget alert exists (₹500 a month, alerts only, at 50%, 90% and 100%, set on 20 Dec 2026, issue #310). Also check Billing > Budgets and caps for a "Generated spend cap (Firebase Console)": on 20 Dec 2026 a ₹100 cap on Cloud Run paused the api ("Billing disabled") when spend reached ₹101. Raise or remove such a cap.
 
 ## Security hardening in `setup.sh` (cloud audit, 19 Dec 2026)
 
