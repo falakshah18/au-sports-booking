@@ -15,6 +15,7 @@ interface Booking {
 }
 
 interface RosterPlayer {
+  user_id: string;
   full_name: string | null;
 }
 
@@ -44,16 +45,28 @@ export function currentSlotStart(): string {
   return `${serverDay()}T${String(hour).padStart(2, '0')}:00:00+05:30`;
 }
 
+/** The staff roster of one slot (GET /admin/bookings/roster). */
+async function roster(page: Page, venueName: string, start: string): Promise<RosterPlayer[]> {
+  const query = new URLSearchParams({ venue_id: String(await venueId(page, venueName)), start });
+  const body = await getJson<{ players: RosterPlayer[] }>(
+    page,
+    `/admin/bookings/roster?${query.toString()}`,
+  );
+  return body.players;
+}
+
 /** Who booked a slot, from the staff roster (GET /admin/bookings/roster). */
 export async function rosterPlayers(
   page: Page,
   venueName: string,
   start: string,
 ): Promise<{ name: string | null }[]> {
-  const query = new URLSearchParams({ venue_id: String(await venueId(page, venueName)), start });
-  const roster = await getJson<{ players: RosterPlayer[] }>(
-    page,
-    `/admin/bookings/roster?${query.toString()}`,
-  );
-  return roster.players.map((p) => ({ name: p.full_name }));
+  return (await roster(page, venueName, start)).map((p) => ({ name: p.full_name }));
+}
+
+/** The user id of whoever booked a slot (staff only), for the ID photo endpoint. */
+export async function bookerId(page: Page, venueName: string, start: string): Promise<string> {
+  const [player] = await roster(page, venueName, start);
+  if (!player) throw new Error(`Nobody booked ${venueName} at ${start}`);
+  return player.user_id;
 }

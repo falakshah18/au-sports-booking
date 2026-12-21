@@ -41,7 +41,7 @@ test.describe('Google sign-in script', () => {
     await visit(page, '/my-bookings', /^My bookings/);
     await visit(page, '/profile', /^Profile/);
     await visit(page, '/terms', /^Terms and conditions/);
-    await visit(page, '/privacy', /^How we use your data/);
+    await visit(page, '/privacy', /^Privacy notice/);
 
     await signInAs(page, people.superAdmin, '/admin/today');
     await expect(page).toHaveTitle(/^Today/);

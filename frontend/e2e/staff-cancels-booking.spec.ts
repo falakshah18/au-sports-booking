@@ -1,11 +1,12 @@
 import type { Page } from '@playwright/test';
 import { expectNoSeriousA11yIssues } from './helpers/a11y';
-import { currentSlotStart, rosterPlayers } from './helpers/api';
+import { bookerId, currentSlotStart, rosterPlayers } from './helpers/api';
 import { signInAs } from './helpers/auth';
 import { people, resetData, seedBooking, venues } from './helpers/fixtures';
 import { mailpit } from './helpers/mailpit';
+import { expectNoShortNameInEmail } from './helpers/naming';
 import { asSuperAdmin, emailQueueDrained, expectOnlyEmailTo } from './helpers/outbox';
-import { expect, test, waitForSlotHeadroom } from './helpers/test';
+import { expect, newContext, test, waitForSlotHeadroom } from './helpers/test';
 
 const CANCEL_REASON = 'The court floor is being repaired';
 
@@ -36,11 +37,93 @@ test.describe.serial('staff cancels a booking', () => {
   /** Who the server holds the slot happening now on Badminton Court 1 for. */
   const roster = (page: Page) => rosterPlayers(page, venues.badminton, currentSlotStart());
 
-  async function openBooking(page: Page, isMobile: boolean) {
-    await signInAs(page, people.admin, '/admin/today');
+  async function openBooking(page: Page, isMobile: boolean, staff = people.admin) {
+    await signInAs(page, staff, '/admin/today');
     await currentCell(page, isMobile).click();
     await expect(page.getByText(people.ananya.name).first()).toBeVisible();
   }
+
+  /**
+   * 22 Dec 2026: the slot panel (the desktop side panel, the phone sheet) shows the booker's ID
+   * card, front and back side by side, under their email, for staff who check IDs, so the person
+   * at the court can be matched to the booking.
+   */
+  async function expectBookerIdCard(page: Page, person: { name: string; email: string }) {
+    const email = page.getByText(person.email, { exact: true }).locator('visible=true');
+    await expect(email).toHaveCount(1);
+    const front = page.getByRole('img', { name: `Front of ${person.name}'s ID card` });
+    const back = page.getByRole('img', { name: `Back of ${person.name}'s ID card` });
+    for (const photo of [front, back]) {
+      await expect(photo).toBeVisible();
+      await expect
+        .poll(() =>
+          photo.evaluate((el) => (el as unknown as { naturalWidth: number }).naturalWidth),
+        )
+        .toBeGreaterThan(0);
+    }
+    const [mail, f, b] = [
+      await email.boundingBox(),
+      await front.boundingBox(),
+      await back.boundingBox(),
+    ];
+    expect(mail && f && b, 'the email and both photos are drawn').toBeTruthy();
+    expect(f!.y).toBeGreaterThan(mail!.y); // under the email
+    expect(Math.abs(f!.y - b!.y)).toBeLessThan(2); // side by side
+    expect(b!.x).toBeGreaterThan(f!.x);
+    await expect(
+      page.getByRole('button', {
+        name: new RegExp(`^Zoom\\s*:\\s*Back of ${person.name}'s ID card$`),
+      }),
+    ).toBeVisible();
+  }
+
+  for (const staff of [people.admin, people.superAdmin]) {
+    test(`the slot panel shows the booker's ID card to ${staff === people.admin ? 'an Admin' : 'a Super admin'}`, async ({
+      page,
+      isMobile,
+    }) => {
+      await openBooking(page, isMobile, staff);
+      await expectBookerIdCard(page, people.ananya);
+      await expectNoSeriousA11yIssues(page);
+    });
+  }
+
+  // Breaking it: the photos behind that panel are for staff who check IDs only, and never cached.
+  test("nobody but ID-checking staff can load the booker's ID photos", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    await signInAs(page, people.admin, '/admin/today');
+    const id = await bookerId(page, venues.badminton, currentSlotStart());
+    const photo = (side: string) => `/api/v1/admin/users/${id}/id-card/${side}`;
+
+    for (const side of ['front', 'back']) {
+      const response = await page.request.get(photo(side));
+      expect(response.status(), `${side} for an Admin`).toBe(200);
+      expect(response.headers()['content-type']).toBe('image/webp');
+      expect(response.headers()['cache-control']).toContain('no-store');
+    }
+    // Not a side, or a made-up person: the same 404, nothing about what exists.
+    expect((await page.request.get(photo('selfie'))).status()).toBe(404);
+    expect(
+      (
+        await page.request.get(
+          '/api/v1/admin/users/00000000-0000-4000-8000-000000000000/id-card/front',
+        )
+      ).status(),
+    ).toBe(404);
+
+    // Another student (even the booker's friend) and a signed-out visitor get nothing.
+    const other = await newContext(browser, { baseURL });
+    const student = await other.newPage();
+    await signInAs(student, people.rohan, '/my-bookings');
+    expect((await student.request.get(photo('front'))).status()).toBe(403);
+    await other.close();
+    const visitor = await newContext(browser, { baseURL });
+    expect((await visitor.request.get(photo('front'))).status()).toBe(401);
+    await visitor.close();
+  });
 
   test('an Admin cancels the booking with a reason: the court is free and the student gets one email', async ({
     page,
@@ -62,6 +145,7 @@ test.describe.serial('staff cancels a booking', () => {
     });
     expect(email.subject).toMatch(/^Your Badminton booking on .* was cancelled$/);
     expect(email.text).toContain('Hi Ananya,');
+    expectNoShortNameInEmail(email);
     expect(email.text).toContain('The sports office cancelled your booking:');
     expect(email.text).toContain('Badminton Court 1');
     expect(email.text).toContain(`Reason: “${CANCEL_REASON}”`);

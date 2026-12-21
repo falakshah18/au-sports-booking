@@ -2,7 +2,7 @@ import { expectNoSeriousA11yIssues } from './helpers/a11y';
 import { myBookings } from './helpers/api';
 import { signInAs } from './helpers/auth';
 import { people, resetData, venues } from './helpers/fixtures';
-import { showSlot } from './helpers/slots';
+import { bookButton, pickSport, showSlot } from './helpers/slots';
 import { expect, serverDay, test } from './helpers/test';
 
 /**
@@ -31,10 +31,10 @@ test.describe.serial('staff book a court for themselves', () => {
     await page.getByRole('button', { name: 'Agree and continue' }).click();
     await expect(page).toHaveURL(/\/book$/);
 
-    await page.getByRole('button', { name: 'Table tennis', exact: true }).click();
-    // The last slot of the day (helpers/slots.ts); on phones its hour opens first.
+    await pickSport(page, 'Table tennis');
+    // The last slot of the day (helpers/slots.ts), on the courts-by-hours board.
     await (await showSlot(page, venues.tableTennis)).click();
-    await page.getByRole('button', { name: 'Book the court' }).click();
+    await bookButton(page, venues.tableTennis).click();
     await expect(page.getByRole('heading', { name: "You're in!" })).toBeVisible();
     await expectNoSeriousA11yIssues(page);
     await page.getByRole('button', { name: 'Done' }).click();
@@ -46,6 +46,31 @@ test.describe.serial('staff book a court for themselves', () => {
     await expect(page.locator('a[href="/profile"]:visible')).toHaveCount(0);
     await page.locator('a[href="/admin"]:visible').first().click();
     await expect(page).toHaveURL(/\/admin$/);
+  });
+
+  // 22 Dec 2026: the Today slot panel shows the booker's ID card, but a staff member's own booking
+  // has no ID photos: it shows the Staff mark and no ID card.
+  test("Today shows the Admin's own booking with the Staff mark and no ID card", async ({
+    page,
+    isMobile,
+  }) => {
+    await signInAs(page, people.superAdmin, '/admin/today');
+    if (isMobile) await page.getByText('Later', { exact: true }).click();
+    await page
+      .getByRole('button', {
+        name: isMobile
+          ? /Table tennis Table 1.*Booked by Imran Qureshi/
+          : /Table tennis Table 1, 11 PM: .*booked by Imran Qureshi \(staff\)/,
+      })
+      .click();
+    await expect(
+      page.getByText(people.admin.email, { exact: true }).locator('visible=true'),
+    ).toHaveCount(1);
+    await expect(page.getByText('Staff', { exact: true }).locator('visible=true')).not.toHaveCount(
+      0,
+    );
+    await expect(page.getByText('ID card', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('img', { name: /ID card$/ })).toHaveCount(0);
   });
 
   test('a student never gets a link to the staff pages', async ({ page }) => {

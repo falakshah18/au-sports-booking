@@ -28,9 +28,17 @@ export async function expectNoSeriousA11yIssues(page: Page): Promise<void> {
   );
   const { violations } = await new AxeBuilder({ page }).analyze();
   const serious = violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
+  // Each failing element with axe's reason ("insufficient color contrast of 4.3 (foreground
+  // color: …)"), so a report says what to change, not only where.
   expect(
     serious.map(
-      (v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,
+      (v) =>
+        `${v.id} (${v.impact}) on ${page.url()}: ${v.nodes
+          .map((n) => {
+            const why = [...n.any, ...n.all, ...n.none].find((check) => check.message)?.message;
+            return why ? `${n.target.join(' ')} [${why}]` : n.target.join(' ');
+          })
+          .join(', ')}`,
     ),
   ).toEqual([]);
 }

@@ -2,6 +2,7 @@ import { expectNoSeriousA11yIssues } from './helpers/a11y';
 import { signInAs } from './helpers/auth';
 import { people, resetData, seedFailedEmail } from './helpers/fixtures';
 import { mailpit } from './helpers/mailpit';
+import { expectNoShortNameInEmail } from './helpers/naming';
 import { emailQueueDrained } from './helpers/outbox';
 import { expect, test } from './helpers/test';
 
@@ -38,8 +39,9 @@ test.describe.serial('super admin retries a failed email', () => {
       to: people.ananya.email,
       subjectContains: 'You can now book',
     });
-    expect(email.subject).toBe('You can now book AU sports courts');
+    expect(email.subject).toBe('You can now book sports courts at Ahmedabad University');
     expect(email.text).toContain('Hi Ananya,');
+    expectNoShortNameInEmail(email);
     await emailQueueDrained(page.request);
     expect(await mailpit.find(people.ananya.email)).toHaveLength(1);
     expect(await mailpit.total()).toBe(1);

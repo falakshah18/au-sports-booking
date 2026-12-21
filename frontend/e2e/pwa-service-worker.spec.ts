@@ -77,7 +77,8 @@ test.describe('service worker', () => {
     await context.setOffline(true);
     await page.reload();
     await expect(page.locator('#root')).not.toBeEmpty();
-    await expect(page.getByText(/AU Sports/i).first()).toBeVisible();
+    await expect(page).toHaveTitle(/Ahmedabad University Sports Booking/);
+    await expect(page.getByRole('heading', { level: 1, name: /^Book a court/ })).toBeVisible();
     await context.setOffline(false);
   });
 
@@ -86,11 +87,16 @@ test.describe('service worker', () => {
     const href = await page.locator('link[rel="manifest"]').getAttribute('href');
     expect(href).toBeTruthy();
     const manifest = (await (await page.request.get(href!)).json()) as {
+      name: string;
+      short_name: string;
       display: string;
       start_url: string;
       scope: string;
       icons: { src: string; sizes: string; purpose: string }[];
     };
+    // The home-screen name never shortens the University to "AU" (owner, 22 Dec 2026).
+    expect(manifest.name).toBe('Ahmedabad University Sports Booking');
+    expect(`${manifest.name} ${manifest.short_name}`).not.toMatch(/(^|[^A-Za-z])AU([^A-Za-z]|$)/);
     expect(manifest.display).toBe('standalone');
     expect(manifest.start_url).toBe('/');
     expect(manifest.scope).toBe('/');

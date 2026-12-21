@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { expectNoSeriousA11yIssues } from './helpers/a11y';
 import { signInAs } from './helpers/auth';
 import { people, resetData } from './helpers/fixtures';
-import { showSlot } from './helpers/slots';
+import { bookButton, pickSport, showSlot } from './helpers/slots';
 import { expect, test } from './helpers/test';
 
 /*
@@ -18,8 +18,12 @@ import { expect, test } from './helpers/test';
  * accepted the rules before sending photos) and, after accepting, in student-books-court.
  *
  * Scanned in the journey specs instead: the photos step and /pending after it, the booking
- * confirmation and My bookings with a booking (student-books-court), the Today roster
- * (staff-cancels-booking), the block wizard with its clash check (super-admin-blocks-court).
+ * confirmation and My bookings with a booking (student-books-court), the Today slot panel with the
+ * booker's ID card for both staff roles (staff-cancels-booking), the ID check with both photos and
+ * the zoom view (staff-checks-ids), the block wizard with its clash check
+ * (super-admin-blocks-court), the sign-in page with Google's button drawn (sign-in-page), the terms
+ * (student-reads-terms) and the privacy editor and public notice after a publish
+ * (super-admin-publishes-privacy).
  */
 const STAFF_PAGES = [
   '/admin',
@@ -30,6 +34,7 @@ const STAFF_PAGES = [
   '/admin/sports',
   '/admin/settings',
   '/admin/rules',
+  '/admin/privacy',
   '/admin/history',
   '/admin/audit',
   '/admin/more',
@@ -88,14 +93,13 @@ test.describe('axe: every route for every role', () => {
   test('student, approved: the confirm-booking sheet open', async ({ page }) => {
     await signInAs(page, people.ananya, '/book');
     await pageReady(page);
-    await page.getByRole('button', { name: 'Badminton', exact: true }).click();
-    // The last slot of the day is always still ahead (e2e/clock.ts keeps the stack before noon);
-    // on phones its hour opens first.
+    await pickSport(page, 'Badminton');
+    // The last slot of the day is always still ahead (e2e/clock.ts keeps the stack before noon).
     await (await showSlot(page, 'Badminton Court 1')).click();
-    await expect(page.getByRole('button', { name: 'Book the court' })).toBeVisible();
+    await expect(bookButton(page, 'Badminton Court 1')).toBeVisible();
     await expectNoSeriousA11yIssues(page);
     await page.keyboard.press('Escape');
-    await expect(page.getByRole('button', { name: 'Book the court' })).toBeHidden();
+    await expect(bookButton(page)).toBeHidden();
   });
 
   test('Admin: an ID check open', async ({ page, isMobile }) => {
@@ -109,11 +113,14 @@ test.describe('axe: every route for every role', () => {
 
   for (const { role, person } of STAFF) {
     test(`staff, ${role}`, async ({ page }) => {
+      // Twelve pages scanned one after another: WebKit on a phone needs more than the default.
+      test.slow();
       await signInAs(page, person, '/admin');
       for (const path of STAFF_PAGES) {
         await page.goto(path);
         await pageReady(page);
-        // An Admin opening Sports & courts, Booking rules or Rules & regulations gets "You don't have access": scanned like any page.
+        // An Admin opening Sports & courts, Booking rules, Rules & regulations or Privacy notice
+        // gets "You don't have access": scanned like any page.
         await expectNoSeriousA11yIssues(page);
       }
     });

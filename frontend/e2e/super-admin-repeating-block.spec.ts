@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import { signInAs } from './helpers/auth';
 import { people, resetData, seedBooking, venues } from './helpers/fixtures';
 import { mailpit } from './helpers/mailpit';
+import { expectNoShortNameInEmail } from './helpers/naming';
 import { emailQueueDrained, expectOnlyEmailTo, outboxTotal } from './helpers/outbox';
 import { expect, serverDay, test } from './helpers/test';
 
@@ -72,8 +73,11 @@ test.describe.serial('super admin blocks a court every week', () => {
       to: people.ananya.email,
       subjectContains: 'cancelled',
     });
-    expect(created.subject).toBe('2 of your AU sports bookings were cancelled');
+    expect(created.subject).toBe(
+      '2 of your sports bookings at Ahmedabad University were cancelled',
+    );
     expect(created.text).toContain('Hi Ananya,');
+    expectNoShortNameInEmail(created);
     expect(created.text).toContain(
       'The sports office blocked a court you had booked, so these bookings were cancelled:',
     );
@@ -99,6 +103,7 @@ test.describe.serial('super admin blocks a court every week', () => {
     const edited = await mailpit.waitFor({ to: people.rohan.email, subjectContains: 'cancelled' });
     expect(edited.subject).toMatch(/^Your Badminton booking on .* at 12:00 PM was cancelled$/);
     expect(edited.text).toContain('Hi Rohan,');
+    expectNoShortNameInEmail(edited);
     expect(edited.text).toContain(`Reason: “${REASON}”`);
     await expectOnlyEmailTo(page.request, people.rohan.email); // nothing new for Ananya
 
