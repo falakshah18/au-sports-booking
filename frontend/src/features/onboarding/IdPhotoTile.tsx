@@ -164,7 +164,6 @@ export function IdPhotoTile({
         type="button"
         onClick={openPicker}
         aria-describedby={error ? errorId : undefined}
-        aria-label={`Add a photo of the ${sideWord} of your ID card`}
         className={cn(
           frame,
           'group block border-2 border-dashed text-left transition-colors focus-visible:outline-offset-2',
@@ -185,7 +184,8 @@ export function IdPhotoTile({
             <Camera aria-hidden="true" size={24} strokeWidth={2} />
           </span>
           <span className="text-[0.9375rem] leading-tight font-semibold text-au-red">
-            Add {sideWord}
+            {/* The spoken name starts with the visible words (WCAG 2.5.3). */}
+            Add {sideWord} <span className="sr-only">side of your ID card</span>
           </span>
         </span>
       </button>

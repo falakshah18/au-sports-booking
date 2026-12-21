@@ -1,5 +1,4 @@
 import '@fontsource/roboto/latin-400.css';
-import '@fontsource/roboto/latin-500.css';
 import { type ReactNode } from 'react';
 
 /**
@@ -48,7 +47,13 @@ export function NoticeQuote({ label, children }: { label: string; children: Reac
   return (
     <figure className="mt-6 border-l-[3px] border-au-red pl-4">
       <figcaption className="text-sm text-slate">{label}</figcaption>
-      <blockquote className="mt-1 text-[1.0625rem] leading-relaxed">{children}</blockquote>
+      {/* Staff-written: a pasted link must wrap on a phone, and RTL text keeps its direction. */}
+      <blockquote
+        dir="auto"
+        className="mt-1 text-[1.0625rem] leading-relaxed [overflow-wrap:anywhere]"
+      >
+        {children}
+      </blockquote>
     </figure>
   );
 }

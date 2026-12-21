@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ACTION_LABELS,
   actionLabel,
   actorWords,
   auditWhen,
@@ -194,5 +195,47 @@ describe('auditCopy: staff booking a court for themselves (ADR-017)', () => {
   it('names both actions in words, never the raw code', () => {
     expect(actionLabel('BOOKING_STAFF_SELF_CREATED')).toBe('Staff booked a court');
     expect(actionLabel('BOOKING_STAFF_SELF_CANCELLED')).toBe('Staff cancelled their booking');
+  });
+});
+
+describe('auditCopy: the privacy notice and the ID-check reasons (21 Dec 2026)', () => {
+  it('names a published privacy notice and published rules in words', () => {
+    expect(actionLabel('PRIVACY_PUBLISHED')).toBe('Privacy notice published');
+    expect(actionLabel('TERMS_PUBLISHED')).toBe('Rules & regulations published');
+  });
+
+  it('lists a publication as the version change and the new text, never "null"', () => {
+    const lines = changeLines({
+      before: { version: 'built-in', body: null },
+      after: { version: '2026-12-22.2', body: '## Who we are\nWe run the app.' },
+    });
+    expect(lines).toEqual([
+      'Version: built-in → 2026-12-22.2',
+      'Body: Not set → ## Who we are\nWe run the app.',
+    ]);
+    expect(lines.join(' ')).not.toMatch(/null|undefined|\[object/);
+  });
+
+  it('says "Not an Ahmedabad University ID card", never "AU", for a rejection reason', () => {
+    expect(valueWords('reason_code', 'NOT_AU_ID')).toBe('Not an Ahmedabad University ID card');
+    expect(detailLines({ reason_code: 'NOT_AU_ID' }).map(lineText)).toEqual([
+      'Reason given: Not an Ahmedabad University ID card',
+    ]);
+    for (const code of [
+      'PHOTO_UNCLEAR',
+      'NOT_AU_ID',
+      'NAME_MISMATCH',
+      'PROGRAM_YEAR_MISMATCH',
+      'OTHER',
+    ]) {
+      expect(valueWords('reason_code', code)).not.toMatch(/\bAU\b|_/);
+    }
+  });
+
+  it('has no action label that says "AU" or shows a raw code', () => {
+    for (const [code, label] of Object.entries(ACTION_LABELS)) {
+      expect(label, code).not.toMatch(/\bAU\b/);
+      expect(label, code).not.toMatch(/[A-Z]{2,}_[A-Z]/);
+    }
   });
 });

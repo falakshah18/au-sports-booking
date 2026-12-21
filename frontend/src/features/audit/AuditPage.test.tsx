@@ -636,3 +636,33 @@ describe('Email problems', () => {
     expect(await screen.findByText(/couldn't be sent/)).toBeVisible();
   });
 });
+
+describe('Activity log: a privacy notice publication (21 Dec 2026)', () => {
+  it('lists what the editor published, in words, with the text behind "Show details"', async () => {
+    // Publish from the editor against the mock API, then read the log it wrote.
+    const editor = renderApp('/admin/privacy', { persona: 'super_admin' });
+    const box = await screen.findByRole('textbox', { name: /The notice/ }, { timeout: 5_000 });
+    await editor.user.clear(box);
+    await editor.user.type(box, 'Short notice.');
+    await editor.user.click(
+      within(screen.getByRole('main')).getByRole('button', { name: 'Publish new version' }),
+    );
+    await editor.user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Publish new version',
+      }),
+    );
+    await screen.findByText(/^Published version /);
+    editor.unmount();
+
+    const { user } = open();
+    const list = await changes();
+    const first = items(list)[0];
+    expect(first).toHaveTextContent(/Sonia Mehta published a new privacy notice \(version .+\)\./);
+    expect(within(first).getByText('Privacy notice published')).toBeVisible();
+    expect(within(first).getByText('Super admin')).toBeVisible();
+    await user.click(within(first).getByRole('button', { name: /Show details/ }));
+    expect(within(first).getByText(line('Body: Not set → Short notice.'))).toBeVisible();
+    expect(first.textContent).not.toMatch(/PRIVACY_PUBLISHED|null|\{/);
+  });
+});

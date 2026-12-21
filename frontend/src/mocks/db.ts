@@ -117,6 +117,19 @@ export interface MockDb {
   /** Email outbox rows (#81); empty by default, tests seed FAILED ones. */
   emailOutbox: EmailOutboxItem[];
   jobRuns: JobRunSummary[];
+  /**
+   * Published privacy notices (the API's `privacy_versions`, 21 Dec 2026), oldest first. Empty in
+   * the seed: `/privacy` shows the built-in notice until a Super admin publishes one. Kept here so
+   * `resetDb()` forgets them like everything else.
+   */
+  privacyVersions: DbPrivacyVersion[];
+}
+
+export interface DbPrivacyVersion {
+  version: string;
+  body: string;
+  published_at: string;
+  published_by_name: string | null;
 }
 
 /* ───────────────────────────── Helpers ───────────────────────────── */
@@ -906,6 +919,7 @@ function createSeed(): MockDb {
     audit,
     emailOutbox: [],
     jobRuns: [],
+    privacyVersions: [],
   };
 }
 
@@ -973,12 +987,23 @@ export function logAudit(
   return row;
 }
 
+/** Text for an SVG/XML text node or attribute. */
+function xmlText(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
 /**
  * Placeholder ID-card image (SVG) for `GET /admin/users/{id}/id-card/{side}`.
  * Draws the student's name so staff screens have something realistic to compare.
  */
 export function idCardSvg(user: DbUser, side: 'front' | 'back'): string {
-  const name = user.full_name ?? 'Unknown';
+  // Escaped: a name with "&" or "<" must not break the image or add elements to it.
+  const name = xmlText(user.full_name ?? 'Unknown');
   const id = `AU${[...String(user.id)].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 9_000_000, 0) + 1_000_000}`;
   // The AU card is portrait (54 x 85.6 mm): drawn at x10. Layout only, no real card's details.
   const body =

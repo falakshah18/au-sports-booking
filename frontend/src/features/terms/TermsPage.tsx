@@ -1,7 +1,6 @@
 // AU's web typography (ahduni.edu.in): Playfair Display headings, Roboto text. Roboto is loaded with
 // this page only; Zarah and Bliss 2, AU's print faces, are licensed and not available for the web.
 import '@fontsource/roboto/latin-400.css';
-import '@fontsource/roboto/latin-500.css';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
@@ -150,7 +149,7 @@ function gateKey(me: Me): GateKey {
 const GATE_COPY: Record<GateKey, { title: string; text: string }> = {
   staff_first: {
     title: 'Agree to the rules before you book',
-    text: 'Everyone who plays on AU courts agrees to the same rules, staff too. Read them above and agree, then book your court.',
+    text: "Everyone who plays on the University's courts agrees to the same rules, staff too. Read them above and agree, then book your court.",
   },
   needs_onboarding: {
     title: 'Agree to the rules to get started',

@@ -162,9 +162,9 @@ function PhotosForm({ me }: { me: Me }) {
             strokeWidth={2}
             className="mt-0.5 shrink-0 text-amber"
           />
-          <p className="text-[0.9375rem]">
-            <span className="font-semibold text-amber">Sports office said: </span>
-            &ldquo;{rejectionReason}&rdquo;
+          <p className="min-w-0 text-[0.9375rem] [overflow-wrap:anywhere]">
+            <span className="font-semibold text-amber">Sports Office said: </span>
+            <span dir="auto">&ldquo;{rejectionReason}&rdquo;</span>
           </p>
         </div>
       )}

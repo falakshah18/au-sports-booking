@@ -115,7 +115,9 @@ describe('Today board and roster', () => {
     expect(board.venues.map((v) => `${v.sport_name} ${v.venue_name}`)).toContain(
       'Badminton Court 1',
     );
-    expect(board.venues.some((v) => v.venue_name === 'Court 5')).toBe(false); // closed, no bookings
+    // The retired Squash Court 3 (venue 21) has no bookings and is not on the board.
+    expect(board.venues.some((v) => v.venue_id === 21)).toBe(false);
+    expect(board.venues.filter((v) => v.sport_name === 'Badminton')).toHaveLength(5);
     expect(board.venues.every((v) => v.capacity === 1)).toBe(true);
     const court1 = board.venues.find((v) => v.venue_id === 1)!;
     const twoPm = court1.slots.find((s) => Date.parse(s.start) === Date.parse(at('14:00')))!;

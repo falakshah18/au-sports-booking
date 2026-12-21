@@ -9,7 +9,7 @@ const AREA_PATHS: Record<MockArea, RegExp> = {
   auth: /^\/(auth\/[^?]*|me|health)$/,
   // The terms and conditions (#150, ADR-014) sit with onboarding: students accept them before the ID upload.
   onboarding: /^\/(me\/onboarding|terms|me\/terms|privacy)$/,
-  booking: /^\/(sports|slots|bookings)$/,
+  booking: /^\/(sports|slots(\/summary)?|bookings)$/,
   // Not on the backend yet (#52 cancel, #53 My bookings + quota): stays mocked until they land.
   myBookings: /^\/(bookings\/[^?]+|me\/bookings|me\/quota\/[^?]*)$/,
   staffToday: /^\/admin\/(home|bookings\/(today|roster|[^/]+\/override))$/,

@@ -139,7 +139,7 @@ const STATUS_WORDS: Record<string, string> = {
 
 const REASON_CODE_WORDS: Record<string, string> = {
   PHOTO_UNCLEAR: 'Photo blurry or dark',
-  NOT_AU_ID: 'Not an AU ID card',
+  NOT_AU_ID: 'Not an Ahmedabad University ID card',
   NAME_MISMATCH: "Name doesn't match",
   PROGRAM_YEAR_MISMATCH: "Programme or year doesn't match",
   OTHER: 'Other reason',

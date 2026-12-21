@@ -129,7 +129,7 @@ async function addPhotosAndSend(user: ReturnType<typeof userEvent.setup>, backTy
     screen.getByLabelText('Back photo of your ID card'),
     picked('back.jpg', backType),
   );
-  await screen.findByText('Back added', undefined, WAIT);
+  await screen.findByRole('button', { name: /Retake\s*the back photo/ }, WAIT);
   await user.click(screen.getByRole('checkbox', { name: CONSENT_TEXT }));
   await user.click(screen.getByRole('button', { name: 'Send for approval' }));
 }
@@ -149,7 +149,7 @@ describe('onboarding against the mock API', { timeout: 30_000 }, () => {
   it('sends a new student to the rules before the photos', async () => {
     renderApp('student_new', '/onboarding/photos');
     expect(await screen.findByText('Terms page', undefined, WAIT)).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Photograph your AU ID card' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Your Ahmedabad University ID card' })).toBeNull();
   });
 
   it('takes a student who accepted the rules from the photos straight to the waiting page', async () => {
@@ -157,7 +157,7 @@ describe('onboarding against the mock API', { timeout: 30_000 }, () => {
     acceptTheRules('u-student-new');
     renderApp('student_new', '/onboarding/photos');
 
-    await screen.findByRole('heading', { name: 'Photograph your AU ID card' }, WAIT);
+    await screen.findByRole('heading', { name: 'Your Ahmedabad University ID card' }, WAIT);
     // No programme or year questions any more.
     expect(screen.queryByLabelText('Your programme')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Year you joined AU')).not.toBeInTheDocument();
@@ -180,7 +180,7 @@ describe('onboarding against the mock API', { timeout: 30_000 }, () => {
     const user = userEvent.setup();
     acceptTheRules('u-student-new');
     const router = renderApp('student_new', '/onboarding/photos');
-    await screen.findByRole('heading', { name: 'Photograph your AU ID card' }, WAIT);
+    await screen.findByRole('heading', { name: 'Your Ahmedabad University ID card' }, WAIT);
     // The Super admin publishes new rules after the page opened (the student's version is old now).
     db.users.find((u) => u.id === 'u-student-new')!.terms_version = '2026-12-14';
 
@@ -197,7 +197,7 @@ describe('onboarding against the mock API', { timeout: 30_000 }, () => {
     const user = userEvent.setup();
     acceptTheRules('u-student-new');
     renderApp('student_new', '/onboarding/photos');
-    await screen.findByRole('heading', { name: 'Photograph your AU ID card' }, WAIT);
+    await screen.findByRole('heading', { name: 'Your Ahmedabad University ID card' }, WAIT);
 
     await addPhotosAndSend(user, 'image/gif');
 
@@ -208,15 +208,15 @@ describe('onboarding against the mock API', { timeout: 30_000 }, () => {
     );
     expect(tiles).toHaveLength(2);
     // The photos stay for a retake of just the bad one; nothing was stored.
-    expect(screen.getByText('Front added')).toBeInTheDocument();
-    expect(screen.getByText('Back added')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Retake\s*the front photo/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Retake\s*the back photo/ })).toBeInTheDocument();
     expect(db.users.find((u) => u.id === 'u-student-new')!.onboarding_complete).toBe(false);
   });
 
   it('stays on the photos page with the API message when the ID was approved meanwhile', async () => {
     const user = userEvent.setup();
     renderApp('student_pending', '/onboarding/photos');
-    await screen.findByRole('heading', { name: 'Photograph your AU ID card' }, WAIT);
+    await screen.findByRole('heading', { name: 'Your Ahmedabad University ID card' }, WAIT);
     // Staff approve while the student is changing their photos.
     db.users.find((u) => u.id === 'u-aarav')!.verification_status = 'APPROVED';
 
@@ -226,7 +226,9 @@ describe('onboarding against the mock API', { timeout: 30_000 }, () => {
       await screen.findByText("Your photos weren't sent", undefined, WAIT),
     ).toBeInTheDocument();
     expect(screen.getByText('Your ID is already approved.')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Photograph your AU ID card' })).toBeVisible();
+    expect(
+      screen.getByRole('heading', { name: 'Your Ahmedabad University ID card' }),
+    ).toBeVisible();
   });
 
   it('moves from /pending to booking with the toast once staff approve (window focus)', async () => {

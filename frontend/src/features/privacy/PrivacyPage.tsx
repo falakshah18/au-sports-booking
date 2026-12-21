@@ -1,6 +1,5 @@
 // AU's web typography (ahduni.edu.in), as on the terms page: Playfair Display headings, Roboto text.
 import '@fontsource/roboto/latin-400.css';
-import '@fontsource/roboto/latin-500.css';
 import { ChevronLeft } from 'lucide-react';
 import { Link } from 'react-router';
 import { Skeleton } from '@/components/ui';
@@ -26,7 +25,7 @@ export default function PrivacyPage() {
       <div className="mx-auto max-w-[42rem] px-5 py-8 md:py-12">
         <Link to="/" className="inline-flex min-h-11 items-center gap-1 font-medium text-au-red">
           <ChevronLeft aria-hidden="true" size={20} strokeWidth={2} />
-          Back to AU Sports Booking
+          Back to Ahmedabad University Sports Booking
         </Link>
         <header className="mt-6 border-b border-line pb-5">
           <p className="text-sm font-medium text-au-red">Ahmedabad University · Sports</p>

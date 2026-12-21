@@ -4,6 +4,8 @@ import { renewalEvery } from '@/lib/renewal';
 import { formatLongDate, istDateTime } from '@/lib/time';
 import { NoticeRow, NoticeRows, NoticeSheet } from './Notice';
 
+const PHOTOS_PATH = '/onboarding/photos';
+
 const dayMonth = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Asia/Kolkata',
   day: 'numeric',
@@ -52,8 +54,9 @@ export default function ReverifyPage() {
           : 'Photograph both sides of your ID card. '}
         It takes about a minute, and approval usually follows within a few working days.
       </p>
+      {/* The gate sends them on to the photos once they agree (`?next=`), not back here. */}
       <ButtonLink
-        to={termsFirst ? '/terms' : '/onboarding/photos'}
+        to={termsFirst ? `/terms?next=${encodeURIComponent(PHOTOS_PATH)}` : PHOTOS_PATH}
         className="mt-6 w-full sm:w-auto"
       >
         {termsFirst ? 'Read and agree to the terms' : 'Renew my ID check'}

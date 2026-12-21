@@ -119,7 +119,7 @@ export default function ProfilePage() {
       </ul>
 
       <p className="mt-7 text-center text-[0.8125rem] text-slate">
-        AU Sports · Ahmedabad University
+        Ahmedabad University Sports Booking
       </p>
     </div>
   );

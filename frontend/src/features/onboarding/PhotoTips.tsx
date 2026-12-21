@@ -1,5 +1,4 @@
 import { Scan, ScanText, SunDim, type LucideIcon } from 'lucide-react';
-import { Card } from '@/components/ui';
 
 interface Tip {
   icon: LucideIcon;
@@ -30,24 +29,5 @@ export function PhotoTipsRow() {
         ))}
       </ul>
     </section>
-  );
-}
-
-/** "For a quick approval" list with full sentences (S11). */
-export function PhotoTipsList({ title = 'For a quick approval' }: { title?: string }) {
-  return (
-    <Card as="section" padding="lg" aria-labelledby="photo-tips-title">
-      <h2 id="photo-tips-title" className="text-lg font-bold text-ink">
-        {title}
-      </h2>
-      <ul className="mt-3 flex flex-col gap-3">
-        {TIPS.map(({ icon: Icon, long }) => (
-          <li key={long} className="flex items-center gap-3 text-[1.0625rem] text-ink">
-            <Icon aria-hidden="true" size={24} strokeWidth={2} className="shrink-0 text-green" />
-            {long}
-          </li>
-        ))}
-      </ul>
-    </Card>
   );
 }

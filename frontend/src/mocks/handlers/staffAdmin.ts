@@ -127,16 +127,9 @@ function validation(message: string) {
   return apiError(422, 'VALIDATION_ERROR', message);
 }
 
-/** Published privacy notices this session (the mock's `privacy_versions`), oldest first. */
-const mockPrivacy: {
-  version: string;
-  body: string;
-  published_at: string;
-  published_by_name: string | null;
-}[] = [];
-
+/** Published privacy notices (`db.privacyVersions`, the API's `privacy_versions`), oldest first. */
 function adminMockPrivacy() {
-  const row = mockPrivacy.at(-1);
+  const row = db.privacyVersions.at(-1);
   return row
     ? { ...row }
     : { version: 'built-in', body: null, published_at: null, published_by_name: null };
@@ -993,7 +986,7 @@ export const staffAdminHandlers = [
   /* ── Privacy notice (Super admin; 21 Dec 2026) ─────────────────────────────────────────── */
   /** [Anyone] The published notice, or `body: null` (version `built-in`) before the first one. */
   http.get(api('/privacy'), () => {
-    const row = mockPrivacy.at(-1);
+    const row = db.privacyVersions.at(-1);
     const body = row
       ? { version: row.version, body: row.body, published_at: row.published_at }
       : { version: 'built-in', body: null, published_at: null };
@@ -1043,10 +1036,10 @@ export const staffAdminHandlers = [
       );
     }
     const day = toIstDateString(mockNow());
-    const taken = new Set(mockPrivacy.map((row) => row.version));
+    const taken = new Set(db.privacyVersions.map((row) => row.version));
     let version = day;
     for (let n = 2; taken.has(version); n += 1) version = `${day}.${n}`;
-    mockPrivacy.push({
+    db.privacyVersions.push({
       version,
       body,
       published_at: mockNow().toISOString(),

@@ -10,8 +10,13 @@ describe('areaForPath', () => {
     ['/auth/logout', 'auth'],
     ['/me', 'auth'],
     ['/me/onboarding', 'onboarding'],
+    // The rules and the privacy notice (21 Dec 2026): students read them before the ID upload.
+    ['/terms', 'onboarding'],
+    ['/me/terms', 'onboarding'],
+    ['/privacy', 'onboarding'],
     ['/sports', 'booking'],
     ['/slots', 'booking'],
+    ['/slots/summary', 'booking'],
     ['/bookings', 'booking'],
     ['/bookings/:id/cancel', 'myBookings'],
     ['/me/bookings', 'myBookings'],
@@ -34,6 +39,8 @@ describe('areaForPath', () => {
     ['/admin/settings', 'staffSetup'],
     ['/admin/sports', 'staffSetup'],
     ['/admin/sports/:id', 'staffSetup'],
+    ['/admin/terms', 'staffSetup'],
+    ['/admin/privacy', 'staffSetup'],
     ['/admin/bookings/history', 'staffReports'],
     ['/admin/analytics', 'staffAnalytics'],
     ['/admin/audit-logs', 'staffReports'],
@@ -87,6 +94,10 @@ describe('areaForPath with near-miss paths', () => {
     '/slots/../admin/settings',
     '/admin/users-export',
     '/admin/settings/extra',
+    '/terms/extra',
+    '/privacy/',
+    '/me/terms/x',
+    '/admin/privacyx',
     '/admin/bookings/history/extra',
     '/admin',
     '',
@@ -111,6 +122,53 @@ describe('relativeApiPath', () => {
     ['/api/v10/slots', '0/slots'],
   ])('%s → %s', (full, relative) => {
     expect(relativeApiPath(full)).toBe(relative);
+  });
+});
+
+/** `METHOD path` of each area handler (the latency pass-through and the 501 catch-all are `/*`). */
+function handlerPaths(list: readonly RequestHandler[]): { method: string; path: string }[] {
+  return list
+    .map((h) => h.info as unknown as { method: unknown; path: unknown })
+    .filter((info) => typeof info.path === 'string' && !info.path.endsWith('/*'))
+    .map((info) => ({ method: String(info.method), path: info.path as string }));
+}
+
+describe('every mock handler belongs to an area', () => {
+  // 21 Dec 2026: /terms had no area, so with VITE_MOCK_AREAS set the terms page went to the real
+  // API and "didn't load". A handler without an area is silently dropped by the area switch.
+  it.each(handlerPaths(handlers).map(({ method, path }) => [`${method} ${path}`, path] as const))(
+    '%s has an area',
+    (_name, path) => {
+      const relative = relativeApiPath(path);
+      expect(relative).not.toBeNull();
+      expect(areaForPath(relative!)).not.toBeNull();
+    },
+  );
+
+  it('so switching every area on keeps every handler', () => {
+    const all = handlerPaths(handlers);
+    expect(all.length).toBeGreaterThan(30);
+    expect(handlerPaths(filterHandlersByAreas(handlers, MOCK_AREAS))).toEqual(all);
+  });
+
+  it('serves the rules and the privacy notice with onboarding, and their editors with staff setup', () => {
+    const onboarding = handlerPaths(filterHandlersByAreas(handlers, ['onboarding'])).map(
+      ({ method, path }) => `${method} ${path.replace(/^.*\/api\/v1/, '')}`,
+    );
+    expect(onboarding).toEqual(
+      expect.arrayContaining(['GET /terms', 'POST /me/terms', 'GET /privacy']),
+    );
+    const setup = handlerPaths(filterHandlersByAreas(handlers, ['staffSetup'])).map(
+      ({ method, path }) => `${method} ${path.replace(/^.*\/api\/v1/, '')}`,
+    );
+    expect(setup).toEqual(
+      expect.arrayContaining([
+        'GET /admin/terms',
+        'POST /admin/terms',
+        'GET /admin/privacy',
+        'POST /admin/privacy',
+      ]),
+    );
   });
 });
 

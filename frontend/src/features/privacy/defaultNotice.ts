@@ -16,10 +16,10 @@
  */
 
 /** When this built-in text was last changed (shown as "Last updated"). */
-export const DEFAULT_NOTICE_UPDATED = '2026-12-21';
+export const DEFAULT_NOTICE_UPDATED = '2026-12-22';
 
 export const DEFAULT_NOTICE = `## Who we are
-The AU Sports Booking app is run by the Sports Office of Ahmedabad University, part of the Office of the Dean of Students. It lets students, faculty and staff of the University book the University's sports facilities. The Sports Office decides what personal data the app keeps and why, and this notice explains it.
+The Ahmedabad University Sports Booking app is run by the University's Sports Office, part of the Office of the Dean of Students. It lets students, faculty and staff of the University book the University's sports facilities. The Sports Office decides what personal data the app keeps and why, and this notice explains it.
 
 ## What we collect and why
 - Your name and your @ahduni.edu.in email address, from your Google sign-in, so we know who is booking.

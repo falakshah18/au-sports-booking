@@ -99,18 +99,3 @@ export function bookingRules({
   ];
   return rules.filter((rule): rule is BookingRule => rule !== null);
 }
-
-/**
- * The BOOKINGS row on Profile (AU Native, SPEC §4.9): "2 a day, up to 3 days ahead", from the
- * daily limit (GET /me/quota/today) and `advance_booking_days`. While the limits load, or when
- * they differ by sport, only the booking window is given ("Up to 3 days ahead"); the full rules
- * are listed under "How booking works".
- */
-export function bookingsSummary(settings: PublicSettings, quota: Quota | undefined): string {
-  const days = settings.advance_booking_days;
-  const window = days === 0 ? 'today only' : `up to ${plural(days, 'day')} ahead`;
-  const limits = [...new Set((quota?.sports ?? []).map((s) => s.limit))];
-  if (limits.length !== 1) return window.charAt(0).toUpperCase() + window.slice(1);
-  const each = settings.quota_scope === 'per_court' ? ' on each court' : '';
-  return `${limits[0]} a day${each}, ${window}`;
-}

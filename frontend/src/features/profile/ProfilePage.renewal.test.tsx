@@ -37,7 +37,9 @@ describe('renewal period on student screens', () => {
     db.settings.verification_validity_months = 1;
     renderApp('/reverify', { persona: 'student_expired' });
     expect(
-      await screen.findByText(/Everyone renews their ID check every 1 month, so courts stay/),
+      await screen.findByText(
+        'ID checks are renewed every 1 month, so that the courts stay available to current members of the University.',
+      ),
     ).toBeVisible();
   });
 });

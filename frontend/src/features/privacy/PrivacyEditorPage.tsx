@@ -1,5 +1,4 @@
 import '@fontsource/roboto/latin-400.css';
-import '@fontsource/roboto/latin-500.css';
 import { useRef, useState } from 'react';
 import {
   Banner,
@@ -21,12 +20,16 @@ import { useAdminPrivacy, usePublishPrivacy } from './queries';
 /** Same limit as the API (`PRIVACY_BODY_MAX_LENGTH`, backend/app/schemas/privacy.py). */
 const MAX_LENGTH = 20_000;
 
-/** The text as the API stores it: Unix line endings, lines trimmed, no blank lines at the ends. */
+/**
+ * The text as the API stores it: Unix line endings, lines trimmed, no blank lines at the ends.
+ * A tab inside a line (text pasted from a document) becomes a space, as the preview shows it: the
+ * API refuses control characters inside a line.
+ */
 function normalise(text: string): string {
   return text
     .replace(/\r\n?/g, '\n')
     .split('\n')
-    .map((line) => line.trim())
+    .map((line) => line.replace(/\t/g, ' ').trim())
     .join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();

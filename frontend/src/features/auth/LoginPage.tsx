@@ -1,9 +1,9 @@
 import { lazy, Suspense, useRef, useState } from 'react';
 import { TriangleAlert } from 'lucide-react';
 import { Link } from 'react-router';
-import auLogo from '@/assets/brand/au-logo.png';
-import auLogoReverse from '@/assets/brand/au-logo-reverse.png';
-import { CAMPUS_PHOTO } from '@/components/brand/sportMeta';
+import auLogo from '@/assets/brand/au-logo.webp';
+import auLogoReverse from '@/assets/brand/au-logo-reverse.webp';
+import { CAMPUS_PHOTO, CAMPUS_PHOTO_PORTRAIT } from '@/components/brand/sportMeta';
 import { Banner, Button } from '@/components/ui';
 import { AU_EMAIL_DOMAIN } from '@/lib/constants';
 import { env } from '@/lib/env';
@@ -79,7 +79,7 @@ export default function LoginPage() {
   }
   const message = signIn.isError ? signInErrorMessage(signIn.error) : notice;
   const linkClass =
-    'text-white/80 underline decoration-white/30 underline-offset-[3px] hover:decoration-white/70 lg:text-ink lg:decoration-ink/30 lg:hover:text-au-red lg:hover:decoration-au-red rounded-au';
+    "text-white/80 underline decoration-white/30 underline-offset-[3px] hover:decoration-white/70 lg:text-ink lg:decoration-ink/30 lg:hover:text-au-red lg:hover:decoration-au-red rounded-au relative after:absolute after:-inset-x-1 after:-inset-y-1 after:content-['']";
 
   return (
     <div className="relative flex h-dvh flex-col overflow-x-hidden overflow-y-auto bg-signin text-white lg:grid lg:bg-au-offwhite lg:text-ink lg:grid-cols-[minmax(460px,42%)_1fr] lg:overflow-hidden">
@@ -88,11 +88,22 @@ export default function LoginPage() {
         aria-hidden="true"
         className="pointer-events-none absolute inset-x-0 top-0 m-0 h-[min(100%,153.6vw)] overflow-hidden lg:relative lg:col-start-2 lg:row-start-1 lg:h-dvh"
       >
-        <img
-          src={CAMPUS_PHOTO}
-          alt=""
-          className="signin-fade block size-full -translate-y-[8%] object-cover object-[56%_50%] lg:translate-y-0 lg:[-webkit-mask-image:none] lg:[mask-image:none]"
-        />
+        {/* Portrait phones (box narrower than 4:5) show only the middle of the aerial, so they get
+            that crop (790 × 930, the same pixels and the same framing): about 100 KB, not 220. */}
+        <picture className="contents">
+          <source
+            media="(max-width: 1023px) and (max-aspect-ratio: 4/5)"
+            srcSet={CAMPUS_PHOTO_PORTRAIT}
+            type="image/webp"
+          />
+          <img
+            src={CAMPUS_PHOTO}
+            alt=""
+            fetchPriority="high"
+            decoding="async"
+            className="signin-fade block size-full -translate-y-[8%] object-cover object-[56%_50%] lg:translate-y-0 lg:[-webkit-mask-image:none] lg:[mask-image:none]"
+          />
+        </picture>
         {/* A soft shade at the top so the white logo reads against the sky. */}
         <div className="absolute inset-x-0 top-0 h-[22%] bg-[linear-gradient(180deg,rgb(0_0_0/0.46),rgb(0_0_0/0.14)_55%,rgb(0_0_0/0))] lg:hidden" />
       </figure>
@@ -206,14 +217,14 @@ export default function LoginPage() {
         {/* Help: the official help points, then the sports page, privacy and install. */}
         <footer className="mx-5 mt-4 flex flex-col gap-2 border-t border-white/12 lg:border-line-strong pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] text-xs text-white/55 lg:text-slate md:mx-auto md:w-[min(100%-2.5rem,30rem)] lg:mx-0 lg:w-full lg:max-w-[26rem] lg:gap-2.5 lg:pt-5 lg:pb-8 lg:text-[0.8125rem]">
           <dl className="m-0 grid grid-cols-[max-content_1fr] gap-x-[18px] gap-y-[5px]">
-            <dt className="text-white/45 lg:font-semibold lg:text-charcoal">Help Desk</dt>
+            <dt className="text-white/60 lg:font-semibold lg:text-charcoal">Help Desk</dt>
             <dd className="m-0 text-white/80 lg:text-ink">
               University Centre,{' '}
               <a href={`tel:+91${HELP_DESK_PHONE.replace(/^0|\s/g, '')}`} className={linkClass}>
                 {HELP_DESK_PHONE}
               </a>
             </dd>
-            <dt className="text-white/45 lg:font-semibold lg:text-charcoal">Sports Office</dt>
+            <dt className="text-white/60 lg:font-semibold lg:text-charcoal">Sports Office</dt>
             <dd className="m-0">
               <a href={`mailto:${SPORTS_OFFICE_EMAIL}`} className={linkClass}>
                 {SPORTS_OFFICE_EMAIL}

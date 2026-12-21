@@ -67,13 +67,17 @@ describe('the gate in every student stage: who is sent to /terms, and who is not
     expect(screen.queryByRole('checkbox', { name: /I have read and agree/ })).toBeNull();
   });
 
-  it('expired student: /reverify offers the gate, "Re-check my ID" goes through it to the photos', async () => {
+  it('expired student: /reverify leads to the gate ("Read and agree to the terms"), then on to the photos', async () => {
     owe('u-student-expired');
     const { user, router } = renderApp('/reverify', { persona: 'student_expired' });
-    expect(await screen.findByText('Agree to the rules to renew')).toBeVisible();
+    // One button on the renewal notice; it replaces the separate "agree to renew" banner.
+    const read = await screen.findByRole('link', { name: 'Read and agree to the terms' });
+    expect(read).toBeVisible();
+    expect(screen.queryByText('Agree to the rules to renew')).toBeNull();
     expect(router.state.location.pathname).toBe('/reverify');
-    await user.click(screen.getByRole('link', { name: 'Re-check my ID' }));
+    await user.click(read);
     await waitFor(() => expect(router.state.location.pathname).toBe('/terms'));
+    expect(router.state.location.search).toBe('?next=%2Fonboarding%2Fphotos');
     expect(
       await screen.findByRole('heading', { level: 2, name: 'Agree to the rules to renew' }),
     ).toBeVisible();
@@ -85,9 +89,9 @@ describe('the gate in every student stage: who is sent to /terms, and who is not
   it('expired student who already agreed for this renewal goes straight to the photos', async () => {
     findUser('u-student-expired')!.terms_accepted_at = mockNow().toISOString();
     const { user, router } = renderApp('/reverify', { persona: 'student_expired' });
-    await screen.findByRole('link', { name: 'Re-check my ID' });
-    expect(screen.queryByText('Agree to the rules to renew')).toBeNull();
-    await user.click(screen.getByRole('link', { name: 'Re-check my ID' }));
+    await screen.findByRole('link', { name: 'Renew my ID check' });
+    expect(screen.queryByRole('link', { name: 'Read and agree to the terms' })).toBeNull();
+    await user.click(screen.getByRole('link', { name: 'Renew my ID check' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/onboarding/photos'));
   });
 

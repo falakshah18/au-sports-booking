@@ -43,6 +43,9 @@ const code = async (promise: Promise<unknown>) => {
 
 const BADMINTON = 1;
 const TABLE_TENNIS = 2;
+const SQUASH = 4;
+/** The mock seeds the user's ten sports (Badminton 5 courts, Squash 2 + a retired Court 3, ...). */
+const SEEDED_SPORTS = 10;
 
 /** A confirmed booking tomorrow on a court, for a seeded student. */
 function bookTomorrow(venueId: number, userId: string, hour = 10): DbBooking {
@@ -76,7 +79,7 @@ describe('who may use it', () => {
       id: BADMINTON,
       name: 'Badminton',
       is_active: true,
-      court_count: 4,
+      court_count: 5,
       upcoming_bookings_count: expect.any(Number) as number,
     });
     expect(sports.find((s) => s.id === BADMINTON)!.upcoming_bookings_count).toBeGreaterThanOrEqual(
@@ -87,7 +90,7 @@ describe('who may use it', () => {
   it('refuses an Admin with 403 FORBIDDEN_ROLE and a student with 403 FORBIDDEN', async () => {
     setPersonaId('admin');
     await expect(code(listAdminSports())).resolves.toEqual({ status: 403, code: 'FORBIDDEN_ROLE' });
-    await expect(code(createAdminSport({ name: 'Squash', court_count: 2 }))).resolves.toEqual({
+    await expect(code(createAdminSport({ name: 'Kabaddi', court_count: 2 }))).resolves.toEqual({
       status: 403,
       code: 'FORBIDDEN_ROLE',
     });
@@ -101,7 +104,7 @@ describe('who may use it', () => {
     });
     setPersonaId('student_approved');
     await expect(code(listAdminSports())).resolves.toEqual({ status: 403, code: 'FORBIDDEN' });
-    expect(db.sports).toHaveLength(3);
+    expect(db.sports).toHaveLength(SEEDED_SPORTS);
   });
 
   it('needs sign-in and the CSRF token on writes', async () => {
@@ -114,20 +117,20 @@ describe('who may use it', () => {
     const response = await fetch('/api/v1/admin/sports', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: 'Squash', court_count: 2 }),
+      body: JSON.stringify({ name: 'Kabaddi', court_count: 2 }),
     });
     expect(response.status).toBe(403);
     expect(((await response.json()) as { error_code: string }).error_code).toBe('CSRF_FAILED');
-    expect(db.sports.some((s) => s.name === 'Squash')).toBe(false);
+    expect(db.sports.some((s) => s.name === 'Kabaddi')).toBe(false);
   });
 });
 
 describe('adding a sport', () => {
   it('makes the sport and Court 1 to Court N whole courts, with an audit row', async () => {
-    const sport = await createAdminSport({ name: '  Squash  ', court_count: 3 });
+    const sport = await createAdminSport({ name: '  Kabaddi  ', court_count: 3 });
     expect(sport).toEqual({
       id: expect.any(Number) as number,
-      name: 'Squash',
+      name: 'Kabaddi',
       is_active: true,
       court_count: 3,
       upcoming_bookings_count: 0,
@@ -138,7 +141,7 @@ describe('adding a sport', () => {
     );
     const row = db.audit.find((a) => a.action_type === 'SPORT_CREATED');
     expect(row).toMatchObject({ actor_role: 'super_admin', target_type: 'sport' });
-    expect(row!.details).toEqual({ after: { name: 'Squash', court_count: 3, is_active: true } });
+    expect(row!.details).toEqual({ after: { name: 'Kabaddi', court_count: 3, is_active: true } });
   });
 
   it('refuses a name already used in any case or spelling: 409 DUPLICATE_RESOURCE', async () => {
@@ -148,29 +151,29 @@ describe('adding a sport', () => {
         code: 'DUPLICATE_RESOURCE',
       });
     }
-    expect(db.sports).toHaveLength(3);
+    expect(db.sports).toHaveLength(SEEDED_SPORTS);
   });
 
   it.each([
     [{ name: '', court_count: 2 }],
     [{ name: '   ', court_count: 2 }],
     [{ name: 'x'.repeat(51), court_count: 2 }],
-    [{ name: 'Squash', court_count: 0 }],
-    [{ name: 'Squash', court_count: 21 }],
-    [{ name: 'Squash', court_count: 1.5 }],
-    [{ name: 'Squash', court_count: '3' }],
-    [{ name: 'Squash' }],
-    [{ name: 'Squash', court_count: 2, capacity: 4 }],
-    [{ name: 'Squash', court_count: 2, spots: 4 }],
+    [{ name: 'Kabaddi', court_count: 0 }],
+    [{ name: 'Kabaddi', court_count: 21 }],
+    [{ name: 'Kabaddi', court_count: 1.5 }],
+    [{ name: 'Kabaddi', court_count: '3' }],
+    [{ name: 'Kabaddi' }],
+    [{ name: 'Kabaddi', court_count: 2, capacity: 4 }],
+    [{ name: 'Kabaddi', court_count: 2, spots: 4 }],
     [{ name: 'Bad\u202eminton', court_count: 2 }],
     [{ name: 'Sp\u043ert', court_count: 2 }],
-    [{ name: ['Squash'], court_count: 2 }],
+    [{ name: ['Kabaddi'], court_count: 2 }],
   ])('refuses %j with 422 VALIDATION_ERROR and adds nothing', async (body) => {
     await expect(code(apiFetch('/admin/sports', { method: 'POST', body }))).resolves.toEqual({
       status: 422,
       code: 'VALIDATION_ERROR',
     });
-    expect(db.sports).toHaveLength(3);
+    expect(db.sports).toHaveLength(SEEDED_SPORTS);
   });
 
   it('accepts exactly 50 characters and 20 courts', async () => {
@@ -181,23 +184,16 @@ describe('adding a sport', () => {
 
 describe('changing the number of courts', () => {
   it('adds courts: reopens the retired one first, then makes new ones; nothing cancelled', async () => {
-    const result = await updateAdminSport(BADMINTON, { court_count: 6 });
+    const result = await updateAdminSport(SQUASH, { court_count: 4 });
     expect(result).toMatchObject({
-      sport: { court_count: 6 },
+      sport: { court_count: 4 },
       cancelled_bookings_count: 0,
       cancelled_students_count: 0,
     });
-    expect(openCourts(BADMINTON)).toEqual([
-      'Court 1',
-      'Court 2',
-      'Court 3',
-      'Court 4',
-      'Court 5',
-      'Court 6',
-    ]);
-    // The retired Court 5 (id 8) came back; only Court 6 is new.
-    expect(db.venues.find((v) => v.id === 8)!.is_active).toBe(true);
-    expect(db.venues.filter((v) => v.sport_id === BADMINTON)).toHaveLength(6);
+    expect(openCourts(SQUASH)).toEqual(['Court 1', 'Court 2', 'Court 3', 'Court 4']);
+    // The retired Court 3 (id 21) came back; only Court 4 is new.
+    expect(db.venues.find((v) => v.id === 21)!.is_active).toBe(true);
+    expect(db.venues.filter((v) => v.sport_id === SQUASH)).toHaveLength(4);
   });
 
   it('names new courts like the legacy ones ("Table 3")', async () => {
@@ -208,33 +204,34 @@ describe('changing the number of courts', () => {
   it('retires the highest numbers, cancels their future bookings with the court named, once per student', async () => {
     db.bookings.length = 0; // the seed has bookings of its own on these courts
     const [ann, ben] = students();
-    bookTomorrow(3, ann, 10);
-    bookTomorrow(4, ann, 11);
-    bookTomorrow(4, ben, 12);
+    // Badminton Court 4 is venue 4 and Court 5 is venue 8.
+    bookTomorrow(4, ann, 10);
+    bookTomorrow(8, ann, 11);
+    bookTomorrow(8, ben, 12);
     bookTomorrow(1, ben, 13); // stays
-    const preview = await previewAdminSport(BADMINTON, { court_count: 2 });
+    const preview = await previewAdminSport(BADMINTON, { court_count: 3 });
     expect(preview).toMatchObject({
       affected_bookings_count: 3,
       affected_students_count: 2,
       courts: [
-        { name: 'Court 4', bookings_count: 2 },
-        { name: 'Court 3', bookings_count: 1 },
+        { name: 'Court 5', bookings_count: 2 },
+        { name: 'Court 4', bookings_count: 1 },
       ],
     });
     expect(preview.bookings).toHaveLength(3);
     // Nothing was saved by the preview.
-    expect(openCourts(BADMINTON)).toHaveLength(4);
+    expect(openCourts(BADMINTON)).toHaveLength(5);
 
-    const result = await updateAdminSport(BADMINTON, { court_count: 2 });
+    const result = await updateAdminSport(BADMINTON, { court_count: 3 });
     expect(result).toMatchObject({ cancelled_bookings_count: 3, cancelled_students_count: 2 });
-    expect(openCourts(BADMINTON)).toEqual(['Court 1', 'Court 2']);
+    expect(openCourts(BADMINTON)).toEqual(['Court 1', 'Court 2', 'Court 3']);
     const cancelled = db.bookings.filter((b) => b.status === 'CANCELLED_BY_ADMIN');
     expect(cancelled.filter((b) => b.user_id === ann).map((b) => b.cancellation_reason)).toEqual([
-      'The sports office has closed Court 3 and Court 4 for bookings.',
-      'The sports office has closed Court 3 and Court 4 for bookings.',
+      'The sports office has closed Court 4 and Court 5 for bookings.',
+      'The sports office has closed Court 4 and Court 5 for bookings.',
     ]);
     expect(cancelled.find((b) => b.user_id === ben)!.cancellation_reason).toBe(
-      'The sports office has closed Court 4 for bookings.',
+      'The sports office has closed Court 5 for bookings.',
     );
     expect(
       db.bookings.find((b) => b.venue_id === 1 && b.user_id === ben && b.start_time.includes('T13'))
@@ -242,8 +239,8 @@ describe('changing the number of courts', () => {
     ).toBe('CONFIRMED');
     const row = db.audit.find((a) => a.action_type === 'SPORT_UPDATED');
     expect(row!.details).toMatchObject({
-      before: { court_count: 4 },
-      after: { court_count: 2 },
+      before: { court_count: 5 },
+      after: { court_count: 3 },
       affected_bookings_count: 3,
       affected_students_count: 2,
     });
@@ -267,7 +264,7 @@ describe('changing the number of courts', () => {
         code(apiFetch(`/admin/sports/${BADMINTON}`, { method: 'PATCH', body: { court_count } })),
       ).resolves.toEqual({ status: 422, code: 'VALIDATION_ERROR' });
     }
-    expect(openCourts(BADMINTON)).toHaveLength(4);
+    expect(openCourts(BADMINTON)).toHaveLength(5);
   });
 });
 
@@ -279,7 +276,7 @@ describe('closing and reopening a sport', () => {
     const preview = await previewAdminSport(BADMINTON, { is_active: false });
     expect(preview.affected_bookings_count).toBeGreaterThanOrEqual(2);
     const result = await updateAdminSport(BADMINTON, { is_active: false });
-    expect(result.sport).toMatchObject({ is_active: false, court_count: 4 });
+    expect(result.sport).toMatchObject({ is_active: false, court_count: 5 });
     expect(
       db.bookings
         .filter((b) => b.user_id === ann && b.status === 'CANCELLED_BY_ADMIN')
@@ -301,7 +298,7 @@ describe('renaming and bad requests', () => {
     await expect(updateAdminSport(BADMINTON, { name: ' Shuttle  club ' })).resolves.toMatchObject({
       sport: { name: 'Shuttle club' },
     });
-    await expect(code(updateAdminSport(BADMINTON, { name: 'TENNIS' }))).resolves.toEqual({
+    await expect(code(updateAdminSport(BADMINTON, { name: 'LAWN TENNIS' }))).resolves.toEqual({
       status: 409,
       code: 'DUPLICATE_RESOURCE',
     });
@@ -344,7 +341,7 @@ describe('renaming and bad requests', () => {
         ),
       ).resolves.toEqual({ status: 422, code: 'VALIDATION_ERROR' });
     }
-    expect(openCourts(BADMINTON)).toHaveLength(4);
+    expect(openCourts(BADMINTON)).toHaveLength(5);
   });
 
   it('keeps the list in sync: a retired court is not bookable and a closed sport leaves the booking list', async () => {
