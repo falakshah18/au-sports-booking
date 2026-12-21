@@ -286,7 +286,8 @@ async def test_id_card_paths_are_never_sent(make_user: MakeUser, client_as: Clie
 async def test_onboarding_is_incomplete_while_anything_is_missing(
     make_user: MakeUser, client_as: ClientAs, missing: dict[str, None]
 ) -> None:
-    user = await make_user(**{**_onboarded(), **missing})
+    fields: dict[str, Any] = {**_onboarded(), **missing}
+    user = await make_user(**fields)
 
     body = await _get_me(client_as(user))
 
