@@ -1,7 +1,7 @@
-import logo from '@/assets/brand/au-logo.png';
-import logoReverse from '@/assets/brand/au-logo-reverse.png';
-import mark from '@/assets/brand/au-mark.png';
-import markReverse from '@/assets/brand/au-mark-reverse.png';
+import logo from '@/assets/brand/au-logo.webp';
+import logoReverse from '@/assets/brand/au-logo-reverse.webp';
+import mark from '@/assets/brand/au-mark.webp';
+import markReverse from '@/assets/brand/au-mark-reverse.webp';
 import { cn } from '@/lib/cn';
 
 export const WORDMARK_TEXT = 'Ahmedabad University Sports Booking';
@@ -29,6 +29,10 @@ export function Wordmark({ compact = false, look = 'sans', className }: Wordmark
     <img
       src={src}
       alt="Ahmedabad University"
+      // The files' own size (450 × 162 logo, 161 × 162 mark): the bar keeps its width while the
+      // logo loads. CSS sets the drawn size.
+      width={compact ? 161 : 450}
+      height={162}
       draggable={false}
       className={cn('block shrink-0 select-none', compact ? 'h-8 w-8' : 'h-10 w-auto', className)}
     />

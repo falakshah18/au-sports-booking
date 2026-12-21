@@ -4,7 +4,7 @@ import { SportMark } from './SportMark';
 import { initialsFor, sportMeta } from './sportMeta';
 
 describe('sportMeta', () => {
-  it('knows the ten AU sports, ignoring case and extra spaces', () => {
+  it('knows the ten Ahmedabad University sports, ignoring case and extra spaces', () => {
     expect(sportMeta('Badminton').initials).toBe('Bd');
     expect(sportMeta('  table   TENNIS ').initials).toBe('Tt');
     expect(sportMeta('Cricket nets').initials).toBe('Cr');
@@ -29,9 +29,24 @@ describe('sportMeta', () => {
       initials: 'Ka',
       where: '',
       photo: null,
+      photoSrcSet: null,
       caption: 'Kabaddi',
+      focus: '50% 50%',
+      zoom: 1,
     });
     expect(sportMeta('Ultimate frisbee').initials).toBe('Uf');
+  });
+
+  it('serves every sport photo as WebP, 480 px for tiles and 952 px for banners', () => {
+    for (const name of ['Badminton', 'Squash', 'Table Tennis', 'Futsal', 'Football']) {
+      const { photo, photoSrcSet } = sportMeta(name);
+      expect(photo).toMatch(/\.webp$/);
+      const candidates = (photoSrcSet ?? '').split(', ').map((c) => c.split(' '));
+      expect(candidates.map(([, w]) => w)).toEqual(['480w', '952w']);
+      expect(candidates[0][0]).toMatch(/-480(-[\w-]+)?\.webp$/);
+      expect(candidates[1][0]).toBe(photo);
+    }
+    expect(sportMeta('Tennis / Pickleball').photoSrcSet).toBe(sportMeta('Lawn tennis').photoSrcSet);
   });
 
   it('never throws on odd names', () => {

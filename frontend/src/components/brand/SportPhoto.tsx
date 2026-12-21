@@ -7,9 +7,17 @@ export interface SportPhotoProps {
   zoomed?: boolean;
   width?: number;
   height?: number;
+  /**
+   * How wide the photo is drawn, for `srcset` (the 480 or 952 px file). The default suits
+   * banners (full width on phones); tiles and thumbnails pass their own, so phones fetch 480 px.
+   */
+  sizes?: string;
   loading?: 'lazy' | 'eager';
   className?: string;
 }
+
+/** Banners: the full width of a phone, at most about 560px on desktop. */
+const BANNER_SIZES = '(min-width: 1024px) 560px, 100vw';
 
 /**
  * AU's photo of a sport, cropped around where the play is (`focus` in sportMeta) and given the
@@ -22,14 +30,17 @@ export function SportPhoto({
   zoomed = false,
   width,
   height,
+  sizes = BANNER_SIZES,
   loading = 'lazy',
   className,
 }: SportPhotoProps) {
-  const { photo, focus, zoom } = sportMeta(sportName);
+  const { photo, photoSrcSet, focus, zoom } = sportMeta(sportName);
   if (!photo) return null;
   return (
     <img
       src={photo}
+      srcSet={photoSrcSet ?? undefined}
+      sizes={photoSrcSet ? sizes : undefined}
       alt=""
       width={width}
       height={height}

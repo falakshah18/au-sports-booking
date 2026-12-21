@@ -199,7 +199,8 @@ describe('check-budget', () => {
     );
     expect(code).toBe(1);
     expect(err).toMatch(/CSS is \d+\.\d KB gzipped, over the 35\.0 KB budget/);
-    expect(err).toContain('7 woff2 files, over the limit of 5');
+    // Six since Roboto 400 joined for the terms and privacy pages (21 Dec 2026).
+    expect(err).toContain('7 woff2 files, over the limit of 6');
     expect(err).toContain('non-latin font subsets in dist: b-cyrillic-400-normal-f9.woff2');
   });
 
