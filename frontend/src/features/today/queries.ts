@@ -7,7 +7,7 @@ import type { BookingOverrideInput } from '@/lib/api/types';
 
 /**
  * Today board for every sport (filtered by sport chip on the client so switching is instant).
- * Polls every 10 s (ADR-007, paused in background tabs); rosters are read from the same data, so they stay in step.
+ * Polls every 15 s (`POLL_STAFF_LIVE_MS`, paused in background tabs); rosters are read from the same data, so they stay in step.
  */
 export function useTodayBoard() {
   return useQuery({

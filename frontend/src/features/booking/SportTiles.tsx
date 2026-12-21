@@ -1,10 +1,10 @@
-import { useQueries } from '@tanstack/react-query';
-import { useEffect, useRef } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useEffect, useMemo, useRef } from 'react';
 import { SportMark } from '@/components/brand/SportMark';
 import { SportPhoto } from '@/components/brand/SportPhoto';
 import { sportMeta } from '@/components/brand/sportMeta';
 import { Skeleton } from '@/components/ui';
-import { getSlots, queryKeys } from '@/lib/api';
+import { getSlots, queryKeys, useSlotSummary } from '@/lib/api';
 import type { BookableSport, IsoDate } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
 import { courtHoursFree } from './bookingUtils';
@@ -21,24 +21,27 @@ export interface SportTilesProps {
 }
 
 /**
- * The free count of every sport for one day. Shares the cache entry of `useSlots`, so the
- * selected sport's count follows its 15 s poll; the others are fetched once and kept a minute.
+ * The free count of every sport for one day: ONE `GET /slots/summary` for all the tiles (it was
+ * one `GET /slots` per sport, ten requests on every visit and change of day). The selected
+ * sport's tile reads its grid instead, which the Book page polls every 15 s (`useSlots`; this
+ * observer never fetches), so it always agrees with the board below it.
  */
-function useFreeCounts(sportIds: number[], date: IsoDate | undefined) {
-  return useQueries({
-    queries: sportIds.map((id) => ({
-      queryKey: queryKeys.slots.grid(id, date),
-      queryFn: ({ signal }: { signal: AbortSignal }) => getSlots(id, date, { signal }),
-      staleTime: 60_000,
-    })),
-    combine: (results) =>
-      new Map(
-        sportIds.map((id, index) => {
-          const data = results[index]?.data;
-          return [id, data ? courtHoursFree(data.venues) : undefined] as const;
-        }),
-      ),
-  });
+function useFreeCounts(selectedId: number | undefined, date: IsoDate | undefined) {
+  const summary = useSlotSummary(date);
+  const selectedGrid = useQuery({
+    queryKey: queryKeys.slots.grid(selectedId, date),
+    queryFn: ({ signal }) => getSlots(selectedId!, date, { signal }),
+    enabled: false,
+  }).data;
+  return useMemo(() => {
+    const counts = new Map<number, number>(
+      (summary.data?.sports ?? []).map((row) => [row.sport_id, row.free_slots]),
+    );
+    if (selectedId !== undefined && selectedGrid) {
+      counts.set(selectedId, courtHoursFree(selectedGrid.venues));
+    }
+    return counts;
+  }, [summary.data, selectedId, selectedGrid]);
 }
 
 /**
@@ -47,10 +50,7 @@ function useFreeCounts(sportIds: number[], date: IsoDate | undefined) {
  * The selected tile has an AU Red ring and its name in AU Red.
  */
 export function SportTiles({ sports, selectedId, onSelect, date, loading }: SportTilesProps) {
-  const counts = useFreeCounts(
-    sports.map((sport) => sport.id),
-    date,
-  );
+  const counts = useFreeCounts(selectedId, date);
   const rowRef = useRef<HTMLDivElement>(null);
   const track = useScrollTrack(rowRef, [sports.length, loading]);
   // Keep the selected sport in view (a link or "Book another time" can open one further along).
@@ -106,7 +106,7 @@ export function SportTiles({ sports, selectedId, onSelect, date, loading }: Spor
                 )}
               >
                 {meta.photo ? (
-                  <SportPhoto sportName={sport.name} zoomed width={104} height={95} />
+                  <SportPhoto sportName={sport.name} zoomed width={104} height={95} sizes="160px" />
                 ) : (
                   <span className="flex size-full items-center justify-center">
                     <SportMark sportName={sport.name} size={36} mode="line" />

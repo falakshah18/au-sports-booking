@@ -73,6 +73,23 @@ class SlotGridOut(BaseModel):
     venues: list[VenueSlotsOut]
 
 
+class SportFreeOut(BaseModel):
+    """One active sport in ``GET /slots/summary``: how many of its slots are still free."""
+
+    sport_id: int
+    free_slots: int = Field(
+        description="Cells `GET /slots` would mark `open`, `last` or `limit` for the caller."
+    )
+
+
+class SlotSummaryOut(BaseModel):
+    """``GET /slots/summary``: the free count of every active sport for one date (the tiles)."""
+
+    date: date
+    server_time: IstDateTime
+    sports: list[SportFreeOut]
+
+
 class BookingCreate(BaseModel):
     """``POST /bookings`` body. The client never sends ``spot_no``, ``user_id`` or ``booking_date``.
 

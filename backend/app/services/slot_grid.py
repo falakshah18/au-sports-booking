@@ -5,13 +5,19 @@ slots there are: settings (dependency), the sport, its active courts, the courts
 day, the courts' ``CONFIRMED`` bookings for the day and the caller's quota bookings for the day.
 Slot generation is #49 (``app.services.slots``); quota is ``app.services.quota``.
 
+``GET /slots/summary`` (the Book page's sport tiles) counts the free cells of every active sport
+at once, from the same rules and a fixed number of queries: the sports with their courts, the
+courts' blocks for the day and their ``CONFIRMED`` bookings for the day.
+
 Privacy: bookings are reduced to counts and the caller's own booking id; no other user's
 identifier is ever copied into the response.
 """
 
 import uuid
+from collections import defaultdict
 from collections.abc import Sequence
 from datetime import date, datetime
+from typing import Final
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -28,6 +34,8 @@ from app.schemas.booking import (
     SlotGridOut,
     SlotOut,
     SlotState,
+    SlotSummaryOut,
+    SportFreeOut,
     SportOut,
     VenueOut,
     VenueSlotsOut,
@@ -42,6 +50,12 @@ from app.services.slots import (
 )
 
 WINDOW_MESSAGE = "You can only view slots from today up to {days} day(s) ahead."
+
+FREE_STATES: Final[frozenset[SlotState]] = frozenset({"open", "last", "limit"})
+"""The cells the Book page counts as free under a sport tile (``courtHoursFree`` in the SPA).
+
+``limit`` is free on purpose: the court is free even when the caller's own daily limit is used.
+"""
 
 
 def slot_state(
@@ -124,6 +138,36 @@ def build_venue_slots(
     return VenueSlotsOut(venue_id=venue.id, name=venue.name, capacity=venue.capacity, slots=slots)
 
 
+def count_free_slots(
+    segments: Sequence[Segment],
+    bookings: Sequence[DayBooking],
+    *,
+    capacity: int,
+    caller_id: uuid.UUID,
+    now: datetime,
+    settings: SettingsSnapshot,
+) -> int:
+    """How many of one court's cells ``GET /slots`` would mark free (``FREE_STATES``).
+
+    The same rules as ``build_venue_slots``, without building the cells. The caller's quota is
+    not needed: a ``limit`` cell would otherwise be ``open`` or ``last``, and all three count.
+    """
+    free = 0
+    for segment in segments:
+        taken = [b for b in bookings if _overlaps(b, segment)]
+        state = slot_state(
+            blocked=segment.kind == "blocked",
+            is_mine=any(b.user_id == caller_id for b in taken),
+            past=is_past(segment, now, settings),
+            spots_left=max(capacity - len(taken), 0),
+            capacity=capacity,
+            quota_blocker=None,
+        )
+        if state in FREE_STATES:
+            free += 1
+    return free
+
+
 async def list_sports(session: AsyncSession) -> list[SportOut]:
     """Active sports by name with their active courts. A read; nothing to commit."""
     return [
@@ -192,3 +236,56 @@ async def get_slot_grid(
                 )
             )
     return SlotGridOut(date=day, server_time=now, sport_id=sport.id, venues=out)
+
+
+async def get_slot_summary(
+    session: AsyncSession,
+    settings: SystemSettings,
+    user: User,
+    day: date | None,
+    now: datetime,
+) -> SlotSummaryOut:
+    """The free count of every active sport for ``day`` (default: today in IST), by name.
+
+    ``400 INVALID_WINDOW`` like ``GET /slots``. Three queries whatever the number of sports,
+    courts and bookings. A sport without an active court is listed with 0.
+    """
+    now = to_ist(now)
+    day = day or now.date()
+    _check_window(day, now.date(), settings.advance_booking_days)
+
+    sports = await sports_repo.list_active_sports_with_venues(session)
+    venue_ids = [venue.id for _, venues in sports for venue in venues]
+    blocks: defaultdict[int, list[BlockSpan]] = defaultdict(list)
+    bookings: defaultdict[int, list[DayBooking]] = defaultdict(list)
+    if venue_ids:
+        for block in await blocks_repo.list_for_day(session, venue_ids, day):
+            blocks[block.venue_id].append(BlockSpan.from_model(block))
+        for booking in await bookings_repo.list_confirmed_for_venues_on_day(
+            session, venue_ids, day
+        ):
+            bookings[booking.venue_id].append(booking)
+    snapshot = SettingsSnapshot.from_row(settings)
+    return SlotSummaryOut(
+        date=day,
+        server_time=now,
+        sports=[
+            SportFreeOut(
+                sport_id=sport.id,
+                free_slots=sum(
+                    count_free_slots(
+                        build_day_segments(
+                            day, snapshot, sport.slot_duration_override, blocks[venue.id]
+                        ),
+                        bookings[venue.id],
+                        capacity=venue.capacity,
+                        caller_id=user.id,
+                        now=now,
+                        settings=snapshot,
+                    )
+                    for venue in venues
+                ),
+            )
+            for sport, venues in sports
+        ],
+    )

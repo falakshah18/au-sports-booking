@@ -22,6 +22,8 @@ export const queryKeys = {
     all: ['slots'] as const,
     grid: (sportId: number | undefined, date?: IsoDate) =>
       ['slots', sportId ?? null, date ?? 'today'] as const,
+    /** `GET /slots/summary`: under `slots`, so a booking or cancellation refreshes the tiles too. */
+    summary: (date?: IsoDate) => ['slots', 'summary', date ?? 'today'] as const,
   },
   quota: {
     all: ['quota'] as const,

@@ -530,6 +530,23 @@ export interface SlotGrid {
   venues: CourtSlots[];
 }
 
+/** One active sport in `GET /slots/summary`. */
+export interface SportFreeCount {
+  sport_id: number;
+  /** The cells `GET /slots` would mark `open`, `last` or `limit` for you (`courtHoursFree`). */
+  free_slots: number;
+}
+
+/**
+ * `GET /slots/summary?date=`: the "N free" under every sport tile in one request, instead of one
+ * `GET /slots` per sport. Active sports by name; a sport without an open court has 0.
+ */
+export interface SlotSummary {
+  date: IsoDate;
+  server_time: IsoDateTime;
+  sports: SportFreeCount[];
+}
+
 /* ───────────────────────────── Bookings & quota ───────────────────────────── */
 
 export type BookingStatus = 'CONFIRMED' | 'CANCELLED_BY_USER' | 'CANCELLED_BY_ADMIN';
@@ -677,7 +694,7 @@ export interface RosterCourt {
   slots: RosterSlot[];
 }
 
-/** `GET /admin/bookings/today?date=&sport_id=` — Today board, polled every 10 s. */
+/** `GET /admin/bookings/today?date=&sport_id=` — Today board, polled every 15 s. */
 export interface TodayBoard {
   date: IsoDate;
   server_time: IsoDateTime;
