@@ -62,8 +62,12 @@ __all__ = [
 TERMS_VERSION_MAX_LENGTH: Final = 20
 """``users.terms_version`` is ``VARCHAR(20)`` (migration 0017)."""
 
-TERMS_VERSION: Final = "2026-12-19"
+TERMS_VERSION: Final = "2026-12-21"
 """The version of ``TERMS_RULES``. Change it with the rules, so everyone accepts again.
+
+21 Dec 2026: the rules were rewritten to follow the Sports Handbook 2026-27 (eligibility, ID card,
+one-hour bookings, attire and footwear, food and intoxicants, conduct, care of equipment and
+booking records, belongings, closures and wet courts), so this is a new version.
 
 19 Dec 2026 (#86, #89): the sports rules (sportswear, own equipment) were added and the alumni
 sentence was removed, so this is a new version; no migration is needed, because an acceptance of
@@ -80,18 +84,30 @@ the text students agree to, so Super admins edit every rule. Who may play is sti
 the ID check (R3), not by this text."""
 
 TERMS_RULES: Final[tuple[str, ...]] = (
-    "Only current Ahmedabad University students, faculty and staff whose ID check is approved "
-    "may book and play.",
-    "Book only for yourself, and bring your AU ID card: staff may ask to see it at the court.",
-    "Keep to the booking rules shown in the app: how many bookings a day, when you can book and "
-    "until when you can cancel.",
-    "Come on time.",
-    "If you can't come, cancel in the app so someone else can play.",
-    "The sports office may block a court or cancel a booking for an event, repairs or safety. "
-    "We email you when that happens.",
-    "Wear sportswear when you play.",
-    "You are responsible for your own equipment.",
-    "If you break these rules, the sports office can stop your access.",
+    "Sports facilities are for current Ahmedabad University students and employees only. You "
+    "can book once your ID check is approved. Outsiders are not allowed in the sports "
+    "complex.",
+    "Book only for yourself, using your own University account, and carry your University ID "
+    "card at all times: staff may ask to see it.",
+    "Each booking is for one hour. Keep to the booking limits shown in the app: how many "
+    "bookings you can make a day, when booking opens and until when you can cancel.",
+    "Arrive on time. If you cannot come, cancel in the app so that others can use the court.",
+    "Wear proper sports attire and suitable sports shoes. Use non-marking shoes on indoor "
+    "courts; shoes with spikes or heels are not allowed on courts.",
+    "Follow the rules of the game and of each facility. Food is not allowed on the courts and "
+    "grounds; only non-PET water bottles are permitted.",
+    "Liquor, cigarettes, drugs and other intoxicants are prohibited in the sports complex.",
+    "Vandalism, physical altercations, unsafe conduct and inappropriate behaviour are not "
+    "tolerated and are dealt with under the University's discipline policy.",
+    "Use facilities and equipment with care. Misuse or damage may lead to penalties, "
+    "including paying the replacement cost. The app records who booked each court and when, "
+    "and the Sports Office may use these records if damage or an incident is reported.",
+    "The University is not responsible for the loss or theft of personal belongings. Use the "
+    "lockers in the University Centre.",
+    "The Sports Office may block a court or cancel a booking for team training, competitions, "
+    "events, maintenance or safety, and will email you when this happens. Courts are closed "
+    "when the surface is wet.",
+    "If you break these rules, the University may suspend your access to the sports facilities.",
     "You accept these terms each time you send your ID card photos, including when you renew.",
 )
 """Plain sentences, shown as a list on the terms page (never HTML)."""

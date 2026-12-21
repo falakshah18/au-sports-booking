@@ -1,4 +1,4 @@
-import { Check, Lock } from 'lucide-react';
+import { Lock } from 'lucide-react';
 import { useRef, useState } from 'react';
 import {
   Banner,
@@ -44,7 +44,7 @@ export default function RulesPage() {
     return (
       <div>
         <PageHeader title="Rules & regulations" />
-        <Skeleton className="h-64 rounded-xl" />
+        <Skeleton className="h-64 rounded-au" />
       </div>
     );
   }
@@ -160,11 +160,11 @@ export default function RulesPage() {
 
       <div className="grid gap-6 lg:grid-cols-2">
         <section aria-labelledby="rules-edit-title">
-          <h2 id="rules-edit-title" className="mb-2 text-lg font-bold text-ink">
+          <h2 id="rules-edit-title" className="mb-2 text-[1.0625rem] font-semibold text-ink">
             Edit
           </h2>
           {current.locked_rules.length > 0 ? (
-            <div className="mb-4 rounded-xl border border-line bg-canvas p-4">
+            <div className="mb-4 rounded-au border border-line bg-canvas p-4">
               <p className="font-semibold text-ink">
                 Always shown first. You can't edit or remove it.
               </p>
@@ -208,24 +208,27 @@ export default function RulesPage() {
         </section>
 
         <section aria-labelledby="rules-preview-title">
-          <h2 id="rules-preview-title" className="mb-2 text-lg font-bold text-ink">
+          <h2 id="rules-preview-title" className="mb-2 text-[1.0625rem] font-semibold text-ink">
             What students see
           </h2>
           <Card>
-            <p className="text-ink">To book and play on AU courts, you agree that:</p>
-            <ul aria-label="Preview of the rules" className="mt-3 flex flex-col gap-3">
+            <p className="text-[0.9375rem] text-ink">
+              To book and use the sports facilities on campus, you agree to the following:
+            </p>
+            {/* The student terms page's numbered clauses, so the preview matches what they read. */}
+            <ol aria-label="Preview of the rules" className="mt-3 border-t border-line">
               {[...current.locked_rules, ...rules].map((rule, index) => (
-                <li key={`${index}-${rule}`} className="flex items-start gap-3 text-ink">
-                  <Check
-                    aria-hidden="true"
-                    size={20}
-                    strokeWidth={2.5}
-                    className="mt-1 shrink-0 text-green"
-                  />
+                <li
+                  key={`${index}-${rule}`}
+                  className="grid grid-cols-[1.75rem_1fr] gap-x-2 border-b border-line py-3 text-[0.9375rem] leading-[1.6] text-ink last:border-b-0"
+                >
+                  <span aria-hidden="true" className="font-medium text-au-red tabular-nums">
+                    {index + 1}.
+                  </span>
                   <span>{rule}</span>
                 </li>
               ))}
-            </ul>
+            </ol>
           </Card>
         </section>
       </div>

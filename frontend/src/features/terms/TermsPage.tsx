@@ -1,5 +1,8 @@
+// AU's web typography (ahduni.edu.in): Playfair Display headings, Roboto text. Roboto is loaded with
+// this page only; Zarah and Bliss 2, AU's print faces, are licensed and not available for the web.
+import '@fontsource/roboto/latin-400.css';
+import '@fontsource/roboto/latin-500.css';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Check } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { safeNextPath } from '@/auth/next';
@@ -11,12 +14,13 @@ import {
   type StudentStage,
 } from '@/auth/stage';
 import { useSession } from '@/auth/useSession';
-import { Banner, Button, Checkbox, PageHeader, Skeleton } from '@/components/ui';
+import { Banner, Button, Checkbox, Skeleton } from '@/components/ui';
 import { acceptTerms } from '@/lib/api/endpoints';
 import { getErrorMessage } from '@/lib/api/errors';
 import { useTerms } from '@/lib/api/queries';
 import { queryKeys } from '@/lib/api/queryKeys';
 import type { Me } from '@/lib/api/types';
+import { formatLongDate } from '@/lib/time';
 
 /** The public privacy notice (#103, `features/privacy/PrivacyPage.tsx`). */
 export const PRIVACY_NOTICE_PATH = '/privacy';
@@ -44,53 +48,61 @@ export default function TermsPage() {
   const staff = me ? staffMayBook(me) : false;
 
   return (
-    <div>
-      <PageHeader
-        title="Terms and conditions"
-        subtitle={terms.data ? `Version ${terms.data.version}` : undefined}
-      />
+    <article className="mx-auto max-w-[42rem] font-au-body text-ink">
+      <header className="border-b border-line pb-5">
+        <p className="text-sm font-medium text-au-red">Ahmedabad University · Sports</p>
+        <h1 className="mt-2 font-display text-[2rem] leading-[1.15] font-semibold text-ink md:text-[2.5rem]">
+          Terms and conditions
+        </h1>
+        {terms.data && (
+          <p className="mt-2 text-sm text-slate">Last updated {lastUpdated(terms.data.version)}</p>
+        )}
+      </header>
 
       {terms.isPending ? (
-        <div className="flex flex-col gap-3" aria-busy="true">
+        <div className="mt-6 flex flex-col gap-3" aria-busy="true">
           <Skeleton className="h-6 rounded-lg" />
           <Skeleton className="h-6 rounded-lg" />
           <Skeleton className="h-6 rounded-lg" />
         </div>
       ) : terms.error ? (
-        <Banner
-          tone="danger"
-          title="The terms and conditions didn't load."
-          text={getErrorMessage(terms.error)}
-          action={
-            <Button size="sm" variant="secondary" onClick={() => void terms.refetch()}>
-              Try again
-            </Button>
-          }
-        />
+        <div className="mt-6">
+          <Banner
+            tone="danger"
+            title="The terms and conditions didn't load."
+            text={getErrorMessage(terms.error)}
+            action={
+              <Button size="sm" variant="secondary" onClick={() => void terms.refetch()}>
+                Try again
+              </Button>
+            }
+          />
+        </div>
       ) : (
         <>
-          <p className="text-ink">To book and play on AU courts, you agree that:</p>
-          <ul aria-label="The rules" className="mt-3 flex flex-col gap-3">
+          <p className="mt-6 text-[1.0625rem] leading-[1.65]">
+            To book and use the sports facilities on campus, you agree to the following:
+          </p>
+          {/* Numbered clauses, as in a university policy: easy to read and to refer to ("rule 5"). */}
+          <ol aria-label="The rules" className="mt-4 border-t border-line">
             {terms.data.rules.map((rule, index) => (
               <li
                 key={`${index}-${rule}`}
-                className="flex items-start gap-3 text-[1.0625rem] text-ink"
+                className="grid grid-cols-[2rem_1fr] gap-x-2 border-b border-line py-3.5 text-[1.0625rem] leading-[1.65]"
               >
-                <Check
-                  aria-hidden="true"
-                  size={20}
-                  strokeWidth={2.5}
-                  className="mt-1 shrink-0 text-green"
-                />
+                <span aria-hidden="true" className="font-medium text-au-red tabular-nums">
+                  {index + 1}.
+                </span>
                 <span>{rule}</span>
               </li>
             ))}
-          </ul>
-          <p className="mt-6 text-[0.9375rem] text-slate">
-            How we use your details and ID photos, and how to ask us to delete them, is in the{' '}
+          </ol>
+          <p className="mt-6 text-[0.9375rem] leading-[1.6] text-charcoal">
+            How we use your details and ID photos, and how to ask us to delete them, is set out in
+            the{' '}
             <Link
               to={PRIVACY_NOTICE_PATH}
-              className="inline-flex min-h-11 items-center font-semibold text-au-red underline"
+              className="font-medium text-au-red underline decoration-au-red/40 underline-offset-[3px] hover:decoration-au-red"
             >
               privacy notice
             </Link>
@@ -101,7 +113,7 @@ export default function TermsPage() {
             <p className="mt-4">
               <Link
                 to="/admin"
-                className="inline-flex min-h-11 items-center font-semibold text-au-red underline"
+                className="inline-flex min-h-11 items-center font-medium text-au-red underline decoration-au-red/40 underline-offset-[3px]"
               >
                 Back to the sports office
               </Link>
@@ -109,8 +121,17 @@ export default function TermsPage() {
           )}
         </>
       )}
-    </div>
+    </article>
   );
+}
+
+/**
+ * A version is the IST date it was published (`2026-12-21`, or `2026-12-21.2` for a second one that
+ * day), so the page shows it as that date; anything else is shown as it is.
+ */
+function lastUpdated(version: string): string {
+  const day = /^\d{4}-\d{2}-\d{2}/.exec(version)?.[0];
+  return day ? formatLongDate(day) : version;
 }
 
 /** Who the gate is talking to: a student at their stage, or staff booking for the first time. */
@@ -191,12 +212,12 @@ function AcceptTerms({ version, stage }: { version: string; stage: GateKey }) {
   return (
     <section
       aria-labelledby="accept-terms-title"
-      className="mt-6 flex flex-col gap-3 rounded-xl border border-line bg-white p-4"
+      className="mt-8 flex flex-col gap-3 border-t-2 border-au-red pt-5"
     >
-      <h2 id="accept-terms-title" className="text-lg font-bold text-ink">
+      <h2 id="accept-terms-title" className="font-display text-xl font-semibold text-ink">
         {GATE_COPY[stage].title}
       </h2>
-      <p className="text-[0.9375rem] text-slate">{GATE_COPY[stage].text}</p>
+      <p className="text-[0.9375rem] leading-[1.6] text-charcoal">{GATE_COPY[stage].text}</p>
       {error && <Banner tone="danger" text={error} />}
       <Checkbox
         label="I have read and agree to the terms and conditions."
