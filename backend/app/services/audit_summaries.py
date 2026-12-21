@@ -414,6 +414,11 @@ def _terms_published(ctx: SummaryContext) -> str:
     return f"{ctx.actor} published new rules & regulations (version {version})"
 
 
+def _privacy_published(ctx: SummaryContext) -> str:
+    version = _text(ctx.after.get("version")) or ctx.target.subject
+    return f"{ctx.actor} published a new privacy notice (version {version})"
+
+
 def _courts_words(count: int) -> str:
     return f"{count} court{'' if count == 1 else 's'}"
 
@@ -578,6 +583,7 @@ TEMPLATES: Final[Mapping[AuditAction, Template]] = {
     AuditAction.BLOCK_DELETED: _block_deleted,
     AuditAction.SETTINGS_UPDATED: _settings_updated,
     AuditAction.TERMS_PUBLISHED: _terms_published,
+    AuditAction.PRIVACY_PUBLISHED: _privacy_published,
     AuditAction.SPORT_CREATED: _sport_created,
     AuditAction.SPORT_UPDATED: _sport_updated,
     AuditAction.VENUE_CREATED: _venue_created,

@@ -89,7 +89,7 @@ function AuditRow({
       {actor.system ? (
         <span
           aria-hidden="true"
-          className="mt-0.5 inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-offwhite text-charcoal"
+          className="mt-0.5 inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-paper text-charcoal"
         >
           <Bot size={18} strokeWidth={2} />
         </span>
@@ -131,7 +131,7 @@ function AuditRow({
             {open && (
               <ul
                 id={detailsId}
-                className="mt-1 flex flex-col gap-0.5 rounded-lg bg-offwhite px-3 py-2 text-[0.9375rem] text-charcoal [overflow-wrap:anywhere]"
+                className="mt-1 flex flex-col gap-0.5 rounded-au bg-paper px-3 py-2 text-[0.9375rem] text-charcoal [overflow-wrap:anywhere]"
               >
                 {lines.map((line, i) => (
                   <DetailLineView key={i} line={line} />
@@ -234,9 +234,9 @@ export default function AuditPage() {
   } else if (log.isPending) {
     list = (
       <div className="flex flex-col gap-2" aria-busy="true">
-        <Skeleton className="h-20 rounded-xl" />
-        <Skeleton className="h-20 rounded-xl" />
-        <Skeleton className="h-20 rounded-xl" />
+        <Skeleton className="h-20 rounded-au" />
+        <Skeleton className="h-20 rounded-au" />
+        <Skeleton className="h-20 rounded-au" />
       </div>
     );
   } else if (log.error) {

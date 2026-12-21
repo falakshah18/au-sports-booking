@@ -46,7 +46,7 @@ export function EmailProblems() {
   });
 
   if (!canView) return null;
-  if (summary.isPending) return <Skeleton className="mb-5 h-14 rounded-xl" />;
+  if (summary.isPending) return <Skeleton className="mb-5 h-14 rounded-au" />;
   if (summary.error) {
     return (
       <Banner

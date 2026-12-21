@@ -1,0 +1,234 @@
+import '@fontsource/roboto/latin-400.css';
+import '@fontsource/roboto/latin-500.css';
+import { useRef, useState } from 'react';
+import {
+  Banner,
+  Button,
+  Card,
+  ConfirmDialog,
+  PageHeader,
+  Skeleton,
+  Textarea,
+  useToast,
+} from '@/components/ui';
+import { isApiError } from '@/lib/api/client';
+import { getErrorMessage } from '@/lib/api/errors';
+import { formatShortDate } from '@/lib/time';
+import { DEFAULT_NOTICE } from './defaultNotice';
+import { NoticeBody } from './NoticeBody';
+import { useAdminPrivacy, usePublishPrivacy } from './queries';
+
+/** Same limit as the API (`PRIVACY_BODY_MAX_LENGTH`, backend/app/schemas/privacy.py). */
+const MAX_LENGTH = 20_000;
+
+/** The text as the API stores it: Unix line endings, lines trimmed, no blank lines at the ends. */
+function normalise(text: string): string {
+  return text
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((line) => line.trim())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/**
+ * Privacy notice (Super admin only, `manage_setup`; 21 Dec 2026): the text of the public notice at
+ * `/privacy`, edited as plain text with a live preview. Publishing makes a new version that shows
+ * at once; unlike the terms, nobody has to accept it again. Before the first publication the
+ * editor starts from the built-in notice. A publication names the version the draft was started
+ * on: when someone else published since, the API refuses it (`409 PRIVACY_VERSION_CHANGED`) and
+ * the page keeps the draft and offers to reload.
+ */
+export default function PrivacyEditorPage() {
+  const toast = useToast();
+  const notice = useAdminPrivacy();
+  const publish = usePublishPrivacy();
+  const [draft, setDraft] = useState<string | null>(null);
+  const [draftBase, setDraftBase] = useState<string | null>(null);
+  const [reloading, setReloading] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const sending = useRef(false);
+
+  if (notice.isPending) {
+    return (
+      <div>
+        <PageHeader title="Privacy notice" />
+        <Skeleton className="h-64 rounded-au" />
+      </div>
+    );
+  }
+  if (notice.error) {
+    return (
+      <div>
+        <PageHeader title="Privacy notice" />
+        <Banner
+          tone="danger"
+          title="We couldn't load the privacy notice"
+          text={getErrorMessage(notice.error)}
+          action={
+            <Button size="sm" variant="secondary" onClick={() => void notice.refetch()}>
+              Try again
+            </Button>
+          }
+        />
+      </div>
+    );
+  }
+
+  const current = notice.data;
+  const currentText = current.body ?? DEFAULT_NOTICE;
+  const text = draft ?? currentText;
+  const cleaned = normalise(text);
+  const problem = !cleaned
+    ? 'Write the privacy notice before you publish it.'
+    : cleaned.length > MAX_LENGTH
+      ? `Keep the privacy notice to ${MAX_LENGTH.toLocaleString('en-IN')} characters or fewer.`
+      : null;
+  const unchanged = current.body !== null && cleaned === normalise(currentText);
+  const basedOn = draft !== null && draftBase !== null ? draftBase : current.version;
+  const stale = isApiError(publish.error, 'PRIVACY_VERSION_CHANGED') || basedOn !== current.version;
+
+  function edit(next: string | null) {
+    publish.reset();
+    if (next !== null && draft === null) setDraftBase(current.version);
+    if (next === null) setDraftBase(null);
+    setDraft(next);
+  }
+
+  async function reload() {
+    setReloading(true);
+    const fresh = await notice.refetch();
+    setReloading(false);
+    if (fresh.data) {
+      publish.reset();
+      setDraftBase(draft !== null ? fresh.data.version : null);
+    }
+  }
+
+  function submit() {
+    if (sending.current) return;
+    sending.current = true;
+    publish.mutate(
+      { body: cleaned, basedOn },
+      {
+        onSettled: () => {
+          sending.current = false;
+        },
+        onSuccess: ({ notice: published, created }) => {
+          setConfirming(false);
+          setDraft(null);
+          setDraftBase(null);
+          toast.show(
+            created
+              ? {
+                  tone: 'success',
+                  message: `Published version ${published.version}. It shows on the privacy notice now.`,
+                }
+              : { tone: 'neutral', message: 'The notice is unchanged, so nothing was published.' },
+          );
+        },
+        onError: () => setConfirming(false),
+      },
+    );
+  }
+
+  return (
+    <div>
+      <PageHeader
+        title="Privacy notice"
+        subtitle="The public notice that explains what the app collects, who sees it and how long it is kept. Only Super admins can change it."
+      />
+      <p className="mb-4 text-slate">
+        {current.published_at
+          ? `Version ${current.version}, published ${formatShortDate(current.published_at)}${
+              current.published_by_name ? ` by ${current.published_by_name}` : ''
+            }.`
+          : 'The built-in notice is showing. Publishing saves your text as the first version.'}
+      </p>
+      {stale ? (
+        <Banner
+          tone="warn"
+          className="mb-5"
+          title="Not published"
+          text="Someone else published a new privacy notice since you opened this page. Reload to see it; your changes stay in the editor."
+          action={
+            <Button size="sm" variant="secondary" loading={reloading} onClick={() => void reload()}>
+              Reload the notice
+            </Button>
+          }
+        />
+      ) : publish.error && !confirming ? (
+        <Banner
+          tone="danger"
+          className="mb-5"
+          title="Not published"
+          text={getErrorMessage(publish.error)}
+        />
+      ) : null}
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <section aria-labelledby="privacy-edit-title">
+          <h2 id="privacy-edit-title" className="mb-2 text-[1.0625rem] font-semibold text-ink">
+            Edit
+          </h2>
+          <Textarea
+            label="The notice"
+            hint="Plain text. Start a heading with “## ” and a bullet with “- ”. Leave a blank line between paragraphs. Emails, phone numbers and https:// links become links."
+            rows={24}
+            value={text}
+            error={draft !== null ? (problem ?? undefined) : undefined}
+            onChange={(event) => edit(event.target.value)}
+          />
+          <div className="mt-4 flex flex-wrap gap-3">
+            <Button
+              disabled={problem !== null || unchanged || stale}
+              onClick={() => {
+                publish.reset();
+                setConfirming(true);
+              }}
+            >
+              Publish new version
+            </Button>
+            <Button variant="secondary" disabled={draft === null} onClick={() => edit(null)}>
+              Discard changes
+            </Button>
+          </div>
+        </section>
+
+        <section aria-labelledby="privacy-preview-title">
+          <h2 id="privacy-preview-title" className="mb-2 text-[1.0625rem] font-semibold text-ink">
+            What everyone sees
+          </h2>
+          <Card className="font-au-body">
+            {cleaned ? (
+              <NoticeBody body={cleaned} />
+            ) : (
+              <p className="text-slate">Nothing to show yet.</p>
+            )}
+          </Card>
+        </section>
+      </div>
+
+      <ConfirmDialog
+        open={confirming}
+        title="Publish the new privacy notice?"
+        confirmLabel="Publish new version"
+        cancelLabel="Keep editing"
+        tone="default"
+        loading={publish.isPending}
+        onConfirm={submit}
+        onCancel={() => setConfirming(false)}
+        body={
+          <>
+            <p className="text-slate">
+              It replaces the notice everyone sees at once. Every version is kept in the Activity
+              log, and you can publish another version later.
+            </p>
+            {publish.error ? <Banner tone="danger" text={getErrorMessage(publish.error)} /> : null}
+          </>
+        }
+      />
+    </div>
+  );
+}

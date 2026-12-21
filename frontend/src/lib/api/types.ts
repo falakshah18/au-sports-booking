@@ -160,6 +160,23 @@ export interface AdminTerms extends Terms {
   published_by_name: string | null;
 }
 
+/**
+ * `GET /privacy` (anyone): the privacy notice a Super admin last published (21 Dec 2026), or
+ * `body: null` with version `built-in` before the first publication, when the page shows its
+ * built-in notice. `body` is plain text: `## ` starts a heading, `- ` a bullet, blank lines split
+ * paragraphs.
+ */
+export interface PrivacyNotice {
+  version: string;
+  body: string | null;
+  published_at: IsoDateTime | null;
+}
+
+/** `GET`/`POST /admin/privacy` (Super admins): the notice as the editor sees it. */
+export interface AdminPrivacy extends PrivacyNotice {
+  published_by_name: string | null;
+}
+
 export interface MeRejection {
   reason_code: 'PHOTO_UNCLEAR' | 'NOT_AU_ID' | 'NAME_MISMATCH' | 'OTHER';
   message: string;
@@ -1197,6 +1214,7 @@ export type KnownApiErrorCode =
   | 'ID_PHOTOS_CHANGED'
   | 'TERMS_NOT_ACCEPTED'
   | 'TERMS_VERSION_CHANGED'
+  | 'PRIVACY_VERSION_CHANGED'
   | 'DUPLICATE_RESOURCE'
   | 'RATE_LIMITED'
   /* framework-level codes (error-handling.md) */

@@ -128,6 +128,8 @@ class AuditAction(StrEnum):
     SETTINGS_UPDATED = "SETTINGS_UPDATED"
     # A Super admin published new rules & regulations: a new terms version (R3, #89).
     TERMS_PUBLISHED = "TERMS_PUBLISHED"
+    # A Super admin published a new version of the privacy notice (21 Dec 2026).
+    PRIVACY_PUBLISHED = "PRIVACY_PUBLISHED"
     SPORT_CREATED = "SPORT_CREATED"
     SPORT_UPDATED = "SPORT_UPDATED"
     VENUE_CREATED = "VENUE_CREATED"
@@ -162,6 +164,8 @@ class AuditTarget(StrEnum):
     SYSTEM_SETTINGS = "system_settings"
     # A published terms version (rules & regulations): target_id is the version.
     TERMS = "terms"
+    # A published privacy notice version: target_id is the version.
+    PRIVACY_NOTICE = "privacy_notice"
     SPORT = "sport"
     VENUE = "venue"
     PROGRAM = "program"

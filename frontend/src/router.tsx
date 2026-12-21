@@ -62,7 +62,7 @@ export const routes: RouteObject[] = [
       {
         path: 'privacy',
         lazy: page(() => import('@/features/privacy/PrivacyPage')),
-        handle: { title: 'How we use your data', screens: [] } satisfies RouteHandle,
+        handle: { title: 'Privacy notice', screens: [] } satisfies RouteHandle,
       },
 
       /* ── Student onboarding & status pages ───────────────────────────────── */
@@ -284,6 +284,12 @@ export const routes: RouteObject[] = [
                 title: 'Rules & regulations',
                 screens: [],
               }),
+              staffPage(
+                'privacy',
+                'manage_setup',
+                () => import('@/features/privacy/PrivacyEditorPage'),
+                { title: 'Privacy notice', screens: [] },
+              ),
               staffPage('history', 'view_history', () => import('@/features/history/HistoryPage'), {
                 title: 'History & export',
                 screens: ['AD09'],

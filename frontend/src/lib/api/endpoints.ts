@@ -67,6 +67,8 @@ import type {
   StaffMember,
   Terms,
   AdminTerms,
+  AdminPrivacy,
+  PrivacyNotice,
   TodayBoard,
   UpdateStaffInput,
   UpdateUserStatusInput,
@@ -114,6 +116,29 @@ const PHOTO_EXTENSIONS: Record<string, string> = {
   'image/heic': 'heic',
   'image/heif': 'heif',
 };
+
+/** `GET /privacy` — anyone: the current privacy notice (`body: null` before the first publication). */
+export const getPrivacy = (opts?: RequestOpts) => apiFetch<PrivacyNotice>('/privacy', opts);
+
+/** `GET /admin/privacy` — Super admins: the privacy notice shown now and who published it. */
+export const getAdminPrivacy = (opts?: RequestOpts) =>
+  apiFetch<AdminPrivacy>('/admin/privacy', opts);
+
+/**
+ * `POST /admin/privacy` — Super admins: publish the whole notice (`201`, `created: true`); text
+ * identical to the current notice publishes nothing (`200`). `409 PRIVACY_VERSION_CHANGED` when
+ * someone else published since `basedOnVersion` (`built-in` before the first publication).
+ */
+export async function publishAdminPrivacy(
+  body: string,
+  basedOnVersion: string,
+): Promise<{ notice: AdminPrivacy; created: boolean }> {
+  const { status, data } = await apiFetchWithStatus<AdminPrivacy>('/admin/privacy', {
+    method: 'POST',
+    body: { body, based_on_version: basedOnVersion },
+  });
+  return { notice: data, created: status === 201 };
+}
 
 /** `GET /admin/terms` — Super admins: the rules & regulations students agree to now (R3, #89). */
 export const getAdminTerms = (opts?: RequestOpts) => apiFetch<AdminTerms>('/admin/terms', opts);

@@ -10,6 +10,7 @@ import {
   IdCard,
   LandPlot,
   ListChecks,
+  ShieldCheck,
   SlidersHorizontal,
   Users,
   type LucideIcon,
@@ -27,6 +28,7 @@ export type StaffNavId =
   | 'sports'
   | 'settings'
   | 'rules'
+  | 'privacy'
   | 'audit'
   | 'book'
   | 'mybookings'
@@ -125,6 +127,14 @@ export const STAFF_NAV: Record<StaffNavId, StaffNavItem> = {
     icon: FileText,
     permission: 'manage_setup',
   },
+  privacy: {
+    id: 'privacy',
+    label: 'Privacy notice',
+    tabLabel: 'Privacy',
+    to: '/admin/privacy',
+    icon: ShieldCheck,
+    permission: 'manage_setup',
+  },
   audit: {
     id: 'audit',
     label: 'Activity log',
@@ -170,6 +180,7 @@ export const MORE_NAV: readonly StaffNavId[] = [
   'sports',
   'settings',
   'rules',
+  'privacy',
   'audit',
 ];
 
