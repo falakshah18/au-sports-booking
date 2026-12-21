@@ -52,7 +52,9 @@ async def test_the_table_has_exactly_the_documented_columns_and_constraints(
     assert columns["published_at"]["type"].timezone is True
     assert found["checks"] == {CHECK}
     assert found["uniques"] == {"uq_privacy_versions_version"}
-    (fk,) = found["fks"]  # type: ignore[misc]
+    fks = found["fks"]
+    assert isinstance(fks, list) and len(fks) == 1
+    fk = fks[0]
     assert fk["name"] == "fk_privacy_versions_published_by_users"
     assert (fk["referred_table"], fk["referred_columns"]) == ("users", ["id"])
     assert fk["options"].get("ondelete") == "SET NULL"

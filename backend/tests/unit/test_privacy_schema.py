@@ -138,7 +138,7 @@ def test_a_huge_body_is_refused_before_any_line_is_cleaned(
     its length first, even when cleaning would have shrunk it under the limit (here a million
     blank lines)."""
     calls = 0
-    original = privacy_schema.clean_text_line
+    original = privacy_schema.clean_text_line  # type: ignore[attr-defined]
 
     def counting(value: str) -> str:
         nonlocal calls
