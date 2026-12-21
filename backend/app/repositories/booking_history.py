@@ -156,7 +156,7 @@ async def list_page(
 ) -> list[HistoryRecord]:
     """One page, newest start first."""
     stmt = _rows_statement(f).limit(page_size).offset((page - 1) * page_size)
-    return [HistoryRecord(*row) for row in (await session.execute(stmt)).all()]
+    return [HistoryRecord._make(row) for row in (await session.execute(stmt)).all()]
 
 
 async def stream_rows(session: AsyncSession, f: HistoryFilters) -> AsyncIterator[HistoryRecord]:
@@ -164,7 +164,7 @@ async def stream_rows(session: AsyncSession, f: HistoryFilters) -> AsyncIterator
     result = await session.stream(_rows_statement(f).execution_options(yield_per=STREAM_BATCH))
     try:
         async for row in result:
-            yield HistoryRecord(*row)
+            yield HistoryRecord._make(row)
     finally:
         await result.close()
 
@@ -177,4 +177,5 @@ async def summarize(session: AsyncSession, f: HistoryFilters) -> SummaryCounts:
     cancelled = func.count().filter(Booking.status.in_(CANCELLED))
     stmt = _base([func.count(), played, cancelled]).where(*_conditions(f))
     row = (await session.execute(stmt)).one()
-    return SummaryCounts(int(row[0]), int(row[1]), int(row[2]))
+    bookings, played_count, cancelled_count = (int(value) for value in row)
+    return SummaryCounts(bookings, played_count, cancelled_count)

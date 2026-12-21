@@ -63,7 +63,7 @@ Taken from the open issues and [open items](../docs/06-open-items.md):
 - The live site uses an interim developer account as Super admin. Add the real Super admins and remove it (open item 1).
 - The privacy notice still waits for approval by the sports office manager and AU legal, and for AU legal's answer on students under 18 ([#103](https://github.com/falakshah18/au-sports-booking/issues/103)).
 - The reception admin supplies the final rules text; it is confirmed with the sports office on 21 Dec 2026, then a Super admin publishes it.
-- Two security decisions are open: search terms in request logs, and whether AU reuses email addresses ([#313](https://github.com/falakshah18/au-sports-booking/issues/313)).
+- Search terms in request logs are now excluded from new Cloud Run request-log entries by `setup.sh` (`exclude-search-terms`, F-17, [#313](https://github.com/falakshah18/au-sports-booking/issues/313)); the exclusion has not yet been verified with a real search and does not cover organization or folder sinks. Whether AU reuses `@ahduni.edu.in` addresses is an accepted risk until AU IT confirms (F-18).
 - Go-live work in [#296](https://github.com/falakshah18/au-sports-booking/issues/296): OAuth consent screen, custom domain, ownership move.
 - Real-device tests of install, offline and updates were not recorded ([#314](https://github.com/falakshah18/au-sports-booking/issues/314), closed as a duplicate of #296; scenario S16 in [real-device-testing.md](../docs/07-operations/real-device-testing.md)).
 
