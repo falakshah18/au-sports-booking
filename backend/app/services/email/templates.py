@@ -115,9 +115,9 @@ def render_verification_expiring(payload: Mapping[str, object]) -> RenderedEmail
         "You don't need to do anything today.",
     ]
     return compose(
-        f"Your AU sports booking access ends on {until}",
+        f"Your sports booking access at Ahmedabad University ends on {until}",
         paragraphs,
-        ("Open AU Sports Booking", link("/profile")),
+        ("Open Sports Booking", link("/profile")),
     )
 
 
@@ -156,7 +156,7 @@ def render_booking_cancelled_by_admin(payload: Mapping[str, object]) -> Rendered
             "was cancelled"
         )
     else:
-        subject = f"{len(bookings)} of your AU sports bookings were cancelled"
+        subject = f"{len(bookings)} of your sports bookings at Ahmedabad University were cancelled"
     lines = [_line(b) for b in bookings[:MAX_LISTED_BOOKINGS]]
     if len(bookings) > MAX_LISTED_BOOKINGS:
         lines.append(f"…and {len(bookings) - MAX_LISTED_BOOKINGS} more — see My bookings")
@@ -195,13 +195,17 @@ def render_verification_approved(payload: Mapping[str, object]) -> RenderedEmail
     paragraphs = [
         f"Hi {first_name(data.full_name)},",
         "Good news: the sports office has checked your ID card. You can now book a spot on "
-        "AU's sports courts.",
+        "the University's sports courts.",
         f"Your access lasts until {format_date(data.verified_until)}. We'll email you before it "
         "ends.",
         'Playing with friends? Book your spot, then tap "Invite friends" to send them the '
         "link. Each friend books their own spot.",
     ]
-    return compose("You can now book AU sports courts", paragraphs, ("Book a court", link("/book")))
+    return compose(
+        "You can now book sports courts at Ahmedabad University",
+        paragraphs,
+        ("Book a court", link("/book")),
+    )
 
 
 @register_renderer(EmailTemplate.VERIFICATION_REVOKED)
@@ -215,11 +219,11 @@ def render_verification_revoked(payload: Mapping[str, object]) -> RenderedEmail:
     greeting = f"Hi {first_name(data.full_name)},"
     reupload = data.can_reupload
     if data.kind == "access_revoked":
-        subject = "Your AU sports booking access has been stopped"
+        subject = "Your sports booking access at Ahmedabad University has been stopped"
         paragraphs = [
             greeting,
-            "The sports office has stopped your access to AU Sports Booking, so you can't book "
-            "courts for now.",
+            "The sports office has stopped your access to Ahmedabad University Sports Booking, so "
+            "you can't book courts for now.",
             f'Reason from the sports office:\n"{data.reason}"',
             (
                 "If your details or ID card need updating, open the app and send new ID photos. "
@@ -228,12 +232,12 @@ def render_verification_revoked(payload: Mapping[str, object]) -> RenderedEmail:
                 else "To get your access back, please visit the sports office."
             ),
         ]
-        label = "Open AU Sports Booking"
+        label = "Open Sports Booking"
     else:
         subject = (
-            "Please send your AU ID photos again"
+            "Please send your ID card photos again"
             if reupload
-            else "The sports office couldn't accept your AU ID photos"
+            else "The sports office couldn't accept your ID card photos"
         )
         paragraphs = [
             greeting,
@@ -246,6 +250,6 @@ def render_verification_revoked(payload: Mapping[str, object]) -> RenderedEmail:
                 "in the app for now."
             ),
         ]
-        label = "Send new photos" if reupload else "Open AU Sports Booking"
+        label = "Send new photos" if reupload else "Open Sports Booking"
     url = link(data.reupload_path if reupload else REJECTED_PATH)
     return compose(subject, paragraphs, (label, url))

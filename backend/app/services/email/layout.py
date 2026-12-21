@@ -3,7 +3,7 @@
 Plain text is the source of truth. ``compose`` writes the same paragraphs into both parts, so the
 wording of the text and HTML parts cannot drift apart. The HTML part is a 600 px single column
 built from presentation tables with inline styles (what email clients render reliably): an AU red
-band with the text wordmark "AU Sports Booking" (no logo: decision of 17 Dec 2026, #107), the
+band with the text wordmark "Ahmedabad University Sports Booking" (no logo: #107), the
 paragraphs in 16 px ``#1E2222`` on white with the system font stack, one primary button (white on
 AU red, 10.4:1) and the footer. There are no external images, tracking pixels or link tracking;
 every link is ``APP_BASE_URL`` plus a path. Every value is HTML-escaped.
@@ -25,7 +25,7 @@ from app.services.email.render import RenderedEmail
 __all__ = ["WORDMARK", "compose", "footer_lines", "link"]
 
 # The header is text: no logo file, no image to block or to describe (#107).
-WORDMARK = "AU Sports Booking"
+WORDMARK = "Ahmedabad University Sports Booking"
 
 AU_RED = "#801214"
 OFF_WHITE = "#F2EFEC"
@@ -34,7 +34,7 @@ MUTED = "#434747"
 _FONT = "font-family:Arial,Helvetica,sans-serif"
 
 SENT_BY = (
-    "Sent by the AU Sports Office through AU Sports Booking. "
+    "Sent by the Sports Office of Ahmedabad University through its Sports Booking app. "
     "You get this email because you use the app."
 )
 NO_REPLY = "Please don't reply to this email. Visit the sports office if you need help."

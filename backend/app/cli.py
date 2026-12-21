@@ -28,9 +28,9 @@ EXIT_REFUSED = 2
 EXIT_SEND_FAILED = 1
 
 TEST_EMAIL = RenderedEmail(
-    subject="AU Sports Booking: test email",
+    subject="Ahmedabad University Sports Booking: test email",
     text=(
-        "This is a test email from AU Sports Booking.\n"
+        "This is a test email from Ahmedabad University Sports Booking.\n"
         "If you can read it, the SMTP settings work.\n"
     ),
 )

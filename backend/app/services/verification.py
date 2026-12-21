@@ -96,11 +96,11 @@ DEFAULT_REJECTION_MESSAGES: Final[Mapping[RejectionCode, str]] = MappingProxyTyp
         ),
         RejectionCode.NOT_AU_ID: (
             "This doesn't look like an Ahmedabad University ID card. Please send photos of the "
-            "front and back of your AU ID card."
+            "front and back of your University ID card."
         ),
         RejectionCode.NAME_MISMATCH: (
-            "The name on the ID card doesn't match your AU account. Please send photos of your "
-            "own AU ID card."
+            "The name on the ID card doesn't match your Ahmedabad University account. Please "
+            "send photos of your own University ID card."
         ),
         RejectionCode.OTHER: "Your ID photos weren't accepted. Please send them again.",
     }
