@@ -41,6 +41,11 @@ n=$(find "$LOG_DIR" -type f | wc -l)
 printf '%s\\0' "$@" >"$LOG_DIR/$(printf '%04d' "$n")"
 # The project always exists (setup.sh reads its number for the scheduler's agent, ADR-016).
 if [[ "$1" == projects && "$2" == describe ]]; then printf '123456789012\n'; exit 0; fi
+# setup.sh reads the _Default sink's exclusions (F-17, #313): name;name<TAB>disabled;disabled.
+if [[ "$1 $2 $3" == "logging sinks describe" ]]; then
+  printf '%s\n' "${SINK_EXCLUSIONS:-}"
+  exit 0
+fi
 case " $* " in *" describe "*) [[ "${DESCRIBE_EXISTS:-0}" == 1 ]] || exit 1 ;; esac
 # An existing api service answers with its URL (the scheduler calls it, ADR-016).
 if [[ "$1 $2 $3" == "run services describe" ]]; then printf '%s\n' "$API_URL_STUB"; fi
@@ -116,7 +121,13 @@ def _production_env(personal_domains: str = "") -> str:
 
 
 def _run_script(
-    root: Path, script: str, *, crlf: bool, describe_exists: bool, personal_domains: str = ""
+    root: Path,
+    script: str,
+    *,
+    crlf: bool,
+    describe_exists: bool,
+    personal_domains: str = "",
+    sink_exclusions: str = "",
 ) -> ScriptRun:
     """Copy deploy/gcp into root/repo, run one script with stub tools, return what it sent."""
     assert BASH is not None
@@ -147,6 +158,7 @@ def _run_script(
         "CAPTURE_DIR": str(capture),
         "DESCRIBE_EXISTS": "1" if describe_exists else "0",
         "API_URL_STUB": API_URL,
+        "SINK_EXCLUSIONS": sink_exclusions,
     }
     result = subprocess.run(  # noqa: S603 (copied repo script, stub tools)
         [BASH, str(here / script)],
@@ -265,6 +277,64 @@ def test_socket_url_without_host_or_database_is_refused_without_leaking_it(bad_u
     err = str(exc_info.value)
     assert "DATABASE_URL must include a host and database name." in err
     assert "pw@" not in err
+
+
+# --- setup.sh: request-log privacy (F-17, #313) ---------------------------------------------
+
+SEARCH_FILTER = 'logName:"run.googleapis.com%2Frequests" AND httpRequest.requestUrl=~"[?&]q="'
+SEARCH_EXCLUSION = (
+    f"name=exclude-search-terms,filter={SEARCH_FILTER},description=Staff search terms (F-17)"
+)
+
+
+def _setup_with_sink_exclusions(root: Path, value: str) -> ScriptRun:
+    return _run_script(root, "setup.sh", crlf=False, describe_exists=True, sink_exclusions=value)
+
+
+def test_setup_sh_sets_30_day_log_retention(setup_rerun: ScriptRun) -> None:
+    call = _call(setup_rerun, "logging", "buckets", "update", "_Default")
+    assert _option(call, "--location") == "global"
+    assert _option(call, "--retention-days") == "30"
+
+
+def test_setup_sh_reads_the_exclusion_name_and_disabled_state(tmp_path: Path) -> None:
+    run = _setup_with_sink_exclusions(tmp_path, "")
+    call = _call(run, "logging", "sinks", "describe", "_Default")
+    assert _option(call, "--format") == "value(exclusions[].name,exclusions[].disabled)"
+
+
+def test_setup_sh_adds_the_search_exclusion_when_absent(tmp_path: Path) -> None:
+    run = _setup_with_sink_exclusions(tmp_path, "")
+    call = _call(run, "logging", "sinks", "update", "_Default")
+    assert _option(call, "--add-exclusion") == SEARCH_EXCLUSION
+
+
+def test_setup_sh_updates_the_search_exclusion_when_present(tmp_path: Path) -> None:
+    run = _setup_with_sink_exclusions(tmp_path, "exclude-search-terms\t")
+    call = _call(run, "logging", "sinks", "update", "_Default")
+    assert _option(call, "--update-exclusion") == SEARCH_EXCLUSION
+
+
+def test_setup_sh_reenables_a_disabled_search_exclusion(tmp_path: Path) -> None:
+    run = _setup_with_sink_exclusions(tmp_path, "exclude-search-terms\tTrue")
+    updates = [call for call in run.calls if call[:4] == ["logging", "sinks", "update", "_Default"]]
+    assert len(updates) == 2
+    assert _option(updates[0], "--remove-exclusions") == "exclude-search-terms"
+    assert _option(updates[1], "--add-exclusion") == SEARCH_EXCLUSION
+
+
+def test_setup_sh_handles_crlf_from_gcloud(tmp_path: Path) -> None:
+    run = _setup_with_sink_exclusions(tmp_path, "exclude-search-terms\tTrue\r")
+    updates = [call for call in run.calls if call[:4] == ["logging", "sinks", "update", "_Default"]]
+    assert len(updates) == 2
+    assert _option(updates[0], "--remove-exclusions") == "exclude-search-terms"
+    assert _option(updates[1], "--add-exclusion") == SEARCH_EXCLUSION
+
+
+def test_setup_sh_does_not_mistake_a_similar_exclusion_name(tmp_path: Path) -> None:
+    run = _setup_with_sink_exclusions(tmp_path, "exclude-search-terms-old\t")
+    call = _call(run, "logging", "sinks", "update", "_Default")
+    assert _option(call, "--add-exclusion") == SEARCH_EXCLUSION
 
 
 # --- deploy.sh: what it sends to Cloud Build and Cloud Run ---------------------------------

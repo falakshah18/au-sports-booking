@@ -26,7 +26,7 @@ Built: the daily `purge_expired_personal_data` job (03:15 IST, #151 via #218; [b
 | Grievance contact: interim is the Super admin's address in `PRIVACY_CONTACT_EMAIL` (17 Dec 2026); replace with an official AU legal / privacy address before launch | Interim set by config; official address open: launch blocker | Notice "Contact and complaints", breach steps |
 | Sports office request inbox (`SMTP_REPLY_TO`) | Open (requests in person until then) | Notice, deletion procedure |
 | Approval by the sports office manager and AU legal, effective date | Open | Notice header, decision 2 above |
-| Request log retention 30 days (#100) and backups about 5 weeks (#99) | Not configured in the repo yet | The notice states both |
+| Request log retention 30 days (#100) and backups about 5 weeks (#99) | Log retention and the search-term exclusion are set by `deploy/gcp/setup.sh` (#313); backups (#99) not checked | The notice states both |
 
 ## Data inventory
 
@@ -44,7 +44,7 @@ Built: the daily `purge_expired_personal_data` job (03:15 IST, #151 via #218; [b
 | Bookings (court, time, status, cancellation reason) | Student / staff | Run the courts | `bookings` | Both staff roles (History & export); students see their own bookings only | Kept, linked to the anonymised user after deletion (G29) | Not deleted |
 | `audit_logs` | System | Accountability | `audit_logs` | Both staff roles (Activity log) | Kept; the deleted user's name and email are removed from its details (G29, through a `SECURITY DEFINER` function, G36) | Not deleted |
 | `email_outbox` (address, template data) | System | Send emails | `email_outbox` | Nobody in the app (both staff roles see failures in the Activity log, #81; only a Super admin can retry one) | `SENT`/`FAILED` rows 90 days (`EMAIL_OUTBOX_RETENTION_DAYS`); the person's rows also go with the retention job | Daily worker job |
-| App/access logs (`user_id`, IP) | Server | Run safely | Application logs (Cloud Logging on Cloud Run) | Operators | 30 days (#100; Cloud Logging's default, check it was not changed) | Log rotation |
+| App/access logs (`user_id`, IP) | Server | Run safely | Application logs (Cloud Logging on Cloud Run); Cloud Run request-log entries with `?q=` are excluded by `deploy/gcp/setup.sh` (F-17) | Operators | 30 days (enforced by `deploy/gcp/setup.sh`, #100/#313) | Log rotation |
 | Backups | System | Recovery | Cloud SQL daily backups (14 kept) and 7 days of point-in-time recovery, encrypted by Google ([deploy/gcp/setup.sh](../../deploy/gcp/setup.sh), ADR-013); the ID photo bucket has no separate backup | Operators | 14 days for the database (the notice still says about 5 weeks, #99, [open item 29](../06-open-items.md)); photos: see open item 29 (Cloud Storage soft delete) | Expire on their own |
 
 Not collected: phone or enrolment numbers, date of birth, location, analytics or advertising trackers. Fonts and icons are self-hosted (ADR-010). The only cookies are `__session` and `csrf_token` (strictly necessary, so no cookie banner).
