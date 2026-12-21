@@ -37,6 +37,8 @@ AUDIT_ACTIONS = {
     "BLOCK_DELETED",
     "SETTINGS_UPDATED",
     "TERMS_PUBLISHED",
+    # Privacy notice editing (21 Dec 2026): a Super admin published a new version.
+    "PRIVACY_PUBLISHED",
     "SPORT_CREATED",
     "SPORT_UPDATED",
     "VENUE_CREATED",
@@ -58,6 +60,8 @@ AUDIT_TARGETS = {
     "block_series",
     "system_settings",
     "terms",
+    # The privacy notice a Super admin publishes; target_id is the version (21 Dec 2026).
+    "privacy_notice",
     "sport",
     "venue",
     "program",

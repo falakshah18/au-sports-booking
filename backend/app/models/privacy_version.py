@@ -20,6 +20,7 @@ class PrivacyVersion(Base):
     """
 
     __tablename__ = "privacy_versions"
+    # Backstop only (btrim strips spaces, not newlines); the API cleans and validates the body.
     __table_args__ = (CheckConstraint("length(btrim(body)) > 0", name="body_not_empty"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)

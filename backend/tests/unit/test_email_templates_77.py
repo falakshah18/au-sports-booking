@@ -59,7 +59,7 @@ def test_expiring(days: int, phrase: str) -> None:
         EmailTemplate.VERIFICATION_EXPIRING,
         {"full_name": "Asha Rao", "verified_until": "2026-12-31", "days_left": days},
     )
-    assert mail.subject == "Your AU sports booking access ends on 31 Dec 2026"
+    assert mail.subject == "Your sports booking access at Ahmedabad University ends on 31 Dec 2026"
     assert mail.text.startswith("Hi Asha,")
     assert phrase in mail.text
     assert "every 6 months" in mail.text
@@ -98,7 +98,7 @@ def test_cancel_every_cause_one_and_three(cause: CancellationCause) -> None:
     assert "- Badminton · Court 2 · Fri 11 Dec, 5:00\N{EN DASH}6:00 PM" in one.text
     assert "Reason: “Maintenance”" in one.text
     three = _cancel(cause, [_booking(11), _booking(12), _booking(13)])
-    assert three.subject == "3 of your AU sports bookings were cancelled"
+    assert three.subject == "3 of your sports bookings at Ahmedabad University were cancelled"
     assert three.text.count("- Badminton") == 3
     rebook = cause in {"STAFF_CANCEL", "BLOCK", "COURT_CLOSED", "SPORT_CLOSED"}
     assert ("don't count towards your daily limit" in one.text) is rebook

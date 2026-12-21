@@ -76,7 +76,10 @@ USERS: Final = (
 # Not TRUNCATE ... CASCADE: that would also empty system_settings (updated_by -> users).
 # rate_limit_counters: every verified sign-in counts per email (10 per 10 minutes, #30) and the
 # specs sign the same people in again and again: counts left by earlier specs or runs give 429.
-_TRUNCATE = "bookings, admin_blocks, email_outbox, audit_logs, rate_limit_counters"
+# privacy_versions: a notice a spec published would replace the built-in one in later specs.
+_TRUNCATE = (
+    "bookings, admin_blocks, email_outbox, audit_logs, rate_limit_counters, privacy_versions"
+)
 _DELETE = ("users", "venues", "sports", "programs")
 _TOMORROW_AT = re.compile(r"tomorrow-([01]\d|2[0-3]):[0-5]\d")
 # What a send that never reached the mail server leaves in ``last_error`` (the worker's format).

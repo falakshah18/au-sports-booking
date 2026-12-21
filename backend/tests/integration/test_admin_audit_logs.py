@@ -476,6 +476,8 @@ async def test_labels_come_from_the_live_rows(
         ("admin_block", block.id, "Badminton Court 1 · 12 Dec, 8:00 AM to 12:00 PM"),
         ("block_series", group, "2 courts · 15 Dec to 17 Dec (repeating)"),
         ("system_settings", 1, "Booking rules"),
+        # A privacy notice version is not a row: a fixed label, like the rules (21 Dec 2026).
+        ("privacy_notice", "2026-12-22", "Privacy notice"),
         ("booking", missing, f"booking {missing}"),
         ("venue", "abc", "venue abc"),
         ("venue", "99999999999", "venue 99999999999"),
@@ -537,6 +539,9 @@ async def _target_for(
         case AuditTarget.TERMS:
             # A version, not a row: the sentence names the version published.
             return "2026-12-15", "rules & regulations (version 2026-12-15)"
+        case AuditTarget.PRIVACY_NOTICE:
+            # A version, not a row (21 Dec 2026): the sentence names the version published.
+            return "2026-12-22", "privacy notice (version 2026-12-22)"
         case AuditTarget.SYSTEM_SETTINGS:
             return 1, "booking rules"
         case AuditTarget.SPORT:

@@ -116,6 +116,9 @@ def test_the_decided_routes_are_served_and_the_withdrawn_one_is_not(app: FastAPI
         ("POST", "/me/terms"),
         ("GET", "/admin/terms"),
         ("POST", "/admin/terms"),
+        ("GET", "/privacy"),
+        ("GET", "/admin/privacy"),
+        ("POST", "/admin/privacy"),
         ("POST", "/admin/users/bulk-approve"),
     } <= served
     assert ("POST", "/admin/users/bulk-reject") not in served
@@ -235,6 +238,8 @@ def test_only_a_super_admin_reaches_booking_rules_rules_and_sports() -> None:
         "PATCH /admin/settings",
         "GET /admin/terms",
         "POST /admin/terms",
+        "GET /admin/privacy",
+        "POST /admin/privacy",
         "GET /admin/sports",
         "POST /admin/sports",
         "PATCH /admin/sports/{id}",

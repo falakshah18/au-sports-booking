@@ -19,6 +19,7 @@ from app.core.time import to_ist
 from app.models.enums import AuditAction, AuditTarget, RejectionCode, Role
 
 __all__ = [
+    "PRIVACY_LABEL",
     "SETTINGS_LABEL",
     "SYSTEM_ACTOR",
     "TEMPLATES",
@@ -38,6 +39,8 @@ SYSTEM_ACTOR: Final = "System"
 # The label of the singleton ``system_settings`` row (the Booking rules page).
 SETTINGS_LABEL: Final = "Booking rules"
 TERMS_LABEL: Final = "Rules & regulations"
+# The privacy notice a Super admin publishes (21 Dec 2026): a version, not a row.
+PRIVACY_LABEL: Final = "Privacy notice"
 
 _MONTHS: Final = (
     "Jan",
@@ -65,7 +68,7 @@ ROLE_WORDS: Final[Mapping[str, str]] = {
 
 REJECTION_WORDS: Final[Mapping[str, str]] = {
     RejectionCode.PHOTO_UNCLEAR: "photo blurry or dark",
-    RejectionCode.NOT_AU_ID: "not an AU ID card",
+    RejectionCode.NOT_AU_ID: "not an Ahmedabad University ID card",
     RejectionCode.NAME_MISMATCH: "name doesn't match",
     RejectionCode.OTHER: "other reason",
     # Retired in migration 0025; older audit rows still name it.
@@ -415,7 +418,8 @@ def _terms_published(ctx: SummaryContext) -> str:
 
 
 def _privacy_published(ctx: SummaryContext) -> str:
-    version = _text(ctx.after.get("version")) or ctx.target.subject
+    # The target id is the version (never a row id), so it names the version when details don't.
+    version = _text(ctx.after.get("version")) or _text(ctx.target_id) or ctx.target.subject
     return f"{ctx.actor} published a new privacy notice (version {version})"
 
 

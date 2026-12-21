@@ -75,7 +75,7 @@ async def test_an_approval_queues_the_approved_email_with_the_stored_date(
     row, mail = await _only_email(db_session, student)
     assert row.template == EmailTemplate.VERIFICATION_APPROVED
     assert row.payload == {"full_name": "Asha Rao", "verified_until": item["verified_until"]}
-    assert mail.subject == "You can now book AU sports courts"
+    assert mail.subject == "You can now book sports courts at Ahmedabad University"
     assert mail.text.startswith("Hi Asha,\n")
     assert f"Your access lasts until {format_date(date(2027, 6, 30))}." in mail.text
     assert mail.text.rstrip().endswith(NO_REPLY)
@@ -109,7 +109,7 @@ async def test_a_rejection_queues_the_reason_the_student_sees_on_me(
         "kind": "id_rejected",
         "allow_reupload": True,
     }
-    assert mail.subject == "Please send your AU ID photos again"
+    assert mail.subject == "Please send your ID card photos again"
     assert f'Message from the sports office:\n"{message}"' in mail.text
     assert "Fit all 4 corners" in mail.text
     assert "/onboarding/photos\n" in mail.text
@@ -289,7 +289,7 @@ async def test_stopping_access_queues_the_access_stopped_email(
         "allow_reupload": expected,
     }
     mail = render(row.template, row.payload)
-    assert mail.subject == "Your AU sports booking access has been stopped"
+    assert mail.subject == "Your sports booking access at Ahmedabad University has been stopped"
     assert '"You have left the university."' in mail.text
     assert ("send new ID photos" in mail.text) is expected
     assert ("To get your access back, please visit the sports office." in mail.text) is not expected
@@ -369,10 +369,10 @@ async def test_every_quick_reason_emails_the_rejected_student_once(
     assert (row.payload["reason_code"], row.payload["allow_reupload"]) == (code, allow_reupload)
     assert f'Message from the sports office:\n"{text}"' in mail.text
     if allow_reupload:
-        assert mail.subject == "Please send your AU ID photos again"
+        assert mail.subject == "Please send your ID card photos again"
         assert "Please visit the sports office" not in mail.text
     else:
-        assert mail.subject == "The sports office couldn't accept your AU ID photos"
+        assert mail.subject == "The sports office couldn't accept your ID card photos"
         assert "Please visit the sports office to sort this out." in mail.text
     assert await _emails(db_session, bystander) == []
 

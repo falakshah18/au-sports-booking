@@ -220,7 +220,7 @@ async def test_the_worker_sends_the_rendered_email_as_text_and_html_with_no_logo
     ((to_email, message),) = sender.sent
     (row,) = await _outbox(committed_db)
     assert row.status is EmailStatus.SENT and to_email == row.to_email
-    assert message.subject == "Please send your AU ID photos again"
+    assert message.subject == "Please send your ID card photos again"
     assert '"<b>Retake</b> the photo."' in message.text
     assert message.html is not None and "&lt;b&gt;Retake&lt;/b&gt;" in message.html
     mime = build_message(

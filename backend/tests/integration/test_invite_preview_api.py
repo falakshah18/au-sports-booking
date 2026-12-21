@@ -24,7 +24,7 @@ from app.core.rate_limit import LIMITS, limits_of
 from app.core.time import IST
 from app.models.sport import Sport, Venue
 from app.services.invite_card import render_generic_jpeg, render_invite_jpeg
-from tests.conftest import MakeUser, make_test_config
+from tests.conftest import FreezeTime, MakeUser, make_test_config
 from tests.factories import make_booking, make_settings, make_sport, make_venue
 
 pytestmark = pytest.mark.db
@@ -156,7 +156,7 @@ async def test_anything_that_is_not_a_real_slot_gets_the_generic_preview(
     response = await client.get(f"/invite?{query.format(id=court.id)}")
     assert response.status_code == 200
     m = _meta(response.text).meta
-    assert m["og:title"] == "AU Sports: book a court at Ahmedabad University"
+    assert m["og:title"] == "Book a court at Ahmedabad University"
     assert m["og:image"] == f"{BASE}/invite/card.jpg"
     assert m["refresh"] == "0; url=/book"
     assert "Court 3" not in response.text
@@ -296,6 +296,13 @@ class TestPastTheLimit:
     @pytest.fixture
     def test_config(self) -> AppConfig:
         return make_test_config(APP_BASE_URL=BASE, RATE_LIMIT_ENABLED=True)
+
+    @pytest.fixture(autouse=True)
+    def _one_window(self, frozen_time: FreezeTime) -> None:
+        """The limit counts in fixed one-minute windows of the clock: requests that straddle a
+        minute boundary start a new count, so the request past the limit was let through about
+        one run in ten on a slow machine (seen 22 Dec 2026). Every hit lands in one window."""
+        frozen_time(NOW)
 
     async def test_past_the_limit_crawlers_get_the_generic_preview_not_an_error(
         self, client: httpx.AsyncClient, court: Venue

@@ -1,12 +1,13 @@
 """The ``SMTP_FROM`` default and the sender headers as a whole (#154).
 
-The default is neutral: it does not say "Ahmedabad University" (whether the display name may is
-asked of AU's branding office, #107) and cannot be mistaken for a real AU mailbox. It is a
-reserved-domain placeholder, so production refuses to start until a real sender is set. These
-tests pin what the other, finer-grained tests in ``test_config.py`` and
-``test_smtp_sender_attacks.py`` do not: the default as one parsed mailbox, the value staying
-unmasked, a value from the environment overriding the default, and attack strings given to the
-settings from the environment (the way a deployment really sets them) and then sent.
+The default's display name is "Ahmedabad University Sports Booking" (the owner decided on 22 Dec
+2026 that the University is always "Ahmedabad University", never "AU"; this settles #107), but the
+address cannot be mistaken for a real University mailbox. It is a reserved-domain placeholder,
+so production refuses to start until a real sender is set. These tests pin what the other,
+finer-grained tests in ``test_config.py`` and ``test_smtp_sender_attacks.py`` do not: the default
+as one parsed mailbox, the value staying unmasked, a value from the environment overriding the
+default, and attack strings given to the settings from the environment (the way a deployment
+really sets them) and then sent.
 """
 
 import re
@@ -53,17 +54,17 @@ def _sent(smtp_from: str, *, reply_to: str | None = None) -> EmailMessage:
 # --- the default ------------------------------------------------------------------------------
 
 
-def test_the_default_sender_is_neutral() -> None:
-    lowered = DEFAULT_FROM.lower()
-    assert "ahduni" not in lowered
-    assert "ahmedabad" not in lowered
-    assert "university" not in lowered
+def test_the_default_sender_names_the_university_but_no_real_mailbox() -> None:
+    name, address = parseaddr(DEFAULT_FROM)
+    assert name.startswith("Ahmedabad University ")
+    assert re.search(r"\bAU\b", DEFAULT_FROM) is None
+    assert "ahduni" not in address.lower()
     assert make_test_config().SMTP_FROM == DEFAULT_FROM
 
 
 def test_the_default_is_one_valid_mailbox_on_a_reserved_domain() -> None:
     name, address = parseaddr(DEFAULT_FROM)
-    assert name == "AU Sports Booking"
+    assert name == "Ahmedabad University Sports Booking"
     assert re.fullmatch(r"[a-z0-9._-]+@example\.com", address)
     parsed = policy.default.header_factory("From", DEFAULT_FROM)
     assert not parsed.defects
@@ -75,7 +76,10 @@ def test_the_default_is_one_valid_mailbox_on_a_reserved_domain() -> None:
 def test_the_default_goes_out_as_exactly_that_one_mailbox() -> None:
     sent = _sent(DEFAULT_FROM)
     (mailbox,) = sent["From"].addresses
-    assert (mailbox.display_name, mailbox.addr_spec) == ("AU Sports Booking", "noreply@example.com")
+    assert (mailbox.display_name, mailbox.addr_spec) == (
+        "Ahmedabad University Sports Booking",
+        "noreply@example.com",
+    )
     assert sent["Reply-To"] is None  # F6: no Reply-To until the sports office has an inbox
 
 

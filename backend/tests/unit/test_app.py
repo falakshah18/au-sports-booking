@@ -14,7 +14,7 @@ from tests.conftest import TEST_DATABASE_URL, make_prod_config, make_test_config
 async def test_create_app_accepts_injected_config(test_config: AppConfig) -> None:
     app = create_app(test_config)
 
-    assert app.title == "AU Sports Booking API"
+    assert app.title == "Ahmedabad University Sports Booking API"
     assert app.state.config is test_config
 
 
@@ -29,7 +29,7 @@ async def test_openapi_and_docs_enabled_in_development() -> None:
         docs_resp = await client.get("/api/v1/docs")
 
     assert openapi_resp.status_code == 200
-    assert openapi_resp.json()["info"]["title"] == "AU Sports Booking API"
+    assert openapi_resp.json()["info"]["title"] == "Ahmedabad University Sports Booking API"
     assert docs_resp.status_code == 200
 
 

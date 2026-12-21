@@ -102,7 +102,7 @@ async def test_a_shortened_check_queues_the_agreed_wording_for_several_bookings(
     assert [b["booking_id"] for b in row.payload["bookings"]] == [
         str(b.id) for b in (midnight, earlier, later)
     ]
-    assert mail.subject == "3 of your AU sports bookings were cancelled"
+    assert mail.subject == "3 of your sports bookings at Ahmedabad University were cancelled"
     assert mail.text.startswith("Hi Asha,\n\n" + INTRO_MANY + "\n\n")
     assert _list_lines(mail) == [
         "- Badminton · Court 2 · Mon 21 Dec, 12:00\N{EN DASH}1:00 AM",
@@ -211,7 +211,7 @@ async def test_more_than_20_bookings_list_20_and_count_the_rest(
 
     row, mail = await _only_cancellation(db_session, student)
     assert len(row.payload["bookings"]) == 25
-    assert mail.subject == "25 of your AU sports bookings were cancelled"
+    assert mail.subject == "25 of your sports bookings at Ahmedabad University were cancelled"
     assert len(_list_lines(mail)) == 20  # the 21st to 25th are only counted
     assert "…and 5 more — see My bookings" in mail.text
     assert mail.html is not None and "…and 5 more — see My bookings" in mail.html

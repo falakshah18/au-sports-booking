@@ -145,7 +145,7 @@ def test_any_number_of_bookings_lists_at_most_20_and_counts_the_rest(count: int)
     assert mail.subject == (
         "Your Badminton booking on Fri 11 Dec at 5:00 PM was cancelled"
         if count == 1
-        else f"{count} of your AU sports bookings were cancelled"
+        else f"{count} of your sports bookings at Ahmedabad University were cancelled"
     )
     assert len(mail.text) < 6_000 and mail.html is not None and len(mail.html) < 20_000
 

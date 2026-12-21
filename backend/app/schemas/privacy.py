@@ -11,6 +11,7 @@ from app.schemas.text import clean_text_line
 __all__ = [
     "BUILT_IN_PRIVACY_VERSION",
     "PRIVACY_BODY_MAX_LENGTH",
+    "PRIVACY_BODY_MAX_RAW_LENGTH",
     "AdminPrivacy",
     "PrivacyNotice",
     "PublishPrivacyRequest",
@@ -18,6 +19,11 @@ __all__ = [
 
 PRIVACY_BODY_MAX_LENGTH: Final = 20_000
 """Longest notice, after cleaning (the built-in one is about 5,000 characters)."""
+PRIVACY_BODY_MAX_RAW_LENGTH: Final = 50_000
+"""Longest text accepted before cleaning: room for the spaces, blank lines and Windows line
+endings cleaning removes. Cleaning is Python work on the event loop (about 2 s for a 1 MB body of
+short lines, the most the API reads), so a longer body is refused on its length alone, before any
+line is cleaned."""
 BUILT_IN_PRIVACY_VERSION: Final = "built-in"
 """The ``version`` reported before the first publication: the app shows its built-in notice."""
 BODY_REQUIRED_MESSAGE: Final = "Write the privacy notice before you publish it."
@@ -31,6 +37,8 @@ def clean_body(value: str) -> str:
     """The notice as stored: Unix line endings, each line cleaned as plain text (no control or
     direction characters, ends trimmed), at most one blank line in a row, no blank lines at the
     start or end, composed (NFC), 1-20,000 characters. Raises ``ValueError`` (``422``)."""
+    if len(value) > PRIVACY_BODY_MAX_RAW_LENGTH:
+        raise ValueError(BODY_TOO_LONG_MESSAGE)
     lines: list[str] = []
     for raw in value.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
         try:

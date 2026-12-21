@@ -27,10 +27,10 @@ def test_the_rejection_preview_is_written_with_the_text_wordmark(tmp_path: Path)
     assert code == 0
     html = out.read_text(encoding="utf-8")
     assert html.startswith("<!DOCTYPE html>")
-    assert "Please send your AU ID photos again" in html  # the subject is the page title
+    assert "Please send your ID card photos again" in html  # the subject is the page title
     assert "Fit all 4 corners" in html
     assert "cid:" not in html  # a browser cannot show cid: images
-    assert "<img" not in html and "AU Sports Booking" in html
+    assert "<img" not in html and "Ahmedabad University Sports Booking" in html
 
 
 @pytest.mark.parametrize(
@@ -60,7 +60,7 @@ def test_every_template_has_a_sample(template: EmailTemplate, tmp_path: Path) ->
 
 def test_without_out_the_preview_goes_to_stdout(capsys: pytest.CaptureFixture[str]) -> None:
     assert preview.main(["--template", "VERIFICATION_APPROVED", "--format", "text"]) == 0
-    assert "You can now book AU sports courts" in capsys.readouterr().out
+    assert "You can now book sports courts at Ahmedabad University" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(
