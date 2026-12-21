@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { SportMark, type SportMarkMode } from '@/components/brand/SportMark';
+import { SportPhoto } from '@/components/brand/SportPhoto';
 import { sportMeta } from '@/components/brand/sportMeta';
 import { ButtonLink } from '@/components/ui';
 import type { Booking, IsoDate } from '@/lib/api/types';
@@ -25,11 +26,13 @@ export function DayGroup({
 }) {
   const headingId = useId();
   return (
-    <li className="mt-4 first:mt-0">
-      <h2 id={headingId} className="eyebrow-au">
+    <li className="mt-6 first:mt-0">
+      <h2 id={headingId} className="mb-2 text-[0.8125rem] font-semibold text-slate">
         {dayHeading(date, today)}
       </h2>
-      <ul aria-labelledby={headingId}>{children}</ul>
+      <ul aria-labelledby={headingId} className="flex flex-col gap-2">
+        {children}
+      </ul>
     </li>
   );
 }
@@ -37,7 +40,7 @@ export function DayGroup({
 /* ───────────────────────────── Row parts ───────────────────────────── */
 
 const TIME =
-  'font-display text-[1.1875rem] leading-[1.15] font-semibold [font-variant-numeric:lining-nums]';
+  'font-display text-[1.25rem] leading-[1.15] font-normal [font-variant-numeric:lining-nums]';
 
 function Row({
   booking,
@@ -49,10 +52,26 @@ function Row({
   children: ReactNode;
 }) {
   return (
-    <li className="grid grid-cols-[44px_1fr] gap-3 border-b border-line pt-3 pb-3">
-      <SportMark sportName={booking.sport_name} size={44} mode={mark} />
+    <li className="grid grid-cols-[56px_1fr] gap-3.5 rounded-au border border-line bg-white p-3">
+      <SportThumb sportName={booking.sport_name} mode={mark} />
       <div className="min-w-0">{children}</div>
     </li>
+  );
+}
+
+/** The sport's AU photo as a 56px square (greyed for a cancelled booking); its mark without one. */
+function SportThumb({ sportName, mode }: { sportName: string; mode: SportMarkMode }) {
+  const { photo } = sportMeta(sportName);
+  if (!photo) return <SportMark sportName={sportName} size={56} mode={mode} />;
+  return (
+    <span
+      className={cn(
+        'block size-14 overflow-hidden rounded-[4px]',
+        mode === 'off' && 'opacity-45 grayscale',
+      )}
+    >
+      <SportPhoto sportName={sportName} zoomed width={56} height={56} />
+    </span>
   );
 }
 
@@ -66,7 +85,7 @@ function StatusLabel({ tone, children }: { tone: 'danger' | 'slate'; children: R
   return (
     <p
       className={cn(
-        'text-[0.8125rem] font-bold tracking-[0.02em] uppercase',
+        'text-[0.8125rem] font-semibold',
         tone === 'danger' ? 'text-danger' : 'text-slate',
       )}
     >
@@ -233,7 +252,7 @@ export function CancelledBookingRow({
   return (
     <Row booking={booking} mark="off">
       <StatusLabel tone={byOffice ? 'danger' : 'slate'}>
-        {byOffice ? 'Cancelled by office' : 'Cancelled'}
+        {byOffice ? 'Cancelled by the Sports Office' : 'Cancelled'}
       </StatusLabel>
       <h3 className={cn(TIME, 'mt-0.5 text-slate line-through decoration-1')}>
         {formatSlotRange(booking.start_time, booking.end_time)}

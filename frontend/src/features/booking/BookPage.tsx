@@ -1,4 +1,4 @@
-import { CalendarX2, CircleAlert, CircleCheck, Undo2 } from 'lucide-react';
+import { CalendarX2, CircleAlert, CircleCheck, MapPin, Undo2 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
@@ -26,13 +26,10 @@ import { BookingSuccess } from './BookingSuccess';
 import {
   bookingErrorNotice,
   cancelErrorMessage,
-  bookingHint,
   closedText,
+  courtHoursFree,
   courtNoun,
   findSlot,
-  firstFreeHour,
-  freeCount,
-  hourGroups,
   isBookable,
   LINK_GONE,
   linkNotice,
@@ -43,19 +40,17 @@ import {
   slotKey,
   takenNotice,
   undoWindowMs,
-  venueWhen,
   whenPhrase,
   type Notice,
 } from './bookingUtils';
 import { ConfirmBookingSheet } from './ConfirmBookingSheet';
-import { CourtsTimesBoard } from './CourtsTimesBoard';
+import { BoardNote, CourtsTimesBoard } from './CourtsTimesBoard';
 import { DayStrip } from './DayStrip';
-import { HourList } from './HourList';
 import { useIsDesktop, useServerNow } from './hooks';
 import { NoticeBanner } from './NoticeBanner';
 import { SlotsReadOnlyContext } from './slotsReadOnly';
 import { QuotaLine } from './QuotaCard';
-import { SportChips } from './SportChips';
+import { SportTiles } from './SportTiles';
 
 /** A "Change" link in the confirm sheet names the control that gets focus back. */
 type ChangeField = 'sport' | 'court' | 'day' | 'time';
@@ -104,11 +99,6 @@ export default function BookPage() {
   const serverNow = useServerNow(grid?.server_time, slotsQuery.dataUpdatedAt);
   const today = grid ? toIstDateString(grid.server_time) : undefined;
   const gridDate = grid?.date;
-  // The grid on screen belongs to the sport and day asked for (not the previous one kept while
-  // the next loads).
-  const gridIsCurrent =
-    !!grid && grid.sport_id === sportId && (viewDate === undefined || grid.date === viewDate);
-  const gridKey = grid && gridIsCurrent ? `${grid.sport_id}|${grid.date}` : null;
   const queryClient = useQueryClient();
   const shownDate = useRef(gridDate);
   useEffect(() => {
@@ -145,9 +135,6 @@ export default function BookPage() {
   const [notice, setNotice] = useState<Notice | null>(null);
   const [highlightKey, setHighlightKey] = useState<string | null>(null);
   const [showEarlier, setShowEarlier] = useState(false);
-  // The open hour of the time list, for one sport and day (`key`). On a new grid it starts at the
-  // first hour that still has a free court.
-  const [openHour, setOpenHour] = useState<{ key: string; start: string | null } | null>(null);
   const [success, setSuccess] = useState<{
     booking: Booking;
     /** Bookings left that day after this one, and the daily limit (for "You're in!"). */
@@ -162,11 +149,6 @@ export default function BookPage() {
   const dayStripRef = useRef<HTMLDivElement>(null);
   const chipsRef = useRef<HTMLDivElement>(null);
   const timesRef = useRef<HTMLDivElement>(null);
-
-  if (gridKey && openHour?.key !== gridKey) {
-    setOpenHour({ key: gridKey, start: firstFreeHour(hourGroups(courts)) });
-  }
-  const openStart = gridKey && openHour?.key === gridKey ? openHour.start : null;
 
   /* Invite friends deep link: resolved once, as soon as the right grid is on screen. */
   if (link && handledLink !== link.key) {
@@ -195,11 +177,7 @@ export default function BookPage() {
         });
       } else {
         setHighlightKey(slotKey(found.court.venue_id, found.slot.start));
-        if (found.slot.state === 'past') {
-          setShowEarlier(true);
-        } else {
-          setOpenHour({ key: `${grid.sport_id}|${grid.date}`, start: found.slot.start });
-        }
+        if (found.slot.state === 'past') setShowEarlier(true);
         const why = linkNotice(found.court, found.slot, quota);
         setNotice(why);
       }
@@ -228,10 +206,7 @@ export default function BookPage() {
     let target: HTMLElement | null | undefined;
     if (request.field === 'sport') target = pressed(chipsRef.current);
     else if (request.field === 'day') target = pressed(dayStripRef.current);
-    else if (request.field === 'time')
-      target =
-        timesRef.current?.querySelector<HTMLElement>('[data-open] > button[aria-expanded]') ?? cell;
-    else target = cell;
+    else target = cell ?? timesRef.current?.querySelector<HTMLElement>('button');
     target?.focus();
   }, [focusTick]);
 
@@ -410,31 +385,20 @@ export default function BookPage() {
         text="Try another sport, or check again later."
       />
     );
-  } else if (isDesktop) {
-    body = (
-      <CourtsTimesBoard
-        courts={courts}
-        sportName={sport.name}
-        showEarlier={showEarlier}
-        onToggleEarlier={() => setShowEarlier((value) => !value)}
-        selectedKey={selectedKey}
-        highlightKey={highlightKey}
-        onPick={pickSlot}
-      />
-    );
   } else {
     body = (
-      <HourList
-        ref={timesRef}
-        courts={courts}
-        openStart={openStart}
-        onOpenChange={(start) => gridKey && setOpenHour({ key: gridKey, start })}
-        showEarlier={showEarlier}
-        onToggleEarlier={() => setShowEarlier((value) => !value)}
-        selectedKey={selectedKey}
-        highlightKey={highlightKey}
-        onPick={pickSlot}
-      />
+      <div ref={timesRef}>
+        <CourtsTimesBoard
+          courts={courts}
+          sportName={sport.name}
+          showEarlier={showEarlier}
+          onToggleEarlier={() => setShowEarlier((value) => !value)}
+          selectedKey={selectedKey}
+          highlightKey={highlightKey}
+          onPick={pickSlot}
+        />
+        <BoardNote courts={courts} readOnly={readOnly} desktop={isDesktop} />
+      </div>
     );
   }
 
@@ -448,10 +412,11 @@ export default function BookPage() {
         onSelect={selectDay}
       />
       <div ref={chipsRef}>
-        <SportChips
+        <SportTiles
           sports={sports}
           selectedId={sportId}
           onSelect={selectSport}
+          date={viewDate}
           loading={sportsQuery.isPending}
         />
       </div>
@@ -494,17 +459,8 @@ export default function BookPage() {
           </Button>
         </div>
       )}
-      {gridSport && courts.length > 0 && (
-        <VenueHeader
-          sportName={gridSport.name}
-          courts={courts}
-          when={venueWhen(courts, gridDate, today)}
-        />
-      )}
-      {isDesktop && courts.length > 0 && (
-        <p className="mb-3 text-[0.9375rem] text-slate">{bookingHint(true)}</p>
-      )}
-      <div className={grid && courts.length > 0 ? undefined : 'mt-4'}>{body}</div>
+      {gridSport && courts.length > 0 && <VenueLine sportName={gridSport.name} courts={courts} />}
+      <div className={grid && courts.length > 0 ? 'mt-1' : 'mt-4'}>{body}</div>
     </>
   );
 
@@ -525,20 +481,16 @@ export default function BookPage() {
         aria-busy={slotsQuery.isPlaceholderData || undefined}
         className="md:mx-auto md:max-w-2xl lg:max-w-none"
       >
-        <header>
-          {/* Wraps under the eyebrow on narrow phones (320px) instead of breaking either line. */}
-          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-            <p className="eyebrow-au whitespace-nowrap">Ahmedabad University</p>
-            <QuotaLine
-              summary={quota}
-              when={when}
-              loading={quotaQuery.isPending}
-              className="whitespace-nowrap"
-            />
-          </div>
-          <h1 className="mt-1.5 font-display text-[1.9375rem] leading-[1.1] font-bold tracking-[-0.005em] text-au-red">
+        <header className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 lg:justify-start lg:gap-x-6">
+          <h1 className="font-display text-[2rem] leading-[1.1] font-normal tracking-[-0.01em] text-ink lg:text-[2.5rem]">
             Book a court
           </h1>
+          <QuotaLine
+            summary={quota}
+            when={when}
+            loading={quotaQuery.isPending}
+            className="whitespace-nowrap"
+          />
         </header>
         {isDesktop ? (
           <div className="grid grid-cols-[minmax(0,1fr)_20rem] items-start gap-8">
@@ -582,14 +534,16 @@ export default function BookPage() {
 
 function GridSkeleton() {
   return (
-    <div className="mt-3 border-t border-ink" aria-busy="true">
+    <div className="mt-3" aria-busy="true">
       <span className="sr-only" role="status">
         Loading times
       </span>
-      {[0, 1, 2, 3, 4].map((index) => (
-        <div key={index} className="flex h-12 items-center justify-between border-b border-line">
-          <Skeleton className="h-5 w-20 rounded-au" />
-          <Skeleton className="h-4 w-24 rounded-au" />
+      {[0, 1, 2, 3].map((index) => (
+        <div key={index} className="flex h-14 items-center gap-2 border-t border-line">
+          <Skeleton className="h-4 w-14 rounded-md" />
+          {[0, 1, 2, 3].map((cell) => (
+            <Skeleton key={cell} className="h-11 flex-1 rounded-md" />
+          ))}
         </div>
       ))}
     </div>
@@ -597,50 +551,26 @@ function GridSkeleton() {
 }
 
 /**
- * Venue header (SPEC §4.4): the facility photo, the sport in Playfair, where it is played, and
- * "4 courts · 10 free this evening". The count is every free court-hour (`open` + `last`) in the
- * grid on screen; `venueWhen` says which part of which day ("this evening", "today", "on Sat 12
- * Dec"), so it is true on any day.
+ * The line above the board: where the sport is played, then "5 courts · 10 free" (every court-hour
+ * still free on the day on screen).
  */
-function VenueHeader({
-  sportName,
-  courts,
-  when,
-}: {
-  sportName: string;
-  courts: CourtSlots[];
-  when: string;
-}) {
-  const meta = sportMeta(sportName);
-  const free = freeCount(courts);
+function VenueLine({ sportName, courts }: { sportName: string; courts: CourtSlots[] }) {
+  const { where } = sportMeta(sportName);
+  const free = courtHoursFree(courts);
   return (
-    <div className="grid grid-cols-[96px_minmax(0,1fr)] items-center gap-3.5 pt-3 pb-[11px]">
-      {meta.photo ? (
-        <img
-          src={meta.photo}
-          alt=""
-          width={96}
-          height={72}
-          className="h-[72px] w-24 rounded-au object-cover"
-        />
-      ) : (
-        <span aria-hidden="true" className="h-[72px] w-24 rounded-au bg-offwhite" />
-      )}
-      <div className="min-w-0">
-        <h2 className="font-display text-[1.375rem] leading-[1.1] font-bold break-words text-ink">
-          {sportName}
-        </h2>
-        {meta.where && <p className="mt-[3px] text-sm text-slate">{meta.where}</p>}
-        <p className="mt-[3px] text-sm text-ink">
-          {courts.length} {courtNoun(courts)} ·{' '}
-          {free > 0 ? (
-            <b className="font-semibold text-green">{free} free</b>
-          ) : (
-            <span>none free</span>
-          )}{' '}
-          {when}
-        </p>
-      </div>
+    <div className="mt-4 flex items-center justify-between gap-3 border-t border-line pt-3 pb-1 text-[0.8125rem] text-slate">
+      <span className="flex min-w-0 items-center gap-1.5">
+        {where && (
+          <>
+            <MapPin aria-hidden="true" size={15} strokeWidth={1.75} className="shrink-0" />
+            <span className="truncate">{where}</span>
+          </>
+        )}
+      </span>
+      <span className="shrink-0 tabular-nums">
+        {courts.length} {courtNoun(courts)} ·{' '}
+        <b className="font-semibold text-ink">{free > 0 ? `${free} free` : 'none free'}</b>
+      </span>
     </div>
   );
 }

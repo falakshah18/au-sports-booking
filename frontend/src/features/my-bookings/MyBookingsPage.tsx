@@ -30,7 +30,7 @@ function EmptyList({
     <div className="pt-6 pb-8">
       <div className="flex items-center gap-2.5">
         <Icon aria-hidden="true" size={22} strokeWidth={1.6} className="shrink-0 text-slate" />
-        <p className="font-display text-[1.375rem] leading-[1.15] font-bold text-ink">{title}</p>
+        <p className="font-display text-[1.375rem] leading-[1.15] font-normal text-ink">{title}</p>
       </div>
       <p className="mt-1.5 text-[0.9375rem] leading-[1.45] text-charcoal">{text}</p>
       {action && <div className="mt-5">{action}</div>}
@@ -186,15 +186,15 @@ export default function MyBookingsPage() {
       <h1
         ref={titleRef}
         tabIndex={-1}
-        className="font-display text-[1.9375rem] leading-[1.1] font-bold tracking-[-0.005em] text-au-red focus:outline-none"
+        className="font-display text-[2rem] leading-[1.1] font-normal tracking-[-0.01em] text-ink focus:outline-none lg:text-[2.5rem]"
       >
         My bookings
       </h1>
       <Segmented<Tab>
         label="Show bookings"
-        variant="tabs"
+        variant="chips"
         fullWidth
-        className="mt-3"
+        className="mt-4"
         value={tab}
         onChange={setTab}
         options={[

@@ -7,34 +7,59 @@
  * page. Long term, `where` and a photo URL belong on the sport in the API, so the office can change
  * them without a release.
  */
-import badminton from '@/assets/sports/badminton.jpg';
-import basketball from '@/assets/sports/basketball.jpg';
-import cricket from '@/assets/sports/cricket.jpg';
-import football from '@/assets/sports/football.jpg';
-import futsal from '@/assets/sports/futsal.jpg';
-import lawnTennis from '@/assets/sports/lawn-tennis.jpg';
-import pickleball from '@/assets/sports/pickleball.jpg';
-import squash from '@/assets/sports/squash.jpg';
-import tableTennis from '@/assets/sports/table-tennis.jpg';
-import campusAerial from '@/assets/sports/university-centre-aerial.jpg';
-import volleyball from '@/assets/sports/volleyball.jpg';
+import badminton from '@/assets/invite/badminton.jpg';
+import basketball from '@/assets/invite/basketball.jpg';
+import cricket from '@/assets/invite/cricket.jpg';
+import football from '@/assets/invite/football.jpg';
+import futsal from '@/assets/invite/futsal.jpg';
+import lawnTennis from '@/assets/invite/lawn-tennis.jpg';
+import pickleball from '@/assets/invite/pickleball.jpg';
+import squash from '@/assets/invite/squash.jpg';
+import tableTennis from '@/assets/invite/table-tennis.jpg';
+import campusAerial from '@/assets/sports/university-centre-aerial-hd.jpg';
+import volleyball from '@/assets/invite/volleyball.jpg';
 
 export interface SportMeta {
   /** Two letters drawn in the SportMark ("Bd", "Tt"). */
   initials: string;
   /** Where it is played ("University Centre, Level 1"); empty when unknown. */
   where: string;
-  /** AU's own facility photo, or null for a sport the office added later. */
+  /** AU's own photo of the sport being played, or null for a sport the office added later. */
   photo: string | null;
   /** One-line caption under the photo ("Badminton hall, University Centre, Level 1"). */
   caption: string;
+  /** Where the play is in the photo, as a CSS position ("48% 64%"): crops keep it in frame. */
+  focus: string;
+  /** How far small tiles and thumbnails zoom in on `focus`, so the players read at 56–80px. */
+  zoom: number;
 }
+
+type SportEntry = Omit<SportMeta, 'focus' | 'zoom'>;
+
+/**
+ * Framing per photo (AU's own action photos, 952 × 640, from the annual reports, prospectus,
+ * Sports Handbook and AU Cup 2024 page; 21 Dec 2026): where the players are, and how far the
+ * small square tiles zoom in so they read at 56–104px.
+ */
+const FRAMING = new Map<string, Pick<SportMeta, 'focus' | 'zoom'>>([
+  [badminton, { focus: '36% 62%', zoom: 1.1 }],
+  [basketball, { focus: '44% 50%', zoom: 1.1 }],
+  [cricket, { focus: '42% 58%', zoom: 1.05 }],
+  [football, { focus: '46% 55%', zoom: 1.1 }],
+  [futsal, { focus: '74% 62%', zoom: 1.1 }],
+  [lawnTennis, { focus: '50% 58%', zoom: 1.15 }],
+  [pickleball, { focus: '30% 58%', zoom: 1.1 }],
+  [squash, { focus: '36% 52%', zoom: 1.05 }],
+  [tableTennis, { focus: '64% 62%', zoom: 1.25 }],
+  [volleyball, { focus: '56% 42%', zoom: 1.1 }],
+]);
+const CENTRED = { focus: '50% 50%', zoom: 1 } as const;
 
 /** The University Centre from above: the sign-in hero (SPEC §4.10). */
 export const CAMPUS_PHOTO = campusAerial;
 export const CAMPUS_CAPTION = 'The University Centre. Futsal is on the roof.';
 
-const META: Record<string, SportMeta> = {
+const META: Record<string, SportEntry> = {
   badminton: {
     initials: 'Bd',
     where: 'University Centre, Level 1',
@@ -136,6 +161,12 @@ export function initialsFor(sportName: string): string {
 export function sportMeta(sportName: string): SportMeta {
   const key = lookupKey(sportName);
   const known = META[key] ?? META[key.split('/')[0].trim()];
-  if (known) return known;
-  return { initials: initialsFor(sportName), where: '', photo: null, caption: sportName.trim() };
+  if (known) return { ...known, ...((known.photo && FRAMING.get(known.photo)) || CENTRED) };
+  return {
+    initials: initialsFor(sportName),
+    where: '',
+    photo: null,
+    caption: sportName.trim(),
+    ...CENTRED,
+  };
 }

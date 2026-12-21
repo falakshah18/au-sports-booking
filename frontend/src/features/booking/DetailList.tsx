@@ -60,7 +60,7 @@ export interface DetailRowsProps {
  */
 export function DetailRows({ rows, labelWidth = 'wide', className }: DetailRowsProps) {
   return (
-    <dl className={cn('border-t border-ink', className)}>
+    <dl className={cn('border-t border-line', className)}>
       {rows.map(({ label, value, onChange }) => (
         <div
           key={label}
@@ -71,9 +71,11 @@ export function DetailRows({ rows, labelWidth = 'wide', className }: DetailRowsP
               : 'grid-cols-[76px_minmax(0,1fr)] py-[11px]',
           )}
         >
-          <dt className="label-au">{label}</dt>
+          <dt className="text-[0.875rem] text-slate">{label}</dt>
           <dd className="flex min-w-0 items-baseline justify-between gap-2.5">
-            <span className="min-w-0 text-base font-semibold break-words text-ink">{value}</span>
+            <span className="min-w-0 text-[0.9375rem] font-semibold break-words text-ink">
+              {value}
+            </span>
             {onChange && (
               <button
                 type="button"
@@ -81,7 +83,7 @@ export function DetailRows({ rows, labelWidth = 'wide', className }: DetailRowsP
                 // Read as "Change sport": the visible word starts the name (WCAG 2.5.3).
                 aria-label={`Change ${label.toLowerCase()}`}
                 // The visible link is 14px; the ::after box makes the target 44px tall.
-                className="relative shrink-0 rounded-au text-sm text-au-red underline decoration-1 underline-offset-3 after:absolute after:-inset-x-2 after:-inset-y-3 after:content-[''] hover:decoration-2"
+                className="relative shrink-0 rounded-md text-[0.875rem] font-semibold text-au-red after:absolute after:-inset-x-2 after:-inset-y-3 after:content-[''] hover:underline"
               >
                 Change
               </button>

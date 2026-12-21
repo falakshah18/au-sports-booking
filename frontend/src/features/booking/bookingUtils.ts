@@ -611,6 +611,21 @@ export function freeCount(courts: CourtSlots[]): number {
   );
 }
 
+/**
+ * Courts still free on a sport's grid: every court-hour that is free, including the ones the
+ * student can't take because their daily limit is used (the court itself is still free).
+ */
+export function courtHoursFree(courts: CourtSlots[]): number {
+  return courts.reduce(
+    (sum, court) =>
+      sum +
+      court.slots.filter(
+        (slot) => slot.state === 'open' || slot.state === 'last' || slot.state === 'limit',
+      ).length,
+    0,
+  );
+}
+
 /** Hours from this time (IST) on are "the evening" in the venue header. */
 export const EVENING_FROM_MINUTES = 17 * 60;
 

@@ -59,10 +59,10 @@ export function SlotButton({
       aria-label={slotAccessibleName(time, status, contextLabel, variant)}
       data-state={status.display}
       className={cn(
-        'flex w-full rounded-au border transition-colors',
+        'flex w-full border transition-colors',
         court
-          ? 'min-h-12 flex-col items-start justify-center px-3 py-1 text-left'
-          : 'min-h-12 flex-col items-center justify-center gap-0.5 px-2 py-1.5 text-center',
+          ? 'min-h-12 flex-col items-start justify-center rounded-au px-3 py-1 text-left'
+          : 'min-h-11 flex-col items-center justify-center gap-0.5 rounded-md px-1 py-1 text-center',
         'aria-disabled:cursor-not-allowed',
         SLOT_STYLES[status.display],
         className,
@@ -104,7 +104,7 @@ export function SlotButton({
         data-status
         className={cn(
           'flex max-w-full items-center gap-1 leading-tight',
-          court ? 'text-[0.8125rem]' : 'text-sm',
+          'text-[0.8125rem]',
           strong ? 'font-semibold' : 'font-normal',
         )}
       >
@@ -113,7 +113,9 @@ export function SlotButton({
         )}
         {/* Court cells truncate (the name is in the accessible name); board cells are narrow, so
             "Closed · Inter-college practice" takes two lines there instead of an ellipsis. */}
-        <span className={court ? 'truncate' : 'line-clamp-2 break-words'}>{status.text}</span>
+        <span className={court ? 'truncate' : 'line-clamp-2 break-words whitespace-pre-line'}>
+          {court ? status.text : status.text.replace(' · ', '\n')}
+        </span>
       </span>
     </button>
   );

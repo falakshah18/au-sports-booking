@@ -1,11 +1,12 @@
-import { SportMark } from '@/components/brand/SportMark';
+import { MapPin } from 'lucide-react';
+import { SportPhoto } from '@/components/brand/SportPhoto';
 import { sportMeta } from '@/components/brand/sportMeta';
 import { Banner, Button, Sheet } from '@/components/ui';
 import { getErrorMessage } from '@/lib/api';
 import type { CourtSlots, IsoDate, PublicSettings, Slot } from '@/lib/api/types';
 import { toIstDateString } from '@/lib/time';
 import { confirmQuotaSentence, sheetDay } from './bookingCopy';
-import { confirmLines, formatSlotRange, type QuotaSummary } from './bookingUtils';
+import { confirmLines, formatSlotRange, hourParts, type QuotaSummary } from './bookingUtils';
 import { DetailRows, type DetailRowsItem } from './DetailList';
 
 /** The detail a "Change" link sends the student back to. */
@@ -37,12 +38,23 @@ export interface ConfirmBookingSheetProps {
   onChange?: (field: ConfirmChangeField) => void;
 }
 
+/** "6–7 PM" on the button when both ends are on the hour and the same half of the day. */
+function buttonRange(start: string, end: string): string {
+  const from = hourParts(start);
+  const to = hourParts(end);
+  if (from.period === to.period && from.clock.endsWith(':00') && to.clock.endsWith(':00')) {
+    return `${from.clock.slice(0, -3)}–${to.clock.slice(0, -3)} ${to.period}`;
+  }
+  return formatSlotRange(start, end);
+}
+
 /**
- * S06 / SD02 "Book this court?" in AU Native (SPEC §4.6): bottom sheet on phones, dialog on
- * desktop. Sport, court, day, time and where, each with a Change link, then one note with the
- * whole-court line and the quota sentence. One booking takes the whole court (decision #61).
- * Only two more lines can appear, when they matter: the amber "already started" warning and
- * "Cancelling is turned off…" when the office has switched self-cancel off.
+ * S06 / SD02 "Book this court?": bottom sheet on phones, dialog on desktop. The court's photo with
+ * where it is, then Sport, Court, Day and Time (each with a Change link) and what a booking is,
+ * then one note (bring your ID, and what it does to today's limit) and one button that names the
+ * court and time. One booking takes the whole court (decision #61). Only two more lines can
+ * appear, when they matter: the amber "already started" warning and "Cancelling is turned off…"
+ * when the office has switched self-cancel off.
  */
 export function ConfirmBookingSheet({
   court,
@@ -63,7 +75,7 @@ export function ConfirmBookingSheet({
 }: ConfirmBookingSheetProps) {
   const lines = confirmLines({ slot, settings, serverNow, quota, when });
   const quotaSentence = confirmQuotaSentence(quota, when);
-  const { where } = sportMeta(sportName);
+  const { where, photo } = sportMeta(sportName);
   const change = (field: ConfirmChangeField) => (onChange ? () => onChange(field) : undefined);
   const rows: DetailRowsItem[] = [
     { label: 'Sport', value: sportName, onChange: change('sport') },
@@ -75,50 +87,52 @@ export function ConfirmBookingSheet({
     },
     { label: 'Time', value: formatSlotRange(slot.start, slot.end), onChange: change('time') },
   ];
-  if (where) rows.push({ label: 'Where', value: where });
+  // With a photo, where it is sits on the photo; without one it is a row.
+  if (where && !photo) rows.push({ label: 'Where', value: where });
+  rows.push({ label: 'Booking', value: 'The whole court, for you and your friends' });
 
   return (
     <Sheet
       open
       onClose={onClose}
       variant="native"
-      eyebrow="Check before you book"
-      titleMark={<SportMark sportName={sportName} size={54} mode="on" />}
+      eyebrow="Check and confirm"
+      media={
+        photo ? (
+          <div className="relative aspect-[16/7] overflow-hidden rounded-md">
+            <SportPhoto sportName={sportName} width={400} height={175} loading="eager" />
+            {where && (
+              <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-full bg-[rgba(20,22,26,0.62)] px-2.5 py-1 text-[0.75rem] text-white">
+                <MapPin aria-hidden="true" size={13} strokeWidth={2} />
+                {where}
+              </span>
+            )}
+          </div>
+        ) : undefined
+      }
       title="Book this court?"
       footer={
-        <>
-          <Button
-            fullWidth
-            loading={submitting}
-            disabled={Boolean(unavailableText) || coolingDown}
-            onClick={onConfirm}
-          >
-            Book the court
-          </Button>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={submitting}
-            className="inline-flex min-h-12 w-full items-center justify-center rounded-au text-[1.03125rem] font-semibold text-ink hover:bg-offwhite active:bg-offwhite disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            Not now
-          </button>
-        </>
+        <Button
+          fullWidth
+          loading={submitting}
+          disabled={Boolean(unavailableText) || coolingDown}
+          onClick={onConfirm}
+        >
+          Book {court.name}, {buttonRange(slot.start, slot.end)}
+        </Button>
       }
     >
-      <DetailRows className="mt-1.5" rows={rows} />
+      <DetailRows className="mt-1" rows={rows} />
       {lines.started && (
         <p className="mt-3 text-sm leading-[1.45] font-semibold text-amber">{lines.started}</p>
       )}
       {/* Each sentence is its own span, so it can be found and read on its own. */}
-      <p className="mt-3 text-sm leading-[1.45] text-charcoal">
-        <span>The whole court, for you and your friends.</span>
+      <p className="mt-3 text-[0.875rem] leading-[1.45] text-slate">
+        <span>Bring your AU ID card.</span>
         {quotaSentence && <span> {quotaSentence}</span>}
       </p>
-      {/* No cancel-window line (the prototype has none; My bookings shows "Free cancellation
-          until …" on the row). Only the case that changes the decision is said here. */}
       {!settings.enable_self_cancellation && (
-        <p className="mt-1.5 text-sm leading-[1.45] text-charcoal">{lines.cancel}</p>
+        <p className="mt-1.5 text-[0.875rem] leading-[1.45] text-slate">{lines.cancel}</p>
       )}
       {unavailableText ? (
         <p role="status" className="mt-3 text-sm font-semibold text-amber">

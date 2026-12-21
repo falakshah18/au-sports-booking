@@ -102,12 +102,12 @@ export function slotAccessibleName(
  * booked is stone; closed has a dashed border.
  */
 export const SLOT_STYLES: Record<SlotDisplayState, string> = {
-  open: 'border-ink bg-white text-green hover:bg-offwhite',
-  full: 'border-line bg-offwhite text-slate',
+  open: 'border-line-strong bg-white text-ink shadow-[0_1px_2px_rgba(30,34,34,0.06)] hover:border-ink',
+  full: 'border-transparent bg-transparent text-dim',
   mine: 'border-ink bg-ink text-white hover:bg-charcoal',
-  blocked: 'border-dashed border-closed-line bg-white text-slate',
-  limit: 'border-amber-line bg-amber-tint text-amber',
-  past: 'border-line bg-white text-slate',
+  blocked: 'border-transparent bg-transparent text-dim',
+  limit: 'border-transparent bg-transparent text-amber',
+  past: 'border-transparent bg-transparent text-dim-day',
   selected: 'border-au-red bg-au-red text-white',
 };
 
@@ -120,10 +120,10 @@ export const SLOT_KEY: ReadonlyArray<{
   label: string;
   meaning: string;
 }> = [
-  { display: 'open', label: 'Free', meaning: 'tap to book the whole court' },
+  { display: 'open', label: 'Free', meaning: 'book it for the whole hour' },
   { display: 'mine', label: 'Yours', meaning: 'you booked it' },
   { display: 'full', label: 'Booked', meaning: 'someone else has it' },
-  { display: 'blocked', label: 'Closed', meaning: 'by the sports office (reason shown)' },
+  { display: 'blocked', label: 'Closed', meaning: 'closed by the Sports Office, with the reason' },
   { display: 'limit', label: 'Limit reached', meaning: "you've used today's bookings" },
   { display: 'past', label: 'Over', meaning: 'the time has passed' },
 ];

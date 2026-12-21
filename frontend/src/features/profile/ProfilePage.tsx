@@ -18,15 +18,14 @@ import { initialsOf } from '@/lib/initials';
 import { cn } from '@/lib/cn';
 import { renewalEvery } from '@/lib/renewal';
 import { formatLongDate, formatShortDate } from '@/lib/time';
-import { bookingRules, bookingsSummary } from './bookingRules';
+import { bookingRules } from './bookingRules';
 
-/**
- * Where to get help in person.
- * TODO(contract): not in settings or GET /me; copy from the AU Native spec (§4.9) until it is
- * configurable.
- */
-const HELP_TEXT =
-  'Sports office, ground floor, SAC. Ask about a court, a closure or your ID check.';
+/** Where to get help (AU Sports Handbook 2026-27): the University Centre Help Desk and the Sports Office. */
+const HELP_PHONE = '079 6191 1001';
+const SPORTS_EMAIL = 'sports@ahduni.edu.in';
+
+/** A white card with a hairline border: the panels of the student pages. */
+const CARD = 'rounded-au border border-line bg-white';
 
 /** The ID check in words, with its colour (words first: the colour only backs them up). */
 const ID_STATUS: Record<VerificationStatus, { label: string; tone: string; icon: LucideIcon }> = {
@@ -37,8 +36,8 @@ const ID_STATUS: Record<VerificationStatus, { label: string; tone: string; icon:
 };
 
 const ROW_LINK =
-  'flex min-h-11 w-full items-center gap-3 border-b border-line py-3.5 text-left text-base leading-6 ' +
-  'hover:bg-offwhite focus-visible:bg-offwhite';
+  'flex min-h-12 w-full items-center gap-3 px-4 py-3 text-left text-[0.9375rem] leading-6 ' +
+  'hover:bg-paper focus-visible:bg-paper';
 
 /**
  * S12 Profile in AU Native (handoff SPEC §4.9): who you are, your ID check, terms, the booking
@@ -50,19 +49,19 @@ export default function ProfilePage() {
 
   return (
     <div className="mx-auto max-w-xl">
-      <h1 className="font-display text-[1.9375rem] leading-[1.1] font-bold tracking-[-0.005em] text-au-red">
+      <h1 className="font-display text-[2rem] leading-[1.1] font-normal tracking-[-0.01em] text-ink lg:text-[2.5rem]">
         Profile
       </h1>
 
-      <div className="mt-[18px] flex items-center gap-3.5 border-b border-ink pb-[18px]">
+      <div className={cn(CARD, 'mt-4 flex items-center gap-3.5 p-4')}>
         <span
           aria-hidden="true"
-          className="grid size-15 shrink-0 place-items-center rounded-au bg-au-red font-display text-[1.4375rem] font-bold text-white"
+          className="grid size-14 shrink-0 place-items-center rounded-au bg-au-red font-display text-[1.375rem] text-white"
         >
           {initialsOf(me.full_name)}
         </span>
         <div className="min-w-0">
-          <h2 className="font-display text-[1.4375rem] leading-[1.15] font-bold wrap-anywhere text-ink">
+          <h2 className="font-display text-[1.375rem] leading-[1.15] font-normal wrap-anywhere text-ink">
             {me.full_name}
           </h2>
           <p className="mt-0.5 text-[0.90625rem] wrap-anywhere text-slate">{me.email}</p>
@@ -72,15 +71,28 @@ export default function ProfilePage() {
       <Details me={me} />
       <RulesSection me={me} />
 
-      <div className="mt-[22px] grid grid-cols-[24px_1fr] gap-2.5 rounded-au bg-offwhite p-4">
+      <div className={cn(CARD, 'mt-6 grid grid-cols-[24px_1fr] gap-2.5 p-4')}>
         <CircleHelp aria-hidden="true" size={20} strokeWidth={1.7} className="mt-0.5 text-ink" />
         <div>
-          <h2 className="text-base font-semibold text-ink">Need a hand?</h2>
-          <p className="mt-0.5 text-[0.90625rem] leading-[1.4] text-charcoal">{HELP_TEXT}</p>
+          <h2 className="text-[0.9375rem] font-semibold text-ink">Need a hand?</h2>
+          <p className="mt-0.5 text-[0.875rem] leading-[1.5] text-slate">
+            Ask about a court, a closure or your ID check at the University Centre Help Desk,{' '}
+            <a
+              href={`tel:+91${HELP_PHONE.replace(/\s/g, '').slice(1)}`}
+              className="font-medium whitespace-nowrap text-au-red hover:underline"
+            >
+              {HELP_PHONE}
+            </a>
+            , or email{' '}
+            <a href={`mailto:${SPORTS_EMAIL}`} className="font-medium text-au-red hover:underline">
+              {SPORTS_EMAIL}
+            </a>
+            .
+          </p>
         </div>
       </div>
 
-      <ul className="mt-3">
+      <ul className={cn(CARD, 'mt-3 divide-y divide-line overflow-hidden')}>
         {/* #86: the same rules and regulations the student agreed to on the gate. */}
         <li>
           <Link to="/terms" className={cn(ROW_LINK, 'text-ink')}>
@@ -106,7 +118,7 @@ export default function ProfilePage() {
         </li>
       </ul>
 
-      <p className="mt-7 text-center eyebrow-au text-[0.78125rem]">
+      <p className="mt-7 text-center text-[0.8125rem] text-slate">
         AU Sports · Ahmedabad University
       </p>
     </div>
@@ -115,21 +127,20 @@ export default function ProfilePage() {
 
 function DetailRow({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[96px_1fr] items-baseline gap-x-2 border-b border-line py-3.5">
-      <dt className="label-au">{label}</dt>
-      <dd className="min-w-0 text-base text-ink">{children}</dd>
+    <div className="grid grid-cols-[96px_1fr] items-baseline gap-x-2 px-4 py-3">
+      <dt className="text-[0.875rem] text-slate">{label}</dt>
+      <dd className="min-w-0 text-[0.9375rem] text-ink">{children}</dd>
     </div>
   );
 }
 
 function Details({ me }: { me: Me }) {
-  const quota = useQuota();
   const status = ID_STATUS[me.verification_status] ?? ID_STATUS.APPROVED;
   const StatusIcon = status.icon;
   const accepted = me.terms?.accepted_at;
 
   return (
-    <dl aria-label="Your details">
+    <dl aria-label="Your details" className={cn(CARD, 'mt-3 divide-y divide-line')}>
       <DetailRow label="ID check">
         <span className={cn('inline-flex items-center gap-1.5', status.tone)}>
           <StatusIcon aria-hidden="true" size={16} strokeWidth={2.4} className="shrink-0" />
@@ -162,8 +173,6 @@ function Details({ me }: { me: Me }) {
           )}
         </DetailRow>
       )}
-      <DetailRow label="Bookings">{bookingsSummary(me.settings, quota.data)}</DetailRow>
-      <DetailRow label="Signed in">Google, AU account</DetailRow>
     </dl>
   );
 }
@@ -175,16 +184,13 @@ function RulesSection({ me }: { me: Me }) {
   const rules = bookingRules({ settings: me.settings, quota: quota.data, sports: sports.data });
 
   return (
-    <section className="mt-7" aria-labelledby="booking-rules-title">
-      <h2 id="booking-rules-title" className="eyebrow-au">
+    <section className="mt-6" aria-labelledby="booking-rules-title">
+      <h2 id="booking-rules-title" className="text-[0.9375rem] font-semibold text-ink">
         How booking works
       </h2>
-      <ul className="mt-2 border-t border-ink" aria-busy={loading || undefined}>
+      <ul className={cn(CARD, 'mt-2 divide-y divide-line')} aria-busy={loading || undefined}>
         {rules.map((rule) => (
-          <li
-            key={rule.key}
-            className="border-b border-line py-2.5 text-[0.9375rem] leading-[1.4] text-ink"
-          >
+          <li key={rule.key} className="px-4 py-3 text-[0.9375rem] leading-[1.45] text-ink">
             {rule.text}
           </li>
         ))}

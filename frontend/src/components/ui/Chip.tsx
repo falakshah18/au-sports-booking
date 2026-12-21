@@ -3,7 +3,7 @@ import { type ComponentProps, type ReactNode } from 'react';
 import { cn } from '@/lib/cn';
 
 export interface ChipProps extends Omit<ComponentProps<'button'>, 'children'> {
-  /** Selected chips get aria-pressed="true" and the AU red fill. */
+  /** Selected chips get aria-pressed="true" and the ink fill (like the selected day). */
   selected?: boolean;
   /** Optional count shown after the label (e.g. "IDs 7"). */
   count?: number;
@@ -54,21 +54,21 @@ export function Chip({
       type={type}
       aria-pressed={selected}
       className={cn(
-        'inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border px-4 text-[0.9375rem] font-semibold transition-colors',
+        'inline-flex min-h-11 shrink-0 items-center gap-2 rounded-au border px-3.5 text-[0.9375rem] transition-colors',
         selected
-          ? 'border-au-red bg-au-red text-white'
-          : 'border-control bg-white text-ink hover:border-au-red hover:text-au-red',
+          ? 'border-ink bg-ink font-semibold text-white'
+          : 'border-line bg-white font-medium text-ink hover:border-ink',
         className,
       )}
       {...props}
     >
-      {Icon && <Icon aria-hidden="true" size={18} strokeWidth={2} />}
+      {Icon && <Icon aria-hidden="true" size={17} strokeWidth={1.75} />}
       <span>{children}</span>
       {count !== undefined && (
         <span
           className={cn(
-            'min-w-6 rounded-full px-1.5 text-center text-sm tabular-nums',
-            selected ? 'bg-white/20 text-white' : 'bg-offwhite text-slate',
+            'min-w-6 rounded-au px-1.5 text-center text-[0.8125rem] tabular-nums',
+            selected ? 'bg-white/15 text-white' : 'bg-paper text-slate',
           )}
         >
           {count}

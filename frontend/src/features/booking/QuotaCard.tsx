@@ -21,20 +21,25 @@ export function QuotaLine({ summary, when, loading, className }: QuotaLineProps)
   }
   if (summary.usedUp) {
     return (
-      <p className={cn('text-[0.84375rem] font-semibold text-amber', className)}>
+      <p className={cn('text-[0.875rem] font-semibold text-amber', className)}>
         Limit reached {when === 'today' ? 'for today' : when}
       </p>
     );
   }
   return (
-    <p className={cn('text-[0.84375rem] text-slate', className)}>
-      You can book{' '}
-      <b className="font-semibold text-ink">
-        {summary.scope === 'per_court'
-          ? `each court ${summary.limit === 1 ? 'once' : `${summary.limit} times`}`
-          : `${summary.remaining} more`}
-      </b>{' '}
-      {when}
+    <p className={cn('text-[0.875rem] text-slate', className)}>
+      {summary.scope === 'per_court' ? (
+        <>
+          <b className="font-semibold text-ink">
+            {summary.limit === 1 ? 'Once' : `${summary.limit} times`}
+          </b>{' '}
+          per court {when}
+        </>
+      ) : (
+        <>
+          <b className="font-semibold text-ink">{summary.remaining}</b> left {when}
+        </>
+      )}
     </p>
   );
 }
