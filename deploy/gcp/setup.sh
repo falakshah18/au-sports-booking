@@ -166,20 +166,44 @@ gcloud iam service-accounts add-iam-policy-binding "$SCHEDULER_SA" \
   --member "serviceAccount:service-${PROJECT_NUMBER}@gcp-sa-cloudscheduler.iam.gserviceaccount.com" \
   --role roles/iam.serviceAccountTokenCreator >/dev/null
 
-say "Request log privacy (F-17, #313): 30-day retention and no search terms in the logs"
+say "Request log privacy (F-17, #313): 30-day retention and no search terms in new request logs"
 # Staff search terms (?q= on users, history and the Activity log) are part of the URL, and Cloud
 # Run's request log keeps full URLs. Drop those request-log entries instead of storing a student's
-# name or email, and keep every log for 30 days only (privacy-and-data.md). The app's own Activity
-# log and error logs are not affected.
+# name or email, and keep the _Default bucket's logs for 30 days (privacy-and-data.md). The
+# exclusion applies to new entries only; entries written before it was added age out with the
+# bucket. The app's own Activity log and error logs are not affected.
 gcloud logging buckets update _Default --location global --retention-days 30 >/dev/null
 SEARCH_FILTER='logName:"run.googleapis.com%2Frequests" AND httpRequest.requestUrl=~"[?&]q="'
-if [[ "$(gcloud logging sinks describe _Default --format 'value(exclusions[].name)')" == *exclude-search-terms* ]]; then
-  gcloud logging sinks update _Default --update-exclusion \
-    "name=exclude-search-terms,filter=${SEARCH_FILTER},description=Staff search terms (F-17)" >/dev/null
-else
-  gcloud logging sinks update _Default --add-exclusion \
-    "name=exclude-search-terms,filter=${SEARCH_FILTER},description=Staff search terms (F-17)" >/dev/null
+SEARCH_EXCLUSION="name=exclude-search-terms,filter=${SEARCH_FILTER},description=Staff search terms (F-17)"
+if ! SINK_EXCLUSIONS="$(gcloud logging sinks describe _Default \
+  --format 'value(exclusions[].name,exclusions[].disabled)')"; then
+  printf 'setup.sh: could not read the _Default sink exclusions\n' >&2
+  exit 1
 fi
+# gcloud on Windows ends its lines with \r\n; keep the comparisons below exact.
+SINK_EXCLUSIONS="${SINK_EXCLUSIONS//$'\r'/}"
+# `--update-exclusion` keeps a disabled exclusion disabled, so a disabled one is removed first.
+EXCLUSION_NAMES="${SINK_EXCLUSIONS%%$'\t'*}"
+EXCLUSION_DISABLED="${SINK_EXCLUSIONS#*$'\t'}"
+EXCLUSION_STATE=absent
+if [[ ";${EXCLUSION_NAMES};" == *";exclude-search-terms;"* ]]; then
+  EXCLUSION_STATE=present
+  IFS=';' read -r -a exclusion_names <<< "${EXCLUSION_NAMES}"
+  IFS=';' read -r -a exclusion_disabled <<< "${EXCLUSION_DISABLED}"
+  for i in "${!exclusion_names[@]}"; do
+    if [[ "${exclusion_names[$i]}" == exclude-search-terms && "${exclusion_disabled[$i]:-}" == True ]]; then
+      EXCLUSION_STATE=disabled
+    fi
+  done
+fi
+case "$EXCLUSION_STATE" in
+  absent) gcloud logging sinks update _Default --add-exclusion "$SEARCH_EXCLUSION" >/dev/null ;;
+  present) gcloud logging sinks update _Default --update-exclusion "$SEARCH_EXCLUSION" >/dev/null ;;
+  disabled)
+    gcloud logging sinks update _Default --remove-exclusions exclude-search-terms >/dev/null
+    gcloud logging sinks update _Default --add-exclusion "$SEARCH_EXCLUSION" >/dev/null
+    ;;
+esac
 
 say "Done"
 cat <<MSG
