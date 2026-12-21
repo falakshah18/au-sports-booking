@@ -43,7 +43,7 @@ export function GameList({
       {columns.map((column) => (
         <section key={column.start} aria-label={showHourHeadings ? undefined : 'Games'}>
           {showHourHeadings && (
-            <h2 className="mb-2 text-sm font-bold tracking-wider text-slate uppercase">
+            <h2 className="mb-2 text-sm font-semibold text-slate">
               {formatTimeShort(column.start)}
             </h2>
           )}
@@ -81,8 +81,8 @@ function GameCard({
 
   if (kind === 'closed') {
     return (
-      <li className="flex min-h-16 flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-blocked-line bg-blocked px-4 py-3">
-        <span className="text-lg font-bold text-ink">{courtLabel(court)}</span>
+      <li className="flex min-h-16 flex-wrap items-center justify-between gap-2 rounded-au border border-dashed border-blocked-line bg-blocked px-4 py-3">
+        <span className="text-lg font-semibold text-ink">{courtLabel(court)}</span>
         <Tag icon={Ban}>Closed · {lowerFirstChar(slot.block_reason ?? '')}</Tag>
       </li>
     );
@@ -94,16 +94,16 @@ function GameCard({
         type="button"
         onClick={onSelect}
         className={cn(
-          'flex w-full items-center gap-2 rounded-xl border px-4 py-4 text-left transition-colors hover:border-line-strong',
-          who ? 'border-line bg-white' : 'border-green-line bg-green-tint',
+          'flex w-full items-center gap-2 rounded-au border px-4 py-4 text-left transition-colors hover:border-line-strong',
+          who ? 'border-line bg-white' : 'border-charcoal/40 bg-white',
         )}
       >
         <span className="min-w-0 flex-1">
-          <span className="block text-lg font-bold text-ink">{courtLabel(court)}</span>
+          <span className="block text-lg font-semibold text-ink">{courtLabel(court)}</span>
           <span
             className={cn(
               'block text-[0.9375rem]',
-              who ? 'text-charcoal' : 'font-semibold text-green',
+              who ? 'text-charcoal' : 'font-semibold text-ink',
             )}
           >
             {who ? `Booked by ${playerName(who)}` : 'Free'}

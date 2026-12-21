@@ -305,7 +305,7 @@ function TodaySkeleton() {
           <Skeleton key={i} className="h-11 w-28 rounded-full" />
         ))}
       </div>
-      <Skeleton className="mt-4 h-80 rounded-xl" />
+      <Skeleton className="mt-4 h-80 rounded-au" />
     </div>
   );
 }

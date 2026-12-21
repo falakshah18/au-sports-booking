@@ -72,7 +72,7 @@ describe('GoogleSignInButton', () => {
       text: 'continue_with',
       size: 'large',
       shape: 'rectangular',
-      theme: 'outline',
+      theme: 'filled_black',
       logo_alignment: 'center',
     });
   });

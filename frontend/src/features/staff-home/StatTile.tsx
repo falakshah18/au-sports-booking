@@ -13,12 +13,12 @@ export interface StatTileProps {
 export function StatTile({ icon: Icon, label, value, subtitle }: StatTileProps) {
   return (
     <Card as="li" padding="md">
-      <p className="flex items-center gap-2 text-[0.9375rem] text-slate">
-        <Icon aria-hidden="true" size={18} strokeWidth={2} className="shrink-0" />
+      <p className="flex items-center gap-2 text-[0.875rem] text-slate">
+        <Icon aria-hidden="true" size={16} strokeWidth={1.75} className="shrink-0" />
         {label}
       </p>
-      <p className="mt-1 text-3xl leading-tight font-bold text-ink tabular-nums">{value}</p>
-      <p className="mt-0.5 text-sm text-slate">{subtitle}</p>
+      <p className="mt-2 font-display text-[2.25rem] leading-none text-ink tabular-nums">{value}</p>
+      <p className="mt-1.5 text-[0.84375rem] text-slate">{subtitle}</p>
     </Card>
   );
 }

@@ -58,7 +58,7 @@ export function QueueList({
   return (
     <section
       aria-label="Students"
-      className="overflow-hidden rounded-xl border border-line bg-white"
+      className="overflow-hidden rounded-au border border-line bg-white"
     >
       <div className="flex flex-col gap-3 border-b border-line p-3">
         <div className="relative">
@@ -113,7 +113,7 @@ export function QueueList({
                   onClick={() => onSelect(student.id)}
                   className={cn(
                     'flex w-full items-center gap-3 px-3 py-3 text-left transition-colors',
-                    selected ? 'bg-au-red-tint' : 'hover:bg-offwhite',
+                    selected ? 'bg-au-red-tint' : 'hover:bg-paper',
                   )}
                 >
                   <Avatar name={studentName(student)} tone="gold" />

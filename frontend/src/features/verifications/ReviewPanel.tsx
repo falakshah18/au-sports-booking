@@ -1,6 +1,6 @@
 import { Check, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { Avatar, Button, Card, IconButton, Segmented, useToast } from '@/components/ui';
+import { Avatar, Button, Card, IconButton, useToast } from '@/components/ui';
 import { isApiError } from '@/lib/api/client';
 import { getErrorMessage } from '@/lib/api/errors';
 import type { AdminStudent, IdCardSide, RejectionCode } from '@/lib/api/types';
@@ -72,7 +72,6 @@ export function ReviewPanel({
   const [expiryError, setExpiryError] = useState<string | null>(null);
   const [rejectOpen, setRejectOpen] = useState(false);
   const [zoomSide, setZoomSide] = useState<IdCardSide | null>(null);
-  const [mobileSide, setMobileSide] = useState<IdCardSide>('front');
   const expiryRef = useRef<HTMLInputElement>(null);
   // Bumped to move focus to the date field once it is on screen.
   const [focusExpiry, setFocusExpiry] = useState(0);
@@ -264,7 +263,9 @@ export function ReviewPanel({
         <div className="flex items-center gap-3">
           <Avatar name={name} tone="gold" size="lg" />
           <div className="min-w-0">
-            <h2 className="text-xl font-bold text-ink">{name}</h2>
+            <h2 className="font-display text-[1.5rem] leading-tight font-normal text-ink">
+              {name}
+            </h2>
             <p className="text-[0.9375rem] break-all text-slate">
               {student.email}
               {waited && ` · sent ${waited} ago`}
@@ -272,24 +273,19 @@ export function ReviewPanel({
           </div>
         </div>
         <PreviousRejectionNote student={student} />
-        <Segmented
-          options={[
-            { value: 'front', label: 'Front' },
-            { value: 'back', label: 'Back' },
-          ]}
-          value={mobileSide}
-          onChange={setMobileSide}
-          label="Which side of the ID card"
-          fullWidth
-        />
-        <IdPhoto
-          userId={student.id}
-          name={name}
-          side={mobileSide}
-          zoomHint="Tap to zoom"
-          caption={false}
-          onZoom={() => setZoomSide(mobileSide)}
-        />
+        {/* Both sides side by side, portrait like the card itself (as on the upload step). */}
+        <div className="grid grid-cols-2 gap-3">
+          {(['front', 'back'] as const).map((side) => (
+            <IdPhoto
+              key={side}
+              userId={student.id}
+              name={name}
+              side={side}
+              zoomHint="Zoom"
+              onZoom={() => setZoomSide(side)}
+            />
+          ))}
+        </div>
         {expiryLine}
         <div className="fixed inset-x-0 bottom-[calc(var(--spacing-tabbar)+env(safe-area-inset-bottom))] z-20 flex gap-6 border-t border-line bg-white px-4 py-3 lg:hidden">
           <Button
@@ -325,7 +321,10 @@ export function ReviewPanel({
       <div className="flex items-start gap-3">
         <Avatar name={name} tone="gold" size="lg" />
         <div className="min-w-0 flex-1">
-          <h2 id="review-student-name" className="text-xl font-bold text-ink">
+          <h2
+            id="review-student-name"
+            className="font-display text-[1.5rem] leading-tight font-normal text-ink"
+          >
             {name}
           </h2>
           <p className="text-sm text-slate">
@@ -355,14 +354,14 @@ export function ReviewPanel({
 
       <PreviousRejectionNote student={student} />
 
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid max-w-md grid-cols-2 gap-4">
         {(['front', 'back'] as const).map((side) => (
           <IdPhoto
             key={side}
             userId={student.id}
             name={name}
             side={side}
-            zoomHint="Click to zoom"
+            zoomHint="Zoom"
             onZoom={() => setZoomSide(side)}
           />
         ))}

@@ -128,7 +128,10 @@ export function BulkDecisionPanel({
     <section aria-labelledby="bulk-title" className="flex flex-col gap-4 pb-28 lg:pb-0">
       <div className="flex items-center gap-2">
         <IconButton icon={X} label="Stop selecting" onClick={onClose} className="-ml-2" />
-        <h2 id="bulk-title" className="flex-1 text-xl font-bold text-ink">
+        <h2
+          id="bulk-title"
+          className="flex-1 font-display text-[1.5rem] leading-tight font-normal text-ink"
+        >
           Select students
         </h2>
         <Button
@@ -154,7 +157,7 @@ export function BulkDecisionPanel({
             <li
               key={student.id}
               className={cn(
-                'flex items-center gap-2 rounded-xl border py-2 pr-2 pl-1 transition-colors',
+                'flex items-center gap-2 rounded-au border py-2 pr-2 pl-1 transition-colors',
                 checked ? 'border-green-line bg-green-tint' : 'border-line bg-white',
               )}
             >
@@ -171,7 +174,7 @@ export function BulkDecisionPanel({
               <button
                 type="button"
                 onClick={() => setPreview(student)}
-                className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-left hover:bg-black/5"
+                className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-au px-2 text-left hover:bg-black/5"
               >
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-semibold text-ink">
@@ -213,7 +216,7 @@ export function BulkDecisionPanel({
           'flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line bg-white px-4 py-3',
           layout === 'mobile'
             ? 'fixed inset-x-0 bottom-[calc(var(--spacing-tabbar)+env(safe-area-inset-bottom))] z-20'
-            : 'sticky bottom-0 rounded-xl border',
+            : 'sticky bottom-0 rounded-au border',
         )}
       >
         <p className="font-semibold whitespace-nowrap text-ink" aria-live="polite">

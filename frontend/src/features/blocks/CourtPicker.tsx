@@ -54,9 +54,7 @@ export function CourtPicker({
           return (
             <div key={sport.id}>
               {withCourts.length > 1 && (
-                <p className="mb-1.5 text-sm font-bold tracking-wide text-slate uppercase">
-                  {sport.name}
-                </p>
+                <p className="mb-1.5 text-sm font-semibold text-slate">{sport.name}</p>
               )}
               <div className="flex flex-wrap gap-2">
                 {sport.venues.map((venue) => {

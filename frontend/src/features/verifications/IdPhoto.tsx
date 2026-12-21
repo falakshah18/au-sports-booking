@@ -90,7 +90,8 @@ export function IdPhoto({
 }: IdPhotoProps) {
   return (
     <figure className={className}>
-      <div className="group relative flex aspect-[5/3] w-full items-center justify-center overflow-hidden rounded-xl border border-line bg-booked">
+      {/* The AU card is portrait (54 x 85.6 mm), as on the student's upload step. */}
+      <div className="group relative flex aspect-[54/85.6] w-full items-center justify-center overflow-hidden rounded-[10px] border border-line bg-booked">
         <IdImage
           userId={userId}
           name={name}
@@ -100,9 +101,9 @@ export function IdPhoto({
         <button
           type="button"
           onClick={onZoom}
-          className="absolute bottom-3 left-1/2 inline-flex min-h-9 -translate-x-1/2 items-center gap-1.5 rounded-full bg-white px-3 py-1 text-sm font-semibold whitespace-nowrap text-ink shadow-sm hover:bg-offwhite"
+          className="absolute right-2 bottom-2 inline-flex min-h-9 items-center gap-1 rounded-au border border-line bg-white/95 px-2.5 text-[0.8125rem] font-semibold whitespace-nowrap text-ink hover:bg-white"
         >
-          <ZoomIn aria-hidden="true" size={16} strokeWidth={2} />
+          <ZoomIn aria-hidden="true" size={15} strokeWidth={2} />
           {zoomHint}
           <span className="sr-only">: {altText(side, name)}</span>
         </button>
@@ -151,7 +152,7 @@ export function IdZoomSheet({ userId, name, detail, initialSide, onClose }: IdZo
             {zoomed ? 'Fit to screen' : 'Zoom in'}
           </Button>
         </div>
-        <div className="relative max-h-[65dvh] min-h-48 overflow-auto rounded-xl border border-line bg-booked">
+        <div className="relative max-h-[65dvh] min-h-48 overflow-auto rounded-au border border-line bg-booked">
           <IdImage
             key={side}
             userId={userId}
@@ -170,7 +171,7 @@ export function IdZoomSheet({ userId, name, detail, initialSide, onClose }: IdZo
 export function IdThumb({ userId }: { userId: string }) {
   const [failed, setFailed] = useState(false);
   return (
-    <span className="flex h-12 w-20 shrink-0 items-center justify-center overflow-hidden rounded-md bg-booked text-slate">
+    <span className="flex h-14 w-9 shrink-0 items-center justify-center overflow-hidden rounded-[4px] border border-line bg-booked text-slate">
       {failed ? (
         <IdCard aria-hidden="true" size={22} strokeWidth={2} />
       ) : (

@@ -186,7 +186,7 @@ function Impact({
       </p>
       <ul
         aria-labelledby={listId}
-        className="flex max-h-56 flex-col gap-1 overflow-y-auto rounded-lg border border-line p-3 text-[0.9375rem]"
+        className="flex max-h-56 flex-col gap-1 overflow-y-auto rounded-au border border-line p-3 text-[0.9375rem]"
       >
         {preview.bookings.map((b) => (
           <li key={b.booking_id} className="flex flex-wrap gap-x-2">

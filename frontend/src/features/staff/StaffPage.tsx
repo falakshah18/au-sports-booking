@@ -46,7 +46,7 @@ export default function StaffPage() {
       />
 
       {staff.isPending ? (
-        <Skeleton className="mb-6 h-64 rounded-xl" />
+        <Skeleton className="mb-6 h-64 rounded-au" />
       ) : staff.error ? (
         <Banner
           tone="danger"
@@ -69,7 +69,7 @@ export default function StaffPage() {
         <Card as="section" padding="none" className="mb-6 overflow-hidden" aria-label="Staff list">
           <div
             aria-hidden="true"
-            className="hidden grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1fr)_auto] gap-4 bg-offwhite px-5 py-2.5 text-sm font-semibold text-charcoal md:grid"
+            className="hidden grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1fr)_auto] gap-4 bg-paper px-5 py-2.5 text-sm font-semibold text-charcoal md:grid"
           >
             <span>Name</span>
             <span>Role</span>
@@ -116,7 +116,7 @@ export default function StaffPage() {
                       type="button"
                       onClick={() => setEditing(member)}
                       aria-label={`${isSuperAdmin ? 'Change role for' : 'Manage'} ${name}`}
-                      className="col-start-2 row-start-2 min-h-11 w-28 rounded-lg px-2 text-right font-semibold text-au-red hover:bg-au-red-tint md:col-start-auto md:row-start-auto"
+                      className="col-start-2 row-start-2 min-h-11 w-28 rounded-au px-2 text-right font-semibold text-au-red hover:bg-au-red-tint md:col-start-auto md:row-start-auto"
                     >
                       {isSuperAdmin ? 'Change role' : 'Manage'}
                     </button>

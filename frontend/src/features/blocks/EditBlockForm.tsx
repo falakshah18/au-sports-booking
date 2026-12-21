@@ -89,7 +89,7 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
       }}
       className="flex flex-col gap-5"
     >
-      <dl className="flex flex-col gap-2 rounded-xl bg-offwhite p-4 text-[0.9375rem]">
+      <dl className="flex flex-col gap-2 rounded-au bg-paper p-4 text-[0.9375rem]">
         <div className="flex gap-2">
           <dt className="flex items-center gap-2 text-slate">
             <MapPin aria-hidden="true" size={18} strokeWidth={2} />

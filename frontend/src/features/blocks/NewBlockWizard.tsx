@@ -121,7 +121,7 @@ function Wizard({ sports, rules, venueName, venueShortName, onClose }: NewBlockW
         <h2
           ref={headingRef}
           tabIndex={-1}
-          className="mb-5 font-display text-[1.75rem] leading-tight font-bold text-charcoal"
+          className="mb-5 font-display text-[1.75rem] leading-tight font-semibold text-charcoal"
         >
           {headings[step]}
         </h2>
@@ -162,7 +162,7 @@ function Wizard({ sports, rules, venueName, venueShortName, onClose }: NewBlockW
               error={tried[3] ? errors.reason : undefined}
               required
             />
-            <dl className="rounded-xl border border-line bg-white p-4">
+            <dl className="rounded-au border border-line bg-white p-4">
               <SummaryRow icon={MapPin} label="Court">
                 {draft.venueIds.map(venueName).join(', ')}
               </SummaryRow>

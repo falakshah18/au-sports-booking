@@ -2,7 +2,6 @@ import { ChevronRight, LogOut } from 'lucide-react';
 import { Link } from 'react-router';
 import { useSession } from '@/auth/useSession';
 import { Avatar, Button, Card, PageHeader } from '@/components/ui';
-import { StaffRoleTag } from '@/features/staff/StaffRoleTag';
 import {
   BOOKING_NAV,
   MORE_NAV,
@@ -10,7 +9,6 @@ import {
   type StaffNavId,
   type StaffNavItem,
 } from '@/layouts/staffNav';
-import { isStaffRole } from '@/lib/api/types';
 
 /** One line under each menu item (AM10). */
 const DESCRIPTIONS: Partial<Record<StaffNavId, string>> = {
@@ -32,7 +30,6 @@ export default function MorePage() {
   const { me, signOut } = useSession();
   const items = visibleNavItems(me, MORE_NAV);
   const booking = visibleNavItems(me, BOOKING_NAV);
-  const role = me && isStaffRole(me.role) ? me.role : null;
 
   return (
     <div className="mx-auto max-w-2xl">
@@ -42,10 +39,11 @@ export default function MorePage() {
         <Card className="mb-4 flex items-center gap-4">
           <Avatar name={me.full_name} tone="gold" size="lg" />
           <div className="min-w-0 flex-1">
-            <p className="text-lg font-semibold wrap-anywhere text-ink">{me.full_name}</p>
-            <p className="text-[0.9375rem] wrap-anywhere text-slate">{me.email}</p>
+            <p className="font-display text-[1.375rem] leading-tight wrap-anywhere text-ink">
+              {me.full_name}
+            </p>
+            <p className="mt-0.5 truncate text-[0.875rem] text-slate">{me.email}</p>
           </div>
-          {role && <StaffRoleTag role={role} className="shrink-0" />}
         </Card>
       )}
 
@@ -81,7 +79,7 @@ function NavCard({ label, items }: { label: string; items: StaffNavItem[] }) {
                   to={item.to}
                   className="flex min-h-16 items-center gap-4 px-4 py-3 transition-colors hover:bg-offwhite/60"
                 >
-                  <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-offwhite text-charcoal">
+                  <span className="flex size-12 shrink-0 items-center justify-center rounded-au bg-paper text-charcoal">
                     <Icon aria-hidden="true" size={24} strokeWidth={2} />
                   </span>
                   <span className="min-w-0 flex-1">

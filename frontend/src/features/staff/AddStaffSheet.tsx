@@ -118,7 +118,7 @@ export function AddStaffSheet({
               onChange={setRole}
             />
           ) : (
-            <p className="rounded-xl bg-offwhite px-4 py-3 text-[0.9375rem] text-ink">
+            <p className="rounded-au bg-paper px-4 py-3 text-[0.9375rem] text-ink">
               They join as an <strong>Admin</strong>: they can do everything except change the
               booking rules. Only a Super admin can add another Super admin.
             </p>

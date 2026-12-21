@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -125,18 +125,19 @@ describe('LoginPage (S01)', () => {
     await waitFor(() => expect(signInWithGoogle).toHaveBeenCalledTimes(2));
   });
 
-  it('shows the text wordmark on a decorative campus photo, with its caption (#107, SPEC 4.10)', () => {
+  it('shows the text wordmark beside a clean, decorative campus photo (#107, SPEC 4.10)', () => {
     const { container } = renderRoutes(loginRoute, { initialPath: '/login' });
     expect(screen.getByText('AU Sports')).toBeInTheDocument();
-    // The only picture is the University Centre photo: decorative, the caption carries it.
+    // The only picture is the University Centre photo: decorative, with nothing written over it.
     const images = container.querySelectorAll('img');
     expect(images).toHaveLength(1);
     expect(images[0]).toHaveAttribute('alt', '');
     expect(images[0].getAttribute('src')).toMatch(/university-centre-aerial/);
     expect(screen.queryByRole('img')).not.toBeInTheDocument();
-    const caption = container.querySelector('figcaption');
-    expect(caption).toHaveTextContent('The University Centre. Futsal is on the roof.');
-    expect(caption).toHaveTextContent('Photo: AU');
+    const figure = container.querySelector('figure');
+    expect(figure).not.toBeNull();
+    expect(figure).toHaveTextContent('');
+    expect(figure?.contains(screen.getByText('AU Sports'))).toBe(false);
   });
 
   it('says what the app is and keeps the AU-only line under the Google button', async () => {
@@ -153,7 +154,15 @@ describe('LoginPage (S01)', () => {
     const google = await screen.findByRole('button', { name: 'Google OK' });
     const hint = screen.getByText('Use your @ahduni.edu.in account.');
     expect(google.compareDocumentPosition(hint) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.queryByRole('list')).not.toBeInTheDocument();
+    // The only list is the quiet three-step "How it works" line under the hint.
+    const steps = screen.getByRole('list', { name: 'How it works' });
+    expect(hint.compareDocumentPosition(steps) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      within(steps)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(['01Sign in with Google', '02Get your ID checked', '03Book a court']);
+    expect(screen.getAllByRole('list')).toHaveLength(1);
   });
 
   it('ends with where to get help and the privacy notice link', () => {

@@ -58,7 +58,7 @@ export function BlockCard({ group, now, opening, closing, onEdit, onRemove }: Bl
         {/* Up to 120 characters (H22): it wraps instead of running out of the card. */}
         <Tag
           tone={reasonTone(group.reason)}
-          className="max-w-full rounded-2xl! text-left whitespace-normal! [overflow-wrap:anywhere]"
+          className="max-w-full rounded-au! text-left whitespace-normal! [overflow-wrap:anywhere]"
         >
           {group.reason}
         </Tag>
@@ -83,7 +83,7 @@ export function BlockCard({ group, now, opening, closing, onEdit, onRemove }: Bl
               type="button"
               onClick={onEdit}
               aria-label={`Edit block: ${when}, ${group.reason}`}
-              className="min-h-11 rounded-lg px-3 font-semibold text-au-red hover:bg-au-red-tint"
+              className="min-h-11 rounded-au px-3 font-semibold text-au-red hover:bg-au-red-tint"
             >
               Edit
             </button>
@@ -93,7 +93,7 @@ export function BlockCard({ group, now, opening, closing, onEdit, onRemove }: Bl
               type="button"
               onClick={onRemove}
               aria-label={`Remove block: ${when}, ${group.reason}`}
-              className="min-h-11 rounded-lg px-3 font-semibold text-charcoal hover:bg-offwhite"
+              className="min-h-11 rounded-au px-3 font-semibold text-charcoal hover:bg-paper"
             >
               Remove block
             </button>

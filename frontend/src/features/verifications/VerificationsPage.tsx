@@ -234,7 +234,7 @@ export default function VerificationsPage() {
             ) : detail ? (
               detail
             ) : (
-              <div className="rounded-xl border border-line bg-white">{emptyList}</div>
+              <div className="rounded-au border border-line bg-white">{emptyList}</div>
             )}
           </div>
         </div>

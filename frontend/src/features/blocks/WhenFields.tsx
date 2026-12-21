@@ -123,7 +123,7 @@ export function WhenFields({ draft, onChange, rules, errors, variant }: WhenFiel
                 aria-label={day.long}
                 onClick={() => toggleDay(day.value)}
                 className={cn(
-                  'flex size-11 shrink-0 items-center justify-center rounded-full border-2 text-base font-bold transition-colors',
+                  'flex size-11 shrink-0 items-center justify-center rounded-full border-2 text-base font-semibold transition-colors',
                   on
                     ? 'border-au-red bg-au-red text-white'
                     : 'border-control bg-white text-ink hover:border-au-red',
