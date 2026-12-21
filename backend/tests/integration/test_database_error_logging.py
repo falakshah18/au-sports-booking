@@ -70,8 +70,9 @@ async def test_duplicate_email_500_logs_no_email_name_or_detail(
 
     # Python's default formatting of the logged exception would print the row values.
     [record] = [r for r in caplog.records if r.name == "app.core.errors"]
-    assert record.exc_info is not None
-    logged = record.exc_info[1]
+    exc_info = record.exc_info
+    assert isinstance(exc_info, tuple)
+    logged = exc_info[1]
     assert logged is not None
     default_text = "".join(traceback.format_exception(logged))
     for leaked in (EMAIL, NAME, "DETAIL", "[parameters", "[SQL"):
