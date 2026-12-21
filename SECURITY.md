@@ -1,6 +1,6 @@
 # Security Policy
 
-AU Sports Booking holds Ahmedabad University students' names, email addresses, bookings and ID card photos, so we take reports seriously and handle them privately.
+Ahmedabad University Sports Booking holds the University's students' names, email addresses, bookings and ID card photos, so we take reports seriously and handle them privately.
 
 ## Reporting a Vulnerability
 
@@ -32,7 +32,7 @@ In scope: the code and configuration in this repository and the service built fr
 
 Out of scope:
 
-- Google accounts and AU's Google Workspace, and AU's network (report those to AU IT); Google Cloud and Firebase themselves (report those to Google).
+- Google accounts and the University's Google Workspace, and the University's network (report those to its IT team); Google Cloud and Firebase themselves (report those to Google).
 - Denial-of-service or load testing, spam, and social engineering of sports-office staff.
 - Reports from automated scanners without a demonstrated impact, and missing best-practice headers with no concrete attack.
 - Vulnerabilities in third-party packages that are already public and that Dependabot tracks, unless you show they are exploitable in this application.

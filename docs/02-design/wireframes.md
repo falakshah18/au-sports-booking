@@ -29,7 +29,7 @@ The older "v1 · …" pages (one booking = whole court, single admin role) are k
 ### 3.1 Student · Mobile (page B)
 | ID | Name | What it shows | Key UX decision |
 | :--- | :--- | :--- | :--- |
-| S1 | Sign in | Text wordmark, one line on what the app does, Continue with Google. | One action only; says up front that AU accounts are needed. |
+| S1 | Sign in | Text wordmark, one line on what the app does, Continue with Google. | One action only; says up front that University (`@ahduni.edu.in`) accounts are needed. *As built since 22 Dec 2026: see [pages.md](./pages.md) `/login` and [au-native/SPEC.md §4.10](./au-native/SPEC.md).* |
 | S2 | Your details (step 1 of 2) | Progress bar; programme and admission-year dropdowns; name and email from Google. | Onboarding split in two short steps; choose from lists instead of typing; never ask for what Google already gave us. |
 | S3 | ID card photos (step 2 of 2) | Photo tips, front / back tiles with done / not-done states, consent line. | Tips **before** the camera (all 4 corners, readable, no glare) to cut rejections; consent in plain words. |
 | S4 | Waiting for approval | Timeline: Sent → Sports office checks (usually within a few days) → You can book; "We'll email you". | Sets expectations instead of a dead end. |
@@ -71,7 +71,7 @@ The older "v1 · …" pages (one booking = whole court, single admin role) are k
 | AM2 | Today — list of games | Now / Next / Later tabs; one row per game with "3/4". | One hour at a time instead of a wide board. |
 | AM3 | Who's playing (game sheet) | Bottom-sheet roster with No-show per player and undo toast. | Big targets; undo, not confirm. |
 | AM4 | ID check — one at a time | Front / Back tabs, checklist (as drawn; not built), big Approve / Reject kept apart. | No swipe-to-approve — approving must be deliberate. |
-| AM5 | Reject — pick a reason | 5 one-tap reasons as drawn. Built (open item 22, 19 Dec 2026): 4 quick-reason buttons (blurry or dark photo, not an AU ID card, name doesn't match, ID card has expired; the programme/year reason was removed) that fill an always-visible, editable message box, which is the student's message itself (no separate preview). | Staff see exactly what the student will read. |
+| AM5 | Reject — pick a reason | 5 one-tap reasons as drawn. Built (open item 22, 19 Dec 2026): 4 quick-reason buttons (blurry or dark photo, not an Ahmedabad University ID card ("Not an AU ID card" until 22 Dec 2026), name doesn't match, ID card has expired; the programme/year reason was removed) that fill an always-visible, editable message box, which is the student's message itself (no separate preview). | Staff see exactly what the student will read. |
 | AM6 | Approve several at once | Photo thumbnails, reminder to look first, exact count on the button. | Speed for the start of term without skipping the photos. |
 | AM7 | Block courts — Super admin and Admin (drawn as "Reception admin") | Upcoming and repeating blocks; New block. | List first; "New block" is the one primary button. |
 | AM8 | New block — step 2: when? | Start / end time, first day, repeat weekdays until a date. | One question per step. |

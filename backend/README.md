@@ -1,4 +1,4 @@
-# AU Sports Booking — Backend
+# Ahmedabad University Sports Booking — Backend
 
 [![backend](https://github.com/falakshah18/au-sports-booking/actions/workflows/backend.yml/badge.svg)](https://github.com/falakshah18/au-sports-booking/actions/workflows/backend.yml)
 
@@ -87,12 +87,12 @@ uv run pytest tests/integration/test_db_privileges.py
 ```bash
 uv run python -m app.worker
 
-# Idempotent seed, as the owner role (same URL rule as Alembic): the settings row, and AU's 10
+# Idempotent seed, as the owner role (same URL rule as Alembic): the settings row, and the University's 10
 # real sports with 18 whole courts only while there are no sports at all (open item 21). No
 # programmes or users. A Super admin's later Sports & courts changes are never overwritten.
 uv run python -m app.seed
 
-# Instead of AU's sports: sample sports and courts (while there are no sports), devseed.* staff and
+# Instead of the University's sports: sample sports and courts (while there are no sports), devseed.* staff and
 # students, placeholder ID photos (written under ID_CARD_STORAGE_DIR: set an absolute local folder
 # when running from the host), bookings, blocks and audit rows. Exits with code 2, writing
 # nothing, when APP_ENV=production.

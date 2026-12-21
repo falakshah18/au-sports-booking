@@ -11,13 +11,13 @@ Codes such as A3, F6, G30, H23 or R3 name the product decisions of 12-14 Dec 202
 | File | What it is |
 |---|---|
 | [scripts-student.md](./scripts-student.md) | S-01 to S-16 |
-| [scripts-admin.md](./scripts-admin.md) | AD-01 to AD-08 |
-| [scripts-super-admin.md](./scripts-super-admin.md) | A-01 to A-09 (A-03 and A-08 removed 14 Dec 2026; A-02 is Sports & courts again since 18 Dec 2026), E-01 to E-04 (emails) |
+| [scripts-admin.md](./scripts-admin.md) | AD-01 to AD-09 (AD-09, the privacy notice, added 22 Dec 2026) |
+| [scripts-super-admin.md](./scripts-super-admin.md) | A-01 to A-10 (A-03 and A-08 removed 14 Dec 2026; A-02 is Sports & courts again since 18 Dec 2026; A-10, the privacy notice, added 22 Dec 2026), E-01 to E-04 (emails) |
 | [findings.md](./findings.md) | Findings log, `[UAT]` issue convention, and the timing records |
 
 ## Where and with what
 
-- Environment: the production setup at https://sportsbooking-ahduni.web.app (live since 18 Dec 2026, #296), real Google sign-in with AU accounts, real emails from the sender set in `SMTP_FROM` (an `@ahduni.edu.in` mailbox in production, [ADR-013](../../05-decisions/ADR-013-firebase-hosting-cloud-run.md) and #297; since 18 Dec 2026 a developer's own `@ahduni.edu.in` mailbox, to be replaced by a shared sports office mailbox before handover; the temporary Gmail sender of decision A1, #82 and #145 is no longer planned). Emails from a non-AU sender may land in spam: check the spam folder too (#154). Every email says "Please don't reply to this email. Visit the sports office if you need help." until the sports office gives an inbox it reads (F6).
+- Environment: the production setup at https://sportsbooking-ahduni.web.app (live since 18 Dec 2026, #296), real Google sign-in with University (`@ahduni.edu.in`) accounts, real emails from the sender set in `SMTP_FROM` (an `@ahduni.edu.in` mailbox in production, [ADR-013](../../05-decisions/ADR-013-firebase-hosting-cloud-run.md) and #297; since 18 Dec 2026 a developer's own `@ahduni.edu.in` mailbox, to be replaced by a shared sports office mailbox before handover; the temporary Gmail sender of decision A1, #82 and #145 is no longer planned). Emails from a non-AU sender may land in spam: check the spam folder too (#154). Every email says "Please don't reply to this email. Visit the sports office if you need help." until the sports office gives an inbox it reads (F6).
 - **Deployed:** the app is served over HTTPS on Firebase Hosting + Cloud Run + Cloud SQL (ADR-013) since 18 Dec 2026 ([deploy/gcp/README.md](../../../deploy/gcp/README.md), #296). Still to check before session 1: a test email landing in the inbox, not spam (#297).
 - Everything created during UAT is removed by the pre-launch reset in the launch runbook (#105). Tell every participant they will upload their ID photos again after launch.
 - Version under test: the app has no `APP_VERSION` setting, so in these documents `APP_VERSION` means the 12-character commit id that `deploy/gcp/deploy.sh` tags the backend image with (`git rev-parse --short=12 HEAD`; it is the image tag of the running Cloud Run revision). Write it at the top of each session sheet.
@@ -33,9 +33,9 @@ Codes such as A3, F6, G30, H23 or R3 name the product decisions of 12-14 Dec 202
 
 Do not put student names or emails in this repository. Keep that list in the sports office's own sheet.
 
-Faculty and staff who play use the same student flow (decision R7): they sign in, send a current AU ID card and renew every 6 months like everyone else. There is no separate faculty path in V1.
+Faculty and staff who play use the same student flow (decision R7): they sign in, send a current Ahmedabad University ID card and renew every 6 months like everyone else. There is no separate faculty path in V1.
 
-Students under 18 (17-year-old first years) are expected. Until AU legal has answered whether verifiable parental consent is needed (H5, see Pending human steps), invite only participants who are 18 or over. `{{TO_CONFIRM: sports office agrees to 18+ participants until AU legal answers}}`
+Every user is over 18 (product owner, 21 Dec 2026, [ADR-019](../../05-decisions/ADR-019-privacy-notice-in-app.md)), so there is no age rule for participants.
 
 ## Dates
 
@@ -58,7 +58,7 @@ Done by the dev team with the Super admin:
 1. The first Super admins (the sports office manager and one named deputy, decision F2) sign in through `SUPER_ADMIN_EMAILS` (#33; in production it is set in `deploy/gcp/production.env`). The addresses live only in production config, never in this repository (decision of 17 Dec 2026); a developer is the interim Super admin until they are added. Add the other staff on Staff & roles.
 2. Get the real sports and courts entered. A Super admin adds each sport and its number of courts on Sports & courts (More menu; decision of 18 Dec 2026, [open items](../../06-open-items.md) item 21); only a Super admin can, an Admin cannot. Every court is a whole court: one booking takes the court (G30, #153). No placeholder courts: production starts empty.
 3. Check Booking rules: "Approved access lasts" is 6 months (ADR-012). Both staff roles approve IDs.
-4. Check the privacy notice wording is approved and AU legal has answered the under-18 question (#103, H5, see Pending human steps below) before students upload real ID photos.
+4. Check the privacy notice wording is approved by the Sports Office and the University's legal office and published by a Super admin on Privacy notice (#103, [open items](../../06-open-items.md) item 39) before students upload real ID photos.
 5. Confirm the sender of the four emails (E-01 to E-04). Their wording was approved by the project owner on 17 Dec 2026 with the preview command in [booking-engine.md](../../03-architecture/booking-engine.md) (#77), so the sports office only reads them in the sessions.
 6. Prepare one test student account whose access has ended, for the renewal step S-15. `{{TO_CONFIRM: how the dev team prepares an expired test account on the UAT setup}}`
 
@@ -78,7 +78,7 @@ Write the device in each row of the scripts (the column is there for that).
 ## Sessions
 
 - Session 1 (about 90 min): onboarding and renewal (S-01 to S-04, S-14 to S-16, AD-01 to AD-03, A-01, A-02), booking (S-05 to S-13).
-- Session 2 (about 90 min): Today and cancelling a booking (AD-04, AD-07), blocks (AD-05, A-05), rules and courts (A-02, A-04, A-09), staff and history (AD-06, AD-08, A-01, A-06), emails (E-01 to E-04), A-07 rehearsal.
+- Session 2 (about 90 min): Today and cancelling a booking (AD-04, AD-07), blocks (AD-05, A-05), rules, courts and the privacy notice (A-02, A-04, A-09, A-10, AD-09), staff and history (AD-06, AD-08, A-01, A-06), emails (E-01 to E-04), A-07 rehearsal.
 - Then 3-5 days of free use. Participants send feedback with the form below.
 - A team member observes and notes where people hesitate. Help only when someone is stuck, and write down that help was given.
 
@@ -101,7 +101,7 @@ Each finding becomes a GitHub issue titled `[UAT] ...` with the normal labels (s
 
 ## Privacy rules for UAT
 
-- Participants use their own AU accounts. Their ID photos are real personal data: explain this before session 1, keep the data only until the pre-launch reset (#105), and keep photos and names out of findings and screenshots.
+- Participants use their own University accounts. Their ID photos are real personal data: explain this before session 1, keep the data only until the pre-launch reset (#105), and keep photos and names out of findings and screenshots.
 - Emails go only to participants. No messages to other students during UAT.
 - The privacy notice and consent text come from #103 (see the pending steps).
 - Tell participants how long the app keeps data after launch: all of a student's personal data is deleted 6 months after their access ends (expired or stopped, with no renewal); bookings and the activity log stay, linked to an anonymous user. Students who were never approved are deleted 6 months after their last upload or rejection. ID photos can be deleted earlier on request (decisions A2, G28, G29; the daily job is on `main`, #151). UAT data does not wait for this: the pre-launch reset removes it.
@@ -121,11 +121,12 @@ These are not UAT scripts but must be done by people before or during UAT. Each 
 | Step | Where it is described | Status |
 |---|---|---|
 | Deploy the app over HTTPS: Blaze plan, SMTP app password, OAuth client, first deploy (hosting itself is decided, ADR-013) | [deploy/gcp/README.md](../../../deploy/gcp/README.md), #296, #297 | DONE 18 Dec 2026 (test email to the inbox still to check, #297) |
-| AU legal confirms in writing whether verifiable parental consent is needed for students under 18; the notice and consent must cover under-18s explicitly | #103, [privacy-and-data.md](../privacy-and-data.md) (decision H5) | **BLOCKER** for launch, PENDING |
-| AU legal gives an official legal/privacy email address as the grievance contact (not a person's own email) | #103 (decision H5) | PENDING |
-| Sports office manager and AU legal approve the privacy notice and consent text | #103, [privacy-and-data.md](../privacy-and-data.md) (decision F5) | PENDING |
+| ~~Legal confirms whether parental consent is needed for students under 18~~ | Withdrawn 21 Dec 2026: every user is over 18 ([ADR-019](../../05-decisions/ADR-019-privacy-notice-in-app.md)) | N/A |
+| ~~An official grievance contact~~ | Settled 21 Dec 2026: sports@ahduni.edu.in and the University's Grievance Redressal procedure, named in the notice ([privacy-and-data.md](../privacy-and-data.md), decision 3) | DONE |
+| The Sports Office manager and the University's legal office approve the privacy notice, the consent text and the terms (version `2026-12-21`); a Super admin then publishes the notice (A-10) | #103, [privacy-and-data.md](../privacy-and-data.md) (decision F5), [open items](../../06-open-items.md) item 39 | **BLOCKER** for launch, PENDING |
+| The Sports Office agrees to the photos of students shown in the app | [Photo credits](../../02-design/au-native/README.md#photo-credits), [open items](../../06-open-items.md) item 41 | **BLOCKER** for launch, PENDING |
 | Add the sports office manager and deputy as Super admins and remove the interim developer Super admin | #33, now in #296 (decision F2; addresses supplied 17 Dec 2026, kept out of the repo) | PENDING |
-| AU branding office approves the use of "Ahmedabad University" in the email sender name (the logo is not used: text wordmark, decision of 17 Dec 2026) | #107 (decision F4) | PENDING |
+| ~~The branding office approves the use of "Ahmedabad University" in the email sender name~~ | Not asked (product owner, 17 and 22 Dec 2026): the app and its emails say "Ahmedabad University Sports Booking" and the app uses the official logo ([ADR-020](../../05-decisions/ADR-020-official-logo-and-university-name.md)). Set the sender's display name to match (`SMTP_FROM`, [LAUNCH_CHECKLIST.md](../../LAUNCH_CHECKLIST.md)) | PENDING (the setting) |
 | Rehearse the ID photo deletion procedure (script A-07) | [privacy-and-data.md](../privacy-and-data.md) | PENDING |
 | Real-device checks on phones and desktops | [real-device-testing.md](../real-device-testing.md) | PENDING |
 | Screen-reader check | [accessibility-audit.md](../../04-engineering/accessibility-audit.md) (#92) | PENDING |

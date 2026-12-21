@@ -14,7 +14,7 @@ Run it locally: `pnpm build && pnpm check:budget` (or `node scripts/check-budget
 | JS on a first visit to `/book` | 200 KB gzipped | check-budget |
 | JS on a first visit to `/admin` | 250 KB gzipped | check-budget |
 | CSS | 35 KB gzipped | check-budget |
-| Fonts | at most 5 woff2 files, latin subset only (ADR-010 weights); Source Sans 3 400 and 600 preloaded from `index.html`, each preload pointing at an emitted file | check-budget |
+| Fonts | at most 6 woff2 files (5 until 21 Dec 2026), latin subset only: Source Sans 3 400/600/700 (UI), Playfair Display 400/700 (titles) and Roboto 400 for the terms and privacy reading pages (ADR-018 amendment); Source Sans 3 400 and 600 preloaded from `index.html`, each preload pointing at an emitted file | check-budget |
 | `heic2any`, `browser-image-compression`, Recharts, MSW not in any first-visit graph; `@react-oauth/google` only in the `/login` one | none | check-budget (by chunk name and by a string from the library's code, so an inlined copy is caught too); MSW also by `check:dist` |
 | Today board response (`GET /api/v1/admin/bookings/today`), V1 whole courts, 10 courts x 12 slots, full player objects | ~150 KB **raw JSON** (no gzip under `/api`; decision E5, #63); measured 77,295 bytes on main | backend test `test_a_v1_whole_court_board_meets_the_150_kb_target` (revisit if shared courts are used, #153) |
 | Lighthouse mobile, slow 4G, `/login` and `/book`: Performance 90+, LCP 2.5 s or less, CLS 0.1 or less, TBT 200 ms or less | see left | manual, PENDING |
@@ -58,6 +58,46 @@ No budget is exceeded on main or on the integration build.
 - Bundle visualiser report. Issue #93 asks for a `rollup-plugin-visualizer` report in the PR; it needs a new dev dependency and was not added. `check-budget` already fails if any of the lazy-only libraries lands in an initial chunk.
 - API timing (`GET /slots`, `POST /bookings`, 10 virtual users). The k6 rush test is #102 (PR #248); run its slots and booking scenarios on an idle stack.
 - nginx headers on the running stack (the same headers are set by `firebase.json` on Firebase Hosting, kept in step by `backend/tests/unit/test_firebase_config.py`). Static reading of `deploy/nginx/conf.d/default.conf` and `nginx.conf` shows hashed assets get `public, max-age=31536000, immutable`, `index.html` gets `no-cache`, and gzip is on for static text types and off for the API. Confirm with `curl -I` against the compose stack.
+
+## Performance and cost (22 Dec 2026)
+
+Done on `feat/au-native-final` to keep the redesigned pages fast on phones and the Cloud Run bill low. Every API request is a billed Cloud Run request ([ADR-016](../05-decisions/ADR-016-scale-to-zero-scheduler-tick.md)), so fewer requests also means less cost.
+
+**Images: all pictures are WebP.**
+
+- Sport photos (the University's action photos, [credits](../02-design/au-native/README.md#photo-credits)) come in two widths: **480px** for the sport tiles and thumbnails, through `srcset` (`photoSrcSet` in `sportMeta.ts`), and **952px** for the confirm sheet, "You're in!" and the invite card canvas. Quality 78.
+- The sign-in hero is **1800px** wide for desktop, plus a **790px portrait crop** of the same pixels for portrait phones, chosen by `<picture>` / `<source media>`; it loads with `fetchpriority="high"`.
+- The official logos are lossless WebP; the small marks are inlined into the bundle by Vite.
+- The app and PWA icons stay PNG and SVG, because Apple touch icons and the web manifest need PNG.
+- Measured: the Book page's tile images went from **1.25 MB to 273 KB**; the phone sign-in hero from **298 KB to 99 KB**.
+- `pnpm check:dist` (`frontend/scripts/check-dist.mjs`) now fails a build whose `dist/assets` holds a JPEG, GIF, BMP or TIFF, or any PNG other than the icons `index.html` and the manifest name. (It used to forbid a University logo file; that check went with [ADR-020](../05-decisions/ADR-020-official-logo-and-university-name.md).)
+- The server's link-preview card (`GET /invite/card.jpg`) stays JPEG, because WhatsApp and Facebook previews need JPEG or PNG; the backend keeps JPEG copies of the photos in `backend/app/assets/invite/photos/`.
+
+**Fewer API requests on the Book page.**
+
+- New endpoint `GET /api/v1/slots/summary?date=` returns every sport's free count for one day in one request (three SQL queries), for the "N free" under each sport tile. It replaces one `GET /slots` per sport (ten in all) on every visit and every change of day. Any signed-in user may call it (`401` when signed out); a date outside the booking window is `400 INVALID_WINDOW` and a malformed date `422`; `Cache-Control: no-store`. Body: `{ "date", "server_time", "sports": [{ "sport_id", "free_slots" }] }`. The route itself is listed in [api-design.md](../03-architecture/api-design.md).
+- The client keeps the summary for 60 s and never polls it; the selected sport's tile reads that sport's own board instead, which is polled every 15 s, so the tile and the board below it always agree.
+- Result: opening the Book page makes about **5 API requests instead of about 13**, and changing the day about **2 instead of about 10**.
+
+**Fonts.** Six latin woff2 files, 114 KB in all (was eight, 159 KB): Source Sans 3 400, 600 and 700; Playfair Display 400 and 700 (a Playfair 600 in the styles is drawn with the 700 file, so 600 is not shipped); Roboto 400 only, imported by the terms page, the privacy notice and its editor. The `woff2Files` budget in `check-budget.mjs` went from 5 to 6 for the owner's Roboto decision (ADR-018 amendment of 21–22 Dec 2026). Each file is fetched only by pages whose text uses it.
+
+**Link-preview card.** `GET /invite/card.jpg` draws on JPEG copies of the same action photos the app shows (`backend/app/assets/invite/photos/*.jpg`, 664 KB on disk), each pre-cropped to the card's 470 × 630 photo column around its focus point; the generic card uses the University Centre aerial. Rendered cards stay under the 300 KB limit (Badminton about 176 KB).
+
+**Polling.** No query polls in a hidden tab, and the staff views poll less often (Today 10 s → 15 s, Home and the ID checks count 15 s → 30 s). The full list of intervals is in [ADR-007](../05-decisions/ADR-007-polling-tanstack-query.md).
+
+**Caching, checked on the live Firebase Hosting site (22 Dec 2026):**
+
+| Path | `Cache-Control` |
+| --- | --- |
+| `/assets/**` (hashed files: JS, CSS, fonts, images) | `public, max-age=31536000, immutable` |
+| `index.html`, `sw.js` | `no-cache` |
+| `/api/**` | `no-store` |
+| `/invite` (link preview page) | `max-age=3600`, served from the Hosting CDN (`X-Cache: HIT`) |
+| `/invite/card.jpg` | `max-age=86400`, served from the Hosting CDN (`X-Cache: HIT`) |
+
+The service worker keeps only the app shell on install ([ADR-016](../05-decisions/ADR-016-scale-to-zero-scheduler-tick.md)); images are cached the first time they are used.
+
+**Cost floor unchanged.** Cloud SQL (db-f1-micro, about ₹850 a month plus storage, about $10 in ADR-016) is still the only fixed cost; Cloud Run scales to zero and stays in its free tier at the University's scale. The changes above lower request counts and data sent, not the floor.
 
 ## Deviation from the issue
 

@@ -11,7 +11,7 @@
 | [ADR-007](./ADR-007-polling-tanstack-query.md) | Live Views Poll Every 10–15 s via TanStack Query | Accepted |
 | [ADR-008](./ADR-008-shared-capacity-courts.md) | Shared-Capacity Courts (One Spot per Student per Slot) | Superseded by ADR-014 (whole-court bookings only) |
 | [ADR-009](./ADR-009-staff-roles.md) | Three Fixed Staff Roles (Super admin, Reception admin, View only) | Superseded by ADR-014 (two roles: Super admin, Admin) |
-| [ADR-010](./ADR-010-brand-assets-fonts-icons.md) | Text Wordmark (no AU Logo), Self-Hosted Stand-In Fonts and Lucide Icons | Accepted |
+| [ADR-010](./ADR-010-brand-assets-fonts-icons.md) | Text Wordmark (no AU Logo), Self-Hosted Stand-In Fonts and Lucide Icons | Accepted; logo decision superseded by ADR-020 (colours, fonts and icons stay) |
 | [ADR-011](./ADR-011-data-retention.md) | Delete Personal Data 6 Months After a Student Stops Using the System | Accepted (amends ADR-006) |
 | [ADR-012](./ADR-012-six-month-renewal.md) | Verification by 6-Month Renewal | Accepted (replaces ADR-003's expiry logic), amended by ADR-014 |
 | [ADR-013](./ADR-013-firebase-hosting-cloud-run.md) | Deploy on Firebase Hosting + Cloud Run + Cloud SQL | Accepted, amended by ADR-016 (no always-on worker, `api` scales to zero) |
@@ -19,4 +19,6 @@
 | [ADR-015](./ADR-015-installable-app-service-worker.md) | Installable App with a Service Worker (Updates Wait for the Student) | Accepted, install list amended by ADR-016 |
 | [ADR-016](./ADR-016-scale-to-zero-scheduler-tick.md) | Scale to Zero (Cloud Scheduler Wake-ups Instead of an Always-on Worker) | Accepted (amends ADR-013, ADR-015) |
 | [ADR-017](./ADR-017-staff-book-and-personal-super-admin.md) | Staff Book Courts for Themselves; Personal Gmail Only for Listed Super Admins | Accepted (amends ADR-004 and ADR-014) |
-| [ADR-018](./ADR-018-au-native-student-panel.md) | AU Native Look for the Student Panel | Accepted (student pages; shared buttons and tabs) |
+| [ADR-018](./ADR-018-au-native-student-panel.md) | AU Native Look for the Student Panel | Accepted (student pages; shared buttons and tabs), amended 2026-12-21/22 (sign-in, reading pages, student panel rebuild, staff panel, portrait ID cards) |
+| [ADR-019](./ADR-019-privacy-notice-in-app.md) | Super Admins Publish the Privacy Notice in the App; No Under-18 Handling | Accepted |
+| [ADR-020](./ADR-020-official-logo-and-university-name.md) | Ahmedabad University's Official Logo, and Never "AU" in the Interface | Accepted (supersedes ADR-010's logo decision) |

@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping build the AU Sports Booking system. Read
+Thanks for helping build Ahmedabad University Sports Booking. Read
 [`docs/04-engineering/coding-standards.md`](docs/04-engineering/coding-standards.md) and
 [`docs/04-engineering/security.md`](docs/04-engineering/security.md) first.
 

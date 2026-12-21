@@ -10,12 +10,13 @@ For the rules behind these words see [business-rules.md](../docs/01-product/busi
 |---|---|
 | Student | Anyone who books courts. Faculty and staff who play also use the student flow. Role `student`. They see only their own bookings. |
 | Admin | A sports office staff role (`admin`). Checks IDs, cancels bookings, blocks courts, manages other Admins, reads history and the activity log. Cannot change booking rules, publish the rules text, or add sports and courts. Before 14 Dec 2026 this role was called Reception admin. |
-| Super admin | The top staff role (`super_admin`). Does everything an Admin does, plus the Booking rules, Rules & regulations, Sports & courts and any change to another Super admin. See [permissions.md](../docs/03-architecture/permissions.md). |
+| Super admin | The top staff role (`super_admin`). Does everything an Admin does, plus the Booking rules, Rules & regulations, Sports & courts, the Privacy notice and any change to another Super admin. See [permissions.md](../docs/03-architecture/permissions.md). |
 | Staff | Admins and Super admins together. They never upload an ID card and never expire. Since 19 Dec 2026 they can also book courts for themselves (ADR-017), and their bookings carry a "Staff" mark. |
 | Personal Super admin | A Super admin who signs in with a personal Gmail account instead of an `@ahduni.edu.in` one. Allowed only if listed in `SUPER_ADMIN_EMAILS`. Cannot book courts. See ADR-017. |
 | Interim Super admin | The developer account that was the only Super admin when the site went live on 18 Dec 2026. To be replaced before handover (open item 1). |
-| Sports office | The AU office that runs the facilities and owns the rules. Its feedback of 14 Dec 2026 shaped ADR-014. |
+| Sports office | The University's office that runs the facilities and owns the rules, part of the Office of the Dean of Students (University Centre; sports@ahduni.edu.in). Its feedback of 14 Dec 2026 shaped ADR-014. |
 | Product owner | The person who gives the final answer on open items. Their decisions are dated in [open items](../docs/06-open-items.md). |
+| Help Desk | The University Centre Help Desk, 079 6191 1001. The app sends students there (and to sports@ahduni.edu.in) for help: on sign-in, Profile ("Need a hand?") and in the privacy notice. Replaced the wrong "Sports office, ground floor, SAC" line on 21 Dec 2026. |
 | Reception desk | The physical desk where students used to register. Staff can extend a student's access there (open items and business rules, Rule 5). |
 
 ## Courts, sports and booking
@@ -40,8 +41,10 @@ For the rules behind these words see [business-rules.md](../docs/01-product/busi
 | Clash preview | The count of bookings and students a block or a sports change would cancel, shown before saving. Writes nothing. |
 | Desk booking, manual booking | Staff booking a court for a student (`POST /admin/bookings/manual`). Skips the terms acceptance check; the daily quota still applies unless `bypass_quota` is set. The API exists; there is no screen for it yet. |
 | Staff booking | A staff member booking for themselves. Not the same as a desk booking. |
-| Invite card | The picture a student can share after booking, showing sport, court, day, time and the booker's first name. Friends do not book. |
-| Today board | The staff page showing every court and hour for today, with who booked. |
+| Invite card | The picture a student can share after booking, showing sport, court, day, time and the booker's first name. Since 21 Dec 2026 a "ticket" with the sport's action photo and the official logo. Friends do not book. |
+| Sport tiles | The row of sport photos at the top of Book a court (`SportTiles.tsx`), each with "N free" for the day, from one `GET /slots/summary`. Replaced the sport chips on 21 Dec 2026. |
+| Board | The courts × hours table of Book a court (`CourtsTimesBoard.tsx`): courts as rows ("layout A", kept by the owner on phones too), hours across. Replaced the phone hour list on 21 Dec 2026. |
+| Today board | The staff page showing every court and hour for today, with who booked. Clicking a booked slot opens the slot panel with the booker's name, email and, since 22 Dec 2026, their ID card (front and back). |
 | Roster | The list of who booked one court and slot. |
 | WSP | The name the docs use for a recurring practice block the sports office schedules. Unverified: the docs do not spell the abbreviation out. |
 
@@ -56,15 +59,18 @@ For the rules behind these words see [business-rules.md](../docs/01-product/busi
 | Expiry sweep | The daily job that sets `EXPIRED` after `verified_until` and cancels later bookings. |
 | Expiry reminder | One email `expiry_reminder_days` (30) before `verified_until`. |
 | Revoke | Staff stopping an approved student's access, always with a written reason. |
-| Rejection reason | Compulsory text the student sees and is emailed. Four quick reasons: blurry photo, not an AU ID, name mismatch, ID expired. There is no bulk reject. |
+| Rejection reason | Compulsory text the student sees and is emailed. Four quick reasons: blurry photo, not an Ahmedabad University ID card, name mismatch, ID expired. There is no bulk reject. |
 | Approve several | The bulk approve action. Rejecting is always one student at a time. |
 | Terms, rules and regulations | The versioned rules text at `/terms`. Edited and published only by a Super admin. |
-| Terms version | The version a student accepted (`users.terms_version`, `terms_accepted_at`). Publishing a new version asks everyone again. The built-in text is version `2026-12-19`. |
-| Consent | The tick box saying the student agrees the ID photos are stored. |
+| Terms version | The version a student accepted (`users.terms_version`, `terms_accepted_at`). Publishing a new version asks everyone again. The built-in text is version `2026-12-21` (rewritten from the Sports Handbook 2026-27 on 21 Dec 2026; it was `2026-12-19`). |
+| Consent | The tick box saying the student agrees the Sports Office may keep the ID photos to verify they are a current member of the University (`CONSENT_TEXT`, 21 Dec 2026). The photos are used only for that check. |
+| Notice | The formal "letter" the waiting, rejected and renewal pages share (`Notice.tsx`, 21 Dec 2026): a white sheet with an AU Red top rule and "Ahmedabad University · Sports Office". |
 | Retention | All personal data is deleted 6 months after access ended (ADR-011). Bookings and audit rows stay, linked to an anonymised account. |
 | Tombstone | The anonymised account left after deletion, with the email `deleted-<id>@deleted.invalid`. |
 | Orphan sweep | The daily job that deletes ID photo files that no student record points to. |
-| Privacy notice | The `/privacy` page. Still has `TO_CONFIRM` markers waiting for AU legal. |
+| Privacy notice | The public `/privacy` page. Since 21 Dec 2026 it shows the version a Super admin last published on the Privacy notice page (`/admin/privacy`), or the built-in notice (`defaultNotice.ts`) before that. No markers; nobody accepts it. Waiting for approval by the Sports Office and the University's legal office (open item 39). ADR-019. |
+| `privacy_versions` | The table of published privacy notice versions (migration 0027). Version names are the IST date, then `.2`, `.3` the same day. Each publication is a `PRIVACY_PUBLISHED` row in the Activity log. |
+| Built-in notice, built-in terms | The text the app shows until a Super admin publishes a version: `defaultNotice.ts` for the privacy notice, `TERMS_RULES` (version `2026-12-21`) for the terms. |
 
 ## System words
 
@@ -79,9 +85,10 @@ For the rules behind these words see [business-rules.md](../docs/01-product/busi
 | Daily jobs | Run at about 00:05 IST (expire verifications, send reminders, orphan sweep), 03:00 (purge old outbox rows) and 03:15 (delete personal data). Each runs once a day; the result is a row in `job_runs`. |
 | Audit log | Table `audit_logs`, append-only. Every staff change is recorded with who, what, when and before/after values. Shown to staff as the Activity log. |
 | Activity log | The staff page that shows the audit log in plain English. |
+| Manage | The second group of the staff navigation (called "More" until 21 Dec 2026): History & export, Staff & roles, Sports & courts, Booking rules, Rules & regulations, Privacy notice, Activity log. On phones it is the More tab. |
 | Email problems banner | What Super admins see when emails or jobs fail. Retry is in the same place. |
-| Migration | A numbered change to the database structure, in `backend/alembic/versions/`. The latest is 0025. The `migrate` job runs them on every deploy. |
-| Seed | `python -m app.seed`. Creates the settings row and, only into an empty `sports` table, AU's 9 sports and 18 courts. `--dev` adds sample students and bookings and refuses to run in production. |
+| Migration | A numbered change to the database structure, in `backend/alembic/versions/`. The latest is 0027 (0026: `bookings.cancelled_at`; 0027: `privacy_versions`). The `migrate` job runs them on every deploy. |
+| Seed | `python -m app.seed`. Creates the settings row and, only into an empty `sports` table, the University's 9 sports and 18 courts. `--dev` adds sample students and bookings and refuses to run in production. |
 | Database roles | Two PostgreSQL logins: an owner role that changes the schema (used by `migrate`) and a least-privilege app role (used by the api). |
 | `__session` | The session cookie. It has this name because Firebase Hosting forwards only a cookie called `__session` to Cloud Run. |
 | CSRF token | A second, readable cookie whose value the front end sends in a header on every change, so another website cannot act for a signed-in user. |
@@ -90,6 +97,8 @@ For the rules behind these words see [business-rules.md](../docs/01-product/busi
 | Mailpit | A local fake mailbox used in development at http://localhost:8025. |
 | MSW, mock backend | A browser-side fake API used when `VITE_USE_MOCKS=true`. Development only. |
 | `AUTH_TEST_MODE` | A switch that lets developers sign in without Google. The app refuses to start with it on unless `APP_ENV` is `development` or `test`. |
+| AU Native, AU Red | The design system of the app (ADR-018) and its red. Names in the docs and code only: the app itself never says "AU" (ADR-020). |
+| Official logo | Ahmedabad University's own logo from ahduni.edu.in (`Wordmark.tsx`): all-white on AU Red bars and the dark sign-in page, full colour on light bars, the mark alone in compact phone bars and as the app icon (ADR-020). |
 | ADR | Architecture decision record. One short file per decision in [docs/05-decisions](../docs/05-decisions/README.md). |
 | Open item | A numbered question or decision in [docs/06-open-items.md](../docs/06-open-items.md). |
 | P0, P1, P2 | Issue priority labels, P0 highest to P2 lowest. |
