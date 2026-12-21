@@ -1,3 +1,4 @@
+import '@fontsource/playfair-display/latin-400.css';
 import { Link, NavLink, Outlet } from 'react-router';
 import { useSession } from '@/auth/useSession';
 import { Wordmark } from '@/components/brand/Wordmark';
@@ -33,7 +34,7 @@ export function StudentLayout() {
       <div className="student-shell flex min-h-dvh flex-col">
         <header
           className={cn(
-            'sticky top-0 z-30 border-b border-line bg-white pt-[env(safe-area-inset-top)]',
+            'sticky top-0 z-30 border-b border-line bg-paper pt-[env(safe-area-inset-top)]',
             // Students on phones: the page itself carries the title (AU Native); staff keep the
             // bar on every width, it holds their account menu.
             !staff && 'hidden lg:block',
@@ -43,7 +44,7 @@ export function StudentLayout() {
             {/* min-h-11: a 44 px touch target (#92). aria-label is the only name: no double reading. */}
             <Link
               to="/book"
-              aria-label="AU Sports Booking home"
+              aria-label="Ahmedabad University Sports Booking home"
               className="inline-flex min-h-11 shrink-0 items-center rounded-au"
             >
               <Wordmark look="display" />

@@ -61,7 +61,7 @@ export default function GoogleSignInButton({
         aria-busy={disabled || undefined}
       >
         {/* AU Native (SPEC §4.10): the 52px row the secondary buttons use; the button inside is
-            Google's own (its outline theme, G logo and wording), never a copy of it. */}
+            Google's own (its white "outline" theme, for the dark sign-in page; G logo and wording), never a copy of it. */}
         <div className="flex min-h-[52px] items-center justify-center">
           <GoogleLogin
             onSuccess={({ credential }) => {

@@ -1,43 +1,36 @@
+import logo from '@/assets/brand/au-logo.png';
+import logoReverse from '@/assets/brand/au-logo-reverse.png';
+import mark from '@/assets/brand/au-mark.png';
+import markReverse from '@/assets/brand/au-mark-reverse.png';
 import { cn } from '@/lib/cn';
 
-export const WORDMARK_TEXT = 'AU Sports Booking';
+export const WORDMARK_TEXT = 'Ahmedabad University Sports Booking';
 
 export interface WordmarkProps {
-  /**
-   * Phone app bars that also show the page title: "AU" is drawn, "Sports Booking" stays in the
-   * DOM for screen readers, so the accessible text is "AU Sports Booking" either way.
-   */
+  /** Phone app bars that also show the page title: the mark alone, no "Ahmedabad University". */
   compact?: boolean;
   /**
-   * 'display': AU Native (student shell): Playfair Display 700 in AU Red, the same face as the
-   * "AU Sports" mark on the sign-in photo. Default: Source Sans 3 700 in the inherited colour.
+   * 'display': on a light bar (student shell): the full-colour logo. Default: on the AU Red bars,
+   * the all-white "reverse" logo the brand guide allows on dark grounds.
    */
   look?: 'sans' | 'display';
   className?: string;
 }
 
 /**
- * The text wordmark "AU Sports Booking" (Source Sans 3, 700). The app has no logo: AU's branding
- * office was not asked and the fallback is used (decision of 17 Dec 2026, #107). It inherits the
- * text colour, so it is white on the AU-red bars and stays legible in forced-colours mode.
+ * Ahmedabad University's official logo (from ahduni.edu.in): the mark with "Ahmedabad University",
+ * or the mark alone in `compact` bars. Never shortened to "AU" in the interface. The image's alt
+ * text names the University; the links around it carry their own names.
  */
 export function Wordmark({ compact = false, look = 'sans', className }: WordmarkProps) {
+  const light = look === 'display';
+  const src = compact ? (light ? mark : markReverse) : light ? logo : logoReverse;
   return (
-    <span
-      className={cn(
-        'inline-block leading-none font-bold select-none',
-        look === 'display' ? 'font-display text-[1.3125rem] text-au-red' : 'text-xl tracking-tight',
-        compact ? 'shrink-0' : 'min-w-0 break-words',
-        className,
-      )}
-    >
-      {compact ? (
-        <>
-          AU<span className="sr-only"> Sports Booking</span>
-        </>
-      ) : (
-        WORDMARK_TEXT
-      )}
-    </span>
+    <img
+      src={src}
+      alt="Ahmedabad University"
+      draggable={false}
+      className={cn('block shrink-0 select-none', compact ? 'h-8 w-8' : 'h-10 w-auto', className)}
+    />
   );
 }
