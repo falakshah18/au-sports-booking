@@ -60,6 +60,7 @@ import type {
   SettingsPatchResult,
   SlotGrid,
   SlotRoster,
+  SlotSummary,
   SportChangePreview,
   SportChangeResult,
   StaffHomeSummary,
@@ -215,6 +216,10 @@ export const getSports = (opts?: RequestOpts) => apiFetch<BookableSport[]>('/spo
 export const getSlots = (sportId: number, date?: IsoDate, opts?: RequestOpts) =>
   apiFetch<SlotGrid>('/slots', { ...opts, query: { sport_id: sportId, date } });
 
+/** `GET /slots/summary?date=` — free slots of every active sport for one day (the sport tiles). */
+export const getSlotSummary = (date?: IsoDate, opts?: RequestOpts) =>
+  apiFetch<SlotSummary>('/slots/summary', { ...opts, query: { date } });
+
 /** `GET /me/quota/today?date=` */
 export const getQuota = (date?: IsoDate, opts?: RequestOpts) =>
   apiFetch<Quota>('/me/quota/today', { ...opts, query: { date } });
@@ -297,7 +302,7 @@ export const updateUserVerification = (userId: string, input: UpdateVerification
 
 /** [All staff] URL for `<img src>`: `GET /admin/users/{id}/id-card/{side}` (cookie-authenticated). */
 export const idCardImageUrl = (userId: string, side: IdCardSide) =>
-  apiUrl(`/admin/users/${userId}/id-card/${side}`);
+  apiUrl(`/admin/users/${encodeURIComponent(userId)}/id-card/${side}`);
 
 /** [All staff] `DELETE /admin/users/{id}/id-card` */
 export const deleteIdCardPhotos = (userId: string) =>

@@ -30,7 +30,7 @@ async function openStep2() {
   renderWithProviders(<BlocksPage />, { session: makeSession(me) });
   await user.click(await screen.findByRole('button', { name: /new block/i }));
   const dialog = await screen.findByRole('dialog', { name: 'New block' });
-  await user.click(await within(dialog).findByRole('button', { name: 'Tennis Court 1' }));
+  await user.click(await within(dialog).findByRole('button', { name: 'Lawn tennis Court 1' }));
   await user.click(within(dialog).getByRole('button', { name: 'Next: when' }));
   await within(dialog).findByLabelText('Starts');
   return { user, dialog };

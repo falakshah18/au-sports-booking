@@ -73,22 +73,23 @@ export const QUICK_REASONS: ReadonlyArray<{
   {
     id: 'not-au-id',
     code: 'NOT_AU_ID',
-    label: 'Not an AU ID card',
+    label: 'Not an Ahmedabad University ID card',
     message:
-      "This doesn't look like an Ahmedabad University ID card. Please send photos of the front and back of your AU ID card.",
+      "This doesn't look like an Ahmedabad University ID card. Please send photos of the front and back of your University ID card.",
   },
   {
     id: 'name',
     code: 'NAME_MISMATCH',
     label: "Name doesn't match",
     message:
-      "The name on the ID card doesn't match your AU account. Please send photos of your own AU ID card.",
+      "The name on the ID card doesn't match your Ahmedabad University account. Please send photos of your own University ID card.",
   },
   {
     id: 'expired',
     code: 'OTHER',
     label: 'ID card has expired',
-    message: 'Your ID card has expired. Please send photos of your current AU ID card.',
+    message:
+      'Your ID card has expired. Please send photos of your current Ahmedabad University ID card.',
   },
 ];
 

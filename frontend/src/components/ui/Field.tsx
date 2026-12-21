@@ -44,7 +44,13 @@ export function Field({
     <div className={cn('flex flex-col gap-1.5', className)}>
       <label htmlFor={controlId} className={cn('font-semibold text-ink', hideLabel && 'sr-only')}>
         {label}
-        {required === false && <span className="ml-1 font-normal text-slate">(optional)</span>}
+        {/* A real space (not a margin): screen readers say "Note (optional)", not "Note(optional)". */}
+        {required === false && (
+          <>
+            {' '}
+            <span className="font-normal text-slate">(optional)</span>
+          </>
+        )}
       </label>
       {hint && (
         <p id={hintId} className="-mt-0.5 text-[0.9375rem] text-slate">

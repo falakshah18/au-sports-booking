@@ -18,11 +18,21 @@ import { useToast } from './toast/useToast';
 
 describe('form errors are tied to their control and announced (3.3.1, 4.1.3)', () => {
   it('a field error is in the control description and announced as an alert', () => {
-    render(<Input label="Email" hint="Their AU address" error="Use an AU email address." />);
+    render(
+      <Input
+        label="Email"
+        hint="Their University address"
+        error="Use an Ahmedabad University email address."
+      />,
+    );
     const input = screen.getByRole('textbox', { name: 'Email' });
-    expect(input).toHaveAccessibleDescription('Their AU address Use an AU email address.');
+    expect(input).toHaveAccessibleDescription(
+      'Their University address Use an Ahmedabad University email address.',
+    );
     expect(input).toBeInvalid();
-    expect(screen.getByRole('alert')).toHaveTextContent('Use an AU email address.');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Use an Ahmedabad University email address.',
+    );
   });
 
   it('a checkbox error joins its own description, and is announced', () => {

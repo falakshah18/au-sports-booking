@@ -139,7 +139,7 @@ export default function VerificationsPage() {
       <EmptyState
         icon={SearchX}
         title="No students match your search"
-        text="Check the spelling, or search by AU email."
+        text="Check the spelling, or search by University email."
       />
     ) : isWaitingView ? (
       <EmptyState

@@ -4,7 +4,8 @@ import { Permission } from '@/auth/permissions';
 import { useCan } from '@/auth/useSession';
 import { StaffBookingTag } from '@/components/StaffBookingTag';
 import { Avatar, Button, IconButton } from '@/components/ui';
-import type { RosterCourt, RosterPlayer, RosterSlot } from '@/lib/api/types';
+import { IdPhoto, IdZoomSheet } from '@/features/verifications/IdPhoto';
+import type { IdCardSide, RosterCourt, RosterPlayer, RosterSlot } from '@/lib/api/types';
 import {
   booker,
   courtLabel,
@@ -14,8 +15,6 @@ import {
   playerName,
   slotTimeLine,
 } from './boardModel';
-import { IdPhoto, IdZoomSheet } from '@/features/verifications/IdPhoto';
-import type { IdCardSide } from '@/lib/api/types';
 import { CancelBookingSheet } from './CancelBookingSheet';
 import { type RosterActions } from './useRosterActions';
 
@@ -123,7 +122,12 @@ function RosterBody({
   if (!who) {
     return (
       <p className="flex items-center gap-3 rounded-au border border-dashed border-line-strong px-4 py-3 text-[0.9375rem] text-charcoal">
-        <CirclePlus aria-hidden="true" size={20} strokeWidth={2} className="shrink-0 text-charcoal" />
+        <CirclePlus
+          aria-hidden="true"
+          size={20}
+          strokeWidth={2}
+          className="shrink-0 text-charcoal"
+        />
         {ended ? 'Nobody booked this court.' : 'Free — students can still book this court.'}
       </p>
     );

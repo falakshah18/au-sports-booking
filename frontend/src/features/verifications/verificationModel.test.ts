@@ -49,7 +49,7 @@ describe('quick reject reasons (open item 22, 19 Dec 2026)', () => {
     }
     expect(QUICK_REASONS.map((r) => r.label)).toEqual([
       'Photo is blurry or too dark',
-      'Not an AU ID card',
+      'Not an Ahmedabad University ID card',
       "Name doesn't match",
       'ID card has expired',
     ]);
@@ -85,7 +85,7 @@ describe('paramsFor', () => {
 });
 
 describe('studentName', () => {
-  it('falls back to the AU email when the name is missing or blank', () => {
+  it('falls back to the University email when the name is missing or blank', () => {
     expect(studentName({ full_name: 'Riya Shah', email: 'riya@ahduni.edu.in' })).toBe('Riya Shah');
     expect(studentName({ full_name: null, email: 'kunal@ahduni.edu.in' })).toBe(
       'kunal@ahduni.edu.in',

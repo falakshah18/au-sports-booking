@@ -6,7 +6,7 @@ import { ErrorSummary } from './ErrorSummary';
 
 const errors = [
   { id: 'program', message: 'Choose your programme' },
-  { id: 'year', message: 'Choose the year you joined AU' },
+  { id: 'year', message: 'Choose the year you joined Ahmedabad University' },
 ];
 
 describe('ErrorSummary', () => {
@@ -42,7 +42,9 @@ describe('ErrorSummary', () => {
         <input id="year" aria-label="Year" />
       </>,
     );
-    await user.click(screen.getByRole('link', { name: 'Choose the year you joined AU' }));
+    await user.click(
+      screen.getByRole('link', { name: 'Choose the year you joined Ahmedabad University' }),
+    );
     expect(screen.getByLabelText('Year')).toHaveFocus();
     expect(window.location.hash).toBe('');
   });

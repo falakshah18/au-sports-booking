@@ -318,9 +318,11 @@ export function ReviewPanel({
       aria-labelledby="review-student-name"
       className="flex flex-col gap-5"
     >
-      <div className="flex items-start gap-3">
+      {/* Wraps when the panel is narrow (a 1280px laptop with the sidebar and the list beside it),
+          so "Student 1 of 7" and the arrows move under the name instead of squeezing it. */}
+      <div className="flex flex-wrap items-start gap-3">
         <Avatar name={name} tone="gold" size="lg" />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-48">
           <h2
             id="review-student-name"
             className="font-display text-[1.5rem] leading-tight font-normal text-ink"

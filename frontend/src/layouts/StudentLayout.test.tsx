@@ -16,15 +16,28 @@ function renderLayout() {
   );
 }
 
-describe('StudentLayout wordmark link (#107)', () => {
-  it('is a 44 px touch target named once ("AU Sports Booking home"), with no image', () => {
+describe('StudentLayout home link: the official logo, never "AU"', () => {
+  it('is a 44 px touch target named once, with the full-colour logo on the light bar', () => {
     renderLayout();
-    const link = screen.getByRole('link', { name: 'AU Sports Booking home' });
+    const link = screen.getByRole('link', { name: 'Ahmedabad University Sports Booking home' });
     expect(link).toHaveAttribute('href', '/book');
     expect(link).toHaveClass('inline-flex', 'min-h-11', 'items-center');
-    expect(within(link).getByText('AU Sports Booking')).toBeInTheDocument();
-    expect(screen.queryByRole('img')).not.toBeInTheDocument();
-    expect(document.querySelector('img, svg[role="img"]')).toBeNull();
+    const logo = within(link).getByRole('img', { name: 'Ahmedabad University' });
+    expect(logo.getAttribute('src')).toMatch(/au-logo\.webp/);
+    expect(logo.getAttribute('src')).not.toMatch(/reverse/);
+    // The link's name is its aria-label alone: one link with the app's name.
+    expect(
+      screen.getAllByRole('link', { name: /Ahmedabad University Sports Booking/ }),
+    ).toHaveLength(1);
+  });
+
+  it('never shows the University as "AU"', () => {
+    renderLayout();
+    expect(document.body.textContent).not.toMatch(/\bAU\b/);
+    for (const element of document.body.querySelectorAll('[aria-label], [alt]')) {
+      expect(element.getAttribute('aria-label') ?? '').not.toMatch(/\bAU\b/);
+      expect(element.getAttribute('alt') ?? '').not.toMatch(/\bAU\b/);
+    }
   });
 });
 

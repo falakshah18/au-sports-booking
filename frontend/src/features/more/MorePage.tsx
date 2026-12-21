@@ -17,6 +17,7 @@ const DESCRIPTIONS: Partial<Record<StaffNavId, string>> = {
   sports: 'Add sports and set how many courts each has',
   settings: 'Hours, limits, cancel time',
   rules: 'What everyone agrees to before booking',
+  privacy: 'How the app uses personal data',
   audit: 'Who changed what, and when',
   book: 'Book a court for yourself',
   mybookings: 'Your own bookings',

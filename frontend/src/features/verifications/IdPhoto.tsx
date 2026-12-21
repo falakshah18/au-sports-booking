@@ -71,14 +71,17 @@ export interface IdPhotoProps {
   userId: string;
   name: string;
   side: IdCardSide;
-  /** "Click to zoom" (desktop) / "Tap to zoom" (touch). */
+  /** The small button's word ("Zoom"); the side and the name follow it for screen readers. */
   zoomHint: string;
   onZoom: () => void;
   caption?: boolean;
   className?: string;
 }
 
-/** One ID card photo streamed from the staff-only endpoint; the whole tile opens the zoom view. */
+/**
+ * One ID card photo streamed from the staff-only endpoint, in a portrait frame the shape of the
+ * card, with a small "Zoom" button that opens the big view.
+ */
 export function IdPhoto({
   userId,
   name,
@@ -92,7 +95,10 @@ export function IdPhoto({
     <figure className={className}>
       {/* The AU card is portrait (54 x 85.6 mm), as on the student's upload step. */}
       <div className="group relative flex aspect-[54/85.6] w-full items-center justify-center overflow-hidden rounded-[10px] border border-line bg-booked">
+        {/* Keyed by student and side: a panel that stays open while staff move to the next
+            booker (Today) must never show, or report as failed, the previous student's photo. */}
         <IdImage
+          key={`${userId}:${side}`}
           userId={userId}
           name={name}
           side={side}
@@ -154,7 +160,7 @@ export function IdZoomSheet({ userId, name, detail, initialSide, onClose }: IdZo
         </div>
         <div className="relative max-h-[65dvh] min-h-48 overflow-auto rounded-au border border-line bg-booked">
           <IdImage
-            key={side}
+            key={`${userId}:${side}`}
             userId={userId}
             name={name}
             side={side}

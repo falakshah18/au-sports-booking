@@ -78,7 +78,7 @@ export const HOURS_HELP =
 
 /** Under "Approved access renews every" (ADR-012: the same period for everyone). */
 export const RENEWAL_HELP =
-  'Then everyone renews their ID check: they send new ID photos and staff check they are still at AU. Staff can pick a different end date for one student when approving.';
+  'Then everyone renews their ID check: they send new ID photos and staff check they are still at Ahmedabad University. Staff can pick a different end date for one student when approving.';
 
 export default function SettingsPage() {
   const settings = useSettings();

@@ -173,7 +173,7 @@ export const STAFF_NAV: Record<StaffNavId, StaffNavItem> = {
 
 /** Sidebar top group. */
 export const PRIMARY_NAV: readonly StaffNavId[] = ['home', 'today', 'ids', 'blocks'];
-/** Sidebar "MORE" group (also the body of the mobile More page, plus Sign out). */
+/** Sidebar "Manage" group (also the body of the mobile More page, plus Sign out). */
 export const MORE_NAV: readonly StaffNavId[] = [
   'history',
   'staff',
@@ -185,7 +185,7 @@ export const MORE_NAV: readonly StaffNavId[] = [
 ];
 
 /**
- * Sidebar "YOUR BOOKINGS" group (also on the mobile More page): staff book courts for themselves on
+ * Sidebar "Your bookings" group (also on the mobile More page): staff book courts for themselves on
  * the student booking pages (ADR-017, 19 Dec 2026).
  */
 export const BOOKING_NAV: readonly StaffNavId[] = ['book', 'mybookings'];

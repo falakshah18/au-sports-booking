@@ -1,7 +1,8 @@
-import { screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { queryKeys } from '@/lib/api/queryKeys';
 import type { Me, StaffHomeSummary, StaffRole } from '@/lib/api/types';
+import { useSurface } from '@/components/ui';
 import { createTestQueryClient, makeMe, makeSession, renderRoutes } from '@/test/utils';
 import { StaffLayout } from './StaffLayout';
 
@@ -72,13 +73,14 @@ describe('StaffLayout navigation by role (hidden, not disabled)', () => {
       'Sports & courts',
       'Booking rules',
       'Rules & regulations',
+      'Privacy notice',
       'Activity log',
     ]);
     expect(tabLabels()).toEqual(['Home', 'Today', 'IDs', 'Block', 'More']);
     expect(screen.getAllByText('Super admin').length).toBeGreaterThan(0);
   });
 
-  it('Admin sees everything except Sports & courts, Booking rules and Rules & regulations', () => {
+  it('Admin sees everything except Sports & courts, Booking rules, Rules & regulations and Privacy notice', () => {
     renderAs('admin');
     expect(sidebarLabels()).toEqual([
       'Home',
@@ -95,6 +97,7 @@ describe('StaffLayout navigation by role (hidden, not disabled)', () => {
     expect(screen.queryByRole('link', { name: /Booking rules/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Sports & courts/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Rules & regulations/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Privacy notice/ })).not.toBeInTheDocument();
     expect(screen.getAllByText('Admin').length).toBeGreaterThan(0);
   });
 
@@ -152,18 +155,181 @@ describe('StaffLayout: booking a court for yourself (ADR-017)', () => {
   });
 });
 
-describe('StaffLayout wordmark link (#107)', () => {
-  it('is a 44 px touch target in the desktop and the mobile header, named once, with no image', () => {
+describe('StaffLayout home link: the official logo, never "AU"', () => {
+  it('is a 44 px touch target in the desktop and the mobile header, named once', () => {
     renderAs('admin');
-    const [desktop, mobile] = screen.getAllByRole('link', { name: 'AU Sports Booking home' });
+    const [desktop, mobile] = screen.getAllByRole('link', {
+      name: 'Ahmedabad University Sports Booking home',
+    });
     expect(desktop).toHaveAttribute('href', '/admin');
+    expect(mobile).toHaveAttribute('href', '/admin');
     expect(desktop).toHaveClass('inline-flex', 'min-h-11', 'items-center');
     expect(mobile).toHaveClass('inline-flex', 'min-h-11', 'min-w-11', 'justify-center');
-    // The link's name is its aria-label alone, so a screen reader does not read the text twice.
-    expect(screen.getAllByRole('link', { name: /AU Sports Booking/ })).toHaveLength(2);
-    expect(screen.queryByRole('img')).not.toBeInTheDocument();
-    expect(within(desktop).getByText('AU Sports Booking')).toBeInTheDocument();
-    expect(mobile).toHaveTextContent('AU Sports Booking');
+    // The link's name is its aria-label alone, so a screen reader does not read it twice.
+    expect(
+      screen.getAllByRole('link', { name: /Ahmedabad University Sports Booking/ }),
+    ).toHaveLength(2);
+  });
+
+  it('shows the white logo on the desktop bar and the white mark alone on the phone bar', () => {
+    renderAs('super_admin');
+    const [desktop, mobile] = screen.getAllByRole('link', {
+      name: 'Ahmedabad University Sports Booking home',
+    });
+    const desktopLogo = within(desktop).getByRole('img', { name: 'Ahmedabad University' });
+    const mobileMark = within(mobile).getByRole('img', { name: 'Ahmedabad University' });
+    expect(desktopLogo.getAttribute('src')).toMatch(/au-logo-reverse\.webp/);
+    expect(mobileMark.getAttribute('src')).toMatch(/au-mark-reverse\.webp/);
+  });
+
+  it('never shows the University as "AU" anywhere in the shell', () => {
+    for (const role of ['super_admin', 'admin'] as const) {
+      const { container, unmount } = renderAs(role);
+      expect(container.textContent).not.toMatch(/\bAU\b/);
+      for (const element of container.querySelectorAll('[aria-label], [alt], [title]')) {
+        for (const attr of ['aria-label', 'alt', 'title']) {
+          expect(element.getAttribute(attr) ?? '').not.toMatch(/\bAU\b/);
+        }
+      }
+      unmount();
+    }
+  });
+});
+
+describe('StaffLayout in the AU Native look (21 Dec)', () => {
+  function SurfaceProbe() {
+    return <p>Surface: {useSurface()}</p>;
+  }
+
+  function renderWithProbe(role: StaffRole = 'admin') {
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(queryKeys.admin.home, SUMMARY);
+    return renderRoutes(
+      [
+        {
+          path: '/admin',
+          element: <StaffLayout />,
+          children: [
+            { index: true, element: <SurfaceProbe /> },
+            { path: 'today', element: <SurfaceProbe />, handle: { title: 'Today' } },
+          ],
+        },
+      ],
+      {
+        initialPath: '/admin/today',
+        session: makeSession(makeMe({ role, verified_until: null })),
+        queryClient,
+      },
+    );
+  }
+
+  it('gives every staff page the native surface, so sheets and banners take the native look', () => {
+    renderWithProbe();
+    expect(screen.getByText('Surface: native')).toBeInTheDocument();
+  });
+
+  it('draws the paper ground through .staff-shell and keeps the AU Red top bar and phone bar', () => {
+    const { container } = renderWithProbe();
+    expect(container.querySelector('.staff-shell')).not.toBeNull();
+    const bars = container.querySelectorAll('header');
+    expect(bars).toHaveLength(2);
+    for (const bar of bars) expect(bar).toHaveClass('bg-au-red', 'text-white', 'on-dark');
+    expect(screen.getByRole('complementary', { name: 'Sports office menu' })).toHaveClass(
+      'bg-paper',
+    );
+  });
+
+  it('names the second sidebar group "Manage", not "More"', () => {
+    renderWithProbe('super_admin');
+    const manage = screen.getByRole('list', { name: 'Manage' });
+    expect(within(manage).getByRole('link', { name: 'Booking rules' })).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'More' })).not.toBeInTheDocument();
+  });
+
+  it('marks the current page white with an AU Red bar; the others stay plain', () => {
+    renderWithProbe();
+    const nav = screen.getByRole('navigation', { name: 'Staff' });
+    const current = within(nav).getByRole('link', { name: 'Today' });
+    expect(current).toHaveAttribute('aria-current', 'page');
+    expect(current).toHaveClass('bg-white', 'font-semibold', 'text-au-red', 'before:bg-au-red');
+    const other = within(nav).getByRole('link', { name: 'Home' });
+    expect(other).not.toHaveAttribute('aria-current');
+    expect(other).not.toHaveClass('bg-white');
+    expect(other).toHaveClass('text-charcoal');
+  });
+
+  it('puts the page title in the phone app bar, or "Sports Office" when the page has none', async () => {
+    const { router } = renderWithProbe();
+    const phoneBar = screen.getAllByRole('banner')[1];
+    expect(within(phoneBar).getByText('Today')).toBeInTheDocument();
+    await act(() => router.navigate('/admin'));
+    expect(within(screen.getAllByRole('banner')[1]).getByText('Sports Office')).toBeInTheDocument();
+  });
+});
+
+describe('StaffLayout under attack: odd summaries and names', () => {
+  function renderWithSummary(summary: StaffHomeSummary | undefined, me: Partial<Me> = {}) {
+    const queryClient = createTestQueryClient();
+    if (summary) queryClient.setQueryData(queryKeys.admin.home, summary);
+    // Stop the layout asking the network: the summary stays what the test put in (or nothing).
+    queryClient.setQueryDefaults(queryKeys.admin.home, { enabled: false });
+    return renderRoutes(
+      [
+        {
+          path: '/admin',
+          element: <StaffLayout />,
+          children: [{ index: true, element: <p>Home page</p> }],
+        },
+      ],
+      {
+        initialPath: '/admin',
+        session: makeSession(makeMe({ role: 'admin', verified_until: null, ...me })),
+        queryClient,
+      },
+    );
+  }
+
+  it('shows no badge (and no "0 waiting") when nobody is waiting', () => {
+    renderWithSummary({ ...SUMMARY, ids_waiting: { count: 0, oldest_waiting_since: null } });
+    expect(screen.getByRole('link', { name: 'ID checks' })).toBeInTheDocument();
+    expect(screen.queryByText(/waiting/)).not.toBeInTheDocument();
+  });
+
+  it('shows no badge when ids_waiting is null or the summary has not loaded', () => {
+    const { unmount } = renderWithSummary({ ...SUMMARY, ids_waiting: null });
+    expect(screen.getByRole('link', { name: 'ID checks' })).toBeInTheDocument();
+    unmount();
+    renderWithSummary(undefined);
+    expect(screen.getByRole('link', { name: 'ID checks' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'IDs' })).toBeInTheDocument();
+  });
+
+  it('a large count is shown in full, in words for screen readers too', () => {
+    renderWithSummary({ ...SUMMARY, ids_waiting: { count: 1234, oldest_waiting_since: null } });
+    expect(screen.getByRole('link', { name: 'ID checks, 1234 waiting' })).toBeInTheDocument();
+  });
+
+  it('a hostile name in the account menu stays text', () => {
+    const { container } = renderWithSummary(SUMMARY, {
+      full_name: '<img src=x onerror=alert(1)>',
+    });
+    expect(container.querySelector('img[src="x"]')).toBeNull();
+  });
+});
+
+describe('StaffLayout: the Privacy notice page is for Super admins only', () => {
+  it('lists Privacy notice under Manage for a Super admin, opening /admin/privacy', () => {
+    renderAs('super_admin');
+    const manage = screen.getByRole('list', { name: 'Manage' });
+    expect(within(manage).getByRole('link', { name: 'Privacy notice' })).toHaveAttribute(
+      'href',
+      '/admin/privacy',
+    );
+  });
+
+  it('hides it from an Admin, even when the server list is the Admin role list', () => {
+    renderAs('admin');
+    expect(screen.queryByRole('link', { name: 'Privacy notice' })).not.toBeInTheDocument();
   });
 });
 

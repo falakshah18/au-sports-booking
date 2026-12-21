@@ -63,6 +63,9 @@ describe('SettingsPage — Booking rules', () => {
     const access = await screen.findByRole('combobox', { name: 'Approved access renews every' });
     expect(access).toHaveDisplayValue('6 months');
     expect(screen.getByText(RENEWAL_HELP)).toBeInTheDocument();
+    // Never "AU" (owner, 22 Dec 2026): the University by its name.
+    expect(RENEWAL_HELP).toContain('still at Ahmedabad University');
+    expect(RENEWAL_HELP).not.toMatch(/\bAU\b/);
     // ADR-012: no "Not set yet" choice and no programme / academic-year end date.
     expect(screen.queryByRole('option', { name: 'Not set yet' })).not.toBeInTheDocument();
     expect(screen.queryByText(/academic year/i)).not.toBeInTheDocument();

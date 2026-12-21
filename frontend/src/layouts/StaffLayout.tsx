@@ -26,9 +26,9 @@ import {
  * 6px corners, Playfair titles, AU Red only for what is current or needs action.
  * Desktop (>=1024px): the AU Red top bar (wordmark | "Sports Office" | role tag | avatar)
  * and a paper sidebar with role-filtered items; the current one is white with an AU Red bar.
- * Phones: an AU Red app bar ("AU", the page title, role tag) and role-specific bottom
- * tabs. Items a role can't use are hidden, not disabled. Staff who can book (`can_book`, ADR-017)
- * also get "Book a court" and "My bookings", which open the student booking pages.
+ * Phones: an AU Red app bar (the University's mark, the page title, role tag) and role-specific
+ * bottom tabs. Items a role can't use are hidden, not disabled. Staff who can book (`can_book`,
+ * ADR-017) also get "Book a court" and "My bookings", which open the student booking pages.
  */
 export function StaffLayout() {
   const { me, signOut } = useSession();
@@ -73,10 +73,10 @@ export function StaffLayout() {
           </div>
         </header>
 
-        {/* Phone app bar: AU Red, the page title beside "AU". */}
+        {/* Phone app bar: AU Red, the page title beside the University's mark. */}
         <header className="on-dark sticky top-0 z-30 bg-au-red pt-[env(safe-area-inset-top)] text-white lg:hidden">
           <div className="flex h-appbar items-center gap-3 px-4">
-            {/* At least a 44 px square (#92); only "AU" is drawn next to the page title. */}
+            {/* At least a 44 px square (#92); only the mark is drawn next to the page title. */}
             <Link
               to="/admin"
               aria-label="Ahmedabad University Sports Booking home"

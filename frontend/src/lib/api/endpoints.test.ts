@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, SESSION_EXPIRED_EVENT } from './client';
 import {
+  idCardImageUrl,
   createBlock,
   deleteBlock,
   getAdminTerms,
@@ -288,5 +289,18 @@ describe('staff setup endpoints use the real contract', () => {
     expect(getErrorMessage(err(409, 'SLOT_UNAVAILABLE'), { context: 'blockSave' })).toBe(
       'This overlaps another block on the same court. Change the time or edit that block.',
     );
+  });
+});
+
+describe('ID card photo URL (attacks)', () => {
+  it('keeps a hostile user id inside its own path segment', () => {
+    const url = idCardImageUrl('../../me?x=1#y', 'front');
+    expect(url).toContain('/admin/users/..%2F..%2Fme%3Fx%3D1%23y/id-card/front');
+    expect(url).not.toContain('?');
+    expect(url).not.toContain('#');
+  });
+
+  it('leaves an ordinary id unchanged', () => {
+    expect(idCardImageUrl('7f3c-91', 'back')).toMatch(/\/admin\/users\/7f3c-91\/id-card\/back$/);
   });
 });

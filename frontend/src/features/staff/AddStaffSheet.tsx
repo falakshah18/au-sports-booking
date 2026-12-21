@@ -33,7 +33,7 @@ export function AddStaffSheet({
   const clean = email.trim().toLowerCase();
 
   let emailError: string | undefined;
-  if (tried && !clean) emailError = 'Enter their AU email.';
+  if (tried && !clean) emailError = 'Enter their Ahmedabad University email.';
   else if (tried && !clean.endsWith(`@${AU_EMAIL_DOMAIN}`)) {
     emailError = `Use their @${AU_EMAIL_DOMAIN} email. Other Google accounts can't sign in.`;
   } else if (isApiError(add.error, 'ALREADY_STAFF')) emailError = messageForCode('ALREADY_STAFF');
@@ -95,7 +95,7 @@ export function AddStaffSheet({
           className="flex flex-col gap-6"
         >
           <Input
-            label="Their AU email"
+            label="Their Ahmedabad University email"
             type="email"
             inputMode="email"
             autoComplete="off"
