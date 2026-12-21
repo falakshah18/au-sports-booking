@@ -26,7 +26,7 @@ Built: the daily `purge_expired_personal_data` job (03:15 IST, #151 via #218; [b
 | Grievance contact: interim is the Super admin's address in `PRIVACY_CONTACT_EMAIL` (17 Dec 2026); replace with an official AU legal / privacy address before launch | Interim set by config; official address open: launch blocker | Notice "Contact and complaints", breach steps |
 | Sports office request inbox (`SMTP_REPLY_TO`) | Open (requests in person until then) | Notice, deletion procedure |
 | Approval by the sports office manager and AU legal, effective date | Open | Notice header, decision 2 above |
-| Request log retention 30 days (#100) and backups about 5 weeks (#99) | Not configured in the repo yet | The notice states both |
+| Request log retention 30 days (#100) and backups about 5 weeks (#99) | Log retention and the search-term exclusion are set by `deploy/gcp/setup.sh` (#313); backups (#99) not checked | The notice states both |
 
 ## Data inventory
 

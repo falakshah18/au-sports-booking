@@ -166,6 +166,21 @@ gcloud iam service-accounts add-iam-policy-binding "$SCHEDULER_SA" \
   --member "serviceAccount:service-${PROJECT_NUMBER}@gcp-sa-cloudscheduler.iam.gserviceaccount.com" \
   --role roles/iam.serviceAccountTokenCreator >/dev/null
 
+say "Request log privacy (F-17, #313): 30-day retention and no search terms in the logs"
+# Staff search terms (?q= on users, history and the Activity log) are part of the URL, and Cloud
+# Run's request log keeps full URLs. Drop those request-log entries instead of storing a student's
+# name or email, and keep every log for 30 days only (privacy-and-data.md). The app's own Activity
+# log and error logs are not affected.
+gcloud logging buckets update _Default --location global --retention-days 30 >/dev/null
+SEARCH_FILTER='logName:"run.googleapis.com%2Frequests" AND httpRequest.requestUrl=~"[?&]q="'
+if [[ "$(gcloud logging sinks describe _Default --format 'value(exclusions[].name)')" == *exclude-search-terms* ]]; then
+  gcloud logging sinks update _Default --update-exclusion \
+    "name=exclude-search-terms,filter=${SEARCH_FILTER},description=Staff search terms (F-17)" >/dev/null
+else
+  gcloud logging sinks update _Default --add-exclusion \
+    "name=exclude-search-terms,filter=${SEARCH_FILTER},description=Staff search terms (F-17)" >/dev/null
+fi
+
 say "Done"
 cat <<MSG
 Next:
