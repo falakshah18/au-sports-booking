@@ -1,13 +1,21 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { PHOTO_HEIGHT, PHOTO_WIDTH, sportMeta } from '@/components/brand/sportMeta';
 import {
+  CARD,
+  CARD_HEIGHT,
+  CARD_WIDTH,
   firstName,
   inviteCardAlt,
   inviteCardModel,
   inviteAddress,
+  inviteDetails,
   inviteFileName,
+  inviteHostLine,
   inviteLink,
   inviteMessage,
+  invitePhoto,
   inviteUnit,
+  PHOTO_TIMEOUT_MS,
   renderInviteCard,
   shortDay,
   type InviteBooking,
@@ -172,7 +180,7 @@ describe('inviteCardAlt', () => {
 
 describe('inviteFileName', () => {
   it('is a lowercase slug of sport, court and day', () => {
-    expect(inviteFileName(model)).toBe('badminton-court-2-friday-11-december.png');
+    expect(inviteFileName(model)).toBe('badminton-court-2-friday-11-december.jpg');
   });
 
   it('keeps only safe characters for hostile names', () => {
@@ -181,13 +189,13 @@ describe('inviteFileName', () => {
       sport: '<script>alert(1)</script>',
       court: '../../etc/passwd; rm -rf /',
     });
-    expect(name).toMatch(/^[a-z0-9-]+\.png$/);
-    expect(name).not.toMatch(/\.\.|\/|\\|<|>|;|^-|-\.png$/);
-    expect(name).toBe('script-alert-1-script-etc-passwd-rm-rf-friday-11-december.png');
+    expect(name).toMatch(/^[a-z0-9-]+\.jpg$/);
+    expect(name).not.toMatch(/\.\.|\/|\\|<|>|;|^-|-\.jpg$/);
+    expect(name).toBe('script-alert-1-script-etc-passwd-rm-rf-friday-11-december.jpg');
   });
 
-  it('falls back to "invite.png" when nothing safe is left', () => {
-    expect(inviteFileName({ ...model, sport: 'बैडमिंटन', court: '—', day: '' })).toBe('invite.png');
+  it('falls back to "invite.jpg" when nothing safe is left', () => {
+    expect(inviteFileName({ ...model, sport: 'बैडमिंटन', court: '—', day: '' })).toBe('invite.jpg');
   });
 });
 
@@ -225,6 +233,76 @@ describe('shortDay', () => {
   });
 });
 
+describe('invitePhoto', () => {
+  it("is the sport's own photo, centred (the card's frame is the photo's own shape)", () => {
+    expect(invitePhoto('Badminton')).toEqual({
+      src: sportMeta('Badminton').photo,
+      focus: '50% 50%',
+    });
+    expect(invitePhoto('Badminton').src).toMatch(/\.webp$/);
+    expect(invitePhoto('table TENNIS').src).toBe(sportMeta('Table tennis').photo);
+  });
+
+  it('has no photo for a sport the office added later', () => {
+    expect(invitePhoto('Kabaddi')).toEqual({ src: null, focus: '50% 50%' });
+  });
+});
+
+describe('inviteHostLine', () => {
+  it('says who booked the whole court, and where', () => {
+    expect(inviteHostLine(model, 'University Centre, Level 1')).toBe(
+      'Ananya booked the whole court · University Centre, Level 1',
+    );
+  });
+
+  it('reads well without a host or a place', () => {
+    expect(inviteHostLine({ ...model, host: null }, 'Sports Complex')).toBe(
+      'The whole court is booked · Sports Complex',
+    );
+    expect(inviteHostLine(model, null)).toBe('Ananya booked the whole court');
+    expect(inviteHostLine({ ...model, host: null }, null)).toBe('The whole court is booked');
+  });
+});
+
+describe('inviteDetails', () => {
+  it('is Day (short), Time and the court under its own unit', () => {
+    expect(inviteDetails(model)).toEqual([
+      ['Day', 'Fri 11 Dec'],
+      ['Time', '5:00 – 6:00 PM'],
+      ['Court', 'Court 2'],
+    ]);
+    expect(inviteDetails({ ...model, sport: 'Cricket nets', court: 'Net 2' })[2]).toEqual([
+      'Net',
+      'Net 2',
+    ]);
+  });
+});
+
+describe('CARD layout', () => {
+  it('frames the photo in its own 952 × 640 shape, edge to edge between the margins', () => {
+    expect(CARD_WIDTH - CARD.margin * 2).toBe(PHOTO_WIDTH);
+    expect(CARD.photo.h).toBe(PHOTO_HEIGHT);
+  });
+
+  it('stacks everything top to bottom inside the 1080 × 1350 card', () => {
+    const ys = [
+      CARD.photo.y,
+      CARD.photo.y + CARD.photo.h,
+      CARD.invitedBaseline,
+      CARD.sportBaseline,
+      CARD.rule1,
+      CARD.labelBaseline,
+      CARD.valueBaseline,
+      CARD.rule2,
+      CARD.hostBaseline,
+      CARD.logo.y,
+      CARD.logo.y + CARD.logo.h,
+    ];
+    expect([...ys].sort((a, b) => a - b)).toEqual(ys);
+    expect(ys.at(-1)).toBeLessThanOrEqual(CARD_HEIGHT);
+  });
+});
+
 /* ── Canvas: a recording 2D context (jsdom has none) ── */
 
 interface Drawn {
@@ -233,153 +311,322 @@ interface Drawn {
   y: number;
   font: string;
   fill: string;
+  align: string;
+  baseline: string;
 }
 
-function fakeContext({ letterSpacing = true } = {}) {
+interface Filled {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  fill: unknown;
+  alpha: number;
+  composite: string;
+}
+
+const PATTERN = { kind: 'grain pattern' };
+
+function fakeContext({ roundRect = true, grain = true } = {}) {
   const texts: Drawn[] = [];
-  const images: unknown[][] = [];
-  const rects: Array<{ x: number; y: number; w: number; h: number; fill: string }> = [];
+  const images: Array<{ args: unknown[]; filter: unknown }> = [];
+  const rects: Filled[] = [];
+  const paths: Array<[string, ...number[]]> = [];
   const ctx: Record<string, unknown> = {
     font: '10px sans-serif',
     fillStyle: '#000',
-    strokeStyle: '#000',
-    lineWidth: 1,
     globalAlpha: 1,
+    globalCompositeOperation: 'source-over',
     textAlign: 'left',
     textBaseline: 'alphabetic',
+    imageSmoothingEnabled: false,
+    imageSmoothingQuality: 'low',
+    filter: 'none',
     // Half an em per character: enough to tell short names from long ones.
     measureText(text: string) {
       const size = Number(/(\d+(?:\.\d+)?)px/.exec(String(ctx.font))?.[1] ?? 10);
-      return { width: text.length * size * 0.5 };
+      return { width: [...text].length * size * 0.5 };
     },
     fillText(text: string, x: number, y: number) {
-      texts.push({ text, x, y, font: String(ctx.font), fill: String(ctx.fillStyle) });
+      texts.push({
+        text,
+        x,
+        y,
+        font: String(ctx.font),
+        fill: String(ctx.fillStyle),
+        align: String(ctx.textAlign),
+        baseline: String(ctx.textBaseline),
+      });
     },
     fillRect(x: number, y: number, w: number, h: number) {
-      rects.push({ x, y, w, h, fill: String(ctx.fillStyle) });
+      rects.push({
+        x,
+        y,
+        w,
+        h,
+        fill: ctx.fillStyle,
+        alpha: Number(ctx.globalAlpha),
+        composite: String(ctx.globalCompositeOperation),
+      });
     },
-    drawImage: (...args: unknown[]) => images.push(args),
+    drawImage: (...args: unknown[]) => images.push({ args, filter: ctx.filter }),
+    rect: (...args: number[]) => paths.push(['rect', ...args]),
+    beginPath: () => paths.push(['beginPath']),
+    clip: () => paths.push(['clip']),
     save: vi.fn(),
     restore: vi.fn(),
-    translate: vi.fn(),
-    scale: vi.fn(),
-    beginPath: vi.fn(),
-    moveTo: vi.fn(),
-    lineTo: vi.fn(),
-    closePath: vi.fn(),
-    fill: vi.fn(),
-    stroke: vi.fn(),
   };
-  if (letterSpacing) ctx.letterSpacing = '0px';
-  return { ctx, texts, images, rects };
+  if (roundRect) ctx.roundRect = (...args: number[]) => paths.push(['roundRect', ...args]);
+  if (grain) {
+    ctx.createImageData = (w: number, h: number) => ({
+      width: w,
+      height: h,
+      data: new Uint8ClampedArray(w * h * 4),
+    });
+    ctx.putImageData = vi.fn();
+    ctx.createPattern = vi.fn(() => PATTERN);
+  }
+  return { ctx, texts, images, rects, paths };
 }
 
-/** Image stand-in: loads (400 × 350, like AU's photos) or fails, on the next tick. */
-type PhotoOutcome = 'load' | 'error' | 'never';
-const photo: { outcome: PhotoOutcome; srcs: string[] } = { outcome: 'load', srcs: [] };
+/** Image stand-in: the sport photo and the logo each load, fail or never answer, on the next tick. */
+type Outcome = 'load' | 'error' | 'never';
+const loads: {
+  photo: Outcome;
+  logo: Outcome;
+  photoSize: [number, number];
+  srcs: string[];
+} = { photo: 'load', logo: 'load', photoSize: [952, 640], srcs: [] };
+const isLogo = (src: string) => /au-logo/.test(src);
 class FakeImage {
   onload: (() => void) | null = null;
   onerror: (() => void) | null = null;
-  naturalWidth = 400;
-  naturalHeight = 350;
+  naturalWidth = 0;
+  naturalHeight = 0;
   set src(value: string) {
-    photo.srcs.push(value);
+    loads.srcs.push(value);
+    const logo = isLogo(value);
+    [this.naturalWidth, this.naturalHeight] = logo ? [600, 150] : loads.photoSize;
+    const outcome = logo ? loads.logo : loads.photo;
     setTimeout(() => {
-      if (photo.outcome === 'load') this.onload?.();
-      else if (photo.outcome === 'error') this.onerror?.();
+      if (outcome === 'load') this.onload?.();
+      else if (outcome === 'error') this.onerror?.();
     }, 0);
   }
 }
 
-function drawWith(options?: { letterSpacing?: boolean }) {
+function drawWith(options?: { roundRect?: boolean; grain?: boolean }) {
   const fake = fakeContext(options);
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
     fake.ctx as unknown as CanvasRenderingContext2D,
   );
   vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (cb) {
-    cb(new Blob(['png'], { type: 'image/png' }));
+    cb(new Blob(['jpg'], { type: 'image/jpeg' }));
   });
   vi.stubGlobal('Image', FakeImage);
   return fake;
 }
 
 const sizeOf = (d: Drawn) => Number(/(\d+)px/.exec(d.font)?.[1]);
+const PAPER = '#FAF8F5';
+const RED = '#801214';
+const INK = '#1E2222';
+const SLATE = '#5F6566';
+const LINE = '#DDD7CE';
+const STONE = '#EFEBE5';
+const M = CARD.margin;
+const INNER = CARD_WIDTH - 2 * M;
+const HOST = window.location.host;
 
 describe('renderInviteCard', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     vi.useRealTimers();
-    photo.outcome = 'load';
-    photo.srcs = [];
+    loads.photo = 'load';
+    loads.logo = 'load';
+    loads.photoSize = [952, 640];
+    loads.srcs = [];
   });
 
   it('returns null when the canvas cannot draw (jsdom)', async () => {
     await expect(renderInviteCard(model)).resolves.toBeNull();
   });
 
-  it('draws the AU Native card top to bottom and returns a named PNG', async () => {
-    const { texts, images, rects } = drawWith();
+  it('returns null when getContext throws or gives no 2D context', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => {
+      throw new Error('blocked by the browser');
+    });
+    await expect(renderInviteCard(model)).resolves.toBeNull();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    await expect(renderInviteCard(model)).resolves.toBeNull();
+  });
+
+  it('returns null when the picture cannot be exported (toBlob throws or gives nothing)', async () => {
+    drawWith();
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(() => {
+      throw new DOMException('tainted', 'SecurityError');
+    });
+    await expect(renderInviteCard(model)).resolves.toBeNull();
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((cb) => cb(null));
+    await expect(renderInviteCard(model)).resolves.toBeNull();
+  });
+
+  it('draws the ticket top to bottom on warm paper and returns a named JPEG', async () => {
+    const { texts, rects } = drawWith();
+    const toBlob = vi.spyOn(HTMLCanvasElement.prototype, 'toBlob');
     const file = await renderInviteCard(model);
 
-    expect(file).toBeInstanceOf(File);
-    expect(file?.name).toBe('badminton-court-2-friday-11-december.png');
-    expect(file?.type).toBe('image/png');
+    // JPEG, not PNG: the photo makes a PNG about 1.6 MB, too heavy to share over mobile data.
+    expect(toBlob).toHaveBeenCalledWith(expect.any(Function), 'image/jpeg', 0.9);
 
-    const order = texts.map((t) => t.text);
-    expect(order).toEqual([
-      'AU Sports',
-      'AHMEDABAD UNIVERSITY',
-      'Badminton, University Centre, Level 1',
-      'Bd',
-      "YOU'RE INVITED TO PLAY",
+    expect(file).toBeInstanceOf(File);
+    expect(file?.name).toBe('badminton-court-2-friday-11-december.jpg');
+    expect(file?.type).toBe('image/jpeg');
+
+    // Warm paper over the whole card first.
+    expect(rects[0]).toMatchObject({ x: 0, y: 0, w: 1080, h: 1350, fill: PAPER });
+
+    expect(texts.map((t) => t.text)).toEqual([
+      "You're invited to play",
       'Badminton',
-      'DAY',
+      'Day',
       'Fri 11 Dec',
-      'TIME',
+      'Time',
       '5:00 – 6:00 PM',
-      'COURT',
+      'Court',
       'Court 2',
-      window.location.host,
-      'University Centre, Level 1',
+      'Ananya booked the whole court · University Centre, Level 1',
+      HOST,
     ]);
     const find = (text: string) => texts.find((t) => t.text === text)!;
-    expect(find('AU Sports')).toMatchObject({ fill: '#801214' });
-    expect(find('AU Sports').font).toMatch(/700 .*Playfair Display/);
-    expect(find("YOU'RE INVITED TO PLAY").fill).toBe('#801214');
-    expect(find(window.location.host)).toMatchObject({ fill: '#801214' });
-    expect(find(window.location.host).font).toMatch(/^600 /);
-    expect(order).not.toContain('sports.ahduni.edu.in');
-    // The picture never prints the link's query (court id, start).
-    expect(order.join(' ')).not.toMatch(/invite\?|venue=/);
-    expect(find('University Centre, Level 1').fill).toBe('#5F6566');
-    expect(find('Badminton').font).toMatch(/^700 160px .*Playfair Display/);
-    expect(find('Court 2').font).toMatch(/^600 .*Playfair Display/);
-    // The gold-ruled mark is white Playfair initials.
-    expect(find('Bd')).toMatchObject({ fill: '#FFFFFF' });
+    expect(find("You're invited to play")).toMatchObject({
+      x: M,
+      y: CARD.invitedBaseline,
+      fill: SLATE,
+    });
+    expect(find("You're invited to play").font).toMatch(/^400 34px .*Source Sans 3/);
+    // The sport in Playfair 400, ink, at its largest when it fits.
+    expect(find('Badminton')).toMatchObject({ y: CARD.sportBaseline, fill: INK });
+    expect(find('Badminton').font).toMatch(/^400 136px "Playfair Display"/);
+    // Day / Time / Court in three equal columns: slate labels over semibold ink values.
+    const col = INNER / 3;
+    ['Day', 'Time', 'Court'].forEach((label, i) => {
+      expect(find(label)).toMatchObject({ x: M + col * i, y: CARD.labelBaseline, fill: SLATE });
+    });
+    ['Fri 11 Dec', '5:00 – 6:00 PM', 'Court 2'].forEach((value, i) => {
+      expect(find(value)).toMatchObject({ x: M + col * i, y: CARD.valueBaseline, fill: INK });
+      expect(find(value).font).toMatch(/^600 \d+px .*Source Sans 3/);
+    });
+    // Two hairlines around the details.
+    expect(rects.filter((r) => r.fill === LINE && r.h === 2)).toEqual([
+      expect.objectContaining({ x: M, y: CARD.rule1, w: INNER }),
+      expect.objectContaining({ x: M, y: CARD.rule2, w: INNER }),
+    ]);
+    expect(find('Ananya booked the whole court · University Centre, Level 1')).toMatchObject({
+      x: M,
+      y: CARD.hostBaseline,
+      fill: SLATE,
+    });
+    // The app's own address in AU Red, right-aligned to the margin, never the made-up domain.
+    expect(find(HOST)).toMatchObject({
+      x: CARD_WIDTH - M,
+      y: CARD.addressBaseline,
+      fill: RED,
+      align: 'right',
+    });
+    expect(find(HOST).font).toMatch(/^600 /);
+  });
 
-    // Photo: full width, 46% of the height, cover-cropped from a 400 × 350 source.
-    expect(images).toHaveLength(1);
-    const [, , , sw, sh, dx, dy, dw, dh] = images[0] as number[];
-    expect([dx, dy, dw, dh]).toEqual([0, 184, 1080, 621]);
-    expect(sw / sh).toBeCloseTo(1080 / 621, 5);
-    expect(photo.srcs[0]).toMatch(/badminton/);
-    // White ground, ink rules.
-    expect(rects[0]).toMatchObject({ x: 0, y: 0, w: 1080, h: 1350, fill: '#FFFFFF' });
-    expect(rects.filter((r) => r.fill === '#1E2222' && r.h === 2)).toHaveLength(2);
+  it('never prints "AU", the link query or a made-up domain', async () => {
+    const { texts } = drawWith();
+    await renderInviteCard(model);
+    const all = texts.map((t) => t.text).join(' | ');
+    expect(all).not.toMatch(/\bAU\b/);
+    expect(all).not.toMatch(/invite\?|venue=|start=/);
+    expect(all).not.toContain('sports.ahduni.edu.in');
+  });
+
+  it('insets the photo in the CARD.photo box, cover-cropped around the centre', async () => {
+    loads.photoSize = [400, 350]; // a smaller, squarer source than the frame
+    const { images, paths } = drawWith();
+    await renderInviteCard(model);
+
+    expect(loads.srcs[0]).toMatch(/badminton\.webp$/);
+    expect(images.length).toBeGreaterThanOrEqual(1);
+    const [img, sx, sy, sw, sh, dx, dy, dw, dh] = images[0].args as [unknown, ...number[]];
+    expect((img as FakeImage).naturalWidth).toBe(400);
+    expect([dx, dy, dw, dh]).toEqual([64, 64, 952, 640]);
+    expect([dx, dy, dw, dh]).toEqual([M, CARD.photo.y, INNER, CARD.photo.h]);
+    // Cover: the source crop has the frame's shape, fills the width, centred vertically.
+    expect(sw / sh).toBeCloseTo(952 / 640, 5);
+    expect(sw).toBeCloseTo(400, 5);
+    expect(sx).toBeCloseTo(0, 5);
+    expect(sy).toBeCloseTo((350 - sh) / 2, 5);
+    // Same light grade as the photos in the app.
+    expect(images[0].filter).toBe('saturate(0.94) contrast(1.04)');
+    // Rounded corners: a rounded clip path.
+    expect(paths).toEqual(
+      expect.arrayContaining([['roundRect', 64, 64, 952, 640, CARD.photo.radius], ['clip']]),
+    );
+  });
+
+  it('clips to a plain rectangle where the canvas has no roundRect', async () => {
+    const { paths, images } = drawWith({ roundRect: false });
+    const file = await renderInviteCard(model);
+    expect(file).toBeInstanceOf(File);
+    expect(paths).toEqual(expect.arrayContaining([['rect', 64, 64, 952, 640], ['clip']]));
+    expect(paths.some(([kind]) => kind === 'roundRect')).toBe(false);
+    expect(images).toHaveLength(2);
+  });
+
+  it('lays a faint grain over the photo, and skips it where the canvas cannot make one', async () => {
+    const withGrain = drawWith();
+    await renderInviteCard(model);
+    const grain = withGrain.rects.filter((r) => r.fill === PATTERN);
+    expect(grain).toEqual([
+      expect.objectContaining({ x: 64, y: 64, w: 952, h: 640, alpha: 0.07, composite: 'overlay' }),
+    ]);
+
+    vi.restoreAllMocks();
+    const noGrain = drawWith({ grain: false });
+    const file = await renderInviteCard(model);
+    expect(file).toBeInstanceOf(File);
+    expect(noGrain.rects.some((r) => r.fill === PATTERN)).toBe(false);
+    expect(noGrain.images).toHaveLength(2);
+  });
+
+  it("draws the University's logo after the photo, at the logo's height and own width", async () => {
+    const { images } = drawWith();
+    await renderInviteCard(model);
+    expect(loads.srcs).toHaveLength(2);
+    expect(loads.srcs[1]).toMatch(/au-logo\.webp$/);
+    expect(images).toHaveLength(2);
+    const [logo, x, y, w, h] = images[1].args as [FakeImage, ...number[]];
+    expect(logo.naturalWidth).toBe(600);
+    expect([x, y, w, h]).toEqual([M, CARD.logo.y, (600 / 150) * CARD.logo.h, CARD.logo.h]);
+  });
+
+  it('still prints the address when the logo fails to load', async () => {
+    loads.logo = 'error';
+    const { images, texts } = drawWith();
+    const file = await renderInviteCard(model);
+    expect(file).toBeInstanceOf(File);
+    expect(images).toHaveLength(1); // the photo only
+    expect(texts.map((t) => t.text)).toContain(HOST);
   });
 
   it.each([
-    ['Table tennis', 'Table 1', 'TABLE'],
-    ['Cricket nets', 'Net 2', 'NET'],
-    ['Football', 'Ground 1', 'GROUND'],
-    ['Squash', 'Court 1', 'COURT'],
+    ['Table tennis', 'Table 1', 'Table'],
+    ['Cricket nets', 'Net 2', 'Net'],
+    ['Football', 'Ground 1', 'Ground'],
+    ['Squash', 'Court 1', 'Court'],
   ])('labels the third column by the unit (%s, %s → %s)', async (sport, court, label) => {
     const { texts } = drawWith();
     await renderInviteCard({ ...model, sport, court });
-    const labels = texts.filter((t) => /^[A-Z]+$/.test(t.text)).map((t) => t.text);
-    expect(labels).toEqual(['DAY', 'TIME', label]);
-    expect(texts.some((t) => t.text === court)).toBe(true);
+    const labels = texts.filter((t) => t.y === CARD.labelBaseline).map((t) => t.text);
+    expect(labels).toEqual(['Day', 'Time', label]);
+    expect(texts.find((t) => t.y === CARD.valueBaseline && t.text === court)).toBeDefined();
   });
 
   it('shrinks a long sport name to fit the width, and keeps it whole', async () => {
@@ -387,78 +634,152 @@ describe('renderInviteCard', () => {
     await renderInviteCard({ ...model, sport: 'Lawn tennis / Pickleball', court: 'Court 1' });
     const name = texts.find((t) => t.text === 'Lawn tennis / Pickleball')!;
     expect(name).toBeDefined();
-    expect(sizeOf(name)).toBeLessThan(160);
-    // Fits the 936px between the margins in the fake metrics (half an em per character).
-    expect(name.text.length * sizeOf(name) * 0.5).toBeLessThanOrEqual(936);
+    expect(name.font).toMatch(/^400 \d+px "Playfair Display"/);
+    expect(sizeOf(name)).toBeLessThan(136);
+    expect(sizeOf(name)).toBeGreaterThanOrEqual(72);
+    // Fits the 952px between the margins in the fake metrics (half an em per character).
+    expect(name.text.length * sizeOf(name) * 0.5).toBeLessThanOrEqual(INNER);
 
+    vi.restoreAllMocks();
     const short = drawWith();
     await renderInviteCard({ ...model, sport: 'Table tennis', court: 'Table 1' });
     const tt = short.texts.find((t) => t.text === 'Table tennis')!;
+    expect(sizeOf(tt)).toBe(136);
     expect(sizeOf(tt)).toBeGreaterThan(sizeOf(name));
-    expect(sizeOf(tt)).toBeLessThan(160);
   });
 
   it('ellipsises a name too long even at the smallest size', async () => {
     const { texts } = drawWith();
     await renderInviteCard({ ...model, sport: 'A'.repeat(60) });
-    expect(texts.some((t) => /^A+…$/.test(t.text))).toBe(true);
+    const name = texts.find((t) => /^A+…$/.test(t.text))!;
+    expect(name).toBeDefined();
+    expect(sizeOf(name)).toBe(72);
+    expect([...name.text].length * 72 * 0.5).toBeLessThanOrEqual(INNER);
+  });
+
+  it('ellipsises a court name too long for its column, and the host line too', async () => {
+    const { texts } = drawWith();
+    await renderInviteCard({
+      ...model,
+      court: `Court ${'Ω'.repeat(40)}`,
+      host: 'B'.repeat(120),
+    });
+    const court = texts.find((t) => t.y === CARD.valueBaseline && t.text.startsWith('Court Ω'))!;
+    expect(court.text.endsWith('…')).toBe(true);
+    expect([...court.text].length * sizeOf(court) * 0.5).toBeLessThanOrEqual(INNER / 3 - 24);
+    const host = texts.find((t) => t.y === CARD.hostBaseline)!;
+    expect(host.text.endsWith('…')).toBe(true);
+    expect(sizeOf(host)).toBe(24);
+  });
+
+  it('says "The whole court is booked" when the host is unknown', async () => {
+    const { texts } = drawWith();
+    await renderInviteCard({ ...model, host: null });
+    expect(texts.find((t) => t.y === CARD.hostBaseline)?.text).toBe(
+      'The whole court is booked · University Centre, Level 1',
+    );
   });
 
   it.each(['error', 'never'] as const)(
-    'skips the photo for a stone panel when it fails to load (%s)',
+    'draws a stone panel with the initials when the photo fails to load (%s)',
     async (outcome) => {
-      vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 500 });
-      photo.outcome = outcome;
+      vi.useFakeTimers();
+      loads.photo = outcome;
       const { texts, images, rects } = drawWith();
-      const file = await renderInviteCard(model);
+      const pending = renderInviteCard(model);
+      await vi.advanceTimersByTimeAsync(PHOTO_TIMEOUT_MS + 10);
+      const file = await pending;
+
       expect(file).toBeInstanceOf(File);
-      expect(images).toHaveLength(0);
-      expect(rects).toContainEqual({ x: 0, y: 184, w: 1080, h: 621, fill: '#F2EFEC' });
-      expect(texts.map((t) => t.text)).not.toContain('Badminton, University Centre, Level 1');
+      // Only the logo was drawn; the photo box is stone with the sport's initials in it.
+      expect(images).toHaveLength(1);
+      expect(images[0].args[0]).toBeInstanceOf(FakeImage);
+      expect(isLogo(loads.srcs[1])).toBe(true);
+      expect(rects).toContainEqual(
+        expect.objectContaining({ x: 64, y: 64, w: 952, h: 640, fill: STONE }),
+      );
+      const initials = texts.find((t) => t.text === 'Bd')!;
+      expect(initials).toMatchObject({
+        x: CARD_WIDTH / 2,
+        y: CARD.photo.y + CARD.photo.h / 2,
+        fill: RED,
+        align: 'center',
+        baseline: 'middle',
+      });
+      expect(initials.font).toMatch(/^400 180px "Playfair Display"/);
+      // Then back to left-aligned text on the baseline for the rest of the card.
+      const invited = texts.find((t) => t.text === "You're invited to play")!;
+      expect(invited).toMatchObject({ align: 'left', baseline: 'alphabetic' });
       expect(texts.map((t) => t.text)).toContain('Badminton');
     },
   );
 
-  it('a sport the office added later (no photo, no place) still gets a card', async () => {
+  it('gives a sport the office added later (no photo, no place) a card with its initials', async () => {
     const { texts, images, rects } = drawWith();
-    await renderInviteCard({ ...model, sport: 'Kabaddi', court: 'Court 1' });
-    expect(photo.srcs).toEqual([]);
-    expect(images).toHaveLength(0);
-    expect(rects.some((r) => r.fill === '#F2EFEC')).toBe(true);
+    const file = await renderInviteCard({ ...model, sport: 'Kabaddi', court: 'Court 1' });
+    expect(file).toBeInstanceOf(File);
+    // No photo is even asked for: only the logo loads.
+    expect(loads.srcs).toHaveLength(1);
+    expect(isLogo(loads.srcs[0])).toBe(true);
+    expect(images).toHaveLength(1);
+    expect(rects.some((r) => r.fill === STONE)).toBe(true);
     const drawn = texts.map((t) => t.text);
+    expect(drawn.filter((t) => t === 'Ka')).toHaveLength(1);
     expect(drawn).toContain('Kabaddi');
-    expect(drawn.filter((t) => t === 'Ka')).toHaveLength(2); // stone-panel mark + "on" mark
-    expect(drawn).toContain(window.location.host);
+    // No place known: the line is who booked it, alone.
+    expect(drawn).toContain('Ananya booked the whole court');
+    expect(drawn).toContain(HOST);
   });
 
-  it('draws tracked caps letter by letter where the canvas has no letterSpacing', async () => {
-    const { texts } = drawWith({ letterSpacing: false });
-    await renderInviteCard(model);
+  it('draws hostile names as plain text', async () => {
+    const { texts } = drawWith();
+    const file = await renderInviteCard({
+      ...model,
+      sport: '<b>Squash</b>',
+      court: '<script>x</script>',
+      host: '<img src=x>',
+    });
     const drawn = texts.map((t) => t.text);
-    expect(drawn).not.toContain("YOU'RE INVITED TO PLAY");
-    expect(drawn.join('')).toContain("YOU'RE INVITED TO PLAY");
-    expect(drawn).toContain('Y');
-    expect(drawn).toContain('Badminton');
+    expect(drawn).toContain('<b>Squash</b>');
+    expect(drawn).toContain('<script>x</script>');
+    expect(drawn).toContain('<img src=x> booked the whole court');
+    expect(document.querySelector('script, img[src="x"], b')).toBeNull();
+    expect(file?.name).toMatch(/^[a-z0-9-]+\.jpg$/);
   });
 
-  it('waits for the fonts before drawing', async () => {
-    const load = vi.fn().mockResolvedValue([]);
+  it('waits for the fonts before drawing a single letter', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const load = vi.fn((_font: string) => gate);
     // jsdom has no document.fonts.
     Object.defineProperty(document, 'fonts', { configurable: true, value: { load } });
     const { texts } = drawWith();
     try {
-      await renderInviteCard(model);
+      const pending = renderInviteCard(model);
+      await new Promise((resolve) => setTimeout(resolve, 20)); // the images load meanwhile
+      expect(texts).toHaveLength(0);
+      release();
+      expect(await pending).toBeInstanceOf(File);
     } finally {
       delete (document as { fonts?: unknown }).fonts;
     }
-    const fonts = load.mock.calls.map((c) => c[0] as string);
-    expect(fonts).toEqual(
-      expect.arrayContaining([
-        expect.stringMatching(/^700 .*Playfair Display/),
-        expect.stringMatching(/^600 .*Playfair Display/),
-        expect.stringMatching(/^600 .*Source Sans 3/),
-      ]),
-    );
+    expect(load.mock.calls.map((c) => c[0])).toEqual([
+      expect.stringMatching(/^400 \d+px "Playfair Display"/),
+      expect.stringMatching(/^600 \d+px "Source Sans 3"/),
+      expect.stringMatching(/^400 \d+px "Source Sans 3"/),
+    ]);
     expect(texts.length).toBeGreaterThan(0);
+  });
+
+  it('still draws when a font fails to load', async () => {
+    const load = vi.fn().mockRejectedValue(new Error('offline'));
+    Object.defineProperty(document, 'fonts', { configurable: true, value: { load } });
+    const { texts } = drawWith();
+    try {
+      expect(await renderInviteCard(model)).toBeInstanceOf(File);
+    } finally {
+      delete (document as { fonts?: unknown }).fonts;
+    }
+    expect(texts.map((t) => t.text)).toContain('Badminton');
   });
 });

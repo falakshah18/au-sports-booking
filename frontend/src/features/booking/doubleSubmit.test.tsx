@@ -10,7 +10,7 @@ import { setPersonaId } from '@/mocks/personas';
 import { ensureMockCsrfCookie } from '@/mocks/utils';
 import { routes } from '@/router';
 import { createTestQueryClient } from '@/test/utils';
-import { findCourtCell } from './hourList.testUtils';
+import { bookButton, findSlotCell, freeCell } from './board.testUtils';
 
 /*
  * A real double-click (or a double tap) lands both clicks before React re-renders the button as
@@ -66,28 +66,28 @@ function doubleClick(button: HTMLElement) {
 }
 
 async function openFourPm(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await findCourtCell('4:00 PM, Court 1, Free, book the whole court', user));
+  await user.click(await findSlotCell(freeCell('4:00 PM', 'Court 1')));
   return screen.findByRole('dialog', { name: 'Book this court?' });
 }
 
 describe('double-click never sends a booking or cancel twice', () => {
-  it('"Book the court": one POST /bookings and the student sees "You\'re in!"', async () => {
+  it('"Book Court 1, 4–5 PM": one POST /bookings and the student sees "You\'re in!"', async () => {
     const posts = countPosts(/\/bookings$/);
     const { user } = renderApp('/book?sport=1');
     const dialog = await openFourPm(user);
     const before = db.bookings.length;
-    doubleClick(within(dialog).getByRole('button', { name: 'Book the court' }));
+    doubleClick(bookButton(dialog));
     expect(await screen.findByRole('heading', { name: "You're in!" })).toBeInTheDocument();
     expect(posts.count).toBe(1);
     expect(db.bookings.length).toBe(before + 1);
-    expect(screen.queryByText('You already have a spot at this time.')).not.toBeInTheDocument();
+    expect(screen.queryByText('You already booked a court at this time.')).not.toBeInTheDocument();
   });
 
   it('"Undo": one cancel and the "Booking undone" toast, never a "too late" error', async () => {
     const cancels = countPosts(/\/bookings\/[^/]+\/cancel$/);
     const { user } = renderApp('/book?sport=1');
     const dialog = await openFourPm(user);
-    await user.click(within(dialog).getByRole('button', { name: 'Book the court' }));
+    await user.click(bookButton(dialog));
     const undo = await screen.findByRole('button', { name: 'Undo' });
     doubleClick(undo);
     expect(await screen.findByText('Booking undone. The court is free again.')).toBeInTheDocument();

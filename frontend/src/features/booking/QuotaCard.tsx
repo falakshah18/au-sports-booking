@@ -11,9 +11,9 @@ export interface QuotaLineProps {
 }
 
 /**
- * The daily quota as one line at the top right of Book a court (AU Native SPEC §5): "You can
- * book **1 more** today". At zero it reads "Limit reached for today" in amber; the hours still
- * show. Replaces the old quota card on every screen size (the rules live on Profile).
+ * The daily quota as one line at the top right of Book a court: "**2** left today" (per sport) or
+ * "**Once** per court today" (per court). At zero it reads "Limit reached for today" in amber; the
+ * board still shows. Replaces the old quota card on every screen size (the rules live on Profile).
  */
 export function QuotaLine({ summary, when, loading, className }: QuotaLineProps) {
   if (!summary) {

@@ -60,11 +60,64 @@ describe('InviteFriendsButton', () => {
     const { dialog } = await openSheet();
     expect(within(dialog).getByRole('figure', { name: ALT })).toBeInTheDocument();
     expect(within(dialog).getByText(SHOWN)).toBeVisible();
-    expect(within(dialog).getByText('Badminton')).toBeInTheDocument();
-    expect(within(dialog).getByText('Friday 11 December')).toBeInTheDocument();
-    expect(within(dialog).getByText('5:00 – 6:00 PM')).toBeInTheDocument();
-    expect(within(dialog).getByText(/Ananya booked the whole court/)).toBeInTheDocument();
+    expect(within(dialog).getByText('Copy message')).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Copy message' })).toBeInTheDocument();
+  });
+
+  it('previews the ticket: invitation, sport, Day / Time / Court, who booked it and where', async () => {
+    const { dialog } = await openSheet();
+    const card = within(dialog).getByRole('figure', { name: ALT });
+    expect(within(card).getByText("You're invited to play")).toBeInTheDocument();
+    expect(within(card).getByText('Badminton')).toBeInTheDocument();
+    // The details, each label over its value, the day short so it fits a third of the card.
+    const details = [...card.querySelectorAll('dl > div')].map((row) => [
+      row.querySelector('dt')?.textContent,
+      row.querySelector('dd')?.textContent,
+    ]);
+    expect(details).toEqual([
+      ['Day', 'Fri 11 Dec'],
+      ['Time', '5:00 – 6:00 PM'],
+      ['Court', 'Court 2'],
+    ]);
+    expect(
+      within(card).getByText('Ananya booked the whole court · University Centre, Level 1'),
+    ).toBeInTheDocument();
+    expect(within(card).getByText(window.location.host)).toBeInTheDocument();
+    // The University's photo of the sport and its official logo, both decorative: the card's
+    // name says everything. Never "AU" in words (owner, 22 Dec).
+    const images = [...card.querySelectorAll('img')];
+    expect(images).toHaveLength(2);
+    expect(images.every((img) => img.getAttribute('alt') === '')).toBe(true);
+    expect(images[0].getAttribute('src')).toMatch(/badminton\.webp$/);
+    expect(images[1].getAttribute('src')).toMatch(/\.webp$/);
+    expect(card.textContent).not.toMatch(/\bAU\b/);
+    expect(dialog.textContent).not.toMatch(/\bAU\b/);
+  });
+
+  it('labels the third detail by what the sport books (a table, a net, a ground)', async () => {
+    const { dialog } = await openSheet('Ananya Iyer', {
+      ...booking,
+      sport_name: 'Table tennis',
+      venue_name: 'Table 1',
+    });
+    const card = within(dialog).getByRole('figure', { name: /^Invite card: Table tennis/ });
+    expect([...card.querySelectorAll('dt')].map((dt) => dt.textContent)).toEqual([
+      'Day',
+      'Time',
+      'Table',
+    ]);
+    expect(
+      within(card).getByText('Ananya booked the whole court · University Centre'),
+    ).toBeVisible();
+  });
+
+  it("shows the sport's initials instead of a photo for a sport the office added later", async () => {
+    const { dialog } = await openSheet('Ananya Iyer', { ...booking, sport_name: 'Kabaddi' });
+    const card = within(dialog).getByRole('figure', { name: /^Invite card: Kabaddi/ });
+    expect(within(card).getByText('Ka')).toBeInTheDocument();
+    // Only the logo is a picture; no place is known, so the line is who booked it alone.
+    expect(card.querySelectorAll('img')).toHaveLength(1);
+    expect(within(card).getByText('Ananya booked the whole court')).toBeInTheDocument();
   });
 
   it('says "The whole court is booked" when the host name is unknown', async () => {

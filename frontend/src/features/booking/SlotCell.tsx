@@ -14,8 +14,6 @@ export interface SlotCellProps {
   /** Opened from an Invite friends link: ring + scrolled into view. */
   highlighted: boolean;
   onPick: (court: CourtSlots, slot: Slot) => void;
-  /** `court`: AU Native court cell in an open hour; `time`: a cell of the desktop board. */
-  variant?: 'time' | 'court';
   /** Hide the time (the board's column head shows it). */
   hideTime?: boolean;
 }
@@ -27,14 +25,13 @@ function prefersReducedMotion() {
   );
 }
 
-/** One slot (SlotButton) with the deep-link highlight. Used by the hour list and the board. */
+/** One slot of the courts × times board (SlotButton) with the Invite friends link highlight. */
 export function SlotCell({
   court,
   slot,
   selected,
   highlighted,
   onPick,
-  variant = 'time',
   hideTime = false,
 }: SlotCellProps) {
   const noteId = useId();
@@ -67,7 +64,6 @@ export function SlotCell({
         time={formatTime(slot.start)}
         blockReason={slot.block_reason}
         contextLabel={court.name}
-        variant={variant}
         hideTime={hideTime}
         aria-describedby={highlighted ? noteId : undefined}
         {...(readOnly ? { disabled: true } : {})}

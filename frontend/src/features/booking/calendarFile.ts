@@ -15,7 +15,8 @@ export interface CalendarBooking {
   end_time: string;
 }
 
-export const ICS_FILE_NAME = 'au-sports-booking.ics';
+/** The name the student sees in their downloads: the University is never "AU" (owner, 22 Dec). */
+export const ICS_FILE_NAME = 'ahmedabad-university-sports-booking.ics';
 const CRLF = '\r\n';
 const MAX_OCTETS = 75;
 const encoder = new TextEncoder();
@@ -85,7 +86,7 @@ export function bookingIcs(
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//Ahmedabad University//AU Sports//EN',
+    'PRODID:-//Ahmedabad University//Sports Booking//EN',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
     'BEGIN:VEVENT',
@@ -95,7 +96,9 @@ export function bookingIcs(
     `DTEND:${icsDateTime(booking.end_time)}`,
     `SUMMARY:${icsText(`${booking.sport_name}, ${booking.venue_name}`)}`,
     ...(where.trim() ? [`LOCATION:${icsText(where.trim())}`] : []),
-    `DESCRIPTION:${icsText('Booked with AU Sports. The whole court is yours.')}`,
+    `DESCRIPTION:${icsText(
+      'Booked with Ahmedabad University Sports Booking. The whole court is yours.',
+    )}`,
     'STATUS:CONFIRMED',
     'TRANSP:OPAQUE',
     'END:VEVENT',
@@ -104,7 +107,7 @@ export function bookingIcs(
   return lines.map(foldLine).join(CRLF) + CRLF;
 }
 
-/** Saves the booking as `au-sports-booking.ics` through a temporary download link. */
+/** Saves the booking as `ahmedabad-university-sports-booking.ics` through a temporary link. */
 export function downloadBookingIcs(booking: CalendarBooking, where: string): void {
   const file = new File([bookingIcs(booking, where)], ICS_FILE_NAME, {
     type: 'text/calendar;charset=utf-8',

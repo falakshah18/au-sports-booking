@@ -22,7 +22,12 @@ export interface DayStripProps {
 export function DayStrip({ today, selected, advanceDays, onSelect, ref }: DayStripProps) {
   const days = stripDays(today, advanceDays);
   return (
-    <div ref={ref} role="group" aria-label="Day" className="mt-4 grid grid-cols-7 gap-1 lg:max-w-xl">
+    <div
+      ref={ref}
+      role="group"
+      aria-label="Day"
+      className="mt-4 grid grid-cols-7 gap-1 lg:max-w-xl"
+    >
       {days.map((day) => {
         const on = day.date === selected;
         return (

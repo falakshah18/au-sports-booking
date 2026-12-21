@@ -61,22 +61,29 @@ function detailRows(dialog: HTMLElement) {
 }
 
 describe('ConfirmBookingSheet (AU Native, SPEC §4.6)', () => {
-  it('shows the eyebrow, the title and every detail written out', () => {
+  it('shows the eyebrow, the photo with where it is, the title and every detail written out', () => {
     const { dialog } = renderSheet();
-    expect(within(dialog).getByText('Check before you book')).toBeInTheDocument();
+    expect(within(dialog).getByText('Check and confirm')).toBeInTheDocument();
     expect(within(dialog).getByRole('heading', { name: 'Book this court?' })).toBeInTheDocument();
+    // The sport's photo (decorative) with a location pill; so no Where row.
+    const photo = dialog.querySelector('img');
+    expect(photo).toHaveAttribute('alt', '');
+    expect(photo).toHaveAttribute('loading', 'eager');
+    expect(photo?.getAttribute('src')).toMatch(/\.webp$/);
+    expect(within(dialog).getByText('University Centre, Level 1')).toBeInTheDocument();
     expect(detailRows(dialog)).toEqual([
       ['Sport', 'Badminton'],
       ['Court', 'Court 3'],
       ['Day', 'Today, Sat 19 Dec'],
       ['Time', '7:00 – 8:00 PM'],
-      ['Where', 'University Centre, Level 1'],
+      ['Booking', 'The whole court, for you and your friends'],
     ]);
+    expect(dialog.textContent).not.toMatch(/\bAU\b|spot/i);
   });
 
-  it('says the whole court is yours and that the second booking uses the last one', () => {
+  it('asks for the ID card and says that the second booking uses the last one', () => {
     const { dialog } = renderSheet();
-    expect(within(dialog).getByText('The whole court, for you and your friends.')).toBeVisible();
+    expect(within(dialog).getByText('Bring your Ahmedabad University ID card.')).toBeVisible();
     expect(
       within(dialog).getByText('This is your second booking today, so it uses the last one.'),
     ).toBeInTheDocument();
@@ -113,10 +120,18 @@ describe('ConfirmBookingSheet (AU Native, SPEC §4.6)', () => {
     expect(within(dialog).queryByRole('button', { name: /Change/ })).not.toBeInTheDocument();
   });
 
-  it('omits the Where row for a sport with no known place', () => {
+  it('a sport with no photo and no known place: no picture and no Where row', () => {
     const { dialog } = renderSheet({ sportName: 'Archery' });
-    expect(detailRows(dialog).map(([label]) => label)).toEqual(['Sport', 'Court', 'Day', 'Time']);
+    expect(dialog.querySelector('img')).toBeNull();
+    expect(detailRows(dialog).map(([label]) => label)).toEqual([
+      'Sport',
+      'Court',
+      'Day',
+      'Time',
+      'Booking',
+    ]);
     expect(within(dialog).getByText('Archery')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Book Court 3, 7–8 PM' })).toBeEnabled();
   });
 
   it('writes another day without "Today"', () => {
@@ -133,26 +148,55 @@ describe('ConfirmBookingSheet (AU Native, SPEC §4.6)', () => {
     ).toBeInTheDocument();
   });
 
-  it('books with "Book the court" and closes with "Not now" and "Close"', async () => {
+  it('books with one button that names the court and time, and closes with "Close"', async () => {
     const { dialog, onConfirm, onClose } = renderSheet();
     const user = userEvent.setup();
-    await user.click(within(dialog).getByRole('button', { name: 'Book the court' }));
+    const book = within(dialog).getByRole('button', { name: 'Book Court 3, 7–8 PM' });
+    // Named by its own text, so the name is exactly what is drawn.
+    expect(book).not.toHaveAttribute('aria-label');
+    await user.click(book);
     expect(onConfirm).toHaveBeenCalledTimes(1);
-    await user.click(within(dialog).getByRole('button', { name: 'Not now' }));
+    // One action: no "Not now" (Close and Escape do that).
+    expect(within(dialog).queryByRole('button', { name: 'Not now' })).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Close' }));
-    expect(onClose).toHaveBeenCalledTimes(2);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['11:00', '12:00', 'Book Court 3, 11:00 AM – 12:00 PM'],
+    ['12:00', '13:00', 'Book Court 3, 12–1 PM'],
+    ['19:00', '19:30', 'Book Court 3, 7:00 – 7:30 PM'],
+    ['23:00', '23:59', 'Book Court 3, 11:00 – 11:59 PM'],
+  ])('names a %s–%s slot plainly on the button', (from, to, name) => {
+    const { dialog } = renderSheet({
+      slot: { ...slot, start: `2026-12-19T${from}:00+05:30`, end: `2026-12-19T${to}:00+05:30` },
+    });
+    expect(within(dialog).getByRole('button', { name })).toBeInTheDocument();
+  });
+
+  it('keeps a very long court name whole in the button and the rows', () => {
+    const long = 'Practice court behind the University Centre near the north gate (indoor) 2';
+    const { dialog } = renderSheet({ court: { ...court, name: long } });
+    expect(within(dialog).getByRole('button', { name: `Book ${long}, 7–8 PM` })).toBeVisible();
+    expect(detailRows(dialog)[1]).toEqual(['Court', long]);
   });
 
   it('is busy while sending, and blocked while the slot is gone or cooling down', () => {
     const { dialog } = renderSheet({ submitting: true });
-    expect(within(dialog).getByRole('button', { name: 'Book the court' })).toBeDisabled();
-    expect(within(dialog).getByRole('button', { name: 'Not now' })).toBeDisabled();
+    const book = within(dialog).getByRole('button', { name: 'Book Court 3, 7–8 PM' });
+    expect(book).toBeDisabled();
+    expect(book).toHaveAttribute('aria-busy', 'true');
+  });
+
+  it('blocks the button while a 429 cools down', () => {
+    const { dialog } = renderSheet({ coolingDown: true });
+    expect(within(dialog).getByRole('button', { name: 'Book Court 3, 7–8 PM' })).toBeDisabled();
   });
 
   it('says why the time can no longer be booked', () => {
     const { dialog } = renderSheet({ unavailableText: 'Someone just booked this court.' });
     expect(within(dialog).getByRole('status')).toHaveTextContent('Someone just booked this court.');
-    expect(within(dialog).getByRole('button', { name: 'Book the court' })).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: 'Book Court 3, 7–8 PM' })).toBeDisabled();
   });
 
   it('warns when the hour has already started', () => {

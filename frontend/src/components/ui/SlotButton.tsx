@@ -13,14 +13,8 @@ export interface SlotButtonProps extends Omit<ComponentProps<'button'>, 'childre
   blockReason?: string | null;
   /** Extra words for screen readers, e.g. the court name ("Court 1"). */
   contextLabel?: string;
-  /** Hide the time line (when a column header already shows it). */
+  /** Hide the time line (the board's column head shows it). */
   hideTime?: boolean;
-  /**
-   * `time` (default): the time over the state, centred (the desktop board).
-   * `court`: AU Native court cell inside an open hour (SPEC §4.5): the court name over the state,
-   * left-aligned, 48px. The hour is the row above, so the time is not drawn.
-   */
-  variant?: 'time' | 'court';
 }
 
 /**
@@ -37,7 +31,6 @@ export function SlotButton({
   blockReason,
   contextLabel,
   hideTime = false,
-  variant = 'time',
   className,
   type = 'button',
   disabled = false,
@@ -49,20 +42,16 @@ export function SlotButton({
   const inactive = disabled || !status.actionable;
   const strong =
     status.display === 'open' || status.display === 'selected' || status.display === 'mine';
-  const court = variant === 'court';
 
   return (
     <button
       type={type}
       aria-disabled={inactive || undefined}
       aria-pressed={!inactive && state !== 'mine' ? selected : undefined}
-      aria-label={slotAccessibleName(time, status, contextLabel, variant)}
+      aria-label={slotAccessibleName(time, status, contextLabel)}
       data-state={status.display}
       className={cn(
-        'flex w-full border transition-colors',
-        court
-          ? 'min-h-12 flex-col items-start justify-center rounded-au px-3 py-1 text-left'
-          : 'min-h-11 flex-col items-center justify-center gap-0.5 rounded-md px-1 py-1 text-center',
+        'flex min-h-11 w-full flex-col items-center justify-center gap-0.5 rounded-md border px-1 py-1 text-center transition-colors',
         'aria-disabled:cursor-not-allowed',
         SLOT_STYLES[status.display],
         className,
@@ -76,24 +65,9 @@ export function SlotButton({
       }}
       {...props}
     >
-      {/* Court cell: the court name over the state, in the accessible name in the same order
-          ("4:00 PM, Court 1, Free, …"), so the visible words are one phrase of it (WCAG 2.5.3). */}
-      {court && contextLabel && (
-        <>
-          <span
-            aria-hidden="true"
-            className={cn(
-              'max-w-full truncate text-[0.9375rem] leading-tight font-semibold',
-              status.display === 'open' && 'text-ink',
-            )}
-          >
-            {contextLabel}
-          </span>{' '}
-        </>
-      )}
       {/* The space keeps "4:00 PM" and "Free" apart in the text a speech user reads (WCAG 2.5.3);
           a flex container does not draw it. */}
-      {!court && !hideTime && (
+      {!hideTime && (
         <>
           <span className="text-[0.9375rem] leading-tight font-semibold tabular-nums">
             {time}
@@ -111,10 +85,10 @@ export function SlotButton({
         {status.display === 'selected' && (
           <Icon aria-hidden="true" size={15} strokeWidth={2.2} className="shrink-0" />
         )}
-        {/* Court cells truncate (the name is in the accessible name); board cells are narrow, so
-            "Closed · Inter-college practice" takes two lines there instead of an ellipsis. */}
-        <span className={court ? 'truncate' : 'line-clamp-2 break-words whitespace-pre-line'}>
-          {court ? status.text : status.text.replace(' · ', '\n')}
+        {/* Board cells are narrow, so "Closed · Inter-college practice" takes two lines (the
+            reason under "Closed") instead of an ellipsis; the full words are in the name. */}
+        <span className="line-clamp-2 break-words whitespace-pre-line">
+          {status.text.replace(' · ', '\n')}
         </span>
       </span>
     </button>

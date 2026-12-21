@@ -1,7 +1,7 @@
 import { Check, Copy, Download, Share2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useSession } from '@/auth/useSession';
-import auLogo from '@/assets/brand/au-logo.png';
+import auLogo from '@/assets/brand/au-logo.webp';
 import { sportMeta } from '@/components/brand/sportMeta';
 import { Button, Sheet, useToast, type ButtonSize, type ButtonVariant } from '@/components/ui';
 import {

@@ -5,7 +5,6 @@ import { makeMe } from '@/test/utils';
 import * as bookingUtils from './bookingUtils';
 import {
   bookingErrorNotice,
-  bookingHint,
   cancelErrorMessage,
   cancelInfo,
   closedText,
@@ -14,7 +13,7 @@ import {
   formatSlotRange,
   linkNotice,
   parseDeepLink,
-  quotaLine,
+  undoToastId,
   undoWindowMs,
 } from './bookingUtils';
 
@@ -222,24 +221,13 @@ describe('deep link and wording helpers', () => {
     expect(parseDeepLink(new URLSearchParams('sport=1&venue=4'))).toBeNull();
   });
 
-  it('formats ranges and quota in plain words', () => {
+  it('formats ranges and days in plain words', () => {
     expect(formatSlotRange(iso('14:00'), iso('15:00'))).toBe('2:00 – 3:00 PM');
     expect(formatSlotRange(iso('11:00'), iso('12:00'))).toBe('11:00 AM – 12:00 PM');
     expect(formatLongDay('2026-12-11')).toBe('Friday 11 December');
-    expect(quotaLine({ limit: 2, remaining: 2, scope: 'per_sport', usedUp: false }, 'today')).toBe(
-      'You can book 2 more today',
-    );
-    expect(quotaLine({ limit: 2, remaining: 0, scope: 'per_sport', usedUp: true }, 'today')).toBe(
-      "You've used your 2 bookings today",
-    );
   });
 
-  it('the hint under the chips is about booking the whole court', () => {
-    expect(bookingHint(false)).toBe('Tap a free time to book the whole court for your group.');
-    expect(bookingHint(true)).toBe('Click a free time to book the whole court for your group.');
-  });
-
-  it('the spot-count and invite-link helpers are gone', () => {
+  it('the spot-count, invite-link and hour-list helpers are gone', () => {
     for (const removed of [
       'capacityHint',
       'fullnessText',
@@ -248,6 +236,14 @@ describe('deep link and wording helpers', () => {
       'dailyLimitRule',
       'invitePath',
       'inviteText',
+      // The phone hour list (HourList) and its venue header went with the board on every screen.
+      'hourGroups',
+      'firstFreeHour',
+      'freeCount',
+      'venueWhen',
+      'bookingHint',
+      'quotaLine',
+      'formatWhen',
     ]) {
       expect(bookingUtils).not.toHaveProperty(removed);
     }
@@ -305,6 +301,11 @@ describe('deep link parsing (#54 params)', () => {
 });
 
 describe('undo countdown (undo_until)', () => {
+  it('names the Undo toast after its booking, so cancelling that booking elsewhere can close it', () => {
+    expect(undoToastId('b-7')).toBe('booking-undo-b-7');
+    expect(undoToastId('b-7')).not.toBe(undoToastId('b-8'));
+  });
+
   it('is 3 minutes from created_at when the server sends no undo_until', () => {
     expect(undoWindowMs(booking({ created_at: iso('14:19') }))).toBe(3 * 60_000);
   });

@@ -15,9 +15,17 @@ export interface CourtsTimesBoardProps {
   selectedKey: string | null;
   highlightKey: string | null;
   onPick: (court: CourtSlots, slot: Slot) => void;
+  /**
+   * The server's clock. An hour that has ended folds behind "Earlier" even when the API calls it
+   * "blocked" or "mine" (those outrank "past"), so a morning class never sits at the board's start.
+   */
+  now?: number;
 }
 
-/** "Earlier" / "Hide" toggle for the hours that are over. */
+/**
+ * "Earlier" / "Hide" toggle for the hours that are over. Named in full ("Earlier times (6)", "Hide
+ * earlier times"), starting with the visible word (WCAG 2.5.3), so it makes sense out of context.
+ */
 function EarlierToggle({
   pastCount,
   showEarlier,
@@ -32,6 +40,7 @@ function EarlierToggle({
     <button
       type="button"
       aria-expanded={showEarlier}
+      aria-label={showEarlier ? 'Hide earlier times' : `Earlier times (${pastCount})`}
       onClick={onToggle}
       className="-ml-1 inline-flex min-h-11 items-center gap-0.5 rounded-md px-1 text-[0.8125rem] font-semibold whitespace-nowrap text-au-red hover:underline"
     >
@@ -44,7 +53,6 @@ function EarlierToggle({
         <>
           <ChevronLeft aria-hidden="true" size={15} strokeWidth={2} />
           Earlier
-          <span className="sr-only"> times ({pastCount})</span>
         </>
       )}
     </button>
@@ -70,6 +78,7 @@ export function CourtsTimesBoard({
   selectedKey,
   highlightKey,
   onPick,
+  now,
 }: CourtsTimesBoardProps) {
   const starts = [
     ...new Map(courts.flatMap((c) => c.slots).map((s) => [Date.parse(s.start), s.start])),
@@ -86,7 +95,7 @@ export function CourtsTimesBoard({
   const isPastColumn = (start: string) =>
     courts.every((court) => {
       const slot = byKey.get(slotKey(court.venue_id, start));
-      return !slot || slot.state === 'past';
+      return !slot || isOver(slot, now);
     });
 
   const pastCount = starts.filter(isPastColumn).length;
@@ -180,12 +189,32 @@ export function CourtsTimesBoard({
   );
 }
 
+/** The hour is over: "past", or it ended by the server's clock (a closed or booked hour). */
+function isOver(slot: Slot, now: number | undefined): boolean {
+  return slot.state === 'past' || (now !== undefined && Date.parse(slot.end) <= now);
+}
+
+/**
+ * A staff-typed reason inside a sentence: trimmed, no end punctuation ("Net repair." would end
+ * in ".."), and the first letter lowered unless the word is an acronym ("PE class" stays).
+ */
+function reasonWords(reason: string): string {
+  const words = reason
+    .trim()
+    .replace(/[.!?。]+$/u, '')
+    .trim();
+  if (!words) return '';
+  const [first, second = ''] = [...words];
+  const acronym = second !== second.toLowerCase();
+  return acronym ? words : first.toLowerCase() + words.slice(first.length);
+}
+
 /**
  * The note under the board: why courts are closed ("Court 4 is closed 7:00 – 9:00 PM for team
  * practice."), from runs of closed hours still to come, then how to book. At most two closures are
  * named; the cells say the rest.
  */
-function closureSentences(courts: CourtSlots[]): string[] {
+function closureSentences(courts: CourtSlots[], now: number | undefined): string[] {
   // Runs of closed hours per court, then courts with the same run and reason share one sentence.
   const groups = new Map<string, { courts: string[]; range: string; reason: string }>();
   for (const court of courts) {
@@ -200,8 +229,9 @@ function closureSentences(courts: CourtSlots[]): string[] {
       run = null;
     };
     for (const slot of court.slots) {
-      if (slot.state === 'blocked') {
-        const reason = slot.block_reason?.trim() ?? '';
+      // A closure that is already over is not news.
+      if (slot.state === 'blocked' && !isOver(slot, now)) {
+        const reason = reasonWords(slot.block_reason ?? '');
         if (run && run.end === slot.start && run.reason === reason) {
           run.end = slot.end;
         } else {
@@ -219,7 +249,7 @@ function closureSentences(courts: CourtSlots[]): string[] {
       names.length === 1
         ? `${names[0]} is`
         : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} are`;
-    const why = reason ? ` for ${reason.charAt(0).toLowerCase()}${reason.slice(1)}` : '';
+    const why = reason ? ` for ${reason}` : '';
     return `${who} closed ${range}${why}.`;
   });
 }
@@ -228,12 +258,15 @@ export function BoardNote({
   courts,
   readOnly,
   desktop,
+  now,
 }: {
   courts: CourtSlots[];
   readOnly: boolean;
   desktop: boolean;
+  /** The server's clock: closures that have ended are left out. */
+  now?: number;
 }) {
-  const closures = closureSentences(courts);
+  const closures = closureSentences(courts, now);
   const shown = closures.slice(0, 2);
   const first = courts.find((court) => court.slots.length > 0)?.slots[0];
   const minutes = first

@@ -54,13 +54,16 @@ export function slotStatus({ state, selected = false, blockReason }: SlotStatusI
       return { ...base, display: 'full', text: 'Booked', srExtra: 'by someone else', icon: Users };
     case 'mine':
       return { ...base, display: 'mine', text: 'Yours', icon: Check, actionable: true };
-    case 'blocked':
+    case 'blocked': {
+      // A reason of only spaces (typed by staff) would leave "Closed ·" and a blank line.
+      const reason = blockReason?.trim();
       return {
         ...base,
         display: 'blocked',
-        text: blockReason ? `Closed · ${blockReason}` : 'Closed',
+        text: reason ? `Closed · ${reason}` : 'Closed',
         icon: Ban,
       };
+    }
     case 'limit':
       return {
         ...base,
@@ -76,30 +79,23 @@ export function slotStatus({ state, selected = false, blockReason }: SlotStatusI
 }
 
 /**
- * Accessible name for a slot. The visible words sit together and in the order they are drawn, so
- * speech users can say what they see (WCAG 2.5.3 label in name):
- * - `time` cell (desktop board, "2:00 PM" over "Free"): "2:00 PM, Free, Court 1, book the whole
- *   court".
- * - `court` cell (an open hour on phones, "Court 1" over "Free"; the hour is the row above):
- *   "2:00 PM, Court 1, Free, book the whole court".
+ * Accessible name for a slot cell on the board ("4 PM" column head over "Free"): "4:00 PM, Free,
+ * Court 1, book the whole court". The visible word comes right after the time, so speech users
+ * can say what they see (WCAG 2.5.3 label in name); the court is the row head, the extra words
+ * say what tapping does.
  */
 export function slotAccessibleName(
   time: string,
   status: SlotStatus,
   contextLabel?: string,
-  variant: 'time' | 'court' = 'time',
 ): string {
-  const words =
-    variant === 'court'
-      ? [time, contextLabel, status.text, status.srExtra]
-      : [time, status.text, contextLabel, status.srExtra];
-  return words.filter(Boolean).join(', ');
+  return [time, status.text, contextLabel, status.srExtra].filter(Boolean).join(', ');
 }
 
 /**
- * Visual per state (AU Native SPEC §4.5 court cells). Also the colour key. Free is a white cell
- * with an ink border and the word in green; selected is filled AU Red; yours is filled ink;
- * booked is stone; closed has a dashed border.
+ * Visual per state (AU Native board cells, 21 Dec). Also the rail's key. Free is a white box with
+ * a light border (the only boxed state, so it reads as "tap me"); yours is filled ink; selected
+ * is filled AU Red; booked, closed and over are words only (over the dimmest); limit is amber.
  */
 export const SLOT_STYLES: Record<SlotDisplayState, string> = {
   open: 'border-line-strong bg-white text-ink shadow-[0_1px_2px_rgba(30,34,34,0.06)] hover:border-ink',

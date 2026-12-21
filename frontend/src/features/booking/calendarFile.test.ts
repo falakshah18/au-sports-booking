@@ -31,7 +31,7 @@ describe('bookingIcs', () => {
     expect(contentLines(ics)).toEqual([
       'BEGIN:VCALENDAR',
       'VERSION:2.0',
-      'PRODID:-//Ahmedabad University//AU Sports//EN',
+      'PRODID:-//Ahmedabad University//Sports Booking//EN',
       'CALSCALE:GREGORIAN',
       'METHOD:PUBLISH',
       'BEGIN:VEVENT',
@@ -41,12 +41,19 @@ describe('bookingIcs', () => {
       'DTEND:20261219T143000Z',
       'SUMMARY:Badminton\\, Court 3',
       'LOCATION:University Centre\\, Level 1',
-      'DESCRIPTION:Booked with AU Sports. The whole court is yours.',
+      'DESCRIPTION:Booked with Ahmedabad University Sports Booking. The whole court is yours.',
       'STATUS:CONFIRMED',
       'TRANSP:OPAQUE',
       'END:VEVENT',
       'END:VCALENDAR',
     ]);
+  });
+
+  it('never calls the University "AU": not in the file, not in its name', () => {
+    const ics = bookingIcs(booking, 'University Centre, Level 1', NOW);
+    for (const line of contentLines(ics)) expect(line).not.toMatch(/\bAU\b/);
+    expect(ICS_FILE_NAME).toBe('ahmedabad-university-sports-booking.ics');
+    expect(ICS_FILE_NAME).not.toMatch(/(^|[^a-z])au([^a-z]|$)/i);
   });
 
   it('leaves LOCATION out when the place is unknown', () => {
@@ -132,7 +139,7 @@ describe('icsDateTime', () => {
 describe('downloadBookingIcs', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('saves au-sports-booking.ics through a temporary link and frees the URL', async () => {
+  it('saves ahmedabad-university-sports-booking.ics through a temporary link and frees the URL', async () => {
     vi.useFakeTimers();
     const created: Blob[] = [];
     URL.createObjectURL = vi.fn((blob: Blob) => {
@@ -147,7 +154,7 @@ describe('downloadBookingIcs', () => {
 
     expect(click).toHaveBeenCalledTimes(1);
     const link = click.mock.contexts[0] as HTMLAnchorElement;
-    expect(link.download).toBe(ICS_FILE_NAME);
+    expect(link.download).toBe('ahmedabad-university-sports-booking.ics');
     expect(link.href).toBe('blob:ics');
     expect(link.isConnected).toBe(false);
     expect(created[0].type).toBe('text/calendar;charset=utf-8');

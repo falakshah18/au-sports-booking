@@ -39,6 +39,7 @@ import {
   quotaFor,
   slotKey,
   takenNotice,
+  undoToastId,
   undoWindowMs,
   whenPhrase,
   type Notice,
@@ -58,14 +59,15 @@ type ChangeField = 'sport' | 'court' | 'day' | 'time';
 const NO_SPORTS: BookableSport[] = [];
 
 /**
- * S05–S08 (mobile) and SD01–SD02 (desktop) — Book a court, in AU Native (handoff SPEC §5).
- * Top to bottom: the quota line, the title, the day strip, the sport chips, the venue header and
- * the time list (phones: hours that open in place; desktop: the courts × times board). The grid
- * for one sport and day is polled every 15 s. Tap a free court → confirm sheet → "You're in!"
- * with Invite friends and a 3-minute Undo toast. `409 SLOT_FULL` keeps the student on this screen
- * with a banner and a fresh grid. `/book?sport=&venue=&start=` (Invite friends) selects the sport,
+ * S05–S08 (mobile) and SD01–SD02 (desktop) — Book a court (handoff SPEC §5).
+ * Top to bottom: the quota line, the title, the day strip, the sport tiles, the venue line and
+ * the courts × times board on every screen (phones scroll it sideways with the court column
+ * pinned; hours that are over fold behind "Earlier"), then the note under it. The grid for one
+ * sport and day is polled every 15 s. Tap a free cell → confirm sheet → "You're in!" with Invite
+ * friends and a 3-minute Undo toast. `409 SLOT_FULL` keeps the student on this screen with a
+ * banner and a fresh grid. `/book?sport=&venue=&start=` (Invite friends) selects the sport,
  * highlights and focuses the slot, or says why it can't be booked. It never books automatically.
- * Students who aren't approved see the same grid read-only, with a banner to their status page.
+ * Students who aren't approved see the same board read-only, with a banner to their status page.
  */
 export default function BookPage() {
   const { me } = useSession();
@@ -100,16 +102,22 @@ export default function BookPage() {
   const today = grid ? toIstDateString(grid.server_time) : undefined;
   const gridDate = grid?.date;
   const queryClient = useQueryClient();
-  const shownDate = useRef(gridDate);
+  const shownDate = useRef<{ view: IsoDate | undefined; date: IsoDate } | null>(null);
+  const gridIsPlaceholder = slotsQuery.isPlaceholderData;
   useEffect(() => {
-    // The grid moved to another day (a poll after IST midnight): quota and My bookings are not
-    // polled, so fetch them again for the new day instead of showing yesterday's counts.
-    if (gridDate && shownDate.current && shownDate.current !== gridDate) {
+    // The grid of the same day asked for moved to another day (a poll after IST midnight, with
+    // "today" on screen): quota, My bookings and the other sports' tiles are not polled, so fetch
+    // them again for the new day instead of showing yesterday's counts. Picking another day is
+    // not this: that day's own queries load it, and fetching them again would double the requests.
+    if (!gridDate || gridIsPlaceholder) return;
+    const shown = shownDate.current;
+    if (shown && shown.view === viewDate && shown.date !== gridDate) {
       void queryClient.invalidateQueries({ queryKey: queryKeys.quota.all });
       void queryClient.invalidateQueries({ queryKey: queryKeys.myBookings });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.slots.summary(viewDate) });
     }
-    if (gridDate) shownDate.current = gridDate;
-  }, [gridDate, queryClient]);
+    shownDate.current = { view: viewDate, date: gridDate };
+  }, [gridDate, gridIsPlaceholder, viewDate, queryClient]);
   // 404 from GET /slots: the sport was closed since GET /sports was cached. Fetch the sports again
   // so its chip goes and another sport is shown, instead of a stale grid that can't refresh.
   const sportGone = isApiError(slotsQuery.error, 'NOT_FOUND');
@@ -177,7 +185,11 @@ export default function BookPage() {
         });
       } else {
         setHighlightKey(slotKey(found.court.venue_id, found.slot.start));
-        if (found.slot.state === 'past') setShowEarlier(true);
+        // A linked hour that is over (closed or booked then, too) is folded: unfold it.
+        const over =
+          found.slot.state === 'past' ||
+          (serverNow !== undefined && Date.parse(found.slot.end) <= serverNow);
+        if (over) setShowEarlier(true);
         const why = linkNotice(found.court, found.slot, quota);
         setNotice(why);
       }
@@ -239,7 +251,10 @@ export default function BookPage() {
       void navigate('/my-bookings');
       return;
     }
+    // The board on screen is the previous sport's or day's while the next one loads: a tap on it
+    // would book the wrong court or day.
     if (readOnly || !isBookable(slot.state) || grid?.sport_id !== sportId) return;
+    if (slotsQuery.isPlaceholderData) return;
     createBooking.reset();
     setSelection({ venueId: court.venue_id, start: slot.start });
     setNotice(null);
@@ -248,6 +263,10 @@ export default function BookPage() {
   }
 
   function closeSheet() {
+    // Escape, Close, the backdrop or a Change link while the booking is being sent: keep the sheet
+    // until the answer comes. Closing would drop it (reset() detaches the request), so a court
+    // booked on the server would never say "You're in!" (the same bug as #86 for Cancel).
+    if (bookingInFlight.current) return;
     setSelection(null);
     createBooking.reset();
     clearLinkParams();
@@ -255,6 +274,7 @@ export default function BookPage() {
 
   /** "Change" in the confirm sheet: close it and put focus on the control it names. */
   function changeFromSheet(field: ChangeField) {
+    if (bookingInFlight.current) return;
     pendingFocus.current = { field, key: selectedKey };
     closeSheet();
     setFocusTick((tick) => tick + 1);
@@ -274,11 +294,17 @@ export default function BookPage() {
     }
   }
 
+  // The Undo toast on screen, if any: one at a time (a new booking replaces the old one's).
+  const undoToastShown = useRef<string | null>(null);
+
   function showUndoToast(booking: Booking) {
     const ms = undoWindowMs(booking);
     if (!settings?.enable_self_cancellation || ms <= 0) return;
+    if (undoToastShown.current) toast.dismiss(undoToastShown.current);
+    // Named after the booking, so cancelling it in My bookings or the rail closes this toast.
+    undoToastShown.current = undoToastId(booking.id);
     toast.show({
-      id: 'booking-undo',
+      id: undoToastShown.current,
       message: `Booked. Undo within ${Math.max(1, Math.round(ms / 60_000))} min`,
       icon: CircleCheck,
       duration: ms,
@@ -396,8 +422,9 @@ export default function BookPage() {
           selectedKey={selectedKey}
           highlightKey={highlightKey}
           onPick={pickSlot}
+          now={serverNow}
         />
-        <BoardNote courts={courts} readOnly={readOnly} desktop={isDesktop} />
+        <BoardNote courts={courts} readOnly={readOnly} desktop={isDesktop} now={serverNow} />
       </div>
     );
   }

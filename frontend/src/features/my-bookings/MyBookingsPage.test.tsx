@@ -58,6 +58,11 @@ function fakeBooking(overrides: Partial<Booking>): Booking {
   };
 }
 
+/** A cancelled card greys its sport out: the photo, or the drawn mark for a sport with none. */
+function greyedThumb(card: Element) {
+  return card.querySelector('.opacity-45.grayscale img, [data-sport-mark="off"]');
+}
+
 describe('MyBookingsPage — Upcoming (S09)', () => {
   it('lists the booking (no player counts), the free-cancel time and the office cancellation', async () => {
     renderPage();
@@ -84,12 +89,15 @@ describe('MyBookingsPage — Upcoming (S09)', () => {
     // Yesterday's game cancelled by the office, with the reason quoted and signed with the day
     // the office cancelled it.
     const yesterday = within(list).getByRole('list', { name: 'Yesterday, Thursday 10 December' });
-    expect(within(yesterday).getByText('Cancelled by office')).toHaveClass('text-danger');
+    expect(within(yesterday).getByText('Cancelled by the Sports Office')).toHaveClass(
+      'text-danger',
+    );
     expect(
       within(yesterday).getByText('“Court closed for inter-college practice. Sorry!”'),
     ).toBeInTheDocument();
-    expect(within(yesterday).getByText('Sports office, 10 Dec')).toBeInTheDocument();
-    expect(yesterday.querySelector('[data-sport-mark="off"]')).not.toBeNull();
+    expect(within(yesterday).getByText('Sports Office, 10 Dec')).toBeInTheDocument();
+    // Badminton has a photo: it is greyed out on a cancelled card.
+    expect(yesterday.querySelector('.opacity-45.grayscale img')).not.toBeNull();
     expect(within(yesterday).getByRole('heading', { level: 3 })).toHaveClass(
       'line-through',
       'text-slate',
@@ -292,7 +300,7 @@ describe('MyBookingsPage — cancel your booking (S10)', () => {
 });
 
 describe('MyBookingsPage — Past', () => {
-  it('tags past bookings Played / Cancelled / Cancelled by office (no No-show)', async () => {
+  it('tags past bookings Played / Cancelled / Cancelled by the Sports Office (no No-show)', async () => {
     const past = (id: string, status: Booking['status'], reason: string | null = null) =>
       fakeBooking({
         id,
@@ -334,8 +342,8 @@ describe('MyBookingsPage — Past', () => {
     const mine = within(list).getByText('Cancelled').closest('li')!;
     expect(within(list).getByText('Cancelled')).toHaveClass('text-slate');
     expect(mine.querySelector('blockquote')).toBeNull();
-    expect(mine.querySelector('[data-sport-mark="off"]')).not.toBeNull();
-    expect(within(list).getAllByText('Cancelled by office')).toHaveLength(3);
+    expect(greyedThumb(mine)).not.toBeNull();
+    expect(within(list).getAllByText('Cancelled by the Sports Office')).toHaveLength(3);
     expect(within(list).getByText(/“Court maintenance”/)).toBeInTheDocument();
     // Every office cancellation shows its reason; the expiry code becomes a plain sentence.
     expect(
@@ -349,7 +357,7 @@ describe('MyBookingsPage — Past', () => {
     ).toBeInTheDocument();
   });
 
-  it('signs an office cancellation with the IST day it was cancelled, or "Sports office" alone', async () => {
+  it('signs an office cancellation with the IST day it was cancelled, or "Sports Office" alone', async () => {
     const cancelled = (
       id: string,
       status: Booking['status'],
@@ -390,11 +398,11 @@ describe('MyBookingsPage — Past', () => {
     const list = screen.getByRole('list', { name: 'Past bookings' });
     const signOffOf = (quote: string) =>
       within(list).getByText(quote).closest('figure')!.querySelector('figcaption')!.textContent;
-    expect(signOffOf('“Court maintenance”')).toBe('Sports office, 7 Dec');
-    expect(signOffOf('“Practice”')).toBe('Sports office');
-    expect(signOffOf('“Floor polishing”')).toBe('Sports office, 30 Dec 2025');
+    expect(signOffOf('“Court maintenance”')).toBe('Sports Office, 7 Dec');
+    expect(signOffOf('“Practice”')).toBe('Sports Office');
+    expect(signOffOf('“Floor polishing”')).toBe('Sports Office, 30 Dec 2025');
     const mine = within(list).getByText('Cancelled').closest('li')!;
     expect(mine.querySelector('figcaption')).toBeNull();
-    expect(mine.textContent).not.toMatch(/Sports office/);
+    expect(mine.textContent).not.toMatch(/Sports Office/i);
   });
 });

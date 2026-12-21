@@ -1,25 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '@/lib/api/client';
 import type { Booking, CourtSlots, Quota, Slot, SlotGrid } from '@/lib/api/types';
+import { toIstDateString } from '@/lib/time';
 import { makeMe } from '@/test/utils';
 import {
   bookingErrorNotice,
-  bookingHint,
   cancelInfo,
   closedText,
   confirmLines,
   dayLabel,
   findSlot,
   formatSlotRange,
-  formatWhen,
   linkNotice,
   parseDeepLink,
   parseSportParam,
   quotaFor,
-  quotaLine,
   remainingFor,
   undoWindowMs,
-  venueWhen,
   whenPhrase,
 } from './bookingUtils';
 
@@ -163,53 +160,6 @@ describe('confirmLines at the edges', () => {
   });
 });
 
-describe('venueWhen (venue header, SPEC §4.4)', () => {
-  /** One court with these hours (HH:MM IST, on 11 Dec) in these states. */
-  const hours = (...cells: [string, Slot['state']][]) => [
-    court({
-      slots: cells.map(([start, state]) =>
-        slot({
-          start: iso(start),
-          end: iso(`${String(Number(start.slice(0, 2)) + 1).padStart(2, '0')}:00`),
-          state,
-        }),
-      ),
-    }),
-  ];
-
-  it('says "this evening" on today when every hour still to come starts at 5 PM or later', () => {
-    const courts = hours(
-      ['16:00', 'past'],
-      ['17:00', 'open'],
-      ['18:00', 'full'],
-      ['20:00', 'open'],
-    );
-    expect(venueWhen(courts, '2026-12-11', '2026-12-11')).toBe('this evening');
-    // Before the grid has a date (first load), it is today's grid.
-    expect(venueWhen(courts, undefined, '2026-12-11')).toBe('this evening');
-  });
-
-  it('says "today" when an hour before 5 PM is still to come, even a full or closed one', () => {
-    expect(venueWhen(hours(['16:00', 'full'], ['17:00', 'open']), '2026-12-11', '2026-12-11')).toBe(
-      'today',
-    );
-    expect(
-      venueWhen(hours(['16:30', 'blocked'], ['19:00', 'open']), '2026-12-11', '2026-12-11'),
-    ).toBe('today');
-  });
-
-  it('says "today" when every hour is over (nothing left to call an evening)', () => {
-    expect(venueWhen(hours(['17:00', 'past'], ['18:00', 'past']), '2026-12-11', '2026-12-11')).toBe(
-      'today',
-    );
-  });
-
-  it('names any other day, evening hours or not', () => {
-    expect(venueWhen(hours(['18:00', 'open']), '2026-12-12', '2026-12-11')).toBe('on Sat 12 Dec');
-    expect(venueWhen(hours(['09:00', 'open']), '2026-12-12', '2026-12-11')).toBe('on Sat 12 Dec');
-  });
-});
-
 describe('IST day words', () => {
   it('say Today / Tomorrow / Yesterday around midnight', () => {
     expect(dayLabel('2026-12-12', '2026-12-11')).toBe('Tomorrow');
@@ -219,9 +169,8 @@ describe('IST day words', () => {
     expect(whenPhrase('2026-12-12', '2026-12-11')).toBe('on Sat 12 Dec');
     expect(whenPhrase(undefined, '2026-12-11')).toBe('today');
     // A slot starting at 00:00 IST belongs to the new day even though UTC is still the old one.
-    expect(formatWhen('2026-12-11T18:30:00Z', '2026-12-11T19:30:00Z', '2026-12-11')).toBe(
-      'Tomorrow, 12:00 – 1:00 AM',
-    );
+    expect(dayLabel(toIstDateString('2026-12-11T18:30:00Z'), '2026-12-11')).toBe('Tomorrow');
+    expect(formatSlotRange('2026-12-11T18:30:00Z', '2026-12-11T19:30:00Z')).toBe('12:00 – 1:00 AM');
   });
 
   it('writes the shorter final slot and AM/PM crossings correctly', () => {
@@ -255,14 +204,6 @@ describe('quota', () => {
     expect(quotaFor(quota, 1, [])).toMatchObject({ remaining: 2 });
     expect(quotaFor(quota, 7, [1])).toBeNull();
     expect(quotaFor(undefined, 1)).toBeNull();
-    const usedUp = quotaFor(quota, 1, [1])!;
-    expect(quotaLine(usedUp, 'today')).toBe("You've used your bookings on every court today");
-    expect(quotaLine({ ...usedUp, usedUp: false }, 'today')).toBe(
-      'You can book each court 2 times today',
-    );
-    expect(quotaLine({ ...usedUp, limit: 1, usedUp: false }, 'today')).toBe(
-      'You can book each court 1 time today',
-    );
   });
 
   it('only counts quota for the same day as the booking', () => {
@@ -323,12 +264,6 @@ describe('slot lookups and wording', () => {
     expect(findSlot(grid, 1, '2026-12-11T10:30:00Z')).not.toBeNull();
     expect(findSlot(grid, 2, iso('16:00'))).toBeNull();
     expect(findSlot(undefined, 1, iso('16:00'))).toBeNull();
-  });
-
-  it('the hint says one booking takes the whole court, with no counts', () => {
-    expect(bookingHint(false)).toBe('Tap a free time to book the whole court for your group.');
-    expect(bookingHint(true)).toBe('Click a free time to book the whole court for your group.');
-    expect(bookingHint(true)).not.toMatch(/spot|\d/);
   });
 
   it('explains every non-bookable link state in words', () => {

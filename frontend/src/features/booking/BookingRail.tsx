@@ -113,12 +113,17 @@ export function SlotLegend({ className }: { className?: string }) {
               data-swatch={item.display}
               className={cn(
                 'inline-flex h-8 w-[4.25rem] shrink-0 items-center justify-center rounded-au border text-[0.75rem]',
-                SLOT_STYLES[item.display],
+                // The board's past cells are faint but aria-disabled; the key's word must be legible.
+                item.display === 'past'
+                  ? SLOT_STYLES.past.replace('text-dim-day', 'text-dim')
+                  : SLOT_STYLES[item.display],
                 (item.display === 'open' || item.display === 'mine') && 'font-semibold',
               )}
             >
               {item.label === 'Limit reached' ? 'Limit' : item.label}
             </span>
+            {/* The mini cell is hidden from screen readers: say its word here. */}
+            <span className="sr-only">{item.label}: </span>
             <span>{item.meaning.charAt(0).toUpperCase() + item.meaning.slice(1)}</span>
           </li>
         ))}

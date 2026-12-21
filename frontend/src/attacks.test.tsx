@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { db, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { api } from '@/mocks/utils';
-import { findCourtCell, findHourRow } from '@/features/booking/hourList.testUtils';
+import { bookButton, findSlotCell, freeCell } from '@/features/booking/board.testUtils';
 import { clearCsrfCookie, renderApp } from '@/test/app';
 
 /*
@@ -31,12 +31,12 @@ function countRequests(method: string, suffix: string) {
   return seen;
 }
 
-const FOUR_PM = '4:00 PM, Court 1, Free, book the whole court';
+const FOUR_PM = freeCell('4:00 PM', 'Court 1');
 
 async function openSheet() {
   const app = renderApp('/book');
-  // AU Native time list: the courts of 4 PM show once that hour is open.
-  await app.user.click(await findCourtCell(FOUR_PM, app.user));
+  // The courts × times board: tap the 4 PM cell of Court 1.
+  await app.user.click(await findSlotCell(FOUR_PM));
   const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
   return { ...app, dialog };
 }
@@ -45,7 +45,7 @@ describe('booking under attack', () => {
   it('books once on a double-click of "Book the court"', async () => {
     const posts = countRequests('POST', '/bookings');
     const { user, dialog } = await openSheet();
-    await user.dblClick(within(dialog).getByRole('button', { name: 'Book the court' }));
+    await user.dblClick(bookButton(dialog));
     expect(await screen.findByRole('heading', { name: "You're in!" })).toBeInTheDocument();
     expect(posts).toHaveLength(1);
     expect(posts[0].headers.get('X-CSRF-Token')).toBe('mock-csrf-token');
@@ -55,7 +55,7 @@ describe('booking under attack', () => {
     const before = db.bookings.length;
     const { user, dialog } = await openSheet();
     clearCsrfCookie();
-    await user.click(within(dialog).getByRole('button', { name: 'Book the court' }));
+    await user.click(bookButton(dialog));
     expect(
       await within(dialog).findByText(
         'Your session needs a refresh. Reload the page and try again.',
@@ -75,20 +75,18 @@ describe('booking under attack', () => {
       ),
     );
     const { user, dialog } = await openSheet();
-    await user.click(within(dialog).getByRole('button', { name: 'Book the court' }));
+    await user.click(bookButton(dialog));
     expect(
       await within(dialog).findByText('Too many tries. Please wait a few seconds and try again.'),
     ).toBeVisible();
-    expect(within(dialog).getByRole('button', { name: 'Book the court' })).toBeDisabled();
-    await waitFor(() =>
-      expect(within(dialog).getByRole('button', { name: 'Book the court' })).toBeEnabled(),
-    );
+    expect(bookButton(dialog)).toBeDisabled();
+    await waitFor(() => expect(bookButton(dialog)).toBeEnabled());
   });
 
   it('keeps the sheet and says the server could not be reached when the network drops', async () => {
     server.use(http.post(api('/bookings'), () => HttpResponse.error()));
     const { user, dialog } = await openSheet();
-    await user.click(within(dialog).getByRole('button', { name: 'Book the court' }));
+    await user.click(bookButton(dialog));
     expect(
       await within(dialog).findByText(
         "We couldn't reach the server. Check your connection and try again.",
@@ -105,7 +103,7 @@ describe('booking under attack', () => {
     );
     const posts = countRequests('POST', '/bookings');
     const { user, dialog } = await openSheet();
-    const button = within(dialog).getByRole('button', { name: 'Book the court' });
+    const button = bookButton(dialog);
     await user.click(button);
     await waitFor(() => expect(button).toBeDisabled());
     expect(button).toHaveAttribute('aria-busy', 'true');
@@ -117,7 +115,7 @@ describe('booking under attack', () => {
   it('shows the new booking in My bookings straight after booking (no stale list)', async () => {
     const { user, dialog, router } = await openSheet();
     // My bookings was already loaded (and cached) before the booking.
-    await user.click(within(dialog).getByRole('button', { name: 'Book the court' }));
+    await user.click(bookButton(dialog));
     await screen.findByRole('heading', { name: "You're in!" });
     await router.navigate('/my-bookings');
     expect(await screen.findByText(/4:00 – 5:00 PM/)).toBeInTheDocument();
@@ -125,22 +123,66 @@ describe('booking under attack', () => {
 
   it('can be done with the keyboard only, and Escape closes the sheet', async () => {
     const { user } = renderApp('/book');
-    // Enter on the 4 PM hour opens it and puts focus on its first free court (Court 1).
-    const hour = await findHourRow('4:00 PM');
-    hour.focus();
-    await user.keyboard('{Enter}');
-    await waitFor(() =>
-      expect(document.activeElement).toBe(screen.getByRole('button', { name: FOUR_PM })),
-    );
+    // The free cell is a plain button in the tab order: focus it and press Enter.
+    const cell = await findSlotCell(FOUR_PM);
+    cell.focus();
     await user.keyboard('{Enter}');
     const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
     await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    // Focus returns to the slot that opened the sheet.
-    await waitFor(() =>
-      expect(document.activeElement).toBe(screen.getByRole('button', { name: FOUR_PM })),
-    );
+    // Focus returns to the slot that opened the sheet; Space opens it again and Tab reaches Book.
+    await waitFor(() => expect(screen.getByRole('button', { name: FOUR_PM })).toHaveFocus());
+    await user.keyboard(' ');
+    const again = await screen.findByRole('dialog', { name: 'Book this court?' });
+    const book = bookButton(again);
+    for (let i = 0; i < 12 && document.activeElement !== book; i += 1) await user.tab();
+    expect(book).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('heading', { name: "You're in!" })).toHaveFocus();
+  });
+
+  it('keeps cells that cannot be booked reachable by keyboard, and Enter on them does nothing', async () => {
+    const { user } = renderApp('/book');
+    const booked = await findSlotCell('2:00 PM, Booked, Court 1, by someone else');
+    expect(booked).toHaveAttribute('aria-disabled', 'true');
+    expect(booked).not.toBeDisabled();
+    booked.focus();
+    await user.keyboard('{Enter}');
+    await user.keyboard(' ');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('closes the Undo toast when the booking is cancelled in My bookings (no stale Undo)', async () => {
+    // Found in the browser (22 Dec): book, open My bookings and cancel there within 3 minutes;
+    // the "Booked. Undo within 3 min" toast stayed, and its Undo then said "too late".
+    const { user, dialog, router } = await openSheet();
+    await user.click(bookButton(dialog));
+    await screen.findByRole('heading', { name: "You're in!" });
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
+
+    await router.navigate('/my-bookings');
+    const fourPm = (await screen.findByRole('heading', { name: '4:00 – 5:00 PM' })).closest('li')!;
+    await user.click(within(fourPm).getByRole('button', { name: 'Cancel' }));
+    await user.click(within(fourPm).getByRole('button', { name: 'Cancel booking' }));
+    expect(await screen.findByText('Your 4:00 PM booking is cancelled.')).toBeInTheDocument();
+    expect(screen.queryByText(/^Booked\. Undo within/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+    expect(screen.queryByText("It's too late to cancel this booking yourself.")).toBeNull();
+  });
+
+  it("keeps another booking's Undo toast when a different booking is cancelled", async () => {
+    const { user, dialog, router } = await openSheet();
+    await user.click(bookButton(dialog));
+    await screen.findByRole('heading', { name: "You're in!" });
+
+    // Ananya's Table tennis booking (5 PM) is cancelled; the 4 PM Badminton Undo stays.
+    await router.navigate('/my-bookings');
+    const fivePm = (await screen.findByRole('heading', { name: '5:00 – 6:00 PM' })).closest('li')!;
+    await user.click(within(fivePm).getByRole('button', { name: 'Cancel' }));
+    await user.click(within(fivePm).getByRole('button', { name: 'Cancel booking' }));
+    expect(await screen.findByText('Your 5:00 PM booking is cancelled.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
   });
 
   it('says plainly when no sport is open', async () => {
@@ -153,16 +195,20 @@ describe('booking under attack', () => {
     const long = `Court ${'Ω'.repeat(120)}`;
     db.venues.find((v) => v.id === 1)!.name = long;
     db.venues.find((v) => v.id === 2)!.name = 'ملعب ٢ 🏸';
-    renderApp('/book');
-    // The 2 PM hour is open on load: every court cell names its court, as text.
+    const { user } = renderApp('/book');
+    // Every cell names its court, and the pinned row heads show the names as text.
     expect(
-      await screen.findByRole('button', { name: `2:00 PM, ${long}, Booked, by someone else` }),
+      await screen.findByRole('button', { name: `2:00 PM, Booked, ${long}, by someone else` }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: '2:00 PM, ملعب ٢ 🏸, Booked, by someone else' }),
+      screen.getByRole('button', { name: '2:00 PM, Booked, ملعب ٢ 🏸, by someone else' }),
     ).toBeInTheDocument();
-    expect(screen.getByText(long)).toBeInTheDocument();
-    expect(screen.getByText('ملعب ٢ 🏸')).toBeInTheDocument();
+    expect(screen.getByRole('rowheader', { name: long })).toBeInTheDocument();
+    expect(screen.getByRole('rowheader', { name: 'ملعب ٢ 🏸' })).toBeInTheDocument();
+    // The confirm sheet and its button say the long name too, as text.
+    await user.click(screen.getByRole('button', { name: freeCell('4:00 PM', long) }));
+    const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
+    expect(within(dialog).getByRole('button', { name: `Book ${long}, 4–5 PM` })).toBeVisible();
   });
 });
 

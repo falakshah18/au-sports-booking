@@ -47,12 +47,14 @@ function detailRows(container: HTMLElement) {
 afterEach(() => vi.restoreAllMocks());
 
 describe('BookingSuccess (AU Native, SPEC §4.7)', () => {
-  it('shows AU\'s photo with its caption, "Booked" and focuses "You\'re in!"', () => {
+  it('shows the University\'s photo with its caption, "Booked" and focuses "You\'re in!"', () => {
     const { container } = renderSuccess();
     const img = container.querySelector('figure img');
     expect(img).toHaveAttribute('alt', '');
     expect(screen.getByText('Badminton hall, University Centre, Level 1')).toBeInTheDocument();
-    expect(screen.getByText('Photo: AU')).toBeInTheDocument();
+    expect(screen.getByText('Photo: Ahmedabad University')).toBeInTheDocument();
+    // The University is never "AU" in anything the student reads (owner, 22 Dec).
+    expect(document.body.textContent).not.toMatch(/\bAU\b/);
     expect(screen.getByText('Booked')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: "You're in!" })).toHaveFocus();
   });
@@ -69,11 +71,13 @@ describe('BookingSuccess (AU Native, SPEC §4.7)', () => {
     expect(document.body.textContent).not.toMatch(/spot|\d+ of \d+|players?/i);
   });
 
-  it('skips the photo and Where for a sport the office added later', () => {
+  it('skips the photo and Where for a sport the office added later, and still focuses the title', () => {
     const { container } = renderSuccess({ booking: { ...booking, sport_name: 'Archery' } });
     expect(container.querySelector('figure')).toBeNull();
-    expect(screen.queryByText('Photo: AU')).not.toBeInTheDocument();
+    expect(container.querySelector('img')).toBeNull();
+    expect(screen.queryByText(/^Photo:/)).not.toBeInTheDocument();
     expect(detailRows(container).map(([label]) => label)).toEqual(['Court', 'Day', 'Time']);
+    expect(screen.getByRole('heading', { level: 1, name: "You're in!" })).toHaveFocus();
   });
 
   it.each([
@@ -105,7 +109,14 @@ describe('BookingSuccess (AU Native, SPEC §4.7)', () => {
     renderSuccess();
     await userEvent.click(screen.getByRole('button', { name: 'Add to calendar' }));
     expect(click).toHaveBeenCalledTimes(1);
-    expect((click.mock.contexts[0] as HTMLAnchorElement).download).toBe('au-sports-booking.ics');
+    // Never "AU", even in the name the student sees in their downloads.
+    expect((click.mock.contexts[0] as HTMLAnchorElement).download).toBe(
+      'ahmedabad-university-sports-booking.ics',
+    );
+    expect(blobs).toHaveLength(1);
+    expect(blobs[0]).toBeInstanceOf(File);
+    expect((blobs[0] as File).name).toBe('ahmedabad-university-sports-booking.ics');
+    expect(blobs[0].type).toBe('text/calendar;charset=utf-8');
     const text = await blobs[0].text();
     expect(text).toContain('DTSTART:20261219T133000Z');
     expect(text).toContain('SUMMARY:Badminton\\, Court 3');

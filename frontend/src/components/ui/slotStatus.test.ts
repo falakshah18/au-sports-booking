@@ -39,6 +39,14 @@ describe('slotStatus', () => {
     expect(slotStatus({ state: 'blocked', blockReason: null }).text).toBe('Closed');
   });
 
+  it('a reason of only spaces or line breaks reads "Closed", and a padded one is trimmed', () => {
+    expect(slotStatus({ state: 'blocked', blockReason: '   ' }).text).toBe('Closed');
+    expect(slotStatus({ state: 'blocked', blockReason: '\n\t ' }).text).toBe('Closed');
+    expect(slotStatus({ state: 'blocked', blockReason: '  Practice \n' }).text).toBe(
+      'Closed · Practice',
+    );
+  });
+
   it('selected only applies to bookable slots', () => {
     expect(slotStatus({ state: 'open', selected: true })).toMatchObject({
       display: 'selected',
@@ -61,35 +69,32 @@ describe('slotStatus', () => {
 });
 
 describe('slotAccessibleName', () => {
-  it('joins time, text, context and extra words, skipping blanks', () => {
+  it('joins time, the visible word, the court and what tapping does, skipping blanks', () => {
     expect(slotAccessibleName('2:00 PM', slotStatus({ state: 'open' }), 'Court 1')).toBe(
       '2:00 PM, Free, Court 1, book the whole court',
     );
     expect(slotAccessibleName('2:00 PM', slotStatus({ state: 'past' }))).toBe('2:00 PM, Over');
-  });
-
-  it('puts the court before the state in a court cell, the order they are drawn (WCAG 2.5.3)', () => {
-    expect(slotAccessibleName('2:00 PM', slotStatus({ state: 'open' }), 'Court 1', 'court')).toBe(
-      '2:00 PM, Court 1, Free, book the whole court',
-    );
     expect(
       slotAccessibleName(
         '2:00 PM',
         slotStatus({ state: 'blocked', blockReason: 'Practice' }),
         'Court 1',
-        'court',
       ),
-    ).toBe('2:00 PM, Court 1, Closed · Practice');
+    ).toBe('2:00 PM, Closed · Practice, Court 1');
+  });
+
+  it('takes no layout variant: the board is the only time view', () => {
+    expect(slotAccessibleName).toHaveLength(3);
   });
 });
 
 describe('SLOT_KEY', () => {
   it('lists the states in board order with plain labels', () => {
     expect(SLOT_KEY.map((k) => [k.display, k.label, k.meaning])).toEqual([
-      ['open', 'Free', 'tap to book the whole court'],
+      ['open', 'Free', 'book it for the whole hour'],
       ['mine', 'Yours', 'you booked it'],
       ['full', 'Booked', 'someone else has it'],
-      ['blocked', 'Closed', 'by the sports office (reason shown)'],
+      ['blocked', 'Closed', 'closed by the Sports Office, with the reason'],
       ['limit', 'Limit reached', "you've used today's bookings"],
       ['past', 'Over', 'the time has passed'],
     ]);
@@ -97,6 +102,26 @@ describe('SLOT_KEY', () => {
 
   it('every key entry has a slot style', () => {
     for (const k of SLOT_KEY) expect(SLOT_STYLES[k.display]).toBeTruthy();
+  });
+
+  it('never says "AU": the office is the Sports Office of Ahmedabad University', () => {
+    for (const k of SLOT_KEY) expect(`${k.label} ${k.meaning}`).not.toMatch(/\bAU\b/);
+  });
+});
+
+describe('SLOT_STYLES (21 Dec look)', () => {
+  it('boxes only Free: a white box with a light border', () => {
+    expect(SLOT_STYLES.open).toMatch(/\bbg-white\b/);
+    expect(SLOT_STYLES.open).toMatch(/\bborder-line-strong\b/);
+    for (const state of ['full', 'blocked', 'past', 'limit'] as const) {
+      expect(SLOT_STYLES[state]).toMatch(/\bborder-transparent\b/);
+      expect(SLOT_STYLES[state]).toMatch(/\bbg-transparent\b/);
+    }
+  });
+
+  it('fills Yours with ink and Selected with AU Red', () => {
+    expect(SLOT_STYLES.mine).toMatch(/\bbg-ink\b.*\btext-white\b/);
+    expect(SLOT_STYLES.selected).toMatch(/\bbg-au-red\b.*\btext-white\b/);
   });
 
   it('never mentions spots or counts', () => {

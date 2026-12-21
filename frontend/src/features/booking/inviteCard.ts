@@ -10,7 +10,7 @@
  * own 1200 × 630 preview of it (backend `app/api/invite.py`, ADR-018); a friend who taps it lands
  * on the Book page with that time picked out.
  */
-import auLogo from '@/assets/brand/au-logo.png';
+import auLogo from '@/assets/brand/au-logo.webp';
 import { sportMeta } from '@/components/brand/sportMeta';
 import type { Booking } from '@/lib/api/types';
 import { toIstDateString } from '@/lib/time';
@@ -96,13 +96,13 @@ export function inviteCardAlt(model: InviteCardModel): string {
   return `Invite card: ${model.sport}, ${model.court}, ${model.day}, ${model.time}. ${by} the whole court.`;
 }
 
-/** "badminton-court-2-friday-11-december.png" */
+/** "badminton-court-2-friday-11-december.jpg" */
 export function inviteFileName(model: InviteCardModel): string {
   const slug = `${model.sport} ${model.court} ${model.day}`
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
-  return `${slug || 'invite'}.png`;
+  return `${slug || 'invite'}.jpg`;
 }
 
 /** What a sport's bookable place is called on the card: "Court", "Table", "Net" or "Ground". */
@@ -446,10 +446,11 @@ export async function renderInviteCard(model: InviteCardModel): Promise<File | n
 
   const blob = await new Promise<Blob | null>((resolve) => {
     try {
-      canvas.toBlob(resolve, 'image/png');
+      // JPEG at 0.9: the photo makes a PNG about 1.6 MB; this is a few hundred KB to share.
+      canvas.toBlob(resolve, 'image/jpeg', 0.9);
     } catch {
       resolve(null);
     }
   });
-  return blob ? new File([blob], inviteFileName(model), { type: 'image/png' }) : null;
+  return blob ? new File([blob], inviteFileName(model), { type: 'image/jpeg' }) : null;
 }

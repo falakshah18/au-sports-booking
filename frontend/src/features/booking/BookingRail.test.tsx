@@ -32,23 +32,61 @@ const booking: Booking = {
 };
 
 function legendList() {
-  const section = screen.getByRole('region', { name: 'Colour key' });
+  const section = screen.getByRole('region', { name: 'What the times mean' });
   return { section, items: within(section).getAllByRole('listitem') };
 }
 
-describe('SlotLegend (colour key)', () => {
-  it('has a "Colour key" heading and one list item per SLOT_KEY entry, in order', () => {
+describe('SlotLegend (what the times mean)', () => {
+  it('draws every word in the key dark enough to read (4.5:1): no faint "Over"', () => {
+    // axe checks the key's words even though the mini cells are hidden from screen readers. The
+    // board's past cells may stay faint (they are aria-disabled), the key's "Over" may not.
     render(<SlotLegend />);
-    expect(screen.getByRole('heading', { name: 'Colour key' })).toBeInTheDocument();
+    const swatches = legendList().items.map((li) => li.querySelector('[data-swatch]'));
+    for (const swatch of swatches) expect(swatch?.className).not.toMatch(/\btext-dim-day\b/);
+  });
+
+  it('has a "What the times mean" heading and one mini cell and meaning per SLOT_KEY entry', () => {
+    render(<SlotLegend />);
+    expect(screen.getByRole('heading', { name: 'What the times mean' })).toBeInTheDocument();
     const { items } = legendList();
     expect(items).toHaveLength(SLOT_KEY.length);
-    expect(items.map((li) => li.textContent)).toEqual([
-      'Free — tap to book the whole court',
-      'Yours — you booked it',
-      'Booked — someone else has it',
-      'Closed — by the sports office (reason shown)',
-      "Limit reached — you've used today's bookings",
-      'Over — the time has passed',
+    // The mini cells say the word drawn in the board's cells ("Limit" for "Limit reached").
+    expect(items.map((li) => li.querySelector('[data-swatch]')?.textContent)).toEqual([
+      'Free',
+      'Yours',
+      'Booked',
+      'Closed',
+      'Limit',
+      'Over',
+    ]);
+    expect(items.map((li) => li.lastElementChild?.textContent)).toEqual([
+      'Book it for the whole hour',
+      'You booked it',
+      'Someone else has it',
+      'Closed by the Sports Office, with the reason',
+      "You've used today's bookings",
+      'The time has passed',
+    ]);
+  });
+
+  it('a screen reader hears each word with its meaning, not the meanings alone', () => {
+    // The mini cells are hidden from screen readers (they are pictures of cells), so each item
+    // says the cell's word in text: "Free: Book it for the whole hour".
+    render(<SlotLegend />);
+    const { items } = legendList();
+    const heard = items.map((li) =>
+      [...li.childNodes]
+        .filter((node) => !(node instanceof Element && node.getAttribute('aria-hidden') === 'true'))
+        .map((node) => node.textContent)
+        .join(''),
+    );
+    expect(heard).toEqual([
+      'Free: Book it for the whole hour',
+      'Yours: You booked it',
+      'Booked: Someone else has it',
+      'Closed: Closed by the Sports Office, with the reason',
+      "Limit reached: You've used today's bookings",
+      'Over: The time has passed',
     ]);
   });
 
@@ -75,8 +113,10 @@ describe('SlotLegend (colour key)', () => {
       const button = screen.getByRole('button');
       expect(button).toHaveAttribute('data-state', display);
       for (const cls of SLOT_STYLES[display].split(' ')) {
-        expect(swatch).toHaveClass(cls);
         expect(button).toHaveClass(cls);
+        // The one exception: the key's "Over" is drawn in the readable dim grey, not the faint one.
+        if (display === 'past' && cls === 'text-dim-day') expect(swatch).toHaveClass('text-dim');
+        else expect(swatch).toHaveClass(cls);
       }
     },
   );
@@ -100,13 +140,13 @@ describe('BookingRail (desktop)', () => {
     );
   }
 
-  it('shows your bookings and the colour key, not "Good to know" or "What the times mean"', () => {
+  it('shows your bookings and what the times mean, not "Good to know"', () => {
     renderRail();
     const rail = screen.getByRole('complementary', { name: 'Your day and the colour key' });
     expect(within(rail).getByRole('heading', { name: 'Your bookings today' })).toBeInTheDocument();
-    expect(within(rail).getByRole('heading', { name: 'Colour key' })).toBeInTheDocument();
+    expect(within(rail).getByRole('heading', { name: 'What the times mean' })).toBeInTheDocument();
     expect(rail).not.toHaveTextContent(/Good to know/i);
-    expect(rail).not.toHaveTextContent(/What the times mean/i);
+    expect(rail).not.toHaveTextContent(/Colour key/i);
     expect(
       within(rail).getByText('Nothing booked yet. Pick a free time on the board to book a court.'),
     ).toBeInTheDocument();

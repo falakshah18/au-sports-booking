@@ -128,7 +128,7 @@ export function ConfirmBookingSheet({
       )}
       {/* Each sentence is its own span, so it can be found and read on its own. */}
       <p className="mt-3 text-[0.875rem] leading-[1.45] text-slate">
-        <span>Bring your AU ID card.</span>
+        <span>Bring your Ahmedabad University ID card.</span>
         {quotaSentence && <span> {quotaSentence}</span>}
       </p>
       {!settings.enable_self_cancellation && (

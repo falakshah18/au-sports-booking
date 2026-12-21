@@ -68,7 +68,7 @@ export function BookingSuccess({
           </div>
           <figcaption className="flex justify-between gap-3 pt-2 text-[0.78125rem] leading-[1.4] text-slate max-md:px-5">
             <span>{meta.caption}</span>
-            <span className="shrink-0">Photo: AU</span>
+            <span className="shrink-0">Photo: Ahmedabad University</span>
           </figcaption>
         </figure>
       )}

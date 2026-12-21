@@ -70,7 +70,7 @@ function SportThumb({ sportName, mode }: { sportName: string; mode: SportMarkMod
         mode === 'off' && 'opacity-45 grayscale',
       )}
     >
-      <SportPhoto sportName={sportName} zoomed width={56} height={56} />
+      <SportPhoto sportName={sportName} zoomed width={56} height={56} sizes="104px" />
     </span>
   );
 }
