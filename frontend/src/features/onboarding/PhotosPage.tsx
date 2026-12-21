@@ -1,4 +1,4 @@
-import { Info, MessageCircle, Send } from 'lucide-react';
+import { Clock, MessageCircle, Send, ShieldCheck } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useNavigate } from 'react-router';
@@ -17,18 +17,14 @@ const SIDES: readonly IdCardSide[] = ['front', 'back'];
 
 /** components.md `<ConsentCheckbox>` — exact wording. */
 export const CONSENT_TEXT =
-  'I agree that AU sports staff can keep these photos to confirm who I am. They are never shown to other students.';
+  'I agree that the Sports Office may keep these photos to verify that I am a current member of Ahmedabad University. They are never shown to other students.';
 
 /**
  * Retention in plain words (business-rules.md Rule 5, ADR-011, decisions A2/G28/G29): 6 months
  * after access ends, or after the last upload or rejection if the ID is never approved.
  */
 export const RETENTION_TEXT =
-  'We keep the photos so staff can re-check your ID, until 6 months after your access ends (or after your last upload or rejection, if your ID is never approved) or until you ask the sports office to delete them.';
-
-/** Decision H5: the consent covers students under 18 explicitly; the notice says what applies. */
-export const UNDER_18_TEXT =
-  'Students under 18: please read what this means for you before you agree.';
+  'The photos are used only for this check. They are kept until 6 months after your access ends (or after your last upload or rejection, if your ID is never approved), or until you ask the Sports Office to delete them.';
 
 /** S03 — ID card photos: front and back of the AU ID card plus the storage consent. */
 export default function PhotosPage() {
@@ -153,7 +149,10 @@ function PhotosForm({ me }: { me: Me }) {
 
   return (
     <div>
-      <PageHeader title="Photograph your AU ID card" />
+      <PageHeader
+        title="Your Ahmedabad University ID card"
+        subtitle="Photograph both sides of your ID card. The Sports Office checks them once to confirm you are a current student or employee."
+      />
 
       {rejectionReason && (
         <div className="mb-4 flex gap-3 rounded-xl border border-amber-line bg-amber-tint p-4 text-ink">
@@ -172,7 +171,7 @@ function PhotosForm({ me }: { me: Me }) {
 
       <PhotoTipsRow />
 
-      <div className="mt-5 flex flex-col gap-5">
+      <div className="mx-auto mt-5 grid max-w-[26rem] grid-cols-2 gap-4 sm:gap-6">
         {SIDES.map((side) => (
           <IdPhotoTile
             key={side}
@@ -188,9 +187,9 @@ function PhotosForm({ me }: { me: Me }) {
 
       <Checkbox
         ref={consentRef}
-        className="mt-5"
+        className="mt-6"
         label={CONSENT_TEXT}
-        aria-describedby="consent-retention consent-under-18"
+        aria-describedby="consent-retention"
         checked={consent}
         error={consentError}
         onChange={(event) => {
@@ -201,32 +200,30 @@ function PhotosForm({ me }: { me: Me }) {
       <p id="consent-retention" className="pl-8 text-[0.9375rem] text-slate">
         {RETENTION_TEXT}
       </p>
-      <p className="pl-8 text-[0.9375rem] text-slate">
-        <span id="consent-under-18">{UNDER_18_TEXT}</span>{' '}
-        {/* New tab, so the chosen photos aren't lost. */}
-        <a
-          href="/privacy#under-18"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex min-h-11 items-center font-semibold text-au-red underline"
-        >
-          If you are under 18 (opens in a new tab)
-        </a>
-      </p>
       <p className="pl-8 text-[0.9375rem]">
+        {/* New tab, so the chosen photos aren't lost. */}
         <a
           href="/privacy"
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex min-h-11 items-center font-semibold text-au-red underline"
+          className="inline-flex min-h-11 items-center gap-1.5 font-semibold text-au-red underline"
         >
-          How we use your data (opens in a new tab)
+          <ShieldCheck aria-hidden="true" size={18} strokeWidth={2} className="shrink-0" />
+          How we use your data<span className="sr-only"> (opens in a new tab)</span>
         </a>
       </p>
 
-      <p className="mt-5 text-[0.9375rem] text-slate">
-        You accepted the terms and conditions before this step. You accept them again each time you
-        send your photos, including when you renew.
+      <p className="mt-4 border-t border-line pt-4 text-[0.9375rem] text-slate">
+        Sending your photos also confirms that you accept the{' '}
+        <a
+          href="/terms"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="font-medium text-au-red underline underline-offset-2"
+        >
+          terms and conditions
+        </a>
+        , as you do each time you renew.
       </p>
 
       {submit.isError && mapSubmitError(submit.error).kind !== 'photos' && (
@@ -242,7 +239,7 @@ function PhotosForm({ me }: { me: Me }) {
       <ActionBar
         note={
           <>
-            <Info aria-hidden="true" size={18} strokeWidth={2} className="shrink-0" />
+            <Clock aria-hidden="true" size={18} strokeWidth={2} className="shrink-0" />
             Usually approved within a few days
           </>
         }
