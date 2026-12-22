@@ -1,7 +1,6 @@
 // AU's web typography (ahduni.edu.in), as on the terms page: Playfair Display headings, Roboto text.
 import '@fontsource/roboto/latin-400.css';
-import { ChevronLeft } from 'lucide-react';
-import { Link } from 'react-router';
+import { BackLink } from '@/components/BackLink';
 import { Skeleton } from '@/components/ui';
 import { formatLongDate } from '@/lib/time';
 import { DEFAULT_NOTICE, DEFAULT_NOTICE_UPDATED } from './defaultNotice';
@@ -13,6 +12,9 @@ import { usePrivacyNotice } from './queries';
  * V1 (decision F5). The text is the one a Super admin last published from Privacy notice
  * (`GET /privacy`, 21 Dec 2026); before the first publication, or if it can't be loaded, the
  * built-in notice (`defaultNotice.ts`) shows, so the page always has a notice.
+ *
+ * "Back" returns to the page the person came from (the terms page that asked them to read a new
+ * notice, the profile, sign-in), else to the start page (22 Dec 2026).
  */
 export default function PrivacyPage() {
   const notice = usePrivacyNotice();
@@ -23,10 +25,7 @@ export default function PrivacyPage() {
   return (
     <main id="main" className="min-h-dvh bg-canvas font-au-body text-ink">
       <div className="mx-auto max-w-[42rem] px-5 py-8 md:py-12">
-        <Link to="/" className="inline-flex min-h-11 items-center gap-1 font-medium text-au-red">
-          <ChevronLeft aria-hidden="true" size={20} strokeWidth={2} />
-          Back to Ahmedabad University Sports Booking
-        </Link>
+        <BackLink fallback="/" />
         <header className="mt-6 border-b border-line pb-5">
           <p className="text-sm font-medium text-au-red">Ahmedabad University · Sports</p>
           <h1 className="mt-2 font-display text-[2rem] leading-[1.15] font-semibold text-ink md:text-[2.5rem]">

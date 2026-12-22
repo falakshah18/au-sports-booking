@@ -6,7 +6,8 @@ Programme, admission year and graduation year are no longer asked for (sports of
 ``users.admission_year`` or ``users.graduation_year``. The terms are not ticked with the photos
 but accepted on their own step before them (``accept_terms``), and the upload is refused until
 they are (``403 TERMS_NOT_ACCEPTED``): every time photos are sent, including a renewal (sports
-office, 18 Dec 2026, ADR-014). See ``app.services.terms.terms_acceptance_due``.
+office, 18 Dec 2026, ADR-014). The same step records the privacy notice version (22 Dec 2026). See
+``app.services.terms.agreement_due``.
 """
 
 import logging
@@ -25,13 +26,16 @@ from app.models.user import User
 from app.repositories import users as users_repo
 from app.services.audit import record_audit
 from app.services.id_card_images import process_id_card_async
-from app.services.terms import load_current_terms, terms_acceptance_due
+from app.services.terms import agreement_due, load_current_privacy_version, load_current_terms
 from app.services.verification import assert_transition, effective_status
 from app.storage.id_cards import delete_id_card, write_id_card
 
 CONSENT_REQUIRED_MESSAGE: Final = "Please tick the box to agree to us keeping your photos."
 TERMS_CHANGED_MESSAGE: Final = (
     "The terms and conditions have changed. Please read them again and tick the box."
+)
+PRIVACY_CHANGED_MESSAGE: Final = (
+    "The privacy notice has changed. Please read it again and tick the box."
 )
 TERMS_FIRST_MESSAGE: Final = (
     "Please read and accept the terms and conditions before you send your ID card photos."
@@ -45,18 +49,23 @@ class InvalidOnboardingError(ApiError):
         super().__init__(400, ErrorCode.INVALID_ONBOARDING, message)
 
 
-async def accept_terms(session: AsyncSession, user: User, *, version: str) -> User:
-    """``POST /me/terms``: record that the user accepted ``version`` of the terms (ADR-014).
+async def accept_terms(
+    session: AsyncSession, user: User, *, version: str, privacy_version: str
+) -> User:
+    """``POST /me/terms``: record that the user accepted ``version`` of the terms (ADR-014) and
+    ``privacy_version`` of the privacy notice (product owner, 22 Dec 2026, amending ADR-019).
 
     The rules step before the ID photos: a new student, a rejected one sending new photos, an
     expired one renewing, and anyone (approved or waiting) when the rules change accept the
     current version here. Staff with an ``@ahduni.edu.in`` account accept here before they book
     for themselves (ADR-017); a personal-account Super admin gets ``403 FORBIDDEN_ROLE``.
     ``version`` must be the current one (``400 INVALID_ONBOARDING`` "The terms and conditions
-    have changed..."). Locks the user row ``FOR NO KEY UPDATE`` and re-reads it (``401`` if it is
-    gone). When the user owes the acceptance (``terms_acceptance_due``) it stamps
-    ``terms_accepted_at`` and ``terms_version``, adds a ``TERMS_ACCEPTED`` audit row (the user is
-    the actor) and commits.
+    have changed..."), and so must ``privacy_version`` ("The privacy notice has changed...").
+    Locks the user row ``FOR NO KEY UPDATE`` and re-reads it (``401`` if it is gone). When the
+    user owes an agreement (``agreement_due``: the terms, the privacy notice or both) it stamps
+    both ``terms_accepted_at`` / ``terms_version`` and ``privacy_accepted_at`` /
+    ``privacy_version`` (the one tick covers both texts), adds one ``TERMS_ACCEPTED`` audit row
+    (the user is the actor; before and after hold both versions) and commits.
     When nothing is owed (a repeat, a double submit) it writes nothing: no audit row (the table
     is append-only) and no new timestamp, so an acceptance stays dated by when it was made. It
     never changes the verification status. Returns the locked row.
@@ -64,6 +73,9 @@ async def accept_terms(session: AsyncSession, user: User, *, version: str) -> Us
     terms = await load_current_terms(session)
     if version != terms.version:
         raise InvalidOnboardingError(TERMS_CHANGED_MESSAGE)
+    current_privacy = await load_current_privacy_version(session)
+    if privacy_version != current_privacy:
+        raise InvalidOnboardingError(PRIVACY_CHANGED_MESSAGE)
     locked = await users_repo.get_for_update(session, user.id)
     if locked is None or locked.is_anonymised:
         raise ApiError(401, ErrorCode.UNAUTHENTICATED, SESSION_ENDED_MESSAGE)
@@ -71,12 +83,15 @@ async def accept_terms(session: AsyncSession, user: User, *, version: str) -> Us
         # Staff accept the rules to book courts for themselves (ADR-017); a personal-account
         # Super admin does not book, so has nothing to accept.
         raise ApiError(403, ErrorCode.FORBIDDEN_ROLE, PERSONAL_ACCOUNT_BOOKING_MESSAGE)
-    if not terms_acceptance_due(locked, terms.version):
-        # Already accepted for this application (or this version): nothing to record.
+    if not agreement_due(locked, terms.version, current_privacy):
+        # Already agreed for this application (and these versions): nothing to record.
         return locked
-    previous = locked.terms_version
-    locked.terms_accepted_at = now_utc()
+    before = {"terms_version": locked.terms_version, "privacy_version": locked.privacy_version}
+    now = now_utc()
+    locked.terms_accepted_at = now
     locked.terms_version = terms.version
+    locked.privacy_accepted_at = now
+    locked.privacy_version = current_privacy
     await session.flush()
     await record_audit(
         session,
@@ -84,8 +99,8 @@ async def accept_terms(session: AsyncSession, user: User, *, version: str) -> Us
         action=AuditAction.TERMS_ACCEPTED,
         target_type=AuditTarget.USER,
         target_id=locked.id,
-        before={"terms_version": previous},
-        after={"terms_version": terms.version},
+        before=before,
+        after={"terms_version": terms.version, "privacy_version": current_privacy},
     )
     logger.info("terms accepted", extra={"user_id": str(locked.id)})
     await session.commit()
@@ -112,7 +127,8 @@ async def submit_onboarding(
 ) -> User:
     """``POST /me/onboarding``: check, re-encode and store both photos, queue the ID check.
 
-    Order: caller state, consent and the current terms accepted (``terms_acceptance_due``: ``403
+    Order: caller state, consent and the current terms and privacy notice agreed to
+    (``agreement_due``: ``403
     TERMS_NOT_ACCEPTED``; all cheap) -> both images re-encoded in memory (nothing written
     if either fails) -> new files written under new random names -> lock the user row
     ``FOR NO KEY UPDATE``, re-check the state, update the row, commit -> delete the previous files
@@ -125,7 +141,8 @@ async def submit_onboarding(
     if consent is not True:
         raise InvalidOnboardingError(CONSENT_REQUIRED_MESSAGE)
     terms = await load_current_terms(session)
-    _assert_terms_accepted(user, terms.version)
+    privacy_version = await load_current_privacy_version(session)
+    _assert_terms_accepted(user, terms.version, privacy_version)
     front_image = await process_id_card_async(front, "front")
     back_image = await process_id_card_async(back, "back")
 
@@ -140,7 +157,7 @@ async def submit_onboarding(
             raise ApiError(401, ErrorCode.UNAUTHENTICATED, SESSION_ENDED_MESSAGE)
         _assert_can_upload(locked)
         # The acceptance may have gone stale (new rules) or been needed meanwhile (a rejection).
-        _assert_terms_accepted(locked, terms.version)
+        _assert_terms_accepted(locked, terms.version, privacy_version)
         assert_transition(locked.verification_status, VerificationStatus.PENDING)
         old_paths = [p for p in (locked.id_card_front_path, locked.id_card_back_path) if p]
         await users_repo.replace_id_card(
@@ -183,7 +200,8 @@ def _assert_can_upload(user: User) -> None:
         raise InvalidOnboardingError(REUPLOAD_NOT_ALLOWED_MESSAGE)
 
 
-def _assert_terms_accepted(user: User, version: str) -> None:
-    """``403 TERMS_NOT_ACCEPTED`` while the student owes the current terms (every upload)."""
-    if terms_acceptance_due(user, version):
+def _assert_terms_accepted(user: User, version: str, privacy_version: str) -> None:
+    """``403 TERMS_NOT_ACCEPTED`` while the student owes the current terms (every upload) or the
+    current privacy notice (22 Dec 2026)."""
+    if agreement_due(user, version, privacy_version):
         raise ApiError(403, ErrorCode.TERMS_NOT_ACCEPTED, TERMS_FIRST_MESSAGE)

@@ -38,7 +38,8 @@ function normalise(text: string): string {
 /**
  * Privacy notice (Super admin only, `manage_setup`; 21 Dec 2026): the text of the public notice at
  * `/privacy`, edited as plain text with a live preview. Publishing makes a new version that shows
- * at once; unlike the terms, nobody has to accept it again. Before the first publication the
+ * at once and, like the terms, asks everyone to agree again on `/terms` before their next booking
+ * (22 Dec 2026, ADR-019 as amended). Before the first publication the
  * editor starts from the built-in notice. A publication names the version the draft was started
  * on: when someone else published since, the API refuses it (`409 PRIVACY_VERSION_CHANGED`) and
  * the page keeps the draft and offers to reload.
@@ -225,8 +226,9 @@ export default function PrivacyEditorPage() {
         body={
           <>
             <p className="text-slate">
-              It replaces the notice everyone sees at once. Every version is kept in the Activity
-              log, and you can publish another version later.
+              It replaces the notice everyone sees at once, and asks every student and booking staff
+              member to agree to it again before their next booking. Every version is kept in the
+              Activity log, and you can publish another version later.
             </p>
             {publish.error ? <Banner tone="danger" text={getErrorMessage(publish.error)} /> : null}
           </>

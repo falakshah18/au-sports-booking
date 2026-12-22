@@ -42,7 +42,15 @@ ME_KEYS = [
     "settings",
 ]
 REJECTION_KEYS = ["reason_code", "message", "rejected_at", "allow_reupload"]
-TERMS_KEYS = ["current_version", "accepted_version", "accepted_at", "must_accept"]
+TERMS_KEYS = [
+    "current_version",
+    "accepted_version",
+    "accepted_at",
+    "privacy_current_version",
+    "privacy_accepted_version",
+    "privacy_accepted_at",
+    "must_accept",
+]
 SETTINGS_KEYS = [
     "opening_time",
     "closing_time",
@@ -147,6 +155,9 @@ def test_a_full_body_round_trips_unchanged() -> None:
             "current_version": "2026-12-14",
             "accepted_version": "2026-12-14",
             "accepted_at": "2026-12-11T10:42:00+05:30",
+            "privacy_current_version": "built-in",
+            "privacy_accepted_version": "built-in",
+            "privacy_accepted_at": "2026-12-11T10:42:00+05:30",
             "must_accept": False,
         },
         "can_book": False,
@@ -186,6 +197,9 @@ def test_nested_objects_refuse_extra_keys(nested: str) -> None:
         "current_version": "2026-12-14",
         "accepted_version": None,
         "accepted_at": None,
+        "privacy_current_version": "built-in",
+        "privacy_accepted_version": None,
+        "privacy_accepted_at": None,
         "must_accept": True,
     }
     example[nested] = {**example[nested], "extra": 1}

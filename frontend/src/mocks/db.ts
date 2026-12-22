@@ -60,6 +60,13 @@ export interface DbUser {
    */
   terms_accepted_at: string | null;
   terms_version: string | null;
+  /**
+   * The last agreement to the privacy notice and its version (`privacy_versions`, or `built-in`
+   * before the first publication). Product owner, 22 Dec 2026: stamped with the terms by
+   * `POST /me/terms`; a new notice asks everyone again.
+   */
+  privacy_accepted_at: string | null;
+  privacy_version: string | null;
   is_resubmission: boolean;
   approved_by_name: string | null;
   approved_at: string | null;
@@ -132,6 +139,9 @@ export interface DbPrivacyVersion {
   published_by_name: string | null;
 }
 
+/** The API's `BUILT_IN_PRIVACY_VERSION`: the notice version before the first publication. */
+export const MOCK_BUILT_IN_PRIVACY_VERSION = 'built-in';
+
 /* ───────────────────────────── Helpers ───────────────────────────── */
 
 let idCounter = 0;
@@ -178,6 +188,8 @@ function baseUser(partial: Partial<DbUser> & Pick<DbUser, 'id' | 'full_name' | '
     last_sign_in_at: '2026-12-01T09:00:00+05:30',
     terms_accepted_at: null,
     terms_version: null,
+    privacy_accepted_at: null,
+    privacy_version: null,
     ...partial,
   };
   // A student with photos accepted the current terms a minute before sending them (the rules come
@@ -196,6 +208,12 @@ function baseUser(partial: Partial<DbUser> & Pick<DbUser, 'id' | 'full_name' | '
       user.terms_accepted_at = user.approved_at ?? user.created_at;
       user.terms_version = MOCK_TERMS.version;
     }
+  }
+  // The same tick agreed to the privacy notice (the built-in one in the seed), unless the seed
+  // says otherwise (22 Dec 2026).
+  if (!('privacy_version' in partial) && user.terms_accepted_at) {
+    user.privacy_accepted_at = user.terms_accepted_at;
+    user.privacy_version = MOCK_BUILT_IN_PRIVACY_VERSION;
   }
   return user;
 }

@@ -31,6 +31,7 @@ from app.models.booking import Booking
 from app.models.enums import Role, VerificationStatus
 from app.models.sport import Sport, Venue
 from app.models.user import User
+from app.schemas.privacy import BUILT_IN_PRIVACY_VERSION
 from app.services.terms import TERMS_VERSION
 from app.storage.id_cards import new_relative_path
 
@@ -136,6 +137,8 @@ async def seed(session: AsyncSession, config: AppConfig) -> SeedResult:
                     "id_card_consent_at": now,
                     "terms_accepted_at": now,
                     "terms_version": TERMS_VERSION,
+                    "privacy_accepted_at": now,
+                    "privacy_version": BUILT_IN_PRIVACY_VERSION,
                 }
             user = User(**values)
             session.add(user)

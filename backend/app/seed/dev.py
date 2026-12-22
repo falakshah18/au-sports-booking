@@ -56,6 +56,7 @@ from app.repositories.bookings import (
     taken_spot_numbers,
 )
 from app.repositories.system_settings import get_system_settings
+from app.schemas.privacy import BUILT_IN_PRIVACY_VERSION
 from app.seed.photos import CardSide, placeholder_id_card
 from app.seed.slots import SeedTimes, Slot, day_slots, plan_seed_times
 from app.services.terms import TERMS_VERSION
@@ -381,6 +382,9 @@ def _new_student(
     # expired student has to accept again before sending new ones.
     user.terms_accepted_at = uploaded - timedelta(minutes=1)
     user.terms_version = TERMS_VERSION
+    # The privacy notice is agreed to on the same step (22 Dec 2026).
+    user.privacy_accepted_at = user.terms_accepted_at
+    user.privacy_version = BUILT_IN_PRIVACY_VERSION
     return user
 
 

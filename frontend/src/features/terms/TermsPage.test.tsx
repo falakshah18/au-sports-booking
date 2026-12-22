@@ -134,7 +134,7 @@ describe('Terms and conditions page (/terms, #150)', () => {
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
   });
 
-  it('lets staff who book read and accept the rules, with a link back to the sports office (ADR-017)', async () => {
+  it('lets staff who book read and accept the rules, with a way back to the sports office (ADR-017)', async () => {
     const { user, router } = renderApp('/terms?next=/my-bookings', { persona: 'super_admin' });
     expect(await screen.findByRole('list', { name: 'The rules' })).toBeInTheDocument();
     expect(
@@ -142,10 +142,7 @@ describe('Terms and conditions page (/terms, #150)', () => {
         "Everyone who plays on the University's courts agrees to the same rules, staff too. Read them above and agree, then book your court.",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Back to the sports office' })).toHaveAttribute(
-      'href',
-      '/admin',
-    );
+    expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute('href', '/admin');
     await user.click(screen.getByRole('checkbox', { name: /I have read and agree/ }));
     await user.click(screen.getByRole('button', { name: 'Agree and continue' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/my-bookings'));
@@ -160,10 +157,11 @@ describe('Terms and conditions page (/terms, #150)', () => {
     ).toBeInTheDocument();
   });
 
-  it('students never get the link to the sports office', async () => {
-    renderApp('/terms', { persona: 'student_terms' });
+  it('students never get a way to the sports office', async () => {
+    renderApp('/terms', { persona: 'student_pending' });
     expect(await screen.findByRole('list', { name: 'The rules' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Back to the sports office' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute('href', '/pending');
+    expect(document.querySelector('a[href="/admin"]')).toBeNull();
   });
 
   it('a student waiting for the ID check who accepted this version is not asked again', async () => {

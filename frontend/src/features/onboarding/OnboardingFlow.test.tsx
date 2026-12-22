@@ -139,6 +139,8 @@ function acceptTheRules(id: string) {
   const student = db.users.find((u) => u.id === id)!;
   student.terms_accepted_at = new Date().toISOString();
   student.terms_version = MOCK_TERMS.version;
+  student.privacy_accepted_at = student.terms_accepted_at;
+  student.privacy_version = 'built-in';
 }
 
 /** Each step waits for the mock API; a loaded CI runner needs more than the 1 s default. */

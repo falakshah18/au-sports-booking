@@ -806,3 +806,38 @@ def test_a_privacy_notice_row_without_details_names_the_version_from_its_target_
         )
 
         assert sentence == "Sonia Mehta published a new privacy notice (version 2026-12-22)"
+
+
+@pytest.mark.parametrize(
+    ("details", "sentence"),
+    [
+        # Since 22 Dec 2026 the one tick on /terms agrees to both texts.
+        (
+            {
+                "before": {"terms_version": "2026-12-21", "privacy_version": "built-in"},
+                "after": {"terms_version": "2026-12-21", "privacy_version": "2026-12-22"},
+            },
+            "accepted the terms and conditions and the privacy notice",
+        ),
+        (
+            {
+                "before": {"terms_version": None, "privacy_version": None},
+                "after": {"terms_version": "2026-12-21", "privacy_version": "built-in"},
+            },
+            "accepted the terms and conditions and the privacy notice",
+        ),
+        # Rows written before 22 Dec 2026 keep their words.
+        (
+            {"before": {"terms_version": None}, "after": {"terms_version": "2026-12-13"}},
+            "accepted the terms and conditions",
+        ),
+        # Odd shapes never claim a privacy agreement.
+        ({"after": {"privacy_version": None}}, "accepted the terms and conditions"),
+        ({"after": {"privacy_version": 7}}, "accepted the terms and conditions"),
+        ({"after": "oops"}, "accepted the terms and conditions"),
+    ],
+)
+def test_a_terms_acceptance_names_the_privacy_notice_when_it_was_agreed_to(
+    details: dict[str, Any], sentence: str
+) -> None:
+    assert _summary(AuditAction.TERMS_ACCEPTED, details).endswith(" " + sentence)

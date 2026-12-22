@@ -4,7 +4,8 @@ For the developers who take over the web app in `frontend/`. Everything here was
 code in this repository. Where a statement could not be checked it says `unverified`. Updated on
 22 Dec 2026 for the branch `feat/au-native-final`: the privacy notice Super admins edit, the
 student and staff panels in the AU Native look, and the University always named "Ahmedabad
-University" (never "AU") in what users read.
+University" (never "AU") in what users read. Updated again the same day for agreeing again
+whenever the terms or the privacy notice change, and the **Back** link on `/terms` and `/privacy`.
 
 Install and run commands are in [`frontend/README.md`](../../frontend/README.md). The API the app
 calls is described in [`docs/03-architecture/api-design.md`](../../docs/03-architecture/api-design.md).
@@ -98,7 +99,7 @@ Booking` (`RootLayout`).
 | `/pending`            | Student waiting for an ID check                                                                      | `features/onboarding/PendingPage`     | Waiting screen. Re-checks `GET /me` every 30 s and moves on once approved.              |
 | `/rejected`           | Student whose photos were rejected                                                                   | `features/onboarding/RejectedPage`    | Shows the staff reason and the way back to the photos page.                             |
 | `/reverify`           | Student whose access ended                                                                           | `features/onboarding/ReverifyPage`    | Explains the expiry and starts a new ID check.                                          |
-| `/terms`              | Any student stage; staff who can book                                                                | `features/terms/TermsPage`            | Shows the current rules and records agreement (`POST /me/terms`).                       |
+| `/terms`              | Any student stage; staff who can book                                                                | `features/terms/TermsPage`            | Shows the current rules and records agreement to them and the privacy notice (`POST /me/terms`). |
 | `/book`               | Students who are pending, rejected, expired (read-only) or approved; staff who can book              | `features/booking/BookPage`           | Pick a sport, see the day's grid, book a whole court. Also opens from invite links `?sport=&venue=&start=`. |
 | `/my-bookings`        | Approved students; staff who can book                                                                | `features/my-bookings/MyBookingsPage` | Upcoming and past bookings, cancel.                                                     |
 | `/profile`            | Approved students only (staff are sent to `/admin`)                                                  | `features/profile/ProfilePage`        | The student's details and the booking rules in plain words.                             |
@@ -156,9 +157,11 @@ Repeated events inside 3 seconds are handled once.
 | `expired`          | status `EXPIRED`               | `/reverify`          |
 | `approved`         | status `APPROVED`              | `/book`              |
 
-Home for staff is `/admin`. A student who must accept new terms (`me.terms.must_accept`) goes to
-`/terms` first when new or approved; a rejected or expired student is sent there only when they go
-to send photos. A student told to visit the sports office (`rejection.allow_reupload` false) cannot
+Home for staff is `/admin`. A student who must accept new terms or a new privacy notice
+(`me.terms.must_accept`, 22 Dec 2026 for the notice) goes to `/terms` first when new or approved; a rejected or expired student is sent there only when they go
+to send photos. `agreementChange(me.terms)` says what a student who agreed before owes again:
+`rules`, `privacy` (`privacy_accepted_version` is not `privacy_current_version`) or `both`; `/terms`
+and `/pending` word their message from it. A student told to visit the sports office (`rejection.allow_reupload` false) cannot
 open the photos page and is sent back to `/rejected`.
 
 ### Guards (`auth/guards.tsx`)
@@ -335,7 +338,7 @@ Query hooks; `*Model.ts` and similar files hold plain functions with no React.
 | `submitErrors.ts`                                         | Maps a failed `POST /me/onboarding` to what the page shows.           |
 | `sentAt.ts`                                               | "Today, 10:42 AM" style text for when photos were sent.               |
 | `queries.ts`                                              | `useSubmitOnboarding`, `useMeRecheck` (30 s re-check; toast when approved). |
-| `terms/TermsPage.tsx`                                     | Shows the current rules as numbered clauses with "Last updated" (the date in the version), records agreement, then goes on to the next page (`?next=`). |
+| `terms/TermsPage.tsx`                                     | Shows the current rules as numbered clauses with "Last updated" (the date in the version), records agreement, then goes on to the next page (`?next=`). One tick agrees to the terms and the privacy notice ("I have read and agree to the terms and conditions and the privacy notice."); `POST /me/terms` sends `terms_version` and `privacy_version` (from `me.terms.privacy_current_version`). For a waiting or approved student, or staff, the heading says what changed (rules, privacy notice or both) with a "Read the privacy notice" link when the notice is owed. A `400 INVALID_ONBOARDING` shows the server's sentence as text and reloads `GET /terms` and `GET /me`. `BackLink` above the title (fallback: the home page); none while a student cannot leave until they agree (`owesTerms`). 22 Dec 2026. |
 
 ### 6.3 `booking`: Book a court (`/book`)
 
@@ -460,8 +463,8 @@ Query hooks; `*Model.ts` and similar files hold plain functions with no React.
 
 | File                            | What it does                                                                     |
 | ------------------------------- | -------------------------------------------------------------------------------- |
-| `privacy/PrivacyPage.tsx`       | `/privacy`, public. Title "Privacy notice" and "Last updated <date>". Shows the text from `GET /privacy`; before the first publication (`body: null`), or if the call fails, it shows the built-in notice, so the page always has one. No `{{TO_CONFIRM}}` markers and no longer reads `VITE_PRIVACY_CONTACT_EMAIL`: the notice names its own contacts. |
-| `privacy/PrivacyEditorPage.tsx` | `/admin/privacy`, Super admin only (`manage_setup`; nav item "Privacy notice" under "Manage"). Plain-text editor with a live "What everyone sees" preview, "Publish new version" after a confirm dialog, "Discard changes". Starts from the built-in notice before the first publication. Sends the version the draft was started on; on `409 PRIVACY_VERSION_CHANGED` it keeps the draft and offers "Reload the notice". Text equal to the current notice publishes nothing. Nobody has to accept a new notice. |
+| `privacy/PrivacyPage.tsx`       | `/privacy`, public. `BackLink` (fallback `/`) above the title "Privacy notice" and "Last updated <date>". Shows the text from `GET /privacy`; before the first publication (`body: null`), or if the call fails, it shows the built-in notice, so the page always has one. No `{{TO_CONFIRM}}` markers and no longer reads `VITE_PRIVACY_CONTACT_EMAIL`: the notice names its own contacts. |
+| `privacy/PrivacyEditorPage.tsx` | `/admin/privacy`, Super admin only (`manage_setup`; nav item "Privacy notice" under "Manage"). Plain-text editor with a live "What everyone sees" preview, "Publish new version" after a confirm dialog, "Discard changes". Starts from the built-in notice before the first publication. Sends the version the draft was started on; on `409 PRIVACY_VERSION_CHANGED` it keeps the draft and offers "Reload the notice". Text equal to the current notice publishes nothing. Since 22 Dec 2026 a published notice asks everyone to agree again on `/terms`. |
 | `privacy/NoticeBody.tsx`        | Renders a notice written as plain text, never as HTML: a line starting `## ` is a heading, lines starting `- ` a bullet list, other lines paragraphs. Email addresses, `https://` links and the Help Desk number become links. |
 | `privacy/defaultNotice.ts`      | The built-in notice (`DEFAULT_NOTICE`) and its date (`DEFAULT_NOTICE_UPDATED`): shown until a Super admin publishes, and the editor's starting text. Every user is an adult, so it has no section for under-18s. Keep it in step with `docs/07-operations/privacy-and-data.md`. |
 | `privacy/queries.ts`            | `usePrivacyNotice` (`GET /privacy`), `useAdminPrivacy`, `usePublishPrivacy` (refreshes the public notice and the Activity log). |
@@ -477,6 +480,7 @@ Query hooks; `*Model.ts` and similar files hold plain functions with no React.
 | `FullPageError.tsx`                  | Whole-page error with a retry button.                                   |
 | `NoAccess.tsx`                       | "You don't have access to this page".                                   |
 | `RoleTag.tsx`, `StaffBookingTag.tsx` | Role tag; "Staff" tag on a staff member's own booking.                  |
+| `BackLink.tsx`                       | "Back" for `/terms` and `/privacy` (22 Dec 2026): a real link to `fallback` that goes back in history instead when the person came from another page of the app (navigation `PUSH`, or `history.state.idx > 0`); a modified click (new tab) keeps the link. |
 | `PagePlaceholder.tsx`                | Placeholder body for a page not built yet.                              |
 | `brand/Wordmark.tsx`                 | Ahmedabad University's official logo as an image (`assets/brand/au-logo*.webp`, or the mark alone, `au-mark*.webp`, in `compact` bars), full colour on light bars and the white "reverse" logo on AU Red bars. Alt text "Ahmedabad University"; never shortened to "AU". `WORDMARK_TEXT` is "Ahmedabad University Sports Booking". |
 | `brand/SportMark.tsx`                | A sport's initials on a small plaque (outline, filled or grey); decorative.   |

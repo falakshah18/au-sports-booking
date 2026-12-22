@@ -6,7 +6,14 @@ import { http, HttpResponse } from 'msw';
 import { isStaffRole, type IdCardSide } from '@/lib/api/types';
 import { mockNow } from '../clock';
 import { logAudit } from '../db';
-import { canBook, effectiveStatus, mustAcceptTerms, toIstIso, toMe } from '../rules';
+import {
+  canBook,
+  currentMockPrivacyVersion,
+  effectiveStatus,
+  mustAcceptTerms,
+  toIstIso,
+  toMe,
+} from '../rules';
 import { PERSONAL_ACCOUNT_BOOKING_MESSAGE } from './booking';
 import { currentMockTerms } from '../terms';
 import { api, apiError, checkCsrf, requireStudent, requireUser } from '../utils';
@@ -34,6 +41,9 @@ const CONSENT_REQUIRED_MESSAGE = 'Please tick the box to agree to us keeping you
 /** Backend `TERMS_FIRST_MESSAGE` (app/services/onboarding.py): the upload before the rules. */
 const TERMS_FIRST_MESSAGE =
   'Please read and accept the terms and conditions before you send your ID card photos.';
+/** Backend `PRIVACY_CHANGED_MESSAGE` (app/services/onboarding.py, 22 Dec 2026). */
+const PRIVACY_CHANGED_MESSAGE =
+  'The privacy notice has changed. Please read it again and tick the box.';
 const TERMS_CHANGED_MESSAGE =
   'The terms and conditions have changed. Please read them again and tick the box.';
 /** `request.form(max_files=2, max_fields=7)` in me.py: more parts is an unreadable form. */
@@ -96,8 +106,9 @@ export const studentHandlers = [
   }),
 
   /**
-   * `POST /me/terms` (ADR-014, 18 Dec 2026): `{ terms_accepted: true, terms_version }` records
-   * that the student accepted the current version: the step before the ID photos (first time,
+   * `POST /me/terms` (ADR-014, 18 Dec 2026): `{ terms_accepted: true, terms_version,
+   * privacy_version }` records that the student accepted the current terms and privacy notice
+   * (the notice since 22 Dec 2026): the step before the ID photos (first time,
    * after a rejection, at a renewal) or when the rules change, whatever the status; it never
    * changes the status. Staff who book accept here too (ADR-017); a personal-account Super admin
    * gets 403 FORBIDDEN_ROLE. Another version is 400 INVALID_ONBOARDING; any other body 422. A
@@ -114,22 +125,32 @@ export const studentHandlers = [
     const body: unknown = await request.json().catch(() => undefined);
     const fields = typeof body === 'object' && body !== null ? Object.keys(body) : null;
     const version = (body as { terms_version?: unknown } | null)?.terms_version;
+    const privacy = (body as { privacy_version?: unknown } | null)?.privacy_version;
+    const shortText = (value: unknown): value is string =>
+      typeof value === 'string' && value.length >= 1 && value.length <= 20;
     if (
       !fields ||
-      fields.some((k) => k !== 'terms_accepted' && k !== 'terms_version') ||
+      fields.some(
+        (k) => k !== 'terms_accepted' && k !== 'terms_version' && k !== 'privacy_version',
+      ) ||
       (body as { terms_accepted?: unknown }).terms_accepted !== true ||
-      typeof version !== 'string' ||
-      version.length < 1 ||
-      version.length > 20
+      !shortText(version) ||
+      !shortText(privacy)
     ) {
       return apiError(422, 'VALIDATION_ERROR', 'Some details are not valid.');
     }
     if (version !== currentMockTerms().version) {
       return apiError(400, 'INVALID_ONBOARDING', TERMS_CHANGED_MESSAGE);
     }
-    const before = user.terms_version;
-    user.terms_accepted_at = toIstIso(mockNow());
+    if (privacy !== currentMockPrivacyVersion()) {
+      return apiError(400, 'INVALID_ONBOARDING', PRIVACY_CHANGED_MESSAGE);
+    }
+    const before = { terms_version: user.terms_version, privacy_version: user.privacy_version };
+    const now = toIstIso(mockNow());
+    user.terms_accepted_at = now;
     user.terms_version = currentMockTerms().version;
+    user.privacy_accepted_at = now;
+    user.privacy_version = privacy;
     // The student's own action (actor = the student), as the API writes it.
     logAudit({
       actor_id: user.id,
@@ -138,10 +159,10 @@ export const studentHandlers = [
       target_type: 'user',
       target_id: user.id,
       details: {
-        before: { terms_version: before },
-        after: { terms_version: currentMockTerms().version },
+        before,
+        after: { terms_version: currentMockTerms().version, privacy_version: privacy },
       },
-      summary: `${user.full_name ?? user.email} accepted the terms and conditions`,
+      summary: `${user.full_name ?? user.email} accepted the terms and conditions and the privacy notice`,
     });
     return HttpResponse.json(toMe(user));
   }),

@@ -51,7 +51,11 @@ describe('previous_rejection (G16)', () => {
 
     setPersonaId('student_rejected');
     // The rules come before the photos, every time: they accept for this application first.
-    await acceptTerms({ terms_accepted: true, terms_version: MOCK_TERMS.version });
+    await acceptTerms({
+      terms_accepted: true,
+      terms_version: MOCK_TERMS.version,
+      privacy_version: 'built-in',
+    });
     const me = await submitOnboarding({
       consent: true,
       front_image: photo(),

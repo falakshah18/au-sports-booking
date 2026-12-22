@@ -123,23 +123,38 @@ export interface MeTerms {
   accepted_version: string | null;
   accepted_at: IsoDateTime | null;
   /**
+   * The privacy notice version everyone agrees to now (`GET /privacy` version: the published IST
+   * date, or `built-in` before the first publication). Product owner, 22 Dec 2026 (amends
+   * ADR-019): the same tick on `/terms` agrees to it, and `POST /me/terms` sends it back as
+   * `privacy_version`.
+   */
+  privacy_current_version: string;
+  /** Null until the user first agrees (and for accounts from before 22 Dec 2026). */
+  privacy_accepted_version: string | null;
+  privacy_accepted_at: IsoDateTime | null;
+  /**
    * True when the student has not accepted the current version (never, or the Super admin
    * published new rules: any status), and, for a student who has not sent photos yet, a rejected
    * one and an expired one, when their acceptance is older than their last upload, rejection or
    * approval: the rules come BEFORE the photos every time, renewals included (ADR-014, 18 Dec
    * 2026). The app shows `/terms` first; `POST /me/onboarding` and `POST /bookings` answer 403
-   * `TERMS_NOT_ACCEPTED` until they accept. An approval does not clear the acceptance.
+   * `TERMS_NOT_ACCEPTED` until they accept. An approval does not clear the acceptance. Also true,
+   * whatever the status, while `privacy_accepted_version` is not `privacy_current_version` (never
+   * agreed, or a Super admin published a new privacy notice since; 22 Dec 2026).
    */
   must_accept: boolean;
 }
 
 /**
  * `POST /me/terms` body (ADR-014): the student ticked "I have read and agree" on `/terms`.
- * `terms_version` is the version shown (`GET /terms`); another one is 400 INVALID_ONBOARDING.
+ * `terms_version` is the version shown (`GET /terms`) and `privacy_version` the privacy notice
+ * version (`GET /me` `terms.privacy_current_version`, 22 Dec 2026); one that is not current is
+ * 400 INVALID_ONBOARDING, a missing one 422.
  */
 export interface AcceptTermsInput {
   terms_accepted: true;
   terms_version: string;
+  privacy_version: string;
 }
 
 /** `GET /terms` — the current terms and conditions: plain sentences, never HTML. */

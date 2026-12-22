@@ -97,7 +97,10 @@ async def read_me(
     dependencies=[Depends(rate_limit("terms_accept", requires=PLAYERS))],
     responses=UNAUTHENTICATED_RESPONSE
     | {
-        400: {"description": "`INVALID_ONBOARDING`: `terms_version` is not the current version."},
+        400: {
+            "description": "`INVALID_ONBOARDING`: `terms_version` or `privacy_version` is not "
+            "the current version."
+        },
         403: {"description": "`FORBIDDEN_ROLE` (a personal-account Super admin) or `CSRF_FAILED`."},
         429: {"description": "`RATE_LIMITED`: more than 10 tries in an hour."},
     },
@@ -113,17 +116,21 @@ async def post_terms(
     """Students, and staff before they book for themselves (ADR-017; a personal-account Super
     admin: ``403 FORBIDDEN_ROLE``). Returns the ``GET /me`` body.
 
-    ``{"terms_accepted": true, "terms_version": "<GET /terms version>"}``: records an acceptance of
-    the current version, whatever the student's status (ADR-014, 18 Dec 2026): a new student, a
-    rejected one and an expired one accept here before ``POST /me/onboarding`` stops answering
-    ``403 TERMS_NOT_ACCEPTED``, and anyone accepts here when the rules change. It never changes
+    ``{"terms_accepted": true, "terms_version": "<GET /terms version>", "privacy_version":
+    "<GET /me terms.privacy_current_version>"}``: records an acceptance of the current terms and
+    privacy notice, whatever the student's status (ADR-014, 18 Dec 2026; the privacy notice since
+    22 Dec 2026): a new student, a rejected one and an expired one accept here before
+    ``POST /me/onboarding`` stops answering ``403 TERMS_NOT_ACCEPTED``, and anyone accepts here
+    when the rules or the privacy notice change. It never changes
     the verification status. A repeat when nothing is owed (``terms.must_accept`` is already
     false) changes nothing: no new audit row and no new timestamp. At most 10 tries an hour per
-    student (``429 RATE_LIMITED``). ``400 INVALID_ONBOARDING`` for a version that is not the
-    current one; ``422 VALIDATION_ERROR`` for any other body.
+    student (``429 RATE_LIMITED``). ``400 INVALID_ONBOARDING`` for a terms or privacy version that
+    is not the current one; ``422 VALIDATION_ERROR`` for any other body.
     """
     response.headers["Cache-Control"] = NO_STORE
-    updated = await accept_terms(session, user, version=body.terms_version)
+    updated = await accept_terms(
+        session, user, version=body.terms_version, privacy_version=body.privacy_version
+    )
     return await build_me_response(updated, settings, session)
 
 

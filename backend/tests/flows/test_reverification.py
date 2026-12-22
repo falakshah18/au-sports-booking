@@ -76,7 +76,12 @@ async def _send(client: httpx.AsyncClient) -> httpx.Response:
 async def _accept_terms(client: httpx.AsyncClient) -> None:
     """The rules step that comes before the photos."""
     resp = await client.post(
-        "/api/v1/me/terms", json={"terms_accepted": True, "terms_version": TERMS_VERSION}
+        "/api/v1/me/terms",
+        json={
+            "terms_accepted": True,
+            "terms_version": TERMS_VERSION,
+            "privacy_version": "built-in",
+        },
     )
     assert resp.status_code == 200, resp.text
 

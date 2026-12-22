@@ -2,7 +2,9 @@ import { Clock, MessageCircle, Send, ShieldCheck } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useNavigate } from 'react-router';
+import { homePathFor, studentStage } from '@/auth/stage';
 import { useSession } from '@/auth/useSession';
+import { BackLink } from '@/components/BackLink';
 import { Banner, Button, Checkbox, PageHeader } from '@/components/ui';
 import type { IdCardSide, Me } from '@/lib/api/types';
 import { ActionBar } from './ActionBar';
@@ -147,8 +149,13 @@ function PhotosForm({ me }: { me: Me }) {
       ? me.rejection.message
       : null;
 
+  // A student who opened this from their status page ("Change my photos", "Send new photos",
+  // "Renew") may go back without sending anything; for a new student it is the first step.
+  const canLeave = studentStage(me) !== 'needs_onboarding';
+
   return (
     <div>
+      {canLeave && <BackLink fallback={homePathFor(me)} className="mb-3" />}
       <PageHeader
         title="Your Ahmedabad University ID card"
         subtitle="Photograph both sides of your ID card. The Sports Office checks them once to confirm you are a current student or employee."

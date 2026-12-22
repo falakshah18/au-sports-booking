@@ -117,6 +117,11 @@ class User(UUIDPrimaryKey, CreatedAt, Base):
             "(terms_accepted_at IS NULL) = (terms_version IS NULL)",
             name="terms_accepted_together",
         ),
+        # The same for the privacy notice (migration 0028).
+        CheckConstraint(
+            "(privacy_accepted_at IS NULL) = (privacy_version IS NULL)",
+            name="privacy_accepted_together",
+        ),
         # Daily expiry jobs and the "IDs waiting" count.
         Index("idx_users_status_verified_until", "verification_status", "verified_until"),
         # Staff & roles list and the last-Super-admin check.
@@ -148,6 +153,12 @@ class User(UUIDPrimaryKey, CreatedAt, Base):
     # courts for themselves (ADR-017); NULL for staff who never have.
     terms_accepted_at: Mapped[datetime | None]
     terms_version: Mapped[str | None] = mapped_column(String(20))
+    # When the user last agreed to the privacy notice, and which version (``privacy_versions``, or
+    # ``built-in`` before the first publication). Product owner, 22 Dec 2026 (amends ADR-019):
+    # stamped by the same POST /me/terms step as the terms, so a new notice asks everyone again
+    # before their next booking or photo upload. NULL for rows from before migration 0028.
+    privacy_accepted_at: Mapped[datetime | None]
+    privacy_version: Mapped[str | None] = mapped_column(String(20))
     role: Mapped[Role] = mapped_column(
         enum_column(Role, 20),
         default=Role.STUDENT,

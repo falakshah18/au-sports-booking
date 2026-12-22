@@ -2,8 +2,11 @@
 
 ``GET /privacy`` (anyone, signed in or not) returns the current notice; ``GET``/``POST
 /admin/privacy`` (Super admins only, ``MANAGE_SETUP``) show and publish it. A notice identical to
-the current one publishes nothing (``200``, no audit row). Unlike the terms, a new privacy
-notice does not ask students to accept anything: it is information, not an agreement.
+the current one publishes nothing (``200``, no audit row) and asks nobody anything. Like new
+terms, a new privacy notice asks everyone (students, and staff who book for themselves) to agree
+again on ``/terms`` before their next booking or photo upload (product owner, 22 Dec 2026,
+amending ADR-019); publishing rewrites no user row, people are asked by comparison (see
+``app.services.terms.agreement_due``).
 """
 
 from typing import Final

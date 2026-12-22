@@ -47,6 +47,20 @@ export function mustAcceptBeforePhotos(me: Me): boolean {
 }
 
 /**
+ * What a user who agreed before must agree to again (22 Dec 2026): new rules, a new privacy notice
+ * (`privacy_accepted_version` is not `privacy_current_version`, which includes never having
+ * agreed to one), or both. Only meaningful while `terms.must_accept` is true.
+ */
+export type AgreementChange = 'rules' | 'privacy' | 'both';
+
+export function agreementChange(terms: NonNullable<Me['terms']>): AgreementChange {
+  const rules = terms.accepted_version !== terms.current_version;
+  const privacy = terms.privacy_accepted_version !== terms.privacy_current_version;
+  if (privacy && rules) return 'both';
+  return privacy ? 'privacy' : 'rules';
+}
+
+/**
  * A student who must see the rules gate (`/terms`) first, wherever they open the app: a new
  * student, before they send their ID card photos (first sign-in), and an approved student after
  * the Super admin published new rules (the API refuses bookings until they accept). A rejected

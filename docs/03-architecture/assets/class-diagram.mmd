@@ -156,7 +156,10 @@ classDiagram
         class TermsService["services/terms.py, admin_terms.py"] {
             <<service>>
             +terms_acceptance_due(user, version), +terms_current(user, version)
-            accepted before every ID photo upload; a Super admin publishes new versions
+            +load_current_privacy_version(), +privacy_current(user, version)
+            +agreement_due(user, terms_version, privacy_version)
+            terms and privacy notice agreed before every ID photo upload and booking
+            a Super admin publishes new versions of either: everyone agrees again
         }
         class StaffService["services/staff.py"] {
             <<service>>

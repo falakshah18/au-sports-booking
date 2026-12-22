@@ -93,7 +93,8 @@ async def _terms(client: httpx.AsyncClient) -> dict[str, Any]:
 
 async def _accept(client: httpx.AsyncClient, version: object = VERSION) -> httpx.Response:
     return await client.post(
-        "/api/v1/me/terms", json={"terms_accepted": True, "terms_version": version}
+        "/api/v1/me/terms",
+        json={"terms_accepted": True, "terms_version": version, "privacy_version": "built-in"},
     )
 
 
@@ -356,9 +357,9 @@ async def test_accepting_an_older_version_is_refused(
         {"terms_accepted": False, "terms_version": VERSION},
         {"terms_accepted": "true", "terms_version": VERSION},
         {"terms_accepted": 1, "terms_version": VERSION},
-        {"terms_accepted": True, "terms_version": ""},
+        {"terms_accepted": True, "terms_version": "", "privacy_version": "built-in"},
         {"terms_accepted": True, "terms_version": "x" * 21},
-        {"terms_accepted": True, "terms_version": 20261217},
+        {"terms_accepted": True, "terms_version": 20261217, "privacy_version": "built-in"},
         {"terms_accepted": True, "terms_version": VERSION, "extra": 1},
     ],
 )
@@ -381,7 +382,7 @@ async def test_only_the_signed_in_user_with_a_csrf_token_can_accept(
 ) -> None:
     staff = await make_staff(db_session, role=Role.ADMIN)
     student = await _expired(db_session, terms_accepted_at=None, terms_version=None)
-    body = {"terms_accepted": True, "terms_version": VERSION}
+    body = {"terms_accepted": True, "terms_version": VERSION, "privacy_version": "built-in"}
     no_csrf = client_as(student)
     del no_csrf.headers["X-CSRF-Token"]
 

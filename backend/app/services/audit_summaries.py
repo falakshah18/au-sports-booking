@@ -108,6 +108,7 @@ VERIFICATION_WORDS: Final[Mapping[str, str]] = {
     "admission_year": "admission year",
     "graduation_year": "graduation year",
     "terms_version": "terms version",
+    "privacy_version": "privacy notice version",
     "verification_status": "ID status",
 }
 
@@ -338,6 +339,10 @@ def _id_photos_deleted(ctx: SummaryContext) -> str:
 
 
 def _terms_accepted(ctx: SummaryContext) -> str:
+    # Since 22 Dec 2026 the same tick agrees to the privacy notice (``after.privacy_version``);
+    # older rows have no such key and keep their words.
+    if isinstance(ctx.after.get("privacy_version"), str):
+        return f"{ctx.target.subject} accepted the terms and conditions and the privacy notice"
     return f"{ctx.target.subject} accepted the terms and conditions"
 
 

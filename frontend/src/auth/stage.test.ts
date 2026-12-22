@@ -20,6 +20,9 @@ const owing: MeTerms = {
   current_version: '2026-12-18',
   accepted_version: null,
   accepted_at: null,
+  privacy_current_version: 'built-in',
+  privacy_accepted_version: null,
+  privacy_accepted_at: null,
   must_accept: true,
 };
 
@@ -158,6 +161,9 @@ describe('staff booking for themselves (ADR-017)', () => {
       current_version: '2026-12-19',
       accepted_version: null,
       accepted_at: null,
+      privacy_current_version: 'built-in',
+      privacy_accepted_version: null,
+      privacy_accepted_at: null,
       must_accept: true,
     };
     expect(staffOwesTerms(staff({ terms: owing }))).toBe(true);
@@ -173,6 +179,9 @@ describe('staff booking for themselves (ADR-017)', () => {
             current_version: '2026-12-19',
             accepted_version: null,
             accepted_at: null,
+            privacy_current_version: 'built-in',
+            privacy_accepted_version: null,
+            privacy_accepted_at: null,
             must_accept: true,
           },
         }),

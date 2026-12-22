@@ -62,7 +62,7 @@ For every step, "Expected" is what must happen. If it does not, record a FAIL wi
 
 ### S2 Rules, then onboarding with a camera photo (phones, HEIC on iPhone)
 
-1. Sign in with the new-account user. Expected: the terms and conditions page opens first, before any photo step. Tick "I have read and agree to the terms and conditions" and press Agree and continue. Expected: the tick and the button are easy to hit and the photos page opens.
+1. Sign in with the new-account user. Expected: the terms and conditions page opens first, before any photo step. Tick "I have read and agree to the terms and conditions and the privacy notice." and press Agree and continue. Expected: the tick and the button are easy to hit and the photos page opens.
 2. On the photos step choose the Front photo, then Take photo, and take a picture of the ID card. Expected: preview appears within about 3 seconds; on iPhone the HEIC photo converts without an error.
 3. Repeat for the Back photo. Expected: both previews show, each under the upload size limit.
 4. Tick the photo consent box, open the privacy notice (it opens in a new tab), come back. Expected: the chosen photos and the tick are kept.
