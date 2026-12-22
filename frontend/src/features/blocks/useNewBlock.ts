@@ -35,15 +35,21 @@ export function useNewBlock(rules: BlockRules & Partial<ServerClock>, onDone: ()
   const stale = JSON.stringify(liveInput) !== JSON.stringify(debouncedInput);
   const checking = previewable && (stale || preview.isFetching || preview.isPlaceholderData);
   const previewData = previewable && !preview.isError ? preview.data : undefined;
+  const previewError = previewable ? preview.error : null;
+
+  // A failed clash check blocks the save too: the server refused these times (a past block, say),
+  // so saving would only add a second message under the first.
+  const canSubmit =
+    Object.keys(errors).length === 0 && !checking && !create.isPending && !previewError;
 
   function update(patch: Partial<BlockDraft>) {
     create.reset();
     setDraft((current) => ({ ...current, ...patch }));
   }
 
-  /** Returns false (and leaves errors to show) when the draft isn't complete. */
+  /** Returns false (and leaves the message to show) when the block can't be saved yet. */
   function submit(): boolean {
-    if (Object.keys(errors).length > 0 || checking || create.isPending) return false;
+    if (!canSubmit) return false;
     const input = toBlockInput(draft);
     create.mutate(input, {
       onSuccess: (created) => {
@@ -70,7 +76,7 @@ export function useNewBlock(rules: BlockRules & Partial<ServerClock>, onDone: ()
     errors,
     previewable,
     preview: previewData,
-    previewError: previewable ? preview.error : null,
+    previewError,
     previewLoading: previewable && !previewData && !preview.isError,
     checking,
     buttonLabel: blockButtonLabel(previewData, draft.venueIds.length),
