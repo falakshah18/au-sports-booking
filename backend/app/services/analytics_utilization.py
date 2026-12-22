@@ -126,10 +126,15 @@ class CourtMinutes:
 
 
 def utilization_pct(booked: float, available: float) -> float:
-    """``booked / available x 100`` to 1 decimal; ``0.0`` when ``available <= 0``."""
+    """``booked / available x 100`` to 1 decimal; ``0.0`` when ``available <= 0``.
+
+    A booked court never answers ``0.0``: a couple of hours across a year is 0.04%, which rounds
+    to nothing at one decimal and made the app say no court had been used.
+    """
     if available <= 0:
         return 0.0
-    return round(booked / available * 100, 1)
+    pct = round(booked / available * 100, 1)
+    return pct if pct > 0 or booked <= 0 else 0.1
 
 
 def days_between(first: date, last: date) -> list[date]:

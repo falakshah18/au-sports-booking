@@ -1,5 +1,5 @@
 import { CalendarDays, Check, MapPin } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Banner, Button, Input, Radio, RadioGroup, useToast } from '@/components/ui';
 import { formatDate, hhmmToMinutes } from '@/lib/time';
 import {
@@ -57,9 +57,16 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
   const count = preview.data?.affected_bookings_count ?? 0;
   const refused = previewRefuses(preview.data);
   const unchanged = Object.keys(changes).length === 0;
+  // A failed clash check blocks the save too, as for a new block (useNewBlock): the server refused
+  // these times, so saving would only add a second message under the first.
+  const previewFailed = Boolean(preview.error);
+  // The button is re-enabled by the next render, so a second click can arrive before it: this
+  // stops the duplicate PATCH without waiting for the state to catch up.
+  const submitting = useRef(false);
 
   function save() {
-    if (timesError || reasonError || unchanged || update.isPending) return;
+    if (submitting.current || timesError || reasonError || unchanged || previewFailed) return;
+    submitting.current = true;
     update.mutate(
       { ids, scope, input: changes },
       {
@@ -75,6 +82,9 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
                 : 'Block changed.',
           });
           onClose();
+        },
+        onSettled: () => {
+          submitting.current = false;
         },
       },
     );
@@ -182,6 +192,7 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
           variant={count > 0 && !refused ? 'danger' : 'primary'}
           leadingIcon={Check}
           loading={update.isPending}
+          disabled={previewFailed}
           aria-disabled={unchanged || preview.isFetching || undefined}
         >
           {refused && preview.data

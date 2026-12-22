@@ -40,7 +40,13 @@ export default function BlocksPage() {
       (b) => serverNow === undefined || Date.parse(b.end_time) > serverNow,
     ),
   );
-  const pastGroups = groupBlocks(past.data ?? []).reverse();
+  // A block that ended earlier today belongs to neither list otherwise: "Coming up" drops what
+  // has ended, and the past query stops at yesterday, so it was invisible until midnight.
+  const endedToday =
+    serverNow === undefined
+      ? []
+      : (upcoming.data ?? []).filter((b) => Date.parse(b.end_time) <= serverNow);
+  const pastGroups = groupBlocks([...(past.data ?? []), ...endedToday]).reverse();
 
   const close = () => setMode({ kind: 'list' });
   const panelOpen = isDesktop && mode.kind !== 'list';

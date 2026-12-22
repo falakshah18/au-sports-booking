@@ -19,6 +19,7 @@ from tests.factories import (
     make_block,
     make_booking,
     make_settings,
+    make_sport,
     make_staff,
     make_student,
     make_venue,
@@ -78,7 +79,8 @@ async def test_weekly_series_makes_one_row_per_matching_date_in_one_group(
     db_session: AsyncSession, client_as: ClientAs
 ) -> None:
     admin = await make_staff(db_session)
-    court = await make_venue(db_session)
+    sport = await make_sport(db_session)
+    court = await make_venue(db_session, sport)
     recurrence = {"weekdays": [0, 2, 4], "from_date": "2026-12-15", "to_date": "2027-04-30"}
     resp = await client_as(admin).post(
         PATH, json=_body([court.id], dates=None, recurrence=recurrence)
@@ -102,6 +104,9 @@ async def test_weekly_series_makes_one_row_per_matching_date_in_one_group(
     assert audit.target_type == "block_series"
     assert audit.details["blocks_created"] == len(expected)
     assert audit.details["after"]["recurrence"]["weekdays"] == [0, 2, 4]
+    # The label names the sport: several sports have a "Court 1", so the court name alone is not
+    # enough to say which court was blocked.
+    assert audit.details["target_label"].startswith(f"{sport.name} · {court.name},")
 
 
 async def test_a_184_day_span_is_refused_and_183_is_allowed(

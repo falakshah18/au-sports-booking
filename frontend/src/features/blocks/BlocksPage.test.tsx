@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { delay, http, HttpResponse } from 'msw';
@@ -8,7 +8,7 @@ import { db, newId, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { setPersonaId } from '@/mocks/personas';
 import { buildStaffHomeSummary } from '@/mocks/rules';
-import { api, ensureMockCsrfCookie } from '@/mocks/utils';
+import { api, apiError, ensureMockCsrfCookie } from '@/mocks/utils';
 import { makeMe, makeSession, renderWithProviders } from '@/test/utils';
 import BlocksPage from './BlocksPage';
 
@@ -198,6 +198,35 @@ describe('BlocksPage — New block (desktop panel)', () => {
   });
 });
 
+describe('BlocksPage — Coming up / Past 30 days', () => {
+  it('lists a block that ended earlier today under Past 30 days, not nowhere', async () => {
+    // 1:00 – 2:00 PM today with the mock clock at 2:20 PM: already over, but still today.
+    db.blocks.push({
+      id: newId('blk'),
+      venue_id: 1,
+      recurrence_group_id: null,
+      recurrence: null,
+      block_date: mockToday(),
+      start_time: istDateTime(mockToday(), '13:00'),
+      end_time: istDateTime(mockToday(), '14:00'),
+      reason: 'test2',
+      created_by_name: 'Tithi Modi',
+      created_at: istDateTime(mockToday(), '09:00'),
+    });
+    const user = userEvent.setup();
+    renderPage();
+    // Coming up holds only what has not ended.
+    expect(await screen.findByText('Inter-college tournament')).toBeInTheDocument();
+    expect(screen.queryByText('test2')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Show past blocks (last 30 days)' }));
+    const pastSection = await screen.findByRole('region', { name: 'Past 30 days' });
+    expect(within(pastSection).getByText('test2')).toBeInTheDocument();
+    // Newest first: today's ended block heads the list, above the past week's Practice blocks.
+    expect(within(pastSection).getAllByRole('listitem')[0]).toHaveTextContent('test2');
+  });
+});
+
 describe('BlocksPage — Edit block', () => {
   it('previews the edit with confirm=false, shows overlaps, then saves with confirm=true', async () => {
     const user = userEvent.setup();
@@ -240,6 +269,42 @@ describe('BlocksPage — Edit block', () => {
     expect(row.end_time).toMatch(/T17:30/);
     expect(bodies).toContainEqual(expect.objectContaining({ confirm: false }));
     expect(bodies).toContainEqual(expect.objectContaining({ end_time: '17:30', confirm: true }));
+    server.events.removeAllListeners();
+  });
+
+  it('keeps Save disabled when the clash check fails, as for a new block', async () => {
+    const user = userEvent.setup();
+    const bodies: { confirm?: boolean }[] = [];
+    server.events.on('request:start', ({ request }) => {
+      if (request.method === 'PATCH')
+        void request
+          .clone()
+          .json()
+          .then((b: { confirm?: boolean }) => bodies.push(b));
+    });
+    // The server refuses these times (a block whose hour has already ended today, say).
+    server.use(
+      http.patch(api('/admin/blocks/:id'), () =>
+        apiError(400, 'VALIDATION_ERROR', 'The end time has already passed today.'),
+      ),
+    );
+    renderPage();
+    await user.click(
+      await screen.findByRole('button', { name: /^Edit block: .*Inter-college practice$/ }),
+    );
+    const panel = await screen.findByRole('region', { name: 'Edit block' });
+    fireEvent.change(within(panel).getByLabelText('Ends'), { target: { value: '18:30' } });
+
+    // The failed check is on screen, and Save is shut: it cannot add a second error under it.
+    await waitFor(
+      () => expect(screen.getByRole('alert')).toHaveTextContent('already passed today'),
+      { timeout: 5000 },
+    );
+    await waitFor(() =>
+      expect(within(panel).getByRole('button', { name: 'Save changes' })).toBeDisabled(),
+    );
+    await user.click(within(panel).getByRole('button', { name: 'Save changes' }));
+    expect(bodies.filter((b) => b.confirm === true)).toEqual([]);
     server.events.removeAllListeners();
   });
 });

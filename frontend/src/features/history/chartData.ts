@@ -145,13 +145,17 @@ export function courtSeries(courts: readonly AnalyticsCourt[]): CourtPoint[] {
         ? Math.min(100, Math.max(0, c.utilization_pct))
         : 0;
       const usePct = Math.round(pct);
+      const bookings = safeCount(c.bookings);
+      // A court with a booking was used, even when its share rounds to 0% (a few hours across a
+      // year): the table beside the chart counts those bookings, so the chart must not deny them.
+      const used = pct > 0 || bookings > 0;
       return {
         venueId: c.venue_id,
         name,
-        bookings: safeCount(c.bookings),
+        bookings,
         usePct,
-        useLabel: pct > 0 && usePct === 0 ? 'under 1%' : `${usePct}%`,
-        used: pct > 0,
+        useLabel: used && usePct === 0 ? 'under 1%' : `${usePct}%`,
+        used,
         pct,
       };
     })

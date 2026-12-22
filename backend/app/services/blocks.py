@@ -34,10 +34,11 @@ from app.db.errors import map_integrity_error
 from app.models.admin_block import BLOCK_REASON_MAX_LENGTH, AdminBlock
 from app.models.booking import Booking
 from app.models.enums import AuditAction, AuditTarget
-from app.models.sport import Venue
+from app.models.sport import Sport, Venue
 from app.models.system_settings import SystemSettings
 from app.models.user import User
 from app.repositories import admin_blocks as blocks_repo
+from app.repositories.audit_targets import CourtName
 from app.repositories.staff_bookings import staff_booking_ids
 from app.repositories.system_settings import get_system_settings
 from app.schemas.admin_users import clean_reason, visible_length
@@ -58,6 +59,7 @@ from app.schemas.blocks import (
     BlockUpdateRequest,
 )
 from app.schemas.booking import INT4_MAX
+from app.services.activity_log import court_label
 from app.services.audit import changed_fields, record_audit
 from app.services.blocks_preemption import (
     BlockSpan,
@@ -298,8 +300,16 @@ async def find_block_conflicts(
 
 
 async def _venue_names(session: AsyncSession, venue_ids: Sequence[int]) -> dict[int, str]:
-    stmt = select(Venue.id, Venue.name).where(Venue.id.in_(list(venue_ids)))
-    return {vid: name for vid, name in await session.execute(stmt)}
+    """``"Badminton · Court 1"`` per court: five sports have a ``Court 1``, so show the sport."""
+    stmt = (
+        select(Venue.id, Venue.name, Sport.name)
+        .join(Sport, Sport.id == Venue.sport_id)
+        .where(Venue.id.in_(list(venue_ids)))
+    )
+    return {
+        venue_id: court_label(CourtName(venue_name=venue_name, sport_name=sport_name))
+        for venue_id, venue_name, sport_name in await session.execute(stmt)
+    }
 
 
 def _hhmm(value: datetime) -> str:
