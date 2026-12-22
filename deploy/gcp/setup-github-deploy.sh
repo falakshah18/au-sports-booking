@@ -26,7 +26,8 @@
 #                                 accounts (so Cloud Run and Scheduler may run as them) and on the
 #                                 Compute Engine default account (the identity Cloud Build runs as).
 #   roles/artifactregistry.writer on the one repository only.
-#   roles/storage.objectAdmin     on the Cloud Build source bucket only.
+#   roles/storage.objectAdmin     on the Cloud Build source bucket only, plus
+#   roles/storage.legacyBucketReader there (bucket metadata, which builds submit checks first).
 #   roles/secretmanager.viewer    project-wide, but it shows secret names and settings, never values.
 #                                 deploy.sh only checks that smtp-password exists. The deploy account
 #                                 cannot read any secret value.
@@ -126,6 +127,10 @@ say "Cloud Build source bucket $BUILD_BUCKET"
 if exists gcloud storage buckets describe "$BUILD_BUCKET"; then
   gcloud storage buckets add-iam-policy-binding "$BUILD_BUCKET" \
     --member "serviceAccount:$DEPLOY_SA" --role roles/storage.objectAdmin >/dev/null
+  # objectAdmin has no storage.buckets.get, and `gcloud builds submit` looks the bucket up before
+  # uploading: without this it stops with "forbidden from accessing the bucket" (22 Dec 2026).
+  gcloud storage buckets add-iam-policy-binding "$BUILD_BUCKET" \
+    --member "serviceAccount:$DEPLOY_SA" --role roles/storage.legacyBucketReader >/dev/null
 else
   printf 'The bucket does not exist yet (the first build creates it). Run this script again after\n'
   printf 'one manual ./deploy/gcp/deploy.sh --only backend, or the CI build cannot upload its source.\n'

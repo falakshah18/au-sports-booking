@@ -5,5 +5,10 @@ steps:
     env: ["DOCKER_BUILDKIT=1"]
     args: ["build", "-t", "${_IMAGE}", "."]
 images: ["${_IMAGE}"]
+# Logs go to Cloud Logging, which the GitHub deploy account reads with roles/logging.viewer. The
+# default (a legacy logs bucket) streams only for project Viewers, so `builds submit` would fail
+# after starting the build.
+options:
+  logging: CLOUD_LOGGING_ONLY
 substitutions:
   _IMAGE: ""
