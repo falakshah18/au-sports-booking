@@ -91,7 +91,12 @@ VOLUME=(--add-volume "name=id-cards,type=cloud-storage,bucket=${ID_CARD_BUCKET},
 
 if [[ "$ONLY" == "all" || "$ONLY" == "backend" ]]; then
   say "Building $IMAGE"
+  # The source bucket is named, not left to the default: for the default bucket gcloud also lists
+  # every bucket in the project (an anti-squatting check), which needs project-wide
+  # storage.buckets.list the GitHub deploy account doesn't have (22 Dec 2026). The bucket is
+  # this project's own, so naming it keeps that guarantee.
   gcloud builds submit "$REPO/backend" --config "$HERE/cloudbuild.yaml" \
+    --gcs-source-staging-dir "gs://${PROJECT_ID}_cloudbuild/source" \
     --substitutions "_IMAGE=$IMAGE"
 
   say "Migrations (job $MIGRATE_JOB, owner role)"
