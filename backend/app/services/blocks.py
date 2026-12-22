@@ -300,7 +300,13 @@ async def find_block_conflicts(
 
 
 async def _venue_names(session: AsyncSession, venue_ids: Sequence[int]) -> dict[int, str]:
-    """``"Badminton · Court 1"`` per court: five sports have a ``Court 1``, so show the sport."""
+    stmt = select(Venue.id, Venue.name).where(Venue.id.in_(list(venue_ids)))
+    return {vid: name for vid, name in await session.execute(stmt)}
+
+
+async def _court_labels(session: AsyncSession, venue_ids: Sequence[int]) -> dict[int, str]:
+    """``"Badminton · Court 1"`` per court, for audit labels read out of context: five sports
+    have a ``Court 1``, so the court name alone does not say which one was blocked."""
     stmt = (
         select(Venue.id, Venue.name, Sport.name)
         .join(Sport, Sport.id == Venue.sport_id)
@@ -397,7 +403,7 @@ async def create_blocks(
         }
     else:
         after["dates"] = [d.isoformat() for d in plan.dates]
-    names = await _venue_names(session, plan.venue_ids)
+    names = await _court_labels(session, plan.venue_ids)
     label = (
         f"{', '.join(names[v] for v in plan.venue_ids)}, "
         f"{plan.dates[0]:%d %b %Y}{' onwards' if group_id else ''}"
@@ -477,7 +483,7 @@ def _audit_target(rows: Sequence[AdminBlock], scope: BlockScope) -> tuple[AuditT
 
 
 async def _label(session: AsyncSession, rows: Sequence[AdminBlock], scope: BlockScope) -> str:
-    names = await _venue_names(session, sorted({r.venue_id for r in rows}))
+    names = await _court_labels(session, sorted({r.venue_id for r in rows}))
     courts = ", ".join(sorted(names.values()))
     first = rows[0]
     when = f"{first.block_date:%d %b %Y} {_hhmm(first.start_time)}-{_hhmm(first.end_time)}"
