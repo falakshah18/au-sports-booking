@@ -124,6 +124,8 @@ describe('landing pages per user', () => {
     const student = findUser('u-student-new')!;
     student.terms_accepted_at = new Date().toISOString();
     student.terms_version = MOCK_TERMS.version;
+    student.privacy_accepted_at = student.terms_accepted_at;
+    student.privacy_version = 'built-in';
     const { router } = renderApp('/onboarding', { persona: 'student_new' });
     await expectPage(router, '/onboarding/photos', 'ID card photos');
   });
@@ -157,7 +159,7 @@ describe('terms and conditions (accepted after every ID approval, ADR-014)', () 
     const { router, user } = renderApp('/terms', { persona: 'student_terms' });
     await user.click(
       await screen.findByRole('checkbox', {
-        name: 'I have read and agree to the terms and conditions.',
+        name: 'I have read and agree to the terms and conditions and the privacy notice.',
       }),
     );
     await user.click(screen.getByRole('button', { name: 'Agree and continue' }));
@@ -272,9 +274,7 @@ describe('the privacy notice editor in the staff navigation (21 Dec 2026)', () =
     // Wait for the editor (whose preview shows the same text) to be gone.
     await waitFor(() => expect(screen.queryByRole('textbox')).not.toBeInTheDocument());
     expect(await screen.findByText('Published from the editor.')).toBeVisible();
-    expect(
-      screen.getByRole('link', { name: 'Back to Ahmedabad University Sports Booking' }),
-    ).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Back' })).toBeVisible();
   });
 });
 

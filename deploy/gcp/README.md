@@ -67,6 +67,15 @@ Only needed when a database already exists (a first deploy has nothing to migrat
 - **Approved students** are sent to `/terms` once before their next booking, for the same reason.
 - [Open item 30](../../docs/06-open-items.md) tracks this until it is done.
 
+## Release note: the privacy notice agreement (22 Dec 2026, migration 0028)
+
+Product owner, 22 Dec 2026 ([ADR-019](../../docs/05-decisions/ADR-019-privacy-notice-in-app.md), amended): every time the terms or the privacy notice change, students and staff who book agree again on `/terms` (one tick for both).
+
+- **Everyone agrees once after this deploy.** Migration 0028 adds `users.privacy_accepted_at` and `users.privacy_version`, empty for every existing row, so at their next visit every student and every staff member who books is sent to `/terms` once and cannot book or send photos until they tick. Approving students and renewing them at the desk are not held up. Tell the front desk.
+- **Later publications ask everyone again.** Each time a Super admin publishes a changed notice on Privacy notice (`/admin/privacy`), or new rules on Rules & regulations, everyone agrees again before their next booking. The same text publishes nothing and asks nobody. A developer's edit of the built-in notice (`defaultNotice.ts`) asks nobody either; only a publication does.
+- **Order.** The migrate job runs 0028 before the api is updated. A new SPA against the old api still works (it sends no privacy version when `/me` has none). An SPA cached from before the deploy gets `422` when a student ticks the box, until they tap the "Reload" update toast ([ADR-015](../../docs/05-decisions/ADR-015-installable-app-service-worker.md)).
+- **Database restore.** If `privacy_versions` comes back empty, the current notice is the built-in one again and everyone who agreed to a published version is asked again.
+
 ## Operations
 
 | Task | How |

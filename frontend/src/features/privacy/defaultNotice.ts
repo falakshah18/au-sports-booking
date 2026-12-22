@@ -24,7 +24,7 @@ The Ahmedabad University Sports Booking app is run by the University's Sports Of
 ## What we collect and why
 - Your name and your @ahduni.edu.in email address, from your Google sign-in, so we know who is booking.
 - Photos of the front and back of your Ahmedabad University ID card. They are used only to verify that you are a current student, faculty or staff member of the University, and for no other purpose. You tick a box to agree before you send them.
-- When you agreed to us keeping the photos, and when and which version of the terms and conditions you accepted.
+- When you agreed to us keeping the photos, and when and which versions of the terms and conditions and of this notice you agreed to.
 - Your ID check: whether it was approved and until when, who decided, and the reason if it was rejected or your access was stopped.
 - Your bookings: the court, the date and time, and whether you played or cancelled (and why).
 - The emails we send you about your bookings and ID check, and a record of what staff did to your account.

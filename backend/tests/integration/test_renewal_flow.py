@@ -58,7 +58,12 @@ def _photos() -> dict[str, tuple[str, bytes, str]]:
 async def _accept_terms(client: httpx.AsyncClient) -> None:
     """The rules step the re-verify screen shows before the photos."""
     resp = await client.post(
-        "/api/v1/me/terms", json={"terms_accepted": True, "terms_version": TERMS_VERSION}
+        "/api/v1/me/terms",
+        json={
+            "terms_accepted": True,
+            "terms_version": TERMS_VERSION,
+            "privacy_version": "built-in",
+        },
     )
     assert resp.status_code == 200, resp.text
 
@@ -278,6 +283,9 @@ async def test_a_renewed_student_is_not_asked_for_the_terms_after_the_approval(
         "current_version": TERMS_VERSION,
         "accepted_version": TERMS_VERSION,
         "accepted_at": me["terms"]["accepted_at"],
+        "privacy_current_version": "built-in",
+        "privacy_accepted_version": "built-in",
+        "privacy_accepted_at": me["terms"]["privacy_accepted_at"],
         "must_accept": False,
     }
     assert me["terms"]["accepted_at"] is not None

@@ -1374,6 +1374,8 @@ export const staffAdminHandlers = [
         last_sign_in_at: null,
         terms_accepted_at: null,
         terms_version: null,
+        privacy_accepted_at: null,
+        privacy_version: null,
       };
       db.users.push(member);
     }

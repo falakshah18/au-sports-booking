@@ -168,6 +168,9 @@ def _expected_body(user: User, **overrides: Any) -> dict[str, Any]:
             "current_version": TERMS_VERSION,
             "accepted_version": None,
             "accepted_at": None,
+            "privacy_current_version": "built-in",
+            "privacy_accepted_version": None,
+            "privacy_accepted_at": None,
             "must_accept": True,
         },
         # Staff with an AU account may book; a new student not until approved (ADR-017).

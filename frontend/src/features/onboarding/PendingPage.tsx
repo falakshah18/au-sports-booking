@@ -1,4 +1,5 @@
 import { Link } from 'react-router';
+import { agreementChange, type AgreementChange } from '@/auth/stage';
 import { useSession } from '@/auth/useSession';
 import { Banner, ButtonLink } from '@/components/ui';
 import { useMeRecheck } from './queries';
@@ -13,11 +14,33 @@ import { formatSentAt } from './sentAt';
  * where the answer will arrive, and a way to fix a wrong photo. Set as one formal notice (white
  * sheet, AU Red top rule, the Sports Office named), like a letter from the University.
  */
+/** The banner for a waiting student who must agree again, by what changed (22 Dec 2026). */
+const CHANGED_BANNER: Record<AgreementChange, { title: string; text: string; button: string }> = {
+  rules: {
+    title: 'The terms and conditions have changed',
+    text: "Agree to the new version before your first booking. You keep your place in the queue and don't need to send your photos again.",
+    button: 'Agree to the new terms',
+  },
+  privacy: {
+    title: 'The privacy notice has changed',
+    text: "Read it and agree before your first booking. You keep your place in the queue and don't need to send your photos again.",
+    button: 'Agree to the new privacy notice',
+  },
+  both: {
+    title: 'The terms and the privacy notice have changed',
+    text: "Read them and agree before your first booking. You keep your place in the queue and don't need to send your photos again.",
+    button: 'Agree to the new terms',
+  },
+};
+
 export default function PendingPage() {
   const { me } = useSession();
   // Re-check GET /me every 30 s and on focus: once approved, the guard sends the student to /book.
   useMeRecheck();
   if (!me) return null;
+
+  // What changed, when they owe an agreement (22 Dec 2026): the banner and its button say it.
+  const changed = me.terms?.must_accept ? CHANGED_BANNER[agreementChange(me.terms)] : null;
 
   return (
     <div>
@@ -39,18 +62,19 @@ export default function PendingPage() {
         </p>
       </NoticeSheet>
 
-      {/* #150: the terms changed after this student sent their photos. Approval does not wait for
-          it (open item 23, 19 Dec 2026), but booking does: they agree on /terms, keeping their
-          photos and place in the queue (16 Dec 2026, #86). */}
-      {me.terms?.must_accept && (
+      {/* #150: the terms (or, since 22 Dec 2026, the privacy notice) changed after this student
+          sent their photos. Approval does not wait for it (open item 23, 19 Dec 2026), but booking
+          does: they agree on /terms, keeping their photos and place in the queue (16 Dec 2026,
+          #86). */}
+      {changed && (
         <Banner
           tone="warn"
           className="mt-5"
-          title="The terms and conditions have changed"
-          text="Agree to the new version before your first booking. You keep your place in the queue and don't need to send your photos again."
+          title={changed.title}
+          text={changed.text}
           action={
             <ButtonLink to="/terms" size="sm" variant="secondary">
-              Agree to the new terms
+              {changed.button}
             </ButtonLink>
           }
         />

@@ -30,8 +30,18 @@ versions are stored in ``terms_versions`` and every reader goes through
 An acceptance is stored per version: publishing changed rules means a new version, and
 acceptances of an older one stop counting.
 
-Apart from ``load_current_terms`` (one read), plain functions over a ``User`` row, like
-``app.services.verification``: no commit.
+The privacy notice is agreed to on the same step (product owner, 22 Dec 2026, amending ADR-019,
+which said nobody re-accepts it): ``POST /me/terms`` also records the privacy version the student
+was shown (``users.privacy_accepted_at`` and ``users.privacy_version``, migration 0028). Every
+time a Super admin publishes a new notice, everyone who plays (students, and staff who book for
+themselves) agrees again before their next booking or photo upload, whatever their status:
+``agreement_due`` is "the terms are due, or the privacy notice agreed to is not the current one"
+(``privacy_current``). The current version is the latest ``privacy_versions`` row, else
+``built-in`` (``load_current_privacy_version``). As with the terms, the desk never waits for it:
+approval and renewal at the desk need only an agreement on file (``terms_accepted_for_approval``).
+
+Apart from ``load_current_terms`` and ``load_current_privacy_version`` (one read each), plain
+functions over a ``User`` row, like ``app.services.verification``: no commit.
 """
 
 from dataclasses import dataclass
@@ -43,7 +53,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.time import IST
 from app.models.enums import VerificationStatus
 from app.models.user import User
+from app.repositories import privacy_versions as privacy_repo
 from app.repositories import terms_versions as terms_repo
+from app.schemas.privacy import BUILT_IN_PRIVACY_VERSION
 from app.services.verification import effective_status
 
 __all__ = [
@@ -52,8 +64,11 @@ __all__ = [
     "TERMS_VERSION",
     "TERMS_VERSION_MAX_LENGTH",
     "Terms",
+    "agreement_due",
     "current_terms",
+    "load_current_privacy_version",
     "load_current_terms",
+    "privacy_current",
     "terms_acceptance_due",
     "terms_accepted_for_approval",
     "terms_current",
@@ -140,8 +155,35 @@ async def load_current_terms(session: AsyncSession) -> Terms:
     return Terms(version=row.version, rules=tuple(row.rules))
 
 
+async def load_current_privacy_version(session: AsyncSession) -> str:
+    """The privacy notice version everyone agrees to now: the latest published one, else
+    ``built-in`` (the app's own text, shown until the first publication)."""
+    return await privacy_repo.latest_version(session) or BUILT_IN_PRIVACY_VERSION
+
+
+def privacy_current(user: User, version: str) -> bool:
+    """``user`` has agreed to ``version`` (the current one) of the privacy notice."""
+    return user.privacy_accepted_at is not None and user.privacy_version == version
+
+
+def agreement_due(
+    user: User, terms_version: str, privacy_version: str, today: date | None = None
+) -> bool:
+    """Whether the user must agree on ``/terms`` (``POST /me/terms``) before photos or booking.
+
+    ``GET /me`` ``terms.must_accept``. True while the terms are due (``terms_acceptance_due``:
+    new rules, or a new application) or the privacy notice they agreed to is not the current one
+    (``privacy_current``: never agreed, or a Super admin published a new notice since), whatever
+    their status (product owner, 22 Dec 2026).
+    """
+    return terms_acceptance_due(user, terms_version, today) or not privacy_current(
+        user, privacy_version
+    )
+
+
 def terms_current(user: User, version: str) -> bool:
-    """``user`` has accepted ``version`` (the current one): what booking and approval need."""
+    """``user`` has accepted ``version`` (the current one): what booking needs, together with
+    ``privacy_current``. Approval and desk renewal need only an acceptance on file (item 23)."""
     return user.terms_accepted_at is not None and user.terms_version == version
 
 

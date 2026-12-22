@@ -53,15 +53,21 @@ class TermsResponse(BaseModel):
 class AcceptTermsRequest(BaseModel):
     """Body of ``POST /me/terms``: the student ticked "I have read and agree" (#150, ADR-014).
 
-    ``terms_accepted`` must be the JSON value ``true`` and ``terms_version`` the version the
-    student was shown (``GET /terms``); anything else is ``422 VALIDATION_ERROR``. A version that
-    is not the current one is ``400 INVALID_ONBOARDING`` (the service checks it).
+    ``terms_accepted`` must be the JSON value ``true``, ``terms_version`` the version the
+    student was shown (``GET /terms``) and ``privacy_version`` the privacy notice version they were
+    shown (``GET /me`` ``terms.privacy_current_version``, the same as ``GET /privacy``; product
+    owner, 22 Dec 2026): the one tick agrees to both. Anything else is ``422 VALIDATION_ERROR``.
+    A version that is not the current one is ``400 INVALID_ONBOARDING`` (the service checks it).
     """
 
     model_config = ConfigDict(extra="forbid")
 
     terms_accepted: Literal[True]
     terms_version: Annotated[
+        str, StringConstraints(strict=True, min_length=1, max_length=TERMS_VERSION_MAX_LENGTH)
+    ]
+    # ``users.privacy_version`` is VARCHAR(20) too (migration 0028).
+    privacy_version: Annotated[
         str, StringConstraints(strict=True, min_length=1, max_length=TERMS_VERSION_MAX_LENGTH)
     ]
 

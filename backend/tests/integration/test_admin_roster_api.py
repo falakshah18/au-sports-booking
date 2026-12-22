@@ -7,6 +7,7 @@ is in tests/authz; ``build_rosters`` called directly is in tests/services/test_r
 """
 
 import logging
+import re
 from datetime import datetime, time
 from typing import Any
 
@@ -27,6 +28,8 @@ from tests.factories import (
     make_student,
     make_venue,
 )
+
+UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 pytestmark = pytest.mark.db
 
@@ -165,7 +168,9 @@ async def test_a_player_without_a_name_and_no_programme_anywhere(
     assert entry["full_name"] is None
     assert entry["initials"] == "K"
     assert entry["email"] == "kunal.shah@ahduni.edu.in"
-    assert "program" not in resp.text and "admission" not in resp.text and "2024" not in resp.text
+    # Random UUIDs can contain "2024" by chance (CI, 22 Dec 2026): look past them for the year.
+    text = UUID_RE.sub("<id>", resp.text)
+    assert "program" not in text and "admission" not in text and "2024" not in text
 
 
 # --- Who may call it -----------------------------------------------------------------------

@@ -184,7 +184,7 @@ test.describe('sign-in page', () => {
     await expectNoSeriousA11yIssues(page);
 
     // The way back goes to sign-in (signed out).
-    await page.getByRole('link', { name: 'Back to Ahmedabad University Sports Booking' }).click();
+    await page.getByRole('link', { name: 'Back', exact: true }).click();
     await expect(page).toHaveURL(/\/login$/);
   });
 

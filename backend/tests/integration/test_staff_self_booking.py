@@ -66,7 +66,8 @@ async def _book(client: httpx.AsyncClient, venue: Venue, start: datetime) -> htt
 async def _accept_rules(db: AsyncSession, client: httpx.AsyncClient) -> None:
     version = (await load_current_terms(db)).version
     resp = await client.post(
-        "/api/v1/me/terms", json={"terms_accepted": True, "terms_version": version}
+        "/api/v1/me/terms",
+        json={"terms_accepted": True, "terms_version": version, "privacy_version": "built-in"},
     )
     assert resp.status_code == 200, resp.text
 

@@ -54,9 +54,7 @@ describe('Privacy notice (/privacy)', () => {
     expect(
       screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent),
     ).toEqual(SECTIONS);
-    expect(
-      screen.getByRole('link', { name: 'Back to Ahmedabad University Sports Booking' }),
-    ).toHaveAttribute('href', '/');
+    expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute('href', '/');
   });
 
   it('shows no version, no draft mark, no TO_CONFIRM gaps and no under-18 section', async () => {
@@ -158,7 +156,9 @@ describe('what the built-in notice says', () => {
     const collect = await section('What we collect and why');
     expect(collect).not.toMatch(/programme|graduation year/i);
     expect(collect).toMatch(/whether you played or cancelled/);
-    expect(collect).toMatch(/which version of the terms and conditions you accepted/);
+    expect(collect).toMatch(
+      /which versions of the terms and conditions and of this notice you agreed to/,
+    );
     expect(collect).toMatch(/the reason if it was rejected or your access was stopped/);
     expect(collect).toMatch(/We do not collect your phone number/);
   });

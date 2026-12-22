@@ -63,9 +63,9 @@ test.describe.serial('terms and conditions', () => {
     }
 
     // Already agreed: no agree box, and the privacy notice is one link away.
-    await expect(page.getByLabel('I have read and agree to the terms and conditions.')).toHaveCount(
-      0,
-    );
+    await expect(
+      page.getByLabel('I have read and agree to the terms and conditions and the privacy notice.'),
+    ).toHaveCount(0);
     await expectNoShortUniversityName(page);
     await expectNoSeriousA11yIssues(page);
     await page.getByRole('link', { name: 'privacy notice' }).click();
@@ -80,7 +80,9 @@ test.describe.serial('terms and conditions', () => {
       page.getByRole('heading', { name: 'Agree to the rules to get started' }),
     ).toBeVisible();
     const agree = page.getByRole('button', { name: 'Agree and continue' });
-    const box = page.getByLabel('I have read and agree to the terms and conditions.');
+    const box = page.getByLabel(
+      'I have read and agree to the terms and conditions and the privacy notice.',
+    );
     // The button waits for the tick, and un-ticking takes it away again.
     await expect(box).not.toBeChecked();
     await expect(agree).toBeDisabled();

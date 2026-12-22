@@ -2,8 +2,8 @@
 
 A Super admin publishes the privacy notice as a new version (``privacy_versions``, migration
 0027); everyone, signed in or not, reads the current one. Before the first publication the
-version is ``built-in`` with ``body: null`` and the page shows its own text. Unlike the rules, a
-new notice asks nobody to agree to anything.
+version is ``built-in`` with ``body: null`` and the page shows its own text. Since 22 Dec 2026 a
+new notice, like new rules, asks everyone to agree again (test_privacy_reacceptance.py).
 """
 
 from datetime import timedelta
@@ -267,18 +267,23 @@ async def test_cleaning_is_applied_before_storing(
     assert (await client.get(PUBLIC)).json()["body"] == cleaned
 
 
-async def test_a_new_notice_asks_nobody_to_agree_to_anything(
+async def test_a_new_notice_asks_everyone_to_agree_again(
     db_session: AsyncSession, client_as: ClientAs, super_admin: httpx.AsyncClient
 ) -> None:
-    """The notice is information, not an agreement: students keep booking as before."""
+    """Product owner, 22 Dec 2026 (reverses "nobody re-accepts" of 21 Dec): a published notice
+    asks every student to agree again before their next booking; the terms are unchanged. More
+    cases in test_privacy_reacceptance.py."""
     student = client_as(await make_student(db_session, status=VerificationStatus.APPROVED))
     before = (await student.get("/api/v1/me")).json()["terms"]
+    assert before["must_accept"] is False
 
     assert (await _publish(super_admin, TEXT)).status_code == 201
 
     after = (await student.get("/api/v1/me")).json()["terms"]
-    assert after == before
-    assert after["must_accept"] is False
+    assert after["must_accept"] is True
+    assert after["privacy_current_version"] == TODAY
+    assert after["privacy_accepted_version"] == "built-in"
+    assert after["current_version"] == before["current_version"]
 
 
 # --- POST /admin/privacy: someone else published first --------------------------------------------

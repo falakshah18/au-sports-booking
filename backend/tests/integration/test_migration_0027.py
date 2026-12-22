@@ -146,11 +146,12 @@ async def test_the_constraints_hold_after_the_upgrade(committed_db: CommittedDb)
     assert kept == [{"version": "2026-12-22", "published_by": None}]
 
 
-async def test_the_migration_follows_0026_and_is_the_single_head(
+async def test_the_migration_follows_0026_in_a_single_head_chain(
     committed_db: CommittedDb,
 ) -> None:
     script = ScriptDirectory.from_config(_config(committed_db.engine))
     revision = script.get_revision(REVISION)
     assert revision is not None
     assert (REVISION, BEFORE) == ("0027", "0026")
-    assert script.get_heads() == [REVISION]
+    # 0028 (privacy acceptance) follows it; there is still one head.
+    assert len(script.get_heads()) == 1

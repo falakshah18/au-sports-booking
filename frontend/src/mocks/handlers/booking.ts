@@ -24,6 +24,7 @@ import {
   isLimitReached,
   slotIsOver,
   slotWindows,
+  privacyCurrent,
   termsCurrent,
   toBooking,
   toIstIso,
@@ -185,7 +186,7 @@ export const bookingHandlers = [
     if (refused) return refused;
     // The student has accepted the current version of the rules (`terms_current`): normally before
     // their photos, and again when the Super admin publishes new rules (ADR-014).
-    if (!termsCurrent(user)) {
+    if (!termsCurrent(user) || !privacyCurrent(user)) {
       return apiError(
         403,
         'TERMS_NOT_ACCEPTED',

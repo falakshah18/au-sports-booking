@@ -49,6 +49,8 @@ erDiagram
         smallint graduation_year "NULL, legacy, no longer collected (0025)"
         timestamptz terms_accepted_at "NULL, set before every ID photo upload, never cleared by an approval (0017, 18 Dec 2026)"
         varchar(20) terms_version "NULL, set with terms_accepted_at, terms_versions.version"
+        timestamptz privacy_accepted_at "NULL, set with terms_accepted_at, asked again when the notice changes (0028, 22 Dec 2026)"
+        varchar(20) privacy_version "NULL, set with privacy_accepted_at, privacy_versions.version or built-in"
         text id_card_front_path "NULL, relative random .webp path"
         text id_card_back_path "NULL, set and cleared with the front path"
         timestamptz id_card_uploaded_at "NULL"
@@ -71,6 +73,7 @@ erDiagram
         CHECK ck_users_id_card_paths_together "front and back set together"
         CHECK ck_users_id_card_requires_consent "photos need id_card_consent_at"
         CHECK ck_users_terms_accepted_together "terms_accepted_at and terms_version set together"
+        CHECK ck_users_privacy_accepted_together "privacy_accepted_at and privacy_version set together"
         CHECK ck_users_role "student | super_admin | admin"
     }
 

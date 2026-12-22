@@ -122,8 +122,9 @@ describe('PrivacyEditorPage', () => {
     const dialog = await screen.findByRole('alertdialog', {
       name: 'Publish the new privacy notice?',
     });
+    // 22 Dec 2026: a new notice asks everyone to agree again, so the dialog says so first.
     expect(dialog).toHaveTextContent(
-      'It replaces the notice everyone sees at once. Every version is kept in the Activity log, and you can publish another version later.',
+      'It replaces the notice everyone sees at once, and asks every student and booking staff member to agree to it again before their next booking. Every version is kept in the Activity log, and you can publish another version later.',
     );
     await user.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());

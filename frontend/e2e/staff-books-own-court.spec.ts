@@ -27,7 +27,9 @@ test.describe.serial('staff book a court for themselves', () => {
       page.getByRole('heading', { name: 'Agree to the rules before you book' }),
     ).toBeVisible();
     await expectNoSeriousA11yIssues(page);
-    await page.getByLabel('I have read and agree to the terms and conditions.').check();
+    await page
+      .getByLabel('I have read and agree to the terms and conditions and the privacy notice.')
+      .check();
     await page.getByRole('button', { name: 'Agree and continue' }).click();
     await expect(page).toHaveURL(/\/book$/);
 

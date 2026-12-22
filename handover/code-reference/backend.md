@@ -2,9 +2,9 @@
 
 This is the reference for the backend in `backend/`. It is for the developers who take the code over. It says what each part is for, which HTTP routes exist, which tables and settings there are, and what runs in the background.
 
-It was written on 20 Dec 2026 by reading the code on `main`, not by copying the other documents. It was updated on 22 Dec 2026 for the branch `feat/au-native-final` (the privacy notice Super admins edit, the rewritten built-in terms, and the University always named "Ahmedabad University" in what users read). Where a longer explanation already exists, the text links to it. The other documents explain why a rule exists. This one says where the code for it is.
+It was written on 20 Dec 2026 by reading the code on `main`, not by copying the other documents. It was updated on 22 Dec 2026 for the branch `feat/au-native-final` (the privacy notice Super admins edit, the rewritten built-in terms, and the University always named "Ahmedabad University" in what users read), and again for the product owner's decision of 22 Dec 2026 that everyone agrees again whenever the terms or the privacy notice change (migration `0028`). Where a longer explanation already exists, the text links to it. The other documents explain why a rule exists. This one says where the code for it is.
 
-The latest Alembic migration is `0027`. The API serves 52 routes under `/api/v1`, one of them (`POST /api/v1/internal/tick`) only when it is configured. Two more routes outside `/api/v1` serve the link previews of Invite friends links (`GET /invite` and `GET /invite/card.jpg`).
+The latest Alembic migration is `0028`. The API serves 52 routes under `/api/v1`, one of them (`POST /api/v1/internal/tick`) only when it is configured. Two more routes outside `/api/v1` serve the link previews of Invite friends links (`GET /invite` and `GET /invite/card.jpg`).
 
 ## How to read this document
 
@@ -19,7 +19,7 @@ The latest Alembic migration is `0027`. The API serves 52 routes under `/api/v1`
 | Path | What is there |
 |---|---|
 | `app/` | The application. Every package is described below. |
-| `alembic/` and `alembic.ini` | Database migrations (`alembic/versions/0001` to `0027`). `alembic/env.py` reads the owner-role URL through `app.db.migration_url`. |
+| `alembic/` and `alembic.ini` | Database migrations (`alembic/versions/0001` to `0028`). `alembic/env.py` reads the owner-role URL through `app.db.migration_url`. |
 | `tests/` | The test suite: `unit/`, `integration/`, `services/`, `authz/`, `concurrency/`, `email/` (golden email files), `flows/`. Shared helpers: `conftest.py`, `factories.py`, `fake_google.py`, `fake_smtp.py`, `fake_email.py`, `imaging.py`. See [testing-strategy.md](../../docs/04-engineering/testing-strategy.md). |
 | `scripts/` | Operations scripts that are not part of the app: `idcard_orphans.py` (read-only check of the photo folder) and `loadtest_seed.py` (data for the load test). See [Command-line tools](#command-line-tools). |
 | `Dockerfile` | Two stages: a builder that runs `uv sync --locked`, and a `python:3.13-slim-bookworm` runtime with `TZ=Asia/Kolkata`. |
@@ -69,7 +69,7 @@ All paths start with `/api/v1`, except the two link-preview routes at the end. "
 | Method | Path | Who | Handler | Purpose |
 |---|---|---|---|---|
 | GET | `/me` | Signed in | `me.read_me` | Who the caller is, where the app should route them, their permissions and the booking settings the screens need. Re-issues the CSRF cookie if it is missing. |
-| POST | `/me/terms` | Student, Admin, Super admin | `me.post_terms` | Record that the caller accepted the current rules and regulations version. Rate limited (10 per hour). |
+| POST | `/me/terms` | Student, Admin, Super admin | `me.post_terms` | Record that the caller accepted the current rules and regulations version and (since 22 Dec 2026) the current privacy notice version: the body carries `terms_version` and `privacy_version`, and either one stale is `400 INVALID_ONBOARDING`. Rate limited (10 per hour). |
 | POST | `/me/onboarding` | Students only | `me.post_onboarding` | Upload consent and the two ID card photos (multipart). Photos are checked, re-encoded to WebP and stored. Puts the student in the ID check queue. Rate limited (10 per hour). |
 | GET | `/me/bookings` | Signed in | `me_bookings.read_my_bookings` | The caller's own upcoming and past bookings. |
 | GET | `/me/quota/today` | Signed in | `me_bookings.read_my_quota` | Daily quota used and left for a date (default today). |
@@ -148,7 +148,7 @@ column; a rendered card stays under 300 KB and is cached by the Hosting CDN for 
 | GET | `/admin/terms` | `admin_terms.read_admin_terms` | The current rules and regulations, who published them and when. |
 | POST | `/admin/terms` | `admin_terms.publish_admin_terms` | Publish a new version. The body is the full list of editable rules and the version it was based on (`409 TERMS_VERSION_CHANGED` if it is stale). |
 | GET | `/admin/privacy` | `admin_privacy.read_admin_privacy` | The privacy notice shown now, its version, who published it and when. Version `built-in` with `body: null` before the first publication. Admins get `403`. |
-| POST | `/admin/privacy` | `admin_privacy.publish_admin_privacy` | Publish the whole notice as a new version (`201`). Text identical to the current notice publishes nothing and writes no audit row (`200`). The body is the text and the version the editor was opened on (`409 PRIVACY_VERSION_CHANGED` if someone published since). Unlike the terms, nobody has to accept a new notice. |
+| POST | `/admin/privacy` | `admin_privacy.publish_admin_privacy` | Publish the whole notice as a new version (`201`). Text identical to the current notice publishes nothing and writes no audit row (`200`). The body is the text and the version the editor was opened on (`409 PRIVACY_VERSION_CHANGED` if someone published since). Since 22 Dec 2026 a new notice asks everyone (students and staff who book) to agree again on `/terms`, like new terms; the no-op asks nobody. |
 
 ### Machine route
 
@@ -250,13 +250,13 @@ Every error body is `{"error_code", "message"}`, plus `details` or `request_id` 
 
 ## Database
 
-PostgreSQL 16. Tables are created by Alembic migrations only (`backend/alembic/versions/0001_baseline.py` to `0027_privacy_versions.py`). Models are in `app/models/`. Enum-like columns are `VARCHAR` with a named `CHECK`, not native enums. Times are stored as timestamps with time zone (UTC in the database) and shown in IST (Asia/Kolkata).
+PostgreSQL 16. Tables are created by Alembic migrations only (`backend/alembic/versions/0001_baseline.py` to `0028_users_privacy_acceptance.py`). Models are in `app/models/`. Enum-like columns are `VARCHAR` with a named `CHECK`, not native enums. Times are stored as timestamps with time zone (UTC in the database) and shown in IST (Asia/Kolkata).
 
 The app connects as a least-privilege role. The owner role (`MIGRATION_DATABASE_URL`) runs migrations and the seed only. Migration `0021` leaves the app role able to read and insert in `audit_logs` but not change or delete rows there.
 
 | Table | Model | What it holds |
 |---|---|---|
-| `users` | `models.user.User` | Students and staff in one table. Lowercase email (unique), name, `role`, `verification_status` (`PENDING`, `APPROVED`, `REVOKED`, `EXPIRED`), `verified_until`, the two ID photo paths with upload time and consent time, the accepted terms version and time, rejection details, `allow_reupload`, `expiry_reminder_sent_at`, `last_sign_in_at`. A deleted person keeps a row with a tombstone email (`deleted-<id>@deleted.invalid`). |
+| `users` | `models.user.User` | Students and staff in one table. Lowercase email (unique), name, `role`, `verification_status` (`PENDING`, `APPROVED`, `REVOKED`, `EXPIRED`), `verified_until`, the two ID photo paths with upload time and consent time, the accepted terms version and time, the agreed privacy notice version and time (`privacy_version`, `privacy_accepted_at`, migration `0028`; set together with the terms by `POST /me/terms`), rejection details, `allow_reupload`, `expiry_reminder_sent_at`, `last_sign_in_at`. A deleted person keeps a row with a tombstone email (`deleted-<id>@deleted.invalid`). |
 | `programs` | `models.program.Program` | Academic programme names. Not used since 14 Dec 2026; the table is kept and old audit rows may point at it. |
 | `sports` | `models.sport.Sport` | A sport: unique name, optional `daily_quota_override` and `slot_duration_override`, `is_active`. |
 | `venues` | `models.sport.Venue` | A court. Belongs to a sport, `capacity` (1 for every real court), `is_active`. Name is unique within the sport. |
@@ -991,7 +991,7 @@ Queries for the personal-data retention job (ADR-011, #151): reads, locks and wr
 | `lock_batch` | Lock the next `limit` rows with work to do, in `id` order after `after`. | - | services.personal_data_retention |
 | `delete_outbox_for` | Delete every `email_outbox` row addressed to `emails` (any status); returns the count. | - | services.personal_data_retention |
 | `anonymise_identity` | Delete the student's name and email, in `users` and in the audit rows (G29, G36). | - | services.personal_data_retention |
-| `clear_profiles` | Clear the rest of the profile of the students `ids` (their identity is already gone). | - | services.personal_data_retention |
+| `clear_profiles` | Clear the rest of the profile of the students `ids` (their identity is already gone), the terms acceptance and the privacy notice agreement included. | - | services.personal_data_retention |
 | `clear_photos` | Clear the photo paths, upload time and consent of `ids` (their files are gone). | - | services.personal_data_retention |
 
 #### `repositories/privacy_versions.py`
@@ -1001,6 +1001,7 @@ Queries on `privacy_versions` (21 Dec 2026): no business rules, no commits.
 | Name | What it does | Raises | Called by |
 |---|---|---|---|
 | `latest` | The most recently published version (the current one), or `None` before the first. | - | services.admin_privacy |
+| `latest_version` | The current version string only (for `GET /me`, booking and agreeing), or `None` before the first publication. | - | services.terms |
 | `lock_publishing` | Hold the publish lock (a PostgreSQL advisory lock) until the transaction ends, so two publications never pick the same version or both compare with the same "current" text. | - | services.admin_privacy |
 | `all_versions` | Every published version string (for picking an unused one). | - | services.admin_privacy |
 | `add` | Insert a new version (flushed, not committed). | - | services.admin_privacy |
@@ -1270,7 +1271,7 @@ Booking history response: `GET /api/v1/admin/bookings/history` (api-design.md; #
 | Name | What it does | Raises | Called by |
 |---|---|---|---|
 | `MeRejection` (class, _ResponseModel) | Why the student's ID photos were not accepted ("Photos not accepted", S11). | - | schemas.admin_users, services.me |
-| `MeTerms` (class, _ResponseModel) | The student's acceptance of the terms and conditions (#150, G27; `GET /terms`). | - | services.me |
+| `MeTerms` (class, _ResponseModel) | The student's acceptance of the terms and conditions (#150, G27; `GET /terms`) and, since 22 Dec 2026, of the privacy notice (`privacy_current_version`, `privacy_accepted_version`, `privacy_accepted_at`); `must_accept` is true while either is owed. | - | services.me |
 | `MeSettings` (class, _ResponseModel) | The `system_settings` values the student and staff screens need, read on every request. | - | services.me |
 | `MeResponse` (class, _ResponseModel) | The signed-in user: who they are, where the app routes them and what it may show. | - | api.v1.auth, api.v1.me, services.me |
 
@@ -1353,7 +1354,7 @@ Response of `GET /admin/home`: the staff Home's cards and today's numbers (#62).
 | Name | What it does | Raises | Called by |
 |---|---|---|---|
 | `TermsResponse` (class, BaseModel) | The text a student accepts before they send ID photos (every time), and its version. | - | api.v1.terms |
-| `AcceptTermsRequest` (class, BaseModel) | Body of `POST /me/terms`: the student ticked "I have read and agree" (#150, ADR-014). | - | api.v1.me |
+| `AcceptTermsRequest` (class, BaseModel) | Body of `POST /me/terms`: the student ticked "I have read and agree" (#150, ADR-014): `terms_accepted`, `terms_version` and (required since 22 Dec 2026) `privacy_version`, the privacy notice version they were shown. | - | api.v1.me |
 | `clean_rule` | One rule as stored: composed (NFC), trimmed, 1-500 characters of plain text. | ValueError | - |
 | `without_locked_rules` | The editable rules: `rules` without any copy of a locked rule (decided 16 Dec 2026). | ValueError | - |
 | `PublishTermsRequest` (class, BaseModel) | Body of `POST /admin/terms`: the full list of editable rules to publish as a new version (any locked rules, none since #291, are added first by the server), and `based_on_version`: the version the editor was opened on. | - | api.v1.admin_terms |
@@ -1393,7 +1394,7 @@ The Activity log: who changed what, when, before and after (api-design.md; #71).
 
 #### `services/admin_privacy.py`
 
-The privacy notice a Super admin publishes (21 Dec 2026). Unlike the terms, a new notice asks nobody to accept anything: it is information, not an agreement. Versions are numbered like the terms (`services.admin_terms.next_version`). The Activity log reads a publication as "<name> published a new privacy notice (version …)" (`services.audit_summaries`).
+The privacy notice a Super admin publishes (21 Dec 2026). Since 22 Dec 2026 (product owner, amending ADR-019) a new notice asks everyone, students and staff who book, to agree again on `/terms` before their next booking or photo upload, like new terms; publishing rewrites no user row, people are asked by comparison (`services.terms.agreement_due`). An identical text is a no-op and asks nobody. Versions are numbered like the terms (`services.admin_terms.next_version`). The Activity log reads a publication as "<name> published a new privacy notice (version …)" (`services.audit_summaries`).
 
 | Name | What it does | Raises | Called by |
 |---|---|---|---|
@@ -1805,7 +1806,7 @@ The builders of the emails staff decisions send: one payload shape per email.
 | Name | What it does | Raises | Called by |
 |---|---|---|---|
 | `InvalidOnboardingError` (class, ApiError) | `400 INVALID_ONBOARDING` with a message that is safe to show the person. | - | - |
-| `accept_terms` | `POST /me/terms`: record that the user accepted `version` of the terms (ADR-014). | FORBIDDEN_ROLE, UNAUTHENTICATED, InvalidOnboardingError | api.v1.me |
+| `accept_terms` | `POST /me/terms`: record that the user accepted `version` of the terms (ADR-014) and `privacy_version` of the privacy notice (22 Dec 2026). Either one stale is `400` (`TERMS_CHANGED_MESSAGE`, `PRIVACY_CHANGED_MESSAGE`); when something is owed it stamps both acceptances with the same time and writes one `TERMS_ACCEPTED` row holding both versions; a repeat writes nothing. | FORBIDDEN_ROLE, UNAUTHENTICATED, InvalidOnboardingError | api.v1.me |
 | `submit_onboarding` | `POST /me/onboarding`: check, re-encode and store both photos, queue the ID check. | UNAUTHENTICATED, InvalidOnboardingError | api.v1.me |
 
 #### `services/personal_data_retention.py`
@@ -1930,16 +1931,19 @@ Staff & roles management: list, add by AU email, change role, remove (#68).
 
 #### `services/terms.py`
 
-The terms and conditions students accept before they send ID photos, at every renewal (#150). The built-in text (`TERMS_RULES`, version `TERMS_VERSION` = `2026-12-21`) is 13 rules rewritten on 21 Dec 2026 to follow the Sports Handbook 2026-27: eligibility, ID card, one-hour bookings, attire and footwear, food and intoxicants, conduct, care of equipment and booking records, belongings, closures and wet courts. A new version makes everyone accept again; `frontend/src/mocks/terms.ts` must hold the same text.
+The terms and conditions students accept before they send ID photos, at every renewal (#150). The built-in text (`TERMS_RULES`, version `TERMS_VERSION` = `2026-12-21`) is 13 rules rewritten on 21 Dec 2026 to follow the Sports Handbook 2026-27: eligibility, ID card, one-hour bookings, attire and footwear, food and intoxicants, conduct, care of equipment and booking records, belongings, closures and wet courts. A new version makes everyone accept again; `frontend/src/mocks/terms.ts` must hold the same text. Since 22 Dec 2026 the same step also covers the privacy notice: `agreement_due` adds "the privacy notice agreed to is not the current one" to the terms rule, so a new notice asks everyone again too, while the desk (`terms_accepted_for_approval`) still needs only an agreement to the rules on file.
 
 | Name | What it does | Raises | Called by |
 |---|---|---|---|
 | `Terms` (class) | One version of the terms: what `GET /terms` serves and what a student accepts. | - | services.admin_terms |
 | `current_terms` | The built-in first version, current until a Super admin publishes one (R3). | - | services.admin_terms |
 | `load_current_terms` | The version students accept now: the latest published one, else the built-in text. | - | api.v1.terms, services.bookings, services.me, services.onboarding |
+| `load_current_privacy_version` | The privacy notice version everyone agrees to now: the latest `privacy_versions` row, else `built-in` (22 Dec 2026). | - | services.bookings, services.me, services.onboarding |
+| `privacy_current` | `user` has agreed to `version` (the current one) of the privacy notice. | - | services.bookings |
+| `agreement_due` | Whether the user must agree on `/terms` before photos or booking: the terms are due (`terms_acceptance_due`) or the privacy notice agreed to is not the current one, whatever the status (`GET /me` `terms.must_accept`). | - | services.me, services.onboarding |
 | `terms_current` | `user` has accepted `version` (the current one): what booking and approval need. | - | services.bookings |
 | `last_application_event` | The latest of the last upload, approval, rejection and end of access. | - | - |
-| `terms_acceptance_due` | Whether the student must accept `version` (the current one) before they send photos. | - | schemas.me, services.me, services.onboarding |
+| `terms_acceptance_due` | Whether the student must accept `version` (the current one) before they send photos. | - | services.terms (`agreement_due`) |
 | `terms_accepted_for_approval` | Whether `user` has an agreement to the rules on file, which is all the desk needs. | - | api.v1.admin_users, services.admin_users |
 
 #### `services/today_board.py`

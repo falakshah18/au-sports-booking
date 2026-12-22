@@ -31,6 +31,7 @@ from app.models import AdminBlock, Booking, Program, Sport, SystemSettings, User
 from app.models.enums import STAFF_ROLES, BookingStatus, Role, VerificationStatus
 from app.models.system_settings import SETTINGS_ID
 from app.repositories.bookings import lowest_free_spot, taken_spot_numbers
+from app.schemas.privacy import BUILT_IN_PRIVACY_VERSION
 from app.services.terms import TERMS_VERSION
 from app.storage.id_cards import new_relative_path
 
@@ -142,7 +143,9 @@ async def make_student(
     ``terms_version``: the rules come before the photos, ADR-014), so a rejected or expired one
     must accept again before sending new photos (``terms.must_accept``); without photos an
     ``APPROVED`` student has accepted now and others nothing. ``terms_accepted_at=None`` (or a
-    moment) overrides it. An explicit ``None`` for
+    moment) overrides it. The privacy notice is agreed to on the same step (22 Dec 2026), so it
+    follows the terms (the built-in version) unless ``privacy_accepted_at`` / ``privacy_version``
+    are passed. An explicit ``None`` for
     ``verified_until`` stores ``NULL`` (so an ``APPROVED`` student with ``verified_until=None``
     fails ``ck_users_approved_student_has_expiry``).
     """
@@ -163,6 +166,8 @@ async def make_student(
         "verified_until": verified_until,
         "terms_accepted_at": terms_accepted_at,
         "terms_version": TERMS_VERSION if terms_accepted_at is not None else None,
+        "privacy_accepted_at": terms_accepted_at,
+        "privacy_version": BUILT_IN_PRIVACY_VERSION if terms_accepted_at is not None else None,
         "last_sign_in_at": now_utc(),
     }
     if with_id_card:
@@ -178,9 +183,17 @@ async def make_student(
 
 async def accept_current_terms(client: httpx.AsyncClient) -> None:
     """The student agrees to the current terms on `/terms` (`POST /me/terms`): the step the app
-    puts before every ID-photo upload (ADR-014). Call it as the student, right before uploading."""
+    puts before every ID-photo upload (ADR-014). Call it as the student, right before uploading.
+    It sends the privacy notice version `GET /me` reports, as the page does (22 Dec 2026)."""
+    me = await client.get("/api/v1/me")
+    assert me.status_code == 200, me.text
     resp = await client.post(
-        "/api/v1/me/terms", json={"terms_accepted": True, "terms_version": TERMS_VERSION}
+        "/api/v1/me/terms",
+        json={
+            "terms_accepted": True,
+            "terms_version": TERMS_VERSION,
+            "privacy_version": me.json()["terms"]["privacy_current_version"],
+        },
     )
     assert resp.status_code == 200, resp.text
 
@@ -207,6 +220,10 @@ async def make_staff(
         "verification_status": VerificationStatus.APPROVED,
         "last_sign_in_at": now_utc() if signed_in else None,
     }
+    if fields.get("terms_accepted_at") is not None and "privacy_accepted_at" not in fields:
+        # Staff who agreed to the rules agreed to the privacy notice on the same step (22 Dec 2026).
+        values["privacy_accepted_at"] = fields["terms_accepted_at"]
+        values["privacy_version"] = BUILT_IN_PRIVACY_VERSION
     values.update(fields)
     return await _save(session, User(**values))
 

@@ -13,7 +13,7 @@ from app.models.system_settings import SystemSettings
 from app.models.user import User
 from app.repositories import bookings as bookings_repo
 from app.schemas.me import MeRejection, MeResponse, MeSettings, MeTerms
-from app.services.terms import load_current_terms, terms_acceptance_due
+from app.services.terms import agreement_due, load_current_privacy_version, load_current_terms
 from app.services.verification import effective_status, may_book, rejection_message
 
 __all__ = ["build_me_response", "build_me_settings"]
@@ -54,8 +54,9 @@ def _rejection(user: User, status: VerificationStatus) -> MeRejection | None:
     )
 
 
-def _terms(user: User, version: str) -> MeTerms | None:
-    """The user's terms acceptance and whether they must accept before photos or booking.
+def _terms(user: User, version: str, privacy_version: str) -> MeTerms | None:
+    """The user's terms and privacy acceptance and whether they must agree before photos or
+    booking (``agreement_due``).
 
     Students always; staff only when they may book for themselves (ADR-017: an
     ``@ahduni.edu.in`` account), else ``None`` (a personal-account Super admin).
@@ -63,11 +64,15 @@ def _terms(user: User, version: str) -> MeTerms | None:
     if user.is_staff and not may_book_as_staff(user.email):
         return None
     accepted_at = user.terms_accepted_at
+    privacy_at = user.privacy_accepted_at
     return MeTerms(
         current_version=version,
         accepted_version=user.terms_version,
         accepted_at=to_ist(accepted_at) if accepted_at else None,
-        must_accept=terms_acceptance_due(user, version),
+        privacy_current_version=privacy_version,
+        privacy_accepted_version=user.privacy_version,
+        privacy_accepted_at=to_ist(privacy_at) if privacy_at else None,
+        must_accept=agreement_due(user, version, privacy_version),
     )
 
 
@@ -88,6 +93,7 @@ async def build_me_response(
     # A personal-account Super admin never books, so has no terms to read (ADR-017).
     plays = not staff or may_book_as_staff(user.email)
     terms_version = (await load_current_terms(session)).version if plays else ""
+    privacy_version = await load_current_privacy_version(session) if plays else ""
     status = effective_status(user)
     uploaded_at = None if staff or user.id_card_uploaded_at is None else user.id_card_uploaded_at
     if uploaded_at is not None:
@@ -112,7 +118,7 @@ async def build_me_response(
         rejection=_rejection(user, status),
         expired_on=expired_on,
         cancelled_after_expiry_count=cancelled_count,
-        terms=_terms(user, terms_version),
+        terms=_terms(user, terms_version, privacy_version),
         can_book=may_book(user),
         permissions=sorted(permissions_for(user)) if staff else [],
         settings=build_me_settings(settings),

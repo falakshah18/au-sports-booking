@@ -61,15 +61,17 @@ For the rules behind these words see [business-rules.md](../docs/01-product/busi
 | Revoke | Staff stopping an approved student's access, always with a written reason. |
 | Rejection reason | Compulsory text the student sees and is emailed. Four quick reasons: blurry photo, not an Ahmedabad University ID card, name mismatch, ID expired. There is no bulk reject. |
 | Approve several | The bulk approve action. Rejecting is always one student at a time. |
-| Terms, rules and regulations | The versioned rules text at `/terms`. Edited and published only by a Super admin. |
+| Terms, rules and regulations | The versioned rules text at `/terms`. Edited and published only by a Super admin. Since 22 Dec 2026 the same tick on `/terms` also agrees to the privacy notice. |
 | Terms version | The version a student accepted (`users.terms_version`, `terms_accepted_at`). Publishing a new version asks everyone again. The built-in text is version `2026-12-21` (rewritten from the Sports Handbook 2026-27 on 21 Dec 2026; it was `2026-12-19`). |
 | Consent | The tick box saying the student agrees the Sports Office may keep the ID photos to verify they are a current member of the University (`CONSENT_TEXT`, 21 Dec 2026). The photos are used only for that check. |
 | Notice | The formal "letter" the waiting, rejected and renewal pages share (`Notice.tsx`, 21 Dec 2026): a white sheet with an AU Red top rule and "Ahmedabad University · Sports Office". |
 | Retention | All personal data is deleted 6 months after access ended (ADR-011). Bookings and audit rows stay, linked to an anonymised account. |
 | Tombstone | The anonymised account left after deletion, with the email `deleted-<id>@deleted.invalid`. |
 | Orphan sweep | The daily job that deletes ID photo files that no student record points to. |
-| Privacy notice | The public `/privacy` page. Since 21 Dec 2026 it shows the version a Super admin last published on the Privacy notice page (`/admin/privacy`), or the built-in notice (`defaultNotice.ts`) before that. No markers; nobody accepts it. Waiting for approval by the Sports Office and the University's legal office (open item 39). ADR-019. |
-| `privacy_versions` | The table of published privacy notice versions (migration 0027). Version names are the IST date, then `.2`, `.3` the same day. Each publication is a `PRIVACY_PUBLISHED` row in the Activity log. |
+| Privacy notice | The public `/privacy` page. Since 21 Dec 2026 it shows the version a Super admin last published on the Privacy notice page (`/admin/privacy`), or the built-in notice (`defaultNotice.ts`) before that. No markers. Since 22 Dec 2026 everyone agrees to it with the terms on `/terms`, and a new published version asks everyone again (on 21 Dec nobody accepted it). Waiting for approval by the Sports Office and the University's legal office (open item 39). ADR-019. |
+| `privacy_versions` | The table of published privacy notice versions (migration 0027). Version names are the IST date, then `.2`, `.3` the same day; `built-in` before the first publication. Each publication is a `PRIVACY_PUBLISHED` row in the Activity log. |
+| Privacy version | The privacy notice version a person last agreed to (`users.privacy_version`, `privacy_accepted_at`, migration 0028, 22 Dec 2026), stamped with the terms acceptance. While it is not the current version (`GET /me` `terms.privacy_current_version`) the person is asked again on `/terms` before booking or sending photos. Every row started empty, so everyone agrees once after that deploy. |
+| Agreement owed | `GET /me` `terms.must_accept`: the terms or the privacy notice (or both) must be agreed to on `/terms` before booking or sending photos (`agreement_due` in `services/terms.py`). Approvals and desk renewals never wait for it. |
 | Built-in notice, built-in terms | The text the app shows until a Super admin publishes a version: `defaultNotice.ts` for the privacy notice, `TERMS_RULES` (version `2026-12-21`) for the terms. |
 
 ## System words
@@ -87,7 +89,7 @@ For the rules behind these words see [business-rules.md](../docs/01-product/busi
 | Activity log | The staff page that shows the audit log in plain English. |
 | Manage | The second group of the staff navigation (called "More" until 21 Dec 2026): History & export, Staff & roles, Sports & courts, Booking rules, Rules & regulations, Privacy notice, Activity log. On phones it is the More tab. |
 | Email problems banner | What Super admins see when emails or jobs fail. Retry is in the same place. |
-| Migration | A numbered change to the database structure, in `backend/alembic/versions/`. The latest is 0027 (0026: `bookings.cancelled_at`; 0027: `privacy_versions`). The `migrate` job runs them on every deploy. |
+| Migration | A numbered change to the database structure, in `backend/alembic/versions/`. The latest is 0028 (0026: `bookings.cancelled_at`; 0027: `privacy_versions`; 0028: `users.privacy_accepted_at` and `privacy_version`). The `migrate` job runs them on every deploy. |
 | Seed | `python -m app.seed`. Creates the settings row and, only into an empty `sports` table, the University's 9 sports and 18 courts. `--dev` adds sample students and bookings and refuses to run in production. |
 | Database roles | Two PostgreSQL logins: an owner role that changes the schema (used by `migrate`) and a least-privilege app role (used by the api). |
 | `__session` | The session cookie. It has this name because Firebase Hosting forwards only a cookie called `__session` to Cloud Run. |
