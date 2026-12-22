@@ -185,13 +185,8 @@ export default function VerificationsPage() {
       onSelect={select}
       nowMs={nowMs}
       empty={
-        isDesktop ? (
-          <p className="px-4 py-6 text-center text-[0.9375rem] text-slate">
-            {searchTerm(deferredQuery) ? 'No students match your search.' : 'No students here.'}
-          </p>
-        ) : (
-          emptyList
-        )
+        // Desktop says it once, in the panel beside the list; two copies read as two problems.
+        isDesktop ? null : emptyList
       }
     />
   );

@@ -160,7 +160,7 @@ describe('LoginPage (S01)', () => {
 
   it('says what the app is and keeps the University-only line under the Google button, with no steps', async () => {
     renderRoutes(loginRoute, { initialPath: '/login' });
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Book a courton campus.');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Book a court on campus.');
     expect(
       screen.getByText(
         'Reserve courts and sports facilities on the Ahmedabad University campus, and invite fellow students to join you.',

@@ -278,6 +278,11 @@ export function BoardNote({
       : minutes % 60 === 0
         ? `${minutes / 60} hours`
         : `${minutes} minutes`;
+  const free = courts.some((court) =>
+    court.slots.some((slot) => slot.state === 'open' || slot.state === 'last'),
+  );
+  const limited =
+    !free && courts.some((court) => court.slots.some((slot) => slot.state === 'limit'));
   return (
     <p className="mt-3 flex gap-2 text-[0.8125rem] leading-[1.45] text-slate">
       <Info aria-hidden="true" size={16} strokeWidth={1.75} className="mt-px shrink-0" />
@@ -287,7 +292,16 @@ export function BoardNote({
         ))}
         {closures.length > shown.length && <span>Other closed times say why in the cell. </span>}
         {minutes > 0 && <span>Each slot is {length}. </span>}
-        {!readOnly && <span>{desktop ? 'Click' : 'Tap'} a free time to book it.</span>}
+        {!readOnly &&
+          (free ? (
+            <span>{desktop ? 'Click' : 'Tap'} a free time to book it.</span>
+          ) : (
+            <span>
+              {limited
+                ? "You've used your bookings for this day."
+                : 'No free times are left on this day.'}
+            </span>
+          ))}
       </span>
     </p>
   );
