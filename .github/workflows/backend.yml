@@ -59,7 +59,10 @@ jobs:
   test:
     name: test
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # 25, not 15 (22 Dec 2026): the suite takes 11-12 minutes, and a slow runner on the push to
+    # main for #335 ran past 15. The cancelled run failed the deploy gate, so nothing was deployed
+    # until the job was re-run by hand.
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: backend
