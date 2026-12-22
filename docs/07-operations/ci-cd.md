@@ -10,7 +10,7 @@ All are in `.github/workflows/`. Times are measured on recent runs on `main` (De
 
 | Workflow | Runs on | What it checks | Time | Needed to merge a PR | Needed to deploy |
 |---|---|---|---|---|---|
-| `backend.yml` (`backend`) | PR and push to `main`, only when `backend/**`, `deploy/**`, `docker-compose*.yml`, the workflow itself, or the few frontend and docs files its parity tests read change | `lint` (ruff, mypy, shellcheck of the scripts in `deploy/postgres/init`, `deploy/nginx` and `deploy/gcp`), `test` (pytest with PostgreSQL, migrations, roles, seed), `docker-build` (compose credentials check, nginx config and headers, image build) | 9 to 13 min | Yes: `lint`, `test`, `docker-build` | Yes, when it ran |
+| `backend.yml` (`backend`) | PR and push to `main`, only when `backend/**`, `deploy/**`, `docker-compose*.yml`, the workflow itself, or the few frontend and docs files its parity tests read change | `lint` (ruff, mypy, shellcheck of the scripts in `deploy/postgres/init`, `deploy/nginx` and `deploy/gcp`), `test` (pytest with PostgreSQL, migrations, roles, seed), `docker-build` (compose credentials check, nginx config and headers, image build) | 9 to 13 min (`test` is stopped after 25) | Yes: `lint`, `test`, `docker-build` | Yes, when it ran |
 | `frontend.yml` (`Frontend`) | PR and push to `main`, only when `frontend/**` changes | `Lint, typecheck, test, build`, then the production bundle checks (no developer sign-in, no mock backend, performance budget) | 2.5 to 3.5 min | Yes | Yes, when it ran |
 | `e2e.yml` (`E2E`) | Every PR and every push to `main` | `Playwright`: browser tests against the compose stack (real API, database, worker, Mailpit) | 7 to 9 min | Not in the proposed ruleset (see [CONTRIBUTING.md](../../CONTRIBUTING.md)); recommended | Yes, always. It is also the trigger |
 | `security.yml` (`security`) | Every PR, every push to `main`, Monday 08:30 IST, and by hand | `python-deps`, `frontend-deps`, `secrets`, `images (api)`, `images (nginx)`, `actionlint`, `trivy-config (warn only)`. Details: [security-scanning.md](security-scanning.md) | 1 to 2 min | Yes, all but `trivy-config` | Yes, always |
@@ -44,7 +44,7 @@ Safeguards:
 Limits to know about:
 
 - A migration runs before the new api starts, and a deploy does not undo it. A failed deploy after the migration step leaves the database one step ahead of the old api.
-- If E2E passes but a security job fails and is later re-run green, nothing redeploys by itself (the trigger was E2E). Start a manual run.
+- If E2E passes but another check fails or is cancelled (a security job, or the backend `test` job stopped by its time limit) and is later re-run green, nothing redeploys by itself (the trigger was E2E). Re-run that commit's `deploy` run, or start a manual run. This happened on 22 Dec 2026: the backend `test` job on the push for #335 ran past its old 15-minute limit; the re-run passed in 12 minutes and the deploy was re-run by hand. The limit is now 25 minutes.
 - The Firebase CLI version is pinned in `deploy.yml` (`firebase-tools@16.0.1`); Dependabot does not track it. Raise it by hand now and then.
 
 ## One-time setup
