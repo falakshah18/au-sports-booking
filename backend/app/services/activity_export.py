@@ -1,0 +1,242 @@
+"""The Activity log as a spreadsheet: ``GET /admin/audit-logs?format=csv|xlsx`` (api-design.md).
+
+Super admins and Admins (the router checks ``VIEW_AUDIT_LOG``, as for the page). The download has
+every row the page would list for the same filters, newest first, with no paging, capped at
+``MAX_EXPORT_ROWS`` (``422`` above it, before anything is sent). Rows are read in batches through
+a server-side cursor (``stream_audit_logs``); each batch gets its labels and plain-English
+summaries from ``activity_log.build_items``, the code behind the page, so a row says exactly what
+the page says. CSV streams batch by batch; Excel is written in openpyxl's write-only mode to a
+spooled temporary file and zipped off the event loop.
+
+Every text cell has the control characters XML cannot hold dropped (in CSV too, so both files
+match), then a leading ``'`` when it would start a formula (``app/services/spreadsheets.py``).
+Excel cells longer than Excel's limit are cut and end with ``…``.
+
+Rows hold names, reasons and redacted ``details``, so nothing here logs them or the search text:
+``log_export`` writes ids, counts and which filters were used.
+"""
+
+import csv
+import io
+import json
+import logging
+import tempfile
+import uuid
+from collections.abc import AsyncIterator
+from datetime import date, datetime
+from typing import Any, Final
+
+from openpyxl import Workbook
+from openpyxl.cell import WriteOnlyCell
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.errors import ApiError, ErrorCode
+from app.core.time import to_ist
+from app.models.user import is_tombstone_email
+from app.repositories import audit_logs as audit_repo
+from app.repositories.audit_logs import AuditLogFilters
+from app.schemas.audit_logs import AuditLogItem
+from app.services.activity_log import DELETED_USER, build_items
+from app.services.audit_summaries import ROLE_WORDS
+from app.services.spreadsheets import (
+    UTF8_BOM,
+    escape_cell,
+    naive_ist,
+    saved_workbook,
+    without_illegal_characters,
+)
+
+logger = logging.getLogger(__name__)
+
+__all__ = [
+    "COLUMNS",
+    "DELETED_WHO",
+    "MAX_EXPORT_ROWS",
+    "SYSTEM_WHO",
+    "UNKNOWN_WHO",
+    "XLSX_CELL_MAX",
+    "count_for_export",
+    "csv_cells",
+    "csv_chunks",
+    "details_text",
+    "export_filename",
+    "log_export",
+    "who",
+    "xlsx_file",
+    "xlsx_values",
+]
+
+MAX_EXPORT_ROWS: Final = 100_000
+TOO_MANY_ROWS: Final = (
+    "That is more than {limit:,} changes. Choose a shorter date range or add a filter."
+)
+COLUMNS: Final = (
+    "When (IST)",
+    "Who",
+    "Role",
+    "What happened",
+    "Action",
+    "Target type",
+    "Target id",
+    "Details",
+)
+# The "Who" words of the page (frontend features/audit/auditCopy.ts, actorWords).
+SYSTEM_WHO: Final = "System (automatic)"
+DELETED_WHO: Final = DELETED_USER
+UNKNOWN_WHO: Final = "Someone no longer on file"
+# Excel refuses longer text in one cell (it "repairs" the file and drops it).
+XLSX_CELL_MAX: Final = 32_767
+_CUT_MARK: Final = "…"
+_MINUTE: Final = "%Y-%m-%d %H:%M"
+_SHEET: Final = "Activity"
+
+
+def export_filename(from_date: date | None, to_date: date | None, extension: str) -> str:
+    """``au-sports-activity_<from>_<to>.<ext>``; an open end is written ``start`` / ``end``.
+
+    The dates are parsed ``date`` values, so nothing a caller types reaches the header.
+    """
+    start = from_date.isoformat() if from_date else "start"
+    end = to_date.isoformat() if to_date else "end"
+    return f"au-sports-activity_{start}_{end}.{extension}"
+
+
+def who(item: AuditLogItem) -> str:
+    """The page's "Who": a name, else the email, "Deleted user", or "System (automatic)"."""
+    if item.actor_id is None:
+        return SYSTEM_WHO
+    email = (item.actor_email or "").strip()
+    # An anonymised account (#151) never shows a name or its tombstone address, as in the summary.
+    if is_tombstone_email(email):
+        return DELETED_WHO
+    return (item.actor_name or "").strip() or email or UNKNOWN_WHO
+
+
+def _role(item: AuditLogItem) -> str:
+    return ROLE_WORDS.get(item.actor_role, "") if item.actor_role is not None else ""
+
+
+def details_text(details: dict[str, Any]) -> str:
+    """The redacted ``details`` as compact JSON (names kept readable); empty for ``{}``."""
+    if not details:
+        return ""
+    return json.dumps(details, ensure_ascii=False, separators=(",", ":"))
+
+
+def _cell(value: str) -> str:
+    """A text cell: control characters dropped first, then guarded against formulas."""
+    return escape_cell(without_illegal_characters(value))
+
+
+def _texts(item: AuditLogItem) -> list[str]:
+    """Every column but "When", ready for a cell."""
+    return [
+        _cell(who(item)),
+        _cell(_role(item)),
+        _cell(item.summary),
+        _cell(item.action_type),
+        _cell(item.target_type),
+        _cell(item.target_id),
+        _cell(details_text(item.details)),
+    ]
+
+
+def csv_cells(item: AuditLogItem) -> list[str]:
+    """One CSV row: "When" as IST ``YYYY-MM-DD HH:MM``, then the guarded text."""
+    return [to_ist(item.created_at).strftime(_MINUTE), *_texts(item)]
+
+
+def _fit(value: str) -> str | None:
+    if not value:
+        return None
+    if len(value) > XLSX_CELL_MAX:
+        return value[: XLSX_CELL_MAX - len(_CUT_MARK)] + _CUT_MARK
+    return value
+
+
+def xlsx_values(item: AuditLogItem) -> list[datetime | str | None]:
+    """One Excel row: "When" as an IST wall-clock datetime, then the same text (cut to fit)."""
+    return [naive_ist(item.created_at), *(_fit(text) for text in _texts(item))]
+
+
+async def count_for_export(session: AsyncSession, filters: AuditLogFilters) -> int:
+    """The number of rows a download would hold; ``422`` above ``MAX_EXPORT_ROWS``."""
+    total = await audit_repo.count_audit_logs(session, filters)
+    if total > MAX_EXPORT_ROWS:
+        raise ApiError(422, ErrorCode.VALIDATION_ERROR, TOO_MANY_ROWS.format(limit=MAX_EXPORT_ROWS))
+    return total
+
+
+async def _item_batches(
+    session: AsyncSession, filters: AuditLogFilters
+) -> AsyncIterator[list[AuditLogItem]]:
+    async for rows in audit_repo.stream_audit_logs(session, filters):
+        yield await build_items(session, rows)
+
+
+async def csv_chunks(session: AsyncSession, filters: AuditLogFilters) -> AsyncIterator[bytes]:
+    """The CSV file (UTF-8 with a BOM): the header first, then one chunk per batch of rows."""
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    buffer.write(UTF8_BOM)
+    writer.writerow(COLUMNS)
+    async for items in _item_batches(session, filters):
+        writer.writerows(csv_cells(item) for item in items)
+        yield buffer.getvalue().encode("utf-8")
+        buffer.seek(0)
+        buffer.truncate()
+    if tail := buffer.getvalue():  # only the header when nothing matched
+        yield tail.encode("utf-8")
+
+
+async def xlsx_file(
+    session: AsyncSession, filters: AuditLogFilters
+) -> tempfile.SpooledTemporaryFile[bytes]:
+    """The workbook (one "Activity" sheet, frozen header, auto-filter), rewound for reading."""
+    workbook = Workbook(write_only=True)
+    sheet = workbook.create_sheet(_SHEET)
+    sheet.freeze_panes = "A2"
+    sheet.append(list(COLUMNS))
+    rows = 1
+    async for items in _item_batches(session, filters):
+        for item in items:
+            when, *texts = xlsx_values(item)
+            cell = WriteOnlyCell(sheet, value=when)
+            cell.number_format = "yyyy-mm-dd hh:mm"
+            sheet.append([cell, *texts])
+            rows += 1
+    sheet.auto_filter.ref = f"A1:{chr(ord('A') + len(COLUMNS) - 1)}{rows}"
+    return await saved_workbook(workbook)
+
+
+def log_export(
+    *,
+    actor_id: uuid.UUID,
+    fmt: str,
+    filters: AuditLogFilters,
+    from_date: date | None,
+    to_date: date | None,
+    row_count: int,
+) -> None:
+    """``activity.exported``: who, which filters, how many rows.
+
+    No names, emails, search text or ``target_id`` (free text, so it could hold any of those):
+    ``has_q`` and ``has_target_id`` say whether they were used.
+    """
+    logger.info(
+        "activity.exported",
+        extra={
+            "actor_id": str(actor_id),
+            "format": fmt,
+            "row_count": row_count,
+            "filters": {
+                "actor_id": str(filters.actor_id) if filters.actor_id else None,
+                "action_types": list(filters.action_types) if filters.action_types else None,
+                "target_type": filters.target_type,
+                "has_target_id": filters.target_id is not None,
+                "from_date": from_date.isoformat() if from_date else None,
+                "to_date": to_date.isoformat() if to_date else None,
+                "has_q": filters.q is not None,
+            },
+        },
+    )

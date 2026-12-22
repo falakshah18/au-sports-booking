@@ -131,7 +131,7 @@ column; a rendered card stays under 300 KB and is cached by the Hosting CDN for 
 | POST | `/admin/blocks` | `BLOCK_COURTS` | `admin_blocks.create_blocks` | Create blocks (dates or weekly recurrence). Cancels every overlapping booking and queues one email per student, in one transaction. |
 | PATCH | `/admin/blocks/{block_id}` | `BLOCK_COURTS` | `admin_blocks.update_block` | Change times and reason of one row or a series (`scope`). Only `confirm=true` writes; otherwise it returns the preview. |
 | DELETE | `/admin/blocks/{block_id}` | `BLOCK_COURTS` | `admin_blocks.delete_block` | Delete one row or the rest of a series. Bookings it cancelled stay cancelled. |
-| GET | `/admin/audit-logs` | `VIEW_AUDIT_LOG` | `admin_audit_logs.list_audit_logs` | Activity log, newest first, with one plain sentence per row. |
+| GET | `/admin/audit-logs` | `VIEW_AUDIT_LOG` | `admin_audit_logs.list_audit_logs` | Activity log, newest first, with one plain sentence per row. `format=json` is paged; `csv` and `xlsx` download every matching row (at most 100,000) and write an `activity.exported` log line. |
 | GET | `/admin/email-outbox/summary` | `VIEW_AUDIT_LOG` | `admin_email_outbox.email_outbox_summary` | Queue numbers and the latest run of each daily job. |
 | GET | `/admin/email-outbox` | `VIEW_AUDIT_LOG` | `admin_email_outbox.list_email_outbox` | Emails by status, template and date. Never returns the payload. |
 | POST | `/admin/email-outbox/{email_id}/retry` | `MANAGE_SETUP` | `admin_email_outbox.retry_email` | Put a `FAILED` email back to `PENDING`, due now. |
@@ -878,10 +878,12 @@ Write and read `audit_logs` rows (logging.md).
 |---|---|---|---|
 | `build_audit_details` | Return `{"before": ..., "after": ..., **extra}` as JSON; `None` before/after is left out. | - | - |
 | `add_audit_log` | Add an audit row for a staff mutation to the caller's transaction and flush it. | ValueError | models.audit_log, seed.dev, services.activity_log, services.audit |
-| `AuditLogFilters` (class) | Filters of the Activity log; `None` means "any". | - | services.activity_log |
+| `AuditLogFilters` (class) | Filters of the Activity log; `None` means "any". | - | services.activity_export, services.activity_log |
 | `AuditLogRow` (class) | One Activity log row with its actor's current name, email and role (`None` for a system action). | - | services.activity_log |
 | `AuditLogPage` (class) | One page of audit rows plus the total that match the filters. | - | - |
+| `count_audit_logs` | How many audit rows match `filters` (the list's `total`, the download's row count). | - | services.activity_export |
 | `list_audit_logs` | One page of audit rows matching `filters`, newest first (`created_at DESC, id DESC`). | - | services.activity_log |
+| `stream_audit_logs` | Every matching row, newest first, in batches of up to `STREAM_BATCH` (500) through one server-side cursor (the download). | - | services.activity_export |
 | `latest_stored_labels` | The newest non-blank text `details.target_label` written for each target. | - | services.activity_log |
 
 #### `repositories/audit_targets.py`
@@ -1381,6 +1383,22 @@ The staff Today board: `GET /admin/bookings/today` (#63).
 The business rules. Each public function does one use case in one transaction and commits (or says it does not). This is where booking, cancellation, ID checks, blocks, settings, staff roles, emails and retention are implemented. `services/email/` renders and sends emails. Rules are described in the product documents; the code for each rule is here.
 
 
+#### `services/activity_export.py`
+
+The Activity log as a spreadsheet: `GET /admin/audit-logs?format=csv|xlsx` (api-design.md, 22 Dec 2026). Every row the page would list, newest first, with the page's own summaries; text cells cleaned and guarded against formulas; at most 100,000 rows.
+
+| Name | What it does | Raises | Called by |
+|---|---|---|---|
+| `export_filename` | `au-sports-activity_<from>_<to>.<ext>`; an open end is written `start` / `end`. | - | api.v1.admin_audit_logs |
+| `who` | The page's "Who": a name, else the email, "Deleted user", or "System (automatic)". | - | - |
+| `details_text` | The redacted `details` as compact JSON (names kept readable); empty for `{}`. | - | - |
+| `csv_cells` | One CSV row: "When" as IST `YYYY-MM-DD HH:MM`, then the guarded text. | - | - |
+| `xlsx_values` | One Excel row: "When" as an IST wall-clock datetime, then the same text (cut to Excel's 32,767-character cell limit). | - | - |
+| `count_for_export` | The number of rows a download would hold; `422` above `MAX_EXPORT_ROWS`. | VALIDATION_ERROR | api.v1.admin_audit_logs |
+| `csv_chunks` | The CSV file (UTF-8 with a BOM): the header first, then one chunk per batch of rows. | - | api.v1.admin_audit_logs |
+| `xlsx_file` | The workbook (one "Activity" sheet, frozen header, auto-filter), rewound for reading. | - | api.v1.admin_audit_logs |
+| `log_export` | `activity.exported`: who, which filters, how many rows (no names, emails, search text or target id). | - | api.v1.admin_audit_logs |
+
 #### `services/activity_log.py`
 
 The Activity log: who changed what, when, before and after (api-design.md; #71).
@@ -1389,7 +1407,9 @@ The Activity log: who changed what, when, before and after (api-design.md; #71).
 |---|---|---|---|
 | `redact_details` | `details` with secret-named keys, ID photo paths and JWT-like strings masked. | - | - |
 | `court_label` | `Badminton Court 1`; `Table Tennis · Table 1` when the court name lacks the sport. | - | - |
+| `build_filters` | Validate and normalise the Activity log query (`422 VALIDATION_ERROR` when it is bad). | VALIDATION_ERROR | api.v1.admin_audit_logs |
 | `list_activity` | One page of the Activity log, newest first. | - | api.v1.admin_audit_logs |
+| `build_items` | The API items for some rows: labels looked up once for all of them, then each summary. | - | services.activity_export |
 
 #### `services/admin_privacy.py`
 
@@ -1553,7 +1573,7 @@ Booking History for staff: list, filters and CSV / Excel export (#70, api-design
 
 | Name | What it does | Raises | Called by |
 |---|---|---|---|
-| `escape_cell` | `value` with a leading `'` when a spreadsheet could read it as a formula. | - | - |
+| `escape_cell` | Re-exported from `services.spreadsheets`. | - | - |
 | `outcome_of` | What happened to the booking, as of `now`. | - | - |
 | `build_filters` | Validate and normalise the query. No dates at all means the last 30 days (IST). | VALIDATION_ERROR | api.v1.admin_bookings |
 | `list_history` | One page of History, newest start first; `user_summary` when `user_id` is filtered. | - | api.v1.admin_bookings |
@@ -1562,7 +1582,7 @@ Booking History for staff: list, filters and CSV / Excel export (#70, api-design
 | `booked_by` | The "Booked by" cell: `Staff` or `Student`. | - | - |
 | `csv_chunks` | The CSV file (UTF-8 with a BOM) in chunks of up to ~500 rows, header first. | - | api.v1.admin_bookings |
 | `xlsx_file` | The workbook (frozen header, auto-filter, IST date and time cells), rewound for reading. | - | api.v1.admin_bookings |
-| `read_chunks` | Stream a temporary file in 64 KiB pieces, then close it. | - | api.v1.admin_bookings |
+| `read_chunks` | Re-exported from `services.spreadsheets`. | - | api.v1.admin_bookings |
 | `log_export` | `history.exported`: who, which filters, how many rows. | - | api.v1.admin_bookings |
 
 #### `services/booking_overrides.py`
@@ -1898,6 +1918,20 @@ Sports & courts: the Super admin adds sports and sets how many whole courts each
 | `list_admin_sports` | Every sport, open or closed, by name: its open courts and its upcoming bookings. | - | api.v1.admin_sports |
 | `create_sport` | Add an open sport with `court_count` whole courts, all in one transaction. | - | api.v1.admin_sports, seed.courts |
 | `update_sport` | Rename a sport, set its number of courts, close or reopen it. | NOT_FOUND | api.v1.admin_sports |
+
+#### `services/spreadsheets.py`
+
+What the staff spreadsheet downloads share: History (#70) and the Activity log.
+
+| Name | What it does | Raises | Called by |
+|---|---|---|---|
+| `escape_cell` | `value` with a leading `'` when a spreadsheet could read it as a formula. | - | services.activity_export, services.booking_history |
+| `without_illegal_characters` | `value` without the control characters XML cannot hold (tab, LF and CR stay). | - | services.activity_export |
+| `xlsx_text` | An Excel text cell: control characters dropped, then guarded; `None` when empty. | - | services.booking_history |
+| `naive_ist` | IST wall-clock time without a zone: what an Excel date-time cell holds. | - | services.activity_export, services.booking_history |
+| `attachment` | The `Content-Disposition` value of a download. | - | api.v1.admin_audit_logs, api.v1.admin_bookings |
+| `saved_workbook` | A workbook saved to a spooled temporary file in a worker thread, rewound for reading. | - | services.activity_export, services.booking_history |
+| `read_chunks` | Stream a temporary file in 64 KiB pieces, then close it. | - | api.v1.admin_audit_logs, services.booking_history |
 
 #### `services/staff.py`
 

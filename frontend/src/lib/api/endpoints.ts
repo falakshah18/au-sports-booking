@@ -422,6 +422,20 @@ export async function downloadHistoryExport(
 export const getAuditLogs = (params: AuditParams = {}, opts?: RequestOpts) =>
   apiFetch<Page<AuditEntry>>('/admin/audit-logs', { ...opts, query: { ...params } });
 
+/**
+ * [All staff] Activity log "Download spreadsheet" / "Download Excel":
+ * `GET /admin/audit-logs?…&format=csv|xlsx`, every row for the current filters (no paging), through
+ * the shared client so a 401 signs the user out like any request.
+ */
+export async function downloadAuditExport(
+  params: AuditParams,
+  format: ExportFormat,
+): Promise<DownloadedFile & { filename: string }> {
+  const { page: _page, page_size: _pageSize, ...filters } = params;
+  const file = await apiDownload('/admin/audit-logs', { query: { ...filters, format } });
+  return { ...file, filename: file.filename ?? `au-sports-activity.${format}` };
+}
+
 /* ───────────────────────────── Admin: email problems (#81) ───────────────────────────── */
 
 /** [All staff] `GET /admin/email-outbox/summary` */

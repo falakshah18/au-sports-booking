@@ -36,6 +36,7 @@ from app.services import booking_history
 from app.services.booking_overrides import override_booking
 from app.services.manual_booking import manual_book
 from app.services.roster import get_roster
+from app.services.spreadsheets import CSV_TYPE, XLSX_TYPE, attachment
 from app.services.today_board import get_today_board
 
 router = APIRouter(prefix="/admin/bookings", tags=["admin-bookings"])
@@ -210,10 +211,6 @@ async def create_manual_booking(
     )
 
 
-CSV_TYPE = "text/csv; charset=utf-8"
-XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-
-
 @router.get(
     "/history",
     response_model=HistoryPage,
@@ -276,9 +273,7 @@ async def read_booking_history(
 
     row_count = await booking_history.count_for_export(session, filters)
     booking_history.log_export(actor_id=user.id, fmt=format, filters=filters, row_count=row_count)
-    headers["Content-Disposition"] = (
-        f'attachment; filename="{booking_history.export_filename(filters, format)}"'
-    )
+    headers["Content-Disposition"] = attachment(booking_history.export_filename(filters, format))
     if format == "csv":
         return StreamingResponse(
             booking_history.csv_chunks(session, filters), media_type=CSV_TYPE, headers=headers

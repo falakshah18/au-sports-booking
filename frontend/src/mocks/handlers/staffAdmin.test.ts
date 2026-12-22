@@ -565,6 +565,52 @@ describe('reports mocks follow the real contracts', () => {
     expect((await getAuditLogs({ q: '%_' })).total).toBe(0);
   });
 
+  it('audit log CSV: the real columns, a BOM, every filtered row newest first, the real filename', async () => {
+    db.audit[0] = {
+      ...db.audit[0],
+      actor_id: 'u-sonia',
+      actor_name: '=HYPERLINK("http://evil.example","x")',
+    };
+    const all = await getAuditLogs({ page_size: 100, from_date: '2026-01-01' });
+    const response = await fetch(
+      '/api/v1/admin/audit-logs?format=csv&from_date=2026-01-01&page=2&page_size=1',
+      { credentials: 'include' },
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Content-Type')).toBe('text/csv; charset=utf-8');
+    expect(response.headers.get('Cache-Control')).toBe('no-store');
+    expect(response.headers.get('Content-Disposition')).toBe(
+      'attachment; filename="au-sports-activity_2026-01-01_end.csv"',
+    );
+    const bytes = new Uint8Array(await response.clone().arrayBuffer());
+    expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+    const [header, ...lines] = (await response.text())
+      .replace(/^\ufeff/, '')
+      .trimEnd()
+      .split('\r\n');
+    expect(header).toBe('When (IST),Who,Role,What happened,Action,Target type,Target id,Details');
+    // page and page_size are ignored: every matching row, as the API.
+    expect(lines).toHaveLength(all.total);
+    const evil = lines.find((l) => l.includes('HYPERLINK'))!;
+    expect(evil).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2},"'=HYPERLINK\(""http/);
+  });
+
+  it('audit log export: the Excel type and name, and a bad format is a 422 like the API', async () => {
+    const xlsx = await fetch('/api/v1/admin/audit-logs?format=xlsx', { credentials: 'include' });
+    expect(xlsx.headers.get('Content-Type')).toBe(
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+    expect(xlsx.headers.get('Content-Disposition')).toBe(
+      'attachment; filename="au-sports-activity_start_end.xlsx"',
+    );
+    for (const format of ['CSV', 'pdf', '']) {
+      const bad = await fetch(`/api/v1/admin/audit-logs?format=${format}`, {
+        credentials: 'include',
+      });
+      expect(bad.status).toBe(422);
+    }
+  });
+
   it('analytics: the #73 shape, both dates, at most 366 days', async () => {
     const data = await getAnalytics({ from_date: '2026-01-01', to_date: mockToday() });
     expect(Object.keys(data).sort()).toEqual(

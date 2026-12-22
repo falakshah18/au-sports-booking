@@ -17,6 +17,11 @@ export interface EmptyStateProps {
    * icon beside the title, no grey disc. Defaults to the nearest SurfaceContext.
    */
   variant?: Surface;
+  /**
+   * Native only: the empty state sits inside a bordered box (the ID checks review panel), so it
+   * gets side padding and no ink rule of its own, which would double the box's top border.
+   */
+  framed?: boolean;
   className?: string;
 }
 
@@ -27,13 +32,14 @@ export function EmptyState({
   action,
   headingLevel,
   variant,
+  framed = false,
   className,
 }: EmptyStateProps) {
   const native = useSurface(variant) === 'native';
   const Title = headingLevel ? (`h${headingLevel}` as const) : 'p';
   if (native) {
     return (
-      <div className={cn('border-t border-ink pt-5 pb-8', className)}>
+      <div className={cn(framed ? 'px-5 pt-5 pb-8' : 'border-t border-ink pt-5 pb-8', className)}>
         <div className="flex items-center gap-2.5">
           <Icon aria-hidden="true" size={22} strokeWidth={1.6} className="shrink-0 text-slate" />
           <Title className="font-display text-[1.375rem] leading-[1.15] font-bold text-ink">

@@ -11,6 +11,7 @@ import { PERSONAS, setPersonaId, type PersonaId } from '@/mocks/personas';
 import { addMonths, findUser, toMe } from '@/mocks/rules';
 import { api, apiError, ensureMockCsrfCookie } from '@/mocks/utils';
 import { createTestQueryClient, makeSession, renderRoutes } from '@/test/utils';
+import { renderApp } from '@/test/app';
 import VerificationsPage from './VerificationsPage';
 
 /*
@@ -754,6 +755,20 @@ describe('ID checks — other statuses', () => {
       if (u.verification_status === 'PENDING') u.onboarding_complete = false;
     renderIdChecks();
     expect(await screen.findByText("No IDs waiting — you're all caught up")).toBeInTheDocument();
+  });
+
+  it('keeps the empty-state words off the edge of their box (22 Dec 2026)', async () => {
+    // The whole app, so the staff layout gives the page its AU Native surface.
+    setViewport(1440);
+    for (const u of db.users)
+      if (u.verification_status === 'PENDING') u.onboarding_complete = false;
+    renderApp('/admin/verifications', { persona: 'admin' });
+    const title = await screen.findByText("No IDs waiting — you're all caught up");
+    const box = title.closest('.border-line')!;
+    const state = box.firstElementChild!;
+    // Padding on both sides, and no second rule under the box's own top border.
+    expect(state).toHaveClass('px-5');
+    expect(state).not.toHaveClass('border-t');
   });
 });
 

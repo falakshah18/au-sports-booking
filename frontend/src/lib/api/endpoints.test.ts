@@ -150,6 +150,77 @@ describe('history spreadsheet download (#90, #233)', () => {
   });
 });
 
+describe('activity log spreadsheet download', () => {
+  const fetchMock = vi.fn<typeof fetch>();
+  beforeEach(() => vi.stubGlobal('fetch', fetchMock));
+  afterEach(() => {
+    fetchMock.mockReset();
+    vi.unstubAllGlobals();
+  });
+
+  it('returns the file and the server filename, with the filters and no paging', async () => {
+    const { downloadAuditExport } = await import('./endpoints');
+    fetchMock.mockResolvedValueOnce(
+      new Response('\ufeffWhen (IST),Who\n', {
+        headers: {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': 'attachment; filename="au-sports-activity_2026-12-01_end.csv"',
+        },
+      }),
+    );
+    const file = await downloadAuditExport(
+      { actor_id: 'u-ravi', q: 'Riya', from_date: '2026-12-01', page: 3, page_size: 25 },
+      'csv',
+    );
+    expect(file.filename).toBe('au-sports-activity_2026-12-01_end.csv');
+    expect(await file.blob.text()).toContain('When (IST),Who');
+    const url = new URL(fetchMock.mock.calls[0][0] as string, 'http://x');
+    expect(url.pathname).toMatch(/\/admin\/audit-logs$/);
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      actor_id: 'u-ravi',
+      q: 'Riya',
+      from_date: '2026-12-01',
+      format: 'csv',
+    });
+    expect(fetchMock.mock.calls[0][1]?.credentials).toBe('include');
+  });
+
+  it('keeps repeated action types, and a search with & and = stays one literal q', async () => {
+    const { downloadAuditExport } = await import('./endpoints');
+    fetchMock.mockResolvedValueOnce(new Response('x'));
+    await downloadAuditExport(
+      { action_type: ['SPORT_CREATED', 'SPORT_UPDATED'], q: 'a&format=json&page=2#x' },
+      'xlsx',
+    );
+    const url = new URL(fetchMock.mock.calls[0][0] as string, 'http://x');
+    expect(url.searchParams.getAll('action_type')).toEqual(['SPORT_CREATED', 'SPORT_UPDATED']);
+    expect(url.searchParams.getAll('q')).toEqual(['a&format=json&page=2#x']);
+    expect(url.searchParams.getAll('format')).toEqual(['xlsx']);
+    expect(url.searchParams.has('page')).toBe(false);
+  });
+
+  it('signs the user out on a 401, like every other request', async () => {
+    const { downloadAuditExport } = await import('./endpoints');
+    const expired = vi.fn();
+    window.addEventListener(SESSION_EXPIRED_EVENT, expired);
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error_code: 'UNAUTHENTICATED', message: 'x' }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    await expect(downloadAuditExport({}, 'csv')).rejects.toMatchObject({ status: 401 });
+    expect(expired).toHaveBeenCalledTimes(1);
+    window.removeEventListener(SESSION_EXPIRED_EVENT, expired);
+  });
+
+  it('falls back to a sensible filename when the server sends none', async () => {
+    const { downloadAuditExport } = await import('./endpoints');
+    fetchMock.mockResolvedValueOnce(new Response('x'));
+    expect((await downloadAuditExport({}, 'xlsx')).filename).toBe('au-sports-activity.xlsx');
+  });
+});
+
 describe('download filenames (attacks)', () => {
   it('reads plain and RFC 5987 names, and never lets a header pick a folder', async () => {
     const { filenameFromDisposition } = await import('./client');

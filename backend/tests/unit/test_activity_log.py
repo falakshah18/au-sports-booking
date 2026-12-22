@@ -152,7 +152,7 @@ def _filters(
     from_date: date | None = None,
     to_date: date | None = None,
 ) -> AuditLogFilters:
-    return activity_log._filters(
+    return activity_log.build_filters(
         actor_id=None,
         action_types=(),
         target_type=None,

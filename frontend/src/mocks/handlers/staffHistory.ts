@@ -31,7 +31,7 @@ import {
 import { mockNow, mockToday } from '../clock';
 import { db, isStaffBooking, type DbBooking } from '../db';
 import { findSport, findUser, findVenue } from '../rules';
-import { api, apiError, paginate } from '../utils';
+import { api, apiError, csvFile, guardCell, paginate } from '../utils';
 import { requireAdmin as requireStaff } from './adminGuard';
 
 const ts = (iso: string) => Date.parse(iso);
@@ -147,17 +147,6 @@ function whatHappened(row: HistoryRow): string {
   }
 }
 
-/** The API's formula guard: a text cell starting with = + - @ tab or CR gets a leading "'". */
-function guard(text: string | null | undefined): string {
-  if (!text) return '';
-  return /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
-}
-
-function csvCell(value: string | number | null | undefined): string {
-  const text = value === null || value === undefined ? '' : String(value);
-  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-}
-
 const minute = (iso: string) => `${toIstDateString(iso)} ${toIstTimeString(iso)}`;
 
 /** The API's CSV: the same 14 columns in the same order, IST `YYYY-MM-DD HH:MM`. */
@@ -178,28 +167,23 @@ function toCsv(rows: HistoryRow[]): string {
     'Cancellation reason',
     'Booked at',
   ];
-  const lines = rows.map((r) =>
-    [
-      r.booking_id,
-      r.booking_date,
-      minute(r.start_time),
-      minute(r.end_time),
-      guard(r.sport_name),
-      guard(r.venue_name),
-      guard(r.student_name),
-      guard(r.student_email),
-      r.booked_by_staff ? STAFF_BOOKING_LABEL : 'Student',
-      r.status,
-      whatHappened(r),
-      r.spot_no,
-      guard(r.cancellation_reason),
-      minute(r.created_at),
-    ]
-      .map(csvCell)
-      .join(','),
-  );
-  // BOM so Excel opens UTF-8 names correctly.
-  return `${String.fromCharCode(0xfeff)}${[header.join(','), ...lines].join('\r\n')}\r\n`;
+  const lines = rows.map((r) => [
+    r.booking_id,
+    r.booking_date,
+    minute(r.start_time),
+    minute(r.end_time),
+    guardCell(r.sport_name),
+    guardCell(r.venue_name),
+    guardCell(r.student_name),
+    guardCell(r.student_email),
+    r.booked_by_staff ? STAFF_BOOKING_LABEL : 'Student',
+    r.status,
+    whatHappened(r),
+    r.spot_no,
+    guardCell(r.cancellation_reason),
+    minute(r.created_at),
+  ]);
+  return csvFile(header, lines);
 }
 
 /** As the API: every matching booking, then how many were played and cancelled. */

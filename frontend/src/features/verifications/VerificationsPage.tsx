@@ -134,22 +134,29 @@ export default function VerificationsPage() {
       </Button>
     ) : undefined;
 
-  const emptyList =
+  const emptyState = (framed?: boolean) =>
     searchTerm(deferredQuery) !== '' ? (
       <EmptyState
         icon={SearchX}
         title="No students match your search"
         text="Check the spelling, or search by University email."
+        framed={framed}
       />
     ) : isWaitingView ? (
       <EmptyState
         icon={CircleCheck}
         title="No IDs waiting — you're all caught up"
         text="New students show up here as soon as they send their ID photos."
+        framed={framed}
       />
     ) : (
-      <EmptyState title="No students here" text="Pick another filter to see more students." />
+      <EmptyState
+        title="No students here"
+        text="Pick another filter to see more students."
+        framed={framed}
+      />
     );
+  const emptyList = emptyState();
 
   const list = (
     <QueueList
@@ -234,7 +241,7 @@ export default function VerificationsPage() {
             ) : detail ? (
               detail
             ) : (
-              <div className="rounded-au border border-line bg-white">{emptyList}</div>
+              <div className="rounded-au border border-line bg-white">{emptyState(true)}</div>
             )}
           </div>
         </div>

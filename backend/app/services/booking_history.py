@@ -7,7 +7,8 @@ Exports (``csv_chunks`` / ``xlsx_file``) hold the same rows as the JSON ``total`
 batch by batch from a server-side cursor; Excel is written in openpyxl's write-only mode to a
 spooled temporary file, so neither keeps the row list in memory. Because a spreadsheet opens the
 file as formulas, every text cell starting with ``=``, ``+``, ``-``, ``@``, a tab or a carriage
-return gets a leading ``'`` (OWASP "CSV injection").
+return gets a leading ``'`` (OWASP "CSV injection"; ``app/services/spreadsheets.py``, shared with
+the Activity log download).
 """
 
 import csv
@@ -15,14 +16,12 @@ import io
 import logging
 import tempfile
 import uuid
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator
 from datetime import date, datetime, timedelta
 from typing import Any, Final
 
-import anyio.to_thread
 from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
-from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ApiError, ErrorCode
@@ -36,6 +35,15 @@ from app.schemas.history import (
     HistoryPage,
     HistoryStatus,
     HistoryUserSummary,
+)
+from app.services.spreadsheets import (
+    BATCH_ROWS,
+    UTF8_BOM,
+    escape_cell,
+    naive_ist,
+    read_chunks,
+    saved_workbook,
+    xlsx_text,
 )
 
 logger = logging.getLogger(__name__)
@@ -98,14 +106,6 @@ _CANCEL_WORDS: Final = {
 BOOKED_BY_STAFF: Final = "Staff"
 BOOKED_BY_STUDENT: Final = "Student"
 CANCELLED_BY_STAFF_MEMBER: Final = "Cancelled by staff member"
-_FORMULA_STARTS: Final = ("=", "+", "-", "@", "\t", "\r")
-_SPREADSHEET_BATCH: Final = 500
-UTF8_BOM: Final = "\ufeff"
-
-
-def escape_cell(value: str) -> str:
-    """``value`` with a leading ``'`` when a spreadsheet could read it as a formula."""
-    return "'" + value if value.startswith(_FORMULA_STARTS) else value
 
 
 def outcome_of(record: HistoryRecord, now: datetime) -> HistoryOutcome:
@@ -262,16 +262,12 @@ async def csv_chunks(session: AsyncSession, filters: HistoryFilters) -> AsyncIte
     async for record in repo.stream_rows(session, filters):
         writer.writerow(_csv_row(record, filters.now))
         pending += 1
-        if pending >= _SPREADSHEET_BATCH:
+        if pending >= BATCH_ROWS:
             yield buffer.getvalue().encode("utf-8")
             buffer.seek(0)
             buffer.truncate()
             pending = 0
     yield buffer.getvalue().encode("utf-8")
-
-
-def _naive_ist(value: datetime) -> datetime:
-    return to_ist(value).replace(tzinfo=None)
 
 
 async def xlsx_file(
@@ -286,7 +282,7 @@ async def xlsx_file(
     def when(value: datetime | None) -> Any:
         if value is None:
             return None
-        cell = WriteOnlyCell(sheet, value=_naive_ist(value))
+        cell = WriteOnlyCell(sheet, value=naive_ist(value))
         cell.number_format = "yyyy-mm-dd hh:mm"
         return cell
 
@@ -295,12 +291,6 @@ async def xlsx_file(
         cell.number_format = "yyyy-mm-dd"
         return cell
 
-    def text(value: str | None) -> str | None:
-        # XML (so Excel) can't hold most control characters and openpyxl raises on them: drop
-        # them first, then guard what is left (a stripped "\x0b=1+1" must not become a formula).
-        cleaned = ILLEGAL_CHARACTERS_RE.sub("", value) if value else None
-        return escape_cell(cleaned) if cleaned else None
-
     rows = 1
     async for r in repo.stream_rows(session, filters):
         cells: list[Any] = [
@@ -308,34 +298,21 @@ async def xlsx_file(
             day(r.booking_date),
             when(r.start_time),
             when(r.end_time),
-            text(r.sport_name),
-            text(r.venue_name),
-            text(r.full_name),
-            text(r.email),
+            xlsx_text(r.sport_name),
+            xlsx_text(r.venue_name),
+            xlsx_text(r.full_name),
+            xlsx_text(r.email),
             booked_by(r),
             r.status.value,
             _what_happened(r, filters.now),
             r.spot_no,
-            text(r.cancellation_reason),
+            xlsx_text(r.cancellation_reason),
             when(r.created_at),
         ]
         sheet.append(cells)
         rows += 1
     sheet.auto_filter.ref = f"A1:{chr(ord('A') + len(COLUMNS) - 1)}{rows}"
-    out = tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024)  # noqa: SIM115
-    # Zipping 100,000 rows takes seconds of CPU: not on the event loop.
-    await anyio.to_thread.run_sync(workbook.save, out)
-    out.seek(0)
-    return out
-
-
-def read_chunks(file: tempfile.SpooledTemporaryFile[bytes]) -> Iterator[bytes]:
-    """Stream a temporary file in 64 KiB pieces, then close it."""
-    try:
-        while chunk := file.read(64 * 1024):
-            yield chunk
-    finally:
-        file.close()
+    return await saved_workbook(workbook)
 
 
 def log_export(*, actor_id: uuid.UUID, fmt: str, filters: HistoryFilters, row_count: int) -> None:
