@@ -91,7 +91,12 @@ VOLUME=(--add-volume "name=id-cards,type=cloud-storage,bucket=${ID_CARD_BUCKET},
 
 if [[ "$ONLY" == "all" || "$ONLY" == "backend" ]]; then
   say "Building $IMAGE"
+  # Name the staging bucket. Without it gcloud treats ${PROJECT_ID}_cloudbuild as the default
+  # bucket and also lists every bucket in the project to prove it owns it, which needs
+  # storage.buckets.list. The GitHub deploy account (setup-github-deploy.sh) has no such project
+  # wide right and fails with "forbidden from accessing the bucket" before anything is built.
   gcloud builds submit "$REPO/backend" --config "$HERE/cloudbuild.yaml" \
+    --gcs-source-staging-dir "gs://${PROJECT_ID}_cloudbuild/source" \
     --substitutions "_IMAGE=$IMAGE"
 
   say "Migrations (job $MIGRATE_JOB, owner role)"
