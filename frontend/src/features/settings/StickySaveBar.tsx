@@ -1,4 +1,4 @@
-import { Check, Pencil } from 'lucide-react';
+import { Check, CircleAlert, Pencil } from 'lucide-react';
 import { Button } from '@/components/ui';
 
 export interface StickySaveBarProps {
@@ -9,6 +9,8 @@ export interface StickySaveBarProps {
   onSave: () => void;
   onDiscard: () => void;
   saving?: boolean;
+  /** Why Save is off (a rule is invalid), shown in place of the count. */
+  blockedReason?: string;
 }
 
 /**
@@ -16,7 +18,14 @@ export interface StickySaveBarProps {
  * Sits above the mobile bottom tabs and to the right of the desktop sidebar. Renders a spacer so
  * the last row of the page is never hidden behind it.
  */
-export function StickySaveBar({ count, noun, onSave, onDiscard, saving }: StickySaveBarProps) {
+export function StickySaveBar({
+  count,
+  noun,
+  onSave,
+  onDiscard,
+  saving,
+  blockedReason,
+}: StickySaveBarProps) {
   if (count <= 0) return null;
   return (
     <>
@@ -28,14 +37,34 @@ export function StickySaveBar({ count, noun, onSave, onDiscard, saving }: Sticky
       >
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3 px-4 py-3 lg:px-8">
           <p className="flex flex-1 items-center gap-2 font-semibold text-ink" aria-live="polite">
-            <Pencil aria-hidden="true" size={18} strokeWidth={2} className="text-gold-dark" />
-            You changed {count} {count === 1 ? noun : `${noun}s`}
+            {blockedReason ? (
+              <>
+                <CircleAlert
+                  aria-hidden="true"
+                  size={18}
+                  strokeWidth={2}
+                  className="shrink-0 text-danger"
+                />
+                <span className="text-danger">{blockedReason}</span>
+              </>
+            ) : (
+              <>
+                <Pencil aria-hidden="true" size={18} strokeWidth={2} className="text-gold-dark" />
+                You changed {count} {count === 1 ? noun : `${noun}s`}
+              </>
+            )}
           </p>
           <div className="flex gap-2">
             <Button variant="secondary" size="sm" onClick={onDiscard} disabled={saving}>
               Discard
             </Button>
-            <Button size="sm" leadingIcon={Check} onClick={onSave} loading={saving}>
+            <Button
+              size="sm"
+              leadingIcon={Check}
+              onClick={onSave}
+              loading={saving}
+              disabled={Boolean(blockedReason)}
+            >
               Save changes
             </Button>
           </div>

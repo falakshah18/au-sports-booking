@@ -180,6 +180,7 @@ export default function SettingsPage() {
   }
 
   function onSave() {
+    // The save bar disables Save while a value is invalid; this is the guard behind it.
     if (hoursError || validityError) return;
     save.mutate(changedSettings(server, edits));
   }
@@ -452,6 +453,9 @@ export default function SettingsPage() {
         count={changedRules}
         noun="rule"
         saving={save.isPending}
+        blockedReason={
+          hoursError || validityError ? 'Fix the highlighted rule before saving.' : undefined
+        }
         onDiscard={() => {
           save.reset();
           setEdits({});

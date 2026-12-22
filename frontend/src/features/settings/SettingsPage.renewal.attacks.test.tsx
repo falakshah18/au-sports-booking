@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { db, resetDb } from '@/mocks/db';
@@ -89,6 +89,50 @@ describe('Renewal months box: what it refuses', () => {
 
     expect(bodies).toEqual([]);
     expect(db.settings.verification_validity_months).toBe(6);
+  });
+
+  it('turns Save off while the value is invalid, and the bar says why', async () => {
+    const { user, box } = await typeMonths('0');
+    const bar = screen.getByRole('region', { name: 'Unsaved changes' });
+    const save = within(bar).getByRole('button', { name: 'Save changes' });
+
+    expect(save).toBeDisabled();
+    expect(within(bar).getByText('Fix the highlighted rule before saving.')).toBeVisible();
+    expect(within(bar).queryByText(/You changed/)).not.toBeInTheDocument();
+
+    await user.clear(box);
+    await user.type(box, '9');
+
+    expect(save).toBeEnabled();
+    expect(
+      within(bar).queryByText('Fix the highlighted rule before saving.'),
+    ).not.toBeInTheDocument();
+    expect(within(bar).getByText('You changed 1 rule')).toBeVisible();
+  });
+
+  it('also turns Save off when the closing time is not after the opening time', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByLabelText('Courts are open from');
+    const closing = screen.getByLabelText('Courts close at');
+
+    // A real change first, so the save bar appears.
+    await user.clear(closing);
+    await user.type(closing, '07:00');
+
+    const bar = screen.getByRole('region', { name: 'Unsaved changes' });
+    expect(
+      await screen.findByText('Opening time must be before closing time.'),
+    ).toBeInTheDocument();
+    expect(within(bar).getByRole('button', { name: 'Save changes' })).toBeDisabled();
+    expect(within(bar).getByText('Fix the highlighted rule before saving.')).toBeVisible();
+
+    // Closing 09:00 is after opening 08:00: Save is back on.
+    await user.clear(closing);
+    await user.type(closing, '09:00');
+
+    expect(within(bar).getByRole('button', { name: 'Save changes' })).toBeEnabled();
+    expect(within(bar).getByText('You changed 1 rule')).toBeVisible();
   });
 
   it('the error goes as soon as the value is valid again', async () => {
