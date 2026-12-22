@@ -43,6 +43,7 @@ from app.services.spreadsheets import (
     escape_cell,
     naive_ist,
     saved_workbook,
+    set_column_widths,
     without_illegal_characters,
 )
 
@@ -50,6 +51,7 @@ logger = logging.getLogger(__name__)
 
 __all__ = [
     "COLUMNS",
+    "COLUMN_WIDTHS",
     "DELETED_WHO",
     "MAX_EXPORT_ROWS",
     "SYSTEM_WHO",
@@ -80,6 +82,9 @@ COLUMNS: Final = (
     "Target id",
     "Details",
 )
+# Excel character units, one per column: room for a date-time (16), a UUID (36) and a summary,
+# so a download opens readable instead of showing "####" in every date cell.
+COLUMN_WIDTHS: Final = (18, 24, 12, 60, 26, 12, 38, 60)
 # The "Who" words of the page (frontend features/audit/auditCopy.ts, actorWords).
 SYSTEM_WHO: Final = "System (automatic)"
 DELETED_WHO: Final = DELETED_USER
@@ -196,6 +201,7 @@ async def xlsx_file(
     workbook = Workbook(write_only=True)
     sheet = workbook.create_sheet(_SHEET)
     sheet.freeze_panes = "A2"
+    set_column_widths(sheet, COLUMN_WIDTHS)
     sheet.append(list(COLUMNS))
     rows = 1
     async for items in _item_batches(session, filters):

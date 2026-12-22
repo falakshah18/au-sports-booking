@@ -328,6 +328,10 @@ async def test_xlsx_has_a_frozen_filtered_activity_sheet_with_ist_date_cells(
     assert rows[2][0] == _naive(2026, 12, 11, 16, 12)
     assert rows[3][0] == _naive(2026, 12, 11, 15, 0)
     assert next(sheet.iter_rows(min_row=2, max_row=2))[0].number_format == "yyyy-mm-dd hh:mm"
+    # Wide enough for the values: a date-time in a default-width column reads "########" in Excel.
+    assert sheet.column_dimensions["A"].width >= 16
+    assert sheet.column_dimensions["D"].width >= 40
+    assert sheet.column_dimensions["G"].width >= 36
     assert rows[2][1:7] == (
         "Ravi Kumar",
         "Admin",
@@ -445,6 +449,9 @@ async def test_details_are_the_redacted_json_the_page_reads(
     db_session: AsyncSession, client_as: ClientAs, admin: User
 ) -> None:
     path = "3f/3f9c0a1b2c3d4e5f60718293a4b5c6d7.webp"
+    # Long and distinctive: the row also holds a random UUID, so a short value such as "abc" can
+    # turn up inside it and make the check below fail for no reason.
+    token = "session-token-3f9c0a1b2c3d4e5f"  # noqa: S105 — a made-up value
     await _log(
         db_session,
         actor=admin,
@@ -454,7 +461,7 @@ async def test_details_are_the_redacted_json_the_page_reads(
         details={
             "before": {"id_card_front_path": path, "photos": "present"},
             "after": {"photos": "deleted", "files": [path]},
-            "session_token": "abc",
+            "session_token": token,
         },
     )
     client = client_as(admin)
@@ -468,7 +475,7 @@ async def test_details_are_the_redacted_json_the_page_reads(
     assert json.loads(row[7])["session_token"] == REDACTED
     assert path not in csv_body.content.decode("utf-8-sig")
     assert path.encode() not in xlsx_body.content
-    assert b"abc" not in csv_body.content
+    assert token.encode() not in csv_body.content
 
 
 async def test_a_deleted_actor_reads_deleted_user_and_an_unsigned_one_their_email(
