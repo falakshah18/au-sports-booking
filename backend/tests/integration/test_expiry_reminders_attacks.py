@@ -163,7 +163,9 @@ async def test_the_queued_reminder_renders_with_the_configured_renewal_period(
 
     rendered = render(email.template, email.payload)
 
-    assert rendered.subject == "Your AU sports booking access ends on 13 Jan 2027"
+    assert rendered.subject == (
+        "Your sports booking access at Ahmedabad University ends on 13 Jan 2027"
+    )
     assert "Hi Asha," in rendered.text
     assert f"every {months} months" in rendered.text
     assert "6 months" not in rendered.text or months == 6

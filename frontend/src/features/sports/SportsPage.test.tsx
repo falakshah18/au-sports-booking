@@ -21,6 +21,13 @@ beforeEach(() => resetDb());
 const open = (persona: 'super_admin' | 'admin' = 'super_admin') =>
   renderApp('/admin/sports', { persona });
 
+/**
+ * The mock seeds the University's ten sports (mocks/db.ts): Badminton 5 courts, Squash 2 open and
+ * a retired Court 3, Table tennis 2 tables, Lawn tennis 2 courts, … A new sport in these tests is
+ * one the list doesn't have (Archery).
+ */
+const SEEDED_SPORTS = 10;
+
 /** Watch the writes the page sends (method + path + body). */
 function writes() {
   const sent: Array<{ method: string; path: string; body: unknown }> = [];
@@ -70,10 +77,15 @@ describe('Sports & courts page', () => {
     expect(within(badminton).getByText('Open')).toBeVisible();
     expect(
       within(badminton).getByRole('group', { name: 'Courts for Badminton' }),
-    ).toHaveTextContent('4');
-    const tennis = await card('Tennis');
+    ).toHaveTextContent('5');
+    // A retired court is not counted: Squash has 2 open courts and a retired Court 3.
+    expect(
+      within(await card('Squash')).getByRole('group', { name: 'Courts for Squash' }),
+    ).toHaveTextContent('2');
+    const tennis = await card('Lawn tennis');
     expect(within(tennis).getByText('Closed to students')).toBeVisible();
-    expect(within(tennis).getByRole('button', { name: 'Reopen Tennis' })).toBeVisible();
+    expect(within(tennis).getByRole('button', { name: 'Reopen Lawn tennis' })).toBeVisible();
+    expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(SEEDED_SPORTS);
   });
 
   it('is for Super admins only: an Admin gets no page and no API', async () => {
@@ -118,16 +130,16 @@ describe('Sports & courts page', () => {
     const { user } = open();
     await user.click(await screen.findByRole('button', { name: 'Add a sport' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add a sport' });
-    await user.type(within(dialog).getByRole('textbox', { name: /Sport name/ }), '  Squash ');
+    await user.type(within(dialog).getByRole('textbox', { name: /Sport name/ }), '  Archery ');
     await user.click(within(dialog).getByRole('button', { name: 'Increase Number of courts' }));
     await user.click(within(dialog).getByRole('button', { name: 'Add sport' }));
-    expect(await screen.findByText('Squash added with 5 courts.')).toBeVisible();
+    expect(await screen.findByText('Archery added with 5 courts.')).toBeVisible();
     await waitFor(() =>
       expect(sent).toEqual([
-        { method: 'POST', path: '/api/v1/admin/sports', body: { name: 'Squash', court_count: 5 } },
+        { method: 'POST', path: '/api/v1/admin/sports', body: { name: 'Archery', court_count: 5 } },
       ]),
     );
-    expect(await card('Squash')).toBeVisible();
+    expect(await card('Archery')).toBeVisible();
   });
 
   it('checks the name before sending: blank, too long, mixed alphabets', async () => {
@@ -150,7 +162,7 @@ describe('Sports & courts page', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Add sport' }));
     expect(await within(dialog).findAllByText(/one writing system/)).not.toHaveLength(0);
     expect(sent).toEqual([]);
-    expect(db.sports).toHaveLength(3);
+    expect(db.sports).toHaveLength(SEEDED_SPORTS);
   });
 
   it('shows the 409 for a name already used, on the field', async () => {
@@ -162,7 +174,7 @@ describe('Sports & courts page', () => {
     expect(
       await within(dialog).findAllByText(/already a sport called "Badminton"/),
     ).not.toHaveLength(0);
-    expect(db.sports).toHaveLength(3);
+    expect(db.sports).toHaveLength(SEEDED_SPORTS);
   });
 
   it('a double tap on Add sport sends one request', async () => {
@@ -170,25 +182,23 @@ describe('Sports & courts page', () => {
     const { user } = open();
     await user.click(await screen.findByRole('button', { name: 'Add a sport' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add a sport' });
-    await user.type(within(dialog).getByRole('textbox', { name: /Sport name/ }), 'Squash');
+    await user.type(within(dialog).getByRole('textbox', { name: /Sport name/ }), 'Archery');
     await user.dblClick(within(dialog).getByRole('button', { name: 'Add sport' }));
-    await screen.findByText(/Squash added/);
+    await screen.findByText(/Archery added/);
     await waitFor(() => expect(sent).toHaveLength(1));
-    expect(db.sports.filter((s) => s.name === 'Squash')).toHaveLength(1);
+    expect(db.sports.filter((s) => s.name === 'Archery')).toHaveLength(1);
   });
 
   it('adding courts saves straight away and reopens retired ones', async () => {
     const { user } = open();
-    const badminton = await card('Badminton');
-    await user.click(
-      within(badminton).getByRole('button', { name: 'Increase Courts for Badminton' }),
-    );
-    expect(within(badminton).getByText(/reopening retired ones first/)).toBeVisible();
-    await user.click(
-      within(badminton).getByRole('button', { name: 'Save 5 courts for Badminton' }),
-    );
-    expect(await screen.findByText('Badminton now has 5 courts.')).toBeVisible();
-    expect(db.venues.find((v) => v.id === 8)!.is_active).toBe(true);
+    // Squash: Court 1 and Court 2 open, Court 3 (venue 21) retired.
+    const squash = await card('Squash');
+    await user.click(within(squash).getByRole('button', { name: 'Increase Courts for Squash' }));
+    expect(within(squash).getByText(/reopening retired ones first/)).toBeVisible();
+    await user.click(within(squash).getByRole('button', { name: 'Save 3 courts for Squash' }));
+    expect(await screen.findByText('Squash now has 3 courts.')).toBeVisible();
+    expect(db.venues.find((v) => v.id === 21)!.is_active).toBe(true);
+    expect(db.venues.filter((v) => v.sport_id === 4)).toHaveLength(3);
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
@@ -208,8 +218,11 @@ describe('Sports & courts page', () => {
 
   it('retiring courts asks first, with the numbers, and cancels only on confirm', async () => {
     db.bookings.length = 0;
-    bookTomorrow(4, 'u-student-approved', 10);
-    bookTomorrow(3, 'u-p1', 11);
+    // Badminton Court 5 (venue 8) and Court 4 (venue 4) are the highest numbers: retired first.
+    bookTomorrow(8, 'u-student-approved', 10);
+    bookTomorrow(4, 'u-p1', 11);
+    // A booking on a court that stays open is not touched.
+    const kept = bookTomorrow(3, 'u-p1', 12);
     const sent = writes();
     const { user } = open();
     const badminton = await card('Badminton');
@@ -219,40 +232,41 @@ describe('Sports & courts page', () => {
     await user.click(stepper);
     await user.click(stepper);
     await user.click(
-      within(badminton).getByRole('button', { name: 'Save 2 courts for Badminton' }),
+      within(badminton).getByRole('button', { name: 'Save 3 courts for Badminton' }),
     );
     const dialog = await screen.findByRole('alertdialog', {
       name: 'Retire 2 courts of Badminton?',
     });
     expect(
-      await within(dialog).findByText(/Retiring Court 3 and Court 4 cancels 2 bookings/),
+      await within(dialog).findByText(/Retiring Court 4 and Court 5 cancels 2 bookings/),
     ).toBeVisible();
     expect(within(dialog).getByText('Ananya Iyer')).toBeVisible();
     expect(sent.filter((s) => s.method === 'PATCH' && !s.path.includes('preview'))).toEqual([]);
 
     await user.click(within(dialog).getByRole('button', { name: 'Retire & cancel 2 bookings' }));
     expect(
-      await screen.findByText(/Badminton now has 2 courts\. 2 students will get an email/),
+      await screen.findByText(/Badminton now has 3 courts\. 2 students will get an email/),
     ).toBeVisible();
     expect(db.bookings.filter((b) => b.status === 'CANCELLED_BY_ADMIN')).toHaveLength(2);
-    expect(db.venues.filter((v) => v.sport_id === 1 && v.is_active)).toHaveLength(2);
+    expect(kept.status).toBe('CONFIRMED');
+    expect(db.venues.filter((v) => v.sport_id === 1 && v.is_active)).toHaveLength(3);
   });
 
   it('"Keep the courts" saves nothing', async () => {
     db.bookings.length = 0;
-    bookTomorrow(4, 'u-p1', 10);
+    bookTomorrow(8, 'u-p1', 10);
     const { user } = open();
     const badminton = await card('Badminton');
     await user.click(
       within(badminton).getByRole('button', { name: 'Decrease Courts for Badminton' }),
     );
     await user.click(
-      within(badminton).getByRole('button', { name: 'Save 3 courts for Badminton' }),
+      within(badminton).getByRole('button', { name: 'Save 4 courts for Badminton' }),
     );
     const dialog = await screen.findByRole('alertdialog');
     await user.click(within(dialog).getByRole('button', { name: 'Keep the courts' }));
     expect(screen.queryByRole('alertdialog')).toBeNull();
-    expect(db.venues.filter((v) => v.sport_id === 1 && v.is_active)).toHaveLength(4);
+    expect(db.venues.filter((v) => v.sport_id === 1 && v.is_active)).toHaveLength(5);
     expect(db.bookings.every((b) => b.status !== 'CANCELLED_BY_ADMIN')).toBe(true);
   });
 
@@ -318,11 +332,11 @@ describe('Sports & courts page', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Rename Table tennis' });
     const name = within(dialog).getByRole('textbox', { name: /Sport name/ });
     await user.clear(name);
-    await user.type(name, 'TENNIS');
+    await user.type(name, 'LAWN  TENNIS');
     await user.click(within(dialog).getByRole('button', { name: 'Save name' }));
-    expect(await within(dialog).findAllByText(/already a sport called "Tennis"/)).not.toHaveLength(
-      0,
-    );
+    expect(
+      await within(dialog).findAllByText(/already a sport called "Lawn tennis"/),
+    ).not.toHaveLength(0);
     await user.clear(name);
     await user.type(name, 'Table  Tennis  Club');
     await user.click(within(dialog).getByRole('button', { name: 'Save name' }));
@@ -351,7 +365,7 @@ describe('Sports & courts page', () => {
     await user.click(
       within(badminton).getByRole('button', { name: 'Increase Courts for Badminton' }),
     );
-    await user.click(within(badminton).getByRole('button', { name: /^Save 5 courts/ }));
+    await user.click(within(badminton).getByRole('button', { name: /^Save 6 courts/ }));
     expect(await within(badminton).findByText(/Something went wrong/)).toBeVisible();
   });
 

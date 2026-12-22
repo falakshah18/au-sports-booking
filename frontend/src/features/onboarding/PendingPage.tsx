@@ -1,16 +1,18 @@
-import { Check, Hourglass, Mail, Pencil } from 'lucide-react';
-import { type ReactNode } from 'react';
+import { Link } from 'react-router';
 import { useSession } from '@/auth/useSession';
-import { Banner, ButtonLink, Card } from '@/components/ui';
-import { cn } from '@/lib/cn';
-import { ActionBar } from './ActionBar';
+import { Banner, ButtonLink } from '@/components/ui';
 import { useMeRecheck } from './queries';
+import { NoticeRow, NoticeRows, NoticeSheet } from './Notice';
+import { NOTICE_LINK } from './noticeCopy';
 import { formatSentAt } from './sentAt';
-import { StatusHero } from './StatusHero';
 
-type StepState = 'done' | 'current' | 'todo';
-
-/** S04 — Waiting for approval: timeline + "We'll email you". Moves on by itself once approved. */
+/**
+ * S04: waiting for approval. Moves on by itself once approved.
+ *
+ * 21 Dec 2026: kept to the minimum a waiting student needs: where things stand, how long it takes,
+ * where the answer will arrive, and a way to fix a wrong photo. Set as one formal notice (white
+ * sheet, AU Red top rule, the Sports Office named), like a letter from the University.
+ */
 export default function PendingPage() {
   const { me } = useSession();
   // Re-check GET /me every 30 s and on focus: once approved, the guard sends the student to /book.
@@ -19,9 +21,23 @@ export default function PendingPage() {
 
   return (
     <div>
-      <StatusHero icon={Hourglass} tone="gold" title="We're checking your ID">
-        The sports office looks at every ID card by hand. You can book as soon as they approve it.
-      </StatusHero>
+      <NoticeSheet
+        title="We're checking your ID"
+        lede="Each ID card is reviewed by hand, usually within a few working days."
+      >
+        <NoticeRows>
+          {me.id_card_uploaded_at && (
+            <NoticeRow label="Submitted">{formatSentAt(me.id_card_uploaded_at)}</NoticeRow>
+          )}
+          <NoticeRow label="Decision sent to">{me.email}</NoticeRow>
+        </NoticeRows>
+        <p className="mt-6 text-[0.9375rem] text-slate">
+          Sent the wrong photo?{' '}
+          <Link to="/onboarding/photos" className={NOTICE_LINK}>
+            Change my photos
+          </Link>
+        </p>
+      </NoticeSheet>
 
       {/* #150: the terms changed after this student sent their photos. Approval does not wait for
           it (open item 23, 19 Dec 2026), but booking does: they agree on /terms, keeping their
@@ -29,7 +45,7 @@ export default function PendingPage() {
       {me.terms?.must_accept && (
         <Banner
           tone="warn"
-          className="mt-6"
+          className="mt-5"
           title="The terms and conditions have changed"
           text="Agree to the new version before your first booking. You keep your place in the queue and don't need to send your photos again."
           action={
@@ -39,86 +55,6 @@ export default function PendingPage() {
           }
         />
       )}
-
-      <Card as="section" padding="lg" className="mt-6" aria-label="Progress">
-        <ol>
-          <TimelineStep
-            state="done"
-            title="Sent"
-            detail={me.id_card_uploaded_at ? formatSentAt(me.id_card_uploaded_at) : undefined}
-          />
-          <TimelineStep
-            state="current"
-            title="Sports office checks your ID"
-            detail="Usually within a few days"
-          />
-          <TimelineStep state="todo" title="You can book courts" detail="We'll email you" last />
-        </ol>
-      </Card>
-
-      <p className="mt-5 flex gap-3 rounded-xl bg-blue-tint p-4 text-ink">
-        <Mail aria-hidden="true" size={22} strokeWidth={2} className="mt-0.5 shrink-0 text-blue" />
-        <span>
-          We&apos;ll email <span className="font-semibold break-all">{me.email}</span> the moment
-          you&apos;re approved. You can close this page.
-        </span>
-      </p>
-
-      <ActionBar>
-        <ButtonLink to="/onboarding/photos" variant="secondary" fullWidth leadingIcon={Pencil}>
-          Change my photos
-        </ButtonLink>
-      </ActionBar>
     </div>
-  );
-}
-
-const STATE_WORDS: Record<StepState, string> = {
-  done: 'Done',
-  current: 'In progress',
-  todo: 'Not yet',
-};
-
-function TimelineStep({
-  state,
-  title,
-  detail,
-  last = false,
-}: {
-  state: StepState;
-  title: string;
-  detail?: ReactNode;
-  last?: boolean;
-}) {
-  return (
-    <li aria-current={state === 'current' ? 'step' : undefined} className="relative flex gap-4">
-      <div className="flex flex-col items-center">
-        <span
-          aria-hidden="true"
-          className={cn(
-            'flex size-8 shrink-0 items-center justify-center rounded-full',
-            state === 'done' && 'bg-green text-white',
-            state === 'current' && 'bg-gold',
-            state === 'todo' && 'border-2 border-control bg-white',
-          )}
-        >
-          {state === 'done' && <Check size={18} strokeWidth={3} />}
-          {state === 'current' && <span className="size-2.5 rounded-full bg-white" />}
-        </span>
-        {!last && (
-          <span
-            aria-hidden="true"
-            className={cn('w-0.5 flex-1', state === 'done' ? 'bg-green' : 'bg-line')}
-          />
-        )}
-      </div>
-      <div className={cn('min-w-0', !last && 'pb-6')}>
-        <p className={cn('text-lg font-bold', state === 'todo' ? 'text-slate' : 'text-ink')}>
-          {title}
-          <span className="sr-only"> ({STATE_WORDS[state]})</span>
-        </p>
-        {detail && <p className="text-[0.9375rem] text-slate">{detail}</p>}
-      </div>
-    </li>
   );
 }

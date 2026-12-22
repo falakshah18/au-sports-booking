@@ -14,25 +14,61 @@ afterAll(() => server.close());
 beforeEach(() => resetDb());
 
 describe('Terms and conditions page (/terms, #150)', () => {
-  it('shows the versioned rules with a link to the privacy notice', async () => {
+  it('shows the rules as numbered clauses, the date they were last updated and a link to the privacy notice', async () => {
     renderApp('/terms', { persona: 'student_new' });
 
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Terms and conditions' }),
     ).toBeInTheDocument();
-    expect(await screen.findByText(`Version ${MOCK_TERMS.version}`)).toBeInTheDocument();
-    const list = await screen.findByRole('list', { name: 'The rules' });
-    const items = within(list).getAllByRole('listitem');
-    expect(items.map((item) => item.textContent)).toEqual(MOCK_TERMS.rules);
-    expect(within(list).getByText('Wear sportswear when you play.')).toBeInTheDocument();
+    // 21 Dec 2026: the date replaces "Version 2026-12-21".
+    expect(await screen.findByText('Last updated 21 December 2026')).toBeInTheDocument();
+    expect(screen.queryByText(/^Version /)).not.toBeInTheDocument();
+    expect(screen.getByText('Ahmedabad University · Sports')).toBeInTheDocument();
     expect(
-      within(list).getByText('You are responsible for your own equipment.'),
+      screen.getByText(
+        'To book and use the sports facilities on campus, you agree to the following:',
+      ),
+    ).toBeInTheDocument();
+
+    // Numbered clauses in an <ol>, as in a university policy, not a checkmark list.
+    const list = await screen.findByRole('list', { name: 'The rules' });
+    expect(list.tagName).toBe('OL');
+    const items = within(list).getAllByRole('listitem');
+    expect(items.map((item) => item.lastElementChild?.textContent)).toEqual(MOCK_TERMS.rules);
+    items.forEach((item, index) => {
+      const number = item.firstElementChild!;
+      expect(number).toHaveTextContent(`${index + 1}.`);
+      // The <ol> already numbers them for screen readers.
+      expect(number).toHaveAttribute('aria-hidden', 'true');
+    });
+    expect(list.querySelector('svg')).toBeNull();
+    expect(
+      within(list).getByText(
+        'Arrive on time. If you cannot come, cancel in the app so that others can use the court.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(list).getByText(
+        'If you break these rules, the University may suspend your access to the sports facilities.',
+      ),
     ).toBeInTheDocument();
     expect(within(list).queryByText(/alumni/i)).toBeNull();
     expect(screen.getByRole('link', { name: 'privacy notice' })).toHaveAttribute(
       'href',
       '/privacy',
     );
+    // The University is never "AU" on the page.
+    expect(screen.getByRole('main').textContent).not.toMatch(/\bAU\b/);
+  });
+
+  it.each([
+    ['a second version that day', '2026-12-21.2', 'Last updated 21 December 2026'],
+    ['another date', '2027-01-05', 'Last updated 5 January 2027'],
+    ['a version that is not a date', 'draft-7', 'Last updated draft-7'],
+  ])('shows %s as "%s"', async (_label, version, shown) => {
+    server.use(http.get(api('/terms'), () => HttpResponse.json({ version, rules: ['Be kind.'] })));
+    renderApp('/terms', { persona: 'student_approved' });
+    expect(await screen.findByText(shown)).toBeInTheDocument();
   });
 
   it('is open to students at every stage', async () => {
@@ -60,13 +96,34 @@ describe('Terms and conditions page (/terms, #150)', () => {
   it('renders the rules as text, never as HTML', async () => {
     server.use(
       http.get(api('/terms'), () =>
-        HttpResponse.json({ version: '2027-01-01', rules: ['<img src=x onerror=alert(1)>'] }),
+        HttpResponse.json({
+          version: '2027-01-01',
+          rules: ['<img src=x onerror=alert(1)>', '<a href="javascript:alert(1)">tap</a>'],
+        }),
       ),
     );
     renderApp('/terms', { persona: 'student_new' });
 
     expect(await screen.findByText('<img src=x onerror=alert(1)>')).toBeInTheDocument();
+    expect(screen.getByText('<a href="javascript:alert(1)">tap</a>')).toBeInTheDocument();
     expect(document.querySelector('img[src="x"]')).toBeNull();
+    expect(document.querySelector('a[href^="javascript"]')).toBeNull();
+    expect(screen.getByText('Last updated 1 January 2027')).toBeInTheDocument();
+  });
+
+  it('keeps two identical rules as two numbered clauses', async () => {
+    server.use(
+      http.get(api('/terms'), () =>
+        HttpResponse.json({ version: '2027-01-01', rules: ['Same rule.', 'Same rule.'] }),
+      ),
+    );
+    renderApp('/terms', { persona: 'student_approved' });
+    const list = await screen.findByRole('list', { name: 'The rules' });
+    expect(
+      within(list)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(['1.Same rule.', '2.Same rule.']);
   });
 
   it('says the terms could not load and offers a retry', async () => {
@@ -80,6 +137,11 @@ describe('Terms and conditions page (/terms, #150)', () => {
   it('lets staff who book read and accept the rules, with a link back to the sports office (ADR-017)', async () => {
     const { user, router } = renderApp('/terms?next=/my-bookings', { persona: 'super_admin' });
     expect(await screen.findByRole('list', { name: 'The rules' })).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Everyone who plays on the University's courts agrees to the same rules, staff too. Read them above and agree, then book your court.",
+      ),
+    ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Back to the sports office' })).toHaveAttribute(
       'href',
       '/admin',

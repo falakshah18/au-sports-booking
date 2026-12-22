@@ -44,7 +44,13 @@ export function Field({
     <div className={cn('flex flex-col gap-1.5', className)}>
       <label htmlFor={controlId} className={cn('font-semibold text-ink', hideLabel && 'sr-only')}>
         {label}
-        {required === false && <span className="ml-1 font-normal text-slate">(optional)</span>}
+        {/* A real space (not a margin): screen readers say "Note (optional)", not "Note(optional)". */}
+        {required === false && (
+          <>
+            {' '}
+            <span className="font-normal text-slate">(optional)</span>
+          </>
+        )}
       </label>
       {hint && (
         <p id={hintId} className="-mt-0.5 text-[0.9375rem] text-slate">
@@ -74,7 +80,7 @@ export function Field({
 }
 
 export const controlClasses =
-  'block w-full rounded-lg border border-control bg-white px-3.5 text-base text-ink ' +
+  'block w-full rounded-au border border-control bg-white px-3.5 text-base text-ink ' +
   'placeholder:text-slate hover:border-slate disabled:cursor-not-allowed disabled:bg-offwhite disabled:text-slate ' +
   'aria-invalid:border-2 aria-invalid:border-danger';
 

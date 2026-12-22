@@ -9,20 +9,20 @@ export interface RoleTagProps {
   className?: string;
 }
 
-/** Gold role tag: Super admin (shield-check) / Admin (user-check). */
+/** Gold role tag: Super admin (shield-user) / Admin (user-cog). */
 export function RoleTag({ role, variant = 'default', className }: RoleTagProps) {
   const { label, icon: Icon } = ROLE_META[role];
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-sm font-semibold whitespace-nowrap',
+        'inline-flex items-center gap-1 rounded-au border px-2 py-0.5 text-[0.8125rem] font-semibold whitespace-nowrap',
         variant === 'onDark'
           ? 'border-gold-tint bg-gold-tint text-gold-dark'
           : 'border-gold/50 bg-gold-tint text-gold-dark',
         className,
       )}
     >
-      <Icon aria-hidden="true" size={15} strokeWidth={2} />
+      <Icon aria-hidden="true" size={14} strokeWidth={2} />
       {label}
     </span>
   );

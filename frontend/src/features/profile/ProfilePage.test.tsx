@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { queryKeys } from '@/lib/api/queryKeys';
 import type { Quota, Sport } from '@/lib/api/types';
 import { createTestQueryClient, makeMe, makeSession, renderRoutes } from '@/test/utils';
-import { bookingRules, bookingsSummary } from './bookingRules';
+import { bookingRules } from './bookingRules';
 import ProfilePage from './ProfilePage';
 
 const SPORTS: Sport[] = [
@@ -21,7 +21,7 @@ const SPORTS: Sport[] = [
   },
   {
     id: 3,
-    name: 'Tennis',
+    name: 'Lawn tennis',
     is_active: true,
     daily_quota_override: null,
     slot_duration_override: 90,
@@ -90,18 +90,26 @@ describe('ProfilePage (S12)', () => {
         dt.nextElementSibling?.textContent,
       ]),
     );
-    expect(Object.keys(rows)).toEqual(['ID check', 'Terms', 'Bookings', 'Signed in']);
+    // 21 Dec 2026: the "Bookings" and "Signed in" rows are gone (the rules list says it all).
+    expect(Object.keys(rows)).toEqual(['ID check', 'Terms']);
     expect(rows['Terms']).toBe('Agreed on 1 Aug 2026');
-    expect(rows['Bookings']).toBe('2 a day, today only');
-    expect(rows['Signed in']).toBe('Google, AU account');
 
-    expect(screen.getByText('Need a hand?')).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        'Sports office, ground floor, SAC. Ask about a court, a closure or your ID check.',
-      ),
-    ).toBeInTheDocument();
-    expect(screen.getByText('AU Sports · Ahmedabad University')).toBeInTheDocument();
+    // Help: the University Centre Help Desk and the Sports Office (Sports Handbook 2026-27).
+    const help = screen.getByRole('heading', { level: 2, name: 'Need a hand?' }).parentElement!;
+    expect(help).toHaveTextContent(
+      'Ask about a court, a closure or your ID check at the University Centre Help Desk, 079 6191 1001, or email sports@ahduni.edu.in.',
+    );
+    expect(within(help).getByRole('link', { name: '079 6191 1001' })).toHaveAttribute(
+      'href',
+      'tel:+917961911001',
+    );
+    expect(within(help).getByRole('link', { name: 'sports@ahduni.edu.in' })).toHaveAttribute(
+      'href',
+      'mailto:sports@ahduni.edu.in',
+    );
+    // The app's full name, never "AU".
+    expect(screen.getByText('Ahmedabad University Sports Booking')).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/\bAU\b/);
     expect(screen.getByRole('link', { name: 'How we use your data' })).toHaveAttribute(
       'href',
       '/privacy',
@@ -112,7 +120,7 @@ describe('ProfilePage (S12)', () => {
       .map((item) => item.textContent);
     expect(rules).toEqual([
       'Up to 2 bookings a day for each sport',
-      'Each booking is 45 minutes (Tennis: 90 minutes)',
+      'Each booking is 45 minutes (Lawn tennis: 90 minutes)',
       'Cancel free up to 20 min before',
       'You book the whole court for your group, then invite your friends',
       'Open 8:00 AM – 9:00 PM, book for today only',
@@ -184,7 +192,7 @@ describe('bookingRules', () => {
     };
     const texts = bookingRules({ settings, quota: quota([1, 3]) }).map((rule) => rule.text);
     expect(texts).toEqual([
-      'Bookings a day on each court: Badminton 1, Tennis 3',
+      'Bookings a day on each court: Badminton 1, Lawn tennis 3',
       'Up to 2 different courts a day',
       'Each booking is 45 minutes',
       'To cancel a booking, ask the sports office',
@@ -246,20 +254,31 @@ describe('ProfilePage — ID check and terms rows', () => {
   });
 });
 
-describe('bookingsSummary', () => {
-  const settings = { ...ME.settings, advance_booking_days: 3 };
-  it('gives the daily limit and how far ahead', () => {
-    expect(bookingsSummary(settings, quota([2, 2]))).toBe('2 a day, up to 3 days ahead');
-    expect(bookingsSummary({ ...settings, advance_booking_days: 1 }, quota([1]))).toBe(
-      '1 a day, up to 1 day ahead',
-    );
-    expect(bookingsSummary({ ...settings, quota_scope: 'per_court' }, quota([2]))).toBe(
-      '2 a day on each court, up to 3 days ahead',
-    );
-  });
-  it('gives only the window while loading or when limits differ by sport', () => {
-    expect(bookingsSummary(settings, undefined)).toBe('Up to 3 days ahead');
-    expect(bookingsSummary(settings, quota([1, 3]))).toBe('Up to 3 days ahead');
-    expect(bookingsSummary({ ...settings, advance_booking_days: 0 }, undefined)).toBe('Today only');
+describe('ProfilePage — card layout (AU Native, 21 Dec 2026)', () => {
+  it('puts who you are, your details, the rules, help and the links on white cards', () => {
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(queryKeys.quota.byDate(), quota([2, 2]));
+    queryClient.setQueryData(queryKeys.sports, SPORTS);
+    renderRoutes([{ path: '/profile', element: <ProfilePage /> }], {
+      initialPath: '/profile',
+      session: makeSession(ME),
+      queryClient,
+    });
+    const card = (element: HTMLElement) => element.closest<HTMLElement>('.bg-white');
+    const cards = [
+      card(screen.getByRole('heading', { level: 2, name: 'Aarav Patel' })),
+      screen.getByLabelText('Your details'),
+      within(screen.getByRole('region', { name: 'How booking works' })).getByRole('list'),
+      card(screen.getByRole('heading', { level: 2, name: 'Need a hand?' })),
+      card(screen.getByRole('link', { name: 'Terms and conditions' })),
+    ];
+    for (const element of cards) {
+      expect(element).toHaveClass('rounded-au', 'border', 'border-line', 'bg-white');
+    }
+    // Five different cards, in that order.
+    expect(new Set(cards).size).toBe(5);
+    // Sign out sits on the links card, last.
+    const links = cards[4]!;
+    expect(within(links).getAllByRole('listitem').at(-1)).toHaveTextContent('Sign out');
   });
 });

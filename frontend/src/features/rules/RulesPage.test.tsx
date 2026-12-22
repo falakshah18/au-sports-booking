@@ -24,6 +24,14 @@ function open(persona: 'super_admin' | 'admin' = 'super_admin') {
   return renderApp('/admin/rules', { persona });
 }
 
+/** The preview's rules as students read them, without the drawn "1." numbers. */
+function previewRules() {
+  const preview = screen.getByRole('list', { name: 'Preview of the rules' });
+  return within(preview)
+    .getAllByRole('listitem')
+    .map((li) => li.lastElementChild?.textContent);
+}
+
 describe('Rules & regulations', () => {
   it('shows the current rules in the editor and a preview, with Publish off until edited', async () => {
     open();
@@ -32,13 +40,42 @@ describe('Rules & regulations', () => {
     expect(
       screen.getByText(new RegExp(`Version ${MOCK_TERMS.version} \\(the first version\\)`)),
     ).toBeVisible();
-    const preview = screen.getByRole('list', { name: 'Preview of the rules' });
-    expect(
-      within(preview)
-        .getAllByRole('listitem')
-        .map((li) => li.textContent),
-    ).toEqual(EDITABLE);
+    expect(previewRules()).toEqual(EDITABLE);
     expect(screen.getByRole('button', { name: 'Publish new version' })).toBeDisabled();
+  });
+
+  it('numbers the preview like the student terms page: an <ol>, numbers drawn, no checkmarks', async () => {
+    const { user } = open();
+    const editor = await screen.findByRole('textbox', { name: /The rules/ });
+    await user.clear(editor);
+    await user.click(editor);
+    await user.paste('Be kind.\nBring water.\nCarry your ID card.');
+    const preview = screen.getByRole('list', { name: 'Preview of the rules' });
+    expect(preview.tagName).toBe('OL');
+    const items = within(preview).getAllByRole('listitem');
+    expect(items.map((li) => li.firstElementChild?.textContent)).toEqual(['1.', '2.', '3.']);
+    // The number is drawn for the eye; the list itself gives screen readers the count.
+    for (const li of items) {
+      expect(li.firstElementChild).toHaveAttribute('aria-hidden', 'true');
+    }
+    expect(preview.querySelector('svg')).toBeNull();
+    expect(
+      screen.getByText(
+        'To book and use the sports facilities on campus, you agree to the following:',
+      ),
+    ).toBeVisible();
+  });
+
+  it('shows hostile rule text in the preview as text, never markup', async () => {
+    const { user } = open();
+    const editor = await screen.findByRole('textbox', { name: /The rules/ });
+    await user.clear(editor);
+    await user.click(editor);
+    await user.paste('<img src=x onerror="alert(1)"> Be kind.');
+    expect(previewRules()).toEqual(['<img src=x onerror="alert(1)"> Be kind.']);
+    expect(
+      screen.getByRole('list', { name: 'Preview of the rules' }).querySelector('img'),
+    ).toBeNull();
   });
 
   it('is for Super admins only', async () => {
@@ -52,12 +89,7 @@ describe('Rules & regulations', () => {
     const editor = await screen.findByRole('textbox', { name: /The rules/ });
     await user.clear(editor);
     await user.type(editor, 'Wear sportswear.{Enter}{Enter}Look after your own equipment.');
-    const preview = screen.getByRole('list', { name: 'Preview of the rules' });
-    expect(
-      within(preview)
-        .getAllByRole('listitem')
-        .map((li) => li.textContent),
-    ).toEqual(['Wear sportswear.', 'Look after your own equipment.']);
+    expect(previewRules()).toEqual(['Wear sportswear.', 'Look after your own equipment.']);
   });
 
   it('asks first, publishes a new version, and the students are served it', async () => {
@@ -127,8 +159,9 @@ describe('Rules & regulations', () => {
     open();
     const editor = await screen.findByRole('textbox', { name: /The rules/ });
     const text = (editor as HTMLTextAreaElement).value;
-    expect(text).toContain('Wear sportswear when you play.');
-    expect(text).toContain('You are responsible for your own equipment.');
+    // The Sports Handbook 2026-27 rules (21 Dec 2026).
+    expect(text).toContain('Wear proper sports attire and suitable sports shoes.');
+    expect(text).toContain('Use facilities and equipment with care.');
     expect(text).not.toMatch(/alumni/i);
     expect(screen.queryByRole('list', { name: 'Rules that are always kept' })).toBeNull();
   });
@@ -148,12 +181,7 @@ describe('Rules & regulations', () => {
     await user.clear(editor);
     await user.click(editor);
     await user.paste('Be kind.\nWear sportswear when you play.');
-    const preview = screen.getByRole('list', { name: 'Preview of the rules' });
-    expect(
-      within(preview)
-        .getAllByRole('listitem')
-        .map((li) => li.textContent),
-    ).toEqual(['Be kind.', 'Wear sportswear when you play.']);
+    expect(previewRules()).toEqual(['Be kind.', 'Wear sportswear when you play.']);
 
     await user.click(screen.getByRole('button', { name: 'Publish new version' }));
     await user.click(

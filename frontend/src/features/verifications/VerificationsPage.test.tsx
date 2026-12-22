@@ -77,7 +77,7 @@ describe('ID checks — desktop review (AD03)', () => {
     // One tap fills the box with the sentence Riya reads ...
     await user.click(within(sheet).getByRole('button', { name: "Name doesn't match" }));
     expect(box).toHaveValue(
-      "The name on the ID card doesn't match your AU account. Please send photos of your own AU ID card.",
+      "The name on the ID card doesn't match your Ahmedabad University account. Please send photos of your own University ID card.",
     );
     // ... and the box stays editable: what is in it is what is sent.
     fireEvent.change(box, { target: { value: 'Please send both sides of the card.' } });
@@ -233,14 +233,16 @@ describe('ID checks — approve with and without a date', () => {
     await reviewHeading('Riya Shah');
     await user.click(screen.getByRole('button', { name: 'Reject…' }));
     const sheet = screen.getByRole('alertdialog', { name: 'Why are you rejecting it?' });
-    await user.click(within(sheet).getByRole('button', { name: 'Not an AU ID card' }));
+    await user.click(
+      within(sheet).getByRole('button', { name: 'Not an Ahmedabad University ID card' }),
+    );
     await user.click(within(sheet).getByRole('button', { name: 'Reject and tell Riya' }));
     await screen.findByText('Rejected. Riya will get an email.');
     expect(body).toEqual({
       status: 'REVOKED',
       reason_code: 'NOT_AU_ID',
       reason:
-        "This doesn't look like an Ahmedabad University ID card. Please send photos of the front and back of your AU ID card.",
+        "This doesn't look like an Ahmedabad University ID card. Please send photos of the front and back of your University ID card.",
       expected_status: 'PENDING',
       // H16: ticked by default, so the student may send new photos.
       allow_reupload: true,
@@ -470,7 +472,7 @@ describe('ID checks — attacks that must hold', () => {
     expect(document.querySelector('img[src="x"]')).toBeNull();
   });
 
-  it('names a student with no Google name yet by their AU email', async () => {
+  it('names a student with no Google name yet by their University email', async () => {
     setViewport(1440);
     Object.assign(findUser('u-riya')!, { full_name: null });
     renderIdChecks();
@@ -791,6 +793,44 @@ describe('ID checks — what the review shows (Dec 14 feedback)', () => {
     expect(screen.getByText(new RegExp(findUser('u-riya')!.email))).toBeInTheDocument();
     expect(screen.queryByText(/Check these 3 things/i)).not.toBeInTheDocument();
     expect(document.body).not.toHaveTextContent(/programme|admission year/i);
+  });
+});
+
+describe('ID checks — the ID card photos (22 Dec 2026)', () => {
+  it.each([
+    ['phone', 375],
+    ['desktop', 1440],
+  ])(
+    '%s: both sides side by side in portrait frames, with no Front/Back switch',
+    async (_, width) => {
+      setViewport(width);
+      renderIdChecks();
+      expect(await reviewHeading('Riya Shah')).toBeInTheDocument();
+      const front = screen.getByAltText("Front of Riya Shah's ID card");
+      const back = screen.getByAltText("Back of Riya Shah's ID card");
+      for (const image of [front, back]) {
+        expect(image.closest('figure')?.firstElementChild).toHaveClass('aspect-[54/85.6]');
+      }
+      // The two frames share one two-column row.
+      expect(front.closest('figure')?.parentElement).toBe(back.closest('figure')?.parentElement);
+      expect(front.closest('figure')?.parentElement).toHaveClass('grid-cols-2');
+      expect(screen.queryByRole('radio', { name: 'Front' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('radio', { name: 'Back' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('group', { name: 'Which side' })).not.toBeInTheDocument();
+    },
+  );
+
+  it('Zoom on the back opens the big view on the back, and it closes with Escape', async () => {
+    const user = renderIdChecks();
+    expect(await reviewHeading('Riya Shah')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: "Zoom: Back of Riya Shah's ID card" }));
+    const sheet = await screen.findByRole('dialog', { name: "Riya Shah's ID card" });
+    expect(within(sheet).getByRole('radio', { name: 'Back' })).toBeChecked();
+    expect(within(sheet).getByAltText("Back of Riya Shah's ID card")).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: "Riya Shah's ID card" })).not.toBeInTheDocument(),
+    );
   });
 });
 

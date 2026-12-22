@@ -19,7 +19,7 @@ afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 beforeEach(() => resetDb());
 
-const titleOf = (page: string) => `${page} · AU Sports Booking`;
+const titleOf = (page: string) => `${page} · Ahmedabad University Sports Booking`;
 async function expectPage(
   router: { state: { location: { pathname: string } } },
   path: string,
@@ -192,6 +192,8 @@ const STAFF_PAGES: Array<[string, string, Record<'super_admin' | 'admin', boolea
   ['/admin/sports', 'Sports & courts', { super_admin: true, admin: false }],
   // Only a Super admin publishes the rules (18 Dec); an Admin typing the URL is refused too.
   ['/admin/rules', 'Rules & regulations', { super_admin: true, admin: false }],
+  // 21 Dec: only a Super admin edits and publishes the privacy notice (manage_setup).
+  ['/admin/privacy', 'Privacy notice', { super_admin: true, admin: false }],
   ['/admin/history', 'History & export', { super_admin: true, admin: true }],
   ['/admin/audit', 'Activity log', { super_admin: true, admin: true }],
   ['/admin/more', 'More', { super_admin: true, admin: true }],
@@ -227,15 +229,64 @@ describe.each(['super_admin', 'admin'] as const)('%s on every staff page', (role
   });
 });
 
+describe('the privacy notice editor in the staff navigation (21 Dec 2026)', () => {
+  it('is in the sidebar and on the phone More page for a Super admin', async () => {
+    const { router } = renderApp('/admin/more', { persona: 'super_admin' });
+    await expectPage(router, '/admin/more', 'More');
+    // The desktop sidebar is display:none at jsdom's width, so it is looked up with hidden.
+    const nav = await screen.findByRole('navigation', { name: 'Staff', hidden: true });
+    expect(
+      within(nav).getByRole('link', { name: /^Privacy notice/, hidden: true }),
+    ).toHaveAttribute('href', '/admin/privacy');
+    const more = await screen.findByRole('navigation', { name: 'More pages' });
+    expect(within(more).getByRole('link', { name: /^Privacy notice/ })).toHaveAttribute(
+      'href',
+      '/admin/privacy',
+    );
+  });
+
+  it('is in neither for an Admin', async () => {
+    const { router } = renderApp('/admin/more', { persona: 'admin' });
+    await expectPage(router, '/admin/more', 'More');
+    // The public notice is still linked for everyone.
+    expect(await screen.findByRole('link', { name: 'How we use your data' })).toHaveAttribute(
+      'href',
+      '/privacy',
+    );
+    expect(document.querySelector('a[href="/admin/privacy"]')).toBeNull();
+  });
+
+  it('a Super admin publishes and the public page shows the new text', async () => {
+    const { router, user } = renderApp('/admin/privacy', { persona: 'super_admin' });
+    await expectPage(router, '/admin/privacy', 'Privacy notice');
+    const editor = await screen.findByRole('textbox', { name: /The notice/ });
+    await user.clear(editor);
+    await user.type(editor, '## Who we are{enter}Published from the editor.');
+    await user.click(screen.getByRole('button', { name: 'Publish new version' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Publish new version' }));
+    expect(await screen.findByText(/^Published version /)).toBeVisible();
+
+    await router.navigate('/privacy');
+    await expectPage(router, '/privacy', 'Privacy notice');
+    // Wait for the editor (whose preview shows the same text) to be gone.
+    await waitFor(() => expect(screen.queryByRole('textbox')).not.toBeInTheDocument());
+    expect(await screen.findByText('Published from the editor.')).toBeVisible();
+    expect(
+      screen.getByRole('link', { name: 'Back to Ahmedabad University Sports Booking' }),
+    ).toBeVisible();
+  });
+});
+
 describe('session and network failures', () => {
   it('a 401 mid-session clears the session and lands on sign-in with a plain message', async () => {
     const { router, user } = renderApp('/book', { persona: 'student_approved' });
     await expectPage(router, '/book', 'Book a court');
-    expect(await screen.findByRole('button', { name: 'Table tennis' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /^Table tennis/ })).toBeInTheDocument();
 
     // The session cookie expires on the server.
     setPersonaId('signed_out');
-    await user.click(screen.getByRole('button', { name: 'Table tennis' }));
+    await user.click(screen.getByRole('button', { name: /^Table tennis/ }));
 
     await expectPage(router, '/login', 'Sign in');
     expect(await screen.findByText('Your session has ended. Please sign in again.')).toBeVisible();

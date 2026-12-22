@@ -1,0 +1,31 @@
+# ADR-020: Ahmedabad University's Official Logo, and Never "AU" in the Interface
+
+- **Status:** Accepted (decisions of the product owner, 2026-12-22). **Supersedes the logo part of [ADR-010](./ADR-010-brand-assets-fonts-icons.md)** (the 17 Dec 2026 decision of [#107](https://github.com/falakshah18/au-sports-booking/issues/107): "no AU logo, text wordmark 'AU Sports Booking', neutral calendar icon"). ADR-010's colours, fonts and icon rules stay.
+- **Context:**
+  - Since 17 Dec 2026 the app showed a text wordmark, "AU Sports Booking", and a Lucide `calendar-plus` icon as its favicon and home-screen icon, because the branding office was not going to be asked about the logo.
+  - Reviewing the redesigned sign-in page on 22 Dec 2026, the product owner asked for the text wordmark to be replaced by **Ahmedabad University's official logo**, and said the University is never called "AU": "we never call it AU, it's always Ahmedabad University". For the staff role tags the owner asked for clearer Lucide icons.
+  - The official logo is published on ahduni.edu.in, and the University's brand guide allows an all-white ("reverse") version on dark grounds and the mark on its own.
+- **Decision:**
+  - **The official logo replaces the text wordmark.** `Wordmark` (`frontend/src/components/brand/Wordmark.tsx`) renders an image with `alt="Ahmedabad University"`:
+    - the **all-white reverse logo** on the AU Red bars (staff top bar and phone app bar) and on the dark sign-in page on phones;
+    - the **full-colour logo** (red mark, charcoal name) on light grounds: the student top bar and the sign-in page's light column on desktop;
+    - the **mark alone** in compact phone bars that also show the page title (white on the red staff bar).
+    The files are `frontend/src/assets/brand/au-logo.webp`, `au-logo-reverse.webp`, `au-mark.webp` and `au-mark-reverse.webp` (lossless WebP, taken from ahduni.edu.in; the file names keep the code prefix `au-`).
+  - **Tab, Apple touch and PWA icons** are the official mark on white (`frontend/src/assets/brand/icon.svg` and `icons/*.png`), replacing the calendar icon.
+  - **The University is always "Ahmedabad University"** in anything students or staff read: page titles, the app's name, buttons, labels, help text, emails, the invite card and its link preview, the privacy notice and the terms. Where a short form reads better, the text says "the University" or leaves the name out ("ID card", not "AU ID card").
+  - **The app's name** is **"Ahmedabad University Sports Booking"** (`index.html` `<title>` and `application-name`, the PWA manifest `name`, page titles "… · Ahmedabad University Sports Booking", the home links' accessible name "Ahmedabad University Sports Booking home"). The **home-screen short name** is **"Sports Booking"** (manifest `short_name`, `apple-mobile-web-app-title`), because a home-screen label has room for about 12 characters.
+  - **Emails keep a text band** with the app's full name ("Ahmedabad University Sports Booking"), not the logo image: images in emails are often blocked or shown as attachments. The sender's display name becomes "Ahmedabad University Sports Booking <…>" (`SMTP_FROM`).
+  - **The invite card** drawn in the browser shows the official logo; the server's 1200 × 630 link preview (`GET /invite/card.jpg`) keeps a text header ("Sports Booking", with "AHMEDABAD UNIVERSITY" beside it).
+  - **Staff role icons:** Lucide `ShieldUser` for Super admin and `UserCog` for Admin (were `ShieldCheck` and `UserCheck`), in the role tags and the role cards.
+  - **What may still say "AU":** code names (`au-red`, `rounded-au`, `au-logo.webp`, `NOT_AU_ID`), design-system names in the docs ("AU Native", "AU Red") and historical records (ADRs, PR and issue history), because no student or staff member reads them.
+- **Alternatives considered:**
+  - *Keep the text wordmark* (ADR-010, 17 Dec 2026). Rejected by the owner: the app should look like the University's own.
+  - *Redraw the logo or set "Ahmedabad University" in the app font.* Rejected: the official artwork is available, and a redraw would be neither official nor exact.
+  - *A shorter app name such as "AU Sports".* Rejected by the owner: never "AU".
+  - *The logo image in emails.* Not chosen: many mail clients block images by default, so the band would often be empty; the text band always reads.
+- **Consequences:**
+  - The branding office was not asked again. The logo is used as the University's own site uses it, in the versions its brand guide allows; if the branding office objects, `Wordmark` and the icon files in `frontend/src/assets/brand/` are the places to change. The icons are built from the mark (`frontend/scripts/brand/ahmedabad-university-mark.png`) by `pnpm brand:build` (`frontend/scripts/build-brand-assets.mjs`) and committed as files.
+  - `frontend/scripts/check-dist.mjs` and `frontend/src/test/brandAssets.test.ts` no longer forbid a logo file; the build check now looks for image formats instead (see [performance-budget.md](../07-operations/performance-budget.md#performance-and-cost-22-dec-2026)).
+  - Every page title, the manifest and the emails change wording; tests that match "AU Sports Booking", the old wordmark text or the old role icons are updated in the same PR.
+  - The GitHub repository variable `SMTP_FROM` used by the deploy workflow is not in the repository and must be changed by hand to "Ahmedabad University Sports Booking <…>" ([LAUNCH_CHECKLIST.md](../LAUNCH_CHECKLIST.md)).
+  - Item 11 of the [open items](../06-open-items.md) (logo) is reopened and closed by this decision.

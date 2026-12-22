@@ -1,8 +1,11 @@
 import { Ban, CalendarX2, CirclePlus, Info, Radio, X } from 'lucide-react';
 import { useState } from 'react';
+import { Permission } from '@/auth/permissions';
+import { useCan } from '@/auth/useSession';
 import { StaffBookingTag } from '@/components/StaffBookingTag';
 import { Avatar, Button, IconButton } from '@/components/ui';
-import type { RosterCourt, RosterPlayer, RosterSlot } from '@/lib/api/types';
+import { IdPhoto, IdZoomSheet } from '@/features/verifications/IdPhoto';
+import type { IdCardSide, RosterCourt, RosterPlayer, RosterSlot } from '@/lib/api/types';
 import {
   booker,
   courtLabel,
@@ -41,10 +44,13 @@ export function RosterPanel({ onClose, ...props }: RosterViewProps & { onClose: 
   return (
     <section
       aria-labelledby="roster-panel-title"
-      className="rounded-xl border border-line bg-white p-5 shadow-sm"
+      className="rounded-au border border-line bg-white p-5 shadow-sm"
     >
       <div className="flex items-start gap-2">
-        <h2 id="roster-panel-title" className="min-w-0 flex-1 pt-1.5 text-xl font-bold text-ink">
+        <h2
+          id="roster-panel-title"
+          className="min-w-0 flex-1 pt-1.5 font-display text-[1.5rem] leading-tight font-normal text-ink"
+        >
           {courtLabel(props.court)}
         </h2>
         <IconButton icon={X} label="Close" onClick={onClose} className="-mt-1 -mr-2" />
@@ -103,7 +109,7 @@ function RosterBody({
 
   if (slot.block_reason) {
     return (
-      <p className="flex items-start gap-3 rounded-xl border border-dashed border-blocked-line bg-blocked px-4 py-3 text-ink">
+      <p className="flex items-start gap-3 rounded-au border border-dashed border-blocked-line bg-blocked px-4 py-3 text-ink">
         <Ban aria-hidden="true" size={20} strokeWidth={2} className="mt-0.5 shrink-0 text-slate" />
         <span>
           <span className="font-semibold">Closed · {slot.block_reason}.</span> Students can&apos;t
@@ -115,8 +121,13 @@ function RosterBody({
 
   if (!who) {
     return (
-      <p className="flex items-center gap-3 rounded-xl border border-dashed border-line-strong px-4 py-3 text-[0.9375rem] text-charcoal">
-        <CirclePlus aria-hidden="true" size={20} strokeWidth={2} className="shrink-0 text-green" />
+      <p className="flex items-center gap-3 rounded-au border border-dashed border-line-strong px-4 py-3 text-[0.9375rem] text-charcoal">
+        <CirclePlus
+          aria-hidden="true"
+          size={20}
+          strokeWidth={2}
+          className="shrink-0 text-charcoal"
+        />
         {ended ? 'Nobody booked this court.' : 'Free — students can still book this court.'}
       </p>
     );
@@ -125,7 +136,7 @@ function RosterBody({
   return (
     <div className="flex flex-col gap-3">
       {slot.outside_hours && (
-        <p className="flex items-start gap-3 rounded-xl border border-line bg-offwhite px-4 py-3 text-ink">
+        <p className="flex items-start gap-3 rounded-au border border-line bg-paper px-4 py-3 text-ink">
           <Info
             aria-hidden="true"
             size={20}
@@ -138,8 +149,8 @@ function RosterBody({
           </span>
         </p>
       )}
-      <p className="text-sm font-semibold tracking-wide text-slate uppercase">Booked by</p>
-      <div className="flex items-center gap-3 rounded-xl border border-line bg-white px-3 py-2.5">
+      <p className="text-sm font-semibold text-slate">Booked by</p>
+      <div className="flex items-center gap-3 rounded-au border border-line bg-white px-3 py-2.5">
         <Avatar name={playerName(who)} tone="gold" />
         <span className="min-w-0 flex-1">
           <span className="block font-semibold break-words text-ink">{playerName(who)}</span>
@@ -148,12 +159,52 @@ function RosterBody({
         {who.booked_by_staff && <StaffBookingTag className="shrink-0" />}
       </div>
 
+      <BookerIdCard player={who} />
+
       {canManage && !ended && (
         <div className="flex justify-center pt-1">
           <Button variant="ghost" leadingIcon={CalendarX2} onClick={() => onCancel(who)}>
             Cancel this booking…
           </Button>
         </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The booker's ID card, front and back side by side (portrait, as on the upload step), so staff
+ * at the court can check that the student in front of them is the one who booked. Only for staff
+ * who may see ID photos; a student without photos (a staff booking) shows nothing.
+ */
+function BookerIdCard({ player }: { player: RosterPlayer }) {
+  const canSeeIds = useCan(Permission.REVIEW_IDS);
+  const [zoomSide, setZoomSide] = useState<IdCardSide | null>(null);
+  if (!canSeeIds || player.booked_by_staff) return null;
+  const name = playerName(player);
+  return (
+    <div>
+      <p className="mb-2 text-sm font-semibold text-slate">ID card</p>
+      <div className="grid grid-cols-2 gap-3">
+        {(['front', 'back'] as const).map((side) => (
+          <IdPhoto
+            key={side}
+            userId={player.user_id}
+            name={name}
+            side={side}
+            zoomHint="Zoom"
+            onZoom={() => setZoomSide(side)}
+          />
+        ))}
+      </div>
+      {zoomSide && (
+        <IdZoomSheet
+          userId={player.user_id}
+          name={name}
+          detail={player.email}
+          initialSide={zoomSide}
+          onClose={() => setZoomSide(null)}
+        />
       )}
     </div>
   );

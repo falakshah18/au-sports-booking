@@ -37,11 +37,11 @@ const dayMonthFormatter = new Intl.DateTimeFormat('en-GB', {
  * recorded it). `today` is the server's IST date when known, else the device's.
  */
 export function officeSignOff(cancelledAt: string | null, today?: IsoDate): string {
-  if (!cancelledAt || Number.isNaN(Date.parse(cancelledAt))) return 'Sports office';
+  if (!cancelledAt || Number.isNaN(Date.parse(cancelledAt))) return 'Sports Office';
   const thisYear = (today ?? toIstDateString()).slice(0, 4);
   const sameYear = toIstDateString(cancelledAt).slice(0, 4) === thisYear;
   const day = sameYear
     ? dayMonthFormatter.format(new Date(cancelledAt))
     : formatShortDate(cancelledAt);
-  return `Sports office, ${day}`;
+  return `Sports Office, ${day}`;
 }

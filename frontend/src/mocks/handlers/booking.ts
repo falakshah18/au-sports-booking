@@ -90,6 +90,45 @@ export const bookingHandlers = [
   }),
 
   /**
+   * The free count of every active sport for one day, for the sport tiles (one request instead of
+   * one `GET /slots` per sport): the `open`, `last` and `limit` cells of each sport's grid, by name.
+   * The date is strict `YYYY-MM-DD` (422) inside the booking window (400).
+   */
+  http.get(api('/slots/summary'), ({ request }) => {
+    const user = requireUser();
+    if (user instanceof Response) return user;
+    const raw = new URL(request.url).searchParams.get('date');
+    if (raw !== null && !isIsoDate(raw)) {
+      return validationError([
+        { loc: ['query', 'date'], msg: 'Input should be a valid date', type: 'date_parsing' },
+      ]);
+    }
+    const date = raw ?? mockToday();
+    if (!inBookingWindow(date)) {
+      return apiError(
+        400,
+        'INVALID_WINDOW',
+        `You can only view slots from today up to ${db.settings.advance_booking_days} day(s) ahead.`,
+      );
+    }
+    const free = new Set(['open', 'last', 'limit']);
+    const sports = db.sports
+      .filter((s) => s.is_active)
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((sport) => ({
+        sport_id: sport.id,
+        free_slots: (buildSlotGrid(currentUser(), sport.id, date)?.venues ?? [])
+          .flatMap((court) => court.slots)
+          .filter((slot) => free.has(slot.state)).length,
+      }));
+    return HttpResponse.json({
+      date,
+      server_time: toIstIso(new Date(Math.floor(mockNow().getTime() / 1000) * 1000)),
+      sports,
+    });
+  }),
+
+  /**
    * Any signed-in user, like the real endpoint (#53): staff get their own usage too (ADR-017, the
    * same per-person quota). The date is strict `YYYY-MM-DD` (422) inside `[today, today + advance_booking_days]` (400).
    */

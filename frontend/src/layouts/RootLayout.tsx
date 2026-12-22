@@ -17,7 +17,11 @@ export function RootLayout() {
   const { title } = useRouteHandle();
   return (
     <SessionProvider>
-      <title>{title ? `${title} · AU Sports Booking` : 'AU Sports Booking'}</title>
+      <title>
+        {title
+          ? `${title} · Ahmedabad University Sports Booking`
+          : 'Ahmedabad University Sports Booking'}
+      </title>
       <SkipLink />
       <RouteAnnouncer />
       <Outlet />

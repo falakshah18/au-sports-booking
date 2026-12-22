@@ -1,6 +1,4 @@
 import {
-  Activity,
-  Bell,
   CalendarCheck,
   CalendarClock,
   CalendarX2,
@@ -114,8 +112,7 @@ export default function StaffHomePage() {
       </div>
 
       <section aria-labelledby="home-needs-you">
-        <h2 id="home-needs-you" className="mb-3 flex items-center gap-2 text-lg font-bold text-ink">
-          <Bell aria-hidden="true" size={20} strokeWidth={2} className="text-au-red" />
+        <h2 id="home-needs-you" className="mb-3 text-[1.0625rem] font-semibold text-ink">
           Needs you now
         </h2>
         {tasks.length > 0 ? (
@@ -144,8 +141,7 @@ export default function StaffHomePage() {
       </section>
 
       <section aria-labelledby="home-right-now">
-        <h2 id="home-right-now" className="mb-3 flex items-center gap-2 text-lg font-bold text-ink">
-          <Activity aria-hidden="true" size={20} strokeWidth={2} className="text-au-red" />
+        <h2 id="home-right-now" className="mb-3 text-[1.0625rem] font-semibold text-ink">
           Right now
         </h2>
         <ul className="grid grid-cols-2 gap-3 md:gap-4 lg:grid-cols-3">
@@ -248,7 +244,7 @@ function NextHour({ games, start }: { games: StartingSoonSlot[]; start: string }
   return (
     <Card as="section" padding="none" aria-labelledby="home-next-hour">
       <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3 md:px-5">
-        <h2 id="home-next-hour" className="font-bold text-ink">
+        <h2 id="home-next-hour" className="font-semibold text-ink">
           Next hour
         </h2>
         <Link
@@ -291,12 +287,12 @@ function HomeSkeleton() {
       </div>
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {[0, 1, 2].map((i) => (
-          <Skeleton key={i} className="h-44 rounded-xl" />
+          <Skeleton key={i} className="h-44 rounded-au" />
         ))}
       </div>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
         {[0, 1, 2].map((i) => (
-          <Skeleton key={i} className="h-28 rounded-xl" />
+          <Skeleton key={i} className="h-28 rounded-au" />
         ))}
       </div>
     </div>

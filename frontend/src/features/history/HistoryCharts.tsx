@@ -37,7 +37,7 @@ function ChartFigure({
   const [showTable, setShowTable] = useState(false);
   const tableId = useId();
   return (
-    <figure className="m-0 flex min-w-0 flex-col rounded-xl border border-line bg-white p-4 md:p-5">
+    <figure className="m-0 flex min-w-0 flex-col rounded-au border border-line bg-white p-4 md:p-5">
       <figcaption>
         <h3 className="font-semibold text-ink">{title}</h3>
         <p className="mt-0.5 text-[0.9375rem] text-slate">{summary}</p>
@@ -110,9 +110,9 @@ export function HistoryCharts({ today }: { today: IsoDate }) {
   if (analytics.isPending) {
     body = (
       <div className="grid gap-4 xl:grid-cols-2" aria-busy="true">
-        <Skeleton className="h-56 rounded-xl" />
-        <Skeleton className="h-56 rounded-xl" />
-        <Skeleton className="h-56 rounded-xl" />
+        <Skeleton className="h-56 rounded-au" />
+        <Skeleton className="h-56 rounded-au" />
+        <Skeleton className="h-56 rounded-au" />
       </div>
     );
   } else if (analytics.error) {
@@ -338,7 +338,7 @@ export function HistoryCharts({ today }: { today: IsoDate }) {
 
   return (
     <section aria-labelledby={headingId} className="mt-10">
-      <h2 id={headingId} className="text-lg font-bold text-ink">
+      <h2 id={headingId} className="text-[1.0625rem] font-semibold text-ink">
         Bookings over the last 12 months
       </h2>
       <p className="mb-3 text-[0.9375rem] text-slate">

@@ -868,7 +868,8 @@ def test_every_sender_header_the_config_accepts_builds_one_mailbox(
 
 def test_the_smtp_from_default_is_a_neutral_reserved_placeholder() -> None:
     default = AppConfig.model_fields["SMTP_FROM"].default
-    assert default == "AU Sports Booking <noreply@example.com>"
+    # The owner decided on 22 Dec 2026 that the name is always "Ahmedabad University", never "AU".
+    assert default == "Ahmedabad University Sports Booking <noreply@example.com>"
     assert default == make_test_config().SMTP_FROM
     assert "ahduni" not in default.lower()
 

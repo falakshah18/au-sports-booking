@@ -1,6 +1,8 @@
 """The verification state machine, effective status and booking guard, without a database (#37)."""
 
+import re
 from datetime import date
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -279,6 +281,42 @@ def test_a_default_message_exists_for_every_reason(code: RejectionCode) -> None:
 
     assert rejection_message(user) == DEFAULT_REJECTION_MESSAGES[code]
     assert rejection_message(user)
+
+
+VERIFICATION_MODEL_TS = (
+    Path(__file__).resolve().parents[3]
+    / "frontend"
+    / "src"
+    / "features"
+    / "verifications"
+    / "verificationModel.ts"
+)
+_QUICK_REASON = re.compile(
+    r"id: '([\w-]+)',\s*code: '(\w+)',\s*label: [^\n]*\n\s*message:\s*(['\"])(.*?)\3,", re.DOTALL
+)
+
+
+def test_the_default_messages_match_the_reasons_staff_tap() -> None:
+    """The staff Reject sheet previews the sentence the server stores and emails: the three codes
+    with a sentence of their own must be word for word the same on both sides (the frontend test
+    ``verificationModel.test.ts`` checks the same from its side)."""
+    quick = {
+        code: message
+        for reason_id, code, _, message in _QUICK_REASON.findall(
+            VERIFICATION_MODEL_TS.read_text(encoding="utf-8")
+        )
+        if reason_id != "expired"  # sent as OTHER with its own sentence, not the default
+    }
+
+    assert set(quick) == {"PHOTO_UNCLEAR", "NOT_AU_ID", "NAME_MISMATCH"}
+    for code, message in quick.items():
+        assert DEFAULT_REJECTION_MESSAGES[RejectionCode(code)] == message
+
+
+@pytest.mark.parametrize("code", list(RejectionCode))
+def test_no_default_message_calls_the_university_au(code: RejectionCode) -> None:
+    """Owner, 22 Dec 2026: always "Ahmedabad University" (or "University"), never "AU"."""
+    assert re.search(r"\bAU\b", DEFAULT_REJECTION_MESSAGES[code]) is None
 
 
 # compute_verified_until / resolve_verified_until (#39; ADR-012 / #148: validity months only) ----

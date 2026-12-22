@@ -4,6 +4,8 @@
 
 ## 1. Visual Philosophy
 > **Student pages (20 Dec 2026):** the student side now follows **AU Native** ([ADR-018](../05-decisions/ADR-018-au-native-student-panel.md), full spec in [au-native/SPEC.md](./au-native/SPEC.md)): white ground, 1px rules instead of cards, 2px corners, Playfair for names and numbers, AU's own captioned facility photos, sport marks. The rules below still hold for staff pages; where they differ for students, the AU Native spec wins.
+>
+> **21–22 Dec 2026 ([ADR-018](../05-decisions/ADR-018-au-native-student-panel.md) amendment, [ADR-020](../05-decisions/ADR-020-official-logo-and-university-name.md)):** the staff pages take the AU Native look too (the AU Red bar stays). Inside the student and staff shells the ground is warm paper (`--color-paper: #faf8f5`) and corners are 6px (`--radius-au: 6px`; 2px elsewhere); titles are Playfair Display 400 in ink, not AU Red; the University's own action photos replace the facility photos; the terms and privacy pages use Roboto 400 (`--font-au-body`) for reading, as ahduni.edu.in does; the selected chip is solid ink. The app shows the official Ahmedabad University logo and never calls the University "AU" (section 5). The sign-in page has its own dark ground (`--color-signin: #0b0c0c`).
 
 - **Calm and institutional:** warm off-white canvas, white cards, thin warm-grey lines, and AU Red used sparingly for the header, the one primary button on each screen, and the current selection.
 - **Words first:** every state is written as a word ("Free", "Booked", "You're in"). Colour and icons support the word; they never replace it.
@@ -50,12 +52,13 @@ Contrast ratios above were checked against WCAG 2.2 AA (4.5:1 for normal text, 3
 ## 3. Typography
 | Role | Font | Weight | Size / line height | Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| Page title, greeting | **Playfair Display** (stand-in for Zarah) | 700 | 28/34 mobile, 32/40 desktop (student pages: 31/34, AU Red) | Page titles and greetings. On student pages (AU Native) also hours, dates in the day strip, venue names, the student's name and sport-mark initials, with lining numerals. Never for buttons or body text. |
+| Page title, greeting | **Playfair Display** (stand-in for Zarah) | 700 (student and staff shells since 21 Dec 2026: 400, ink) | 28/34 mobile, 32/40 desktop (student pages: 31/34) | Page titles and greetings. On student pages (AU Native) also hours, dates in the day strip, venue names, the student's name and sport-mark initials, with lining numerals. Never for buttons or body text. |
 | Section heading | Source Sans 3 | 700 | 18/24 | |
 | Body | **Source Sans 3** (stand-in for Bliss 2) | 400 | 16/24 | Minimum 15 px for dense staff tables. |
 | Labels, buttons, tabs | Source Sans 3 | 600 | 16/20 | Buttons start with a verb. |
 | Emphasis, numbers | Source Sans 3 | 700 | as context | Stat tiles. |
 | Caption | Source Sans 3 | 400 | 14/20 | Secondary metadata only; never the only place important information appears. |
+| Reading text (terms, privacy notice) | **Roboto** | 400 | 16–17 / 1.6 | Since 21 Dec 2026, as on ahduni.edu.in; headings there are Playfair. Only these pages load Roboto. |
 
 - **Times and counts** use `font-variant-numeric: tabular-nums` so columns line up. Times are written 12-hour with AM/PM ("2:10 PM"), in IST.
 - **Brand fonts:** AU's brand fonts are **Zarah** (headlines) and **Bliss 2** (secondary). The brand guidelines PDF has no embedded fonts (all text is converted to outlines), so the fonts **cannot be extracted** from it. Both are commercial fonts and need **AU web licences** before they can be used on the site. Until then we use the free stand-ins above (open question in [Open Items](../06-open-items.md)).
@@ -72,12 +75,14 @@ Contrast ratios above were checked against WCAG 2.2 AA (4.5:1 for normal text, 3
 | Book | `calendar-plus` | Undo / cancel | `undo-2` |
 | My bookings | `calendar-check` | Invite friends | `share-2` |
 | Profile | `circle-user` | Whole court | `land-plot` |
-| Home | `house` | Super admin | `shield-check` |
-| Today | `calendar-clock` | Admin | `user-check` |
+| Home | `house` | Super admin | `shield-user` (was `shield-check` until 22 Dec 2026) |
+| Today | `calendar-clock` | Admin | `user-cog` (was `user-check`) |
 | ID checks | `id-card` | Sports & courts | `land-plot` |
 | Block courts | `ban` | Booking rules | `sliders-horizontal` |
 | Players | `users` | History & export | `history` |
 | Rules & regulations | `file-text` | Activity log | `list-checks` |
+| Privacy notice (staff) | `shield-check` | Staff booking mark | `user-check` |
+| Photo tips | `scan`, `scan-text`, `sun-dim` | — | — |
 | Warning | `triangle-alert` | — | — |
 | Success | `circle-check` | Time | `clock` |
 | Court (block lists, confirm sheet) | `map-pin` | Photo | `camera` |
@@ -86,11 +91,12 @@ Retired on 14 Dec 2026 ([ADR-014](../05-decisions/ADR-014-sports-office-feedback
 
 Other icons used: `lock` (limit reached), `ellipsis` (More), `log-out` (Sign out), `download` (export), `info` (information banner), `x` (close).
 
-## 5. Wordmark & Header
-- **No logo (#107, decision of 17 Dec 2026):** the app shows the text wordmark **AU Sports Booking** (Source Sans 3, 700, `<Wordmark>`), never the AU logo. See [`assets/brand/README.md`](./assets/brand/README.md).
-- **Header:** AU-red bar with the white wordmark on the left (a link named "AU Sports Booking home"), and the user's avatar on the right. On phone app bars that also show a page title, only "AU" is drawn and the full name stays for screen readers. Staff headers also show their role tag (gold pill). **Student pages (AU Native, ADR-018):** no app bar on phones; on desktop a white bar with a bottom rule, the wordmark in Playfair Display, text links with an AU-red underline and a square initials avatar.
-- **Icons:** favicon, Apple touch icon and PWA icons are the Lucide `calendar-plus` glyph, white on AU Red.
-- **Emails:** no logo; the header band shows the same text wordmark.
+## 5. Logo & Header
+- **Official logo (22 Dec 2026, [ADR-020](../05-decisions/ADR-020-official-logo-and-university-name.md); supersedes the "no logo" rule of #107, 17 Dec 2026):** `<Wordmark>` shows Ahmedabad University's official logo as an image (`alt="Ahmedabad University"`): the all-white reverse version on AU Red and on the dark sign-in page, the full-colour version on light bars, the mark alone in compact phone bars. The app's name is **Ahmedabad University Sports Booking** ("Sports Booking" under the home-screen icon); nothing students or staff read says "AU". See [`assets/brand/README.md`](./assets/brand/README.md).
+- *Before 22 Dec 2026:* the text wordmark "AU Sports Booking" (Source Sans 3, 700), never the logo.
+- **Header:** AU Red bar with the white logo on the left (a link named "Ahmedabad University Sports Booking home"), and the user's avatar on the right. On phone app bars that also show a page title, only the University's mark is drawn next to the title. Staff headers also show their role tag (gold pill). **Student pages (AU Native, ADR-018):** no app bar on phones; on desktop a white bar with a bottom rule, the full-colour logo, text links with an AU-red underline and a square initials avatar.
+- **Icons:** favicon, Apple touch icon and PWA icons are the University's mark on white (were the Lucide `calendar-plus` glyph on AU Red until 22 Dec 2026). `pnpm brand:build` rebuilds them from `frontend/scripts/brand/ahmedabad-university-mark.png`.
+- **Emails:** no logo image (many mail apps block images); the header band reads "Ahmedabad University Sports Booking" in text.
 
 ## 6. Slot States
 

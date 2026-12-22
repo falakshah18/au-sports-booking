@@ -150,7 +150,10 @@ export function ManagePanel({ student, today, layout }: ManagePanelProps) {
       <div className="flex items-start gap-3">
         <Avatar name={name} tone="gold" size="lg" />
         <div className="min-w-0 flex-1">
-          <h2 id="manage-student-name" className="text-xl font-bold text-ink">
+          <h2
+            id="manage-student-name"
+            className="font-display text-[1.5rem] leading-tight font-normal text-ink"
+          >
             {name}
           </h2>
           <p className="text-sm wrap-anywhere text-slate">{student.email}</p>
@@ -177,7 +180,7 @@ export function ManagePanel({ student, today, layout }: ManagePanelProps) {
       </dl>
 
       {status === 'REVOKED' && student.rejection?.message && (
-        <p className="flex items-start gap-3 rounded-xl bg-offwhite px-4 py-3 text-[0.9375rem] text-ink">
+        <p className="flex items-start gap-3 rounded-au bg-paper px-4 py-3 text-[0.9375rem] text-ink">
           <Eye
             aria-hidden="true"
             size={20}
@@ -196,14 +199,14 @@ export function ManagePanel({ student, today, layout }: ManagePanelProps) {
       <PreviousRejectionNote student={student} />
 
       {hasPhotos ? (
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid max-w-md grid-cols-2 gap-3">
           {(['front', 'back'] as const).map((side) => (
             <IdPhoto
               key={side}
               userId={student.id}
               name={name}
               side={side}
-              zoomHint={layout === 'desktop' ? 'Click to zoom' : 'Tap to zoom'}
+              zoomHint="Zoom"
               onZoom={() => setZoomSide(side)}
             />
           ))}
@@ -216,7 +219,7 @@ export function ManagePanel({ student, today, layout }: ManagePanelProps) {
       )}
 
       {editingDate && (
-        <div className="flex flex-col gap-3 rounded-xl border border-line p-4">
+        <div className="flex flex-col gap-3 rounded-au border border-line p-4">
           <Input
             type="date"
             label="Last day this student can book"
@@ -399,7 +402,7 @@ function RevokeSheet({ student, onClose }: { student: AdminStudent; onClose: () 
           onChange={(event) => setAllowReupload(event.target.checked)}
         />
         {reason.trim() && (
-          <p className="flex items-start gap-3 rounded-xl bg-offwhite px-4 py-3 text-[0.9375rem] text-ink">
+          <p className="flex items-start gap-3 rounded-au bg-paper px-4 py-3 text-[0.9375rem] text-ink">
             <Eye
               aria-hidden="true"
               size={20}

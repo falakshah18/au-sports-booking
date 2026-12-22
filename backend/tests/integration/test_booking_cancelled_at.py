@@ -219,3 +219,40 @@ async def test_a_confirmed_booking_cannot_carry_a_cancellation_time(
             )
 
     assert constraint_name(excinfo.value) == CHECK
+
+
+async def test_the_time_is_given_in_ist_so_the_sign_off_names_the_ist_day(
+    db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime
+) -> None:
+    """My bookings signs it "Sports Office, <day>" from ``cancelled_at``: a cancellation at 01:30
+    IST on 15 Dec is still 14 Dec in UTC, and must read as 15 Dec."""
+    student = await make_student(db_session)
+    admin = await make_staff(db_session, role=Role.ADMIN)
+    booking = await make_booking(db_session, student, await make_venue(db_session), TUESDAY_10)
+    frozen_time("2026-12-14T20:00:00+00:00")
+
+    resp = await client_as(admin).post(
+        f"/api/v1/admin/bookings/{booking.id}/override",
+        json={"action": "CANCEL", "reason": "Court lights not working"},
+    )
+
+    assert resp.status_code == 200, resp.text
+    item = (await _mine(client_as, student))[str(booking.id)]
+    assert item["cancelled_at"] == "2026-12-15T01:30:00+05:30"
+
+
+async def test_a_second_cancel_never_moves_the_first_stamp(
+    db_session: AsyncSession, client_as: ClientAs, frozen_time: FreezeTime
+) -> None:
+    """A repeated cancel (double tap, retry) is refused; the first time stays."""
+    student = await make_student(db_session)
+    booking = await make_booking(db_session, student, await make_venue(db_session), TUESDAY_10)
+    client = client_as(student)
+    assert (await client.post(f"/api/v1/bookings/{booking.id}/cancel")).status_code == 200
+    clock = frozen_time(NOW + timedelta(minutes=5))
+
+    again = await client.post(f"/api/v1/bookings/{booking.id}/cancel")
+
+    clock.stop()
+    assert (again.status_code, again.json()["error_code"]) == (400, "CANCELLATION_WINDOW_CLOSED")
+    assert await _stamp(db_session, booking) == NOW

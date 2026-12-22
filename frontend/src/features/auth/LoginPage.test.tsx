@@ -125,53 +125,96 @@ describe('LoginPage (S01)', () => {
     await waitFor(() => expect(signInWithGoogle).toHaveBeenCalledTimes(2));
   });
 
-  it('shows the text wordmark on a decorative campus photo, with its caption (#107, SPEC 4.10)', () => {
+  it('shows the official logo and a clean, decorative campus photo (21 Dec 2026)', () => {
     const { container } = renderRoutes(loginRoute, { initialPath: '/login' });
-    expect(screen.getByText('AU Sports')).toBeInTheDocument();
-    // The only picture is the University Centre photo: decorative, the caption carries it.
-    const images = container.querySelectorAll('img');
-    expect(images).toHaveLength(1);
-    expect(images[0]).toHaveAttribute('alt', '');
-    expect(images[0].getAttribute('src')).toMatch(/university-centre-aerial/);
-    expect(screen.queryByRole('img')).not.toBeInTheDocument();
-    const caption = container.querySelector('figcaption');
-    expect(caption).toHaveTextContent('The University Centre. Futsal is on the roof.');
-    expect(caption).toHaveTextContent('Photo: AU');
+    // The official logo: the white one on the dark phone page, full colour on the light desktop
+    // column. Both are named "Ahmedabad University"; CSS shows one at a time.
+    const logos = screen.getAllByRole('img', { name: 'Ahmedabad University' });
+    expect(logos).toHaveLength(2);
+    expect(logos[0].getAttribute('src')).toMatch(/au-logo-reverse\.webp$/);
+    expect(logos[0]).toHaveClass('lg:hidden');
+    expect(logos[1].getAttribute('src')).toMatch(/au-logo\.webp$/);
+    expect(logos[1]).toHaveClass('hidden', 'lg:block');
+    for (const logo of logos) {
+      expect(logo).toHaveAttribute('width');
+      expect(logo).toHaveAttribute('height');
+    }
+    // No text wordmark, and never "AU" in what the page says.
+    expect(screen.queryByText('AU Sports')).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/\bAU\b/);
+
+    // The University Centre photo: decorative, nothing written over it, first in line to load.
+    const figure = container.querySelector('figure');
+    expect(figure).toHaveAttribute('aria-hidden', 'true');
+    expect(figure).toHaveTextContent('');
+    const photo = figure!.querySelector('img')!;
+    expect(photo).toHaveAttribute('alt', '');
+    expect(photo.getAttribute('src')).toMatch(/university-centre-aerial\.webp$/);
+    expect(photo).toHaveAttribute('fetchpriority', 'high');
+    // Portrait phones get the smaller crop of the same photo.
+    const source = figure!.querySelector('source')!;
+    expect(source).toHaveAttribute('type', 'image/webp');
+    expect(source.getAttribute('srcset')).toMatch(/university-centre-aerial-portrait\.webp$/);
+    expect(source.getAttribute('media')).toBe('(max-width: 1023px) and (max-aspect-ratio: 4/5)');
   });
 
-  it('says what the app is and keeps the AU-only line under the Google button', async () => {
+  it('says what the app is and keeps the University-only line under the Google button, with no steps', async () => {
     renderRoutes(loginRoute, { initialPath: '/login' });
-    expect(
-      screen.getByRole('heading', { level: 1, name: 'Book a court on campus' }),
-    ).toBeInTheDocument();
-    expect(screen.getByText('Ahmedabad University')).toHaveClass('eyebrow-au');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Book a courton campus.');
     expect(
       screen.getByText(
-        'Ten sports, one booking app. Reserve the whole court, then invite your friends.',
+        'Reserve courts and sports facilities on the Ahmedabad University campus, and invite fellow students to join you.',
       ),
     ).toBeInTheDocument();
     const google = await screen.findByRole('button', { name: 'Google OK' });
-    const hint = screen.getByText('Use your @ahduni.edu.in account.');
+    const hint = screen.getByText('Use your official @ahduni.edu.in account.');
     expect(google.compareDocumentPosition(hint) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.queryByRole('list')).not.toBeInTheDocument();
+    // The 01/02/03 "How it works" steps are gone.
+    expect(screen.queryByRole('list', { name: 'How it works' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/^0[123]/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Get your ID checked')).not.toBeInTheDocument();
   });
 
-  it('ends with where to get help and the privacy notice link', () => {
+  it('ends with the official help points: Help Desk phone and Sports Office email', () => {
     renderRoutes(loginRoute, { initialPath: '/login' });
-    expect(screen.getByText('Help: Sports office, ground floor, SAC')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'How we use your data' })).toHaveAttribute(
+    const help = Object.fromEntries(
+      [...document.querySelectorAll('footer dl dt')].map((dt) => [
+        dt.textContent,
+        dt.nextElementSibling?.textContent,
+      ]),
+    );
+    expect(help).toEqual({
+      'Help Desk': 'University Centre, 079 6191 1001',
+      'Sports Office': 'sports@ahduni.edu.in',
+    });
+    // Tappable: the number dials from any phone (+91, no leading 0), the email opens mail.
+    expect(screen.getByRole('link', { name: '079 6191 1001' })).toHaveAttribute(
       'href',
-      '/privacy',
+      'tel:+917961911001',
+    );
+    expect(screen.getByRole('link', { name: 'sports@ahduni.edu.in' })).toHaveAttribute(
+      'href',
+      'mailto:sports@ahduni.edu.in',
     );
   });
 
-  it('ends with a quiet footer: the year, AU Sports and the place', () => {
+  it('links to Sports at Ahmedabad University in a new tab, and to the privacy notice', () => {
     renderRoutes(loginRoute, { initialPath: '/login' });
-    const footer = screen.getByRole('contentinfo');
-    expect(footer).toHaveTextContent(`© ${new Date().getFullYear()} AU Sports`);
-    expect(footer).toHaveTextContent('Ahmedabad, India');
-    // Outside main, so the skip link lands on the sign-in itself.
-    expect(screen.getByRole('main')).not.toContainElement(footer);
+    const sports = screen.getByRole('link', { name: 'Sports at Ahmedabad University' });
+    expect(sports.getAttribute('href')).toMatch(
+      /^https:\/\/ahduni\.edu\.in\/.*sports-and-athletics\/$/,
+    );
+    expect(sports).toHaveAttribute('target', '_blank');
+    expect(sports).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(screen.getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', '/privacy');
+  });
+
+  it('ends with the year and the University, inside main so nothing is skipped', () => {
+    renderRoutes(loginRoute, { initialPath: '/login' });
+    const footer = document.querySelector('footer')!;
+    expect(footer).toHaveTextContent(`© ${new Date().getFullYear()} Ahmedabad University`);
+    expect(screen.getByRole('main')).toContainElement(footer);
+    expect(screen.getByRole('main')).toHaveAttribute('id', 'main');
   });
 
   it('offers "Install the app" only once the browser says the app can be installed', async () => {

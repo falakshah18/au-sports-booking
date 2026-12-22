@@ -56,10 +56,11 @@ _MONTHS: Final = (
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
 )  # fmt: skip
 
-SITE_NAME: Final = "AU Sports"
-GENERIC_TITLE: Final = "AU Sports: book a court at Ahmedabad University"
+SITE_NAME: Final = "Ahmedabad University Sports Booking"
+GENERIC_TITLE: Final = "Book a court at Ahmedabad University"
 GENERIC_DESCRIPTION: Final = (
-    "Badminton, squash, futsal, cricket and more on campus. Sign in with your AU account to book."
+    "Badminton, squash, futsal, cricket and more on campus. "
+    "Sign in with your Ahmedabad University account to book."
 )
 
 
@@ -216,7 +217,9 @@ class PreviewText:
 def preview_text(slot: InviteSlot | None) -> PreviewText:
     """``og:title`` fits two lines of a chat bubble: "Badminton, Sat 19 Dec, 7 - 8 PM"."""
     if slot is None:
-        return PreviewText(GENERIC_TITLE, GENERIC_DESCRIPTION, "AU Sports, Ahmedabad University")
+        return PreviewText(
+            GENERIC_TITLE, GENERIC_DESCRIPTION, "Sports Booking, Ahmedabad University"
+        )
     sport, court = clean(slot.sport, 60), clean(slot.court, 60)
     when = f"{short_day(slot.start)}, {time_range(slot.start, slot.end)}"
     where = sport_meta(sport).where
@@ -270,7 +273,7 @@ def invite_page_html(slot: InviteSlot | None, base_url: str) -> str:
 <body>
 <h1>{e(text.title)}</h1>
 <p>{e(text.description)}</p>
-<p><a href="{e(target)}">Open AU Sports</a></p>
+<p><a href="{e(target)}">Open Ahmedabad University Sports Booking</a></p>
 </body>
 </html>
 """

@@ -26,7 +26,7 @@ export function PageHeader({
   return (
     <header
       className={cn(
-        'mb-5 flex flex-col gap-3 md:mb-6 md:flex-row md:items-end md:justify-between',
+        'mb-6 flex flex-col gap-3 md:mb-8 md:flex-row md:items-end md:justify-between',
         className,
       )}
     >
@@ -34,21 +34,21 @@ export function PageHeader({
         {back && (
           <Link
             to={back.to}
-            className="-ml-1 mb-2 inline-flex min-h-11 items-center gap-1 rounded-lg pr-2 font-semibold text-au-red hover:underline"
+            className="-ml-1 mb-1 inline-flex min-h-11 items-center gap-1 rounded-au pr-2 text-[0.9375rem] font-semibold text-au-red hover:underline"
           >
-            <ChevronLeft aria-hidden="true" size={20} strokeWidth={2} />
+            <ChevronLeft aria-hidden="true" size={18} strokeWidth={2} />
             {back.label}
           </Link>
         )}
         {eyebrow && (
-          <div className="mb-1 flex items-center gap-1.5 text-[0.9375rem] text-slate">
+          <div className="mb-1.5 flex items-center gap-1.5 text-[0.875rem] text-slate">
             {eyebrow}
           </div>
         )}
-        <h1 className="font-display text-[1.75rem] leading-tight font-bold text-charcoal md:text-[2.25rem]">
+        <h1 className="font-display text-[2rem] leading-[1.1] font-normal tracking-[-0.01em] text-ink md:text-[2.5rem]">
           {title}
         </h1>
-        {subtitle && <p className="mt-1 text-base text-slate">{subtitle}</p>}
+        {subtitle && <p className="mt-1.5 text-[0.9375rem] leading-[1.5] text-slate">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </header>

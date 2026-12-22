@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { configure, render, screen, waitFor, within } from '@testing-library/react';
+import { configure, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http } from 'msw';
 import { createMemoryRouter, RouterProvider } from 'react-router';
@@ -11,7 +11,7 @@ import { setPersonaId } from '@/mocks/personas';
 import { api, ensureMockCsrfCookie } from '@/mocks/utils';
 import { routes } from '@/router';
 import { createTestQueryClient } from '@/test/utils';
-import { findCourtCell } from './hourList.testUtils';
+import { bookButton, findSlotCell, freeCell } from './board.testUtils';
 
 /*
  * Booking through the whole app (real routes, SessionProvider, guards, useSessionEvents) with the
@@ -43,7 +43,7 @@ function renderApp(path: string) {
 }
 
 async function openFourPm(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await findCourtCell('4:00 PM, Court 1, Free, book the whole court', user));
+  await user.click(await findSlotCell(freeCell('4:00 PM', 'Court 1')));
   return screen.findByRole('dialog', { name: 'Book this court?' });
 }
 
@@ -53,7 +53,7 @@ describe('booking when the session ended in the meantime (401 mid-flow)', () => 
     const dialog = await openFourPm(user);
     const before = db.bookings.length;
     setPersonaId('signed_out'); // the cookie expired while the sheet was open
-    await user.click(within(dialog).getByRole('button', { name: 'Book the court' }));
+    await user.click(bookButton(dialog));
     await waitFor(() => expect(where()).toBe('/login?next=%2Fbook%3Fsport%3D1'));
     expect(screen.getAllByText('Your session has ended. Please sign in again.')).toHaveLength(1);
     expect(db.bookings.length).toBe(before);
@@ -61,12 +61,12 @@ describe('booking when the session ended in the meantime (401 mid-flow)', () => 
 });
 
 describe('booking after the account became staff (ADR-017: staff book too)', () => {
-  it('still books the court: an AU staff member books for themselves', async () => {
+  it('still books the court: a staff member books for themselves', async () => {
     const { user, where } = renderApp('/book');
     const dialog = await openFourPm(user);
     const before = db.bookings.length;
     db.users.find((u) => u.id === 'u-student-approved')!.role = 'admin';
-    await user.click(within(dialog).getByRole('button', { name: 'Book the court' }));
+    await user.click(bookButton(dialog));
     expect(await screen.findByRole('heading', { name: "You're in!" })).toBeInTheDocument();
     expect(db.bookings.length).toBe(before + 1);
     expect(where()).toBe('/book');
@@ -82,7 +82,7 @@ describe('booking refused with 403 FORBIDDEN_ROLE (a staff account that cannot b
     ananya.role = 'super_admin';
     ananya.email = 'ananya.personal@gmail.com';
     const before = db.bookings.length;
-    await user.click(within(dialog).getByRole('button', { name: 'Book the court' }));
+    await user.click(bookButton(dialog));
     await waitFor(() => expect(where()).toBe('/admin'));
     expect(
       await screen.findByText(
@@ -100,7 +100,7 @@ describe('an Admin booking a court for themselves (ADR-017)', () => {
     await user.click((await screen.findAllByRole('link', { name: 'Book a court' }))[0]);
     await waitFor(() => expect(where()).toBe('/book'));
     const dialog = await openFourPm(user);
-    await user.click(within(dialog).getByRole('button', { name: 'Book the court' }));
+    await user.click(bookButton(dialog));
     expect(await screen.findByRole('heading', { name: "You're in!" })).toBeInTheDocument();
     expect(db.bookings.at(-1)).toMatchObject({ user_id: 'u-ravi', status: 'CONFIRMED' });
     expect(db.audit[0]).toMatchObject({ action_type: 'BOOKING_STAFF_SELF_CREATED' });
@@ -113,7 +113,7 @@ describe('booking after the access was revoked (403 ACCOUNT_UNVERIFIED)', () => 
     const dialog = await openFourPm(user);
     const ananya = db.users.find((u) => u.id === 'u-student-approved')!;
     ananya.verification_status = 'REVOKED';
-    await user.click(within(dialog).getByRole('button', { name: 'Book the court' }));
+    await user.click(bookButton(dialog));
     // Book a court stays readable for a revoked student, with the banner back to /rejected.
     expect(await screen.findByRole('link', { name: 'See my status' })).toHaveAttribute(
       'href',
@@ -139,7 +139,7 @@ describe('a CSRF failure while booking', () => {
     const dialog = await openFourPm(user);
     document.cookie = 'csrf_token=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/';
     const before = db.bookings.length;
-    await user.click(within(dialog).getByRole('button', { name: 'Book the court' }));
+    await user.click(bookButton(dialog));
     expect(await screen.findByRole('heading', { name: "You're in!" })).toBeInTheDocument();
     expect(posts).toBe(2);
     expect(db.bookings.length).toBe(before + 1);

@@ -160,6 +160,23 @@ export interface AdminTerms extends Terms {
   published_by_name: string | null;
 }
 
+/**
+ * `GET /privacy` (anyone): the privacy notice a Super admin last published (21 Dec 2026), or
+ * `body: null` with version `built-in` before the first publication, when the page shows its
+ * built-in notice. `body` is plain text: `## ` starts a heading, `- ` a bullet, blank lines split
+ * paragraphs.
+ */
+export interface PrivacyNotice {
+  version: string;
+  body: string | null;
+  published_at: IsoDateTime | null;
+}
+
+/** `GET`/`POST /admin/privacy` (Super admins): the notice as the editor sees it. */
+export interface AdminPrivacy extends PrivacyNotice {
+  published_by_name: string | null;
+}
+
 export interface MeRejection {
   reason_code: 'PHOTO_UNCLEAR' | 'NOT_AU_ID' | 'NAME_MISMATCH' | 'OTHER';
   message: string;
@@ -513,6 +530,23 @@ export interface SlotGrid {
   venues: CourtSlots[];
 }
 
+/** One active sport in `GET /slots/summary`. */
+export interface SportFreeCount {
+  sport_id: number;
+  /** The cells `GET /slots` would mark `open`, `last` or `limit` for you (`courtHoursFree`). */
+  free_slots: number;
+}
+
+/**
+ * `GET /slots/summary?date=`: the "N free" under every sport tile in one request, instead of one
+ * `GET /slots` per sport. Active sports by name; a sport without an open court has 0.
+ */
+export interface SlotSummary {
+  date: IsoDate;
+  server_time: IsoDateTime;
+  sports: SportFreeCount[];
+}
+
 /* ───────────────────────────── Bookings & quota ───────────────────────────── */
 
 export type BookingStatus = 'CONFIRMED' | 'CANCELLED_BY_USER' | 'CANCELLED_BY_ADMIN';
@@ -660,7 +694,7 @@ export interface RosterCourt {
   slots: RosterSlot[];
 }
 
-/** `GET /admin/bookings/today?date=&sport_id=` — Today board, polled every 10 s. */
+/** `GET /admin/bookings/today?date=&sport_id=` — Today board, polled every 15 s. */
 export interface TodayBoard {
   date: IsoDate;
   server_time: IsoDateTime;
@@ -1197,6 +1231,7 @@ export type KnownApiErrorCode =
   | 'ID_PHOTOS_CHANGED'
   | 'TERMS_NOT_ACCEPTED'
   | 'TERMS_VERSION_CHANGED'
+  | 'PRIVACY_VERSION_CHANGED'
   | 'DUPLICATE_RESOURCE'
   | 'RATE_LIMITED'
   /* framework-level codes (error-handling.md) */

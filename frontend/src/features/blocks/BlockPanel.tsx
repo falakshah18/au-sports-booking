@@ -16,10 +16,10 @@ export function BlockPanel({
   return (
     <section
       aria-labelledby={titleId}
-      className="rounded-2xl border border-line bg-white p-5 shadow-sm lg:sticky lg:top-24 lg:max-h-[calc(100dvh-7.5rem)] lg:overflow-y-auto"
+      className="rounded-au border border-line bg-white p-5 shadow-sm lg:sticky lg:top-24 lg:max-h-[calc(100dvh-7.5rem)] lg:overflow-y-auto"
     >
       <div className="mb-4 flex items-start justify-between gap-3">
-        <h2 id={titleId} className="font-display text-2xl font-bold text-charcoal">
+        <h2 id={titleId} className="font-display text-2xl font-semibold text-charcoal">
           {title}
         </h2>
         <IconButton
@@ -40,7 +40,7 @@ export function QuestionHeading({ number, children }: { number: number; children
     <h3 className="mb-3 flex items-center gap-3 font-semibold text-ink">
       <span
         aria-hidden="true"
-        className="flex size-7 shrink-0 items-center justify-center rounded-full bg-au-red text-sm font-bold text-white"
+        className="flex size-7 shrink-0 items-center justify-center rounded-full bg-au-red text-sm font-semibold text-white"
       >
         {number}
       </span>

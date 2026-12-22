@@ -65,6 +65,8 @@ CALLER_HANDLED_CONSTRAINTS: Final[frozenset[str]] = frozenset(
         # Publications run under the publish advisory lock and pick an unused version
         # (``publish_terms``, #89), so two never insert the same one; a clash would be a bug.
         "uq_terms_versions_version",
+        # The same for privacy notices (``publish_privacy``, 21 Dec 2026, migration 0027).
+        "uq_privacy_versions_version",
     }
 )
 """Unique constraints whose callers decide the answer, so they are never mapped here."""

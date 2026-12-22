@@ -1,8 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import doc from '../../../../docs/04-engineering/error-handling.md?raw';
 import { ApiError } from './client';
 import { getErrorMessage, messageForCode, type ErrorContext } from './errors';
 import type { KnownApiErrorCode } from './types';
+
+// Read with node:fs, not a `?raw` import: Vite 8.4 refuses `?raw` files outside the frontend on
+// some machines ("Denied ID"), and this test only needs the text.
+// @ts-expect-error -- `node:fs` has no types in the app tsconfig
+const { readFileSync } = (await import('node:fs')) as {
+  readFileSync: (path: string, encoding: 'utf8') => string;
+};
+const cwd = (globalThis as unknown as { process: { cwd(): string } }).process.cwd();
+const doc = readFileSync(`${cwd}/../docs/04-engineering/error-handling.md`, 'utf8');
 
 /** Codes listed as `- \`401 CODE\`` bullets in error-handling.md. */
 const documentedCodes = [...doc.matchAll(/^- `\d{3} ([A-Z_]+)`/gm)].map((m) => m[1]);

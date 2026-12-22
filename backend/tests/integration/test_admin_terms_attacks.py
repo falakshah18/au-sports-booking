@@ -575,7 +575,12 @@ ALUMNI = (
     "Alumni, past students and past faculty are not allowed to play; outside members and family "
     "are not allowed to play."
 )
-SPORTS_RULES = ["Wear sportswear when you play.", "You are responsible for your own equipment."]
+# Two of the built-in sports rules (Sports Handbook 2026-27, terms version 2026-12-21).
+SPORTS_RULES = [
+    "Wear proper sports attire and suitable sports shoes. Use non-marking shoes on indoor "
+    "courts; shoes with spikes or heels are not allowed on courts.",
+    "Liquor, cigarettes, drugs and other intoxicants are prohibited in the sports complex.",
+]
 
 
 async def test_a_fresh_install_serves_the_sports_rules_and_no_alumni_sentence_to_both_views(
@@ -595,21 +600,31 @@ async def test_a_fresh_install_serves_the_sports_rules_and_no_alumni_sentence_to
     assert not any("alumni" in rule.lower() for rule in served["rules"])
 
 
-async def test_an_acceptance_of_the_18_dec_built_in_text_no_longer_counts(
-    db_session: AsyncSession, client_as: ClientAs
+@pytest.mark.parametrize(
+    "old_version",
+    [
+        # #291: the 18 Dec text had the alumni sentence and no sports rules.
+        pytest.param("2026-12-18", id="18-dec"),
+        # 21 Dec 2026: the rules were rewritten to follow the Sports Handbook 2026-27, so everyone
+        # who agreed to the 19 Dec text agrees again at their next booking (TODO.md, deploy note).
+        pytest.param("2026-12-19", id="19-dec"),
+    ],
+)
+async def test_an_acceptance_of_an_older_built_in_text_no_longer_counts(
+    db_session: AsyncSession, client_as: ClientAs, old_version: str
 ) -> None:
-    """The built-in text changed in #291, so its version changed: a student who agreed to the
-    18 Dec text (with the alumni sentence, without the sports rules) agrees again before booking.
-    """
+    """The built-in text changed, so its version changed: a student who agreed to an older
+    built-in text agrees again before booking, and cannot re-accept the old version."""
+    assert old_version != TERMS_VERSION
     venue = await make_venue(db_session, await make_sport(db_session))
-    student = client_as(await make_student(db_session, terms_version="2026-12-18"))
+    student = client_as(await make_student(db_session, terms_version=old_version))
 
     terms = await _me_terms(student)
-    assert terms["accepted_version"] == "2026-12-18"
+    assert terms["accepted_version"] == old_version
     assert (terms["current_version"], terms["must_accept"]) == (TERMS_VERSION, True)
     refused = await _book(student, venue.id)
     assert (refused.status_code, refused.json()["error_code"]) == (403, "TERMS_NOT_ACCEPTED")
-    stale = await _accept(student, "2026-12-18")
+    stale = await _accept(student, old_version)
     assert (stale.status_code, stale.json()["error_code"]) == (400, "INVALID_ONBOARDING")
 
     assert (await _accept(student, TERMS_VERSION)).status_code == 200

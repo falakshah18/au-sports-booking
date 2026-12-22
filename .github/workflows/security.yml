@@ -40,6 +40,10 @@ jobs:
       # entry stops applying and this job fails again (.github/scripts/scan-exceptions.sh).
       PIP_AUDIT_EXCEPTIONS: |
         # <ID> <review-by YYYY-MM-DD> <reason>
+        # Pillow's ImageMath divides without guarding INT32_MIN / -1, which a crafted TIFF can
+        # reach. No fixed release exists yet (13.0.0 is the latest on PyPI) and the app never
+        # imports ImageMath: it only opens, converts and saves uploaded photos.
+        CVE-2026-137940 2027-03-15 Unreachable: the API never calls ImageMath; no fixed release yet.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

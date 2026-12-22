@@ -3,7 +3,7 @@ import { type ReactNode } from 'react';
 import { cn } from '@/lib/cn';
 
 const pill =
-  'min-h-11 rounded-lg border bg-white font-bold text-ink hover:border-slate ' +
+  'min-h-11 rounded-au border bg-white font-semibold text-ink hover:border-slate ' +
   'aria-invalid:border-2 aria-invalid:border-danger';
 
 export interface PillOption {

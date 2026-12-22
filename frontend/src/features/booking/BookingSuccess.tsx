@@ -1,5 +1,6 @@
 import { CalendarPlus, Check } from 'lucide-react';
 import { useCallback } from 'react';
+import { SportPhoto } from '@/components/brand/SportPhoto';
 import { sportMeta } from '@/components/brand/sportMeta';
 import type { Booking, IsoDate } from '@/lib/api/types';
 import { successDay, successLine } from './bookingCopy';
@@ -20,8 +21,8 @@ export interface BookingSuccessProps {
 
 /* Secondary look at 15.5px for the 2-up row (SPEC §3: "15.5 in a 2-up row"). */
 const twoUpButton =
-  'inline-flex min-h-13 items-center justify-center gap-2 rounded-au border border-ink bg-white px-3 ' +
-  'text-[0.96875rem] leading-tight font-semibold text-ink transition-colors hover:bg-offwhite active:bg-offwhite';
+  'inline-flex min-h-12 items-center justify-center gap-2 rounded-au border border-line-strong bg-white px-3 ' +
+  'text-[0.9375rem] leading-tight font-semibold text-ink shadow-[0_1px_2px_rgba(30,34,34,0.06)] transition-colors hover:border-ink';
 
 /**
  * S07 "You're in!" in AU Native (SPEC §4.7): AU's photo of the venue, "Booked", the details,
@@ -58,12 +59,7 @@ export function BookingSuccess({
           {/* 262px as designed, a little less on shorter phones so Add to calendar and Done stay
               above the Undo toast (it sits over the bottom tabs for 3 minutes). */}
           <div className="relative h-[clamp(11rem,calc(100dvh-41.5rem),16.375rem)] overflow-hidden md:h-[16.375rem] md:rounded-au lg:h-auto lg:aspect-[8/7]">
-            <img
-              src={meta.photo}
-              alt=""
-              decoding="async"
-              className="block size-full object-cover"
-            />
+            <SportPhoto sportName={booking.sport_name} loading="eager" />
             {/* Only overlay allowed on a photo: a dark top gradient for the status bar (SPEC §2). */}
             <div
               aria-hidden="true"
@@ -72,7 +68,7 @@ export function BookingSuccess({
           </div>
           <figcaption className="flex justify-between gap-3 pt-2 text-[0.78125rem] leading-[1.4] text-slate max-md:px-5">
             <span>{meta.caption}</span>
-            <span className="shrink-0">Photo: AU</span>
+            <span className="shrink-0">Photo: Ahmedabad University</span>
           </figcaption>
         </figure>
       )}
@@ -87,7 +83,7 @@ export function BookingSuccess({
         <h1
           ref={focusHeading}
           tabIndex={-1}
-          className="mt-1 font-display text-[2.75rem] leading-[1.1] font-bold text-au-red outline-none lg:text-[3.25rem]"
+          className="mt-1 font-display text-[2.5rem] leading-[1.1] font-normal tracking-[-0.01em] text-ink outline-none lg:text-[3rem]"
         >
           You&apos;re in!
         </h1>

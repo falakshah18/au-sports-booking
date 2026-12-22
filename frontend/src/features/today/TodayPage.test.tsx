@@ -131,7 +131,12 @@ describe('Today — desktop board (AD02)', () => {
         within(panel)
           .getAllByRole('button')
           .map((b) => b.getAttribute('aria-label') ?? b.textContent),
-      ).toEqual(['Close', 'Cancel this booking…']);
+      ).toEqual([
+        'Close',
+        "Zoom: Front of Aisha Verma's ID card",
+        "Zoom: Back of Aisha Verma's ID card",
+        'Cancel this booking…',
+      ]);
       expect(panel).not.toHaveTextContent(/no-show|players?\b|spot/i);
     },
   );

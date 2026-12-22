@@ -42,10 +42,29 @@ describe('publishMockTerms', () => {
 describe('the default rules', () => {
   afterEach(() => resetMockTerms());
 
-  it('carry the sports rules and no alumni sentence', () => {
-    expect(MOCK_TERMS.rules).toContain('Wear sportswear when you play.');
-    expect(MOCK_TERMS.rules).toContain('You are responsible for your own equipment.');
+  it('carry the Sports Handbook 2026-27 rules (21 Dec 2026) and no alumni sentence', () => {
+    expect(MOCK_TERMS.version).toBe('2026-12-21');
+    expect(MOCK_TERMS.rules).toHaveLength(13);
+    expect(MOCK_TERMS.rules[0]).toBe(
+      'Sports facilities are for current Ahmedabad University students and employees only. You can book once your ID check is approved. Outsiders are not allowed in the sports complex.',
+    );
+    expect(MOCK_TERMS.rules).toContain(
+      'Arrive on time. If you cannot come, cancel in the app so that others can use the court.',
+    );
+    expect(MOCK_TERMS.rules).toContain(
+      'Liquor, cigarettes, drugs and other intoxicants are prohibited in the sports complex.',
+    );
+    expect(MOCK_TERMS.rules.at(-1)).toBe(
+      'You accept these terms each time you send your ID card photos, including when you renew.',
+    );
     expect(MOCK_TERMS.rules.some((rule) => /alumni/i.test(rule))).toBe(false);
+    // The University is never "AU" where students read it (owner, 22 Dec 2026).
+    expect(MOCK_TERMS.rules.some((rule) => /\bAU\b/.test(rule))).toBe(false);
+    // Plain text, one sentence or more each, no list markers or HTML.
+    for (const rule of MOCK_TERMS.rules) {
+      expect(rule).toMatch(/^[A-Z].*[.]$/);
+      expect(rule).not.toMatch(/[<>]|^\s*[-*\d]/);
+    }
   });
 
   it('lock nothing: every rule is editable and published as sent', () => {

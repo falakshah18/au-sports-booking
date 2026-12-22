@@ -200,7 +200,9 @@ describe('ID checks under attack — rejecting one student (there is no bulk rej
     const { user, sheet } = await openRejectSheet();
     const box = within(sheet).getByLabelText(/Message for Riya/);
     expect(box).toHaveAttribute('maxlength', '300');
-    await user.click(within(sheet).getByRole('button', { name: 'Not an AU ID card' }));
+    await user.click(
+      within(sheet).getByRole('button', { name: 'Not an Ahmedabad University ID card' }),
+    );
     await user.type(box, 'x'.repeat(300));
     expect((box as HTMLTextAreaElement).value.length).toBe(300);
   });
@@ -210,7 +212,7 @@ describe('ID checks under attack — rejecting one student (there is no bulk rej
     const { user, sheet } = await openRejectSheet();
     for (const label of [
       'Photo is blurry or too dark',
-      'Not an AU ID card',
+      'Not an Ahmedabad University ID card',
       "Name doesn't match",
       'ID card has expired',
       'ID card has expired',
@@ -223,7 +225,8 @@ describe('ID checks under attack — rejecting one student (there is no bulk rej
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(bodies[0]).toMatchObject({
       reason_code: 'OTHER',
-      reason: 'Your ID card has expired. Please send photos of your current AU ID card.',
+      reason:
+        'Your ID card has expired. Please send photos of your current Ahmedabad University ID card.',
     });
   });
 

@@ -27,6 +27,9 @@ beforeEach(() => resetDb());
 const open = (persona: 'super_admin' | 'admin' = 'super_admin') =>
   renderApp('/admin/sports', { persona });
 
+/** The ten sports the mock seeds (mocks/db.ts); Archery is not one of them. */
+const SEEDED_SPORTS = 10;
+
 /** The requests the page sends: previews (`?preview=true`) and real changes, counted apart. */
 function patches() {
   const seen = { previews: 0, changes: 0, posts: [] as unknown[] };
@@ -294,9 +297,9 @@ describe('the sheets, by keyboard and when the server says no', () => {
     const { user } = open();
     await user.click(await screen.findByRole('button', { name: 'Add a sport' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add a sport' });
-    await user.type(within(dialog).getByRole('textbox', { name: /Sport name/ }), 'Squash{Enter}');
-    expect(await screen.findByText('Squash added with 4 courts.')).toBeVisible();
-    expect(seen.posts).toEqual([{ name: 'Squash', court_count: 4 }]);
+    await user.type(within(dialog).getByRole('textbox', { name: /Sport name/ }), 'Archery{Enter}');
+    expect(await screen.findByText('Archery added with 4 courts.')).toBeVisible();
+    expect(seen.posts).toEqual([{ name: 'Archery', court_count: 4 }]);
   });
 
   it('the add sheet opens on its name field and Escape leaves nothing behind', async () => {
@@ -304,11 +307,11 @@ describe('the sheets, by keyboard and when the server says no', () => {
     const { user } = open();
     await user.click(await screen.findByRole('button', { name: 'Add a sport' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add a sport' });
-    await user.type(within(dialog).getByRole('textbox', { name: /Sport name/ }), 'Squash');
+    await user.type(within(dialog).getByRole('textbox', { name: /Sport name/ }), 'Archery');
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(seen.posts).toEqual([]);
-    expect(db.sports).toHaveLength(3);
+    expect(db.sports).toHaveLength(SEEDED_SPORTS);
   });
 
   it('renaming to the same name (only spaces differ) just closes: no request, no toast', async () => {
@@ -399,11 +402,11 @@ describe('the sheets, by keyboard and when the server says no', () => {
     await user.click(within(badminton).getByRole('button', { name: /Undo the change/ }));
     expect(within(badminton).queryByText(/Adds 2 courts/)).toBeNull();
 
-    const tennis = await card('Tennis');
-    const reopen = within(tennis).getByRole('button', { name: 'Reopen Tennis' });
+    const tennis = await card('Lawn tennis');
+    const reopen = within(tennis).getByRole('button', { name: 'Reopen Lawn tennis' });
     fireEvent.click(reopen);
     fireEvent.click(reopen);
-    expect(await screen.findByText('Tennis is open for bookings.')).toBeVisible();
+    expect(await screen.findByText('Lawn tennis is open for bookings.')).toBeVisible();
     expect(seen.changes).toBe(1);
   });
 });
@@ -432,7 +435,7 @@ describe('names nobody should sneak in', () => {
     const { dialog, seen } = await tryName(text);
     expect(await within(dialog).findAllByRole('alert')).not.toHaveLength(0);
     expect(seen.posts).toEqual([]);
-    expect(db.sports).toHaveLength(3);
+    expect(db.sports).toHaveLength(SEEDED_SPORTS);
   });
 
   it('a duplicate that only differs by case, spaces or width is a 409 on the field', async () => {
@@ -441,11 +444,11 @@ describe('names nobody should sneak in', () => {
       await within(dialog).findAllByText(/already a sport called "Badminton"/),
     ).not.toHaveLength(0);
     expect(seen.posts).toHaveLength(1);
-    expect(db.sports).toHaveLength(3);
+    expect(db.sports).toHaveLength(SEEDED_SPORTS);
   });
 
   it('exactly 50 characters, an emoji and Gujarati are accepted as they are', async () => {
-    for (const name of ['S'.repeat(50), 'Squash 🏸', 'સ્ક્વોશ', 'ملعب']) {
+    for (const name of ['S'.repeat(50), 'Archery 🏹', 'સ્ક્વોશ', 'ملعب']) {
       resetDb();
       const { dialog, seen, unmount } = await tryName(name);
       await waitFor(() => expect(db.sports.map((s) => s.name)).toContain(name));
@@ -484,7 +487,8 @@ describe('the number of courts', () => {
 
   it('a sport with 20 courts cannot be raised; one with 1 court cannot go lower', async () => {
     db.bookings.length = 0;
-    for (let n = 5; n <= 20; n++) {
+    // Badminton has Court 1 to Court 5: add Court 6 to Court 20.
+    for (let n = 6; n <= 20; n++) {
       db.venues.push({
         id: 100 + n,
         sport_id: 1,
@@ -499,9 +503,9 @@ describe('the number of courts', () => {
     expect(
       within(badminton).getByRole('button', { name: 'Increase Courts for Badminton' }),
     ).toBeDisabled();
-    const tennis = await card('Tennis');
+    const tennis = await card('Lawn tennis');
     expect(
-      within(tennis).getByRole('button', { name: 'Decrease Courts for Tennis' }),
+      within(tennis).getByRole('button', { name: 'Decrease Courts for Lawn tennis' }),
     ).toBeDisabled();
   });
 
@@ -512,10 +516,10 @@ describe('the number of courts', () => {
     await user.click(
       within(badminton).getByRole('button', { name: 'Increase Courts for Badminton' }),
     );
-    const save = within(badminton).getByRole('button', { name: /^Save 5 courts/ });
+    const save = within(badminton).getByRole('button', { name: /^Save 6 courts/ });
     fireEvent.click(save);
     fireEvent.click(save);
-    await screen.findByText('Badminton now has 5 courts.');
+    await screen.findByText('Badminton now has 6 courts.');
     expect(seen.changes).toBe(1);
   });
 });
@@ -536,10 +540,10 @@ describe('who may open the page', () => {
     const post = await fetch('/api/v1/admin/sports', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': 'mock-csrf-token' },
-      body: JSON.stringify({ name: 'Squash', court_count: 2 }),
+      body: JSON.stringify({ name: 'Archery', court_count: 2 }),
     });
     expect(post.status).toBe(403);
-    expect(db.sports).toHaveLength(3);
+    expect(db.sports).toHaveLength(SEEDED_SPORTS);
   });
 });
 

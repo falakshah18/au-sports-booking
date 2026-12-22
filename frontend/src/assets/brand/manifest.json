@@ -1,7 +1,7 @@
 {
-  "name": "AU Sports Booking",
-  "short_name": "AU Sports",
-  "description": "Book badminton, table tennis and tennis courts at Ahmedabad University.",
+  "name": "Ahmedabad University Sports Booking",
+  "short_name": "Sports Booking",
+  "description": "Book sports courts and facilities on the Ahmedabad University campus.",
   "lang": "en-IN",
   "start_url": "/",
   "scope": "/",

@@ -39,7 +39,7 @@ const EARLIER_HOURS_SHOWN = 2;
 /**
  * AD02 / AD11 (desktop) and AM02 / AM03 / AM12 (mobile) — Today, the live view of today's games.
  * Desktop: courts × hours board with a roster panel. Mobile: Now / Next / Later game cards with a
- * bottom-sheet with the booking. One booking is one whole court. Polls every 10 s.
+ * bottom-sheet with the booking. One booking is one whole court. Polls every 15 s.
  */
 export default function TodayPage() {
   const canManage = useCan(Permission.MANAGE_BOOKINGS);
@@ -305,7 +305,7 @@ function TodaySkeleton() {
           <Skeleton key={i} className="h-11 w-28 rounded-full" />
         ))}
       </div>
-      <Skeleton className="mt-4 h-80 rounded-xl" />
+      <Skeleton className="mt-4 h-80 rounded-au" />
     </div>
   );
 }

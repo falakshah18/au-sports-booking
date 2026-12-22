@@ -134,13 +134,13 @@ export default function BlocksPage() {
         }
       >
         <section aria-labelledby="blocks-coming-up" className="min-w-0">
-          <h2 id="blocks-coming-up" className="mb-3 text-lg font-bold text-ink">
+          <h2 id="blocks-coming-up" className="mb-3 text-[1.0625rem] font-semibold text-ink">
             Coming up
           </h2>
           {upcoming.isPending ? (
             <div className="flex flex-col gap-3" aria-busy="true">
-              <Skeleton className="h-32 rounded-xl" />
-              <Skeleton className="h-32 rounded-xl" />
+              <Skeleton className="h-32 rounded-au" />
+              <Skeleton className="h-32 rounded-au" />
             </div>
           ) : upcoming.error ? (
             <Banner
@@ -187,11 +187,11 @@ export default function BlocksPage() {
               </Button>
             ) : (
               <section aria-labelledby="blocks-past">
-                <h2 id="blocks-past" className="mb-3 text-lg font-bold text-ink">
+                <h2 id="blocks-past" className="mb-3 text-[1.0625rem] font-semibold text-ink">
                   Past 30 days
                 </h2>
                 {past.isPending ? (
-                  <Skeleton className="h-24 rounded-xl" />
+                  <Skeleton className="h-24 rounded-au" />
                 ) : pastGroups.length === 0 ? (
                   <p className="text-slate">No blocks in the last 30 days.</p>
                 ) : (
@@ -214,7 +214,7 @@ export default function BlocksPage() {
 
         {panelOpen && (
           <div className="min-w-0">
-            {newForm ?? editForm ?? <Skeleton className="h-96 rounded-2xl" />}
+            {newForm ?? editForm ?? <Skeleton className="h-96 rounded-au" />}
           </div>
         )}
       </div>

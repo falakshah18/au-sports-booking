@@ -3,6 +3,7 @@
 import logging
 import os
 import uuid
+from datetime import datetime
 from pathlib import Path
 
 import httpx
@@ -11,12 +12,20 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import AppConfig
-from app.models.enums import Role
+from app.core.time import IST
+from app.models.enums import Role, VerificationStatus
 from app.models.user import User
 from app.storage.id_cards import write_id_card
 from tests import imaging
-from tests.conftest import ClientAs, make_test_config
-from tests.factories import make_settings, make_staff, make_student
+from tests.conftest import ClientAs, FreezeTime, make_test_config
+from tests.factories import (
+    make_booking,
+    make_settings,
+    make_sport,
+    make_staff,
+    make_student,
+    make_venue,
+)
 
 pytestmark = pytest.mark.db
 
@@ -316,3 +325,129 @@ async def test_the_link_in_the_admin_record_is_this_route(
 
     assert resp.status_code == 200
     assert resp.content == front
+
+
+# --- Today's slot panel (22 Dec 2026): staff see the booker's ID card -----------------------------
+#
+# Clicking a booked slot on Today shows the booker's front and back photos under their email. The
+# panel takes ``user_id`` from the board's player and loads both sides through this route, for
+# every student with photos on file (an APPROVED one included), for Super admins and Admins.
+
+TODAY_BOARD = "/api/v1/admin/bookings/today"
+
+
+def _players(board: dict[str, object]) -> list[dict[str, object]]:
+    venues = board["venues"]
+    assert isinstance(venues, list)
+    return [player for venue in venues for slot in venue["slots"] for player in slot["players"]]
+
+
+@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.ADMIN])
+async def test_staff_open_an_approved_bookers_photos_from_the_today_board(
+    db_session: AsyncSession,
+    client_as: ClientAs,
+    storage: Path,
+    frozen_time: FreezeTime,
+    role: Role,
+) -> None:
+    frozen_time("2026-12-14T09:30:00+05:30")
+    student, front, back, front_path, back_path = await student_with_photos(db_session, storage)
+    assert student.verification_status is VerificationStatus.APPROVED
+    court = await make_venue(db_session, await make_sport(db_session, name="Badminton"))
+    await make_booking(db_session, student, court, datetime(2026, 12, 14, 10, tzinfo=IST))
+    staff = client_as(await make_staff(db_session, role=role))
+
+    board = await staff.get(TODAY_BOARD)
+
+    assert board.status_code == 200, board.text
+    (player,) = _players(board.json())
+    assert player["user_id"] == str(student.id)
+    # The board names the booker but never the photos themselves.
+    for secret in (front_path, back_path, "id_card"):
+        assert secret not in board.text
+    for side, expected in (("front", front), ("back", back)):
+        resp = await staff.get(url(str(player["user_id"]), side))
+        assert resp.status_code == 200, resp.text
+        assert resp.content == expected
+        assert resp.headers["cache-control"] == "no-store, private"
+        assert "etag" not in resp.headers
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        VerificationStatus.APPROVED,
+        VerificationStatus.PENDING,
+        VerificationStatus.REVOKED,
+        VerificationStatus.EXPIRED,
+    ],
+)
+@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.ADMIN])
+async def test_both_staff_roles_see_photos_at_every_status_while_they_are_on_file(
+    db_session: AsyncSession,
+    client_as: ClientAs,
+    storage: Path,
+    status: VerificationStatus,
+    role: Role,
+) -> None:
+    front = imaging.encode((64, 48), "WEBP")
+    back = imaging.encode((48, 64), "WEBP")
+    student = await make_student(
+        db_session,
+        status=status,
+        id_card_front_path=write_id_card(front, storage),
+        id_card_back_path=write_id_card(back, storage),
+    )
+    staff = client_as(await make_staff(db_session, role=role))
+
+    got = [(await staff.get(url(student.id, side))).content for side in ("front", "back")]
+
+    assert got == [front, back]
+
+
+async def test_an_approved_booker_without_photos_on_file_is_404_for_both_sides(
+    db_session: AsyncSession, client_as: ClientAs, storage: Path
+) -> None:
+    """Photos deleted on request (or a student approved at the desk without any): the panel
+    shows that there are none; nothing else is served in their place."""
+    student = await make_student(db_session, with_id_card=False)
+    assert student.verification_status is VerificationStatus.APPROVED
+    staff = client_as(await make_staff(db_session, role=Role.ADMIN))
+
+    for side in ("front", "back"):
+        resp = await staff.get(url(student.id, side))
+        assert (resp.status_code, resp.json()) == (404, NOT_FOUND)
+        assert resp.headers["cache-control"] == "no-store"
+
+
+async def test_a_student_never_gets_photos_through_the_board_ids(
+    db_session: AsyncSession, client_as: ClientAs, storage: Path
+) -> None:
+    """A student who learns another student's id (or their own) still cannot load the photos,
+    and cannot read the board that names them."""
+    booker, front, *_ = await student_with_photos(db_session, storage)
+    other = client_as(await make_student(db_session))
+    own = client_as(booker)
+
+    for client in (other, own):
+        board = await client.get(TODAY_BOARD)
+        assert (board.status_code, board.json()["error_code"]) == (403, "FORBIDDEN")
+        for side in ("front", "back"):
+            resp = await client.get(url(booker.id, side))
+            assert (resp.status_code, resp.json()["error_code"]) == (403, "FORBIDDEN")
+            assert front not in resp.content
+
+
+async def test_two_bookers_photos_never_mix_up(
+    db_session: AsyncSession, client_as: ClientAs, storage: Path
+) -> None:
+    """Each id serves only its own files, request after request (nothing is cached by id)."""
+    first, first_front, first_back, *_ = await student_with_photos(db_session, storage)
+    second, second_front, second_back, *_ = await student_with_photos(db_session, storage)
+    staff = client_as(await make_staff(db_session))
+
+    for _ in range(2):
+        assert (await staff.get(url(first.id))).content == first_front
+        assert (await staff.get(url(second.id))).content == second_front
+        assert (await staff.get(url(second.id, "back"))).content == second_back
+        assert (await staff.get(url(first.id, "back"))).content == first_back

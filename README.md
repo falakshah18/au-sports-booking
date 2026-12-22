@@ -1,23 +1,25 @@
-# AU Sports Booking
+# Ahmedabad University Sports Booking
 
 A zero-friction, same-day sports facility booking platform for Ahmedabad University students. It replaces manual registration desks and paper registers with real-time court availability and fair-usage limits.
 
 ## Overview
 
-Students sign in with their `@ahduni.edu.in` Google account, accept the terms and conditions, get verified from their AU ID card (verification expires so graduates lose access), and book a whole court for their group. After booking they can share an invite card with their friends. Sports-office staff work in two roles — **Super admin** and **Admin** — to check IDs, run today's games, block courts, manage staff and review history; only a Super admin changes the booking rules ([ADR-014](docs/05-decisions/ADR-014-sports-office-feedback-dec-2026.md)).
+Students sign in with their `@ahduni.edu.in` Google account, accept the terms and conditions, get verified from their Ahmedabad University ID card (verification expires so graduates lose access), and book a whole court for their group. After booking they can share an invite card with their friends. Sports-office staff work in two roles — **Super admin** and **Admin** — to check IDs, run today's games, block courts, manage staff and review history; only a Super admin changes the booking rules ([ADR-014](docs/05-decisions/ADR-014-sports-office-feedback-dec-2026.md)).
 
 ## Core Features
 
 - Google OAuth restricted to Ahmedabad University accounts
-- Manual student verification with front and back AU ID card uploads, a 6-month renewal, and approve several students at once (every rejection is one student at a time, with its own reason)
+- Manual student verification with front and back University ID card uploads, a 6-month renewal, and approve several students at once (every rejection is one student at a time, with its own reason)
 - Terms and conditions accepted before the ID photos, every time, renewals included (text edited by a Super admin)
-- Auto-refreshing (10–15 s polling), BookMyShow-style availability grid
+- Auto-refreshing (15–30 s polling, paused in hidden tabs), BookMyShow-style courts × hours board with sport photo tiles and their free counts (one request for all sports)
 - Same-day booking with configurable advance-window and operating hours
 - Configurable daily quota per sport or court
 - Whole-court bookings: one student books the court for their group, and shares a picture invite card with friends
 - PostgreSQL venue row lock + partial unique indexes so a court can never be double-booked
 - Two staff roles (Super admin, Admin) with a role-aware staff panel
-- Staff cancellation with a reason
+- Staff cancellation with a reason; staff see the booker's ID card on Today's slot panel
+- A privacy notice in the app that only Super admins edit (versioned and audited, ADR-019)
+- The AU Native look across all three panels, with Ahmedabad University's official logo (ADR-018, ADR-020)
 - Single and recurring (weekday + date range) court blocking with a clash preview and automatic booking preemption
 - Email notifications for approval, revocation, upcoming expiry, and admin cancellations
 - Optional student self-cancellation
@@ -64,7 +66,7 @@ Browser                                        Browser
 - [Pages](docs/02-design/pages.md)
 - [Components](docs/02-design/components.md)
 - [Wireframes](docs/02-design/wireframes.md) — Penpot file, screen inventory and PNG exports (`docs/02-design/wireframes/`, native file in `design/penpot/`)
-- [Brand assets](docs/02-design/assets/brand/README.md) — text wordmark and neutral icon (no AU logo)
+- [Brand assets](docs/02-design/assets/brand/README.md) — the official Ahmedabad University logo versions and the app icons (ADR-020; the text wordmark of #107 was dropped on 22 Dec 2026)
 
 ### Architecture
 
@@ -103,6 +105,9 @@ Browser                                        Browser
 - [Installable App with a Service Worker](docs/05-decisions/ADR-015-installable-app-service-worker.md)
 - [Scale to Zero with a Scheduler Tick](docs/05-decisions/ADR-016-scale-to-zero-scheduler-tick.md)
 - [Staff Book for Themselves; Personal Gmail Only for Listed Super Admins](docs/05-decisions/ADR-017-staff-book-and-personal-super-admin.md)
+- [AU Native Look for the Student Panel](docs/05-decisions/ADR-018-au-native-student-panel.md) (amended 21–22 Dec 2026: staff panels, sign-in, photos)
+- [Super Admins Publish the Privacy Notice in the App; No Under-18 Handling](docs/05-decisions/ADR-019-privacy-notice-in-app.md)
+- [Ahmedabad University's Official Logo, and Never "AU" in the Interface](docs/05-decisions/ADR-020-official-logo-and-university-name.md)
 
 ### Open Items
 
@@ -113,7 +118,7 @@ Browser                                        Browser
 - [Security Scanning](docs/07-operations/security-scanning.md) — dependency, secret and image scanning in CI, Dependabot, repository security settings
 - [Security Policy](SECURITY.md) — how to report a vulnerability privately
 - [Deploying to Firebase](deploy/gcp/README.md) — Hosting + Cloud Run + Cloud SQL: first-time setup, every release, rollback
-- [Privacy and data handling](docs/07-operations/privacy-and-data.md) — what is stored, retention, deleting a student's ID photos
+- [Privacy and data handling](docs/07-operations/privacy-and-data.md) — what is stored, who can see what, retention, the in-app privacy notice, deleting a student's ID photos
 - [User acceptance testing](docs/07-operations/uat/README.md) — scripts for students, Admins and Super admins
 - [Real-device test kit](docs/07-operations/real-device-testing.md), [Performance budget](docs/07-operations/performance-budget.md), [Load test](loadtest/README.md) and [its report](docs/07-operations/load-test-report.md), [Security review](docs/07-operations/security-review.md)
 - [Contributing](CONTRIBUTING.md) — branches, commits, pull requests, branch protection
@@ -134,7 +139,7 @@ Browser                                        Browser
 | Recurring block span | Max 183 days |
 | Court capacity | 1 for every court: one booking takes the whole court |
 | Who approves IDs | Super admin and Admin (fixed) |
-| Terms and conditions | Accepted before the ID photos, every time (first sign-in, after a rejection, every renewal); built-in text (version `2026-12-19`) until a Super admin publishes the sports office's final text (versioned) |
+| Terms and conditions | Accepted before the ID photos, every time (first sign-in, after a rejection, every renewal); built-in text (version `2026-12-21`, following the Sports Handbook 2026-27) until a Super admin publishes the Sports Office's approved text (versioned) |
 
 Super admins change these values on the Booking rules page. Sports and courts are loaded once by the production seed from the sports office's list (see Sample data below); after that only a Super admin changes them, on the Sports & courts page (More menu, Super admin only; ADR-014, decision of 18 Dec 2026). Every court is a whole court.
 
@@ -181,11 +186,11 @@ cd frontend && VITE_USE_MOCKS=false pnpm dev
 
 ## Sample data
 
-Every start runs the seed in the `migrate` service. `python -m app.seed` creates the booking-rules row with its defaults and, only while the database has no sports at all, AU's real sports and courts (9 sports, 18 whole courts, from the sports office's list, with lawn tennis and pickleball as one sport on their shared courts; open items 21 and 33, answered 19 Dec 2026); after that a Super admin changes them on the Sports & courts page. No programmes and no users (the first Super admin comes from `SUPER_ADMIN_EMAILS` at first sign-in). Re-runs never overwrite what a Super admin changed.
+Every start runs the seed in the `migrate` service. `python -m app.seed` creates the booking-rules row with its defaults and, only while the database has no sports at all, the University's real sports and courts (9 sports, 18 whole courts, from the sports office's list, with lawn tennis and pickleball as one sport on their shared courts; open items 21 and 33, answered 19 Dec 2026); after that a Super admin changes them on the Sports & courts page. No programmes and no users (the first Super admin comes from `SUPER_ADMIN_EMAILS` at first sign-in). Re-runs never overwrite what a Super admin changed.
 
-In development, `docker compose up` runs `python -m app.seed --dev` instead, which adds sample data (its own sample courts, not AU's) so every screen has something to show:
+In development, `docker compose up` runs `python -m app.seed --dev` instead, which adds sample data (its own sample courts, not the University's) so every screen has something to show:
 
-- Sports and courts, added only while there are no sports: Badminton Courts 1–3, Table Tennis Tables 1–2, and Tennis, Basketball, Football and Hockey, every one a whole court. They are samples, not AU's courts.
+- Sports and courts, added only while there are no sports: Badminton Courts 1–3, Table Tennis Tables 1–2, and Tennis, Basketball, Football and Hockey, every one a whole court. They are samples, not the University's courts.
 - Staff: `devseed.superadmin@` and `devseed.superadmin2@` (Super admins, the second added but never signed in), `devseed.admin@` and `devseed.admin2@` (Admins), all `@ahduni.edu.in`. No programmes: they are no longer collected.
 - Students `devseed.student01@` … `devseed.student15@`: five waiting for an ID check (one re-uploaded after a rejection), seven approved (one expiring in 20 days), one rejected, one expired and one who has not started onboarding. Everyone who sent photos accepted the terms a minute before, so the rejected and expired ones must accept again before sending new photos. Their ID photos are generated grey cards saying "SAMPLE – NOT A REAL ID".
 - Bookings around the current time (tomorrow's slots late in the evening): several booked courts in the next two slots, one game in progress, and cancellations, plus a week of history. Every student stays within the default limit of one booking per sport per day.
@@ -200,7 +205,7 @@ docker compose exec db psql -U postgres -d au_sports -c "SELECT email, verificat
 
 ## Project Status
 
-The repository contains the product, design, architecture, engineering and decision documentation, the Penpot wireframes, the backend in `backend/` (FastAPI, migrations up to 0025, the worker and the seeds), the frontend in `frontend/` (every screen, on the real API; `VITE_USE_MOCKS=true` runs it against a built-in mock backend), the Docker Compose development stack and the Firebase / Cloud Run deployment scripts in `deploy/gcp/`. V1 is live at https://sportsbooking-ahduni.web.app (since 18 Dec 2026). What is left is in [Open Items](docs/06-open-items.md) and [LAUNCH_CHECKLIST.md](docs/LAUNCH_CHECKLIST.md): the final terms text, AU legal's answers on the privacy notice, an email sender that delivers ([#297](https://github.com/falakshah18/au-sports-booking/issues/297)), real Super admins in place of the interim developer account, and moving the Google Cloud project and billing to AU. New to the project? Start with [handover/README.md](handover/README.md).
+The repository contains the product, design, architecture, engineering and decision documentation, the Penpot wireframes, the backend in `backend/` (FastAPI, migrations up to 0027, the worker and the seeds), the frontend in `frontend/` (every screen, on the real API; `VITE_USE_MOCKS=true` runs it against a built-in mock backend), the Docker Compose development stack and the Firebase / Cloud Run deployment scripts in `deploy/gcp/`. V1 is live at https://sportsbooking-ahduni.web.app (since 18 Dec 2026). What is left is in [Open Items](docs/06-open-items.md) and [LAUNCH_CHECKLIST.md](docs/LAUNCH_CHECKLIST.md): the final terms text, AU legal's answers on the privacy notice, an email sender that delivers ([#297](https://github.com/falakshah18/au-sports-booking/issues/297)), real Super admins in place of the interim developer account, and moving the Google Cloud project and billing to AU. New to the project? Start with [handover/README.md](handover/README.md).
 
 ## Contributing
 

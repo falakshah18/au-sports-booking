@@ -1,4 +1,4 @@
-import { CircleCheck, KeyRound, Minus } from 'lucide-react';
+import { CircleCheck, Minus } from 'lucide-react';
 import { Card } from '@/components/ui';
 import { ROLE_ORDER, roleMatrix, type Access } from './roleCopy';
 import { StaffRoleTag } from './StaffRoleTag';
@@ -25,11 +25,7 @@ export function RoleMatrix() {
   const rows = roleMatrix();
   return (
     <Card as="section" padding="none" className="overflow-hidden" aria-labelledby="role-matrix">
-      <h2
-        id="role-matrix"
-        className="flex items-center gap-2 px-4 py-4 text-lg font-bold text-ink md:px-5"
-      >
-        <KeyRound aria-hidden="true" size={20} strokeWidth={2} className="text-charcoal" />
+      <h2 id="role-matrix" className="px-4 py-4 text-[1.0625rem] font-semibold text-ink md:px-5">
         What each role can do
       </h2>
       {/* A sideways-scrolling region must be keyboard-focusable (WCAG 2.1.1, axe scrollable-region-focusable). */}
@@ -41,7 +37,7 @@ export function RoleMatrix() {
         tabIndex={0}
       >
         <table className="w-full min-w-[32rem] text-left">
-          <thead className="bg-offwhite">
+          <thead className="bg-paper">
             <tr>
               <th scope="col" className="px-4 py-2.5 md:px-5">
                 <span className="sr-only">Task</span>

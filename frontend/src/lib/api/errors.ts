@@ -40,6 +40,8 @@ const MESSAGES: Record<KnownApiErrorCode, string> = {
   TERMS_NOT_ACCEPTED: 'Please read and accept the terms and conditions first.',
   TERMS_VERSION_CHANGED:
     'Someone else published new rules since you opened this page. Reload to see them; your changes stay in the editor.',
+  PRIVACY_VERSION_CHANGED:
+    'Someone else published a new privacy notice since you opened this page. Reload to see it; your changes stay in the editor.',
   DUPLICATE_RESOURCE: 'That name is already used. Pick a different name.',
   RATE_LIMITED: 'Too many tries. Please wait a few seconds and try again.',
   METHOD_NOT_ALLOWED: 'That action is not available. Please reload the page and try again.',

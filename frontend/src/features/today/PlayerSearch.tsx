@@ -55,7 +55,7 @@ export function PlayerSearch({ courts, onPick }: PlayerSearchProps) {
       {searching && (
         <div
           id={resultsId}
-          className="absolute top-full right-0 z-20 mt-1 w-full overflow-hidden rounded-xl border border-line bg-white shadow-lg"
+          className="absolute top-full right-0 z-20 mt-1 w-full overflow-hidden rounded-au border border-line bg-white shadow-lg"
         >
           <p role="status" className="sr-only">
             {matches.length === 0 ? 'No players found' : `${matches.length} found`}
@@ -74,7 +74,7 @@ export function PlayerSearch({ courts, onPick }: PlayerSearchProps) {
                       onPick({ venueId: court.venue_id, start: slot.start });
                       setQuery('');
                     }}
-                    className="flex w-full flex-col items-start px-4 py-2.5 text-left hover:bg-offwhite"
+                    className="flex w-full flex-col items-start px-4 py-2.5 text-left hover:bg-paper"
                   >
                     <span className="font-semibold text-ink">
                       {playerName(player)}

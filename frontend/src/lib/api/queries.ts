@@ -20,6 +20,7 @@ import {
   getMyBookings,
   getQuota,
   getSlots,
+  getSlotSummary,
   getSports,
   getStaffHome,
   getTerms,
@@ -105,6 +106,21 @@ export function useSlots(sportId: number | undefined, date?: IsoDate) {
     placeholderData: keepPreviousData,
     refetchInterval: POLL_SLOTS_MS,
     staleTime: 5_000,
+  });
+}
+
+/**
+ * The free count of every sport for one day (`GET /slots/summary`), for the sport tiles: one
+ * request instead of one `GET /slots` per sport. Not polled (the selected sport's tile follows its
+ * polled grid instead); refetched after a booking or cancellation (`invalidateBookingData`
+ * invalidates every `slots` key) and on focus once a minute old.
+ */
+export function useSlotSummary(date?: IsoDate, options: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: queryKeys.slots.summary(date),
+    queryFn: ({ signal }) => getSlotSummary(date, { signal }),
+    staleTime: 60_000,
+    enabled: options.enabled ?? true,
   });
 }
 

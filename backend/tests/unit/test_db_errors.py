@@ -212,5 +212,6 @@ def test_registry_statuses_match_the_documented_codes() -> None:
         "uq_users_email",
         "uq_job_runs_job_name_run_date",
         "uq_terms_versions_version",
+        "uq_privacy_versions_version",
     } == CALLER_HANDLED_CONSTRAINTS
     assert not CALLER_HANDLED_CONSTRAINTS & set(CONSTRAINT_ERRORS)

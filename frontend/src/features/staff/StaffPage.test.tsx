@@ -77,7 +77,10 @@ describe('StaffPage — Add staff member (Super admin)', () => {
     await user.click(screen.getByRole('button', { name: 'Add staff member' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add staff member' });
 
-    await user.type(within(dialog).getByLabelText(/Their AU email/), 'meera.coach@ahduni.edu.in');
+    await user.type(
+      within(dialog).getByLabelText(/Their Ahmedabad University email/),
+      'meera.coach@ahduni.edu.in',
+    );
     await user.click(within(dialog).getByRole('radio', { name: /^Super admin/ }));
     await user.click(within(dialog).getByRole('button', { name: 'Add as Super admin' }));
 
@@ -103,7 +106,10 @@ describe('StaffPage — Add staff member (Super admin)', () => {
     await screen.findByText('Ravi Kumar');
     await user.click(screen.getByRole('button', { name: 'Add staff member' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add staff member' });
-    await user.type(within(dialog).getByLabelText(/Their AU email/), 'ravi.kumar@ahduni.edu.in');
+    await user.type(
+      within(dialog).getByLabelText(/Their Ahmedabad University email/),
+      'ravi.kumar@ahduni.edu.in',
+    );
     await user.click(within(dialog).getByRole('button', { name: 'Add as Admin' }));
     expect(
       await within(dialog).findByText('This person is already on the staff list.'),
@@ -145,7 +151,10 @@ describe('StaffPage — as an Admin', () => {
     expect(within(dialog).queryByRole('radio')).not.toBeInTheDocument();
     expect(within(dialog).queryByRole('button', { name: /Super admin/ })).not.toBeInTheDocument();
 
-    await user.type(within(dialog).getByLabelText(/Their AU email/), 'neha.desk@ahduni.edu.in');
+    await user.type(
+      within(dialog).getByLabelText(/Their Ahmedabad University email/),
+      'neha.desk@ahduni.edu.in',
+    );
     await user.click(within(dialog).getByRole('button', { name: 'Add as Admin' }));
     expect(await screen.findByText(/Added neha.desk@ahduni.edu.in as Admin/)).toBeInTheDocument();
     expect(db.users.find((u) => u.email === 'neha.desk@ahduni.edu.in')?.role).toBe('admin');

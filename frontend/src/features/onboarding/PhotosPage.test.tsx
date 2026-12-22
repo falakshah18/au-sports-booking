@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { submitOnboarding } from '@/lib/api/endpoints';
@@ -10,7 +10,7 @@ import { createTestQueryClient, makeMe, makeSession, renderRoutes } from '@/test
 import { clearOnboardingDraft } from './draft';
 import { prepareIdPhoto } from './imagePipeline';
 import type * as ImagePipeline from './imagePipeline';
-import PhotosPage, { CONSENT_TEXT, RETENTION_TEXT, UNDER_18_TEXT } from './PhotosPage';
+import PhotosPage, { CONSENT_TEXT, RETENTION_TEXT } from './PhotosPage';
 
 // Canvas/HEIC work can't run in jsdom: hand the picked file straight back.
 vi.mock('./imagePipeline', async (importOriginal) => ({
@@ -61,16 +61,59 @@ describe('PhotosPage (S03)', () => {
   it('is the only onboarding step: no programme or year questions, no terms tick here, no redirect', async () => {
     renderPhotos();
     expect(
-      await screen.findByRole('heading', { name: 'Photograph your AU ID card' }),
+      await screen.findByRole('heading', { name: 'Your Ahmedabad University ID card' }),
     ).toBeInTheDocument();
     expect(screen.queryByLabelText('Your programme')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Year you joined AU')).not.toBeInTheDocument();
     expect(screen.queryByText(/programme|admission/i)).not.toBeInTheDocument();
     // The rules come before the photos, on their own page (ADR-014): only the consent box is here.
     expect(screen.getAllByRole('checkbox')).toHaveLength(1);
+    // 21 Dec 2026: a link to the terms replaces the old "you accepted them before" sentence.
+    const terms = screen.getByRole('link', { name: 'terms and conditions' });
+    expect(terms).toHaveAttribute('href', '/terms');
+    expect(terms).toHaveAttribute('target', '_blank');
+    expect(terms).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(terms.closest('p')).toHaveTextContent(
+      'Sending your photos also confirms that you accept the terms and conditions, as you do each time you renew.',
+    );
+  });
+
+  it('names the University in full and says what the check is for (21 Dec 2026)', () => {
+    renderPhotos();
     expect(
-      screen.getByText(/You accepted the terms and conditions before this step/),
+      screen.getByRole('heading', { level: 1, name: 'Your Ahmedabad University ID card' }),
     ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Photograph both sides of your ID card. The Sports Office checks them once to confirm you are a current student or employee.',
+      ),
+    ).toBeInTheDocument();
+    // Never "AU" where a student can read it.
+    expect(document.body.textContent).not.toMatch(/\bAU\b/);
+  });
+
+  it('shows the three photo tips with the ScanText and SunDim icons', () => {
+    renderPhotos();
+    const tips = screen.getByRole('region', { name: 'Photo tips' });
+    expect(
+      within(tips)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['All 4 corners', 'Text readable', 'No glare']);
+    const icons = [...tips.querySelectorAll('svg')];
+    expect(icons.map((icon) => icon.getAttribute('aria-hidden'))).toEqual(['true', 'true', 'true']);
+    expect(icons[0]).toHaveClass('lucide-scan');
+    expect(icons[1]).toHaveClass('lucide-scan-text');
+    expect(icons[2]).toHaveClass('lucide-sun-dim');
+  });
+
+  it('shows two portrait card slots, photo side first', () => {
+    renderPhotos();
+    const front = screen.getByRole('button', { name: 'Add front side of your ID card' });
+    const back = screen.getByRole('button', { name: 'Add back side of your ID card' });
+    expect(front.compareDocumentPosition(back) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText('Photo side')).toBeInTheDocument();
+    expect(screen.getByText('Barcode side')).toBeInTheDocument();
   });
 
   it('highlights the missing photo instead of disabling the button', async () => {
@@ -79,12 +122,14 @@ describe('PhotosPage (S03)', () => {
 
     expect(screen.getByText('All 4 corners')).toBeInTheDocument();
     await user.upload(screen.getByLabelText('Front photo of your ID card'), jpeg('front.jpg'));
-    expect(await screen.findByText('Front added')).toBeInTheDocument();
+    expect(
+      await screen.findByRole('button', { name: /Retake\s*the front photo/ }),
+    ).toBeInTheDocument();
     const consent = screen.getByRole('checkbox', { name: CONSENT_TEXT });
     // Retention in plain words: 6 months after access ends or earlier on request.
-    expect(consent).toHaveAccessibleDescription(`${RETENTION_TEXT} ${UNDER_18_TEXT}`);
+    expect(consent).toHaveAccessibleDescription(RETENTION_TEXT);
     expect(RETENTION_TEXT).toMatch(/6 months after your access ends/);
-    expect(RETENTION_TEXT).toMatch(/ask the sports office to delete them/);
+    expect(RETENTION_TEXT).toMatch(/ask the Sports Office to delete them/);
     await user.click(consent);
 
     const send = screen.getByRole('button', { name: 'Send for approval' });
@@ -92,7 +137,9 @@ describe('PhotosPage (S03)', () => {
     await user.click(send);
 
     expect(screen.getByText('Add a photo of the back of your ID card.')).toBeInTheDocument();
-    const backTile = screen.getByRole('button', { name: /Take a photo of the back/ });
+    const backTile = screen.getByRole('button', {
+      name: 'Add back side of your ID card',
+    });
     expect(backTile).toHaveFocus();
     expect(backTile).toHaveAccessibleDescription('Add a photo of the back of your ID card.');
     expect(submitOnboarding).not.toHaveBeenCalled();
@@ -102,22 +149,33 @@ describe('PhotosPage (S03)', () => {
     renderPhotos();
     expect(screen.getByRole('checkbox', { name: CONSENT_TEXT })).not.toBeChecked();
     expect(CONSENT_TEXT).toBe(
-      'I agree that AU sports staff can keep these photos to confirm who I am. They are never shown to other students.',
+      'I agree that the Sports Office may keep these photos to verify that I am a current member of Ahmedabad University. They are never shown to other students.',
     );
     const link = screen.getByRole('link', { name: /How we use your data/ });
     expect(link).toHaveAttribute('href', '/privacy');
     expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    // A new tab, so the chosen photos are not lost; the screen reader hears that too.
+    expect(link).toHaveTextContent('How we use your data (opens in a new tab)');
+    expect(within(link).getByText('(opens in a new tab)', { exact: false })).toHaveClass('sr-only');
   });
 
-  it('covers students under 18 in the consent and points them to the notice (H5)', () => {
+  it('marks the privacy link with the ShieldCheck icon, hidden from screen readers', () => {
     renderPhotos();
-    const consent = screen.getByRole('checkbox', { name: CONSENT_TEXT });
-    expect(consent).toHaveAccessibleDescription(`${RETENTION_TEXT} ${UNDER_18_TEXT}`);
-    expect(UNDER_18_TEXT).toMatch(/under 18/);
-    const link = screen.getByRole('link', { name: /If you are under 18/ });
-    expect(link).toHaveAttribute('href', '/privacy#under-18');
-    expect(link).toHaveAttribute('target', '_blank');
-    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    const icon = screen.getByRole('link', { name: /How we use your data/ }).querySelector('svg');
+    expect(icon).toHaveClass('lucide-shield-check');
+    expect(icon).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it('has no under-18 wording or link any more: every user is an adult (21 Dec 2026)', () => {
+    renderPhotos();
+    expect(screen.queryByText(/under 18/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /under 18/i })).not.toBeInTheDocument();
+    expect(document.querySelector('a[href*="under-18"]')).toBeNull();
+  });
+
+  it('says the photos are used only for this check (RETENTION_TEXT)', () => {
+    expect(RETENTION_TEXT).toMatch(/^The photos are used only for this check\./);
   });
 
   it('keeps photos of a student who is never approved for 6 months after the last upload or rejection (G29)', () => {
@@ -125,16 +183,18 @@ describe('PhotosPage (S03)', () => {
     expect(RETENTION_TEXT).toMatch(/your last upload or rejection, if your ID is never approved/);
   });
 
-  it('gives the notice links a 44 px touch target', () => {
+  it('gives the privacy link a 44 px touch target', () => {
     renderPhotos();
-    for (const name of [/How we use your data/, /If you are under 18/]) {
-      expect(screen.getByRole('link', { name })).toHaveClass('min-h-11');
-    }
+    expect(screen.getByRole('link', { name: /How we use your data/ })).toHaveClass('min-h-11');
   });
 
-  it('promises a check within a few days, not 1 working day (13 Dec 2026)', () => {
+  it('promises a check within a few days, not 1 working day, beside the Clock icon (13 Dec 2026)', () => {
     renderPhotos();
-    expect(screen.getByText('Usually approved within a few days')).toBeInTheDocument();
+    const note = screen.getByText('Usually approved within a few days');
+    expect(note).toBeInTheDocument();
+    const clock = note.querySelector('svg');
+    expect(clock).toHaveClass('lucide-clock');
+    expect(clock).toHaveAttribute('aria-hidden', 'true');
     expect(screen.queryByText(/working day/)).not.toBeInTheDocument();
   });
 
@@ -149,7 +209,7 @@ describe('PhotosPage (S03)', () => {
     expect(
       screen.getByText('Tick the box to agree before you send your photos.'),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Take a photo of the front/ })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Add front side of your ID card' })).toHaveFocus();
     expect(submitOnboarding).not.toHaveBeenCalled();
   });
 
@@ -161,7 +221,7 @@ describe('PhotosPage (S03)', () => {
 
     await user.upload(screen.getByLabelText('Front photo of your ID card'), jpeg('front.jpg'));
     await user.upload(screen.getByLabelText('Back photo of your ID card'), jpeg('back.jpg'));
-    await screen.findByText('Back added');
+    await screen.findByRole('button', { name: /Retake\s*the back photo/ });
     await user.click(screen.getByRole('checkbox', { name: CONSENT_TEXT }));
     await user.click(screen.getByRole('button', { name: 'Send for approval' }));
 
@@ -196,7 +256,7 @@ describe('PhotosPage (S03)', () => {
     expect(screen.getByText(/The photo is blurry\./)).toBeInTheDocument();
     await user.upload(screen.getByLabelText('Front photo of your ID card'), jpeg('front.jpg'));
     await user.upload(screen.getByLabelText('Back photo of your ID card'), jpeg('back.jpg'));
-    await screen.findByText('Back added');
+    await screen.findByRole('button', { name: /Retake\s*the back photo/ });
     await user.click(screen.getByRole('checkbox', { name: CONSENT_TEXT }));
     await user.click(screen.getByRole('button', { name: 'Send for approval' }));
 
@@ -204,15 +264,15 @@ describe('PhotosPage (S03)', () => {
     expect(
       await screen.findAllByText('Please upload a JPEG, PNG or WebP photo under 5 MB.'),
     ).toHaveLength(2);
-    expect(screen.getByText('Front added')).toBeInTheDocument();
-    expect(screen.getByText('Back added')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Retake\s*the front photo/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Retake\s*the back photo/ })).toBeInTheDocument();
     expect(screen.queryByText('Waiting page')).not.toBeInTheDocument();
   });
 
   async function fillAndSend(user: ReturnType<typeof userEvent.setup>) {
     await user.upload(screen.getByLabelText('Front photo of your ID card'), jpeg('front.jpg'));
     await user.upload(screen.getByLabelText('Back photo of your ID card'), jpeg('back.jpg'));
-    await screen.findByText('Back added');
+    await screen.findByRole('button', { name: /Retake\s*the back photo/ });
     await user.click(screen.getByRole('checkbox', { name: CONSENT_TEXT }));
     await user.click(screen.getByRole('button', { name: 'Send for approval' }));
   }
@@ -227,8 +287,8 @@ describe('PhotosPage (S03)', () => {
         "Your photos didn't finish sending. Check your connection and try again.",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByText('Front added')).toBeInTheDocument();
-    expect(screen.getByText('Back added')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Retake\s*the front photo/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Retake\s*the back photo/ })).toBeInTheDocument();
   });
 
   it('stays on the page with the server message on INVALID_ONBOARDING', async () => {
@@ -240,9 +300,11 @@ describe('PhotosPage (S03)', () => {
     await fillAndSend(user);
     expect(await screen.findByText("Your photos weren't sent")).toBeInTheDocument();
     expect(screen.getByText('Your ID is already approved.')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Photograph your AU ID card' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'Your Ahmedabad University ID card' }),
+    ).toBeInTheDocument();
     // The photos stay, so the student does not have to take them again.
-    expect(screen.getByText('Front added')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Retake\s*the front photo/ })).toBeInTheDocument();
   });
 
   it('does not send the old photo while its retake is still getting ready', async () => {
@@ -251,7 +313,7 @@ describe('PhotosPage (S03)', () => {
     renderPhotos();
     await user.upload(screen.getByLabelText('Front photo of your ID card'), jpeg('blurry.jpg'));
     await user.upload(screen.getByLabelText('Back photo of your ID card'), jpeg('back.jpg'));
-    await screen.findByText('Back added');
+    await screen.findByRole('button', { name: /Retake\s*the back photo/ });
     await user.click(screen.getByRole('checkbox', { name: CONSENT_TEXT }));
 
     // Retake the front; the new photo takes a while to get ready.
@@ -268,7 +330,9 @@ describe('PhotosPage (S03)', () => {
     expect(screen.getByText(wait)).toBeInTheDocument();
 
     finish(jpeg('sharp.jpg'));
-    expect(await screen.findByText('Front added')).toBeInTheDocument();
+    expect(
+      await screen.findByRole('button', { name: /Retake\s*the front photo/ }),
+    ).toBeInTheDocument();
     expect(screen.queryByText(wait)).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Send for approval' }));
     expect(await screen.findByText('Waiting page')).toBeInTheDocument();
@@ -283,7 +347,7 @@ describe('PhotosPage (S03)', () => {
     renderPhotos();
     await user.upload(screen.getByLabelText('Front photo of your ID card'), jpeg('front.jpg'));
     await user.upload(screen.getByLabelText('Back photo of your ID card'), jpeg('back.jpg'));
-    await screen.findByText('Back added');
+    await screen.findByRole('button', { name: /Retake\s*the back photo/ });
     await user.click(screen.getByRole('checkbox', { name: CONSENT_TEXT }));
 
     const send = screen.getByRole('button', { name: 'Send for approval' });

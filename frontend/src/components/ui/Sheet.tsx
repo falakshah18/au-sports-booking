@@ -3,6 +3,7 @@ import { useId, useRef, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from '@/lib/cn';
 import { IconButton } from './IconButton';
+import { useSurface } from './surface';
 import { useFocusTrap } from './useFocusTrap';
 
 export interface SheetProps {
@@ -30,6 +31,8 @@ export interface SheetProps {
   eyebrow?: ReactNode;
   /** Native only: a decorative graphic before the title (a SportMark). */
   titleMark?: ReactNode;
+  /** Native only: a picture between the eyebrow line and the title (the court's photo). */
+  media?: ReactNode;
   className?: string;
 }
 
@@ -55,12 +58,14 @@ function SheetPanel({
   initialFocusRef,
   hideCloseButton = false,
   closeLabel = 'Close',
-  variant = 'default',
+  variant,
   eyebrow,
   titleMark,
+  media,
   className,
 }: SheetProps) {
-  const native = variant === 'native';
+  // Inside the student and staff panels sheets take the AU Native look unless told otherwise.
+  const native = useSurface(variant) === 'native';
   const panelRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const descriptionId = useId();
@@ -87,7 +92,7 @@ function SheetPanel({
         className={cn(
           'relative flex max-h-[92dvh] w-full animate-sheet-up flex-col overflow-hidden bg-white shadow-xl',
           native
-            ? 'rounded-t-au border-t-3 border-au-red md:rounded-au'
+            ? 'rounded-t-2xl bg-paper [--radius-au:6px] md:rounded-xl'
             : 'rounded-t-2xl md:rounded-2xl',
           sizes[size],
           className,
@@ -97,27 +102,28 @@ function SheetPanel({
           <>
             <div
               aria-hidden="true"
-              className="mx-auto mt-2.5 h-1 w-9 rounded-[2px] bg-handle md:hidden"
+              className="mx-auto mt-2.5 h-1 w-9 rounded-full bg-line-strong md:hidden"
             />
-            <div className="flex items-center justify-between gap-3 px-5 pt-2 md:px-6 md:pt-4">
-              <span className="eyebrow-au">{eyebrow}</span>
+            <div className="flex items-center justify-between gap-3 px-5 pt-1.5 md:px-6 md:pt-4">
+              <span className="text-[0.8125rem] text-slate">{eyebrow}</span>
               {!hideCloseButton && (
                 <button
                   type="button"
                   onClick={onClose}
-                  className="-mr-2 inline-flex min-h-11 items-center gap-1 rounded-au px-2 text-[0.9375rem] font-semibold text-ink"
+                  className="-mr-2 inline-flex min-h-11 items-center gap-1 rounded-md px-2 text-[0.875rem] font-semibold text-ink hover:bg-white"
                 >
-                  <X aria-hidden="true" size={18} strokeWidth={2} />
+                  <X aria-hidden="true" size={17} strokeWidth={2} />
                   {closeLabel}
                 </button>
               )}
             </div>
-            <div className="flex items-center gap-3.5 px-5 pb-2 md:px-6">
+            {media && <div className="px-5 pb-1 md:px-6">{media}</div>}
+            <div className="flex items-center gap-3.5 px-5 pt-3 pb-2 md:px-6">
               {titleMark}
               <div className="min-w-0 flex-1">
                 <h2
                   id={titleId}
-                  className="font-display text-[1.8125rem] leading-[1.1] font-bold text-au-red"
+                  className="font-display text-[1.75rem] leading-[1.1] font-normal tracking-[-0.01em] text-ink"
                 >
                   {title}
                 </h2>
@@ -158,7 +164,7 @@ function SheetPanel({
             className={cn(
               'flex flex-col gap-2 px-5 pb-[max(1rem,env(safe-area-inset-bottom))] md:px-6',
               native
-                ? 'gap-1 pt-1 pb-[max(1.875rem,env(safe-area-inset-bottom))]'
+                ? 'gap-1 pt-3 pb-[max(1.5rem,env(safe-area-inset-bottom))]'
                 : 'border-t border-line pt-4 md:flex-row-reverse md:justify-start',
             )}
           >

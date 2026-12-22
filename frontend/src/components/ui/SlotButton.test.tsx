@@ -50,7 +50,8 @@ const CASES: Case[] = [
   {
     state: 'blocked',
     blockReason: 'Practice',
-    text: 'Closed · Practice',
+    // The reason sits on a second line under "Closed" (narrow board cells).
+    text: 'Closed Practice',
     name: '4:00 PM, Closed · Practice, Court 1',
     display: 'blocked',
     disabled: true,
@@ -156,56 +157,30 @@ describe('SlotButton', () => {
 
   it('always shows words, not just colour', () => {
     render(<SlotButton state="blocked" time="6:00 PM" blockReason="Practice" />);
-    expect(screen.getByText('Closed · Practice')).toBeVisible();
+    expect(screen.getByText('Closed Practice')).toBeVisible();
     expect(screen.getByText('6:00 PM')).toBeVisible();
   });
 
-  // AU Native court cell (SPEC §4.5): the court name over the state in words, one per state.
-  it.each([
-    {
-      state: 'open',
-      selected: false,
-      words: 'Free',
-      name: '7:00 PM, Court 3, Free, book the whole court',
-    },
-    { state: 'open', selected: true, words: 'Selected', name: '7:00 PM, Court 3, Selected' },
-    {
-      state: 'full',
-      selected: false,
-      words: 'Booked',
-      name: '7:00 PM, Court 3, Booked, by someone else',
-    },
-    {
-      state: 'blocked',
-      selected: false,
-      words: 'Closed · Practice',
-      name: '7:00 PM, Court 3, Closed · Practice',
-    },
-    { state: 'mine', selected: false, words: 'Yours', name: '7:00 PM, Court 3, Yours' },
-    {
-      state: 'limit',
-      selected: false,
-      words: 'Limit reached',
-      name: "7:00 PM, Court 3, Limit reached, you've used your bookings for today",
-    },
-  ] as const)('court cell: $state (selected: $selected) reads "Court 3 / $words"', (c) => {
+  it('puts a closed reason on its own line, at most two lines, never cut mid-word', () => {
     render(
-      <SlotButton
-        variant="court"
-        state={c.state}
-        selected={c.selected}
-        time="7:00 PM"
-        contextLabel="Court 3"
-        blockReason={c.state === 'blocked' ? 'Practice' : null}
-      />,
+      <SlotButton state="blocked" time="6:00 PM" hideTime blockReason="Inter-college practice" />,
     );
-    const button = screen.getByRole('button', { name: c.name });
-    expect(button).toHaveTextContent(`Court 3 ${c.words}`);
-    expect(button.querySelector('[data-status]')).toHaveTextContent(c.words);
-    expect(screen.queryByText('7:00 PM')).not.toBeInTheDocument();
+    const words = screen.getByText('Closed Inter-college practice');
+    expect(words.textContent).toBe('Closed\nInter-college practice');
+    expect(words).toHaveClass('whitespace-pre-line', 'line-clamp-2', 'break-words');
+    // The full reason is still in the name for screen readers.
+    expect(screen.getByRole('button')).toHaveAccessibleName(
+      '6:00 PM, Closed · Inter-college practice',
+    );
+  });
+
+  it('a board cell (hideTime) shows only the state; the column head and row head say the rest', () => {
+    render(<SlotButton state="open" time="7:00 PM" hideTime contextLabel="Court 3" />);
+    const button = screen.getByRole('button', {
+      name: '7:00 PM, Free, Court 3, book the whole court',
+    });
+    expect(button).toHaveTextContent(/^Free$/);
     expect(labelInNameMismatch(button)).toBeNull();
-    // The selected cell adds a check icon to the word.
-    expect(button.querySelector('svg') !== null).toBe(c.selected);
   });
 
   it('hides the time line when hideTime is set but keeps it in the accessible name', () => {
@@ -245,7 +220,7 @@ describe('SlotButton', () => {
     render(
       <SlotButton state="blocked" time="2:00 PM" blockReason={'<img src=x onerror=alert(1)>'} />,
     );
-    expect(screen.getByText('Closed · <img src=x onerror=alert(1)>')).toBeInTheDocument();
+    expect(screen.getByText('Closed <img src=x onerror=alert(1)>')).toBeInTheDocument();
     expect(document.querySelector('img')).toBeNull();
   });
 });

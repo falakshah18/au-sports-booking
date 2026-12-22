@@ -1,8 +1,8 @@
 /**
  * The Invite friends card: what it says (a pure model, shared by the on-screen preview and the
  * picture) and the 1080 × 1350 PNG drawn on a canvas for the share sheet / "Save image".
- * AU Native (handoff SPEC §4.13): white ground, "AU Sports" over an ink rule, AU's own photo of
- * the venue, the sport mark, the sport in Playfair and Day / Time / Court columns.
+ * Set like a printed ticket on warm paper: AU's own photo of the sport, the sport in Playfair,
+ * Day / Time / Court between hairlines, who booked it, and AU's logo.
  * No dependencies: the canvas uses the app's own self-hosted fonts and the bundled (same-origin)
  * photos, so it is never tainted.
  *
@@ -10,6 +10,7 @@
  * own 1200 × 630 preview of it (backend `app/api/invite.py`, ADR-018); a friend who taps it lands
  * on the Book page with that time picked out.
  */
+import auLogo from '@/assets/brand/au-logo.webp';
 import { sportMeta } from '@/components/brand/sportMeta';
 import type { Booking } from '@/lib/api/types';
 import { toIstDateString } from '@/lib/time';
@@ -95,13 +96,13 @@ export function inviteCardAlt(model: InviteCardModel): string {
   return `Invite card: ${model.sport}, ${model.court}, ${model.day}, ${model.time}. ${by} the whole court.`;
 }
 
-/** "badminton-court-2-friday-11-december.png" */
+/** "badminton-court-2-friday-11-december.jpg" */
 export function inviteFileName(model: InviteCardModel): string {
   const slug = `${model.sport} ${model.court} ${model.day}`
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
-  return `${slug || 'invite'}.png`;
+  return `${slug || 'invite'}.jpg`;
 }
 
 /** What a sport's bookable place is called on the card: "Court", "Table", "Net" or "Ground". */
@@ -131,28 +132,57 @@ export function shortDay(day: string): string {
 
 export const CARD_WIDTH = 1080;
 export const CARD_HEIGHT = 1350;
-/** Longest wait for the venue photo; after that the card is drawn without it. */
+/** Longest wait for the photo or logo; after that the card is drawn without it. */
 export const PHOTO_TIMEOUT_MS = 4000;
 
+/**
+ * The card's layout in picture pixels (1080 × 1350). The on-screen preview scales the same
+ * numbers (`InviteCardPreview`), so the two always match.
+ */
+export const CARD = {
+  margin: 64,
+  photo: { y: 64, h: 640, radius: 14 },
+  invitedBaseline: 792,
+  sportBaseline: 918,
+  rule1: 968,
+  labelBaseline: 1030,
+  valueBaseline: 1084,
+  rule2: 1128,
+  hostBaseline: 1190,
+  logo: { y: 1228, h: 72 },
+  addressBaseline: 1278,
+} as const;
+
+const PAPER = '#FAF8F5';
 const RED = '#801214';
 const INK = '#1E2222';
 const SLATE = '#5F6566';
-const STONE = '#F2EFEC';
-const GOLD = '#AE9562';
-const WHITE = '#FFFFFF';
+const LINE = '#DDD7CE';
+const STONE = '#EFEBE5';
 const DISPLAY = '"Playfair Display", Georgia, serif';
 const SANS = '"Source Sans 3", "Segoe UI", system-ui, sans-serif';
+const INNER = CARD_WIDTH - CARD.margin * 2;
 
-const MARGIN = 72;
-const INNER = CARD_WIDTH - MARGIN * 2;
-const RULE_Y = 152;
-const PHOTO_Y = 184;
-const PHOTO_H = Math.round(CARD_HEIGHT * 0.46); // 621
-const MARK_Y = PHOTO_Y + PHOTO_H + 40;
-const MARK_SIZE = 84;
-const SPORT_BASELINE = 1090;
-const COLUMNS_Y = 1140;
-const FOOT_BASELINE = 1305;
+/** The card's photo and where to centre it: the sport's AU photo, centred (the card's frame is
+ * the photo's own 952 × 640 shape). */
+export function invitePhoto(sport: string): { src: string | null; focus: string } {
+  return { src: sportMeta(sport).photo, focus: '50% 50%' };
+}
+
+/** "Ananya booked the whole court · Sports Complex" (the line under the details). */
+export function inviteHostLine(model: InviteCardModel, where: string | null): string {
+  const who = model.host ? `${model.host} booked the whole court` : 'The whole court is booked';
+  return where ? `${who} · ${where}` : who;
+}
+
+/** The three details on the card: Day, Time and Court (or Table, Net, Ground). */
+export function inviteDetails(model: InviteCardModel): Array<[string, string]> {
+  return [
+    ['Day', shortDay(model.day)],
+    ['Time', model.time],
+    [inviteUnit(model.court, model.sport), model.court],
+  ];
+}
 
 /** Largest font size (down to `min`) at which `text` fits `maxWidth`; ellipsised below that. */
 function fitText(
@@ -172,7 +202,7 @@ function fitText(
     maxWidth: number;
   },
 ): { text: string; size: number } {
-  for (let size = max; size >= min; size -= 4) {
+  for (let size = max; size >= min; size -= 2) {
     ctx.font = `${weight} ${size}px ${family}`;
     if (ctx.measureText(text).width <= maxWidth) return { text, size };
   }
@@ -182,106 +212,8 @@ function fitText(
   return { text: `${cut.trimEnd()}…`, size: min };
 }
 
-/**
- * Small caps with tracking ("AHMEDABAD UNIVERSITY"). Uses the canvas's own letterSpacing where
- * the browser has it, otherwise draws letter by letter.
- */
-function drawTracked(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  x: number,
-  y: number,
-  tracking: number,
-  align: 'left' | 'right' = 'left',
-) {
-  ctx.textAlign = 'left';
-  // Older Safari and Firefox have no letterSpacing; `as object` keeps TypeScript from narrowing
-  // ctx to never in the fallback.
-  if ('letterSpacing' in (ctx as object)) {
-    ctx.letterSpacing = `${tracking}px`;
-    // The spacing also follows the last letter: leave it out of a right-aligned line.
-    const width = ctx.measureText(text).width - tracking;
-    ctx.fillText(text, align === 'right' ? x - width : x, y);
-    ctx.letterSpacing = '0px';
-    return;
-  }
-  const chars = Array.from(text);
-  const width =
-    chars.reduce((sum, c) => sum + ctx.measureText(c).width, 0) + tracking * (chars.length - 1);
-  let at = align === 'right' ? x - width : x;
-  for (const c of chars) {
-    ctx.fillText(c, at, y);
-    at += ctx.measureText(c).width + tracking;
-  }
-}
-
-const OUTER: Array<[number, number]> = [
-  [17, 1.5],
-  [83, 1.5],
-  [98.5, 17],
-  [98.5, 83],
-  [83, 98.5],
-  [17, 98.5],
-  [1.5, 83],
-  [1.5, 17],
-];
-const INNER_RULE: Array<[number, number]> = [
-  [19.5, 8],
-  [80.5, 8],
-  [92, 19.5],
-  [92, 80.5],
-  [80.5, 92],
-  [19.5, 92],
-  [8, 80.5],
-  [8, 19.5],
-];
-
-function plaque(ctx: CanvasRenderingContext2D, points: Array<[number, number]>) {
-  ctx.beginPath();
-  points.forEach(([px, py], i) => (i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
-  ctx.closePath();
-}
-
-/**
- * The SportMark (components/brand/SportMark.tsx) on a canvas: `on` is AU Red with a gold inner
- * rule and white initials; `line` is an AU Red outline on white (used on the stone panel).
- */
-function drawSportMark(
-  ctx: CanvasRenderingContext2D,
-  sport: string,
-  x: number,
-  y: number,
-  size: number,
-  mode: 'on' | 'line',
-) {
-  const on = mode === 'on';
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(size / 100, size / 100);
-  plaque(ctx, OUTER);
-  ctx.fillStyle = on ? RED : WHITE;
-  ctx.fill();
-  ctx.lineWidth = 2.6;
-  ctx.strokeStyle = RED;
-  ctx.stroke();
-  plaque(ctx, INNER_RULE);
-  ctx.lineWidth = 1.2;
-  ctx.strokeStyle = on ? GOLD : RED;
-  ctx.globalAlpha = on ? 1 : 0.55;
-  ctx.stroke();
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = on ? WHITE : RED;
-  ctx.font = `700 42px ${DISPLAY}`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(sportMeta(sport).initials, 50, 53);
-  ctx.restore();
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'alphabetic';
-}
-
-/** Loads a bundled photo; null when there is none, it fails, or it takes too long. */
-function loadPhoto(src: string | null): Promise<HTMLImageElement | null> {
+/** Loads a bundled image; null when there is none, it fails, or it takes too long. */
+function loadImage(src: string | null): Promise<HTMLImageElement | null> {
   if (!src || typeof Image === 'undefined') return Promise.resolve(null);
   return new Promise((resolve) => {
     const img = new Image();
@@ -298,10 +230,17 @@ function loadPhoto(src: string | null): Promise<HTMLImageElement | null> {
   });
 }
 
-/** Draws `img` to fill the box, cropping the overflow from the middle (CSS object-fit: cover). */
+/** "52% 66%" → [0.52, 0.66]; the centre when it can't be read. */
+function focusPoint(focus: string): [number, number] {
+  const [x, y] = focus.split(/\s+/).map((part) => parseFloat(part) / 100);
+  return [Number.isFinite(x) ? x : 0.5, Number.isFinite(y) ? y : 0.5];
+}
+
+/** Draws `img` to fill the box, cropped around `focus` (CSS object-fit: cover + object-position). */
 function drawCover(
   ctx: CanvasRenderingContext2D,
   img: HTMLImageElement,
+  focus: string,
   x: number,
   y: number,
   w: number,
@@ -310,7 +249,60 @@ function drawCover(
   const scale = Math.max(w / img.naturalWidth, h / img.naturalHeight);
   const sw = w / scale;
   const sh = h / scale;
-  ctx.drawImage(img, (img.naturalWidth - sw) / 2, (img.naturalHeight - sh) / 2, sw, sh, x, y, w, h);
+  const [fx, fy] = focusPoint(focus);
+  ctx.drawImage(
+    img,
+    (img.naturalWidth - sw) * fx,
+    (img.naturalHeight - sh) * fy,
+    sw,
+    sh,
+    x,
+    y,
+    w,
+    h,
+  );
+}
+
+function roundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+) {
+  ctx.beginPath();
+  if (typeof ctx.roundRect === 'function') {
+    ctx.roundRect(x, y, w, h, r);
+  } else {
+    ctx.rect(x, y, w, h);
+  }
+}
+
+/** A faint film grain over the photo, so AU's small originals don't look smeared when enlarged. */
+function grain(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) {
+  const tile = document.createElement('canvas');
+  tile.width = 160;
+  tile.height = 160;
+  const tctx = context2d(tile);
+  if (!tctx || typeof tctx.createImageData !== 'function') return;
+  const data = tctx.createImageData(160, 160);
+  for (let i = 0; i < data.data.length; i += 4) {
+    const v = 128 + (Math.random() - 0.5) * 90;
+    data.data[i] = v;
+    data.data[i + 1] = v;
+    data.data[i + 2] = v;
+    data.data[i + 3] = 255;
+  }
+  tctx.putImageData(data, 0, 0);
+  const pattern = ctx.createPattern(tile, 'repeat');
+  if (!pattern) return;
+  ctx.save();
+  ctx.globalAlpha = 0.07;
+  ctx.globalCompositeOperation = 'overlay';
+  ctx.fillStyle = pattern;
+  ctx.fillRect(x, y, w, h);
+  ctx.restore();
 }
 
 function context2d(canvas: HTMLCanvasElement): CanvasRenderingContext2D | null {
@@ -324,6 +316,10 @@ function context2d(canvas: HTMLCanvasElement): CanvasRenderingContext2D | null {
 /**
  * Draws the card and returns it as a PNG file, or null when the browser can't draw on a canvas
  * (then the sheet still shares the message on its own).
+ *
+ * Layout (`CARD`): AU's photo of the sport inset like a print, "You're invited to play", the sport
+ * in Playfair, Day / Time / Court between two hairlines, who booked it and where, then AU's logo
+ * and the app's address.
  */
 export async function renderInviteCard(model: InviteCardModel): Promise<File | null> {
   if (typeof document === 'undefined') return null;
@@ -334,144 +330,127 @@ export async function renderInviteCard(model: InviteCardModel): Promise<File | n
   if (!ctx || typeof ctx.measureText !== 'function') return null;
 
   const meta = sportMeta(model.sport);
-  // Without the fonts the first picture can fall back to Georgia/Arial; the photo is drawn only
-  // once it has loaded.
-  const [, photo] = await Promise.all([
+  const picture = invitePhoto(model.sport);
+  // Without the fonts the first picture can fall back to Georgia/Arial.
+  const [, photo, logo] = await Promise.all([
     Promise.allSettled([
-      document.fonts?.load(`700 120px ${DISPLAY}`),
-      document.fonts?.load(`600 48px ${DISPLAY}`),
+      document.fonts?.load(`400 120px ${DISPLAY}`),
       document.fonts?.load(`600 48px ${SANS}`),
       document.fonts?.load(`400 48px ${SANS}`),
     ]),
-    loadPhoto(meta.photo),
+    loadImage(picture.src),
+    loadImage(auLogo),
   ]);
 
-  ctx.fillStyle = WHITE;
+  const M = CARD.margin;
+  ctx.fillStyle = PAPER;
   ctx.fillRect(0, 0, CARD_WIDTH, CARD_HEIGHT);
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';
 
-  // 1. "AU Sports" and "AHMEDABAD UNIVERSITY" over an ink rule.
-  ctx.fillStyle = RED;
-  ctx.font = `700 60px ${DISPLAY}`;
-  ctx.fillText('AU Sports', MARGIN, 118);
-  ctx.fillStyle = SLATE;
-  ctx.font = `600 27px ${SANS}`;
-  drawTracked(ctx, 'AHMEDABAD UNIVERSITY', CARD_WIDTH - MARGIN, 112, 27 * 0.11, 'right');
-  ctx.fillStyle = INK;
-  ctx.fillRect(MARGIN, RULE_Y, INNER, 2);
-
-  // 2. The venue photo with its caption tab, or a stone panel with the mark when there is none.
+  // 1. AU's photo of the sport, inset with rounded corners; a stone panel with the initials if none.
+  const { y: py, h: ph, radius } = CARD.photo;
+  ctx.save();
+  roundedRect(ctx, M, py, INNER, ph, radius);
+  ctx.clip();
   if (photo) {
-    drawCover(ctx, photo, 0, PHOTO_Y, CARD_WIDTH, PHOTO_H);
-    const caption = meta.where ? `${model.sport}, ${meta.where}` : model.sport;
-    const tab = fitText(ctx, caption, {
-      weight: 400,
-      family: SANS,
-      max: 28,
-      min: 22,
-      maxWidth: CARD_WIDTH - MARGIN * 2,
-    });
-    ctx.font = `400 ${tab.size}px ${SANS}`;
-    const tabW = MARGIN + ctx.measureText(tab.text).width + 28;
-    const tabH = tab.size + 26;
-    ctx.fillStyle = WHITE;
-    ctx.fillRect(0, PHOTO_Y + PHOTO_H - tabH, tabW, tabH);
-    ctx.fillStyle = SLATE;
-    ctx.fillText(tab.text, MARGIN, PHOTO_Y + PHOTO_H - 12);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    if ('filter' in (ctx as object)) ctx.filter = 'saturate(0.94) contrast(1.04)';
+    drawCover(ctx, photo, picture.focus, M, py, INNER, ph);
+    if ('filter' in (ctx as object)) ctx.filter = 'none';
+    grain(ctx, M, py, INNER, ph);
   } else {
     ctx.fillStyle = STONE;
-    ctx.fillRect(0, PHOTO_Y, CARD_WIDTH, PHOTO_H);
-    drawSportMark(
-      ctx,
-      model.sport,
-      (CARD_WIDTH - 200) / 2,
-      PHOTO_Y + (PHOTO_H - 200) / 2,
-      200,
-      'line',
-    );
+    ctx.fillRect(M, py, INNER, ph);
+    ctx.fillStyle = RED;
+    ctx.font = `400 180px ${DISPLAY}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(meta.initials, CARD_WIDTH / 2, py + ph / 2);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
   }
+  ctx.restore();
 
-  // 3. SportMark beside "YOU'RE INVITED TO PLAY".
-  drawSportMark(ctx, model.sport, MARGIN, MARK_Y, MARK_SIZE, 'on');
-  ctx.fillStyle = RED;
-  ctx.font = `600 30px ${SANS}`;
-  drawTracked(ctx, "YOU'RE INVITED TO PLAY", MARGIN + MARK_SIZE + 28, MARK_Y + 53, 30 * 0.16);
-
-  // 4. The sport, as large as fits.
+  // 2. "You're invited to play" and the sport.
+  ctx.fillStyle = SLATE;
+  ctx.font = `400 34px ${SANS}`;
+  ctx.fillText("You're invited to play", M, CARD.invitedBaseline);
   const sport = fitText(ctx, model.sport, {
-    weight: 700,
+    weight: 400,
     family: DISPLAY,
-    max: 160,
+    max: 136,
     min: 72,
     maxWidth: INNER,
   });
   ctx.fillStyle = INK;
-  ctx.font = `700 ${sport.size}px ${DISPLAY}`;
-  ctx.fillText(sport.text, MARGIN - 4, SPORT_BASELINE);
+  ctx.font = `400 ${sport.size}px ${DISPLAY}`;
+  ctx.fillText(sport.text, M - 3, CARD.sportBaseline);
 
-  // 5. Day / Time / Court under an ink rule.
-  ctx.fillStyle = INK;
-  ctx.fillRect(MARGIN, COLUMNS_Y, INNER, 2);
+  // 3. Day / Time / Court between two hairlines.
+  ctx.fillStyle = LINE;
+  ctx.fillRect(M, CARD.rule1, INNER, 2);
+  ctx.fillRect(M, CARD.rule2, INNER, 2);
   const colW = INNER / 3;
-  const columns: Array<[string, string]> = [
-    ['DAY', shortDay(model.day)],
-    ['TIME', model.time],
-    [inviteUnit(model.court, model.sport).toUpperCase(), model.court],
-  ];
-  columns.forEach(([label, value], i) => {
-    const x = MARGIN + colW * i;
+  inviteDetails(model).forEach(([label, value], i) => {
+    const x = M + colW * i;
     ctx.fillStyle = SLATE;
-    ctx.font = `600 23px ${SANS}`;
-    drawTracked(ctx, label, x, COLUMNS_Y + 44, 23 * 0.1);
+    ctx.font = `400 28px ${SANS}`;
+    ctx.fillText(label, x, CARD.labelBaseline);
     const fit = fitText(ctx, value, {
       weight: 600,
-      family: DISPLAY,
-      max: 48,
+      family: SANS,
+      max: 42,
       min: 28,
       maxWidth: colW - 24,
     });
     ctx.fillStyle = INK;
-    ctx.font = `600 ${fit.size}px ${DISPLAY}`;
-    ctx.fillText(fit.text, x, COLUMNS_Y + 104);
+    ctx.font = `600 ${fit.size}px ${SANS}`;
+    ctx.fillText(fit.text, x, CARD.valueBaseline);
   });
 
-  // 6. Where (slate) and the app's address (AU Red), the host the student is using.
-  const address = inviteAddress()
-    ? fitText(ctx, inviteAddress(), {
-        weight: 600,
-        family: SANS,
-        max: 30,
-        min: 22,
-        maxWidth: INNER * 0.6,
-      })
-    : null;
-  let urlW = 0;
-  if (address) {
-    ctx.font = `600 ${address.size}px ${SANS}`;
-    urlW = ctx.measureText(address.text).width;
-    ctx.fillStyle = RED;
-    ctx.fillText(address.text, CARD_WIDTH - MARGIN - urlW, FOOT_BASELINE);
+  // 4. Who booked it and where.
+  const host = fitText(ctx, inviteHostLine(model, meta.where || null), {
+    weight: 400,
+    family: SANS,
+    max: 30,
+    min: 24,
+    maxWidth: INNER,
+  });
+  ctx.fillStyle = SLATE;
+  ctx.font = `400 ${host.size}px ${SANS}`;
+  ctx.fillText(host.text, M, CARD.hostBaseline);
+
+  // 5. AU's logo and the app's address.
+  if (logo) {
+    const h = CARD.logo.h;
+    const w = (logo.naturalWidth / logo.naturalHeight) * h;
+    ctx.drawImage(logo, M, CARD.logo.y, w, h);
   }
-  if (meta.where) {
-    const where = fitText(ctx, meta.where, {
-      weight: 400,
+  const address = inviteAddress();
+  if (address) {
+    const fit = fitText(ctx, address, {
+      weight: 600,
       family: SANS,
-      max: 30,
-      min: 22,
-      maxWidth: INNER - urlW - (address ? 32 : 0),
+      max: 28,
+      min: 20,
+      maxWidth: INNER * 0.6,
     });
-    ctx.fillStyle = SLATE;
-    ctx.font = `400 ${where.size}px ${SANS}`;
-    ctx.fillText(where.text, MARGIN, FOOT_BASELINE);
+    ctx.fillStyle = RED;
+    ctx.font = `600 ${fit.size}px ${SANS}`;
+    ctx.textAlign = 'right';
+    ctx.fillText(fit.text, CARD_WIDTH - M, CARD.addressBaseline);
+    ctx.textAlign = 'left';
   }
 
   const blob = await new Promise<Blob | null>((resolve) => {
     try {
-      canvas.toBlob(resolve, 'image/png');
+      // JPEG at 0.9: the photo makes a PNG about 1.6 MB; this is a few hundred KB to share.
+      canvas.toBlob(resolve, 'image/jpeg', 0.9);
     } catch {
       resolve(null);
     }
   });
-  return blob ? new File([blob], inviteFileName(model), { type: 'image/png' }) : null;
+  return blob ? new File([blob], inviteFileName(model), { type: 'image/jpeg' }) : null;
 }

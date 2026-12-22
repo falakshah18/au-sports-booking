@@ -127,6 +127,14 @@ function validation(message: string) {
   return apiError(422, 'VALIDATION_ERROR', message);
 }
 
+/** Published privacy notices (`db.privacyVersions`, the API's `privacy_versions`), oldest first. */
+function adminMockPrivacy() {
+  const row = db.privacyVersions.at(-1);
+  return row
+    ? { ...row }
+    : { version: 'built-in', body: null, published_at: null, published_by_name: null };
+}
+
 /** Backend `TERMS_VERSION_CHANGED_MESSAGE` (app/services/admin_terms.py). */
 const TERMS_VERSION_CHANGED_MESSAGE =
   'Someone else published new rules since you opened this page. Reload to see them; your changes stay in the editor.';
@@ -973,6 +981,79 @@ export const staffAdminHandlers = [
       },
     );
     return HttpResponse.json(next, { status: 201 });
+  }),
+
+  /* ── Privacy notice (Super admin; 21 Dec 2026) ─────────────────────────────────────────── */
+  /** [Anyone] The published notice, or `body: null` (version `built-in`) before the first one. */
+  http.get(api('/privacy'), () => {
+    const row = db.privacyVersions.at(-1);
+    const body = row
+      ? { version: row.version, body: row.body, published_at: row.published_at }
+      : { version: 'built-in', body: null, published_at: null };
+    return HttpResponse.json(body, { headers: { 'Cache-Control': 'no-store' } });
+  }),
+
+  /** [SA] The notice as the editor sees it. */
+  http.get(api('/admin/privacy'), () => {
+    const user = requireStaff('manage_setup');
+    if (user instanceof Response) return user;
+    return HttpResponse.json(adminMockPrivacy(), { headers: { 'Cache-Control': 'no-store' } });
+  }),
+
+  /** [SA] Publish the whole notice as a new version: 201; the same text is a 200 no-op. */
+  http.post(api('/admin/privacy'), async ({ request }) => {
+    const csrf = checkCsrf(request);
+    if (csrf) return csrf;
+    const user = requireStaff('manage_setup');
+    if (user instanceof Response) return user;
+    const input = await readJson<Record<string, unknown>>(request);
+    const bad = strictBody(input, ['body', 'based_on_version']);
+    if (bad) return bad;
+    const basedOn = input.based_on_version;
+    if (typeof basedOn !== 'string' || basedOn.length < 1 || basedOn.length > 20) {
+      return validation('Send the version the notice was based on.');
+    }
+    if (typeof input.body !== 'string')
+      return validation('Write the privacy notice as plain text.');
+    const body = input.body
+      .replace(/\r\n?/g, '\n')
+      .split('\n')
+      .map((line) => line.trim())
+      .join('\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+    if (!body) return validation('Write the privacy notice before you publish it.');
+    if (body.length > 20_000) {
+      return validation('Keep the privacy notice to 20,000 characters or fewer.');
+    }
+    const before = adminMockPrivacy();
+    if (before.body === body) return HttpResponse.json(before);
+    if (before.version !== basedOn) {
+      return apiError(
+        409,
+        'PRIVACY_VERSION_CHANGED',
+        'Someone else published a new privacy notice since you opened this page. Reload to see it; your changes stay in the editor.',
+      );
+    }
+    const day = toIstDateString(mockNow());
+    const taken = new Set(db.privacyVersions.map((row) => row.version));
+    let version = day;
+    for (let n = 2; taken.has(version); n += 1) version = `${day}.${n}`;
+    db.privacyVersions.push({
+      version,
+      body,
+      published_at: mockNow().toISOString(),
+      published_by_name: user.full_name,
+    });
+    audit(
+      user,
+      'PRIVACY_PUBLISHED',
+      'privacy_notice',
+      version,
+      `${nameOf(user)} published a new privacy notice (version ${version}).`,
+      { before: { version: before.version, body: before.body }, after: { version, body } },
+    );
+    return HttpResponse.json(adminMockPrivacy(), { status: 201 });
   }),
 
   /* ── Block courts (owner: blocks page · AD04, AM07, AM08, AM09; #232, #235) ─────────── */

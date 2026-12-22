@@ -4,7 +4,7 @@ import { Banner, Button, Sheet, useToast } from '@/components/ui';
 import { isApiError, useCancelBooking, useQuota } from '@/lib/api';
 import type { Booking } from '@/lib/api/types';
 import { formatDate, formatTime } from '@/lib/time';
-import { cancelErrorMessage, remainingFor } from '@/features/booking/bookingUtils';
+import { cancelErrorMessage, remainingFor, undoToastId } from '@/features/booking/bookingUtils';
 
 export interface CancelSpotSheetProps {
   /** The booking to cancel; null = closed. */
@@ -53,11 +53,14 @@ export function CancelSpotSheet({ booking, onClose }: CancelSpotSheetProps) {
       { bookingId: target.id },
       {
         onSuccess: () => {
+          // Its "Booked. Undo within 3 min" toast would only say "too late" now.
+          toast.dismiss(undoToastId(target.id));
           toast.show({ message: `Your ${time} booking is cancelled.`, icon: CircleCheck });
           close();
         },
         onError: (error) => {
           if (FINAL_ERRORS.some((code) => isApiError(error, code))) {
+            toast.dismiss(undoToastId(target.id));
             toast.show({ message: cancelErrorMessage(error), icon: CircleAlert, tone: 'danger' });
             close();
           }

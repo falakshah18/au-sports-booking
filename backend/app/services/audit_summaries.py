@@ -19,6 +19,7 @@ from app.core.time import to_ist
 from app.models.enums import AuditAction, AuditTarget, RejectionCode, Role
 
 __all__ = [
+    "PRIVACY_LABEL",
     "SETTINGS_LABEL",
     "SYSTEM_ACTOR",
     "TEMPLATES",
@@ -38,6 +39,8 @@ SYSTEM_ACTOR: Final = "System"
 # The label of the singleton ``system_settings`` row (the Booking rules page).
 SETTINGS_LABEL: Final = "Booking rules"
 TERMS_LABEL: Final = "Rules & regulations"
+# The privacy notice a Super admin publishes (21 Dec 2026): a version, not a row.
+PRIVACY_LABEL: Final = "Privacy notice"
 
 _MONTHS: Final = (
     "Jan",
@@ -65,7 +68,7 @@ ROLE_WORDS: Final[Mapping[str, str]] = {
 
 REJECTION_WORDS: Final[Mapping[str, str]] = {
     RejectionCode.PHOTO_UNCLEAR: "photo blurry or dark",
-    RejectionCode.NOT_AU_ID: "not an AU ID card",
+    RejectionCode.NOT_AU_ID: "not an Ahmedabad University ID card",
     RejectionCode.NAME_MISMATCH: "name doesn't match",
     RejectionCode.OTHER: "other reason",
     # Retired in migration 0025; older audit rows still name it.
@@ -414,6 +417,12 @@ def _terms_published(ctx: SummaryContext) -> str:
     return f"{ctx.actor} published new rules & regulations (version {version})"
 
 
+def _privacy_published(ctx: SummaryContext) -> str:
+    # The target id is the version (never a row id), so it names the version when details don't.
+    version = _text(ctx.after.get("version")) or _text(ctx.target_id) or ctx.target.subject
+    return f"{ctx.actor} published a new privacy notice (version {version})"
+
+
 def _courts_words(count: int) -> str:
     return f"{count} court{'' if count == 1 else 's'}"
 
@@ -578,6 +587,7 @@ TEMPLATES: Final[Mapping[AuditAction, Template]] = {
     AuditAction.BLOCK_DELETED: _block_deleted,
     AuditAction.SETTINGS_UPDATED: _settings_updated,
     AuditAction.TERMS_PUBLISHED: _terms_published,
+    AuditAction.PRIVACY_PUBLISHED: _privacy_published,
     AuditAction.SPORT_CREATED: _sport_created,
     AuditAction.SPORT_UPDATED: _sport_updated,
     AuditAction.VENUE_CREATED: _venue_created,

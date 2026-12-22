@@ -107,7 +107,10 @@ async def test_a_queued_email_goes_out_from_the_neutral_default_with_no_reply_to
 
     (message,) = mailpit_like_server.messages
     (mailbox,) = message["From"].addresses
-    assert (mailbox.display_name, mailbox.addr_spec) == ("AU Sports Booking", "noreply@example.com")
+    assert (mailbox.display_name, mailbox.addr_spec) == (
+        "Ahmedabad University Sports Booking",
+        "noreply@example.com",
+    )
     assert "ahduni" not in str(message["From"]).lower()
     assert message["To"] == "student0@ahduni.edu.in"
     assert message["Reply-To"] is None

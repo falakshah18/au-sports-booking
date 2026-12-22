@@ -15,7 +15,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import AppConfig
-from app.models import AuditLog, TermsVersion, User
+from app.models import AuditLog, PrivacyVersion, TermsVersion, User
 from app.models.enums import AuditAction, BookingStatus, Role, VerificationStatus
 from tests.conftest import ClientAs, FreezeTime
 from tests.factories import (
@@ -496,6 +496,13 @@ async def _terms_publisher(db: AsyncSession, invite: User) -> None:
     await db.flush()
 
 
+async def _privacy_publisher(db: AsyncSession, invite: User) -> None:
+    db.add(
+        PrivacyVersion(version="2026-12-21", body="## Who we are\nText.", published_by=invite.id)
+    )
+    await db.flush()
+
+
 REFERENCES: dict[str, Reference] = {
     "audit_logs.actor_id": _audit_actor,
     "admin_blocks.created_by": _block_creator,
@@ -504,6 +511,7 @@ REFERENCES: dict[str, Reference] = {
     "users.rejected_by": _rejecter,
     "system_settings.updated_by": _settings_editor,
     "terms_versions.published_by": _terms_publisher,
+    "privacy_versions.published_by": _privacy_publisher,
 }
 
 

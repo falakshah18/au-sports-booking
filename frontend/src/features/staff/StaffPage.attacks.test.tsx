@@ -28,7 +28,7 @@ async function openAdd() {
   await screen.findByText('Ravi Kumar');
   await app.user.click(screen.getByRole('button', { name: 'Add staff member' }));
   const dialog = await screen.findByRole('dialog', { name: 'Add staff member' });
-  const email = within(dialog).getByLabelText(/Their AU email/);
+  const email = within(dialog).getByLabelText(/Their Ahmedabad University email/);
   return { ...app, dialog, email };
 }
 
@@ -65,7 +65,7 @@ describe('Add staff member — hostile emails', () => {
   it('asks for an email when the field is blank', async () => {
     const { user, dialog } = await openAdd();
     await user.click(within(dialog).getByRole('button', { name: 'Add as Admin' }));
-    expect(within(dialog).getByText('Enter their AU email.')).toBeVisible();
+    expect(within(dialog).getByText('Enter their Ahmedabad University email.')).toBeVisible();
   });
 });
 

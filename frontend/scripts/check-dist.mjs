@@ -53,20 +53,23 @@ else {
   if (listed.some((url) => url.startsWith('/api')))
     problems.push('dist/sw.js would keep something under /api');
 }
-// No AU logo may ship (#107): neither a file nor a reference to one.
-function logoFiles(dir) {
-  for (const name of readdirSync(dir)) {
-    const full = join(dir, name);
-    if (statSync(full).isDirectory()) logoFiles(full);
-    else if (/^au-(logo|mark)/i.test(name)) problems.push(`${full} is an AU logo file`);
-    else if (
-      /\.(js|html|css|webmanifest)$/.test(name) &&
-      /au-(logo|mark)/i.test(readFileSync(full, 'utf8'))
-    )
-      problems.push(`${full} refers to an AU logo file`);
+// Pictures ship as WebP (22 Dec 2026; the University's logo is back since 20 Dec, so #107's
+// "no logo file" check is gone). The only PNGs are the app icons that index.html and the web
+// manifest name: Apple touch icons and PWA manifests need PNG. No JPEG, GIF or other PNG.
+{
+  const indexHtml = readFileSync(join(dist, 'index.html'), 'utf8');
+  const manifestPath = join(dist, 'manifest.webmanifest');
+  const manifest = existsSync(manifestPath) ? readFileSync(manifestPath, 'utf8') : '';
+  const icons = new Set(
+    [...`${indexHtml}\n${manifest}`.matchAll(/\/assets\/([^"'\s)]+\.png)/g)].map((m) => m[1]),
+  );
+  for (const name of readdirSync(join(dist, 'assets'))) {
+    if (/\.(jpe?g|gif|bmp|tiff?)$/i.test(name))
+      problems.push(`dist/assets/${name} is not WebP: convert it (see src/assets)`);
+    else if (/\.png$/i.test(name) && !icons.has(name))
+      problems.push(`dist/assets/${name} is a PNG but not an app icon: convert it to WebP`);
   }
 }
-logoFiles(dist);
 
 if (problems.length) {
   console.error(`The production build has problems:\n- ${problems.join('\n- ')}`);

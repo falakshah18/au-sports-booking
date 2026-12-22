@@ -7,8 +7,9 @@ import { env, MOCK_AREAS, type MockArea } from '@/lib/env';
  */
 const AREA_PATHS: Record<MockArea, RegExp> = {
   auth: /^\/(auth\/[^?]*|me|health)$/,
-  onboarding: /^\/me\/onboarding$/,
-  booking: /^\/(sports|slots|bookings)$/,
+  // The terms and conditions (#150, ADR-014) sit with onboarding: students accept them before the ID upload.
+  onboarding: /^\/(me\/onboarding|terms|me\/terms|privacy)$/,
+  booking: /^\/(sports|slots(\/summary)?|bookings)$/,
   // Not on the backend yet (#52 cancel, #53 My bookings + quota): stays mocked until they land.
   myBookings: /^\/(bookings\/[^?]+|me\/bookings|me\/quota\/[^?]*)$/,
   staffToday: /^\/admin\/(home|bookings\/(today|roster|[^/]+\/override))$/,
@@ -17,7 +18,7 @@ const AREA_PATHS: Record<MockArea, RegExp> = {
   // Not built yet: corrections (#42), photo deletion (#44). There is no bulk reject (18 Dec 2026).
   idCheckTools: /^\/admin\/users\/([^/?]+\/verification|[^/?]+\/id-card)$/,
   // Sports & courts (ADR-014) is Super-admin setup too.
-  staffSetup: /^\/admin\/((blocks|staff|sports)(\/[^?]*)?|settings)$/,
+  staffSetup: /^\/admin\/((blocks|staff|sports|terms|privacy)(\/[^?]*)?|settings)$/,
   // Built (#70, #71, #81): history, the Activity log and email problems.
   staffReports: /^\/admin\/(bookings\/history|audit-logs|email-outbox(\/[^?]*)?)$/,
   // Built (#73): the monthly numbers behind the History charts.

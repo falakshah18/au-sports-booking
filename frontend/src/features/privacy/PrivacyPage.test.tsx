@@ -1,73 +1,224 @@
 import { screen, within } from '@testing-library/react';
 import axe from 'axe-core';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PersonaId } from '@/mocks/personas';
+import { http, HttpResponse } from 'msw';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
+import type { PersonaId } from '@/mocks/personas';
+import { api, apiError } from '@/mocks/utils';
 import { renderApp } from '@/test/app';
-import { env } from '@/lib/env';
+import { DEFAULT_NOTICE, DEFAULT_NOTICE_UPDATED } from './defaultNotice';
 
-// The built-in env object is read-only; a mutable copy lets each test set the build-time contact.
-vi.mock('@/lib/env', async (importOriginal) => {
-  const actual = await importOriginal<{ env: Record<string, unknown> }>();
-  return { ...actual, env: { ...actual.env } };
-});
-const mockedEnv = env as { privacyContactEmail: string };
-
+/*
+ * The public privacy notice (/privacy, #103), rewritten 21-22 Dec 2026: the text is the one a
+ * Super admin last published (`GET /privacy`), or the built-in notice before the first publication
+ * or when the notice can't be loaded. "Last updated" replaces the version and draft marks.
+ */
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
-beforeEach(() => {
-  resetDb();
-  mockedEnv.privacyContactEmail = '';
-});
+beforeEach(() => resetDb());
 
+/** The built-in notice's section headings, in order. */
 const SECTIONS = [
   'Who we are',
   'What we collect and why',
-  'Who can see it',
+  'Booking records',
+  'Who can see your data',
   'How long we keep it',
   'Your choices',
-  'If you are under 18',
   'Contact and complaints',
 ];
 
-/** The text of the section whose heading is `name`. */
-async function section(name: string): Promise<HTMLElement> {
+/** The text from the section heading `name` up to the next heading. */
+async function section(name: string): Promise<string> {
   const heading = await screen.findByRole('heading', { level: 2, name });
-  const region = heading.closest('section');
-  if (!region) throw new Error(`No section for ${name}`);
-  return region;
+  let text = '';
+  for (let node = heading.nextElementSibling; node && node.tagName !== 'H2';) {
+    text += ` ${node.textContent ?? ''}`;
+    node = node.nextElementSibling;
+  }
+  return text;
 }
 
+const WAIT = { timeout: 5_000 };
 const pageText = () => document.body.textContent ?? '';
 
 describe('Privacy notice (/privacy)', () => {
-  it('loads signed out with every section and the version', async () => {
+  it('loads signed out with the built-in notice, "Last updated" and a way back', async () => {
+    renderApp('/privacy', { persona: 'signed_out' });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Privacy notice' })).toBeVisible();
+    expect(screen.getByText('Ahmedabad University · Sports')).toBeVisible();
+    expect(await screen.findByText('Last updated 22 December 2026')).toBeVisible();
+    expect(DEFAULT_NOTICE_UPDATED).toBe('2026-12-22');
+    expect(
+      screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent),
+    ).toEqual(SECTIONS);
+    expect(
+      screen.getByRole('link', { name: 'Back to Ahmedabad University Sports Booking' }),
+    ).toHaveAttribute('href', '/');
+  });
+
+  it('shows no version, no draft mark, no TO_CONFIRM gaps and no under-18 section', async () => {
+    renderApp('/privacy', { persona: 'signed_out' });
+    await screen.findByText(/^Last updated /);
+    expect(pageText()).not.toMatch(/Version|draft|TO_CONFIRM/);
+    expect(pageText()).not.toMatch(/under 18|parent or guardian/i);
+    expect(screen.queryByRole('heading', { name: /under 18/i })).not.toBeInTheDocument();
+    // The University is never "AU" on the page.
+    expect(pageText()).not.toMatch(/\bAU\b/);
+  });
+
+  it('shows the built-in notice when the API has no published one (body null)', async () => {
+    renderApp('/privacy', { persona: 'signed_out' });
+    expect(await screen.findByText(/Other students never see your name/)).toBeVisible();
+  });
+
+  it.each([
+    ['a network failure', () => HttpResponse.error()],
+    ['a 500', () => apiError(500, 'INTERNAL_ERROR', 'Something went wrong.')],
+    ['a 404', () => apiError(404, 'NOT_FOUND', 'Not found.')],
+    ['an empty body', () => HttpResponse.json({ version: 'x', body: '', published_at: null })],
+  ])('still shows the built-in notice after %s', async (_label, reply) => {
+    server.use(http.get(api('/privacy'), reply));
     renderApp('/privacy', { persona: 'signed_out' });
     expect(
-      await screen.findByRole('heading', { level: 1, name: 'How we use your data' }),
+      await screen.findByRole('heading', { level: 2, name: 'Who we are' }, WAIT),
     ).toBeVisible();
-    for (const name of SECTIONS) {
-      expect(screen.getByRole('heading', { level: 2, name })).toBeVisible();
-    }
-    expect(screen.getByText(/Version 0\.1/)).toBeVisible();
-    expect(screen.getByRole('link', { name: /Back to AU Sports Booking/ })).toHaveAttribute(
-      'href',
-      '/',
+    expect(screen.getByText('Last updated 22 December 2026')).toBeVisible();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('shows the published notice and its date instead of the built-in one', async () => {
+    server.use(
+      http.get(api('/privacy'), () =>
+        HttpResponse.json({
+          version: '2027-01-05',
+          body: '## About this notice\nPublished by the Sports Office.\n- One point.',
+          published_at: '2027-01-05T10:30:00+05:30',
+        }),
+      ),
+    );
+    renderApp('/privacy', { persona: 'signed_out' });
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'About this notice' }),
+    ).toBeVisible();
+    expect(screen.getByText('Published by the Sports Office.')).toBeVisible();
+    expect(screen.getByRole('listitem')).toHaveTextContent('One point.');
+    expect(screen.getByText('Last updated 5 January 2027')).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Who we are' })).not.toBeInTheDocument();
+  });
+
+  it('shows what a Super admin published from the editor (mock API end to end)', async () => {
+    const editor = renderApp('/admin/privacy', { persona: 'super_admin' });
+    const box = await screen.findByRole('textbox', { name: /The notice/ });
+    await editor.user.clear(box);
+    await editor.user.type(box, '## New notice{enter}Freshly published.');
+    await editor.user.click(screen.getByRole('button', { name: 'Publish new version' }));
+    await editor.user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Publish new version',
+      }),
+    );
+    await screen.findByText(/^Published version /);
+    editor.unmount();
+
+    renderApp('/privacy', { persona: 'signed_out' });
+    expect(await screen.findByText('Freshly published.')).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Who we are' })).not.toBeInTheDocument();
+  });
+});
+
+describe('what the built-in notice says', () => {
+  it('says other students see counts only and photos go to ID approvers only', async () => {
+    renderApp('/privacy', { persona: 'signed_out' });
+    const who = await section('Who can see your data');
+    expect(who).toMatch(/Other students never see your name/);
+    expect(who).toMatch(/shown only to the sports office staff who check IDs/);
+  });
+
+  it('uses ID card photos only to verify, and says so (21 Dec 2026)', async () => {
+    renderApp('/privacy', { persona: 'signed_out' });
+    expect(await section('What we collect and why')).toMatch(
+      /used only to verify that you are a current student, faculty or staff member of the University, and for no other purpose/,
     );
   });
 
-  it('says other students see counts only and photos go to ID approvers only', async () => {
+  it('explains the booking records kept for damage and incidents', async () => {
     renderApp('/privacy', { persona: 'signed_out' });
-    expect(await screen.findByText(/Other students never see your name/)).toBeVisible();
-    expect(screen.getByText(/shown only to the sports office staff who check IDs/)).toBeVisible();
-    expect(screen.getByText(/deleted 6 months after your access ends/)).toBeVisible();
+    const records = await section('Booking records');
+    expect(records).toMatch(/we keep a record of who booked each court and for which hour/);
+    expect(records).toMatch(
+      /If a facility or piece of equipment is damaged, or an incident is reported/,
+    );
   });
 
-  it('is linked from Sign in and Profile', async () => {
+  it('lists what the app really collects (F10, #155, #216)', async () => {
+    renderApp('/privacy', { persona: 'signed_out' });
+    const collect = await section('What we collect and why');
+    expect(collect).not.toMatch(/programme|graduation year/i);
+    expect(collect).toMatch(/whether you played or cancelled/);
+    expect(collect).toMatch(/which version of the terms and conditions you accepted/);
+    expect(collect).toMatch(/the reason if it was rejected or your access was stopped/);
+    expect(collect).toMatch(/We do not collect your phone number/);
+  });
+
+  it('states the decided retention (A2, G28, G29) and the 90-day email copies', async () => {
+    renderApp('/privacy', { persona: 'signed_out' });
+    const keep = await section('How long we keep it');
+    expect(keep).toMatch(/deleted 6 months after your access ends/);
+    expect(keep).toMatch(
+      /never approved, your details and photos are deleted 6 months after your last upload or rejection/,
+    );
+    expect(keep).toMatch(/no longer linked to your name or email/);
+    expect(keep).toMatch(/Copies of the emails we send you are deleted after 90 days/);
+  });
+
+  it('sends requests to the Sports Office, by email or in person, within 7 days', async () => {
+    renderApp('/privacy', { persona: 'signed_out' });
+    const choices = await section('Your choices');
+    expect(choices).toMatch(
+      /visit the Sports Office in the Office of the Dean of Students, University Centre/,
+    );
+    expect(choices).toMatch(/with your University ID card/);
+    expect(choices).toMatch(/within 7 days/);
+  });
+
+  it('makes the contacts tappable: email, Help Desk number and the grievance page', async () => {
+    renderApp('/privacy', { persona: 'signed_out' });
+    await section('Contact and complaints');
+    for (const link of screen.getAllByRole('link', { name: 'sports@ahduni.edu.in' })) {
+      expect(link).toHaveAttribute('href', 'mailto:sports@ahduni.edu.in');
+    }
+    expect(screen.getByRole('link', { name: '079 6191 1001' })).toHaveAttribute(
+      'href',
+      'tel:+917961911001',
+    );
+    const grievance = screen.getByRole('link', { name: 'ahduni.edu.in/institutional-compliance' });
+    expect(grievance).toHaveAttribute('href', 'https://ahduni.edu.in/institutional-compliance/');
+    expect(grievance).toHaveAttribute('target', '_blank');
+    expect(grievance).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(pageText()).toMatch(/Data Protection Board of India/);
+    expect(pageText()).not.toMatch(/@gmail\.com/i);
+  });
+
+  it('speaks to faculty and staff who play as well as students (R7)', async () => {
+    renderApp('/privacy', { persona: 'signed_out' });
+    expect(await section('Who we are')).toMatch(/students, faculty and staff of the University/);
+  });
+
+  it('is plain text with headings, bullets and paragraphs only', () => {
+    expect(DEFAULT_NOTICE).not.toMatch(/[<>]/);
+    expect(DEFAULT_NOTICE.split('\n').filter((line) => line.startsWith('## '))).toHaveLength(
+      SECTIONS.length,
+    );
+  });
+});
+
+describe('getting to the notice', () => {
+  it('is linked from Sign in ("Privacy") and Profile ("How we use your data")', async () => {
     const signedOut = renderApp('/login', { persona: 'signed_out' });
-    expect(await screen.findByRole('link', { name: 'How we use your data' })).toHaveAttribute(
+    expect(await screen.findByRole('link', { name: 'Privacy' })).toHaveAttribute(
       'href',
       '/privacy',
     );
@@ -79,100 +230,13 @@ describe('Privacy notice (/privacy)', () => {
     );
   });
 
-  it('covers students under 18 and leaves parental consent to AU legal (H5)', async () => {
-    renderApp('/privacy', { persona: 'signed_out' });
-    const under18 = await section('If you are under 18');
-    expect(under18).toHaveTextContent(/students under 18/);
-    expect(under18).toHaveTextContent(/never track you or show you advertising/);
-    // Launch blocker until AU legal answers in writing: a clearly marked gap, not an assumption.
-    expect(under18).toHaveTextContent(/TO_CONFIRM: AU legal.*parent or guardian/);
-    expect(pageText()).not.toMatch(/exemption/i);
-  });
-
-  it('shows the configured grievance contact as a mail link, never hard-coded (H5, 17 Dec)', async () => {
-    mockedEnv.privacyContactEmail = 'privacy-contact@example.test';
-    renderApp('/privacy', { persona: 'signed_out' });
-    const contact = await section('Contact and complaints');
-    expect(
-      within(contact).getByRole('link', { name: 'privacy-contact@example.test' }),
-    ).toHaveAttribute('href', 'mailto:privacy-contact@example.test');
-    expect(contact).not.toHaveTextContent(/TO_CONFIRM: grievance contact/);
-    expect(contact).toHaveTextContent(/Data Protection Board of India/);
-    expect(pageText()).not.toMatch(/@gmail\.com/i);
-  });
-
-  it('wraps a very long contact address instead of widening the page', async () => {
-    const long = `${'a'.repeat(64)}@${'b'.repeat(60)}.${'c'.repeat(60)}.ahduni.edu.in`;
-    mockedEnv.privacyContactEmail = long;
-    renderApp('/privacy', { persona: 'signed_out' });
-    const contact = await section('Contact and complaints');
-    const link = within(contact).getByRole('link', { name: long });
-    expect(link).toHaveAttribute('href', `mailto:${long}`);
-    expect(link).toHaveClass('break-all');
-  });
-
-  it('shows a visible "not configured" gap when the contact is unset', async () => {
-    mockedEnv.privacyContactEmail = '';
-    renderApp('/privacy', { persona: 'signed_out' });
-    const contact = await section('Contact and complaints');
-    expect(contact).toHaveTextContent(/TO_CONFIRM: grievance contact not configured yet/);
-    expect(within(contact).queryByRole('link', { name: /@/ })).toBeNull();
-  });
-
-  it('sends requests to the sports office desk until it has an inbox it reads (F6)', async () => {
-    renderApp('/privacy', { persona: 'signed_out' });
-    const choices = await section('Your choices');
-    expect(choices).toHaveTextContent(/visit the sports office/);
-    expect(choices).toHaveTextContent(/bring your AU ID card/);
-    expect(choices).toHaveTextContent(/TO_CONFIRM: the sports office's request inbox/);
-    expect(choices).toHaveTextContent(/within 7 days/);
-  });
-
-  it('lists what the app really collects (F10, #155, #216)', async () => {
-    renderApp('/privacy', { persona: 'signed_out' });
-    const collect = await section('What we collect and why');
-    expect(collect).not.toHaveTextContent(/programme|graduation year/i);
-    expect(collect).toHaveTextContent(/whether you played or cancelled/);
-    expect(collect).not.toHaveTextContent(/if you give it/);
-    expect(collect).toHaveTextContent(/which version of the terms and conditions you accepted/);
-    expect(collect).toHaveTextContent(/the reason, if it was rejected or your access was stopped/);
-    expect(collect).toHaveTextContent(/We do not collect your phone number/);
-  });
-
-  it('states the decided retention (A2, G28, G29) and the 90-day email copies', async () => {
-    renderApp('/privacy', { persona: 'signed_out' });
-    const keep = await section('How long we keep it');
-    expect(keep).toHaveTextContent(/deleted 6 months after your access ends/);
-    expect(keep).toHaveTextContent(
-      /never approved.*deleted 6 months after your last upload or rejection/,
-    );
-    expect(keep).toHaveTextContent(/no longer linked to your name or email/);
-    expect(keep).toHaveTextContent(/Copies of the emails we send you are deleted after 90 days/);
-    expect(keep).not.toHaveTextContent(/TO_CONFIRM: how long booking records/);
-  });
-
-  it('speaks to faculty and staff who play as well as students (R7)', async () => {
-    renderApp('/privacy', { persona: 'signed_out' });
-    expect(await section('Who we are')).toHaveTextContent(/students, faculty and staff who play/);
-    expect(await section('What we collect and why')).toHaveTextContent(
-      /current AU student, faculty or staff member/,
-    );
-  });
-
-  it('stays marked as a draft while any value is still to be confirmed', async () => {
-    renderApp('/privacy', { persona: 'signed_out' });
-    await screen.findByRole('heading', { level: 1, name: 'How we use your data' });
-    if (pageText().includes('TO_CONFIRM')) {
-      expect(screen.getByText(/^Version /)).toHaveTextContent(/draft, not yet approved/);
-    }
-  });
-
   it('opens for every student stage and staff role, never redirected', async () => {
     const personas: PersonaId[] = [
       'student_new',
       'student_pending',
       'student_rejected',
       'student_expired',
+      'student_terms',
       'student_approved',
       'super_admin',
       'admin',
@@ -180,7 +244,7 @@ describe('Privacy notice (/privacy)', () => {
     for (const persona of personas) {
       const view = renderApp('/privacy', { persona });
       expect(
-        await screen.findByRole('heading', { level: 1, name: 'How we use your data' }),
+        await screen.findByRole('heading', { level: 1, name: 'Privacy notice' }),
       ).toBeVisible();
       expect(view.router.state.location.pathname).toBe('/privacy');
       view.unmount();
@@ -190,34 +254,38 @@ describe('Privacy notice (/privacy)', () => {
   it('is where the terms page link goes (#216)', async () => {
     const { user, router } = renderApp('/terms', { persona: 'student_new' });
     await user.click(await screen.findByRole('link', { name: 'privacy notice' }));
-    expect(
-      await screen.findByRole('heading', { level: 1, name: 'How we use your data' }),
-    ).toBeVisible();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Privacy notice' })).toBeVisible();
     expect(router.state.location.pathname).toBe('/privacy');
   });
 
-  it('gives every link to the notice a 44 px touch target', async () => {
+  it('gives the "How we use your data" links a 44 px touch target', async () => {
     const pages: [string, PersonaId][] = [
-      ['/login', 'signed_out'],
       ['/profile', 'student_approved'],
       ['/admin/more', 'super_admin'],
     ];
     for (const [path, persona] of pages) {
       const view = renderApp(path, { persona });
-      expect(await screen.findByRole('link', { name: 'How we use your data' })).toHaveClass(
-        'min-h-11',
-      );
+      const link = await screen.findByRole('link', { name: 'How we use your data' });
+      expect(link.className).toMatch(/\bmin-h-1[1-3]\b/);
       view.unmount();
     }
   });
+});
 
+describe('accessibility', () => {
   it.each([
-    ['unset', ''],
-    ['configured', 'privacy-office@ahduni.edu.in'],
-  ])('has no axe accessibility violations (contact %s)', async (_state, contactEmail) => {
-    mockedEnv.privacyContactEmail = contactEmail;
+    ['built-in', null],
+    ['published', '## Heading\nText with sports@ahduni.edu.in.\n- A bullet.'],
+  ])('has no axe violations (%s notice)', async (_state, body) => {
+    if (body) {
+      server.use(
+        http.get(api('/privacy'), () =>
+          HttpResponse.json({ version: '2027-01-05', body, published_at: '2027-01-05T10:30:00Z' }),
+        ),
+      );
+    }
     const { container } = renderApp('/privacy', { persona: 'signed_out' });
-    await screen.findByRole('heading', { level: 1, name: 'How we use your data' });
+    await screen.findByText(/^Last updated /);
     const results = await axe.run(container, {
       // jsdom has no layout, so colour contrast can't be measured here.
       rules: { 'color-contrast': { enabled: false } },

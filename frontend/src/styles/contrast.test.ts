@@ -38,6 +38,10 @@ function ratio(fg: string, bg: string): number {
 /** [text token, background token] pairs the components put together. */
 const TEXT_PAIRS: [string, string][] = [
   ['ink', 'white'],
+  // Booked, closed and past words on the board and in its colour key, on the student panel's paper.
+  ['dim', 'paper'],
+  ['dim', 'white'],
+  ['dim', 'canvas'],
   ['ink', 'canvas'],
   ['ink', 'offwhite'],
   ['ink', 'gold-tint'],

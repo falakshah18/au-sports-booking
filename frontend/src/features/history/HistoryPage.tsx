@@ -329,9 +329,9 @@ export default function HistoryPage() {
         <Banner tone="info" text="Fix the dates above to see bookings." />
       ) : history.isPending ? (
         <div className="flex flex-col gap-2" aria-busy="true">
-          <Skeleton className="h-14 rounded-xl" />
-          <Skeleton className="h-14 rounded-xl" />
-          <Skeleton className="h-14 rounded-xl" />
+          <Skeleton className="h-14 rounded-au" />
+          <Skeleton className="h-14 rounded-au" />
+          <Skeleton className="h-14 rounded-au" />
         </div>
       ) : history.error ? (
         <Banner
@@ -363,7 +363,7 @@ export default function HistoryPage() {
                   <th
                     key={h}
                     scope="col"
-                    className={`border-y border-line bg-offwhite px-4 py-2.5 ${i === 0 ? 'rounded-tl-xl border-l' : ''} ${i === 3 ? 'rounded-tr-xl border-r' : ''}`}
+                    className={`border-y border-line bg-paper px-4 py-2.5 ${i === 0 ? 'rounded-tl-xl border-l' : ''} ${i === 3 ? 'rounded-tr-xl border-r' : ''}`}
                   >
                     {h}
                   </th>
@@ -378,7 +378,7 @@ export default function HistoryPage() {
                 return (
                   <tr
                     key={row.booking_id}
-                    className="max-md:grid max-md:grid-cols-1 max-md:gap-1 max-md:rounded-xl max-md:border max-md:border-line max-md:bg-white max-md:p-4"
+                    className="max-md:grid max-md:grid-cols-1 max-md:gap-1 max-md:rounded-au max-md:border max-md:border-line max-md:bg-white max-md:p-4"
                   >
                     <td
                       className={`${cell} md:border-l max-md:p-0 max-md:font-semibold ${last ? 'md:rounded-bl-xl' : ''}`}

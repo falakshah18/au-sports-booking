@@ -5,7 +5,7 @@ import { myBookings } from './helpers/api';
 import { signInAs } from './helpers/auth';
 import { people, resetData } from './helpers/fixtures';
 import { mailpit } from './helpers/mailpit';
-import { showSlot, slotButton } from './helpers/slots';
+import { bookButton, confirmSheet, pickSport, showSlot, slotButton } from './helpers/slots';
 import { expect, newContext, serverDay, test } from './helpers/test';
 
 const fixtures = path.resolve(process.cwd(), 'e2e/fixtures');
@@ -43,16 +43,40 @@ test.describe.serial('student books a court', () => {
     await page.getByLabel('I have read and agree to the terms and conditions.').check();
     await page.getByRole('button', { name: 'Agree and continue' }).click();
     await expect(page).toHaveURL(/\/onboarding\/photos/);
+    // 21 Dec 2026: two portrait, card-shaped slots side by side, each naming its side.
+    await expect(
+      page.getByRole('heading', { name: 'Your Ahmedabad University ID card', level: 1 }),
+    ).toBeVisible();
+    const addFront = page.getByRole('button', { name: 'Add front side of your ID card' });
+    const addBack = page.getByRole('button', { name: 'Add back side of your ID card' });
+    await expect(addFront).toBeVisible();
+    await expect(addBack).toBeVisible();
+    const [front, back] = [await addFront.boundingBox(), await addBack.boundingBox()];
+    expect(front && back && front.height > front.width && Math.abs(front.y - back.y) < 2).toBe(
+      true,
+    );
     await page
       .getByLabel('Front photo of your ID card')
       .setInputFiles(path.join(fixtures, 'id-front.jpg'));
     await page
       .getByLabel('Back photo of your ID card')
       .setInputFiles(path.join(fixtures, 'id-back.jpg'));
-    await page.getByLabel(/I agree that AU sports staff can keep these photos/).check();
+    await expect(page.getByText('Added', { exact: true })).toHaveCount(2);
+    await page
+      .getByLabel(
+        /the Sports Office may keep these photos to verify that I am a current member of Ahmedabad University/,
+      )
+      .check();
     await expectNoSeriousA11yIssues(page);
     await page.getByRole('button', { name: 'Send for approval' }).click();
     await expect(page).toHaveURL(/\/pending/);
+    // The formal notice (Notice.tsx): the Sports Office named over the title, then label rows.
+    const notice = page.getByRole('article');
+    await expect(notice.getByText('Ahmedabad University · Sports Office')).toBeVisible();
+    await expect(
+      notice.getByRole('heading', { name: "We're checking your ID", level: 1 }),
+    ).toBeVisible();
+    await expect(notice.getByText(people.newStudent.email)).toBeVisible();
     await expectNoSeriousA11yIssues(page);
 
     // An Admin approves on ID checks.
@@ -80,12 +104,19 @@ test.describe.serial('student books a court', () => {
 
   test('books Badminton Court 1, sees it in My bookings and undoes', async ({ page: student }) => {
     await signInAs(student, people.newStudent, '/book');
-    await student.getByRole('button', { name: 'Badminton', exact: true }).click();
+    await pickSport(student, 'Badminton');
     await expectNoSeriousA11yIssues(student);
 
     await (await showSlot(student, 'Badminton Court 1')).click();
-    await student.getByRole('button', { name: 'Book the court' }).click();
+    // The confirm sheet: one button that names the court and the time.
+    const sheet = confirmSheet(student);
+    await expect(sheet.getByText('Check and confirm')).toBeVisible();
+    await expect(sheet.getByText('Bring your Ahmedabad University ID card.')).toBeVisible();
+    await bookButton(student, 'Badminton Court 1').click();
     await expect(student.getByRole('heading', { name: "You're in!" })).toBeVisible();
+    // "You're in!": Invite friends first, then Add to calendar and Done side by side.
+    await expect(student.getByRole('button', { name: 'Invite friends' })).toBeVisible();
+    await expect(student.getByRole('button', { name: 'Add to calendar' })).toBeVisible();
     await expectNoSeriousA11yIssues(student);
 
     await student.getByRole('button', { name: 'Done' }).click();
@@ -101,10 +132,10 @@ test.describe.serial('student books a court', () => {
 
     // Undo inside the window cancels the booking.
     await student.locator('a[href="/book"]:visible').last().click();
-    await student.getByRole('button', { name: 'Badminton', exact: true }).click();
+    await pickSport(student, 'Badminton');
     await student.getByRole('button', { name: 'Undo', exact: true }).click();
     await expect(student.getByText('Booking undone. The court is free again.')).toBeVisible();
-    // On a phone the toast sits over the last hour (11:00 PM); close it before opening that hour.
+    // On a phone the toast sits over the bottom of the board; close it first.
     await student.getByRole('button', { name: 'Dismiss message' }).click();
     await expect(await showSlot(student, 'Badminton Court 1')).toContainText('Free');
     expect(await myBookings(student, 'Badminton Court 1')).toEqual([
@@ -145,12 +176,15 @@ test.describe.serial('student books a court', () => {
     browser,
     baseURL,
   }) => {
+    // Two signed-in browsers plus an axe scan: 1.4 min alone on mobile WebKit here, close to the
+    // 90 s limit, so it gets the slow allowance like the staff scans in a11y.spec.ts.
+    test.slow();
     const first = await newPerson(browser, baseURL, people.rohan, '/book');
     const second = await newPerson(browser, baseURL, people.kavya, '/book');
     for (const { page } of [first, second]) {
-      await page.getByRole('button', { name: 'Table tennis', exact: true }).click();
+      await pickSport(page, 'Table tennis');
       await (await showSlot(page, 'Table tennis Table 1')).click();
-      await expect(page.getByRole('button', { name: 'Book the court' })).toBeVisible();
+      await expect(bookButton(page, 'Table tennis Table 1')).toBeVisible();
     }
 
     // Hold the second student's grid polls (every 15 s) until their own POST has answered: a poll
@@ -161,14 +195,14 @@ test.describe.serial('student books a court', () => {
       held.push(route);
     });
 
-    await first.page.getByRole('button', { name: 'Book the court' }).click();
+    await bookButton(first.page).click();
     await expect(first.page.getByRole('heading', { name: "You're in!" })).toBeVisible();
 
     const refused = second.page.waitForResponse(
       (response) =>
         response.url().endsWith('/api/v1/bookings') && response.request().method() === 'POST',
     );
-    await second.page.getByRole('button', { name: 'Book the court' }).click();
+    await bookButton(second.page).click();
     const response = await refused;
     expect(response.status()).toBe(409);
     expect(((await response.json()) as { error_code?: string }).error_code).toBe('SLOT_FULL');

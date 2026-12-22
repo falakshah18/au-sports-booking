@@ -1,9 +1,9 @@
-import { waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { resetDb } from '@/mocks/db';
+import { db, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { PERSONAS, setPersonaId, type PersonaId } from '@/mocks/personas';
-import { toMe } from '@/mocks/rules';
+import { findUser, toMe } from '@/mocks/rules';
 import { currentUser } from '@/mocks/utils';
 import { routes } from '@/router';
 import { axeViolations, clearViewport, DESKTOP, PHONE, setViewport } from '@/test/a11y';
@@ -94,7 +94,9 @@ for (const viewport of [PHONE, DESKTOP]) {
         setViewport(viewport);
         PRECONDITIONS[path]?.();
         const { router, container, findByText } = renderApp(path, { persona });
-        await waitFor(() => expect(document.title).toContain('AU Sports Booking'));
+        await waitFor(() =>
+          expect(document.title).toContain('Ahmedabad University Sports Booking'),
+        );
         // The lazy page has rendered (the skip link's target and the page heading exist).
         await waitFor(() => expect(document.querySelector('#main h1')).not.toBeNull());
         if (outcome === 'no_access') await findByText("You don't have access to this page");
@@ -108,3 +110,81 @@ for (const viewport of [PHONE, DESKTOP]) {
     );
   });
 }
+
+/*
+ * Page states the route scan above doesn't reach with the default mock data (21-22 Dec 2026): the
+ * "visit the Sports Office" notice, the renewal notice that sends to the rules first, a published
+ * privacy notice, the editor's "Not published" banner, and a long staff reason.
+ */
+describe('axe on page states beyond the defaults', () => {
+  const STATES: [string, PersonaId, string, () => void, string][] = [
+    [
+      'rejected, visit the office',
+      'student_rejected',
+      '/rejected',
+      () => {
+        const user = findUser('u-student-rejected')!;
+        user.allow_reupload = false;
+        user.rejection_reason = `https://drive.example/${'x'.repeat(300)}`;
+      },
+      'Please visit the Sports Office',
+    ],
+    [
+      'access ended, rules first',
+      'student_expired',
+      '/reverify',
+      () => {
+        findUser('u-student-expired')!.terms_version = '2026-12-14';
+      },
+      'Read and agree to the terms',
+    ],
+    [
+      'published privacy notice',
+      'signed_out',
+      '/privacy',
+      () => {
+        db.privacyVersions.push({
+          version: '2027-01-05',
+          body: '## Who we are\nWrite to sports@ahduni.edu.in.\n- One\n- Two\n## Next\nhttps://ahduni.edu.in/',
+          published_at: '2027-01-05T05:00:00Z',
+          published_by_name: 'Sonia Mehta',
+        });
+      },
+      'Write to',
+    ],
+  ];
+
+  for (const viewport of [PHONE, DESKTOP]) {
+    it.each(STATES)(`%s (${viewport.name})`, async (_label, persona, path, arrange, shown) => {
+      setViewport(viewport);
+      arrange();
+      const { router } = renderApp(path, { persona });
+      await waitFor(() => expect(document.body.textContent).toContain(shown), { timeout: 5_000 });
+      expect(router.state.location.pathname).toBe(path);
+      expect(await axeViolations()).toEqual([]);
+    });
+  }
+
+  it('the editor\'s "Not published" banner after someone else published', async () => {
+    setViewport(DESKTOP);
+    const { user } = renderApp('/admin/privacy', { persona: 'super_admin' });
+    const box = await screen.findByRole('textbox', { name: /The notice/ }, { timeout: 5_000 });
+    await user.type(box, ' Mine.');
+    db.privacyVersions.push({
+      version: '2027-01-05',
+      body: 'Theirs.',
+      published_at: '2027-01-05T05:00:00Z',
+      published_by_name: 'Ravi Kumar',
+    });
+    await user.click(
+      within(screen.getByRole('main')).getAllByRole('button', { name: 'Publish new version' })[0],
+    );
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Publish new version',
+      }),
+    );
+    await screen.findByText('Not published');
+    expect(await axeViolations()).toEqual([]);
+  });
+});

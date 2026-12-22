@@ -1,4 +1,7 @@
-"""Student booking reads: ``GET /sports`` and ``GET /slots`` (api-design.md "Student Booking")."""
+"""Student booking reads: ``GET /sports``, ``GET /slots`` and ``GET /slots/summary``.
+
+api-design.md "Student Booking".
+"""
 
 from datetime import date, datetime
 from typing import Annotated
@@ -11,8 +14,8 @@ from app.api.v1.me import UNAUTHENTICATED_RESPONSE
 from app.auth.dependencies import NO_STORE, CurrentUser
 from app.db.session import get_session
 from app.models.system_settings import SystemSettings
-from app.schemas.booking import SlotGridOut, SportOut
-from app.services.slot_grid import get_slot_grid, list_sports
+from app.schemas.booking import SlotGridOut, SlotSummaryOut, SportOut
+from app.services.slot_grid import get_slot_grid, get_slot_summary, list_sports
 
 router = APIRouter(tags=["booking"])
 
@@ -60,3 +63,24 @@ async def read_slots(
     """Any signed-in user, including students not yet approved. Never says who booked."""
     response.headers["Cache-Control"] = NO_STORE
     return await get_slot_grid(session, settings, user, sport_id, date, now)
+
+
+@router.get(
+    "/slots/summary",
+    response_model=SlotSummaryOut,
+    responses=UNAUTHENTICATED_RESPONSE
+    | {400: {"description": "`INVALID_WINDOW`: `date` is outside the booking window."}},
+    summary="Free slots of every active sport for one date (the Book page's sport tiles)",
+)
+async def read_slot_summary(
+    user: CurrentUser,
+    settings: Annotated[SystemSettings, Depends(get_settings)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    now: Annotated[datetime, Depends(get_now)],
+    response: Response,
+    date: Annotated[date | None, Query(description="IST date; defaults to today.")] = None,
+) -> SlotSummaryOut:
+    """Any signed-in user, like ``GET /slots``: one request instead of one ``GET /slots`` per
+    sport. Each count is the caller's ``open``, ``last`` and ``limit`` cells of that sport."""
+    response.headers["Cache-Control"] = NO_STORE
+    return await get_slot_summary(session, settings, user, date, now)

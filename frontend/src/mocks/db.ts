@@ -117,6 +117,19 @@ export interface MockDb {
   /** Email outbox rows (#81); empty by default, tests seed FAILED ones. */
   emailOutbox: EmailOutboxItem[];
   jobRuns: JobRunSummary[];
+  /**
+   * Published privacy notices (the API's `privacy_versions`, 21 Dec 2026), oldest first. Empty in
+   * the seed: `/privacy` shows the built-in notice until a Super admin publishes one. Kept here so
+   * `resetDb()` forgets them like everything else.
+   */
+  privacyVersions: DbPrivacyVersion[];
+}
+
+export interface DbPrivacyVersion {
+  version: string;
+  body: string;
+  published_at: string;
+  published_by_name: string | null;
 }
 
 /* ───────────────────────────── Helpers ───────────────────────────── */
@@ -218,6 +231,13 @@ const SPORTS: DbSport[] = [
     slot_duration_override: null,
   },
   {
+    id: 4,
+    name: 'Squash',
+    is_active: true,
+    daily_quota_override: null,
+    slot_duration_override: null,
+  },
+  {
     id: 2,
     name: 'Table tennis',
     is_active: true,
@@ -225,8 +245,50 @@ const SPORTS: DbSport[] = [
     slot_duration_override: null,
   },
   {
+    id: 5,
+    name: 'Futsal',
+    is_active: true,
+    daily_quota_override: null,
+    slot_duration_override: null,
+  },
+  {
+    id: 6,
+    name: 'Football',
+    is_active: true,
+    daily_quota_override: null,
+    slot_duration_override: null,
+  },
+  {
+    id: 7,
+    name: 'Basketball',
+    is_active: true,
+    daily_quota_override: null,
+    slot_duration_override: null,
+  },
+  {
     id: 3,
-    name: 'Tennis',
+    name: 'Lawn tennis',
+    is_active: true,
+    daily_quota_override: null,
+    slot_duration_override: null,
+  },
+  {
+    id: 8,
+    name: 'Pickleball',
+    is_active: true,
+    daily_quota_override: null,
+    slot_duration_override: null,
+  },
+  {
+    id: 9,
+    name: 'Cricket',
+    is_active: true,
+    daily_quota_override: null,
+    slot_duration_override: null,
+  },
+  {
+    id: 10,
+    name: 'Volleyball',
     is_active: true,
     daily_quota_override: null,
     slot_duration_override: null,
@@ -234,19 +296,33 @@ const SPORTS: DbSport[] = [
 ];
 
 /**
- * Sample courts, not AU's. Every court is booked whole by one student (capacity 1, decision #61;
- * the Courts & spots page is gone since the 14 Dec 2026 feedback).
+ * AU's sports and court counts as the user listed them on 18 Dec 2026 (Badminton 5, Squash 2,
+ * Table tennis 2 tables, Futsal 1, Football 1 ground, Basketball 1, Lawn tennis 2, Pickleball 2,
+ * Cricket 2 nets, Volleyball 2). Every court is booked whole by one student (capacity 1, decision
+ * #61). Squash Court 3 is retired (H23): never bookable again.
  */
 const VENUES: Venue[] = [
   { id: 1, sport_id: 1, name: 'Court 1', capacity: 1, is_active: true },
   { id: 2, sport_id: 1, name: 'Court 2', capacity: 1, is_active: true },
   { id: 3, sport_id: 1, name: 'Court 3', capacity: 1, is_active: true },
   { id: 4, sport_id: 1, name: 'Court 4', capacity: 1, is_active: true },
-  // Retired (H23): never bookable again.
-  { id: 8, sport_id: 1, name: 'Court 5', capacity: 1, is_active: false },
+  { id: 8, sport_id: 1, name: 'Court 5', capacity: 1, is_active: true },
   { id: 5, sport_id: 2, name: 'Table 1', capacity: 1, is_active: true },
   { id: 6, sport_id: 2, name: 'Table 2', capacity: 1, is_active: true },
   { id: 7, sport_id: 3, name: 'Court 1', capacity: 1, is_active: true },
+  { id: 9, sport_id: 3, name: 'Court 2', capacity: 1, is_active: true },
+  { id: 10, sport_id: 4, name: 'Court 1', capacity: 1, is_active: true },
+  { id: 11, sport_id: 4, name: 'Court 2', capacity: 1, is_active: true },
+  { id: 21, sport_id: 4, name: 'Court 3', capacity: 1, is_active: false },
+  { id: 12, sport_id: 5, name: 'Court 1', capacity: 1, is_active: true },
+  { id: 13, sport_id: 6, name: 'Ground 1', capacity: 1, is_active: true },
+  { id: 14, sport_id: 7, name: 'Court 1', capacity: 1, is_active: true },
+  { id: 15, sport_id: 8, name: 'Court 1', capacity: 1, is_active: true },
+  { id: 16, sport_id: 8, name: 'Court 2', capacity: 1, is_active: true },
+  { id: 17, sport_id: 9, name: 'Net 1', capacity: 1, is_active: true },
+  { id: 18, sport_id: 9, name: 'Net 2', capacity: 1, is_active: true },
+  { id: 19, sport_id: 10, name: 'Court 1', capacity: 1, is_active: true },
+  { id: 20, sport_id: 10, name: 'Court 2', capacity: 1, is_active: true },
 ];
 
 /**
@@ -260,9 +336,22 @@ const TODAY_PATTERN: Record<number, (0 | 1 | null)[]> = {
   2: [1, 1, 1, 0, 1, 1, 1, 0, 0, 1, null, 0],
   3: [0, 1, 0, 1, 1, 0, 1, 1, 1, 0, 1, 0],
   4: [0, 0, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1],
+  8: [1, 0, 0, 1, 1, 1, 0, 1, 0, 1, 1, 0],
   5: [1, 1, 0, 1, 1, 0, 1, 1, 0, 0, 1, 0],
   6: [1, 0, 1, 1, 0, 1, 1, 0, 0, 1, 0, 1],
   7: [1, 0, 1, 1, 0, 1, 1, 0, 0, 1, 0, 1],
+  9: [0, 1, 1, 0, 1, 0, 0, 1, 1, 0, 1, 1],
+  10: [1, 1, 0, 1, 0, 1, 1, 0, 1, 1, 0, 1],
+  11: [0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 0],
+  12: [1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 1, 0],
+  13: [0, 0, 1, 0, 1, 0, 1, 0, 1, 1, 1, 1],
+  14: [1, 0, 1, 1, 0, 1, 0, 1, 0, 1, 1, 1],
+  15: [0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 1, 0],
+  16: [1, 0, 1, 0, 0, 1, 1, 1, 0, 0, 1, 1],
+  17: [1, 1, 0, 0, 1, 1, 0, 1, 1, 0, 0, 1],
+  18: [0, 1, 1, 1, 0, 0, 1, 0, 1, 1, 0, 0],
+  19: [1, 0, 0, 1, 1, 1, 0, 0, 1, 1, 1, 0],
+  20: [0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 1],
 };
 
 const FIRST_NAMES = [
@@ -466,7 +555,10 @@ function createSeed(): MockDb {
   /* Bookings ------------------------------------------------------------- */
   const bookings: DbBooking[] = [];
   const sportOf = (venueId: number) => VENUES.find((v) => v.id === venueId)!.sport_id;
-  const sportCursor: Record<number, number> = { 1: 0, 2: 40, 3: 80 };
+  // Each sport starts at a different student, so the same names don't repeat across sports.
+  const sportCursor: Record<number, number> = Object.fromEntries(
+    SPORTS.map((sport, index) => [sport.id, index * 37]),
+  );
 
   function addBooking(b: Omit<DbBooking, 'id' | 'sport_id' | 'spot_no'> & Partial<DbBooking>) {
     bookings.push({ id: newId('b'), sport_id: sportOf(b.venue_id), spot_no: 1, ...b });
@@ -702,8 +794,8 @@ function createSeed(): MockDb {
       'BLOCK_CREATED',
       'block',
       'blk-tournament',
-      'Tennis · Court 1',
-      'Sonia Mehta closed Tennis Court 1 tomorrow 8 AM – 12 PM for "Inter-college tournament".',
+      'Lawn tennis · Court 1',
+      'Sonia Mehta closed Lawn tennis Court 1 tomorrow 8 AM – 12 PM for "Inter-college tournament".',
       { after: { reason: 'Inter-college tournament' } },
       at(today, '09:00'),
     ),
@@ -761,9 +853,9 @@ function createSeed(): MockDb {
       'super_admin',
       'VENUE_UPDATED',
       'venue',
-      '8',
-      'Badminton · Court 5',
-      'Sonia Mehta closed Badminton Court 5 for new bookings.',
+      '21',
+      'Squash · Court 3',
+      'Sonia Mehta closed Squash Court 3 for new bookings.',
       { before: { is_active: true }, after: { is_active: false } },
       at(addDays(today, -6), '10:10'),
     ),
@@ -827,6 +919,7 @@ function createSeed(): MockDb {
     audit,
     emailOutbox: [],
     jobRuns: [],
+    privacyVersions: [],
   };
 }
 
@@ -894,26 +987,51 @@ export function logAudit(
   return row;
 }
 
+/** Text for an SVG/XML text node or attribute. */
+function xmlText(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
 /**
  * Placeholder ID-card image (SVG) for `GET /admin/users/{id}/id-card/{side}`.
  * Draws the student's name so staff screens have something realistic to compare.
  */
 export function idCardSvg(user: DbUser, side: 'front' | 'back'): string {
-  const name = user.full_name ?? 'Unknown';
+  // Escaped: a name with "&" or "<" must not break the image or add elements to it.
+  const name = xmlText(user.full_name ?? 'Unknown');
+  const id = `AU${[...String(user.id)].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 9_000_000, 0) + 1_000_000}`;
+  // The AU card is portrait (54 x 85.6 mm): drawn at x10. Layout only, no real card's details.
   const body =
     side === 'front'
-      ? `<rect x="24" y="64" width="96" height="120" rx="6" fill="#E4E0DB"/>
-         <text x="140" y="96" font-size="22" font-weight="700" fill="#1E2222">${name}</text>
-         <text x="140" y="128" font-size="16" fill="#5F6566">Ahmedabad University</text>
-         <text x="140" y="156" font-size="14" fill="#5F6566">Student</text>`
-      : `<text x="24" y="96" font-size="16" fill="#5F6566">If found, please return to</text>
-         <text x="24" y="122" font-size="16" fill="#5F6566">Ahmedabad University, Navrangpura</text>
-         <rect x="24" y="150" width="300" height="34" fill="#1E2222"/>`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 240" width="400" height="240" font-family="sans-serif">
-    <rect width="400" height="240" rx="14" fill="#F7F5F2" stroke="#CCC6BF"/>
-    <rect width="400" height="44" rx="14" fill="#801214"/>
-    <text x="24" y="29" font-size="16" font-weight="700" fill="#fff">AHMEDABAD UNIVERSITY · ${side.toUpperCase()}</text>
+      ? `<rect width="540" height="856" rx="34" fill="#FBFAF8" stroke="#D8D2CA" stroke-width="2"/>
+         <path d="M0 34a34 34 0 0 1 34-34h472a34 34 0 0 1 34 34v136H0z" fill="#801214"/>
+         <rect x="70" y="52" width="56" height="56" rx="4" fill="none" stroke="#fff" stroke-width="3"/>
+         <text x="98" y="89" font-size="24" font-weight="700" fill="#fff" text-anchor="middle">AU</text>
+         <text x="146" y="76" font-size="26" font-weight="700" fill="#fff">Ahmedabad</text>
+         <text x="146" y="106" font-size="26" font-weight="700" fill="#fff">University</text>
+         <rect x="170" y="220" width="200" height="236" rx="8" fill="#E4E0DB"/>
+         <circle cx="270" cy="306" r="46" fill="#CFC9C1"/>
+         <path d="M190 456c10-56 50-84 80-84s70 28 80 84z" fill="#CFC9C1"/>
+         <text x="270" y="520" font-size="34" font-weight="700" fill="#1E2222" text-anchor="middle">${name}</text>
+         <text x="270" y="562" font-size="22" fill="#5F6566" text-anchor="middle">Student</text>
+         <text x="270" y="600" font-size="22" fill="#5F6566" text-anchor="middle">ID ${id}</text>
+         <text x="270" y="640" font-size="20" fill="#939598" text-anchor="middle">Valid until 2027</text>`
+      : `<rect width="540" height="856" rx="34" fill="#F3E3E3" stroke="#D8C6C6" stroke-width="2"/>
+         <circle cx="270" cy="130" r="54" fill="#fff"/>
+         <text x="270" y="141" font-size="30" font-weight="700" fill="#801214" text-anchor="middle">AU</text>
+         <text x="270" y="236" font-size="22" fill="#5F2A2B" text-anchor="middle">If found, please return to</text>
+         <text x="270" y="268" font-size="22" fill="#5F2A2B" text-anchor="middle">Ahmedabad University,</text>
+         <text x="270" y="300" font-size="22" fill="#5F2A2B" text-anchor="middle">Navrangpura, Ahmedabad</text>
+         <rect x="40" y="660" width="460" height="104" rx="6" fill="#fff"/>
+         ${Array.from({ length: 34 }, (_, i) => `<rect x="${62 + i * 12.6}" y="676" width="${i % 3 === 0 ? 6 : 3}" height="56" fill="#1E2222"/>`).join('')}
+         <text x="270" y="754" font-size="16" fill="#5F6566" text-anchor="middle">${id}</text>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 856" width="540" height="856" font-family="sans-serif">
     ${body}
-    <text x="24" y="222" font-size="11" fill="#939598">Mock ID card — not a real document</text>
+    <text x="270" y="830" font-size="17" fill="#939598" text-anchor="middle">Mock ID card, not a real document</text>
   </svg>`;
 }

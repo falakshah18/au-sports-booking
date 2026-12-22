@@ -173,7 +173,8 @@ def test_invite_unit_matches_the_spa(court: str, sport: str, unit: str) -> None:
 def _spa_sport_meta() -> dict[str, tuple[str, str, str]]:
     """``META`` of sportMeta.ts: key → (initials, where, photo import name)."""
     source = SPORT_META_TS.read_text(encoding="utf-8")
-    imports = dict(re.findall(r"import (\w+) from '@/assets/sports/([\w-]+)\.jpg';", source))
+    # The SPA's photos are WebP files in src/assets/invite/; the card's are JPEG copies here.
+    imports = dict(re.findall(r"import (\w+) from '@/assets/invite/([\w-]+)\.webp';", source))
     entries = re.findall(
         r"\n  '?([a-z /]+?)'?: \{\s*initials: '(\w+)',\s*where: '([^']*)',\s*photo: (\w+),",
         source,

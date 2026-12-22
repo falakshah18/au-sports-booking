@@ -1,16 +1,16 @@
-import { Camera, IdCard, MessageCircle, Building2 } from 'lucide-react';
 import { maySendPhotos } from '@/auth/stage';
 import { useSession } from '@/auth/useSession';
 import { ButtonLink } from '@/components/ui';
-import { ActionBar } from './ActionBar';
-import { PhotoTipsList } from './PhotoTips';
-import { StatusHero } from './StatusHero';
+import { NoticeQuote, NoticeRow, NoticeRows, NoticeSheet } from './Notice';
+import { NOTICE_LINK, SPORTS_OFFICE_EMAIL, SPORTS_OFFICE_PLACE } from './noticeCopy';
 
 /**
- * S11 — Photos not accepted: quotes the staff reason, fix tips, one button back to the photos
- * page. When staff rejected the ID or stopped access without allowing new photos
- * (`rejection.allow_reupload` false, decision H16), the page asks the student to visit the sports
- * office instead and offers no upload.
+ * S11: photos not accepted. Quotes the staff reason and sends the student back to the photos page.
+ * When staff rejected the ID or stopped access without allowing new photos
+ * (`rejection.allow_reupload` false, decision H16), it asks them to visit the Sports Office instead
+ * and offers no upload.
+ *
+ * 21 Dec 2026: set as the shared formal notice (`Notice.tsx`), like the waiting page.
  */
 export default function RejectedPage() {
   const { me } = useSession();
@@ -18,52 +18,39 @@ export default function RejectedPage() {
   const reason = me.rejection?.message.trim();
   const canSend = maySendPhotos(me);
 
-  return (
-    <div>
-      {canSend ? (
-        <StatusHero icon={IdCard} tone="amber" title="Please send your ID photos again" />
-      ) : (
-        <StatusHero icon={Building2} tone="amber" title="Please visit the sports office">
-          You can&apos;t send new photos yourself this time. Bring your AU ID card to the sports
-          office and they will sort it out with you.
-        </StatusHero>
-      )}
-
-      <section
-        aria-labelledby="staff-message-title"
-        className="mt-6 rounded-xl border border-amber-line bg-amber-tint p-5 text-ink"
+  if (!canSend) {
+    return (
+      <NoticeSheet
+        title="Please visit the Sports Office"
+        lede="Your access to book courts has been stopped, and new photos can't be sent online this time. The Sports Office will resolve it with you in person."
       >
-        <h2
-          id="staff-message-title"
-          className="flex items-center gap-2 text-lg font-bold text-amber"
-        >
-          <MessageCircle aria-hidden="true" size={22} strokeWidth={2} className="shrink-0" />
-          Message from the sports office
-        </h2>
-        {reason ? (
-          <blockquote className="mt-2 text-[1.0625rem]">&ldquo;{reason}&rdquo;</blockquote>
-        ) : (
-          <p className="mt-2 text-[1.0625rem]">
-            {canSend
-              ? "We couldn't accept your ID card photos. Please take them again."
-              : 'Your access to book courts was stopped.'}
-          </p>
-        )}
-      </section>
+        {reason && <NoticeQuote label="Message from the Sports Office">{reason}</NoticeQuote>}
+        <NoticeRows>
+          <NoticeRow label="Where">{SPORTS_OFFICE_PLACE}</NoticeRow>
+          <NoticeRow label="Bring">Your Ahmedabad University ID card</NoticeRow>
+          <NoticeRow label="Email">
+            <a className={NOTICE_LINK} href={`mailto:${SPORTS_OFFICE_EMAIL}`}>
+              {SPORTS_OFFICE_EMAIL}
+            </a>
+          </NoticeRow>
+        </NoticeRows>
+      </NoticeSheet>
+    );
+  }
 
-      {canSend && (
-        <>
-          <div className="mt-5">
-            <PhotoTipsList />
-          </div>
-
-          <ActionBar>
-            <ButtonLink to="/onboarding/photos" fullWidth leadingIcon={Camera}>
-              Send new photos
-            </ButtonLink>
-          </ActionBar>
-        </>
-      )}
-    </div>
+  return (
+    <NoticeSheet
+      title="Please send your ID photos again"
+      lede="The Sports Office couldn't accept the photos you sent."
+    >
+      {reason && <NoticeQuote label="Reason given">{reason}</NoticeQuote>}
+      <p className="mt-6 text-[0.9375rem] leading-relaxed text-charcoal">
+        Before you retake them, fit all four corners in the frame, hold steady until the text is
+        sharp, and avoid glare from lights or windows.
+      </p>
+      <ButtonLink to="/onboarding/photos" className="mt-6 w-full sm:w-auto">
+        Send new photos
+      </ButtonLink>
+    </NoticeSheet>
   );
 }

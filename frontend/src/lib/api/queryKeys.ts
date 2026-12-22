@@ -15,12 +15,15 @@ import type {
 export const queryKeys = {
   me: ['me'] as const,
   terms: ['terms'] as const,
+  privacy: ['privacy'] as const,
   sports: ['sports'] as const,
 
   slots: {
     all: ['slots'] as const,
     grid: (sportId: number | undefined, date?: IsoDate) =>
       ['slots', sportId ?? null, date ?? 'today'] as const,
+    /** `GET /slots/summary`: under `slots`, so a booking or cancellation refreshes the tiles too. */
+    summary: (date?: IsoDate) => ['slots', 'summary', date ?? 'today'] as const,
   },
   quota: {
     all: ['quota'] as const,
@@ -46,6 +49,7 @@ export const queryKeys = {
 
     staff: ['admin', 'staff'] as const,
     terms: ['admin', 'terms'] as const,
+    privacy: ['admin', 'privacy'] as const,
     history: (params: HistoryParams = {}) => ['admin', 'history', params] as const,
     historyAll: ['admin', 'history'] as const,
     audit: (params: AuditParams = {}) => ['admin', 'audit', params] as const,

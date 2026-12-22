@@ -48,7 +48,7 @@ How existing actions map onto the matrix:
 | `REVIEW_IDS` | all staff | Approve, approve several at once, reject/revoke (one student at a time) (choosing whether the student may send new photos), set, extend or shorten `verified_until`, view ID photos (`GET /admin/users`, `GET /admin/users/{id}`, `POST /admin/users/bulk-approve`, `PATCH /admin/users/{id}/status`, `PATCH /admin/users/{id}/verification`, `GET /admin/users/{id}/id-card/{side}`) |
 | `DELETE_ID_PHOTOS` | all staff | Delete a student's stored ID photos on request (`DELETE /admin/users/{id}/id-card`) |
 | `BLOCK_COURTS` | all staff | `/admin/blocks*` (list, preview, create, edit, delete, single or series) |
-| `MANAGE_SETUP` | `super_admin` | `/admin/settings` (Booking rules), `/admin/terms` (rules & regulations, R3), `/admin/sports` (Sports & courts: add a sport, set its courts, close, reopen, rename; 18 Dec 2026), `POST /admin/email-outbox/{id}/retry` |
+| `MANAGE_SETUP` | `super_admin` | `/admin/settings` (Booking rules), `/admin/terms` (rules & regulations, R3), `/admin/privacy` (the privacy notice, 21 Dec 2026; `GET /privacy` itself is public), `/admin/sports` (Sports & courts: add a sport, set its courts, close, reopen, rename; 18 Dec 2026), `/admin/privacy` (the Privacy notice editor, `GET` and `POST`; 21 Dec 2026, [ADR-019](../05-decisions/ADR-019-privacy-notice-in-app.md)), `POST /admin/email-outbox/{id}/retry` |
 | `MANAGE_STAFF` | all staff | `/admin/staff*` (list, add by email, change role, remove); an Admin only for Admins (§2) |
 | `VIEW_HISTORY` | all staff | `GET /admin/bookings/history` (JSON, CSV, `.xlsx`) |
 | `VIEW_AUDIT_LOG` | all staff | `GET /admin/audit-logs`, `GET /admin/email-outbox/summary`, `GET /admin/email-outbox` (email problems, #81) |

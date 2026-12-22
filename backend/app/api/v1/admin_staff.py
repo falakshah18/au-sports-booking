@@ -47,7 +47,7 @@ async def list_staff(
     "",
     response_model=StaffMember,
     status_code=status.HTTP_201_CREATED,
-    summary="Add a staff member by AU email",
+    summary="Add a staff member by Ahmedabad University email",
     openapi_extra=audit_actions(AuditAction.STAFF_ADDED),
 )
 async def add_staff(

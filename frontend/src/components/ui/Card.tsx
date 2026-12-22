@@ -23,9 +23,9 @@ export function Card({
   return (
     <Component
       className={cn(
-        'rounded-xl border border-line bg-white',
+        'rounded-au border border-line bg-white',
         paddings[padding],
-        interactive && 'transition-colors hover:border-line-strong hover:bg-offwhite/40',
+        interactive && 'transition-colors hover:border-line-strong hover:bg-paper',
         className,
       )}
       {...props}

@@ -27,7 +27,7 @@
 - **Equipment Checkout:** Tracking rackets, shuttlecocks, or balls is not part of V1.
 - **Team Roster Enforcement:** The booker does not list who plays with them; the app does not register teams. No rules about who must play together or minimum team sizes.
 - **Waitlists:** When a court is booked it shows Booked; a freed court simply appears on the grid at the next refresh.
-- **WebSockets / Push Updates:** Live views use 10–15 second polling.
+- **WebSockets / Push Updates:** Live views use 15–30 second polling, paused in hidden tabs (ADR-007, amended 22 Dec 2026).
 - **Other sign-in methods:** No phone OTP or email/password login. A phone number is not collected (decided 13 Dec 2026).
 - **Custom per-staff permissions:** Staff get one of the two fixed roles; there are no per-person permission checkboxes.
 - **Per-court management, capacity and deleting sports or courts:** the Sports & courts page (in scope, above) has no per-court screen, no capacity or spots, and no delete. The Programmes page was removed (14 Dec 2026); programmes are not used. The Help & how-to page was removed too.

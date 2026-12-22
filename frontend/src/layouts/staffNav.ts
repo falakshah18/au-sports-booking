@@ -10,6 +10,7 @@ import {
   IdCard,
   LandPlot,
   ListChecks,
+  ShieldCheck,
   SlidersHorizontal,
   Users,
   type LucideIcon,
@@ -27,6 +28,7 @@ export type StaffNavId =
   | 'sports'
   | 'settings'
   | 'rules'
+  | 'privacy'
   | 'audit'
   | 'book'
   | 'mybookings'
@@ -125,6 +127,14 @@ export const STAFF_NAV: Record<StaffNavId, StaffNavItem> = {
     icon: FileText,
     permission: 'manage_setup',
   },
+  privacy: {
+    id: 'privacy',
+    label: 'Privacy notice',
+    tabLabel: 'Privacy',
+    to: '/admin/privacy',
+    icon: ShieldCheck,
+    permission: 'manage_setup',
+  },
   audit: {
     id: 'audit',
     label: 'Activity log',
@@ -163,18 +173,19 @@ export const STAFF_NAV: Record<StaffNavId, StaffNavItem> = {
 
 /** Sidebar top group. */
 export const PRIMARY_NAV: readonly StaffNavId[] = ['home', 'today', 'ids', 'blocks'];
-/** Sidebar "MORE" group (also the body of the mobile More page, plus Sign out). */
+/** Sidebar "Manage" group (also the body of the mobile More page, plus Sign out). */
 export const MORE_NAV: readonly StaffNavId[] = [
   'history',
   'staff',
   'sports',
   'settings',
   'rules',
+  'privacy',
   'audit',
 ];
 
 /**
- * Sidebar "YOUR BOOKINGS" group (also on the mobile More page): staff book courts for themselves on
+ * Sidebar "Your bookings" group (also on the mobile More page): staff book courts for themselves on
  * the student booking pages (ADR-017, 19 Dec 2026).
  */
 export const BOOKING_NAV: readonly StaffNavId[] = ['book', 'mybookings'];

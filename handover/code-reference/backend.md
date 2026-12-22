@@ -2,9 +2,9 @@
 
 This is the reference for the backend in `backend/`. It is for the developers who take the code over. It says what each part is for, which HTTP routes exist, which tables and settings there are, and what runs in the background.
 
-It was written on 20 Dec 2026 by reading the code on `main`, not by copying the other documents. Where a longer explanation already exists, the text links to it. The other documents explain why a rule exists. This one says where the code for it is.
+It was written on 20 Dec 2026 by reading the code on `main`, not by copying the other documents. It was updated on 22 Dec 2026 for the branch `feat/au-native-final` (the privacy notice Super admins edit, the rewritten built-in terms, and the University always named "Ahmedabad University" in what users read). Where a longer explanation already exists, the text links to it. The other documents explain why a rule exists. This one says where the code for it is.
 
-The latest Alembic migration is `0025`. The API serves 49 routes, one of them (`POST /api/v1/internal/tick`) only when it is configured.
+The latest Alembic migration is `0027`. The API serves 52 routes under `/api/v1`, one of them (`POST /api/v1/internal/tick`) only when it is configured. Two more routes outside `/api/v1` serve the link previews of Invite friends links (`GET /invite` and `GET /invite/card.jpg`).
 
 ## How to read this document
 
@@ -19,7 +19,7 @@ The latest Alembic migration is `0025`. The API serves 49 routes, one of them (`
 | Path | What is there |
 |---|---|
 | `app/` | The application. Every package is described below. |
-| `alembic/` and `alembic.ini` | Database migrations (`alembic/versions/0001` to `0025`). `alembic/env.py` reads the owner-role URL through `app.db.migration_url`. |
+| `alembic/` and `alembic.ini` | Database migrations (`alembic/versions/0001` to `0027`). `alembic/env.py` reads the owner-role URL through `app.db.migration_url`. |
 | `tests/` | The test suite: `unit/`, `integration/`, `services/`, `authz/`, `concurrency/`, `email/` (golden email files), `flows/`. Shared helpers: `conftest.py`, `factories.py`, `fake_google.py`, `fake_smtp.py`, `fake_email.py`, `imaging.py`. See [testing-strategy.md](../../docs/04-engineering/testing-strategy.md). |
 | `scripts/` | Operations scripts that are not part of the app: `idcard_orphans.py` (read-only check of the photo folder) and `loadtest_seed.py` (data for the load test). See [Command-line tools](#command-line-tools). |
 | `Dockerfile` | Two stages: a builder that runs `uv sync --locked`, and a `python:3.13-slim-bookworm` runtime with `TZ=Asia/Kolkata`. |
@@ -27,7 +27,7 @@ The latest Alembic migration is `0025`. The API serves 49 routes, one of them (`
 
 ## How a request is handled
 
-`app/main.py` builds the FastAPI app in `create_app()` and mounts `app/api/v1/router.py` under `/api/v1`. Middleware runs in this order, outermost first:
+`app/main.py` builds the FastAPI app in `create_app()` and mounts `app/api/v1/router.py` under `/api/v1`, and the link-preview router `app/api/invite.py` at the root. Middleware runs in this order, outermost first:
 
 1. `RequestIdMiddleware` (`core.request_id`): reuses a valid incoming `X-Request-ID` or makes one, and echoes it on the response.
 2. `AccessLogMiddleware` (`core.logging`): one JSON log line per request.
@@ -52,7 +52,7 @@ Code layers, from the outside in: `api/v1` handlers parse input and call a servi
 
 ## HTTP routes
 
-All paths start with `/api/v1`. "Signed in" means any valid session, student or staff. Permissions are listed in [Roles and permissions](#roles-and-permissions). Every write also needs the CSRF header unless noted.
+All paths start with `/api/v1`, except the two link-preview routes at the end. "Signed in" means any valid session, student or staff. Permissions are listed in [Roles and permissions](#roles-and-permissions). Every write also needs the CSRF header unless noted.
 
 ### Public and session
 
@@ -62,6 +62,7 @@ All paths start with `/api/v1`. "Signed in" means any valid session, student or 
 | GET | `/health` | Anyone | `health.health_ready` | Readiness: runs `SELECT 1` with a 2 second deadline. `503` with `status: unavailable` if it fails. Not in the OpenAPI schema. |
 | POST | `/auth/google` | Anyone (no CSRF token, origin still checked) | `auth.google_sign_in` | Check the Google ID token, apply the account rules, find or create the user, set the `__session` and `csrf_token` cookies and return the same body as `GET /me`. Rate limited per email and per IP. |
 | POST | `/auth/logout` | Anyone | `auth.logout` | Expire both cookies; answers `204`. |
+| GET | `/privacy` | Anyone, signed in or not | `privacy.read_privacy` | The current privacy notice: the text a Super admin last published, or `body: null` with version `built-in` before the first publication (the page then shows its built-in notice). Sent with `Cache-Control: no-store`, so a new version shows on the next visit. |
 
 ### Signed-in user (student, or staff booking for themselves)
 
@@ -77,6 +78,21 @@ All paths start with `/api/v1`. "Signed in" means any valid session, student or 
 | GET | `/slots` | Signed in | `slots.read_slots` | Availability grid for one sport and date. Never says who booked. |
 | POST | `/bookings` | Student, Admin, Super admin | `bookings.create_booking` | Book one whole court for one slot. Rate limited (10 per minute). |
 | POST | `/bookings/{booking_id}/cancel` | Student, Admin, Super admin (own bookings only) | `bookings.cancel_booking` | Cancel the caller's own booking, inside the self-cancel window. Rate limited (10 per minute). |
+
+`GET /slots/summary?date=` (`slots.read_slot_summary`, added 22 Dec 2026 to cut requests): any
+signed-in user (`401` otherwise). The free count of every active sport for one day, for the Book
+page's sport tiles, in one request instead of one `GET /slots` per sport. `400 INVALID_WINDOW` for a
+day outside the booking window, `422` for a bad date; `Cache-Control: no-store`. Returns
+`SlotSummaryOut` `{date, server_time, sports: [{sport_id, free_slots}]}` (`app/schemas/booking.py`);
+`free_slots` counts the cells `GET /slots` would show the same caller as bookable (`open`, `last` or
+`limit`). Built by `get_slot_summary` in `app/services/slot_grid.py` with **three SQL queries**
+whatever the number of sports (active sports with their courts, the day's blocks, the day's confirmed
+bookings); a sport with no active court is listed with 0. The client caches it for 60 s and does not
+poll it. Tests: `tests/integration/test_slot_summary_api.py`, `tests/services/test_slot_summary.py`.
+
+The link-preview card (`GET /invite/card.jpg`, below) draws on JPEG copies of the app's action photos
+in `app/assets/invite/photos/` (664 KB on disk), each pre-cropped to the card's 470 × 630 photo
+column; a rendered card stays under 300 KB and is cached by the Hosting CDN for a day.
 
 ### Staff: home, analytics, bookings
 
@@ -102,7 +118,7 @@ All paths start with `/api/v1`. "Signed in" means any valid session, student or 
 | GET | `/admin/users/{user_id}/id-card/{side}` | `REVIEW_IDS` | `admin_id_photos.get_id_card_photo` | Stream one stored photo (`front` or `back`). The view is logged. Every miss is `404`. |
 | DELETE | `/admin/users/{user_id}/id-card` | `DELETE_ID_PHOTOS` | `admin_id_photos.delete_id_card_photos` | Permanently delete a student's photos, cancel their future bookings and email them. |
 | GET | `/admin/staff` | `MANAGE_STAFF` | `admin_staff.list_staff` | Every staff member, Super admins first. |
-| POST | `/admin/staff` | `MANAGE_STAFF` | `admin_staff.add_staff` | Pre-create a staff row by AU email, or promote an existing student. |
+| POST | `/admin/staff` | `MANAGE_STAFF` | `admin_staff.add_staff` | Pre-create a staff row by Ahmedabad University email (`@ahduni.edu.in`), or promote an existing student. |
 | PATCH | `/admin/staff/{user_id}` | `MANAGE_STAFF` | `admin_staff.change_staff_role` | Change a staff role. Refuses to demote the last signed-in Super admin. |
 | DELETE | `/admin/staff/{user_id}` | `MANAGE_STAFF` | `admin_staff.remove_staff` | Delete an unused pre-created row, or turn a used account back into a pending student. |
 
@@ -131,12 +147,23 @@ All paths start with `/api/v1`. "Signed in" means any valid session, student or 
 | PATCH | `/admin/sports/{sport_id}` | `admin_sports.update_sport` | Rename, set the number of courts, close or reopen. `preview=true` shows what would be cancelled and saves nothing. |
 | GET | `/admin/terms` | `admin_terms.read_admin_terms` | The current rules and regulations, who published them and when. |
 | POST | `/admin/terms` | `admin_terms.publish_admin_terms` | Publish a new version. The body is the full list of editable rules and the version it was based on (`409 TERMS_VERSION_CHANGED` if it is stale). |
+| GET | `/admin/privacy` | `admin_privacy.read_admin_privacy` | The privacy notice shown now, its version, who published it and when. Version `built-in` with `body: null` before the first publication. Admins get `403`. |
+| POST | `/admin/privacy` | `admin_privacy.publish_admin_privacy` | Publish the whole notice as a new version (`201`). Text identical to the current notice publishes nothing and writes no audit row (`200`). The body is the text and the version the editor was opened on (`409 PRIVACY_VERSION_CHANGED` if someone published since). Unlike the terms, nobody has to accept a new notice. |
 
 ### Machine route
 
 | Method | Path | Who | Handler | Purpose |
 |---|---|---|---|---|
 | POST | `/internal/tick` | Cloud Scheduler's service account (Google-signed bearer token). No cookie, origin or CSRF. | `internal.tick` | Run the daily jobs that are due, then send due emails for up to 40 seconds. Answers `{jobs_run, emails_processed, email_paused, busy}`. Exists only when `TICK_AUDIENCE` and `TICK_CALLER_EMAIL` are set. Not in the OpenAPI schema. `401` without a bearer token, `403` for any other caller, `503` when Google's certificates cannot be fetched. |
+
+### Link previews (outside `/api/v1`)
+
+`app/api/invite.py`. Firebase Hosting and nginx send `/invite` to the API instead of the single-page app, so a shared link reads as the app's own address. Both routes are public (link crawlers have no cookie), answer `HEAD` too, are not in the OpenAPI schema, and never fail on what the link says: a link that names no real slot gets the generic preview. Both count against the `invite_preview` rate limit; past it they answer the generic preview with `Cache-Control: no-store`, not `429`.
+
+| Method | Path | Who | Handler | Purpose |
+|---|---|---|---|---|
+| GET, HEAD | `/invite` | Anyone | `invite.invite_page` | Preview page for `?venue=&start=`: `og:` tags for chat apps and a meta refresh to `/book` for people. Shows only what the link says (sport, court, place, time), never who booked. Cached for an hour. |
+| GET, HEAD | `/invite/card.jpg` | Anyone | `invite.invite_card` | The 1200 x 630 JPEG preview picture of that slot, or the generic one. Drawn in a worker thread. Cached for a day. |
 
 ## Roles and permissions
 
@@ -155,7 +182,7 @@ Roles (`models.enums.Role`): `student`, `admin`, `super_admin`. A user's role is
 | `MANAGE_STAFF` | no | yes | yes | `/admin/staff` |
 | `VIEW_HISTORY` | no | yes | yes | `/admin/bookings/history` |
 | `VIEW_AUDIT_LOG` | no | yes | yes | `/admin/audit-logs`, email outbox summary and list |
-| `MANAGE_SETUP` | no | no | yes | booking rules, rules and regulations, sports and courts, retry a failed email |
+| `MANAGE_SETUP` | no | no | yes | booking rules, rules and regulations, privacy notice, sports and courts, retry a failed email |
 
 One rule a permission cannot express lives in `services.staff`: an Admin may only add, change or remove Admins.
 
@@ -176,6 +203,7 @@ Defined in `core.rate_limit.LIMITS`. Fixed windows counted in the `rate_limit_co
 | `staff_override` | 60 per minute | User id | `POST /admin/bookings/{id}/override` |
 | `staff_override_booking` | 10 per minute | Booking id | `POST /admin/bookings/{id}/override` |
 | `staff_manual_booking` | 60 per minute | User id | `POST /admin/bookings/manual` |
+| `invite_preview` | 120 per minute | Client IP | `GET /invite` and `GET /invite/card.jpg`. Past the limit they answer the generic preview, not `429`. |
 
 The client IP is the socket peer when `TRUSTED_PROXY_HOPS` is `0`. When it is `n` above zero, it is the `n`-th entry from the right of `X-Forwarded-For` (`core.rate_limit.client_ip`).
 
@@ -213,6 +241,7 @@ Every error body is `{"error_code", "message"}`, plus `details` or `request_id` 
 | `INVALID_STATUS_TRANSITION` | 409 | `services.admin_users`, `services.verification` |
 | `ID_PHOTOS_CHANGED` | 409 | `services.admin_users` |
 | `TERMS_VERSION_CHANGED` | 409 | `services.admin_terms` |
+| `PRIVACY_VERSION_CHANGED` | 409 | `services.admin_privacy` |
 | `RATE_LIMITED` | 429 | `api.v1.auth`, `core.rate_limit` |
 | `METHOD_NOT_ALLOWED` | 405 | the exception handlers in `core.errors` (framework errors) |
 | `VALIDATION_ERROR` | 422 | `api.v1.admin_blocks`, `api.v1.admin_sports`, `middleware.body_size`, `services.activity_log`, `services.admin_users`, `services.analytics` (+3 more) |
@@ -221,7 +250,7 @@ Every error body is `{"error_code", "message"}`, plus `details` or `request_id` 
 
 ## Database
 
-PostgreSQL 16. Tables are created by Alembic migrations only (`backend/alembic/versions/0001_baseline.py` to `0025_sports_office_feedback.py`). Models are in `app/models/`. Enum-like columns are `VARCHAR` with a named `CHECK`, not native enums. Times are stored as timestamps with time zone (UTC in the database) and shown in IST (Asia/Kolkata).
+PostgreSQL 16. Tables are created by Alembic migrations only (`backend/alembic/versions/0001_baseline.py` to `0027_privacy_versions.py`). Models are in `app/models/`. Enum-like columns are `VARCHAR` with a named `CHECK`, not native enums. Times are stored as timestamps with time zone (UTC in the database) and shown in IST (Asia/Kolkata).
 
 The app connects as a least-privilege role. The owner role (`MIGRATION_DATABASE_URL`) runs migrations and the seed only. Migration `0021` leaves the app role able to read and insert in `audit_logs` but not change or delete rows there.
 
@@ -231,13 +260,14 @@ The app connects as a least-privilege role. The owner role (`MIGRATION_DATABASE_
 | `programs` | `models.program.Program` | Academic programme names. Not used since 14 Dec 2026; the table is kept and old audit rows may point at it. |
 | `sports` | `models.sport.Sport` | A sport: unique name, optional `daily_quota_override` and `slot_duration_override`, `is_active`. |
 | `venues` | `models.sport.Venue` | A court. Belongs to a sport, `capacity` (1 for every real court), `is_active`. Name is unique within the sport. |
-| `bookings` | `models.booking.Booking` | One booking of a spot on a court: `user_id`, `venue_id`, `sport_id`, IST `booking_date`, `start_time`, `end_time`, `spot_no`, `status` (`CONFIRMED`, `CANCELLED_BY_USER`, `CANCELLED_BY_ADMIN`), `cancellation_reason`, `cancelled_by_block_id`. Two partial unique indexes on `CONFIRMED` rows stop a double booking by one student (`uq_bookings_venue_start_user`) and a full slot (`uq_bookings_venue_start_spot`). |
+| `bookings` | `models.booking.Booking` | One booking of a spot on a court: `user_id`, `venue_id`, `sport_id`, IST `booking_date`, `start_time`, `end_time`, `spot_no`, `status` (`CONFIRMED`, `CANCELLED_BY_USER`, `CANCELLED_BY_ADMIN`), `cancellation_reason`, `cancelled_by_block_id`, `cancelled_at` (migration `0026`: set by every cancel path; `NULL` on rows cancelled before it, and a `CHECK` keeps it off `CONFIRMED` rows). Two partial unique indexes on `CONFIRMED` rows stop a double booking by one student (`uq_bookings_venue_start_user`) and a full slot (`uq_bookings_venue_start_spot`). |
 | `admin_blocks` | `models.admin_block.AdminBlock` | A court closed for a time range on one IST date. A block on three courts is three rows; a repeating block shares a `recurrence_group_id`. An exclusion constraint (`ex_admin_blocks_no_overlap`) stops two blocks overlapping on one court. Reason is at most 120 characters. |
 | `system_settings` | `models.system_settings.SystemSettings` | One row (`id = 1`) with every booking rule. See [Booking rules](#booking-rules-in-the-database). |
 | `email_outbox` | `models.email_outbox.EmailOutbox` | Emails queued in the same transaction as the change that causes them. `template`, JSON `payload`, `status` (`PENDING`, `SENT`, `FAILED`), `attempts`, `next_attempt_at`, `last_error`, `sent_at`. Recipient is stored lowercase. |
 | `audit_logs` | `models.audit_log.AuditLog` | Append-only record of staff actions: `actor_id`, `actor_role`, `action_type`, `target_type`, `target_id`, JSON `details` with before and after values. A system action has no actor. |
 | `job_runs` | `models.job_run.JobRun` | One row per daily job and IST day. Status (`RUNNING`, `SUCCEEDED`, `FAILED`), attempts, start and finish times, JSON stats, last error. Unique on job name and date: this is what makes a job run once a day. |
 | `terms_versions` | `models.terms_version.TermsVersion` | Published versions of the rules and regulations: version string, JSON list of rules, who published and when. The highest `id` is current. Before the first publication the text built into `services.terms` is current. |
+| `privacy_versions` | `models.privacy_version.PrivacyVersion` | Published versions of the privacy notice (migration `0027`): unique version string (the IST date, or `<date>.2`, `<date>.3` for later ones that day), plain-text `body` (a `CHECK` refuses an empty one), who published (`SET NULL` if that account is removed) and when. The highest `id` is current. The app never changes or deletes a row. The migration adds no row: until the first publication the frontend shows its built-in notice (`features/privacy/defaultNotice.ts`). |
 | `rate_limit_counters` | `models.rate_limit_counter.RateLimitCounter` | Fixed-window counters, primary key (`key`, `window_start`). `UNLOGGED`: a crash empties it, which only resets the counts. |
 | `alembic_version` | (Alembic) | The current migration id. Migration `0011` made it read-only for the app role. |
 
@@ -296,9 +326,9 @@ All variables are read by `core.config.AppConfig` (pydantic-settings). Real envi
 | `SMTP_USERNAME` | none | If the server needs login | Must be set together with `SMTP_PASSWORD`. |
 | `SMTP_PASSWORD` | none | If the server needs login | For Gmail, an App password. |
 | `SMTP_SECURITY` | `none` | Must not be `none` | `starttls`, `ssl` or `none`. Must be `starttls` or `ssl` when `SMTP_USERNAME` is set. |
-| `SMTP_FROM` | `AU Sports Booking <noreply@example.com>` | Yes, a real mailbox | Sender. The default is a placeholder that production refuses (example.com, `.test`, `.invalid`, `.localhost`). Exactly one address, optional display name. |
+| `SMTP_FROM` | `Ahmedabad University Sports Booking <noreply@example.com>` | Yes, a real mailbox | Sender. The default is a placeholder that production refuses (example.com, `.test`, `.invalid`, `.localhost`). Exactly one address, optional display name. |
 | `SMTP_REPLY_TO` | none | No | Reply-To address. If set, it must not be a placeholder in production. |
-| `PRIVACY_CONTACT_EMAIL` | none | Yes | Grievance contact shown in the public privacy notice. One plain ASCII address; not a placeholder in production. |
+| `PRIVACY_CONTACT_EMAIL` | none | Yes | Grievance contact. One plain ASCII address; not a placeholder in production. The deploy passes it to the frontend build as `VITE_PRIVACY_CONTACT_EMAIL`, but since 21 Dec 2026 the privacy page shows the published or built-in notice text, which names its own contacts, and no longer reads it. Whether to drop the setting is undecided. |
 | `EMAIL_MAX_PER_MINUTE` | 20 | No | Send limit per minute. |
 | `EMAIL_DAILY_LIMIT` | 400 | No | Send limit per rolling 24 hours (a consumer Gmail mailbox allows about 500). |
 | `EMAIL_MAX_ATTEMPTS` | 8 | No | Tries before a row becomes `FAILED`. |
@@ -372,7 +402,7 @@ Run inside the `api` container (`docker compose exec api ...`) or from `backend/
 ## Module reference
 
 ### `app/api/`
-HTTP layer. `api/v1/` has one router module per area of the API; `api/v1/router.py` includes them all. `api/deps.py` has the shared dependencies (`get_app_config`, `get_settings`, `get_now`). `api/audit.py` marks each admin write route with the audit actions it writes and has the check that no admin write route lacks them. Handlers are thin: parse input, call one service, set `Cache-Control`. The handlers are listed in the route table above, not here.
+HTTP layer. `api/v1/` has one router module per area of the API; `api/v1/router.py` includes them all. `api/invite.py` has the two link-preview routes outside `/api/v1`. `api/deps.py` has the shared dependencies (`get_app_config`, `get_settings`, `get_now`). `api/audit.py` marks each admin write route with the audit actions it writes and has the check that no admin write route lacks them. Handlers are thin: parse input, call one service, set `Cache-Control`. The handlers are listed in the route table above, not here.
 
 
 #### `api/audit.py`
@@ -381,7 +411,7 @@ Audit metadata for admin routes, and the check that none ships without it (#32).
 
 | Name | What it does | Raises | Called by |
 |---|---|---|---|
-| `audit_actions` | Return the `openapi_extra` value declaring the audit actions a route writes. | - | api.v1.admin_blocks, api.v1.admin_bookings, api.v1.admin_email_outbox, api.v1.admin_id_photos (+5) |
+| `audit_actions` | Return the `openapi_extra` value declaring the audit actions a route writes. | - | api.v1.admin_blocks, api.v1.admin_bookings, api.v1.admin_email_outbox, api.v1.admin_id_photos (+6) |
 | `operations_missing_audit_actions` | Return `"METHOD /path"` for each admin mutation without a valid action list. | - | - |
 
 #### `api/deps.py`
@@ -417,7 +447,7 @@ FastAPI dependencies that resolve the signed-in user from the session cookie.
 | Name | What it does | Raises | Called by |
 |---|---|---|---|
 | `SessionEndedError` (class, ApiError) | `401 UNAUTHENTICATED` that also expires the `__session` and `csrf_token` cookies. | - | - |
-| `get_current_user` | Return the signed-in `User`, loaded from PostgreSQL on every request. | SessionEndedError | api.v1.admin_blocks, api.v1.admin_email_outbox, api.v1.admin_home, api.v1.admin_settings (+8) |
+| `get_current_user` | Return the signed-in `User`, loaded from PostgreSQL on every request. | SessionEndedError | api.v1.admin_blocks, api.v1.admin_email_outbox, api.v1.admin_home, api.v1.admin_privacy (+9) |
 
 #### `auth/google.py`
 
@@ -442,11 +472,11 @@ The role -> permission map and the RBAC dependencies (permissions.md §4, ADR-00
 
 | Name | What it does | Raises | Called by |
 |---|---|---|---|
-| `Permission` (class, StrEnum) | What an endpoint needs. The lowercase values are the `GET /me` `permissions` items. | - | api.v1.admin_analytics, api.v1.admin_audit_logs, api.v1.admin_blocks, api.v1.admin_bookings (+11) |
+| `Permission` (class, StrEnum) | What an endpoint needs. The lowercase values are the `GET /me` `permissions` items. | - | api.v1.admin_analytics, api.v1.admin_audit_logs, api.v1.admin_blocks, api.v1.admin_bookings (+12) |
 | `permissions_for` | The effective permissions of `user`, as sent in `GET /me` `permissions`. | - | api.v1.admin_home, services.me, services.staff_home |
 | `PermissionDependency` (class) | The `Depends()` target made by `require_permission`. | FORBIDDEN, FORBIDDEN_ROLE | - |
 | `RoleDependency` (class) | The `Depends()` target made by `require_roles`; marker `__required_roles__`. | FORBIDDEN, FORBIDDEN_ROLE | - |
-| `require_permission` | A dependency that admits only staff holding **every** permission in `needed`. | ValueError | api.v1.admin_analytics, api.v1.admin_audit_logs, api.v1.admin_blocks, api.v1.admin_bookings (+9) |
+| `require_permission` | A dependency that admits only staff holding **every** permission in `needed`. | ValueError | api.v1.admin_analytics, api.v1.admin_audit_logs, api.v1.admin_blocks, api.v1.admin_bookings (+10) |
 | `require_roles` | A dependency that admits only the given roles, for role-only checks such as "students only". | ValueError | api.v1.bookings, api.v1.me, auth.verified |
 | `required_permissions` | Every permission a FastAPI `Dependant` requires, from its whole dependency tree. | - | - |
 | `unprotected_admin_routes` | `"METHODS path"` for each route that can answer under `/api/v1/admin` unprotected. | - | - |
@@ -515,8 +545,8 @@ Standardized API error codes, ApiError exception, and FastAPI exception handlers
 
 | Name | What it does | Raises | Called by |
 |---|---|---|---|
-| `ErrorCode` (class, StrEnum) | Canonical API error codes; the set equals the list in error-handling.md. | - | api.v1.admin_blocks, api.v1.admin_id_photos, api.v1.admin_sports, api.v1.auth (+31) |
-| `ApiError` (class, Exception) | Domain error translated directly into the standard JSON error envelope. | - | api.v1.admin_blocks, api.v1.admin_id_photos, api.v1.admin_sports, api.v1.internal (+30) |
+| `ErrorCode` (class, StrEnum) | Canonical API error codes; the set equals the list in error-handling.md. | - | api.v1.admin_blocks, api.v1.admin_id_photos, api.v1.admin_sports, api.v1.auth (+32) |
+| `ApiError` (class, Exception) | Domain error translated directly into the standard JSON error envelope. | - | api.v1.admin_blocks, api.v1.admin_id_photos, api.v1.admin_sports, api.v1.internal (+31) |
 | `current_request_id` | Return the active request ID from ContextVar or request.state, generating one if absent. | - | api.v1.health |
 | `build_error_payload` | Build a JSON body conforming to docs/04-engineering/error-handling.md. | - | api.v1.health |
 | `api_error_response` | Render `exc` as the standard `{ "error_code", "message" }` JSON envelope. | - | middleware.body_size, middleware.csrf |
@@ -577,9 +607,9 @@ Timezone-aware IST (Asia/Kolkata) and UTC time helpers.
 | Name | What it does | Raises | Called by |
 |---|---|---|---|
 | `e2e_clock_offset` | The E2E clock offset: zero unless `APP_ENV=test` and a valid backward offset is set. | - | - |
-| `now_utc` | Return the current timezone-aware UTC datetime. | - | auth.session, core.rate_limit, db.base, e2e_fixtures (+14) |
+| `now_utc` | Return the current timezone-aware UTC datetime. | - | auth.session, core.rate_limit, db.base, e2e_fixtures (+15) |
 | `now_ist` | Return the current timezone-aware IST datetime. | - | api.deps, e2e_fixtures, seed.cli, services.blocks (+2) |
-| `today_ist` | Return today's calendar date in IST. | - | services.admin_terms, services.admin_users, services.bookings, services.id_photos (+6) |
+| `today_ist` | Return today's calendar date in IST. | - | services.admin_privacy, services.admin_terms, services.admin_users, services.bookings (+7) |
 | `to_ist` | Convert an aware datetime to IST; reject naive datetimes. | ValueError | db.jsonb, schemas.dates, seed.dev, seed.slots (+21) |
 
 ### `app/db/`
@@ -592,7 +622,7 @@ Declarative base, naming convention and shared column mixins for every ORM model
 
 | Name | What it does | Raises | Called by |
 |---|---|---|---|
-| `Base` (class, DeclarativeBase) | Declarative base shared by every model; `Base.metadata` is Alembic's target. | - | models.admin_block, models.audit_log, models.booking, models.email_outbox (+7) |
+| `Base` (class, DeclarativeBase) | Declarative base shared by every model; `Base.metadata` is Alembic's target. | - | models.admin_block, models.audit_log, models.booking, models.email_outbox (+8) |
 | `UUIDPrimaryKey` (class) | `id UUID PRIMARY KEY`. | - | models.admin_block, models.audit_log, models.booking, models.email_outbox (+1) |
 | `CreatedAt` (class) | `created_at TIMESTAMPTZ NOT NULL`. | - | models.admin_block, models.audit_log, models.booking, models.email_outbox (+1) |
 | `enum_column` | `VARCHAR(length)` column type that stores `enum_cls` values and adds no CHECK itself. | - | models.booking, models.email_outbox, models.enums, models.job_run (+2) |
@@ -726,8 +756,8 @@ String enums shared by models, schemas and `app/auth/permissions.py`.
 | `EmailTemplate` (class, StrEnum) | `email_outbox.template`: the only four emails students get (business-rules.md Rule 7). | - | api.v1.admin_email_outbox, models.email_outbox, repositories.email_outbox, schemas.email_outbox (+6) |
 | `EmailStatus` (class, StrEnum) | `email_outbox.status`: the worker moves `PENDING` rows to `SENT` or `FAILED`. | - | api.v1.admin_email_outbox, e2e_fixtures, models.email_outbox, repositories.email_outbox (+3) |
 | `JobRunStatus` (class, StrEnum) | `job_runs.status`: one row per daily job and IST day (#78). | - | models.job_run, worker.scheduler |
-| `AuditAction` (class, StrEnum) | `audit_logs.action_type`: one value per kind of staff mutation (logging.md). | - | api.audit, api.v1.admin_audit_logs, api.v1.admin_blocks, api.v1.admin_bookings (+29) |
-| `AuditTarget` (class, StrEnum) | `audit_logs.target_type`: what `target_id` points at (`VARCHAR`, no `CHECK`). | - | api.v1.admin_audit_logs, repositories.audit_logs, repositories.personal_data, repositories.staff_bookings (+19) |
+| `AuditAction` (class, StrEnum) | `audit_logs.action_type`: one value per kind of staff mutation (logging.md). `PRIVACY_PUBLISHED` is a Super admin publishing a new privacy notice. | - | api.audit, api.v1.admin_audit_logs, api.v1.admin_blocks, api.v1.admin_bookings (+31) |
+| `AuditTarget` (class, StrEnum) | `audit_logs.target_type`: what `target_id` points at (`VARCHAR`, no `CHECK`). `privacy_notice` rows point at a privacy notice version. | - | api.v1.admin_audit_logs, repositories.audit_logs, repositories.personal_data, repositories.staff_bookings (+20) |
 
 #### `models/job_run.py`
 
@@ -736,6 +766,14 @@ One row per daily job and IST day: the scheduler's run log and its exactly-once 
 | Name | What it does | Raises | Called by |
 |---|---|---|---|
 | `JobRun` (class, Base) | The outcome of `job_name` on `run_date` (an IST calendar date). | - | models, repositories.email_outbox, worker.scheduler |
+
+#### `models/privacy_version.py`
+
+Published versions of the privacy notice, written by Super admins (21 Dec 2026).
+
+| Name | What it does | Raises | Called by |
+|---|---|---|---|
+| `PrivacyVersion` (class, Base) | One version of the privacy notice a Super admin published; the highest `id` is current. `body` is plain text: a line starting `## ` is a heading, a line starting `- ` a bullet, a blank line separates paragraphs. | - | models, repositories.privacy_versions, services.admin_privacy |
 
 #### `models/program.py`
 
@@ -787,7 +825,7 @@ Students and staff in one table (database.md `users`; ADR-003, ADR-009).
 | `normalize_email` | An email as `users.email` stores it: stripped and lowercase (`ck_users_email_lowercase`). | - | repositories.users, schemas.staff, services.auth, services.bootstrap (+2) |
 | `tombstone_email` | `deleted-<id as 32 hex digits>@deleted.invalid`: unique per row, lowercase. | - | - |
 | `is_tombstone_email` | True for the address of an account whose personal data was deleted (#151). | - | services.activity_log |
-| `User` (class, UUIDPrimaryKey, CreatedAt, Base) | A student or a staff member, identified by lowercase AU email. | - | api.v1.admin_blocks, api.v1.admin_bookings, api.v1.admin_email_outbox, api.v1.admin_home (+55) |
+| `User` (class, UUIDPrimaryKey, CreatedAt, Base) | A student or a staff member, identified by lowercase AU email. | - | api.v1.admin_blocks, api.v1.admin_bookings, api.v1.admin_email_outbox, api.v1.admin_home (+58) |
 
 ### `app/repositories/`
 Database queries. Reads, locks and simple writes, with no business rules and no commits; the calling service commits. Lock order matters for booking: users, then sports, then venues (see `repositories/sports.py`).
@@ -955,6 +993,18 @@ Queries for the personal-data retention job (ADR-011, #151): reads, locks and wr
 | `anonymise_identity` | Delete the student's name and email, in `users` and in the audit rows (G29, G36). | - | services.personal_data_retention |
 | `clear_profiles` | Clear the rest of the profile of the students `ids` (their identity is already gone). | - | services.personal_data_retention |
 | `clear_photos` | Clear the photo paths, upload time and consent of `ids` (their files are gone). | - | services.personal_data_retention |
+
+#### `repositories/privacy_versions.py`
+
+Queries on `privacy_versions` (21 Dec 2026): no business rules, no commits.
+
+| Name | What it does | Raises | Called by |
+|---|---|---|---|
+| `latest` | The most recently published version (the current one), or `None` before the first. | - | services.admin_privacy |
+| `lock_publishing` | Hold the publish lock (a PostgreSQL advisory lock) until the transaction ends, so two publications never pick the same version or both compare with the same "current" text. | - | services.admin_privacy |
+| `all_versions` | Every published version string (for picking an unused one). | - | services.admin_privacy |
+| `add` | Insert a new version (flushed, not committed). | - | services.admin_privacy |
+| `publisher_name` | The full name of whoever published `row` (`None` for a removed account). | - | services.admin_privacy |
 
 #### `repositories/rosters.py`
 
@@ -1235,6 +1285,17 @@ Schemas for `GET /me/bookings` and `GET /me/quota/today` (api-design.md "Student
 | `VenueQuotaOut` (class, BaseModel) | One court's daily quota for the caller: used, limit, remaining (per-court scope). | - | services.my_bookings |
 | `QuotaOut` (class, BaseModel) | Response of GET /me/quota/today: the date, the quota scope, per-sport and per-court use, and courts used against `max_courts_per_day`. | - | api.v1.me_bookings, services.my_bookings |
 
+#### `schemas/privacy.py`
+
+Privacy notice bodies: `GET /privacy` and `GET`/`POST /admin/privacy` (21 Dec 2026). `PRIVACY_BODY_MAX_LENGTH` is 20,000 characters; `BUILT_IN_PRIVACY_VERSION` is `built-in`.
+
+| Name | What it does | Raises | Called by |
+|---|---|---|---|
+| `clean_body` | The notice as stored: Unix line endings, each line cleaned as plain text (`clean_text_line`), at most one blank line in a row and none at the ends, composed (NFC), 1-20,000 characters. | ValueError | - |
+| `PrivacyNotice` (class, BaseModel) | `GET /privacy`: the published notice, or `body: null` (version `built-in`) before the first publication. | - | api.v1.privacy, services.admin_privacy |
+| `AdminPrivacy` (class, PrivacyNotice) | `GET`/`POST /admin/privacy`: the notice as the editor sees it, plus `published_by_name`. | - | api.v1.admin_privacy, services.admin_privacy |
+| `PublishPrivacyRequest` (class, BaseModel) | Body of `POST /admin/privacy`: the whole notice as text (`body`) and `based_on_version`, the version the editor was opened on (`built-in` before the first publication). | - | api.v1.admin_privacy |
+
 #### `schemas/roster.py`
 
 Staff roster responses: `GET /admin/bookings/roster` (#55), reused by the Today board (#63).
@@ -1304,7 +1365,7 @@ Plain-text hygiene shared by request schemas that take free text (terms rules, #
 
 | Name | What it does | Raises | Called by |
 |---|---|---|---|
-| `clean_text_line` | `value` composed (NFC) and trimmed, as plain single-line-safe text, possibly empty. | ValueError | schemas.sports_admin, schemas.terms |
+| `clean_text_line` | `value` composed (NFC) and trimmed, as plain single-line-safe text, possibly empty. | ValueError | schemas.privacy, schemas.sports_admin, schemas.terms |
 
 #### `schemas/today_board.py`
 
@@ -1330,6 +1391,16 @@ The Activity log: who changed what, when, before and after (api-design.md; #71).
 | `court_label` | `Badminton Court 1`; `Table Tennis · Table 1` when the court name lacks the sport. | - | - |
 | `list_activity` | One page of the Activity log, newest first. | - | api.v1.admin_audit_logs |
 
+#### `services/admin_privacy.py`
+
+The privacy notice a Super admin publishes (21 Dec 2026). Unlike the terms, a new notice asks nobody to accept anything: it is information, not an agreement. Versions are numbered like the terms (`services.admin_terms.next_version`). The Activity log reads a publication as "<name> published a new privacy notice (version …)" (`services.audit_summaries`).
+
+| Name | What it does | Raises | Called by |
+|---|---|---|---|
+| `get_privacy` | The current notice for everyone (no publisher name); version `built-in` with `body: null` before the first publication. | - | api.v1.privacy |
+| `get_admin_privacy` | The current notice as the editor sees it, with the publisher's name. | - | api.v1.admin_privacy |
+| `publish_privacy` | Publish `body` (cleaned by the schema) as the new current notice and say whether a version was created. Under the publish lock: text equal to the current notice writes nothing; a stale `based_on_version` is refused; else one new row and one `PRIVACY_PUBLISHED` audit row (target `privacy_notice`, the version; before and after hold the version and the full text), then commit. | PRIVACY_VERSION_CHANGED | api.v1.admin_privacy |
+
 #### `services/admin_settings.py`
 
 Booking rules: read and live-update `system_settings` (`/admin/settings`, #69).
@@ -1349,7 +1420,7 @@ Rules & regulations a Super admin publishes (R3, decided 14 Dec 2026; #89).
 | Name | What it does | Raises | Called by |
 |---|---|---|---|
 | `editable_rules` | A version's rules without the locked ones: what the editor shows and edits. | - | - |
-| `next_version` | The version for a publication on `on_date` (`YYYY-MM-DD` in IST): the date itself, or `<date>.2`, `<date>.3`... when that date's version exists. | - | - |
+| `next_version` | The version for a publication on `on_date` (`YYYY-MM-DD` in IST): the date itself, or `<date>.2`, `<date>.3`... when that date's version exists. | - | services.admin_privacy |
 | `get_admin_terms` | The current version; the built-in text (no publisher, no date) before the first publish. | - | api.v1.admin_terms |
 | `publish_terms` | Publish the editable `rules` (cleaned by the schema, locked ones already left out) as the new current version, which stores the locked rules first and then `rules`. | TERMS_VERSION_CHANGED | api.v1.admin_terms |
 
@@ -1408,7 +1479,7 @@ Audit helper used by every staff mutation (logging.md "Database Audit Trail").
 |---|---|---|---|
 | `AuditEntry` (class) | One target of a bulk operation, with its own changed fields. | - | - |
 | `changed_fields` | Return `(before, after)` limited to the keys whose value changed. | - | services.admin_settings, services.admin_users, services.blocks, services.sports_admin |
-| `record_audit` | Add one audit row to `session` (flushed, never committed) and return it. | - | services.activity_log, services.admin_settings, services.admin_terms, services.admin_users (+12) |
+| `record_audit` | Add one audit row to `session` (flushed, never committed) and return it. | - | services.activity_log, services.admin_privacy, services.admin_settings, services.admin_terms (+13) |
 | `record_audit_batch` | Write one audit row per affected target, all sharing `details.batch_id` (a UUID). | - | - |
 
 #### `services/audit_summaries.py`
@@ -1859,7 +1930,7 @@ Staff & roles management: list, add by AU email, change role, remove (#68).
 
 #### `services/terms.py`
 
-The terms and conditions students accept before they send ID photos, at every renewal (#150).
+The terms and conditions students accept before they send ID photos, at every renewal (#150). The built-in text (`TERMS_RULES`, version `TERMS_VERSION` = `2026-12-21`) is 13 rules rewritten on 21 Dec 2026 to follow the Sports Handbook 2026-27: eligibility, ID card, one-hour bookings, attire and footwear, food and intoxicants, conduct, care of equipment and booking records, belongings, closures and wet courts. A new version makes everyone accept again; `frontend/src/mocks/terms.ts` must hold the same text.
 
 | Name | What it does | Raises | Called by |
 |---|---|---|---|

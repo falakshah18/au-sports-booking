@@ -24,7 +24,7 @@ BASE = "https://sports.example.test"
 NO_REPLY = "Please don't reply to this email. Visit the sports office if you need help."
 REPLY = "Reply to this email or visit the sports office if you need help."
 SENT_BY = (
-    "Sent by the AU Sports Office through AU Sports Booking. "
+    "Sent by the Sports Office of Ahmedabad University through its Sports Booking app. "
     "You get this email because you use the app."
 )
 
@@ -78,11 +78,11 @@ def _all_variants() -> list[RenderedEmail]:
 
 def test_approved() -> None:
     mail = _approved()
-    assert mail.subject == "You can now book AU sports courts"
+    assert mail.subject == "You can now book sports courts at Ahmedabad University"
     assert mail.text.startswith("Hi Asha,\n\n")
     assert (
         "Good news: the sports office has checked your ID card. You can now book a spot on "
-        "AU's sports courts." in mail.text
+        "the University's sports courts." in mail.text
     )
     assert "Your access lasts until 30 June 2027. We'll email you before it ends." in mail.text
     assert f"Book a court: {BASE}/book\n" in mail.text
@@ -101,7 +101,7 @@ def test_a_student_without_a_usable_name_is_greeted_as_there(name: str | None) -
 @pytest.mark.parametrize("code", list(RejectionCode))
 def test_rejected_quotes_the_reason_for_every_code(code: RejectionCode) -> None:
     mail = _revoked(reason_code=code.value, reason="Sentence from the office.")
-    assert mail.subject == "Please send your AU ID photos again"
+    assert mail.subject == "Please send your ID card photos again"
     assert (
         "The sports office couldn't accept your ID card photos, so you can't book courts yet."
         in mail.text
@@ -120,27 +120,27 @@ def test_rejected_quotes_the_reason_for_every_code(code: RejectionCode) -> None:
 
 def test_rejected_without_a_new_upload_sends_the_student_to_the_office() -> None:
     mail = _revoked(allow_reupload=False)
-    assert mail.subject == "The sports office couldn't accept your AU ID photos"
+    assert mail.subject == "The sports office couldn't accept your ID card photos"
     assert 'Message from the sports office:\n"The photo is too dark to read."' in mail.text
     assert "Please visit the sports office to sort this out." in mail.text
     assert "Fit all 4 corners" not in mail.text
     assert "/onboarding/photos" not in mail.text and "/onboarding/photos" not in _html(mail)
-    assert f"Open AU Sports Booking: {BASE}/rejected\n" in mail.text
+    assert f"Open Sports Booking: {BASE}/rejected\n" in mail.text
 
 
 def test_access_stopped_defaults_to_no_new_upload() -> None:
     """H16: stopping access defaults to allow_reupload = false (the office decides)."""
     mail = _revoked(kind="access_revoked")
-    assert mail.subject == "Your AU sports booking access has been stopped"
+    assert mail.subject == "Your sports booking access at Ahmedabad University has been stopped"
     assert (
-        "The sports office has stopped your access to AU Sports Booking, so you can't book "
-        "courts for now." in mail.text
+        "The sports office has stopped your access to Ahmedabad University Sports Booking, so "
+        "you can't book courts for now." in mail.text
     )
     assert 'Reason from the sports office:\n"The photo is too dark to read."' in mail.text
     assert "To get your access back, please visit the sports office." in mail.text
     assert "send new ID photos" not in mail.text
     assert "couldn't accept" not in mail.text and "Fit all 4 corners" not in mail.text
-    assert f"Open AU Sports Booking: {BASE}/rejected\n" in mail.text
+    assert f"Open Sports Booking: {BASE}/rejected\n" in mail.text
 
 
 def test_access_stopped_with_a_fixable_reason_offers_new_photos() -> None:
@@ -150,7 +150,7 @@ def test_access_stopped_with_a_fixable_reason_offers_new_photos() -> None:
         "think this is a mistake, visit the sports office." in mail.text
     )
     assert "To get your access back" not in mail.text
-    assert f"Open AU Sports Booking: {BASE}/onboarding/photos\n" in mail.text
+    assert f"Open Sports Booking: {BASE}/onboarding/photos\n" in mail.text
 
 
 def test_rejection_defaults_to_a_new_upload() -> None:
@@ -192,9 +192,19 @@ def test_the_html_is_the_branded_single_column_layout() -> None:
         assert "#F2EFEC" in html  # "Sports Booking" in off-white
         assert "Sports Booking" in html
         assert "<img" not in html  # no logo, no external images or tracking pixels (#107)
-        assert layout.WORDMARK in html and "Ahmedabad University" not in html
+        # The owner decided on 22 Dec 2026: always "Ahmedabad University", never "AU" (this
+        # replaces the #107 rule that kept the University's name out of the email).
+        assert layout.WORDMARK == "Ahmedabad University Sports Booking"
+        assert layout.WORDMARK in html
         # One primary button: the only link in the body.
         assert len(re.findall(r"<a\b", html)) == 1
+
+
+def test_no_email_calls_the_university_au() -> None:
+    """Owner, 22 Dec 2026: subject, text and what the HTML shows never say "AU" on its own."""
+    for mail in _all_variants():
+        for shown in (mail.subject, mail.text, _visible_html_text(mail)):
+            assert re.search(r"\bAU\b", shown) is None, shown
 
 
 def test_no_email_carries_a_logo_or_any_attachment() -> None:
@@ -317,7 +327,7 @@ def test_the_reply_to_header_is_the_configured_inbox_only() -> None:
     mime = build_message(settings, "asha.r@ahduni.edu.in", _revoked())
     assert mime.get_all("Reply-To") == ["sports.office@ahduni.edu.in"]
     assert mime.get_all("Bcc") is None and mime.get_all("Cc") is None
-    assert mime["Subject"] == "Please send your AU ID photos again"
+    assert mime["Subject"] == "Please send your ID card photos again"
 
 
 def test_joiners_inside_the_reason_are_kept() -> None:
@@ -351,7 +361,7 @@ def test_the_greeting_uses_a_clean_first_name(full_name: str, greeting: str) -> 
 def test_a_very_long_name_stays_out_of_the_subject_and_wraps_in_html() -> None:
     mail = _approved(full_name="A" * 200 + " Rao")
     assert mail.text.startswith("Hi " + "A" * 200 + ",")
-    assert mail.subject == "You can now book AU sports courts"
+    assert mail.subject == "You can now book sports courts at Ahmedabad University"
     assert "overflow-wrap:anywhere" in _html(mail)
 
 

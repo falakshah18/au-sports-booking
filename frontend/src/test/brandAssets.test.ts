@@ -1,6 +1,9 @@
 /**
- * #107: the app has no AU logo. The neutral icon set must exist, the manifest and index.html must
- * point only at files that exist, and no AU logo file may ship from src/, public/ or docs/.
+ * Brand assets. #107 (17 Dec 2026) kept the AU logo out of the app; the owner reversed that on
+ * 21-22 Dec 2026: the bars and sign-in show Ahmedabad University's official logo, and the tab,
+ * apple-touch and PWA icons are the official mark on white. The app is "Ahmedabad University
+ * Sports Booking" ("Sports Booking" under the home-screen icon), never "AU". The manifest and
+ * index.html must point only at files that exist, and images ship as WebP.
  */
 import { describe, expect, it } from 'vitest';
 
@@ -27,31 +30,54 @@ interface Icon {
 }
 const manifest = JSON.parse(readFileSync(resolve(brand, 'manifest.json'), 'utf8')) as {
   name: string;
+  short_name: string;
+  description: string;
   icons: Icon[];
 };
 
-describe('brand assets (#107)', () => {
-  it('ships no AU logo file in src, public or the docs brand folder', () => {
-    for (const dir of [
-      brand,
-      resolve(cwd, 'public'),
-      resolve(cwd, '../docs/02-design/assets/brand'),
-    ]) {
-      if (!existsSync(dir)) continue;
-      expect(readdirSync(dir).filter((name) => /^au-(logo|mark)/i.test(name))).toEqual([]);
+const APP_NAME = 'Ahmedabad University Sports Booking';
+/** "AU" as a word: the University is never shortened where people can read it (22 Dec 2026). */
+const AU_WORD = /\bAU\b/;
+
+const ascii = (bytes: Uint8Array, from: number, to: number) =>
+  String.fromCharCode(...Array.from(bytes.slice(from, to)));
+
+describe('brand assets', () => {
+  it('ships the four official logos as WebP (RIFF/WEBP), and no PNG or JPEG copies of them', () => {
+    const files = readdirSync(brand);
+    for (const name of ['au-logo', 'au-logo-reverse', 'au-mark', 'au-mark-reverse']) {
+      expect(files, name).toContain(`${name}.webp`);
+      const bytes = readFileSync(resolve(brand, `${name}.webp`));
+      expect(ascii(bytes, 0, 4), name).toBe('RIFF');
+      expect(ascii(bytes, 8, 12), name).toBe('WEBP');
     }
+    expect(files.filter((name) => /^au-(logo|mark).*\.(png|jpe?g)$/i.test(name))).toEqual([]);
+    // The old text wordmark component is gone; Wordmark renders the official logo image.
     expect(existsSync(resolve(cwd, 'src/components/brand/Logo.tsx'))).toBe(false);
   });
 
-  it('has a neutral SVG favicon with no logo text or paths other than the calendar glyph', () => {
+  it('has an SVG favicon with the official mark, and no text, script or old calendar glyph', () => {
     const svg = readFileSync(resolve(brand, 'icon.svg'), 'utf8');
-    expect(svg).toContain('#801214');
-    expect(svg).not.toMatch(/<text|<image|<script/i);
-    expect(svg.length).toBeLessThan(1024);
+    expect(svg).toMatch(/^<svg [^>]*xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
+    expect(svg).toMatch(/<image [^>]*href="data:image\/(png|webp);base64,/);
+    expect(svg).not.toMatch(/<text|<script|on\w+=|href="(?!data:)/i);
+    // The neutral calendar-plus glyph of #107 is gone.
+    expect(svg).not.toContain('M16 18h6');
+    // Small enough to inline in the first paint.
+    expect(svg.length).toBeLessThan(8 * 1024);
+  });
+
+  it('names the app in full in the manifest, with "Sports Booking" under the home-screen icon', () => {
+    expect(manifest.name).toBe(APP_NAME);
+    expect(manifest.short_name).toBe('Sports Booking');
+    // Short enough not to be cut off under a phone's home-screen icon.
+    expect(manifest.short_name.length).toBeLessThanOrEqual(15);
+    for (const text of [manifest.name, manifest.short_name, manifest.description]) {
+      expect(text).not.toMatch(AU_WORD);
+    }
   });
 
   it('lists 192, 512 and maskable 512 PNG icons that exist, are square and are the stated size', () => {
-    expect(manifest.name).toBe('AU Sports Booking');
     expect(manifest.icons.map((i) => `${i.sizes}/${i.purpose}`).sort()).toEqual([
       '192x192/any',
       '512x512/any',
@@ -68,17 +94,20 @@ describe('brand assets (#107)', () => {
     }
   });
 
-  it('index.html links only icon files that exist and never an AU logo', () => {
+  it('index.html names the app in full, links only icon files that exist and never says "AU"', () => {
     const html = readFileSync(resolve(cwd, 'index.html'), 'utf8');
+    expect(html).toContain(`<title>${APP_NAME}</title>`);
+    expect(html).toContain(`<meta name="application-name" content="${APP_NAME}" />`);
+    expect(html).toContain('<meta name="apple-mobile-web-app-title" content="Sports Booking" />');
     const hrefs = [...html.matchAll(/href="(\/src\/assets\/brand\/[^"]+)"/g)].map((m) => m[1]);
     expect(hrefs.length).toBeGreaterThanOrEqual(3);
     for (const href of hrefs) expect(existsSync(resolve(cwd, `.${href}`)), href).toBe(true);
-    expect(html).not.toMatch(/au-(logo|mark)/);
     expect(html).not.toMatch(/prefers-color-scheme/);
-  });
-
-  it('keeps the icon colours and the build script free of any AU logo input', () => {
-    const script = readFileSync(resolve(cwd, 'scripts/build-brand-assets.mjs'), 'utf8');
-    expect(script).not.toMatch(/docs\/02-design|au-mark|au-logo|svgo/);
+    // Visible text only (comments may mention the rule itself).
+    const visible = html.replace(/<!--[\s\S]*?-->/g, '');
+    expect(visible.match(/<title>([^<]*)<\/title>/)?.[1]).not.toMatch(AU_WORD);
+    for (const [, content] of visible.matchAll(/<meta name="[^"]*" content="([^"]*)"/g)) {
+      expect(content).not.toMatch(AU_WORD);
+    }
   });
 });

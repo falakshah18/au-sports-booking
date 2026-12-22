@@ -37,6 +37,7 @@ export const ACTION_LABELS: Record<string, string> = {
   PROGRAM_UPDATED: 'Programme changed',
   SETTINGS_UPDATED: 'Booking rules changed',
   TERMS_PUBLISHED: 'Rules & regulations published',
+  PRIVACY_PUBLISHED: 'Privacy notice published',
   STAFF_ADDED: 'Staff member added',
   STAFF_ROLE_CHANGED: 'Role changed',
   STAFF_REMOVED: 'Staff member removed',
@@ -138,7 +139,7 @@ const STATUS_WORDS: Record<string, string> = {
 
 const REASON_CODE_WORDS: Record<string, string> = {
   PHOTO_UNCLEAR: 'Photo blurry or dark',
-  NOT_AU_ID: 'Not an AU ID card',
+  NOT_AU_ID: 'Not an Ahmedabad University ID card',
   NAME_MISMATCH: "Name doesn't match",
   PROGRAM_YEAR_MISMATCH: "Programme or year doesn't match",
   OTHER: 'Other reason',

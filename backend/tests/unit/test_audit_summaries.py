@@ -36,6 +36,7 @@ SPORT = TargetInfo(label="Badminton", name="Badminton")
 PROGRAMME = TargetInfo(label="BTech", name="BTech")
 SETTINGS = TargetInfo(label="Booking rules", name="Booking rules")
 TERMS = TargetInfo(label="Rules & regulations", name="Rules & regulations")
+PRIVACY = TargetInfo(label="Privacy notice", name="Privacy notice")
 STAFF = TargetInfo(label="Ravi Kumar", name="Ravi Kumar")
 
 # One representative row per action: (target_type, target, details).
@@ -132,6 +133,16 @@ FIXTURES: dict[AuditAction, tuple[AuditTarget, TargetInfo, dict[str, Any]]] = {
         AuditTarget.TERMS,
         TERMS,
         {"before": {"version": "2026-12-14"}, "after": {"version": "2026-12-15"}},
+    ),
+    # 21 Dec 2026: before/after hold the version and the whole text (``body`` is null before
+    # the first publication, when the built-in notice was showing).
+    AuditAction.PRIVACY_PUBLISHED: (
+        AuditTarget.PRIVACY_NOTICE,
+        PRIVACY,
+        {
+            "before": {"version": "built-in", "body": None},
+            "after": {"version": "2026-12-22", "body": "## Who we are\nThe Sports Office."},
+        },
     ),
     AuditAction.SPORT_CREATED: (AuditTarget.SPORT, SPORT, {"after": {"name": "Badminton"}}),
     AuditAction.SPORT_UPDATED: (
@@ -283,7 +294,10 @@ def test_issue_examples() -> None:
             "Sonia Mehta approved Riya Shah's ID (bulk approval, can book until 11 Jun 2027)",
         ),
         (AuditAction.ID_REJECTED, "Sonia Mehta rejected Riya Shah's ID: photo blurry or dark"),
-        (AuditAction.ACCESS_REVOKED, "Sonia Mehta revoked Riya Shah's access: not an AU ID card"),
+        (
+            AuditAction.ACCESS_REVOKED,
+            "Sonia Mehta revoked Riya Shah's access: not an Ahmedabad University ID card",
+        ),
         (
             AuditAction.VERIFICATION_UPDATED,
             "Sonia Mehta updated Riya Shah's access end date (can book until 11 Dec 2027)",
@@ -320,6 +334,10 @@ def test_issue_examples() -> None:
         (
             AuditAction.TERMS_PUBLISHED,
             "Sonia Mehta published new rules & regulations (version 2026-12-15)",
+        ),
+        (
+            AuditAction.PRIVACY_PUBLISHED,
+            "Sonia Mehta published a new privacy notice (version 2026-12-22)",
         ),
         (AuditAction.SPORT_CREATED, "Sonia Mehta added the sport Badminton"),
         (AuditAction.SPORT_UPDATED, "Sonia Mehta closed Badminton"),
@@ -760,3 +778,31 @@ def test_a_sport_renamed_and_reopened() -> None:
     assert _summary(AuditAction.SPORT_UPDATED, details) == (
         "Sonia Mehta renamed Squash to Squash Courts and reopened Badminton"
     )
+
+
+def test_a_privacy_notice_sentence_names_the_version_never_the_text() -> None:
+    """21 Dec 2026: the row keeps the whole notice in before/after, but the Activity log sentence
+    only names the version, so a long text (or HTML typed into it) never lands in the summary."""
+    details = {
+        "before": {"version": "2026-12-22", "body": "Old text"},
+        "after": {"version": "2026-12-22.2", "body": "<script>alert(1)</script>\n" + "x" * 20_000},
+    }
+
+    sentence = summarize(
+        AuditAction.PRIVACY_PUBLISHED.value,
+        _context(AuditTarget.PRIVACY_NOTICE, PRIVACY, details, target_id="2026-12-22.2"),
+    )
+
+    assert sentence == "Sonia Mehta published a new privacy notice (version 2026-12-22.2)"
+
+
+def test_a_privacy_notice_row_without_details_names_the_version_from_its_target_id() -> None:
+    """The target id is the version, so a row whose details are missing or odd still names it
+    (not "version Privacy notice", the target's label)."""
+    for details in ({}, {"after": "oops"}, {"after": {"version": 7}}):
+        sentence = summarize(
+            AuditAction.PRIVACY_PUBLISHED.value,
+            _context(AuditTarget.PRIVACY_NOTICE, PRIVACY, details, target_id="2026-12-22"),
+        )
+
+        assert sentence == "Sonia Mehta published a new privacy notice (version 2026-12-22)"

@@ -53,8 +53,8 @@ export default function SportsPage() {
           aria-busy="true"
           aria-label="Loading sports"
         >
-          <Skeleton className="h-36 rounded-xl" />
-          <Skeleton className="h-36 rounded-xl" />
+          <Skeleton className="h-36 rounded-au" />
+          <Skeleton className="h-36 rounded-au" />
         </div>
       ) : sports.error ? (
         <Banner
@@ -160,7 +160,10 @@ function SportCard({
   return (
     <Card as="li" aria-labelledby={headingId} className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h2 id={headingId} className="min-w-0 text-xl font-bold text-ink [overflow-wrap:anywhere]">
+        <h2
+          id={headingId}
+          className="min-w-0 font-display text-[1.5rem] leading-tight font-normal text-ink [overflow-wrap:anywhere]"
+        >
           {sport.name}
         </h2>
         {sport.is_active ? (

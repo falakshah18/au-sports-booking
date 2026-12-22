@@ -16,8 +16,19 @@ Steps 1-6 are done and the app is live. Checked on 18 Dec:
 
 **Interim set-up, to change before handover:**
 - **Super admin:** Suryaraj (a developer) is a Super admin. The sports office manager and deputy still have to be added, and the developer removed, before handover (#33, now in #296).
-- **Grievance contact (#103):** `/privacy` shows `PRIVACY_CONTACT_EMAIL` as the privacy complaints address. Interim (17 Dec 2026): the Super admin's address. Before launch, AU legal gives an official legal / privacy address: put it in `deploy/gcp/production.env` and run `deploy.sh` (api and SPA both take it from there).
+- **Grievance contact (#103):** *settled 21 Dec 2026.* The privacy notice now names the University's own contacts (sports@ahduni.edu.in, the Sports Office, the Help Desk on 079 6191 1001 and the Grievance Redressal procedure) and no longer shows `PRIVACY_CONTACT_EMAIL` ([ADR-019](05-decisions/ADR-019-privacy-notice-in-app.md)). The setting is still required by `deploy.sh` and by the api in production, so keep the interim value until it is dropped or repurposed ([open items](06-open-items.md) item 40).
 - **Sender (interim since 21 Dec 2026, #297):** emails go from a developer's personal Gmail account, with its App password in `smtp-password` (v3). This replaces the earlier `@ahduni.edu.in` interim mailbox, whose App password Gmail refused. It is **not** the 17 Dec decision (an `@ahduni.edu.in` sender) and must change before handover: AU gives a shared sports office mailbox (check that App passwords are enabled for it), create its App password, `gcloud secrets versions add smtp-password`, update `SMTP_USERNAME` / `SMTP_FROM` in `deploy/gcp/production.env` and run `deploy.sh --only backend`. Until then `EMAIL_DAILY_LIMIT` is **400**, because a personal Gmail sends about 500 a day (Workspace allows 2,000), and mail may show the personal address as the sender and land in spam more often. Replies go to the sender unless `SMTP_REPLY_TO` is set. Never write the address in the repo (it is public).
+
+## Before the AU Native release (feat/au-native-final, 22 Dec 2026)
+
+The next deploy carries the AU Native redesign, the privacy notice editor and the rewritten terms. Do these with it:
+
+- [ ] **Migrations 0026 and 0027** run on Cloud SQL: 0026 adds `bookings.cancelled_at` (#320), 0027 adds the empty `privacy_versions` table ([ADR-019](05-decisions/ADR-019-privacy-notice-in-app.md)). The deploy runs them in its migrate job (`alembic upgrade head`) before the api is updated; check the job log afterwards.
+- [ ] **Tell the Sports Office that everyone agrees to the terms again.** The built-in terms are now version `2026-12-21` (from the Sports Handbook 2026-27). If no Super admin has published rules on Rules & regulations, every student and staff member is asked to agree at their next sign-in; booking is refused until they do. If rules *were* published earlier, those keep showing: a Super admin re-publishes from the new text (open item 30).
+- [ ] **Privacy notice approved.** The Sports Office manager and the University's legal office approve the notice (the built-in text the app shows now) and the terms ([open items](06-open-items.md) item 39). A Super admin then publishes the approved notice on **Privacy notice** (`/admin/privacy`) and, if the terms change, on **Rules & regulations**. **Launch blocker.**
+- [ ] **Photos of students.** The Sports Office agrees to the action photos shown in the app ([photo credits](02-design/au-native/README.md#photo-credits), [open items](06-open-items.md) item 41). **Launch blocker.**
+- [ ] **Sender name, by hand.** Set the GitHub repository variable `SMTP_FROM` so its display name reads **"Ahmedabad University Sports Booking"**, e.g. `gh variable set SMTP_FROM --repo <owner>/<repo> --body 'Ahmedabad University Sports Booking <sending mailbox>'`, and the same in `deploy/gcp/production.env` for manual deploys. The code default and `production.env.example` already say so; the live variable is not in the repo, so nobody can change it in a pull request ([ADR-020](05-decisions/ADR-020-official-logo-and-university-name.md)).
+- [ ] After the deploy, on a phone: the sign-in page shows the official logo and the photo; the home-screen icon is the University's mark and reads "Sports Booking" (an installed app may need reinstalling to pick up the new icon and name); `/privacy` shows "Privacy notice" with "Last updated"; Today's slot panel shows the booker's ID card.
 
 **Still to check:**
 - A test email reaching an `@ahduni.edu.in` inbox and an outside inbox, inbox not spam (#297).
@@ -67,7 +78,7 @@ echo -n "<app password>" | gcloud secrets create smtp-password --data-file=- --p
 
 Notes:
 - Do not paste the app password into chat, issues or commits.
-- If the owner cannot see App passwords, the AU Google Workspace admin may have disabled them. The AU IT team would need to enable them. This is the most likely blocker.
+- If the owner cannot see App passwords, the University's Google Workspace admin may have disabled them. The University's IT team would need to enable them. This is the most likely blocker.
 - **20 Dec 2026:** Gmail refused the stored App password (`535 5.7.8 Username and Password not accepted`), so no email has gone out yet. Gmail hangs up after a refused AUTH PLAIN instead of replying, which the app logged as `SMTPServerDisconnected` and retried; since #316 the app logs in with AUTH LOGIN, so a refused password shows as an auth problem on Email problems and sending pauses. Fix: the mailbox owner checks 2-Step Verification is on, creates a new App password, and adds it with `gcloud secrets versions add smtp-password --data-file=-`; then redeploy the backend (`deploy.sh --only backend`) and run the test email.
 
 ## 3. Send the Super admin emails
@@ -118,12 +129,12 @@ bash deploy/gcp/deploy.sh
 
 - [x] Open https://sportsbooking-ahduni.web.app and check that sign-in works.
 - [ ] Send a test email and check that it arrives (not yet confirmed). `deploy.sh` does not do this. Run `python -m app.cli send-test-email <address>` as a one-off Cloud Run job, using the api image, settings and secrets (see `deploy/gcp/README.md`).
-- [ ] Add `PRIVACY_CONTACT_EMAIL` to `deploy/gcp/production.env` before the next deploy (#103, added after the first deploy): `deploy.sh` now stops without it, and the api refuses to start in production without it. Then check that `/privacy` shows it under "Contact and complaints".
+- [ ] Add `PRIVACY_CONTACT_EMAIL` to `deploy/gcp/production.env` before the next deploy (#103, added after the first deploy): `deploy.sh` now stops without it, and the api refuses to start in production without it. *Since 21 Dec 2026 `/privacy` no longer shows it (the notice names the University's own contacts, ADR-019), but the setting is still required.*
 - [x] Run `bash deploy/gcp/deploy.sh --print-forwarded-for` and check that `client_ip` in the api log is your own public IP. If it is not, change `TRUSTED_PROXY_HOPS` in `deploy/gcp/config.env` and deploy again. The rate limiter relies on it.
 
 ## 7. After launch
 
-- [ ] Replace the interim Super admin, sender and grievance contact (see Status above).
+- [ ] Replace the interim Super admin and sender (see Status above). The grievance contact was settled on 21 Dec 2026.
 
 - [ ] The sports office runs user acceptance testing (UAT) and signs off.
 - [ ] Transfer the project and billing to Ahmedabad University.
@@ -132,5 +143,5 @@ bash deploy/gcp/deploy.sh
 
 ## Other open issues
 
-- #103 (P1): Privacy notice, consent text and DPDP data handling / ID photo deletion procedure. The notice still shows placeholders; the official AU grievance contact must be in it before launch (decision of 17 Dec 2026, [open items](06-open-items.md#decisions-recorded-17-dec-2026)).
+- #103 (P1): Privacy notice, consent text and DPDP data handling / ID photo deletion procedure. *Updated 21 Dec 2026:* the notice lives in the app with no placeholders, names the University's own contacts (the grievance contact question is closed) and is edited by Super admins ([ADR-019](05-decisions/ADR-019-privacy-notice-in-app.md)); the under-18 question was withdrawn (everyone is over 18). Still open: approval of the text by the Sports Office and the University's legal office ([open items](06-open-items.md) item 39).
 - #268 (P2): Redraw wireframes AD10 / AM01 (Reception Home) with the Block courts card

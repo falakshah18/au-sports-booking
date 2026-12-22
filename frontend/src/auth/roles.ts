@@ -1,4 +1,4 @@
-import { ShieldCheck, UserCheck, type LucideIcon } from 'lucide-react';
+import { ShieldUser, UserCog, type LucideIcon } from 'lucide-react';
 import type { StaffRole } from '@/lib/api/types';
 
 export interface RoleMeta {
@@ -9,6 +9,6 @@ export interface RoleMeta {
 
 /** Display name + Lucide icon per staff role (brief §5 icon mapping). */
 export const ROLE_META: Record<StaffRole, RoleMeta> = {
-  super_admin: { role: 'super_admin', label: 'Super admin', icon: ShieldCheck },
-  admin: { role: 'admin', label: 'Admin', icon: UserCheck },
+  super_admin: { role: 'super_admin', label: 'Super admin', icon: ShieldUser },
+  admin: { role: 'admin', label: 'Admin', icon: UserCog },
 };

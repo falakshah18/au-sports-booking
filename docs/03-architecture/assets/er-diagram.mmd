@@ -1,5 +1,5 @@
 ---
-title: "AU Sports Booking - PostgreSQL 16 schema from docs/03-architecture/database.md. Columns marked NULL are nullable; unmarked columns are NOT NULL. Solid line = NOT NULL foreign key, dashed line = nullable foreign key. UNIQUE, CHECK, EXCLUDE and TRIGGER rows are constraints, not columns; only the main named constraints are shown (database.md lists them all, with every index)."
+title: "Ahmedabad University Sports Booking - PostgreSQL 16 schema from docs/03-architecture/database.md. Columns marked NULL are nullable; unmarked columns are NOT NULL. Solid line = NOT NULL foreign key, dashed line = nullable foreign key. UNIQUE, CHECK, EXCLUDE and TRIGGER rows are constraints, not columns; only the main named constraints are shown (database.md lists them all, with every index)."
 config:
   theme: default
   htmlLabels: false
@@ -175,6 +175,14 @@ erDiagram
         uuid published_by FK "NULL, users.id, a Super admin, ON DELETE SET NULL"
     }
 
+    privacy_versions {
+        serial id PK "the highest id is current"
+        varchar(20) version UK "uq_privacy_versions_version, the IST date"
+        text body "plain text, never empty"
+        timestamptz published_at "default now()"
+        uuid published_by FK "NULL, users.id, a Super admin, ON DELETE SET NULL"
+    }
+
     rate_limit_counters {
         text key PK "limit name and caller"
         timestamptz window_start PK "fixed window start"
@@ -194,3 +202,4 @@ erDiagram
     admin_blocks |o..o{ bookings : "cancelled_by_block_id"
     users |o..o{ audit_logs : "actor_id"
     users |o..o{ terms_versions : "published_by"
+    users |o..o{ privacy_versions : "published_by"

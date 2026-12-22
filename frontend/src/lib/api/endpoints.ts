@@ -60,6 +60,7 @@ import type {
   SettingsPatchResult,
   SlotGrid,
   SlotRoster,
+  SlotSummary,
   SportChangePreview,
   SportChangeResult,
   StaffHomeSummary,
@@ -67,6 +68,8 @@ import type {
   StaffMember,
   Terms,
   AdminTerms,
+  AdminPrivacy,
+  PrivacyNotice,
   TodayBoard,
   UpdateStaffInput,
   UpdateUserStatusInput,
@@ -114,6 +117,29 @@ const PHOTO_EXTENSIONS: Record<string, string> = {
   'image/heic': 'heic',
   'image/heif': 'heif',
 };
+
+/** `GET /privacy` — anyone: the current privacy notice (`body: null` before the first publication). */
+export const getPrivacy = (opts?: RequestOpts) => apiFetch<PrivacyNotice>('/privacy', opts);
+
+/** `GET /admin/privacy` — Super admins: the privacy notice shown now and who published it. */
+export const getAdminPrivacy = (opts?: RequestOpts) =>
+  apiFetch<AdminPrivacy>('/admin/privacy', opts);
+
+/**
+ * `POST /admin/privacy` — Super admins: publish the whole notice (`201`, `created: true`); text
+ * identical to the current notice publishes nothing (`200`). `409 PRIVACY_VERSION_CHANGED` when
+ * someone else published since `basedOnVersion` (`built-in` before the first publication).
+ */
+export async function publishAdminPrivacy(
+  body: string,
+  basedOnVersion: string,
+): Promise<{ notice: AdminPrivacy; created: boolean }> {
+  const { status, data } = await apiFetchWithStatus<AdminPrivacy>('/admin/privacy', {
+    method: 'POST',
+    body: { body, based_on_version: basedOnVersion },
+  });
+  return { notice: data, created: status === 201 };
+}
 
 /** `GET /admin/terms` — Super admins: the rules & regulations students agree to now (R3, #89). */
 export const getAdminTerms = (opts?: RequestOpts) => apiFetch<AdminTerms>('/admin/terms', opts);
@@ -189,6 +215,10 @@ export const getSports = (opts?: RequestOpts) => apiFetch<BookableSport[]>('/spo
 /** `GET /slots?sport_id=&date=` — per-court slots and your state (one booking takes the whole court). */
 export const getSlots = (sportId: number, date?: IsoDate, opts?: RequestOpts) =>
   apiFetch<SlotGrid>('/slots', { ...opts, query: { sport_id: sportId, date } });
+
+/** `GET /slots/summary?date=` — free slots of every active sport for one day (the sport tiles). */
+export const getSlotSummary = (date?: IsoDate, opts?: RequestOpts) =>
+  apiFetch<SlotSummary>('/slots/summary', { ...opts, query: { date } });
 
 /** `GET /me/quota/today?date=` */
 export const getQuota = (date?: IsoDate, opts?: RequestOpts) =>
@@ -272,7 +302,7 @@ export const updateUserVerification = (userId: string, input: UpdateVerification
 
 /** [All staff] URL for `<img src>`: `GET /admin/users/{id}/id-card/{side}` (cookie-authenticated). */
 export const idCardImageUrl = (userId: string, side: IdCardSide) =>
-  apiUrl(`/admin/users/${userId}/id-card/${side}`);
+  apiUrl(`/admin/users/${encodeURIComponent(userId)}/id-card/${side}`);
 
 /** [All staff] `DELETE /admin/users/{id}/id-card` */
 export const deleteIdCardPhotos = (userId: string) =>

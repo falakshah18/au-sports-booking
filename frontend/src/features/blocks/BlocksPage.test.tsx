@@ -38,17 +38,17 @@ describe('BlocksPage — New block (desktop panel)', () => {
     expect(within(panel).getByLabelText<HTMLInputElement>('Starts').value).toBe('15:00');
     expect(within(panel).getByLabelText<HTMLInputElement>('Ends').value).toBe('16:00');
     expect(within(panel).getByLabelText<HTMLInputElement>(/^First day/).value).toBe(mockToday());
-    // 4–5 PM today: Tennis Court 1 is empty then.
+    // 4–5 PM today: Lawn tennis Court 1 is empty then.
     fireEvent.change(within(panel).getByLabelText('Starts'), { target: { value: '16:00' } });
     fireEvent.change(within(panel).getByLabelText('Ends'), { target: { value: '17:00' } });
-    await user.click(await within(panel).findByRole('button', { name: 'Tennis Court 1' }));
+    await user.click(await within(panel).findByRole('button', { name: 'Lawn tennis Court 1' }));
     expect(
       await within(panel).findByText('No one has booked these times', {}, { timeout: 3000 }),
     ).toBeInTheDocument();
     expect(within(panel).getByRole('button', { name: 'Block court' })).toBeInTheDocument();
 
     // Badminton Courts 3 and 4 are each booked (whole court, one student) at 4 PM.
-    await user.click(within(panel).getByRole('button', { name: 'Tennis Court 1' }));
+    await user.click(within(panel).getByRole('button', { name: 'Lawn tennis Court 1' }));
     await user.click(within(panel).getByRole('button', { name: 'Badminton Court 3' }));
     await user.click(within(panel).getByRole('button', { name: 'Badminton Court 4' }));
     const button = await within(panel).findByRole(
@@ -131,8 +131,8 @@ describe('BlocksPage — New block (desktop panel)', () => {
     const user = userEvent.setup();
     renderPage();
     const panel = await screen.findByRole('region', { name: 'New block' });
-    // Today 3–4 PM (the default at 2:20 PM) on Tennis Court 1: nothing booked or blocked yet.
-    await user.click(await within(panel).findByRole('button', { name: 'Tennis Court 1' }));
+    // Today 3–4 PM (the default at 2:20 PM) on Lawn tennis Court 1: nothing booked or blocked yet.
+    await user.click(await within(panel).findByRole('button', { name: 'Lawn tennis Court 1' }));
     await user.type(
       within(panel).getByRole('textbox', { name: 'Reason students will see' }),
       'Coaching',
@@ -240,7 +240,7 @@ describe('BlocksPage — Admin (#147)', () => {
     const tooFar = new Date(`${firstDay}T00:00:00Z`);
     tooFar.setUTCDate(tooFar.getUTCDate() + 40);
     fireEvent.change(until, { target: { value: tooFar.toISOString().slice(0, 10) } });
-    await user.click(await within(panel).findByRole('button', { name: 'Tennis Court 1' }));
+    await user.click(await within(panel).findByRole('button', { name: 'Lawn tennis Court 1' }));
     expect(
       await within(panel).findByText('Up to 30 days ahead. Pick an earlier day.'),
     ).toBeInTheDocument();
@@ -272,7 +272,7 @@ describe('BlocksPage — the contract of the real API (#232, #235)', () => {
     const previews = recordBodies('POST', '/admin/blocks/preview');
     renderPage();
     const panel = await screen.findByRole('region', { name: 'New block' });
-    await user.click(await within(panel).findByRole('button', { name: 'Tennis Court 1' }));
+    await user.click(await within(panel).findByRole('button', { name: 'Lawn tennis Court 1' }));
     expect(
       await within(panel).findByText('No one has booked these times', {}, { timeout: 3000 }),
     ).toBeInTheDocument();
@@ -286,7 +286,7 @@ describe('BlocksPage — the contract of the real API (#232, #235)', () => {
     const creates = recordBodies('POST', '/admin/blocks', true);
     renderPage();
     const panel = await screen.findByRole('region', { name: 'New block' });
-    await user.click(await within(panel).findByRole('button', { name: 'Tennis Court 1' }));
+    await user.click(await within(panel).findByRole('button', { name: 'Lawn tennis Court 1' }));
     const reason = within(panel).getByRole('textbox', { name: 'Reason students will see' });
     fireEvent.change(reason, { target: { value: 'a'.repeat(121) } });
     expect(within(panel).getByText('121 of 120 characters')).toBeInTheDocument();
@@ -309,13 +309,13 @@ describe('BlocksPage — the contract of the real API (#232, #235)', () => {
     const user = userEvent.setup();
     renderPage();
     const panel = await screen.findByRole('region', { name: 'New block' });
-    await user.click(await within(panel).findByRole('button', { name: 'Tennis Court 1' }));
+    await user.click(await within(panel).findByRole('button', { name: 'Lawn tennis Court 1' }));
     await within(panel).findByText('No one has booked these times', {}, { timeout: 3000 });
     await user.type(
       within(panel).getByRole('textbox', { name: 'Reason students will see' }),
       'Coaching',
     );
-    // Ananya books Tennis Court 1 at 3 PM (the default hour) after the clash check said nobody had.
+    // Ananya books Lawn tennis Court 1 at 3 PM (the default hour) after the clash check said nobody had.
     const today = mockToday();
     db.bookings.push({
       id: newId('b'),

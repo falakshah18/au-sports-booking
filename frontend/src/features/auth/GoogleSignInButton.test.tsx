@@ -61,7 +61,7 @@ describe('GoogleSignInButton', () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  it("asks Google for the AU domain, the 'continue with' text and a large rectangular button", () => {
+  it("asks Google for the University domain, the 'continue with' text and a large white outline button", () => {
     const { container } = setup();
     expect(container.querySelector('[data-client-id]')).toHaveAttribute(
       'data-client-id',
@@ -72,6 +72,7 @@ describe('GoogleSignInButton', () => {
       text: 'continue_with',
       size: 'large',
       shape: 'rectangular',
+      // White "outline" button: reads on the dark sign-in page and on the light desktop column.
       theme: 'outline',
       logo_alignment: 'center',
     });

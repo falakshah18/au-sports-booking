@@ -1,8 +1,8 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { RosterCourt, RosterPlayer, RosterSlot } from '@/lib/api/types';
 import { labelInNameMismatch } from '@/test/a11y';
-import { CourtsHoursBoard } from './CourtsHoursBoard';
+import { BoardKey, CourtsHoursBoard } from './CourtsHoursBoard';
 
 const at = (hhmm: string) => `2026-12-15T${hhmm}:00+05:30`;
 
@@ -89,5 +89,62 @@ describe('CourtsHoursBoard: every cell says what it shows (WCAG 2.5.3, #92)', ()
     const buttons = screen.getAllByRole('button', { name: /^Badminton Court 3, / });
     expect(buttons).toHaveLength(cells.length);
     expect(buttons.map(labelInNameMismatch)).toEqual(cells.map(() => null));
+  });
+});
+
+describe('CourtsHoursBoard in the AU Native look (21 Dec): free cells are white', () => {
+  const upcoming = (start: string, end: string, extra: Partial<RosterSlot> = {}): RosterSlot => ({
+    ...slot(start, end, null),
+    is_past: false,
+    ...extra,
+  });
+  const cells: RosterSlot[] = [
+    upcoming('16:00', '17:00'),
+    upcoming('17:00', '18:00', { block_reason: 'Practice' }),
+  ];
+
+  function renderBoard(selected: { venueId: number; start: string } | null = null) {
+    render(
+      <CourtsHoursBoard
+        courts={[{ ...court, slots: cells }]}
+        columns={cells.map(({ start, end }) => ({ start, end }))}
+        nowStart={null}
+        nowMs={Date.parse(at('15:20'))}
+        selected={selected}
+        onSelect={() => {}}
+      />,
+    );
+  }
+
+  it('a free cell is white with a firm border and says Free, never green', () => {
+    renderBoard();
+    const free = screen.getByRole('button', { name: 'Badminton Court 3, 4 PM: Free' });
+    expect(free).toHaveTextContent(/^Free$/);
+    expect(free).toHaveClass('bg-white', 'text-ink');
+    expect(free.className).not.toMatch(/green/);
+  });
+
+  it('a closed cell stays dashed grey with the word Closed', () => {
+    renderBoard();
+    const closed = screen.getByRole('button', {
+      name: 'Badminton Court 3, 5 PM: Closed, Practice',
+    });
+    expect(closed).toHaveClass('border-dashed', 'bg-blocked');
+    expect(closed).toHaveTextContent(/^Closed$/);
+  });
+
+  it('the selected cell gets the AU Red border and says so to screen readers', () => {
+    renderBoard({ venueId: 3, start: at('16:00') });
+    const free = screen.getByRole('button', { name: 'Badminton Court 3, 4 PM: Free' });
+    expect(free).toHaveAttribute('aria-pressed', 'true');
+    expect(free).toHaveClass('border-au-red');
+  });
+
+  it('the colour key matches: Free is a white swatch', () => {
+    render(<BoardKey />);
+    const key = screen.getByRole('list', { name: 'Key' });
+    const free = within(key).getByText('Free — students can book').closest('li')!;
+    expect(free.querySelector('[class*="bg-white"]')).not.toBeNull();
+    expect(key.innerHTML).not.toMatch(/green/);
   });
 });

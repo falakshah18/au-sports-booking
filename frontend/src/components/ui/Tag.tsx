@@ -29,7 +29,7 @@ export function Tag({ tone = 'neutral', icon: Icon, size = 'md', className, chil
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1 rounded-full border font-semibold whitespace-nowrap',
+        'inline-flex items-center gap-1 rounded-au border font-semibold whitespace-nowrap',
         size === 'md' ? 'px-2.5 py-0.5 text-sm' : 'px-2 py-px text-xs',
         tones[tone],
         className,

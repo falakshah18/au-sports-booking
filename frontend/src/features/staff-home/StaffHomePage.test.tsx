@@ -56,8 +56,8 @@ describe('Staff Home — "Needs you now" cards by role', () => {
     expect(
       screen.getByRole('heading', { name: /^3:00 PM games start in 40 min$/ }),
     ).toBeInTheDocument();
-    // At 3 PM Badminton Courts 1, 3, 4 and Table tennis Table 1 are booked.
-    expect(screen.getByText('4 courts booked.')).toBeInTheDocument();
+    // At 3 PM 11 of the 20 open courts across the ten sports are booked (mocks/db.ts).
+    expect(screen.getByText('11 courts booked.')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /closed for practice$/ })).toBeInTheDocument();
     expect(link('See blocks')).toHaveAttribute('href', '/admin/blocks');
     expect(screen.getByRole('heading', { name: 'Next hour' })).toBeInTheDocument();
@@ -82,9 +82,11 @@ describe('Staff Home — "Right now" tiles count courts, not players', () => {
     const summary = await getStaffHome();
     renderHome('super_admin');
     expect(await screen.findByText('Courts in use')).toBeInTheDocument();
-    // At 2 PM every court but Badminton Court 4 is being played on.
-    expect(summary.today.courts_in_use_now).toBe(6);
-    expect(tile('Courts in use').getByText('6')).toBeInTheDocument();
+    // At 2 PM 12 of the 20 open courts are being played on (mocks/db.ts).
+    expect(summary.today.courts_in_use_now).toBe(12);
+    expect(
+      tile('Courts in use').getByText(String(summary.today.courts_in_use_now)),
+    ).toBeInTheDocument();
     expect(tile('Courts in use').getByText('being played on now')).toBeInTheDocument();
     expect(
       tile('Bookings today').getByText(String(summary.today.bookings_today)),
@@ -104,8 +106,41 @@ describe('Staff Home — "Right now" tiles count courts, not players', () => {
       'section',
     )!;
     const rows = within(nextHour).getAllByRole('listitem');
-    expect(rows).toHaveLength(4);
+    // One row per booked court at 3 PM: 11 in the mock (see "11 courts booked." above).
+    expect(rows).toHaveLength(11);
     for (const row of rows) expect(row).toHaveTextContent(/^3:00 PM.+Booked$/);
+  });
+});
+
+describe('Staff Home in the AU Native look (21 Dec)', () => {
+  it('task cards have a plain line icon, no tinted circle, and headings carry no icon', async () => {
+    renderHome('super_admin');
+    const card = (
+      await screen.findByRole('heading', { name: '7 students waiting for ID approval' })
+    ).closest('li')!;
+    // The icon sits beside the title on its own: no coloured disc behind it.
+    expect(card.querySelector('[class*="rounded-full"]')).toBeNull();
+    expect(card.querySelector('[class*="-tint"]')).toBeNull();
+    const icon = card.querySelector('svg');
+    expect(icon).toHaveAttribute('aria-hidden', 'true');
+    expect(icon).toHaveClass('text-au-red');
+    // The ID card needs action: an AU Red rule along its top.
+    expect(card).toHaveClass('border-t-au-red');
+    for (const name of ['Needs you now', 'Right now', 'Next hour']) {
+      const heading = screen.getByRole('heading', { level: 2, name });
+      expect(heading.querySelector('svg')).toBeNull();
+      expect(heading).toHaveClass('font-semibold');
+      expect(heading.className).not.toMatch(/uppercase|tracking-/);
+    }
+  });
+
+  it('the "Right now" numbers are in Playfair, ink', async () => {
+    setPersonaId('super_admin');
+    const summary = await getStaffHome();
+    renderHome('super_admin');
+    expect(await screen.findByText('Courts in use')).toBeInTheDocument();
+    const number = tile('Courts in use').getByText(String(summary.today.courts_in_use_now));
+    expect(number).toHaveClass('font-display', 'text-ink', 'tabular-nums');
   });
 });
 

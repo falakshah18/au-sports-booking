@@ -1,7 +1,7 @@
 import { focusManager } from '@tanstack/react-query';
 import { act, configure, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { http, HttpResponse } from 'msw';
+import { delay, http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { queryKeys } from '@/lib/api';
 import type { Quota, SlotGrid } from '@/lib/api/types';
@@ -14,7 +14,14 @@ import { api, apiError, ensureMockCsrfCookie } from '@/mocks/utils';
 import { createTestQueryClient, makeMe, makeSession, renderRoutes } from '@/test/utils';
 import BookPage from './BookPage';
 import { formatLongDay } from './bookingUtils';
-import { byWholeText, findCourtCell, findHourRow } from './hourList.testUtils';
+import {
+  bookButton,
+  byWholeText,
+  findBoard,
+  findSlotCell,
+  freeCell,
+  sportTile,
+} from './board.testUtils';
 
 /*
  * Attacks on Book a court with the MSW mock backend (persona "Student – approved", mock clock
@@ -35,7 +42,7 @@ beforeEach(() => {
   ensureMockCsrfCookie();
 });
 
-const FOUR_PM = '4:00 PM, Court 1, Free, book the whole court';
+const FOUR_PM = freeCell('4:00 PM', 'Court 1');
 
 function countRequests(method: string, suffix: string) {
   const seen = { count: 0 };
@@ -46,7 +53,7 @@ function countRequests(method: string, suffix: string) {
   return seen;
 }
 
-function renderBook() {
+function renderBook(path = '/book') {
   const user = userEvent.setup();
   const queryClient = createTestQueryClient();
   const view = renderRoutes(
@@ -54,22 +61,22 @@ function renderBook() {
       { path: '/book', element: <BookPage /> },
       { path: '/my-bookings', element: <p>My bookings page</p> },
     ],
-    { initialPath: '/book', session: makeSession(makeMe()), queryClient },
+    { initialPath: path, session: makeSession(makeMe()), queryClient },
   );
   return { user, queryClient, ...view };
 }
 
 async function openFourPm(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await findCourtCell(FOUR_PM, user));
+  await user.click(await findSlotCell(FOUR_PM));
   const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
-  return { dialog, book: within(dialog).getByRole('button', { name: 'Book the court' }) };
+  return { dialog, book: bookButton(dialog) };
 }
 
 const myConfirmed = () =>
   db.bookings.filter((b) => b.user_id === 'u-student-approved' && b.status === 'CONFIRMED').length;
 
 describe('double submit', () => {
-  it('a double click on "Book the court" sends one POST /bookings and shows "You\'re in!"', async () => {
+  it('a double click on "Book Court 1, 4–5 PM" sends one POST /bookings and shows "You\'re in!"', async () => {
     const posts = countRequests('POST', '/bookings');
     const before = myConfirmed();
     const { user } = renderBook();
@@ -123,13 +130,13 @@ describe('error bodies that are not JSON keep the student in the sheet to retry'
     const { dialog, book } = await openFourPm(user);
     await user.click(book);
     expect(await within(dialog).findByText(/Something went wrong/)).toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: 'Book the court' })).toBeEnabled();
+    expect(bookButton(dialog)).toBeEnabled();
     expect(screen.getByRole('dialog', { name: 'Book this court?' })).toBeInTheDocument();
   });
 });
 
 describe('429 RATE_LIMITED', () => {
-  it('keeps "Book the court" disabled for Retry-After seconds, then lets the student retry', async () => {
+  it('keeps the Book button disabled for Retry-After seconds, then lets the student retry', async () => {
     server.use(
       http.post(api('/bookings'), () =>
         HttpResponse.json(
@@ -142,12 +149,9 @@ describe('429 RATE_LIMITED', () => {
     const { dialog, book } = await openFourPm(user);
     await user.click(book);
     expect(await within(dialog).findByText(/Too many tries/)).toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: 'Book the court' })).toBeDisabled();
+    expect(bookButton(dialog)).toBeDisabled();
     server.resetHandlers();
-    await waitFor(
-      () => expect(within(dialog).getByRole('button', { name: 'Book the court' })).toBeEnabled(),
-      { timeout: 5_000 },
-    );
+    await waitFor(() => expect(bookButton(dialog)).toBeEnabled(), { timeout: 5_000 });
   });
 });
 
@@ -157,7 +161,7 @@ describe('polling (GET /slots every 15 s)', () => {
     try {
       const slots = countRequests('GET', '/slots');
       renderBook();
-      await findHourRow('4:00 PM');
+      await findSlotCell(FOUR_PM);
       const first = slots.count;
       await act(() => vi.advanceTimersByTimeAsync(15_500));
       await waitFor(() => expect(slots.count).toBe(first + 1));
@@ -218,7 +222,7 @@ describe('IST midnight', () => {
     await act(() => queryClient.refetchQueries({ queryKey: queryKeys.slots.all }));
     await waitFor(() => expect(selectedDay()).toHaveAttribute('data-date', tomorrow));
     expect(selectedDay()).toHaveAccessibleName(/^Today, /);
-    expect(await screen.findByText(byWholeText('You can book 1 more today'))).toBeInTheDocument();
+    expect(await screen.findByText(byWholeText('1 left today'))).toBeInTheDocument();
   });
 
   it('a grid that cannot load at all (a day now outside the window) offers Try again', async () => {
@@ -232,19 +236,17 @@ describe('IST midnight', () => {
 describe('the sport is closed while the page is open', () => {
   it('the next poll (404) drops it and shows another sport instead of a stale grid', async () => {
     const { queryClient } = renderBook();
-    await findHourRow('4:00 PM');
+    await findSlotCell(FOUR_PM);
     db.sports.find((s) => s.id === 1)!.is_active = false; // a Super admin closes Badminton
     await act(() => queryClient.refetchQueries({ queryKey: queryKeys.slots.all }));
     await waitFor(() =>
-      expect(screen.queryByRole('button', { name: 'Badminton' })).not.toBeInTheDocument(),
+      expect(screen.queryByRole('button', { name: /^Badminton/ })).not.toBeInTheDocument(),
     );
     expect(screen.queryByText(/Couldn't refresh/)).not.toBeInTheDocument();
-    expect(
-      await screen.findByRole('heading', { level: 2, name: 'Table tennis' }),
-    ).toBeInTheDocument();
-    expect(
-      (await screen.findAllByRole('button', { name: /^\d+:00 [AP]M, .* tables free$/ })).length,
-    ).toBeGreaterThan(0);
+    // The next sport (by name) takes its place, with its own board.
+    const board = await findBoard('Basketball');
+    expect(sportTile('Basketball')).toHaveAttribute('aria-pressed', 'true');
+    expect(within(board).getAllByRole('button').length).toBeGreaterThan(0);
   });
 });
 
@@ -271,12 +273,13 @@ describe('hostile sport and court names', () => {
     db.venues.find((v) => v.id === 1)!.name = evilCourt;
     const { user } = renderBook();
 
-    const slot = await findCourtCell(`4:00 PM, ${evilCourt}, Free, book the whole court`, user);
+    const slot = await findSlotCell(freeCell('4:00 PM', evilCourt));
+    expect(sportTile(evilSport)).toHaveTextContent(evilSport);
     await user.click(slot);
     const dialog = await screen.findByRole('dialog', { name: 'Book this court?' });
     expect(within(dialog).getByText(evilSport)).toBeInTheDocument();
     expect(within(dialog).getByText(evilCourt)).toBeInTheDocument();
-    await user.click(within(dialog).getByRole('button', { name: 'Book the court' }));
+    await user.click(bookButton(dialog));
     await screen.findByRole('heading', { name: "You're in!" });
 
     await user.click(screen.getByRole('button', { name: 'Invite friends' }));
@@ -293,5 +296,177 @@ describe('hostile sport and court names', () => {
     expect(document.querySelector('script')).toBeNull();
     expect(document.querySelector('img[src="x"]')).toBeNull();
     vi.mocked(console.error).mockRestore();
+  });
+});
+
+describe('closing the sheet while the booking is being sent', () => {
+  it.each([
+    ['Escape', async (user: ReturnType<typeof userEvent.setup>) => user.keyboard('{Escape}')],
+    [
+      'Close',
+      async (user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) =>
+        user.click(within(dialog).getByRole('button', { name: 'Close' })),
+    ],
+  ])(
+    '%s waits for the answer, so a booking that went through is never hidden',
+    async (_how, close) => {
+      // Like Cancel in My bookings (#86): closing mid-request must not drop the answer. The court
+      // is booked on the server either way, so the student has to see "You're in!".
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      server.use(
+        http.post(api('/bookings'), async () => {
+          await gate;
+          return undefined; // the mock backend books it
+        }),
+      );
+      const before = myConfirmed();
+      const { user } = renderBook();
+      const { dialog, book } = await openFourPm(user);
+      await user.click(book);
+      await close(user, dialog);
+      expect(screen.getByRole('dialog', { name: 'Book this court?' })).toBeInTheDocument();
+      release();
+      expect(await screen.findByRole('heading', { name: "You're in!" })).toBeInTheDocument();
+      expect(myConfirmed()).toBe(before + 1);
+
+      // And the next booking still works (nothing is left "in flight").
+      await user.click(screen.getByRole('button', { name: 'Done' }));
+      expect(await findSlotCell('4:00 PM, Yours, Court 1')).toBeInTheDocument();
+    },
+  );
+});
+
+describe('switching sport while the next board is loading', () => {
+  it("a tap on the previous sport's board opens nothing", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    server.use(
+      http.get(api('/slots'), async ({ request }) => {
+        if (new URL(request.url).searchParams.get('sport_id') === '2') await gate;
+        return undefined;
+      }),
+    );
+    const { user } = renderBook();
+    await findSlotCell(FOUR_PM);
+    await user.click(sportTile('Table tennis'));
+    // Badminton's board is still on screen, busy, while Table tennis loads.
+    await user.click(screen.getByRole('button', { name: FOUR_PM }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    release();
+    expect(await findBoard('Table tennis')).toBeInTheDocument();
+  });
+});
+
+describe('the daily limit', () => {
+  it('after booking, every other free court reads "Limit reached" and opens nothing', async () => {
+    const { user } = renderBook();
+    const { book } = await openFourPm(user);
+    await user.click(book);
+    await user.click(await screen.findByRole('button', { name: 'Done' }));
+    const board = await findBoard();
+    expect(await screen.findByText(byWholeText('Limit reached for today'))).toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(board).queryAllByRole('button', { name: /, Free, / })).toHaveLength(0),
+    );
+    const limited = within(board).getByRole('button', {
+      name: "7:00 PM, Limit reached, Court 3, you've used your bookings for today",
+    });
+    expect(limited).toHaveAttribute('aria-disabled', 'true');
+    await user.click(limited);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+});
+
+describe('a sport the office added later (no photo, no place)', () => {
+  it('still has a tile, a sheet and "You\'re in!", with its initials instead of a photo', async () => {
+    db.sports.find((s) => s.id === 1)!.name = 'Kabaddi';
+    const { user } = renderBook('/book?sport=1');
+    await findBoard('Kabaddi');
+    const tile = sportTile('Kabaddi');
+    expect(tile.querySelector('img')).toBeNull();
+    expect(tile.querySelector('svg')).not.toBeNull();
+
+    const { dialog, book } = await openFourPm(user);
+    expect(dialog.querySelector('img')).toBeNull();
+    const labels = [...dialog.querySelectorAll('dt')].map((dt) => dt.textContent);
+    expect(labels).toEqual(['Sport', 'Court', 'Day', 'Time', 'Booking']);
+    expect(
+      within(dialog).getByText('Bring your Ahmedabad University ID card.'),
+    ).toBeInTheDocument();
+    await user.click(book);
+    expect(await screen.findByRole('heading', { name: "You're in!" })).toHaveFocus();
+    expect(document.querySelector('figure img')).toBeNull();
+  });
+});
+
+describe('slow and failing networks', () => {
+  it('the first load fails: says so with Try again, then shows the board', async () => {
+    let fail = true;
+    server.use(http.get(api('/slots'), () => (fail ? HttpResponse.error() : undefined)));
+    const { user } = renderBook();
+    expect(await screen.findByText("We couldn't load the times.")).toBeInTheDocument();
+    fail = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await findSlotCell(FOUR_PM)).toBeInTheDocument();
+  });
+
+  it('the sports list fails: says so with Try again and never shows a board', async () => {
+    let fail = true;
+    server.use(
+      http.get(api('/sports'), () =>
+        fail ? apiError(503, 'SERVICE_UNAVAILABLE', 'x') : undefined,
+      ),
+    );
+    const { user } = renderBook();
+    expect(await screen.findByText("We couldn't load the sports.")).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    fail = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await findBoard()).toBeInTheDocument();
+  });
+
+  it('a slow booking keeps the button busy and books once', async () => {
+    const posts = countRequests('POST', '/bookings');
+    server.use(
+      http.post(api('/bookings'), async () => {
+        await delay(300);
+        return undefined;
+      }),
+    );
+    const { user } = renderBook();
+    const { book } = await openFourPm(user);
+    await user.click(book);
+    expect(book).toHaveAttribute('aria-busy', 'true');
+    expect(book).toBeDisabled();
+    expect(book).toHaveAccessibleName('Book Court 1, 4–5 PM');
+    expect(await screen.findByRole('heading', { name: "You're in!" })).toBeInTheDocument();
+    expect(posts.count).toBe(1);
+  });
+});
+
+describe('screen reader names on the board', () => {
+  it('names the table, every row and column head, and every cell by time, word and court', async () => {
+    renderBook();
+    const board = await findBoard();
+    expect(board).toHaveAccessibleName(
+      'Badminton: courts and times. Each cell says if the court is free.',
+    );
+    const heads = within(board).getAllByRole('columnheader');
+    // The first head is the court column ("Court", with the Earlier toggle in it).
+    expect(heads[0]).toHaveTextContent('Court');
+    for (const head of heads.slice(1)) {
+      expect(head).toHaveAccessibleName(/^\d{1,2}:\d{2} [AP]M$/);
+    }
+    const rows = within(board)
+      .getAllByRole('rowheader')
+      .map((th) => th.textContent);
+    for (const cell of within(board).getAllByRole('button', { name: /^\d/ })) {
+      const name = cell.getAttribute('aria-label') ?? '';
+      expect(name).toMatch(
+        /^\d{1,2}:\d{2} [AP]M, (Free|Booked|Yours|Closed( · .+)?|Limit reached|Over), /,
+      );
+      expect(rows.some((court) => name.includes(`, ${court}`))).toBe(true);
+    }
   });
 });

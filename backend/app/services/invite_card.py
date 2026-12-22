@@ -1,18 +1,20 @@
 """The 1200 x 630 link-preview picture of an Invite friends link (``og:image``, ADR-018).
 
 AU Native (handoff SPEC §4.13, ``docs/02-design/au-native/screens/share-*.png``): on the left
-"AU Sports" over an ink rule, the SportMark beside "YOU'RE INVITED TO PLAY", the sport in Playfair
-as large as fits (two lines when one would be too small), Day / Time / Court columns under an ink
-rule, and where it is next to the app's address; on the right AU's own photo of the place with a
-white caption tab. A sport without a photo gets a stone panel with its mark. ``render_generic``
-is the same frame for a link that names no real slot.
+"Sports Booking" over an ink rule ("AHMEDABAD UNIVERSITY" on the right of it), the SportMark
+beside "YOU'RE INVITED TO PLAY", the sport in Playfair as large as fits (two lines when one would
+be too small), Day / Time / Court columns under an ink rule, and where it is next to the app's
+address; on the right the University's own photo of the place with a white caption tab. A sport
+without a photo gets a stone panel with its mark. ``render_generic`` is the same frame for a link
+that names no real slot.
 
 Pure: no database, no clock, no request. Everything printed comes in through ``InviteCard``; the
 caller decides what may be shown (never who booked, never whether the slot is taken).
 
 The fonts are the OFL-licensed Playfair Display and Source Sans 3 variable fonts (the same
 families the SPA self-hosts, ADR-010), with their licences beside them in
-``app/assets/invite/fonts``; the photos are the SPA's (``frontend/src/assets/sports``).
+``app/assets/invite/fonts``; the photos are JPEG copies in ``app/assets/invite/photos`` (link
+previews need JPEG or PNG; the SPA serves its own as WebP).
 
 FreeType faces are not thread-safe, so one picture is drawn at a time (``_DRAW_LOCK``); a picture
 takes a few tens of milliseconds and the route keeps the bytes of recent ones
@@ -283,7 +285,7 @@ def _right_column(card: Image.Image, photo: str | None, caption: str, initials: 
 
 def _header(draw: ImageDraw.ImageDraw) -> None:
     wordmark = _font(DISPLAY, 34, 700)
-    draw.text((PAD_X, HEADER_BASELINE), "AU Sports", font=wordmark, fill=RED, anchor="ls")
+    draw.text((PAD_X, HEADER_BASELINE), "Sports Booking", font=wordmark, fill=RED, anchor="ls")
     sc = _font(SANS, 22, 600)
     tracking = 22 * 0.11
     _draw_tracked(
@@ -418,7 +420,7 @@ def _draw_generic(address: str) -> Image.Image:
     body = _font(SANS, 24, 400)
     lines = (
         "Badminton, squash, futsal, cricket and more on campus.",
-        "Sign in with your AU account to book.",
+        "Sign in with your Ahmedabad University account to book.",
     )
     for i, line in enumerate(lines):
         text = _ellipsize(body, line, LEFT_W, 0)

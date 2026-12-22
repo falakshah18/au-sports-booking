@@ -15,10 +15,9 @@ export interface DayStripProps {
 }
 
 /**
- * AU Native day strip (SPEC §4.3): 7 equal columns, "Today" then the weekday over the date in
- * Playfair. The selected day is AU Red with a 2px bar on the bottom rule. Days outside the booking
- * window are dimmed, `aria-disabled` and named "…, not open yet"; they stay reachable so a
- * keyboard or screen reader user hears why.
+ * Day strip: 7 equal columns, "Today" or the weekday over the date. The selected day is a solid
+ * ink chip with white text. Days outside the booking window are dimmed, `aria-disabled` and named
+ * "…, not open yet"; they stay reachable so a keyboard or screen reader user hears why.
  */
 export function DayStrip({ today, selected, advanceDays, onSelect, ref }: DayStripProps) {
   const days = stripDays(today, advanceDays);
@@ -27,7 +26,7 @@ export function DayStrip({ today, selected, advanceDays, onSelect, ref }: DayStr
       ref={ref}
       role="group"
       aria-label="Day"
-      className="mt-3.5 grid grid-cols-7 border-b border-line"
+      className="mt-4 grid grid-cols-7 gap-1 lg:max-w-xl"
     >
       {days.map((day) => {
         const on = day.date === selected;
@@ -42,16 +41,15 @@ export function DayStrip({ today, selected, advanceDays, onSelect, ref }: DayStr
               if (day.open && !on) onSelect(day.date);
             }}
             className={cn(
-              'relative flex min-h-11 min-w-0 flex-col items-center gap-0.5 rounded-au pt-1 pb-2',
+              'flex min-h-14 min-w-0 flex-col items-center justify-center gap-0.5 rounded-md py-1.5 transition-colors',
               'aria-disabled:cursor-not-allowed',
-              on &&
-                'after:absolute after:inset-x-2 after:-bottom-px after:h-0.5 after:bg-au-red after:content-[""]',
+              on ? 'bg-ink text-white' : day.open && 'hover:bg-white',
             )}
           >
             <span
               className={cn(
-                'text-xs leading-tight',
-                on ? 'font-semibold text-au-red' : day.open ? 'text-slate' : 'text-dim-day',
+                'text-[0.75rem] leading-tight',
+                on ? 'text-white/80' : day.open ? 'text-slate' : 'text-dim-day',
               )}
             >
               {day.label}
@@ -59,8 +57,8 @@ export function DayStrip({ today, selected, advanceDays, onSelect, ref }: DayStr
             <span className="sr-only">,</span>{' '}
             <span
               className={cn(
-                'font-display text-[1.3125rem] leading-[1.1] font-semibold',
-                on ? 'text-au-red' : day.open ? 'text-ink' : 'text-dim-day',
+                'text-[1.25rem] leading-[1.1] font-semibold tabular-nums',
+                on ? 'text-white' : day.open ? 'text-ink' : 'text-dim-day',
               )}
             >
               {day.dayOfMonth}

@@ -23,6 +23,11 @@ export interface IdPhotoTileProps {
 /**
  * Front / back ID photo tile (components.md `<IdPhotoTile>`): empty → processing → done, with an
  * error state. No `capture` attribute, so phones offer both the camera and the gallery.
+ *
+ * 21 Dec 2026: the tile is shaped like the Ahmedabad University ID card, which is portrait
+ * (CR80, 54 × 85.6 mm, rounded corners), so the two sides sit side by side. While empty it shows a
+ * faint outline of that side (front: red band, photo and name lines; back: red card with the
+ * barcode label), so students can tell which side goes where.
  */
 export function IdPhotoTile({
   side,
@@ -71,23 +76,41 @@ export function IdPhotoTile({
   const errorLine = error && (
     <p
       id={errorId}
-      className="mt-2 flex items-start justify-center gap-1.5 text-[0.9375rem] font-semibold text-danger"
+      className="mt-2 flex items-start gap-1.5 text-[0.875rem] leading-snug font-semibold text-danger"
     >
-      <CircleAlert aria-hidden="true" size={18} strokeWidth={2} className="mt-0.5 shrink-0" />
+      <CircleAlert aria-hidden="true" size={16} strokeWidth={2} className="mt-0.5 shrink-0" />
       {error}
     </p>
   );
 
+  const caption = (
+    <p className="mt-2 flex items-baseline justify-between gap-2">
+      <span className="font-semibold text-ink">{SideWord}</span>
+      <span className="text-[0.8125rem] text-slate">
+        {side === 'front' ? 'Photo side' : 'Barcode side'}
+      </span>
+    </p>
+  );
+
+  /** The card-shaped frame every state shares: portrait, the AU card's proportions. */
+  const frame = 'relative aspect-[54/85.6] w-full overflow-hidden rounded-[10px]';
+
   if (processing) {
     return (
-      <div className="flex min-h-36 flex-col items-center justify-center rounded-xl border-2 border-line bg-white p-5 text-charcoal">
+      <div>
         {input}
-        <div className="flex items-center gap-3">
-          <Spinner size={24} label={null} className="text-au-red" />
-          <p role="status" className="font-semibold">
+        <div
+          className={cn(
+            frame,
+            'flex flex-col items-center justify-center gap-3 border-2 border-line bg-white px-3 text-center text-charcoal',
+          )}
+        >
+          <Spinner size={26} label={null} className="text-au-red" />
+          <p role="status" className="text-[0.9375rem] font-semibold">
             Getting your photo ready…
           </p>
         </div>
+        {caption}
         {errorLine}
       </div>
     );
@@ -95,68 +118,132 @@ export function IdPhotoTile({
 
   if (photo) {
     return (
-      <div
-        className={cn('rounded-xl border-2 bg-white p-3', error ? 'border-danger' : 'border-green')}
-      >
+      <div>
         {input}
-        <div className="flex items-center gap-4">
-          <div className="flex h-28 w-36 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-booked text-slate sm:w-44">
-            {previewUrl && brokenUrl !== previewUrl ? (
-              <img
-                onError={() => setBrokenUrl(previewUrl)}
-                src={previewUrl}
-                alt={`${SideWord} of your ID card, as you took it`}
-                className="size-full object-cover"
-              />
-            ) : (
+        <div className={cn(frame, 'border-2 bg-booked', error ? 'border-danger' : 'border-green')}>
+          {previewUrl && brokenUrl !== previewUrl ? (
+            <img
+              onError={() => setBrokenUrl(previewUrl)}
+              src={previewUrl}
+              alt={`${SideWord} of your ID card, as you took it`}
+              className="size-full object-cover"
+            />
+          ) : (
+            <span className="flex size-full items-center justify-center text-slate">
               <IdCard aria-hidden="true" size={36} strokeWidth={2} />
-            )}
-          </div>
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <p className="flex items-center gap-1.5 text-lg font-bold text-green">
-              <CircleCheck aria-hidden="true" size={22} strokeWidth={2} className="shrink-0" />
-              {SideWord} added
-            </p>
-            <p className="text-[0.9375rem] text-slate">Check that the text is easy to read.</p>
-            <button
-              ref={buttonRef}
-              type="button"
-              onClick={openPicker}
-              aria-describedby={error ? errorId : undefined}
-              className="-ml-2 inline-flex min-h-11 w-fit items-center gap-1.5 rounded-lg px-2 text-lg font-bold text-au-red hover:bg-au-red-tint"
-            >
-              <RotateCw aria-hidden="true" size={20} strokeWidth={2} />
-              Retake<span className="sr-only"> the {sideWord} photo</span>
-            </button>
-          </div>
+            </span>
+          )}
+          <span className="absolute top-2 left-2 inline-flex items-center gap-1 rounded-full bg-white/95 py-0.5 pr-2.5 pl-1.5 text-[0.8125rem] font-semibold text-green shadow-sm">
+            <CircleCheck aria-hidden="true" size={16} strokeWidth={2.25} />
+            Added
+          </span>
         </div>
+        <p className="mt-2 flex items-center justify-between gap-2">
+          <span className="font-semibold text-ink">{SideWord}</span>
+          <button
+            ref={buttonRef}
+            type="button"
+            onClick={openPicker}
+            aria-describedby={error ? errorId : undefined}
+            className="-mr-1 inline-flex min-h-11 items-center gap-1 rounded-lg px-1 font-semibold text-au-red hover:bg-au-red-tint"
+          >
+            <RotateCw aria-hidden="true" size={18} strokeWidth={2} />
+            Retake<span className="sr-only"> the {sideWord} photo</span>
+          </button>
+        </p>
         {errorLine}
       </div>
     );
   }
 
   return (
-    <div
-      className={cn(
-        'rounded-xl border-2 border-dashed p-3',
-        error ? 'border-danger bg-danger-tint' : 'border-au-red/70 bg-au-red-tint',
-      )}
-    >
+    <div>
       {input}
       <button
         ref={buttonRef}
         type="button"
         onClick={openPicker}
         aria-describedby={error ? errorId : undefined}
-        className="flex w-full flex-col items-center gap-1 rounded-lg px-2 py-3 text-center"
+        className={cn(
+          frame,
+          'group block border-2 border-dashed text-left transition-colors focus-visible:outline-offset-2',
+          error
+            ? 'border-danger bg-danger-tint'
+            : 'border-au-red/45 bg-white hover:border-au-red hover:bg-au-red-tint',
+        )}
       >
-        <span className="mb-2 flex size-14 items-center justify-center rounded-full bg-white text-au-red">
-          <Camera aria-hidden="true" size={28} strokeWidth={2} />
+        <CardOutline side={side} />
+        <span
+          className={cn(
+            'absolute inset-x-0 flex flex-col items-center gap-1.5 px-2 text-center',
+            // Clear of the drawing: under the name lines on the front, above the barcode on the back.
+            side === 'front' ? 'bottom-[6%]' : 'top-[37%]',
+          )}
+        >
+          <span className="flex size-12 items-center justify-center rounded-full bg-au-red text-white shadow-sm transition-transform group-hover:scale-105">
+            <Camera aria-hidden="true" size={24} strokeWidth={2} />
+          </span>
+          <span className="text-[0.9375rem] leading-tight font-semibold text-au-red">
+            {/* The spoken name starts with the visible words (WCAG 2.5.3). */}
+            Add {sideWord} <span className="sr-only">side of your ID card</span>
+          </span>
         </span>
-        <span className="text-lg font-bold text-au-red">Take a photo of the {sideWord}</span>
-        <span className="text-[0.9375rem] text-slate">or choose from your gallery</span>
       </button>
+      {caption}
       {errorLine}
     </div>
+  );
+}
+
+/**
+ * A faint drawing of one side of the AU ID card, so the empty slot reads as "this side here".
+ * Front: red header band, the photo, then name, school and ID lines. Back: an all-red card with
+ * the round badge, text lines and the white barcode label near the bottom. Decorative only.
+ */
+function CardOutline({ side }: { side: IdCardSide }) {
+  if (side === 'front') {
+    return (
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 54 85.6"
+        preserveAspectRatio="none"
+        className="absolute inset-0 size-full"
+      >
+        <rect x="0" y="0" width="54" height="16" className="fill-au-red/12" />
+        <rect
+          x="8"
+          y="5.5"
+          width="5"
+          height="5"
+          rx="0.4"
+          className="fill-none stroke-au-red/30"
+          strokeWidth="0.6"
+        />
+        <rect x="15.5" y="6" width="16" height="1.6" rx="0.8" className="fill-au-red/25" />
+        <rect x="15.5" y="8.8" width="12" height="1.6" rx="0.8" className="fill-au-red/25" />
+        <rect x="18" y="21" width="18" height="21" rx="1" className="fill-charcoal/8" />
+        <rect x="14" y="46" width="26" height="1.8" rx="0.9" className="fill-charcoal/12" />
+        <rect x="11" y="50.5" width="32" height="1.4" rx="0.7" className="fill-charcoal/8" />
+      </svg>
+    );
+  }
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 54 85.6"
+      preserveAspectRatio="none"
+      className="absolute inset-0 size-full"
+    >
+      <rect x="0" y="0" width="54" height="85.6" className="fill-au-red/8" />
+      <circle cx="27" cy="13" r="5" className="fill-white/80" />
+      <rect x="15" y="21" width="24" height="1.6" rx="0.8" className="fill-au-red/20" />
+      <rect x="12" y="25" width="30" height="1.4" rx="0.7" className="fill-au-red/15" />
+      <rect x="4" y="68" width="46" height="9" rx="0.6" className="fill-white/85" />
+      {[6, 8, 9.5, 12, 14, 15.5, 18, 21, 23, 24.5, 27, 30, 32, 34.5, 37, 39, 41, 43.5, 46].map(
+        (x) => (
+          <rect key={x} x={x} y="69.5" width="0.9" height="5" className="fill-charcoal/20" />
+        ),
+      )}
+    </svg>
   );
 }

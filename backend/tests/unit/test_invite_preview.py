@@ -219,7 +219,7 @@ def test_the_page_has_every_preview_tag() -> None:
         "630",
         "image/jpeg",
     )
-    assert m["og:site_name"] == "AU Sports"
+    assert m["og:site_name"] == "Ahmedabad University Sports Booking"
     assert m["twitter:card"] == "summary_large_image"
     assert m["twitter:image"] == m["og:image"]
     assert m["robots"] == "noindex"
@@ -233,6 +233,16 @@ def test_the_page_has_no_script_and_no_outside_resource() -> None:
     assert "script" not in parsed.tags
     assert not {"img", "link", "iframe", "style", "form", "object"} & set(parsed.tags)
     assert "on" not in {attr[:2] for attr in re.findall(r"\s([a-z-]+)=", page)}
+
+
+@pytest.mark.parametrize("slot", [SLOT, None], ids=["slot", "generic"])
+def test_no_preview_calls_the_university_au(slot: InviteSlot | None) -> None:
+    """Owner, 22 Dec 2026: it is always "Ahmedabad University", never "AU", in anything shown."""
+    page = invite_page_html(slot, BASE)
+    text = preview_text(slot)
+    for shown in (page, text.title, text.description, text.alt, *_parse(page).meta.values()):
+        assert re.search(r"\bAU\b", shown) is None, shown
+    assert "Ahmedabad University" in page
 
 
 def test_a_page_without_a_slot_is_generic_and_sends_people_to_book() -> None:

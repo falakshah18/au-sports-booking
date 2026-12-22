@@ -88,7 +88,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         ensure_storage_dir(resolved_config.ID_CARD_STORAGE_DIR)
         check_image_support()
         logger.info(
-            "Starting AU Sports Booking API with config: %s",
+            "Starting Ahmedabad University Sports Booking API with config: %s",
             resolved_config.safe_summary(),
         )
 
@@ -113,7 +113,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
 
     docs_url = None if is_production else "/api/v1/docs"
     application = FastAPI(
-        title="AU Sports Booking API",
+        title="Ahmedabad University Sports Booking API",
         openapi_url=None if is_production else "/api/v1/openapi.json",
         docs_url=docs_url,
         redoc_url=None,

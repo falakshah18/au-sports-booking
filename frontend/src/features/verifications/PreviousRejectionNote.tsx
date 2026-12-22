@@ -13,7 +13,7 @@ export function PreviousRejectionNote({ student }: { student: AdminStudent }) {
   const when = previous.rejected_at ? formatShortDate(previous.rejected_at) : null;
   const by = [who, when].filter(Boolean).join(', ');
   return (
-    <p className="flex items-start gap-3 rounded-xl border border-amber-line bg-amber-tint px-4 py-3 text-[0.9375rem] text-ink">
+    <p className="flex items-start gap-3 rounded-au border border-amber-line bg-amber-tint px-4 py-3 text-[0.9375rem] text-ink">
       <History
         aria-hidden="true"
         size={20}

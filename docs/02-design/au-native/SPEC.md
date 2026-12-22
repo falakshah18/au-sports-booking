@@ -1,6 +1,8 @@
 # AU Native: build spec for the student panel
 
-This spec covers the student side of AU Sports: sign in, book, confirm, "You're in!", my bookings, profile and the invite card. Its goal is to rebuild that side in the AU Native design so it matches the prototype exactly. Staff pages are out of scope.
+> **Read §11 first.** This is the handoff spec of 19 Dec 2026. The owner changed several screens on 21–22 Dec 2026 (sign in, Book a court, the confirm sheet, My bookings, Profile, the invite card, the official logo and the "never AU" rule); §11 lists every change, and where it differs from §1–§10, §11 and the app win.
+
+This spec covers the student side of Ahmedabad University Sports Booking: sign in, book, confirm, "You're in!", my bookings, profile and the invite card. Its goal is to rebuild that side in the AU Native design so it matches the prototype exactly. Staff pages are out of scope.
 
 **How to use it:** open `prototype/d/au-native.html` (see README), keep the screenshots in `screens/` next to you, and work through the sections in order. Every measurement below comes from the prototype's CSS, which is in `prototype/d/au-native.html`, `css:` block, scoped `.an`. If this spec and the prototype ever disagree, the prototype wins.
 
@@ -199,24 +201,21 @@ This is the heart of AU Native. One row per start time.
   - ID CHECK "✓ Approved" (green), or the real status with its colour from the existing status logic
   - TERMS "Agreed on 12 Dec 2026"
   - BOOKINGS "2 a day, up to 3 days ahead" (from rules: quota and `advance_booking_days`)
-  - SIGNED IN "Google, AU account"
-- **Help panel:** stone, 16px padding, 2px radius. A help icon, then "**Need a hand?**", then "Sports office, ground floor, SAC. Ask about a court, a closure or your ID check."
+  - SIGNED IN "Google, AU account" *(removed 21 Dec 2026, with the BOOKINGS row)*
+- **Help panel:** a white card, 16px padding. A help icon, then "**Need a hand?**", then "Ask about a court, a closure or your ID check at the University Centre Help Desk, 079 6191 1001, or email sports@ahduni.edu.in." (the number and the address are links). *Changed 21 Dec 2026: the old line "Sports office, ground floor, SAC" was wrong; the contacts are the Sports Handbook 2026-27's.*
 - **List rows** (52px, `line` rules): "Terms and conditions" (doc icon) and "Sign out" (AU Red 600, log-out icon).
-- **Footer:** the eyebrow "AU SPORTS · AHMEDABAD UNIVERSITY", centred, 28px below.
+- **Footer:** "Ahmedabad University Sports Booking", centred, 28px below. *(Was "AU SPORTS · AHMEDABAD UNIVERSITY"; never "AU" since 22 Dec 2026.)*
 
-### 4.10 Sign in: restyle `features/auth/LoginPage.tsx`
-- **Photo:**
-  - Full-bleed, 388px tall, `object-position: 50% 40%`, with the dark top gradient (90px).
-  - "AU Sports" in Playfair 20px white sits on the photo at left 20px, top 54px.
-  - The photo is the University Centre aerial: `assets/photos/university-centre-aerial.jpg`. Use a larger original from AU's media team if one exists.
-- **Caption row:** "The University Centre. Futsal is on the roof." with "Photo: AU" on the right. *Check that caption with the office.*
-- **Text block:**
-  - Eyebrow "AHMEDABAD UNIVERSITY", 24px below the caption.
-  - Title "Book a court / on campus" (Playfair 36px AU Red, line break after "court").
-  - Body (16.5px charcoal): "Ten sports, one booking app. Reserve the whole court, then invite your friends."
-- **Sign-in button:** the Google button, 24px below the body, as a 52px secondary button with a #C9C3BC border, the G logo and "Continue with Google". Keep Google's own button rules.
-- **Under the button:** "Use your @ahduni.edu.in account." (13px slate, centred).
-- **Footer line:** a `line` rule, then a help icon + "Help: Sports office, ground floor, SAC" (12.5px slate).
+### 4.10 Sign in: `features/auth/LoginPage.tsx` (rebuilt 21–22 Dec 2026)
+The handoff's light page with "AU Sports" on the photo was replaced on 21–22 Dec 2026. As built:
+- **Phones and tablets (below 1024px):** a dark page (`bg-signin`) on one screen.
+  - **Photo:** the University Centre from above fills the top at its own proportions, so it stays sharp, and fades into the page. Portrait phones get a 790 × 930 crop of the 1800 × 930 hero (same pixels and framing) through `<picture>`; the image loads with `fetchpriority="high"`. A soft dark shade at the top keeps the logo readable. Nothing else is written on the photo.
+  - **Logo:** Ahmedabad University's official all-white ("reverse") logo, top left, `alt="Ahmedabad University"` ([ADR-020](../../05-decisions/ADR-020-official-logo-and-university-name.md)).
+  - **Text block, in thumb reach:** the title "Book a court / on campus." (Playfair, white), then "Reserve courts and sports facilities on the Ahmedabad University campus, and invite fellow students to join you."
+  - **Sign-in button:** Google's own button in its white `outline` theme (G logo and Google's wording), never a copy of it; "Use your official @ahduni.edu.in account." under it.
+  - **Help footer:** a hairline, then **Help Desk** "University Centre, 079 6191 1001" (a phone link) and **Sports Office** "sports@ahduni.edu.in" (a mail link), then "Sports at Ahmedabad University" (the University's sports page, new tab), "Install the app" (only when the browser offers it) and "Privacy".
+- **Desktop (1024px and wider):** an off-white column on the left (about 42%, at least 460px) with the full-colour official logo, the title in AU Red, the same text, button and footer, plus "© {year} Ahmedabad University"; the photo fills the right side, full-bleed, with nothing written over it.
+- **Removed:** the "AU Sports" wordmark on the photo, the caption row and "Photo: AU", the "AHMEDABAD UNIVERSITY" eyebrow, the old body line ("Ten sports, one booking app…"), the 01/02/03 steps and "Help: Sports office, ground floor, SAC" (that place was wrong).
 
 ### 4.11 Bottom tabs: restyle `layouts/components/BottomTabs`
 Three tabs: Book (calendar-plus), My bookings (calendar-check) and Profile (circle-user). Lucide icons at 22px with 1.6 stroke, labels 12.5px. The active tab is AU Red 600 with a 2px bar on top. White ground with a 1px `line` top rule.
@@ -272,13 +271,13 @@ Everything comes from the current app unless marked *new*.
 
 | Where | String |
 |---|---|
-| Sign in | "Book a court on campus" · "Ten sports, one booking app. Reserve the whole court, then invite your friends." · "Continue with Google" · *new* "Use your @ahduni.edu.in account." · "Help: Sports office, ground floor, SAC" |
+| Sign in *(as built, 22 Dec 2026)* | "Book a court on campus." · "Reserve courts and sports facilities on the Ahmedabad University campus, and invite fellow students to join you." · Google's own button · "Use your official @ahduni.edu.in account." · "Help Desk" "University Centre, 079 6191 1001" · "Sports Office" "sports@ahduni.edu.in" · "Sports at Ahmedabad University" · "Install the app" · "Privacy" |
 | Book | "Book a court" · "You can book 1 more today" · *new* "5 courts · 10 free this evening" · "3 of 5 free" · "Yours · Court 2" · "Over" · "Free" · "Booked" · "Closed · {reason}" · *new* "Pick one court. It's yours for the hour." |
 | Confirm | *new* "Check before you book" · "Close" · "Book this court?" · "Change" · "The whole court, for you and your friends." · *new* "This is your second booking today, so it uses the last one." · "Book the court" · "Not now" |
 | Success | "Booked" · "You're in!" · *new* "The whole court is yours. That was your second booking today." · "Invite friends" · *new* "Add to calendar" · "Done" |
 | My bookings | "Upcoming" · "Past" · "Invite friends" · "Cancel" · *new* "Cancel this booking?" · *new* "{Court} at {time} goes back to Free and you get the booking back." · "Cancel booking" · "Keep it" · "Cancelled by office" · "Book another time" |
-| Profile | "Profile" · "ID check" · "Approved" · "Terms" · "Bookings" · *new* "Signed in: Google, AU account" · *new* "Need a hand?" · "Terms and conditions" · "Sign out" |
-| Invite card | "You're invited to play" · "sports.ahduni.edu.in" |
+| Profile *(as built, 22 Dec 2026)* | "Profile" · "ID check" · "Approved" · "Terms" · "Need a hand?" · "Ask about a court, a closure or your ID check at the University Centre Help Desk, 079 6191 1001, or email sports@ahduni.edu.in." · "Terms and conditions" · "How we use your data" · "Sign out" · "Ahmedabad University Sports Booking" |
+| Invite card | "You're invited to play" · the app's real address (`window.location.host`; there is no `sports.ahduni.edu.in`) |
 
 Dates are written out the way the app does today. Use "Today, Sat 19 Dec" in the sheet and "Today, Saturday 19 Dec" on success. Times use an en dash with spaces: "7:00 – 8:00 PM".
 
@@ -316,3 +315,29 @@ Dates are written out the way the app does today. Use "Today, Sat 19 Dec" in the
 - Every slot state in the table in 4.5 appears in a test fixture, and its words show up in a Testing Library assertion. Existing tests in `BookPage.test.tsx`, `slotStatus.test.ts` and `MyBookingsPage.test.tsx` are updated, not deleted.
 - `pnpm lint`, `pnpm typecheck`, `pnpm test` and the axe tests pass, and `check:budget` still passes with the new photos.
 - It has been tested on a low-end Android phone (Galaxy A51 class) and on an iPhone.
+
+## 11. Changes after the handoff (21–22 Dec 2026)
+
+The owner reviewed the built screens against their own reference on 21 and 22 Dec 2026. These changes win over §1–§10; the reasons are in the [ADR-018 amendment](../../05-decisions/ADR-018-au-native-student-panel.md) and [ADR-020](../../05-decisions/ADR-020-official-logo-and-university-name.md).
+
+- **Name and logo.** Never "AU" in anything users read: the app is "Ahmedabad University Sports Booking" ("Sports Booking" under the home-screen icon). The official logo replaces the "AU Sports" wordmark: full colour on light bars, all-white on AU Red and on the dark sign-in page, the mark alone in compact phone bars. The photo credit on "You're in!" reads "Photo: Ahmedabad University".
+- **Corners and ground.** 6px corners (`--radius-au: 6px`) and a warm paper ground (`--color-paper`) inside the student and staff shells; 2px elsewhere. Titles are Playfair 400 in ink, not AU Red.
+- **Sign in:** §4.10 as rewritten above.
+- **Book a court:**
+  - No eyebrow. The quota reads "**2** left today", "**Once** per court today" or "Limit reached for today".
+  - The selected day in the day strip is a solid ink chip.
+  - Sport photo tiles (`SportTiles.tsx`) replace the chip row (§4.2): the sport's photo, its name and "N free" / "None free" for the day on screen.
+  - The venue line "University Centre, Level 1 · 4 courts · 11 free" replaces the venue header (§4.4).
+  - The courts × hours board (`CourtsTimesBoard.tsx`) is the only time view on every screen size; the phone time list of §4.5 (`HourList`) is gone. Courts are rows and hours columns ("4 PM"); on phones it scrolls sideways with the court names pinned. Hours that are over fold behind "Earlier". A hours-down layout for small sports was tried and dropped: the owner kept courts as rows for every sport.
+  - A slim scroll track under the sport row and under the board (`ScrollTrackBar.tsx`): its AU Red bar is the part in view; it is hidden when nothing overflows.
+  - Board note: up to two closures in one sentence, then "Each slot is one hour." and "Tap a free time to book it." ("Click" on desktop).
+  - Cells: Free is a white box, Yours ink, Booked / Closed / Over text only, the selected cell AU Red; a closed cell shows its reason on a second line. The key is "What the times mean".
+- **Confirm sheet (§4.6):** eyebrow "Check and confirm"; the sport's photo with a location pill; the title in Playfair 400; a "Booking" row "The whole court, for you and your friends"; the note "Bring your Ahmedabad University ID card." with the quota sentence; one button that names the court and time ("Book Court 2, 6–7 PM"). No "Not now", no Where row when there is a photo, no sport mark. Detail labels are sentence case in slate; Change is bold AU Red.
+- **"You're in!" (§4.7):** title in Playfair 400; secondary buttons with a light border.
+- **My bookings (§4.8):** a chip-style Upcoming / Past switch; day headings in sentence case; each booking a white card with the sport's photo (greyed when cancelled); "Cancelled by the Sports Office"; the sign-off "Sports Office, 20 Dec".
+- **Profile (§4.9):** white cards; the Bookings and Signed in rows are gone; the help panel as rewritten above.
+- **Invite card (§4.13):** a ticket on warm paper: the sport's action photo inset, "You're invited to play", the sport in Playfair 400, Day / Time / Court between hairlines, who booked it and where, the official logo and the app's address. The server's landscape link preview keeps its layout with the new photos.
+- **Photos (§7):** the University's own action photos (952 × 640 WebP, 480px copies for tiles) replace the 400 × 350 facility photos; sources in [README.md](./README.md#photo-credits). The Sports Office must agree to showing these students before launch.
+- **Fonts as built (22 Dec 2026):** six latin woff2 files: Source Sans 3 400, 600 and 700, Playfair Display 400 and 700 (a 600 in this spec, e.g. the invite card's Day / Time / Court, is drawn with the 700 file), and Roboto 400 for the reading pages ([performance-budget.md](../../07-operations/performance-budget.md)).
+- **Reading pages:** the terms and the privacy notice use Playfair headings and Roboto text, as ahduni.edu.in does, with "Last updated {date}"; the terms are numbered clauses.
+- **Answers to §9:** where each sport is played and the captions are still our reading (open item 38); higher-resolution photos came from the University's own photos (question 2); the `og:image` preview was built on 20 Dec 2026 (question 4); the desktop keeps the restyled board (question 5).

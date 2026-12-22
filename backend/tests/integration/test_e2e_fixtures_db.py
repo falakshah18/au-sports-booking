@@ -21,6 +21,7 @@ from app.models.enums import (
     Role,
     VerificationStatus,
 )
+from app.models.privacy_version import PrivacyVersion
 from app.models.rate_limit_counter import RateLimitCounter
 from app.repositories.system_settings import get_system_settings
 from app.services.email import templates as _templates  # noqa: F401  (registers the renderers)
@@ -121,6 +122,19 @@ async def test_reset_clears_the_rate_limit_counters(
     await reset(db_session, tmp_path, NOW)
 
     assert await _count(db_session, "rate_limit_counters") == 0
+
+
+async def test_reset_clears_published_privacy_notices(
+    db_session: AsyncSession, tmp_path: Path
+) -> None:
+    # A spec publishes a privacy notice as the Super admin; left over, it would replace the
+    # built-in notice in every later spec and run (the e2e privacy spec found this).
+    db_session.add(PrivacyVersion(version="2026-12-22", body="Left over by an earlier run."))
+    await db_session.flush()
+
+    await reset(db_session, tmp_path, NOW)
+
+    assert await _count(db_session, "privacy_versions") == 0
 
 
 @pytest.mark.parametrize(

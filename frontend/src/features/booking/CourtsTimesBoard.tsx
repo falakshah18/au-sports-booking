@@ -1,8 +1,11 @@
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Info } from 'lucide-react';
+import { useRef } from 'react';
 import type { CourtSlots, Slot } from '@/lib/api/types';
 import { formatTime } from '@/lib/time';
-import { hourParts, slotKey } from './bookingUtils';
+import { formatSlotRange, hourParts, slotKey } from './bookingUtils';
 import { SlotCell } from './SlotCell';
+import { ScrollTrackBar } from './ScrollTrackBar';
+import { useScrollTrack } from './useScrollMore';
 
 export interface CourtsTimesBoardProps {
   courts: CourtSlots[];
@@ -12,12 +15,60 @@ export interface CourtsTimesBoardProps {
   selectedKey: string | null;
   highlightKey: string | null;
   onPick: (court: CourtSlots, slot: Slot) => void;
+  /**
+   * The server's clock. An hour that has ended folds behind "Earlier" even when the API calls it
+   * "blocked" or "mine" (those outrank "past"), so a morning class never sits at the board's start.
+   */
+  now?: number;
 }
 
 /**
- * Desktop board (SD01), in AU Native (SPEC §4.5 option 1): courts as rows, hours as Playfair
- * column heads, one SlotButton per cell with the state in words, an ink top rule on white.
- * Columns where every court's time is over are folded behind "Earlier".
+ * "Earlier" / "Hide" toggle for the hours that are over. Named in full ("Earlier times (6)", "Hide
+ * earlier times"), starting with the visible word (WCAG 2.5.3), so it makes sense out of context.
+ */
+function EarlierToggle({
+  pastCount,
+  showEarlier,
+  onToggle,
+}: {
+  pastCount: number;
+  showEarlier: boolean;
+  onToggle: () => void;
+}) {
+  if (pastCount === 0) return null;
+  return (
+    <button
+      type="button"
+      aria-expanded={showEarlier}
+      aria-label={showEarlier ? 'Hide earlier times' : `Earlier times (${pastCount})`}
+      onClick={onToggle}
+      className="-ml-1 inline-flex min-h-11 items-center gap-0.5 rounded-md px-1 text-[0.8125rem] font-semibold whitespace-nowrap text-au-red hover:underline"
+    >
+      {showEarlier ? (
+        <>
+          Hide
+          <ChevronRight aria-hidden="true" size={15} strokeWidth={2} />
+        </>
+      ) : (
+        <>
+          <ChevronLeft aria-hidden="true" size={15} strokeWidth={2} />
+          Earlier
+        </>
+      )}
+    </button>
+  );
+}
+
+/** "7 PM" for a column head ("7:30 PM" keeps its minutes). */
+function shortHour(start: string): string {
+  const { clock, period } = hourParts(start);
+  return `${clock.replace(/:00$/, '')} ${period}`;
+}
+
+/**
+ * Courts × times board: courts as rows, hours as columns, one SlotButton per cell with the state
+ * in words (Free, Booked, Yours, Closed, Over). Phones scroll it sideways with the court names
+ * pinned. Hours that are over fold behind "Earlier".
  */
 export function CourtsTimesBoard({
   courts,
@@ -27,6 +78,7 @@ export function CourtsTimesBoard({
   selectedKey,
   highlightKey,
   onPick,
+  now,
 }: CourtsTimesBoardProps) {
   const starts = [
     ...new Map(courts.flatMap((c) => c.slots).map((s) => [Date.parse(s.start), s.start])),
@@ -43,108 +95,200 @@ export function CourtsTimesBoard({
   const isPastColumn = (start: string) =>
     courts.every((court) => {
       const slot = byKey.get(slotKey(court.venue_id, start));
-      return !slot || slot.state === 'past';
+      return !slot || isOver(slot, now);
     });
 
   const pastCount = starts.filter(isPastColumn).length;
   const columns = showEarlier ? starts : starts.filter((start) => !isPastColumn(start));
 
+  // Sideways scroll cue: a slim track under the board shows the part in view and slides as the
+  // student swipes, without covering any slot.
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const track = useScrollTrack(scrollerRef, [columns.length, courts.length]);
+
   return (
-    <div className="overflow-x-auto border-t border-ink bg-white">
-      <table className="w-full border-collapse">
-        <caption className="sr-only">
-          {sportName}: courts and times. Each cell says if the court is free.
-        </caption>
-        <thead>
-          <tr className="border-b border-line">
-            <th
-              scope="col"
-              className="sticky left-0 z-10 w-24 bg-white px-2 py-1.5 text-left font-semibold"
-            >
-              <span className="sr-only">Court</span>
-              {pastCount > 0 && (
-                <button
-                  type="button"
-                  aria-expanded={showEarlier}
-                  onClick={onToggleEarlier}
-                  className="inline-flex min-h-11 items-center gap-0.5 rounded-au px-1 text-sm font-semibold whitespace-nowrap text-au-red hover:underline"
-                >
-                  {showEarlier ? (
-                    <>
-                      Hide earlier
-                      <ChevronRight aria-hidden="true" size={16} strokeWidth={2} />
-                    </>
-                  ) : (
-                    <>
-                      <ChevronLeft aria-hidden="true" size={16} strokeWidth={2} />
-                      Earlier
-                      <span className="sr-only"> times ({pastCount})</span>
-                    </>
-                  )}
-                </button>
-              )}
-            </th>
-            {columns.map((start) => {
-              const { clock, period } = hourParts(start);
-              return (
+    <div className="-mx-5 md:mx-0">
+      <div
+        ref={scrollerRef}
+        data-scrolled={track.progress > 0 || undefined}
+        className="group/board overflow-x-auto [scrollbar-width:none] pr-5 md:pr-0 lg:[scrollbar-width:thin]"
+      >
+        <table className="w-full border-collapse">
+          <caption className="sr-only">
+            {sportName}: courts and times. Each cell says if the court is free.
+          </caption>
+          <thead>
+            <tr>
+              <th
+                scope="col"
+                className="sticky left-0 z-10 w-[5.75rem] bg-paper py-1 pr-1 pl-5 text-left font-normal md:w-[4.5rem] md:pl-0 group-data-[scrolled]/board:shadow-[1px_0_0_var(--color-line),4px_0_6px_-4px_rgba(30,34,34,0.12)]"
+              >
+                <span className="sr-only">Court</span>
+                <EarlierToggle
+                  pastCount={pastCount}
+                  showEarlier={showEarlier}
+                  onToggle={onToggleEarlier}
+                />
+              </th>
+              {columns.map((start) => (
                 <th
                   key={start}
                   scope="col"
                   aria-label={formatTime(start)}
-                  className="px-1 py-3 text-center whitespace-nowrap"
+                  className="px-1 pt-1 pb-2 text-center text-[0.75rem] font-semibold whitespace-nowrap text-charcoal"
                 >
-                  <span className="font-display text-[1.1875rem] leading-none font-semibold text-ink">
-                    {clock}
-                  </span>
-                  <span className="ml-0.5 text-xs font-semibold tracking-[0.04em] text-slate">
-                    {period}
-                  </span>
+                  {shortHour(start)}
                 </th>
-              );
-            })}
-            {columns.length === 0 && (
-              <th scope="col" className="px-3 py-3 text-left font-semibold text-slate">
-                Times
-              </th>
-            )}
-          </tr>
-        </thead>
-        <tbody>
-          {courts.map((court) => (
-            <tr key={court.venue_id} className="border-b border-line">
-              <th
-                scope="row"
-                className="sticky left-0 z-10 bg-white px-3 py-2 text-left align-middle font-normal"
-              >
-                <span className="block text-[0.9375rem] font-semibold text-ink">{court.name}</span>
-              </th>
-              {columns.map((start) => {
-                const key = slotKey(court.venue_id, start);
-                const slot = byKey.get(key);
-                return (
-                  <td key={start} className="min-w-20 px-[2.5px] py-[2.5px] align-middle">
-                    {slot ? (
-                      <SlotCell
-                        court={court}
-                        slot={slot}
-                        selected={key === selectedKey}
-                        highlighted={key === highlightKey}
-                        onPick={onPick}
-                        hideTime
-                      />
-                    ) : (
-                      <span className="sr-only">No time</span>
-                    )}
-                  </td>
-                );
-              })}
+              ))}
               {columns.length === 0 && (
-                <td className="px-3 py-4 text-[0.9375rem] text-slate">No more times today.</td>
+                <th scope="col" className="px-3 py-2 text-left text-sm font-normal text-slate">
+                  Times
+                </th>
               )}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {courts.map((court) => (
+              <tr key={court.venue_id} className="border-t border-line">
+                <th
+                  scope="row"
+                  className="sticky left-0 z-10 bg-paper py-1.5 pr-2 pl-5 text-left align-middle text-[0.875rem] font-semibold whitespace-nowrap text-ink md:pl-0 group-data-[scrolled]/board:shadow-[1px_0_0_var(--color-line),4px_0_6px_-4px_rgba(30,34,34,0.12)]"
+                >
+                  {court.name}
+                </th>
+                {columns.map((start) => {
+                  const key = slotKey(court.venue_id, start);
+                  const slot = byKey.get(key);
+                  return (
+                    <td key={start} className="min-w-[3.75rem] px-[3px] py-1.5 align-middle">
+                      {slot ? (
+                        <SlotCell
+                          court={court}
+                          slot={slot}
+                          selected={key === selectedKey}
+                          highlighted={key === highlightKey}
+                          onPick={onPick}
+                          hideTime
+                        />
+                      ) : (
+                        <span className="sr-only">No time</span>
+                      )}
+                    </td>
+                  );
+                })}
+                {columns.length === 0 && (
+                  <td className="px-3 py-3 text-sm text-slate">No more times today.</td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <ScrollTrackBar track={track} className="mt-2" />
     </div>
+  );
+}
+
+/** The hour is over: "past", or it ended by the server's clock (a closed or booked hour). */
+function isOver(slot: Slot, now: number | undefined): boolean {
+  return slot.state === 'past' || (now !== undefined && Date.parse(slot.end) <= now);
+}
+
+/**
+ * A staff-typed reason inside a sentence: trimmed, no end punctuation ("Net repair." would end
+ * in ".."), and the first letter lowered unless the word is an acronym ("PE class" stays).
+ */
+function reasonWords(reason: string): string {
+  const words = reason
+    .trim()
+    .replace(/[.!?。]+$/u, '')
+    .trim();
+  if (!words) return '';
+  const [first, second = ''] = [...words];
+  const acronym = second !== second.toLowerCase();
+  return acronym ? words : first.toLowerCase() + words.slice(first.length);
+}
+
+/**
+ * The note under the board: why courts are closed ("Court 4 is closed 7:00 – 9:00 PM for team
+ * practice."), from runs of closed hours still to come, then how to book. At most two closures are
+ * named; the cells say the rest.
+ */
+function closureSentences(courts: CourtSlots[], now: number | undefined): string[] {
+  // Runs of closed hours per court, then courts with the same run and reason share one sentence.
+  const groups = new Map<string, { courts: string[]; range: string; reason: string }>();
+  for (const court of courts) {
+    let run: { start: string; end: string; reason: string } | null = null;
+    const flush = () => {
+      if (!run) return;
+      const range = formatSlotRange(run.start, run.end);
+      const key = `${range}|${run.reason}`;
+      const group = groups.get(key) ?? { courts: [], range, reason: run.reason };
+      group.courts.push(court.name);
+      groups.set(key, group);
+      run = null;
+    };
+    for (const slot of court.slots) {
+      // A closure that is already over is not news.
+      if (slot.state === 'blocked' && !isOver(slot, now)) {
+        const reason = reasonWords(slot.block_reason ?? '');
+        if (run && run.end === slot.start && run.reason === reason) {
+          run.end = slot.end;
+        } else {
+          flush();
+          run = { start: slot.start, end: slot.end, reason };
+        }
+      } else {
+        flush();
+      }
+    }
+    flush();
+  }
+  return [...groups.values()].map(({ courts: names, range, reason }) => {
+    const who =
+      names.length === 1
+        ? `${names[0]} is`
+        : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} are`;
+    const why = reason ? ` for ${reason}` : '';
+    return `${who} closed ${range}${why}.`;
+  });
+}
+
+export function BoardNote({
+  courts,
+  readOnly,
+  desktop,
+  now,
+}: {
+  courts: CourtSlots[];
+  readOnly: boolean;
+  desktop: boolean;
+  /** The server's clock: closures that have ended are left out. */
+  now?: number;
+}) {
+  const closures = closureSentences(courts, now);
+  const shown = closures.slice(0, 2);
+  const first = courts.find((court) => court.slots.length > 0)?.slots[0];
+  const minutes = first
+    ? Math.round((Date.parse(first.end) - Date.parse(first.start)) / 60_000)
+    : 0;
+  const length =
+    minutes === 60
+      ? 'one hour'
+      : minutes % 60 === 0
+        ? `${minutes / 60} hours`
+        : `${minutes} minutes`;
+  return (
+    <p className="mt-3 flex gap-2 text-[0.8125rem] leading-[1.45] text-slate">
+      <Info aria-hidden="true" size={16} strokeWidth={1.75} className="mt-px shrink-0" />
+      <span>
+        {shown.map((sentence) => (
+          <span key={sentence}>{sentence} </span>
+        ))}
+        {closures.length > shown.length && <span>Other closed times say why in the cell. </span>}
+        {minutes > 0 && <span>Each slot is {length}. </span>}
+        {!readOnly && <span>{desktop ? 'Click' : 'Tap'} a free time to book it.</span>}
+      </span>
+    </p>
   );
 }

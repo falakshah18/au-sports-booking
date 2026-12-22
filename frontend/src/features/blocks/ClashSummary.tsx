@@ -44,7 +44,7 @@ export function ClashSummary({
 
   if (idle) {
     return (
-      <p className="rounded-xl border border-dashed border-line-strong bg-white p-4 text-[0.9375rem] text-slate">
+      <p className="rounded-au border border-dashed border-line-strong bg-white p-4 text-[0.9375rem] text-slate">
         Pick the courts and times to see if anyone has booked them.
       </p>
     );
@@ -53,7 +53,7 @@ export function ClashSummary({
     return (
       <div
         role="alert"
-        className="flex gap-2 rounded-xl border border-danger/30 bg-danger-tint p-4"
+        className="flex gap-2 rounded-au border border-danger/30 bg-danger-tint p-4"
       >
         <CircleAlert
           aria-hidden="true"
@@ -67,7 +67,7 @@ export function ClashSummary({
   }
   if (loading || !preview) {
     return (
-      <div className="flex items-center gap-2 rounded-xl border border-line bg-white p-4 text-slate">
+      <div className="flex items-center gap-2 rounded-au border border-line bg-white p-4 text-slate">
         <Spinner size={20} label={null} />
         <span role="status">Checking who has booked these times…</span>
       </div>
@@ -79,7 +79,7 @@ export function ClashSummary({
     return (
       <div
         role="alert"
-        className="flex gap-2 rounded-xl border border-danger/30 bg-danger-tint p-4"
+        className="flex gap-2 rounded-au border border-danger/30 bg-danger-tint p-4"
       >
         <CircleAlert
           aria-hidden="true"
@@ -113,7 +113,7 @@ export function ClashSummary({
     return (
       <div
         role="status"
-        className="flex gap-2 rounded-xl border border-green-line bg-green-tint p-4"
+        className="flex gap-2 rounded-au border border-green-line bg-green-tint p-4"
       >
         <CircleCheck
           aria-hidden="true"
@@ -141,7 +141,7 @@ export function ClashSummary({
   const who = students === 1 ? 'they get' : 'each gets';
 
   return (
-    <div role="status" className="rounded-xl border border-amber-line bg-amber-tint p-4">
+    <div role="status" className="rounded-au border border-amber-line bg-amber-tint p-4">
       <p className="flex items-start gap-2 font-semibold text-amber">
         <TriangleAlert aria-hidden="true" size={20} strokeWidth={2} className="mt-0.5 shrink-0" />
         {title}

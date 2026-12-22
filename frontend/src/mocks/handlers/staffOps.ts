@@ -554,7 +554,9 @@ export const staffOpsHandlers = [
     if (user instanceof Response) return user;
     const student = findStudent(params.id);
     const side = String(params.side);
-    if (!student?.id_card_uploaded_at || (side !== 'front' && side !== 'back')) {
+    // Approved students keep their photos on file (6 months), even where the seed left no upload time.
+    const hasPhotos = !!student?.id_card_uploaded_at || student?.verification_status === 'APPROVED';
+    if (!student || !hasPhotos || (side !== 'front' && side !== 'back')) {
       return apiError(404, 'NOT_FOUND', 'No ID card photo for this student.');
     }
     return new HttpResponse(idCardSvg(student, side), {

@@ -78,7 +78,7 @@ gh variable set GCP_DEPLOY_SERVICE_ACCOUNT     --repo <owner>/<repo> --body '<pr
 gh variable set GOOGLE_CLIENT_ID               --repo <owner>/<repo> --body '<OAuth client id>'
 gh variable set SUPER_ADMIN_EMAILS             --repo <owner>/<repo> --body '<comma separated addresses>'
 gh variable set SMTP_USERNAME                  --repo <owner>/<repo> --body '<sending mailbox>'
-gh variable set SMTP_FROM                      --repo <owner>/<repo> --body 'AU Sports Booking <sending mailbox>'
+gh variable set SMTP_FROM                      --repo <owner>/<repo> --body 'Ahmedabad University Sports Booking <sending mailbox>'
 gh variable set PRIVACY_CONTACT_EMAIL          --repo <owner>/<repo> --body '<one plain address>'
 # optional
 gh variable set SMTP_REPLY_TO                  --repo <owner>/<repo> --body '<inbox the office reads>'

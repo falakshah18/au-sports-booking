@@ -9,6 +9,7 @@ from app.models.audit_log import AuditLog
 from app.models.booking import Booking
 from app.models.email_outbox import EmailOutbox
 from app.models.job_run import JobRun
+from app.models.privacy_version import PrivacyVersion
 from app.models.program import Program
 from app.models.rate_limit_counter import RateLimitCounter
 from app.models.sport import Sport, Venue
@@ -22,6 +23,7 @@ __all__ = [
     "Booking",
     "EmailOutbox",
     "JobRun",
+    "PrivacyVersion",
     "Program",
     "RateLimitCounter",
     "Sport",

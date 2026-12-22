@@ -36,8 +36,8 @@ export function BookingRail({ bookings, loading, settings, serverNow }: BookingR
 function TodayBookings({ bookings, loading, settings, serverNow }: BookingRailProps) {
   const [cancelling, setCancelling] = useState<Booking | null>(null);
   return (
-    <section aria-labelledby="rail-today" className="border-t border-ink pt-3">
-      <h2 id="rail-today" className="eyebrow-au mb-2">
+    <section aria-labelledby="rail-today" className="rounded-au border border-line bg-white p-4">
+      <h2 id="rail-today" className="mb-1 text-[0.9375rem] font-semibold text-ink">
         Your bookings today
       </h2>
       {loading ? (
@@ -53,7 +53,7 @@ function TodayBookings({ bookings, loading, settings, serverNow }: BookingRailPr
             const ended = serverNow !== undefined && serverNow >= Date.parse(booking.end_time);
             const canInvite = !ended;
             return (
-              <li key={booking.id} className="border-b border-line py-3">
+              <li key={booking.id} className="border-b border-line py-3 last:border-b-0 last:pb-0">
                 <div className="flex items-center gap-3">
                   <SportMark sportName={booking.sport_name} size={36} />
                   <div className="min-w-0">
@@ -101,21 +101,30 @@ function TodayBookings({ bookings, loading, settings, serverNow }: BookingRailPr
  */
 export function SlotLegend({ className }: { className?: string }) {
   return (
-    <section aria-labelledby="rail-key" className={cn('border-t border-ink pt-3', className)}>
-      <h2 id="rail-key" className="eyebrow-au mb-3">
-        Colour key
+    <section aria-labelledby="rail-key" className={cn('px-1', className)}>
+      <h2 id="rail-key" className="mb-3 text-[0.9375rem] font-semibold text-ink">
+        What the times mean
       </h2>
-      <ul className="flex flex-col gap-2.5 text-[0.9375rem] text-charcoal">
+      <ul className="flex flex-col gap-2 text-[0.875rem] text-slate">
         {SLOT_KEY.map((item) => (
           <li key={item.display} className="flex items-center gap-3">
             <span
               aria-hidden="true"
               data-swatch={item.display}
-              className={cn('size-5 shrink-0 rounded-au border', SLOT_STYLES[item.display])}
-            />
-            <span>
-              <span className="font-semibold text-ink">{item.label}</span> — {item.meaning}
+              className={cn(
+                'inline-flex h-8 w-[4.25rem] shrink-0 items-center justify-center rounded-au border text-[0.75rem]',
+                // The board's past cells are faint but aria-disabled; the key's word must be legible.
+                item.display === 'past'
+                  ? SLOT_STYLES.past.replace('text-dim-day', 'text-dim')
+                  : SLOT_STYLES[item.display],
+                (item.display === 'open' || item.display === 'mine') && 'font-semibold',
+              )}
+            >
+              {item.label === 'Limit reached' ? 'Limit' : item.label}
             </span>
+            {/* The mini cell is hidden from screen readers: say its word here. */}
+            <span className="sr-only">{item.label}: </span>
+            <span>{item.meaning.charAt(0).toUpperCase() + item.meaning.slice(1)}</span>
           </li>
         ))}
       </ul>

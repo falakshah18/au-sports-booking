@@ -16,19 +16,10 @@ import type {
   SlotGrid,
   SlotState,
 } from '@/lib/api/types';
-import {
-  addDays,
-  formatDate,
-  formatTime,
-  hhmmToMinutes,
-  IST_TIME_ZONE,
-  toIstDateString,
-  toIstTimeString,
-} from '@/lib/time';
+import { addDays, formatDate, formatTime, IST_TIME_ZONE, toIstDateString } from '@/lib/time';
 
 const MINUTE_MS = 60_000;
 const ts = (iso: string) => Date.parse(iso);
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /* ───────────────────────────── Dates & times ───────────────────────────── */
 
@@ -66,11 +57,6 @@ export function formatSlotRange(start: string, end: string): string {
   return from.slice(-2) === to.slice(-2) ? `${from.slice(0, -3)} – ${to}` : `${from} – ${to}`;
 }
 
-/** "Today, 2:00 – 3:00 PM" */
-export function formatWhen(start: string, end: string, today: IsoDate | undefined): string {
-  return `${dayLabel(toIstDateString(start), today)}, ${formatSlotRange(start, end)}`;
-}
-
 /* ───────────────────────────── Slots & courts ───────────────────────────── */
 
 export const isBookable = (state: SlotState) => state === 'open' || state === 'last';
@@ -88,11 +74,6 @@ export function findSlot(
   const court = grid?.venues.find((c) => c.venue_id === venueId);
   const slot = court?.slots.find((s) => ts(s.start) === ts(start));
   return court && slot ? { court, slot } : null;
-}
-
-/** Helper line under the sport chips. One booking is the whole court (decision #61). */
-export function bookingHint(desktop: boolean): string {
-  return `${desktop ? 'Click' : 'Tap'} a free time to book the whole court for your group.`;
 }
 
 /* ───────────────────────────── Quota ───────────────────────────── */
@@ -141,18 +122,6 @@ export function remainingFor(
   }
   const sport = quota.sports.find((s) => s.sport_id === booking.sport_id);
   return sport ? { remaining: sport.remaining, limit: sport.limit } : null;
-}
-
-/** Main quota line (S05/SD01): "You can book 2 more today" / "You've used your 2 bookings today". */
-export function quotaLine(summary: QuotaSummary, when: string): string {
-  if (summary.usedUp) {
-    return summary.scope === 'per_court'
-      ? `You've used your bookings on every court ${when}`
-      : `You've used your ${plural(summary.limit, 'booking')} ${when}`;
-  }
-  return summary.scope === 'per_court'
-    ? `You can book each court ${plural(summary.limit, 'time')} ${when}`
-    : `You can book ${summary.remaining} more ${when}`;
 }
 
 /* ───────────────────────────── Confirm sheet lines (S06 / SD02) ───────────────────────────── */
@@ -282,6 +251,14 @@ export function undoWindowMs(booking: Booking): number {
     booking.undo_until ? ts(booking.undo_until) : Infinity,
   );
   return Math.max(0, until - created);
+}
+
+/**
+ * Id of the "Booked. Undo within 3 min" toast for one booking. Cancelling that booking anywhere
+ * else (My bookings, the desktop rail) dismisses it, so a stale Undo never says "too late".
+ */
+export function undoToastId(bookingId: string): string {
+  return `booking-undo-${bookingId}`;
 }
 
 /* ─────────────── Old Invite friends links (/book?sport=&venue=&start=) ─────────────── */
@@ -561,76 +538,19 @@ export function stripDays(today: IsoDate, advanceDays: number, count = 7): Strip
   });
 }
 
-export interface HourCell {
-  court: CourtSlots;
-  slot: Slot;
-}
-
-export interface HourGroup {
-  /** ISO start of the hour (as the API sent it for the first court). */
-  start: string;
-  cells: HourCell[];
-  /** Courts free to book (`open` + `last`). */
-  free: number;
-  /** The student's own court at this hour, if any. */
-  mine: CourtSlots | null;
-  /** Every court's time is over. */
-  past: boolean;
-}
-
-/** The grid as hours (AU Native time list, SPEC §4.5): one group per start time, in time order. */
-export function hourGroups(courts: CourtSlots[]): HourGroup[] {
-  const byStart = new Map<number, HourGroup>();
-  for (const court of courts) {
-    for (const slot of court.slots) {
-      const at = ts(slot.start);
-      let group = byStart.get(at);
-      if (!group) {
-        group = { start: slot.start, cells: [], free: 0, mine: null, past: true };
-        byStart.set(at, group);
-      }
-      group.cells.push({ court, slot });
-      if (isBookable(slot.state)) group.free += 1;
-      if (slot.state === 'mine' && !group.mine) group.mine = court;
-      if (slot.state !== 'past') group.past = false;
-    }
-  }
-  return [...byStart.entries()].sort(([a], [b]) => a - b).map(([, group]) => group);
-}
-
-/** The hour to open when the page loads: the first one that still has a free court, or null. */
-export function firstFreeHour(groups: HourGroup[]): string | null {
-  return groups.find((group) => !group.past && group.free > 0)?.start ?? null;
-}
-
-/** Free courts across the whole visible grid (`open` + `last`): the venue header's count. */
-export function freeCount(courts: CourtSlots[]): number {
+/**
+ * Courts still free on a sport's grid: every court-hour that is free, including the ones the
+ * student can't take because their daily limit is used (the court itself is still free).
+ */
+export function courtHoursFree(courts: CourtSlots[]): number {
   return courts.reduce(
-    (sum, court) => sum + court.slots.filter((slot) => isBookable(slot.state)).length,
+    (sum, court) =>
+      sum +
+      court.slots.filter(
+        (slot) => slot.state === 'open' || slot.state === 'last' || slot.state === 'limit',
+      ).length,
     0,
   );
-}
-
-/** Hours from this time (IST) on are "the evening" in the venue header. */
-export const EVENING_FROM_MINUTES = 17 * 60;
-
-/**
- * The day words after the venue header's count (SPEC §4.4, "5 courts · 10 free this evening"):
- * "this evening" when the grid is today's and every hour still to come starts at 5 PM or later;
- * "today" otherwise on today (and when nothing is left); "on Sat 12 Dec" for any other day.
- */
-export function venueWhen(
-  courts: CourtSlots[],
-  date: IsoDate | undefined,
-  today: IsoDate | undefined,
-): string {
-  const phrase = whenPhrase(date, today);
-  if (phrase !== 'today') return phrase;
-  const upcoming = hourGroups(courts).filter((group) => !group.past);
-  const evening =
-    upcoming.length > 0 &&
-    upcoming.every((group) => hhmmToMinutes(toIstTimeString(group.start)) >= EVENING_FROM_MINUTES);
-  return evening ? 'this evening' : 'today';
 }
 
 /**

@@ -142,6 +142,10 @@ ENDPOINTS: Final[tuple[Endpoint, ...]] = (
     _row("PATCH", "/admin/settings", "manage_setup"),
     _row("GET", "/admin/terms", "manage_setup"),
     _row("POST", "/admin/terms", "manage_setup"),
+    # The privacy notice editor (21 Dec 2026): Super admins only, like the rules. GET /privacy
+    # itself is public and not in this table.
+    _row("GET", "/admin/privacy", "manage_setup"),
+    _row("POST", "/admin/privacy", "manage_setup"),
     # Sports & courts [SA]: add a sport with its courts, set the number of courts, close or reopen
     _row("GET", "/admin/sports", "manage_setup"),
     _row("POST", "/admin/sports", "manage_setup"),

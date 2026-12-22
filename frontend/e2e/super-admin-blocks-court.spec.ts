@@ -4,6 +4,7 @@ import { myBookings } from './helpers/api';
 import { signInAs } from './helpers/auth';
 import { people, resetData, seedBooking, venues } from './helpers/fixtures';
 import { mailpit } from './helpers/mailpit';
+import { expectNoShortNameInEmail } from './helpers/naming';
 import { expect, newContext, serverDay, test } from './helpers/test';
 
 const REASON = 'WSP practice';
@@ -58,7 +59,7 @@ test.describe.serial('super admin blocks a court', () => {
       const context = await newContext(browser, { baseURL });
       const studentPage = await context.newPage();
       await signInAs(studentPage, student, '/my-bookings');
-      await expect(studentPage.getByText('Cancelled by office').first()).toBeVisible();
+      await expect(studentPage.getByText('Cancelled by the Sports Office').first()).toBeVisible();
       await expect(studentPage.getByText(REASON).first()).toBeVisible();
       await expectNoSeriousA11yIssues(studentPage);
       const court = student === people.ananya ? venues.badminton : venues.tableTennis;
@@ -71,6 +72,7 @@ test.describe.serial('super admin blocks a court', () => {
     for (const student of [people.ananya, people.rohan]) {
       const email = await mailpit.waitFor({ to: student.email, subjectContains: 'cancelled' });
       expect(email.text).toContain(REASON);
+      expectNoShortNameInEmail(email);
     }
     // Counted once both are in, so a duplicate sent just after the first has had time to arrive.
     for (const student of [people.ananya, people.rohan]) {

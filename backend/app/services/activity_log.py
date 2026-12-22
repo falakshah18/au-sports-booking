@@ -38,6 +38,7 @@ from app.repositories.audit_logs import (
 from app.repositories.audit_targets import CourtName, UserName
 from app.schemas.audit_logs import AuditLogItem, AuditLogList
 from app.services.audit_summaries import (
+    PRIVACY_LABEL,
     SETTINGS_LABEL,
     SYSTEM_ACTOR,
     TERMS_LABEL,
@@ -263,9 +264,22 @@ def _target_info(
         return TargetInfo(label=SETTINGS_LABEL, name=SETTINGS_LABEL)
     if target_type == AuditTarget.TERMS:
         return TargetInfo(label=TERMS_LABEL, name=TERMS_LABEL)
+    if target_type == AuditTarget.PRIVACY_NOTICE:
+        return TargetInfo(label=PRIVACY_LABEL, name=PRIVACY_LABEL)
     if target_type == AuditTarget.DAILY_JOB:
         return TargetInfo(label=DAILY_JOB_LABEL)
     return resolved.get(log_target) or TargetInfo(label=f"{target_type} {target_id}")
+
+
+# Targets whose label is fixed text, never looked up from another row.
+_FIXED_LABEL_TARGETS: Final = frozenset(
+    {
+        AuditTarget.SYSTEM_SETTINGS,
+        AuditTarget.TERMS,
+        AuditTarget.PRIVACY_NOTICE,
+        AuditTarget.DAILY_JOB,
+    }
+)
 
 
 async def _labels_of_deleted_targets(
@@ -279,8 +293,7 @@ async def _labels_of_deleted_targets(
     missing = {
         (row.log.target_type, row.log.target_id)
         for row in rows
-        if row.log.target_type
-        not in (AuditTarget.SYSTEM_SETTINGS, AuditTarget.TERMS, AuditTarget.DAILY_JOB)
+        if row.log.target_type not in _FIXED_LABEL_TARGETS
         and (row.log.target_type, row.log.target_id) not in resolved
         and _stored_label(row.log.details if isinstance(row.log.details, dict) else {}) is None
     }

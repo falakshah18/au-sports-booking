@@ -13,6 +13,8 @@ const staffSpecs = /staff-.*\.spec\.ts|super-admin-.*\.spec\.ts/;
 const sharedSpecs = /sign-in-.*\.spec\.ts|a11y\.spec\.ts/;
 // The service worker (ADR-015) is tested in its own spec; every other spec runs without one.
 const pwaSpec = /pwa-.*\.spec\.ts/;
+// "Ahmedabad University", never "AU" (owner, 22 Dec 2026): every route, on a desktop and a phone.
+const namingSpec = /university-name\.spec\.ts/;
 const desktop = { ...devices['Desktop Chrome'], viewport: { width: 1366, height: 768 } };
 
 export default defineConfig({
@@ -42,7 +44,7 @@ export default defineConfig({
   projects: [
     {
       name: 'desktop-chromium',
-      testMatch: [sharedSpecs, studentSpecs, staffSpecs, pwaSpec],
+      testMatch: [sharedSpecs, studentSpecs, staffSpecs, pwaSpec, namingSpec],
       use: desktop,
     },
     {
@@ -53,7 +55,7 @@ export default defineConfig({
     // Staff specs on a phone; a11y.spec.ts scans every route for every role, so it runs here too.
     {
       name: 'mobile-chromium',
-      testMatch: [staffSpecs, /a11y\.spec\.ts/],
+      testMatch: [staffSpecs, /a11y\.spec\.ts/, namingSpec],
       use: { ...devices['Pixel 7'] },
     },
   ],

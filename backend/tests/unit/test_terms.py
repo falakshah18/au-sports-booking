@@ -18,6 +18,12 @@ import pytest
 from app.core.time import now_utc
 from app.models import User
 from app.models.enums import Role, VerificationStatus
+from app.schemas.terms import (
+    TERMS_RULE_MAX_LENGTH,
+    TERMS_RULES_MAX_COUNT,
+    PublishTermsRequest,
+    clean_rule,
+)
 from app.services import terms
 from app.services.terms import (
     TERMS_VERSION,
@@ -62,16 +68,50 @@ def test_the_current_terms_have_a_version_that_fits_the_column_and_plain_rules()
 
 
 def test_the_default_terms_carry_the_sports_rules_and_no_alumni_sentence() -> None:
-    """#291 (#86, #89): sportswear and own-equipment sentences in; alumni sentence out."""
+    """#291 (#86, #89): sports rules in; alumni sentence out. 21 Dec 2026: the rules follow the
+    Sports Handbook 2026-27 (attire and shoes, food, intoxicants, conduct, equipment)."""
     rules = current_terms().rules
-    assert "Wear sportswear when you play." in rules
-    assert "You are responsible for your own equipment." in rules
-    joined = " ".join(rules).lower()
+    assert len(rules) == 13
+    joined = " ".join(rules)
+    assert "Wear proper sports attire and suitable sports shoes." in joined
+    assert "Use non-marking shoes on indoor courts" in joined
+    assert "Food is not allowed on the courts and grounds" in joined
+    assert "Liquor, cigarettes, drugs and other intoxicants are prohibited" in joined
+    assert "Use facilities and equipment with care." in joined
+    lowered = joined.lower()
     for word in ("alumni", "past students", "past faculty", "outside members", "family"):
-        assert word not in joined
-    # The first rule still says who may book: only current AU people whose ID check is approved.
-    assert rules[0].startswith("Only current Ahmedabad University students")
+        assert word not in lowered
+    # The first rule still says who may book: current University people whose ID check is approved.
+    assert rules[0].startswith(
+        "Sports facilities are for current Ahmedabad University students and employees only."
+    )
+    assert "once your ID check is approved" in rules[0]
     assert len(set(rules)) == len(rules)
+
+
+def test_the_default_terms_never_call_the_university_au() -> None:
+    """Owner, 22 Dec 2026: it is always "Ahmedabad University" or "the University", never "AU"."""
+    for rule in current_terms().rules:
+        assert re.search(r"\bAU\b", rule) is None, rule
+
+
+def test_the_terms_tell_students_that_booking_records_may_be_used_after_damage() -> None:
+    """The privacy notice's "Booking records" section rests on this rule: students agree to it."""
+    joined = " ".join(current_terms().rules)
+    assert "The app records who booked each court and when" in joined
+    assert "may use these records if damage or an incident is reported" in joined
+
+
+def test_the_built_in_rules_pass_the_editor_rules_unchanged() -> None:
+    """A Super admin opens the editor on the built-in text, changes one rule and publishes: the
+    other twelve go through ``POST /admin/terms`` validation as they are, so each must already be
+    clean, short enough, and the list within the count limit."""
+    rules = list(current_terms().rules)
+
+    assert PublishTermsRequest(rules=rules, based_on_version=TERMS_VERSION).rules == rules
+    assert len(rules) <= TERMS_RULES_MAX_COUNT
+    assert all(clean_rule(rule) == rule for rule in rules)
+    assert max(len(rule) for rule in rules) <= TERMS_RULE_MAX_LENGTH
 
 
 def test_no_rule_is_locked() -> None:
@@ -85,6 +125,8 @@ def test_no_rule_is_locked() -> None:
 BUILT_IN_VERSIONS = {
     "2026-12-18": "eebcd411d2e0dee10d9502ba3960963ddb0d88bf2630fbaaa7db7b6df83d64b0",
     "2026-12-19": "bdbed4fb7d3a59c2f264f2075226a63f2677382e250489296a7e2c902390d0d7",
+    # 21 Dec 2026: rewritten to follow the Sports Handbook 2026-27 (13 rules).
+    "2026-12-21": "7a103abf9f6d58bdc169eb5fee07821da9be06bc37c5310c37483073bb94369c",
 }
 
 

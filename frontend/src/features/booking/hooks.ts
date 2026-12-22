@@ -38,6 +38,9 @@ export function useServerNow(
 ): number | undefined {
   const now = useSyncExternalStore(subscribeClock, clockSnapshot, clockSnapshot);
   if (!serverTime) return undefined;
+  // `receivedAt` 0 means "not received": TanStack Query's dataUpdatedAt for placeholder data (the
+  // previous grid on screen while the next one loads). Use its server time as sent.
+  if (receivedAt <= 0) return Date.parse(serverTime);
   return Date.parse(serverTime) + Math.max(0, now - receivedAt);
 }
 

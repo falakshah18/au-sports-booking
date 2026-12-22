@@ -59,8 +59,8 @@ function Section({
   const id = `rules-${title.toLowerCase().replace(/\W+/g, '-')}`;
   return (
     <Card as="section" padding="lg" aria-labelledby={id}>
-      <h2 id={id} className="mb-2 flex items-center gap-2.5 text-lg font-bold text-ink">
-        <Icon aria-hidden="true" size={22} strokeWidth={2} className="text-au-red" />
+      <h2 id={id} className="mb-2 flex items-center gap-2 text-[1.0625rem] font-semibold text-ink">
+        <Icon aria-hidden="true" size={18} strokeWidth={1.75} className="text-charcoal" />
         {title}
       </h2>
       {children}
@@ -78,7 +78,7 @@ export const HOURS_HELP =
 
 /** Under "Approved access renews every" (ADR-012: the same period for everyone). */
 export const RENEWAL_HELP =
-  'Then everyone renews their ID check: they send new ID photos and staff check they are still at AU. Staff can pick a different end date for one student when approving.';
+  'Then everyone renews their ID check: they send new ID photos and staff check they are still at Ahmedabad University. Staff can pick a different end date for one student when approving.';
 
 export default function SettingsPage() {
   const settings = useSettings();
@@ -113,8 +113,8 @@ export default function SettingsPage() {
       <div>
         <PageHeader title="Booking rules" />
         <div className="flex flex-col gap-4" aria-busy="true">
-          <Skeleton className="h-64 rounded-xl" />
-          <Skeleton className="h-40 rounded-xl" />
+          <Skeleton className="h-64 rounded-au" />
+          <Skeleton className="h-40 rounded-au" />
         </div>
       </div>
     );

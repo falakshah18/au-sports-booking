@@ -38,6 +38,16 @@ describe('useServerNow (server clock + elapsed device time)', () => {
     expect(result.current).toBe(Date.parse('2026-12-11T14:20:00+05:30'));
   });
 
+  it('without a receipt time (placeholder data while the next grid loads) is the server time as sent', () => {
+    // TanStack Query reports dataUpdatedAt 0 for placeholder data. Counting "elapsed" from 0
+    // put the clock 56 years ahead, so the board showed every hour as over while switching
+    // sport or day, and the rail hid Cancel and Invite friends.
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-11T09:00:00Z'));
+    const { result } = renderHook(() => useServerNow('2026-12-11T14:20:00+05:30', 0));
+    expect(result.current).toBe(Date.parse('2026-12-11T14:20:00+05:30'));
+  });
+
   it('is undefined until there is a server time', () => {
     const { result } = renderHook(() => useServerNow(undefined, 0));
     expect(result.current).toBeUndefined();

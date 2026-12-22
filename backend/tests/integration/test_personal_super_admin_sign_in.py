@@ -313,7 +313,7 @@ async def test_a_personal_super_admin_cannot_book_accept_rules_or_upload_photos(
         },
     )
     terms = await client.post(
-        "/api/v1/me/terms", json={"terms_accepted": True, "terms_version": "2026-12-19"}
+        "/api/v1/me/terms", json={"terms_accepted": True, "terms_version": "2026-12-21"}
     )
     photos = await client.post("/api/v1/me/onboarding", data={"consent": "true"})
 

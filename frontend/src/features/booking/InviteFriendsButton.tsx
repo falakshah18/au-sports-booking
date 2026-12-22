@@ -1,10 +1,18 @@
 import { Check, Copy, Download, Share2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useSession } from '@/auth/useSession';
-import { Wordmark } from '@/components/brand/Wordmark';
+import auLogo from '@/assets/brand/au-logo.webp';
+import { sportMeta } from '@/components/brand/sportMeta';
 import { Button, Sheet, useToast, type ButtonSize, type ButtonVariant } from '@/components/ui';
 import {
+  CARD,
+  CARD_HEIGHT,
+  CARD_WIDTH,
+  inviteAddress,
   inviteCardAlt,
+  inviteDetails,
+  inviteHostLine,
+  invitePhoto,
   inviteCardModel,
   inviteMessage,
   renderInviteCard,
@@ -110,8 +118,10 @@ function InviteSheet({ booking, onClose }: { booking: InviteBooking; onClose: ()
     <Sheet
       open
       onClose={onClose}
+      variant="native"
+      eyebrow="Share your booking"
       title="Invite friends"
-      description="Send this card to the friends you're playing with."
+      description="The whole court is yours. Send this card to the friends you're playing with."
       size="sm"
       footer={
         <>
@@ -140,45 +150,123 @@ function InviteSheet({ booking, onClose }: { booking: InviteBooking; onClose: ()
       }
     >
       <InviteCardPreview model={model} />
-      <p className="mt-4 rounded-lg bg-offwhite px-4 py-3 text-[0.9375rem] whitespace-pre-line text-slate select-all [overflow-wrap:anywhere]">
+      <p className="mt-5 text-[0.8125rem] text-slate">Message</p>
+      <p className="mt-1.5 rounded-md border border-line bg-white px-3.5 py-3 text-[0.875rem] leading-relaxed whitespace-pre-line text-charcoal select-all [overflow-wrap:anywhere]">
         {message}
       </p>
     </Sheet>
   );
 }
 
-/** On-screen version of the card picture (same layout, live text for screen readers). */
+/** Picture pixels (1080 wide) → container width units, so the preview scales the card exactly. */
+const u = (px: number) => `${(px / 10.8).toFixed(3)}cqw`;
+
+/** On-screen version of the card picture: the same layout (`CARD`), with live text. */
 export function InviteCardPreview({ model }: { model: InviteCardModel }) {
+  const meta = sportMeta(model.sport);
+  const picture = invitePhoto(model.sport);
+  const M = CARD.margin;
+  const top = (baseline: number, size: number) => u(baseline - size * 0.8);
   return (
     <figure
       aria-label={inviteCardAlt(model)}
-      className="relative mx-auto aspect-[4/5] w-full max-w-[18rem] overflow-hidden rounded-2xl bg-gradient-to-br from-au-red to-[#3f0809] p-5 text-white shadow-lg"
+      className="@container mx-auto w-full max-w-[19rem] overflow-hidden rounded-[10px] border border-line bg-paper shadow-[0_1px_2px_rgba(30,34,34,0.06),0_12px_28px_-16px_rgba(30,34,34,0.35)]"
     >
-      {/* Faint court lines, as on the picture. */}
       <div
         aria-hidden="true"
-        className="absolute inset-x-[11%] top-[35%] bottom-[-4%] border-2 border-white/10"
+        className="relative"
+        style={{ aspectRatio: `${CARD_WIDTH} / ${CARD_HEIGHT}` }}
       >
-        <div className="absolute inset-x-0 top-1/2 border-t-2 border-white/10" />
-        <div className="absolute inset-y-0 left-1/2 border-l-2 border-white/10" />
-      </div>
-      <div className="relative flex h-full flex-col">
-        <Wordmark />
-        <p className="mt-auto text-[0.6875rem] font-bold tracking-wider text-[#dcc69b]">
-          YOU&apos;RE INVITED TO PLAY
+        <div
+          className="absolute overflow-hidden bg-[#efebe5]"
+          style={{
+            left: u(M),
+            right: u(M),
+            top: u(CARD.photo.y),
+            height: u(CARD.photo.h),
+            borderRadius: u(CARD.photo.radius),
+          }}
+        >
+          {picture.src ? (
+            <img
+              src={picture.src}
+              alt=""
+              width={952}
+              height={640}
+              className="block size-full object-cover saturate-[.94] contrast-[1.04]"
+              style={{ objectPosition: picture.focus }}
+            />
+          ) : (
+            <span
+              className="grid size-full place-items-center font-display text-au-red"
+              style={{ fontSize: u(180) }}
+            >
+              {meta.initials}
+            </span>
+          )}
+        </div>
+        <p
+          className="absolute leading-none text-slate"
+          style={{ left: u(M), top: top(CARD.invitedBaseline, 34), fontSize: u(34) }}
+        >
+          You&apos;re invited to play
         </p>
-        <p className="truncate font-display text-[2.25rem] leading-tight font-bold">
+        <p
+          className="absolute truncate font-display leading-none text-ink"
+          style={{
+            left: u(M - 3),
+            right: u(M),
+            top: top(CARD.sportBaseline, 112),
+            fontSize: u(model.sport.length > 12 ? 96 : 120),
+          }}
+        >
           {model.sport}
         </p>
-        <p className="truncate text-lg font-semibold text-white/90">{model.court}</p>
-        <div className="mt-4 rounded-xl bg-white px-4 py-3 shadow-md">
-          <p className="truncate text-sm font-semibold text-ink">{model.day}</p>
-          <p className="truncate text-2xl font-bold text-au-red">{model.time}</p>
+        <div
+          className="absolute border-y border-line"
+          style={{
+            left: u(M),
+            right: u(M),
+            top: u(CARD.rule1),
+            height: u(CARD.rule2 - CARD.rule1 + 2),
+          }}
+        >
+          <dl className="grid h-full grid-cols-3 content-center" style={{ gap: u(24) }}>
+            {inviteDetails(model).map(([label, value]) => (
+              <div key={label} className="min-w-0">
+                <dt className="leading-none text-slate" style={{ fontSize: u(28) }}>
+                  {label}
+                </dt>
+                <dd
+                  className="truncate leading-none font-semibold text-ink"
+                  style={{ fontSize: u(40), marginTop: u(16) }}
+                >
+                  {value}
+                </dd>
+              </div>
+            ))}
+          </dl>
         </div>
-        <p className="mt-4 truncate text-xs font-semibold text-white/80">
-          {model.host ? `${model.host} booked the whole court` : 'The whole court is booked'} · See
-          you there
+        <p
+          className="absolute truncate leading-none text-slate"
+          style={{ left: u(M), right: u(M), top: top(CARD.hostBaseline, 30), fontSize: u(30) }}
+        >
+          {inviteHostLine(model, meta.where || null)}
         </p>
+        <div
+          className="absolute flex items-end justify-between"
+          style={{ left: u(M), right: u(M), top: u(CARD.logo.y), height: u(CARD.logo.h) }}
+        >
+          <img src={auLogo} alt="" className="h-full w-auto" />
+          {inviteAddress() && (
+            <span
+              className="leading-none font-semibold text-au-red"
+              style={{ fontSize: u(26), marginBottom: u(10) }}
+            >
+              {inviteAddress()}
+            </span>
+          )}
+        </div>
       </div>
     </figure>
   );

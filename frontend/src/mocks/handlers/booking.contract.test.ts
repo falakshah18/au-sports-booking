@@ -115,6 +115,7 @@ describe('GET /slots (#165)', () => {
       'Court 2',
       'Court 3',
       'Court 4',
+      'Court 5',
     ]);
   });
 
@@ -175,7 +176,24 @@ describe('GET /slots (#165)', () => {
 describe('GET /sports (#165)', () => {
   it('sends active sports by name with exactly { id, name, capacity } courts', async () => {
     const sports = await getSports();
-    expect(sports.map((s) => s.name)).toEqual(['Badminton', 'Table tennis', 'Tennis']);
+    // The user's ten sports (18 Dec 2026), by name; sport 3 is "Lawn tennis", not "Tennis".
+    expect(sports.map((s) => s.name)).toEqual([
+      'Badminton',
+      'Basketball',
+      'Cricket',
+      'Football',
+      'Futsal',
+      'Lawn tennis',
+      'Pickleball',
+      'Squash',
+      'Table tennis',
+      'Volleyball',
+    ]);
+    // The retired Squash Court 3 is never offered.
+    expect(sports.find((s) => s.name === 'Squash')!.venues.map((v) => v.name)).toEqual([
+      'Court 1',
+      'Court 2',
+    ]);
     expect(Object.keys(sports[0]).sort()).toEqual(
       ['daily_quota_override', 'id', 'name', 'slot_duration_override', 'venues'].sort(),
     );

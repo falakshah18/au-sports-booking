@@ -86,7 +86,7 @@ export function CourtsHoursBoard({
   }
 
   return (
-    <div className="overflow-x-auto rounded-xl border border-line bg-white">
+    <div className="overflow-x-auto rounded-au border border-line bg-white">
       <table ref={tableRef} className="w-full border-collapse">
         <caption className="sr-only">
           Courts and hours today. Each cell shows who booked the court. Use the arrow keys to move
@@ -123,7 +123,7 @@ export function CourtsHoursBoard({
                 <th
                   scope="colgroup"
                   colSpan={columns.length + 1}
-                  className="bg-canvas px-4 pt-3 pb-1 text-left text-xs font-bold tracking-wider text-slate uppercase"
+                  className="bg-canvas px-4 pt-3 pb-1 text-left text-[0.8125rem] font-semibold text-slate"
                 >
                   {sportName}
                 </th>
@@ -202,10 +202,10 @@ function BoardCell({
   const who = booker(slot);
   const styles = {
     closed: 'border-dashed border-blocked-line bg-blocked text-slate',
-    booked: past ? 'border-line bg-offwhite text-slate' : 'border-transparent bg-booked text-ink',
+    booked: past ? 'border-line bg-paper text-slate' : 'border-transparent bg-booked text-ink',
     free: past
-      ? 'border-line bg-offwhite text-slate'
-      : 'border-green-line bg-green-tint text-green',
+      ? 'border-line bg-paper text-slate'
+      : 'border-charcoal/60 bg-white font-semibold text-ink',
   }[kind];
 
   return (
@@ -220,7 +220,7 @@ function BoardCell({
       onKeyDown={onKeyDown}
       onClick={onSelect}
       className={cn(
-        'flex h-14 w-full min-w-[5.5rem] flex-col items-center justify-center gap-1.5 rounded-lg border px-2.5 transition-colors',
+        'flex h-14 w-full min-w-[5.5rem] flex-col items-center justify-center gap-1.5 rounded-au border px-2.5 transition-colors',
         'hover:border-au-red',
         styles,
         selected && 'border-2 border-au-red bg-white text-ink',
@@ -261,7 +261,7 @@ function BoardCell({
 /** Colour key below the board (AD02). */
 export function BoardKey() {
   const items = [
-    { swatch: 'border-green-line bg-green-tint', label: 'Free — students can book' },
+    { swatch: 'border-charcoal/60 bg-white', label: 'Free — students can book' },
     { swatch: 'border-transparent bg-booked', label: 'Booked — shows who booked the court' },
     { swatch: 'border-dashed border-blocked-line bg-blocked', label: 'Closed by the office' },
   ];
