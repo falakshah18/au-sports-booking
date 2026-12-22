@@ -43,6 +43,7 @@ from app.services.spreadsheets import (
     naive_ist,
     read_chunks,
     saved_workbook,
+    set_column_widths,
     xlsx_text,
 )
 
@@ -94,6 +95,9 @@ COLUMNS: Final = (
     "Cancellation reason",
     "Booked at",
 )
+# Excel character units, one per column: a date-time needs 16, a UUID 36. Excel shows "####"
+# in a date cell narrower than its value, so every download opened with hashed dates.
+COLUMN_WIDTHS: Final = (38, 12, 18, 18, 16, 16, 22, 30, 12, 14, 40, 8, 30, 18)
 _STATUS_WORDS: Final = {
     "played": "Played",
     "upcoming": "Upcoming",
@@ -277,6 +281,7 @@ async def xlsx_file(
     workbook = Workbook(write_only=True)
     sheet = workbook.create_sheet("History")
     sheet.freeze_panes = "A2"
+    set_column_widths(sheet, COLUMN_WIDTHS)
     sheet.append(list(COLUMNS))
 
     def when(value: datetime | None) -> Any:

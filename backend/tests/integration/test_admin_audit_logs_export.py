@@ -328,6 +328,10 @@ async def test_xlsx_has_a_frozen_filtered_activity_sheet_with_ist_date_cells(
     assert rows[2][0] == _naive(2026, 12, 11, 16, 12)
     assert rows[3][0] == _naive(2026, 12, 11, 15, 0)
     assert next(sheet.iter_rows(min_row=2, max_row=2))[0].number_format == "yyyy-mm-dd hh:mm"
+    # Wide enough for the values: a date-time in a default-width column reads "########" in Excel.
+    assert sheet.column_dimensions["A"].width >= 16
+    assert sheet.column_dimensions["D"].width >= 40
+    assert sheet.column_dimensions["G"].width >= 36
     assert rows[2][1:7] == (
         "Ravi Kumar",
         "Admin",

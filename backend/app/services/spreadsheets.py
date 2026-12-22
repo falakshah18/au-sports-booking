@@ -8,13 +8,18 @@ so ``xlsx_text`` drops them first and guards what is left.
 """
 
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from datetime import datetime
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 import anyio.to_thread
 from openpyxl import Workbook
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+from openpyxl.utils import get_column_letter
+
+if TYPE_CHECKING:  # openpyxl keeps the write-only sheet in a private module, and it is only a type
+    from openpyxl.worksheet._write_only import WriteOnlyWorksheet
+    from openpyxl.worksheet.worksheet import Worksheet
 
 from app.core.time import to_ist
 
@@ -28,6 +33,7 @@ __all__ = [
     "naive_ist",
     "read_chunks",
     "saved_workbook",
+    "set_column_widths",
     "without_illegal_characters",
     "xlsx_text",
 ]
@@ -61,6 +67,17 @@ def xlsx_text(value: str | None) -> str | None:
     """
     cleaned = without_illegal_characters(value) if value else None
     return escape_cell(cleaned) if cleaned else None
+
+
+def set_column_widths(sheet: "Worksheet | WriteOnlyWorksheet", widths: Sequence[int]) -> None:
+    """Size each column for its values.
+
+    Excel shows ``####`` in a date or time cell narrower than the value it holds (its default
+    width fits about eight characters), so every download would open with hashed dates until the
+    reader widened the column by hand.
+    """
+    for index, width in enumerate(widths, start=1):
+        sheet.column_dimensions[get_column_letter(index)].width = width
 
 
 def naive_ist(value: datetime) -> datetime:
