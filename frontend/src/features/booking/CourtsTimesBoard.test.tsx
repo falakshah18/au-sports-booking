@@ -318,7 +318,7 @@ describe('BoardNote', () => {
         desktop: true,
       }),
     ).toBe(
-      'Court 1 is closed 5:00 – 7:00 PM for team practice. Court 1 is closed 7:00 – 8:00 PM for net repair. Each slot is one hour. Click a free time to book it.',
+      'Court 1 is closed 5:00 – 7:00 PM for team practice. Court 1 is closed 7:00 – 8:00 PM for net repair. Each slot is one hour. No free times are left on this day.',
     );
   });
 
@@ -331,7 +331,7 @@ describe('BoardNote', () => {
       ],
     });
     expect(text).toBe(
-      'Court 1 is closed 4:00 – 5:00 PM for a. Court 2 is closed 5:00 – 6:00 PM for b. Other closed times say why in the cell. Each slot is one hour. Tap a free time to book it.',
+      'Court 1 is closed 4:00 – 5:00 PM for a. Court 2 is closed 5:00 – 6:00 PM for b. Other closed times say why in the cell. Each slot is one hour. No free times are left on this day.',
     );
   });
 
@@ -340,7 +340,7 @@ describe('BoardNote', () => {
       note({
         courts: [court(1, 'Court 1', [slot(16, 'blocked', '   '), slot(17, 'blocked', null)])],
       }),
-    ).toBe('Court 1 is closed 4:00 – 6:00 PM. Each slot is one hour. Tap a free time to book it.');
+    ).toBe('Court 1 is closed 4:00 – 6:00 PM. Each slot is one hour. No free times are left on this day.');
   });
 
   it.each([
@@ -351,7 +351,7 @@ describe('BoardNote', () => {
     ['  Cleaning  ', 'for cleaning.'],
   ])('writes the reason %j into the sentence cleanly', (reason, words) => {
     expect(note({ courts: [court(1, 'Court 1', [slot(16, 'blocked', reason)])] })).toBe(
-      `Court 1 is closed 4:00 – 5:00 PM ${words} Each slot is one hour. Tap a free time to book it.`,
+      `Court 1 is closed 4:00 – 5:00 PM ${words} Each slot is one hour. No free times are left on this day.`,
     );
   });
 
@@ -365,7 +365,7 @@ describe('BoardNote', () => {
         ],
       }),
     ).toBe(
-      'Court 1 is closed 6:00 – 7:00 PM for practice. Court 2 is closed 7:00 – 8:00 PM for coaching. Each slot is one hour. Tap a free time to book it.',
+      'Court 1 is closed 6:00 – 7:00 PM for practice. Court 2 is closed 7:00 – 8:00 PM for coaching. Each slot is one hour. No free times are left on this day.',
     );
   });
 
@@ -385,7 +385,19 @@ describe('BoardNote', () => {
     );
   });
 
-  it('with no courts says only how to book', () => {
-    expect(note()).toBe('Tap a free time to book it.');
+  it('with no courts says nothing is free, never how to book', () => {
+    expect(note()).toBe('No free times are left on this day.');
+  });
+
+  it('says the quota is why nothing can be booked, not that nothing is free', () => {
+    expect(note({ courts: [court(1, 'Court 1', [slot(18, 'limit')])] })).toBe(
+      'Each slot is one hour. You\'ve used your bookings for this day.',
+    );
+  });
+
+  it('still invites a tap while a slot is free', () => {
+    expect(note({ courts: [court(1, 'Court 1', [slot(18, 'last')])] })).toBe(
+      'Each slot is one hour. Tap a free time to book it.',
+    );
   });
 });

@@ -96,7 +96,7 @@ export function StaffLayout() {
           aria-label="Sports office menu"
           className="fixed top-16 bottom-0 left-0 z-20 hidden w-sidebar flex-col border-r border-line bg-paper lg:flex"
         >
-          <nav aria-label="Staff" className="flex-1 overflow-y-auto px-3 py-5">
+          <nav aria-label="Staff" className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
             <ul className="flex flex-col gap-0.5">
               {primary.map((item) => (
                 <SidebarLink
@@ -131,7 +131,7 @@ export function StaffLayout() {
               </>
             )}
           </nav>
-          <div className="border-t border-line px-3 py-3">
+          <div className="border-t border-line px-3 py-2">
             <button
               type="button"
               onClick={() => void signOut()}
@@ -161,7 +161,7 @@ export function StaffLayout() {
 }
 
 /** Sidebar group heading: plain sentence case, quiet (no tracked capitals). */
-const GROUP_LABEL = 'px-3 pt-7 pb-1.5 text-[0.8125rem] font-semibold text-slate';
+const GROUP_LABEL = 'px-3 pt-4 pb-1.5 text-[0.8125rem] font-semibold text-slate';
 
 function SidebarLink({ item, badge }: { item: StaffNavItem; badge?: number }) {
   const Icon = item.icon;
@@ -172,7 +172,7 @@ function SidebarLink({ item, badge }: { item: StaffNavItem; badge?: number }) {
         end={item.end}
         className={({ isActive }) =>
           cn(
-            'relative flex min-h-11 items-center gap-3 rounded-au px-3 text-[0.9375rem] transition-colors',
+            'relative flex min-h-10 items-center gap-3 rounded-au px-3 text-[0.9375rem] transition-colors',
             isActive
               ? 'bg-white font-semibold text-au-red shadow-[inset_0_0_0_1px_var(--color-line)] before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-au-red before:content-[""]'
               : 'text-charcoal hover:bg-white hover:text-ink',

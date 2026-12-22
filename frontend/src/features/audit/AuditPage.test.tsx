@@ -127,6 +127,15 @@ describe('Activity log', () => {
     expect(screen.queryByText("You don't have access to this page")).not.toBeInTheDocument();
   });
 
+  it('blames the search, not the dates, when a search matches nothing', async () => {
+    const { user } = open();
+    await changes();
+    await user.type(screen.getByLabelText('Search'), 'zzzz');
+    expect(await screen.findByText('Nothing matches your search')).toBeVisible();
+    expect(screen.getByText('Check the spelling, or clear the search.')).toBeVisible();
+    expect(screen.queryByText('Try other dates or "Everyone".')).not.toBeInTheDocument();
+  });
+
   it('says "No changes yet" on an empty log, without a clear button', async () => {
     db.audit = [];
     open();
