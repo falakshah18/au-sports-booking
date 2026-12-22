@@ -362,7 +362,13 @@ describe('History & export: decisions and attacks (#90 audit)', () => {
     expect(within(charts).getByRole('heading', { name: 'Use by court' })).toBeVisible();
     expect(within(charts).getByRole('heading', { name: 'Busiest hours' })).toBeVisible();
     // Every chart has its numbers as a real table (read by screen readers, shown on request).
-    for (const figure of figures) expect(within(figure).getByRole('table')).toBeInTheDocument();
+    for (const figure of figures) {
+      const table = within(figure).getByRole('table');
+      expect(table).toBeInTheDocument();
+      // `sr-only` alone: with `w-full` too, `w-full` wins and the hidden table stretched the page.
+      expect(table).toHaveClass('sr-only');
+      expect(table).not.toHaveClass('w-full');
+    }
     const months = within(figures[0]).getByRole('table');
     expect(within(months).getAllByRole('row')).toHaveLength(1 + 12);
     expect(within(months).getByRole('rowheader', { name: 'January 2026' })).toBeInTheDocument();
@@ -380,10 +386,14 @@ describe('History & export: decisions and attacks (#90 audit)', () => {
       name: /Show the numbers for Busiest hours/,
     });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    const figure = toggle.closest('figure')!;
+    const table = within(figure).getByRole('table');
+    expect(table).toHaveClass('sr-only');
+    expect(table).not.toHaveClass('w-full');
     await user.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    const figure = toggle.closest('figure')!;
-    expect(within(figure).getByRole('table')).not.toHaveClass('sr-only');
+    expect(table).not.toHaveClass('sr-only');
+    expect(table).toHaveClass('w-full');
   });
 
   it('copes with a year of zeros: no division by zero, a plain sentence, zeros in the tables', async () => {

@@ -58,8 +58,10 @@ function ChartFigure({
         </Button>
       </div>
       <div id={tableId}>
+        {/* `w-full` and `sr-only` both set `width`, and `w-full` wins in the stylesheet: together
+            they made a hidden table as wide as the viewport and stretched the page. */}
         {table(
-          cn('mt-2 w-full border-collapse text-left text-[0.9375rem]', !showTable && 'sr-only'),
+          cn('mt-2 border-collapse text-left text-[0.9375rem]', showTable ? 'w-full' : 'sr-only'),
         )}
       </div>
     </figure>
