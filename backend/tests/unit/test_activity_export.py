@@ -12,6 +12,7 @@ import pytest
 
 from app.core.errors import ApiError
 from app.models.enums import Role
+from app.repositories import audit_logs as audit_repo
 from app.repositories.audit_logs import AuditLogFilters
 from app.schemas.audit_logs import AuditLogItem
 from app.services import activity_export, spreadsheets
@@ -189,8 +190,9 @@ def test_every_text_cell_is_guarded(start: str) -> None:
     )
     for cells in (csv_cells(item), xlsx_values(item)):
         for column in (3, 4, 5, 6):
-            assert isinstance(cells[column], str)
-            assert cells[column].startswith("'" + start[0]), (column, cells[column])
+            cell = cells[column]
+            assert isinstance(cell, str)
+            assert cell.startswith("'" + start[0]), (column, cell)
         # "Who" is trimmed like the page ("\tx" reads "x"); what is left is guarded too.
         name = start.strip()
         assert cells[1] == ("'" + name if name[0] in "=+-@" else name)
@@ -222,9 +224,10 @@ def test_excel_cells_are_cut_to_the_excel_limit() -> None:
     values = xlsx_values(item)
 
     for column in (3, 7):
-        assert isinstance(values[column], str)
-        assert len(values[column]) == XLSX_CELL_MAX
-        assert values[column].endswith("…")
+        value = values[column]
+        assert isinstance(value, str)
+        assert len(value) == XLSX_CELL_MAX
+        assert value.endswith("…")
     assert XLSX_CELL_MAX == 32_767
     # The CSV keeps the whole text.
     assert len(csv_cells(item)[7]) > 50_000
@@ -240,7 +243,7 @@ async def test_count_for_export_caps_the_rows(
     async def count(session: object, filters: AuditLogFilters) -> int:
         return rows
 
-    monkeypatch.setattr(activity_export.audit_repo, "count_audit_logs", count)
+    monkeypatch.setattr(audit_repo, "count_audit_logs", count)
     monkeypatch.setattr(activity_export, "MAX_EXPORT_ROWS", 3)
 
     if ok:
