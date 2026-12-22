@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expectNoSeriousA11yIssues } from './helpers/a11y';
+import { expectNoSeriousA11yIssues, waitForAnimations } from './helpers/a11y';
 import { bookerId, currentSlotStart, rosterPlayers } from './helpers/api';
 import { signInAs } from './helpers/auth';
 import { people, resetData, seedBooking, venues } from './helpers/fixtures';
@@ -61,6 +61,9 @@ test.describe.serial('staff cancels a booking', () => {
         )
         .toBeGreaterThan(0);
     }
+    // The phone sheet slides up for 180ms; measured mid-slide, the two boxes below can be taken
+    // on different frames and differ by 2–3px (CI did exactly that, twice).
+    await waitForAnimations(page);
     const [mail, f, b] = [
       await email.boundingBox(),
       await front.boundingBox(),
