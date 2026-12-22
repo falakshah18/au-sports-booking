@@ -237,6 +237,27 @@ describe('History & export', () => {
     expect(xlsx.searchParams.has('page_size')).toBe(false);
   });
 
+  it('says which sport each court belongs to while every sport is listed', async () => {
+    const { user } = await open();
+    const court = screen.getByRole('combobox', { name: 'Court' });
+    const optionLabels = () =>
+      within(court)
+        .getAllByRole('option')
+        .map((o) => o.textContent);
+
+    await waitFor(() => expect(optionLabels().length).toBeGreaterThan(1));
+    const allLabels = optionLabels();
+    expect(allLabels[0]).toBe('All courts');
+    expect(allLabels).toContain('Badminton · Court 1');
+    expect(allLabels).toContain('Squash · Court 1');
+    expect(new Set(allLabels).size).toBe(allLabels.length);
+
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Sport' }), '1');
+    await waitFor(() => expect(optionLabels()).toContain('Court 1'));
+    expect(optionLabels()).not.toContain('Badminton · Court 1');
+    expect(optionLabels()).not.toContain('Squash · Court 1');
+  });
+
   it('shows the server sentence when an export is too big, and a plain one when rate limited', async () => {
     const { user } = await open();
     server.use(

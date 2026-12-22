@@ -139,6 +139,19 @@ export default function HistoryPage() {
   const [student, setStudent] = useState<{ id: string; name: string } | null>(null);
   const [downloading, setDownloading] = useState<ExportFormat | null>(null);
 
+  // `GET /sports` nests the courts under their sport; `useVenues` flattens them.
+  const sportOfCourt = new Map(sports.flatMap((s) => s.venues.map((v) => [v.id, s.name] as const)));
+
+  /**
+   * "Badminton · Court 1" while every sport's courts are listed (four sports have a "Court 1");
+   * the court alone once one sport is picked.
+   */
+  const courtLabel = (venue: (typeof venues)[number]) => {
+    if (sportId) return venue.name;
+    const sport = sportOfCourt.get(venue.id);
+    return sport ? `${sport} · ${venue.name}` : venue.name;
+  };
+
   const q = useDebouncedValue(search.trim(), 300);
   const range = rangeDates(preset, today, custom);
   const rangeError =
@@ -262,9 +275,9 @@ export default function HistoryPage() {
             onChange={(e) => setVenueId(e.target.value)}
             options={[
               { value: '', label: 'All courts' },
-              ...venues.map((v) => ({ value: String(v.id), label: v.name })),
+              ...venues.map((v) => ({ value: String(v.id), label: courtLabel(v) })),
             ]}
-            className="font-semibold sm:w-44"
+            className="font-semibold sm:w-56"
           />
           <Select
             label="Status"
