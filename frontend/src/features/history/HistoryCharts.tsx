@@ -57,9 +57,14 @@ function ChartFigure({
           {showTable ? 'Hide the numbers' : 'Show the numbers'}
         </Button>
       </div>
-      <div id={tableId}>
+      <div
+        id={tableId}
+        className={cn('min-w-0', showTable ? 'overflow-x-auto' : 'relative overflow-hidden')}
+      >
         {/* `w-full` and `sr-only` both set `width`, and `w-full` wins in the stylesheet: together
-            they made a hidden table as wide as the viewport and stretched the page. */}
+            they made a hidden table as wide as the viewport and stretched the page. The wrapper is
+            also the table's containing block (`relative`) so it can clip it: an `sr-only` table
+            keeps its min-content width, which overflowed the page on phones. */}
         {table(
           cn('mt-2 border-collapse text-left text-[0.9375rem]', showTable ? 'w-full' : 'sr-only'),
         )}

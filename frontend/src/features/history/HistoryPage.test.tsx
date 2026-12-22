@@ -368,6 +368,9 @@ describe('History & export: decisions and attacks (#90 audit)', () => {
       // `sr-only` alone: with `w-full` too, `w-full` wins and the hidden table stretched the page.
       expect(table).toHaveClass('sr-only');
       expect(table).not.toHaveClass('w-full');
+      // The wrapper is the table's containing block, so it can clip the hidden table.
+      const wrapper = table.parentElement!;
+      expect(wrapper).toHaveClass('relative', 'overflow-hidden', 'min-w-0');
     }
     const months = within(figures[0]).getByRole('table');
     expect(within(months).getAllByRole('row')).toHaveLength(1 + 12);
@@ -390,10 +393,14 @@ describe('History & export: decisions and attacks (#90 audit)', () => {
     const table = within(figure).getByRole('table');
     expect(table).toHaveClass('sr-only');
     expect(table).not.toHaveClass('w-full');
+    const wrapper = table.parentElement!;
+    expect(wrapper).toHaveClass('relative', 'overflow-hidden', 'min-w-0');
     await user.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(table).not.toHaveClass('sr-only');
     expect(table).toHaveClass('w-full');
+    expect(wrapper).toHaveClass('overflow-x-auto', 'min-w-0');
+    expect(wrapper).not.toHaveClass('relative', 'overflow-hidden');
   });
 
   it('copes with a year of zeros: no division by zero, a plain sentence, zeros in the tables', async () => {
