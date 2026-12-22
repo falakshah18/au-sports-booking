@@ -257,7 +257,10 @@ async def test_a_symlink_swapped_in_after_listing_never_deletes_what_it_points_t
     name = "e" * 32 + ".webp"
     kept = put(storage, timedelta(days=3), rel=f"ab/{name}")
     student = await make_student(db_session, with_id_card=False)
-    student.id_card_front_path, student.id_card_back_path = kept, put(storage, timedelta(days=3))
+    # A fixed folder, not a random one: a random path can land in "cd" and leave it non-empty,
+    # which fails the rmdir below (about one run in 256).
+    back = put(storage, timedelta(days=3), rel=f"ef/{'f' * 32}.webp")
+    student.id_card_front_path, student.id_card_back_path = kept, back
     student.id_card_consent_at = now_utc()
     await db_session.flush()
     orphan = put(storage, timedelta(hours=2), rel=f"cd/{name}")
