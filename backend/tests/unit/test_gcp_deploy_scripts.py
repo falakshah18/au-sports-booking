@@ -349,6 +349,9 @@ def test_deploy_sh_builds_with_buildkit(deploy_run: ScriptRun) -> None:
     assert "--tag" not in build
     assert _option(build, "--config") == str(deploy_run.here / "cloudbuild.yaml")
     assert _option(build, "--substitutions") == f"_IMAGE={image}"
+    # A named staging bucket skips gcloud's project-wide bucket listing (storage.buckets.list),
+    # which the GitHub deploy account does not have.
+    assert _option(build, "--gcs-source-staging-dir") == "gs://sportsbooking-ahduni_cloudbuild/source"
     cloudbuild = (GCP_DIR / "cloudbuild.yaml").read_text(encoding="utf-8")
     assert "DOCKER_BUILDKIT=1" in cloudbuild
     assert 'images: ["${_IMAGE}"]' in cloudbuild
