@@ -46,6 +46,11 @@ describe('PageHeader (AU Native, 21 Dec)', () => {
       actions: <button type="button">Add staff member</button>,
     });
     expect(screen.getByRole('button', { name: 'Add staff member' })).toBeInTheDocument();
+    // On desktop the actions keep their width so two buttons stay on one row; without it a long
+    // subtitle squeezed them and they wrapped (22 Dec 2026).
+    expect(screen.getByRole('button', { name: 'Add staff member' }).parentElement).toHaveClass(
+      'md:shrink-0',
+    );
   });
 
   it('keeps a hostile title as text', () => {

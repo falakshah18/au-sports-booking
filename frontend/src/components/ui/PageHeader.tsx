@@ -50,7 +50,7 @@ export function PageHeader({
         </h1>
         {subtitle && <p className="mt-1.5 text-[0.9375rem] leading-[1.5] text-slate">{subtitle}</p>}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {actions && <div className="flex flex-wrap items-center gap-2 md:shrink-0">{actions}</div>}
     </header>
   );
 }
