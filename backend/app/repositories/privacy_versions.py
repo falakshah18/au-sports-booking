@@ -19,6 +19,12 @@ async def latest(session: AsyncSession) -> PrivacyVersion | None:
     return (await session.scalars(stmt)).first()
 
 
+async def latest_version(session: AsyncSession) -> str | None:
+    """The current version string only (``GET /me`` and booking need no body), or ``None``."""
+    stmt = select(PrivacyVersion.version).order_by(PrivacyVersion.id.desc()).limit(1)
+    return (await session.scalars(stmt)).first()
+
+
 async def lock_publishing(session: AsyncSession) -> None:
     """Hold the publish lock until the transaction ends."""
     await session.execute(_LOCK_PUBLISH, {"key": PRIVACY_PUBLISH_LOCK_KEY})

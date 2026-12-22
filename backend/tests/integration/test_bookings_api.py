@@ -205,6 +205,7 @@ async def test_staff_book_for_themselves_after_accepting_the_rules(
         json={
             "terms_accepted": True,
             "terms_version": (await load_current_terms(db_session)).version,
+            "privacy_version": "built-in",
         },
     )
     assert accepted.status_code == 200, accepted.text

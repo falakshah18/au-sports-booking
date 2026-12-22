@@ -19,6 +19,9 @@ export function makeMe(overrides: Partial<Me> = {}): Me {
     current_version: '2026-12-17',
     accepted_version: '2026-12-17',
     accepted_at: '2026-08-01T10:00:00+05:30',
+    privacy_current_version: 'built-in',
+    privacy_accepted_version: 'built-in',
+    privacy_accepted_at: '2026-08-01T10:00:00+05:30',
   };
   const me: Me = {
     // Like the server (ADR-014, ADR-017): students and staff who book have accepted the current

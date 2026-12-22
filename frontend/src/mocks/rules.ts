@@ -34,7 +34,14 @@ import {
   IST_OFFSET_MINUTES,
 } from '@/lib/time';
 import { mockNow, mockToday } from './clock';
-import { db, type DbBlock, type DbBooking, type DbSport, type DbUser } from './db';
+import {
+  db,
+  MOCK_BUILT_IN_PRIVACY_VERSION,
+  type DbBlock,
+  type DbBooking,
+  type DbSport,
+  type DbUser,
+} from './db';
 import { currentMockTerms } from './terms';
 
 const ts = (iso: string) => Date.parse(iso);
@@ -421,6 +428,9 @@ export function toMe(user: DbUser): Me {
             current_version: currentMockTerms().version,
             accepted_version: user.terms_version,
             accepted_at: toIst(user.terms_accepted_at),
+            privacy_current_version: currentMockPrivacyVersion(),
+            privacy_accepted_version: user.privacy_version,
+            privacy_accepted_at: toIst(user.privacy_accepted_at),
             must_accept: mustAcceptTerms(user),
           },
     can_book: canBook(user),
@@ -480,6 +490,8 @@ function lastApplicationEvent(user: DbUser): number | null {
  * (ADR-017) only owe it while they have not accepted the current version.
  */
 export function mustAcceptTerms(user: DbUser): boolean {
+  // A new privacy notice asks everyone who plays again, whatever their status (22 Dec 2026).
+  if ((!isStaffRole(user.role) || canBook(user)) && !privacyCurrent(user)) return true;
   // Staff who book accept the current version once (and again when new rules are published).
   if (isStaffRole(user.role)) return canBook(user) && !termsCurrent(user);
   if (!termsCurrent(user) || user.terms_accepted_at === null) return true;
@@ -500,6 +512,19 @@ export function mustAcceptTerms(user: DbUser): boolean {
  */
 export function termsAcceptedForApproval(user: DbUser): boolean {
   return user.terms_accepted_at !== null;
+}
+
+/**
+ * `load_current_privacy_version` (backend/app/services/terms.py): the latest published notice,
+ * else `built-in`.
+ */
+export function currentMockPrivacyVersion(): string {
+  return db.privacyVersions.at(-1)?.version ?? MOCK_BUILT_IN_PRIVACY_VERSION;
+}
+
+/** The user has agreed to the current privacy notice (what booking needs too, 22 Dec 2026). */
+export function privacyCurrent(user: DbUser): boolean {
+  return user.privacy_accepted_at !== null && user.privacy_version === currentMockPrivacyVersion();
 }
 
 /** The student has accepted the current version of the terms (what booking needs). */

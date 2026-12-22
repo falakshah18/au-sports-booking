@@ -345,8 +345,12 @@ async def test_terms_acceptance_is_limited_per_user(
     second = await make_student(db_session, status=VerificationStatus.PENDING, with_id_card=False)
     staff = await make_staff(db_session, role=Role.ADMIN)
     one, two = client_as(first), client_as(second)
-    stale = {"terms_accepted": True, "terms_version": "1999-01-01"}
-    current = {"terms_accepted": True, "terms_version": TERMS_VERSION}
+    stale = {"terms_accepted": True, "terms_version": "1999-01-01", "privacy_version": "built-in"}
+    current = {
+        "terms_accepted": True,
+        "terms_version": TERMS_VERSION,
+        "privacy_version": "built-in",
+    }
 
     statuses = [(await one.post("/api/v1/me/terms", json=stale)).status_code for _ in range(9)]
     statuses.append((await one.post("/api/v1/me/terms", json=current)).status_code)

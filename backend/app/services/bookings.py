@@ -62,7 +62,12 @@ from app.services.slots import (
     find_bookable_segment,
     is_past,
 )
-from app.services.terms import load_current_terms, terms_current
+from app.services.terms import (
+    load_current_privacy_version,
+    load_current_terms,
+    privacy_current,
+    terms_current,
+)
 from app.services.verification import assert_can_book, assert_verified_student
 
 logger = logging.getLogger(__name__)
@@ -157,9 +162,13 @@ async def book_spot(
     if students_only and not user.is_student:
         assert_verified_student(user, now.date())  # always raises for staff
     assert_can_book(user, booking_date, now.date())
-    # ... and so are new rules (``terms_current``: a student who has not accepted the current
-    # version accepts first). A normal approved student accepted before sending their photos.
-    if enforce_terms and not terms_current(user, (await load_current_terms(session)).version):
+    # ... and so are new rules or a new privacy notice (``terms_current``, ``privacy_current``: a
+    # student who has not agreed to the current versions agrees first, 22 Dec 2026). A normal
+    # approved student agreed before sending their photos.
+    if enforce_terms and not (
+        terms_current(user, (await load_current_terms(session)).version)
+        and privacy_current(user, await load_current_privacy_version(session))
+    ):
         raise ApiError(403, ErrorCode.TERMS_NOT_ACCEPTED, TERMS_FIRST_MESSAGE)
 
     # Step 4. Court and sport still active, no block overlapping the window.

@@ -64,7 +64,8 @@ async def _staff_books(
     client = client_as(staff)
     version = (await load_current_terms(db)).version
     accepted = await client.post(
-        "/api/v1/me/terms", json={"terms_accepted": True, "terms_version": version}
+        "/api/v1/me/terms",
+        json={"terms_accepted": True, "terms_version": version, "privacy_version": "built-in"},
     )
     assert accepted.status_code == 200, accepted.text
     resp = await client.post(

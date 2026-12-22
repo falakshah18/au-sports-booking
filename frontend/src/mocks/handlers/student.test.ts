@@ -75,6 +75,8 @@ function acceptedTheRules(ids = ['u-student-new', 'u-student-rejected', 'u-stude
     const student = db.users.find((u) => u.id === id)!;
     student.terms_accepted_at = mockNow().toISOString();
     student.terms_version = MOCK_TERMS.version;
+    student.privacy_accepted_at = student.terms_accepted_at;
+    student.privacy_version = 'built-in';
   }
 }
 
@@ -235,7 +237,11 @@ describe('POST /me/onboarding needs the rules first (ADR-014, 18 Dec 2026)', () 
   it('lets the same student send photos after accepting, and a re-upload needs no second tick', async () => {
     as('student_rejected');
     await expect(errorOf(submitOnboarding(input()))).resolves.toEqual(REFUSAL);
-    await acceptTerms({ terms_accepted: true, terms_version: MOCK_TERMS.version });
+    await acceptTerms({
+      terms_accepted: true,
+      terms_version: MOCK_TERMS.version,
+      privacy_version: 'built-in',
+    });
     await expect(submitOnboarding(input())).resolves.toMatchObject({
       verification_status: 'PENDING',
     });
@@ -247,7 +253,11 @@ describe('POST /me/onboarding needs the rules first (ADR-014, 18 Dec 2026)', () 
 
   it('asks again for a later application: rejected after sending, the student accepts once more', async () => {
     as('student_new');
-    await acceptTerms({ terms_accepted: true, terms_version: MOCK_TERMS.version });
+    await acceptTerms({
+      terms_accepted: true,
+      terms_version: MOCK_TERMS.version,
+      privacy_version: 'built-in',
+    });
     await submitOnboarding(input());
     const student = db.users.find((u) => u.id === 'u-student-new')!;
     student.verification_status = 'REVOKED';
@@ -377,7 +387,7 @@ describe('terms and conditions (ADR-014), as the API answers', () => {
   const termsAudits = (id: string) =>
     db.audit.filter((row) => row.action_type === 'TERMS_ACCEPTED' && row.target_id === id);
   const accept = (version: string = MOCK_TERMS.version) =>
-    acceptTerms({ terms_accepted: true, terms_version: version });
+    acceptTerms({ terms_accepted: true, terms_version: version, privacy_version: 'built-in' });
 
   it('serves the current terms to anyone signed in, and 401 when signed out', async () => {
     for (const persona of ['student_new', 'student_approved', 'super_admin'] as const) {
@@ -427,8 +437,8 @@ describe('terms and conditions (ADR-014), as the API answers', () => {
     expect(row).toMatchObject({
       actor_id: 'u-student-terms',
       details: {
-        before: { terms_version: '2026-12-14' },
-        after: { terms_version: MOCK_TERMS.version },
+        before: { terms_version: '2026-12-14', privacy_version: 'built-in' },
+        after: { terms_version: MOCK_TERMS.version, privacy_version: 'built-in' },
       },
     });
   });
@@ -446,6 +456,12 @@ describe('terms and conditions (ADR-014), as the API answers', () => {
       { terms_accepted: 'true', terms_version: MOCK_TERMS.version },
       { terms_accepted: true },
       { terms_accepted: true, terms_version: MOCK_TERMS.version, extra: 1 },
+      // The privacy notice version is required too (22 Dec 2026), and must be a short string.
+      { terms_accepted: true, terms_version: MOCK_TERMS.version },
+      { terms_accepted: true, terms_version: MOCK_TERMS.version, privacy_version: '' },
+      { terms_accepted: true, terms_version: MOCK_TERMS.version, privacy_version: 'x'.repeat(21) },
+      { terms_accepted: true, terms_version: MOCK_TERMS.version, privacy_version: 7 },
+      { terms_accepted: true, terms_version: MOCK_TERMS.version, privacy_version: null },
     ]) {
       await expect(errorOf(post(body))).resolves.toEqual({
         status: 422,

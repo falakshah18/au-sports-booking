@@ -34,6 +34,7 @@ from app.db.migration_url import migration_database_url, normalize_async_url
 from app.models import Sport, User, Venue
 from app.models.enums import EmailStatus, RejectionCode, Role, VerificationStatus
 from app.repositories.system_settings import get_system_settings
+from app.schemas.privacy import BUILT_IN_PRIVACY_VERSION
 from app.seed.photos import placeholder_id_card
 from app.seed.slots import Slot, day_slots
 from app.services.bookings import book_spot
@@ -159,6 +160,9 @@ async def reset(session: AsyncSession, storage_dir: Path, now: datetime) -> None
             # or expired student has to accept again before sending new ones.
             user.terms_accepted_at = now - timedelta(minutes=10)
             user.terms_version = TERMS_VERSION
+            # The same step agrees to the privacy notice (22 Dec 2026).
+            user.privacy_accepted_at = user.terms_accepted_at
+            user.privacy_version = BUILT_IN_PRIVACY_VERSION
             if state == "pending":
                 user.verification_status = VerificationStatus.PENDING
                 set_verified_until(user, None)

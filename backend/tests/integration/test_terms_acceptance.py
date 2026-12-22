@@ -22,6 +22,7 @@ from app.models import AuditLog, TermsVersion
 from app.models.enums import Role, VerificationStatus
 from app.models.user import User, tombstone_email
 from app.repositories import users as users_repo
+from app.schemas.privacy import BUILT_IN_PRIVACY_VERSION
 from app.services.terms import current_terms
 from tests import imaging
 from tests.conftest import ClientAs, FreezeTime, make_test_config
@@ -35,7 +36,7 @@ TODAY = date(2026, 12, 14)
 VERSION = "2026-12-21"  # the built-in version, written by hand
 ONBOARDING = "/api/v1/me/onboarding"
 ACCEPT = "/api/v1/me/terms"
-ACCEPT_BODY = {"terms_accepted": True, "terms_version": VERSION}
+ACCEPT_BODY = {"terms_accepted": True, "terms_version": VERSION, "privacy_version": "built-in"}
 # The approval that started the student's last access period (well before NOW).
 APPROVED_AT = datetime.fromisoformat("2026-06-10T10:00:00+05:30")
 NOW_DT = datetime.fromisoformat(NOW)
@@ -121,6 +122,9 @@ async def test_a_new_student_must_accept_before_sending_photos(
         "current_version": VERSION,
         "accepted_version": None,
         "accepted_at": None,
+        "privacy_current_version": "built-in",
+        "privacy_accepted_version": None,
+        "privacy_accepted_at": None,
         "must_accept": True,
     }
 
@@ -141,8 +145,11 @@ async def test_a_new_student_must_accept_before_sending_photos(
     assert sent.json()["onboarding_complete"] is True
     assert sent.json()["terms"]["must_accept"] is False
     (audit,) = await _audits(db_session, student, "TERMS_ACCEPTED")
-    assert audit.details["before"] == {"terms_version": None}
-    assert audit.details["after"] == {"terms_version": VERSION}
+    assert audit.details["before"] == {"terms_version": None, "privacy_version": None}
+    assert audit.details["after"] == {
+        "terms_version": VERSION,
+        "privacy_version": BUILT_IN_PRIVACY_VERSION,
+    }
 
 
 @pytest.mark.parametrize(
@@ -182,6 +189,9 @@ async def test_a_rejected_student_accepts_again_before_sending_new_photos(
         "current_version": VERSION,
         "accepted_version": VERSION,
         "accepted_at": (await _me_terms(client))["accepted_at"],
+        "privacy_current_version": "built-in",
+        "privacy_accepted_version": "built-in",
+        "privacy_accepted_at": (await _me_terms(client))["privacy_accepted_at"],
         "must_accept": True,
     }
 
@@ -305,6 +315,9 @@ async def test_approval_keeps_the_acceptance_and_does_not_ask_again(
         "current_version": VERSION,
         "accepted_version": VERSION,
         "accepted_at": "2026-06-10T10:00:00+05:30",
+        "privacy_current_version": "built-in",
+        "privacy_accepted_version": "built-in",
+        "privacy_accepted_at": "2026-06-10T10:00:00+05:30",
         "must_accept": False,
     }
 
@@ -423,12 +436,20 @@ async def test_a_newly_published_version_asks_every_approved_student_again(
         "current_version": "2026-12-18.2",
         "accepted_version": VERSION,
         "accepted_at": terms["accepted_at"],
+        "privacy_current_version": "built-in",
+        "privacy_accepted_version": "built-in",
+        "privacy_accepted_at": terms["privacy_accepted_at"],
         "must_accept": True,
     }
     stale = await client.post(ACCEPT, json=ACCEPT_BODY)
     assert (stale.status_code, stale.json()["error_code"]) == (400, "INVALID_ONBOARDING")
     fresh = await client.post(
-        ACCEPT, json={"terms_accepted": True, "terms_version": "2026-12-18.2"}
+        ACCEPT,
+        json={
+            "terms_accepted": True,
+            "terms_version": "2026-12-18.2",
+            "privacy_version": "built-in",
+        },
     )
     assert fresh.status_code == 200, fresh.text
     assert fresh.json()["terms"]["must_accept"] is False
@@ -452,7 +473,12 @@ async def test_a_new_version_asks_a_waiting_student_who_keeps_their_place_in_the
     uploaded_at = student.id_card_uploaded_at
     # Agreeing needs no new photos and keeps the place in the queue ...
     fresh = await client.post(
-        ACCEPT, json={"terms_accepted": True, "terms_version": "2026-12-18.2"}
+        ACCEPT,
+        json={
+            "terms_accepted": True,
+            "terms_version": "2026-12-18.2",
+            "privacy_version": "built-in",
+        },
     )
     assert fresh.status_code == 200, fresh.text
     assert fresh.json()["verification_status"] == "PENDING"
@@ -622,6 +648,9 @@ async def test_staff_see_the_rules_they_owe_in_me(
         "current_version": VERSION,
         "accepted_version": None,
         "accepted_at": None,
+        "privacy_current_version": "built-in",
+        "privacy_accepted_version": None,
+        "privacy_accepted_at": None,
         "must_accept": True,
     }
 

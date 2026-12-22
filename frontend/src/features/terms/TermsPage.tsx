@@ -6,14 +6,19 @@ import { useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { safeNextPath } from '@/auth/next';
 import {
+  agreementChange,
   homePathFor,
   mustAcceptBeforePhotos,
+  owesTerms,
   staffMayBook,
   studentStage,
+  type AgreementChange as Change,
   type StudentStage,
 } from '@/auth/stage';
 import { useSession } from '@/auth/useSession';
+import { BackLink } from '@/components/BackLink';
 import { Banner, Button, Checkbox, Skeleton } from '@/components/ui';
+import { ApiError } from '@/lib/api/client';
 import { acceptTerms } from '@/lib/api/endpoints';
 import { getErrorMessage } from '@/lib/api/errors';
 import { useTerms } from '@/lib/api/queries';
@@ -38,16 +43,25 @@ export const PRIVACY_NOTICE_PATH = '/privacy';
  *
  * Staff who book courts for themselves (ADR-017, 19 Dec 2026) agree here too, before their first
  * booking and again when new rules are published, and then go back to the booking page (`?next=`).
+ *
+ * The same tick agrees to the privacy notice (product owner, 22 Dec 2026, amending ADR-019): a new
+ * notice brings everyone back here before their next booking (`terms.must_accept`), the gate says
+ * what changed and links to the notice, and `POST /me/terms` sends the notice version too.
+ *
+ * "Back" (22 Dec 2026) returns to the page the person came from, else to their home page. It is
+ * left out while a student cannot leave until they agree (`owesTerms`): every other page would
+ * send them straight back here. The account menu (Sign out) stays.
  */
 export default function TermsPage() {
   const terms = useTerms();
   const { me } = useSession();
   const gate = me ? mustAcceptBeforePhotos(me) : false;
   const stage = me && gate ? gateKey(me) : null;
-  const staff = me ? staffMayBook(me) : false;
+  const blocked = me ? !staffMayBook(me) && owesTerms(me) : true;
 
   return (
     <article className="mx-auto max-w-[42rem] font-au-body text-ink">
+      {!blocked && <BackLink fallback={homePathFor(me)} className="mb-3" />}
       <header className="border-b border-line pb-5">
         <p className="text-sm font-medium text-au-red">Ahmedabad University · Sports</p>
         <h1 className="mt-2 font-display text-[2rem] leading-[1.15] font-semibold text-ink md:text-[2.5rem]">
@@ -107,16 +121,13 @@ export default function TermsPage() {
             </Link>
             .
           </p>
-          {gate && stage && <AcceptTerms version={terms.data.version} stage={stage} />}
-          {staff && (
-            <p className="mt-4">
-              <Link
-                to="/admin"
-                className="inline-flex min-h-11 items-center font-medium text-au-red underline decoration-au-red/40 underline-offset-[3px]"
-              >
-                Back to the sports office
-              </Link>
-            </p>
+          {gate && stage && me?.terms && (
+            <AcceptTerms
+              version={terms.data.version}
+              privacyVersion={me.terms.privacy_current_version}
+              stage={stage}
+              change={agreementChange(me.terms)}
+            />
           )}
         </>
       )}
@@ -133,6 +144,58 @@ function lastUpdated(version: string): string {
   return day ? formatLongDate(day) : version;
 }
 
+/**
+ * A waiting or approved student (staff too) is only back here because something changed, so the
+ * gate says what: the rules (the copy below), the privacy notice, or both (22 Dec 2026).
+ */
+const CHANGED_COPY: Record<'pending' | 'approved', Record<Exclude<Change, 'rules'>, Copy>> = {
+  pending: {
+    privacy: {
+      title: 'Agree to the new privacy notice',
+      text: "The privacy notice has changed since you sent your ID. Read it and agree before your first booking. You don't need to send your photos again, and you keep your place in the queue.",
+    },
+    both: {
+      title: 'Agree to the new rules and privacy notice',
+      text: "The rules and the privacy notice have changed since you sent your ID. Read them and agree before your first booking. You don't need to send your photos again, and you keep your place in the queue.",
+    },
+  },
+  approved: {
+    privacy: {
+      title: 'Please agree to the new privacy notice',
+      text: 'The privacy notice has changed. Read it and agree before your next booking.',
+    },
+    both: {
+      title: 'Please agree to the new rules and privacy notice',
+      text: 'The rules and the privacy notice have changed. Read them and agree before your next booking.',
+    },
+  },
+};
+
+function gateCopy(stage: GateKey, change: Change): Copy {
+  if (change !== 'rules' && (stage === 'pending' || stage === 'approved')) {
+    return CHANGED_COPY[stage][change];
+  }
+  return GATE_COPY[stage];
+}
+
+interface Copy {
+  title: string;
+  text: string;
+}
+
+/**
+ * A 400 `INVALID_ONBOARDING` here means a version changed while the page was open; the server's
+ * sentence says which ("The privacy notice has changed. Please read it again..."), so it is shown
+ * rather than the generic "Some of your details are missing" (22 Dec 2026). It is rendered as
+ * text, never HTML.
+ */
+function acceptErrorMessage(error: unknown): string {
+  if (error instanceof ApiError && error.code === 'INVALID_ONBOARDING' && error.message) {
+    return error.message;
+  }
+  return getErrorMessage(error);
+}
+
 /** Who the gate is talking to: a student at their stage, or staff booking for the first time. */
 type GateKey = StudentStage | 'staff_first';
 
@@ -146,7 +209,7 @@ function gateKey(me: Me): GateKey {
 }
 
 /** What the gate says at each stage (ADR-014, 18 Dec 2026; staff: ADR-017, 19 Dec 2026). */
-const GATE_COPY: Record<GateKey, { title: string; text: string }> = {
+const GATE_COPY: Record<GateKey, Copy> = {
   staff_first: {
     title: 'Agree to the rules before you book',
     text: "Everyone who plays on the University's courts agrees to the same rules, staff too. Read them above and agree, then book your court.",
@@ -174,11 +237,23 @@ const GATE_COPY: Record<GateKey, { title: string; text: string }> = {
 };
 
 /**
- * The rules gate: tick, agree (`POST /me/terms`) and go on. A new, rejected or expired student
- * goes on to the photos (`?next=`, else their own page); a waiting student goes back to /pending
- * with their photos and place in the queue kept; an approved student goes back to booking.
+ * The rules gate: tick, agree (`POST /me/terms`, with the privacy notice version from `GET /me`)
+ * and go on. A new, rejected or expired student goes on to the photos (`?next=`, else their own
+ * page); a waiting student goes back to /pending with their photos and place in the queue kept;
+ * an approved student goes back to booking. When a version changed meanwhile the server says so
+ * (400) and the page reloads both, so the next tick agrees to the current ones.
  */
-function AcceptTerms({ version, stage }: { version: string; stage: GateKey }) {
+function AcceptTerms({
+  version,
+  privacyVersion,
+  stage,
+  change,
+}: {
+  version: string;
+  privacyVersion: string;
+  stage: GateKey;
+  change: Change;
+}) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [params] = useSearchParams();
@@ -188,7 +263,12 @@ function AcceptTerms({ version, stage }: { version: string; stage: GateKey }) {
   // A double tap lands before `isPending` re-renders the button: one POST, one audit row.
   const sending = useRef(false);
   const accept = useMutation({
-    mutationFn: () => acceptTerms({ terms_accepted: true, terms_version: version }),
+    mutationFn: () =>
+      acceptTerms({
+        terms_accepted: true,
+        terms_version: version,
+        privacy_version: privacyVersion,
+      }),
     onSuccess: (me: Me) => {
       queryClient.setQueryData(queryKeys.me, me);
       // After a successful acceptance the guards let the next page through; if it is not one the
@@ -197,8 +277,10 @@ function AcceptTerms({ version, stage }: { version: string; stage: GateKey }) {
     },
     onError: (e) => {
       sending.current = false;
-      setError(getErrorMessage(e));
+      setError(acceptErrorMessage(e));
       void queryClient.invalidateQueries({ queryKey: queryKeys.terms });
+      // The privacy notice version comes with the session.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.me });
     },
   });
 
@@ -208,18 +290,31 @@ function AcceptTerms({ version, stage }: { version: string; stage: GateKey }) {
     accept.mutate();
   };
 
+  const copy = gateCopy(stage, change);
+  const privacyOwed = change !== 'rules' && (stage === 'pending' || stage === 'approved');
+
   return (
     <section
       aria-labelledby="accept-terms-title"
       className="mt-8 flex flex-col gap-3 border-t-2 border-au-red pt-5"
     >
       <h2 id="accept-terms-title" className="font-display text-xl font-semibold text-ink">
-        {GATE_COPY[stage].title}
+        {copy.title}
       </h2>
-      <p className="text-[0.9375rem] leading-[1.6] text-charcoal">{GATE_COPY[stage].text}</p>
+      <p className="text-[0.9375rem] leading-[1.6] text-charcoal">{copy.text}</p>
+      {privacyOwed && (
+        <p>
+          <Link
+            to={PRIVACY_NOTICE_PATH}
+            className="inline-flex min-h-11 items-center font-medium text-au-red underline decoration-au-red/40 underline-offset-[3px] hover:decoration-au-red"
+          >
+            Read the privacy notice
+          </Link>
+        </p>
+      )}
       {error && <Banner tone="danger" text={error} />}
       <Checkbox
-        label="I have read and agree to the terms and conditions."
+        label="I have read and agree to the terms and conditions and the privacy notice."
         checked={ticked}
         onChange={(event) => {
           setTicked(event.target.checked);

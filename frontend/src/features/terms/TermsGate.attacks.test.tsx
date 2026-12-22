@@ -282,7 +282,11 @@ describe('the Agree button when the API says no', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/book'));
     server.events.removeAllListeners();
     await waitFor(() => expect(sent).toHaveLength(2));
-    expect(sent[1]).toEqual({ terms_accepted: true, terms_version: MOCK_TERMS.version });
+    expect(sent[1]).toEqual({
+      terms_accepted: true,
+      terms_version: MOCK_TERMS.version,
+      privacy_version: 'built-in',
+    });
   });
 
   it('a network failure says so, keeps the student on the gate and is not an acceptance', async () => {

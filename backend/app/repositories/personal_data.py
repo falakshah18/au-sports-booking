@@ -201,7 +201,8 @@ async def clear_profiles(session: AsyncSession, ids: list[uuid.UUID]) -> int:
     """Clear the rest of the profile of the students ``ids`` (their identity is already gone).
 
     Cleared: programme, years, rejection text, reminder stamp, last sign-in and the terms
-    acceptance (``terms_accepted_at`` / ``terms_version``, #150). Kept: the row (``bookings`` and
+    acceptance (``terms_accepted_at`` / ``terms_version``, #150) and the privacy one
+    (``privacy_accepted_at`` / ``privacy_version``, migration 0028). Kept: the row (``bookings`` and
     ``audit_logs`` point at it), role, status, the dates ``verified_until`` / ``approved_at`` /
     ``rejected_at`` / ``created_at`` (no personal data), the staff ids in ``approved_by`` /
     ``rejected_by``, and the photo columns, which ``clear_photos()`` clears once the files are
@@ -220,6 +221,8 @@ async def clear_profiles(session: AsyncSession, ids: list[uuid.UUID]) -> int:
             last_sign_in_at=None,
             terms_accepted_at=None,
             terms_version=None,
+            privacy_accepted_at=None,
+            privacy_version=None,
         )
         .execution_options(synchronize_session=False)
     )

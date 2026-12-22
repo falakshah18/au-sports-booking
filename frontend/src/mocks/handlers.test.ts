@@ -163,7 +163,11 @@ describe('student booking', () => {
       status: 403,
       code: 'TERMS_NOT_ACCEPTED',
     });
-    const me = await acceptTerms({ terms_accepted: true, terms_version: MOCK_TERMS.version });
+    const me = await acceptTerms({
+      terms_accepted: true,
+      terms_version: MOCK_TERMS.version,
+      privacy_version: 'built-in',
+    });
     expect(me.terms?.must_accept).toBe(false);
     expect((await createBooking(input)).status).toBe('CONFIRMED');
   });

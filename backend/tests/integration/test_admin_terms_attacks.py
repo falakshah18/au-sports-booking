@@ -74,7 +74,8 @@ async def _book(client: httpx.AsyncClient, venue_id: int) -> httpx.Response:
 
 async def _accept(client: httpx.AsyncClient, version: object) -> httpx.Response:
     return await client.post(
-        "/api/v1/me/terms", json={"terms_accepted": True, "terms_version": version}
+        "/api/v1/me/terms",
+        json={"terms_accepted": True, "terms_version": version, "privacy_version": "built-in"},
     )
 
 
@@ -295,7 +296,8 @@ async def test_staff_owe_the_new_rules_only_to_book_after_a_publication(
     desk = client_as(desk_user)
     old_version = (await desk.get("/api/v1/me")).json()["terms"]["current_version"]
     accepted = await desk.post(
-        "/api/v1/me/terms", json={"terms_accepted": True, "terms_version": old_version}
+        "/api/v1/me/terms",
+        json={"terms_accepted": True, "terms_version": old_version, "privacy_version": "built-in"},
     )
     assert accepted.json()["terms"]["must_accept"] is False
 

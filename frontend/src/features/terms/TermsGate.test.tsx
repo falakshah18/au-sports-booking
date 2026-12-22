@@ -63,7 +63,11 @@ describe('approval and renewal on the mock API', () => {
     const before = (await getMe())?.terms;
     expect(before?.must_accept).toBe(false);
     // Accepting is allowed at any status and never changes it.
-    const me = await acceptTerms({ terms_accepted: true, terms_version: MOCK_TERMS.version });
+    const me = await acceptTerms({
+      terms_accepted: true,
+      terms_version: MOCK_TERMS.version,
+      privacy_version: 'built-in',
+    });
     expect(me.verification_status).toBe('PENDING');
 
     setPersonaId('admin');
@@ -89,7 +93,11 @@ describe('approval and renewal on the mock API', () => {
       status: 403,
       code: 'TERMS_NOT_ACCEPTED',
     });
-    await acceptTerms({ terms_accepted: true, terms_version: MOCK_TERMS.version });
+    await acceptTerms({
+      terms_accepted: true,
+      terms_version: MOCK_TERMS.version,
+      privacy_version: 'built-in',
+    });
     expect((await createBooking(lateSlot())).status).toBe('CONFIRMED');
   });
 
@@ -103,7 +111,11 @@ describe('approval and renewal on the mock API', () => {
 
   it('a desk renewal agreed to before new rules were published goes ahead (open item 23)', async () => {
     setPersonaId('student_expired');
-    await acceptTerms({ terms_accepted: true, terms_version: MOCK_TERMS.version });
+    await acceptTerms({
+      terms_accepted: true,
+      terms_version: MOCK_TERMS.version,
+      privacy_version: 'built-in',
+    });
     findUser('u-student-expired')!.terms_version = '2026-12-14'; // as if newer rules came since
     setPersonaId('admin');
     const renewed = await updateUserVerification('u-student-expired', {
@@ -148,7 +160,11 @@ describe('approval and renewal on the mock API', () => {
 
       // The student agrees in the app ...
       setPersonaId('student_expired');
-      await acceptTerms({ terms_accepted: true, terms_version: MOCK_TERMS.version });
+      await acceptTerms({
+        terms_accepted: true,
+        terms_version: MOCK_TERMS.version,
+        privacy_version: 'built-in',
+      });
 
       // ... and the renewal goes ahead without clearing it.
       setPersonaId('admin');
@@ -166,7 +182,11 @@ describe('approval and renewal on the mock API', () => {
       code: 'TERMS_NOT_ACCEPTED',
       message: 'Please accept the current terms and conditions before you book.',
     });
-    await acceptTerms({ terms_accepted: true, terms_version: MOCK_TERMS.version });
+    await acceptTerms({
+      terms_accepted: true,
+      terms_version: MOCK_TERMS.version,
+      privacy_version: 'built-in',
+    });
     expect((await createBooking(lateSlot())).status).toBe('CONFIRMED');
   });
 
@@ -175,7 +195,13 @@ describe('approval and renewal on the mock API', () => {
     findUser('u-student-approved')!.terms_accepted_at = null;
     setPersonaId('student_approved');
     await expect(
-      errorOf(acceptTerms({ terms_accepted: true, terms_version: '1999-01-01' })),
+      errorOf(
+        acceptTerms({
+          terms_accepted: true,
+          terms_version: '1999-01-01',
+          privacy_version: 'built-in',
+        }),
+      ),
     ).resolves.toMatchObject({ status: 400, code: 'INVALID_ONBOARDING' });
   });
 });

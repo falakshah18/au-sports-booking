@@ -20,6 +20,7 @@ from app.core.time import now_utc, today_ist
 from app.models import AuditLog, EmailOutbox, User
 from app.models.enums import AuditAction, VerificationStatus
 from app.repositories import users as users_repo
+from app.schemas.privacy import BUILT_IN_PRIVACY_VERSION
 from app.services import admin_users as admin_users_service
 from app.services.onboarding import accept_terms, submit_onboarding
 from app.services.terms import TERMS_VERSION
@@ -139,7 +140,9 @@ async def _accept(committed_db: CommittedDb, student_id: uuid.UUID) -> User:
     async with committed_db.session() as session:
         user = await session.get(User, student_id)
         assert user is not None
-        return await accept_terms(session, user, version=TERMS_VERSION)
+        return await accept_terms(
+            session, user, version=TERMS_VERSION, privacy_version=BUILT_IN_PRIVACY_VERSION
+        )
 
 
 async def test_two_simultaneous_acceptances_record_one_acceptance_and_one_audit_row(

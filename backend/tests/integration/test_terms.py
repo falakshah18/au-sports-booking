@@ -18,6 +18,7 @@ from app.core.config import AppConfig
 from app.core.time import IST, now_utc, today_ist
 from app.models import AuditLog, Booking, EmailOutbox, User, Venue
 from app.models.enums import Role, VerificationStatus
+from app.schemas.privacy import BUILT_IN_PRIVACY_VERSION
 from tests.conftest import ClientAs, FreezeTime
 from tests.factories import make_settings, make_sport, make_staff, make_student, make_venue
 
@@ -29,7 +30,7 @@ VERSION = "2026-12-21"  # the built-in version (app/services/terms.py), written 
 ACCEPT = "/api/v1/me/terms"
 ME = "/api/v1/me"
 BOOKINGS = "/api/v1/bookings"
-ACCEPT_BODY = {"terms_accepted": True, "terms_version": VERSION}
+ACCEPT_BODY = {"terms_accepted": True, "terms_version": VERSION, "privacy_version": "built-in"}
 TERMS_CHANGED = "The terms and conditions have changed. Please read them again and tick the box."
 TERMS_FIRST = "Please accept the current terms and conditions before you book."
 
@@ -170,6 +171,9 @@ async def test_accepting_records_the_version_and_returns_the_me_body(
         "current_version": VERSION,
         "accepted_version": None,
         "accepted_at": None,
+        "privacy_current_version": "built-in",
+        "privacy_accepted_version": None,
+        "privacy_accepted_at": None,
         "must_accept": True,
     }
 
@@ -182,6 +186,9 @@ async def test_accepting_records_the_version_and_returns_the_me_body(
         "current_version": VERSION,
         "accepted_version": VERSION,
         "accepted_at": "2026-12-14T07:00:00+05:30",
+        "privacy_current_version": "built-in",
+        "privacy_accepted_version": "built-in",
+        "privacy_accepted_at": "2026-12-14T07:00:00+05:30",
         "must_accept": False,
     }
     assert {**body, "terms": before["terms"]} == before
@@ -195,8 +202,11 @@ async def test_accepting_records_the_version_and_returns_the_me_body(
         student.id,
         str(student.id),
     )
-    assert audit.details["before"] == {"terms_version": None}
-    assert audit.details["after"] == {"terms_version": VERSION}
+    assert audit.details["before"] == {"terms_version": None, "privacy_version": None}
+    assert audit.details["after"] == {
+        "terms_version": VERSION,
+        "privacy_version": BUILT_IN_PRIVACY_VERSION,
+    }
     assert (await db_session.scalar(select(func.count()).select_from(EmailOutbox))) == 0
 
 
@@ -228,7 +238,10 @@ async def test_a_wrong_version_is_still_refused_when_nothing_is_owed(
     client = client_as(student)
     assert (await client.post(ACCEPT, json=ACCEPT_BODY)).status_code == 200
 
-    stale = await client.post(ACCEPT, json={"terms_accepted": True, "terms_version": "1999-01-01"})
+    stale = await client.post(
+        ACCEPT,
+        json={"terms_accepted": True, "terms_version": "1999-01-01", "privacy_version": "built-in"},
+    )
 
     assert (stale.status_code, stale.json()["error_code"]) == (400, "INVALID_ONBOARDING")
     assert len((await db_session.scalars(select(AuditLog.id))).all()) == 1
@@ -284,7 +297,8 @@ async def test_a_version_that_is_not_the_current_one_is_refused(
     student = await _owing(db_session)
 
     resp = await client_as(student).post(
-        ACCEPT, json={"terms_accepted": True, "terms_version": "2026-01-01"}
+        ACCEPT,
+        json={"terms_accepted": True, "terms_version": "2026-01-01", "privacy_version": "built-in"},
     )
 
     assert resp.status_code == 400
@@ -300,9 +314,9 @@ async def test_a_version_that_is_not_the_current_one_is_refused(
         {"terms_accepted": "true", "terms_version": VERSION},
         {"terms_accepted": 1, "terms_version": VERSION},
         {"terms_accepted": True},
-        {"terms_accepted": True, "terms_version": ""},
+        {"terms_accepted": True, "terms_version": "", "privacy_version": "built-in"},
         {"terms_accepted": True, "terms_version": "x" * 21},
-        {"terms_accepted": True, "terms_version": 20261214},
+        {"terms_accepted": True, "terms_version": 20261214, "privacy_version": "built-in"},
         {"terms_accepted": True, "terms_version": VERSION, "extra": 1},
         {"terms_accepted": True, "terms_version": VERSION, "user_id": "someone-else"},
     ],

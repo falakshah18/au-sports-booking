@@ -67,6 +67,12 @@ class MeTerms(_ResponseModel):
     approved or waiting student who accepted the current version is not asked again, and approval
     does not clear the acceptance. For staff booking for themselves (ADR-017) it is true only
     while they have not accepted the current version.
+
+    The privacy notice is agreed to on the same step (product owner, 22 Dec 2026, amending
+    ADR-019): ``must_accept`` is also true while ``privacy_accepted_version`` is not
+    ``privacy_current_version`` (never agreed, or a Super admin published a new notice since),
+    whatever the status. ``POST /me/terms`` sends ``privacy_current_version`` back as
+    ``privacy_version``.
     """
 
     current_version: str
@@ -74,6 +80,12 @@ class MeTerms(_ResponseModel):
     accepted_version: str | None
     # ISO 8601 in IST, e.g. "2026-12-14T11:00:00+05:30".
     accepted_at: datetime | None
+    # The privacy notice version everyone agrees to now (``GET /privacy`` version: a published
+    # date, or "built-in" before the first publication).
+    privacy_current_version: str
+    # Null until the user first agrees (and for rows from before migration 0028).
+    privacy_accepted_version: str | None
+    privacy_accepted_at: datetime | None
     must_accept: bool
 
 
