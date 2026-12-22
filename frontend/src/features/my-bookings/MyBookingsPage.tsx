@@ -71,10 +71,13 @@ export default function MyBookingsPage() {
           booking.status === 'CANCELLED_BY_ADMIN' && booking.booking_date >= addDays(today, -1),
       )
     : [];
-  // Upcoming and the office's recent cancellations, in time order, so each day reads in order.
-  const upcomingRows = [...upcoming, ...officeNotices].sort(
-    (a, b) => Date.parse(a.start_time) - Date.parse(b.start_time),
-  );
+  // A game the student can still play (or is playing now) comes first, soonest first; the
+  // office's recent cancellations follow, newest first. Sorting the two together put a cancelled
+  // game above a live one whenever it started earlier (yesterday's notice above today's game).
+  const upcomingRows = [
+    ...[...upcoming].sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time)),
+    ...[...officeNotices].sort((a, b) => Date.parse(b.start_time) - Date.parse(a.start_time)),
+  ];
 
   function cancelled() {
     setCancellingId(null);
