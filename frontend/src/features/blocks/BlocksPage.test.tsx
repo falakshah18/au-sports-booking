@@ -127,6 +127,29 @@ describe('BlocksPage — New block (desktop panel)', () => {
     expect(db.blocks).toHaveLength(blocksBefore);
   });
 
+  it('refuses a block that has already ended: one message, and nothing is sent', async () => {
+    const user = userEvent.setup();
+    const creates = recordBodies('POST', '/admin/blocks', true);
+    renderPage();
+    const panel = await screen.findByRole('region', { name: 'New block' });
+    // 6–7 AM today → preview 400 INVALID_BLOCK_RANGE.
+    fireEvent.change(within(panel).getByLabelText('Starts'), { target: { value: '06:00' } });
+    fireEvent.change(within(panel).getByLabelText('Ends'), { target: { value: '07:00' } });
+    await user.click(await within(panel).findByRole('button', { name: 'Lawn tennis Court 1' }));
+    expect(
+      await within(panel).findByText('That block has already ended today.', {}, { timeout: 3000 }),
+    ).toBeInTheDocument();
+    await user.type(
+      within(panel).getByRole('textbox', { name: 'Reason students will see' }),
+      'Early drills',
+    );
+    const button = within(panel).getByRole('button', { name: 'Block court' });
+    expect(button).toBeDisabled();
+    await user.click(button);
+    expect(within(panel).queryByText("The block wasn't saved")).not.toBeInTheDocument();
+    expect(creates).toHaveLength(0);
+  });
+
   it('after a 409 overlap from another save, lists that block and checks the clash again', async () => {
     const user = userEvent.setup();
     renderPage();

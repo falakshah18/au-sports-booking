@@ -215,6 +215,7 @@ function Wizard({ sports, rules, venueName, venueShortName, onClose }: NewBlockW
               variant={block.affectedCount > 0 && !block.refused ? 'danger' : 'primary'}
               leadingIcon={Ban}
               loading={block.saving}
+              disabled={Boolean(block.previewError)}
               aria-disabled={block.checking || undefined}
               onClick={next}
             >
