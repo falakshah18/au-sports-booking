@@ -39,6 +39,9 @@ export default function PendingPage() {
   useMeRecheck();
   if (!me) return null;
 
+  // What changed, when they owe an agreement (22 Dec 2026): the banner and its button say it.
+  const changed = me.terms?.must_accept ? CHANGED_BANNER[agreementChange(me.terms)] : null;
+
   return (
     <div>
       <NoticeSheet
@@ -63,15 +66,15 @@ export default function PendingPage() {
           sent their photos. Approval does not wait for it (open item 23, 19 Dec 2026), but booking
           does: they agree on /terms, keeping their photos and place in the queue (16 Dec 2026,
           #86). */}
-      {me.terms?.must_accept && (
+      {changed && (
         <Banner
           tone="warn"
           className="mt-5"
-          title={CHANGED_BANNER[agreementChange(me.terms)].title}
-          text={CHANGED_BANNER[agreementChange(me.terms)].text}
+          title={changed.title}
+          text={changed.text}
           action={
             <ButtonLink to="/terms" size="sm" variant="secondary">
-              {CHANGED_BANNER[agreementChange(me.terms)].button}
+              {changed.button}
             </ButtonLink>
           }
         />

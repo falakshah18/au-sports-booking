@@ -40,7 +40,9 @@ test.describe.serial('student books a court', () => {
     await signInAs(page, people.newStudent);
     await expect(page).toHaveURL(/\/terms/);
     await expectNoSeriousA11yIssues(page);
-    await page.getByLabel('I have read and agree to the terms and conditions.').check();
+    await page
+      .getByLabel('I have read and agree to the terms and conditions and the privacy notice.')
+      .check();
     await page.getByRole('button', { name: 'Agree and continue' }).click();
     await expect(page).toHaveURL(/\/onboarding\/photos/);
     // 21 Dec 2026: two portrait, card-shaped slots side by side, each naming its side.
