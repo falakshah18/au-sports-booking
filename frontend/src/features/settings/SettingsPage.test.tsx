@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -60,8 +60,9 @@ describe('SettingsPage — Booking rules', () => {
   it('shows the 6-month renewal and saves only the changed rules', async () => {
     const user = userEvent.setup();
     renderPage();
-    const access = await screen.findByRole('combobox', { name: 'Approved access renews every' });
-    expect(access).toHaveDisplayValue('6 months');
+    const access = await screen.findByRole('spinbutton', { name: 'Approved access renews every' });
+    expect(access).toHaveValue(6);
+    expect(access.parentElement).toHaveTextContent(/^Approved access renews every\s*months$/);
     expect(screen.getByText(RENEWAL_HELP)).toBeInTheDocument();
     // Never "AU" (owner, 22 Dec 2026): the University by its name.
     expect(RENEWAL_HELP).toContain('still at Ahmedabad University');
@@ -71,7 +72,8 @@ describe('SettingsPage — Booking rules', () => {
     expect(screen.queryByText(/academic year/i)).not.toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: /Academic year/ })).not.toBeInTheDocument();
 
-    await user.selectOptions(access, '12');
+    await user.clear(access);
+    await user.type(access, '12');
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     expect(await screen.findByText(/Booking rules saved/)).toBeInTheDocument();
     expect(saveBar()).not.toBeInTheDocument();
@@ -140,37 +142,49 @@ describe('SettingsPage — terms live on their own page', () => {
 });
 
 describe('SettingsPage — "Approved access renews every" (ADR-012, 1 to 60 months)', () => {
-  const access = () => screen.findByRole('combobox', { name: 'Approved access renews every' });
-  const optionLabels = (select: HTMLElement) =>
-    within(select)
-      .getAllByRole('option')
-      .map((o) => [o.getAttribute('value'), o.textContent]);
-
-  it('offers whole months inside 1-60 only, and nothing empty', async () => {
+  // A number box since 22 Dec 2026 (was a 3/6/9/12/18/24-month list): any whole month 1-60.
+  const access = () => screen.findByRole('spinbutton', { name: 'Approved access renews every' });
+  const RANGE_ERROR = 'Approved access must last 1 to 60 months.';
+  async function typeMonths(text: string) {
+    const user = userEvent.setup();
     renderPage();
-    const select = await access();
-    expect(optionLabels(select)).toEqual([
-      ['3', '3 months'],
-      ['6', '6 months'],
-      ['9', '9 months'],
-      ['12', '12 months'],
-      ['18', '18 months'],
-      ['24', '24 months'],
-    ]);
+    const box = await access();
+    await user.clear(box);
+    if (text) await user.type(box, text);
+    return { user, box };
+  }
+
+  it('is a whole-number box from 1 to 60, followed by "months"', async () => {
+    renderPage();
+    const box = await access();
+    expect(box).toHaveAttribute('type', 'number');
+    expect(box).toHaveAttribute('inputmode', 'numeric');
+    expect(box).toHaveAttribute('min', '1');
+    expect(box).toHaveAttribute('max', '60');
+    expect(box).toHaveAttribute('step', '1');
+    expect(box.parentElement).toHaveTextContent(/months$/);
+    expect(screen.queryByRole('combobox', { name: 'Approved access renews every' })).toBeNull();
   });
 
   it.each([
-    [1, '1 month'],
-    [7, '7 months'],
-    [60, '60 months'],
-  ])('keeps an unusual saved value (%s) selectable and in order: "%s"', async (months, label) => {
+    [1, 'month'],
+    [7, 'months'],
+    [60, 'months'],
+  ])('shows any saved value (%s) with the right word after it: "%s"', async (months, word) => {
     db.settings.verification_validity_months = months;
     renderPage();
-    const select = await access();
-    expect(select).toHaveDisplayValue(label);
-    const values = optionLabels(select).map(([value]) => Number(value));
-    expect(values).toEqual([...values].sort((a, b) => a - b));
-    expect(values).toContain(months);
+    const box = await access();
+    expect(box).toHaveValue(months);
+    expect(box.parentElement!.textContent.trim().endsWith(word)).toBe(true);
+    expect(box.parentElement!.textContent).not.toMatch(/1 months/);
+  });
+
+  it('takes a month the old list never offered (7) and saves it as a number', async () => {
+    const { user } = await typeMonths('7');
+    expect(screen.queryByText(RANGE_ERROR)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText(/Booking rules saved/)).toBeInTheDocument();
+    expect(db.settings.verification_validity_months).toBe(7);
   });
 
   it('saves the period as a number and refetches /me, so student copy follows', async () => {
@@ -178,7 +192,9 @@ describe('SettingsPage — "Approved access renews every" (ADR-012, 1 to 60 mont
     queryClient.setQueryData(queryKeys.me, makeMe());
     const user = userEvent.setup();
     renderPage(queryClient);
-    await user.selectOptions(await access(), '3');
+    const box = await access();
+    await user.clear(box);
+    await user.type(box, '3');
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     expect(await screen.findByText(/Booking rules saved/)).toBeInTheDocument();
     expect(db.settings.verification_validity_months).toBe(3);
@@ -224,7 +240,9 @@ describe('SettingsPage — "Approved access renews every" (ADR-012, 1 to 60 mont
     });
     const user = userEvent.setup();
     renderPage();
-    await user.selectOptions(await access(), '12');
+    const box = await access();
+    await user.clear(box);
+    await user.type(box, '12');
     // The button turns busy (disabled) after the first click, before the second one lands.
     await user.dblClick(screen.getByRole('button', { name: 'Save changes' }));
     expect(await screen.findByText(/Booking rules saved/)).toBeInTheDocument();

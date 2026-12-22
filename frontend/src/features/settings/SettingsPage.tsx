@@ -9,7 +9,13 @@ import { useSettings } from '@/lib/api/queries';
 import { queryKeys } from '@/lib/api/queryKeys';
 import type { Settings, SettingsPatch } from '@/lib/api/types';
 import { formatLongDate, hhmmToMinutes } from '@/lib/time';
-import { PillSelect, PillTime, RuleSentence, type PillOption } from './RuleParts';
+import {
+  parseValidityMonths,
+  VALIDITY_MAX,
+  VALIDITY_MIN,
+  VALIDITY_RANGE_ERROR,
+} from './validityMonths';
+import { PillNumber, PillSelect, PillTime, RuleSentence, type PillOption } from './RuleParts';
 import { changedSettings } from './settingsPatch';
 import { StickySaveBar } from './StickySaveBar';
 
@@ -86,12 +92,15 @@ export default function SettingsPage() {
   const queryClient = useQueryClient();
   const [edits, setEdits] = useState<SettingsPatch>({});
   const [warnings, setWarnings] = useState<string[]>([]);
+  /** The renewal box as typed (null: show the value); kept apart so "" or "61" can be shown. */
+  const [validityText, setValidityText] = useState<string | null>(null);
 
   const save = useMutation({
     mutationFn: (patch: SettingsPatch) => updateAdminSettings(patch),
     onSuccess: async (result) => {
       queryClient.setQueryData<Settings>(queryKeys.admin.settings, result.settings);
       setEdits({});
+      setValidityText(null);
       setWarnings(result.warnings);
       toast.show({
         tone: 'success',
@@ -153,8 +162,25 @@ export default function SettingsPage() {
       ? 'Opening time must be before closing time.'
       : undefined;
 
+  const validityError =
+    validityText !== null && parseValidityMonths(validityText) === null
+      ? VALIDITY_RANGE_ERROR
+      : undefined;
+
+  function setValidity(text: string) {
+    setValidityText(text);
+    const months = parseValidityMonths(text);
+    if (months !== null) {
+      set('verification_validity_months', months);
+      return;
+    }
+    // Not a valid number: keep the save bar up (Save is refused below) without a value to send.
+    save.reset();
+    setEdits((current) => ({ ...current, verification_validity_months: Number.NaN }));
+  }
+
   function onSave() {
-    if (hoursError) return;
+    if (hoursError || validityError) return;
     save.mutate(changedSettings(server, edits));
   }
 
@@ -353,19 +379,23 @@ export default function SettingsPage() {
         </Section>
 
         <Section icon={IdCard} title="ID approval">
-          <RuleSentence help={RENEWAL_HELP}>
+          <RuleSentence help={RENEWAL_HELP} error={validityError}>
             <span>Approved access renews every</span>
-            <PillSelect
+            <PillNumber
               label="Approved access renews every"
-              value={String(value.verification_validity_months)}
-              options={numberOptions(
-                [3, 6, 9, 12, 18, 24],
-                value.verification_validity_months,
-                (n) => plural(n, 'month'),
-              )}
-              onChange={(v) => set('verification_validity_months', Number(v))}
+              value={validityText ?? String(server.verification_validity_months ?? '')}
+              min={VALIDITY_MIN}
+              max={VALIDITY_MAX}
+              onChange={setValidity}
+              invalid={validityError !== undefined}
               changed={isChanged('verification_validity_months')}
             />
+            <span>
+              {parseValidityMonths(validityText ?? String(server.verification_validity_months)) ===
+              1
+                ? 'month'
+                : 'months'}
+            </span>
           </RuleSentence>
 
           <RuleSentence>
@@ -425,6 +455,7 @@ export default function SettingsPage() {
         onDiscard={() => {
           save.reset();
           setEdits({});
+          setValidityText(null);
         }}
         onSave={onSave}
       />

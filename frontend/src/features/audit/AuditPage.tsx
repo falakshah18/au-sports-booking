@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { Bot, ChevronLeft, ChevronRight, ListChecks } from 'lucide-react';
+import { Bot, ChevronLeft, ChevronRight, Download, ListChecks } from 'lucide-react';
 import { useId, useMemo, useRef, useState } from 'react';
 import {
   Avatar,
@@ -12,13 +12,15 @@ import {
   Select,
   Skeleton,
   Tag,
+  useToast,
 } from '@/components/ui';
 import { useDebouncedValue } from '@/features/blocks/hooks';
 import { useStaff } from '@/features/staff/queries';
+import { isApiError } from '@/lib/api/client';
 import { getAuditLogs } from '@/lib/api/endpoints';
 import { getErrorMessage } from '@/lib/api/errors';
 import { queryKeys } from '@/lib/api/queryKeys';
-import type { AuditEntry, AuditParams, Role } from '@/lib/api/types';
+import type { AuditEntry, AuditParams, ExportFormat, Role } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
 import { withoutDeletedUserEmails } from '@/lib/deletedUser';
 import {
@@ -31,6 +33,7 @@ import {
   type DetailLine,
 } from './auditCopy';
 import { EmailProblems } from './EmailProblems';
+import { downloadAuditLog } from './queries';
 
 const PAGE_SIZE = 25;
 /** The API's search bounds (api-design.md: trimmed, 2–100 characters). */
@@ -146,18 +149,21 @@ function AuditRow({
 }
 
 /**
- * Activity log (Super admin; `VIEW_AUDIT_LOG`). Who changed what and when, newest first: a search,
- * "Who" and IST dates; each row says who did it, their role
+ * Activity log (Super admins and Admins; `VIEW_AUDIT_LOG`). Who changed what and when, newest
+ * first: a search, "Who" and IST dates; each row says who did it, their role
  * (G32), when (IST) and what, with the before → after details folded away; numbered pages for a
- * long log. Email problems sit at the top (#81).
+ * long log. "Download spreadsheet" (CSV) and "Download Excel" save every row for the current
+ * filters, as History does. Email problems sit at the top (#81).
  */
 export default function AuditPage() {
+  const toast = useToast();
   const staff = useStaff();
   const [search, setSearch] = useState('');
   const [actor, setActor] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [page, setPage] = useState(1);
+  const [downloading, setDownloading] = useState<ExportFormat | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   const q = useDebouncedValue(search.trim(), 300);
@@ -208,6 +214,23 @@ export default function AuditPage() {
     setPage(next);
     // Keyboard and screen reader users land at the top of the new page.
     headingRef.current?.focus();
+  }
+
+  /** The same filters as the list (no paging): every matching row, newest first. */
+  async function download(format: ExportFormat) {
+    setDownloading(format);
+    try {
+      await downloadAuditLog(params, format);
+      toast.show({ tone: 'success', icon: Download, message: 'Spreadsheet downloaded.' });
+    } catch (error) {
+      // A 422 carries a plain sentence from the server ("more than 100,000 changes…").
+      const message = isApiError(error, 'VALIDATION_ERROR')
+        ? error.message
+        : getErrorMessage(error);
+      toast.show({ tone: 'danger', message });
+    } finally {
+      setDownloading(null);
+    }
   }
 
   function clearFilters() {
@@ -319,6 +342,28 @@ export default function AuditPage() {
       <PageHeader
         title="Activity log"
         subtitle="Who changed what, and when (India time). Includes students accepting the terms and automatic changes."
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="secondary"
+              leadingIcon={Download}
+              loading={downloading === 'csv'}
+              disabled={downloading !== null || Boolean(rangeError)}
+              onClick={() => void download('csv')}
+            >
+              Download spreadsheet
+            </Button>
+            <Button
+              variant="secondary"
+              leadingIcon={Download}
+              loading={downloading === 'xlsx'}
+              disabled={downloading !== null || Boolean(rangeError)}
+              onClick={() => void download('xlsx')}
+            >
+              Download Excel
+            </Button>
+          </div>
+        }
       />
 
       <EmailProblems />

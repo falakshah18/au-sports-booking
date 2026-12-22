@@ -87,6 +87,47 @@ export function PillTime({
   );
 }
 
+/**
+ * A whole number inside a rule sentence ("Approved access renews every [6] months"). The text is
+ * kept as typed; the page decides whether it is valid and shows the error under the sentence.
+ */
+export function PillNumber({
+  label,
+  value,
+  onChange,
+  min,
+  max,
+  invalid,
+  changed,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  min: number;
+  max: number;
+  invalid?: boolean;
+  changed?: boolean;
+}) {
+  return (
+    <input
+      type="number"
+      inputMode="numeric"
+      aria-label={label}
+      aria-invalid={invalid || undefined}
+      value={value}
+      min={min}
+      max={max}
+      step={1}
+      onChange={(e) => onChange(e.target.value)}
+      className={cn(
+        pill,
+        'w-20 border-control px-3 py-1.5 tabular-nums',
+        changed && 'ring-2 ring-gold ring-offset-1',
+      )}
+    />
+  );
+}
+
 /** One rule as a sentence: words and pills flow together; help text and errors below. */
 export function RuleSentence({
   children,

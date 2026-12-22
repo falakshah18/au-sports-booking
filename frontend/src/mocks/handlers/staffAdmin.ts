@@ -62,7 +62,7 @@ import {
   type DbUser,
 } from '../db';
 import { cancelByOffice, findSport, findUser, findVenue } from '../rules';
-import { api, apiError, checkCsrf, paginate, readJson } from '../utils';
+import { api, apiError, checkCsrf, csvFile, guardCell, paginate, readJson } from '../utils';
 import { requireAdmin as requireStaff } from './adminGuard';
 import { adminMockTerms, currentMockTerms, editableMockRules, publishMockTerms } from '../terms';
 
@@ -867,6 +867,42 @@ function auditItem(row: AuditEntry): AuditEntry {
   };
 }
 
+/** The Activity log download's columns (app/services/activity_export.py). */
+const AUDIT_CSV_HEADER = [
+  'When (IST)',
+  'Who',
+  'Role',
+  'What happened',
+  'Action',
+  'Target type',
+  'Target id',
+  'Details',
+] as const;
+
+/** One download row as the API writes it: IST minute, the page's "Who" and role words, guarded text. */
+function auditCsvRow(row: AuditEntry): string[] {
+  const who = !row.actor_id
+    ? 'System (automatic)'
+    : row.actor_name?.trim() || row.actor_email?.trim() || 'Someone no longer on file';
+  const role =
+    row.actor_role === 'student'
+      ? 'Student'
+      : row.actor_role && isStaffRole(row.actor_role)
+        ? ROLE_LABEL[row.actor_role]
+        : '';
+  const details = row.details && Object.keys(row.details).length ? JSON.stringify(row.details) : '';
+  return [
+    `${toIstDateString(row.created_at)} ${toIstTimeString(row.created_at)}`,
+    guardCell(who),
+    role,
+    guardCell(row.summary),
+    guardCell(row.action_type),
+    guardCell(row.target_type),
+    guardCell(row.target_id),
+    details,
+  ];
+}
+
 export const staffAdminHandlers = [
   /* ── Booking rules (owner: settings page · AD08) ─────────────────────────────────────── */
   /** [SA] Read the booking rules. */
@@ -1463,6 +1499,12 @@ export const staffAdminHandlers = [
     const user = requireStaff('view_audit_log');
     if (user instanceof Response) return user;
     const p = new URL(request.url).searchParams;
+    // format=csv|xlsx: every matching row, no paging (the xlsx is the CSV with the Excel type and
+    // name: enough for the download flow, as in the History mock).
+    const format = p.get('format') ?? 'json';
+    if (!['json', 'csv', 'xlsx'].includes(format)) {
+      return validation('Some details are not valid.');
+    }
     const actor = p.get('actor_id');
     // Repeated action_type = any of them (G33; the API on main still reads one value).
     const actions = p.getAll('action_type').filter(Boolean);
@@ -1502,6 +1544,18 @@ export const staffAdminHandlers = [
         );
       })
       .sort((a, b) => ts(b.created_at) - ts(a.created_at));
+    if (format !== 'json') {
+      return new HttpResponse(csvFile(AUDIT_CSV_HEADER, rows.map(auditCsvRow)), {
+        headers: {
+          'Content-Type':
+            format === 'csv'
+              ? 'text/csv; charset=utf-8'
+              : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'Content-Disposition': `attachment; filename="au-sports-activity_${from ?? 'start'}_${to ?? 'end'}.${format}"`,
+          'Cache-Control': 'no-store',
+        },
+      });
+    }
     return HttpResponse.json(paginate(rows, page, pageSize), {
       headers: { 'Cache-Control': 'no-store' },
     });

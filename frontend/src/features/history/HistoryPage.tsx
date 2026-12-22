@@ -13,7 +13,6 @@ import {
   Banner,
   Button,
   Card,
-  Chip,
   EmptyState,
   Input,
   PageHeader,
@@ -39,17 +38,21 @@ import { downloadHistory, useHistory } from './queries';
 /** The API's search bound (api-design.md: `q` at most 100 characters, else 422). */
 const SEARCH_MAX = 100;
 
-type StatusFilter = 'all' | 'played' | 'cancelled';
+type StatusFilter = 'all' | 'booked' | 'played' | 'cancelled';
 type RangePreset = 'today' | 'week' | 'last7' | 'month' | 'last30' | 'custom';
 
-const STATUS_CHIPS: ReadonlyArray<{ value: StatusFilter; label: string }> = [
-  { value: 'all', label: 'All' },
+/** The Status dropdown (22 Dec 2026: was All / Played / Cancelled chips). "Booked" is a booking
+ * still to be played, the API's `outcome=upcoming`, shown as "Booked" in the table. */
+const STATUS_OPTIONS: Array<{ value: StatusFilter; label: string }> = [
+  { value: 'all', label: 'All statuses' },
+  { value: 'booked', label: 'Booked' },
   { value: 'played', label: 'Played' },
   { value: 'cancelled', label: 'Cancelled' },
 ];
 
 const OUTCOME_PARAM: Record<StatusFilter, HistoryOutcome | undefined> = {
   all: undefined,
+  booked: 'upcoming',
   played: 'played',
   cancelled: 'cancelled',
 };
@@ -116,7 +119,7 @@ function outcome(row: HistoryRow): {
 
 /**
  * AD09 — History & export (both staff roles). Search, dates, sport,
- * court and status filters; a table on desktop and cards on phones; "Download spreadsheet" (CSV)
+ * court and Status (Booked, Played, Cancelled) filters; a table on desktop and cards on phones; "Download spreadsheet" (CSV)
  * and "Download Excel" with the same filters; "Show more" paging; the three charts below (G26).
  */
 export default function HistoryPage() {
@@ -263,21 +266,14 @@ export default function HistoryPage() {
             ]}
             className="font-semibold sm:w-44"
           />
-        </div>
-        <div
-          role="group"
-          aria-label="What happened"
-          className="flex gap-2 overflow-x-auto pb-1 lg:ml-auto lg:pb-0"
-        >
-          {STATUS_CHIPS.map((chip) => (
-            <Chip
-              key={chip.value}
-              selected={status === chip.value}
-              onClick={() => setStatus(chip.value)}
-            >
-              {chip.label}
-            </Chip>
-          ))}
+          <Select
+            label="Status"
+            hideLabel
+            value={status}
+            onChange={(e) => setStatus(e.target.value as StatusFilter)}
+            options={STATUS_OPTIONS}
+            className="font-semibold sm:w-44"
+          />
         </div>
       </div>
 

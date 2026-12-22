@@ -49,14 +49,18 @@ describe('History & export', () => {
     expect(await screen.findByRole('heading', { name: 'Bookings per month' })).toBeVisible();
   });
 
-  it('filters by what happened with the outcome chips the API has (#70): Played or Cancelled', async () => {
+  it('filters with a Status dropdown: All statuses, Booked, Played or Cancelled (22 Dec 2026)', async () => {
     const urls = historyRequests();
     const { user } = await open();
-    const chips = within(screen.getByRole('group', { name: 'What happened' }))
-      .getAllByRole('button')
-      .map((b) => b.textContent);
-    expect(chips).toEqual(['All', 'Played', 'Cancelled']);
-    await user.click(screen.getByRole('button', { name: 'Cancelled' }));
+    const status = screen.getByRole('combobox', { name: 'Status' });
+    expect(
+      within(status)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['All statuses', 'Booked', 'Played', 'Cancelled']);
+    expect(status).toHaveDisplayValue('All statuses');
+    expect(screen.queryByRole('group', { name: 'What happened' })).not.toBeInTheDocument();
+    await user.selectOptions(status, 'Cancelled');
     await waitFor(() => expect(urls.at(-1)!.searchParams.getAll('outcome')).toEqual(['cancelled']));
     expect(urls.at(-1)!.searchParams.has('status')).toBe(false);
     await waitFor(() =>
@@ -64,12 +68,35 @@ describe('History & export', () => {
         expect(row).toHaveTextContent(/Cancelled by (student|office)/),
       ),
     );
+    await user.selectOptions(status, 'All statuses');
+    await waitFor(() =>
+      expect(
+        bodyRows(screen.getByRole('table', HISTORY_TABLE)).some((row) =>
+          /Played|Booked/.test(row.textContent ?? ''),
+        ),
+      ).toBe(true),
+    );
+  });
+
+  it('"Booked" lists only bookings still to be played (outcome=upcoming)', async () => {
+    const urls = historyRequests();
+    const { user } = await open();
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'Booked');
+    await waitFor(() => expect(urls.at(-1)!.searchParams.getAll('outcome')).toEqual(['upcoming']));
+    await waitFor(() => {
+      const rows = bodyRows(screen.getByRole('table', HISTORY_TABLE));
+      expect(rows.length).toBeGreaterThan(0);
+      rows.forEach((row) => {
+        expect(within(row).getByText('Booked')).toBeInTheDocument();
+        expect(row).not.toHaveTextContent(/Played|Cancelled/);
+      });
+    });
   });
 
   it('"Played" never lists a booking that has not ended yet', async () => {
     const urls = historyRequests();
     const { user } = await open();
-    await user.click(screen.getByRole('button', { name: 'Played' }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'Played');
     await waitFor(() => expect(urls.at(-1)!.searchParams.getAll('outcome')).toEqual(['played']));
     await waitFor(() => {
       const rows = bodyRows(screen.getByRole('table', HISTORY_TABLE));
@@ -168,7 +195,7 @@ describe('History & export', () => {
     URL.createObjectURL = createUrl;
     URL.revokeObjectURL = vi.fn();
     const { user } = await open();
-    await user.click(screen.getByRole('button', { name: 'Played' }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'Played');
     await user.click(screen.getByRole('button', { name: 'Download spreadsheet' }));
     expect(await screen.findByText('Spreadsheet downloaded.')).toBeVisible();
     const csv = urls.find((u) => u.searchParams.get('format') === 'csv')!;
@@ -241,8 +268,13 @@ describe('History & export', () => {
     Object.assign(a, { status: 'CANCELLED_BY_ADMIN', cancellation_reason: 'VERIFICATION_EXPIRED' });
     Object.assign(b, { status: 'CANCELLED_BY_ADMIN', cancellation_reason: 'Court flooded' });
     const { user } = await open();
-    await user.click(screen.getByRole('button', { name: 'Cancelled' }));
-    expect(await screen.findByText('ID check ended')).toBeVisible();
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'Cancelled');
+    await waitFor(() =>
+      bodyRows(screen.getByRole('table', HISTORY_TABLE)).forEach((row) =>
+        expect(row).toHaveTextContent(/Cancelled by (student|office)/),
+      ),
+    );
+    expect((await screen.findAllByText('ID check ended'))[0]).toBeVisible();
     expect(screen.getByText('Court flooded')).toBeVisible();
     expect(screen.queryByText('VERIFICATION_EXPIRED')).not.toBeInTheDocument();
   });

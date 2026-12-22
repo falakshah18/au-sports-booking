@@ -2,12 +2,13 @@
 
 Writing flushes only: the calling service commits. ``add_audit_log()`` is the only code that
 creates ``AuditLog`` rows (``record_audit()`` in ``app/services/audit.py`` wraps it); a unit test
-checks that. Reading is the Activity log (``list_audit_logs()``, #71); the labels of the targets
-it shows come from ``app/repositories/audit_targets.py``.
+checks that. Reading is the Activity log (``list_audit_logs()``, #71) and its download
+(``count_audit_logs()`` and ``stream_audit_logs()``, the same filters and order); the labels of the
+targets it shows come from ``app/repositories/audit_targets.py``.
 """
 
 import uuid
-from collections.abc import Collection, Mapping
+from collections.abc import AsyncIterator, Collection, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -26,6 +27,9 @@ from app.models.program import Program
 from app.models.sport import Sport, Venue
 from app.models.user import User
 from app.repositories.users import LIKE_ESCAPE, escape_like
+
+# Rows fetched per server-side cursor batch by stream_audit_logs().
+STREAM_BATCH = 500
 
 # Audit rows can never be changed or deleted, so keys that name a secret or an ID photo path are
 # refused outright (matched case-insensitively, at any depth).
@@ -252,6 +256,33 @@ def _conditions(filters: AuditLogFilters) -> list[ColumnElement[bool]]:
     return conditions
 
 
+async def count_audit_logs(session: AsyncSession, filters: AuditLogFilters) -> int:
+    """How many audit rows match ``filters`` (the list's ``total``, the download's row count)."""
+    stmt = select(func.count()).select_from(AuditLog).where(*_conditions(filters))
+    total: int = (await session.execute(stmt)).scalar_one()
+    return total
+
+
+def _rows_statement(filters: AuditLogFilters) -> Select[AuditLog, str | None, str, Role]:
+    """Every matching row with its actor's current name, email and role, newest first."""
+    actor = aliased(User)
+    return (
+        select(AuditLog, actor.full_name, actor.email, actor.role)
+        .outerjoin(actor, actor.id == AuditLog.actor_id)
+        .where(*_conditions(filters))
+        .order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
+    )
+
+
+def _row(log: AuditLog, name: str | None, email: str | None, role: Role | None) -> AuditLogRow:
+    return AuditLogRow(
+        log=log,
+        actor_name=name,
+        actor_email=email,
+        actor_role=_role_at_the_time(log.actor_role, current=role),
+    )
+
+
 async def list_audit_logs(
     session: AsyncSession, filters: AuditLogFilters, *, page: int, page_size: int
 ) -> AuditLogPage:
@@ -263,28 +294,30 @@ async def list_audit_logs(
     student of a booking, a court or its sport (courts, blocks, block series), a sport or a
     programme. ``total`` counts every matching row. The caller bounds ``page_size``.
     """
-    conditions = _conditions(filters)
-    count_stmt = select(func.count()).select_from(AuditLog).where(*conditions)
-    total = (await session.execute(count_stmt)).scalar_one()
-    actor = aliased(User)
-    stmt = (
-        select(AuditLog, actor.full_name, actor.email, actor.role)
-        .outerjoin(actor, actor.id == AuditLog.actor_id)
-        .where(*conditions)
-        .order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
-        .offset((page - 1) * page_size)
-        .limit(page_size)
-    )
-    rows = [
-        AuditLogRow(
-            log=log,
-            actor_name=name,
-            actor_email=email,
-            actor_role=_role_at_the_time(log.actor_role, current=role),
-        )
-        for log, name, email, role in (await session.execute(stmt)).all()
-    ]
+    total = await count_audit_logs(session, filters)
+    stmt = _rows_statement(filters).offset((page - 1) * page_size).limit(page_size)
+    result = (await session.execute(stmt)).all()
+    rows = [_row(log, name, email, role) for log, name, email, role in result]
     return AuditLogPage(rows=rows, total=total)
+
+
+async def stream_audit_logs(
+    session: AsyncSession, filters: AuditLogFilters
+) -> AsyncIterator[list[AuditLogRow]]:
+    """Every matching row, newest first, in batches of up to ``STREAM_BATCH`` (the download).
+
+    One statement through a server-side cursor, so the whole export reads one snapshot and never
+    holds every row. The caller may run other queries on ``session`` between batches (the target
+    labels): the cursor stays open inside the transaction.
+    """
+    result = await session.stream(
+        _rows_statement(filters).execution_options(yield_per=STREAM_BATCH)
+    )
+    try:
+        async for partition in result.partitions():
+            yield [_row(log, name, email, role) for log, name, email, role in partition]
+    finally:
+        await result.close()
 
 
 def _role_at_the_time(stored: str | None, *, current: Role | None) -> Role | None:

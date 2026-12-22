@@ -122,7 +122,7 @@ their own home.
 | `/admin/rules`         | `manage_setup`    | `features/rules/RulesPage`                 | Edit and publish the rules students agree to.                     |
 | `/admin/privacy`       | `manage_setup`    | `features/privacy/PrivacyEditorPage`       | Edit and publish the public privacy notice, with a live preview.  |
 | `/admin/history`       | `view_history`    | `features/history/HistoryPage`             | Booking history, three charts, export.                            |
-| `/admin/audit`         | `view_audit_log`  | `features/audit/AuditPage`                 | Activity log and email problems.                                  |
+| `/admin/audit`         | `view_audit_log`  | `features/audit/AuditPage`                 | Activity log, its CSV / Excel download, and email problems.       |
 | `/admin/more`          | any staff role    | `features/more/MorePage`                   | Mobile menu of the pages that do not fit in the bottom tabs.      |
 
 Each route has a `handle` object (`layouts/routeHandle.ts`) with the page `title` (used for the
@@ -263,7 +263,7 @@ Endpoints the app calls (paths under `/api/v1`):
 | Blocks     | `GET` and `POST /admin/blocks`, `POST /admin/blocks/preview`, `PATCH` and `DELETE /admin/blocks/{id}`        |
 | Setup      | `GET` and `PATCH /admin/settings`; `GET` and `POST /admin/sports`; `PATCH /admin/sports/{id}` (also as a preview) |
 | Staff      | `GET` and `POST /admin/staff`; `PATCH` and `DELETE /admin/staff/{id}`                                        |
-| Reports    | `GET /admin/bookings/history` (also the export download), `GET /admin/audit-logs`                            |
+| Reports    | `GET /admin/bookings/history` (also the export download), `GET /admin/audit-logs` (also the export download) |
 | Email      | `GET /admin/email-outbox/summary`, `GET /admin/email-outbox`, `POST /admin/email-outbox/{id}/retry`         |
 
 ### Polling
@@ -440,7 +440,7 @@ Query hooks; `*Model.ts` and similar files hold plain functions with no React.
 | Folder     | Main files                                                                                                                        |
 | ---------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | `staff`    | `StaffPage` (list), `AddStaffSheet`, `ChangeRoleSheet`, `RoleCards` (role picker), `RoleMatrix` ("what each role can do"), `SuperAdminConfirm`, `StaffRoleTag`, `roleCopy.ts`, `queries.ts` (`useStaff`, `useAddStaff`, `useUpdateStaffRole`, `useRemoveStaff`). |
-| `settings` | `SettingsPage` (rules as sentences with inline selects), `RuleParts.tsx` (`PillSelect`, `PillTime`, `RuleSentence`), `StickySaveBar.tsx`, `settingsPatch.ts` (sends only changed keys). |
+| `settings` | `SettingsPage` (rules as sentences with inline selects), `RuleParts.tsx` (`PillSelect`, `PillTime`, `PillNumber`, `RuleSentence`), `StickySaveBar.tsx`, `settingsPatch.ts` (sends only changed keys), `validityMonths.ts` (`parseValidityMonths`: the renewal box accepts only a whole number 1–60). |
 | `sports`   | `SportsPage` (one card per sport: court stepper, rename, close or reopen), `NameSheet` (add or rename), `ConfirmSheet` (warning with numbers before cancelling bookings), `sportsModel.ts` (name checks, wording), `queries.ts` (`useAdminSports`, `useChangePreview`, `useCreateSport`, `useUpdateSport`). |
 | `rules`    | `RulesPage` (one rule per line, preview; publishing makes a new version), `rulesModel.ts` (text to list and back, validation), `queries.ts` (`useAdminTerms`, `usePublishTerms`). |
 | `privacy`  | `PrivacyEditorPage` (`/admin/privacy`, Super admin only): see 6.11.                                                              |
@@ -449,12 +449,13 @@ Query hooks; `*Model.ts` and similar files hold plain functions with no React.
 
 | File                                       | What it does                                                                   |
 | ------------------------------------------ | ------------------------------------------------------------------------------ |
-| `history/HistoryPage.tsx`                  | Filters, "Show more" paging, export download.                                  |
+| `history/HistoryPage.tsx`                  | Filters (Status dropdown: Booked, Played, Cancelled), "Show more" paging, export download. |
 | `history/HistoryCharts.tsx`                | Three charts (bookings per month, use by court, busiest hours). Bars are drawn in HTML; each chart has a text summary and a real table. No chart library is installed. |
 | `history/chartData.ts`                     | Turns analytics numbers into chart series.                                     |
 | `history/dates.ts`                         | Plain date labels (display only).                                              |
 | `history/queries.ts`                       | `useHistory`, `useAnalytics`, `downloadHistory`.                               |
-| `audit/AuditPage.tsx`                      | Activity log with search and paging.                                           |
+| `audit/AuditPage.tsx`                      | Activity log with search and paging; "Download spreadsheet" (CSV) and "Download Excel" for the current filters, as on History. |
+| `audit/queries.ts`                         | `downloadAuditLog` (`downloadAuditExport` in `lib/api/endpoints.ts`, then `saveFile`). |
 | `audit/EmailProblems.tsx`                  | Failed or delayed emails, "Try again" (Super admin), last run of each daily job. |
 | `audit/auditCopy.ts`, `audit/emailCopy.ts` | Plain-word labels for log actions, fields and email templates.                 |
 
@@ -524,6 +525,7 @@ the only cue.
 | `cancellationReason.ts`                    | Words for why a booking was cancelled, for students and for staff.                    |
 | `deletedUser.ts`                           | Shows "Deleted user" for anonymised accounts.                                         |
 | `staffBooking.ts`                          | The "Staff" label for staff members' own bookings.                                    |
+| `saveFile.ts`                              | Saves a downloaded file (History and Activity log spreadsheets) with the server's filename. |
 | `cspNonce.ts`                              | Reads the CSP nonce that nginx writes into `index.html`.                              |
 | `useMediaQuery.ts`, `cn.ts`, `initials.ts` | Breakpoint hook (desktop is 1024 px and up), class joiner, avatar initials.           |
 

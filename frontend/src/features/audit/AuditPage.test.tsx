@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuditEntry, EmailOutboxItem } from '@/lib/api/types';
 import { db, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
@@ -502,6 +502,175 @@ describe('Activity log: filters that cannot go wrong (R4 attacks)', () => {
     await waitFor(() => expect(screen.queryByText('Activity log')).not.toBeInTheDocument());
     expect(screen.queryByRole('list', { name: 'Changes, newest first' })).toBeNull();
     expect(screen.queryByText(/couldn't be sent/)).not.toBeInTheDocument();
+  });
+});
+
+describe('Activity log: download (export, 22 Dec 2026)', () => {
+  /** Stops the browser download and records the file name each click would save. */
+  function stubDownload() {
+    const saved: string[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      saved.push(this.download);
+    });
+    URL.createObjectURL = vi.fn(() => 'blob:activity');
+    URL.revokeObjectURL = vi.fn();
+    return { click, saved };
+  }
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each(['super_admin', 'admin'] as const)(
+    'offers "Download spreadsheet" and "Download Excel" to a %s',
+    async (persona) => {
+      renderApp('/admin/audit', { persona });
+      await changes();
+      expect(screen.getByRole('button', { name: 'Download spreadsheet' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Download Excel' })).toBeEnabled();
+    },
+  );
+
+  it('downloads the spreadsheet with the current filters and no paging', async () => {
+    const urls = auditRequests();
+    const { click, saved } = stubDownload();
+    const { user } = open();
+    await changes();
+    const who = screen.getByRole('combobox', { name: 'Who' });
+    await within(who).findByRole('option', { name: /Ravi Kumar/ });
+    await user.selectOptions(who, 'u-ravi');
+    await user.type(screen.getByLabelText('From'), '2026-12-01');
+    await user.type(screen.getByRole('searchbox', { name: 'Search' }), ' Ravi ');
+    await waitFor(() => expect(urls.at(-1)!.searchParams.get('q')).toBe('Ravi'));
+    await user.click(screen.getByRole('button', { name: 'Download spreadsheet' }));
+    expect(await screen.findByText('Spreadsheet downloaded.')).toBeVisible();
+    const csv = urls.filter((u) => u.searchParams.get('format') === 'csv');
+    expect(csv).toHaveLength(1);
+    expect(Object.fromEntries(csv[0].searchParams)).toEqual({
+      actor_id: 'u-ravi',
+      from_date: '2026-12-01',
+      q: 'Ravi',
+      format: 'csv',
+    });
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(saved).toEqual(['au-sports-activity_2026-12-01_end.csv']);
+  });
+
+  it('downloads Excel with the xlsx format, and never sends a 1-character search', async () => {
+    const urls = auditRequests();
+    const { saved } = stubDownload();
+    const { user } = open();
+    await changes();
+    await user.type(screen.getByRole('searchbox', { name: 'Search' }), 'R');
+    expect(await screen.findByText('Type at least 2 characters to search.')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Download Excel' }));
+    expect(await screen.findByText('Spreadsheet downloaded.')).toBeVisible();
+    const xlsx = urls.find((u) => u.searchParams.get('format') === 'xlsx')!;
+    expect(Object.fromEntries(xlsx.searchParams)).toEqual({ format: 'xlsx' });
+    expect(saved).toEqual(['au-sports-activity_start_end.xlsx']);
+  });
+
+  it('shows the clicked button busy and turns both off until the file arrives', async () => {
+    stubDownload();
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.get(api('/admin/audit-logs'), async ({ request }) => {
+        if (new URL(request.url).searchParams.get('format') !== 'xlsx') return undefined;
+        await gate;
+        return new HttpResponse('x', {
+          headers: {
+            'Content-Disposition': 'attachment; filename="au-sports-activity_start_end.xlsx"',
+          },
+        });
+      }),
+    );
+    const { user } = open();
+    await changes();
+    const excel = screen.getByRole('button', { name: 'Download Excel' });
+    const spreadsheet = screen.getByRole('button', { name: 'Download spreadsheet' });
+    await user.click(excel);
+    await waitFor(() => expect(excel).toHaveAttribute('aria-busy', 'true'));
+    expect(excel).toBeDisabled();
+    expect(spreadsheet).toBeDisabled();
+    expect(spreadsheet).not.toHaveAttribute('aria-busy');
+    release();
+    expect(await screen.findByText('Spreadsheet downloaded.')).toBeVisible();
+    expect(excel).toBeEnabled();
+    expect(spreadsheet).toBeEnabled();
+    expect(excel).not.toHaveAttribute('aria-busy');
+  });
+
+  it('shows the server sentence when a download is too big, and a plain one when it fails', async () => {
+    const { click } = stubDownload();
+    server.use(
+      http.get(api('/admin/audit-logs'), ({ request }) => {
+        const format = new URL(request.url).searchParams.get('format');
+        if (format === 'csv') {
+          return HttpResponse.json(
+            {
+              error_code: 'VALIDATION_ERROR',
+              message:
+                'That is more than 100,000 changes. Choose a shorter date range or add a filter.',
+            },
+            { status: 422 },
+          );
+        }
+        if (format === 'xlsx') {
+          return HttpResponse.json(
+            { error_code: 'SERVER_ERROR', message: 'psycopg OperationalError' },
+            { status: 500 },
+          );
+        }
+        return undefined;
+      }),
+    );
+    const { user } = open();
+    const list = await changes();
+    await user.click(screen.getByRole('button', { name: 'Download spreadsheet' }));
+    expect(await screen.findByText(/more than 100,000 changes/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Download Excel' }));
+    expect(
+      await screen.findByText('Something went wrong on our side. Please try again.'),
+    ).toBeVisible();
+    expect(screen.queryByText(/psycopg/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Spreadsheet downloaded.')).not.toBeInTheDocument();
+    expect(click).not.toHaveBeenCalled();
+    // The page stays as it was, and both buttons can be tried again.
+    expect(list).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Download spreadsheet' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Download Excel' })).toBeEnabled();
+  });
+
+  it('turns the downloads off while the dates are reversed, and never sends them', async () => {
+    const urls = auditRequests();
+    const { user } = open();
+    await changes();
+    await user.type(screen.getByLabelText('From'), '2026-12-11');
+    await user.type(screen.getByLabelText('To'), '2026-12-01');
+    expect(await screen.findByText('The first date is after the last date.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Download spreadsheet' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Download Excel' })).toBeDisabled();
+    expect(urls.some((u) => u.searchParams.has('format'))).toBe(false);
+  });
+
+  it('a 401 during the download signs the user out, like every other request', async () => {
+    const { user, router } = open();
+    await changes();
+    server.use(
+      http.get(api('/admin/audit-logs'), ({ request }) =>
+        new URL(request.url).searchParams.get('format') === 'csv'
+          ? HttpResponse.json(
+              { error_code: 'UNAUTHENTICATED', message: 'Your session has ended.' },
+              { status: 401 },
+            )
+          : undefined,
+      ),
+    );
+    await user.click(screen.getByRole('button', { name: 'Download spreadsheet' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/login'));
   });
 });
 

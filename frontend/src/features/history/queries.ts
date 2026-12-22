@@ -2,6 +2,7 @@ import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-qu
 import { downloadHistoryExport, getAnalytics, getHistory } from '@/lib/api/endpoints';
 import { queryKeys } from '@/lib/api/queryKeys';
 import type { ExportFormat, HistoryParams, IsoDate } from '@/lib/api/types';
+import { saveFile } from '@/lib/saveFile';
 
 export const HISTORY_PAGE_SIZE = 25;
 
@@ -36,13 +37,5 @@ export function useAnalytics(range: { from_date: IsoDate; to_date: IsoDate }) {
  * link with the server's filename.
  */
 export async function downloadHistory(params: HistoryParams, format: ExportFormat): Promise<void> {
-  const { blob, filename } = await downloadHistoryExport(params, format);
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1_000);
+  saveFile(await downloadHistoryExport(params, format));
 }

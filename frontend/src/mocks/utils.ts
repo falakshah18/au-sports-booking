@@ -120,3 +120,23 @@ export function paginate<T>(items: T[], page = 1, pageSize = 25) {
     page_size: pageSize,
   };
 }
+
+/** The API's formula guard: a text cell starting with = + - @ tab or CR gets a leading "'". */
+export function guardCell(text: string | null | undefined): string {
+  if (!text) return '';
+  return /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+}
+
+function csvCell(value: string | number | null | undefined): string {
+  const text = value === null || value === undefined ? '' : String(value);
+  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+/** A CSV file as the API sends it: a BOM (so Excel reads UTF-8 names), CRLF line ends. */
+export function csvFile(
+  header: readonly string[],
+  rows: readonly (readonly (string | number | null | undefined)[])[],
+): string {
+  const lines = rows.map((row) => row.map(csvCell).join(','));
+  return `${String.fromCharCode(0xfeff)}${[header.join(','), ...lines].join('\r\n')}\r\n`;
+}

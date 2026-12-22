@@ -11,6 +11,9 @@
 - writes the plain-English ``summary`` (``app/services/audit_summaries.py``);
 - masks secrets and ID photo paths in ``details`` should an old row hold any.
 
+``build_filters()`` and ``build_items()`` are shared with the download
+(``app/services/activity_export.py``), so a spreadsheet row says exactly what the page says.
+
 Nothing here logs ``details``, names or the search text.
 """
 
@@ -56,6 +59,8 @@ __all__ = [
     "REDACTED",
     "SEARCH_TOO_SHORT",
     "TRUNCATED",
+    "build_filters",
+    "build_items",
     "court_label",
     "list_activity",
     "redact_details",
@@ -314,7 +319,7 @@ def _actor_words(row: AuditLogRow) -> str:
 # --- The page ----------------------------------------------------------------------------------
 
 
-def _filters(
+def build_filters(
     *,
     actor_id: uuid.UUID | None,
     action_types: Sequence[AuditAction],
@@ -324,6 +329,10 @@ def _filters(
     to_date: date | None,
     q: str | None,
 ) -> AuditLogFilters:
+    """Validate and normalise the Activity log query (``422 VALIDATION_ERROR`` when it is bad).
+
+    See ``list_activity()`` for the rules.
+    """
     if from_date is not None and to_date is not None and from_date > to_date:
         raise ApiError(422, ErrorCode.VALIDATION_ERROR, DATE_RANGE_INVALID)
     term = q.strip() if q is not None else None
@@ -385,7 +394,7 @@ async def list_activity(
     action). The router bounds ``page``, ``page_size`` and the number of action types and
     validates them and ``target_type`` against the enums.
     """
-    filters = _filters(
+    filters = build_filters(
         actor_id=actor_id,
         action_types=action_types,
         target_type=target_type,
@@ -395,12 +404,21 @@ async def list_activity(
         q=q,
     )
     result = await audit_repo.list_audit_logs(session, filters, page=page, page_size=page_size)
+    items = await build_items(session, result.rows)
+    return AuditLogList(items=items, total=result.total, page=page, page_size=page_size)
+
+
+async def build_items(session: AsyncSession, rows: list[AuditLogRow]) -> list[AuditLogItem]:
+    """The API items for ``rows``: labels looked up once for all of them, then each summary.
+
+    A fixed number of queries whatever the number of rows (one per target type present).
+    """
     resolved = await _resolve_targets(
-        session, ((row.log.target_type, row.log.target_id) for row in result.rows)
+        session, ((row.log.target_type, row.log.target_id) for row in rows)
     )
-    await _labels_of_deleted_targets(session, result.rows, resolved)
+    await _labels_of_deleted_targets(session, rows, resolved)
     items: list[AuditLogItem] = []
-    for row in result.rows:
+    for row in rows:
         log = row.log
         details = redact_details(log.details)
         target = _target_info((log.target_type, log.target_id), details, resolved)
@@ -427,4 +445,4 @@ async def list_activity(
                 created_at=to_ist(log.created_at),
             )
         )
-    return AuditLogList(items=items, total=result.total, page=page, page_size=page_size)
+    return items
