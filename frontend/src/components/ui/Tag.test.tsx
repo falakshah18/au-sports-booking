@@ -49,6 +49,13 @@ describe('Tag (AU Native, 21 Dec)', () => {
     expect(svg).toHaveAttribute('width', '15');
   });
 
+  it('can wrap a long status in a narrow table cell (opt-in, tags stay nowrap by default)', () => {
+    render(<Tag wrap>Booked by staff member</Tag>);
+    const tag = screen.getByText('Booked by staff member');
+    expect(tag).toHaveClass('max-w-full', 'wrap-anywhere', 'whitespace-normal');
+    expect(tag).not.toHaveClass('whitespace-nowrap');
+  });
+
   it('takes extra classes', () => {
     render(<Tag className="ml-2">Staff</Tag>);
     expect(screen.getByText('Staff')).toHaveClass('ml-2');

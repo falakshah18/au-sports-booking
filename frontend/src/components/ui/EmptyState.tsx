@@ -40,14 +40,16 @@ export function EmptyState({
   if (native) {
     return (
       <div className={cn(framed ? 'px-5 pt-5 pb-8' : 'border-t border-ink pt-5 pb-8', className)}>
-        <div className="flex items-center gap-2.5">
+        <div className="flex min-w-0 items-center gap-2.5">
           <Icon aria-hidden="true" size={22} strokeWidth={1.6} className="shrink-0 text-slate" />
-          <Title className="font-display text-[1.375rem] leading-[1.15] font-bold text-ink">
+          <Title className="min-w-0 font-display text-[1.375rem] leading-[1.15] font-bold wrap-anywhere text-ink">
             {title}
           </Title>
         </div>
         {text && (
-          <p className="mt-1.5 max-w-md text-[0.9375rem] leading-[1.45] text-charcoal">{text}</p>
+          <p className="mt-1.5 max-w-md text-[0.9375rem] leading-[1.45] wrap-anywhere text-charcoal">
+            {text}
+          </p>
         )}
         {action && <div className="mt-5 flex flex-wrap gap-2">{action}</div>}
       </div>

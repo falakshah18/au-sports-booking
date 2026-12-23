@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Ban, CalendarCheck, CircleCheck, IdCard, Undo2, type LucideIcon } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Banner, Button, Card, PageHeader, Skeleton, useToast } from '@/components/ui';
 import { isApiError } from '@/lib/api/client';
 import { updateAdminSettings } from '@/lib/api/endpoints';
@@ -64,7 +64,7 @@ function Section({
 }) {
   const id = `rules-${title.toLowerCase().replace(/\W+/g, '-')}`;
   return (
-    <Card as="section" padding="lg" aria-labelledby={id}>
+    <Card as="section" padding="lg" aria-labelledby={id} className="min-w-0">
       <h2 id={id} className="mb-2 flex items-center gap-2 text-[1.0625rem] font-semibold text-ink">
         <Icon aria-hidden="true" size={18} strokeWidth={1.75} className="text-charcoal" />
         {title}
@@ -94,6 +94,7 @@ export default function SettingsPage() {
   const [warnings, setWarnings] = useState<string[]>([]);
   /** The renewal box as typed (null: show the value); kept apart so "" or "61" can be shown. */
   const [validityText, setValidityText] = useState<string | null>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
 
   const save = useMutation({
     mutationFn: (patch: SettingsPatch) => updateAdminSettings(patch),
@@ -198,9 +199,10 @@ export default function SettingsPage() {
   const lateExample = `Example: a ${clock(14 * 60)}–${clock(14 * 60 + slot)} PM game can still be booked until ${clock(14 * 60 + slot - value.walk_in_cutoff_mins)} PM.`;
 
   return (
-    <div>
+    <div className="min-w-0">
       <PageHeader
         title="Booking rules"
+        titleRef={titleRef}
         subtitle="Read each rule as a sentence. Click a highlighted value to change it."
       />
       {server.updated_at && (
@@ -232,7 +234,7 @@ export default function SettingsPage() {
         />
       ) : null}
 
-      <div className="flex flex-col gap-5">
+      <div className="flex min-w-0 flex-col gap-5">
         <Section icon={CalendarCheck} title="Booking">
           {/* api-design.md: each schedule change is audit-logged with before/after hours and
               `effective_at`, so historical usage numbers use the hours in force at the time. */}
@@ -460,6 +462,8 @@ export default function SettingsPage() {
           save.reset();
           setEdits({});
           setValidityText(null);
+          // The Discard button unmounts with the save bar: keep focus on the page, not <body>.
+          titleRef.current?.focus();
         }}
         onSave={onSave}
       />

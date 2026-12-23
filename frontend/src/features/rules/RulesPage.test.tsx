@@ -153,6 +153,7 @@ describe('Rules & regulations', () => {
     await user.type(editor, ' more');
     await user.click(screen.getByRole('button', { name: 'Discard changes' }));
     expect((editor as HTMLTextAreaElement).value).toBe(EDITABLE.join('\n'));
+    expect(screen.getByRole('heading', { level: 1, name: 'Rules & regulations' })).toHaveFocus();
   });
 
   it('shows the sports rules in the default text, with no alumni sentence and no locked rules', async () => {

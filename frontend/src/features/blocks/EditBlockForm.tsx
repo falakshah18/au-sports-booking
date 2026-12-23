@@ -137,7 +137,7 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
         </RadioGroup>
       )}
 
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid min-w-0 grid-cols-2 gap-3">
         <Input
           label="Starts"
           type="time"

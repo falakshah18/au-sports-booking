@@ -71,11 +71,11 @@ function parseNotice(body: string): Block[] {
 export function NoticeBody({ body }: { body: string }) {
   const blocks = parseNotice(body);
   return (
-    <div className="text-[1.0625rem] leading-[1.65] text-ink">
+    <div className="min-w-0 text-[1.0625rem] leading-[1.65] wrap-anywhere text-ink">
       {blocks.map((block, index) => (
         <Fragment key={index}>
           {block.kind === 'heading' ? (
-            <h2 className="mt-8 border-t border-line pt-6 font-display text-[1.375rem] leading-snug font-semibold text-ink first:mt-0 first:border-t-0 first:pt-0">
+            <h2 className="mt-8 min-w-0 border-t border-line pt-6 font-display text-[1.375rem] leading-snug font-semibold wrap-anywhere text-ink first:mt-0 first:border-t-0 first:pt-0">
               {block.text}
             </h2>
           ) : block.kind === 'list' ? (

@@ -55,7 +55,7 @@ export function StaffLayout() {
       <div className="staff-shell min-h-dvh">
         {/* Desktop top bar: AU Red, as the staff panel has always had it. */}
         <header className="on-dark fixed inset-x-0 top-0 z-30 hidden h-16 bg-au-red text-white lg:block">
-          <div className="flex h-full items-center gap-4 px-6">
+          <div className="flex h-full min-w-0 items-center gap-4 px-6">
             {/* min-h-11: a 44 px touch target (#92). aria-label is the only name: no double reading. */}
             <Link
               to="/admin"
@@ -66,7 +66,7 @@ export function StaffLayout() {
             </Link>
             <span aria-hidden="true" className="h-8 w-px bg-white/35" />
             <span className="text-lg font-semibold">Sports Office</span>
-            <div className="ml-auto flex items-center gap-3">
+            <div className="ml-auto flex min-w-0 items-center gap-3">
               <RoleTag role={role} variant="onDark" />
               <UserMenu showName={false} />
             </div>

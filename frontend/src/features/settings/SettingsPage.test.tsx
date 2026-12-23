@@ -55,6 +55,8 @@ describe('SettingsPage — Booking rules', () => {
     await user.click(screen.getByRole('button', { name: 'Discard' }));
     expect(saveBar()).not.toBeInTheDocument();
     expect(length).toHaveValue('60');
+    // The Discard button unmounts with the bar: focus must stay on the page, not <body>.
+    expect(screen.getByRole('heading', { level: 1, name: 'Booking rules' })).toHaveFocus();
   });
 
   it('shows the 6-month renewal and saves only the changed rules', async () => {

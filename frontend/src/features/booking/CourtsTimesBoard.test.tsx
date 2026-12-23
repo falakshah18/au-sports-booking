@@ -340,7 +340,9 @@ describe('BoardNote', () => {
       note({
         courts: [court(1, 'Court 1', [slot(16, 'blocked', '   '), slot(17, 'blocked', null)])],
       }),
-    ).toBe('Court 1 is closed 4:00 – 6:00 PM. Each slot is one hour. No free times are left on this day.');
+    ).toBe(
+      'Court 1 is closed 4:00 – 6:00 PM. Each slot is one hour. No free times are left on this day.',
+    );
   });
 
   it.each([
@@ -391,7 +393,7 @@ describe('BoardNote', () => {
 
   it('says the quota is why nothing can be booked, not that nothing is free', () => {
     expect(note({ courts: [court(1, 'Court 1', [slot(18, 'limit')])] })).toBe(
-      'Each slot is one hour. You\'ve used your bookings for this day.',
+      "Each slot is one hour. You've used your bookings for this day.",
     );
   });
 

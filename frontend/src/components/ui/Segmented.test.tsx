@@ -71,6 +71,14 @@ describe('Segmented', () => {
     expect(segment(/Upcoming/).parentElement).toHaveClass('bg-offwhite');
   });
 
+  it('pill labels shrink and wrap instead of forcing horizontal overflow', () => {
+    render(<Controlled fullWidth />);
+    for (const label of [segment(/Upcoming/), segment(/Past/)]) {
+      expect(label).toHaveClass('min-w-0', 'flex-1');
+      expect(label.className).not.toMatch(/whitespace-nowrap/);
+    }
+  });
+
   it('only calls onChange for a real change, with the option value', async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();

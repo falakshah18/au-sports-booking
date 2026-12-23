@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight, Radio, RotateCw } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Permission } from '@/auth/permissions';
 import { useCan } from '@/auth/useSession';
 import {
@@ -52,6 +52,34 @@ export default function TodayPage() {
   const [selected, setSelected] = useState<SelectedSlot | null>(null);
   const [hourTab, setHourTab] = useState<HourTab>('now');
   const [showEarlier, setShowEarlier] = useState(false);
+  /** The board cell that opened the desktop panel: focus returns there when the panel closes. */
+  const rosterTrigger = useRef<HTMLButtonElement | null>(null);
+  const rosterWasOpen = useRef(false);
+  const focusSlot = selected;
+  const selectedOnBoard =
+    focusSlot !== null &&
+    Boolean(
+      board?.venues.some(
+        (venue) =>
+          venue.venue_id === focusSlot.venueId &&
+          venue.slots.some((slot) => sameSlot(focusSlot, venue.venue_id, slot.start)),
+      ),
+    );
+  const desktopRosterOpen = isWide && selectedOnBoard;
+  useEffect(() => {
+    if (!isWide) {
+      rosterWasOpen.current = false;
+      return;
+    }
+    if (desktopRosterOpen) {
+      rosterWasOpen.current = true;
+      return;
+    }
+    if (!rosterWasOpen.current) return;
+    rosterWasOpen.current = false;
+    // Only when the close removed the focused control: a click elsewhere keeps its own focus.
+    if (document.activeElement === document.body) rosterTrigger.current?.focus();
+  }, [isWide, desktopRosterOpen]);
 
   if (isPending) return <TodaySkeleton />;
   if (isError && !board) {
@@ -195,7 +223,10 @@ export default function TodayPage() {
                 nowStart={currentIdx >= 0 ? columns[currentIdx].start : null}
                 nowMs={nowMs}
                 selected={selected}
-                onSelect={setSelected}
+                onSelect={(slot, trigger) => {
+                  rosterTrigger.current = trigger ?? null;
+                  setSelected(slot);
+                }}
               />
             )}
             <BoardKey />

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { PillSelect, RuleSentence } from './RuleParts';
+import { PillSelect, PillTime, RuleSentence } from './RuleParts';
 
 const OPTIONS = [
   { value: '3', label: '3 months' },
@@ -18,6 +18,19 @@ describe('PillSelect (<ValuePill>, no "Not set yet" state since ADR-012)', () =>
       '3 months',
       '6 months',
     ]);
+  });
+
+  it('shrinks with the sentence at 200% text instead of widening the page', () => {
+    render(
+      <>
+        <PillSelect label="Approved access lasts" value="6" options={OPTIONS} onChange={vi.fn()} />
+        <PillTime label="Courts open at" value="08:00" onChange={vi.fn()} />
+      </>,
+    );
+    const select = screen.getByRole('combobox');
+    expect(select).toHaveClass('min-w-0', 'max-w-full');
+    expect(select.parentElement).toHaveClass('min-w-0', 'max-w-full');
+    expect(screen.getByLabelText('Courts open at')).toHaveClass('min-w-0', 'max-w-full');
   });
 
   it('reports the picked value as a string', () => {

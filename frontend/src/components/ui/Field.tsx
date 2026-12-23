@@ -41,7 +41,7 @@ export function Field({
   const describedBy = [hintId, errorId].filter(Boolean).join(' ') || undefined;
 
   return (
-    <div className={cn('flex flex-col gap-1.5', className)}>
+    <div className={cn('flex min-w-0 flex-col gap-1.5', className)}>
       <label htmlFor={controlId} className={cn('font-semibold text-ink', hideLabel && 'sr-only')}>
         {label}
         {/* A real space (not a margin): screen readers say "Note (optional)", not "Note(optional)". */}
@@ -80,7 +80,7 @@ export function Field({
 }
 
 export const controlClasses =
-  'block w-full rounded-au border border-control bg-white px-3.5 text-base text-ink ' +
+  'block w-full min-w-0 max-w-full rounded-au border border-control bg-white px-3.5 text-base text-ink ' +
   'placeholder:text-slate hover:border-slate disabled:cursor-not-allowed disabled:bg-offwhite disabled:text-slate ' +
   'aria-invalid:border-2 aria-invalid:border-danger';
 

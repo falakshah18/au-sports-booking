@@ -40,7 +40,7 @@ export function StudentLayout() {
             !staff && 'hidden lg:block',
           )}
         >
-          <div className="mx-auto flex h-appbar max-w-6xl items-center gap-6 px-4 lg:h-16 lg:gap-8 lg:px-6">
+          <div className="mx-auto flex h-appbar min-w-0 max-w-6xl items-center gap-6 px-4 lg:h-16 lg:gap-8 lg:px-6">
             {/* min-h-11: a 44 px touch target (#92). aria-label is the only name: no double reading. */}
             <Link
               to="/book"
@@ -70,9 +70,9 @@ export function StudentLayout() {
                 ))}
               </ul>
             </nav>
-            <div className="ml-auto flex items-center">
+            <div className="ml-auto flex min-w-0 items-center">
               {/* Staff: the account menu (name, email, Sign out) on every width; no student Profile. */}
-              <div className={staff ? undefined : 'hidden lg:block'}>
+              <div className={staff ? 'min-w-0' : 'hidden min-w-0 lg:block'}>
                 <UserMenu
                   tone="light"
                   profileTo={staff ? undefined : '/profile'}

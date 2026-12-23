@@ -404,7 +404,7 @@ export default function AuditPage() {
           <div
             role="group"
             aria-label="Dates"
-            className="grid grid-cols-2 items-start gap-3 sm:col-span-2"
+            className="grid min-w-0 grid-cols-2 items-start gap-3 sm:col-span-2"
           >
             <Input
               label="From"

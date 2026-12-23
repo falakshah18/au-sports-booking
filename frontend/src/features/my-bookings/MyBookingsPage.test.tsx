@@ -67,6 +67,8 @@ describe('MyBookingsPage — Upcoming (S09)', () => {
   it('lists the booking (no player counts), the free-cancel time and the office cancellation', async () => {
     renderPage();
     const list = await screen.findByRole('list', { name: 'Upcoming bookings' });
+    const group = screen.getByRole('group', { name: 'Show bookings' });
+    expect(group).toHaveAccessibleDescription(/one choice in a radio group/);
     expect(screen.getByRole('radio', { name: 'Upcoming 1' })).toBeChecked();
     expect(within(list).getByRole('heading', { name: '5:00 – 6:00 PM' })).toBeInTheDocument();
     expect(within(list).getByText('Table tennis, Table 1')).toBeInTheDocument();

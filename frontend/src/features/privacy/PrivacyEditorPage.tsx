@@ -52,6 +52,7 @@ export default function PrivacyEditorPage() {
   const [draftBase, setDraftBase] = useState<string | null>(null);
   const [reloading, setReloading] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const titleRef = useRef<HTMLHeadingElement>(null);
   const sending = useRef(false);
 
   if (notice.isPending) {
@@ -141,6 +142,7 @@ export default function PrivacyEditorPage() {
     <div>
       <PageHeader
         title="Privacy notice"
+        titleRef={titleRef}
         subtitle="The public notice that explains what the app collects, who sees it and how long it is kept. Only Super admins can change it."
       />
       <p className="mb-4 text-slate">
@@ -171,8 +173,8 @@ export default function PrivacyEditorPage() {
         />
       ) : null}
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <section aria-labelledby="privacy-edit-title">
+      <div className="grid min-w-0 gap-6 lg:grid-cols-2">
+        <section aria-labelledby="privacy-edit-title" className="min-w-0">
           <h2 id="privacy-edit-title" className="mb-2 text-[1.0625rem] font-semibold text-ink">
             Edit
           </h2>
@@ -194,17 +196,25 @@ export default function PrivacyEditorPage() {
             >
               Publish new version
             </Button>
-            <Button variant="secondary" disabled={draft === null} onClick={() => edit(null)}>
+            <Button
+              variant="secondary"
+              disabled={draft === null}
+              onClick={() => {
+                edit(null);
+                // Discarding disables this button; put focus somewhere stable first.
+                titleRef.current?.focus();
+              }}
+            >
               Discard changes
             </Button>
           </div>
         </section>
 
-        <section aria-labelledby="privacy-preview-title">
+        <section aria-labelledby="privacy-preview-title" className="min-w-0">
           <h2 id="privacy-preview-title" className="mb-2 text-[1.0625rem] font-semibold text-ink">
             What everyone sees
           </h2>
-          <Card className="font-au-body">
+          <Card className="min-w-0 font-au-body">
             {cleaned ? (
               <NoticeBody body={cleaned} />
             ) : (

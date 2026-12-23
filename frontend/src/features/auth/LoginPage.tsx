@@ -132,8 +132,7 @@ export default function LoginPage() {
 
         <div className="mt-auto px-5 md:mx-auto md:w-[min(100%-2.5rem,30rem)] md:px-0 lg:mx-0 lg:my-auto lg:w-full lg:max-w-[26rem]">
           <h1 className="font-display text-[clamp(2.125rem,10vw,2.625rem)] leading-[1.04] font-semibold tracking-[-0.02em] lg:font-bold lg:text-au-red [@media(max-height:660px)]:text-[2rem] lg:text-[clamp(2.5rem,6.6dvh,4rem)]">
-            Book a court{' '}
-            <br />
+            Book a court <br />
             on campus.
           </h1>
           <p className="mt-2.5 max-w-[34ch] text-base leading-[1.45] text-white/85 lg:mt-4 lg:max-w-none lg:text-charcoal [@media(max-height:660px)]:text-[0.9375rem] lg:text-[1.0625rem]">
