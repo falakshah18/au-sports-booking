@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight, Info } from 'lucide-react';
-import { useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useId, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
 import type { CourtSlots, Slot } from '@/lib/api/types';
 import { formatTime } from '@/lib/time';
 import { formatSlotRange, hourParts, slotKey } from './bookingUtils';
@@ -58,6 +58,9 @@ function EarlierToggle({
     </button>
   );
 }
+
+/** The focus ring reaches 5px past a cell's button (3px wide, 2px out): keep 6px clear. */
+const RING_ROOM_PX = 6;
 
 /** "7 PM" for a column head ("7:30 PM" keeps its minutes). */
 function shortHour(start: string): string {
@@ -163,6 +166,21 @@ export function CourtsTimesBoard({
     cell?.querySelector('button')?.focus();
   }
 
+  /**
+   * The court names stay pinned over the hours scrolled under them, and the browser's own focus
+   * scrolling ignores that: a cell focused there (the arrow keys, Tab back into a scrolled board)
+   * is scrolled out from under them, with room for its focus ring (review of #354, WCAG 2.4.11).
+   */
+  function keepClearOfCourtNames(event: FocusEvent<HTMLTableElement>) {
+    const scroller = scrollerRef.current;
+    const target = event.target as HTMLElement;
+    const names = target.closest('td')?.parentElement?.querySelector('th');
+    if (!scroller || !names) return;
+    const hidden =
+      names.getBoundingClientRect().right - (target.getBoundingClientRect().left - RING_ROOM_PX);
+    if (hidden > 0) scroller.scrollLeft = Math.max(0, scroller.scrollLeft - Math.ceil(hidden));
+  }
+
   /** Earlier / later buttons (mouse users without a trackpad): most of a screen at a time. */
   function scrollTimes(direction: 1 | -1) {
     const scroller = scrollerRef.current;
@@ -199,6 +217,7 @@ export function CourtsTimesBoard({
             className="w-full border-collapse"
             aria-describedby={keys.length > 1 ? hintId : undefined}
             onKeyDown={moveFocus}
+            onFocus={keepClearOfCourtNames}
           >
             <caption className="sr-only">
               {sportName}: courts and times. Each cell says if the court is free.

@@ -2,7 +2,7 @@ import { CalendarCheck, CalendarPlus, History, type LucideIcon } from 'lucide-re
 import { useRef, useState, type ReactNode } from 'react';
 import { useSession } from '@/auth/useSession';
 import { Banner, Button, ButtonLink, Segmented, Skeleton } from '@/components/ui';
-import { getErrorMessage, useMyBookings } from '@/lib/api';
+import { couldntRefresh, getErrorMessage, useMyBookings } from '@/lib/api';
 import { addDays, toIstDateString } from '@/lib/time';
 import { cancelInfo } from '@/features/booking/bookingUtils';
 import { useServerNow } from '@/features/booking/hooks';
@@ -109,7 +109,8 @@ export default function MyBookingsPage() {
         ))}
       </div>
     );
-  } else if (query.isError) {
+  } else if (query.isError && !data) {
+    // Only when there are none to show: a failed refresh (offline, on focus) keeps the list.
     body = (
       <Banner
         tone="danger"
@@ -207,6 +208,17 @@ export default function MyBookingsPage() {
           { value: 'past', label: 'Past' },
         ]}
       />
+      {couldntRefresh(query) && data && (
+        <div
+          role="status"
+          className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.9375rem] text-amber"
+        >
+          <span>Couldn&apos;t refresh your bookings. This list may be out of date.</span>
+          <Button size="sm" variant="secondary" onClick={() => void query.refetch()}>
+            Try again
+          </Button>
+        </div>
+      )}
       {body}
     </div>
   );

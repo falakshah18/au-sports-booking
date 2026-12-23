@@ -32,7 +32,9 @@ export interface DayStripProps {
 export function DayStrip({ today, selected, advanceDays, onSelect, ref }: DayStripProps) {
   const days = stripDays(today, advanceDays);
   return (
-    <div className="-mx-5 mt-4 overflow-x-auto [scrollbar-width:none] px-5 md:mx-0 md:px-0">
+    // A scroll box clips on every side: 6px of room around the days for the focus ring (3px,
+    // 2px out), taken back with negative margins so nothing moves (review of #354).
+    <div className="-mx-5 mt-2.5 -mb-1.5 overflow-x-auto [scrollbar-width:none] px-5 py-1.5 md:-mx-1.5 md:px-1.5">
       <div
         ref={ref}
         role="group"

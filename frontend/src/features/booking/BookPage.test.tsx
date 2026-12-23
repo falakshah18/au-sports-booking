@@ -4,6 +4,7 @@ import { onlineManager, QueryClient } from '@tanstack/react-query';
 import { delay, http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { queryKeys } from '@/lib/api';
+import { createQueryClient } from '@/lib/queryClient';
 import type { Me } from '@/lib/api/types';
 import { addDays } from '@/lib/time';
 import { mockToday } from '@/mocks/clock';
@@ -49,9 +50,8 @@ beforeEach(() => {
   ensureMockCsrfCookie();
 });
 
-function renderBook(path = '/book', me: Me = makeMe()) {
+function renderBook(path = '/book', me: Me = makeMe(), queryClient = createTestQueryClient()) {
   const user = userEvent.setup();
-  const queryClient = createTestQueryClient();
   const view = renderRoutes(
     [
       { path: '/book', element: <BookPage /> },
@@ -290,6 +290,20 @@ describe('BookPage — tablets (640-1023 px)', () => {
   });
 });
 
+describe('BookPage — the page column (review of #354, student-10)', () => {
+  it('is the centred column My bookings and Profile use, and starts at the left on a desktop', async () => {
+    // 768-1023 px (an iPad upright): without it "Book a court" started 20px in while the other
+    // tabs' titles started about 69px in, so the title jumped sideways between the tabs.
+    renderBook();
+    const heading = await screen.findByRole('heading', { level: 1, name: 'Book a court' });
+    const column = heading.closest('header')!.parentElement!;
+    // My bookings and Profile: `mx-auto max-w-2xl lg:mx-0`.
+    expect(column).toHaveClass('mx-auto', 'max-w-2xl', 'lg:mx-0');
+    // A desktop uses the whole width for the board and the rail.
+    expect(column).toHaveClass('lg:max-w-none');
+  });
+});
+
 describe('BookPage — phones need no colour key', () => {
   it('writes the state in every cell instead of a separate key', async () => {
     renderBook();
@@ -450,6 +464,44 @@ describe('BookPage — booking (S06, S07)', () => {
     expect(await findSlotCell(FOUR_PM)).not.toHaveAttribute('aria-disabled');
   });
 
+  /*
+   * Review of #354 (student-1): the toast's Undo kept the closure of the render where Book was
+   * tapped, when "You're in!" was not showing yet, so it never asked for focus; the toast then
+   * went and focus fell to <body>.
+   */
+  it('Undo in the toast on "You\'re in!" puts focus on the court just freed, never <body>', async () => {
+    const { user } = renderBook();
+    const dialog = await openSheet(user);
+    await user.click(bookButton(dialog));
+    await screen.findByRole('heading', { name: "You're in!" });
+    screen.getByRole('button', { name: 'Undo' }).focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText('Booking undone. The court is free again.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: FOUR_PM })).toHaveFocus());
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('Undo in the toast after Done (on the board) also puts focus on the court just freed', async () => {
+    const { user } = renderBook();
+    const dialog = await openSheet(user);
+    await user.click(bookButton(dialog));
+    await user.click(await screen.findByRole('button', { name: 'Done' }));
+    await findSlotCell('4:00 PM, Yours, Court 1');
+    screen.getByRole('button', { name: 'Undo' }).focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText('Booking undone. The court is free again.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: FOUR_PM })).toHaveFocus());
+  });
+
+  it('"Undo booking" on "You\'re in!" also puts focus on the court just freed', async () => {
+    const { user } = renderBook();
+    const dialog = await openSheet(user);
+    await user.click(bookButton(dialog));
+    await screen.findByRole('heading', { name: "You're in!" });
+    await user.click(screen.getByRole('button', { name: /^Undo booking/ }));
+    await waitFor(() => expect(screen.getByRole('button', { name: FOUR_PM })).toHaveFocus());
+  });
+
   it('"Done" goes back to the board, where the court now reads "Yours"', async () => {
     const { user } = renderBook();
     const dialog = await openSheet(user);
@@ -589,6 +641,26 @@ describe('BookPage — other booking errors keep the student on the board', () =
 });
 
 describe('BookPage — states', () => {
+  it('a failed background refresh of the sports keeps the board, with no error page over it', async () => {
+    // The app's queries use networkMode 'always': offline, or a failed refetch on focus, sets
+    // isError while the sports are still there. That must not swap the board for an error.
+    const { queryClient } = renderBook();
+    await findSlotCell(FOUR_PM);
+    server.use(http.get(api('/sports'), () => HttpResponse.error()));
+    await act(() => queryClient.refetchQueries({ queryKey: queryKeys.sports }));
+    await waitFor(() => expect(queryClient.getQueryState(queryKeys.sports)?.status).toBe('error'));
+    expect(screen.queryByText("We couldn't load the sports.")).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: FOUR_PM })).toBeInTheDocument();
+    expect(sportTile('Badminton')).toBeInTheDocument();
+  });
+
+  it('sports that never loaded still say so, with Try again', async () => {
+    server.use(http.get(api('/sports'), () => HttpResponse.error()));
+    renderBook();
+    expect(await screen.findByText("We couldn't load the sports.")).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
   it('keeps the board and offers Try again when a poll fails', async () => {
     const { user, queryClient } = renderBook();
     await findSlotCell(FOUR_PM);
@@ -614,7 +686,9 @@ describe('BookPage — states', () => {
       if (new URL(request.url).pathname.endsWith('/slots')) asked.push(request.url);
     });
     try {
-      renderBook();
+      // The app's own client (networkMode 'always', refetchOnReconnect), not the tests' default
+      // (review of #354, student-13: this test could not fail).
+      renderBook('/book', makeMe(), createQueryClient());
       await findSlotCell(FOUR_PM);
       act(() => onlineManager.setOnline(false));
       const line = await screen.findByText(
@@ -624,11 +698,30 @@ describe('BookPage — states', () => {
       expect(screen.queryByText(/Couldn't refresh/)).not.toBeInTheDocument();
       // The last times stay on the board.
       expect(screen.getByRole('button', { name: FOUR_PM })).toBeInTheDocument();
+
+      // Meanwhile someone books Court 1 at 4 PM, and the times on screen grow older than the
+      // grid's 5 seconds.
+      db.bookings.push({
+        id: 'b-while-offline',
+        user_id: db.users.find((u) => u.role === 'student' && u.id !== 'u-student-approved')!.id,
+        venue_id: 1,
+        sport_id: 1,
+        booking_date: mockToday(),
+        start_time: `${mockToday()}T16:00:00+05:30`,
+        end_time: `${mockToday()}T17:00:00+05:30`,
+        status: 'CONFIRMED',
+        cancellation_reason: null,
+        spot_no: 1,
+        created_at: `${mockToday()}T14:21:00+05:30`,
+      });
+      vi.setSystemTime(Date.now() + 6_000);
       const whileOffline = asked.length;
 
       act(() => onlineManager.setOnline(true));
       await waitFor(() => expect(screen.queryByText(/You're offline/)).not.toBeInTheDocument());
-      expect(asked.length).toBeGreaterThanOrEqual(whileOffline);
+      // Back online the board asks again at once (no 15 s wait) and shows the court as booked.
+      expect(await findSlotCell(bookedCell('4:00 PM', 'Court 1'))).toBeInTheDocument();
+      expect(asked.length).toBeGreaterThan(whileOffline);
     } finally {
       onlineManager.setOnline(true);
     }

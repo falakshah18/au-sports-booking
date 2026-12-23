@@ -101,6 +101,59 @@ describe('the install popup in the app', () => {
     expect(await screen.findByRole('dialog', { name: INSTALL_TITLE })).toBeInTheDocument();
   });
 
+  /*
+   * Review of #354 (student-9): asked for from the footer, the card opened at the bottom of the
+   * screen while focus stayed on the button under it, and nothing was read out: a VoiceOver user
+   * had to swipe past the end of the page to find the steps.
+   */
+  it('iPhone: "Install the app" moves focus into the card it opens, and Close puts it back', async () => {
+    stubDevice(PHONES.iphone);
+    renderApp('/login', { persona: 'signed_out' });
+    await signInHeading();
+    const button = screen.getByRole('button', { name: 'Install the app' });
+    button.focus();
+    fireEvent.click(button);
+    const sheet = await screen.findByRole('dialog', { name: INSTALL_TITLE });
+    // The card itself: read out by its name and its steps (its description).
+    await vi.waitFor(() => expect(sheet).toHaveFocus());
+    expect(sheet).toHaveAccessibleDescription(/^Tap Share, then Add to Home Screen\./);
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog', { name: INSTALL_TITLE })).not.toBeInTheDocument();
+    expect(button).toHaveFocus();
+  });
+
+  it('iPhone: Escape closes the card it opened and puts focus back on "Install the app"', async () => {
+    stubDevice(PHONES.iphone);
+    renderApp('/login', { persona: 'signed_out' });
+    await signInHeading();
+    const button = screen.getByRole('button', { name: 'Install the app' });
+    button.focus();
+    fireEvent.click(button);
+    const sheet = await screen.findByRole('dialog', { name: INSTALL_TITLE });
+    await vi.waitFor(() => expect(sheet).toHaveFocus());
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: INSTALL_TITLE })).not.toBeInTheDocument();
+    expect(button).toHaveFocus();
+  });
+
+  it('iPhone: the card already up by itself takes focus once "Install the app" is pressed', async () => {
+    stubDevice(PHONES.iphone);
+    renderApp('/login', { persona: 'signed_out' });
+    await signInHeading();
+    await passTime(INSTALL_SHEET_DELAY_MS);
+    const sheet = await screen.findByRole('dialog', { name: INSTALL_TITLE });
+    // Up by itself: it takes no focus.
+    expect(sheet).not.toHaveFocus();
+    const button = screen.getByRole('button', { name: 'Install the app' });
+    button.focus();
+    fireEvent.click(button);
+    await vi.waitFor(() => expect(sheet).toHaveFocus());
+    // Pressed again (focus moved back to the footer meanwhile): into the card again.
+    button.focus();
+    fireEvent.click(button);
+    await vi.waitFor(() => expect(sheet).toHaveFocus());
+  });
+
   it('appears on the student home (Book a court), above the bottom tabs', async () => {
     stubDevice(PHONES.android);
     renderApp('/book', { persona: 'student_approved' });

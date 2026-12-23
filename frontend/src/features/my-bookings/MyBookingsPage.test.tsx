@@ -1,7 +1,8 @@
-import { screen, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { queryKeys } from '@/lib/api';
 import type { Booking, Me, MyBookings } from '@/lib/api/types';
 import { addMinutes } from '@/lib/time';
 import { mockNow } from '@/mocks/clock';
@@ -22,14 +23,15 @@ beforeEach(() => {
 
 function renderPage(me: Me = makeMe()) {
   const user = userEvent.setup();
+  const queryClient = createTestQueryClient();
   renderRoutes(
     [
       { path: '/my-bookings', element: <MyBookingsPage /> },
       { path: '/book', element: <p>Book page</p> },
     ],
-    { initialPath: '/my-bookings', session: makeSession(me), queryClient: createTestQueryClient() },
+    { initialPath: '/my-bookings', session: makeSession(me), queryClient },
   );
-  return { user };
+  return { user, queryClient };
 }
 
 function fakeBooking(overrides: Partial<Booking>): Booking {
@@ -324,6 +326,41 @@ describe('MyBookingsPage — Upcoming (S09)', () => {
     renderPage({ ...me, settings: { ...me.settings, enable_self_cancellation: false } });
     expect(await screen.findByText(/Cancelling yourself is turned off/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+  });
+});
+
+/*
+ * The app's queries use networkMode 'always': offline, or a refetch on focus that fails, sets
+ * isError while the bookings are still there (review of #354). The list must stay.
+ */
+describe('MyBookingsPage — a refresh that fails', () => {
+  it('keeps the bookings on screen and offers Try again, instead of an error page', async () => {
+    const { user, queryClient } = renderPage();
+    const list = await screen.findByRole('list', { name: 'Upcoming bookings' });
+    server.use(http.get(api('/me/bookings'), () => HttpResponse.error()));
+    await act(() => queryClient.refetchQueries({ queryKey: queryKeys.myBookings }));
+    await waitFor(() =>
+      expect(queryClient.getQueryState(queryKeys.myBookings)?.status).toBe('error'),
+    );
+    expect(screen.queryByText("We couldn't load your bookings.")).not.toBeInTheDocument();
+    expect(list).toBeInTheDocument();
+    expect(within(list).getByText('Table tennis, Table 1')).toBeInTheDocument();
+    const notice = screen.getByText(/^Couldn't refresh your bookings/).closest('[role="status"]');
+    expect(notice).not.toBeNull();
+
+    server.resetHandlers();
+    await user.click(within(notice as HTMLElement).getByRole('button', { name: 'Try again' }));
+    await waitFor(() =>
+      expect(screen.queryByText(/^Couldn't refresh your bookings/)).not.toBeInTheDocument(),
+    );
+    expect(within(list).getByText('Table tennis, Table 1')).toBeInTheDocument();
+  });
+
+  it('bookings that never loaded still say so, with Try again', async () => {
+    server.use(http.get(api('/me/bookings'), () => HttpResponse.error()));
+    renderPage();
+    expect(await screen.findByText("We couldn't load your bookings.")).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
   });
 });
 

@@ -176,7 +176,7 @@ export default function LoginPage() {
             wide, so the button, the text and the footer share both edges at every width. Phones
             narrower than 440px: the screen less 20px each side; wider: centred. z-[1] keeps the
             logo above the text scrim, which reaches up behind it on short screens. */}
-        <div className="relative z-[1] mx-5 max-w-[400px] pt-[max(1.25rem,calc(env(safe-area-inset-top)+0.75rem))] sm:mx-auto sm:w-full lg:mx-0 lg:pt-0">
+        <div className="relative z-[1] mx-5 max-w-[400px] pt-[max(1.25rem,calc(env(safe-area-inset-top)+0.75rem))] min-[440px]:mx-auto min-[440px]:w-full lg:mx-0 lg:pt-0">
           {/* lazy: the logo the screen hides (display:none) is then never downloaded. */}
           <img
             src={auLogoReverse}
@@ -201,7 +201,7 @@ export default function LoginPage() {
             a dark scrim, so the white text never sits on the bright part of the photo (short
             phones, landscape, 200% zoom: down to 1.0:1 before, raters 22 Dec 2026). */}
         <div className="relative mt-auto flex flex-col pt-6 before:pointer-events-none before:absolute before:inset-x-0 before:-top-16 before:bottom-0 before:bg-[linear-gradient(180deg,rgb(11_12_12/0),rgb(11_12_12/0.62)_5.5rem,rgb(11_12_12/0.8)_9rem)] before:content-[''] lg:mt-0 lg:flex-1 lg:pt-0 lg:before:hidden">
-          <div className="relative mx-5 max-w-[400px] sm:mx-auto sm:w-full lg:mx-0 lg:my-auto">
+          <div className="relative mx-5 max-w-[400px] min-[440px]:mx-auto min-[440px]:w-full lg:mx-0 lg:my-auto">
             {/* The short-screen size is for phones only: on a 1366x657 laptop it overrode the
               desktop size (32px instead of at least 40px). */}
             <h1 className="font-display text-[clamp(2.125rem,10vw,2.625rem)] leading-[1.04] font-semibold tracking-[-0.02em] max-lg:[@media(max-height:660px)]:text-[2rem] lg:font-bold lg:text-au-red lg:text-[clamp(2.5rem,6.6dvh,4rem)]">
@@ -292,7 +292,7 @@ export default function LoginPage() {
 
           {/* Help: the official help points, then the sports page, privacy and install. On touch
             screens every row is 44px tall (each link's hit area fills its row). */}
-          <footer className="relative mx-5 mt-4 flex max-w-[400px] flex-col gap-2 border-t border-white/12 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] text-[0.8125rem] text-white/55 sm:mx-auto sm:w-full lg:mx-0 lg:gap-2.5 lg:border-line-strong lg:pt-5 lg:pb-8 lg:text-slate pointer-coarse:gap-0 pointer-coarse:pt-1 pointer-coarse:pb-[max(0.25rem,env(safe-area-inset-bottom))]">
+          <footer className="relative mx-5 mt-4 flex max-w-[400px] flex-col gap-2 border-t border-white/12 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] text-[0.8125rem] text-white/55 min-[440px]:mx-auto min-[440px]:w-full lg:mx-0 lg:gap-2.5 lg:border-line-strong lg:pt-5 lg:pb-8 lg:text-slate pointer-coarse:gap-0 pointer-coarse:pt-1 pointer-coarse:pb-[max(0.25rem,env(safe-area-inset-bottom))]">
             <dl className="m-0 grid grid-cols-[max-content_1fr] gap-x-[18px] gap-y-1 leading-5 pointer-coarse:gap-y-0">
               <dt className="text-white/60 lg:font-semibold lg:text-charcoal pointer-coarse:py-3">
                 Help Desk
@@ -328,7 +328,14 @@ export default function LoginPage() {
                 <button
                   type="button"
                   onClick={() => {
-                    if (!install) return requestInstallSheet();
+                    if (!install) {
+                      // The steps card (iPhone and co.): focus moves into it, so it is read out.
+                      // It takes focus itself as it opens; one already showing (by itself, or
+                      // asked for before) is focused here (InstallSheetPanel).
+                      requestInstallSheet();
+                      document.querySelector<HTMLElement>('[data-install-card]')?.focus();
+                      return;
+                    }
                     // The browser's dialog uses the event up and this button goes: focus moves to
                     // the next link first, so it never falls to <body> (WCAG 2.4.3).
                     privacyLink.current?.focus();

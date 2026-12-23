@@ -1,11 +1,12 @@
 import { CalendarX2, CircleAlert, CircleCheck, MapPin, Undo2, WifiOff } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useNavigate, useSearchParams } from 'react-router';
+import { NavigationType, useBlocker, useNavigate, useSearchParams } from 'react-router';
 import { STAGE_HOME, studentStage } from '@/auth/stage';
 import { useSession } from '@/auth/useSession';
 import { sportMeta } from '@/components/brand/sportMeta';
 import { Banner, Button, ButtonLink, EmptyState, Skeleton, useToast } from '@/components/ui';
+import { isSheetEntry } from '@/components/ui/useCloseOnBack';
 import {
   couldntRefresh,
   getErrorMessage,
@@ -82,6 +83,19 @@ export default function BookPage() {
   const isDesktop = useIsDesktop();
   const isTabletUp = useIsTabletUp();
   const navigate = useNavigate();
+  // "You're in!" and the open sheets hold a history entry of their own, so Back returns to the
+  // board (useCloseOnBack). A tab or link that leaves from one replaces that entry instead of
+  // adding a page on top: otherwise Back from My bookings came to the board and the next Back went
+  // /book → /book with nothing to see (review of #354).
+  const leaving = useBlocker(
+    ({ historyAction }) => historyAction === NavigationType.Push && isSheetEntry(),
+  );
+  useEffect(() => {
+    if (leaving.state !== 'blocked') return;
+    const { location } = leaving;
+    leaving.reset();
+    void navigate(location, { replace: true, state: location.state as unknown });
+  }, [leaving, navigate]);
   const toast = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
   const link = parseDeepLink(searchParams);
@@ -158,6 +172,12 @@ export default function BookPage() {
     remaining: number | null;
     limit: number | null;
   } | null>(null);
+  // The booking "You're in!" shows, for the toast's Undo: it keeps the closure of the render where
+  // Book was tapped, when `success` was still null (review of #354).
+  const successShown = useRef<string | null>(null);
+  useEffect(() => {
+    successShown.current = success?.booking.id ?? null;
+  }, [success]);
   const [handledLink, setHandledLink] = useState<string | null>(null);
   // "Change" in the confirm sheet: the control to focus once the sheet has closed (and put focus
   // back on its opener), then cleared.
@@ -296,7 +316,11 @@ export default function BookPage() {
     try {
       await cancelBooking.mutateAsync({ bookingId: booking.id });
       toast.show({ message: 'Booking undone. The court is free again.', icon: Undo2 });
-      if (success?.booking.id === booking.id) {
+      // From "You're in!", or from the toast (which has gone, taking focus with it): focus goes to
+      // the court just freed, else the heading, never <body>. Focus the student moved elsewhere
+      // meanwhile stays where it is.
+      const focusLost = !document.activeElement || document.activeElement === document.body;
+      if (successShown.current === booking.id || focusLost) {
         pendingFocus.current = {
           field: 'done',
           key: slotKey(booking.venue_id, booking.start_time),
@@ -400,7 +424,8 @@ export default function BookPage() {
   let body: ReactNode;
   if (sportsQuery.isPending) {
     body = <GridSkeleton />;
-  } else if (sportsQuery.isError) {
+  } else if (sportsQuery.isError && !sportsQuery.data) {
+    // Only when there are none to show: a failed refresh (offline, on focus) keeps the board.
     body = (
       <Banner
         tone="danger"
@@ -546,8 +571,12 @@ export default function BookPage() {
 
   return (
     <SlotsReadOnlyContext.Provider value={readOnly}>
-      {/* The student pages share one column (StudentLayout); Book uses all of it. */}
-      <div aria-busy={slotsQuery.isPlaceholderData || undefined}>
+      {/* The column My bookings and Profile use below 1024px, so the title does not jump sideways
+          between the tabs (review of #354); on a desktop Book uses all of StudentLayout's. */}
+      <div
+        aria-busy={slotsQuery.isPlaceholderData || undefined}
+        className="mx-auto max-w-2xl lg:mx-0 lg:max-w-none"
+      >
         <header className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 lg:justify-start lg:gap-x-6">
           <h1
             ref={headingRef}

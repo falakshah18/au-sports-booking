@@ -65,8 +65,9 @@ function useModalOpen(active: boolean): boolean {
  *   iPads and browsers without it get one line saying what to tap (Share, Add to Home Screen).
  *
  * It never sits over a modal sheet (booking a court) or a toast (the "new version" toast), and it
- * does not block the page or take focus: Escape or the X closes it. Mounted once, by RootLayout;
- * its state starts afresh on every page (the `key`), so closing lasts for one visit to the page.
+ * does not block the page; shown by itself it takes no focus, asked for from the sign-in footer it
+ * does (review of #354). Escape or the X closes it. Mounted once, by RootLayout; its state starts
+ * afresh on every page (the `key`), so closing lasts for one visit to the page.
  */
 export function InstallSheet() {
   const { pathname } = useLocation();
@@ -119,7 +120,12 @@ function InstallSheetOnPage({ surface }: { surface: Surface | null }) {
 
   return (
     <Suspense fallback={null}>
-      <InstallSheetPanel variant={variant} onInstall={install} onClose={close} />
+      <InstallSheetPanel
+        variant={variant}
+        onInstall={install}
+        onClose={close}
+        takeFocus={requested}
+      />
     </Suspense>
   );
 }

@@ -1,0 +1,344 @@
+import { act, render, renderHook, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { StrictMode, useState } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { isSheetEntry, useCloseOnBack } from './useCloseOnBack';
+
+/*
+ * The Back button closes the open sheet instead of leaving the page (raters, 22 Dec 2026), with
+ * jsdom's real history: pushState, back(), go() and popstate.
+ *
+ * Review of #354:
+ * - shared-2 / student-3: Back while the sheet refuses to close (a booking or cancel being sent)
+ *   used up its history entry, so the next Back left the page (or closed the installed app).
+ * - student-4: the entries were named sheet-1, sheet-2… afresh on every page load, while
+ *   history.state survives a reload, so the first Back after a reload could find "its own" entry
+ *   and do nothing.
+ * - student-2: two entries closed at once ("You're in!" with the Invite sheet open, Undo) took
+ *   only the top one off, so a later Back went /book → /book and nothing seemed to happen.
+ */
+
+type State = Record<string, unknown> | null;
+const state = () => window.history.state as State;
+const mark = () => state()?.__sheet;
+const page = () => state()?.page;
+
+/** Move through history and wait until the browser has (popstate). */
+async function traverse(move: () => void) {
+  await act(async () => {
+    const moved = new Promise((resolve) =>
+      window.addEventListener('popstate', resolve, { once: true }),
+    );
+    move();
+    await moved;
+  });
+}
+const back = () => traverse(() => window.history.back());
+const forward = () => traverse(() => window.history.forward());
+
+/** Let the hook's scheduled clean-up (a 0 ms timer, then history.back) run. */
+async function settle() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  });
+}
+
+/** A sheet panel: mounted = open. */
+function Panel({ onBack, label = 'Sheet' }: { onBack: () => void; label?: string }) {
+  useCloseOnBack(true, onBack);
+  return <div role="dialog" aria-label={label} />;
+}
+
+beforeEach(() => {
+  // The page below the one under test, then the page itself (e.g. /book).
+  window.history.replaceState({ page: 'before' }, '');
+  window.history.pushState({ page: 'book' }, '');
+});
+
+afterEach(async () => {
+  // A sheet left open at the end is unmounted by RTL: let its entry come off before the next test.
+  await settle();
+});
+
+describe('useCloseOnBack', () => {
+  it('opening adds one entry on the same page; Back calls onBack and stays on the page', async () => {
+    const before = window.history.length;
+    const onBack = vi.fn();
+    function Page() {
+      const [open, setOpen] = useState(true);
+      return open ? (
+        <Panel
+          onBack={() => {
+            onBack();
+            setOpen(false);
+          }}
+        />
+      ) : (
+        <p>Board</p>
+      );
+    }
+    render(<Page />);
+    expect(window.history.length).toBe(before + 1);
+    expect(mark()).toBeDefined();
+    expect(page()).toBe('book');
+    expect(isSheetEntry()).toBe(true);
+    await back();
+    expect(onBack).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(page()).toBe('book');
+    expect(mark()).toBeUndefined();
+    await settle();
+    expect(page()).toBe('book');
+  });
+
+  it('in StrictMode (effects run twice) it still adds exactly one entry', async () => {
+    const before = window.history.length;
+    const onBack = vi.fn();
+    render(
+      <StrictMode>
+        <Panel onBack={onBack} />
+      </StrictMode>,
+    );
+    await settle();
+    expect(window.history.length).toBe(before + 1);
+    expect(mark()).toBeDefined();
+    await back();
+    expect(onBack).toHaveBeenCalledTimes(1);
+    expect(page()).toBe('book');
+  });
+
+  it('closing another way takes the entry off again, so one Back leaves the page', async () => {
+    function Page() {
+      const [open, setOpen] = useState(true);
+      return open ? (
+        <>
+          <Panel onBack={() => setOpen(false)} />
+          <button type="button" onClick={() => setOpen(false)}>
+            Close
+          </button>
+        </>
+      ) : (
+        <p>Board</p>
+      );
+    }
+    render(<Page />);
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await vi.waitFor(() => expect(mark()).toBeUndefined());
+    expect(page()).toBe('book');
+    await back();
+    expect(page()).toBe('before');
+  });
+
+  it('a sheet that opens as another closes takes over its entry (no extra Back)', async () => {
+    function Page() {
+      const [which, setWhich] = useState<'confirm' | 'success'>('confirm');
+      return which === 'confirm' ? (
+        <>
+          <Panel label="Confirm" onBack={() => {}} />
+          <button type="button" onClick={() => setWhich('success')}>
+            Book
+          </button>
+        </>
+      ) : (
+        <Panel label="Success" onBack={() => {}} />
+      );
+    }
+    const before = window.history.length;
+    render(<Page />);
+    const token = mark();
+    await userEvent.click(screen.getByRole('button', { name: 'Book' }));
+    await settle();
+    expect(screen.getByRole('dialog', { name: 'Success' })).toBeInTheDocument();
+    expect(mark()).toBe(token);
+    expect(window.history.length).toBe(before + 1);
+  });
+
+  it('a link that navigates from the sheet is never undone: the entry is left alone', async () => {
+    const back = vi.spyOn(window.history, 'back');
+    const { unmount } = render(<Panel onBack={() => {}} />);
+    // The router pushes the next page, then the sheet unmounts with it.
+    window.history.pushState({ page: 'my-bookings' }, '');
+    unmount();
+    await settle();
+    expect(back).not.toHaveBeenCalled();
+    expect(page()).toBe('my-bookings');
+    back.mockRestore();
+  });
+
+  /*
+   * shared-2 / student-3: Back while a booking is being sent. The sheet stays open (closing would
+   * drop the request), and it must keep an entry of its own, so the next Back still closes it.
+   */
+  it('Back while the sheet refuses to close keeps an entry, so the next Back still closes it', async () => {
+    const busy = { current: true };
+    const onBack = vi.fn();
+    function Page() {
+      const [open, setOpen] = useState(true);
+      return open ? (
+        <Panel
+          onBack={() => {
+            onBack();
+            if (!busy.current) setOpen(false);
+          }}
+        />
+      ) : (
+        <p>Board</p>
+      );
+    }
+    render(<Page />);
+    await back();
+    // Refused: still open, and on an entry of its own again (same page).
+    expect(onBack).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(mark()).toBeDefined();
+    expect(page()).toBe('book');
+
+    // The request failed; the sheet shows the error. Back now closes it and stays on the page.
+    busy.current = false;
+    await back();
+    expect(onBack).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(page()).toBe('book');
+    await settle();
+    expect(page()).toBe('book');
+  });
+
+  it('several refused Backs in a row each keep the entry', async () => {
+    const busy = { current: true };
+    function Page() {
+      const [open, setOpen] = useState(true);
+      return open ? <Panel onBack={() => !busy.current && setOpen(false)} /> : <p>Board</p>;
+    }
+    render(<Page />);
+    await back();
+    await back();
+    await back();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(mark()).toBeDefined();
+    expect(page()).toBe('book');
+    busy.current = false;
+    await back();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(page()).toBe('book');
+    await back();
+    expect(page()).toBe('before');
+  });
+
+  /*
+   * student-4: history.state, and the mark in it, survives a reload; the page's scripts start
+   * afresh. Simulated with a fresh copy of the module for each "page load".
+   */
+  it('after a reload, an entry left from the last page load is not mistaken for the new sheet’s', async () => {
+    vi.resetModules();
+    const lastLoad = await import('./useCloseOnBack');
+    const first = renderHook(() => lastLoad.useCloseOnBack(true, () => {}));
+    const stale = mark();
+    expect(stale).toBeDefined();
+    first.unmount();
+    await settle();
+    // The page reloads on that entry ("You're in!" was showing): React Router keeps the state.
+    window.history.pushState({ page: 'book', __sheet: stale }, '');
+
+    vi.resetModules();
+    const thisLoad = await import('./useCloseOnBack');
+    const onBack = vi.fn();
+    renderHook(() => thisLoad.useCloseOnBack(true, onBack));
+    const fresh = mark();
+    await back();
+    expect(onBack).toHaveBeenCalledTimes(1);
+    expect(fresh).not.toBe(stale);
+  });
+
+  /*
+   * student-2: Undo in the toast while the Invite sheet is open on "You're in!" closes both at
+   * once. Both entries must come off, so the next Back leaves the page.
+   */
+  it('two entries closing at once ("You’re in!" and the Invite sheet over it) both come off', async () => {
+    function Success({ onUndo }: { onUndo: () => void }) {
+      useCloseOnBack(true, () => {});
+      const [invite, setInvite] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setInvite(true)}>
+            Invite friends
+          </button>
+          {invite && (
+            <>
+              <Panel label="Invite" onBack={() => setInvite(false)} />
+              <button type="button" onClick={onUndo}>
+                Undo
+              </button>
+            </>
+          )}
+        </>
+      );
+    }
+    function Page() {
+      const [success, setSuccess] = useState(true);
+      return success ? <Success onUndo={() => setSuccess(false)} /> : <p>Board</p>;
+    }
+    render(<Page />);
+    await userEvent.click(screen.getByRole('button', { name: 'Invite friends' }));
+    expect(screen.getByRole('dialog', { name: 'Invite' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(screen.getByText('Board')).toBeInTheDocument();
+    await vi.waitFor(() => expect(mark()).toBeUndefined());
+    expect(page()).toBe('book');
+    await back();
+    expect(page()).toBe('before');
+  });
+
+  it('Back with the Invite sheet over "You’re in!" closes only the Invite sheet', async () => {
+    const onDone = vi.fn();
+    function Success() {
+      useCloseOnBack(true, onDone);
+      const [invite, setInvite] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setInvite(true)}>
+            Invite friends
+          </button>
+          {invite && <Panel label="Invite" onBack={() => setInvite(false)} />}
+        </>
+      );
+    }
+    render(<Success />);
+    await userEvent.click(screen.getByRole('button', { name: 'Invite friends' }));
+    await back();
+    expect(screen.queryByRole('dialog', { name: 'Invite' })).not.toBeInTheDocument();
+    expect(onDone).not.toHaveBeenCalled();
+    await back();
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(page()).toBe('book');
+  });
+
+  it('Forward onto the entry of a sheet closed by Back does not close the sheet under it', async () => {
+    const onDone = vi.fn();
+    function Success() {
+      useCloseOnBack(true, onDone);
+      const [invite, setInvite] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setInvite(true)}>
+            Invite friends
+          </button>
+          {invite && <Panel label="Invite" onBack={() => setInvite(false)} />}
+        </>
+      );
+    }
+    render(<Success />);
+    await userEvent.click(screen.getByRole('button', { name: 'Invite friends' }));
+    await back();
+    await forward();
+    expect(onDone).not.toHaveBeenCalled();
+    await back();
+    expect(onDone).not.toHaveBeenCalled();
+    await back();
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(page()).toBe('book');
+  });
+
+  it('isSheetEntry is false on an ordinary entry', () => {
+    expect(isSheetEntry()).toBe(false);
+  });
+});

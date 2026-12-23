@@ -59,6 +59,8 @@ export default function GoogleSignInButton({
   onRecovered,
 }: GoogleSignInButtonProps) {
   const box = useRef<HTMLDivElement>(null);
+  const row = useRef<HTMLDivElement>(null);
+  const tryAgain = useRef<HTMLButtonElement>(null);
   // Google's button is a fixed-width iframe: ask for the column's width (up to Google's 400px) so
   // it lines up with the text above it. jsdom has no layout (0), so tests get Google's default.
   const [width, setWidth] = useState<number | undefined>(undefined);
@@ -94,6 +96,14 @@ export default function GoogleSignInButton({
   const failedRef = useRef(false);
   const drawnRef = useRef(false);
 
+  /**
+   * Try again is about to go (pressed, or Google's button turned up): if it has focus, focus
+   * moves to the sign-in row first, so it never falls to <body> (review of #354, WCAG 2.4.3).
+   */
+  const keepFocus = useCallback(() => {
+    if (tryAgain.current && tryAgain.current === document.activeElement) row.current?.focus();
+  }, []);
+
   const fail = useCallback(() => {
     if (failedRef.current || drawnRef.current) return;
     failedRef.current = true;
@@ -107,6 +117,7 @@ export default function GoogleSignInButton({
     if (drawnRef.current) return true;
     if (!box.current?.querySelector('iframe, [role="button"]')) return false;
     drawnRef.current = true;
+    keepFocus();
     setDrawn(true);
     if (failedRef.current) {
       failedRef.current = false;
@@ -114,7 +125,7 @@ export default function GoogleSignInButton({
       callbacks.current.onRecovered?.();
     }
     return true;
-  }, []);
+  }, [keepFocus]);
 
   useEffect(() => {
     const element = box.current;
@@ -134,6 +145,7 @@ export default function GoogleSignInButton({
   }, [attempt, checkDrawn, fail]);
 
   const retry = () => {
+    keepFocus();
     failedRef.current = false;
     setFailed(false);
     callbacks.current.onRecovered?.();
@@ -149,7 +161,13 @@ export default function GoogleSignInButton({
       {/* AU Native (SPEC §4.10): the 52px row the secondary buttons use; the button inside is
           Google's own (its white "outline" theme, for the dark sign-in page; G logo and wording),
           never a copy of it. */}
-      <div data-gis-row="" className="relative flex h-[52px] items-center justify-start">
+      {/* tabIndex -1: where focus goes when Try again goes away under it (never <body>). */}
+      <div
+        ref={row}
+        tabIndex={-1}
+        data-gis-row=""
+        className="relative flex h-[52px] items-center justify-start outline-none"
+      >
         {/* 44px: Google's 40px button and its iframe's 2px margins. Anything Google stacks below
             while loading is clipped; sideways nothing is (the iframe reaches 10px past each
             side). Google's in-page button draws no focus ring in Firefox and Safari, so the box
@@ -186,13 +204,19 @@ export default function GoogleSignInButton({
             )}
           </GoogleOAuthProvider>
         </div>
-        {!drawn && !failed && (
-          <p className="absolute inset-0 m-0 flex items-center justify-center text-white/70 lg:text-slate">
-            Loading Google sign-in…
-          </p>
-        )}
+        {/* Always on the page and empty once Google draws or fails: a live region that fills in
+            is read out, so Try again is followed by "Loading Google sign-in…" (one that mounts
+            with its text is not). Not role="status": the page's notice is the one status. Clicks
+            go through to Google's button. */}
+        <p
+          aria-live="polite"
+          className="pointer-events-none absolute inset-0 m-0 flex items-center justify-center text-white/70 lg:text-slate"
+        >
+          {!drawn && !failed ? 'Loading Google sign-in…' : ''}
+        </p>
         {!drawn && failed && (
           <button
+            ref={tryAgain}
             type="button"
             onClick={retry}
             className="absolute inset-x-0 top-1 inline-flex h-11 items-center justify-center gap-2 rounded-[4px] border border-white/60 font-semibold text-white hover:bg-white/10 lg:border-control lg:text-ink lg:hover:bg-offwhite"

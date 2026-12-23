@@ -27,6 +27,11 @@ export interface InstallSheetPanelProps {
   onInstall: () => void;
   /** The close X and Escape: hides it for this visit to the page. */
   onClose: () => void;
+  /**
+   * Asked for ("Install the app" in the sign-in footer): focus moves into the card, so it is read
+   * out. Shown by itself it takes no focus.
+   */
+  takeFocus?: boolean;
 }
 
 /**
@@ -175,17 +180,42 @@ function useReservedSpace(card: RefObject<HTMLElement | null>) {
  * round close X; no app icon. 28px corners, a hairline border and a soft shadow, so the white card
  * reads on the dark sign-in photo and on the light pages alike.
  *
- * A non-modal dialog: it takes no focus and blocks nothing; Escape closes it like the X, and if
- * focus was inside when it closes, focus goes back to the page heading. Logical sides only
+ * A non-modal dialog that blocks nothing: shown by itself it takes no focus; asked for from the
+ * sign-in footer it does (`takeFocus`), so a screen reader reads it out (review of #354). Escape
+ * closes it like the X; if focus was inside, it goes back to where it came from (the footer's
+ * "Install the app"), else to the page heading, never <body>. Logical sides only
  * (start/end), so it mirrors on a right-to-left page; it scrolls inside itself if 200% text ever
  * makes it taller than the screen.
  */
-export default function InstallSheetPanel({ variant, onInstall, onClose }: InstallSheetPanelProps) {
+export default function InstallSheetPanel({
+  variant,
+  onInstall,
+  onClose,
+  takeFocus = false,
+}: InstallSheetPanelProps) {
   const titleId = useId();
   const descriptionId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const dismiss = useEffectEvent(onClose);
   useReservedSpace(panelRef);
+
+  // Where focus came into the card from (the footer's "Install the app", a Tab from the page): it
+  // goes back there when the card closes.
+  const cameFrom = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const panel = panelRef.current;
+    if (!panel) return;
+    function onFocusIn(event: FocusEvent) {
+      const from = event.relatedTarget;
+      if (from instanceof HTMLElement && !panel?.contains(from)) cameFrom.current = from;
+    }
+    panel.addEventListener('focusin', onFocusIn);
+    return () => panel.removeEventListener('focusin', onFocusIn);
+  }, []);
+
+  useEffect(() => {
+    if (takeFocus) panelRef.current?.focus();
+  }, [takeFocus]);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -197,12 +227,16 @@ export default function InstallSheetPanel({ variant, onInstall, onClose }: Insta
     return () => document.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  // Closing with focus inside (Close, Install, Escape): focus goes to the page, never to <body>.
-  // A layout effect, so this runs before the card leaves the page and takes focus with it.
+  // Closing with focus inside (Close, Install, Escape): focus goes back where it came from, else to
+  // the page, never to <body>. A layout effect, so this runs before the card leaves the page and
+  // takes focus with it.
   useLayoutEffect(() => {
     const panel = panelRef.current;
     return () => {
-      if (panel?.contains(document.activeElement)) focusMainContent();
+      if (!panel?.contains(document.activeElement)) return;
+      const back = cameFrom.current;
+      if (back?.isConnected) back.focus();
+      else focusMainContent();
     };
   }, []);
 
@@ -216,6 +250,9 @@ export default function InstallSheetPanel({ variant, onInstall, onClose }: Insta
       aria-modal="false"
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
+      // Focusable from script only (takeFocus, "Install the app" pressed again), never a Tab stop.
+      tabIndex={-1}
+      data-install-card=""
       className={cn(
         // Position: the bottom edge (above the bottom tabs where index.css sets --toast-offset),
         // 12px in from the sides on phones; the bottom corner from md, 24px in.

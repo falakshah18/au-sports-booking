@@ -180,3 +180,34 @@ describe('DayStrip: the name starts with the words on the button (WCAG 2.5.3)', 
     }
   });
 });
+
+/*
+ * Review of #354 (student-6): the strip scrolls sideways on a 320px screen, and a scroll box clips
+ * on every side, so the focus ring (3px, 2px out: 5px past the button) lost its top and bottom,
+ * and from 768px the first and last day's outer edge too. The scroller keeps 6px of room on every
+ * side, taken back with a negative margin so the strip does not move.
+ */
+describe('DayStrip: room for the focus ring inside the scroll box', () => {
+  function scroller() {
+    renderStrip();
+    return screen.getByRole('group', { name: 'Day' }).parentElement!;
+  }
+
+  it('scrolls sideways (a 320px screen) inside its own box', () => {
+    expect(scroller()).toHaveClass('overflow-x-auto');
+  });
+
+  it('keeps 6px above and below the days, and the same space around the strip as before', () => {
+    const box = scroller();
+    expect(box).toHaveClass('py-1.5', '-mb-1.5');
+    // 16px above the days as before: 10px of margin plus the 6px of padding.
+    expect(box).toHaveClass('mt-2.5');
+    expect(box.className).not.toMatch(/(^|\s)mt-4(\s|$)/);
+  });
+
+  it('keeps room at the sides on every width (phones 20px, from 768px 6px)', () => {
+    const box = scroller();
+    expect(box).toHaveClass('-mx-5', 'px-5', 'md:-mx-1.5', 'md:px-1.5');
+    expect(box.className).not.toMatch(/md:px-0|md:mx-0/);
+  });
+});

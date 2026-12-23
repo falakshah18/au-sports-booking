@@ -440,8 +440,20 @@ describe('LoginPage layout (rater fixes)', () => {
     const { container } = renderRoutes(loginRoute, { initialPath: '/login' });
     const { logo, text, footer } = blocks(container);
     for (const block of [logo, text, footer]) {
-      expect(block).toHaveClass('max-w-[400px]', 'sm:mx-auto', 'sm:w-full', 'lg:mx-0');
+      expect(block).toHaveClass('max-w-[400px]', 'lg:mx-0');
       expect(block.className).not.toMatch(/30rem|26rem/);
+    }
+  });
+
+  it('phones narrower than 440px: the screen less 20px each side; from 440px the column is centred', () => {
+    // Review of #354 (student-11): centred only from 640px (sm), so from 441 to 639px (a small
+    // phone held sideways, split screen) the 400px column hugged the left with up to 220px empty
+    // on the right. At exactly 440px both rules give 20px each side, so nothing jumps.
+    const { container } = renderRoutes(loginRoute, { initialPath: '/login' });
+    const { logo, text, footer } = blocks(container);
+    for (const block of [logo, text, footer]) {
+      expect(block).toHaveClass('mx-5', 'min-[440px]:mx-auto', 'min-[440px]:w-full');
+      expect(block.className).not.toMatch(/(^|\s)sm:mx-auto(\s|$)/);
     }
   });
 

@@ -436,3 +436,83 @@ describe('GoogleSignInButton loading', () => {
     expect(props.onLoadTimeout).not.toHaveBeenCalled();
   });
 });
+
+/*
+ * Review of #354 (student-8): Try again went away under the keyboard focus that pressed it, so
+ * focus fell to <body> (the next Tab started at the top of the page) and nothing was announced:
+ * the page's notice emptied and "Loading Google sign-in…" was not a live region.
+ */
+describe('GoogleSignInButton: Try again keeps focus and says what happens', () => {
+  function failToLoad() {
+    google.draw = 'nothing';
+    const view = setup();
+    act(() => {
+      vi.advanceTimersByTime(GOOGLE_LOAD_TIMEOUT_MS + 100);
+    });
+    return view;
+  }
+  const row = (container: HTMLElement) => container.querySelector<HTMLElement>('[data-gis-row]')!;
+  /** The loading line: a polite live region (the page's own notice is its role="status"). */
+  const loadingLine = (container: HTMLElement) =>
+    row(container).querySelector<HTMLElement>('[aria-live="polite"]')!;
+
+  it('pressing Try again moves focus to the sign-in row, never <body>', () => {
+    const { container } = failToLoad();
+    const tryAgain = screen.getByRole('button', { name: 'Try again' });
+    tryAgain.focus();
+    fireEvent.click(tryAgain);
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(row(container));
+    // Not a stop of its own: Tab moves on to Google's button once it is there.
+    expect(row(container)).toHaveAttribute('tabindex', '-1');
+  });
+
+  it('"Loading Google sign-in…" is read out: a live region already on the page fills in', () => {
+    const { container } = failToLoad();
+    const line = loadingLine(container);
+    expect(line).toHaveTextContent('');
+    const tryAgain = screen.getByRole('button', { name: 'Try again' });
+    tryAgain.focus();
+    fireEvent.click(tryAgain);
+    expect(loadingLine(container)).toBe(line);
+    expect(line).toHaveTextContent('Loading Google sign-in…');
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('Google’s button turning up while Try again has focus keeps focus in the row', async () => {
+    const { container } = failToLoad();
+    screen.getByRole('button', { name: 'Try again' }).focus();
+    await drawLate(container);
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(row(container));
+  });
+
+  it('Try again clicked while focus is elsewhere (Safari does not focus buttons) leaves focus alone', () => {
+    failToLoad();
+    const elsewhere = document.createElement('button');
+    document.body.append(elsewhere);
+    elsewhere.focus();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(document.activeElement).toBe(elsewhere);
+    elsewhere.remove();
+  });
+
+  it('failing again brings Try again back, and the loading line empties', () => {
+    const { container } = failToLoad();
+    const tryAgain = screen.getByRole('button', { name: 'Try again' });
+    tryAgain.focus();
+    fireEvent.click(tryAgain);
+    act(() => {
+      vi.advanceTimersByTime(GOOGLE_LOAD_TIMEOUT_MS + 100);
+    });
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(loadingLine(container)).toHaveTextContent('');
+  });
+
+  it('the loading line never covers Google’s button (it lets clicks through)', () => {
+    google.draw = 'nothing';
+    const { container } = setup();
+    expect(loadingLine(container)).toHaveClass('pointer-events-none');
+  });
+});

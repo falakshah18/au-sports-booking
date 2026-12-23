@@ -562,3 +562,125 @@ describe('CourtsTimesBoard: earlier and later buttons when the board is wider th
     expect(screen.queryByRole('button', { name: 'Scroll to later times' })).not.toBeInTheDocument();
   });
 });
+
+/*
+ * Review of #354 (student-7): the court names stay pinned on the left while the hours scroll under
+ * them, and the browser's own focus scrolling ignores that. Moving left with the arrow keys (or
+ * Tab back into a scrolled board) focused a cell under the names, out of sight (WCAG 2.4.11).
+ * Here jsdom gets a phone's layout: a 390px scroller, the pinned column 92px, cells 60px.
+ */
+describe('CourtsTimesBoard: a focused cell is never hidden under the court names', () => {
+  const PINNED = 92;
+  const CELL = 60;
+  const VIEW = 390;
+  /** The focus ring reaches 5px past the button (3px wide, 2px out). */
+  const RING = 5;
+
+  const box = (left: number, width: number) =>
+    ({
+      left,
+      right: left + width,
+      x: left,
+      width,
+      top: 0,
+      y: 0,
+      bottom: 40,
+      height: 40,
+      toJSON: () => ({}),
+    }) as DOMRect;
+
+  function phoneLayout(table: HTMLElement) {
+    const scroller = table.parentElement!;
+    let scrollLeft = 0;
+    const columns = table.querySelectorAll('thead th').length - 1;
+    const max = PINNED + columns * CELL - VIEW;
+    Object.defineProperty(scroller, 'scrollLeft', {
+      configurable: true,
+      get: () => scrollLeft,
+      set: (value: number) => {
+        scrollLeft = Math.max(0, Math.min(max, value));
+      },
+    });
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      if (this === scroller) return box(0, VIEW);
+      if (this.matches('th[scope="row"]') || this.matches('thead th:first-child')) {
+        return box(0, PINNED);
+      }
+      const td = this.closest('td');
+      if (!td) return box(0, 0);
+      const column = [...td.parentElement!.children].indexOf(td) - 1;
+      const left = PINNED + column * CELL - scrollLeft;
+      // The button sits 3px inside its cell on each side.
+      return this === td ? box(left, CELL) : box(left + 3, CELL - 6);
+    });
+    return scroller;
+  }
+
+  const hours = [15, 16, 17, 18, 19, 20, 21, 22];
+  const wideBoard = () =>
+    renderBoard({
+      courts: [
+        court(
+          1,
+          'Court 1',
+          hours.map((hour) => slot(hour, 'open')),
+        ),
+      ],
+    });
+
+  function expectClearOfNames(scroller: HTMLElement) {
+    const focused = document.activeElement as HTMLElement;
+    expect(focused.closest('td')).not.toBeNull();
+    const pinnedRight = scroller.querySelector('th[scope="row"]')!.getBoundingClientRect().right;
+    const left = focused.getBoundingClientRect().left;
+    // The cell itself is never under the names, and its ring is clear of them too, unless the
+    // board is at its start (the first hour's ring reaches 2px over the names: see below).
+    expect(left).toBeGreaterThanOrEqual(pinnedRight);
+    if (scroller.scrollLeft > 0) expect(left - RING).toBeGreaterThanOrEqual(pinnedRight);
+  }
+
+  it('the focused cell is drawn above the pinned names, so the first hour shows its whole ring', () => {
+    wideBoard();
+    const cell = screen.getByRole('button', { name: /^3:00 PM, Free/ }).closest('[data-slot-key]')!;
+    // The names are `sticky z-10`: a focused cell is lifted over them (only while its ring shows).
+    expect(cell).toHaveClass('relative', 'has-[:focus-visible]:z-20');
+  });
+
+  it('ArrowLeft from the end of a scrolled board never lands under the court names', async () => {
+    const user = userEvent.setup();
+    const { table } = wideBoard();
+    const scroller = phoneLayout(table);
+    act(() => {
+      scroller.scrollLeft = 10_000; // scrolled to the last hours
+    });
+    await user.click(screen.getByRole('button', { name: /^10:00 PM, Free/ }));
+    for (let step = 0; step < hours.length - 1; step++) {
+      await user.keyboard('{ArrowLeft}');
+      expectClearOfNames(scroller);
+    }
+    expect(document.activeElement).toHaveAccessibleName(/^3:00 PM, Free/);
+    expect(scroller.scrollLeft).toBe(0);
+  });
+
+  it('Tab back into a board scrolled past its tab stop brings that cell out from under the names', () => {
+    const { table } = wideBoard();
+    const scroller = phoneLayout(table);
+    const stop = screen.getByRole('button', { name: /^5:00 PM, Free/ });
+    act(() => {
+      scroller.scrollLeft = 150; // 5 PM now sits under the court names
+    });
+    act(() => stop.focus());
+    expectClearOfNames(scroller);
+  });
+
+  it('a cell already clear of the names does not scroll the board', async () => {
+    const user = userEvent.setup();
+    const { table } = wideBoard();
+    const scroller = phoneLayout(table);
+    await user.click(screen.getByRole('button', { name: /^3:00 PM, Free/ }));
+    await user.keyboard('{ArrowRight}');
+    expect(scroller.scrollLeft).toBe(0);
+  });
+});
