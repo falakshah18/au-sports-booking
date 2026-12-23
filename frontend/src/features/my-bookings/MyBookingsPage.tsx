@@ -6,6 +6,7 @@ import { couldntRefresh, getErrorMessage, useMyBookings } from '@/lib/api';
 import { addDays, toIstDateString } from '@/lib/time';
 import { cancelInfo } from '@/features/booking/bookingUtils';
 import { useServerNow } from '@/features/booking/hooks';
+import { useTryAgain } from '@/features/booking/useTryAgain';
 import { CancelledBookingRow, DayGroup, PastBookingRow, UpcomingBookingRow } from './BookingCards';
 import { groupByDay, newestBookingFirst } from './bookingDays';
 
@@ -59,6 +60,9 @@ export default function MyBookingsPage() {
   const [tab, setTab] = useState<Tab>('upcoming');
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
+  // Try again goes once it works: focus moves to the title, not <body>; one that fails says
+  // "still" (review of #354).
+  const retry = useTryAgain(query, titleRef);
 
   const upcoming = data?.upcoming ?? [];
   const past = data?.past ?? [];
@@ -86,7 +90,7 @@ export default function MyBookingsPage() {
   }
 
   let body;
-  if (query.isPending) {
+  if (query.isPending && !retry.trying) {
     body = (
       <div aria-busy="true" className="pt-4">
         <span className="sr-only" role="status">
@@ -109,16 +113,21 @@ export default function MyBookingsPage() {
         ))}
       </div>
     );
-  } else if (query.isError && !data) {
-    // Only when there are none to show: a failed refresh (offline, on focus) keeps the list.
+  } else if (!data && (query.isError || retry.trying)) {
+    // Only when there are none to show: a failed refresh (offline, on focus) keeps the list. The
+    // error stays while Try again runs (TanStack goes back to pending with no data).
     body = (
       <Banner
         tone="danger"
         className="mt-4"
-        title="We couldn't load your bookings."
-        text={getErrorMessage(query.error)}
+        title={
+          retry.failedAgain
+            ? "We still couldn't load your bookings."
+            : "We couldn't load your bookings."
+        }
+        text={getErrorMessage(retry.error)}
         action={
-          <Button size="sm" variant="secondary" onClick={() => void query.refetch()}>
+          <Button size="sm" variant="secondary" loading={retry.trying} onClick={retry.tryAgain}>
             Try again
           </Button>
         }
@@ -208,17 +217,21 @@ export default function MyBookingsPage() {
           { value: 'past', label: 'Past' },
         ]}
       />
-      {couldntRefresh(query) && data && (
-        <div
-          role="status"
-          className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.9375rem] text-amber"
-        >
-          <span>Couldn&apos;t refresh your bookings. This list may be out of date.</span>
-          <Button size="sm" variant="secondary" onClick={() => void query.refetch()}>
-            Try again
-          </Button>
-        </div>
-      )}
+      {/* On the page before there is anything to say: a live region that mounts with its text
+          is often not read out (review of #354). */}
+      <div role="status" data-refresh-status="">
+        {couldntRefresh(query) && data && (
+          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.9375rem] text-amber">
+            <span>
+              {retry.failedAgain ? "Still couldn't" : "Couldn't"} refresh your bookings. This list
+              may be out of date.
+            </span>
+            <Button size="sm" variant="secondary" loading={retry.trying} onClick={retry.tryAgain}>
+              Try again
+            </Button>
+          </div>
+        )}
+      </div>
       {body}
     </div>
   );

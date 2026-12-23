@@ -17,6 +17,7 @@ import {
 import { useSession } from '@/auth/useSession';
 import { BackLink } from '@/components/BackLink';
 import { Banner, Button, Checkbox, Skeleton } from '@/components/ui';
+import { useTryAgain } from '@/features/booking/useTryAgain';
 import { cn } from '@/lib/cn';
 import { ApiError } from '@/lib/api/client';
 import { acceptTerms } from '@/lib/api/endpoints';
@@ -54,6 +55,10 @@ export const PRIVACY_NOTICE_PATH = '/privacy';
  */
 export default function TermsPage() {
   const terms = useTerms();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  // Try again goes once it works: focus moves to the heading, not <body>; one that fails says
+  // "still" (review of #354).
+  const retry = useTryAgain(terms, headingRef);
   const { me } = useSession();
   const gate = me ? mustAcceptBeforePhotos(me) : false;
   const stage = me && gate ? gateKey(me) : null;
@@ -69,7 +74,11 @@ export default function TermsPage() {
       {!blocked && <BackLink fallback={homePathFor(me)} className="mb-3" />}
       <header className="border-b border-line pb-5">
         <p className="text-sm font-medium text-au-red">Ahmedabad University · Sports</p>
-        <h1 className="mt-2 font-display text-[2rem] leading-[1.15] font-semibold text-ink md:text-[2.5rem]">
+        <h1
+          ref={headingRef}
+          tabIndex={-1}
+          className="mt-2 font-display text-[2rem] leading-[1.15] font-semibold text-ink focus:outline-none md:text-[2.5rem]"
+        >
           Terms and conditions
         </h1>
         {terms.data && (
@@ -102,24 +111,31 @@ export default function TermsPage() {
         />
       )}
 
-      {terms.isPending ? (
-        <div className="mt-6 flex flex-col gap-3" aria-busy="true">
-          <Skeleton className="h-6 rounded-lg" />
-          <Skeleton className="h-6 rounded-lg" />
-          <Skeleton className="h-6 rounded-lg" />
-        </div>
-      ) : terms.error ? (
+      {/* The error only when there are no rules to show: a refresh that fails (offline, on focus;
+          `staleTime` 0) keeps the rules and the tick in the agree form (review of #354). It stays
+          while Try again runs (TanStack goes back to pending with no data). */}
+      {!terms.data && (terms.isError || retry.trying) ? (
         <div className="mt-6">
           <Banner
             tone="danger"
-            title="The terms and conditions didn't load."
-            text={getErrorMessage(terms.error)}
+            title={
+              retry.failedAgain
+                ? "The terms and conditions still didn't load."
+                : "The terms and conditions didn't load."
+            }
+            text={getErrorMessage(retry.error)}
             action={
-              <Button size="sm" variant="secondary" onClick={() => void terms.refetch()}>
+              <Button size="sm" variant="secondary" loading={retry.trying} onClick={retry.tryAgain}>
                 Try again
               </Button>
             }
           />
+        </div>
+      ) : !terms.data ? (
+        <div className="mt-6 flex flex-col gap-3" aria-busy="true">
+          <Skeleton className="h-6 rounded-lg" />
+          <Skeleton className="h-6 rounded-lg" />
+          <Skeleton className="h-6 rounded-lg" />
         </div>
       ) : (
         <>

@@ -364,6 +364,132 @@ describe('MyBookingsPage — a refresh that fails', () => {
   });
 });
 
+/*
+ * Review of #354, round 3 (student-r2-3, student-r2-7): Try again goes away when it works, so
+ * focus fell to <body>; one that failed said nothing; and the notice mounted with its text, which
+ * screen readers often do not read out.
+ */
+describe('MyBookingsPage — Try again keeps focus and says what happened', () => {
+  async function failARefresh(queryClient: ReturnType<typeof createTestQueryClient>) {
+    await screen.findByRole('list', { name: 'Upcoming bookings' });
+    server.use(http.get(api('/me/bookings'), () => HttpResponse.error()));
+    await act(() => queryClient.refetchQueries({ queryKey: queryKeys.myBookings }));
+    const line = await screen.findByText(/^Couldn't refresh your bookings/);
+    return line.closest<HTMLElement>('[role="status"]')!;
+  }
+
+  it('"Couldn\'t refresh": Try again that works puts focus on the page heading, not <body>', async () => {
+    const { user, queryClient } = renderPage();
+    const status = await failARefresh(queryClient);
+    server.resetHandlers();
+    within(status).getByRole('button', { name: 'Try again' }).focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() =>
+      expect(screen.queryByText(/^Couldn't refresh your bookings/)).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole('heading', { level: 1, name: 'My bookings' })).toHaveFocus();
+  });
+
+  it('"Couldn\'t refresh": Try again that fails says so and keeps focus on Try again', async () => {
+    const { user, queryClient } = renderPage();
+    const status = await failARefresh(queryClient);
+    const tryAgain = within(status).getByRole('button', { name: 'Try again' });
+    tryAgain.focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(status).toHaveTextContent(/^Still couldn't refresh your bookings/));
+    expect(tryAgain).toHaveFocus();
+    expect(screen.getByRole('list', { name: 'Upcoming bookings' })).toBeInTheDocument();
+  });
+
+  it('the live region is on the page before the notice, so the notice is read out', async () => {
+    const { queryClient } = renderPage();
+    await screen.findByRole('list', { name: 'Upcoming bookings' });
+    const region = screen
+      .getAllByRole('status')
+      .find((element) => element.hasAttribute('data-refresh-status'));
+    expect(region).toBeDefined();
+    expect(region).toHaveTextContent('');
+    const status = await failARefresh(queryClient);
+    expect(status).toBe(region);
+  });
+
+  it('break it: a double tap on Try again asks once', async () => {
+    const { queryClient } = renderPage();
+    const status = await failARefresh(queryClient);
+    server.resetHandlers();
+    let asked = 0;
+    server.events.on('request:start', ({ request }) => {
+      if (new URL(request.url).pathname.endsWith('/me/bookings')) asked += 1;
+    });
+    const tryAgain = within(status).getByRole('button', { name: 'Try again' });
+    act(() => {
+      tryAgain.click();
+      tryAgain.click();
+    });
+    await waitFor(() =>
+      expect(screen.queryByText(/^Couldn't refresh your bookings/)).not.toBeInTheDocument(),
+    );
+    expect(asked).toBe(1);
+    server.events.removeAllListeners();
+  });
+
+  it('break it: focus moved elsewhere while Try again runs stays there', async () => {
+    const { user, queryClient } = renderPage();
+    const status = await failARefresh(queryClient);
+    server.use(
+      http.get(api('/me/bookings'), async () => {
+        await delay(300);
+        return undefined;
+      }),
+    );
+    within(status).getByRole('button', { name: 'Try again' }).focus();
+    await user.keyboard('{Enter}');
+    const past = screen.getByRole('radio', { name: 'Past' });
+    act(() => past.focus());
+    await waitFor(() =>
+      expect(screen.queryByText(/^Couldn't refresh your bookings/)).not.toBeInTheDocument(),
+    );
+    expect(past).toHaveFocus();
+  });
+
+  it('break it: after it came right another way, the next failure is not "still"', async () => {
+    const { user, queryClient } = renderPage();
+    const status = await failARefresh(queryClient);
+    within(status).getByRole('button', { name: 'Try again' }).focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(status).toHaveTextContent(/^Still couldn't refresh/));
+    server.resetHandlers();
+    await act(() => queryClient.refetchQueries({ queryKey: queryKeys.myBookings }));
+    await waitFor(() => expect(status).toHaveTextContent(''));
+    server.use(http.get(api('/me/bookings'), () => HttpResponse.error()));
+    await act(() => queryClient.refetchQueries({ queryKey: queryKeys.myBookings }));
+    await waitFor(() => expect(status).toHaveTextContent(/^Couldn't refresh your bookings/));
+  });
+
+  it('bookings that never loaded: Try again that works puts focus on the page heading', async () => {
+    let fail = true;
+    server.use(http.get(api('/me/bookings'), () => (fail ? HttpResponse.error() : undefined)));
+    const { user } = renderPage();
+    expect(await screen.findByText("We couldn't load your bookings.")).toBeInTheDocument();
+    fail = false;
+    screen.getByRole('button', { name: 'Try again' }).focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('list', { name: 'Upcoming bookings' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'My bookings' })).toHaveFocus();
+  });
+
+  it('bookings that never loaded: Try again that fails says so and keeps focus on Try again', async () => {
+    server.use(http.get(api('/me/bookings'), () => HttpResponse.error()));
+    const { user } = renderPage();
+    expect(await screen.findByText("We couldn't load your bookings.")).toBeInTheDocument();
+    const tryAgain = screen.getByRole('button', { name: 'Try again' });
+    tryAgain.focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText("We still couldn't load your bookings.")).toBeInTheDocument();
+    expect(tryAgain).toHaveFocus();
+  });
+});
+
 describe('MyBookingsPage — cancel your booking (S10)', () => {
   it('opens an inline panel, focuses "Keep it", cancels, toasts and updates the list', async () => {
     const { user } = renderPage();

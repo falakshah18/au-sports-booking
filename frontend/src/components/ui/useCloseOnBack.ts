@@ -62,9 +62,49 @@ function takeOffClosed() {
   else if (steps > 1) window.history.go(-steps);
 }
 
+/**
+ * Entries an earlier page load added. history.state survives a reload, or a tab the phone
+ * discarded and restored (after Share in the Invite sheet, say), while no sheet is open for them:
+ * the board showed on "You're in!"'s entry, so the first Back went /book → /book and did nothing
+ * (twice with the Invite sheet open; review of #354). The History API cannot delete an entry, so
+ * the page steps back off each one as it starts, and off one Forward lands on later. Only tokens
+ * stepped over then count, never another live copy's (tests load this module more than once).
+ */
+const earlier = new Set<string>();
+
+function fromEarlierLoad(token: unknown, starting: boolean): token is string {
+  return typeof token === 'string' && order(token) === null && (starting || earlier.has(token));
+}
+
+if (typeof window !== 'undefined' && fromEarlierLoad(currentToken(), true)) {
+  let starting = true;
+  const stepOff = () => {
+    const token = currentToken();
+    if (fromEarlierLoad(token, starting)) {
+      earlier.add(token);
+      window.history.back();
+    } else {
+      starting = false;
+    }
+  };
+  window.addEventListener('popstate', stepOff);
+  stepOff();
+}
+
 /** Is the current history entry one a sheet added (this page load's or a reloaded one)? */
 export function isSheetEntry(): boolean {
   return typeof window !== 'undefined' && currentToken() !== undefined;
+}
+
+/**
+ * Is the current entry one whose sheet has closed, about to be taken off (or one of an earlier
+ * page load's being stepped off)? A navigation from it now would be undone by that Back: wait
+ * until it is off (BookPage).
+ */
+export function sheetEntryGoingOff(): boolean {
+  if (typeof window === 'undefined') return false;
+  const token = currentToken();
+  return typeof token === 'string' && (closing.has(token) || !live.includes(token));
 }
 
 /**

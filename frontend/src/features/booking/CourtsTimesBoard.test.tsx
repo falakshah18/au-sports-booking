@@ -612,8 +612,9 @@ describe('CourtsTimesBoard: a focused cell is never hidden under the court names
       if (!td) return box(0, 0);
       const column = [...td.parentElement!.children].indexOf(td) - 1;
       const left = PINNED + column * CELL - scrollLeft;
-      // The button sits 3px inside its cell on each side.
-      return this === td ? box(left, CELL) : box(left + 3, CELL - 6);
+      // The button sits 3px inside its cell on each side, 6px on the left in the first hour.
+      const inset = column === 0 ? 6 : 3;
+      return this === td ? box(left, CELL) : box(left + inset, CELL - inset - 3);
     });
     return scroller;
   }
@@ -635,17 +636,31 @@ describe('CourtsTimesBoard: a focused cell is never hidden under the court names
     expect(focused.closest('td')).not.toBeNull();
     const pinnedRight = scroller.querySelector('th[scope="row"]')!.getBoundingClientRect().right;
     const left = focused.getBoundingClientRect().left;
-    // The cell itself is never under the names, and its ring is clear of them too, unless the
-    // board is at its start (the first hour's ring reaches 2px over the names: see below).
-    expect(left).toBeGreaterThanOrEqual(pinnedRight);
-    if (scroller.scrollLeft > 0) expect(left - RING).toBeGreaterThanOrEqual(pinnedRight);
+    // The cell itself is never under the names, and its ring is clear of them too (the first
+    // hour has room for it: see below).
+    expect(left - RING).toBeGreaterThanOrEqual(pinnedRight);
   }
 
-  it('the focused cell is drawn above the pinned names, so the first hour shows its whole ring', () => {
+  /*
+   * Round 3 (student-r2-8): round 2 lifted a focused cell over the names (`z-20` over their
+   * `z-10`) so the first hour's ring showed whole; scrolled afterwards without moving focus (a
+   * swipe after an Invite link focused its cell, a trackpad), the cell covered "Court N". Now the
+   * names always stay on top, and the first hour has room for its ring beside them instead.
+   */
+  it('a focused cell is never lifted over the pinned names', () => {
     wideBoard();
     const cell = screen.getByRole('button', { name: /^3:00 PM, Free/ }).closest('[data-slot-key]')!;
-    // The names are `sticky z-10`: a focused cell is lifted over them (only while its ring shows).
-    expect(cell).toHaveClass('relative', 'has-[:focus-visible]:z-20');
+    expect(cell.className).not.toMatch(/(^|\s|:)z-/);
+    expect(cell).not.toHaveClass('relative');
+  });
+
+  it('the first hour has room for its ring next to the names (6px; the ring reaches 5px)', () => {
+    const { table } = wideBoard();
+    for (const row of table.querySelectorAll('tbody tr')) {
+      const cells = [...row.querySelectorAll('td')];
+      expect(cells[0]).toHaveClass('pl-1.5');
+      for (const other of cells.slice(1)) expect(other).not.toHaveClass('pl-1.5');
+    }
   });
 
   it('ArrowLeft from the end of a scrolled board never lands under the court names', async () => {
@@ -682,5 +697,40 @@ describe('CourtsTimesBoard: a focused cell is never hidden under the court names
     await user.click(screen.getByRole('button', { name: /^3:00 PM, Free/ }));
     await user.keyboard('{ArrowRight}');
     expect(scroller.scrollLeft).toBe(0);
+  });
+});
+
+/*
+ * Round 3 (student-r2-4, student-r2-5): from 768px the board's scroller has no padding, and an
+ * overflow box clips its content's focus rings at its edge. The last hour's ring lost 2px on the
+ * right, and "Earlier" (pulled 4px left) lost its whole left side; its top lost 1px at every width.
+ * The board now reaches out past the column on both sides, by what the rings need, with the
+ * same padding inside, so nothing moves and the rings fit (measured in Chrome: see the report).
+ */
+describe('CourtsTimesBoard: room for the focus rings at the edges', () => {
+  it('from 768px the scroller has 6px inside its right edge, reaching 6px past the column', () => {
+    const { table } = renderBoard();
+    const scroller = table.parentElement!;
+    expect(scroller).toHaveClass('pr-5', 'md:pr-1.5');
+    expect(scroller.parentElement).toHaveClass('md:-mr-1.5');
+  });
+
+  it('from 768px the court column has 10px on the left, reaching 10px past the column', () => {
+    const { table } = renderBoard();
+    const scroller = table.parentElement!;
+    expect(scroller.parentElement).toHaveClass('md:-ml-2.5');
+    const corner = table.querySelector<HTMLElement>('thead th')!;
+    expect(corner).toHaveClass('pl-5', 'md:pl-2.5', 'md:w-[5.125rem]');
+    for (const names of table.querySelectorAll('th[scope="row"]')) {
+      expect(names).toHaveClass('pl-5', 'md:pl-2.5');
+    }
+  });
+
+  it('"Earlier" has 6px above it inside the board (its ring reaches 5px)', () => {
+    const { table } = renderBoard();
+    const corner = table.querySelector<HTMLElement>('thead th')!;
+    expect(within(corner).getByRole('button', { name: /^Earlier times/ })).toBeInTheDocument();
+    expect(corner).toHaveClass('pt-1.5');
+    expect(corner).not.toHaveClass('py-1');
   });
 });

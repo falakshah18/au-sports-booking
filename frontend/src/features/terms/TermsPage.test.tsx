@@ -1,7 +1,10 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { onlineManager } from '@tanstack/react-query';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { LATCH_MS } from '@/components/ui/Button';
+import { queryKeys } from '@/lib/api/queryKeys';
+import { createQueryClient } from '@/lib/queryClient';
 import { resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { findUser } from '@/mocks/rules';
@@ -318,5 +321,60 @@ describe('a rule with a very long word', () => {
     expect(item).toHaveClass('grid-cols-[2rem_minmax(0,1fr)]');
     expect(item).not.toHaveClass('grid-cols-[2rem_1fr]');
     expect(within(rules).getByText(long)).toHaveClass('min-w-0', 'wrap-anywhere');
+  });
+});
+
+/*
+ * Review of #354, round 3 (student-r2-10): with the app's `networkMode: 'always'` a refresh that
+ * fails (offline, on focus: `staleTime` 0) swapped the rules and the agree form for an error, and
+ * the tick was gone when they came back. And Try again went away under keyboard focus.
+ */
+describe('Terms and conditions page — refreshes that fail', () => {
+  afterEach(() => onlineManager.setOnline(true));
+
+  it('a refresh that fails offline keeps the rules and the tick, and they are still there back online', async () => {
+    const { user, queryClient } = renderApp('/terms', {
+      persona: 'student_new',
+      queryClient: createQueryClient(),
+    });
+    await user.click(await screen.findByRole('checkbox', { name: /I have read and agree/ }));
+    server.use(http.get(api('/terms'), () => HttpResponse.error()));
+    act(() => onlineManager.setOnline(false));
+    await act(() => queryClient.refetchQueries({ queryKey: queryKeys.terms }));
+    await waitFor(() => expect(queryClient.getQueryState(queryKeys.terms)?.status).toBe('error'));
+    expect(screen.queryByText("The terms and conditions didn't load.")).not.toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'The rules' })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: /I have read and agree/ })).toBeChecked();
+
+    server.resetHandlers();
+    act(() => onlineManager.setOnline(true));
+    await waitFor(() => expect(queryClient.getQueryState(queryKeys.terms)?.status).toBe('success'));
+    expect(screen.getByRole('list', { name: 'The rules' })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: /I have read and agree/ })).toBeChecked();
+  });
+
+  it('rules that never loaded: Try again that works puts focus on the page heading, not <body>', async () => {
+    let fail = true;
+    server.use(http.get(api('/terms'), () => (fail ? HttpResponse.error() : undefined)));
+    const { user } = renderApp('/terms', { persona: 'student_new' });
+    expect(await screen.findByText("The terms and conditions didn't load.")).toBeInTheDocument();
+    fail = false;
+    screen.getByRole('button', { name: 'Try again' }).focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('list', { name: 'The rules' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Terms and conditions' })).toHaveFocus();
+  });
+
+  it('rules that never loaded: Try again that fails says so and keeps focus on Try again', async () => {
+    server.use(http.get(api('/terms'), () => HttpResponse.error()));
+    const { user } = renderApp('/terms', { persona: 'student_new' });
+    expect(await screen.findByText("The terms and conditions didn't load.")).toBeInTheDocument();
+    const tryAgain = screen.getByRole('button', { name: 'Try again' });
+    tryAgain.focus();
+    await user.keyboard('{Enter}');
+    expect(
+      await screen.findByText("The terms and conditions still didn't load."),
+    ).toBeInTheDocument();
+    expect(tryAgain).toHaveFocus();
   });
 });

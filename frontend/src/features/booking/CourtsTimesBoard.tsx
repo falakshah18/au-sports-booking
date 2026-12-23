@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight, Info } from 'lucide-react';
 import { useId, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
 import type { CourtSlots, Slot } from '@/lib/api/types';
+import { cn } from '@/lib/cn';
 import { formatTime } from '@/lib/time';
 import { formatSlotRange, hourParts, slotKey } from './bookingUtils';
 import { SlotCell } from './SlotCell';
@@ -198,7 +199,10 @@ export function CourtsTimesBoard({
 
   return (
     <div className="-mx-5 md:mx-0">
-      <div className="relative">
+      {/* From 768px the board reaches past the column, 10px left and 6px right, with the same room
+          inside: the scroller clips what crosses its edges, and the focus rings ("Earlier", pulled
+          4px left; the last hour) reach 5px past their buttons (review of #354). */}
+      <div className="relative md:-mr-1.5 md:-ml-2.5">
         {/* More times to the right: the edge fades out (decorative; the buttons below say it). */}
         {track.overflow && !atEnd && (
           <div
@@ -209,7 +213,7 @@ export function CourtsTimesBoard({
         <div
           ref={scrollerRef}
           data-scrolled={track.progress > 0 || undefined}
-          className="group/board overflow-x-auto [scrollbar-width:none] pr-5 md:pr-0 lg:[scrollbar-width:thin]"
+          className="group/board overflow-x-auto [scrollbar-width:none] pr-5 md:pr-1.5 lg:[scrollbar-width:thin]"
         >
           {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the keys
             are handled for the buttons inside (roving tabindex); the table itself takes no focus */}
@@ -226,7 +230,8 @@ export function CourtsTimesBoard({
               <tr>
                 <th
                   scope="col"
-                  className="sticky left-0 z-10 w-[5.75rem] bg-paper py-1 pr-1 pl-5 text-left font-normal md:w-[4.5rem] md:pl-0 group-data-[scrolled]/board:shadow-[1px_0_0_var(--color-line),4px_0_6px_-4px_rgba(30,34,34,0.12)]"
+                  // pt-1.5: "Earlier"'s ring reaches 5px above it, and the scroller clips there.
+                  className="sticky left-0 z-10 w-[5.75rem] bg-paper pt-1.5 pr-1 pb-1 pl-5 text-left font-normal md:w-[5.125rem] md:pl-2.5 group-data-[scrolled]/board:shadow-[1px_0_0_var(--color-line),4px_0_6px_-4px_rgba(30,34,34,0.12)]"
                 >
                   <span className="sr-only">Court</span>
                   <EarlierToggle
@@ -257,15 +262,23 @@ export function CourtsTimesBoard({
                 <tr key={court.venue_id} className="border-t border-line">
                   <th
                     scope="row"
-                    className="sticky left-0 z-10 bg-paper py-1.5 pr-2 pl-5 text-left align-middle text-[0.875rem] font-semibold whitespace-nowrap text-ink md:pl-0 group-data-[scrolled]/board:shadow-[1px_0_0_var(--color-line),4px_0_6px_-4px_rgba(30,34,34,0.12)]"
+                    className="sticky left-0 z-10 bg-paper py-1.5 pr-2 pl-5 text-left align-middle text-[0.875rem] font-semibold whitespace-nowrap text-ink md:pl-2.5 group-data-[scrolled]/board:shadow-[1px_0_0_var(--color-line),4px_0_6px_-4px_rgba(30,34,34,0.12)]"
                   >
                     {court.name}
                   </th>
-                  {columns.map((start) => {
+                  {columns.map((start, index) => {
                     const key = slotKey(court.venue_id, start);
                     const slot = byKey.get(key);
                     return (
-                      <td key={start} className="min-w-[3.75rem] px-[3px] py-1.5 align-middle">
+                      <td
+                        key={start}
+                        className={cn(
+                          'min-w-[3.75rem] py-1.5 align-middle',
+                          // The first hour: room for its focus ring (5px) beside the pinned names,
+                          // which are drawn over the cells (review of #354).
+                          index === 0 ? 'pr-[3px] pl-1.5' : 'px-[3px]',
+                        )}
+                      >
                         {slot ? (
                           <SlotCell
                             court={court}

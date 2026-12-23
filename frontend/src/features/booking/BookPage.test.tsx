@@ -932,3 +932,149 @@ describe('BookPage — desktop (SD01)', () => {
     expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
   });
 });
+
+/*
+ * Review of #354, round 3: a control that removes itself (Undo in a toast, Dismiss on a notice,
+ * Try again on a notice or an error) must leave keyboard focus somewhere sensible, never on
+ * <body>, and never behind an open sheet; a Try again that fails must say so.
+ */
+describe('BookPage — controls that go away keep focus on the page (round 3)', () => {
+  it('Undo in the toast inside an open confirm sheet keeps focus in the sheet (student-r2-1)', async () => {
+    db.settings.default_daily_quota = 3; // so a second court can be booked
+    const { user } = renderBook();
+    let dialog = await openSheet(user);
+    await user.click(bookButton(dialog));
+    await user.click(await screen.findByRole('button', { name: 'Done' }));
+    // Within the toast's 10 s, the student opens another court: the toast moves into its sheet.
+    dialog = await openSheet(user, freeCell('8:00 PM', 'Court 1'));
+    const undo = await within(dialog).findByRole('button', { name: 'Undo' });
+    undo.focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText('Booking undone. The court is free again.')).toBeInTheDocument();
+    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+    // Nothing behind the sheet took focus, and the sheet is still for 8 PM.
+    expect(screen.getByRole('button', { name: FOUR_PM })).not.toHaveFocus();
+    expect(bookButton(dialog)).toHaveAccessibleName(/^Book Court 1, 8–9 PM/);
+  });
+
+  it("Undo in the toast inside the rail's cancel sheet keeps focus in that sheet (desktop, student-r2-1)", async () => {
+    desktop();
+    db.settings.default_daily_quota = 3;
+    const { user } = renderBook();
+    let dialog = await openSheet(user);
+    await user.click(bookButton(dialog));
+    await user.click(await screen.findByRole('button', { name: 'Done' }));
+    dialog = await openSheet(user, freeCell('8:00 PM', 'Court 1'));
+    await user.click(bookButton(dialog));
+    await user.click(await screen.findByRole('button', { name: 'Done' }));
+    // The rail's Cancel for 4 PM: the 8 PM booking's toast moves into its sheet.
+    const rail = screen.getByRole('complementary', { name: 'Your day and the colour key' });
+    const fourPm = await waitFor(() => {
+      const row = within(rail)
+        .getAllByRole('listitem')
+        .find((item) => item.textContent?.includes('4:00 – 5:00 PM · Court 1'));
+      expect(row).toBeDefined();
+      return row!;
+    });
+    await user.click(within(fourPm).getByRole('button', { name: 'Cancel' }));
+    const sheet = await screen.findByRole('alertdialog', { name: /Cancel your 4/ });
+    const undo = await within(sheet).findByRole('button', { name: 'Undo' });
+    undo.focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText('Booking undone. The court is free again.')).toBeInTheDocument();
+    await waitFor(() => expect(sheet.contains(document.activeElement)).toBe(true));
+    expect(screen.getByRole('alertdialog', { name: /Cancel your 4/ })).toBe(sheet);
+  });
+
+  it('Dismiss on the notice above the board puts focus on the page heading', async () => {
+    setSimulateRace(true);
+    const { user } = renderBook();
+    const dialog = await openSheet(user);
+    await user.click(bookButton(dialog));
+    await screen.findByText('Sorry, someone just booked that court.');
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByText('Sorry, someone just booked that court.')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Book a court' })).toHaveFocus();
+  });
+
+  it('"Couldn\'t refresh" on the board: Try again that works puts focus on the page heading, not <body>', async () => {
+    const { user, queryClient } = renderBook();
+    await findSlotCell(FOUR_PM);
+    server.use(http.get(api('/slots'), () => apiError(500, 'SERVER_ERROR', 'x')));
+    await act(() => queryClient.refetchQueries({ queryKey: queryKeys.slots.all }));
+    const line = await screen.findByText(/Couldn't refresh — showing times from 2:20 PM/);
+    const status = line.closest('[role="status"]')!;
+    server.resetHandlers();
+    const tryAgain = screen.getByRole('button', { name: 'Try again' });
+    tryAgain.focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.queryByText(/Couldn't refresh/)).not.toBeInTheDocument());
+    expect(screen.getByRole('heading', { level: 1, name: 'Book a court' })).toHaveFocus();
+    expect(within(screen.getByRole('table')).getByRole('button', { name: FOUR_PM })).toBeVisible();
+    // The live region stays on the page (empty), so the next problem is read out.
+    expect(status).toBeInTheDocument();
+    expect(status).toHaveTextContent('');
+  });
+
+  it('"Couldn\'t refresh" on the board: Try again that fails says so in the same live region', async () => {
+    const { user, queryClient } = renderBook();
+    await findSlotCell(FOUR_PM);
+    server.use(http.get(api('/slots'), () => apiError(500, 'SERVER_ERROR', 'x')));
+    await act(() => queryClient.refetchQueries({ queryKey: queryKeys.slots.all }));
+    const line = await screen.findByText(/Couldn't refresh — showing times from 2:20 PM/);
+    const status = line.closest('[role="status"]')!;
+    const tryAgain = screen.getByRole('button', { name: 'Try again' });
+    tryAgain.focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(status).toHaveTextContent(/^Still couldn't refresh/));
+    expect(tryAgain).toHaveFocus();
+  });
+
+  it('times that never loaded: Try again that works puts focus on the page heading', async () => {
+    let fail = true;
+    server.use(http.get(api('/slots'), () => (fail ? HttpResponse.error() : undefined)));
+    const { user } = renderBook();
+    expect(await screen.findByText("We couldn't load the times.")).toBeInTheDocument();
+    fail = false;
+    screen.getByRole('button', { name: 'Try again' }).focus();
+    await user.keyboard('{Enter}');
+    expect(await findSlotCell(FOUR_PM)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 1, name: 'Book a court' })).toHaveFocus(),
+    );
+  });
+
+  it('times that never loaded: Try again that fails says so', async () => {
+    server.use(http.get(api('/slots'), () => HttpResponse.error()));
+    const { user } = renderBook();
+    expect(await screen.findByText("We couldn't load the times.")).toBeInTheDocument();
+    const tryAgain = screen.getByRole('button', { name: 'Try again' });
+    tryAgain.focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText("We still couldn't load the times.")).toBeInTheDocument();
+    expect(tryAgain).toHaveFocus();
+  });
+
+  it('sports that never loaded: Try again that works puts focus on the page heading', async () => {
+    let fail = true;
+    server.use(http.get(api('/sports'), () => (fail ? HttpResponse.error() : undefined)));
+    const { user } = renderBook();
+    expect(await screen.findByText("We couldn't load the sports.")).toBeInTheDocument();
+    fail = false;
+    screen.getByRole('button', { name: 'Try again' }).focus();
+    await user.keyboard('{Enter}');
+    expect(await findSlotCell(FOUR_PM)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 1, name: 'Book a court' })).toHaveFocus(),
+    );
+  });
+
+  it('sports that never loaded: Try again that fails says so', async () => {
+    server.use(http.get(api('/sports'), () => HttpResponse.error()));
+    const { user } = renderBook();
+    expect(await screen.findByText("We couldn't load the sports.")).toBeInTheDocument();
+    screen.getByRole('button', { name: 'Try again' }).focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText("We still couldn't load the sports.")).toBeInTheDocument();
+  });
+});

@@ -1,12 +1,21 @@
 import { CalendarX2, CircleAlert, CircleCheck, MapPin, Undo2, WifiOff } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { NavigationType, useBlocker, useNavigate, useSearchParams } from 'react-router';
+import {
+  createPath,
+  NavigationType,
+  useBlocker,
+  useLocation,
+  useNavigate,
+  useNavigationType,
+  useSearchParams,
+  type Location,
+} from 'react-router';
 import { STAGE_HOME, studentStage } from '@/auth/stage';
 import { useSession } from '@/auth/useSession';
 import { sportMeta } from '@/components/brand/sportMeta';
 import { Banner, Button, ButtonLink, EmptyState, Skeleton, useToast } from '@/components/ui';
-import { isSheetEntry } from '@/components/ui/useCloseOnBack';
+import { isSheetEntry, sheetEntryGoingOff } from '@/components/ui/useCloseOnBack';
 import {
   couldntRefresh,
   getErrorMessage,
@@ -55,6 +64,7 @@ import { NoticeBanner } from './NoticeBanner';
 import { SlotsReadOnlyContext } from './slotsReadOnly';
 import { QuotaLine } from './QuotaCard';
 import { SportTiles } from './SportTiles';
+import { useTryAgain } from './useTryAgain';
 
 /**
  * A "Change" link in the confirm sheet names the control that gets focus back; 'done' is "Done"
@@ -83,19 +93,7 @@ export default function BookPage() {
   const isDesktop = useIsDesktop();
   const isTabletUp = useIsTabletUp();
   const navigate = useNavigate();
-  // "You're in!" and the open sheets hold a history entry of their own, so Back returns to the
-  // board (useCloseOnBack). A tab or link that leaves from one replaces that entry instead of
-  // adding a page on top: otherwise Back from My bookings came to the board and the next Back went
-  // /book → /book with nothing to see (review of #354).
-  const leaving = useBlocker(
-    ({ historyAction }) => historyAction === NavigationType.Push && isSheetEntry(),
-  );
-  useEffect(() => {
-    if (leaving.state !== 'blocked') return;
-    const { location } = leaving;
-    leaving.reset();
-    void navigate(location, { replace: true, state: location.state as unknown });
-  }, [leaving, navigate]);
+  const navigationType = useNavigationType();
   const toast = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
   const link = parseDeepLink(searchParams);
@@ -148,6 +146,10 @@ export default function BookPage() {
   }, [sportGone, queryClient]);
   const when = whenPhrase(gridDate, today);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  // Try again on the errors and the "Couldn't refresh" line: they go once it works, so focus moves
+  // to the heading instead of <body>; one that fails says "still" (review of #354).
+  const sportsTry = useTryAgain(sportsQuery, headingRef);
+  const slotsTry = useTryAgain(slotsQuery, headingRef);
   const quota = quotaFor(
     quotaQuery.data,
     sportId,
@@ -178,6 +180,69 @@ export default function BookPage() {
   useEffect(() => {
     successShown.current = success?.booking.id ?? null;
   }, [success]);
+
+  // "You're in!" and the open sheets hold a history entry of their own, so Back returns to the
+  // board (useCloseOnBack). A link followed from one (a tab, the wordmark; this page's own
+  // changes to the address are let through) must not leave that entry behind (review of #354):
+  // - to another page: it takes that entry's place instead of adding a page on top (otherwise Back
+  //   from My bookings came to the board and the next Back went /book → /book, nothing to see);
+  // - to Book a court itself on "You're in!" (the Book tab, the wordmark): that is Done;
+  // - while the entry is coming off (its sheet just closed: Done and a tab at once, a double tap):
+  //   once it is off, from the board's entry, as the link meant to (if it goes anywhere else).
+  const location = useLocation();
+  const ownNavigation = useRef(false);
+  const blockedReplace = useRef(false);
+  const afterSheet = useRef<{ to: Location; replace: boolean } | null>(null);
+  const leaving = useBlocker(({ currentLocation, nextLocation, historyAction }) => {
+    if (historyAction === NavigationType.Pop || ownNavigation.current || !isSheetEntry()) {
+      return false;
+    }
+    const samePage = nextLocation.pathname === currentLocation.pathname;
+    blockedReplace.current = historyAction === NavigationType.Replace || samePage;
+    if (success && samePage) setSuccess(null); // the tap on the link, like Done
+    return true;
+  });
+
+  /** This page's own changes to the address: the blocker above lets them through. */
+  function asOwnNavigation(go: () => void) {
+    ownNavigation.current = true;
+    try {
+      go();
+    } finally {
+      ownNavigation.current = false;
+    }
+  }
+
+  function goTo(to: Location, replace: boolean) {
+    asOwnNavigation(() => void navigate(to, { replace, state: to.state as unknown }));
+  }
+
+  function replaceParams(params: Record<string, string>) {
+    asOwnNavigation(() => setSearchParams(params, { replace: true }));
+  }
+
+  // reset() reaches the next render or two late: act on each blocked navigation once. This runs
+  // after the commit, once a sheet closed in it has let go of its entry.
+  const handled = useRef<typeof leaving | null>(null);
+  useEffect(() => {
+    if (leaving.state !== 'blocked' || handled.current === leaving) return;
+    handled.current = leaving;
+    const to = leaving.location;
+    leaving.reset();
+    if (!sheetEntryGoingOff()) {
+      goTo(to, true);
+      return;
+    }
+    const elsewhere = createPath(to) !== createPath(location);
+    afterSheet.current = elsewhere ? { to, replace: blockedReplace.current } : null;
+  });
+  useEffect(() => {
+    const after = afterSheet.current;
+    if (!after || isSheetEntry()) return;
+    afterSheet.current = null;
+    // Straight after the entry came off (always by a Back: useCloseOnBack), never another change.
+    if (navigationType === NavigationType.Pop) goTo(after.to, after.replace);
+  });
   const [handledLink, setHandledLink] = useState<string | null>(null);
   // "Change" in the confirm sheet: the control to focus once the sheet has closed (and put focus
   // back on its opener), then cleared.
@@ -249,6 +314,10 @@ export default function BookPage() {
     else if (request.field === 'day') target = pressed(dayStripRef.current);
     else if (request.field === 'done') target = cell ?? headingRef.current;
     else target = cell ?? timesRef.current?.querySelector<HTMLElement>('button');
+    // Never behind an open sheet: the toast's Undo can be pressed inside one (the toasts move
+    // into it), and a cell on the board under it would take Enter (review of #354). Its panel.
+    const sheet = document.querySelector<HTMLElement>('[aria-modal="true"]');
+    if (sheet && target && !sheet.contains(target)) target = sheet;
     target?.focus();
   }, [focusTick]);
 
@@ -256,11 +325,11 @@ export default function BookPage() {
   function clearLinkParams() {
     if (!searchParams.has('venue') && !searchParams.has('start') && !searchParams.has('date'))
       return;
-    setSearchParams(sportId ? { sport: String(sportId) } : {}, { replace: true });
+    replaceParams(sportId ? { sport: String(sportId) } : {});
   }
 
   function selectSport(id: number) {
-    setSearchParams({ sport: String(id) }, { replace: true });
+    replaceParams({ sport: String(id) });
     setSelection(null);
     setNotice(null);
     setHighlightKey(null);
@@ -422,22 +491,32 @@ export default function BookPage() {
   const gridSport = grid ? (sports.find((s) => s.id === grid.sport_id) ?? sport) : undefined;
 
   let body: ReactNode;
-  if (sportsQuery.isPending) {
-    body = <GridSkeleton />;
-  } else if (sportsQuery.isError && !sportsQuery.data) {
-    // Only when there are none to show: a failed refresh (offline, on focus) keeps the board.
+  // Only when there are none to show: a failed refresh (offline, on focus) keeps the board. The
+  // error stays while Try again runs (TanStack goes back to pending with no data).
+  if (!sportsQuery.data && (sportsQuery.isError || sportsTry.trying)) {
     body = (
       <Banner
         tone="danger"
-        title="We couldn't load the sports."
-        text={getErrorMessage(sportsQuery.error)}
+        title={
+          sportsTry.failedAgain
+            ? "We still couldn't load the sports."
+            : "We couldn't load the sports."
+        }
+        text={getErrorMessage(sportsTry.error)}
         action={
-          <Button size="sm" variant="secondary" onClick={() => void sportsQuery.refetch()}>
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={sportsTry.trying}
+            onClick={sportsTry.tryAgain}
+          >
             Try again
           </Button>
         }
       />
     );
+  } else if (sportsQuery.isPending) {
+    body = <GridSkeleton />;
   } else if (!sport) {
     body = (
       <EmptyState
@@ -446,14 +525,21 @@ export default function BookPage() {
         text="Please check again later."
       />
     );
-  } else if (!grid && slotsQuery.isError) {
+  } else if (!grid && (slotsQuery.isError || slotsTry.trying)) {
     body = (
       <Banner
         tone="danger"
-        title="We couldn't load the times."
-        text={getErrorMessage(slotsQuery.error)}
+        title={
+          slotsTry.failedAgain ? "We still couldn't load the times." : "We couldn't load the times."
+        }
+        text={getErrorMessage(slotsTry.error)}
         action={
-          <Button size="sm" variant="secondary" onClick={() => void slotsQuery.refetch()}>
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={slotsTry.trying}
+            onClick={slotsTry.tryAgain}
+          >
             Try again
           </Button>
         }
@@ -522,35 +608,42 @@ export default function BookPage() {
           key={notice.id}
           notice={notice}
           text={closedText(notice, grid)}
+          focusAfterDismiss={headingRef}
           onDismiss={() => {
             setNotice(null);
             clearLinkParams();
           }}
         />
       )}
-      {!online && grid && (
-        <p
-          role="status"
-          className="mt-3 flex items-start gap-1.5 text-[0.9375rem] leading-snug text-amber"
-        >
-          <WifiOff aria-hidden="true" size={18} strokeWidth={2} className="mt-0.5 shrink-0" />
-          <span>
-            You&apos;re offline — showing times from {formatTime(grid.server_time)}. They update
-            when you&apos;re back online.
-          </span>
-        </p>
-      )}
-      {online && couldntRefresh(slotsQuery) && grid && (
-        <div
-          role="status"
-          className="mt-3 flex flex-wrap items-center gap-x-3 text-[0.9375rem] text-amber"
-        >
-          <span>Couldn&apos;t refresh — showing times from {formatTime(grid.server_time)}</span>
-          <Button size="sm" variant="secondary" onClick={() => void slotsQuery.refetch()}>
-            Try again
-          </Button>
-        </div>
-      )}
+      {/* One live region that stays on the page, empty when all is well: a region that mounts
+          with its text is often not read out (review of #354). */}
+      <div role="status">
+        {!online && grid && (
+          <p className="mt-3 flex items-start gap-1.5 text-[0.9375rem] leading-snug text-amber">
+            <WifiOff aria-hidden="true" size={18} strokeWidth={2} className="mt-0.5 shrink-0" />
+            <span>
+              You&apos;re offline — showing times from {formatTime(grid.server_time)}. They update
+              when you&apos;re back online.
+            </span>
+          </p>
+        )}
+        {online && couldntRefresh(slotsQuery) && grid && (
+          <div className="mt-3 flex flex-wrap items-center gap-x-3 text-[0.9375rem] text-amber">
+            <span>
+              {slotsTry.failedAgain ? "Still couldn't refresh" : "Couldn't refresh"} — showing times
+              from {formatTime(grid.server_time)}
+            </span>
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={slotsTry.trying}
+              onClick={slotsTry.tryAgain}
+            >
+              Try again
+            </Button>
+          </div>
+        )}
+      </div>
       {gridSport && courts.length > 0 && <VenueLine sportName={gridSport.name} courts={courts} />}
       <div className={grid && courts.length > 0 ? 'mt-1' : 'mt-4'}>{body}</div>
     </>

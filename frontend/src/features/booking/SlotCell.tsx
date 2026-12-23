@@ -58,10 +58,10 @@ export function SlotCell({
       ref={highlighted ? reveal : undefined}
       data-highlighted={highlighted || undefined}
       data-slot-key={slotKey(court.venue_id, slot.start)}
+      // Never lifted over the board's pinned court names (`sticky z-10`): scrolled under them, a
+      // focused cell covered "Court N" (review of #354). The first hour has room for its ring.
       className={cn(
-        // Focused, it is drawn over the board's pinned court names (`sticky z-10`), so the first
-        // hour's focus ring is not cut off by them (review of #354).
-        'relative rounded-au has-[:focus-visible]:z-20',
+        'rounded-au',
         highlighted && 'ring-4 ring-gold ring-offset-2 ring-offset-white',
       )}
     >

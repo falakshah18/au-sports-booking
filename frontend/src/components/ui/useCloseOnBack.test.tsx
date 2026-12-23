@@ -1,8 +1,8 @@
-import { act, render, renderHook, screen } from '@testing-library/react';
+import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { isSheetEntry, useCloseOnBack } from './useCloseOnBack';
+import { isSheetEntry, sheetEntryGoingOff, useCloseOnBack } from './useCloseOnBack';
 
 /*
  * The Back button closes the open sheet instead of leaving the page (raters, 22 Dec 2026), with
@@ -240,7 +240,9 @@ describe('useCloseOnBack', () => {
     window.history.pushState({ page: 'book', __sheet: stale }, '');
 
     vi.resetModules();
-    const thisLoad = await import('./useCloseOnBack');
+    const thisLoad = await act(() => import('./useCloseOnBack'));
+    // It steps back off the old entry first (student-r2-6, below).
+    await waitFor(() => expect(mark()).toBeUndefined());
     const onBack = vi.fn();
     renderHook(() => thisLoad.useCloseOnBack(true, onBack));
     const fresh = mark();
@@ -340,5 +342,83 @@ describe('useCloseOnBack', () => {
 
   it('isSheetEntry is false on an ordinary entry', () => {
     expect(isSheetEntry()).toBe(false);
+  });
+
+  it('sheetEntryGoingOff: false while the sheet is open, true from its close until its entry is off', async () => {
+    expect(sheetEntryGoingOff()).toBe(false);
+    const view = renderHook(() => useCloseOnBack(true, () => {}));
+    expect(isSheetEntry()).toBe(true);
+    expect(sheetEntryGoingOff()).toBe(false);
+    view.unmount(); // closed another way (Done)
+    expect(isSheetEntry()).toBe(true);
+    expect(sheetEntryGoingOff()).toBe(true);
+    await settle();
+    expect(isSheetEntry()).toBe(false);
+    expect(sheetEntryGoingOff()).toBe(false);
+    expect(page()).toBe('book');
+  });
+});
+
+/*
+ * Review of #354, round 3 (student-r2-6): the entries a sheet adds outlive the page load. After a
+ * reload (pull to refresh, the "Reload" toast) or a tab the phone discarded and restored on
+ * "You're in!", the board showed on that entry, so the first Back went /book → /book and did
+ * nothing (twice with the Invite sheet open). The History API cannot delete an entry; the next
+ * best thing is to step back off each one as the page starts, and off one Forward lands on.
+ * Simulated with a fresh copy of the module for each page load.
+ */
+describe('useCloseOnBack: entries left by an earlier page load', () => {
+  async function load() {
+    vi.resetModules();
+    return act(() => import('./useCloseOnBack'));
+  }
+
+  it('a page load on such an entry steps back off it, so the first Back leaves the page', async () => {
+    window.history.pushState({ page: 'book', __sheet: 'earlier1:1' }, '');
+    await load();
+    await waitFor(() => expect(mark()).toBeUndefined());
+    expect(page()).toBe('book');
+    await back();
+    expect(page()).toBe('before');
+  });
+
+  it('two such entries (the Invite sheet was open on "You’re in!") are both stepped over', async () => {
+    window.history.pushState({ page: 'book', __sheet: 'earlier2:1' }, '');
+    window.history.pushState({ page: 'book', __sheet: 'earlier2:2' }, '');
+    await load();
+    await waitFor(() => expect(mark()).toBeUndefined());
+    expect(page()).toBe('book');
+    await back();
+    expect(page()).toBe('before');
+  });
+
+  it('Forward onto one of them steps back off it again', async () => {
+    window.history.pushState({ page: 'book', __sheet: 'earlier3:1' }, '');
+    await load();
+    await waitFor(() => expect(mark()).toBeUndefined());
+    await forward();
+    await waitFor(() => expect(mark()).toBeUndefined());
+    expect(page()).toBe('book');
+    await back();
+    expect(page()).toBe('before');
+  });
+
+  it('a page load on an ordinary entry moves nothing', async () => {
+    const before = window.history.length;
+    const moved = vi.fn();
+    window.addEventListener('popstate', moved);
+    await load();
+    await settle();
+    window.removeEventListener('popstate', moved);
+    expect(moved).not.toHaveBeenCalled();
+    expect(page()).toBe('book');
+    expect(window.history.length).toBe(before);
+  });
+
+  it('isSheetEntry is false once the page has stepped off an earlier load’s entry', async () => {
+    window.history.pushState({ page: 'book', __sheet: 'earlier4:1' }, '');
+    const thisLoad = await load();
+    await waitFor(() => expect(mark()).toBeUndefined());
+    expect(thisLoad.isSheetEntry()).toBe(false);
   });
 });
