@@ -164,7 +164,10 @@ describe('unavailable slots stay reachable and say why (issue #92: aria-disabled
   it.each([
     ['full', '2:00 PM, Booked, Court 1, by someone else'],
     ['blocked', '2:00 PM, Closed · Practice, Court 1'],
-    ['limit', "2:00 PM, Limit reached, Court 1, you've used your bookings for this sport on this day"],
+    [
+      'limit',
+      "2:00 PM, Limit reached, Court 1, you've used your bookings for this sport on this day",
+    ],
     ['past', '2:00 PM, Over, Court 1'],
   ] as const)('%s is focusable, aria-disabled and does nothing on click', async (state, name) => {
     const onClick = vi.fn();
