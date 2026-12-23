@@ -12,7 +12,15 @@ import { findSlotCell, freeCell } from '@/features/booking/board.testUtils';
 import { routes } from '@/router';
 import { renderApp } from '@/test/app';
 import { PHONES, stubDevice } from '@/test/device';
-import { fakeUpdater, fireInstallEvent, installSheet, passTime } from '@/test/install';
+import {
+  fakeUpdater,
+  fireInstallEvent,
+  INSTALL_TITLE,
+  installCardSpace,
+  installSheet,
+  installText,
+  passTime,
+} from '@/test/install';
 import { createTestQueryClient } from '@/test/utils';
 import { INSTALL_SHEET_DELAY_MS } from './InstallSheet';
 
@@ -44,7 +52,7 @@ describe('the install popup in the app', () => {
     const { prompt } = fireInstallEvent();
     expect(installSheet()).not.toBeInTheDocument();
     await passTime(INSTALL_SHEET_DELAY_MS);
-    const sheet = await screen.findByRole('dialog', { name: /^Install Ahmedabad University/ });
+    const sheet = await screen.findByRole('dialog', { name: INSTALL_TITLE });
     // The sign-in footer offers the same install, and both stay usable.
     expect(screen.getByRole('button', { name: 'Install the app' })).toBeInTheDocument();
     fireEvent.click(within(sheet).getByRole('button', { name: 'Install' }));
@@ -53,13 +61,36 @@ describe('the install popup in the app', () => {
     expect(installSheet()).not.toBeInTheDocument();
   });
 
+  it('sign-in page: the card at the bottom, and the page keeps room for it below the footer', async () => {
+    stubDevice(PHONES.android);
+    const { container } = renderApp('/login', { persona: 'signed_out' });
+    await signInHeading();
+    fireInstallEvent();
+    await passTime(INSTALL_SHEET_DELAY_MS);
+    const sheet = await screen.findByRole('dialog', { name: INSTALL_TITLE });
+    expect(sheet.className).toMatch(/(^|\s)bottom-\[/);
+    expect(installCardSpace()).toMatch(/px$/);
+    // Below lg the page's scroll area ends in a spacer as tall as the card's space, so the Google
+    // button, the help footer and "Install the app" can all be scrolled above the card.
+    const spacer = container.querySelector('[data-install-card-spacer]');
+    expect(spacer).not.toBeNull();
+    expect(spacer!.className).toMatch(/--install-card-space/);
+    // ...below a <main> that grows with its content and never shrinks (a landscape phone,
+    // 200% text), so the spacer always adds its full height of room.
+    expect(spacer!.previousElementSibling).toBe(document.getElementById('main'));
+    expect(document.getElementById('main')!.className).toMatch(/(^|\s)shrink-0(\s|$)/);
+    expect(document.getElementById('main')!.className).not.toMatch(/(^|\s)flex-1(\s|$)/);
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+    expect(installCardSpace()).toBe('');
+  });
+
   it('iPhone: the sign-in page shows the Add to Home Screen steps', async () => {
     stubDevice(PHONES.iphone);
     renderApp('/login', { persona: 'signed_out' });
     await signInHeading();
     await passTime(INSTALL_SHEET_DELAY_MS);
-    const sheet = await screen.findByRole('dialog', { name: /^Install Ahmedabad University/ });
-    expect(within(sheet).getByText(/Add to Home Screen/)).toBeInTheDocument();
+    const sheet = await screen.findByRole('dialog', { name: INSTALL_TITLE });
+    expect(installText(sheet)[0]).toBe('Tap Share, then Add to Home Screen.');
   });
 
   it('iPhone: "Install the app" in the sign-in footer opens the steps at once', async () => {
@@ -67,9 +98,7 @@ describe('the install popup in the app', () => {
     renderApp('/login', { persona: 'signed_out' });
     await signInHeading();
     fireEvent.click(screen.getByRole('button', { name: 'Install the app' }));
-    expect(
-      await screen.findByRole('dialog', { name: /^Install Ahmedabad University/ }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: INSTALL_TITLE })).toBeInTheDocument();
   });
 
   it('appears on the student home (Book a court), above the bottom tabs', async () => {
@@ -78,8 +107,10 @@ describe('the install popup in the app', () => {
     await screen.findByRole('heading', { name: 'Book a court' }, { timeout: 15_000 });
     fireInstallEvent();
     await passTime(INSTALL_SHEET_DELAY_MS);
-    const sheet = await screen.findByRole('dialog', { name: /^Install Ahmedabad University/ });
-    expect(sheet.className).toMatch(/spacing-tabbar/);
+    const sheet = await screen.findByRole('dialog', { name: INSTALL_TITLE });
+    // Lifted by --toast-offset, which index.css sets while the bottom tabs are on the page.
+    expect(document.querySelector('[data-bottom-tabs]')).not.toBeNull();
+    expect(sheet.className).toMatch(/var\(--toast-offset,0px\)/);
   });
 
   it('appears once on the staff home after sign-in (staff are users too)', async () => {
@@ -91,9 +122,7 @@ describe('the install popup in the app', () => {
     await screen.findByRole('heading', { level: 1 }, { timeout: 15_000 });
     fireInstallEvent();
     await passTime(INSTALL_SHEET_DELAY_MS);
-    expect(
-      await screen.findByRole('dialog', { name: /^Install Ahmedabad University/ }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: INSTALL_TITLE })).toBeInTheDocument();
   });
 
   it('student home: once per browser session, not again after going to My bookings and back', async () => {
@@ -102,8 +131,8 @@ describe('the install popup in the app', () => {
     await screen.findByRole('heading', { name: 'Book a court' }, { timeout: 15_000 });
     fireInstallEvent();
     await passTime(INSTALL_SHEET_DELAY_MS);
-    const sheet = await screen.findByRole('dialog', { name: /^Install Ahmedabad University/ });
-    await user.click(within(sheet).getByRole('button', { name: 'Later' }));
+    const sheet = await screen.findByRole('dialog', { name: INSTALL_TITLE });
+    await user.click(within(sheet).getByRole('button', { name: 'Close' }));
     await act(() => router.navigate('/my-bookings'));
     await vi.waitFor(() => expect(router.state.location.pathname).toBe('/my-bookings'));
     await act(() => router.navigate('/book'));
@@ -153,9 +182,7 @@ describe('the install popup in the app', () => {
     expect(screen.getByText('A new version of the app is ready.')).toBeInTheDocument();
     expect(installSheet()).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss message' }));
-    expect(
-      await screen.findByRole('dialog', { name: /^Install Ahmedabad University/ }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: INSTALL_TITLE })).toBeInTheDocument();
   });
 
   it('steps aside while the booking sheet is open on Book a court', async () => {
@@ -164,7 +191,7 @@ describe('the install popup in the app', () => {
     await screen.findByRole('heading', { name: 'Book a court' }, { timeout: 15_000 });
     fireInstallEvent();
     await passTime(INSTALL_SHEET_DELAY_MS);
-    await screen.findByRole('dialog', { name: /^Install Ahmedabad University/ });
+    await screen.findByRole('dialog', { name: INSTALL_TITLE });
     // A free hour opens the confirm sheet (a modal): the popup gets out of its way.
     await user.click(await findSlotCell(freeCell('4:00 PM', 'Court 1')));
     await screen.findByRole('dialog', { name: 'Book this court?' });
@@ -172,8 +199,6 @@ describe('the install popup in the app', () => {
     await act(async () => {
       await user.keyboard('{Escape}');
     });
-    expect(
-      await screen.findByRole('dialog', { name: /^Install Ahmedabad University/ }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: INSTALL_TITLE })).toBeInTheDocument();
   });
 });

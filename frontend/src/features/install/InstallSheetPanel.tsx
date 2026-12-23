@@ -4,36 +4,45 @@ import {
   EllipsisVertical,
   Share,
   SquarePlus,
+  X,
   type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, type ReactNode } from 'react';
-import manifest from '@/assets/brand/manifest.json';
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useLayoutEffect,
+  useRef,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { Button, VisuallyHidden } from '@/components/ui';
 import { focusMainContent } from '@/components/ui/useFocusTrap';
 import { cn } from '@/lib/cn';
 import type { InstallGuide } from './platform';
 
 export interface InstallSheetPanelProps {
-  /** 'prompt': the browser can install it (one Install button); otherwise the written steps. */
+  /** 'prompt': the browser can install it (one Install button); otherwise one line of steps. */
   variant: 'prompt' | InstallGuide;
-  /**
-   * 'top': the sign-in page on phones and tablets, where the bottom holds the sign-in button; the
-   * card sits over the (decorative) photo at the top instead. 'above-tabs': the student home, above
-   * its bottom tabs. From lg both go to the bottom corner.
-   */
-  placement: 'top' | 'above-tabs';
   onInstall: () => void;
-  onLater: () => void;
-  /** The app's full name (the manifest's), never shortened. */
-  appName?: string;
+  /** The close X and Escape: hides it for this visit to the page. */
+  onClose: () => void;
 }
+
+/**
+ * The space the card asks the page to keep free at the bottom while it shows, on <html>: the
+ * sign-in page (a spacer, LoginPage) and the student and staff layouts pad by it.
+ */
+const INSTALL_CARD_SPACE = '--install-card-space';
+/** The gap kept between the page's last line and the top of the card. */
+const GAP_ABOVE_PX = 12;
 
 /** A control's name as the browser shows it, with its icon ("Share" with the share icon). */
 function Control({ icon: Icon, children }: { icon?: LucideIcon; children: ReactNode }) {
   return (
-    <strong className="inline-flex items-baseline gap-1 font-semibold whitespace-nowrap">
+    <strong className="inline-flex items-baseline gap-[3px] font-semibold whitespace-nowrap text-ink">
       {Icon && (
-        <Icon aria-hidden="true" size={16} strokeWidth={2} className="shrink-0 self-center" />
+        <Icon aria-hidden="true" size={15} strokeWidth={2} className="shrink-0 self-center" />
       )}
       {children}
     </strong>
@@ -41,106 +50,142 @@ function Control({ icon: Icon, children }: { icon?: LucideIcon; children: ReactN
 }
 
 /** "···" (Safari's and Edge's menu button on iOS), read out as "More". */
-function MoreButton() {
-  return (
-    <>
-      <Ellipsis aria-hidden="true" size={16} strokeWidth={2.25} className="inline align-[-3px]" />
-      <VisuallyHidden>More</VisuallyHidden>
-    </>
-  );
-}
-
-const share = <Control icon={Share}>Share</Control>;
-const addToHome = <Control icon={SquarePlus}>Add to Home Screen</Control>;
-const notThere = (
+const more = (
   <>
-    {' '}
-    If you don&apos;t see it, tap <MoreButton /> first.
+    <Ellipsis aria-hidden="true" size={15} strokeWidth={2.25} className="inline align-[-3px]" />
+    <VisuallyHidden>More</VisuallyHidden>
   </>
 );
+/** "⋮" (Chrome's, Firefox's and in-app browsers' menu on Android), read out as "the menu". */
+const menu = (
+  <>
+    <EllipsisVertical aria-hidden="true" size={15} className="inline align-[-3px]" />
+    <VisuallyHidden>the menu</VisuallyHidden>
+  </>
+);
+const share = <Control icon={Share}>Share</Control>;
+const addToHome = <Control icon={SquarePlus}>Add to Home Screen</Control>;
+const noShare = <>No Share button? Tap {more} first.</>;
 
-/** The steps for each browser without an install API. */
-const STEPS: Record<InstallGuide, ReactNode[]> = {
-  'ios-safari': [
-    <>
-      Tap {share}.{notThere}
-    </>,
-    <>Scroll down and tap {addToHome}.</>,
-    <>
-      Tap <Control>Add</Control>.
-    </>,
-  ],
-  'ios-chrome': [
-    <>Tap {share} in the address bar.</>,
-    <>Scroll down and tap {addToHome}.</>,
-    <>
-      Tap <Control>Add</Control>.
-    </>,
-  ],
-  'ios-edge': [
-    <>
-      Tap {share} in the address bar.{notThere}
-    </>,
-    <>Scroll down and tap {addToHome}.</>,
-    <>
-      Tap <Control>Add</Control>.
-    </>,
-  ],
+/**
+ * Each browser without an install API: one line that says what to tap, with the browser's own
+ * icons inline, and at most one short hint (owner, 23 Dec 2026: three numbered steps were too big).
+ */
+const INSTRUCTIONS: Record<InstallGuide, { line: ReactNode; hint?: ReactNode }> = {
+  'ios-safari': {
+    line: (
+      <>
+        Tap {share}, then {addToHome}.
+      </>
+    ),
+    // Safari on iOS 26 tucks Share under "···" in the compact tab bar.
+    hint: noShare,
+  },
+  'ios-chrome': {
+    line: (
+      <>
+        Tap {share} in the address bar, then {addToHome}.
+      </>
+    ),
+  },
+  'ios-edge': {
+    line: (
+      <>
+        Tap {share} in the address bar, then {addToHome}.
+      </>
+    ),
+    hint: noShare,
+  },
   // Firefox, Opera and in-app browsers (Instagram, Facebook…) on iOS cannot add to the home screen.
-  'ios-open-in-safari': [
-    <>
-      Open this page in <Control>Safari</Control>. In an app like Instagram, tap <MoreButton /> and
-      choose <Control>Open in browser</Control>.
-    </>,
-    <>
-      In Safari, tap {share}, then {addToHome}.
-    </>,
-  ],
-  'android-open-in-browser': [
-    <>
-      Open this page in <Control>Chrome</Control>: tap{' '}
-      <EllipsisVertical aria-hidden="true" size={16} className="inline align-[-3px]" />
-      <VisuallyHidden>the menu</VisuallyHidden> and choose <Control>Open in Chrome</Control>.
-    </>,
-    <>
-      Tap <Control icon={Download}>Install</Control> when it is offered.
-    </>,
-  ],
-  'android-firefox': [
-    <>
-      Tap the menu <EllipsisVertical aria-hidden="true" size={16} className="inline align-[-3px]" />
-      .
-    </>,
-    <>
-      Tap <Control>Install</Control> (on some versions, <Control>Add to Home screen</Control>).
-    </>,
-    <>
-      Tap <Control>Add automatically</Control>.
-    </>,
-  ],
+  'ios-open-in-safari': {
+    line: (
+      <>
+        Open this page in <Control>Safari</Control>, then tap {share} and {addToHome}.
+      </>
+    ),
+    hint: (
+      <>
+        In an app like Instagram, tap {more} and choose <Control>Open in browser</Control>.
+      </>
+    ),
+  },
+  'android-open-in-browser': {
+    line: (
+      <>
+        Open this page in <Control>Chrome</Control>: tap {menu} and choose{' '}
+        <Control>Open in Chrome</Control>.
+      </>
+    ),
+    hint: (
+      <>
+        Chrome then offers <Control>Install</Control>.
+      </>
+    ),
+  },
+  'android-firefox': {
+    line: (
+      <>
+        Tap {menu}, then <Control>Install</Control> or <Control>Add to Home screen</Control>.
+      </>
+    ),
+    hint: (
+      <>
+        Then tap <Control>Add automatically</Control>.
+      </>
+    ),
+  },
 };
 
 /**
- * The install popup's card (loaded only when it shows). A floating card with large rounded corners
- * and pill buttons, like naknav.in's (owner, 22 Dec 2026), and no app icon: the title says it. At
- * the top of the sign-in page on phones and tablets (its sign-in button stays free), above the
- * bottom tabs on the student and staff homes, in the bottom corner from lg. A non-modal dialog:
- * it takes no focus and blocks nothing; Escape closes it like "Later", and if focus was inside when
- * it closes, focus goes back to the page heading. Logical sides only (start/end), so it mirrors on
- * a right-to-left page; it scrolls inside itself if a landscape phone or 200% text makes it taller
- * than the screen.
+ * Tells the page how much room to keep free at its bottom while the card shows: the card's
+ * height, its gap to the bottom edge and a 12px gap above it, as `--install-card-space` on <html>
+ * (the sign-in page and the student and staff layouts pad by it). Layout sizes only, so the
+ * slide-in does not change it; measured again when the card or the window changes size.
  */
-export default function InstallSheetPanel({
-  variant,
-  placement,
-  onInstall,
-  onLater,
-  appName = manifest.name,
-}: InstallSheetPanelProps) {
+function useReservedSpace(card: RefObject<HTMLElement | null>) {
+  useLayoutEffect(() => {
+    const element = card.current;
+    if (!element) return;
+    const root = document.documentElement;
+    const measure = () => {
+      const bottom = Number.parseFloat(getComputedStyle(element).bottom) || 0;
+      root.style.setProperty(
+        INSTALL_CARD_SPACE,
+        `${Math.ceil(element.offsetHeight + bottom + GAP_ABOVE_PX)}px`,
+      );
+    };
+    measure();
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
+    observer?.observe(element);
+    window.addEventListener('resize', measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', measure);
+      root.style.removeProperty(INSTALL_CARD_SPACE);
+    };
+  }, [card]);
+}
+
+/**
+ * The install popup's card (loaded only when it shows): small, at the bottom of the screen, like
+ * naknav.in's (owner, 23 Dec 2026). On phones it spans the screen 12px in from the sides, 12px
+ * above the bottom edge, or above the bottom tabs on the student and staff homes (the
+ * `--toast-offset` lift the toasts use); from md it sits in the bottom corner, 360px wide.
+ * A short title, one line of text, a pill Install button where the browser can install, and a
+ * round close X; no app icon. 28px corners, a hairline border and a soft shadow, so the white card
+ * reads on the dark sign-in photo and on the light pages alike.
+ *
+ * A non-modal dialog: it takes no focus and blocks nothing; Escape closes it like the X, and if
+ * focus was inside when it closes, focus goes back to the page heading. Logical sides only
+ * (start/end), so it mirrors on a right-to-left page; it scrolls inside itself if 200% text ever
+ * makes it taller than the screen.
+ */
+export default function InstallSheetPanel({ variant, onInstall, onClose }: InstallSheetPanelProps) {
   const titleId = useId();
   const descriptionId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
-  const dismiss = useEffectEvent(onLater);
+  const dismiss = useEffectEvent(onClose);
+  useReservedSpace(panelRef);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -152,7 +197,7 @@ export default function InstallSheetPanel({
     return () => document.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  // Closing with focus inside (Later, Install, Escape): focus goes to the page, never to <body>.
+  // Closing with focus inside (Close, Install, Escape): focus goes to the page, never to <body>.
   // A layout effect, so this runs before the card leaves the page and takes focus with it.
   useLayoutEffect(() => {
     const panel = panelRef.current;
@@ -161,7 +206,8 @@ export default function InstallSheetPanel({
     };
   }, []);
 
-  const steps = variant === 'prompt' ? null : STEPS[variant];
+  const instructions = variant === 'prompt' ? null : INSTRUCTIONS[variant];
+  const prompt = instructions === null;
 
   return (
     <div
@@ -171,69 +217,83 @@ export default function InstallSheetPanel({
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
       className={cn(
+        // Position: the bottom edge (above the bottom tabs where index.css sets --toast-offset),
+        // 12px in from the sides on phones; the bottom corner from md, 24px in.
         'fixed inset-x-3 z-40 mx-auto max-w-[26rem] animate-sheet-up',
-        'md:inset-x-auto md:end-6 md:w-[24rem] md:max-w-[calc(100vw-3rem)]',
-        placement === 'above-tabs'
-          ? 'bottom-[calc(var(--spacing-tabbar)+0.75rem+env(safe-area-inset-bottom))] lg:bottom-6'
-          : 'top-[max(0.75rem,env(safe-area-inset-top))] lg:top-auto lg:bottom-6',
+        'bottom-[calc(var(--toast-offset,0px)+0.75rem+env(safe-area-inset-bottom))]',
+        'md:inset-x-auto md:end-6 md:bottom-[calc(var(--toast-offset,0px)+1.5rem+env(safe-area-inset-bottom))] md:w-[22.5rem] md:max-w-[calc(100vw-3rem)]',
+        'lg:bottom-6',
+        // Never taller than the space above it; scrolls inside itself at 200% text.
+        'max-h-[calc(100dvh-var(--toast-offset,0px)-1.5rem-env(safe-area-inset-bottom)-env(safe-area-inset-top))] overflow-y-auto overscroll-contain',
+        'md:max-h-[calc(100dvh-var(--toast-offset,0px)-3rem-env(safe-area-inset-bottom))] lg:max-h-[calc(100dvh-3rem)]',
+        // Look: white, 28px corners, a hairline and a soft shadow (and a real border in high
+        // contrast, which drops shadows). Every Button inside takes --radius-au: a pill.
+        'rounded-[1.75rem] border border-line bg-white text-ink',
+        'shadow-[0_10px_32px_rgb(20_22_26/0.20),0_2px_6px_rgb(20_22_26/0.08)] forced-colors:border-[CanvasText]',
+        '[--radius-au:9999px]',
+        // A size container: the layout below follows the card's width in rem, so it also
+        // follows the text size (130% text, 200% zoom).
+        '@container',
       )}
     >
       <div
         className={cn(
-          // 24px corners; every Button inside takes --radius-au, so they become pills.
-          'overflow-y-auto overscroll-contain rounded-3xl border border-line bg-white p-5 text-ink',
-          '[--radius-au:9999px]',
-          'shadow-[0_12px_40px_rgb(20_22_26/0.22),0_2px_6px_rgb(20_22_26/0.08)]',
-          placement === 'above-tabs'
-            ? 'max-h-[calc(100dvh-var(--spacing-tabbar)-1.5rem-env(safe-area-inset-bottom))]'
-            : 'max-h-[calc(100dvh-1.5rem-env(safe-area-inset-top))]',
-          'lg:max-h-[calc(100dvh-3rem)]',
+          // The text, then the X in the top corner. Install (where the browser can install) sits
+          // between them on one row when the card is at least 18rem wide (every phone at normal
+          // text size), else on a row of its own under the text, so the text never gets squeezed.
+          'grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 py-3.5 ps-5 pe-2',
+          prompt
+            ? 'items-center gap-y-2.5 @2xs:grid-cols-[minmax(0,1fr)_auto_auto]'
+            : 'items-start',
         )}
       >
-        <div>
-          <h2 id={titleId} className="text-[1.0625rem] leading-snug font-bold break-words text-ink">
-            Install {appName}
+        <div className="min-w-0 break-words">
+          <h2 id={titleId} className="text-base leading-[1.375rem] font-semibold text-ink">
+            Install the app
           </h2>
-          <p id={descriptionId} className="mt-1 text-[0.9375rem] leading-snug text-charcoal">
-            Get the best experience by adding the app to your home screen.
-          </p>
-        </div>
-
-        {steps && (
-          <ol
-            aria-label="How to add it to your home screen"
-            className="mt-4 flex list-none flex-col gap-2.5 border-t border-line pt-4 text-[0.9375rem] leading-snug"
-          >
-            {steps.map((step, index) => (
-              <li key={index} className="flex items-start gap-2.5">
-                <span
-                  aria-hidden="true"
-                  className="mt-px inline-flex size-[1.375rem] shrink-0 items-center justify-center rounded-full bg-au-red-tint text-[0.8125rem] font-bold text-au-red"
-                >
-                  {index + 1}
-                </span>
-                <span className="min-w-0 flex-1">{step}</span>
-              </li>
-            ))}
-          </ol>
-        )}
-
-        <div className="mt-4 flex items-center gap-2">
-          {variant === 'prompt' ? (
-            <>
-              <Button size="sm" leadingIcon={Download} className="flex-1" onClick={onInstall}>
-                Install
-              </Button>
-              <Button size="sm" variant="ghost" onClick={onLater}>
-                Later
-              </Button>
-            </>
+          {instructions ? (
+            <div
+              id={descriptionId}
+              className="mt-1 flex flex-col gap-0.5 text-[0.8125rem] leading-[1.125rem] text-pretty text-charcoal"
+            >
+              <p>{instructions.line}</p>
+              {instructions.hint && <p className="text-slate">{instructions.hint}</p>}
+            </div>
           ) : (
-            <Button size="sm" variant="secondary" fullWidth onClick={onLater}>
-              Got it
-            </Button>
+            <p
+              id={descriptionId}
+              className="mt-0.5 text-[0.8125rem] leading-[1.125rem] text-balance text-charcoal"
+            >
+              Book faster from your home screen.
+            </p>
           )}
         </div>
+
+        {prompt && (
+          <Button
+            size="sm"
+            leadingIcon={Download}
+            className="col-span-2 row-start-2 shrink-0 justify-self-start @2xs:col-span-1 @2xs:col-start-2 @2xs:row-start-1"
+            onClick={onInstall}
+          >
+            Install
+          </Button>
+        )}
+
+        <button
+          type="button"
+          aria-label="Close"
+          title="Close"
+          onClick={onClose}
+          className={cn(
+            'col-start-2 row-start-1 inline-flex size-11 shrink-0 items-center justify-center rounded-full text-slate transition-colors hover:bg-offwhite hover:text-ink',
+            // In the top corner, level with the title; on the Install row when that is one row.
+            '-mt-2 self-start',
+            prompt && '@2xs:col-start-3 @2xs:mt-0 @2xs:self-center',
+          )}
+        >
+          <X aria-hidden="true" size={18} strokeWidth={2} />
+        </button>
       </div>
     </div>
   );

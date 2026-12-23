@@ -86,9 +86,10 @@ export function StudentLayout() {
         <main
           id="main"
           className={cn(
-            // Bottom: the tab bar, the home indicator under it (raters, 22 Dec 2026) and 2rem.
+            // Bottom: the tab bar, the home indicator under it (raters, 22 Dec 2026) and 2rem, or
+            // the install card's space while it shows (features/install), whichever is more.
             // Wider on big screens so the board shows more hours (desktop D01).
-            'mx-auto w-full max-w-6xl flex-1 px-5 pb-[calc(var(--spacing-tabbar)+env(safe-area-inset-bottom)+2rem)] lg:px-6 lg:pt-10 lg:pb-16 xl:max-w-7xl',
+            'mx-auto w-full max-w-6xl flex-1 px-5 pb-[max(calc(var(--spacing-tabbar)+env(safe-area-inset-bottom)+2rem),var(--install-card-space,0px))] lg:px-6 lg:pt-10 lg:pb-16 xl:max-w-7xl',
             // Phones: the same space above every page's first line (Book's eyebrow, the titles of
             // My bookings and Profile), and clear of the status bar in the installed app.
             staff ? 'pt-5' : 'pt-[max(1.75rem,calc(env(safe-area-inset-top)+0.75rem))]',

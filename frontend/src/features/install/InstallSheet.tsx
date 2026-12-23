@@ -54,18 +54,19 @@ function useModalOpen(active: boolean): boolean {
 }
 
 /**
- * "Install the app": a small card a few seconds after a page opens (owner, 22 Dec 2026).
+ * "Install the app": a small card at the bottom of the screen a few seconds after a page opens
+ * (owner, 22 Dec 2026; small and at the bottom like naknav.in's, 23 Dec 2026).
  *
  * - In the installed app, or once the browser knows the app is installed: never, anywhere.
- * - In the browser: on the sign-in page every time it opens ("Later" hides it for that visit to
- *   the page), and once per browser session on the first home page after sign-in (the student's
- *   Book a court or the staff home), remembered in sessionStorage.
+ * - In the browser: on the sign-in page every time it opens (the close X hides it for that visit
+ *   to the page), and once per browser session on the first home page after sign-in (the
+ *   student's Book a court or the staff home), remembered in sessionStorage.
  * - Browsers with an install API (Chrome, Edge, Samsung Internet) get one Install button; iPhones,
- *   iPads and browsers without it get the Add to Home Screen steps.
+ *   iPads and browsers without it get one line saying what to tap (Share, Add to Home Screen).
  *
  * It never sits over a modal sheet (booking a court) or a toast (the "new version" toast), and it
- * does not block the page or take focus: Escape or Later closes it. Mounted once, by RootLayout;
- * its state starts afresh on every page (the `key`), so "Later" lasts for one visit to the page.
+ * does not block the page or take focus: Escape or the X closes it. Mounted once, by RootLayout;
+ * its state starts afresh on every page (the `key`), so closing lasts for one visit to the page.
  */
 export function InstallSheet() {
   const { pathname } = useLocation();
@@ -105,7 +106,7 @@ function InstallSheetOnPage({ surface }: { surface: Surface | null }) {
 
   if (!visible || variant === null) return null;
 
-  function later() {
+  function close() {
     setClosed(true);
     clearInstallSheetRequest();
   }
@@ -118,12 +119,7 @@ function InstallSheetOnPage({ surface }: { surface: Surface | null }) {
 
   return (
     <Suspense fallback={null}>
-      <InstallSheetPanel
-        variant={variant}
-        placement={surface === 'home' ? 'above-tabs' : 'top'}
-        onInstall={install}
-        onLater={later}
-      />
+      <InstallSheetPanel variant={variant} onInstall={install} onClose={close} />
     </Suspense>
   );
 }

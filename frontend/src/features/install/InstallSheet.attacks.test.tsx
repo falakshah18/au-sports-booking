@@ -2,15 +2,17 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PHONES, stubDevice, UA } from '@/test/device';
 import {
+  fakeUpdater,
   fireInstallEvent,
   INSTALL_TITLE,
+  installCardSpace,
   installSheet as sheet,
-  installSteps,
+  installText,
   passTime as wait,
   renderInstallSheetAt as renderAt,
 } from '@/test/install';
 import { INSTALLED_KEY, SHOWN_THIS_SESSION_KEY } from './installMemory';
-import { getInstallState } from './installPrompt';
+import { getInstallState, requestInstallSheet } from './installPrompt';
 import { INSTALL_SHEET_DELAY_MS } from './InstallSheet';
 import InstallSheetPanel from './InstallSheetPanel';
 
@@ -95,7 +97,7 @@ describe('storage that will not cooperate', () => {
     const { router } = renderAt('/book');
     fireInstallEvent();
     await wait(INSTALL_SHEET_DELAY_MS);
-    fireEvent.click(within(sheet()!).getByRole('button', { name: 'Later' }));
+    fireEvent.click(within(sheet()!).getByRole('button', { name: 'Close' }));
     expect(sheet()).not.toBeInTheDocument();
     expect(sessionStorage.getItem(SHOWN_THIS_SESSION_KEY)).toBeNull();
     await act(() => router.navigate('/my-bookings'));
@@ -127,7 +129,7 @@ describe('storage that will not cooperate', () => {
       renderAt('/book');
       fireInstallEvent();
       await wait(INSTALL_SHEET_DELAY_MS);
-      fireEvent.click(within(sheet()!).getByRole('button', { name: 'Later' }));
+      fireEvent.click(within(sheet()!).getByRole('button', { name: 'Close' }));
       expect(sheet()).not.toBeInTheDocument();
       blocked.mockRestore(); // setup.ts clears storage after the test
     },
@@ -165,105 +167,166 @@ describe('storage that will not cooperate', () => {
   });
 });
 
-describe('odd names, languages and screens', () => {
-  const noop = () => {};
+describe('tapping fast, turning the phone, a toast arriving', () => {
+  beforeEach(() => stubDevice(PHONES.iphone));
 
-  it('a very long app name wraps instead of pushing the buttons off screen', () => {
-    const name = 'Ahmedabad University '.repeat(20).trim() + 'Supercalifragilistic'.repeat(10);
-    render(
-      <InstallSheetPanel
-        variant="prompt"
-        appName={name}
-        placement="top"
-        onInstall={noop}
-        onLater={noop}
-      />,
-    );
-    const title = screen.getByRole('heading', { name: `Install ${name}` });
-    expect(title.className).toMatch(/break-words/);
-    // The card scrolls inside itself if it ever gets taller than the screen.
-    expect(screen.getByRole('dialog').firstElementChild!.className).toMatch(/overflow-y-auto/);
-    expect(screen.getByRole('button', { name: 'Install' })).toBeInTheDocument();
-  });
-
-  it('treats a name with markup as text', () => {
-    render(
-      <InstallSheetPanel
-        variant="prompt"
-        appName={'<img src=x onerror=alert(1)>'}
-        placement="top"
-        onInstall={noop}
-        onLater={noop}
-      />,
-    );
-    expect(screen.getByRole('heading')).toHaveTextContent('Install <img src=x onerror=alert(1)>');
-    expect(document.querySelector('img[src="x"]')).toBeNull();
-  });
-
-  it('uses logical sides only (start/end), so a right-to-left page mirrors it', () => {
-    render(
-      <div dir="rtl">
-        <InstallSheetPanel
-          variant="ios-safari"
-          placement="above-tabs"
-          onInstall={noop}
-          onLater={noop}
-        />
-      </div>,
-    );
-    const all = [screen.getByRole('dialog'), ...screen.getByRole('dialog').querySelectorAll('*')];
-    for (const element of all) {
-      expect(String(element.getAttribute('class') ?? '')).not.toMatch(
-        /(^|\s)(md:|lg:)?(left|right|ml|mr|pl|pr)-/,
-      );
+  it('opened and closed 20 times in a row: never two cards, and the page space goes with it', async () => {
+    renderAt('/login');
+    for (let i = 0; i < 20; i += 1) {
+      act(() => requestInstallSheet());
+      await wait(0);
+      expect(screen.getAllByRole('dialog', { name: INSTALL_TITLE })).toHaveLength(1);
+      fireEvent.click(within(sheet()!).getByRole('button', { name: 'Close' }));
+      expect(sheet()).not.toBeInTheDocument();
+      expect(installCardSpace()).toBe('');
     }
   });
 
-  it('respects the safe areas (the notch at the top, the home bar at the bottom)', () => {
-    const top = render(
-      <InstallSheetPanel variant="prompt" placement="top" onInstall={noop} onLater={noop} />,
+  it('a double tap on the close X closes it once and breaks nothing', async () => {
+    renderAt('/login');
+    await wait(INSTALL_SHEET_DELAY_MS);
+    const close = within(sheet()!).getByRole('button', { name: 'Close' });
+    fireEvent.click(close);
+    fireEvent.click(close);
+    expect(sheet()).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+  });
+
+  it('turning the phone (resize events) while it shows: it stays, and keeps the space set', async () => {
+    renderAt('/login');
+    await wait(INSTALL_SHEET_DELAY_MS);
+    for (let i = 0; i < 5; i += 1) {
+      act(() => {
+        window.dispatchEvent(new Event('resize'));
+      });
+    }
+    expect(sheet()).toBeInTheDocument();
+    expect(installCardSpace()).toMatch(/px$/);
+  });
+
+  it('a toast arriving while it shows: it steps aside and frees the page space', async () => {
+    const { updater } = renderAt('/login', { updater: fakeUpdater(false) });
+    await wait(INSTALL_SHEET_DELAY_MS);
+    expect(installCardSpace()).not.toBe('');
+    act(() => updater.set(true));
+    await wait(0);
+    expect(sheet()).not.toBeInTheDocument();
+    expect(installCardSpace()).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss message' }));
+    await wait(0);
+    expect(sheet()).toBeInTheDocument();
+    expect(installCardSpace()).not.toBe('');
+  });
+});
+
+describe('odd languages and screens', () => {
+  const noop = () => {};
+
+  it('long text wraps inside the card instead of pushing the buttons off screen', () => {
+    render(<InstallSheetPanel variant="prompt" onInstall={noop} onClose={noop} />);
+    const dialog = screen.getByRole('dialog');
+    // The text column may shrink below its words' width and break a long word (a longer
+    // translation, 130% text); the buttons never shrink.
+    const text = dialog.querySelector('h2')!.parentElement!;
+    expect(text.className).toMatch(/(^|\s)min-w-0(\s|$)/);
+    expect(text.className).toMatch(/break-words/);
+    expect(screen.getByRole('button', { name: 'Install' }).className).toMatch(/shrink-0/);
+    expect(screen.getByRole('button', { name: 'Close' }).className).toMatch(/shrink-0/);
+    // The card scrolls inside itself if it ever gets taller than the screen (200% text).
+    expect(dialog.className).toMatch(/overflow-y-auto/);
+    expect(dialog.className).toMatch(/max-h-\[/);
+  });
+
+  it('a narrow card (320px at 130% text, 200% text) puts Install under the text, not beside it', () => {
+    render(<InstallSheetPanel variant="prompt" onInstall={noop} onClose={noop} />);
+    const dialog = screen.getByRole('dialog');
+    // The card is a size container: below 18rem wide (rem grows with the text size) the text
+    // keeps the width and Install takes a row of its own; the X stays in the top corner.
+    expect(dialog.className).toMatch(/(^|\s)@container(\s|$)/);
+    const install = screen.getByRole('button', { name: 'Install' });
+    expect(install.className).toMatch(/(^|\s)row-start-2(\s|$)/);
+    expect(install.className).toMatch(/(^|\s)col-span-2(\s|$)/);
+    expect(install.className).toMatch(/@2xs:row-start-1/);
+    expect(install.className).toMatch(/@2xs:col-start-2/);
+    const close = screen.getByRole('button', { name: 'Close' });
+    expect(close.className).toMatch(/(^|\s)row-start-1(\s|$)/);
+    expect(close.className).toMatch(/@2xs:col-start-3/);
+    // Wide enough (every phone at normal text size): one row, text, Install, X.
+    expect(install.parentElement!.className).toMatch(
+      /@2xs:grid-cols-\[minmax\(0,1fr\)_auto_auto\]/,
     );
-    expect(screen.getByRole('dialog').className).toMatch(/safe-area-inset-top/);
-    top.unmount();
-    render(
-      <InstallSheetPanel variant="prompt" placement="above-tabs" onInstall={noop} onLater={noop} />,
-    );
-    expect(screen.getByRole('dialog').className).toMatch(/safe-area-inset-bottom/);
+  });
+
+  it('uses logical sides only (start/end), so a right-to-left page mirrors it', () => {
+    for (const variant of ['prompt', 'ios-safari'] as const) {
+      const { unmount } = render(
+        <div dir="rtl">
+          <InstallSheetPanel variant={variant} onInstall={noop} onClose={noop} />
+        </div>,
+      );
+      const all = [screen.getByRole('dialog'), ...screen.getByRole('dialog').querySelectorAll('*')];
+      for (const element of all) {
+        expect(String(element.getAttribute('class') ?? '')).not.toMatch(
+          /(^|\s)(md:|lg:)?(left|right|ml|mr|pl|pr)-/,
+        );
+      }
+      unmount();
+    }
+  });
+
+  it('respects the safe area at the bottom (the home bar) and never covers the whole screen', () => {
+    render(<InstallSheetPanel variant="prompt" onInstall={noop} onClose={noop} />);
+    const classes = screen.getByRole('dialog').className;
+    expect(classes).toMatch(/bottom-\[[^\]]*safe-area-inset-bottom/);
+    expect(classes).toMatch(/max-h-\[calc\(100dvh/);
   });
 
   it('no app icon (owner, 22 Dec 2026): title, text and buttons only', () => {
     for (const variant of ['prompt', 'ios-safari'] as const) {
       const { unmount } = render(
-        <InstallSheetPanel variant={variant} placement="top" onInstall={noop} onLater={noop} />,
+        <InstallSheetPanel variant={variant} onInstall={noop} onClose={noop} />,
       );
       const dialog = screen.getByRole('dialog');
       expect(dialog.querySelector('img')).toBeNull();
       // The heading is the card's first content: no empty column where the icon was.
-      expect(dialog.firstElementChild!.firstElementChild!.querySelector('h2')).not.toBeNull();
+      const layout = dialog.firstElementChild!;
+      expect(layout.firstElementChild!.firstElementChild!.tagName).toBe('H2');
       unmount();
     }
   });
 
-  it('round like naknav.in: 24px card corners, pill buttons, round step numbers', () => {
-    render(
-      <InstallSheetPanel variant="ios-safari" placement="top" onInstall={noop} onLater={noop} />,
-    );
-    const card = screen.getByRole('dialog').firstElementChild!;
-    expect(card.className).toMatch(/(^|\s)rounded-3xl(\s|$)/);
+  it('round like naknav.in: 28px card corners, a pill Install button, a round close X', () => {
+    render(<InstallSheetPanel variant="prompt" onInstall={noop} onClose={noop} />);
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.className).toMatch(/(^|\s)rounded-\[1\.75rem\](\s|$)/);
     // Every Button inside takes its corners from --radius-au: a pill.
-    expect(card.className).toMatch(/\[--radius-au:9999px\]/);
-    expect(screen.getByRole('button', { name: 'Got it' }).className).toMatch(/rounded-au/);
-    for (const badge of card.querySelectorAll('li > [aria-hidden="true"]')) {
-      expect(badge.className).toMatch(/rounded-full/);
-    }
+    expect(dialog.className).toMatch(/\[--radius-au:9999px\]/);
+    expect(screen.getByRole('button', { name: 'Install' }).className).toMatch(/rounded-au/);
+    expect(screen.getByRole('button', { name: 'Close' }).className).toMatch(/rounded-full/);
+  });
+
+  it('the close X is a 44px tap target with a small icon', () => {
+    render(<InstallSheetPanel variant="ios-safari" onInstall={noop} onClose={noop} />);
+    const close = screen.getByRole('button', { name: 'Close' });
+    expect(close.className).toMatch(/(^|\s)size-11(\s|$)/);
+    expect(close.querySelector('svg')!.getAttribute('width')).toBe('18');
+  });
+
+  it('a white card that reads on the dark sign-in photo: a border, a shadow, and a border in high contrast', () => {
+    render(<InstallSheetPanel variant="prompt" onInstall={noop} onClose={noop} />);
+    const classes = screen.getByRole('dialog').className;
+    expect(classes).toMatch(/(^|\s)bg-white(\s|$)/);
+    expect(classes).toMatch(/(^|\s)border(\s|$)/);
+    expect(classes).toMatch(/shadow-\[/);
+    expect(classes).toMatch(/forced-colors:border-\[CanvasText\]/);
   });
 
   it('animates in with the shared sheet motion (switched off by prefers-reduced-motion)', () => {
-    render(<InstallSheetPanel variant="prompt" placement="top" onInstall={noop} onLater={noop} />);
+    render(<InstallSheetPanel variant="prompt" onInstall={noop} onClose={noop} />);
     expect(screen.getByRole('dialog').className).toMatch(/animate-sheet-up/);
   });
 
-  it('never says "AU" (owner, 22 Dec 2026): every variant names the University in full', () => {
+  it('never says "AU" (owner, 22 Dec 2026), and every variant is at most two short lines', () => {
     for (const variant of [
       'prompt',
       'ios-safari',
@@ -274,10 +337,13 @@ describe('odd names, languages and screens', () => {
       'android-firefox',
     ] as const) {
       const { container, unmount } = render(
-        <InstallSheetPanel variant={variant} placement="top" onInstall={noop} onLater={noop} />,
+        <InstallSheetPanel variant={variant} onInstall={noop} onClose={noop} />,
       );
       expect(container.textContent).not.toMatch(/\bAU\b/);
-      expect(container.textContent).toContain('Ahmedabad University');
+      const lines = installText(screen.getByRole('dialog'));
+      expect(lines.length).toBeGreaterThanOrEqual(1);
+      expect(lines.length).toBeLessThanOrEqual(2);
+      for (const line of lines) expect(line.length).toBeLessThanOrEqual(70);
       unmount();
     }
   });
@@ -286,13 +352,19 @@ describe('odd names, languages and screens', () => {
     stubDevice({ userAgent: UA.instagramAndroid, maxTouchPoints: 5 });
     renderAt('/login');
     await wait(INSTALL_SHEET_DELAY_MS);
-    expect(installSteps(sheet()!)[0]).toMatch(/^Open this page in Chrome/);
+    expect(installText(sheet()!)).toEqual([
+      'Open this page in Chrome: tap the menu and choose Open in Chrome.',
+      'Chrome then offers Install.',
+    ]);
   });
 
-  it('Firefox on Android gets its menu steps', async () => {
+  it('Firefox on Android gets its menu line', async () => {
     stubDevice({ userAgent: UA.androidFirefox, maxTouchPoints: 5 });
     renderAt('/login');
     await wait(INSTALL_SHEET_DELAY_MS);
-    expect(within(sheet()!).getByText(/Add to Home screen/)).toBeInTheDocument();
+    expect(installText(sheet()!)).toEqual([
+      'Tap the menu, then Install or Add to Home screen.',
+      'Then tap Add automatically.',
+    ]);
   });
 });

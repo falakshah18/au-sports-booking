@@ -4,8 +4,9 @@ import { PHONES, stubDevice, UA } from '@/test/device';
 import {
   fakeUpdater,
   fireInstallEvent,
+  installCardSpace,
   installSheet as sheet,
-  installSteps,
+  installText,
   passTime as wait,
   renderInstallSheetAt as renderAt,
 } from '@/test/install';
@@ -36,11 +37,11 @@ describe('install popup: Android, Chrome, Edge, Samsung Internet (beforeinstallp
     await wait(1);
     const dialog = sheet()!;
     expect(dialog).toBeInTheDocument();
-    expect(
-      within(dialog).getByText('Get the best experience by adding the app to your home screen.'),
-    ).toBeInTheDocument();
+    // Small (owner, 23 Dec 2026): a short title, one line, a pill Install button and a close X.
+    expect(installText(dialog)).toEqual(['Book faster from your home screen.']);
     expect(within(dialog).getByRole('button', { name: 'Install' })).toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: 'Later' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Close' })).toBeInTheDocument();
+    expect(within(dialog).getAllByRole('button')).toHaveLength(2);
     // No written steps: one tap installs.
     expect(within(dialog).queryByRole('list')).not.toBeInTheDocument();
   });
@@ -74,11 +75,11 @@ describe('install popup: Android, Chrome, Edge, Samsung Internet (beforeinstallp
     expect(sheet()).toBeInTheDocument();
   });
 
-  it('"Later" hides it for this page view; the next visit to the sign-in page asks again', async () => {
+  it('the close X hides it for this page view; the next visit to sign-in asks again', async () => {
     const first = renderAt('/login');
     installEvent();
     await wait(INSTALL_SHEET_DELAY_MS);
-    fireEvent.click(within(sheet()!).getByRole('button', { name: 'Later' }));
+    fireEvent.click(within(sheet()!).getByRole('button', { name: 'Close' }));
     expect(sheet()).not.toBeInTheDocument();
     await wait(INSTALL_SHEET_DELAY_MS * 3);
     expect(sheet()).not.toBeInTheDocument();
@@ -95,7 +96,7 @@ describe('install popup: Android, Chrome, Edge, Samsung Internet (beforeinstallp
     const { router } = renderAt('/login');
     installEvent();
     await wait(INSTALL_SHEET_DELAY_MS);
-    fireEvent.click(within(sheet()!).getByRole('button', { name: 'Later' }));
+    fireEvent.click(within(sheet()!).getByRole('button', { name: 'Close' }));
     await act(() => router.navigate('/my-bookings'));
     await act(() => router.navigate('/login'));
     await wait(INSTALL_SHEET_DELAY_MS - 1);
@@ -104,7 +105,7 @@ describe('install popup: Android, Chrome, Edge, Samsung Internet (beforeinstallp
     expect(sheet()).toBeInTheDocument();
   });
 
-  it('Escape closes it like "Later" (nothing is stored)', async () => {
+  it('Escape closes it like the close X (nothing is stored)', async () => {
     renderAt('/login');
     installEvent();
     await wait(INSTALL_SHEET_DELAY_MS);
@@ -126,27 +127,51 @@ describe('install popup: Android, Chrome, Edge, Samsung Internet (beforeinstallp
     expect(sheet()).toBeInTheDocument();
   });
 
-  it('sits at the top of the sign-in page on phones (its sign-in button stays free)', async () => {
+  it('sits at the bottom of the screen on the sign-in page, never at the top', async () => {
     renderAt('/login');
     installEvent();
     await wait(INSTALL_SHEET_DELAY_MS);
-    // At the top below lg (over the decorative photo); the bottom corner on a desktop.
-    expect(sheet()!.className).toMatch(/(^|\s)top-\[max\(0\.75rem,env\(safe-area-inset-top\)\)\]/);
-    expect(sheet()!.className).toMatch(/lg:bottom-6/);
+    const classes = sheet()!.className;
+    // Fixed to the bottom edge, 12px in from the sides on phones (owner, 23 Dec 2026: like
+    // naknav.in's, small and at the bottom).
+    expect(classes).toMatch(/(^|\s)fixed(\s|$)/);
+    expect(classes).toMatch(/(^|\s)inset-x-3(\s|$)/);
+    expect(classes).toMatch(/(^|\s)bottom-\[/);
+    expect(classes).not.toMatch(/(^|\s)(md:|lg:)?top-/);
+    // The bottom corner from md (tablets, landscape phones, desktops).
+    expect(classes).toMatch(/md:end-6/);
+    expect(classes).toMatch(/lg:bottom-6/);
   });
 
-  it('shows on the student home, above the bottom tabs', async () => {
-    renderAt('/book');
-    installEvent();
-    await wait(INSTALL_SHEET_DELAY_MS);
-    expect(sheet()!.className).toMatch(/spacing-tabbar/);
-  });
+  it.each(['/book', '/admin'])(
+    'on %s it rises above the bottom tabs (the lift the toasts use)',
+    async (path) => {
+      renderAt(path);
+      installEvent();
+      await wait(INSTALL_SHEET_DELAY_MS);
+      // index.css sets --toast-offset to the tab bar's height while the tabs are on the page.
+      expect(sheet()!.className).toMatch(
+        /(^|\s)bottom-\[calc\(var\(--toast-offset,0px\)\+0\.75rem\+env\(safe-area-inset-bottom\)\)\]/,
+      );
+    },
+  );
 
-  it('shows on the staff home too (staff are users), above its bottom tabs', async () => {
-    renderAt('/admin');
+  it('keeps the bottom of the page free while it shows: --install-card-space on <html>', async () => {
+    const { router } = renderAt('/login');
+    expect(installCardSpace()).toBe('');
     installEvent();
     await wait(INSTALL_SHEET_DELAY_MS);
-    expect(sheet()!.className).toMatch(/spacing-tabbar/);
+    // The card's height, its gap to the bottom edge and a 12px gap above it, in pixels.
+    expect(installCardSpace()).toMatch(/^\d+(\.\d+)?px$/);
+    fireEvent.click(within(sheet()!).getByRole('button', { name: 'Close' }));
+    expect(installCardSpace()).toBe('');
+    // Also when it goes because the page changes.
+    await act(() => router.navigate('/my-bookings'));
+    await act(() => router.navigate('/login'));
+    await wait(INSTALL_SHEET_DELAY_MS);
+    expect(installCardSpace()).not.toBe('');
+    await act(() => router.navigate('/admin/today'));
+    expect(installCardSpace()).toBe('');
   });
 
   it.each(['/admin/today', '/my-bookings'])('never shows by itself on %s', async (path) => {
@@ -168,13 +193,13 @@ describe('install popup: Android, Chrome, Edge, Samsung Internet (beforeinstallp
 describe('install popup after sign-in: once per browser session', () => {
   beforeEach(() => stubDevice(PHONES.android));
 
-  it('shows once on the home page, and not again this session after "Later"', async () => {
+  it('shows once on the home page, and not again this session after closing', async () => {
     const { router } = renderAt('/book');
     installEvent();
     await wait(INSTALL_SHEET_DELAY_MS);
     expect(sheet()).toBeInTheDocument();
     expect(sessionStorage.getItem(SHOWN_THIS_SESSION_KEY)).toBe('1');
-    fireEvent.click(within(sheet()!).getByRole('button', { name: 'Later' }));
+    fireEvent.click(within(sheet()!).getByRole('button', { name: 'Close' }));
     await act(() => router.navigate('/my-bookings'));
     await act(() => router.navigate('/book'));
     await wait(INSTALL_SHEET_DELAY_MS * 3);
@@ -231,7 +256,7 @@ describe('install popup after sign-in: once per browser session', () => {
     const { router } = renderAt('/login');
     installEvent();
     await wait(INSTALL_SHEET_DELAY_MS);
-    fireEvent.click(within(sheet()!).getByRole('button', { name: 'Later' }));
+    fireEvent.click(within(sheet()!).getByRole('button', { name: 'Close' }));
     await act(() => router.navigate('/book'));
     await wait(INSTALL_SHEET_DELAY_MS);
     expect(sheet()).toBeInTheDocument();
@@ -249,7 +274,7 @@ describe('install popup after sign-in: once per browser session', () => {
     const { router } = renderAt('/book');
     installEvent();
     await wait(INSTALL_SHEET_DELAY_MS);
-    fireEvent.click(within(sheet()!).getByRole('button', { name: 'Later' }));
+    fireEvent.click(within(sheet()!).getByRole('button', { name: 'Close' }));
     await act(() => router.navigate('/admin'));
     await wait(INSTALL_SHEET_DELAY_MS * 3);
     expect(sheet()).not.toBeInTheDocument();
@@ -279,9 +304,7 @@ describe('install popup after sign-in: once per browser session', () => {
     await wait(INSTALL_SHEET_DELAY_MS);
     const dialog = sheet()!;
     expect(dialog).toHaveAttribute('aria-modal', 'false');
-    expect(dialog).toHaveAccessibleDescription(
-      'Get the best experience by adding the app to your home screen.',
-    );
+    expect(dialog).toHaveAccessibleDescription('Book faster from your home screen.');
     expect(document.activeElement).toBe(before);
   });
 
@@ -289,49 +312,72 @@ describe('install popup after sign-in: once per browser session', () => {
     renderAt('/login');
     installEvent();
     await wait(INSTALL_SHEET_DELAY_MS);
-    const later = within(sheet()!).getByRole('button', { name: 'Later' });
-    later.focus();
-    fireEvent.click(later);
+    const close = within(sheet()!).getByRole('button', { name: 'Close' });
+    close.focus();
+    fireEvent.click(close);
     expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Sign in' }));
   });
 });
 
-describe('install popup: iPhone and iPad (no install API: written steps)', () => {
-  it('iPhone Safari: Share, Add to Home Screen, Add', async () => {
+describe('install popup: iPhone and iPad (no install API: one line of instructions)', () => {
+  it('iPhone Safari: one line, Share then Add to Home Screen, and the "···" hint', async () => {
     stubDevice(PHONES.iphone);
     renderAt('/login');
     await wait(INSTALL_SHEET_DELAY_MS);
     const dialog = sheet()!;
-    expect(installSteps(dialog)).toEqual([
-      expect.stringMatching(/^Tap Share\. If you don't see it, tap .*More.* first\.$/),
-      'Scroll down and tap Add to Home Screen.',
-      'Tap Add.',
+    // Not three numbered steps any more (owner, 23 Dec 2026: too big): one compact line.
+    expect(installText(dialog)).toEqual([
+      'Tap Share, then Add to Home Screen.',
+      'No Share button? Tap More first.',
     ]);
-    expect(within(dialog).getByRole('button', { name: 'Got it' })).toBeInTheDocument();
-    expect(within(dialog).queryByRole('button', { name: 'Install' })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('list')).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('listitem')).not.toBeInTheDocument();
+    // The close X is the only control: no Install button, no "Got it".
+    expect(
+      within(dialog)
+        .getAllByRole('button')
+        .map((b) => b.getAttribute('aria-label')),
+    ).toEqual(['Close']);
+    expect(dialog).toHaveAccessibleDescription(
+      'Tap Share, then Add to Home Screen. No Share button? Tap More first.',
+    );
   });
 
-  it('iPadOS (desktop user agent, touch screen) gets the Safari steps too', async () => {
+  it('shows the Share and Add to Home Screen icons inline, beside their names', async () => {
+    stubDevice(PHONES.iphone);
+    renderAt('/login');
+    await wait(INSTALL_SHEET_DELAY_MS);
+    const line = within(sheet()!).getByText(/^Tap/, { selector: 'p' });
+    const icons = line.querySelectorAll('svg[aria-hidden="true"]');
+    expect(icons).toHaveLength(2);
+    expect(icons[0].closest('strong')).toHaveTextContent('Share');
+    expect(icons[1].closest('strong')).toHaveTextContent('Add to Home Screen');
+  });
+
+  it('iPadOS (desktop user agent, touch screen) gets the Safari line too', async () => {
     stubDevice({ userAgent: UA.ipadDesktopUa, maxTouchPoints: 5 });
     renderAt('/login');
     await wait(INSTALL_SHEET_DELAY_MS);
-    expect(within(sheet()!).getByText(/Add to Home Screen/)).toBeInTheDocument();
+    expect(installText(sheet()!)[0]).toBe('Tap Share, then Add to Home Screen.');
   });
 
-  it('Chrome on iPhone: Share in the address bar', async () => {
+  it('Chrome on iPhone: Share in the address bar, no hint', async () => {
     stubDevice({ userAgent: UA.iphoneChrome, maxTouchPoints: 5 });
     renderAt('/login');
     await wait(INSTALL_SHEET_DELAY_MS);
-    expect(installSteps(sheet()!)[0]).toBe('Tap Share in the address bar.');
+    expect(installText(sheet()!)).toEqual([
+      'Tap Share in the address bar, then Add to Home Screen.',
+    ]);
   });
 
   it('Edge on iPhone: Share in the address bar, or under the menu', async () => {
     stubDevice({ userAgent: UA.iphoneEdge, maxTouchPoints: 5 });
     renderAt('/login');
     await wait(INSTALL_SHEET_DELAY_MS);
-    expect(installSteps(sheet()!)[0]).toMatch(
-      /^Tap Share in the address bar\. If you don't see it, tap .*More.* first\.$/,
-    );
+    expect(installText(sheet()!)).toEqual([
+      'Tap Share in the address bar, then Add to Home Screen.',
+      'No Share button? Tap More first.',
+    ]);
   });
 
   it.each([
@@ -341,14 +387,17 @@ describe('install popup: iPhone and iPad (no install API: written steps)', () =>
     stubDevice({ userAgent, maxTouchPoints: 5 });
     renderAt('/login');
     await wait(INSTALL_SHEET_DELAY_MS);
-    expect(installSteps(sheet()!)[0]).toMatch(/^Open this page in Safari\./);
+    expect(installText(sheet()!)).toEqual([
+      'Open this page in Safari, then tap Share and Add to Home Screen.',
+      'In an app like Instagram, tap More and choose Open in browser.',
+    ]);
   });
 
-  it('"Got it" hides it for this page view; the next visit to sign-in shows the steps again', async () => {
+  it('the close X hides it for this page view; the next visit to sign-in shows it again', async () => {
     stubDevice(PHONES.iphone);
     const first = renderAt('/login');
     await wait(INSTALL_SHEET_DELAY_MS);
-    fireEvent.click(within(sheet()!).getByRole('button', { name: 'Got it' }));
+    fireEvent.click(within(sheet()!).getByRole('button', { name: 'Close' }));
     expect(sheet()).not.toBeInTheDocument();
     first.unmount();
     // Safari cannot see the home-screen app (it keeps its own storage): it asks again.
@@ -357,16 +406,16 @@ describe('install popup: iPhone and iPad (no install API: written steps)', () =>
     expect(sheet()).toBeInTheDocument();
   });
 
-  it('opens at once when asked from the sign-in footer, even right after "Got it"', async () => {
+  it('opens at once when asked from the sign-in footer, even right after closing', async () => {
     stubDevice(PHONES.iphone);
     renderAt('/login');
     await wait(INSTALL_SHEET_DELAY_MS);
-    fireEvent.click(within(sheet()!).getByRole('button', { name: 'Got it' }));
+    fireEvent.click(within(sheet()!).getByRole('button', { name: 'Close' }));
     expect(sheet()).not.toBeInTheDocument();
     act(() => requestInstallSheet());
     await wait(0);
     expect(sheet()).toBeInTheDocument();
-    fireEvent.click(within(sheet()!).getByRole('button', { name: 'Got it' }));
+    fireEvent.click(within(sheet()!).getByRole('button', { name: 'Close' }));
     expect(sheet()).not.toBeInTheDocument();
     expect(getInstallState().requested).toBe(false);
   });

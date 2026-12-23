@@ -13,9 +13,10 @@ import { waitForAnimations } from './helpers/a11y';
  *
  * Chromium stands in for Chrome on Android: a synthetic `beforeinstallprompt` (the real one needs
  * an installable origin and the browser's own heuristics) whose prompt() calls are counted.
- * WebKit stands in for Safari on iOS, which has no install API: the popup shows written steps.
- * The rules (owner, 22 Dec 2026): never in the installed app; in the browser, on the sign-in page
- * every visit and once per browser session on the first home page after sign-in.
+ * WebKit stands in for Safari on iOS, which has no install API: the popup shows one line saying
+ * what to tap. The rules (owner, 22 Dec 2026): never in the installed app; in the browser, on the
+ * sign-in page every visit and once per browser session on the first home page after sign-in.
+ * The look (owner, 23 Dec 2026): small and at the bottom of the screen, like naknav.in's.
  * Page scripts are functions (the stack's CSP refuses string evaluation) with the few browser
  * members they use typed locally: the e2e project has no DOM types.
  */
@@ -23,6 +24,8 @@ const MOCKS = process.env.E2E_MOCKS === '1';
 const DELAY_MS = 4000;
 const SHOTS = process.env.E2E_SHOTS_DIR;
 const GOOGLE = /^https:\/\/([a-z0-9-]+\.)*(google\.com|googleapis\.com|gstatic\.com)\//;
+/** The tallest the card may be at a phone's width and normal text size (owner: "too big"). */
+const MAX_HEIGHT = { prompt: 120, steps: 150 } as const;
 
 /** The browser members the page scripts below use. */
 interface PageWindow {
@@ -31,6 +34,7 @@ interface PageWindow {
   sessionStorage: { getItem: (key: string) => string | null };
   Event: new (type: string, init: { cancelable: boolean }) => { defaultPrevented: boolean };
   dispatchEvent: (event: unknown) => boolean;
+  getComputedStyle: (element: unknown) => { getPropertyValue: (name: string) => string };
   document: {
     activeElement: { tagName: string } | null;
     documentElement: {
@@ -40,6 +44,14 @@ interface PageWindow {
       style: { fontSize: string };
     };
   };
+}
+
+/** The members of an element the page scripts below use. */
+interface PageElement {
+  scrollIntoView: (options: { block: string }) => void;
+  parentElement: { scrollTop: number; scrollHeight: number } | null;
+  textContent: string | null;
+  querySelector: (selector: string) => PageElement | null;
 }
 
 /** Fire `beforeinstallprompt` whose prompt() calls are counted in `window.__prompts`. */
@@ -62,8 +74,7 @@ function fireInstallEvent(page: Page, outcome: 'accepted' | 'dismissed') {
 const promptsCalled = (page: Page) =>
   page.evaluate(() => (globalThis as unknown as PageWindow).__prompts ?? 0);
 
-const sheetOf = (page: Page) =>
-  page.getByRole('dialog', { name: 'Install Ahmedabad University Sports Booking' });
+const sheetOf = (page: Page) => page.getByRole('dialog', { name: 'Install the app' });
 
 async function open(page: Page, path: string, persona = 'signed_out') {
   // Mock persona for `pnpm dev:mocks` (ignored by the real stack).
@@ -87,16 +98,59 @@ async function expectInsideViewport(page: Page, sheet: Locator) {
   expect(overflow).toBeLessThanOrEqual(0);
 }
 
-/** The card never covers the sign-in button (on /login it sits at the top on phones). */
+/**
+ * At the bottom of the screen: its bottom edge within 24px of the screen's, or just above the
+ * bottom tabs (a gap under 28px) on pages that have them.
+ */
+async function expectAtBottom(page: Page, sheet: Locator) {
+  const box = (await sheet.boundingBox())!;
+  const viewport = page.viewportSize()!;
+  const bottom = box.y + box.height;
+  const tabs = page.locator('[data-bottom-tabs]');
+  if ((await tabs.count()) > 0 && (await tabs.isVisible())) {
+    const bar = (await tabs.boundingBox())!;
+    if (bar.y + bar.height >= viewport.height - 1) {
+      expect(bottom).toBeLessThanOrEqual(bar.y + 0.5);
+      expect(bar.y - bottom).toBeLessThan(28);
+      return;
+    }
+  }
+  expect(viewport.height - bottom).toBeGreaterThanOrEqual(-0.5);
+  expect(viewport.height - bottom).toBeLessThanOrEqual(24.5);
+}
+
+async function expectHeightAtMost(sheet: Locator, max: number) {
+  const box = (await sheet.boundingBox())!;
+  expect(box.height).toBeLessThanOrEqual(max);
+}
+
+const overlaps = (
+  a: { x: number; y: number; width: number; height: number },
+  b: { x: number; y: number; width: number; height: number },
+) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+/**
+ * The card never hides the sign-in button for good: scrolled into view the way the browser does it
+ * for a focused control (the page's scroll padding keeps it above the card), it is clear of it.
+ */
 async function expectSignInButtonFree(page: Page, sheet: Locator) {
   const button = page.getByRole('button', { name: /Continue with Google/ }).first();
   // The Docker stack blocks Google's script in these tests: no button to check there.
   if ((await button.count()) === 0) return;
-  const a = (await sheet.boundingBox())!;
-  const b = (await button.boundingBox())!;
-  const overlap =
-    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
-  expect(overlap).toBe(false);
+  await button.evaluate((el) =>
+    (el as unknown as PageElement).scrollIntoView({ block: 'nearest' }),
+  );
+  expect(overlaps((await sheet.boundingBox())!, (await button.boundingBox())!)).toBe(false);
+}
+
+/** The sign-in page scrolls far enough that its last link (Privacy) ends above the card. */
+async function expectFooterReachable(page: Page, sheet: Locator) {
+  await page.locator('main#main').evaluate((main) => {
+    const scroller = (main as unknown as PageElement).parentElement!;
+    scroller.scrollTop = scroller.scrollHeight;
+  });
+  const privacy = page.getByRole('link', { name: 'Privacy' });
+  expect(overlaps((await sheet.boundingBox())!, (await privacy.boundingBox())!)).toBe(false);
 }
 
 /** No serious or critical axe issue inside the popup (the page around it has its own spec). */
@@ -122,7 +176,7 @@ test.beforeEach(async ({ context }) => {
 test.describe('Android and desktop Chrome (beforeinstallprompt)', () => {
   test.skip(({ browserName }) => browserName !== 'chromium', 'Chromium stands in for Chrome');
 
-  test('appears a few seconds after the sign-in page opens; one tap installs', async ({
+  test('a small card at the bottom a few seconds after sign-in opens; one tap installs', async ({
     page,
   }, testInfo) => {
     await open(page, '/login');
@@ -131,30 +185,33 @@ test.describe('Android and desktop Chrome (beforeinstallprompt)', () => {
     await expect(sheet).toBeHidden();
     await expect(sheet).toBeVisible({ timeout: DELAY_MS + 6_000 });
     await expect(sheet).toHaveAttribute('aria-modal', 'false');
-    await expect(
-      sheet.getByText('Get the best experience by adding the app to your home screen.'),
-    ).toBeVisible();
+    await expect(sheet.getByText('Book faster from your home screen.')).toBeVisible();
+    await expect(sheet.getByRole('button')).toHaveCount(2);
     // It never takes focus away from the page.
     const focused = await page.evaluate(
       () => (globalThis as unknown as PageWindow).document.activeElement?.tagName ?? '',
     );
     expect(focused).not.toBe('BUTTON');
+    await waitForAnimations(page);
     await expectInsideViewport(page, sheet);
+    await expectAtBottom(page, sheet);
+    await expectHeightAtMost(sheet, MAX_HEIGHT.prompt);
     await expectAccessible(page);
-    await expectSignInButtonFree(page, sheet);
     await shot(page, `android-login-${testInfo.project.name}`);
+    await expectSignInButtonFree(page, sheet);
+    await expectFooterReachable(page, sheet);
     await sheet.getByRole('button', { name: 'Install' }).click();
     await expect(sheet).toBeHidden();
     expect(await promptsCalled(page)).toBe(1);
   });
 
-  test('"Later" hides it for this visit; the sign-in page asks again after a reload', async ({
+  test('the close X hides it for this visit; the sign-in page asks again after a reload', async ({
     page,
   }) => {
     await open(page, '/login');
     await fireInstallEvent(page, 'dismissed');
     const sheet = sheetOf(page);
-    await sheet.getByRole('button', { name: 'Later' }).click({ timeout: DELAY_MS + 6_000 });
+    await sheet.getByRole('button', { name: 'Close' }).click({ timeout: DELAY_MS + 6_000 });
     await expect(sheet).toBeHidden();
     await page.waitForTimeout(DELAY_MS + 1_000);
     await expect(sheet).toBeHidden();
@@ -195,19 +252,26 @@ test.describe('Android and desktop Chrome (beforeinstallprompt)', () => {
     await expect(sheet).toBeHidden();
   });
 
-  for (const [name, size, setup] of [
-    ['320px wide', { width: 320, height: 640 }, null],
-    ['a landscape phone', { width: 844, height: 390 }, null],
-    ['200% text', { width: 390, height: 844 }, 'zoom'],
-    ['right-to-left', { width: 390, height: 844 }, 'rtl'],
+  for (const [name, size, setup, maxHeight] of [
+    ['320 x 568', { width: 320, height: 568 }, null, MAX_HEIGHT.prompt],
+    ['375 x 667', { width: 375, height: 667 }, null, MAX_HEIGHT.prompt],
+    ['390 x 844', { width: 390, height: 844 }, null, MAX_HEIGHT.prompt],
+    ['412 x 915', { width: 412, height: 915 }, null, MAX_HEIGHT.prompt],
+    // Landscape: never taller than 40% of the screen.
+    ['a landscape phone', { width: 844, height: 390 }, null, 390 * 0.4],
+    ['a desktop', { width: 1280, height: 800 }, null, MAX_HEIGHT.prompt],
+    ['130% text at 320px', { width: 320, height: 568 }, 'text130', 568 * 0.4],
+    ['200% text', { width: 390, height: 844 }, 'zoom', 844],
+    ['right-to-left', { width: 390, height: 844 }, 'rtl', MAX_HEIGHT.prompt],
   ] as const) {
-    test(`stays on screen and usable at ${name}`, async ({ page }) => {
+    test(`small, at the bottom and usable at ${name}`, async ({ page }) => {
       await page.setViewportSize(size);
       await open(page, '/login');
       if (setup) {
         await page.evaluate((change) => {
           const root = (globalThis as unknown as PageWindow).document.documentElement;
           if (change === 'zoom') root.style.fontSize = '200%';
+          else if (change === 'text130') root.style.fontSize = '130%';
           else root.dir = 'rtl';
         }, setup);
       }
@@ -216,14 +280,83 @@ test.describe('Android and desktop Chrome (beforeinstallprompt)', () => {
       await expect(sheet).toBeVisible({ timeout: DELAY_MS + 6_000 });
       await waitForAnimations(page);
       await expectInsideViewport(page, sheet);
+      await expectAtBottom(page, sheet);
+      await expectHeightAtMost(sheet, maxHeight);
       const install = sheet.getByRole('button', { name: 'Install' });
       // Reachable: scrolled into view inside the card if the card is taller than the screen.
       await install.scrollIntoViewIfNeeded();
       await expect(install).toBeInViewport();
-      if (name === '320px wide') await expectSignInButtonFree(page, sheet);
+      await expect(sheet.getByRole('button', { name: 'Close' })).toBeInViewport();
       await shot(page, `android-login-${name.replace(/\W+/g, '-')}`);
+      await expectSignInButtonFree(page, sheet);
+      await expectFooterReachable(page, sheet);
     });
   }
+
+  test('turning the phone while it shows: it stays at the bottom and the page keeps room', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, '/login');
+    await fireInstallEvent(page, 'accepted');
+    const sheet = sheetOf(page);
+    await expect(sheet).toBeVisible({ timeout: DELAY_MS + 6_000 });
+    for (const size of [
+      { width: 844, height: 390 },
+      { width: 390, height: 844 },
+      { width: 844, height: 390 },
+      { width: 412, height: 915 },
+    ]) {
+      await page.setViewportSize(size);
+      await waitForAnimations(page);
+      await expectInsideViewport(page, sheet);
+      await expectAtBottom(page, sheet);
+      await expectHeightAtMost(sheet, size.height * 0.4);
+      // The room the page keeps: the card's height, its gap to the bottom and 12px above it.
+      const box = (await sheet.boundingBox())!;
+      const space = await page.evaluate(() => {
+        const win = globalThis as unknown as PageWindow;
+        return win
+          .getComputedStyle(win.document.documentElement)
+          .getPropertyValue('--install-card-space');
+      });
+      expect(Number.parseFloat(space)).toBeCloseTo(size.height - box.y + 12, -1);
+    }
+  });
+
+  test('a much longer text (a translation, 130% text) wraps inside the card', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await open(page, '/login');
+    await page.evaluate(() => {
+      (globalThis as unknown as PageWindow).document.documentElement.style.fontSize = '130%';
+    });
+    await fireInstallEvent(page, 'accepted');
+    await expect(sheetOf(page)).toBeVisible({ timeout: DELAY_MS + 6_000 });
+    // Renaming the title renames the dialog: hold on to it by its role and modality instead.
+    const sheet = page.locator('[role="dialog"][aria-modal="false"]');
+    await sheet.evaluate((card) => {
+      const element = card as unknown as PageElement;
+      element.querySelector('h2')!.textContent = 'Installieren Sie die Anwendungsoberfläche';
+      element.querySelector('p')!.textContent =
+        'Buchen Sie Plätze schneller direkt von Ihrem Startbildschirm aus, ohne Umwege.';
+    });
+    await waitForAnimations(page);
+    await expectInsideViewport(page, sheet);
+    await expectAtBottom(page, sheet);
+    // A twice-as-long text with a 25-letter word, 130% text, the smallest phone: still well
+    // under the whole screen (about 290px of 568).
+    await expectHeightAtMost(sheet, 568 * 0.6);
+    const card = (await sheet.boundingBox())!;
+    for (const button of [
+      sheet.getByRole('button', { name: 'Install' }),
+      sheet.getByRole('button', { name: 'Close' }),
+    ]) {
+      const box = (await button.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(card.x);
+      expect(box.x + box.width).toBeLessThanOrEqual(card.x + card.width + 0.5);
+    }
+    await shot(page, 'android-login-long-text-130');
+  });
 
   test('shows on the student home above the bottom tabs, and steps aside for a booking', async ({
     page,
@@ -235,12 +368,8 @@ test.describe('Android and desktop Chrome (beforeinstallprompt)', () => {
     await expect(sheet).toBeVisible({ timeout: DELAY_MS + 6_000 });
     await waitForAnimations(page);
     await shot(page, 'android-book');
-    const tabs = page.getByRole('navigation').last();
-    if (await tabs.isVisible()) {
-      const sheetBox = (await sheet.boundingBox())!;
-      const tabsBox = (await tabs.boundingBox())!;
-      expect(sheetBox.y + sheetBox.height).toBeLessThanOrEqual(tabsBox.y + 0.5);
-    }
+    await expectAtBottom(page, sheet);
+    await expectHeightAtMost(sheet, MAX_HEIGHT.prompt);
     await page
       .getByRole('button', { name: /, Free, .*book the whole court/ })
       .first()
@@ -258,7 +387,7 @@ test.describe('Android and desktop Chrome (beforeinstallprompt)', () => {
     await open(page, '/book', 'student_approved');
     await fireInstallEvent(page, 'accepted');
     const sheet = sheetOf(page);
-    await sheet.getByRole('button', { name: 'Later' }).click({ timeout: DELAY_MS + 6_000 });
+    await sheet.getByRole('button', { name: 'Close' }).click({ timeout: DELAY_MS + 6_000 });
     const shown = await page.evaluate(() =>
       (globalThis as unknown as PageWindow).sessionStorage.getItem(
         'install-prompt-shown-this-session',
@@ -284,42 +413,66 @@ test.describe('Android and desktop Chrome (beforeinstallprompt)', () => {
     await expect(sheetOf(page)).toBeVisible({ timeout: DELAY_MS + 6_000 });
     await waitForAnimations(page);
     await expectInsideViewport(page, sheetOf(page));
+    await expectAtBottom(page, sheetOf(page));
   });
 });
 
-test.describe('iPhone and iPad (no install API: the steps)', () => {
+test.describe('iPhone and iPad (no install API: one line of instructions)', () => {
   test.skip(({ browserName }) => browserName !== 'webkit', 'WebKit stands in for Safari on iOS');
 
-  test('the sign-in page shows the Add to Home Screen steps after a few seconds', async ({
+  test('the sign-in page shows one Add to Home Screen line at the bottom', async ({
     page,
   }, testInfo) => {
     await open(page, '/login');
     const sheet = sheetOf(page);
     await expect(sheet).toBeVisible({ timeout: DELAY_MS + 6_000 });
-    const steps = sheet.getByRole('listitem');
-    await expect(steps).toHaveCount(3);
-    await expect(steps.nth(0)).toContainText('Tap Share');
-    await expect(steps.nth(1)).toContainText('Add to Home Screen');
-    await expect(steps.nth(2)).toContainText('Tap Add');
+    // One line with the icons, and the "···" hint: no numbered steps any more.
+    await expect(sheet.getByRole('listitem')).toHaveCount(0);
+    await expect(sheet.getByText('Tap Share, then Add to Home Screen.')).toBeVisible();
+    await expect(sheet.getByText(/^No Share button\? Tap/)).toBeVisible();
     await expect(sheet.getByRole('button', { name: 'Install' })).toHaveCount(0);
+    await waitForAnimations(page);
     await expectInsideViewport(page, sheet);
+    await expectAtBottom(page, sheet);
+    await expectHeightAtMost(sheet, MAX_HEIGHT.steps);
     await expectAccessible(page);
-    await expectSignInButtonFree(page, sheet);
     await shot(page, `iphone-login-${testInfo.project.name}`);
-    await sheet.getByRole('button', { name: 'Got it' }).click();
+    await expectSignInButtonFree(page, sheet);
+    await expectFooterReachable(page, sheet);
+    await sheet.getByRole('button', { name: 'Close' }).click();
     await expect(sheet).toBeHidden();
-    // "Install the app" in the footer brings the steps back at once.
+    // "Install the app" in the footer brings the line back at once.
     await page.getByRole('button', { name: 'Install the app' }).click();
     await expect(sheet).toBeVisible();
   });
 
-  test('the student home shows them too, above the bottom tabs', async ({ page }) => {
+  test('at 390 x 844 and 320 x 568 it stays under the size limit', async ({ page }) => {
+    for (const size of [
+      { width: 390, height: 844 },
+      { width: 320, height: 568 },
+    ]) {
+      await page.setViewportSize(size);
+      await open(page, '/login');
+      const sheet = sheetOf(page);
+      await expect(sheet).toBeVisible({ timeout: DELAY_MS + 6_000 });
+      await waitForAnimations(page);
+      await expectInsideViewport(page, sheet);
+      await expectAtBottom(page, sheet);
+      await expectHeightAtMost(sheet, MAX_HEIGHT.steps);
+      await shot(page, `iphone-login-${size.width}x${size.height}`);
+      await expectSignInButtonFree(page, sheet);
+    }
+  });
+
+  test('the student home shows it too, above the bottom tabs', async ({ page }) => {
     test.skip(!MOCKS, 'Needs a signed-in student: the mock backend');
     await open(page, '/book', 'student_approved');
     const sheet = sheetOf(page);
     await expect(sheet).toBeVisible({ timeout: DELAY_MS + 6_000 });
     await waitForAnimations(page);
     await expectInsideViewport(page, sheet);
+    await expectAtBottom(page, sheet);
+    await expectHeightAtMost(sheet, MAX_HEIGHT.steps);
     await shot(page, 'iphone-book');
   });
 
@@ -338,7 +491,7 @@ test.describe('iPhone and iPad (no install API: the steps)', () => {
   }) => {
     await open(page, '/login');
     const sheet = sheetOf(page);
-    await sheet.getByRole('button', { name: 'Got it' }).click({ timeout: DELAY_MS + 6_000 });
+    await sheet.getByRole('button', { name: 'Close' }).click({ timeout: DELAY_MS + 6_000 });
     await expect(sheet).toBeHidden();
     await page.reload();
     await expect(page.locator('main h1').first()).toBeVisible({ timeout: 120_000 });

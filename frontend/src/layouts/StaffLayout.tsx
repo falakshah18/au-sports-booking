@@ -170,7 +170,9 @@ export function StaffLayout() {
           id="main"
           className={cn(
             // Side padding grows to the safe area of a phone held sideways (notch, rounded corners).
-            'pt-6 pr-[max(1.25rem,env(safe-area-inset-right))] pb-[calc(var(--spacing-tabbar)+env(safe-area-inset-bottom)+2rem)] pl-[max(1.25rem,env(safe-area-inset-left))] [@media(max-height:500px)]:pb-8 lg:pt-[calc(4rem+2.5rem)] lg:pr-10 lg:pb-16 lg:pl-[calc(var(--spacing-sidebar)+2.5rem)]',
+            // Bottom: the tabs and 2rem, or the install card's space while it shows (features/
+            // install), whichever is more.
+            'pt-6 pr-[max(1.25rem,env(safe-area-inset-right))] pb-[max(calc(var(--spacing-tabbar)+env(safe-area-inset-bottom)+2rem),var(--install-card-space,0px))] pl-[max(1.25rem,env(safe-area-inset-left))] [@media(max-height:500px)]:pb-[max(2rem,var(--install-card-space,0px))] lg:pt-[calc(4rem+2.5rem)] lg:pr-10 lg:pb-16 lg:pl-[calc(var(--spacing-sidebar)+2.5rem)]',
           )}
         >
           <div className="mx-auto max-w-6xl">

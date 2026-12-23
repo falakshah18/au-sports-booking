@@ -139,7 +139,8 @@ export default function LoginPage() {
   return (
     // max-lg white ring: the blue one is 2.9:1 on the dark page (WCAG 1.4.11); blue again on the
     // light desktop column.
-    <div className="relative flex h-dvh flex-col overflow-x-hidden overflow-y-auto bg-signin text-white max-lg:[&_:focus-visible]:outline-white lg:grid lg:bg-au-offwhite lg:text-ink lg:grid-cols-[minmax(460px,42%)_1fr] lg:overflow-hidden">
+    // max-lg scroll padding: a focused link is never left under the install card (WCAG 2.4.11).
+    <div className="relative flex h-dvh flex-col overflow-x-hidden overflow-y-auto bg-signin text-white max-lg:scroll-pb-[var(--install-card-space,0px)] max-lg:[&_:focus-visible]:outline-white lg:grid lg:bg-au-offwhite lg:text-ink lg:grid-cols-[minmax(460px,42%)_1fr] lg:overflow-hidden">
       {/* The photo: decorative, nothing written over it on desktop. */}
       <figure
         aria-hidden="true"
@@ -165,9 +166,11 @@ export default function LoginPage() {
         <div className="absolute inset-x-0 top-0 h-[22%] bg-[linear-gradient(180deg,rgb(0_0_0/0.46),rgb(0_0_0/0.14)_55%,rgb(0_0_0/0))] lg:hidden" />
       </figure>
 
+      {/* At least the screen's height, and as tall as its content when that is taller (shrink-0:
+          a landscape phone, 200% text), so the install card's spacer below always adds room. */}
       <main
         id="main"
-        className="relative flex min-h-full flex-1 flex-col lg:col-start-1 lg:row-start-1 lg:h-dvh lg:min-h-0 lg:overflow-y-auto lg:px-[clamp(2.5rem,4.5vw,4.5rem)] lg:pt-10"
+        className="relative flex min-h-full shrink-0 grow flex-col lg:col-start-1 lg:row-start-1 lg:h-dvh lg:min-h-0 lg:overflow-y-auto lg:px-[clamp(2.5rem,4.5vw,4.5rem)] lg:pt-10"
       >
         {/* One column for everything, at most 400px: Google draws its button at most 400px
             wide, so the button, the text and the footer share both edges at every width. Phones
@@ -346,6 +349,16 @@ export default function LoginPage() {
           </footer>
         </div>
       </main>
+
+      {/* While the install card shows (features/install), the page's scroll area ends in a space
+          as tall as the card, so the Google button, the help footer and "Install the app" can all
+          be scrolled above it; nothing on the page moves when it appears. Phones and tablets
+          only: from lg the card sits over the photo. */}
+      <div
+        aria-hidden="true"
+        data-install-card-spacer=""
+        className="h-[var(--install-card-space,0px)] shrink-0 lg:hidden"
+      />
     </div>
   );
 }

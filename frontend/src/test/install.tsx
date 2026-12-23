@@ -1,27 +1,33 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { createMemoryRouter, Outlet, RouterProvider } from 'react-router';
 import { vi } from 'vitest';
 import { ToastProvider } from '@/components/ui';
 import { InstallSheet } from '@/features/install/InstallSheet';
 import { UpdateNotifier } from '@/pwa/UpdateNotifier';
 
-/** The install popup's title (the app's full name, never shortened). */
-export const INSTALL_TITLE = 'Install Ahmedabad University Sports Booking';
+/** The install popup's title: short, so the card stays small (owner, 23 Dec 2026). */
+export const INSTALL_TITLE = 'Install the app';
 
 /** The install popup, or null. */
 export const installSheet = () => screen.queryByRole('dialog', { name: INSTALL_TITLE });
 
-/** The popup's steps as read out: each list item without its decorative number. */
-export function installSteps(dialog: HTMLElement): string[] {
-  return within(dialog)
-    .getAllByRole('listitem')
-    .map((item) =>
-      [...item.childNodes]
-        .filter((node) => !(node instanceof Element && node.getAttribute('aria-hidden') === 'true'))
-        .map((node) => node.textContent)
-        .join(''),
-    );
+/**
+ * The popup's text under the title, as read out (its accessible description): one line per
+ * paragraph, icons silent, "···" read as "More". The Install button's line, or the one-line
+ * Add to Home Screen instruction and its short hint.
+ */
+export function installText(dialog: HTMLElement): string[] {
+  const description = document.getElementById(dialog.getAttribute('aria-describedby') ?? '');
+  if (!description) return [];
+  const paragraphs = description.matches('p')
+    ? [description]
+    : [...description.querySelectorAll('p')];
+  return paragraphs.map((p) => (p.textContent ?? '').replace(/\s+/g, ' ').trim());
 }
+
+/** The space the card asks the page to keep free at the bottom (set on <html> while it shows). */
+export const installCardSpace = () =>
+  document.documentElement.style.getPropertyValue('--install-card-space');
 
 /** A service-worker updater whose "new version is ready" the test switches on. */
 export function fakeUpdater(initial = false) {
