@@ -633,6 +633,22 @@ describe('ID checks — list, paging and the waiting-queue header', () => {
     ).toBeInTheDocument();
   });
 
+  it('says an empty result once on desktop, in the panel beside the list', async () => {
+    setViewport(1440);
+    const user = renderIdChecks();
+    await reviewHeading('Riya Shah');
+    await user.type(screen.getByRole('searchbox', { name: 'Search name or email' }), 'zzz');
+    // Wait for the search to settle, so the list is neither loading nor holding stale rows.
+    await waitFor(() => expect(screen.queryByText('Loading students')).not.toBeInTheDocument());
+    const list = screen.getByRole('region', { name: 'Students' });
+    // The panel says it once; the list column stays quiet, or the page reads as two problems.
+    expect(within(list).queryByText(/No students/)).not.toBeInTheDocument();
+    expect(screen.getAllByText(/^No students match your search\.?$/)).toHaveLength(1);
+    expect(
+      screen.getAllByText(/^Check the spelling, or search by University email\.?$/),
+    ).toHaveLength(1);
+  });
+
   it('does not send a one-letter search (the API needs 2), and says so', async () => {
     setViewport(1440);
     const user = renderIdChecks();

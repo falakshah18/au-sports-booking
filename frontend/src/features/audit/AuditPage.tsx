@@ -175,7 +175,8 @@ export default function AuditPage() {
   const q = useDebouncedValue(search.trim(), 300);
   const searchTooShort = q.length > 0 && q.length < SEARCH_MIN;
   const rangeError = from && to && from > to ? 'The first date is after the last date.' : undefined;
-  const filtered = Boolean(search.trim() || actor || from || to);
+  const searching = search.trim() !== '';
+  const filtered = Boolean(searching || actor || from || to);
 
   const params: AuditParams = {
     actor_id: actor || undefined,
@@ -292,8 +293,20 @@ export default function AuditPage() {
     list = (
       <EmptyState
         icon={ListChecks}
-        title={filtered ? 'Nothing matches these filters' : 'No changes yet'}
-        text={filtered ? 'Try other dates or "Everyone".' : 'Changes staff make will show up here.'}
+        title={
+          searching
+            ? 'Nothing matches your search'
+            : filtered
+              ? 'Nothing matches these filters'
+              : 'No changes yet'
+        }
+        text={
+          searching
+            ? 'Check the spelling, or clear the search.'
+            : filtered
+              ? 'Try other dates or "Everyone".'
+              : 'Changes staff make will show up here.'
+        }
       />
     );
   } else {

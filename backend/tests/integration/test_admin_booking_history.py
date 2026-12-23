@@ -367,6 +367,9 @@ async def test_xlsx_export(db_session: AsyncSession, client_as: ClientAs, admin:
     assert list(rows[0]) == HEADER
     assert sheet.freeze_panes == "A2"
     assert sheet.auto_filter.ref == "A1:N4"
+    # Wide enough for the values: a date-time in a default-width column reads "########" in Excel.
+    assert sheet.column_dimensions["C"].width >= 16
+    assert sheet.column_dimensions["A"].width >= 36
     assert len(rows) == 4
     by_id = {row[0]: row for row in rows[1:]}
     row = by_id[str(played.id)]

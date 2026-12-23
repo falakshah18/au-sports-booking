@@ -42,6 +42,15 @@ def test_utilization_zero_denominator_and_rounding() -> None:
     assert utilization_pct(18600, 34560) == 53.8
 
 
+def test_a_booked_court_never_reads_as_unused() -> None:
+    # 120 minutes over a year of open time is 0.0432%: rounding to one decimal gave 0.0, and the
+    # History chart then said no court had been used while its table listed the bookings.
+    assert utilization_pct(120, 277_620) == 0.1
+    assert utilization_pct(1, 10_000_000) == 0.1
+    # Nothing booked is still nothing.
+    assert utilization_pct(0, 277_620) == 0.0
+
+
 def test_whole_court_partly_booked() -> None:
     # 12 operating hours = 720 min; two one-hour bookings = 120 min.
     result = court_minutes(

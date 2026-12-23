@@ -451,6 +451,9 @@ async def test_details_are_the_redacted_json_the_page_reads(
     db_session: AsyncSession, client_as: ClientAs, admin: User
 ) -> None:
     path = "3f/3f9c0a1b2c3d4e5f60718293a4b5c6d7.webp"
+    # Long and distinctive: the row also holds a random UUID, so a short value such as "abc" can
+    # turn up inside it and make the check below fail for no reason.
+    token = "session-token-3f9c0a1b2c3d4e5f"  # noqa: S105 — a made-up value
     await _log(
         db_session,
         actor=admin,
@@ -460,7 +463,7 @@ async def test_details_are_the_redacted_json_the_page_reads(
         details={
             "before": {"id_card_front_path": path, "photos": "present"},
             "after": {"photos": "deleted", "files": [path]},
-            "session_token": "abc",
+            "session_token": token,
         },
     )
     client = client_as(admin)
@@ -474,7 +477,7 @@ async def test_details_are_the_redacted_json_the_page_reads(
     assert json.loads(row[7])["session_token"] == REDACTED
     assert path not in csv_body.content.decode("utf-8-sig")
     assert path.encode() not in xlsx_body.content
-    assert b"abc" not in csv_body.content
+    assert token.encode() not in csv_body.content
 
 
 async def test_a_deleted_actor_reads_deleted_user_and_an_unsigned_one_their_email(

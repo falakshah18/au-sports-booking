@@ -140,6 +140,17 @@ def export_filename(
     return f"{_FILENAME_PREFIX}-{kind}_{dates}.{extension}"
 
 
+def set_column_widths(sheet: "Worksheet | WriteOnlyWorksheet", widths: Sequence[int]) -> None:
+    """Size each column for its values.
+
+    Excel shows ``####`` in a date or time cell narrower than the value it holds (its default
+    width fits about eight characters), so every download would open with hashed dates until the
+    reader widened the column by hand.
+    """
+    for index, width in enumerate(widths, start=1):
+        sheet.column_dimensions[get_column_letter(index)].width = width
+
+
 def naive_ist(value: datetime) -> datetime:
     """IST wall-clock time without a zone: what an Excel date-time cell holds."""
     return to_ist(value).replace(tzinfo=None)

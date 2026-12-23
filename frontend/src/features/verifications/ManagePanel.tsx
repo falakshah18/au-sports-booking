@@ -78,11 +78,12 @@ export function ManagePanel({ student, today, layout }: ManagePanelProps) {
   const toast = useToast();
   const canDeletePhotos = useCan(Permission.DELETE_ID_PHOTOS);
   const verification = useUpdateVerification();
-  const [editingDate, setEditingDate] = useState(false);
+  // One panel at a time: revoke and delete both end access, so two open at once left the reader
+  // guessing which form the buttons below belonged to.
+  const [openPanel, setOpenPanel] = useState<'date' | 'revoke' | 'delete' | null>(null);
+  const editingDate = openPanel === 'date';
   const [date, setDate] = useState(student.verified_until ?? '');
   const [dateError, setDateError] = useState<string | null>(null);
-  const [revokeOpen, setRevokeOpen] = useState(false);
-  const [deleteOpen, setDeleteOpen] = useState(false);
   const [zoomSide, setZoomSide] = useState<IdCardSide | null>(null);
   const status = student.verification_status;
   const hasPhotos = student.has_front_photo || student.has_back_photo;
@@ -126,7 +127,7 @@ export function ManagePanel({ student, today, layout }: ManagePanelProps) {
         message: `${name} can book until ${formatShortDate(date)}.`,
         tone: 'success',
       });
-      setEditingDate(false);
+      setOpenPanel(null);
     } catch (error) {
       // A renewal waits for the student to agree to the rules (ADR-014): say so in staff words
       // (the generic copy for this code is written for students).
@@ -171,10 +172,20 @@ export function ManagePanel({ student, today, layout }: ManagePanelProps) {
       <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
         <div>
           <dt className="text-sm text-slate">
-            {status === 'EXPIRED' ? 'Access ended' : 'Access until'}
+            {status === 'EXPIRED'
+              ? 'Access ended'
+              : status === 'REVOKED'
+                ? 'Access'
+                : 'Access until'}
           </dt>
           <dd className="font-semibold text-ink">
-            {student.verified_until ? formatShortDate(student.verified_until) : 'No end date'}
+            {/* A rejected student keeps the end date they had, but they cannot book now: the date
+                alone read as if they still had access until then. */}
+            {status === 'REVOKED'
+              ? 'Revoked'
+              : student.verified_until
+                ? formatShortDate(student.verified_until)
+                : 'No end date'}
           </dd>
         </div>
       </dl>
@@ -240,7 +251,7 @@ export function ManagePanel({ student, today, layout }: ManagePanelProps) {
             <Button size="sm" loading={verification.isPending} onClick={() => void saveDate()}>
               Save date
             </Button>
-            <Button size="sm" variant="secondary" onClick={() => setEditingDate(false)}>
+            <Button size="sm" variant="secondary" onClick={() => setOpenPanel(null)}>
               Cancel
             </Button>
           </div>
@@ -255,7 +266,7 @@ export function ManagePanel({ student, today, layout }: ManagePanelProps) {
             leadingIcon={CalendarDays}
             onClick={() => {
               setDate(student.verified_until ?? '');
-              setEditingDate(true);
+              setOpenPanel('date');
             }}
           >
             {dateAction}
@@ -266,7 +277,7 @@ export function ManagePanel({ student, today, layout }: ManagePanelProps) {
             variant="dangerOutline"
             size="sm"
             leadingIcon={ShieldOff}
-            onClick={() => setRevokeOpen(true)}
+            onClick={() => setOpenPanel('revoke')}
           >
             Revoke access…
           </Button>
@@ -276,15 +287,19 @@ export function ManagePanel({ student, today, layout }: ManagePanelProps) {
             variant="dangerOutline"
             size="sm"
             leadingIcon={Trash2}
-            onClick={() => setDeleteOpen(true)}
+            onClick={() => setOpenPanel('delete')}
           >
             Delete ID photos…
           </Button>
         )}
       </div>
 
-      {revokeOpen && <RevokeSheet student={student} onClose={() => setRevokeOpen(false)} />}
-      {deleteOpen && <DeletePhotosSheet student={student} onClose={() => setDeleteOpen(false)} />}
+      {openPanel === 'revoke' && (
+        <RevokeSheet student={student} onClose={() => setOpenPanel(null)} />
+      )}
+      {openPanel === 'delete' && (
+        <DeletePhotosSheet student={student} onClose={() => setOpenPanel(null)} />
+      )}
       {zoomSide && (
         <IdZoomSheet
           userId={student.id}

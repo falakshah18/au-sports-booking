@@ -76,12 +76,13 @@ describe('MyBookingsPage — Upcoming (S09)', () => {
     expect(within(list).getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
     expect(list.textContent).not.toMatch(/spots?\b|Just you|You \+|\d+ of \d+|players?/i);
 
-    // Bookings are grouped by day, oldest first, under an eyebrow heading.
+    // Grouped by day under an eyebrow heading: the game still to play first, the office's
+    // cancellation for yesterday after it.
     expect(
       within(list)
         .getAllByRole('heading', { level: 2 })
         .map((heading) => heading.textContent),
-    ).toEqual(['Yesterday, Thursday 10 December', 'Today, Friday 11 December']);
+    ).toEqual(['Today, Friday 11 December', 'Yesterday, Thursday 10 December']);
     expect(within(list).getByRole('list', { name: 'Today, Friday 11 December' })).toHaveTextContent(
       'Table tennis, Table 1',
     );
@@ -106,6 +107,46 @@ describe('MyBookingsPage — Upcoming (S09)', () => {
     expect(
       within(list).getByRole('link', { name: 'Book another time' }).getAttribute('href'),
     ).toMatch(/^\/book\?sport=1&date=\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it('puts the games still to play above an office cancellation, soonest first', async () => {
+    const on = (date: string, start: string, end: string) => ({
+      start_time: `${date}T${start}:00+05:30`,
+      end_time: `${date}T${end}:00+05:30`,
+      booking_date: date,
+    });
+    server.use(
+      http.get(api('/me/bookings'), () =>
+        HttpResponse.json<MyBookings>({
+          // Latest first on purpose: the page decides the order, not the answer's order.
+          upcoming: [
+            fakeBooking({ id: 'late', ...on('2026-12-11', '19:00', '20:00') }),
+            fakeBooking({ id: 'soon', ...on('2026-12-11', '16:00', '17:00') }),
+          ],
+          past: [
+            fakeBooking({
+              id: 'office',
+              status: 'CANCELLED_BY_ADMIN',
+              cancellation_reason: 'Court closed for practice',
+              ...on('2026-12-10', '18:00', '19:00'),
+            }),
+          ],
+          server_time: mockNow().toISOString(),
+        }),
+      ),
+    );
+    renderPage();
+    const list = await screen.findByRole('list', { name: 'Upcoming bookings' });
+    expect(
+      within(list)
+        .getAllByRole('heading', { level: 2 })
+        .map((heading) => heading.textContent),
+    ).toEqual(['Today, Friday 11 December', 'Yesterday, Thursday 10 December']);
+    expect(
+      within(within(list).getByRole('list', { name: 'Today, Friday 11 December' }))
+        .getAllByRole('heading', { level: 3 })
+        .map((heading) => heading.textContent),
+    ).toEqual(['4:00 – 5:00 PM', '7:00 – 8:00 PM']);
   });
 
   it('hides Cancel and explains once the cancellation cutoff has passed', async () => {
