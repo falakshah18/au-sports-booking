@@ -436,7 +436,7 @@ export default function HistoryPage() {
                     >
                       {keepTimeTogether(whenLabel(row.start_time, serverNow))}
                     </td>
-                    <td className={`${cell} max-md:p-0 max-md:text-slate`}>
+                    <td className={`${cell} max-md:p-0 max-md:text-slate wrap-anywhere`}>
                       {row.sport_name} · {row.venue_name}
                     </td>
                     <td className={`${cell} max-md:p-0`}>

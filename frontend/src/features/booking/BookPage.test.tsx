@@ -119,7 +119,7 @@ describe('BookPage — the board (S05)', () => {
     expect(screen.getByText(byWholeText('1 Badminton booking left today'))).toBeInTheDocument();
     expect(screen.getByText('University Centre, Level 1')).toBeInTheDocument();
     expect(screen.getByText(byWholeText('5 courts · 15 free', 'SPAN'))).toBeInTheDocument();
-    expect(pressedDay()).toHaveAccessibleName(/^Today, \d+ \w+$/);
+    expect(pressedDay()).toHaveAccessibleName(/^Today \d+ \w+$/);
 
     // Whole-court bookings: never spots, players or "N left" on a slot.
     expect(board.textContent).not.toMatch(/spots?\b|\d+ left|players?/i);
@@ -316,7 +316,7 @@ describe('BookPage — day strip', () => {
     for (const day of days.slice(1)) {
       expect(day).toHaveAttribute('aria-disabled', 'true');
       expect(day).not.toHaveClass('bg-ink');
-      expect(day).toHaveAccessibleName(/^\w{3}, \d+ \w+, not open yet$/);
+      expect(day).toHaveAccessibleName(/^\w{3} \d+ \w+, not open yet$/);
     }
   });
 

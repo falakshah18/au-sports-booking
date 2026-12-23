@@ -46,6 +46,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     [timeLeft],
   );
 
+  // Toasts evicted by the MAX_TOASTS cap must not leave their countdown behind in the map.
+  useEffect(() => {
+    const live = new Set(toasts.map((toast) => toast.id));
+    for (const id of timeLeft.keys()) if (!live.has(id)) timeLeft.delete(id);
+  }, [toasts, timeLeft]);
+
   const api = useMemo<ToastApi>(() => ({ show, dismiss }), [show, dismiss]);
 
   const errors = toasts.filter((toast) => toast.tone === 'danger');

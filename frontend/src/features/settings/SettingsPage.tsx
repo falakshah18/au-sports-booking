@@ -140,11 +140,25 @@ export default function SettingsPage() {
   const titleRef = useRef<HTMLHeadingElement>(null);
 
   const save = useMutation({
-    mutationFn: ({ patch, basedOn }: { patch: SettingsPatch; basedOn: string }) =>
-      updateAdminSettings(patch, basedOn),
-    onSuccess: async (result) => {
+    mutationFn: ({
+      patch,
+      basedOn,
+    }: {
+      patch: SettingsPatch;
+      basedOn: string;
+      edits: SettingsPatch;
+    }) => updateAdminSettings(patch, basedOn),
+    onSuccess: async (result, variables) => {
       queryClient.setQueryData<Settings>(queryKeys.admin.settings, result.settings);
-      kept.clear();
+      const editedDuringSave = edits !== variables.edits;
+      // Edits typed while this save was in flight are newer than the patch: keep them, rebased on
+      // the version just saved, instead of clearing them with the saved draft.
+      kept.setDraft((current) => {
+        if (!current) return null;
+        return current.edits === variables.edits
+          ? null
+          : { ...current, base: result.settings.updated_at };
+      });
       setShowRestored(false);
       setWarnings(result.warnings);
       toast.show({
@@ -153,8 +167,8 @@ export default function SettingsPage() {
         message: 'Booking rules saved. They apply straight away.',
       });
       // The save bar that held the focused button is gone: put focus somewhere useful, never
-      // <body> (WCAG 2.4.3; raters, 22 Dec 2026).
-      focusMainContent();
+      // <body> (WCAG 2.4.3; raters, 22 Dec 2026). Someone typing during the save keeps their focus.
+      if (!editedDuringSave) focusMainContent();
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.me }),
         queryClient.invalidateQueries({ queryKey: queryKeys.slots.all }),
@@ -216,7 +230,9 @@ export default function SettingsPage() {
   const who = changedBy(save.error, server);
 
   function update(patch: Partial<SettingsDraft>) {
-    save.reset();
+    // A 409 must survive edits (the banner is the only way back to Reload), and an in-flight
+    // save's observer must not be detached while its request is still running.
+    if (!save.isPending && !isApiError(save.error, 'SETTINGS_CHANGED')) save.reset();
     kept.setDraft((current) => {
       const before = current ?? EMPTY_DRAFT;
       return { ...before, ...patch, base: before.base ?? server.updated_at };
@@ -270,7 +286,7 @@ export default function SettingsPage() {
     if (hoursError || validityError || stale) return;
     // One PATCH per tap, decided now: isPending only arrives a task later (raters, 22 Dec 2026).
     flight.run((done) =>
-      save.mutate({ patch: changedSettings(server, edits), basedOn }, { onSettled: done }),
+      save.mutate({ patch: changedSettings(server, edits), basedOn, edits }, { onSettled: done }),
     );
   }
 

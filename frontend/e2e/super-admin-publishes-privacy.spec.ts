@@ -55,14 +55,14 @@ test.describe.serial('super admin publishes the privacy notice', () => {
     await expect(page).toHaveURL(/\/admin\/privacy$/);
     await expect(page.getByRole('heading', { level: 1, name: 'Privacy notice' })).toBeVisible();
     await expect(textarea(page)).not.toHaveValue('');
-    // Untouched: a published version can't be published again as it is; the built-in notice can
-    // (it becomes the first version).
+    // Untouched, Publish is off: the built-in notice becomes the first version only after an edit
+    // (publishing it unchanged would ask everyone to agree to what they already read).
     const before = (await (await page.request.get('/api/v1/admin/privacy')).json()) as {
       body: string | null;
     };
     if (before.body === null) {
       await expect(page.getByText(/The built-in notice is showing/)).toBeVisible();
-      await expect(publishButton(page)).toBeEnabled();
+      await expect(publishButton(page)).toBeDisabled();
     } else {
       await expect(page.getByText(/^Version .+, published /)).toBeVisible();
       await expect(publishButton(page)).toBeDisabled();

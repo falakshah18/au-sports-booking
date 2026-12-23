@@ -172,6 +172,25 @@ describe('Booking rules — two Super admins (optimistic concurrency)', () => {
     expect(db.settings.expiry_reminder_days).toBe(14);
   });
 
+  it('editing after a 409 keeps the warning and Save off until Reload', async () => {
+    const { user } = renderPage();
+    const length = await screen.findByRole('combobox', { name: 'Each booking lasts' });
+    await user.selectOptions(length, '90');
+    db.settings = {
+      ...db.settings,
+      expiry_reminder_days: 14,
+      updated_by_name: 'Ravi Desai',
+      updated_at: '2026-12-11T14:25:00+05:30',
+    };
+    await user.click(saveButton());
+    expect(await screen.findByRole('alert')).toHaveTextContent('Someone else changed');
+
+    // A further edit must not hide the 409 and re-enable Save with the stale base.
+    await user.selectOptions(length, '120');
+    expect(screen.getByRole('alert')).toHaveTextContent('Someone else changed');
+    expect(saveButton()).toBeDisabled();
+  });
+
   it('a refetch that shows a newer save while editing warns before Save is tried', async () => {
     const { user, queryClient } = renderPage();
     await user.selectOptions(

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { IdPhotoTile } from './IdPhotoTile';
@@ -238,6 +238,27 @@ describe('IdPhotoTile: keyboard and screen reader', () => {
       </>,
     );
     expect(screen.getByRole('button', { name: 'Elsewhere' })).toHaveFocus();
+  });
+
+  it('a cancelled picker does not pull focus back later', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<Harness />);
+    screen.getByRole('button', { name: 'Add front side of your ID card' }).focus();
+    vi.spyOn(screen.getByLabelText('Front photo of your ID card'), 'click').mockImplementation(
+      () => {},
+    );
+    await user.keyboard('{Enter}');
+    // The picker closes with no file: the window regains focus, onChange never fires.
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    // Focus fell to the page body, as it does when a picker closes with no file.
+    (document.activeElement as HTMLElement | null)?.blur();
+    rerender(<Harness error="This photo couldn't be read." />);
+    expect(
+      screen.getByRole('button', { name: 'Add front side of your ID card' }),
+    ).not.toHaveFocus();
   });
 
   it('both caption rows are 44px and the camera button sits at the same place on both sides', () => {

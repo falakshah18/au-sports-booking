@@ -46,10 +46,31 @@ export function IdPhotoTile({
   const tileRef = useRef<HTMLDivElement>(null);
   /** The student opened the picker from this tile: keep focus here through the swap of buttons. */
   const keepFocus = useRef(false);
+  /** A file was chosen; a picker closed with no file must not restore focus later. */
+  const picked = useRef(false);
+  const focusHandler = useRef<(() => void) | null>(null);
   const openPicker = () => {
     keepFocus.current = true;
+    picked.current = false;
+    if (focusHandler.current) window.removeEventListener('focus', focusHandler.current);
+    const handler = () => {
+      window.removeEventListener('focus', handler);
+      focusHandler.current = null;
+      // A cancelled picker fires no change: drop the restore on the next task, after onChange.
+      window.setTimeout(() => {
+        if (!picked.current) keepFocus.current = false;
+      }, 0);
+    };
+    focusHandler.current = handler;
+    window.addEventListener('focus', handler);
     inputRef.current?.click();
   };
+  useEffect(
+    () => () => {
+      if (focusHandler.current) window.removeEventListener('focus', focusHandler.current);
+    },
+    [],
+  );
   const [preview, setPreview] = useState<{ blob: Blob; url: string } | null>(null);
   const [brokenUrl, setBrokenUrl] = useState<string | null>(null);
 
@@ -88,7 +109,10 @@ export function IdPhotoTile({
       onChange={(event) => {
         const file = event.target.files?.[0];
         event.target.value = ''; // picking the same file again still fires onChange
-        if (file) onSelectFile(file);
+        if (file) {
+          picked.current = true;
+          onSelectFile(file);
+        }
       }}
     />
   );

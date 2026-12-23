@@ -7,8 +7,11 @@ import { asSuperAdmin, expectOnlyEmailTo } from './helpers/outbox';
 import { expect, test } from './helpers/test';
 
 const OTHER_MESSAGE = 'Your card photo is cut off at the top. Please send the whole card.';
-// The sentence the "Photo is blurry or too dark" quick reason fills in (verificationModel.ts).
+// The sentences the "Photo is blurry or too dark" quick reason fills in (verificationModel.ts):
+// the in-app message while new photos are allowed, and the office message when they are not.
 const BLURRY_MESSAGE = 'Your photo is blurry or too dark. Please retake it in good light.';
+const BLURRY_OFFICE_MESSAGE =
+  'Your photo is blurry or too dark. Please bring your University ID card to the sports office.';
 
 /**
  * #88: an Admin's ID decisions reach the student's inbox: an approval, a rejection that
@@ -125,6 +128,8 @@ test.describe.serial('staff check IDs and the student gets one email', () => {
     await sheet.getByRole('button', { name: 'Photo is blurry or too dark' }).click();
     await expect(sheet.getByLabel('Message for Meera')).toHaveValue(BLURRY_MESSAGE);
     await sheet.getByLabel('Let Meera send new photos').uncheck();
+    // Without new photos the message sends her to the office instead of asking for a retake.
+    await expect(sheet.getByLabel('Message for Meera')).toHaveValue(BLURRY_OFFICE_MESSAGE);
     await sheet.getByRole('button', { name: 'Reject and tell Meera' }).click();
     await expect(page.getByText('Rejected. Meera will get an email.')).toBeVisible();
 
@@ -135,7 +140,7 @@ test.describe.serial('staff check IDs and the student gets one email', () => {
     expect(email.subject).toBe("The sports office couldn't accept your ID card photos");
     expect(email.text).toContain('Hi Meera,');
     expectNoShortNameInEmail(email);
-    expect(email.text).toContain(`Message from the sports office:\n"${BLURRY_MESSAGE}"`);
+    expect(email.text).toContain(`Message from the sports office:\n"${BLURRY_OFFICE_MESSAGE}"`);
     expect(email.text).toContain('Please visit the sports office to sort this out.');
     expect(email.text).not.toContain('Sending new photos takes about a minute');
     await asSuperAdmin((api) => expectOnlyEmailTo(api, people.pendingStudent.email));

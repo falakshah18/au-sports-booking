@@ -6,7 +6,7 @@ import logging
 import tempfile
 import uuid
 from datetime import UTC, date, datetime
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 from openpyxl import Workbook, load_workbook
@@ -350,6 +350,7 @@ def test_shared_text_cell_is_text_that_excel_never_runs(text: str) -> None:
 
     cell = spreadsheets.text_cell(sheet, text)
 
+    assert cell is not None
     assert cell.value == text
     assert cell.data_type == "s"
     # A formula-like start is kept as typed, marked "quote prefix" so an edit keeps it text.
@@ -386,7 +387,10 @@ def test_shared_text_cell_of_nothing_is_an_empty_cell() -> None:
     ],
 )
 def test_shared_export_filename(
-    kind: str, from_date: date | None, to_date: date | None, name: str
+    kind: Literal["history", "activity"],
+    from_date: date | None,
+    to_date: date | None,
+    name: str,
 ) -> None:
     assert spreadsheets.export_filename(kind, from_date, to_date, "csv") == f"{name}.csv"
 

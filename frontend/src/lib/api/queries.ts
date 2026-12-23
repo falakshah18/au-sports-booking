@@ -110,6 +110,8 @@ export function useSlots(sportId: number | undefined, date?: IsoDate) {
     // Switching sport keeps the old grid on screen until the new one arrives.
     placeholderData: keepPreviousData,
     refetchInterval: POLL_SLOTS_MS,
+    // Offline the 15 s poll would fail every tick; pause it and resume on reconnect.
+    networkMode: 'online',
     staleTime: 5_000,
   });
 }
@@ -213,6 +215,8 @@ export function useStaffHomeSummary(options: { enabled?: boolean } = {}) {
     queryKey: queryKeys.admin.home,
     queryFn: ({ signal }) => getStaffHome({ signal }),
     refetchInterval: POLL_STAFF_SUMMARY_MS,
+    // Same as the Book board: no repeated failed polls while offline.
+    networkMode: 'online',
     staleTime: 10_000,
     enabled: options.enabled ?? true,
   });

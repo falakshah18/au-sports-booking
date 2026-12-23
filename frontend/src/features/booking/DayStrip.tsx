@@ -19,10 +19,10 @@ export interface DayStripProps {
  * ink chip with white text. Days outside the booking window are dimmed, `aria-disabled` and named
  * "…, not open yet"; they stay reachable so a keyboard or screen reader user hears why.
  *
- * Raters, 22 Dec 2026: each day is named in one `aria-label` ("Today, 11 December"; Chrome put a
- * space before the comma when it joined the stacked lines), every day is at least 44px wide and
- * the strip scrolls on a 320px screen instead of squeezing "Today" out of its chip, and the
- * selected day uses the system highlight in Windows high contrast.
+ * Raters, 22 Dec 2026: each day is named in one `aria-label` ("Today 11 December"; the visible
+ * weekday and date are its first words, so axe's label-content-name rule is satisfied), every day
+ * is at least 44px wide and the strip scrolls on a 320px screen instead of squeezing "Today" out
+ * of its chip, and the selected day uses the system highlight in Windows high contrast.
  */
 export function DayStrip({ today, selected, advanceDays, onSelect, ref }: DayStripProps) {
   const days = stripDays(today, advanceDays);
@@ -40,7 +40,7 @@ export function DayStrip({ today, selected, advanceDays, onSelect, ref }: DayStr
             <button
               key={day.date}
               type="button"
-              aria-label={`${day.label}, ${day.dayOfMonth} ${day.month}${day.open ? '' : ', not open yet'}`}
+              aria-label={`${day.label} ${day.dayOfMonth} ${day.month}${day.open ? '' : ', not open yet'}`}
               aria-pressed={day.open ? on : undefined}
               aria-disabled={day.open ? undefined : true}
               data-date={day.date}

@@ -27,9 +27,9 @@ describe('DayStrip', () => {
       '2026-12-16',
       '2026-12-17',
     ]);
-    expect(days[0]).toHaveAccessibleName('Today, 11 December');
-    expect(days[1]).toHaveAccessibleName('Sat, 12 December');
-    expect(days[3]).toHaveAccessibleName('Mon, 14 December, not open yet');
+    expect(days[0]).toHaveAccessibleName('Today 11 December');
+    expect(days[1]).toHaveAccessibleName('Sat 12 December');
+    expect(days[3]).toHaveAccessibleName('Mon 14 December, not open yet');
   });
 
   it('draws the selected day as an ink chip and marks it pressed', () => {
@@ -78,7 +78,7 @@ describe('DayStrip', () => {
       <DayStrip today="2026-12-29" selected="2026-12-29" advanceDays={6} onSelect={onSelect} />,
     );
     const days = within(screen.getByRole('group', { name: 'Day' })).getAllByRole('button');
-    expect(days[3]).toHaveAccessibleName('Fri, 1 January');
+    expect(days[3]).toHaveAccessibleName('Fri 1 January');
     expect(days[3]).toHaveAttribute('data-date', '2027-01-01');
   });
 });
@@ -89,10 +89,10 @@ describe('DayStrip', () => {
  * high contrast the selected day looked like the others.
  */
 describe('DayStrip: names, small screens, high contrast', () => {
-  it('names each day in one string, so no browser adds a space before the comma', () => {
+  it('names each day in one string that starts with the text on screen', () => {
     const { days } = renderStrip();
-    expect(days[0]).toHaveAttribute('aria-label', 'Today, 11 December');
-    expect(days[3]).toHaveAttribute('aria-label', 'Mon, 14 December, not open yet');
+    expect(days[0]).toHaveAttribute('aria-label', 'Today 11 December');
+    expect(days[3]).toHaveAttribute('aria-label', 'Mon 14 December, not open yet');
   });
 
   it('keeps every day at least 44px wide and scrolls the strip instead of squeezing it', () => {
