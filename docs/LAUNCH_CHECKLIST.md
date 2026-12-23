@@ -36,7 +36,7 @@ Product owner, 22 Dec 2026 ([ADR-019](05-decisions/ADR-019-privacy-notice-in-app
 
 - [ ] **Migration 0028** runs on Cloud SQL (it adds `users.privacy_accepted_at` and `users.privacy_version`, both empty for every existing row). The migrate job runs it before the api is updated; check the job log afterwards.
 - [ ] **Tell the Sports Office that everyone agrees once more.** Nobody has a privacy agreement on file yet, so at their next visit every student, and every staff member who books, is sent to `/terms` once ("Please agree to the new privacy notice") and cannot book or send photos until they tick. Approvals and desk renewals are not held up. An app still open from before the deploy gets an error on agree until its "Reload" update toast is tapped ([ADR-015](05-decisions/ADR-015-installable-app-service-worker.md)).
-- [ ] **Super admins know that publishing asks everyone again.** Each publication on Privacy notice or Rules & regulations now sends everyone back to `/terms`; an unchanged text publishes nothing. Publish the approved notice and terms (item 39) together, so people agree only once.
+- [ ] **Super admins know that publishing asks everyone again.** Each publication on Privacy notice or Rules & regulations now sends everyone back to `/terms`; an unchanged text publishes nothing. The editor will not publish the built-in notice untouched: edit it (the approved wording) first (24 Dec 2026, [open item 56](06-open-items.md)). Publish the approved notice and terms (item 39) together, so people agree only once.
 
 **Still to check:**
 - A test email reaching an `@ahduni.edu.in` inbox and an outside inbox, inbox not spam (#297).

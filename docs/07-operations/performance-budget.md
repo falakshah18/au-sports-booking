@@ -83,7 +83,7 @@ Done on `feat/au-native-final` to keep the redesigned pages fast on phones and t
 
 **Link-preview card.** `GET /invite/card.jpg` draws on JPEG copies of the same action photos the app shows (`backend/app/assets/invite/photos/*.jpg`, 664 KB on disk), each pre-cropped to the card's 470 × 630 photo column around its focus point; the generic card uses the University Centre aerial. Rendered cards stay under the 300 KB limit (Badminton about 176 KB).
 
-**Polling.** No query polls in a hidden tab, and the staff views poll less often (Today 10 s → 15 s, Home and the ID checks count 15 s → 30 s). The full list of intervals is in [ADR-007](../05-decisions/ADR-007-polling-tanstack-query.md).
+**Polling.** No query polls in a hidden tab or, since 23 Dec 2026, while the device is offline, and the staff views poll less often (Today 10 s → 15 s, Home and the ID checks count 15 s → 30 s). The full list of intervals is in [ADR-007](../05-decisions/ADR-007-polling-tanstack-query.md).
 
 **Caching, checked on the live Firebase Hosting site (22 Dec 2026):**
 

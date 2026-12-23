@@ -11,7 +11,7 @@ Students sign in with their `@ahduni.edu.in` Google account, accept the terms an
 - Google OAuth restricted to Ahmedabad University accounts
 - Manual student verification with front and back University ID card uploads, a 6-month renewal, and approve several students at once (every rejection is one student at a time, with its own reason)
 - Terms and conditions accepted before the ID photos, every time, renewals included (text edited by a Super admin)
-- Auto-refreshing (15–30 s polling, paused in hidden tabs), BookMyShow-style courts × hours board with sport photo tiles and their free counts (one request for all sports)
+- Auto-refreshing (15–30 s polling, paused in hidden tabs and while offline), BookMyShow-style courts × hours board with sport photo tiles and their free counts (one request for all sports)
 - Same-day booking with configurable advance-window and operating hours
 - Configurable daily quota per sport or court
 - Whole-court bookings: one student books the court for their group, and shares a picture invite card with friends
@@ -108,6 +108,7 @@ Browser                                        Browser
 - [AU Native Look for the Student Panel](docs/05-decisions/ADR-018-au-native-student-panel.md) (amended 21–22 Dec 2026: staff panels, sign-in, photos)
 - [Super Admins Publish the Privacy Notice in the App; No Under-18 Handling](docs/05-decisions/ADR-019-privacy-notice-in-app.md)
 - [Ahmedabad University's Official Logo, and Never "AU" in the Interface](docs/05-decisions/ADR-020-official-logo-and-university-name.md)
+- [A Student May Book Only From Inside the Campus (Server-Checked Geofence)](docs/05-decisions/ADR-021-campus-geofence.md) (ships off until tested on a phone)
 
 ### Open Items
 
@@ -206,7 +207,7 @@ docker compose exec db psql -U postgres -d au_sports -c "SELECT email, verificat
 
 ## Project Status
 
-The repository contains the product, design, architecture, engineering and decision documentation, the Penpot wireframes, the backend in `backend/` (FastAPI, migrations up to 0027, the worker and the seeds), the frontend in `frontend/` (every screen, on the real API; `VITE_USE_MOCKS=true` runs it against a built-in mock backend), the Docker Compose development stack and the Firebase / Cloud Run deployment scripts in `deploy/gcp/`. V1 is live at https://sportsbooking-ahduni.web.app (since 18 Dec 2026). What is left is in [Open Items](docs/06-open-items.md) and [LAUNCH_CHECKLIST.md](docs/LAUNCH_CHECKLIST.md): the final terms text, AU legal's answers on the privacy notice, an email sender that delivers ([#297](https://github.com/falakshah18/au-sports-booking/issues/297)), real Super admins in place of the interim developer account, and moving the Google Cloud project and billing to AU. New to the project? Start with [handover/README.md](handover/README.md).
+The repository contains the product, design, architecture, engineering and decision documentation, the Penpot wireframes, the backend in `backend/` (FastAPI, migrations up to 0028, the worker and the seeds), the frontend in `frontend/` (every screen, on the real API; `VITE_USE_MOCKS=true` runs it against a built-in mock backend), the Docker Compose development stack and the Firebase / Cloud Run deployment scripts in `deploy/gcp/`. V1 is live at https://sportsbooking-ahduni.web.app (since 18 Dec 2026). What is left is in [Open Items](docs/06-open-items.md) and [LAUNCH_CHECKLIST.md](docs/LAUNCH_CHECKLIST.md): the final terms text, AU legal's answers on the privacy notice, an email sender that delivers ([#297](https://github.com/falakshah18/au-sports-booking/issues/297)), real Super admins in place of the interim developer account, and moving the Google Cloud project and billing to AU. New to the project? Start with [handover/README.md](handover/README.md).
 
 ## Contributing
 
