@@ -161,9 +161,11 @@ test('iOS: the sign-in page explains how to add the app to the Home Screen (owne
     'one iPhone is enough for a missing-feature check',
   );
   await openPage(page, login);
-  // Give a delayed prompt (NakNav shows its sheet after a few seconds) time to appear.
-  await page.waitForTimeout(5_000);
+  // The popup itself, with its one line of steps (e2e/install-popup.spec.ts checks the same). The
+  // footer's "Install the app" button is on the page either way, so text alone proves nothing: a
+  // popup that never opens, or opens hidden or empty, must fail here. It waits about 4 s first.
+  const popup = page.getByRole('dialog', { name: 'Install the app' });
+  await expect(popup, 'the iOS install popup opens by itself').toBeVisible({ timeout: 15_000 });
+  await expect(popup.getByText('Tap Share, then Add to Home Screen.')).toBeVisible();
   await page.screenshot({ path: artefact(testInfo, 'login.ios-install-hint.png') });
-  const hint = page.getByText(/Add to Home Screen|Install the app|Share.*Home Screen/i);
-  expect(await hint.count(), 'an iOS install hint (Share → Add to Home Screen)').toBeGreaterThan(0);
 });

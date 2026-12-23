@@ -436,9 +436,14 @@ def _sport_name(ctx: SummaryContext) -> str:
     """The sport's name when the row was written (a rename's new name), else today's.
 
     SAD-09 (raters, 22 Dec 2026): with only today's name, renaming a sport rewrote every older
-    line about it ("added the sport <new name>"), which an activity log must not do.
+    line about it ("added the sport <new name>"), which an activity log must not do. A row that
+    changes no name (closing, reopening, the number of courts) stores the name it was written
+    with in ``details.sport_name`` (review of #354, 23 Dec 2026). Only rows written before that
+    fall back to today's name.
     """
-    return _text(ctx.after.get("name")) or ctx.target.subject
+    return (
+        _text(ctx.after.get("name")) or _text(ctx.details.get("sport_name")) or ctx.target.subject
+    )
 
 
 def _sport_created(ctx: SummaryContext) -> str:

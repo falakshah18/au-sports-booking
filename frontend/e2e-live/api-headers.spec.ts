@@ -16,6 +16,16 @@ const csp = (value: string) =>
       .map((tokens) => [tokens[0].toLowerCase(), tokens.slice(1)] as const),
   );
 
+/** `camera=(self), microphone=()` as feature -> its allowlist, e.g. `self` or `` (none). */
+const permissions = (value: string) =>
+  new Map(
+    value
+      .split(',')
+      .map((part) => /^\s*([\w-]+)\s*=\s*\(([^)]*)\)\s*$/.exec(part))
+      .filter((match): match is RegExpExecArray => match !== null)
+      .map((match) => [match[1].toLowerCase(), match[2].trim().replace(/\s+/g, ' ')] as const),
+  );
+
 /** The hashed files index.html loads (script, CSS, fonts, icons). */
 async function shellAssets(request: APIRequestContext): Promise<string[]> {
   const html = await (await request.get('/')).text();
@@ -36,8 +46,14 @@ test.describe('security headers on HTML', () => {
       expect(h['referrer-policy']).toMatch(
         /strict-origin-when-cross-origin|no-referrer|same-origin/,
       );
-      expect(h['permissions-policy']).toMatch(/microphone=\(\)/);
-      expect(h['permissions-policy']).toMatch(/geolocation=\(\)/);
+      // The campus geofence (#350, src/lib/location.ts) asks this page for the location, so
+      // geolocation is allowed for the site itself and for nothing it embeds; `geolocation=()`
+      // would block it and stop every booking. No microphone, payments or USB for anyone.
+      const allowed = permissions(h['permissions-policy'] ?? '');
+      expect(allowed.get('geolocation'), 'geolocation: this site only').toBe('self');
+      expect(allowed.get('microphone'), 'microphone: nobody').toBe('');
+      expect(allowed.get('payment'), 'payment: nobody').toBe('');
+      expect(allowed.get('usb'), 'usb: nobody').toBe('');
       expect(h['x-frame-options']).toBe('DENY');
       expect(h['cross-origin-opener-policy']).toBeTruthy();
       const policy = csp(h['content-security-policy'] ?? '');

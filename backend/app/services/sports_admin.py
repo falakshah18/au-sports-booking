@@ -313,7 +313,9 @@ async def update_sport(
         await session.flush()
 
     students = len({b.user_id for b in cancelled})
-    extra: dict[str, object] = {}
+    # The sport's name when this happened, so an older line in the Activity log keeps it after a
+    # rename (SAD-09; review of #354, backend-1).
+    extra: dict[str, object] = {"sport_name": sport.name}
     if plan.changes_anything:
         extra["retired_courts"] = [by_id[i].name for i in plan.retire]
         extra["reopened_courts"] = [by_id[i].name for i in plan.reactivate]
@@ -329,7 +331,7 @@ async def update_sport(
         target_id=sport.id,
         before=before,
         after=after,
-        extra=extra or None,
+        extra=extra,
     )
     result = SportChangeResult(
         sport=await _sport_view(session, sport, now),

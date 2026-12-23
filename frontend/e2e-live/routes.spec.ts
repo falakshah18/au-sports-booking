@@ -57,7 +57,7 @@ test('an unsafe ?next= is ignored (no open redirect) and the page still renders'
   }
 });
 
-test('unknown path: the app’s own not-found page, and "Go to home" leads to sign-in', async ({
+test('unknown path: the app’s own not-found page, and "Go to the home page" leads to sign-in', async ({
   page,
 }, testInfo) => {
   const response = await page.goto(notFound.path);
@@ -67,7 +67,8 @@ test('unknown path: the app’s own not-found page, and "Go to home" leads to si
     description: String(response?.status()),
   });
   await expect(notFound.ready(page)).toBeVisible({ timeout: 30_000 });
-  await page.getByRole('link', { name: 'Go to home' }).click();
+  // Renamed from "Go to home" in #354 (also on the error page).
+  await page.getByRole('link', { name: 'Go to the home page', exact: true }).click();
   await expect(page).toHaveURL(/\/login$/, { timeout: 30_000 });
 });
 
