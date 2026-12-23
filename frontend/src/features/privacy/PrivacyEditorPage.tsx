@@ -17,6 +17,7 @@ import { couldntRefresh } from '@/lib/api/queries';
 import type { AdminPrivacy } from '@/lib/api/types';
 import { formatShortDate } from '@/lib/time';
 import { useSessionDraft } from '@/lib/useSessionDraft';
+import { keepFocusOnPage, useRetry } from '@/features/settings/useRetry';
 import { DEFAULT_NOTICE } from './defaultNotice';
 import { NoticeBody } from './NoticeBody';
 import { useAdminPrivacy, usePublishPrivacy } from './queries';
@@ -96,6 +97,8 @@ export default function PrivacyEditorPage() {
   const [reloading, setReloading] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const titleRef = useRef<HTMLHeadingElement>(null);
+  const restoredRef = useRef<HTMLDivElement>(null);
+  const tryAgain = useRetry(notice, titleRef);
   const sending = useRef(false);
   const problemRef = useRef<HTMLDivElement>(null);
   const failed = Boolean(publish.error) && !confirming;
@@ -116,7 +119,9 @@ export default function PrivacyEditorPage() {
     if (normalise(typed.text) === nowText) setKept({ ...typed, base: now.version, from: nowText });
   }, [typed, notice.data, setKept]);
 
-  if (notice.isPending) {
+  // A Try again on the error below keeps it on screen (its button keeps focus) instead of the
+  // skeleton: with no data yet, TanStack puts the query back to pending while it runs.
+  if (notice.isPending && !tryAgain.retrying) {
     return (
       <div aria-busy="true">
         <PageHeader title="Privacy notice" />
@@ -129,13 +134,23 @@ export default function PrivacyEditorPage() {
   if (!notice.data) {
     return (
       <div>
-        <PageHeader title="Privacy notice" />
+        {/* The same heading as the editor's: it keeps focus when Try again works. */}
+        <PageHeader title="Privacy notice" titleRef={titleRef} />
         <Banner
           tone="danger"
-          title="We couldn't load the privacy notice"
-          text={getErrorMessage(notice.error)}
+          title={
+            tryAgain.failedAgain
+              ? "Still couldn't load the privacy notice"
+              : "We couldn't load the privacy notice"
+          }
+          text={tryAgain.retrying ? 'Trying again…' : getErrorMessage(notice.error)}
           action={
-            <Button size="sm" variant="secondary" onClick={() => void notice.refetch()}>
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={tryAgain.retrying}
+              onClick={(event) => void tryAgain.retry(event)}
+            >
               Try again
             </Button>
           }
@@ -201,7 +216,10 @@ export default function PrivacyEditorPage() {
     const fresh = await notice.refetch();
     setReloading(false);
     // Offline or refused: the old notice is still all there is, so the message stays.
-    if (!fresh.isSuccess) return;
+    if (!fresh.isSuccess) {
+      tryAgain.failed(fresh.errorUpdatedAt);
+      return;
+    }
     publish.reset();
     // The draft stays, now based on the version just loaded. One put back to what it was started
     // on goes, so the editor shows the new notice (review of #354, 24 Dec 2026).
@@ -212,10 +230,7 @@ export default function PrivacyEditorPage() {
         : null,
     );
     // The button goes with the message: keep focus on the page, not <body> (WCAG 2.4.3).
-    const focused = document.activeElement;
-    if (!focused || focused === document.body || problemRef.current?.contains(focused)) {
-      titleRef.current?.focus();
-    }
+    keepFocusOnPage(problemRef.current, titleRef.current);
   }
 
   function submit() {
@@ -228,6 +243,12 @@ export default function PrivacyEditorPage() {
           sending.current = false;
         },
         onSuccess: ({ notice: published, created }) => {
+          // The dialog gives focus back to Publish, which is off now (nothing left to publish):
+          // keep it on the page, not <body> (WCAG 2.4.3; review of #354, 24 Dec 2026).
+          const focused = document.activeElement;
+          if (!focused || focused === document.body || focused.closest('[role="alertdialog"]')) {
+            titleRef.current?.focus();
+          }
           setConfirming(false);
           kept.clear();
           setShowRestored(false);
@@ -264,20 +285,35 @@ export default function PrivacyEditorPage() {
           role="status"
           className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-2 text-[0.9375rem] text-amber"
         >
-          <span>Couldn&apos;t refresh — showing the notice as last loaded.</span>
-          <Button size="sm" variant="secondary" onClick={() => void notice.refetch()}>
+          {/* Each try changes the words, so a screen reader reads every outcome. */}
+          <span>
+            {tryAgain.retrying || reloading
+              ? 'Trying again…'
+              : `${tryAgain.failedAgain ? "Still couldn't" : "Couldn't"} refresh — showing the notice as last loaded.`}
+          </span>
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={tryAgain.retrying}
+            onClick={(event) => void tryAgain.retry(event)}
+          >
             Try again
           </Button>
         </div>
       ) : null}
       {showRestored && draft !== null && (
-        <Banner
-          tone="info"
-          className="mb-5"
-          title="Your unsaved changes are back"
-          text="We kept the changes you hadn't published when you were signed out or left the page. Check them, then publish or discard."
-          onDismiss={() => setShowRestored(false)}
-        />
+        <div ref={restoredRef}>
+          <Banner
+            tone="info"
+            className="mb-5"
+            title="Your unsaved changes are back"
+            text="We kept the changes you hadn't published when you were signed out or left the page. Check them, then publish or discard."
+            onDismiss={() => {
+              keepFocusOnPage(restoredRef.current, titleRef.current);
+              setShowRestored(false);
+            }}
+          />
+        </div>
       )}
       {stale || failed ? (
         <div

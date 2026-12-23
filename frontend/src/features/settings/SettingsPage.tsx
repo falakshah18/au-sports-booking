@@ -23,6 +23,7 @@ import {
 import { PillNumber, PillSelect, PillTime, RuleSentence, type PillOption } from './RuleParts';
 import { changedSettings, editsLeftAfterSave } from './settingsPatch';
 import { StickySaveBar } from './StickySaveBar';
+import { keepFocusOnPage, useRetry } from './useRetry';
 
 type Key = keyof SettingsPatch;
 
@@ -101,21 +102,38 @@ interface SettingsDraft {
   /** The renewal box as typed (null: show the value); kept apart so "" or "61" can be shown. */
   validityText: string | null;
   base: string | null;
+  /**
+   * Each edited rule's value when it was first changed: a rule set back to it is no edit, even
+   * after someone else has saved another value, and gives way to theirs (review of #354, 24 Dec
+   * 2026). On Reload and after a save it becomes the value just loaded or saved. Missing in a draft
+   * kept before then.
+   */
+  from?: SettingsPatch;
 }
 
 const EMPTY_DRAFT: SettingsDraft = { edits: {}, validityText: null, base: null };
 
+const isObject = (value: unknown): value is object =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
 /** A kept draft as this page writes it (sessionStorage can hold anything). */
 function isSettingsDraft(value: unknown): value is SettingsDraft {
-  if (typeof value !== 'object' || value === null) return false;
-  const { edits, validityText, base } = value as Partial<Record<keyof SettingsDraft, unknown>>;
+  if (!isObject(value)) return false;
+  const { edits, validityText, base, from } = value as Partial<
+    Record<keyof SettingsDraft, unknown>
+  >;
   return (
-    typeof edits === 'object' &&
-    edits !== null &&
-    !Array.isArray(edits) &&
+    isObject(edits) &&
     (validityText === undefined || validityText === null || typeof validityText === 'string') &&
-    (base === null || typeof base === 'string')
+    (base === null || typeof base === 'string') &&
+    (from === undefined || isObject(from))
   );
+}
+
+/** `settings`' values of `keys` (the starting values of those rules). */
+function valuesOf(settings: Settings | SettingsPatch, keys: string[]): SettingsPatch {
+  const all = settings as Record<string, unknown>;
+  return Object.fromEntries(keys.map((key) => [key, all[key]]));
 }
 
 /**
@@ -125,11 +143,23 @@ function isSettingsDraft(value: unknown): value is SettingsDraft {
  * 24 Dec 2026).
  */
 function settled(draft: SettingsDraft, server: Settings): SettingsDraft | null {
-  const edits = changedSettings(server, draft.edits);
-  if (Object.keys(edits).length === 0) return null;
+  const from: Record<string, unknown> = draft.from ?? {};
+  // Also a rule set back to the value it was first changed from (editors-r2-1): once someone else
+  // has saved another value it would otherwise stay as an edit and Save would put the old one back.
+  const edits = Object.fromEntries(
+    Object.entries(changedSettings(server, draft.edits)).filter(
+      ([key, value]) => !(key in from) || JSON.stringify(value) !== JSON.stringify(from[key]),
+    ),
+  ) as SettingsPatch;
+  const keys = Object.keys(edits);
+  if (keys.length === 0) return null;
   return {
     ...draft,
     edits,
+    from: valuesOf(
+      from,
+      keys.filter((key) => key in from),
+    ),
     validityText: 'verification_validity_months' in edits ? draft.validityText : null,
   };
 }
@@ -162,6 +192,7 @@ function draftAfterSave(
     edits,
     validityText: 'verification_validity_months' in edits ? draft.validityText : null,
     base: saved.updated_at,
+    from: valuesOf(saved, Object.keys(edits)),
   };
 }
 
@@ -196,6 +227,9 @@ export default function SettingsPage() {
   const [reloading, setReloading] = useState(false);
   const staleBanner = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
+  const restoredRef = useRef<HTMLDivElement>(null);
+  const warningsRef = useRef<HTMLDivElement>(null);
+  const tryAgain = useRetry(settings, titleRef);
   /** Set from the tap on Save until the request settles: `save.isPending` arrives a task later. */
   const sending = useRef(false);
 
@@ -254,7 +288,9 @@ export default function SettingsPage() {
     setKept(left);
   }, [keptDraft, settings.data, saving, setKept]);
 
-  if (settings.isPending) {
+  // A Try again on the error below keeps it on screen (its button keeps focus) instead of the
+  // skeleton: with no data yet, TanStack puts the query back to pending while it runs.
+  if (settings.isPending && !tryAgain.retrying) {
     return (
       <div>
         <PageHeader title="Booking rules" />
@@ -270,13 +306,23 @@ export default function SettingsPage() {
   if (!settings.data) {
     return (
       <div>
-        <PageHeader title="Booking rules" />
+        {/* The same heading as the page's: it keeps focus when Try again works. */}
+        <PageHeader title="Booking rules" titleRef={titleRef} />
         <Banner
           tone="danger"
-          title="We couldn't load the booking rules"
-          text={getErrorMessage(settings.error)}
+          title={
+            tryAgain.failedAgain
+              ? "Still couldn't load the booking rules"
+              : "We couldn't load the booking rules"
+          }
+          text={tryAgain.retrying ? 'Trying again…' : getErrorMessage(settings.error)}
           action={
-            <Button size="sm" variant="secondary" onClick={() => void settings.refetch()}>
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={tryAgain.retrying}
+              onClick={(event) => void tryAgain.retry(event)}
+            >
               Try again
             </Button>
           }
@@ -315,14 +361,16 @@ export default function SettingsPage() {
     const onItsWay = sending.current || save.isPending;
     kept.setDraft((current) => {
       const before = current ?? EMPTY_DRAFT;
-      if (onItsWay) return { ...before, ...patch, base: before.base ?? server.updated_at };
+      const next = { ...before, ...patch };
       // A draft with nothing left to save has no version of its own: it starts again on what the
-      // server has now. A rule set back to its saved value is dropped (settled).
-      const base =
-        before.base !== null && Object.keys(changedSettings(server, before.edits)).length > 0
-          ? before.base
-          : server.updated_at;
-      return settled({ ...before, ...patch, base }, server);
+      // server has now.
+      const live = onItsWay || (before.base !== null && settled(before, server) !== null);
+      // Each rule changed for the first time starts from the value showing now.
+      const from: Record<string, unknown> = live ? { ...before.from } : {};
+      for (const key of Object.keys(next.edits)) if (!(key in from)) from[key] = server[key as Key];
+      if (onItsWay) return { ...next, from, base: before.base ?? server.updated_at };
+      // A rule set back to its saved value, or to where it started, is dropped (settled).
+      return settled({ ...next, from, base: live ? before.base : server.updated_at }, server);
     });
   }
 
@@ -343,7 +391,10 @@ export default function SettingsPage() {
     const fresh = await settings.refetch();
     setReloading(false);
     // Offline or refused: the old rules are still all there is, so the message stays.
-    if (!fresh.isSuccess) return;
+    if (!fresh.isSuccess) {
+      tryAgain.failed(fresh.errorUpdatedAt);
+      return;
+    }
     // A save still on its way is left to report for itself.
     if (!sending.current) save.reset();
     // The edits stay, now based on what was just loaded; rules the other person changed that were
@@ -351,13 +402,16 @@ export default function SettingsPage() {
     const loaded = fresh.data;
     kept.setDraft((current) => {
       const left = current && settled(current, loaded);
-      return left && { ...left, base: loaded.updated_at };
+      return (
+        left && {
+          ...left,
+          base: loaded.updated_at,
+          from: valuesOf(loaded, Object.keys(left.edits)),
+        }
+      );
     });
     // The button goes with the message: keep focus on the page, not <body> (WCAG 2.4.3).
-    const focused = document.activeElement;
-    if (!focused || focused === document.body || staleBanner.current?.contains(focused)) {
-      titleRef.current?.focus();
-    }
+    keepFocusOnPage(staleBanner.current, titleRef.current);
   }
 
   const hoursError = hoursProblem(value.opening_time, value.closing_time);
@@ -425,21 +479,36 @@ export default function SettingsPage() {
           role="status"
           className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-2 text-[0.9375rem] text-amber"
         >
-          <span>Couldn&apos;t refresh — showing the rules as last loaded.</span>
-          <Button size="sm" variant="secondary" onClick={() => void settings.refetch()}>
+          {/* Each try changes the words, so a screen reader reads every outcome. */}
+          <span>
+            {tryAgain.retrying || reloading
+              ? 'Trying again…'
+              : `${tryAgain.failedAgain ? "Still couldn't" : "Couldn't"} refresh — showing the rules as last loaded.`}
+          </span>
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={tryAgain.retrying}
+            onClick={(event) => void tryAgain.retry(event)}
+          >
             Try again
           </Button>
         </div>
       ) : null}
 
       {showRestored && changedRules > 0 && (
-        <Banner
-          tone="info"
-          className="mb-5"
-          title="Your unsaved changes are back"
-          text="We kept the changes you hadn't saved when you were signed out or left the page. Check them, then save or discard."
-          onDismiss={() => setShowRestored(false)}
-        />
+        <div ref={restoredRef}>
+          <Banner
+            tone="info"
+            className="mb-5"
+            title="Your unsaved changes are back"
+            text="We kept the changes you hadn't saved when you were signed out or left the page. Check them, then save or discard."
+            onDismiss={() => {
+              keepFocusOnPage(restoredRef.current, titleRef.current);
+              setShowRestored(false);
+            }}
+          />
+        </div>
       )}
       {stale ? (
         <div ref={staleBanner} tabIndex={-1} role="alert" className="mb-5 rounded-au outline-none">
@@ -472,13 +541,18 @@ export default function SettingsPage() {
         </div>
       ) : null}
       {warnings.length > 0 && (
-        <Banner
-          tone="warn"
-          className="mb-5"
-          title="Saved — please note"
-          text={warnings.join(' ')}
-          onDismiss={() => setWarnings([])}
-        />
+        <div ref={warningsRef}>
+          <Banner
+            tone="warn"
+            className="mb-5"
+            title="Saved — please note"
+            text={warnings.join(' ')}
+            onDismiss={() => {
+              keepFocusOnPage(warningsRef.current, titleRef.current);
+              setWarnings([]);
+            }}
+          />
+        </div>
       )}
       {save.error && !stale409 ? (
         <Banner

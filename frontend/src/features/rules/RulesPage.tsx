@@ -18,6 +18,7 @@ import { couldntRefresh } from '@/lib/api/queries';
 import type { AdminTerms } from '@/lib/api/types';
 import { formatShortDate } from '@/lib/time';
 import { useSessionDraft } from '@/lib/useSessionDraft';
+import { keepFocusOnPage, useRetry } from '@/features/settings/useRetry';
 import { useAdminTerms, usePublishTerms } from './queries';
 import { rulesFromText, rulesProblem, sameRules, textFromRules, withoutLocked } from './rulesModel';
 
@@ -81,6 +82,8 @@ export default function RulesPage() {
   const [reloading, setReloading] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const titleRef = useRef<HTMLHeadingElement>(null);
+  const restoredRef = useRef<HTMLDivElement>(null);
+  const tryAgain = useRetry(terms, titleRef);
   /**
    * Set from the first tap until the request settles: `publish.isPending` (and the loading button)
    * only arrive with the next render, too late for a fast second tap.
@@ -110,7 +113,9 @@ export default function RulesPage() {
     }
   }, [typed, terms.data, setKept]);
 
-  if (terms.isPending) {
+  // A Try again on the error below keeps it on screen (its button keeps focus) instead of the
+  // skeleton: with no data yet, TanStack puts the query back to pending while it runs.
+  if (terms.isPending && !tryAgain.retrying) {
     return (
       <div aria-busy="true">
         <PageHeader title="Rules & regulations" />
@@ -123,13 +128,23 @@ export default function RulesPage() {
   if (!terms.data) {
     return (
       <div>
-        <PageHeader title="Rules & regulations" />
+        {/* The same heading as the editor's: it keeps focus when Try again works. */}
+        <PageHeader title="Rules & regulations" titleRef={titleRef} />
         <Banner
           tone="danger"
-          title="We couldn't load the rules & regulations"
-          text={getErrorMessage(terms.error)}
+          title={
+            tryAgain.failedAgain
+              ? "Still couldn't load the rules & regulations"
+              : "We couldn't load the rules & regulations"
+          }
+          text={tryAgain.retrying ? 'Trying again…' : getErrorMessage(terms.error)}
           action={
-            <Button size="sm" variant="secondary" onClick={() => void terms.refetch()}>
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={tryAgain.retrying}
+              onClick={(event) => void tryAgain.retry(event)}
+            >
               Try again
             </Button>
           }
@@ -188,7 +203,10 @@ export default function RulesPage() {
     const fresh = await terms.refetch();
     setReloading(false);
     // Offline or refused: the old rules are still all there is, so the message stays.
-    if (!fresh.isSuccess) return;
+    if (!fresh.isSuccess) {
+      tryAgain.failed(fresh.errorUpdatedAt);
+      return;
+    }
     publish.reset();
     // The draft stays, now based on the version just loaded. One changed back to what it was
     // started on goes, so the editor shows the new rules (review of #354, 24 Dec 2026).
@@ -199,10 +217,7 @@ export default function RulesPage() {
         : null,
     );
     // The button goes with the message: keep focus on the page, not <body> (WCAG 2.4.3).
-    const focused = document.activeElement;
-    if (!focused || focused === document.body || problem.current?.contains(focused)) {
-      titleRef.current?.focus();
-    }
+    keepFocusOnPage(problem.current, titleRef.current);
   }
 
   function submit() {
@@ -215,6 +230,12 @@ export default function RulesPage() {
           sending.current = false;
         },
         onSuccess: ({ terms: published, created }) => {
+          // The dialog gives focus back to Publish, which is off now (nothing left to publish):
+          // keep it on the page, not <body> (WCAG 2.4.3; review of #354, 24 Dec 2026).
+          const focused = document.activeElement;
+          if (!focused || focused === document.body || focused.closest('[role="alertdialog"]')) {
+            titleRef.current?.focus();
+          }
           setConfirming(false);
           kept.clear();
           setShowRestored(false);
@@ -254,20 +275,35 @@ export default function RulesPage() {
           role="status"
           className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-2 text-[0.9375rem] text-amber"
         >
-          <span>Couldn&apos;t refresh — showing the rules as last loaded.</span>
-          <Button size="sm" variant="secondary" onClick={() => void terms.refetch()}>
+          {/* Each try changes the words, so a screen reader reads every outcome. */}
+          <span>
+            {tryAgain.retrying || reloading
+              ? 'Trying again…'
+              : `${tryAgain.failedAgain ? "Still couldn't" : "Couldn't"} refresh — showing the rules as last loaded.`}
+          </span>
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={tryAgain.retrying}
+            onClick={(event) => void tryAgain.retry(event)}
+          >
             Try again
           </Button>
         </div>
       ) : null}
       {showRestored && draft !== null && (
-        <Banner
-          tone="info"
-          className="mb-5"
-          title="Your unsaved changes are back"
-          text="We kept the changes you hadn't published when you were signed out or left the page. Check them, then publish or discard."
-          onDismiss={() => setShowRestored(false)}
-        />
+        <div ref={restoredRef}>
+          <Banner
+            tone="info"
+            className="mb-5"
+            title="Your unsaved changes are back"
+            text="We kept the changes you hadn't published when you were signed out or left the page. Check them, then publish or discard."
+            onDismiss={() => {
+              keepFocusOnPage(restoredRef.current, titleRef.current);
+              setShowRestored(false);
+            }}
+          />
+        </div>
       )}
       {stale || failed ? (
         <div
