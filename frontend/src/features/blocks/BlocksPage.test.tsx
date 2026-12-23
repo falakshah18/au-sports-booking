@@ -381,3 +381,15 @@ describe('BlocksPage — the contract of the real API (#232, #235)', () => {
     }
   });
 });
+
+/* Raters 22 Dec 2026 (desktop D12): at 1024-1150 "Coming up" was squeezed to 128 px. */
+describe('BlocksPage — the list keeps a readable width beside the panel', () => {
+  it('"Coming up" never gets narrower than 18rem while the panel is open', async () => {
+    renderPage();
+    await screen.findByRole('region', { name: 'New block' });
+    const list = screen.getByRole('heading', { name: 'Coming up' }).closest('section')!;
+    expect(list.parentElement!.className).toMatch(
+      /lg:grid-cols-\[minmax\(18rem,1fr\)_minmax\(0,34rem\)\]/,
+    );
+  });
+});

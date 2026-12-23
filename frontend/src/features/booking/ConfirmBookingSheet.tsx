@@ -1,4 +1,5 @@
 import { MapPin } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 import { SportPhoto } from '@/components/brand/SportPhoto';
 import { sportMeta } from '@/components/brand/sportMeta';
 import { Banner, Button, Sheet } from '@/components/ui';
@@ -74,6 +75,13 @@ export function ConfirmBookingSheet({
   onChange,
 }: ConfirmBookingSheetProps) {
   const lines = confirmLines({ slot, settings, serverNow, quota, when });
+  // A new error appears under the details: bring it into view in the scroll area (raters, 22 Dec
+  // 2026: it rendered below the visible part of the sheet).
+  const errorRef = useRef<HTMLDivElement>(null);
+  const errorText = error ? getErrorMessage(error) : null;
+  useEffect(() => {
+    if (errorText) errorRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [errorText]);
   const quotaSentence = confirmQuotaSentence(quota, when);
   const { where, photo } = sportMeta(sportName);
   const change = (field: ConfirmChangeField) => (onChange ? () => onChange(field) : undefined);
@@ -95,11 +103,14 @@ export function ConfirmBookingSheet({
     <Sheet
       open
       onClose={onClose}
+      closeOnBack
       variant="native"
       eyebrow="Check and confirm"
       media={
         photo ? (
-          <div className="relative aspect-[16/7] overflow-hidden rounded-md">
+          // Left out on screens under 640px tall (Sheet hides media under 500px), so the details
+          // come first on a small phone or one held sideways (raters, 22 Dec 2026).
+          <div className="relative aspect-[16/7] overflow-hidden rounded-md [@media(max-height:640px)]:hidden">
             <SportPhoto sportName={sportName} width={400} height={175} loading="eager" />
             {where && (
               <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-full bg-[rgba(20,22,26,0.62)] px-2.5 py-1 text-[0.75rem] text-white">
@@ -139,7 +150,16 @@ export function ConfirmBookingSheet({
           {unavailableText}
         </p>
       ) : null}
-      {error ? <Banner tone="danger" className="mt-3" text={getErrorMessage(error)} /> : null}
+      {/* Always in the page, so "Booking…" is announced when the button starts to spin (the
+          button keeps focus while busy: aria-disabled, not disabled). */}
+      <p role="status" className="sr-only">
+        {submitting ? 'Booking…' : ''}
+      </p>
+      {errorText ? (
+        <div ref={errorRef} className="scroll-mb-4">
+          <Banner tone="danger" className="mt-3" text={errorText} />
+        </div>
+      ) : null}
     </Sheet>
   );
 }

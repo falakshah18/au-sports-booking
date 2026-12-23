@@ -287,9 +287,17 @@ describe('slot lookups and wording', () => {
         scope: 'per_court',
         usedUp: true,
       })?.text,
-    ).toBe("So you can't book Court 1 at 4:00 PM. Try another court, or book again tomorrow.");
+    ).toBe("So you can't book Court 1 at 4:00 PM. Try another court or another day.");
     expect(linkNotice(c, slot({ state: 'limit' }), null)?.text).toBe(
-      "So you can't book Court 1 at 4:00 PM. You can book again tomorrow.",
+      "So you can't book Court 1 at 4:00 PM. Try another sport or another day.",
+    );
+    // The limit is per day: tomorrow's link says tomorrow's date, never "book again tomorrow"
+    // (raters, 22 Dec 2026).
+    expect(linkNotice(c, slot({ state: 'limit' }), null)?.title).toBe(
+      "You've used your bookings for today",
+    );
+    expect(linkNotice(c, slot({ state: 'limit' }), null, 'on Sat, 12 Dec')?.title).toBe(
+      "You've used your bookings on Sat, 12 Dec",
     );
     expect(linkNotice(c, slot({ state: 'past' }), null)?.title).toBe(
       "That time isn't available any more — here are today's times.",

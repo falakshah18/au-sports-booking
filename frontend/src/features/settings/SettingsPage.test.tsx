@@ -7,7 +7,7 @@ import { db, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { setPersonaId } from '@/mocks/personas';
 import { api, ensureMockCsrfCookie } from '@/mocks/utils';
-import { createTestQueryClient, makeMe, makeSession, renderWithProviders } from '@/test/utils';
+import { createTestQueryClient, makeMe, makeSession, renderRoutes } from '@/test/utils';
 import SettingsPage, { HOURS_HELP, RENEWAL_HELP } from './SettingsPage';
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
@@ -21,7 +21,12 @@ beforeEach(() => {
 
 function renderPage(queryClient = createTestQueryClient()) {
   const me = makeMe({ id: 'u-sonia', role: 'super_admin', full_name: 'Sonia Mehta' });
-  return renderWithProviders(<SettingsPage />, { session: makeSession(me), queryClient });
+  // A router: the page guards unsaved edits with useBlocker (raters, 22 Dec 2026).
+  return renderRoutes([{ path: '/admin/settings', element: <SettingsPage /> }], {
+    session: makeSession(me),
+    queryClient,
+    initialPath: '/admin/settings',
+  });
 }
 
 const saveBar = () => screen.queryByRole('region', { name: 'Unsaved changes' });
@@ -228,7 +233,9 @@ describe('SettingsPage — "Approved access renews every" (ADR-012, 1 to 60 mont
       expect(
         await screen.findByText(/Booking rules saved|Approved access must last 1 to 60 months/),
       ).toBeInTheDocument();
-      expect(bodies).toEqual([{ slot_duration_mins: 90 }]);
+      expect(bodies).toEqual([
+        { slot_duration_mins: 90, based_on_updated_at: db.settings.updated_at },
+      ]);
       server.events.removeAllListeners();
     },
   );

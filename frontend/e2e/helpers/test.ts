@@ -32,10 +32,22 @@ export async function waitForSlotHeadroom(headroomMs = 5 * 60_000): Promise<void
 // Google is never needed (sign-in uses AUTH_TEST_MODE): any request to it fails the page loudly.
 export const GOOGLE = /^https:\/\/([a-z0-9-]+\.)*(google\.com|googleapis\.com|gstatic\.com)\//;
 
+/**
+ * The install popup kept out of the way (src/features/install): the visitor already has the app
+ * (installMemory.ts), and a real `beforeinstallprompt` from Chromium never reaches the app.
+ */
+const NO_INSTALL_POPUP =
+  "try { localStorage.setItem('install-app-installed', '1'); } catch (e) {}" +
+  "addEventListener('beforeinstallprompt', function (e) { e.stopImmediatePropagation(); }, true);";
+
 /** Puts a context on the server's clock (time keeps flowing) and cuts it off from Google. */
 export async function prepareContext(context: BrowserContext): Promise<void> {
   await context.clock.install({ time: serverNow() });
   await context.route(GOOGLE, (route) => route.abort('blockedbyclient'));
+  // The install popup appears on /login, /book and /admin a few seconds in (WebKit's iPhone gets
+  // the steps; Chromium may fire beforeinstallprompt): every spec here plays a visitor who already
+  // has the app. install-popup.spec.ts tests the popup itself.
+  await context.addInitScript(NO_INSTALL_POPUP);
 }
 
 /** Another person's browser (own cookies), in IST and on the server's clock. */

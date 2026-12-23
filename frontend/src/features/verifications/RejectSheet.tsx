@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button, Checkbox, Chip, Sheet, Textarea } from '@/components/ui';
 import type { RejectionCode } from '@/lib/api/types';
 import {
@@ -7,6 +7,7 @@ import {
   QUICK_REASONS,
   REASON_MAX_LENGTH,
   REASON_MIN_LENGTH,
+  reasonMessage,
   visibleLength,
 } from './verificationModel';
 
@@ -38,6 +39,15 @@ export function RejectSheet({ studentName, submitting, onReject, onClose }: Reje
   const [allowReupload, setAllowReupload] = useState(true);
   const first = firstName(studentName);
   const quick = QUICK_REASONS.find((r) => r.id === quickId);
+  const boxRef = useRef<HTMLTextAreaElement>(null);
+  // Bumped by an empty submit: the box (and its error) can sit below the sticky footer on a short
+  // phone, so it is brought into view and focused, or the button would look dead (raters 22 Dec).
+  const [showBox, setShowBox] = useState(0);
+  useEffect(() => {
+    if (showBox === 0) return;
+    boxRef.current?.focus({ preventScroll: true });
+    boxRef.current?.scrollIntoView?.({ block: 'center' });
+  }, [showBox]);
 
   function submit() {
     const message = cleanReason(text);
@@ -45,16 +55,28 @@ export function RejectSheet({ studentName, submitting, onReject, onClose }: Reje
       setError(
         `Write a short message for ${first} (${REASON_MIN_LENGTH} to ${REASON_MAX_LENGTH} characters).`,
       );
+      setShowBox((n) => n + 1);
       return;
     }
     onReject(quick?.code ?? 'OTHER', message, allowReupload);
   }
+
+  /** The re-upload choice changes: an untouched quick reason follows it ("retake" vs "visit"). */
+  function changeReupload(next: boolean) {
+    setAllowReupload(next);
+    if (quick && text === reasonMessage(quick, !next)) setText(reasonMessage(quick, next));
+  }
+
+  const atLimit = text.length >= REASON_MAX_LENGTH;
 
   return (
     <Sheet
       open
       onClose={onClose}
       role="alertdialog"
+      // At 400% zoom (or a phone on its side) the header and footer alone fill the panel, so the
+      // whole panel scrolls instead and "Reject and tell" can always be reached (raters 22 Dec).
+      className="[@media(max-height:500px)]:block [@media(max-height:500px)]:overflow-y-auto"
       title="Why are you rejecting it?"
       description={
         allowReupload
@@ -76,7 +98,7 @@ export function RejectSheet({ studentName, submitting, onReject, onClose }: Reje
               className="h-auto min-h-11 py-2 text-left"
               onClick={() => {
                 setQuickId(r.id);
-                setText(r.message);
+                setText(reasonMessage(r, allowReupload));
                 setError(null);
               }}
             >
@@ -84,21 +106,32 @@ export function RejectSheet({ studentName, submitting, onReject, onClose }: Reje
             </Chip>
           ))}
         </div>
-        <Textarea
-          label={`Message for ${first}`}
-          hint={`${first} reads exactly this. One or two short sentences: what's wrong and what to do.`}
-          value={text}
-          rows={4}
-          maxLength={REASON_MAX_LENGTH}
-          onChange={(event) => {
-            const value = event.target.value;
-            setText(value);
-            if (value.trim() === '') setQuickId(null);
-            setError(null);
-          }}
-          error={error ?? undefined}
-          required
-        />
+        <div>
+          <Textarea
+            ref={boxRef}
+            label={`Message for ${first}`}
+            hint={`${first} reads exactly this. One or two short sentences: what's wrong and what to do.`}
+            value={text}
+            rows={4}
+            maxLength={REASON_MAX_LENGTH}
+            onChange={(event) => {
+              const value = event.target.value;
+              setText(value);
+              if (value.trim() === '') setQuickId(null);
+              setError(null);
+            }}
+            error={error ?? undefined}
+            required
+          />
+          {/* A paste over 300 characters is cut by maxLength: the counter and the limit line say so
+              instead of losing the end without notice (raters, 22 Dec 2026). */}
+          <p className="mt-1 flex justify-between gap-3 text-sm text-slate">
+            <span aria-live="polite">{atLimit ? 'That’s the limit.' : ''}</span>
+            <span aria-hidden="true" className={atLimit ? 'font-semibold text-ink' : undefined}>
+              {text.length} / {REASON_MAX_LENGTH}
+            </span>
+          </p>
+        </div>
         <Checkbox
           label={`Let ${first} send new photos`}
           description={
@@ -107,7 +140,7 @@ export function RejectSheet({ studentName, submitting, onReject, onClose }: Reje
               : `${first} can’t send new photos and is asked to visit the sports office.`
           }
           checked={allowReupload}
-          onChange={(event) => setAllowReupload(event.target.checked)}
+          onChange={(event) => changeReupload(event.target.checked)}
         />
       </div>
     </Sheet>

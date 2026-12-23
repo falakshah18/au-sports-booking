@@ -33,7 +33,7 @@ describe('IdPhoto', () => {
     expect(retried.getAttribute('src')).toMatch(/\/id-card\/front\?retry=1$/);
   });
 
-  it('draws a portrait frame the shape of the card (54 x 85.6 mm)', () => {
+  it('draws a portrait frame the shape of the card (54 x 85.6 mm) until the photo loads', () => {
     renderPhoto();
     const frame = screen.getByRole('figure').firstElementChild;
     expect(frame).toHaveClass('aspect-[54/85.6]', 'overflow-hidden');
@@ -142,5 +142,39 @@ describe('IdThumb', () => {
     fireEvent.error(container.querySelector('img')!);
     expect(container.querySelector('img')).toBeNull();
     expect(container.querySelector('svg')).not.toBeNull();
+  });
+});
+
+/* Raters 22 Dec 2026: landscape photos in portrait frames wasted ~60%; Zoom was 36 px tall. */
+describe('IdPhoto — the frame follows the photo', () => {
+  function loadAs(image: HTMLElement, width: number, height: number) {
+    Object.defineProperty(image, 'naturalWidth', { value: width, configurable: true });
+    Object.defineProperty(image, 'naturalHeight', { value: height, configurable: true });
+    fireEvent.load(image);
+  }
+
+  it('a landscape photo gets a landscape frame; a portrait one keeps the card shape', () => {
+    renderPhoto();
+    const frame = screen.getByRole('figure').firstElementChild!;
+    loadAs(screen.getByAltText("Front of Riya Shah's ID card"), 640, 400);
+    expect(frame).toHaveClass('aspect-[85.6/54]');
+    expect(frame).not.toHaveClass('aspect-[54/85.6]');
+  });
+
+  it('a portrait photo keeps the portrait card frame', () => {
+    renderPhoto();
+    const frame = screen.getByRole('figure').firstElementChild!;
+    loadAs(screen.getByAltText("Front of Riya Shah's ID card"), 400, 640);
+    expect(frame).toHaveClass('aspect-[54/85.6]');
+  });
+
+  it('Zoom is a 44 px touch target', () => {
+    renderPhoto();
+    expect(screen.getByRole('button', { name: /^Zoom/ })).toHaveClass('min-h-11');
+  });
+
+  it('the thumbnail shows the whole card (contain), not a cropped strip', () => {
+    render(<IdThumb userId="u1" />);
+    expect(document.querySelector('img')).toHaveClass('object-contain');
   });
 });

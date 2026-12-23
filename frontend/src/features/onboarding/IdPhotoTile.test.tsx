@@ -88,7 +88,7 @@ describe('IdPhotoTile', () => {
 
   it('shows the processing state', () => {
     render(<IdPhotoTile {...base} photo={undefined} processing />);
-    expect(screen.getByRole('status')).toHaveTextContent('Getting your photo ready…');
+    expect(screen.getByRole('status')).toHaveTextContent('Getting your front photo ready…');
     expect(screen.getByText('Photo side')).toBeInTheDocument();
   });
 
@@ -144,5 +144,115 @@ describe('IdPhotoTile', () => {
       <IdPhotoTile {...base} photo={new Blob(['a'], { type: 'image/jpeg' })} error={message} />,
     );
     expect(screen.getByRole('button', { name: /Retake/ })).toHaveAccessibleDescription(message);
+    // A refused photo is not "Added" (raters, 22 Dec 2026: green badge and red border together).
+    expect(screen.queryByText('Added')).not.toBeInTheDocument();
+  });
+});
+
+/*
+ * Raters, 22 Dec 2026 (a11y, desktop): after picking a photo with the keyboard the button swapped
+ * (Add front -> spinner -> Retake), focus fell to <body> and nothing said the photo was added; the
+ * two tiles' labels and camera buttons sat at different heights.
+ */
+describe('IdPhotoTile: keyboard and screen reader', () => {
+  function Harness({
+    photo,
+    processing = false,
+    error,
+  }: {
+    photo?: Blob;
+    processing?: boolean;
+    error?: string;
+  }) {
+    return <IdPhotoTile {...base} photo={photo} processing={processing} error={error} />;
+  }
+
+  it('one live region stays mounted and says each change', () => {
+    const { rerender } = render(<Harness />);
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent('');
+    rerender(<Harness processing />);
+    expect(screen.getByRole('status')).toBe(status);
+    expect(status).toHaveTextContent('Getting your front photo ready…');
+    rerender(<Harness photo={new Blob(['a'], { type: 'image/jpeg' })} />);
+    expect(screen.getByRole('status')).toBe(status);
+    expect(status).toHaveTextContent('Front photo added.');
+    rerender(<Harness error="This photo is too small to read." />);
+    expect(status).toHaveTextContent('Front photo: This photo is too small to read.');
+  });
+
+  it('after a pick from the keyboard, focus lands on the new Retake button, not <body>', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<Harness />);
+    const add = screen.getByRole('button', { name: 'Add front side of your ID card' });
+    add.focus();
+    vi.spyOn(screen.getByLabelText('Front photo of your ID card'), 'click').mockImplementation(
+      () => {},
+    );
+    await user.keyboard('{Enter}');
+    rerender(<Harness processing />);
+    expect(document.activeElement).toBe(document.body);
+    rerender(<Harness photo={new Blob(['a'], { type: 'image/jpeg' })} />);
+    expect(screen.getByRole('button', { name: /Retake\s*the front photo/ })).toHaveFocus();
+  });
+
+  it('a file that could not be read keeps focus on the slot, described by the error', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<Harness />);
+    screen.getByRole('button', { name: 'Add front side of your ID card' }).focus();
+    vi.spyOn(screen.getByLabelText('Front photo of your ID card'), 'click').mockImplementation(
+      () => {},
+    );
+    await user.keyboard('{Enter}');
+    rerender(<Harness processing />);
+    rerender(<Harness error="This photo couldn't be read." />);
+    const slot = screen.getByRole('button', { name: 'Add front side of your ID card' });
+    expect(slot).toHaveFocus();
+    expect(slot).toHaveAccessibleDescription("This photo couldn't be read.");
+  });
+
+  it('does not steal focus from wherever the student went meanwhile', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <>
+        <Harness />
+        <button type="button">Elsewhere</button>
+      </>,
+    );
+    screen.getByRole('button', { name: 'Add front side of your ID card' }).focus();
+    vi.spyOn(screen.getByLabelText('Front photo of your ID card'), 'click').mockImplementation(
+      () => {},
+    );
+    await user.keyboard('{Enter}');
+    rerender(
+      <>
+        <Harness processing />
+        <button type="button">Elsewhere</button>
+      </>,
+    );
+    screen.getByRole('button', { name: 'Elsewhere' }).focus();
+    rerender(
+      <>
+        <Harness photo={new Blob(['a'], { type: 'image/jpeg' })} />
+        <button type="button">Elsewhere</button>
+      </>,
+    );
+    expect(screen.getByRole('button', { name: 'Elsewhere' })).toHaveFocus();
+  });
+
+  it('both caption rows are 44px and the camera button sits at the same place on both sides', () => {
+    const { container } = render(
+      <>
+        <IdPhotoTile {...base} side="front" photo={new Blob(['a'], { type: 'image/jpeg' })} />
+        <IdPhotoTile {...base} side="back" photo={undefined} />
+      </>,
+    );
+    const rows = [...container.querySelectorAll('p:not([role="status"])')].filter((p) =>
+      /^(Front|Back)/.test(p.textContent ?? ''),
+    );
+    expect(rows).toHaveLength(2);
+    for (const row of rows) expect(row).toHaveClass('min-h-11', 'items-center');
+    const back = screen.getByRole('button', { name: 'Add back side of your ID card' });
+    expect(back.querySelector('.bottom-\\[6\\%\\]')).not.toBeNull();
   });
 });

@@ -8,6 +8,9 @@ export const SPORT_NAME_MAX = 50;
 /** Bookings the preview lists; its counts cover all of them (backend `PREVIEW_BOOKINGS_LIMIT`). */
 export const PREVIEW_LISTED = 20;
 
+const NO_LETTER_MESSAGE = 'Use at least one letter in the sport name.';
+const LETTER = /\p{L}/u;
+
 const SAME_SCRIPT_MESSAGE =
   'Use letters from one writing system in the name (not Latin mixed with Cyrillic or Greek).';
 
@@ -30,6 +33,8 @@ export function sportNameProblem(text: string): string | null {
   const name = cleanSportName(text);
   if (charLength(name) > SPORT_NAME_MAX)
     return `Keep the sport name to ${SPORT_NAME_MAX} characters or fewer.`;
+  // "🎾🎾" can't be read out or searched for (raters, 22 Dec 2026): one letter, any script.
+  if (!LETTER.test(name)) return NO_LETTER_MESSAGE;
   return LATIN.test(name) && LOOKALIKE.test(name) ? SAME_SCRIPT_MESSAGE : null;
 }
 

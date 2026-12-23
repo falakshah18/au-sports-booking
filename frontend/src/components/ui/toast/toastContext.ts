@@ -30,3 +30,6 @@ export interface ToastApi {
 }
 
 export const ToastContext = createContext<ToastApi | null>(null);
+
+/** Is any toast on screen? Its own context, so `useToast` callers do not re-render with it. */
+export const ToastsShowingContext = createContext(false);

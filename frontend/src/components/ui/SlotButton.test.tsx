@@ -66,7 +66,7 @@ const CASES: Case[] = [
   {
     state: 'limit',
     text: 'Limit reached',
-    name: "4:00 PM, Limit reached, Court 1, you've used your bookings for today",
+    name: "4:00 PM, Limit reached, Court 1, you've used your bookings for this sport on this day",
     display: 'limit',
     disabled: true,
   },

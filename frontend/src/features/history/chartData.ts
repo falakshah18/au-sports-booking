@@ -112,6 +112,19 @@ export function hourRangeLabel(hour: number): string {
     : `${start.h} ${start.meridiem}–${end.h} ${end.meridiem}`;
 }
 
+/**
+ * The busiest hours: the three highest counts, plus every hour tied with the third (a tie used to
+ * be drawn grey beside a highlighted hour with the same count; raters, 22 Dec 2026). Busiest
+ * first, then by time.
+ */
+export function peakHours(hours: ReadonlyArray<{ hour: number; bookings: number }>): number[] {
+  const busy = hours.filter((h) => h.bookings > 0);
+  if (busy.length === 0) return [];
+  const sorted = [...busy].sort((a, b) => b.bookings - a.bookings || a.hour - b.hour);
+  const threshold = sorted[Math.min(2, sorted.length - 1)].bookings;
+  return sorted.filter((h) => h.bookings >= threshold).map((h) => h.hour);
+}
+
 /** A bar's length in % of the largest value: never NaN, never below 0 or above 100. */
 export function barPercent(value: number, max: number): number {
   if (!Number.isFinite(value) || !Number.isFinite(max) || max <= 0 || value <= 0) return 0;
@@ -145,13 +158,17 @@ export function courtSeries(courts: readonly AnalyticsCourt[]): CourtPoint[] {
         ? Math.min(100, Math.max(0, c.utilization_pct))
         : 0;
       const usePct = Math.round(pct);
+      const bookings = safeCount(c.bookings);
+      // A court with a booking was used, even when its share rounds to 0% (a few hours across a
+      // year): the table beside the chart counts those bookings, so the chart must not deny them.
+      const used = pct > 0 || bookings > 0;
       return {
         venueId: c.venue_id,
         name,
-        bookings: safeCount(c.bookings),
+        bookings,
         usePct,
-        useLabel: pct > 0 && usePct === 0 ? 'under 1%' : `${usePct}%`,
-        used: pct > 0,
+        useLabel: used && usePct === 0 ? 'under 1%' : `${usePct}%`,
+        used,
         pct,
       };
     })

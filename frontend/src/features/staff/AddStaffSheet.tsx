@@ -6,6 +6,7 @@ import { isApiError } from '@/lib/api/client';
 import { getErrorMessage, messageForCode } from '@/lib/api/errors';
 import type { StaffRole } from '@/lib/api/types';
 import { AU_EMAIL_DOMAIN } from '@/lib/constants';
+import { useSingleFlight } from '@/lib/useSingleFlight';
 import { useAddStaff } from './queries';
 import { RoleCards } from './RoleCards';
 import { SuperAdminConfirm } from './SuperAdminConfirm';
@@ -29,13 +30,20 @@ export function AddStaffSheet({
   const [tried, setTried] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const add = useAddStaff();
+  const flight = useSingleFlight(add.isPending);
   const label = ROLE_META[role].label;
   const clean = email.trim().toLowerCase();
+  const domainOk = clean.endsWith(`@${AU_EMAIL_DOMAIN}`);
+  // Google signs a Workspace user in with their main address, and those cannot contain "+": a +
+  // address would be a staff row nobody can ever sign in to (raters, 22 Dec 2026).
+  const plusAddress = clean.split('@')[0].includes('+');
 
   let emailError: string | undefined;
   if (tried && !clean) emailError = 'Enter their Ahmedabad University email.';
-  else if (tried && !clean.endsWith(`@${AU_EMAIL_DOMAIN}`)) {
+  else if (tried && !domainOk) {
     emailError = `Use their @${AU_EMAIL_DOMAIN} email. Other Google accounts can't sign in.`;
+  } else if (tried && plusAddress) {
+    emailError = `Use their main @${AU_EMAIL_DOMAIN} address, without a + part: Google signs them in with that address.`;
   } else if (isApiError(add.error, 'ALREADY_STAFF')) emailError = messageForCode('ALREADY_STAFF');
   else if (isApiError(add.error, 'DOMAIN_RESTRICTED')) emailError = getErrorMessage(add.error);
   const otherError =
@@ -47,24 +55,29 @@ export function AddStaffSheet({
 
   function submit() {
     setTried(true);
-    if (!clean || !clean.endsWith(`@${AU_EMAIL_DOMAIN}`)) return;
+    if (!clean || !domainOk || plusAddress) return;
     if (role === 'super_admin' && !confirming) {
       setConfirming(true);
       return;
     }
-    add.mutate(
-      { email: clean, role },
-      {
-        onSuccess: () => {
-          toast.show({
-            tone: 'success',
-            icon: UserPlus,
-            message: `Added ${clean} as ${label}. They get access the first time they sign in with Google.`,
-          });
-          onClose();
+    flight.run((done) =>
+      add.mutate(
+        { email: clean, role },
+        {
+          onSuccess: () => {
+            toast.show({
+              tone: 'success',
+              icon: UserPlus,
+              message: `Added ${clean} as ${label}. They get access the first time they sign in with Google.`,
+            });
+            onClose();
+          },
+          onSettled: () => {
+            done();
+            setConfirming(false);
+          },
         },
-        onSettled: () => setConfirming(false),
-      },
+      ),
     );
   }
 

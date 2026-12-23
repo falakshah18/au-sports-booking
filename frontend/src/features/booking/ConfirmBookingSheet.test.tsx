@@ -184,8 +184,11 @@ describe('ConfirmBookingSheet (AU Native, SPEC §4.6)', () => {
   it('is busy while sending, and blocked while the slot is gone or cooling down', () => {
     const { dialog } = renderSheet({ submitting: true });
     const book = within(dialog).getByRole('button', { name: 'Book Court 3, 7–8 PM' });
-    expect(book).toBeDisabled();
+    // Busy, not disabled: the button keeps focus while it spins (Button: aria-disabled), and
+    // "Booking…" is said in a live region that was already in the page (raters A4, 22 Dec 2026).
+    expect(book).toHaveAttribute('aria-disabled', 'true');
     expect(book).toHaveAttribute('aria-busy', 'true');
+    expect(within(dialog).getByText('Booking…')).toHaveAttribute('role', 'status');
   });
 
   it('blocks the button while a 429 cools down', () => {
@@ -195,7 +198,10 @@ describe('ConfirmBookingSheet (AU Native, SPEC §4.6)', () => {
 
   it('says why the time can no longer be booked', () => {
     const { dialog } = renderSheet({ unavailableText: 'Someone just booked this court.' });
-    expect(within(dialog).getByRole('status')).toHaveTextContent('Someone just booked this court.');
+    expect(within(dialog).getByText('Someone just booked this court.')).toHaveAttribute(
+      'role',
+      'status',
+    );
     expect(within(dialog).getByRole('button', { name: 'Book Court 3, 7–8 PM' })).toBeDisabled();
   });
 

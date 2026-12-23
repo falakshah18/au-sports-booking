@@ -16,6 +16,9 @@ export interface SlotCellProps {
   onPick: (court: CourtSlots, slot: Slot) => void;
   /** Hide the time (the board's column head shows it). */
   hideTime?: boolean;
+  /** Roving tabindex (CourtsTimesBoard): 0 for the board's one tab stop, -1 for the others. */
+  tabIndex?: number;
+  onFocus?: () => void;
 }
 
 function prefersReducedMotion() {
@@ -33,6 +36,8 @@ export function SlotCell({
   highlighted,
   onPick,
   hideTime = false,
+  tabIndex,
+  onFocus,
 }: SlotCellProps) {
   const noteId = useId();
   const readOnly = useContext(SlotsReadOnlyContext);
@@ -65,6 +70,8 @@ export function SlotCell({
         blockReason={slot.block_reason}
         contextLabel={court.name}
         hideTime={hideTime}
+        tabIndex={tabIndex}
+        onFocus={onFocus}
         aria-describedby={highlighted ? noteId : undefined}
         {...(readOnly ? { disabled: true } : {})}
         onClick={() => onPick(court, slot)}

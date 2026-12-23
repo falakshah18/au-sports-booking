@@ -20,7 +20,8 @@ export const ACTION_LABELS: Record<string, string> = {
   ID_PHOTOS_DELETED: 'ID photos deleted',
   TERMS_ACCEPTED: 'Terms accepted',
   BOOKING_MANUAL_CREATED: 'Booking added by staff',
-  BOOKING_CANCELLED_BY_STAFF: 'Booking cancelled by staff',
+  // The same words as History ("Cancelled by office"; raters, 22 Dec 2026).
+  BOOKING_CANCELLED_BY_STAFF: 'Booking cancelled by office',
   // A staff member's own booking and cancelling it (ADR-017, 19 Dec 2026).
   BOOKING_STAFF_SELF_CREATED: 'Staff booked a court',
   BOOKING_STAFF_SELF_CANCELLED: 'Staff cancelled their booking',

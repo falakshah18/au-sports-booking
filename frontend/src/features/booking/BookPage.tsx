@@ -19,7 +19,7 @@ import {
   useRetryAfter,
   useSports,
 } from '@/lib/api';
-import type { BookableSport, Booking, CourtSlots, IsoDate, Slot } from '@/lib/api/types';
+import type { BookableSport, Booking, CourtSlots, IsoDate, Me, Slot } from '@/lib/api/types';
 import { formatTime, toIstDateString } from '@/lib/time';
 import { BookingRail } from './BookingRail';
 import { BookingSuccess } from './BookingSuccess';
@@ -39,6 +39,7 @@ import {
   quotaFor,
   slotKey,
   takenNotice,
+  UNDO_TOAST_MS,
   undoToastId,
   undoWindowMs,
   whenPhrase,
@@ -47,14 +48,17 @@ import {
 import { ConfirmBookingSheet } from './ConfirmBookingSheet';
 import { BoardNote, CourtsTimesBoard } from './CourtsTimesBoard';
 import { DayStrip } from './DayStrip';
-import { useIsDesktop, useServerNow } from './hooks';
+import { useIsDesktop, useIsTabletUp, useServerNow } from './hooks';
 import { NoticeBanner } from './NoticeBanner';
 import { SlotsReadOnlyContext } from './slotsReadOnly';
 import { QuotaLine } from './QuotaCard';
 import { SportTiles } from './SportTiles';
 
-/** A "Change" link in the confirm sheet names the control that gets focus back. */
-type ChangeField = 'sport' | 'court' | 'day' | 'time';
+/**
+ * A "Change" link in the confirm sheet names the control that gets focus back; 'done' is "Done"
+ * (or Undo) on "You're in!": the booked cell, else the page heading (never <body>).
+ */
+type ChangeField = 'sport' | 'court' | 'day' | 'time' | 'done';
 
 const NO_SPORTS: BookableSport[] = [];
 
@@ -75,6 +79,7 @@ export default function BookPage() {
   const stage = me ? studentStage(me) : 'approved';
   const readOnly = stage !== 'approved';
   const isDesktop = useIsDesktop();
+  const isTabletUp = useIsTabletUp();
   const navigate = useNavigate();
   const toast = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -125,6 +130,7 @@ export default function BookPage() {
     if (sportGone) void queryClient.invalidateQueries({ queryKey: queryKeys.sports });
   }, [sportGone, queryClient]);
   const when = whenPhrase(gridDate, today);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const quota = quotaFor(
     quotaQuery.data,
     sportId,
@@ -190,7 +196,7 @@ export default function BookPage() {
           found.slot.state === 'past' ||
           (serverNow !== undefined && Date.parse(found.slot.end) <= serverNow);
         if (over) setShowEarlier(true);
-        const why = linkNotice(found.court, found.slot, quota);
+        const why = linkNotice(found.court, found.slot, quota, when);
         setNotice(why);
       }
     }
@@ -218,6 +224,7 @@ export default function BookPage() {
     let target: HTMLElement | null | undefined;
     if (request.field === 'sport') target = pressed(chipsRef.current);
     else if (request.field === 'day') target = pressed(dayStripRef.current);
+    else if (request.field === 'done') target = cell ?? headingRef.current;
     else target = cell ?? timesRef.current?.querySelector<HTMLElement>('button');
     target?.focus();
   }, [focusTick]);
@@ -286,6 +293,13 @@ export default function BookPage() {
     try {
       await cancelBooking.mutateAsync({ bookingId: booking.id });
       toast.show({ message: 'Booking undone. The court is free again.', icon: Undo2 });
+      if (success?.booking.id === booking.id) {
+        pendingFocus.current = {
+          field: 'done',
+          key: slotKey(booking.venue_id, booking.start_time),
+        };
+        setFocusTick((tick) => tick + 1);
+      }
       setSuccess((current) => (current?.booking.id === booking.id ? null : current));
     } catch (error) {
       toast.show({ message: cancelErrorMessage(error), icon: CircleAlert, tone: 'danger' });
@@ -303,11 +317,14 @@ export default function BookPage() {
     if (undoToastShown.current) toast.dismiss(undoToastShown.current);
     // Named after the booking, so cancelling it in My bookings or the rail closes this toast.
     undoToastShown.current = undoToastId(booking.id);
+    // On screen for a few seconds only (raters, 22 Dec 2026: for the whole 3 minutes it sat over
+    // the board, the Invite sheet and My bookings). Undo stays on "You're in!" and as Cancel on
+    // My bookings and the rail for the whole window.
     toast.show({
       id: undoToastShown.current,
       message: `Booked. Undo within ${Math.max(1, Math.round(ms / 60_000))} min`,
       icon: CircleCheck,
-      duration: ms,
+      duration: Math.min(ms, UNDO_TOAST_MS),
       action: { label: 'Undo', onClick: () => void undo(booking) },
     });
   }
@@ -332,7 +349,7 @@ export default function BookPage() {
         onError: (error) => {
           // SLOT_FULL & co.: close, explain above the grid, stay here (the grid is refetched by
           // useCreateBooking). Other errors stay in the sheet so the student can retry.
-          const why = bookingErrorNotice(error, court, slot);
+          const why = bookingErrorNotice(error, court, slot, when);
           if (!why) return;
           setSelection(null);
           setNotice(why);
@@ -346,13 +363,26 @@ export default function BookPage() {
   }
 
   if (success) {
+    const { booking } = success;
+    const undoMs = settings?.enable_self_cancellation ? undoWindowMs(booking) : 0;
     return (
       <BookingSuccess
-        booking={success.booking}
+        booking={booking}
         today={today}
         remainingToday={success.remaining}
         dailyLimit={success.limit}
-        onDone={() => setSuccess(null)}
+        undoUntil={undoMs > 0 ? Date.parse(booking.created_at) + undoMs : null}
+        onUndo={() => void undo(booking)}
+        undoing={cancelBooking.isPending}
+        onDone={() => {
+          // Back to the board with focus on the court just booked (now "Yours"), not <body>.
+          pendingFocus.current = {
+            field: 'done',
+            key: slotKey(booking.venue_id, booking.start_time),
+          };
+          setSuccess(null);
+          setFocusTick((tick) => tick + 1);
+        }}
       />
     );
   }
@@ -424,7 +454,7 @@ export default function BookPage() {
           onPick={pickSlot}
           now={serverNow}
         />
-        <BoardNote courts={courts} readOnly={readOnly} desktop={isDesktop} now={serverNow} />
+        <BoardNote courts={courts} readOnly={readOnly} now={serverNow} />
       </div>
     );
   }
@@ -451,12 +481,7 @@ export default function BookPage() {
         <Banner
           tone="info"
           className="mt-4 mb-1"
-          title={
-            stage === 'pending'
-              ? "Your ID check isn't finished yet"
-              : "You can't book until your ID check is sorted"
-          }
-          text="You can look at the times, but booking opens once your ID is approved."
+          {...readOnlyCopy(stage, me)}
           action={
             <ButtonLink to={STAGE_HOME[stage]} size="sm" variant="secondary">
               See my status
@@ -494,8 +519,11 @@ export default function BookPage() {
   const todaysBookings =
     myBookingsQuery.data?.upcoming.filter((booking) => booking.booking_date === gridDate) ?? [];
 
+  // While the booking is being sent, a poll (or the refetch when the network comes back) can show
+  // the court as "Yours" before the answer arrives: that is the booking going through, not a
+  // court that can't be booked (raters, 22 Dec 2026). Say nothing until the answer comes.
   const unavailableText =
-    selected && !isBookable(selected.slot.state)
+    selected && !createBooking.isPending && !isBookable(selected.slot.state)
       ? selected.slot.state === 'full'
         ? 'Someone just booked that court. Pick another time.'
         : "This time can't be booked any more. Pick another time."
@@ -503,21 +531,25 @@ export default function BookPage() {
 
   return (
     <SlotsReadOnlyContext.Provider value={readOnly}>
-      {/* Tablets: the phone layout in a centred column instead of stretched to the edges. */}
-      <div
-        aria-busy={slotsQuery.isPlaceholderData || undefined}
-        className="md:mx-auto md:max-w-2xl lg:max-w-none"
-      >
+      {/* The student pages share one column (StudentLayout); Book uses all of it. */}
+      <div aria-busy={slotsQuery.isPlaceholderData || undefined}>
         <header className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 lg:justify-start lg:gap-x-6">
-          <h1 className="font-display text-[2rem] leading-[1.1] font-normal tracking-[-0.01em] text-ink lg:text-[2.5rem]">
+          <h1
+            ref={headingRef}
+            tabIndex={-1}
+            className="font-display text-[2rem] leading-[1.1] font-normal tracking-[-0.01em] text-ink lg:text-[2.5rem]"
+          >
             Book a court
           </h1>
-          <QuotaLine
-            summary={quota}
-            when={when}
-            loading={quotaQuery.isPending}
-            className="whitespace-nowrap"
-          />
+          {/* Nothing to count for a student who can't book yet (raters, 22 Dec 2026). */}
+          {!readOnly && (
+            <QuotaLine
+              summary={quota}
+              when={when}
+              sportName={gridSport?.name ?? sport?.name}
+              loading={quotaQuery.isPending}
+            />
+          )}
         </header>
         {isDesktop ? (
           <div className="grid grid-cols-[minmax(0,1fr)_20rem] items-start gap-8">
@@ -528,11 +560,31 @@ export default function BookPage() {
                 loading={myBookingsQuery.isPending}
                 settings={settings}
                 serverNow={serverNow}
+                when={when}
+                readOnly={readOnly}
+                className="lg:mt-4"
               />
             )}
           </div>
         ) : (
-          controls
+          <>
+            {controls}
+            {/* Tablets (640-1023 px): the day's bookings and the key under the board instead of
+                an empty half screen (raters, 22 Dec 2026). Phones keep the words in the cells. */}
+            {settings && isTabletUp && (
+              <div className="mt-8">
+                <BookingRail
+                  bookings={todaysBookings}
+                  loading={myBookingsQuery.isPending}
+                  settings={settings}
+                  serverNow={serverNow}
+                  when={when}
+                  readOnly={readOnly}
+                  className="sm:grid sm:grid-cols-2 sm:items-start sm:gap-6"
+                />
+              </div>
+            )}
+          </>
         )}
 
         {selected && settings && serverNow !== undefined && sport && (
@@ -557,6 +609,40 @@ export default function BookPage() {
       </div>
     </SlotsReadOnlyContext.Provider>
   );
+}
+
+/**
+ * The banner over a read-only board, in the words of the student's own stage (raters, 22 Dec
+ * 2026: rejected, expired and "visit the office" students were all told "booking opens once your
+ * ID is approved").
+ */
+function readOnlyCopy(stage: ReturnType<typeof studentStage>, me: Me | null | undefined) {
+  const look = 'You can look at the times.';
+  switch (stage) {
+    case 'pending':
+      return {
+        title: "Your ID check isn't finished yet",
+        text: `${look} Booking opens once the Sports Office approves your ID.`,
+      };
+    case 'expired':
+      return {
+        title: 'Your ID check has ended',
+        text: `${look} Renew your ID check to book again.`,
+      };
+    case 'needs_onboarding':
+      return {
+        title: "You can't book yet",
+        text: `${look} Send photos of your ID card to book.`,
+      };
+    default:
+      return {
+        title: "You can't book until your ID check is sorted",
+        text:
+          me?.rejection?.allow_reupload === false
+            ? `${look} Please visit the Sports Office to book again.`
+            : `${look} Send new photos of your ID card to book.`,
+      };
+  }
 }
 
 function GridSkeleton() {

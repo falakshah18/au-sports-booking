@@ -79,6 +79,8 @@ export default function StaffPage() {
           <ul>
             {list.map((member) => {
               const name = member.full_name ?? member.email;
+              // An invite not signed in yet has no name: its email is the name, said once.
+              const named = Boolean(member.full_name);
               const isMe = me?.id === member.id;
               return (
                 <li
@@ -89,7 +91,16 @@ export default function StaffPage() {
                     <Avatar name={member.full_name ?? member.email} tone="gold" />
                     <div className="min-w-0">
                       <p className="flex flex-wrap items-center gap-2 font-semibold text-ink">
-                        <span className="min-w-0 wrap-anywhere">{name}</span>
+                        {/* An email is cut short (with the whole address on hover), never broken
+                            mid-word ("…ahduni.edu.i / n"; raters, 22 Dec 2026). */}
+                        <span
+                          className={
+                            named ? 'min-w-0 wrap-anywhere' : 'max-w-full min-w-0 truncate'
+                          }
+                          title={named ? undefined : name}
+                        >
+                          {name}
+                        </span>
                         {member.pending_first_sign_in && (
                           <Tag size="sm" tone="amber">
                             Not signed in yet
@@ -101,7 +112,11 @@ export default function StaffPage() {
                           </Tag>
                         )}
                       </p>
-                      <p className="text-[0.9375rem] wrap-anywhere text-slate">{member.email}</p>
+                      {named && (
+                        <p className="truncate text-[0.9375rem] text-slate" title={member.email}>
+                          {member.email}
+                        </p>
+                      )}
                     </div>
                   </div>
                   <div>
@@ -116,7 +131,7 @@ export default function StaffPage() {
                       type="button"
                       onClick={() => setEditing(member)}
                       aria-label={`${isSuperAdmin ? 'Change role for' : 'Manage'} ${name}`}
-                      className="col-start-2 row-start-2 min-h-11 w-28 rounded-au px-2 text-right font-semibold text-au-red hover:bg-au-red-tint md:col-start-auto md:row-start-auto"
+                      className="col-start-2 row-start-2 -mr-2 min-h-11 w-28 justify-self-end rounded-au px-2 text-right font-semibold text-au-red hover:bg-au-red-tint md:col-start-auto md:row-start-auto"
                     >
                       {isSuperAdmin ? 'Change role' : 'Manage'}
                     </button>

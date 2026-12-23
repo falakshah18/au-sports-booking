@@ -9,8 +9,9 @@ const baseURL = process.env.E2E_BASE_URL ?? 'http://localhost:8080';
 
 const studentSpecs = /student-.*\.spec\.ts/;
 const staffSpecs = /staff-.*\.spec\.ts|super-admin-.*\.spec\.ts/;
-// Pages every visitor reaches (/login, the GSI script check): desktop and the student phone.
-const sharedSpecs = /sign-in-.*\.spec\.ts|a11y\.spec\.ts/;
+// Pages every visitor reaches (/login, the GSI script check, the install popup): desktop and the
+// student phone. install-popup.spec.ts also runs without the stack: `pnpm e2e:mocks`.
+const sharedSpecs = /sign-in-.*\.spec\.ts|a11y\.spec\.ts|install-.*\.spec\.ts/;
 // The service worker (ADR-015) is tested in its own spec; every other spec runs without one.
 const pwaSpec = /pwa-.*\.spec\.ts/;
 // "Ahmedabad University", never "AU" (owner, 22 Dec 2026): every route, on a desktop and a phone.

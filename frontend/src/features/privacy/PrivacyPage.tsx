@@ -1,5 +1,4 @@
-// AU's web typography (ahduni.edu.in), as on the terms page: Playfair Display headings, Roboto text.
-import '@fontsource/roboto/latin-400.css';
+// As on the terms page: Playfair Display headings, the app's body font for the text.
 import { BackLink } from '@/components/BackLink';
 import { Skeleton } from '@/components/ui';
 import { formatLongDate } from '@/lib/time';
@@ -24,7 +23,8 @@ export default function PrivacyPage() {
 
   return (
     <main id="main" className="min-h-dvh bg-canvas font-au-body text-ink">
-      <div className="mx-auto max-w-[42rem] px-5 py-8 md:py-12">
+      {/* Clear of the status bar and the home indicator in the installed app (raters, 22 Dec). */}
+      <div className="mx-auto max-w-[42rem] px-5 pt-[max(2rem,calc(env(safe-area-inset-top)+1rem))] pb-[max(2rem,calc(env(safe-area-inset-bottom)+1rem))] md:py-12">
         <BackLink fallback="/" />
         <header className="mt-6 border-b border-line pb-5">
           <p className="text-sm font-medium text-au-red">Ahmedabad University · Sports</p>

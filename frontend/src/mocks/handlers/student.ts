@@ -49,8 +49,12 @@ const TERMS_CHANGED_MESSAGE =
 /** `request.form(max_files=2, max_fields=7)` in me.py: more parts is an unreadable form. */
 const MAX_TEXT_FIELDS = 7;
 const MAX_FILES = 2;
-/** Names no side: the server finds the type from the bytes, before it knows anything else. */
-const INVALID_TYPE_MESSAGE = 'Please send a JPEG, PNG, WebP or HEIC photo.';
+/** `id_card_images.py`: the type check names the side (23 Dec 2026), like every other refusal. */
+const invalidTypeMessage = (side: IdCardSide) =>
+  `The ${side} photo isn't a photo we can read. Please send a JPEG, PNG, WebP or HEIC photo.`;
+/** Every INVALID_ID_CARD_FILE carries `details.side`, so the page marks only that photo. */
+const fileError = (side: IdCardSide, message: string) =>
+  apiError(400, 'INVALID_ID_CARD_FILE', message, { side });
 
 /** Blob check that works across realms (browser File, undici File in Node tests). */
 function isBlobLike(value: unknown): value is Blob {
@@ -66,11 +70,7 @@ function isBlobLike(value: unknown): value is Blob {
 /** `_read_photo` in me.py: the part must be a file. */
 function checkIdCardPresent(value: FormDataEntryValue | null, side: IdCardSide): Blob | Response {
   if (!isBlobLike(value)) {
-    return apiError(
-      400,
-      'INVALID_ID_CARD_FILE',
-      `The ${side} photo is missing. Please choose one.`,
-    );
+    return fileError(side, `The ${side} photo is missing. Please choose one.`);
   }
   return value;
 }
@@ -78,21 +78,13 @@ function checkIdCardPresent(value: FormDataEntryValue | null, side: IdCardSide):
 /** `process_id_card`: empty, over 5 MB, then the type (the mock trusts the declared type). */
 function checkIdCardFile(value: Blob, side: IdCardSide): Response | null {
   if (value.size === 0) {
-    return apiError(
-      400,
-      'INVALID_ID_CARD_FILE',
-      `The ${side} photo is empty. Please choose a photo.`,
-    );
+    return fileError(side, `The ${side} photo is empty. Please choose a photo.`);
   }
   if (value.size > ID_CARD_MAX_BYTES) {
-    return apiError(
-      400,
-      'INVALID_ID_CARD_FILE',
-      `The ${side} photo is too big. Please use a photo under 5 MB.`,
-    );
+    return fileError(side, `The ${side} photo is too big. Please use a photo under 5 MB.`);
   }
   if (!ID_CARD_TYPES.includes(value.type.toLowerCase())) {
-    return apiError(400, 'INVALID_ID_CARD_FILE', INVALID_TYPE_MESSAGE);
+    return fileError(side, invalidTypeMessage(side));
   }
   return null;
 }

@@ -65,8 +65,9 @@ describe('PrivacyEditorPage', () => {
       ),
     ).toBeVisible();
     expect(within(preview()).getByRole('heading', { level: 2, name: 'Who we are' })).toBeVisible();
-    // The built-in text can be published as it is, as the first version.
-    expect(publishButton()).toBeEnabled();
+    // Raters, 22 Dec 2026: the built-in text is already what everyone reads, so publishing it
+    // untouched would only ask everyone to agree again. Publish waits for an edit.
+    expect(publishButton()).toBeDisabled();
     expect(discardButton()).toBeDisabled();
   });
 
@@ -295,5 +296,70 @@ describe('who can open the editor', () => {
     const { router } = renderApp('/admin/privacy', { persona: 'signed_out' });
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'), WAIT);
     expect(router.state.location.search).toBe('?next=%2Fadmin%2Fprivacy');
+  });
+});
+
+/* Super admin raters, 22 Dec 2026 (SA-AND-12, F14, SA-IPH-02/03, V4, SA-AB-09). */
+describe('PrivacyEditorPage — raters, 22 Dec 2026', () => {
+  afterEach(() => sessionStorage.clear());
+
+  it('the built-in notice cannot be republished untouched: Publish waits for an edit, and goes off after Discard', async () => {
+    const { box } = await openEditor();
+    expect(publishButton()).toBeDisabled();
+    setText(box, `${DEFAULT_NOTICE}\nOne more line.`);
+    expect(publishButton()).toBeEnabled();
+    fireEvent.click(discardButton());
+    expect(box.value).toBe(DEFAULT_NOTICE);
+    expect(publishButton()).toBeDisabled();
+  });
+
+  it('a 30,000-character word cannot push the page sideways', async () => {
+    const { box } = await openEditor();
+    setText(box, `## Heading\n${'x'.repeat(30_000)}`);
+    const edit = screen.getByRole('region', { name: 'Edit' });
+    expect(edit.parentElement!.className).toMatch(/grid-cols-\[minmax\(0,1fr\)\]/);
+    expect(edit.className).toMatch(/min-w-0/);
+    expect(preview().className).toMatch(/min-w-0/);
+    expect(preview().querySelector('.wrap-anywhere')).not.toBeNull();
+  });
+
+  it('a publish that fails is brought into view and focused', async () => {
+    const scrolled: Element[] = [];
+    // jsdom has no scrollIntoView, so it is put on for this test and taken off after.
+    // eslint-disable-next-line @typescript-eslint/unbound-method
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+    try {
+      server.use(http.post(api('/admin/privacy'), () => apiError(500, 'SERVER_ERROR', 'Boom.')));
+      const { box, user } = await openEditor();
+      setText(box, '## Mine\nMy text.');
+      await confirmPublish(user);
+      const problem = (await screen.findByText('Not published', {}, WAIT)).closest<HTMLElement>(
+        '[tabindex="-1"]',
+      )!;
+      expect(within(problem).getByRole('alert')).toBeVisible();
+      await waitFor(() => expect(problem).toHaveFocus());
+      expect(scrolled).toContain(problem);
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
+  it('leaving with a draft asks first; leaving on purpose drops it', async () => {
+    const { box, router, user } = await openEditor();
+    setText(box, '## Mine\nMy text.');
+    await router.navigate('/admin');
+    const dialog = await screen.findByRole('alertdialog', { name: 'Leave without saving?' }, WAIT);
+    await user.click(within(dialog).getByRole('button', { name: 'Leave without saving' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/admin'));
+    await router.navigate('/admin/privacy');
+    const again = await screen.findByRole<HTMLTextAreaElement>(
+      'textbox',
+      { name: /The notice/ },
+      WAIT,
+    );
+    expect(again.value).toBe(DEFAULT_NOTICE);
   });
 });

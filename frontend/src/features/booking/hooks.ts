@@ -70,3 +70,30 @@ function mediaSnapshot() {
 export function useIsDesktop(): boolean {
   return useSyncExternalStore(subscribeMedia, mediaSnapshot, () => false);
 }
+
+// 640px, not 768: a Galaxy Tab S4 held upright is 712px wide (raters, 22 Dec 2026).
+const TABLET_QUERY = '(min-width: 640px)';
+
+function subscribeTablet(onChange: () => void) {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return () => {};
+  const mql = window.matchMedia(TABLET_QUERY);
+  mql.addEventListener('change', onChange);
+  return () => mql.removeEventListener('change', onChange);
+}
+
+function tabletSnapshot() {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia(TABLET_QUERY).matches
+  );
+}
+
+/**
+ * True at >= 640px: tablets (and desktops) show the day's bookings and the colour key; phones
+ * write the state in every cell and have My bookings one tab away. Rendered only when it shows,
+ * so a phone's page has one list of bookings, not a hidden second one.
+ */
+export function useIsTabletUp(): boolean {
+  return useSyncExternalStore(subscribeTablet, tabletSnapshot, () => false);
+}

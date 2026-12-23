@@ -29,7 +29,9 @@ import {
  * bodies that are not JSON, polling in a hidden tab and the grid rolling over at IST midnight.
  */
 vi.setConfig({ testTimeout: 20_000 });
-configure({ asyncUtilTimeout: 4_000 });
+// The first test pays for the cold start (modules, sports, then slots); on a busy machine that
+// took over 4 s (23 Dec 2026), so keep the suite default of 10 s.
+configure({ asyncUtilTimeout: 10_000 });
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => {
   server.resetHandlers();
@@ -206,7 +208,9 @@ describe('IST midnight', () => {
     const selectedDay = () =>
       within(screen.getByRole('group', { name: 'Day' })).getByRole('button', { pressed: true });
     await waitFor(() => expect(selectedDay()).toHaveAttribute('data-date', today));
-    expect(await screen.findByText(byWholeText('Limit reached for today'))).toBeInTheDocument();
+    expect(
+      await screen.findByText(byWholeText('Badminton: limit reached for today')),
+    ).toBeInTheDocument();
     // Today's grid must be on screen before midnight passes (the day strip and the quota line
     // can show before it): otherwise the first grid already answers for tomorrow and there is no
     // day change to see.
@@ -222,7 +226,9 @@ describe('IST midnight', () => {
     await act(() => queryClient.refetchQueries({ queryKey: queryKeys.slots.all }));
     await waitFor(() => expect(selectedDay()).toHaveAttribute('data-date', tomorrow));
     expect(selectedDay()).toHaveAccessibleName(/^Today, /);
-    expect(await screen.findByText(byWholeText('1 left today'))).toBeInTheDocument();
+    expect(
+      await screen.findByText(byWholeText('1 Badminton booking left today')),
+    ).toBeInTheDocument();
   });
 
   it('a grid that cannot load at all (a day now outside the window) offers Try again', async () => {
@@ -365,12 +371,14 @@ describe('the daily limit', () => {
     await user.click(book);
     await user.click(await screen.findByRole('button', { name: 'Done' }));
     const board = await findBoard();
-    expect(await screen.findByText(byWholeText('Limit reached for today'))).toBeInTheDocument();
+    expect(
+      await screen.findByText(byWholeText('Badminton: limit reached for today')),
+    ).toBeInTheDocument();
     await waitFor(() =>
       expect(within(board).queryAllByRole('button', { name: /, Free, / })).toHaveLength(0),
     );
     const limited = within(board).getByRole('button', {
-      name: "7:00 PM, Limit reached, Court 3, you've used your bookings for today",
+      name: "7:00 PM, Limit reached, Court 3, you've used your bookings for this sport on this day",
     });
     expect(limited).toHaveAttribute('aria-disabled', 'true');
     await user.click(limited);
@@ -438,7 +446,9 @@ describe('slow and failing networks', () => {
     const { book } = await openFourPm(user);
     await user.click(book);
     expect(book).toHaveAttribute('aria-busy', 'true');
-    expect(book).toBeDisabled();
+    // Busy, not disabled: it keeps focus while it spins (raters A4, 22 Dec 2026).
+    expect(book).toHaveAttribute('aria-disabled', 'true');
+    expect(book).toHaveFocus();
     expect(book).toHaveAccessibleName('Book Court 1, 4–5 PM');
     expect(await screen.findByRole('heading', { name: "You're in!" })).toBeInTheDocument();
     expect(posts.count).toBe(1);
@@ -468,5 +478,93 @@ describe('screen reader names on the board', () => {
       );
       expect(rows.some((court) => name.includes(`, ${court}`))).toBe(true);
     }
+  });
+});
+
+/*
+ * Break it (raters, 22 Dec 2026): Android Back closed the installed app from the booking sheet; the
+ * 3-minute Undo toast covered the sheet's buttons; focus fell to the page after Done.
+ */
+describe('Back button, toasts over sheets, focus after Done', () => {
+  it('Back closes the confirm sheet and stays on Book; it never books', async () => {
+    const { user, router } = renderBook();
+    const booked = myConfirmed();
+    await openFourPm(user);
+    act(() => window.history.back());
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Book this court?' })).not.toBeInTheDocument(),
+    );
+    expect(router.state.location.pathname).toBe('/book');
+    expect(myConfirmed()).toBe(booked);
+  });
+
+  it('opening and closing the sheet ten times leaves no extra history entries behind', async () => {
+    const { user } = renderBook();
+    const before = window.history.length;
+    const back = vi.spyOn(window.history, 'back');
+    for (let round = 0; round < 10; round += 1) {
+      const { dialog } = await openFourPm(user);
+      await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+      await waitFor(() => expect(back).toHaveBeenCalledTimes(round + 1));
+    }
+    // jsdom keeps forward entries in its count; what matters is one back per entry pushed.
+    expect(window.history.length - before).toBeLessThanOrEqual(10);
+    back.mockRestore();
+  });
+
+  it('Back spam while the sheet is open closes it once and books nothing', async () => {
+    const { user, router } = renderBook();
+    const booked = myConfirmed();
+    await openFourPm(user);
+    act(() => {
+      window.history.back();
+      window.history.back();
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Book this court?' })).not.toBeInTheDocument(),
+    );
+    expect(myConfirmed()).toBe(booked);
+    expect(router.state.location.pathname).toBe('/book');
+  });
+
+  it('after booking, the Undo toast shows inside an open Invite sheet above its buttons, never over them', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {}); // jsdom has no canvas
+    const { user } = renderBook();
+    const { book } = await openFourPm(user);
+    await user.click(book);
+    await screen.findByRole('heading', { name: "You're in!" });
+    await user.click(screen.getByRole('button', { name: 'Invite friends' }));
+    const invite = await screen.findByRole('dialog', { name: 'Invite friends' });
+    const undo = await within(invite).findByRole('button', { name: 'Undo' });
+    const slot = undo.closest('[data-toast-slot]');
+    expect(slot).not.toBeNull();
+    const footer = invite.querySelector('[data-sheet-footer]');
+    expect(footer).not.toBeNull();
+    expect(footer!.contains(undo)).toBe(false);
+    expect(slot!.compareDocumentPosition(footer!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('Done puts focus back on the booked cell (now "Yours"), not on the page', async () => {
+    const { user } = renderBook();
+    const { book } = await openFourPm(user);
+    await user.click(book);
+    await user.click(await screen.findByRole('button', { name: 'Done' }));
+    await waitFor(() =>
+      expect(document.activeElement).toHaveAccessibleName(/^4:00 PM, Yours, Court 1/),
+    );
+  });
+
+  it('Undo from the success page cancels once and goes back to the board', async () => {
+    const { user } = renderBook();
+    const booked = myConfirmed();
+    const { book } = await openFourPm(user);
+    await user.click(book);
+    await screen.findByRole('heading', { name: "You're in!" });
+    expect(myConfirmed()).toBe(booked + 1);
+    const undo = screen.getAllByRole('button', { name: /^Undo/ });
+    // The toast's Undo and the page's "Undo booking": both work, one cancel.
+    await user.click(undo.find((b) => b.textContent?.includes('Undo booking'))!);
+    await waitFor(() => expect(myConfirmed()).toBe(booked));
+    expect(await findBoard()).toBeInTheDocument();
   });
 });

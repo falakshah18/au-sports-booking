@@ -4,7 +4,7 @@ import { Banner, Button, EmptyState, PageHeader, Sheet, Skeleton } from '@/compo
 import { getErrorMessage } from '@/lib/api/errors';
 import { addDays } from '@/lib/time';
 import { BlockCard } from './BlockCard';
-import { groupBlocks, type BlockGroup } from './blockModel';
+import { groupBlocks, type BlockDraft, type BlockGroup } from './blockModel';
 import { BlockPanel } from './BlockPanel';
 import { EditBlockForm } from './EditBlockForm';
 import { useBlockRules, useCourts } from './hooks';
@@ -28,6 +28,17 @@ export default function BlocksPage() {
   const [mode, setMode] = useState<Mode>(() => (isDesktop ? { kind: 'new' } : { kind: 'list' }));
   const [removing, setRemoving] = useState<BlockGroup | null>(null);
   const [showPast, setShowPast] = useState(false);
+  // The new block's draft lives here, not in the form: at 1024 px the panel and the phone wizard
+  // swap (a tablet turned, a window resized), and each used to start again empty (raters,
+  // 22 Dec 2026). Closing, cancelling or saving starts the next one fresh.
+  const [newDraft, setNewDraft] = useState<BlockDraft | null>(null);
+  const draftStore = { draft: newDraft, setDraft: setNewDraft };
+  // Leaving "new" (list, edit) drops the draft; adjusted while rendering, not in an effect.
+  const [draftMode, setDraftMode] = useState(mode.kind);
+  if (draftMode !== mode.kind) {
+    setDraftMode(mode.kind);
+    if (mode.kind !== 'new') setNewDraft(null);
+  }
 
   const upcoming = useBlocks({ from_date: rules.today });
   const past = useBlocks(
@@ -56,6 +67,7 @@ export default function BlocksPage() {
             rules={rules}
             venueName={courts.venueName}
             onClose={close}
+            store={draftStore}
           />
         </BlockPanel>
       ) : (
@@ -65,6 +77,7 @@ export default function BlocksPage() {
           venueName={courts.venueName}
           venueShortName={courts.venueShortName}
           onClose={close}
+          store={draftStore}
         />
       )
     ) : null;
@@ -129,7 +142,9 @@ export default function BlocksPage() {
       <div
         className={
           panelOpen
-            ? 'grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,34rem)]'
+            ? // The list keeps 18rem; the panel takes the rest up to 34rem (at 1024 the list was
+              // squeezed to 128 px; raters, 22 Dec 2026). The form works at phone widths.
+              'grid items-start gap-6 lg:grid-cols-[minmax(18rem,1fr)_minmax(0,34rem)]'
             : 'max-w-3xl'
         }
       >

@@ -38,13 +38,19 @@ function hashOf(text: string): string {
 
 /**
  * The files to keep on install: the shell, the manifest and every `/assets/` file `index.html`
- * loads (entry script, preloaded modules, styles, icon). Nothing else: a lazy page (the staff
+ * loads (entry script, preloaded modules and fonts, styles, icon), except image preloads. Nothing else: a lazy page (the staff
  * pages a student never opens) is kept the first time it is asked for, so no one downloads pages
  * they do not use, on the first visit or after each release.
  */
 export function precacheList(indexHtml: string): string[] {
+  // Not the image preloads: each names the sign-in photo for one kind of screen (`media`), and the
+  // page's KEEP message adds the one it used. Keeping both would cost a phone the 212 KB photo it
+  // never shows on every new install.
+  const html = indexHtml.replace(/<link\b[^>]*>/g, (tag) =>
+    /\brel="preload"/.test(tag) && /\bas="image"/.test(tag) ? '' : tag,
+  );
   const assets = new Set<string>();
-  for (const [, url] of indexHtml.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)) {
+  for (const [, url] of html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)) {
     if (url && !url.includes('..')) assets.add(url);
   }
   return [...assets, '/index.html', '/manifest.webmanifest'].sort();

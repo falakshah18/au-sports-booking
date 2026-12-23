@@ -345,3 +345,90 @@ describe('Rules & regulations', () => {
     expect(screen.queryByText(/Published version/)).toBeNull();
   });
 });
+
+/* Super admin raters, 22 Dec 2026. */
+describe('Rules & regulations — raters, 22 Dec 2026', () => {
+  afterEach(() => sessionStorage.clear());
+
+  it('a long word or link cannot push the page sideways (columns shrink, words wrap)', async () => {
+    const { user } = open();
+    const editor = await screen.findByRole('textbox', { name: /The rules/ });
+    await user.clear(editor);
+    await user.click(editor);
+    await user.paste(`See https://example.com/${'a'.repeat(400)}`);
+    const editSection = screen.getByRole('region', { name: 'Edit' });
+    expect(editSection.parentElement!.className).toMatch(/grid-cols-\[minmax\(0,1fr\)\]/);
+    expect(editSection.parentElement!.className).toMatch(/lg:grid-cols-2/);
+    expect(editSection.className).toMatch(/min-w-0/);
+    const preview = screen.getByRole('list', { name: 'Preview of the rules' });
+    const item = within(preview).getAllByRole('listitem')[0];
+    expect(item.className).toMatch(/grid-cols-\[1\.75rem_minmax\(0,1fr\)\]/);
+    expect(item.lastElementChild!.className).toMatch(/wrap-anywhere/);
+  });
+
+  it('a publish that fails brings its message into view and focuses it (it was off screen on phones)', async () => {
+    const scrolled: Element[] = [];
+    // jsdom has no scrollIntoView, so it is put on for this test and taken off after.
+    // eslint-disable-next-line @typescript-eslint/unbound-method
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+    try {
+      server.use(
+        http.post(api('/admin/terms'), () =>
+          HttpResponse.json(
+            { error_code: 'SERVER_ERROR', message: 'Something went wrong.', request_id: 'r1' },
+            { status: 500 },
+          ),
+        ),
+      );
+      const { user } = open();
+      const editor = await screen.findByRole('textbox', { name: /The rules/ });
+      await user.type(editor, '{enter}Bring water.');
+      await user.click(screen.getByRole('button', { name: 'Publish new version' }));
+      const dialog = await screen.findByRole('alertdialog');
+      await user.click(within(dialog).getByRole('button', { name: 'Publish new version' }));
+      const problem = (await screen.findByText('Not published')).closest<HTMLElement>(
+        '[tabindex="-1"]',
+      )!;
+      expect(within(problem).getByRole('alert')).toBeVisible();
+      await waitFor(() => expect(problem).toHaveFocus());
+      expect(scrolled).toContain(problem);
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
+  it('leaving with an unsaved draft asks first, and Keep editing keeps it', async () => {
+    const { user, router } = open();
+    const editor = await screen.findByRole('textbox', { name: /The rules/ });
+    await user.type(editor, '{enter}Bring water.');
+    await router.navigate('/admin');
+    const dialog = await screen.findByRole('alertdialog', { name: 'Leave without saving?' });
+    expect(dialog).toHaveTextContent('Your changes to the rules & regulations are not saved.');
+    await user.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
+    expect(router.state.location.pathname).toBe('/admin/rules');
+    expect((editor as HTMLTextAreaElement).value).toMatch(/Bring water\.$/);
+  });
+
+  it('the draft survives the page going away (session ended, tab reloaded) and comes back', async () => {
+    const { user, router, unmount } = open();
+    const editor = await screen.findByRole('textbox', { name: /The rules/ });
+    await user.type(editor, '{enter}Bring water.');
+    // The 401 handler's redirect is not held by the leave guard.
+    await router.navigate('/login?next=%2Fadmin%2Frules', { replace: true });
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    unmount();
+    open();
+    const again = await screen.findByRole('textbox', { name: /The rules/ });
+    expect((again as HTMLTextAreaElement).value).toMatch(/Bring water\.$/);
+    expect(screen.getByText(/We kept the changes you hadn.t published/)).toBeVisible();
+  });
+
+  it('the preview uses the student page font, so it reads as students see it', async () => {
+    open();
+    const preview = await screen.findByRole('list', { name: 'Preview of the rules' });
+    expect(preview.closest('.font-au-body')).not.toBeNull();
+  });
+});

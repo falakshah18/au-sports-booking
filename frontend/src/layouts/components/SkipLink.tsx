@@ -18,7 +18,8 @@ export function SkipLink() {
     <a
       href="#main"
       onClick={skip}
-      className="sr-only z-[70] rounded-lg bg-white px-4 py-3 font-semibold text-au-red shadow-lg focus:not-sr-only focus:fixed focus:min-h-11 focus:top-2 focus:left-2"
+      // The padding and centring come with `focus:` so they win over `not-sr-only`'s padding: 0.
+      className="sr-only z-[70] rounded-lg bg-white font-semibold text-au-red shadow-lg focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:inline-flex focus:min-h-11 focus:items-center focus:px-4 focus:py-3"
     >
       Skip to main content
     </a>

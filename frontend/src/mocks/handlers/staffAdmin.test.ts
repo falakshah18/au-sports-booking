@@ -516,7 +516,7 @@ describe('reports mocks follow the real contracts', () => {
       credentials: 'include',
     });
     expect(response.headers.get('Content-Disposition')).toBe(
-      'attachment; filename="au-sports-history_2026-12-01_end.csv"',
+      'attachment; filename="ahmedabad-university-sports-history_from-2026-12-01.csv"',
     );
     const bytes = new Uint8Array(await response.clone().arrayBuffer());
     // UTF-8 BOM, so Excel opens non-English names correctly (text() would strip it).
@@ -580,7 +580,7 @@ describe('reports mocks follow the real contracts', () => {
     expect(response.headers.get('Content-Type')).toBe('text/csv; charset=utf-8');
     expect(response.headers.get('Cache-Control')).toBe('no-store');
     expect(response.headers.get('Content-Disposition')).toBe(
-      'attachment; filename="au-sports-activity_2026-01-01_end.csv"',
+      'attachment; filename="ahmedabad-university-sports-activity_from-2026-01-01.csv"',
     );
     const bytes = new Uint8Array(await response.clone().arrayBuffer());
     expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
@@ -601,7 +601,7 @@ describe('reports mocks follow the real contracts', () => {
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     );
     expect(xlsx.headers.get('Content-Disposition')).toBe(
-      'attachment; filename="au-sports-activity_start_end.xlsx"',
+      'attachment; filename="ahmedabad-university-sports-activity_all-dates.xlsx"',
     );
     for (const format of ['CSV', 'pdf', '']) {
       const bad = await fetch(`/api/v1/admin/audit-logs?format=${format}`, {

@@ -12,6 +12,7 @@ import {
   hourRangeLabel,
   hourSeries,
   monthSeries,
+  peakHours,
 } from './chartData';
 import { useAnalytics } from './queries';
 
@@ -46,9 +47,11 @@ function ChartFigure({
         {bars}
       </div>
       <div className="mt-3">
+        {/* -ml-4: the ghost button's padding, so its words line up with the chart title. */}
         <Button
           variant="ghost"
           size="sm"
+          className="-ml-4"
           aria-label={`${showTable ? 'Hide' : 'Show'} the numbers for ${title}`}
           aria-expanded={showTable}
           aria-controls={tableId}
@@ -151,11 +154,7 @@ export function HistoryCharts({ today }: { today: IsoDate }) {
 
     const hours = hourSeries(data.by_hour ?? []);
     const hourMax = Math.max(0, ...hours.map((h) => h.bookings));
-    const peak = [...hours]
-      .filter((h) => h.bookings > 0)
-      .sort((a, b) => b.bookings - a.bookings || a.hour - b.hour)
-      .slice(0, 3)
-      .map((h) => h.hour);
+    const peak = peakHours(hours);
 
     body = (
       <>

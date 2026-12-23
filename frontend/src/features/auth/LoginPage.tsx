@@ -1,13 +1,20 @@
-import { lazy, Suspense, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { preconnect, preload } from 'react-dom';
 import { TriangleAlert } from 'lucide-react';
 import { Link } from 'react-router';
 import auLogo from '@/assets/brand/au-logo.webp';
 import auLogoReverse from '@/assets/brand/au-logo-reverse.webp';
 import { CAMPUS_PHOTO, CAMPUS_PHOTO_PORTRAIT } from '@/components/brand/sportMeta';
 import { Banner, Button } from '@/components/ui';
+import {
+  requestInstallSheet,
+  useInstallGuide,
+  useInstallPrompt,
+} from '@/features/install/installPrompt';
 import { AU_EMAIL_DOMAIN } from '@/lib/constants';
+import { cspNonce } from '@/lib/cspNonce';
 import { env } from '@/lib/env';
-import { useInstallPrompt } from './installPrompt';
+import { GOOGLE_LOCALE } from './googleLocale';
 import {
   GOOGLE_ERROR_COPY,
   GOOGLE_NOT_CONFIGURED_COPY,
@@ -52,6 +59,34 @@ const SPORTS_PAGE_URL =
 const HELP_DESK_PHONE = '079 6191 1001';
 const SPORTS_OFFICE_EMAIL = 'sports@ahduni.edu.in';
 
+/** Google's script, as GoogleSignInButton's provider asks for it (same URL, so one download). */
+const GOOGLE_SCRIPT_URL = `https://accounts.google.com/gsi/client?hl=${GOOGLE_LOCALE}`;
+/** The browser bar on phones and tablets: the dark page's own colour (Tailwind `signin`). */
+const SIGNIN_THEME_COLOR = '#0b0c0c';
+
+/**
+ * Below lg the page is near-black, so the browser bar (Android status bar, Safari's tab bar) takes
+ * that colour instead of the brand red, and gets it back when the page is left or the window
+ * grows to the light desktop layout.
+ */
+function useSignInThemeColor() {
+  useEffect(() => {
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (!meta || typeof window.matchMedia !== 'function') return;
+    const original = meta.content;
+    const phoneLayout = window.matchMedia('(max-width: 1023.98px)');
+    const apply = () => {
+      meta.content = phoneLayout.matches ? SIGNIN_THEME_COLOR : original;
+    };
+    apply();
+    phoneLayout.addEventListener('change', apply);
+    return () => {
+      phoneLayout.removeEventListener('change', apply);
+      meta.content = original;
+    };
+  }, []);
+}
+
 /**
  * S01 — Sign in. A dark, full-bleed page: on phones and tablets the University Centre photo fills
  * the top at its own proportions (so it stays sharp) and fades into the page; the title, one line,
@@ -62,7 +97,24 @@ const SPORTS_OFFICE_EMAIL = 'sports@ahduni.edu.in';
  */
 export default function LoginPage() {
   const signIn = useGoogleSignIn();
+  useSignInThemeColor();
+  const googleButton = !(import.meta.env.DEV && env.authMocked) && Boolean(env.googleClientId);
+  if (googleButton) {
+    // Start on Google's script with the page, not after the button's own chunk has arrived.
+    preconnect('https://accounts.google.com');
+    preload(GOOGLE_SCRIPT_URL, { as: 'script', nonce: cspNonce() });
+  }
+  const privacyLink = useRef<HTMLAnchorElement>(null);
+  // The photo's file is set only once the <img> is inside <picture>: React sets attributes before
+  // it attaches the element, and WebKit starts loading a `src` at once, so portrait phones
+  // downloaded the landscape photo as well as their own (raters, 22 Dec 2026).
+  const attachPhoto = useCallback((img: HTMLImageElement | null) => {
+    if (img && !img.getAttribute('src')) img.src = CAMPUS_PHOTO;
+  }, []);
+  // Chrome, Edge, Samsung Internet: the browser's own install dialog. iPhone, iPad and browsers
+  // without an install API: the popup with the Add to Home Screen steps.
   const install = useInstallPrompt();
+  const installGuide = useInstallGuide();
   const [notice, setNotice] = useState<string | null>(null);
   // Set from the developer form's submit until the request settles: `isPending` only arrives with a
   // later render, so a double-click would otherwise send two sign-ins.
@@ -78,11 +130,16 @@ export default function LoginPage() {
     });
   }
   const message = signIn.isError ? signInErrorMessage(signIn.error) : notice;
+  // Each link's hit area (::after) is one footer row: 44px on touch screens (20px line + 12px
+  // each side, rows padded to match), 24px with a mouse (the row pitch), so none overlap. The ring
+  // sits 1px out, so it no longer covers the comma before the phone number.
   const linkClass =
-    "text-white/80 underline decoration-white/30 underline-offset-[3px] hover:decoration-white/70 lg:text-ink lg:decoration-ink/30 lg:hover:text-au-red lg:hover:decoration-au-red rounded-au relative after:absolute after:-inset-x-1 after:-inset-y-1 after:content-['']";
+    "cursor-pointer focus-visible:outline-offset-1 text-white/80 underline decoration-white/30 underline-offset-[3px] hover:decoration-white/70 lg:text-ink lg:decoration-ink/30 lg:hover:text-au-red lg:hover:decoration-au-red rounded-au relative after:absolute after:-inset-x-1 after:-inset-y-0.5 pointer-coarse:after:-inset-y-3 after:content-['']";
 
   return (
-    <div className="relative flex h-dvh flex-col overflow-x-hidden overflow-y-auto bg-signin text-white lg:grid lg:bg-au-offwhite lg:text-ink lg:grid-cols-[minmax(460px,42%)_1fr] lg:overflow-hidden">
+    // max-lg white ring: the blue one is 2.9:1 on the dark page (WCAG 1.4.11); blue again on the
+    // light desktop column.
+    <div className="relative flex h-dvh flex-col overflow-x-hidden overflow-y-auto bg-signin text-white max-lg:[&_:focus-visible]:outline-white lg:grid lg:bg-au-offwhite lg:text-ink lg:grid-cols-[minmax(460px,42%)_1fr] lg:overflow-hidden">
       {/* The photo: decorative, nothing written over it on desktop. */}
       <figure
         aria-hidden="true"
@@ -97,7 +154,7 @@ export default function LoginPage() {
             type="image/webp"
           />
           <img
-            src={CAMPUS_PHOTO}
+            ref={attachPhoto}
             alt=""
             fetchPriority="high"
             decoding="async"
@@ -112,12 +169,18 @@ export default function LoginPage() {
         id="main"
         className="relative flex min-h-full flex-1 flex-col lg:col-start-1 lg:row-start-1 lg:h-dvh lg:min-h-0 lg:overflow-y-auto lg:px-[clamp(2.5rem,4.5vw,4.5rem)] lg:pt-10"
       >
-        <div className="px-5 pt-[max(1.25rem,env(safe-area-inset-top))] md:mx-auto md:w-[min(100%-2.5rem,30rem)] md:px-0 lg:mx-0 lg:w-auto lg:pt-0">
+        {/* One column for everything, at most 400px: Google draws its button at most 400px
+            wide, so the button, the text and the footer share both edges at every width. Phones
+            narrower than 440px: the screen less 20px each side; wider: centred. z-[1] keeps the
+            logo above the text scrim, which reaches up behind it on short screens. */}
+        <div className="relative z-[1] mx-5 max-w-[400px] pt-[max(1.25rem,calc(env(safe-area-inset-top)+0.75rem))] sm:mx-auto sm:w-full lg:mx-0 lg:pt-0">
+          {/* lazy: the logo the screen hides (display:none) is then never downloaded. */}
           <img
             src={auLogoReverse}
             alt="Ahmedabad University"
             width={150}
             height={54}
+            loading="lazy"
             className="block h-auto w-[150px] lg:hidden"
           />
           {/* Desktop: the light column takes AU's full-colour logo (red mark, charcoal wordmark). */}
@@ -126,133 +189,162 @@ export default function LoginPage() {
             alt="Ahmedabad University"
             width={160}
             height={58}
+            loading="lazy"
             className="hidden h-auto w-[160px] lg:block"
           />
         </div>
 
-        <div className="mt-auto px-5 md:mx-auto md:w-[min(100%-2.5rem,30rem)] md:px-0 lg:mx-0 lg:my-auto lg:w-full lg:max-w-[26rem]">
-          <h1 className="font-display text-[clamp(2.125rem,10vw,2.625rem)] leading-[1.04] font-semibold tracking-[-0.02em] lg:font-bold lg:text-au-red [@media(max-height:660px)]:text-[2rem] lg:text-[clamp(2.5rem,6.6dvh,4rem)]">
-            Book a court
-            <br />
-            on campus.
-          </h1>
-          <p className="mt-2.5 max-w-[34ch] text-base leading-[1.45] text-white/85 lg:mt-4 lg:max-w-none lg:text-charcoal [@media(max-height:660px)]:text-[0.9375rem] lg:text-[1.0625rem]">
-            Reserve courts and sports facilities on the Ahmedabad University campus, and invite
-            fellow students to join you.
-          </p>
-
-          <div className="mt-[1.125rem] lg:mt-[clamp(1.25rem,3.5dvh,2rem)]">
-            {/* DEV first, so a production build drops the mock button entirely (check:dist). */}
-            {import.meta.env.DEV && env.authMocked ? (
-              <Button
-                variant="secondary"
-                fullWidth
-                loading={signIn.isPending}
-                onClick={() => signIn.mutate('mock-google-id-token')}
-                className="rounded-[4px]! border-white! bg-white! text-[#1f1f1f]! hover:bg-white/90! lg:border-[#dadce0]!"
-              >
-                {signIn.isPending ? (
-                  'Signing you in…'
-                ) : (
-                  // One line, like Google's own button; "(mock)" says it is the dev stand-in.
-                  <span className="inline-flex items-center gap-3 whitespace-nowrap">
-                    <GoogleG />
-                    <span>
-                      Continue with Google{' '}
-                      <span className="font-normal text-[#1f1f1f]/60">(mock)</span>
-                    </span>
-                  </span>
-                )}
-              </Button>
-            ) : env.googleClientId ? (
-              <Suspense
-                fallback={
-                  <p className="flex min-h-[52px] items-center justify-center text-white/70 lg:text-slate">
-                    Loading Google sign-in…
-                  </p>
-                }
-              >
-                <GoogleSignInButton
-                  clientId={env.googleClientId}
-                  disabled={signIn.isPending}
-                  onCredential={(credential) => {
-                    setNotice(null);
-                    signIn.mutate(credential);
-                  }}
-                  onError={() => setNotice(GOOGLE_ERROR_COPY)}
-                  onLoadTimeout={() => setNotice(GOOGLE_NOT_LOADED_COPY)}
-                />
-              </Suspense>
-            ) : (
-              <Banner
-                tone="danger"
-                variant="native"
-                title="Sign-in isn't available"
-                text={GOOGLE_NOT_CONFIGURED_COPY}
-              />
-            )}
-          </div>
-
-          <p className="mt-2.5 text-[0.8125rem] text-white/65 lg:mt-3 lg:text-sm lg:text-slate">
-            Use your official @{AU_EMAIL_DOMAIN} account.
-          </p>
-
-          <div role="status" aria-live="polite" className="[&:not(:empty)]:mt-3">
-            {signIn.isPending && <p className="text-white/70 lg:text-slate">Signing you in…</p>}
-            {message && !signIn.isPending && (
-              <p className="flex items-start gap-2 font-semibold text-[#ffb4ab] lg:text-danger">
-                <TriangleAlert aria-hidden="true" size={20} className="mt-0.5 shrink-0" />
-                {message}
-              </p>
-            )}
-          </div>
-
-          {DevSignIn && env.devLogin && (
-            <Suspense fallback={null}>
-              <DevSignIn disabled={signIn.isPending} onSubmit={devSignIn} />
-            </Suspense>
-          )}
-        </div>
-
-        {/* Help: the official help points, then the sports page, privacy and install. */}
-        <footer className="mx-5 mt-4 flex flex-col gap-2 border-t border-white/12 lg:border-line-strong pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] text-xs text-white/55 lg:text-slate md:mx-auto md:w-[min(100%-2.5rem,30rem)] lg:mx-0 lg:w-full lg:max-w-[26rem] lg:gap-2.5 lg:pt-5 lg:pb-8 lg:text-[0.8125rem]">
-          <dl className="m-0 grid grid-cols-[max-content_1fr] gap-x-[18px] gap-y-[5px]">
-            <dt className="text-white/60 lg:font-semibold lg:text-charcoal">Help Desk</dt>
-            <dd className="m-0 text-white/80 lg:text-ink">
-              University Centre,{' '}
-              <a href={`tel:+91${HELP_DESK_PHONE.replace(/^0|\s/g, '')}`} className={linkClass}>
-                {HELP_DESK_PHONE}
-              </a>
-            </dd>
-            <dt className="text-white/60 lg:font-semibold lg:text-charcoal">Sports Office</dt>
-            <dd className="m-0">
-              <a href={`mailto:${SPORTS_OFFICE_EMAIL}`} className={linkClass}>
-                {SPORTS_OFFICE_EMAIL}
-              </a>
-            </dd>
-          </dl>
-          <div className="mt-1.5 flex flex-wrap items-baseline gap-x-[18px] gap-y-1">
-            <a
-              href={SPORTS_PAGE_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={linkClass}
-            >
-              Sports at Ahmedabad University
-            </a>
-            {install && (
-              <button type="button" onClick={() => void install()} className={linkClass}>
-                Install the app
-              </button>
-            )}
-            <Link to="/privacy" className={`${linkClass} ml-auto`}>
-              Privacy
-            </Link>
-            <p className="hidden text-white/45 lg:block lg:basis-full lg:pt-1 lg:text-slate">
-              © {new Date().getFullYear()} Ahmedabad University
+        {/* Below lg: pinned to the bottom (mt-auto) with at least 24px under the logo (pt-6), over
+            a dark scrim, so the white text never sits on the bright part of the photo (short
+            phones, landscape, 200% zoom: down to 1.0:1 before, raters 22 Dec 2026). */}
+        <div className="relative mt-auto flex flex-col pt-6 before:pointer-events-none before:absolute before:inset-x-0 before:-top-16 before:bottom-0 before:bg-[linear-gradient(180deg,rgb(11_12_12/0),rgb(11_12_12/0.62)_5.5rem,rgb(11_12_12/0.8)_9rem)] before:content-[''] lg:mt-0 lg:flex-1 lg:pt-0 lg:before:hidden">
+          <div className="relative mx-5 max-w-[400px] sm:mx-auto sm:w-full lg:mx-0 lg:my-auto">
+            {/* The short-screen size is for phones only: on a 1366x657 laptop it overrode the
+              desktop size (32px instead of at least 40px). */}
+            <h1 className="font-display text-[clamp(2.125rem,10vw,2.625rem)] leading-[1.04] font-semibold tracking-[-0.02em] max-lg:[@media(max-height:660px)]:text-[2rem] lg:font-bold lg:text-au-red lg:text-[clamp(2.5rem,6.6dvh,4rem)]">
+              Book a court <br />
+              on campus.
+            </h1>
+            <p className="mt-2.5 max-w-[34ch] text-base leading-[1.45] text-white/85 max-lg:[@media(max-height:660px)]:text-[0.9375rem] lg:mt-4 lg:max-w-none lg:text-charcoal lg:text-[1.0625rem]">
+              Reserve courts and sports facilities on the Ahmedabad University campus, and invite
+              fellow students to join you.
             </p>
+
+            <div className="mt-[1.125rem] lg:mt-[clamp(1.25rem,3.5dvh,2rem)]">
+              {/* DEV first, so a production build drops the mock button entirely (check:dist). */}
+              {import.meta.env.DEV && env.authMocked ? (
+                <Button
+                  variant="secondary"
+                  fullWidth
+                  loading={signIn.isPending}
+                  onClick={() => signIn.mutate('mock-google-id-token')}
+                  className="rounded-[4px]! border-white! bg-white! text-[#1f1f1f]! hover:bg-white/90! lg:border-[#dadce0]!"
+                >
+                  {signIn.isPending ? (
+                    'Signing you in…'
+                  ) : (
+                    // One line, like Google's own button; "(mock)" says it is the dev stand-in.
+                    <span className="inline-flex items-center gap-3 whitespace-nowrap">
+                      <GoogleG />
+                      <span>
+                        Continue with Google{' '}
+                        <span className="font-normal text-[#1f1f1f]/60">(mock)</span>
+                      </span>
+                    </span>
+                  )}
+                </Button>
+              ) : env.googleClientId ? (
+                <Suspense
+                  fallback={
+                    <p className="flex h-[52px] items-center justify-center text-white/70 lg:text-slate">
+                      Loading Google sign-in…
+                    </p>
+                  }
+                >
+                  <GoogleSignInButton
+                    clientId={env.googleClientId}
+                    disabled={signIn.isPending}
+                    onCredential={(credential) => {
+                      setNotice(null);
+                      signIn.mutate(credential);
+                    }}
+                    onError={() => setNotice(GOOGLE_ERROR_COPY)}
+                    onLoadTimeout={() => setNotice(GOOGLE_NOT_LOADED_COPY)}
+                    // The button turned up after all, or Try again: the notice no longer applies.
+                    onRecovered={() =>
+                      setNotice((current) => (current === GOOGLE_NOT_LOADED_COPY ? null : current))
+                    }
+                  />
+                </Suspense>
+              ) : (
+                <Banner
+                  tone="danger"
+                  variant="native"
+                  title="Sign-in isn't available"
+                  text={GOOGLE_NOT_CONFIGURED_COPY}
+                />
+              )}
+            </div>
+
+            <p className="mt-2.5 text-[0.8125rem] text-white/65 lg:mt-3 lg:text-sm lg:text-slate">
+              Use your official @{AU_EMAIL_DOMAIN} account.
+            </p>
+
+            <div role="status" aria-live="polite" className="[&:not(:empty)]:mt-3">
+              {signIn.isPending && <p className="text-white/70 lg:text-slate">Signing you in…</p>}
+              {message && !signIn.isPending && (
+                <p className="flex items-start gap-2 font-semibold text-[#ffb4ab] lg:text-danger">
+                  <TriangleAlert aria-hidden="true" size={20} className="mt-0.5 shrink-0" />
+                  {message}
+                </p>
+              )}
+            </div>
+
+            {DevSignIn && env.devLogin && (
+              <Suspense fallback={null}>
+                <DevSignIn disabled={signIn.isPending} onSubmit={devSignIn} />
+              </Suspense>
+            )}
           </div>
-        </footer>
+
+          {/* Help: the official help points, then the sports page, privacy and install. On touch
+            screens every row is 44px tall (each link's hit area fills its row). */}
+          <footer className="relative mx-5 mt-4 flex max-w-[400px] flex-col gap-2 border-t border-white/12 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] text-[0.8125rem] text-white/55 sm:mx-auto sm:w-full lg:mx-0 lg:gap-2.5 lg:border-line-strong lg:pt-5 lg:pb-8 lg:text-slate pointer-coarse:gap-0 pointer-coarse:pt-1 pointer-coarse:pb-[max(0.25rem,env(safe-area-inset-bottom))]">
+            <dl className="m-0 grid grid-cols-[max-content_1fr] gap-x-[18px] gap-y-1 leading-5 pointer-coarse:gap-y-0">
+              <dt className="text-white/60 lg:font-semibold lg:text-charcoal pointer-coarse:py-3">
+                Help Desk
+              </dt>
+              <dd className="m-0 text-white/80 lg:text-ink pointer-coarse:py-3">
+                University Centre,{' '}
+                <a
+                  href={`tel:+91${HELP_DESK_PHONE.replace(/^0|\s/g, '')}`}
+                  className={`${linkClass} whitespace-nowrap`}
+                >
+                  {HELP_DESK_PHONE}
+                </a>
+              </dd>
+              <dt className="text-white/60 lg:font-semibold lg:text-charcoal pointer-coarse:py-3">
+                Sports Office
+              </dt>
+              <dd className="m-0 pointer-coarse:py-3">
+                <a href={`mailto:${SPORTS_OFFICE_EMAIL}`} className={linkClass}>
+                  {SPORTS_OFFICE_EMAIL}
+                </a>
+              </dd>
+            </dl>
+            <div className="mt-1.5 flex flex-wrap items-baseline gap-x-[18px] gap-y-1 leading-5 pointer-coarse:mt-0 pointer-coarse:gap-y-6 pointer-coarse:py-3">
+              <a
+                href={SPORTS_PAGE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={linkClass}
+              >
+                Sports at Ahmedabad University
+              </a>
+              {(install || installGuide) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!install) return requestInstallSheet();
+                    // The browser's dialog uses the event up and this button goes: focus moves to
+                    // the next link first, so it never falls to <body> (WCAG 2.4.3).
+                    privacyLink.current?.focus();
+                    void install();
+                  }}
+                  className={linkClass}
+                >
+                  Install the app
+                </button>
+              )}
+              <Link ref={privacyLink} to="/privacy" className={`${linkClass} ml-auto`}>
+                Privacy
+              </Link>
+              <p className="hidden text-white/45 lg:block lg:basis-full lg:pt-1 lg:text-slate">
+                © {new Date().getFullYear()} Ahmedabad University
+              </p>
+            </div>
+          </footer>
+        </div>
       </main>
     </div>
   );

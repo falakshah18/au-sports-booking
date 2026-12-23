@@ -1,0 +1,72 @@
+import { useEffect } from 'react';
+import { NavigationType, useBlocker } from 'react-router';
+import { ConfirmDialog } from '@/components/ui';
+
+export interface UnsavedChangesGuardProps {
+  /** There are edits that are not saved. */
+  when: boolean;
+  /** What would be lost, after "Your changes to": "the booking rules". */
+  what: string;
+  /** The person chose to leave: drop any kept copy of the draft. */
+  onLeave?: () => void;
+}
+
+/**
+ * Asks before unsaved edits are lost (raters, 22 Dec 2026: Back, an edge swipe or a sidebar link
+ * dropped a Booking rules, Rules or Privacy draft without a word).
+ *
+ * - In-app navigation to another page (a link, Back, Forward) is held with React Router's
+ *   `useBlocker` and a "Leave without saving?" confirmation. A change of query on the same page
+ *   is not held.
+ * - Closing or reloading the tab gets the browser's own prompt (`beforeunload`).
+ * - Going to `/login` is never held: that is the session ending (useSessionEvents replaces the
+ *   page with `/login?next=…`). The page keeps its draft in sessionStorage (`useSessionDraft`),
+ *   so it is still there after signing in again.
+ * - No redirect is held (a `replace` navigation): the app's own moves, such as going home after
+ *   a 403 FORBIDDEN_ROLE when a Super admin was made an Admin mid-edit. Links and Back push or
+ *   pop, so they are still held.
+ */
+export function UnsavedChangesGuard({ when, what, onLeave }: UnsavedChangesGuardProps) {
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation, historyAction }) =>
+      when &&
+      historyAction !== NavigationType.Replace &&
+      currentLocation.pathname !== nextLocation.pathname &&
+      nextLocation.pathname !== '/login',
+  );
+
+  useEffect(() => {
+    if (!when) return;
+    function onBeforeUnload(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      // Older engines show the prompt only when returnValue is set.
+      event.returnValue = '';
+    }
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [when]);
+
+  // Saved or discarded meanwhile: nothing left to lose, so let the navigation go.
+  useEffect(() => {
+    if (blocker.state === 'blocked' && !when) blocker.proceed();
+  }, [blocker, when]);
+
+  return (
+    <ConfirmDialog
+      open={blocker.state === 'blocked'}
+      title="Leave without saving?"
+      body={
+        <p className="text-ink">
+          Your changes to {what} are not saved. If you leave this page now, they are lost.
+        </p>
+      }
+      confirmLabel="Leave without saving"
+      cancelLabel="Keep editing"
+      onConfirm={() => {
+        onLeave?.();
+        blocker.proceed?.();
+      }}
+      onCancel={() => blocker.reset?.()}
+    />
+  );
+}

@@ -133,8 +133,23 @@ describe('landing pages per user', () => {
   it('shows a plain not-found page for an unknown path, with a way home', async () => {
     renderApp('/no/such/page', { persona: 'student_approved' });
     expect(await screen.findByText("We can't find that page")).toBeVisible();
-    expect(screen.getByRole('link', { name: 'Go to home' })).toHaveAttribute('href', '/');
+    expect(screen.getByRole('link', { name: 'Go to the home page' })).toHaveAttribute('href', '/');
   });
+
+  // Raters (22 Dec 2026): the tab said only "Ahmedabad University Sports Booking" (WCAG 2.4.2),
+  // and the heading was the old 18px sans while every other public page uses Playfair.
+  it.each<PersonaId>(['signed_out', 'student_approved'])(
+    'names the not-found page in the tab and gives it a page heading (%s)',
+    async (persona) => {
+      renderApp('/this-does-not-exist', { persona });
+      const heading = await screen.findByRole('heading', {
+        level: 1,
+        name: "We can't find that page",
+      });
+      expect(heading).toHaveClass('font-display');
+      await waitFor(() => expect(document.title).toBe(titleOf('Page not found')));
+    },
+  );
 });
 
 describe('terms and conditions (accepted after every ID approval, ADR-014)', () => {

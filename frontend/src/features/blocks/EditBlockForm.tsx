@@ -1,5 +1,5 @@
 import { CalendarDays, Check, MapPin } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Banner, Button, Input, Radio, RadioGroup, useToast } from '@/components/ui';
 import { formatDate, hhmmToMinutes } from '@/lib/time';
 import {
@@ -16,6 +16,7 @@ import {
   type BlockGroup,
   type BlockRules,
 } from './blockModel';
+import { PANEL_ACTIONS } from './BlockPanel';
 import { ClashSummary } from './ClashSummary';
 import { useDebouncedValue } from './hooks';
 import { useBlockUpdatePreview, useUpdateBlocks } from './queries';
@@ -57,9 +58,29 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
   const count = preview.data?.affected_bookings_count ?? 0;
   const refused = previewRefuses(preview.data);
   const unchanged = Object.keys(changes).length === 0;
+  // A failed clash check blocks the save too, as for a new block (useNewBlock): the server refused
+  // these times, so saving would only add a second message under the first.
+  const previewFailed = Boolean(preview.error);
+  // The button is re-enabled by the next render, so a second click can arrive before it: this
+  // stops the duplicate PATCH without waiting for the state to catch up.
+  const submitting = useRef(false);
+  // Raters, 22 Dec 2026: while the new times overlapped another block the button read
+  // "Overlaps …" and still sent the save (409). A refusal, or a check that has not answered for
+  // these exact times yet, keeps it off too.
+  const checking =
+    liveTarget !== null &&
+    (JSON.stringify(liveTarget) !== JSON.stringify(target) || preview.isFetching);
+  const blocked = unchanged || checking || refused;
+
+  /** A refused save's message is about the values it sent: any change clears it (raters). */
+  function changed<T>(set: (value: T) => void, value: T) {
+    update.reset();
+    set(value);
+  }
 
   function save() {
-    if (timesError || reasonError || unchanged || update.isPending) return;
+    if (submitting.current || timesError || reasonError || blocked || previewFailed) return;
+    submitting.current = true;
     update.mutate(
       { ids, scope, input: changes },
       {
@@ -75,6 +96,9 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
                 : 'Block changed.',
           });
           onClose();
+        },
+        onSettled: () => {
+          submitting.current = false;
         },
       },
     );
@@ -116,13 +140,13 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
             name="edit-scope"
             label={`Every day in this series (${group.dates.length} days)`}
             checked={choice === 'all'}
-            onChange={() => setChoice('all')}
+            onChange={() => changed(setChoice, 'all')}
           />
           <Radio
             name="edit-scope"
             label={`Only ${formatDate(group.dates[0])}`}
             checked={choice === 'day'}
-            onChange={() => setChoice('day')}
+            onChange={() => changed(setChoice, 'day')}
           />
         </RadioGroup>
       )}
@@ -133,7 +157,7 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
           type="time"
           value={start}
           step={rules.granularity * 60}
-          onChange={(e) => setStart(e.target.value)}
+          onChange={(e) => changed(setStart, e.target.value)}
           required
         />
         <Input
@@ -141,7 +165,7 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
           type="time"
           value={end}
           step={rules.granularity * 60}
-          onChange={(e) => setEnd(e.target.value)}
+          onChange={(e) => changed(setEnd, e.target.value)}
           required
         />
       </div>
@@ -151,7 +175,7 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
         label="Reason students will see"
         value={reason}
         hint={reasonCounter(reason)}
-        onChange={(e) => setReason(e.target.value)}
+        onChange={(e) => changed(setReason, e.target.value)}
         error={reasonError}
         required
       />
@@ -173,7 +197,7 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
         />
       ) : null}
 
-      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+      <div className={PANEL_ACTIONS}>
         <Button variant="secondary" onClick={onClose}>
           Cancel
         </Button>
@@ -182,7 +206,8 @@ export function EditBlockForm({ group, rules, venueName, onClose }: EditBlockFor
           variant={count > 0 && !refused ? 'danger' : 'primary'}
           leadingIcon={Check}
           loading={update.isPending}
-          aria-disabled={unchanged || preview.isFetching || undefined}
+          disabled={previewFailed}
+          aria-disabled={blocked || undefined}
         >
           {refused && preview.data
             ? conflictButtonLabel(preview.data.block_conflicts)

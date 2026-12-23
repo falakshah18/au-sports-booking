@@ -104,3 +104,28 @@ describe('Segmented', () => {
     expect(radios[1]).toBeChecked();
   });
 });
+
+/* Raters 22 Dec 2026 (iphone-small IPS-08): Now / Next / Later overflowed its track at 320 px with
+   segments of 118 / 94 / 57 px. */
+describe('Segmented pill — fits a 320 px phone', () => {
+  it('segments share the track equally and may shrink below their label (it truncates)', () => {
+    render(
+      <Segmented
+        options={[
+          { value: 'now', label: 'Now · 12 PM' },
+          { value: 'next', label: 'Next · 1 PM' },
+          { value: 'later', label: 'Later' },
+        ]}
+        value="now"
+        onChange={() => {}}
+        label="Show games for"
+        fullWidth
+      />,
+    );
+    for (const radio of screen.getAllByRole('radio')) {
+      const segment = radio.closest('label')!;
+      expect(segment).toHaveClass('flex-1', 'basis-0', 'min-w-0');
+      expect(segment.querySelector('.truncate')).not.toBeNull();
+    }
+  });
+});

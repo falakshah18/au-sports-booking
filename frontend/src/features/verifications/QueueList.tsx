@@ -8,6 +8,8 @@ import { StatusTag } from './ManagePanel';
 import {
   FILTERS,
   MIN_SEARCH_LENGTH,
+  SEARCH_MAX_LENGTH,
+  searchLength,
   studentName,
   waitedShort,
   type FilterId,
@@ -51,7 +53,9 @@ export function QueueList({
   nowMs,
   empty,
 }: QueueListProps) {
-  const queryTooShort = query.trim().length > 0 && query.trim().length < MIN_SEARCH_LENGTH;
+  // Counted as the API counts (code points): "🏸" alone is too short, not two characters.
+  const typed = searchLength(query.trim());
+  const queryTooShort = typed > 0 && typed < MIN_SEARCH_LENGTH;
   const lastPage = Math.max(1, Math.ceil(total / pageSize));
   const first = (page - 1) * pageSize + 1;
   const last = Math.min(total, page * pageSize);
@@ -74,7 +78,9 @@ export function QueueList({
             onChange={(event) => onQuery(event.target.value)}
             aria-label="Search name or email"
             placeholder="Search name or email"
-            className={cn(controlClasses, 'min-h-12 pl-11')}
+            maxLength={SEARCH_MAX_LENGTH}
+            // pr-10: room for the browser's clear (×) button, so text never runs under it.
+            className={cn(controlClasses, 'min-h-12 pr-10 pl-11')}
           />
         </div>
         {queryTooShort && (
@@ -102,7 +108,9 @@ export function QueueList({
       ) : !students || students.length === 0 ? (
         empty
       ) : (
-        <ul className="max-h-[70dvh] overflow-y-auto">
+        // relative: the rows' sr-only words are clipped by this scroller instead of stretching the
+        // page by 800 px (raters, 22 Dec 2026). Keyed by filter, so a new filter starts at the top.
+        <ul key={filter} className="relative max-h-[70dvh] overflow-y-auto">
           {students.map((student) => {
             const selected = student.id === selectedId;
             return (
@@ -113,7 +121,10 @@ export function QueueList({
                   onClick={() => onSelect(student.id)}
                   className={cn(
                     'flex w-full items-center gap-3 px-3 py-3 text-left transition-colors',
-                    selected ? 'bg-au-red-tint' : 'hover:bg-paper',
+                    // Forced colours drop the tint: a Highlight outline keeps the row marked.
+                    selected
+                      ? 'bg-au-red-tint forced-colors:outline-3 forced-colors:-outline-offset-3 forced-colors:outline-[Highlight]'
+                      : 'hover:bg-paper',
                   )}
                 >
                   <Avatar name={studentName(student)} tone="gold" />
@@ -144,7 +155,7 @@ export function QueueList({
           >
             Previous
           </Button>
-          <span className="text-sm text-slate tabular-nums">
+          <span className="text-sm whitespace-nowrap text-slate tabular-nums">
             {first}–{last} of {total}
           </span>
           <Button

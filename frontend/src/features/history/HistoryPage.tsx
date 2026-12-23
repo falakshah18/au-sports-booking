@@ -8,7 +8,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import {
   Banner,
   Button,
@@ -83,6 +83,15 @@ function rangeDates(preset: RangePreset, today: string, custom: { from: string; 
   }
 }
 
+/** "Today, 11:00 PM" with the time and AM / PM kept together (a line breaks after the comma only). */
+const keepTimeTogether = (label: string) => label.replace(/ ([AP]M)\b/g, '\u00a0$1');
+
+/** The download's toast: say which kind of file was saved. */
+const DOWNLOADED: Record<ExportFormat, string> = {
+  csv: 'Spreadsheet downloaded.',
+  xlsx: 'Excel file downloaded.',
+};
+
 /** The name, else the email; an anonymised student (G29 tombstone) reads "Deleted student". */
 const studentName = (row: HistoryRow) =>
   row.student_name?.trim() ||
@@ -138,6 +147,10 @@ export default function HistoryPage() {
   const [status, setStatus] = useState<StatusFilter>('all');
   const [student, setStudent] = useState<{ id: string; name: string } | null>(null);
   const [downloading, setDownloading] = useState<ExportFormat | null>(null);
+  // Set before the request, in the same click: `downloading` only disables the buttons after a
+  // re-render, and three fast clicks saved two files (raters, 22 Dec 2026).
+  const inFlight = useRef(false);
+  const rangeErrorId = useId();
 
   // `GET /sports` nests the courts under their sport; `useVenues` flattens them.
   const sportOfCourt = new Map(sports.flatMap((s) => s.venues.map((v) => [v.id, s.name] as const)));
@@ -175,10 +188,12 @@ export default function HistoryPage() {
   const userSummary = pages[0]?.user_summary;
 
   async function download(format: ExportFormat) {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setDownloading(format);
     try {
       await downloadHistory(params, format);
-      toast.show({ tone: 'success', icon: Download, message: 'Spreadsheet downloaded.' });
+      toast.show({ tone: 'success', icon: Download, message: DOWNLOADED[format] });
     } catch (error) {
       // A 422 carries a plain sentence from the server ("more than 100,000 bookings…").
       const message = isApiError(error, 'VALIDATION_ERROR')
@@ -186,6 +201,7 @@ export default function HistoryPage() {
         : getErrorMessage(error);
       toast.show({ tone: 'danger', message });
     } finally {
+      inFlight.current = false;
       setDownloading(null);
     }
   }
@@ -196,7 +212,8 @@ export default function HistoryPage() {
         title="History & export"
         subtitle="Every booking and cancellation. Download for reports."
         actions={
-          <div className="flex flex-wrap gap-2">
+          // Equal widths on a phone (they were 233 and 182 px).
+          <div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-2 md:flex md:flex-wrap">
             <Button
               variant="secondary"
               leadingIcon={Download}
@@ -219,8 +236,10 @@ export default function HistoryPage() {
         }
       />
 
-      <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-end">
-        <div className="relative lg:w-80">
+      {/* Equal filter boxes that end at the table's edge (they were 176/176/224/176 px, with
+          "All statuses" alone on a row). */}
+      <div className="mb-4 flex flex-col gap-3 xl:flex-row xl:items-end">
+        <div className="relative xl:w-80 xl:shrink-0">
           <Search
             aria-hidden="true"
             size={20}
@@ -238,7 +257,7 @@ export default function HistoryPage() {
             className="pl-11"
           />
         </div>
-        <div className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:flex-1">
           <Select
             label="Dates"
             hideLabel
@@ -252,7 +271,7 @@ export default function HistoryPage() {
               { value: 'last30', label: 'Last 30 days' },
               { value: 'custom', label: 'Pick dates…' },
             ]}
-            className="font-semibold sm:w-44"
+            className="font-semibold"
           />
           <Select
             label="Sport"
@@ -266,7 +285,7 @@ export default function HistoryPage() {
               { value: '', label: 'All sports' },
               ...sports.map((s) => ({ value: String(s.id), label: s.name })),
             ]}
-            className="font-semibold sm:w-44"
+            className="font-semibold"
           />
           <Select
             label="Court"
@@ -277,7 +296,7 @@ export default function HistoryPage() {
               { value: '', label: 'All courts' },
               ...venues.map((v) => ({ value: String(v.id), label: courtLabel(v) })),
             ]}
-            className="font-semibold sm:w-56"
+            className="font-semibold"
           />
           <Select
             label="Status"
@@ -285,30 +304,44 @@ export default function HistoryPage() {
             value={status}
             onChange={(e) => setStatus(e.target.value as StatusFilter)}
             options={STATUS_OPTIONS}
-            className="font-semibold sm:w-44"
+            className="font-semibold"
           />
         </div>
       </div>
 
       {preset === 'custom' && (
-        <div className="mb-4 flex flex-wrap gap-3">
-          <Input
-            label="From"
-            type="date"
-            value={custom.from}
-            max={today}
-            onChange={(e) => setCustom((c) => ({ ...c, from: e.target.value }))}
-            wrapperClassName="w-44"
-            error={rangeError}
-          />
-          <Input
-            label="To"
-            type="date"
-            value={custom.to}
-            max={today}
-            onChange={(e) => setCustom((c) => ({ ...c, to: e.target.value }))}
-            wrapperClassName="w-44"
-          />
+        // The range error is said once, under both dates, so neither input is pushed out of line
+        // (it sat above From only). Upcoming dates are allowed: "Booked" bookings ahead can be
+        // listed and exported (22 Dec 2026; booking ahead is capped by Booking rules anyway).
+        <div className="mb-4">
+          <div className="grid max-w-md grid-cols-2 items-start gap-3">
+            <Input
+              label="From"
+              type="date"
+              value={custom.from}
+              max={custom.to || undefined}
+              onChange={(e) => setCustom((c) => ({ ...c, from: e.target.value }))}
+              aria-invalid={rangeError ? true : undefined}
+              aria-describedby={rangeError ? rangeErrorId : undefined}
+            />
+            <Input
+              label="To"
+              type="date"
+              value={custom.to}
+              onChange={(e) => setCustom((c) => ({ ...c, to: e.target.value }))}
+              aria-invalid={rangeError ? true : undefined}
+              aria-describedby={rangeError ? rangeErrorId : undefined}
+            />
+          </div>
+          {rangeError && (
+            <p
+              id={rangeErrorId}
+              role="alert"
+              className="mt-1.5 text-[0.9375rem] font-semibold text-danger"
+            >
+              {rangeError}
+            </p>
+          )}
         </div>
       )}
 
@@ -361,18 +394,27 @@ export default function HistoryPage() {
         />
       ) : (
         <>
+          {/* Fixed columns from a tablet up: auto layout gave "When" 81 px (3 lines) and the court
+              up to 5 lines while Student had 500 px spare (raters, 22 Dec 2026). */}
           <table
             aria-busy={history.isPlaceholderData}
-            className="w-full border-separate border-spacing-0 text-left max-md:block"
+            className="w-full border-separate border-spacing-0 text-left max-md:block md:table-fixed"
           >
             <caption className="sr-only">Bookings {RANGE_LABEL[preset]}</caption>
+            <colgroup className="max-md:hidden">
+              <col className="w-[22%]" />
+              <col className="w-[25%]" />
+              <col className="w-[27%]" />
+              <col className="w-[26%]" />
+            </colgroup>
             <thead className="max-md:sr-only">
               <tr className="text-sm font-semibold text-charcoal">
                 {['When', 'Court', 'Student', 'What happened'].map((h, i) => (
                   <th
                     key={h}
                     scope="col"
-                    className={`border-y border-line bg-paper px-4 py-2.5 ${i === 0 ? 'rounded-tl-xl border-l' : ''} ${i === 3 ? 'rounded-tr-xl border-r' : ''}`}
+                    // Sticky under the app bar, so a long list keeps its column names.
+                    className={`z-10 border-y border-line bg-paper px-4 py-2.5 whitespace-nowrap md:sticky md:top-[calc(var(--spacing-appbar)+env(safe-area-inset-top))] lg:top-16 ${i === 0 ? 'rounded-tl-xl border-l' : ''} ${i === 3 ? 'rounded-tr-xl border-r' : ''}`}
                   >
                     {h}
                   </th>
@@ -392,7 +434,7 @@ export default function HistoryPage() {
                     <td
                       className={`${cell} md:border-l max-md:p-0 max-md:font-semibold ${last ? 'md:rounded-bl-xl' : ''}`}
                     >
-                      {whenLabel(row.start_time, serverNow)}
+                      {keepTimeTogether(whenLabel(row.start_time, serverNow))}
                     </td>
                     <td className={`${cell} max-md:p-0 max-md:text-slate`}>
                       {row.sport_name} · {row.venue_name}
@@ -403,7 +445,7 @@ export default function HistoryPage() {
                         onClick={() => setStudent({ id: row.user_id, name: studentName(row) })}
                         // 44 px touch target (#92): the 24 px line plus an invisible ::before 10 px
                         // above and below, inside the cell padding, so the row keeps its height.
-                        className="relative min-w-11 rounded text-left font-semibold text-ink underline-offset-2 before:absolute before:inset-x-0 before:-inset-y-2.5 before:content-[''] hover:text-au-red hover:underline"
+                        className="relative min-w-11 rounded text-left font-semibold text-ink underline-offset-2 [overflow-wrap:anywhere] before:absolute before:inset-x-0 before:-inset-y-2.5 before:content-[''] hover:text-au-red hover:underline"
                       >
                         {studentName(row)}
                         <span className="sr-only">: show only their bookings</span>

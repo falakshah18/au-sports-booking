@@ -40,7 +40,7 @@ export function StudentLayout() {
             !staff && 'hidden lg:block',
           )}
         >
-          <div className="mx-auto flex h-appbar max-w-6xl items-center gap-6 px-4 lg:h-16 lg:gap-8 lg:px-6">
+          <div className="mx-auto flex h-appbar max-w-6xl items-center gap-6 px-4 lg:h-16 lg:gap-8 lg:px-6 xl:max-w-7xl">
             {/* min-h-11: a 44 px touch target (#92). aria-label is the only name: no double reading. */}
             <Link
               to="/book"
@@ -86,7 +86,9 @@ export function StudentLayout() {
         <main
           id="main"
           className={cn(
-            'mx-auto w-full max-w-6xl flex-1 px-5 pb-[calc(var(--spacing-tabbar)+2rem)] lg:px-6 lg:pt-10 lg:pb-16',
+            // Bottom: the tab bar, the home indicator under it (raters, 22 Dec 2026) and 2rem.
+            // Wider on big screens so the board shows more hours (desktop D01).
+            'mx-auto w-full max-w-6xl flex-1 px-5 pb-[calc(var(--spacing-tabbar)+env(safe-area-inset-bottom)+2rem)] lg:px-6 lg:pt-10 lg:pb-16 xl:max-w-7xl',
             // Phones: the same space above every page's first line (Book's eyebrow, the titles of
             // My bookings and Profile), and clear of the status bar in the installed app.
             staff ? 'pt-5' : 'pt-[max(1.75rem,calc(env(safe-area-inset-top)+0.75rem))]',

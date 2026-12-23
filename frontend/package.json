@@ -20,6 +20,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "e2e": "playwright test",
+    "e2e:mocks": "playwright test -c playwright.mocks.config.ts",
     "e2e:up": "node e2e/stack.ts up",
     "e2e:down": "node e2e/stack.ts down",
     "format": "prettier --write .",

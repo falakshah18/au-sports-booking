@@ -14,8 +14,14 @@ export type SubmitFailure =
   | { kind: 'connection'; message: string }
   | { kind: 'other'; message: string };
 
-/** Which side(s) a server message is about ("The back photo …"); both when it doesn't say. */
-function sidesFrom(message: string): IdCardSide[] {
+/**
+ * Which side(s) a refusal is about: `details.side` (the API sends it since 23 Dec 2026), else the
+ * side its message names ("The back photo …"), else both.
+ */
+function sidesFrom(details: unknown, message: string): IdCardSide[] {
+  const side =
+    details && typeof details === 'object' ? (details as { side?: unknown }).side : undefined;
+  if (side === 'front' || side === 'back') return [side];
   const front = /\bfront\b/i.test(message);
   const back = /\bback\b/i.test(message);
   if (front && !back) return ['front'];
@@ -25,7 +31,10 @@ function sidesFrom(message: string): IdCardSide[] {
 
 export function mapSubmitError(error: unknown): SubmitFailure {
   if (isApiError(error, 'INVALID_ID_CARD_FILE')) {
-    return { kind: 'photos', sides: sidesFrom(error.message), message: getErrorMessage(error) };
+    // The API's sentence names the side and says what to do ("The back photo is too small to
+    // read…"); the shared copy is only a fallback for an empty message.
+    const message = error.message.trim() || getErrorMessage(error);
+    return { kind: 'photos', sides: sidesFrom(error.details, error.message), message };
   }
   // nginx answers 413 with an HTML page, so there may be no error code (#84 maps it to
   // PAYLOAD_TOO_LARGE); the status alone is enough.

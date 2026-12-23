@@ -100,8 +100,9 @@ export function SportTiles({ sports, selectedId, onSelect, date, loading }: Spor
               <span
                 className={cn(
                   'block aspect-[11/10] overflow-hidden rounded-md bg-offwhite transition-shadow',
+                  // Rings are shadows, which Windows high contrast removes: an outline there.
                   on
-                    ? 'ring-2 ring-au-red ring-offset-2 ring-offset-paper'
+                    ? 'ring-2 ring-au-red ring-offset-2 ring-offset-paper forced-colors:outline-3 forced-colors:outline-offset-2 forced-colors:outline-[Highlight] forced-colors:outline-solid'
                     : 'group-hover:ring-1 group-hover:ring-line-strong group-hover:ring-offset-2 group-hover:ring-offset-paper',
                 )}
               >
@@ -115,7 +116,9 @@ export function SportTiles({ sports, selectedId, onSelect, date, loading }: Spor
               </span>
               <span
                 className={cn(
-                  'mt-2 block truncate font-display text-[0.875rem] leading-[1.2] whitespace-nowrap lg:text-[0.9375rem]',
+                  // Two lines rather than "Table tenn…" (raters, 22 Dec 2026: names clipped with
+                  // larger letter and word spacing).
+                  'mt-2 line-clamp-2 font-display text-[0.875rem] leading-[1.2] break-words lg:text-[0.9375rem]',
                   on ? 'text-au-red' : 'text-ink',
                 )}
               >

@@ -69,7 +69,8 @@ export function slotStatus({ state, selected = false, blockReason }: SlotStatusI
         ...base,
         display: 'limit',
         text: 'Limit reached',
-        srExtra: "you've used your bookings for today",
+        // The limit is per sport and per day, and the day may be tomorrow (raters, 22 Dec 2026).
+        srExtra: "you've used your bookings for this sport on this day",
         icon: Lock,
       };
     case 'past':
@@ -120,6 +121,10 @@ export const SLOT_KEY: ReadonlyArray<{
   { display: 'mine', label: 'Yours', meaning: 'you booked it' },
   { display: 'full', label: 'Booked', meaning: 'someone else has it' },
   { display: 'blocked', label: 'Closed', meaning: 'closed by the Sports Office, with the reason' },
-  { display: 'limit', label: 'Limit reached', meaning: "you've used today's bookings" },
+  {
+    display: 'limit',
+    label: 'Limit reached',
+    meaning: "you've used that day's bookings for the sport",
+  },
   { display: 'past', label: 'Over', meaning: 'the time has passed' },
 ];

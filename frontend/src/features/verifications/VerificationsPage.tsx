@@ -1,7 +1,8 @@
 import { ChevronLeft, CircleCheck, ListChecks, SearchX } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
-import { Button, EmptyState, PageHeader, useToast } from '@/components/ui';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Banner, Button, EmptyState, PageHeader, Skeleton, useToast } from '@/components/ui';
 import { getAdminStudent } from '@/lib/api/endpoints';
+import { getErrorMessage } from '@/lib/api/errors';
 import { useStaffHomeSummary } from '@/lib/api/queries';
 import { toIstDateString } from '@/lib/time';
 import { DESKTOP_QUERY, useMediaQuery } from '@/lib/useMediaQuery';
@@ -37,6 +38,14 @@ export default function VerificationsPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selecting, setSelecting] = useState(false);
   const [mobileList, setMobileList] = useState(false);
+  // After a decision or a step the panel is replaced: focus goes to the next student's name, not to
+  // the page (WCAG 2.4.3). A student picked in the list keeps focus in the list.
+  const [focusReview, setFocusReview] = useState(false);
+  // No student left after a decision: focus moves to the page's main region instead.
+  const [focusMain, setFocusMain] = useState(0);
+  useEffect(() => {
+    if (focusMain > 0) document.getElementById('main')?.focus();
+  }, [focusMain]);
 
   // Server clock for "waited 5 h" and the earliest end date (the Home summary is polled anyway).
   const { data: summary } = useStaffHomeSummary();
@@ -54,6 +63,9 @@ export default function VerificationsPage() {
   const queue = waitingQuery.data ?? listQuery.data;
   const waitingCount = queue?.waiting_count ?? 0;
   const oldest = queue?.oldest_waiting_since ?? null;
+  // Nothing loaded yet: never say "No one is waiting" or "all caught up" (raters, 22 Dec 2026: it
+  // showed while the badge said 22).
+  const loading = listQuery.isPending || (!queue && waitingQuery.isPending);
 
   // The last students on a later page were approved or rejected: show the new last page.
   if (page > 1 && listQuery.data && listQuery.data.items.length === 0) {
@@ -100,9 +112,14 @@ export default function VerificationsPage() {
     );
   }, [isWaitingView, students, selectedStudentId, view, toast]);
 
+  // Phones: the list and a student are two views of one page. A student opens at the top (not at
+  // the list's scroll position), and going back puts the list where it was (raters, 22 Dec 2026).
+  const listScroll = useRef(0);
   function select(id: string) {
+    if (!isDesktop) listScroll.current = window.scrollY;
     setSelectedId(id);
     setMobileList(false);
+    setFocusReview(false);
   }
 
   function step(delta: number, wrap = false) {
@@ -111,6 +128,7 @@ export default function VerificationsPage() {
     if (wrap) next = (next + students.length) % students.length;
     if (next < 0 || next >= students.length) return;
     setSelectedId(students[next].id);
+    setFocusReview(true);
   }
 
   /** After approve/reject the student leaves the queue: open the one after (or before) them. */
@@ -118,10 +136,13 @@ export default function VerificationsPage() {
     if (!students || selectedIndex < 0) return;
     const next = students[selectedIndex + 1] ?? students[selectedIndex - 1] ?? null;
     setSelectedId(next?.id ?? null);
+    if (next) setFocusReview(true);
+    else setFocusMain((n) => n + 1);
   }
 
-  const subtitle =
-    waitingCount === 0
+  const subtitle = loading
+    ? 'Loading students…'
+    : waitingCount === 0
       ? 'No one is waiting right now'
       : `${waitingCount} student${waitingCount === 1 ? '' : 's'} waiting${
           oldest && nowMs !== null ? ` · oldest sent ${waitedLong(oldest, nowMs)} ago` : ''
@@ -134,13 +155,14 @@ export default function VerificationsPage() {
       </Button>
     ) : undefined;
 
-  const emptyState = (framed?: boolean) =>
+  const emptyState = (framed?: boolean, className?: string) =>
     searchTerm(deferredQuery) !== '' ? (
       <EmptyState
         icon={SearchX}
         title="No students match your search"
         text="Check the spelling, or search by University email."
         framed={framed}
+        className={className}
       />
     ) : isWaitingView ? (
       <EmptyState
@@ -148,15 +170,34 @@ export default function VerificationsPage() {
         title="No IDs waiting — you're all caught up"
         text="New students show up here as soon as they send their ID photos."
         framed={framed}
+        className={className}
       />
     ) : (
       <EmptyState
         title="No students here"
         text="Pick another filter to see more students."
         framed={framed}
+        className={className}
       />
     );
-  const emptyList = emptyState();
+  // Inside the list's card: framed, with the card's 12 px padding, so the words line up with the
+  // search box (they sat flush with the card border; raters 22 Dec).
+  const emptyList = emptyState(true, 'px-3 pt-4');
+  // A refused search (or any failed load) is said as it is, never as "No students match".
+  const listError = listQuery.isError ? (
+    <div className="p-3">
+      <Banner
+        tone="danger"
+        title="We couldn't load the students"
+        text={getErrorMessage(listQuery.error)}
+        action={
+          <Button size="sm" variant="secondary" onClick={() => void listQuery.refetch()}>
+            Try again
+          </Button>
+        }
+      />
+    </div>
+  ) : null;
 
   const list = (
     <QueueList
@@ -165,6 +206,7 @@ export default function VerificationsPage() {
         setFilter(f);
         setPage(1);
         setSelectedId(null);
+        setFocusReview(false);
       }}
       counts={counts}
       query={query}
@@ -179,20 +221,14 @@ export default function VerificationsPage() {
       onPage={(p) => {
         setPage(p);
         setSelectedId(null);
+        setFocusReview(false);
       }}
       loading={listQuery.isPending}
       selectedId={selected?.id ?? null}
       onSelect={select}
       nowMs={nowMs}
-      empty={
-        isDesktop ? (
-          <p className="px-4 py-6 text-center text-[0.9375rem] text-slate">
-            {searchTerm(deferredQuery) ? 'No students match your search.' : 'No students here.'}
-          </p>
-        ) : (
-          emptyList
-        )
-      }
+      // Desktop: the panel beside the list already says why it is empty (said once, not twice).
+      empty={listError ?? (isDesktop ? null : emptyList)}
     />
   );
 
@@ -212,6 +248,7 @@ export default function VerificationsPage() {
         onDeciding={(id) => ownDecisions.current.add(id)}
         onDecided={openNextAfterDecision}
         onKeep={() => setSelectedId(selected.id)}
+        focusOnMount={focusReview}
       />
     ) : (
       <ManagePanel key={selected.id} student={selected} today={today} layout={layout} />
@@ -230,9 +267,20 @@ export default function VerificationsPage() {
 
   /* ── Desktop: list | review panel ── */
   if (isDesktop) {
+    const reviewing = !selecting && detail && isWaitingView;
     return (
       <>
         <PageHeader title="ID checks" subtitle={subtitle} actions={bulkButton} />
+        {/* 25 list rows sit before the panel in the tab order: one stop jumps past them. */}
+        {reviewing && (
+          <button
+            type="button"
+            onClick={() => document.getElementById('review-student-name')?.focus()}
+            className="sr-only mb-3 rounded-au bg-white px-3 py-2 font-semibold text-au-red focus:not-sr-only focus:inline-block"
+          >
+            Skip to the student under review
+          </button>
+        )}
         <div className="grid grid-cols-[18rem_minmax(0,1fr)] items-start gap-5 xl:grid-cols-[21rem_minmax(0,1fr)]">
           {list}
           <div className="min-w-0">
@@ -240,7 +288,9 @@ export default function VerificationsPage() {
               bulkPanel
             ) : detail ? (
               detail
-            ) : (
+            ) : loading ? (
+              <ReviewSkeleton />
+            ) : listError ? null : (
               <div className="rounded-au border border-line bg-white">{emptyState(true)}</div>
             )}
           </div>
@@ -252,7 +302,86 @@ export default function VerificationsPage() {
   /* ── Mobile: one student at a time, or the list ── */
   if (selecting) return bulkPanel;
 
-  const showList = mobileList || !detail;
+  // Until the first page arrives the page can't know whether to show the list or a student, so it
+  // shows neither (the list used to flash, then flip to a student under the user's thumb).
+  if (loading && !mobileList) {
+    return (
+      <>
+        <PageHeader title="ID checks" subtitle={subtitle} className="sr-only" />
+        <ReviewSkeleton />
+      </>
+    );
+  }
+
+  return (
+    <MobileView
+      showList={mobileList || !detail}
+      listScroll={listScroll}
+      subtitle={subtitle}
+      bulkButton={bulkButton}
+      list={list}
+      detail={detail}
+      showBulkLink={Boolean(isWaitingView && bulkButton)}
+      onShowList={() => setMobileList(true)}
+      onSelectSeveral={() => setSelecting(true)}
+    />
+  );
+}
+
+function ReviewSkeleton() {
+  return (
+    <div
+      aria-busy="true"
+      className="flex flex-col gap-4 rounded-au border border-line bg-white p-5"
+    >
+      <span className="sr-only" role="status">
+        Loading students
+      </span>
+      <div className="flex items-center gap-3">
+        <Skeleton className="size-14 rounded-full" />
+        <div className="flex flex-1 flex-col gap-2">
+          <Skeleton className="h-6 w-48 max-w-full" />
+          <Skeleton className="h-4 w-64 max-w-full" />
+        </div>
+      </div>
+      <div className="grid max-w-md grid-cols-2 gap-4">
+        <Skeleton className="h-40 rounded-au" />
+        <Skeleton className="h-40 rounded-au" />
+      </div>
+    </div>
+  );
+}
+
+interface MobileViewProps {
+  showList: boolean;
+  listScroll: { current: number };
+  subtitle: string;
+  bulkButton: ReactNode;
+  list: ReactNode;
+  detail: ReactNode;
+  showBulkLink: boolean;
+  onShowList: () => void;
+  onSelectSeveral: () => void;
+}
+
+/** Phones: the list, or one student. A student opens at the top; the list comes back where it was. */
+function MobileView({
+  showList,
+  listScroll,
+  subtitle,
+  bulkButton,
+  list,
+  detail,
+  showBulkLink,
+  onShowList,
+  onSelectSeveral,
+}: MobileViewProps) {
+  useEffect(() => {
+    (document.scrollingElement ?? document.documentElement).scrollTop = showList
+      ? listScroll.current
+      : 0;
+  }, [showList, listScroll]);
+
   return (
     <>
       <PageHeader
@@ -266,21 +395,23 @@ export default function VerificationsPage() {
       ) : (
         <>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            {/* -mx-4: the ghost buttons' 16 px padding, so their icons sit on the content edge. */}
             <Button
               variant="ghost"
               size="sm"
               leadingIcon={ChevronLeft}
-              className="-ml-3"
-              onClick={() => setMobileList(true)}
+              className="-ml-4"
+              onClick={onShowList}
             >
               All students
             </Button>
-            {isWaitingView && bulkButton && (
+            {showBulkLink && (
               <Button
                 variant="ghost"
                 size="sm"
                 leadingIcon={ListChecks}
-                onClick={() => setSelecting(true)}
+                className="-mr-4"
+                onClick={onSelectSeveral}
               >
                 Select several
               </Button>

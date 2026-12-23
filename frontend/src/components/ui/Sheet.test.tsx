@@ -159,3 +159,162 @@ describe('Sheet: behaviour (both looks)', () => {
     expect(document.querySelector('img')).toBeNull();
   });
 });
+
+/*
+ * Raters, 22 Dec 2026 (student panel, all five lenses). On an iPhone held sideways (814 x 380) the
+ * booking sheet was capped at 350 px with only the details list scrolling (16 px tall), so the
+ * Book button could not be reached; the Invite sheet's scroll area could not be scrolled with the
+ * keyboard (axe "scrollable-region-focusable"); the Undo toast drew over the sheet's buttons; and
+ * Android's Back button left the page instead of closing the sheet.
+ */
+describe('Sheet: short screens (the whole body scrolls, the footer stays)', () => {
+  it.each<Surface>(['default', 'native'])(
+    '%s: media, title and content sit in one scroll area; the footer is outside it',
+    (surface) => {
+      const { dialog } = renderSheet(
+        {
+          media: <img src="/court.webp" alt="Court 3 of the badminton hall" />,
+          footer: <button type="button">Book it</button>,
+          children: <p>Details</p>,
+        },
+        surface,
+      );
+      const body = dialog.querySelector<HTMLElement>('[data-sheet-body]')!;
+      expect(body).toHaveClass('overflow-y-auto', 'min-h-0', 'flex-1');
+      expect(within(body).getByText('Details')).toBeInTheDocument();
+      if (surface === 'native') {
+        expect(
+          within(body).getByRole('img', { name: 'Court 3 of the badminton hall' }),
+        ).toBeInTheDocument();
+        expect(within(body).getByRole('heading', { level: 2 })).toBeInTheDocument();
+      }
+      const footer = dialog.querySelector<HTMLElement>('[data-sheet-footer]')!;
+      expect(footer).toHaveClass('shrink-0');
+      expect(body.contains(footer)).toBe(false);
+      expect(within(footer).getByRole('button', { name: 'Book it' })).toBeInTheDocument();
+    },
+  );
+
+  it('the panel never grows past the screen (dynamic viewport units on phones and desktop)', () => {
+    const { dialog } = renderSheet({}, 'native');
+    expect(dialog.className).toMatch(/max-h-\[92dvh\]/);
+    expect(dialog.className).toMatch(/md:max-h-\[calc\(100dvh-3rem\)\]/);
+  });
+
+  it('the scroll area is a named region that keyboard users can scroll (tabindex 0)', () => {
+    const { dialog } = renderSheet({ children: <p>Long text</p> }, 'native');
+    const body = dialog.querySelector<HTMLElement>('[data-sheet-body]')!;
+    expect(body).toHaveAttribute('role', 'region');
+    expect(body).toHaveAccessibleName('Add staff member');
+    expect(body).toHaveAttribute('tabindex', '0');
+  });
+
+  it('the media can be hidden on short screens', () => {
+    const { dialog } = renderSheet(
+      { media: <img src="/court.webp" alt="Court 3 of the badminton hall" /> },
+      'native',
+    );
+    const media = within(dialog).getByRole('img', {
+      name: 'Court 3 of the badminton hall',
+    }).parentElement!;
+    expect(media.className).toMatch(/\[@media\(max-height:500px\)\]:hidden/);
+  });
+
+  it('keeps clear of the notch and the home indicator (iPhone held sideways)', () => {
+    const { dialog } = renderSheet({}, 'native');
+    // The layer that places the panel: insets on both sides, and at least 1.5rem from md up.
+    const layer = dialog.parentElement!;
+    expect(layer.className).toMatch(/pl-\[env\(safe-area-inset-left\)\]/);
+    expect(layer.className).toMatch(/pr-\[env\(safe-area-inset-right\)\]/);
+    expect(layer.className).toMatch(/md:pl-\[max\(1\.5rem,env\(safe-area-inset-left\)\)\]/);
+    expect(layer.className).toMatch(/md:pr-\[max\(1\.5rem,env\(safe-area-inset-right\)\)\]/);
+    expect(layer.className).toMatch(/md:pb-\[max\(1\.5rem,env\(safe-area-inset-bottom\)\)\]/);
+  });
+
+  it('a sheet without a footer keeps its last line above the home indicator', () => {
+    const { dialog } = renderSheet({ footer: undefined }, 'native');
+    const body = dialog.querySelector<HTMLElement>('[data-sheet-body]')!;
+    expect(body.className).toMatch(/pb-\[env\(safe-area-inset-bottom\)\]/);
+  });
+
+  it('with a footer, the footer (not the body) takes the home-indicator space', () => {
+    const { dialog } = renderSheet({ footer: <button type="button">Book</button> }, 'native');
+    const body = dialog.querySelector<HTMLElement>('[data-sheet-body]')!;
+    expect(body.className).not.toMatch(/safe-area-inset-bottom/);
+    const footer = dialog.querySelector<HTMLElement>('[data-sheet-footer]')!;
+    expect(footer.className).toMatch(/env\(safe-area-inset-bottom\)/);
+  });
+});
+
+describe('Sheet: toasts go inside the open sheet, above its footer', () => {
+  it('a toast shown while the sheet is open renders in the sheet, never over its buttons', async () => {
+    const { ToastProvider } = await import('./toast/ToastProvider');
+    const { useToast } = await import('./toast/useToast');
+    function Page() {
+      const toast = useToast();
+      const [open, setOpen] = useState(true);
+      return (
+        <>
+          <button type="button" onClick={() => toast.show({ message: 'Booked. Undo' })}>
+            Toast
+          </button>
+          <Sheet
+            open={open}
+            onClose={() => setOpen(false)}
+            title="Invite friends"
+            footer={<button type="button">Save image</button>}
+          >
+            <p>Card</p>
+          </Sheet>
+        </>
+      );
+    }
+    render(
+      <ToastProvider>
+        <Page />
+      </ToastProvider>,
+    );
+    const user = userEvent.setup();
+    const dialog = screen.getByRole('dialog', { name: 'Invite friends' });
+    // The page button sits behind the modal; fire it directly.
+    screen.getByRole('button', { name: 'Toast' }).click();
+    const message = await within(dialog).findByText('Booked. Undo');
+    const footer = dialog.querySelector('[data-sheet-footer]')!;
+    // In the dialog, before the footer, not fixed over it.
+    expect(message.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(message.closest('[data-toast-slot]')).not.toBeNull();
+    // Closing the sheet puts the toast back at the bottom of the screen.
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByText('Booked. Undo').closest('.fixed')).not.toBeNull();
+  });
+});
+
+describe('Sheet: the Back button closes it (closeOnBack)', () => {
+  it('opening adds one history entry; Back closes the sheet and stays on the page', async () => {
+    const before = window.history.length;
+    const { onClose } = renderSheet({ closeOnBack: true }, 'native');
+    expect(window.history.length).toBe(before + 1);
+    window.history.back();
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it('closing it another way takes the entry off again, so Back is not needed twice', async () => {
+    function Page() {
+      const [open, setOpen] = useState(true);
+      return <Sheet open={open} onClose={() => setOpen(false)} title="Book" closeOnBack />;
+    }
+    const back = vi.spyOn(window.history, 'back');
+    render(<Page />);
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await vi.waitFor(() => expect(back).toHaveBeenCalledTimes(1));
+    back.mockRestore();
+  });
+
+  it('without closeOnBack nothing is pushed (staff sheets keep their behaviour)', () => {
+    const push = vi.spyOn(window.history, 'pushState');
+    renderSheet({}, 'native');
+    expect(push).not.toHaveBeenCalled();
+    push.mockRestore();
+  });
+});

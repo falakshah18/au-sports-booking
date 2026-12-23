@@ -6,23 +6,27 @@ export interface QuotaLineProps {
   summary: QuotaSummary | null;
   /** "today" or "on Sat, 12 Dec". */
   when: string;
+  /** The sport on screen: the limit is per sport, so the line names it. */
+  sportName?: string;
   loading?: boolean;
   className?: string;
 }
 
 /**
- * The daily quota as one line at the top right of Book a court: "**2** left today" (per sport) or
- * "**Once** per court today" (per court). At zero it reads "Limit reached for today" in amber; the
- * board still shows. Replaces the old quota card on every screen size (the rules live on Profile).
+ * The daily quota as one line at the top right of Book a court: "**2** Badminton bookings left
+ * today" (per sport; the sport is named since 23 Dec 2026, raters read "1 left today" as the whole
+ * day's limit) or "**Once** per court today" (per court). At zero it reads "Badminton: limit
+ * reached for today" in amber; the board still shows. The rules live on Profile.
  */
-export function QuotaLine({ summary, when, loading, className }: QuotaLineProps) {
+export function QuotaLine({ summary, when, sportName, loading, className }: QuotaLineProps) {
   if (!summary) {
     return loading ? <Skeleton className={cn('h-4 w-40 rounded-au', className)} /> : null;
   }
   if (summary.usedUp) {
     return (
       <p className={cn('text-[0.875rem] font-semibold text-amber', className)}>
-        Limit reached {when === 'today' ? 'for today' : when}
+        {sportName ? `${sportName}: limit` : 'Limit'} reached{' '}
+        {when === 'today' ? 'for today' : when}
       </p>
     );
   }
@@ -37,7 +41,9 @@ export function QuotaLine({ summary, when, loading, className }: QuotaLineProps)
         </>
       ) : (
         <>
-          <b className="font-semibold text-ink">{summary.remaining}</b> left {when}
+          <b className="font-semibold text-ink">{summary.remaining}</b>{' '}
+          {sportName ? `${sportName} ` : ''}
+          {summary.remaining === 1 ? 'booking' : 'bookings'} left {when}
         </>
       )}
     </p>

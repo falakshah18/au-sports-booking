@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CourtSlots, Slot, SlotState } from '@/lib/api/types';
@@ -99,7 +99,7 @@ describe('CourtsTimesBoard', () => {
       '4:00 PM, Closed · Practice, Court 1',
       '2:00 PM, Free, Court 2, book the whole court',
       '3:00 PM, Yours, Court 2',
-      "4:00 PM, Limit reached, Court 2, you've used your bookings for today",
+      "4:00 PM, Limit reached, Court 2, you've used your bookings for this sport on this day",
     ]);
     await user.click(within(table).getByRole('button', { name: /^3:00 PM, Free, Court 1/ }));
     expect(onPick).toHaveBeenCalledTimes(1);
@@ -247,7 +247,7 @@ describe('CourtsTimesBoard — the scroll track under the board', () => {
     widths(800, 400);
     const { container } = renderBoard();
     const scroller = container.querySelector('.overflow-x-auto') as HTMLElement;
-    const track = scroller.nextElementSibling as HTMLElement;
+    const track = container.querySelector('.h-\\[3px\\]') as HTMLElement;
     expect(track).toHaveAttribute('aria-hidden', 'true');
     const bar = track.firstElementChild as HTMLElement;
     expect(bar.style.width).toBe('50%');
@@ -285,9 +285,7 @@ describe('CourtsTimesBoard — the scroll track under the board', () => {
 
 describe('BoardNote', () => {
   const note = (props: Partial<Parameters<typeof BoardNote>[0]> = {}) => {
-    const { container } = render(
-      <BoardNote courts={[]} readOnly={false} desktop={false} now={NOW} {...props} />,
-    );
+    const { container } = render(<BoardNote courts={[]} readOnly={false} now={NOW} {...props} />);
     return container.querySelector('p')!.textContent;
   };
 
@@ -301,7 +299,7 @@ describe('BoardNote', () => {
         ],
       }),
     ).toBe(
-      'Court 1, Court 2 and Court 3 are closed 6:00 – 7:00 PM for practice. Each slot is one hour. Tap a free time to book it.',
+      'Court 1, Court 2 and Court 3 are closed 6:00 – 7:00 PM for practice. Each slot is one hour. Choose a free time to book it.',
     );
   });
 
@@ -315,10 +313,9 @@ describe('BoardNote', () => {
             slot(19, 'blocked', 'Net repair'),
           ]),
         ],
-        desktop: true,
       }),
     ).toBe(
-      'Court 1 is closed 5:00 – 7:00 PM for team practice. Court 1 is closed 7:00 – 8:00 PM for net repair. Each slot is one hour. Click a free time to book it.',
+      'Court 1 is closed 5:00 – 7:00 PM for team practice. Court 1 is closed 7:00 – 8:00 PM for net repair. Each slot is one hour. No free times are left on this day.',
     );
   });
 
@@ -331,7 +328,7 @@ describe('BoardNote', () => {
       ],
     });
     expect(text).toBe(
-      'Court 1 is closed 4:00 – 5:00 PM for a. Court 2 is closed 5:00 – 6:00 PM for b. Other closed times say why in the cell. Each slot is one hour. Tap a free time to book it.',
+      'Court 1 is closed 4:00 – 5:00 PM for a. Court 2 is closed 5:00 – 6:00 PM for b. Other closed times say why in the cell. Each slot is one hour. No free times are left on this day.',
     );
   });
 
@@ -340,7 +337,9 @@ describe('BoardNote', () => {
       note({
         courts: [court(1, 'Court 1', [slot(16, 'blocked', '   '), slot(17, 'blocked', null)])],
       }),
-    ).toBe('Court 1 is closed 4:00 – 6:00 PM. Each slot is one hour. Tap a free time to book it.');
+    ).toBe(
+      'Court 1 is closed 4:00 – 6:00 PM. Each slot is one hour. No free times are left on this day.',
+    );
   });
 
   it.each([
@@ -351,7 +350,7 @@ describe('BoardNote', () => {
     ['  Cleaning  ', 'for cleaning.'],
   ])('writes the reason %j into the sentence cleanly', (reason, words) => {
     expect(note({ courts: [court(1, 'Court 1', [slot(16, 'blocked', reason)])] })).toBe(
-      `Court 1 is closed 4:00 – 5:00 PM ${words} Each slot is one hour. Tap a free time to book it.`,
+      `Court 1 is closed 4:00 – 5:00 PM ${words} Each slot is one hour. No free times are left on this day.`,
     );
   });
 
@@ -365,7 +364,7 @@ describe('BoardNote', () => {
         ],
       }),
     ).toBe(
-      'Court 1 is closed 6:00 – 7:00 PM for practice. Court 2 is closed 7:00 – 8:00 PM for coaching. Each slot is one hour. Tap a free time to book it.',
+      'Court 1 is closed 6:00 – 7:00 PM for practice. Court 2 is closed 7:00 – 8:00 PM for coaching. Each slot is one hour. No free times are left on this day.',
     );
   });
 
@@ -385,7 +384,181 @@ describe('BoardNote', () => {
     );
   });
 
-  it('with no courts says only how to book', () => {
-    expect(note()).toBe('Tap a free time to book it.');
+  it('with no courts says nothing is free, never how to book', () => {
+    expect(note()).toBe('No free times are left on this day.');
+  });
+
+  it('says the quota is why nothing can be booked, not that nothing is free', () => {
+    expect(note({ courts: [court(1, 'Court 1', [slot(18, 'limit')])] })).toBe(
+      "Each slot is one hour. You've used your bookings for this day.",
+    );
+  });
+
+  it('still invites a choice while a slot is free', () => {
+    expect(note({ courts: [court(1, 'Court 1', [slot(18, 'last')])] })).toBe(
+      'Each slot is one hour. Choose a free time to book it.',
+    );
+  });
+});
+
+/*
+ * Raters, 22 Dec 2026 (a11y): every cell was a tab stop, 24 per court, so a keyboard user had to
+ * press Tab about 100 times to get past the board. Now the board is one tab stop and the arrow keys
+ * move between cells (a roving tabindex); the cells keep their full names.
+ */
+describe('CourtsTimesBoard: one tab stop, arrow keys inside', () => {
+  const cells = () => screen.getAllByRole('button').filter((b) => b.hasAttribute('data-state'));
+  const tabStops = () => cells().filter((b) => b.tabIndex === 0);
+
+  it('only one cell is in the tab order: the first free one', () => {
+    renderBoard();
+    expect(tabStops()).toHaveLength(1);
+    expect(tabStops()[0]).toHaveAccessibleName('3:00 PM, Free, Court 1, book the whole court');
+    for (const cell of cells()) expect([0, -1]).toContain(cell.tabIndex);
+  });
+
+  it('the cell the sheet is open for (or the linked one) is the tab stop', () => {
+    renderBoard({ selectedKey: slotKey(2, iso(14 * 60)) });
+    expect(tabStops()[0]).toHaveAccessibleName(/^2:00 PM, .*Court 2/);
+  });
+
+  it('arrows move across times and courts, Home/End to the row ends, and never wrap', async () => {
+    const user = userEvent.setup();
+    renderBoard();
+    await user.tab(); // "Earlier times (1)" in the head row
+    await user.tab(); // the board's one stop
+    expect(document.activeElement).toHaveAccessibleName(/^3:00 PM, Free, Court 1/);
+    await user.keyboard('{ArrowRight}');
+    expect(document.activeElement).toHaveAccessibleName(/^4:00 PM, .*Court 1/);
+    await user.keyboard('{ArrowRight}');
+    expect(document.activeElement).toHaveAccessibleName(/^4:00 PM, .*Court 1/);
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toHaveAccessibleName(/^4:00 PM, .*Court 2/);
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toHaveAccessibleName(/^4:00 PM, .*Court 2/);
+    await user.keyboard('{Home}');
+    expect(document.activeElement).toHaveAccessibleName(/^2:00 PM, .*Court 2/);
+    await user.keyboard('{End}');
+    expect(document.activeElement).toHaveAccessibleName(/^4:00 PM, .*Court 2/);
+    await user.keyboard('{ArrowUp}{ArrowLeft}');
+    expect(document.activeElement).toHaveAccessibleName(/^3:00 PM, .*Court 1/);
+    // The cell last visited stays the tab stop: Tab out and back lands there.
+    expect(tabStops()).toEqual([document.activeElement]);
+  });
+
+  it('Ctrl+Home and Ctrl+End go to the first and last cell of the board', async () => {
+    const user = userEvent.setup();
+    renderBoard();
+    act(() => tabStops()[0].focus());
+    await user.keyboard('{Control>}{End}{/Control}');
+    expect(document.activeElement).toHaveAccessibleName(/^4:00 PM, .*Court 2/);
+    await user.keyboard('{Control>}{Home}{/Control}');
+    expect(document.activeElement).toHaveAccessibleName(/^2:00 PM, .*Court 1/);
+  });
+
+  it('one Tab leaves the board for what comes after it', async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <CourtsTimesBoard
+          courts={[court(1, 'Court 1', [slot(15, 'open'), slot(16, 'open'), slot(17, 'open')])]}
+          sportName="Badminton"
+          showEarlier={false}
+          onToggleEarlier={() => {}}
+          selectedKey={null}
+          highlightKey={null}
+          onPick={() => {}}
+          now={NOW}
+        />
+        <button type="button">After the board</button>
+      </>,
+    );
+    await user.tab();
+    expect(document.activeElement).toHaveAccessibleName(/^3:00 PM/);
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'After the board' })).toHaveFocus();
+  });
+
+  it('Enter on the focused cell still opens it', async () => {
+    const user = userEvent.setup();
+    const { onPick } = renderBoard();
+    act(() => tabStops()[0].focus());
+    await user.keyboard('{ArrowDown}{ArrowLeft}{Enter}');
+    expect(onPick).toHaveBeenCalledWith(
+      expect.objectContaining({ venue_id: 2 }),
+      expect.objectContaining({ start: iso(14 * 60) }),
+    );
+  });
+
+  it("says how to move, as the table's description (the name stays short)", () => {
+    const { table } = renderBoard();
+    expect(table).toHaveAccessibleName(
+      'Badminton: courts and times. Each cell says if the court is free.',
+    );
+    expect(table).toHaveAccessibleDescription(
+      'Use the arrow keys to move between times and courts.',
+    );
+  });
+
+  it('a board that changes (a slot booked, earlier times shown) keeps exactly one tab stop', () => {
+    const { rerender } = renderBoard();
+    rerender(
+      <CourtsTimesBoard
+        courts={[court(3, 'Court 3', [slot(18, 'open')])]}
+        sportName="Badminton"
+        showEarlier
+        onToggleEarlier={() => {}}
+        selectedKey={null}
+        highlightKey={null}
+        onPick={() => {}}
+        now={NOW}
+      />,
+    );
+    expect(tabStops()).toHaveLength(1);
+    expect(tabStops()[0]).toHaveAccessibleName(/^6:00 PM, Free, Court 3/);
+  });
+});
+
+/*
+ * Raters, 22 Dec 2026 (desktop D01): the board was cut off at every desktop size with nothing to
+ * say there were more times; a mouse user without a trackpad could not scroll it.
+ */
+describe('CourtsTimesBoard: earlier and later buttons when the board is wider than the screen', () => {
+  function overflow(scroller: HTMLElement, { scrollWidth = 1200, clientWidth = 600 } = {}) {
+    Object.defineProperty(scroller, 'scrollWidth', { configurable: true, value: scrollWidth });
+    Object.defineProperty(scroller, 'clientWidth', { configurable: true, value: clientWidth });
+    const scrollBy = vi.fn((options?: ScrollToOptions) => {
+      const left = options?.left ?? 0;
+      scroller.scrollLeft = Math.max(
+        0,
+        Math.min(scrollWidth - clientWidth, scroller.scrollLeft + left),
+      );
+      fireEvent.scroll(scroller);
+    });
+    scroller.scrollBy = scrollBy as unknown as HTMLElement['scrollBy'];
+    fireEvent.scroll(scroller);
+    return scrollBy;
+  }
+
+  it('shows two buttons that scroll most of a screen, off at each end', async () => {
+    const user = userEvent.setup();
+    const { table } = renderBoard();
+    const scroller = table.parentElement!;
+    const scrollBy = overflow(scroller);
+    const later = await screen.findByRole('button', { name: 'Scroll to later times' });
+    const earlier = screen.getByRole('button', { name: 'Scroll to earlier times' });
+    expect(earlier).toHaveAttribute('aria-disabled', 'true');
+    await user.click(later);
+    expect(scrollBy).toHaveBeenCalledWith(expect.objectContaining({ left: 480 }));
+    await user.click(later);
+    expect(later).toHaveAttribute('aria-disabled', 'true');
+    expect(earlier).not.toHaveAttribute('aria-disabled');
+    await user.click(earlier);
+    expect(scrollBy).toHaveBeenLastCalledWith(expect.objectContaining({ left: -480 }));
+  });
+
+  it('has no buttons when everything fits', () => {
+    renderBoard();
+    expect(screen.queryByRole('button', { name: 'Scroll to later times' })).not.toBeInTheDocument();
   });
 });

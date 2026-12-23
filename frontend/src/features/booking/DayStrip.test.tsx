@@ -82,3 +82,48 @@ describe('DayStrip', () => {
     expect(days[3]).toHaveAttribute('data-date', '2027-01-01');
   });
 });
+
+/*
+ * Raters, 22 Dec 2026: Chrome read "Today , 11 December" (a space from the stacked lines), the
+ * buttons were 36px wide at 320px and "Today" ran out of its chip at 130% text, and in Windows
+ * high contrast the selected day looked like the others.
+ */
+describe('DayStrip: names, small screens, high contrast', () => {
+  it('names each day in one string, so no browser adds a space before the comma', () => {
+    const { days } = renderStrip();
+    expect(days[0]).toHaveAttribute('aria-label', 'Today, 11 December');
+    expect(days[3]).toHaveAttribute('aria-label', 'Mon, 14 December, not open yet');
+  });
+
+  it('keeps every day at least 44px wide and scrolls the strip instead of squeezing it', () => {
+    renderStrip();
+    const strip = screen.getByRole('group', { name: 'Day' });
+    expect(strip.className).toContain('grid-cols-[repeat(7,minmax(2.75rem,1fr))]');
+    expect(strip.parentElement).toHaveClass('overflow-x-auto');
+    for (const label of strip.querySelectorAll('span')) {
+      if (label.textContent === 'Today') expect(label).toHaveClass('whitespace-nowrap');
+    }
+  });
+
+  it('marks the selected day with the system highlight in forced colours', () => {
+    const { days } = renderStrip('2026-12-12');
+    expect(days[1]).toHaveClass('forced-colors:bg-[Highlight]');
+    expect(days[0]).not.toHaveClass('forced-colors:bg-[Highlight]');
+    // Every day keeps an edge in high contrast (a transparent border becomes visible there).
+    for (const day of days) expect(day).toHaveClass('border', 'border-transparent');
+  });
+
+  it('greys out the days that are not open yet in forced colours (GrayText), not like buttons', () => {
+    const { days } = renderStrip(TODAY, 2);
+    const closed = days.filter((day) => day.getAttribute('aria-disabled') === 'true');
+    expect(closed.length).toBeGreaterThan(0);
+    for (const day of closed) {
+      expect(day).toHaveClass('forced-colors:border-[GrayText]');
+      for (const span of day.querySelectorAll('span')) {
+        expect(span).toHaveClass('forced-colors:text-[GrayText]');
+      }
+    }
+    const open = days.find((day) => !day.hasAttribute('aria-disabled'))!;
+    expect(open).not.toHaveClass('forced-colors:border-[GrayText]');
+  });
+});

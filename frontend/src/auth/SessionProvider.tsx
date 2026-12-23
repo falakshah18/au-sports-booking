@@ -1,10 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useMemo, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { clearOnboardingDraft } from '@/features/onboarding/draft';
 import { logout } from '@/lib/api/endpoints';
 import { useMe } from '@/lib/api/queries';
 import { queryKeys } from '@/lib/api/queryKeys';
+import { rememberSignedIn } from '@/lib/api/sessionHint';
 import { isStaffRole } from '@/lib/api/types';
 import { SessionContext, type Session } from './sessionContext';
 import { useSessionEvents } from './useSessionEvents';
@@ -33,6 +34,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [navigate, queryClient]);
 
   const { data, status: queryStatus, error, refetch } = meQuery;
+
+  // The "signed in" flag that lets the production app skip `GET /me` for signed-out visitors
+  // (`hasSessionHint`): set once a user is known (sign-in, `GET /me`), cleared when the session
+  // ends (sign-out, a 401). Left alone while loading or after a network error.
+  useEffect(() => {
+    if (data) rememberSignedIn(true);
+    else if (data === null) rememberSignedIn(false);
+  }, [data]);
 
   const refresh = useCallback(async () => {
     await refetch();

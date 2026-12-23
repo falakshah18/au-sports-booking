@@ -5,7 +5,7 @@ import { db, resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { setPersonaId } from '@/mocks/personas';
 import { ensureMockCsrfCookie } from '@/mocks/utils';
-import { createTestQueryClient, makeMe, makeSession, renderWithProviders } from '@/test/utils';
+import { createTestQueryClient, makeMe, makeSession, renderRoutes } from '@/test/utils';
 import SettingsPage from './SettingsPage';
 
 /**
@@ -30,9 +30,10 @@ const RANGE_ERROR = 'Approved access must last 1 to 60 months.';
 
 function renderPage() {
   const me = makeMe({ id: 'u-sonia', role: 'super_admin', full_name: 'Sonia Mehta' });
-  return renderWithProviders(<SettingsPage />, {
+  return renderRoutes([{ path: '/admin/settings', element: <SettingsPage /> }], {
     session: makeSession(me),
     queryClient: createTestQueryClient(),
+    initialPath: '/admin/settings',
   });
 }
 
@@ -147,12 +148,15 @@ describe('Renewal months box: what it refuses', () => {
   });
 
   it('leading zeros inside the range are read as the number (007 → 7)', async () => {
+    const opened = db.settings.updated_at;
     const bodies = countPatches();
     const { user } = await typeMonths('007');
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
 
     expect(await screen.findByText(/Booking rules saved/)).toBeInTheDocument();
-    await waitFor(() => expect(bodies).toEqual([{ verification_validity_months: 7 }]));
+    await waitFor(() =>
+      expect(bodies).toEqual([{ verification_validity_months: 7, based_on_updated_at: opened }]),
+    );
   });
 
   it('Discard puts back the saved value and clears the error', async () => {

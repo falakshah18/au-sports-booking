@@ -68,6 +68,41 @@ describe('RootLayout document title', () => {
     expect(document.head.querySelector('script')).toBeNull();
   });
 
+  // index.html has its own <title> (shown before the script runs). React 19 hoisted a second one
+  // from here, so every page had two (invalid HTML; some link-preview bots read the last one).
+  describe('one <title> element only (cross-browser report, 23 Dec 2026)', () => {
+    function withStaticTitle() {
+      document.head.querySelectorAll('title').forEach((t) => t.remove());
+      const title = document.createElement('title');
+      title.textContent = 'Ahmedabad University Sports Booking';
+      document.head.append(title);
+      return title;
+    }
+
+    it("names the page in index.html's own <title> instead of adding one", async () => {
+      const staticTitle = withStaticTitle();
+      renderAt('/book');
+      expect(await screen.findByText('Book page')).toBeInTheDocument();
+      await waitFor(() =>
+        expect(staticTitle.textContent).toBe('Book a court · Ahmedabad University Sports Booking'),
+      );
+      expect(document.querySelectorAll('title')).toHaveLength(1);
+    });
+
+    it('stays at one element across many navigations', async () => {
+      withStaticTitle();
+      const { router } = renderAt('/untitled');
+      for (const path of ['/book', '/hostile', '/untitled', '/book', '/book']) {
+        await act(() => router.navigate(path));
+      }
+      await waitFor(() =>
+        expect(document.title).toBe('Book a court · Ahmedabad University Sports Booking'),
+      );
+      expect(document.querySelectorAll('title')).toHaveLength(1);
+      expect(document.body.querySelector('title')).toBeNull();
+    });
+  });
+
   it('offers the skip link to the main content', async () => {
     renderAt('/book');
     expect(await screen.findByRole('link', { name: /skip/i })).toHaveAttribute('href', '#main');

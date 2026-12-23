@@ -6,6 +6,7 @@ import { whenLabel } from '@/features/history/dates';
 import { getEmailOutboxSummary, listEmailOutbox, retryEmail } from '@/lib/api/endpoints';
 import { getErrorMessage } from '@/lib/api/errors';
 import { queryKeys } from '@/lib/api/queryKeys';
+import { useSingleFlight } from '@/lib/useSingleFlight';
 import { delayedText, emailProblems, failedText, jobLine, templateLabel } from './emailCopy';
 
 /**
@@ -44,6 +45,8 @@ export function EmailProblems() {
     },
     onError: (error) => toast.show({ tone: 'danger', message: getErrorMessage(error) }),
   });
+  // One retry however fast the taps (raters, 22 Dec 2026: a double tap sent two).
+  const flight = useSingleFlight(retry.isPending);
 
   if (!canView) return null;
   if (summary.isPending) return <Skeleton className="mb-5 h-14 rounded-au" />;
@@ -103,10 +106,15 @@ export function EmailProblems() {
                     key={email.id}
                     className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line px-4 py-3 first:border-t-0"
                   >
-                    <div className="min-w-0 flex-1">
+                    {/* Full width on a phone, so the button goes under the text (raters). */}
+                    <div className="min-w-0 flex-1 basis-full sm:basis-0">
                       <p className="text-ink">
                         <span className="font-semibold">{templateLabel(email.template)}</span> to{' '}
-                        {email.to_email}
+                        {/* inline-block: a short address moves to the next line whole instead of
+                            breaking at its hyphen; only one longer than the line breaks inside. */}
+                        <span className="inline-block max-w-full wrap-anywhere">
+                          {email.to_email}
+                        </span>
                       </p>
                       <p className="text-[0.9375rem] text-slate">
                         <time dateTime={email.created_at}>{whenLabel(email.created_at)}</time>
@@ -118,7 +126,9 @@ export function EmailProblems() {
                         size="sm"
                         variant="secondary"
                         loading={retry.isPending && retry.variables === email.id}
-                        onClick={() => retry.mutate(email.id)}
+                        onClick={() =>
+                          flight.run((done) => retry.mutate(email.id, { onSettled: done }))
+                        }
                       >
                         Try again
                         <span className="sr-only">

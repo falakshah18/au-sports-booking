@@ -144,7 +144,9 @@ export default function StaffHomePage() {
         <h2 id="home-right-now" className="mb-3 text-[1.0625rem] font-semibold text-ink">
           Right now
         </h2>
-        <ul className="grid grid-cols-2 gap-3 md:gap-4 lg:grid-cols-3">
+        {/* Three tiles: three columns from a portrait tablet; on a phone the third takes the
+            whole row instead of leaving an empty cell (raters, 22 Dec 2026). */}
+        <ul className="grid grid-cols-2 gap-x-3 sm:grid-cols-3 md:gap-x-4">
           <StatTile
             icon={LandPlot}
             label="Courts in use"
@@ -162,6 +164,7 @@ export default function StaffHomePage() {
             label="Free times"
             value={summary.today.free_times_today}
             subtitle="still free to book today"
+            className="max-sm:col-span-2 max-sm:mt-3"
           />
         </ul>
       </section>
@@ -290,9 +293,9 @@ function HomeSkeleton() {
           <Skeleton key={i} className="h-44 rounded-au" />
         ))}
       </div>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         {[0, 1, 2].map((i) => (
-          <Skeleton key={i} className="h-28 rounded-au" />
+          <Skeleton key={i} className="h-28 rounded-au max-sm:last:col-span-2" />
         ))}
       </div>
     </div>

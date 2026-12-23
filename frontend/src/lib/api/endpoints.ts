@@ -57,6 +57,7 @@ import type {
   Quota,
   Settings,
   SettingsPatch,
+  SettingsPatchBody,
   SettingsPatchResult,
   SlotGrid,
   SlotRoster,
@@ -361,9 +362,17 @@ export const deleteBlock = (blockId: string, scope: BlockScope = 'single') =>
 /** [SA] `GET /admin/settings` */
 export const getAdminSettings = (opts?: RequestOpts) => apiFetch<Settings>('/admin/settings', opts);
 
-/** [SA] `PATCH /admin/settings` */
-export const updateAdminSettings = (patch: SettingsPatch) =>
-  apiFetch<SettingsPatchResult>('/admin/settings', { method: 'PATCH', body: patch });
+/**
+ * [SA] `PATCH /admin/settings`. `basedOn` is the `updated_at` the page was opened on: when someone
+ * saved since, `409 SETTINGS_CHANGED` and nothing is saved (raters, 22 Dec 2026).
+ */
+export const updateAdminSettings = (patch: SettingsPatch, basedOn?: string) =>
+  apiFetch<SettingsPatchResult>('/admin/settings', {
+    method: 'PATCH',
+    body: (basedOn
+      ? { ...patch, based_on_updated_at: basedOn }
+      : patch) satisfies SettingsPatchBody,
+  });
 
 /* ───────────────────────────── Admin: Staff & Roles ───────────────────────────── */
 
@@ -415,7 +424,7 @@ export async function downloadHistoryExport(
   const file = await apiDownload('/admin/bookings/history', {
     query: historyExportQuery(params, format),
   });
-  return { ...file, filename: file.filename ?? `au-sports-history.${format}` };
+  return { ...file, filename: file.filename ?? `ahmedabad-university-sports-history.${format}` };
 }
 
 /** [All staff] `GET /admin/audit-logs` (Activity log) */
@@ -433,7 +442,7 @@ export async function downloadAuditExport(
 ): Promise<DownloadedFile & { filename: string }> {
   const { page: _page, page_size: _pageSize, ...filters } = params;
   const file = await apiDownload('/admin/audit-logs', { query: { ...filters, format } });
-  return { ...file, filename: file.filename ?? `au-sports-activity.${format}` };
+  return { ...file, filename: file.filename ?? `ahmedabad-university-sports-activity.${format}` };
 }
 
 /* ───────────────────────────── Admin: email problems (#81) ───────────────────────────── */

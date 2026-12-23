@@ -33,7 +33,7 @@ export function PlayerSearch({ courts, onPick }: PlayerSearchProps) {
     : [];
 
   return (
-    <div className="relative w-full lg:w-80">
+    <div className="relative w-full sm:w-72 lg:w-80">
       <Search
         aria-hidden="true"
         size={20}

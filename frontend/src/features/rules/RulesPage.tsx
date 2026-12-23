@@ -1,5 +1,7 @@
 import { Lock } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useSession } from '@/auth/useSession';
+import { UnsavedChangesGuard } from '@/components/UnsavedChangesGuard';
 import {
   Banner,
   Button,
@@ -13,6 +15,7 @@ import {
 import { isApiError } from '@/lib/api/client';
 import { getErrorMessage } from '@/lib/api/errors';
 import { formatShortDate } from '@/lib/time';
+import { useSessionDraft } from '@/lib/useSessionDraft';
 import { useAdminTerms, usePublishTerms } from './queries';
 import { rulesFromText, rulesProblem, sameRules, textFromRules, withoutLocked } from './rulesModel';
 
@@ -25,13 +28,22 @@ import { rulesFromText, rulesProblem, sameRules, textFromRules, withoutLocked } 
  * on: when someone else published since, the API refuses it (`409 TERMS_VERSION_CHANGED`) and the
  * page keeps the draft and offers to reload (decided 16 Dec 2026).
  */
+/** The unsaved draft, kept for the tab so a session that ends mid-edit does not lose it. */
+interface RulesDraft {
+  text: string;
+  /** The version the draft was started on (a refetch while editing must not move it). */
+  base: string;
+}
+
 export default function RulesPage() {
   const toast = useToast();
   const terms = useAdminTerms();
   const publish = usePublishTerms();
-  const [draft, setDraft] = useState<string | null>(null);
-  /** The version the draft was started on (a refetch while editing must not move it). */
-  const [draftBase, setDraftBase] = useState<string | null>(null);
+  const { me } = useSession();
+  const kept = useSessionDraft<RulesDraft>(me ? `rules:${me.id}` : null);
+  const draft = kept.draft?.text ?? null;
+  const draftBase = kept.draft?.base ?? null;
+  const [showRestored, setShowRestored] = useState(kept.restored);
   const [reloading, setReloading] = useState(false);
   const [confirming, setConfirming] = useState(false);
   /**
@@ -39,10 +51,21 @@ export default function RulesPage() {
    * only arrive with the next render, too late for a fast second tap.
    */
   const sending = useRef(false);
+  /** The "Not published" message: brought into view and focused when a publish fails. */
+  const problem = useRef<HTMLDivElement>(null);
+  const failed = Boolean(publish.error) && !confirming;
+
+  // The confirm closes on a failure and the message renders at the top of the page, off screen
+  // on a phone scrolled down to the button: show it and move focus to it (SA-IPH-03).
+  useEffect(() => {
+    if (!failed) return;
+    problem.current?.scrollIntoView?.({ block: 'center' });
+    problem.current?.focus({ preventScroll: true });
+  }, [failed]);
 
   if (terms.isPending) {
     return (
-      <div>
+      <div aria-busy="true">
         <PageHeader title="Rules & regulations" />
         <Skeleton className="h-64 rounded-au" />
       </div>
@@ -70,7 +93,7 @@ export default function RulesPage() {
   const text = draft ?? textFromRules(current.rules);
   const lines = rulesFromText(text);
   const rules = withoutLocked(lines, current.locked_rules);
-  const problem = rulesProblem(lines) ?? rulesProblem(rules);
+  const rulesError = rulesProblem(lines) ?? rulesProblem(rules);
   const unchanged = sameRules(rules, current.rules);
   const basedOn = draft !== null && draftBase !== null ? draftBase : current.version;
   /** Someone else published since this draft was started: refused by the API, or seen on a refetch. */
@@ -78,9 +101,12 @@ export default function RulesPage() {
 
   function edit(text: string | null) {
     publish.reset();
-    if (text !== null && draft === null) setDraftBase(current.version);
-    if (text === null) setDraftBase(null);
-    setDraft(text);
+    if (text === null) {
+      kept.clear();
+      setShowRestored(false);
+      return;
+    }
+    kept.setDraft((before) => ({ text, base: before?.base ?? current.version }));
   }
 
   async function reload() {
@@ -90,7 +116,8 @@ export default function RulesPage() {
     if (fresh.data) {
       publish.reset();
       // The draft stays; it is now based on the version just loaded.
-      setDraftBase(draft !== null ? fresh.data.version : null);
+      const loaded = fresh.data.version;
+      kept.setDraft((before) => (before ? { ...before, base: loaded } : before));
     }
   }
 
@@ -105,8 +132,8 @@ export default function RulesPage() {
         },
         onSuccess: ({ terms: published, created }) => {
           setConfirming(false);
-          setDraft(null);
-          setDraftBase(null);
+          kept.clear();
+          setShowRestored(false);
           // A 200 means the API found the rules identical to the current ones: nothing published.
           toast.show(
             created
@@ -137,29 +164,48 @@ export default function RulesPage() {
           : ' (the first version)'}
         .
       </p>
-      {stale ? (
+      {showRestored && draft !== null && (
         <Banner
-          tone="warn"
+          tone="info"
           className="mb-5"
-          title="Not published"
-          text="Someone else published new rules since you opened this page. Reload to see them; your changes stay in the editor."
-          action={
-            <Button size="sm" variant="secondary" loading={reloading} onClick={() => void reload()}>
-              Reload the rules
-            </Button>
-          }
+          title="Your unsaved changes are back"
+          text="We kept the changes you hadn't published when you were signed out or left the page. Check them, then publish or discard."
+          onDismiss={() => setShowRestored(false)}
         />
-      ) : publish.error && !confirming ? (
-        <Banner
-          tone="danger"
-          className="mb-5"
-          title="Not published"
-          text={getErrorMessage(publish.error)}
-        />
+      )}
+      {stale || failed ? (
+        <div
+          ref={problem}
+          tabIndex={-1}
+          role={stale ? 'alert' : undefined}
+          className="mb-5 rounded-au outline-none"
+        >
+          {stale ? (
+            <Banner
+              tone="warn"
+              title="Not published"
+              text="Someone else published new rules since you opened this page. Reload to see them; your changes stay in the editor."
+              action={
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  loading={reloading}
+                  onClick={() => void reload()}
+                >
+                  Reload the rules
+                </Button>
+              }
+            />
+          ) : (
+            <Banner tone="danger" title="Not published" text={getErrorMessage(publish.error)} />
+          )}
+        </div>
       ) : null}
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <section aria-labelledby="rules-edit-title">
+      {/* minmax(0,1fr): a long word or link in a rule wraps instead of widening the column and
+          scrolling the page sideways by thousands of pixels (raters, 22 Dec 2026). */}
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-2">
+        <section aria-labelledby="rules-edit-title" className="min-w-0">
           <h2 id="rules-edit-title" className="mb-2 text-[1.0625rem] font-semibold text-ink">
             Edit
           </h2>
@@ -188,12 +234,12 @@ export default function RulesPage() {
             hint="One rule on each line. Plain text only."
             rows={14}
             value={text}
-            error={draft !== null ? (problem ?? undefined) : undefined}
+            error={draft !== null ? (rulesError ?? undefined) : undefined}
             onChange={(event) => edit(event.target.value)}
           />
           <div className="mt-4 flex flex-wrap gap-3">
             <Button
-              disabled={problem !== null || unchanged || stale}
+              disabled={rulesError !== null || unchanged || stale}
               onClick={() => {
                 publish.reset();
                 setConfirming(true);
@@ -207,11 +253,12 @@ export default function RulesPage() {
           </div>
         </section>
 
-        <section aria-labelledby="rules-preview-title">
+        <section aria-labelledby="rules-preview-title" className="min-w-0">
           <h2 id="rules-preview-title" className="mb-2 text-[1.0625rem] font-semibold text-ink">
             What students see
           </h2>
-          <Card>
+          {/* The student terms page's font, so the preview reads as students see it (SAD-29). */}
+          <Card className="font-au-body">
             <p className="text-[0.9375rem] text-ink">
               To book and use the sports facilities on campus, you agree to the following:
             </p>
@@ -220,12 +267,12 @@ export default function RulesPage() {
               {[...current.locked_rules, ...rules].map((rule, index) => (
                 <li
                   key={`${index}-${rule}`}
-                  className="grid grid-cols-[1.75rem_1fr] gap-x-2 border-b border-line py-3 text-[0.9375rem] leading-[1.6] text-ink last:border-b-0"
+                  className="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-2 border-b border-line py-3 text-[0.9375rem] leading-[1.6] text-ink last:border-b-0"
                 >
                   <span aria-hidden="true" className="font-medium text-au-red tabular-nums">
                     {index + 1}.
                   </span>
-                  <span>{rule}</span>
+                  <span className="wrap-anywhere">{rule}</span>
                 </li>
               ))}
             </ol>
@@ -251,6 +298,11 @@ export default function RulesPage() {
             {publish.error ? <Banner tone="danger" text={getErrorMessage(publish.error)} /> : null}
           </>
         }
+      />
+      <UnsavedChangesGuard
+        when={draft !== null && !unchanged}
+        what="the rules & regulations"
+        onLeave={() => kept.clear()}
       />
     </div>
   );

@@ -307,7 +307,11 @@ export const routes: RouteObject[] = [
         ],
       },
 
-      { path: '*', element: <NotFoundPage /> },
+      {
+        path: '*',
+        element: <NotFoundPage />,
+        handle: { title: 'Page not found', screens: [] } satisfies RouteHandle,
+      },
     ],
   },
 ];

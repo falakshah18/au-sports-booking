@@ -71,7 +71,8 @@ function parseNotice(body: string): Block[] {
 export function NoticeBody({ body }: { body: string }) {
   const blocks = parseNotice(body);
   return (
-    <div className="text-[1.0625rem] leading-[1.65] text-ink">
+    // wrap-anywhere: a long word or link breaks instead of pushing the page sideways (raters).
+    <div className="text-[1.0625rem] leading-[1.65] wrap-anywhere text-ink">
       {blocks.map((block, index) => (
         <Fragment key={index}>
           {block.kind === 'heading' ? (

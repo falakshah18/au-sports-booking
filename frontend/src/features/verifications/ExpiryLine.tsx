@@ -51,7 +51,8 @@ export function ExpiryLine({
           ({value ? 'you picked this' : renewalLabel(suggested, minDate)})
         </span>
         {!editing && (
-          <Button variant="ghost" size="sm" className="ml-auto" onClick={() => onEdit(true)}>
+          // -mr-4: the ghost padding, so "Change" ends on the content edge (raters, 22 Dec 2026).
+          <Button variant="ghost" size="sm" className="-mr-4 ml-auto" onClick={() => onEdit(true)}>
             Change
           </Button>
         )}

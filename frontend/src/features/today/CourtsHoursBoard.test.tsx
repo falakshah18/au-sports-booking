@@ -1,5 +1,5 @@
 import { render, screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { RosterCourt, RosterPlayer, RosterSlot } from '@/lib/api/types';
 import { labelInNameMismatch } from '@/test/a11y';
 import { BoardKey, CourtsHoursBoard } from './CourtsHoursBoard';
@@ -146,5 +146,94 @@ describe('CourtsHoursBoard in the AU Native look (21 Dec): free cells are white'
     const free = within(key).getByText('Free — students can book').closest('li')!;
     expect(free.querySelector('[class*="bg-white"]')).not.toBeNull();
     expect(key.innerHTML).not.toMatch(/green/);
+  });
+});
+
+/* Raters 22 Dec 2026 (admin tablet T02, desktop D1/D2/D5, a11y A5/A7). */
+describe('CourtsHoursBoard — rater fixes', () => {
+  const longName = (n: number): RosterPlayer => ({
+    booking_id: `b${n}`,
+    user_id: `u${n}`,
+    full_name: 'Venkatanarasimharajuvaripeta Subrahmanyam',
+    initials: 'VS',
+    spot_no: 1,
+    email: `long.${n}@ahduni.edu.in`,
+    created_at: at('10:00'),
+    booked_by_staff: false,
+  });
+  const cells: RosterSlot[] = [
+    { ...slot('16:00', '17:00', null), is_past: false },
+    {
+      ...slot('17:00', '18:00', null),
+      is_past: false,
+      booked_count: 1,
+      spots_left: 0,
+      players: [longName(1)],
+    },
+  ];
+  const columns = cells.map(({ start, end }) => ({ start, end }));
+
+  function renderBoard(selected: { venueId: number; start: string } | null = null) {
+    return render(
+      <CourtsHoursBoard
+        courts={[{ ...court, slots: cells }]}
+        columns={columns}
+        nowStart={at('16:00')}
+        nowMs={Date.parse(at('16:20'))}
+        selected={selected}
+        onSelect={() => {}}
+      />,
+    );
+  }
+
+  it('the scroller is positioned, so the "Now" pill\'s sr-only words never widen the page', () => {
+    renderBoard();
+    const table = screen.getByRole('table');
+    expect(table.parentElement).toHaveClass('relative', 'overflow-x-auto');
+  });
+
+  it('court names stay on screen when the board scrolls sideways (sticky row headers)', () => {
+    renderBoard();
+    const rowHeader = screen.getByRole('rowheader', { name: 'Court 3' });
+    expect(rowHeader).toHaveClass('sticky', 'left-0', 'bg-white');
+    const corner = screen.getByRole('columnheader', { name: 'Court' });
+    expect(corner).toHaveClass('sticky', 'left-0');
+  });
+
+  it('a long name is cut with an ellipsis in a capped cell, the whole name in a tooltip', () => {
+    renderBoard();
+    const cell = screen.getByRole('button', { name: /5 PM/ });
+    expect(cell).toHaveClass('max-w-40');
+    const name = within(cell).getByText(/Venkatanarasimharajuvaripeta/);
+    expect(name).toHaveClass('truncate');
+    expect(name).toHaveAttribute('title', 'Venkatanarasimharajuvaripeta Subrahmanyam');
+  });
+
+  it('the selected cell is scrolled into view when it is picked (side panel, search)', () => {
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = scrolled;
+    const { rerender } = renderBoard();
+    expect(scrolled).not.toHaveBeenCalled();
+    rerender(
+      <CourtsHoursBoard
+        courts={[{ ...court, slots: cells }]}
+        columns={columns}
+        nowStart={at('16:00')}
+        nowMs={Date.parse(at('16:20'))}
+        selected={{ venueId: 3, start: at('17:00') }}
+        onSelect={() => {}}
+      />,
+    );
+    expect(scrolled).toHaveBeenCalledWith(expect.objectContaining({ inline: 'nearest' }));
+  });
+
+  it('forced colours: free, booked and selected cells keep a cue of their own', () => {
+    renderBoard({ venueId: 3, start: at('16:00') });
+    const selected = screen.getByRole('button', { name: /4 PM/ });
+    expect(selected.className).toMatch(/forced-colors:border-\[Highlight\]/);
+    const booked = screen.getByRole('button', { name: /5 PM/ });
+    expect(booked.className).toMatch(
+      /forced-colors:border-dashed|forced-colors:border-\[GrayText\]/,
+    );
   });
 });

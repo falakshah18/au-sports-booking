@@ -182,7 +182,8 @@ export default function MyBookingsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-2xl">
+    // The same column as Profile (raters, 22 Dec 2026: the title jumped between the tabs).
+    <div className="mx-auto max-w-2xl lg:mx-0">
       <h1
         ref={titleRef}
         tabIndex={-1}

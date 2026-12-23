@@ -299,6 +299,52 @@ describe('MyBookingsPage — cancel your booking (S10)', () => {
   });
 });
 
+/*
+ * Raters, 22 Dec 2026: cancelling in a second tab a booking already cancelled in the first said
+ * "too late to cancel"; the thumbnail spilled out of its 56px column at 130% text; the two panel
+ * buttons did not fit side by side in the card's narrow column.
+ */
+describe('MyBookingsPage — second tab, larger text', () => {
+  it('a booking already cancelled elsewhere says so, closes the panel and refreshes', async () => {
+    const { user } = renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+    const panel = await screen.findByRole('group', { name: 'Cancel this booking?' });
+    // Cancelled in another tab meanwhile: the mock API now answers 409 BOOKING_ALREADY_CANCELLED.
+    for (const booking of db.bookings) {
+      if (booking.status === 'CONFIRMED') booking.status = 'CANCELLED_BY_USER';
+    }
+    await user.click(within(panel).getByRole('button', { name: 'Cancel booking' }));
+    expect(await screen.findByText('This booking is already cancelled.')).toBeInTheDocument();
+    expect(screen.queryByText(/too late/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Cancel this booking?' })).not.toBeInTheDocument();
+  });
+
+  it('sizes the picture column in rem, like the picture, so larger text cannot spill it', async () => {
+    renderPage();
+    const row = (await screen.findByRole('button', { name: 'Cancel' })).closest('li')!;
+    expect(row).toHaveClass('grid-cols-[3.5rem_minmax(0,1fr)]');
+  });
+
+  it('stacks "Cancel booking" and "Keep it" when the card column is narrow', async () => {
+    const { user } = renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+    const panel = await screen.findByRole('group', { name: 'Cancel this booking?' });
+    expect(panel).toHaveClass('@container');
+    const buttons = within(panel).getByRole('button', { name: 'Keep it' }).parentElement!;
+    expect(buttons).toHaveClass('grid-cols-1', '@[17rem]:grid-cols-2');
+  });
+
+  it('gives the cancel panel the whole card width, under the picture too (320px at 130%)', async () => {
+    const { user } = renderPage();
+    const row = (await screen.findByRole('button', { name: 'Cancel' })).closest('li')!;
+    await user.click(within(row).getByRole('button', { name: 'Cancel' }));
+    const panel = await within(row).findByRole('group', { name: 'Cancel this booking?' });
+    // A direct part of the card's grid spanning both columns, not inside the narrow text column.
+    expect(panel.parentElement).toBe(row);
+    expect(panel).toHaveClass('col-span-2');
+  });
+});
+
 describe('MyBookingsPage — Past', () => {
   it('tags past bookings Played / Cancelled / Cancelled by the Sports Office (no No-show)', async () => {
     const past = (id: string, status: Booking['status'], reason: string | null = null) =>

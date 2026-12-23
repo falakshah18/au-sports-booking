@@ -212,11 +212,14 @@ export function BulkDecisionPanel({
       )}
 
       <div
+        // index.css lifts toasts above a bar marked like this (raters, 22 Dec 2026).
+        data-action-bar=""
         className={cn(
-          'flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line bg-white px-4 py-3',
+          'flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line bg-white py-3',
           layout === 'mobile'
-            ? 'fixed inset-x-0 bottom-[calc(var(--spacing-tabbar)+env(safe-area-inset-bottom))] z-20'
-            : 'sticky bottom-0 rounded-au border',
+            ? // 20 px like the page content (it was 16), more in a notched phone held sideways.
+              'fixed inset-x-0 bottom-[calc(var(--spacing-tabbar)+env(safe-area-inset-bottom))] z-20 pr-[max(1.25rem,env(safe-area-inset-right))] pl-[max(1.25rem,env(safe-area-inset-left))]'
+            : 'sticky bottom-0 rounded-au border px-5',
         )}
       >
         <p className="font-semibold whitespace-nowrap text-ink" aria-live="polite">

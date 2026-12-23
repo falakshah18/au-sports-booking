@@ -363,3 +363,22 @@ describe('Staff Home — a failed poll (#87: keep data, "Couldn\'t refresh" and 
     expect(screen.getByText('Courts in use')).toBeInTheDocument();
   });
 });
+
+/* Raters 22 Dec 2026 (iphone-small IPS-09, tablet T18). */
+describe('Staff Home — "Right now" tiles line up', () => {
+  it('three tiles: three columns from a portrait tablet, the third full width on a phone', async () => {
+    renderHome('super_admin');
+    await screen.findByText('Courts in use');
+    const list = screen.getByText('Courts in use').closest('ul')!;
+    expect(list).toHaveClass('grid-cols-2', 'sm:grid-cols-3');
+    expect(screen.getByText('Free times').closest('li')).toHaveClass('max-sm:col-span-2');
+  });
+
+  it('labels, numbers and subtitles share rows, so a wrapped label never drops one number', async () => {
+    renderHome('super_admin');
+    await screen.findByText('Courts in use');
+    for (const label of ['Courts in use', 'Bookings today', 'Free times']) {
+      expect(screen.getByText(label).closest('li')).toHaveClass('row-span-3', 'grid-rows-subgrid');
+    }
+  });
+});

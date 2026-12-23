@@ -74,7 +74,9 @@ export function Segmented<T extends string>({
                           : 'text-slate hover:text-ink',
                       )
                     : cn(
-                        'flex-1 justify-center gap-1.5 rounded-lg px-3 text-[0.9375rem] font-semibold',
+                        // Equal shares of the track that may shrink below the label, which then
+                        // truncates: "Now · 12 PM" overflowed a 320 px phone (raters, 22 Dec 2026).
+                        'min-w-0 flex-1 basis-0 justify-center gap-1.5 rounded-lg px-2 text-[0.9375rem] font-semibold min-[360px]:px-3',
                         selected ? 'bg-white text-au-red shadow-sm' : 'text-slate hover:text-ink',
                       ),
               )}
@@ -87,8 +89,15 @@ export function Segmented<T extends string>({
                 onChange={() => onChange(option.value)}
                 className="sr-only"
               />
-              {Icon && <Icon aria-hidden="true" size={18} strokeWidth={2} />}
-              {option.label}
+              {Icon && (
+                <Icon
+                  aria-hidden="true"
+                  size={18}
+                  strokeWidth={2}
+                  className={cn('shrink-0', !chips && !tabs && 'max-[359px]:hidden')}
+                />
+              )}
+              {chips || tabs ? option.label : <span className="truncate">{option.label}</span>}
               {option.count !== undefined &&
                 (chips ? (
                   <>

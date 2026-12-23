@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   isHeic,
+  jpegIsComplete,
   MAX_INPUT_BYTES,
   MAX_UPLOAD_BYTES,
   PhotoError,
   prepareIdPhoto,
   TOO_BIG_MESSAGE,
+  TOO_SMALL_MESSAGE,
   UNREADABLE_MESSAGE,
 } from './imagePipeline';
 
@@ -141,7 +143,7 @@ describe('prepareIdPhoto', () => {
     await prepareIdPhoto(file('a.jpg', 'image/jpeg', MB + 1));
     readImageSize.mockResolvedValue({ width: 4000, height: 3000 });
     await prepareIdPhoto(file('b.jpg', 'image/jpeg', 1000));
-    readImageSize.mockResolvedValue({ width: 100, height: 100 });
+    readImageSize.mockResolvedValue({ width: 900, height: 900 });
     await prepareIdPhoto(file('c.png', 'image/png', 1000));
     expect(imageCompression).toHaveBeenCalledTimes(3);
   });
@@ -231,5 +233,73 @@ describe('prepareIdPhoto', () => {
     ]) {
       await expect(prepareIdPhoto(picked)).rejects.toThrow(new PhotoError(UNREADABLE_MESSAGE));
     }
+  });
+});
+
+/** A minimal JPEG-shaped byte string: SOI, an APP0 segment, SOS with scan data, EOI. */
+function jpegBytes({ thumbnail = false, trailer = 0 } = {}): Uint8Array<ArrayBuffer> {
+  const parts: number[] = [0xff, 0xd8];
+  // APP1 holding an EXIF thumbnail with its own SOI/EOI inside the segment.
+  if (thumbnail) parts.push(0xff, 0xe1, 0x00, 0x08, 0xff, 0xd8, 0x11, 0x22, 0xff, 0xd9);
+  parts.push(0xff, 0xe0, 0x00, 0x06, 0x4a, 0x46, 0x49, 0x46); // APP0 "JFIF"
+  parts.push(0xff, 0xda, 0x00, 0x04, 0x01, 0x00); // SOS header
+  parts.push(0x12, 0x34, 0xff, 0x00, 0x56, 0xff, 0xd0, 0x78, 0x9a); // scan data, stuffing, RST0
+  parts.push(0xff, 0xd9); // EOI
+  for (let index = 0; index < trailer; index += 1) parts.push(0x42);
+  return new Uint8Array(parts);
+}
+
+/*
+ * Raters, 22 Dec 2026: a 1x1 PNG and a cut-off JPEG were marked "Added" and sent to the Sports
+ * Office. The browser paints a cut-off JPEG grey and the compressor re-encodes it as a whole one,
+ * so the server cannot tell; check the bytes before that, and the size after.
+ */
+describe('cut-off and tiny photos', () => {
+  it('jpegIsComplete: a whole JPEG, one with a thumbnail and one with a phone trailer pass', () => {
+    expect(jpegIsComplete(jpegBytes())).toBe(true);
+    expect(jpegIsComplete(jpegBytes({ thumbnail: true }))).toBe(true);
+    expect(jpegIsComplete(jpegBytes({ trailer: 64 }))).toBe(true);
+  });
+
+  it('jpegIsComplete: cut anywhere before the end marker fails, even with a thumbnail', () => {
+    const whole = jpegBytes({ thumbnail: true });
+    for (let cut = 3; cut < whole.length - 1; cut += 1) {
+      expect(jpegIsComplete(whole.slice(0, cut))).toBe(false);
+    }
+    // Missing only the final FF D9.
+    expect(jpegIsComplete(whole.slice(0, -2))).toBe(false);
+  });
+
+  it('jpegIsComplete: bytes that are not a JPEG are left to the decoder', () => {
+    expect(jpegIsComplete(new Uint8Array([0x89, 0x50, 0x4e, 0x47]))).toBe(true);
+    expect(jpegIsComplete(new Uint8Array(0))).toBe(true);
+  });
+
+  it('jpegIsComplete survives junk: a zero length, a length past the end, endless fill', () => {
+    expect(jpegIsComplete(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x00]))).toBe(false);
+    expect(jpegIsComplete(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0xff, 0xff]))).toBe(false);
+    expect(
+      jpegIsComplete(new Uint8Array([0xff, 0xd8, ...new Array<number>(5000).fill(0xff)])),
+    ).toBe(false);
+  });
+
+  it('refuses a cut-off JPEG before compressing or sending it', async () => {
+    const whole = jpegBytes();
+    const cut = new File([whole.slice(0, whole.length - 4)], 'cut.jpg', { type: 'image/jpeg' });
+    await expect(prepareIdPhoto(cut)).rejects.toThrow(new PhotoError(UNREADABLE_MESSAGE));
+    expect(imageCompression).not.toHaveBeenCalled();
+    const ok = new File([whole], 'ok.jpg', { type: 'image/jpeg' });
+    await expect(prepareIdPhoto(ok)).resolves.toBe(ok);
+  });
+
+  it('refuses a photo under 400 px on its short side as too small to read', async () => {
+    readImageSize.mockResolvedValue({ width: 1, height: 1 });
+    await expect(prepareIdPhoto(file('dot.png', 'image/png'))).rejects.toThrow(
+      new PhotoError(TOO_SMALL_MESSAGE),
+    );
+    readImageSize.mockResolvedValue({ width: 1600, height: 399 });
+    await expect(prepareIdPhoto(file('thin.jpg', 'image/jpeg'))).rejects.toThrow(TOO_SMALL_MESSAGE);
+    readImageSize.mockResolvedValue({ width: 640, height: 400 });
+    await expect(prepareIdPhoto(file('edge.jpg', 'image/jpeg'))).resolves.toBeInstanceOf(File);
   });
 });

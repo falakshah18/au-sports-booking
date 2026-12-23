@@ -104,11 +104,16 @@ export function successLine(
   remaining: number | null | undefined,
   limit: number | null | undefined,
   when: string,
+  /** The limit is per sport: "You can book 1 more Badminton court today." */
+  sportName?: string,
 ): string {
   const base = 'The whole court is yours.';
   const left = count(remaining);
   if (left === null) return base;
-  if (left > 0) return `${base} You can book ${left} more ${when}.`;
+  if (left > 0) {
+    const what = sportName ? ` ${sportName} ${left === 1 ? 'court' : 'courts'}` : '';
+    return `${base} You can book ${left} more${what} ${when}.`;
+  }
   const max = count(limit);
   if (max === 1) return `${base} That was your only booking ${when}.`;
   if (max) return `${base} That was your ${ordinal(max)} booking ${when}.`;

@@ -19,10 +19,12 @@ interface IdImageProps {
   imgClassName: string;
   /** Classes for the skeleton / error box (it must hold the image's place). */
   boxClassName?: string;
+  /** Once loaded: is the photo wider than tall? */
+  onShape?: (landscape: boolean) => void;
 }
 
 /** One ID photo: skeleton while loading, "Photo couldn't load. Try again." with a retry button. */
-function IdImage({ userId, name, side, imgClassName, boxClassName }: IdImageProps) {
+function IdImage({ userId, name, side, imgClassName, boxClassName, onShape }: IdImageProps) {
   const [state, setState] = useState<{ attempt: number; status: 'loading' | 'loaded' | 'failed' }>({
     attempt: 0,
     status: 'loading',
@@ -57,7 +59,11 @@ function IdImage({ userId, name, side, imgClassName, boxClassName }: IdImageProp
             key={state.attempt}
             src={photoSrc(userId, side, state.attempt)}
             alt={altText(side, name)}
-            onLoad={() => setState((s) => ({ ...s, status: 'loaded' }))}
+            onLoad={(event) => {
+              const { naturalWidth, naturalHeight } = event.currentTarget;
+              if (naturalWidth > 0 && naturalHeight > 0) onShape?.(naturalWidth > naturalHeight);
+              setState((s) => ({ ...s, status: 'loaded' }));
+            }}
             onError={() => setState((s) => ({ ...s, status: 'failed' }))}
             className={imgClassName}
           />
@@ -79,8 +85,9 @@ export interface IdPhotoProps {
 }
 
 /**
- * One ID card photo streamed from the staff-only endpoint, in a portrait frame the shape of the
- * card, with a small "Zoom" button that opens the big view.
+ * One ID card photo streamed from the staff-only endpoint, in a frame the shape of the photo: the
+ * portrait card (54 x 85.6 mm) until it loads, landscape when the photo is landscape (raters 22 Dec
+ * 2026: a landscape shot left 60% of a portrait frame empty). A "Zoom" button opens the big view.
  */
 export function IdPhoto({
   userId,
@@ -91,23 +98,34 @@ export function IdPhoto({
   caption = true,
   className,
 }: IdPhotoProps) {
+  const photoKey = `${userId}:${side}`;
+  // Keyed by the photo, so a panel reused for the next student (Today) starts portrait again.
+  const [shape, setShape] = useState<{ key: string; landscape: boolean } | null>(null);
+  const landscape = shape?.key === photoKey && shape.landscape;
   return (
     <figure className={className}>
-      {/* The AU card is portrait (54 x 85.6 mm), as on the student's upload step. */}
-      <div className="group relative flex aspect-[54/85.6] w-full items-center justify-center overflow-hidden rounded-[10px] border border-line bg-booked">
+      {/* The University card is portrait, as on the student's upload step; a landscape photo of it
+          gets a landscape frame. */}
+      <div
+        className={cn(
+          'group relative flex w-full items-center justify-center overflow-hidden rounded-[10px] border border-line bg-booked',
+          landscape ? 'aspect-[85.6/54]' : 'aspect-[54/85.6]',
+        )}
+      >
         {/* Keyed by student and side: a panel that stays open while staff move to the next
             booker (Today) must never show, or report as failed, the previous student's photo. */}
         <IdImage
-          key={`${userId}:${side}`}
+          key={photoKey}
           userId={userId}
           name={name}
           side={side}
           imgClassName="h-full w-full object-contain"
+          onShape={(isLandscape) => setShape({ key: photoKey, landscape: isLandscape })}
         />
         <button
           type="button"
           onClick={onZoom}
-          className="absolute right-2 bottom-2 inline-flex min-h-9 items-center gap-1 rounded-au border border-line bg-white/95 px-2.5 text-[0.8125rem] font-semibold whitespace-nowrap text-ink hover:bg-white"
+          className="absolute right-2 bottom-2 inline-flex min-h-11 items-center gap-1 rounded-au border border-line bg-white/95 px-2.5 text-[0.8125rem] font-semibold whitespace-nowrap text-ink hover:bg-white"
         >
           <ZoomIn aria-hidden="true" size={15} strokeWidth={2} />
           {zoomHint}
@@ -158,7 +176,13 @@ export function IdZoomSheet({ userId, name, detail, initialSide, onClose }: IdZo
             {zoomed ? 'Fit to screen' : 'Zoom in'}
           </Button>
         </div>
-        <div className="relative max-h-[65dvh] min-h-48 overflow-auto rounded-au border border-line bg-booked">
+        {/* The photo is centred in its box (it sat at the top, with the gap below). */}
+        <div
+          className={cn(
+            'relative max-h-[65dvh] min-h-48 overflow-auto rounded-au border border-line bg-booked',
+            !zoomed && 'flex items-center justify-center',
+          )}
+        >
           <IdImage
             key={`${userId}:${side}`}
             userId={userId}
@@ -185,7 +209,8 @@ export function IdThumb({ userId }: { userId: string }) {
           src={idCardImageUrl(userId, 'front')}
           alt=""
           onError={() => setFailed(true)}
-          className="h-full w-full object-cover"
+          // contain: a landscape photo shows whole, not as an unreadable cropped strip.
+          className="h-full w-full object-contain"
         />
       )}
     </span>

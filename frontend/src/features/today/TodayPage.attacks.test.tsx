@@ -142,3 +142,36 @@ describe('Today — keyboard', () => {
     expect(screen.getByRole('alertdialog', { name: /^Cancel .+'s booking\?$/ })).toBeVisible();
   });
 });
+
+/* Raters 22 Dec 2026 (iphone-small, tablet): offline, a cancel used to wait silently and go
+   through later, after staff had closed the sheet. */
+describe('Today — offline cancel', () => {
+  afterEach(() => {
+    vi.spyOn(navigator, 'onLine', 'get').mockRestore();
+  });
+
+  it(`says "You're offline" in the sheet, and nothing is sent after the sheet is closed`, async () => {
+    const posts: string[] = [];
+    server.events.on('request:start', ({ request }) => {
+      if (request.method === 'POST' && request.url.includes('/override')) posts.push(request.url);
+    });
+    const { user, sheet, submit } = await openCancelSheet('Rain on the court');
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    server.use(http.post(api('/admin/bookings/:id/override'), () => HttpResponse.error()));
+
+    await user.click(submit);
+    expect(
+      await within(sheet).findByText("You're offline. Connect to the internet and try again."),
+    ).toBeVisible();
+    const tried = posts.length;
+
+    await user.click(within(sheet).getByRole('button', { name: 'Keep booking' }));
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+    server.resetHandlers();
+    window.dispatchEvent(new Event('online'));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+
+    expect(posts).toHaveLength(tried);
+    expect(db.bookings.some((b) => b.cancellation_reason === 'Rain on the court')).toBe(false);
+  });
+});

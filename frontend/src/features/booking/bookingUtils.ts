@@ -50,6 +50,16 @@ export function whenPhrase(date: IsoDate | undefined, today: IsoDate | undefined
   return !date || !today || date === today ? 'today' : `on ${formatDate(date)}`;
 }
 
+/**
+ * "Badminton, Court 1", but "Tennis Court" alone when the court's name already says the sport
+ * (raters, 22 Dec 2026: "Tennis, Tennis Court").
+ */
+export function courtWithSport(sportName: string, courtName: string): string {
+  return courtName.toLowerCase().includes(sportName.toLowerCase())
+    ? courtName
+    : `${sportName}, ${courtName}`;
+}
+
 /** "2:00 – 3:00 PM", or "11:00 AM – 12:00 PM" when the halves of the day differ. */
 export function formatSlotRange(start: string, end: string): string {
   const from = formatTime(start);
@@ -257,6 +267,12 @@ export function undoWindowMs(booking: Booking): number {
  * Id of the "Booked. Undo within 3 min" toast for one booking. Cancelling that booking anywhere
  * else (My bookings, the desktop rail) dismisses it, so a stale Undo never says "too late".
  */
+/**
+ * How long the "Booked. Undo" toast stays on screen (raters, 22 Dec 2026): a few seconds, not the
+ * whole 3-minute window. Undo stays on "You're in!", and Cancel on My bookings and the rail.
+ */
+export const UNDO_TOAST_MS = 10_000;
+
 export function undoToastId(bookingId: string): string {
   return `booking-undo-${bookingId}`;
 }
@@ -356,11 +372,21 @@ export const LINK_MISS_TITLES = {
   limit: "You've used your bookings for today",
 } as const satisfies Record<'not_found' | Exclude<SlotState, 'open' | 'last'>, string>;
 
-/** Why a linked slot can't be booked (an Invite friends link opened on a non-bookable slot). */
+/** "for today" / "on Wed, 23 Dec": the day a used-up limit is about. */
+function forWhen(when: string): string {
+  return when === 'today' ? 'for today' : when;
+}
+
+/**
+ * Why a linked slot can't be booked (an Invite friends link opened on a non-bookable slot).
+ * `when` is the day on screen ("today" / "on Wed, 23 Dec"): the limit is per day and per sport,
+ * so "book again tomorrow" was wrong for a student looking at tomorrow (raters, 22 Dec 2026).
+ */
 export function linkNotice(
   court: CourtSlots,
   slot: Slot,
   quota: QuotaSummary | null,
+  when = 'today',
 ): Notice | null {
   const at = `${court.name} at ${formatTime(slot.start)}`;
   const base = { id: `link-${slotKey(court.venue_id, slot.start)}`, source: 'link' } as const;
@@ -394,11 +420,11 @@ export function linkNotice(
       return {
         ...base,
         tone: 'warn',
-        title: LINK_MISS_TITLES.limit,
+        title: `You've used your bookings ${forWhen(when)}`,
         text:
           quota?.scope === 'per_court'
-            ? `So you can't book ${at}. Try another court, or book again tomorrow.`
-            : `So you can't book ${at}. You can book again tomorrow.`,
+            ? `So you can't book ${at}. Try another court or another day.`
+            : `So you can't book ${at}. Try another sport or another day.`,
       };
     case 'past':
     default:
@@ -413,7 +439,13 @@ let noticeCounter = 0;
  * the sheet, show this banner above the grid and refetch. Anything else (network, server…)
  * returns null and stays inside the sheet so the student can retry.
  */
-export function bookingErrorNotice(error: unknown, court: CourtSlots, slot: Slot): Notice | null {
+export function bookingErrorNotice(
+  error: unknown,
+  court: CourtSlots,
+  slot: Slot,
+  /** The day on screen: "today" or "on Wed, 23 Dec" (QUOTA_EXCEEDED names it). */
+  when = 'today',
+): Notice | null {
   if (!isApiError(error)) return null;
   noticeCounter += 1;
   const id = `booking-${error.code}-${noticeCounter}`;
@@ -446,8 +478,11 @@ export function bookingErrorNotice(error: unknown, court: CourtSlots, slot: Slot
       return {
         ...base,
         tone: 'warn',
-        title: messageForCode('QUOTA_EXCEEDED'),
-        text: 'The times now show “Limit reached”. You can book again tomorrow.',
+        title:
+          when === 'today'
+            ? messageForCode('QUOTA_EXCEEDED')
+            : `You've used all your bookings ${when}.`,
+        text: 'The times now show “Limit reached”. Try another sport or another day.',
       };
     case 'INVALID_WINDOW':
       return {

@@ -1,4 +1,3 @@
-import '@fontsource/roboto/latin-400.css';
 import { type ReactNode } from 'react';
 
 /**

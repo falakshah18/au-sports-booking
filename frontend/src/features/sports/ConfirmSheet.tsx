@@ -184,9 +184,12 @@ function Impact({
       <p id={listId} className="font-semibold text-ink">
         Bookings that will be cancelled
       </p>
+      {/* Scrolls on its own, so it takes keyboard focus (raters, 22 Dec 2026). */}
       <ul
         aria-labelledby={listId}
-        className="flex max-h-56 flex-col gap-1 overflow-y-auto rounded-au border border-line p-3 text-[0.9375rem]"
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+        tabIndex={0}
+        className="flex max-h-56 flex-col gap-1 overflow-y-auto rounded-au border border-line p-3 text-[0.9375rem] focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-blue"
       >
         {preview.bookings.map((b) => (
           <li key={b.booking_id} className="flex flex-wrap gap-x-2">

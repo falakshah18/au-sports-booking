@@ -1,5 +1,6 @@
-import '@fontsource/roboto/latin-400.css';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useSession } from '@/auth/useSession';
+import { UnsavedChangesGuard } from '@/components/UnsavedChangesGuard';
 import {
   Banner,
   Button,
@@ -13,6 +14,7 @@ import {
 import { isApiError } from '@/lib/api/client';
 import { getErrorMessage } from '@/lib/api/errors';
 import { formatShortDate } from '@/lib/time';
+import { useSessionDraft } from '@/lib/useSessionDraft';
 import { DEFAULT_NOTICE } from './defaultNotice';
 import { NoticeBody } from './NoticeBody';
 import { useAdminPrivacy, usePublishPrivacy } from './queries';
@@ -44,19 +46,37 @@ function normalise(text: string): string {
  * on: when someone else published since, the API refuses it (`409 PRIVACY_VERSION_CHANGED`) and
  * the page keeps the draft and offers to reload.
  */
+/** The unsaved draft, kept for the tab so a session that ends mid-edit does not lose it. */
+interface NoticeDraft {
+  text: string;
+  base: string;
+}
+
 export default function PrivacyEditorPage() {
   const toast = useToast();
   const notice = useAdminPrivacy();
   const publish = usePublishPrivacy();
-  const [draft, setDraft] = useState<string | null>(null);
-  const [draftBase, setDraftBase] = useState<string | null>(null);
+  const { me } = useSession();
+  const kept = useSessionDraft<NoticeDraft>(me ? `privacy:${me.id}` : null);
+  const draft = kept.draft?.text ?? null;
+  const draftBase = kept.draft?.base ?? null;
+  const [showRestored, setShowRestored] = useState(kept.restored);
   const [reloading, setReloading] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const sending = useRef(false);
+  const problemRef = useRef<HTMLDivElement>(null);
+  const failed = Boolean(publish.error) && !confirming;
+
+  // A failed publish renders its message at the top of the page: show it and focus it (SA-IPH-03).
+  useEffect(() => {
+    if (!failed) return;
+    problemRef.current?.scrollIntoView?.({ block: 'center' });
+    problemRef.current?.focus({ preventScroll: true });
+  }, [failed]);
 
   if (notice.isPending) {
     return (
-      <div>
+      <div aria-busy="true">
         <PageHeader title="Privacy notice" />
         <Skeleton className="h-64 rounded-au" />
       </div>
@@ -89,15 +109,20 @@ export default function PrivacyEditorPage() {
     : cleaned.length > MAX_LENGTH
       ? `Keep the privacy notice to ${MAX_LENGTH.toLocaleString('en-IN')} characters or fewer.`
       : null;
-  const unchanged = current.body !== null && cleaned === normalise(currentText);
+  // The built-in notice counts as the current text too: publishing it untouched would only ask
+  // everyone to agree again to what they already read (raters, 22 Dec 2026).
+  const unchanged = cleaned === normalise(currentText);
   const basedOn = draft !== null && draftBase !== null ? draftBase : current.version;
   const stale = isApiError(publish.error, 'PRIVACY_VERSION_CHANGED') || basedOn !== current.version;
 
   function edit(next: string | null) {
     publish.reset();
-    if (next !== null && draft === null) setDraftBase(current.version);
-    if (next === null) setDraftBase(null);
-    setDraft(next);
+    if (next === null) {
+      kept.clear();
+      setShowRestored(false);
+      return;
+    }
+    kept.setDraft((before) => ({ text: next, base: before?.base ?? current.version }));
   }
 
   async function reload() {
@@ -106,7 +131,8 @@ export default function PrivacyEditorPage() {
     setReloading(false);
     if (fresh.data) {
       publish.reset();
-      setDraftBase(draft !== null ? fresh.data.version : null);
+      const loaded = fresh.data.version;
+      kept.setDraft((before) => (before ? { ...before, base: loaded } : before));
     }
   }
 
@@ -121,8 +147,8 @@ export default function PrivacyEditorPage() {
         },
         onSuccess: ({ notice: published, created }) => {
           setConfirming(false);
-          setDraft(null);
-          setDraftBase(null);
+          kept.clear();
+          setShowRestored(false);
           toast.show(
             created
               ? {
@@ -150,29 +176,47 @@ export default function PrivacyEditorPage() {
             }.`
           : 'The built-in notice is showing. Publishing saves your text as the first version.'}
       </p>
-      {stale ? (
+      {showRestored && draft !== null && (
         <Banner
-          tone="warn"
+          tone="info"
           className="mb-5"
-          title="Not published"
-          text="Someone else published a new privacy notice since you opened this page. Reload to see it; your changes stay in the editor."
-          action={
-            <Button size="sm" variant="secondary" loading={reloading} onClick={() => void reload()}>
-              Reload the notice
-            </Button>
-          }
+          title="Your unsaved changes are back"
+          text="We kept the changes you hadn't published when you were signed out or left the page. Check them, then publish or discard."
+          onDismiss={() => setShowRestored(false)}
         />
-      ) : publish.error && !confirming ? (
-        <Banner
-          tone="danger"
-          className="mb-5"
-          title="Not published"
-          text={getErrorMessage(publish.error)}
-        />
+      )}
+      {stale || failed ? (
+        <div
+          ref={problemRef}
+          tabIndex={-1}
+          role={stale ? 'alert' : undefined}
+          className="mb-5 rounded-au outline-none"
+        >
+          {stale ? (
+            <Banner
+              tone="warn"
+              title="Not published"
+              text="Someone else published a new privacy notice since you opened this page. Reload to see it; your changes stay in the editor."
+              action={
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  loading={reloading}
+                  onClick={() => void reload()}
+                >
+                  Reload the notice
+                </Button>
+              }
+            />
+          ) : (
+            <Banner tone="danger" title="Not published" text={getErrorMessage(publish.error)} />
+          )}
+        </div>
       ) : null}
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <section aria-labelledby="privacy-edit-title">
+      {/* minmax(0,1fr): a long word or link wraps instead of widening the column (raters). */}
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-2">
+        <section aria-labelledby="privacy-edit-title" className="min-w-0">
           <h2 id="privacy-edit-title" className="mb-2 text-[1.0625rem] font-semibold text-ink">
             Edit
           </h2>
@@ -200,7 +244,7 @@ export default function PrivacyEditorPage() {
           </div>
         </section>
 
-        <section aria-labelledby="privacy-preview-title">
+        <section aria-labelledby="privacy-preview-title" className="min-w-0">
           <h2 id="privacy-preview-title" className="mb-2 text-[1.0625rem] font-semibold text-ink">
             What everyone sees
           </h2>
@@ -233,6 +277,11 @@ export default function PrivacyEditorPage() {
             {publish.error ? <Banner tone="danger" text={getErrorMessage(publish.error)} /> : null}
           </>
         }
+      />
+      <UnsavedChangesGuard
+        when={draft !== null && !unchanged}
+        what="the privacy notice"
+        onLeave={() => kept.clear()}
       />
     </div>
   );

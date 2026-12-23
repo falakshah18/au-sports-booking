@@ -7,10 +7,19 @@ function shouldRetry(failureCount: number, error: unknown): boolean {
   return failureCount < 1;
 }
 
+/**
+ * `networkMode: 'always'`: every request is sent when it is asked for and, with no network, fails
+ * at once with the usual message ("You're offline…", lib/api/errors.ts). TanStack's default
+ * ('online') parks requests while the browser reports offline and runs them when it is back, so a
+ * booking a student gave up on, or an admin's approval or cancel, went through unattended later,
+ * and pages waited on a spinner with no message (raters, 22 Dec 2026). The service worker never
+ * answers /api, so nothing is gained by waiting.
+ */
 export function createQueryClient(): QueryClient {
   return new QueryClient({
     defaultOptions: {
       queries: {
+        networkMode: 'always',
         retry: shouldRetry,
         staleTime: 15_000,
         refetchOnWindowFocus: true,
@@ -19,6 +28,7 @@ export function createQueryClient(): QueryClient {
         refetchIntervalInBackground: false,
       },
       mutations: {
+        networkMode: 'always',
         retry: false,
       },
     },

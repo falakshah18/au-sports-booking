@@ -1,5 +1,5 @@
 import { Ban, Radio } from 'lucide-react';
-import { useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { RosterCourt, RosterSlot } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
 import { STAFF_BOOKING_LABEL } from '@/lib/staffBooking';
@@ -66,6 +66,17 @@ export function CourtsHoursBoard({
       ? { r: selectedRow, c: selectedCol }
       : { r: 0, c: Math.max(0, nowCol) });
 
+  // A cell picked in the board, in the player search or reopened with the side panel is scrolled
+  // into view: opening the panel narrows the board, and the cell used to end up off screen
+  // (raters, 22 Dec 2026).
+  const selectedKey = selected ? `${selected.venueId}@${ts(selected.start)}` : null;
+  useEffect(() => {
+    if (!selectedKey) return;
+    tableRef.current
+      ?.querySelector<HTMLElement>('[aria-pressed="true"]')
+      ?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
+  }, [selectedKey]);
+
   function moveFrom(event: KeyboardEvent<HTMLButtonElement>, r: number, c: number) {
     let next: { r: number; c: number } | null = null;
     if (event.key === 'ArrowRight') next = { r, c: Math.min(columns.length - 1, c + 1) };
@@ -86,7 +97,9 @@ export function CourtsHoursBoard({
   }
 
   return (
-    <div className="overflow-x-auto rounded-au border border-line bg-white">
+    // relative: the sr-only words inside (the "Now" pill) are clipped by this scroller, so they
+    // never stretch the page to 1727 px (raters, 22 Dec 2026).
+    <div className="relative overflow-x-auto rounded-au border border-line bg-white">
       <table ref={tableRef} className="w-full border-collapse">
         <caption className="sr-only">
           Courts and hours today. Each cell shows who booked the court. Use the arrow keys to move
@@ -94,7 +107,14 @@ export function CourtsHoursBoard({
         </caption>
         <thead>
           <tr className="border-b border-line bg-offwhite/60">
-            <th scope="col" className="w-40 min-w-36 px-4 py-2.5 text-left">
+            {/* The court column stays put while the hours scroll sideways. */}
+            <th
+              scope="col"
+              className={cn(
+                'sticky left-0 z-20 w-40 min-w-36 px-4 py-2.5 text-left',
+                'bg-[color-mix(in_srgb,var(--color-offwhite)_60%,white)]',
+              )}
+            >
               <span className="sr-only">Court</span>
             </th>
             {columns.map((column, c) => (
@@ -125,14 +145,17 @@ export function CourtsHoursBoard({
                   colSpan={columns.length + 1}
                   className="bg-canvas px-4 pt-3 pb-1 text-left text-[0.8125rem] font-semibold text-slate"
                 >
-                  {sportName}
+                  <span className="sticky left-4">{sportName}</span>
                 </th>
               </tr>
             )}
             {groupRows.map(({ court, r }) => {
               return (
                 <tr key={court.venue_id} className="border-b border-line last:border-b-0">
-                  <th scope="row" className="px-4 py-2 text-left align-middle">
+                  <th
+                    scope="row"
+                    className="sticky left-0 z-10 bg-white px-4 py-2 text-left align-middle shadow-[1px_0_0_var(--color-line)]"
+                  >
                     <span className="block font-semibold text-ink">{court.venue_name}</span>
                   </th>
                   {columns.map((column, c) => {
@@ -200,12 +223,20 @@ function BoardCell({
 }: BoardCellProps) {
   const kind = cellKind(slot);
   const who = booker(slot);
+  // forced-colors: the fills are dropped in Windows high contrast, so each kind keeps a border of
+  // its own (raters, 22 Dec 2026): free a solid text-colour one, booked grey, closed dashed.
   const styles = {
     closed: 'border-dashed border-blocked-line bg-blocked text-slate',
-    booked: past ? 'border-line bg-paper text-slate' : 'border-transparent bg-booked text-ink',
-    free: past
-      ? 'border-line bg-paper text-slate'
-      : 'border-charcoal/60 bg-white font-semibold text-ink',
+    booked: cn(
+      past ? 'border-line bg-paper text-slate' : 'border-transparent bg-booked text-ink',
+      'forced-colors:border-[GrayText]',
+    ),
+    free: cn(
+      past
+        ? 'border-line bg-paper text-slate'
+        : 'border-charcoal/60 bg-white font-semibold text-ink',
+      'forced-colors:border-[CanvasText]',
+    ),
   }[kind];
 
   return (
@@ -220,10 +251,14 @@ function BoardCell({
       onKeyDown={onKeyDown}
       onClick={onSelect}
       className={cn(
-        'flex h-14 w-full min-w-[5.5rem] flex-col items-center justify-center gap-1.5 rounded-au border px-2.5 transition-colors',
+        // max-w-40: one long name no longer widens its whole hour column (the full name is in the
+        // cell's accessible name, the tooltip and the booking details). scroll-ml: clear of the
+        // sticky court column when scrolled into view.
+        'flex h-14 w-full max-w-40 min-w-[5.5rem] scroll-ml-44 flex-col items-center justify-center gap-1.5 rounded-au border px-2.5 transition-colors',
         'hover:border-au-red',
         styles,
-        selected && 'border-2 border-au-red bg-white text-ink',
+        selected &&
+          'border-2 border-au-red bg-white text-ink forced-colors:border-[Highlight] forced-colors:outline-2 forced-colors:outline-[Highlight]',
       )}
     >
       {kind === 'closed' ? (
@@ -233,7 +268,10 @@ function BoardCell({
         </>
       ) : who ? (
         <>
-          <span className="w-full truncate text-center text-[0.9375rem] font-semibold">
+          <span
+            title={playerName(who)}
+            className="w-full truncate text-center text-[0.9375rem] font-semibold"
+          >
             {shortName(playerName(who))}
           </span>
           {who.booked_by_staff && (
@@ -261,8 +299,14 @@ function BoardCell({
 /** Colour key below the board (AD02). */
 export function BoardKey() {
   const items = [
-    { swatch: 'border-charcoal/60 bg-white', label: 'Free — students can book' },
-    { swatch: 'border-transparent bg-booked', label: 'Booked — shows who booked the court' },
+    {
+      swatch: 'border-charcoal/60 bg-white forced-colors:border-[CanvasText]',
+      label: 'Free — students can book',
+    },
+    {
+      swatch: 'border-transparent bg-booked forced-colors:border-[GrayText]',
+      label: 'Booked — shows who booked the court',
+    },
     { swatch: 'border-dashed border-blocked-line bg-blocked', label: 'Closed by the office' },
   ];
   return (

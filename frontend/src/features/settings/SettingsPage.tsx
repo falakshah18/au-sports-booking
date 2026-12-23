@@ -1,14 +1,19 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Ban, CalendarCheck, CircleCheck, IdCard, Undo2, type LucideIcon } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useSession } from '@/auth/useSession';
+import { UnsavedChangesGuard } from '@/components/UnsavedChangesGuard';
 import { Banner, Button, Card, PageHeader, Skeleton, useToast } from '@/components/ui';
+import { focusMainContent } from '@/components/ui/useFocusTrap';
 import { isApiError } from '@/lib/api/client';
 import { updateAdminSettings } from '@/lib/api/endpoints';
-import { getErrorMessage } from '@/lib/api/errors';
+import { getErrorMessage, messageForCode } from '@/lib/api/errors';
 import { useSettings } from '@/lib/api/queries';
 import { queryKeys } from '@/lib/api/queryKeys';
-import type { Settings, SettingsPatch } from '@/lib/api/types';
-import { formatLongDate, hhmmToMinutes } from '@/lib/time';
+import type { Settings, SettingsChangedDetails, SettingsPatch } from '@/lib/api/types';
+import { formatLongDate, formatTime, hhmmToMinutes } from '@/lib/time';
+import { useSessionDraft } from '@/lib/useSessionDraft';
+import { useSingleFlight } from '@/lib/useSingleFlight';
 import {
   parseValidityMonths,
   VALIDITY_MAX,
@@ -86,27 +91,69 @@ export const HOURS_HELP =
 export const RENEWAL_HELP =
   'Then everyone renews their ID check: they send new ID photos and staff check they are still at Ahmedabad University. Staff can pick a different end date for one student when approving.';
 
+/**
+ * The unsaved state of the page, kept in sessionStorage (useSessionDraft) so it survives the
+ * session ending mid-edit. `base` is the `updated_at` the edits were started on: it is sent as
+ * `based_on_updated_at`, and a newer `updated_at` (someone else saved) stops the save.
+ */
+interface SettingsDraft {
+  edits: SettingsPatch;
+  /** The renewal box as typed (null: show the value); kept apart so "" or "61" can be shown. */
+  validityText: string | null;
+  base: string | null;
+}
+
+const EMPTY_DRAFT: SettingsDraft = { edits: {}, validityText: null, base: null };
+
+const ORDER_ERROR = 'Opening time must be before closing time.';
+
+/** "Enter an opening time.": each time box is checked on its own (raters, 22 Dec 2026). */
+function hoursProblem(opening: string, closing: string): string | undefined {
+  if (!opening && !closing) return 'Enter an opening and a closing time.';
+  if (!opening) return 'Enter an opening time.';
+  if (!closing) return 'Enter a closing time.';
+  if (opening >= closing) return ORDER_ERROR;
+  return undefined;
+}
+
+/** Who saved first: from a 409's details, else from the refetched rules. */
+function changedBy(error: unknown, server: Settings): { name: string | null; at: string | null } {
+  if (isApiError(error, 'SETTINGS_CHANGED')) {
+    const details = error.details as Partial<SettingsChangedDetails> | undefined;
+    return { name: details?.updated_by_name ?? null, at: details?.updated_at ?? null };
+  }
+  return { name: server.updated_by_name, at: server.updated_at };
+}
+
 export default function SettingsPage() {
   const settings = useSettings();
   const toast = useToast();
   const queryClient = useQueryClient();
-  const [edits, setEdits] = useState<SettingsPatch>({});
+  const { me } = useSession();
+  const kept = useSessionDraft<SettingsDraft>(me ? `settings:${me.id}` : null);
+  const draft = kept.draft ?? EMPTY_DRAFT;
+  const { edits, validityText } = draft;
+  const [showRestored, setShowRestored] = useState(kept.restored);
   const [warnings, setWarnings] = useState<string[]>([]);
-  /** The renewal box as typed (null: show the value); kept apart so "" or "61" can be shown. */
-  const [validityText, setValidityText] = useState<string | null>(null);
+  const [reloading, setReloading] = useState(false);
+  const staleBanner = useRef<HTMLDivElement>(null);
 
   const save = useMutation({
-    mutationFn: (patch: SettingsPatch) => updateAdminSettings(patch),
+    mutationFn: ({ patch, basedOn }: { patch: SettingsPatch; basedOn: string }) =>
+      updateAdminSettings(patch, basedOn),
     onSuccess: async (result) => {
       queryClient.setQueryData<Settings>(queryKeys.admin.settings, result.settings);
-      setEdits({});
-      setValidityText(null);
+      kept.clear();
+      setShowRestored(false);
       setWarnings(result.warnings);
       toast.show({
         tone: 'success',
         icon: CircleCheck,
         message: 'Booking rules saved. They apply straight away.',
       });
+      // The save bar that held the focused button is gone: put focus somewhere useful, never
+      // <body> (WCAG 2.4.3; raters, 22 Dec 2026).
+      focusMainContent();
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.me }),
         queryClient.invalidateQueries({ queryKey: queryKeys.slots.all }),
@@ -116,6 +163,17 @@ export default function SettingsPage() {
       ]);
     },
   });
+
+  const flight = useSingleFlight(save.isPending);
+  const stale409 = isApiError(save.error, 'SETTINGS_CHANGED');
+
+  // A 409 appears at the top of a long page while the person is at the save bar: bring it into
+  // view and move focus to it, so it is seen and read (the rules editor's lesson, SA-IPH-03).
+  useEffect(() => {
+    if (!stale409) return;
+    staleBanner.current?.scrollIntoView?.({ block: 'center' });
+    staleBanner.current?.focus({ preventScroll: true });
+  }, [stale409]);
 
   if (settings.isPending) {
     return (
@@ -151,16 +209,44 @@ export default function SettingsPage() {
   const changedKeys = Object.keys(changedSettings(server, edits)) as Key[];
   const changedRules = new Set(changedKeys.map((key) => RULE_OF[key] ?? key)).size;
   const isChanged = (...keys: Key[]) => keys.some((k) => changedKeys.includes(k));
+  /** The version the edits started on; a newer one on the server means someone saved since. */
+  const basedOn = draft.base ?? server.updated_at;
+  const stale = changedRules > 0 && (stale409 || basedOn !== server.updated_at);
+  const who = changedBy(save.error, server);
 
-  function set<K extends Key>(key: K, next: Settings[K]) {
+  function update(patch: Partial<SettingsDraft>) {
     save.reset();
-    setEdits((current) => ({ ...current, [key]: next }));
+    kept.setDraft((current) => {
+      const before = current ?? EMPTY_DRAFT;
+      return { ...before, ...patch, base: before.base ?? server.updated_at };
+    });
   }
 
-  const hoursError =
-    value.opening_time && value.closing_time && value.opening_time >= value.closing_time
-      ? 'Opening time must be before closing time.'
-      : undefined;
+  function set<K extends Key>(key: K, next: Settings[K]) {
+    update({ edits: { ...edits, [key]: next } });
+  }
+
+  function discard() {
+    save.reset();
+    kept.clear();
+    setShowRestored(false);
+  }
+
+  async function reload() {
+    setReloading(true);
+    const fresh = await settings.refetch();
+    setReloading(false);
+    if (fresh.data) {
+      save.reset();
+      // The edits stay, now based on what was just loaded; rules the other person changed that
+      // were not edited here show their new values.
+      const loaded = fresh.data.updated_at;
+      kept.setDraft((current) => (current ? { ...current, base: loaded } : current));
+    }
+  }
+
+  const hoursError = hoursProblem(value.opening_time, value.closing_time);
+  const orderError = hoursError === ORDER_ERROR;
 
   const validityError =
     validityText !== null && parseValidityMonths(validityText) === null
@@ -168,21 +254,21 @@ export default function SettingsPage() {
       : undefined;
 
   function setValidity(text: string) {
-    setValidityText(text);
     const months = parseValidityMonths(text);
-    if (months !== null) {
-      set('verification_validity_months', months);
-      return;
-    }
     // Not a valid number: keep the save bar up (Save is refused below) without a value to send.
-    save.reset();
-    setEdits((current) => ({ ...current, verification_validity_months: Number.NaN }));
+    update({
+      validityText: text,
+      edits: { ...edits, verification_validity_months: months ?? Number.NaN },
+    });
   }
 
   function onSave() {
-    // The save bar disables Save while a value is invalid; this is the guard behind it.
-    if (hoursError || validityError) return;
-    save.mutate(changedSettings(server, edits));
+    // The save bar disables Save while a value is invalid or stale; this is the guard behind it.
+    if (hoursError || validityError || stale) return;
+    // One PATCH per tap, decided now: isPending only arrives a task later (raters, 22 Dec 2026).
+    flight.run((done) =>
+      save.mutate({ patch: changedSettings(server, edits), basedOn }, { onSettled: done }),
+    );
   }
 
   const open = hhmmToMinutes(value.opening_time);
@@ -201,7 +287,7 @@ export default function SettingsPage() {
     <div>
       <PageHeader
         title="Booking rules"
-        subtitle="Read each rule as a sentence. Click a highlighted value to change it."
+        subtitle="Read each rule as a sentence. Change the value in a box to change the rule."
       />
       {server.updated_at && (
         <p className="-mt-3 mb-5 text-[0.9375rem] text-slate">
@@ -210,6 +296,45 @@ export default function SettingsPage() {
         </p>
       )}
 
+      {showRestored && changedRules > 0 && (
+        <Banner
+          tone="info"
+          className="mb-5"
+          title="Your unsaved changes are back"
+          text="We kept the changes you hadn't saved when you were signed out or left the page. Check them, then save or discard."
+          onDismiss={() => setShowRestored(false)}
+        />
+      )}
+      {stale ? (
+        <div ref={staleBanner} tabIndex={-1} role="alert" className="mb-5 rounded-au outline-none">
+          <Banner
+            tone="warn"
+            title="Not saved"
+            text={
+              <>
+                {messageForCode('SETTINGS_CHANGED')}
+                {who.name || who.at ? (
+                  <>
+                    {' '}
+                    Saved{who.name ? ` by ${who.name}` : ''}
+                    {who.at ? ` on ${formatLongDate(who.at)} at ${formatTime(who.at)}` : ''}.
+                  </>
+                ) : null}
+              </>
+            }
+            action={
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={reloading}
+                onClick={() => void reload()}
+              >
+                Reload the rules
+              </Button>
+            }
+          />
+        </div>
+      ) : null}
       {warnings.length > 0 && (
         <Banner
           tone="warn"
@@ -219,7 +344,7 @@ export default function SettingsPage() {
           onDismiss={() => setWarnings([])}
         />
       )}
-      {save.error ? (
+      {save.error && !stale409 ? (
         <Banner
           tone="danger"
           className="mb-5"
@@ -242,17 +367,20 @@ export default function SettingsPage() {
               label="Courts are open from"
               value={value.opening_time}
               onChange={(v) => set('opening_time', v)}
-              invalid={Boolean(hoursError)}
+              invalid={orderError || !value.opening_time}
               changed={isChanged('opening_time')}
             />
-            <span>to</span>
-            <PillTime
-              label="Courts close at"
-              value={value.closing_time}
-              onChange={(v) => set('closing_time', v)}
-              invalid={Boolean(hoursError)}
-              changed={isChanged('closing_time')}
-            />
+            {/* "to" stays with the closing time when the sentence wraps (SA-AND-23). */}
+            <span className="inline-flex items-center gap-2 whitespace-nowrap">
+              <span>to</span>
+              <PillTime
+                label="Courts close at"
+                value={value.closing_time}
+                onChange={(v) => set('closing_time', v)}
+                invalid={orderError || !value.closing_time}
+                changed={isChanged('closing_time')}
+              />
+            </span>
           </RuleSentence>
 
           <RuleSentence help={slotExample}>
@@ -454,14 +582,19 @@ export default function SettingsPage() {
         noun="rule"
         saving={save.isPending}
         blockedReason={
-          hoursError || validityError ? 'Fix the highlighted rule before saving.' : undefined
+          hoursError || validityError
+            ? 'Fix the highlighted rule before saving.'
+            : stale
+              ? 'Reload the rules before saving (see the message at the top).'
+              : undefined
         }
-        onDiscard={() => {
-          save.reset();
-          setEdits({});
-          setValidityText(null);
-        }}
+        onDiscard={discard}
         onSave={onSave}
+      />
+      <UnsavedChangesGuard
+        when={changedRules > 0}
+        what="the booking rules"
+        onLeave={() => kept.clear()}
       />
     </div>
   );

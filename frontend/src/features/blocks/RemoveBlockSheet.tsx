@@ -1,7 +1,9 @@
 import { Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Banner, Button, Radio, RadioGroup, Sheet, useToast } from '@/components/ui';
+import { isApiError } from '@/lib/api/client';
 import { formatDate } from '@/lib/time';
+import { useSingleFlight } from '@/lib/useSingleFlight';
 import {
   blockErrorText,
   compactHhmmRange,
@@ -16,18 +18,29 @@ export function RemoveBlockSheet({ group, onClose }: { group: BlockGroup; onClos
   const toast = useToast();
   const [choice, setChoice] = useState<'day' | 'all'>('day');
   const remove = useDeleteBlocks();
+  const flight = useSingleFlight(remove.isPending);
   const days = choice === 'all' || !group.isSeries ? group.dates.length : 1;
 
-  function confirm() {
-    remove.mutate(targetsFor(group, choice), {
-      onSuccess: () => {
-        toast.show({
-          tone: 'success',
-          message: 'Block removed. Students can book these times again.',
-        });
-        onClose();
-      },
+  function done() {
+    toast.show({
+      tone: 'success',
+      message: 'Block removed. Students can book these times again.',
     });
+    onClose();
+  }
+
+  function confirm() {
+    // One request however fast the taps (raters, 22 Dec 2026: a double tap sent two deletes).
+    flight.run((release) =>
+      remove.mutate(targetsFor(group, choice), {
+        onSettled: release,
+        onSuccess: done,
+        // Already gone (another device, or someone else removed it): the outcome is the same.
+        onError: (error) => {
+          if (isApiError(error, 'NOT_FOUND')) done();
+        },
+      }),
+    );
   }
 
   return (
@@ -74,7 +87,9 @@ export function RemoveBlockSheet({ group, onClose }: { group: BlockGroup; onClos
           Students will be able to book these times again. Bookings that this block already
           cancelled stay cancelled.
         </p>
-        {remove.error ? <Banner tone="danger" text={blockErrorText(remove.error)} /> : null}
+        {remove.error && !isApiError(remove.error, 'NOT_FOUND') ? (
+          <Banner tone="danger" text={blockErrorText(remove.error)} />
+        ) : null}
       </div>
     </Sheet>
   );

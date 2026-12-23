@@ -1,6 +1,5 @@
-// AU's web typography (ahduni.edu.in): Playfair Display headings, Roboto text. Roboto is loaded with
-// this page only; Zarah and Bliss 2, AU's print faces, are licensed and not available for the web.
-import '@fontsource/roboto/latin-400.css';
+// Playfair Display headings and the app's body font (Source Sans 3) for the text, like every other
+// page. Roboto, used here until 22 Dec 2026, was a third font with no bold loaded (raters).
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
@@ -18,6 +17,7 @@ import {
 import { useSession } from '@/auth/useSession';
 import { BackLink } from '@/components/BackLink';
 import { Banner, Button, Checkbox, Skeleton } from '@/components/ui';
+import { cn } from '@/lib/cn';
 import { ApiError } from '@/lib/api/client';
 import { acceptTerms } from '@/lib/api/endpoints';
 import { getErrorMessage } from '@/lib/api/errors';
@@ -58,6 +58,11 @@ export default function TermsPage() {
   const gate = me ? mustAcceptBeforePhotos(me) : false;
   const stage = me && gate ? gateKey(me) : null;
   const blocked = me ? !staffMayBook(me) && owesTerms(me) : true;
+  const change = me?.terms ? agreementChange(me.terms) : 'rules';
+  const agreedBefore = stage === 'pending' || stage === 'approved';
+  // Only the privacy notice changed: the student agreed to these rules already, so the agreement
+  // comes first, not after a 2,400px page of rules they know (raters, 22 Dec 2026).
+  const acceptFirst = agreedBefore && change === 'privacy';
 
   return (
     <article className="mx-auto max-w-[42rem] font-au-body text-ink">
@@ -71,6 +76,31 @@ export default function TermsPage() {
           <p className="mt-2 text-sm text-slate">Last updated {lastUpdated(terms.data.version)}</p>
         )}
       </header>
+      {/* The rules changed too: say so at the top and point to the agreement at the end. */}
+      {terms.data && gate && agreedBefore && !acceptFirst && (
+        <p className="mt-5 border-l-2 border-au-red pl-3 text-[0.9375rem] leading-[1.6] text-charcoal">
+          {change === 'both'
+            ? 'The rules and the privacy notice have changed.'
+            : 'The rules have changed.'}{' '}
+          Read them below, then{' '}
+          <a
+            href="#accept-terms-title"
+            className="inline-flex min-h-6 items-center font-medium text-au-red underline decoration-au-red/40 underline-offset-[3px] hover:decoration-au-red"
+          >
+            agree at the end of the page
+          </a>
+          .
+        </p>
+      )}
+      {terms.data && gate && stage && me?.terms && acceptFirst && (
+        <AcceptTerms
+          version={terms.data.version}
+          privacyVersion={me.terms.privacy_current_version}
+          stage={stage}
+          change={change}
+          first
+        />
+      )}
 
       {terms.isPending ? (
         <div className="mt-6 flex flex-col gap-3" aria-busy="true">
@@ -101,12 +131,13 @@ export default function TermsPage() {
             {terms.data.rules.map((rule, index) => (
               <li
                 key={`${index}-${rule}`}
-                className="grid grid-cols-[2rem_1fr] gap-x-2 border-b border-line py-3.5 text-[1.0625rem] leading-[1.65]"
+                // minmax(0, 1fr): a long word (a pasted link) wraps instead of widening the page.
+                className="grid grid-cols-[2rem_minmax(0,1fr)] gap-x-2 border-b border-line py-3.5 text-[1.0625rem] leading-[1.65]"
               >
                 <span aria-hidden="true" className="font-medium text-au-red tabular-nums">
                   {index + 1}.
                 </span>
-                <span>{rule}</span>
+                <span className="min-w-0 wrap-anywhere">{rule}</span>
               </li>
             ))}
           </ol>
@@ -115,18 +146,19 @@ export default function TermsPage() {
             the{' '}
             <Link
               to={PRIVACY_NOTICE_PATH}
-              className="font-medium text-au-red underline decoration-au-red/40 underline-offset-[3px] hover:decoration-au-red"
+              // 24px tall at least (WCAG 2.5.8; raters: inline links were 18-21px).
+              className="inline-flex min-h-6 items-center font-medium text-au-red underline decoration-au-red/40 underline-offset-[3px] hover:decoration-au-red"
             >
               privacy notice
             </Link>
             .
           </p>
-          {gate && stage && me?.terms && (
+          {gate && stage && me?.terms && !acceptFirst && (
             <AcceptTerms
               version={terms.data.version}
               privacyVersion={me.terms.privacy_current_version}
               stage={stage}
-              change={agreementChange(me.terms)}
+              change={change}
             />
           )}
         </>
@@ -162,11 +194,11 @@ const CHANGED_COPY: Record<'pending' | 'approved', Record<Exclude<Change, 'rules
   approved: {
     privacy: {
       title: 'Please agree to the new privacy notice',
-      text: 'The privacy notice has changed. Read it and agree before your next booking.',
+      text: 'The privacy notice has changed. Read it and agree to carry on: booking and your bookings open again once you do.',
     },
     both: {
       title: 'Please agree to the new rules and privacy notice',
-      text: 'The rules and the privacy notice have changed. Read them and agree before your next booking.',
+      text: 'The rules and the privacy notice have changed. Read them above and agree to carry on: booking and your bookings open again once you do.',
     },
   },
 };
@@ -232,7 +264,7 @@ const GATE_COPY: Record<GateKey, Copy> = {
   },
   approved: {
     title: 'Please agree to the new rules',
-    text: 'The rules have changed. Read them above and agree before your next booking.',
+    text: 'The rules have changed. Read them above and agree to carry on: booking and your bookings open again once you do.',
   },
 };
 
@@ -248,11 +280,14 @@ function AcceptTerms({
   privacyVersion,
   stage,
   change,
+  first = false,
 }: {
   version: string;
   privacyVersion: string;
   stage: GateKey;
   change: Change;
+  /** At the top of the page (only the privacy notice changed), not after the rules. */
+  first?: boolean;
 }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -296,7 +331,10 @@ function AcceptTerms({
   return (
     <section
       aria-labelledby="accept-terms-title"
-      className="mt-8 flex flex-col gap-3 border-t-2 border-au-red pt-5"
+      className={cn(
+        'flex flex-col gap-3 border-au-red',
+        first ? 'mt-6 border-l-2 pl-4' : 'mt-8 border-t-2 pt-5',
+      )}
     >
       <h2 id="accept-terms-title" className="font-display text-xl font-semibold text-ink">
         {copy.title}

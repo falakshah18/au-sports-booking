@@ -1,5 +1,6 @@
-import { ChevronLeft, ChevronRight, Radio, RotateCw } from 'lucide-react';
-import { useState } from 'react';
+import { onlineManager } from '@tanstack/react-query';
+import { ChevronLeft, ChevronRight, Radio, RotateCw, WifiOff } from 'lucide-react';
+import { useState, useSyncExternalStore } from 'react';
 import { Permission } from '@/auth/permissions';
 import { useCan } from '@/auth/useSession';
 import {
@@ -13,7 +14,7 @@ import {
   type SegmentedOption,
 } from '@/components/ui';
 import { POLL_STAFF_LIVE_MS } from '@/lib/constants';
-import { formatDayHeading, formatTimeShort } from '@/lib/time';
+import { formatDayHeading, formatTime, formatTimeShort } from '@/lib/time';
 import { DESKTOP_QUERY, useMediaQuery, WIDE_QUERY } from '@/lib/useMediaQuery';
 import {
   boardColumns,
@@ -36,6 +37,19 @@ type SportFilter = number | 'all';
 /** Hours before "Now" shown on the desktop board until "Show earlier times" is pressed. */
 const EARLIER_HOURS_SHOWN = 2;
 
+/** Tailwind `sm`: a portrait tablet shows the date line and the player search (raters 22 Dec). */
+const TABLET_QUERY = '(min-width: 640px)';
+
+const subscribeOnline = (onChange: () => void) => onlineManager.subscribe(() => onChange());
+/** Is the device online, as TanStack Query sees it (it pauses polling while offline)? */
+function useOnline(): boolean {
+  return useSyncExternalStore(
+    subscribeOnline,
+    () => onlineManager.isOnline(),
+    () => true,
+  );
+}
+
 /**
  * AD02 / AD11 (desktop) and AM02 / AM03 / AM12 (mobile) — Today, the live view of today's games.
  * Desktop: courts × hours board with a roster panel. Mobile: Now / Next / Later game cards with a
@@ -45,7 +59,20 @@ export default function TodayPage() {
   const canManage = useCan(Permission.MANAGE_BOOKINGS);
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
   const isWide = useMediaQuery(WIDE_QUERY);
-  const { data: board, isPending, isError, refetch, isRefetching, dataUpdatedAt } = useTodayBoard();
+  const isTablet = useMediaQuery(TABLET_QUERY);
+  const online = useOnline();
+  const {
+    data: board,
+    isPending,
+    isError,
+    refetch,
+    isRefetching,
+    dataUpdatedAt,
+    fetchStatus,
+  } = useTodayBoard();
+  // Offline, polling pauses silently: say so, instead of "updates every 15 seconds" over old data
+  // (raters, 22 Dec 2026).
+  const offline = !online || fetchStatus === 'paused';
   const nowMs = useServerNow(board?.server_time, dataUpdatedAt);
   const actions = useRosterActions();
   const [sport, setSport] = useState<SportFilter>('all');
@@ -116,25 +143,36 @@ export default function TodayPage() {
   );
 
   const noGames = board.venues.every((v) => v.slots.every((s) => s.players.length === 0));
-  // A failed poll keeps the last data on screen and says so (design: "Couldn't refresh").
-  const staleBanner = isError && (
+  // A failed poll keeps the last data on screen and says so (design: "Couldn't refresh"); so does
+  // a paused one while the device is offline.
+  const staleBanner = offline ? (
     <Banner
       tone="gold"
+      icon={WifiOff}
       className="mb-4"
-      title="Couldn't refresh"
-      text="Showing the last numbers we got."
-      action={
-        <Button
-          variant="secondary"
-          size="sm"
-          leadingIcon={RotateCw}
-          loading={isRefetching}
-          onClick={() => void refetch()}
-        >
-          Try again
-        </Button>
-      }
+      title="You're offline"
+      text={`Showing the games as of ${formatTime(new Date(dataUpdatedAt).toISOString())}. They update again when you're back online.`}
     />
+  ) : (
+    isError && (
+      <Banner
+        tone="gold"
+        className="mb-4"
+        title="Couldn't refresh"
+        text="Showing the last numbers we got."
+        action={
+          <Button
+            variant="secondary"
+            size="sm"
+            leadingIcon={RotateCw}
+            loading={isRefetching}
+            onClick={() => void refetch()}
+          >
+            Try again
+          </Button>
+        }
+      />
+    )
   );
   const emptyDay = noGames && (
     <p className="mb-4 text-slate" role="status">
@@ -145,11 +183,19 @@ export default function TodayPage() {
   const header = (
     <PageHeader
       title="Today"
-      subtitle={`${formatDayHeading(board.date)} · updates every ${POLL_STAFF_LIVE_MS / 1000} seconds`}
+      subtitle={`${formatDayHeading(board.date)} · ${
+        offline
+          ? 'not updating while offline'
+          : `updates every ${POLL_STAFF_LIVE_MS / 1000} seconds`
+      }`}
       actions={
-        isDesktop ? <PlayerSearch courts={board.venues} onPick={pickFromSearch} /> : undefined
+        isDesktop || isTablet ? (
+          <PlayerSearch courts={board.venues} onPick={pickFromSearch} />
+        ) : undefined
       }
-      className={isDesktop ? undefined : 'sr-only'}
+      // Phones have the page title in the app bar; from a portrait tablet up the date line and
+      // the player search show too.
+      className={isDesktop ? undefined : 'max-sm:sr-only'}
     />
   );
 

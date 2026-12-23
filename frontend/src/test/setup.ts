@@ -1,7 +1,9 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, configure } from '@testing-library/react';
 import { afterEach, beforeEach, vi } from 'vitest';
+import { resetInstallPromptForTests } from '@/features/install/installPrompt';
 import { setClockSetting } from '@/mocks/clock';
+import { restoreDevice } from './device';
 
 /**
  * Every test starts at the same instant: Friday 11 December 2026, 2:20 PM IST (the mock server
@@ -40,6 +42,11 @@ configure({ asyncUtilTimeout: 10_000 });
 
 afterEach(() => {
   cleanup();
+  // The install popup's module state (the kept event, a request, the in-memory fallbacks) and any
+  // phone the test pretended to be; sessionStorage holds "shown once this session".
+  resetInstallPromptForTests();
+  restoreDevice();
   localStorage.clear();
+  sessionStorage.clear();
   vi.useRealTimers();
 });

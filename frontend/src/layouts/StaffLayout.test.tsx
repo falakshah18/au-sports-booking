@@ -1,5 +1,5 @@
 import { act, screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { queryKeys } from '@/lib/api/queryKeys';
 import type { Me, StaffHomeSummary, StaffRole } from '@/lib/api/types';
 import { useSurface } from '@/components/ui';
@@ -392,5 +392,99 @@ describe('StaffLayout with server permissions from GET /me', () => {
     ]);
     expect(sidebarLabels()).toEqual(['Home', 'Today', 'Block courts', 'History & export']);
     expect(tabLabels()).toEqual(['Home', 'Today', 'Block', 'More']);
+  });
+});
+
+/* Raters 22 Dec 2026 (tablet T10, android A14, a11y A6/A21). */
+function renderAt(path: string) {
+  const queryClient = createTestQueryClient();
+  queryClient.setQueryData(queryKeys.admin.home, SUMMARY);
+  const me = makeMe({ role: 'super_admin', full_name: 'Sonia Mehta', verified_until: null });
+  return renderRoutes(
+    [
+      {
+        path: '/admin',
+        element: <StaffLayout />,
+        children: [
+          { index: true, element: <p>Home page</p> },
+          { path: 'history', element: <p>History page</p> },
+          { path: 'audit', element: <p>Activity page</p> },
+        ],
+      },
+    ],
+    { initialPath: path, session: makeSession(me), queryClient },
+  );
+}
+
+describe('StaffLayout — rater fixes', () => {
+  it.each(['/admin/history', '/admin/audit'])(
+    'on %s the phone tabs mark "More" as the current section',
+    (path) => {
+      renderAt(path);
+      const tabs = screen.getByRole('navigation', { name: 'Staff tabs' });
+      const more = within(tabs).getByRole('link', { name: 'More' });
+      expect(more).toHaveClass('text-au-red', 'font-semibold');
+      expect(more).toHaveAttribute('aria-current', 'true');
+      expect(within(tabs).getByRole('link', { name: 'Home' })).not.toHaveClass('text-au-red');
+    },
+  );
+
+  it('keeps the current page visible in Windows high contrast (an outline, not only a fill)', () => {
+    renderAt('/admin/history');
+    const sidebar = screen.getByRole('navigation', { name: 'Staff' });
+    const current = within(sidebar).getByRole('link', { name: 'History & export' });
+    expect(current.className).toMatch(/forced-colors:outline-\[Highlight\]/);
+    const tabs = screen.getByRole('navigation', { name: 'Staff tabs' });
+    expect(within(tabs).getByRole('link', { name: 'More' }).className).toMatch(
+      /forced-colors:outline-\[Highlight\]/,
+    );
+  });
+
+  it('pads the page for the notch and rounded corners of a phone held sideways', () => {
+    renderAt('/admin');
+    const main = document.getElementById('main')!;
+    expect(main.className).toMatch(/pl-\[max\(1\.25rem,env\(safe-area-inset-left\)\)\]/);
+    expect(main.className).toMatch(/pr-\[max\(1\.25rem,env\(safe-area-inset-right\)\)\]/);
+    // The page ends clear of the tab bar and the home indicator; the app bar keeps the insets too.
+    expect(main.className).toMatch(
+      /pb-\[calc\(var\(--spacing-tabbar\)\+env\(safe-area-inset-bottom\)\+2rem\)\]/,
+    );
+    const bars = Array.from(document.querySelectorAll('header > div'));
+    expect(
+      bars.some((bar) => /pl-\[max\(1rem,env\(safe-area-inset-left\)\)\]/.test(bar.className)),
+    ).toBe(true);
+  });
+});
+
+/* Super admin raters 22 Dec 2026 (SAD-02, tablet V6): at 1280x800 the sidebar hid "Activity log"
+   with no cue, and the current page could sit out of view. */
+describe('StaffLayout — sidebar that does not fit', () => {
+  it('scrolls the current page into view in the sidebar', () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    renderAt('/admin/audit');
+    const sidebar = screen.getByRole('navigation', { name: 'Staff' });
+    const current = within(sidebar).getByRole('link', { name: 'Activity log' });
+    expect(scrollIntoView).toHaveBeenCalled();
+    expect(scrollIntoView.mock.contexts).toContain(current);
+  });
+
+  it('shows a shadow at an edge with more links past it (a scroll cue), and can shrink to scroll', () => {
+    renderAt('/admin');
+    const sidebar = screen.getByRole('navigation', { name: 'Staff' });
+    expect(sidebar.getAttribute('style')).toMatch(/local/);
+    // The spacing itself is main's "staff sidebar fit" (#345): py-3, 40 px links.
+    expect(sidebar).toHaveClass('min-h-0', 'flex-1', 'overflow-y-auto', 'py-3');
+  });
+});
+
+describe('StaffLayout — short screens (400% zoom, a phone on its side)', () => {
+  it('lets the app bar and the tabs scroll with the page below 500 px of height', () => {
+    renderAt('/admin');
+    const phoneBar = document.querySelectorAll('header')[1];
+    expect(phoneBar.className).toMatch(/\[@media\(max-height:500px\)\]:static/);
+    expect(screen.getByRole('navigation', { name: 'Staff tabs' }).className).toMatch(
+      /\[@media\(max-height:500px\)\]:static/,
+    );
   });
 });

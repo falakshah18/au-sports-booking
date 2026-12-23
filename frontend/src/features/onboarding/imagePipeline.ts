@@ -11,6 +11,11 @@
  *    ≤ 1 MB and ≤ 2000 px.
  * 4. Final check: JPEG, PNG, WebP or an unconverted HEIC/HEIF, and ≤ 5 MB (the API limit).
  *
+ * Since 23 Dec 2026 (raters: a 1x1 PNG and a cut-off JPEG were marked "Added" and sent) a JPEG
+ * whose bytes stop before its end marker is refused before the browser can paint the missing part
+ * grey and re-encode it, and a photo under 400 px on its short side is refused as too small to
+ * read (the API refuses both too).
+ *
  * Both libraries are loaded with `import()` only when a photo is picked, never in the initial bundle.
  */
 import { readImageSize } from './imageSize';
@@ -21,7 +26,12 @@ export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 export const SKIP_COMPRESSION_BYTES = 1024 * 1024;
 export const MAX_EDGE_PX = 2000;
 
+/** The API's minimum (MIN_SHORT_SIDE_PIXELS in id_card_images.py). */
+export const MIN_SHORT_SIDE_PX = 400;
+
 export const TOO_BIG_MESSAGE = 'This photo is too big. Take a new photo with your phone camera.';
+export const TOO_SMALL_MESSAGE =
+  'This photo is too small to read. Take it again with your phone camera, close to the card.';
 export const UNREADABLE_MESSAGE =
   "This photo couldn't be read. Take it again, or choose a JPEG or PNG.";
 
@@ -90,6 +100,54 @@ async function compress(file: File): Promise<File> {
   });
 }
 
+/**
+ * False for a JPEG whose bytes end before its end-of-image marker (a cut-off download or copy).
+ * Walks the marker segments (skipping each segment's length, so an EXIF thumbnail's own end
+ * marker does not count) and the scan data; anything after the end (phone trailers) is ignored.
+ * Bytes that are not a JPEG at all return true: the decoder decides about those.
+ */
+export function jpegIsComplete(bytes: Uint8Array): boolean {
+  const n = bytes.length;
+  if (n < 3 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) return true;
+  let i = 2;
+  while (i < n) {
+    if (bytes[i] !== 0xff) {
+      i += 1; // a stray byte between segments
+      continue;
+    }
+    while (i < n && bytes[i] === 0xff) i += 1; // fill bytes
+    if (i >= n) return false;
+    const marker = bytes[i];
+    i += 1;
+    if (marker === 0xd9) return true; // EOI
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue; // no length
+    if (i + 1 >= n) return false;
+    const length = (bytes[i] << 8) | bytes[i + 1];
+    if (length < 2) return false;
+    i += length;
+    if (marker !== 0xda) continue;
+    // Scan data: runs until a marker that is not a stuffed 0x00, a restart or fill.
+    for (;;) {
+      const ff = bytes.indexOf(0xff, i);
+      if (ff === -1 || ff + 1 >= n) return false;
+      const next = bytes[ff + 1];
+      if (next === 0x00 || (next >= 0xd0 && next <= 0xd7) || next === 0xff) {
+        i = ff + (next === 0xff ? 1 : 2);
+        continue;
+      }
+      i = ff;
+      break;
+    }
+  }
+  return false;
+}
+
+async function isCutOffJpeg(file: File): Promise<boolean> {
+  if (typeof file.arrayBuffer !== 'function') return false;
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  return !jpegIsComplete(bytes);
+}
+
 async function canSkipCompression(file: File): Promise<boolean> {
   const type = file.type.toLowerCase();
   if (type !== 'image/jpeg' && type !== 'image/webp') return false;
@@ -117,6 +175,9 @@ export async function prepareIdPhoto(file: File): Promise<File> {
     else current = original;
   }
 
+  // A cut-off JPEG would be painted grey where its data stops and re-encoded as a whole one.
+  if (await isCutOffJpeg(current)) throw new PhotoError(UNREADABLE_MESSAGE);
+
   if (!(await canSkipCompression(current))) {
     try {
       current = await compress(current);
@@ -127,6 +188,10 @@ export async function prepareIdPhoto(file: File): Promise<File> {
 
   if (!DIRECT_TYPES.includes(current.type.toLowerCase()) || current.size > MAX_UPLOAD_BYTES) {
     throw new PhotoError(UNREADABLE_MESSAGE);
+  }
+  const size = await readImageSize(current);
+  if (size && Math.min(size.width, size.height) < MIN_SHORT_SIDE_PX) {
+    throw new PhotoError(TOO_SMALL_MESSAGE);
   }
   return current;
 }

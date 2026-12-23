@@ -1,7 +1,9 @@
 import { GoogleLogin, GoogleOAuthProvider } from '@react-oauth/google';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { RotateCw } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AU_EMAIL_DOMAIN } from '@/lib/constants';
 import { cspNonce } from '@/lib/cspNonce';
+import { GOOGLE_LOCALE } from './googleLocale';
 
 /** Google draws its button at most 400px wide. */
 export const GOOGLE_MAX_WIDTH = 400;
@@ -9,20 +11,44 @@ export const GOOGLE_MAX_WIDTH = 400;
 /** How long to wait for Google's script to draw its button before saying it couldn't load. */
 export const GOOGLE_LOAD_TIMEOUT_MS = 8000;
 
+/**
+ * A resize or rotation must be still this long before Google's button is drawn again at the new
+ * width: each redraw is a new iframe from Google, so not one per frame of a window drag.
+ */
+export const GOOGLE_RESIZE_SETTLE_MS = 200;
+
 export interface GoogleSignInButtonProps {
   clientId: string;
   disabled?: boolean;
   onCredential: (credential: string) => void;
   /** Google's own `onError` (popup closed, FedCM refused, …). */
   onError: () => void;
-  /** The button never appeared (script blocked or offline). */
+  /** The button never appeared: the script was blocked, failed (offline) or is too slow. */
   onLoadTimeout: () => void;
+  /**
+   * The load problem no longer stands: Google's button appeared after all (a slow network), or
+   * the person pressed Try again. Only called after `onLoadTimeout`.
+   */
+  onRecovered?: () => void;
+}
+
+/** Google's container width for a box this wide (whole pixels, at most 400); 0 means unknown. */
+function buttonWidth(box: HTMLElement | null): number | undefined {
+  const measured = Math.floor(box?.clientWidth ?? 0);
+  return measured > 0 ? Math.min(GOOGLE_MAX_WIDTH, measured) : undefined;
 }
 
 /**
  * Google's rendered "Continue with Google" button. The provider (and so Google's script,
  * accounts.google.com/gsi/client) is mounted here only, i.e. only on /login. A custom button
  * through `useGoogleLogin` would give an OAuth access token, not the ID token the API verifies.
+ *
+ * Layout (raters, 22 Dec 2026): the button starts at the text column's left edge and is as wide
+ * as the column (Google caps it at 400px, and so does the column); it is drawn again at the new
+ * width once a resize or rotation settles. While Google loads, "Loading Google sign-in…" holds the
+ * 52px row, and only one button ever shows (Google briefly stacks its fallback above its iframe).
+ * If the script fails, or nothing is drawn after 8 s, the page says so and a Try again button asks
+ * for the script again; the notice clears itself if the button turns up after all.
  */
 export default function GoogleSignInButton({
   clientId,
@@ -30,55 +56,152 @@ export default function GoogleSignInButton({
   onCredential,
   onError,
   onLoadTimeout,
+  onRecovered,
 }: GoogleSignInButtonProps) {
   const box = useRef<HTMLDivElement>(null);
   // Google's button is a fixed-width iframe: ask for the column's width (up to Google's 400px) so
   // it lines up with the text above it. jsdom has no layout (0), so tests get Google's default.
   const [width, setWidth] = useState<number | undefined>(undefined);
-  useLayoutEffect(() => {
-    const measured = Math.floor(box.current?.clientWidth ?? 0);
-    if (measured > 0) setWidth(Math.min(GOOGLE_MAX_WIDTH, measured));
-  }, []);
-  const timeoutRef = useRef(onLoadTimeout);
-  useEffect(() => {
-    timeoutRef.current = onLoadTimeout;
-  });
+  // Google's button is mounted only once the first width is known, so it is drawn once, not
+  // first at Google's default width and again at the column's.
+  const [measured, setMeasured] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [drawn, setDrawn] = useState(false);
+  const [failed, setFailed] = useState(false);
 
+  useLayoutEffect(() => {
+    const element = box.current;
+    setWidth(buttonWidth(element));
+    setMeasured(true);
+    if (!element || typeof ResizeObserver === 'undefined') return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const observer = new ResizeObserver(() => {
+      clearTimeout(timer);
+      // Same whole-pixel width: React skips the update and Google's button stays as it is.
+      timer = setTimeout(() => setWidth(buttonWidth(element)), GOOGLE_RESIZE_SETTLE_MS);
+    });
+    observer.observe(element);
+    return () => {
+      clearTimeout(timer);
+      observer.disconnect();
+    };
+  }, []);
+
+  const callbacks = useRef({ onLoadTimeout, onRecovered });
+  useEffect(() => {
+    callbacks.current = { onLoadTimeout, onRecovered };
+  });
+  const failedRef = useRef(false);
+  const drawnRef = useRef(false);
+
+  const fail = useCallback(() => {
+    if (failedRef.current || drawnRef.current) return;
+    failedRef.current = true;
+    setFailed(true);
+    callbacks.current.onLoadTimeout();
+  }, []);
+
+  // Google draws an iframe (or a div[role=button]) inside the box once it has loaded, whenever
+  // that is: watched for, so a notice shown in the meantime goes away again.
+  const checkDrawn = useCallback(() => {
+    if (drawnRef.current) return true;
+    if (!box.current?.querySelector('iframe, [role="button"]')) return false;
+    drawnRef.current = true;
+    setDrawn(true);
+    if (failedRef.current) {
+      failedRef.current = false;
+      setFailed(false);
+      callbacks.current.onRecovered?.();
+    }
+    return true;
+  }, []);
+
+  useEffect(() => {
+    const element = box.current;
+    if (!element) return;
+    checkDrawn();
+    const observer = new MutationObserver(() => void checkDrawn());
+    observer.observe(element, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [checkDrawn]);
+
+  // One timer per request for the script (the first, and each Try again).
   useEffect(() => {
     const timer = setTimeout(() => {
-      // Google draws an iframe (or a div[role=button]) inside the container once it has loaded.
-      if (!box.current?.querySelector('iframe, [role="button"]')) timeoutRef.current();
+      if (!checkDrawn()) fail();
     }, GOOGLE_LOAD_TIMEOUT_MS);
     return () => clearTimeout(timer);
-  }, []);
+  }, [attempt, checkDrawn, fail]);
+
+  const retry = () => {
+    failedRef.current = false;
+    setFailed(false);
+    callbacks.current.onRecovered?.();
+    setAttempt((count) => count + 1);
+  };
 
   return (
-    // The nonce lets Google's injected <style> through the CSP (#31, security.md).
-    <GoogleOAuthProvider clientId={clientId} locale="en-IN" nonce={cspNonce()}>
-      <div
-        ref={box}
-        className={disabled ? 'pointer-events-none opacity-60' : undefined}
-        aria-busy={disabled || undefined}
-      >
-        {/* AU Native (SPEC §4.10): the 52px row the secondary buttons use; the button inside is
-            Google's own (its white "outline" theme, for the dark sign-in page; G logo and wording), never a copy of it. */}
-        <div className="flex min-h-[52px] items-center justify-center">
-          <GoogleLogin
-            onSuccess={({ credential }) => {
-              if (credential) onCredential(credential);
-              else onError();
-            }}
-            onError={onError}
-            hosted_domain={AU_EMAIL_DOMAIN}
-            text="continue_with"
-            size="large"
-            shape="rectangular"
-            theme="outline"
-            logo_alignment="center"
-            width={width}
-          />
+    <div
+      ref={box}
+      className={disabled ? 'pointer-events-none opacity-60' : undefined}
+      aria-busy={disabled || undefined}
+    >
+      {/* AU Native (SPEC §4.10): the 52px row the secondary buttons use; the button inside is
+          Google's own (its white "outline" theme, for the dark sign-in page; G logo and wording),
+          never a copy of it. */}
+      <div data-gis-row="" className="relative flex h-[52px] items-center justify-start">
+        {/* 44px: Google's 40px button and its iframe's 2px margins. Anything Google stacks below
+            while loading is clipped; sideways nothing is (the iframe reaches 10px past each
+            side). Google's in-page button draws no focus ring in Firefox and Safari, so the box
+            draws one for keyboard focus (white on the dark page, blue on the light column). */}
+        <div
+          data-gis-clip=""
+          className="h-11 w-full overflow-y-clip rounded-[4px] py-0.5 has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-white lg:has-[:focus-visible]:outline-blue"
+        >
+          {/* The nonce lets Google's injected <style> through the CSP (#31, security.md). A new
+              `key` (Try again) mounts a new provider, which asks for the script again. */}
+          <GoogleOAuthProvider
+            key={attempt}
+            clientId={clientId}
+            locale={GOOGLE_LOCALE}
+            nonce={cspNonce()}
+            onScriptLoadError={fail}
+          >
+            {measured && (
+              <GoogleLogin
+                key={width ?? 'default'}
+                onSuccess={({ credential }) => {
+                  if (credential) onCredential(credential);
+                  else onError();
+                }}
+                onError={onError}
+                hosted_domain={AU_EMAIL_DOMAIN}
+                text="continue_with"
+                size="large"
+                shape="rectangular"
+                theme="outline"
+                logo_alignment="center"
+                width={width}
+              />
+            )}
+          </GoogleOAuthProvider>
         </div>
+        {!drawn && !failed && (
+          <p className="absolute inset-0 m-0 flex items-center justify-center text-white/70 lg:text-slate">
+            Loading Google sign-in…
+          </p>
+        )}
+        {!drawn && failed && (
+          <button
+            type="button"
+            onClick={retry}
+            className="absolute inset-x-0 top-1 inline-flex h-11 items-center justify-center gap-2 rounded-[4px] border border-white/60 font-semibold text-white hover:bg-white/10 lg:border-control lg:text-ink lg:hover:bg-offwhite"
+          >
+            <RotateCw aria-hidden="true" size={18} strokeWidth={2} className="shrink-0" />
+            Try again
+          </button>
+        )}
       </div>
-    </GoogleOAuthProvider>
+    </div>
   );
 }

@@ -51,3 +51,25 @@ describe('full names on ID checks and Today', () => {
     expect(playerName({ full_name: null, initials: 'RS' })).toBe('RS');
   });
 });
+
+/* Raters 22 Dec 2026 (admin a11y A17): "Cancel <img's booking?", "Hi @SUM(1,1),". */
+describe('firstName — a first word that is not a name', () => {
+  it.each([
+    ['<img src=x onerror=alert(1)>', '<img src=x onerror=alert(1)>'],
+    ['@SUM(1,1) Student', '@SUM(1,1) Student'],
+    ['=HYPERLINK("x") Name', '=HYPERLINK("x") Name'],
+    ['-2+3 Minus Student', '-2+3 Minus Student'],
+  ])('%j reads as the whole name, not a fragment', (name, expected) => {
+    expect(firstName(name)).toBe(expected);
+  });
+
+  it.each([
+    ['Riya Shah', 'Riya'],
+    ['محمد عبدالله', 'محمد'],
+    ['ધ્રુવ પટેલ', 'ધ્રુવ'],
+    ['4ever Young', '4ever'],
+    ["O'Brien Kate", "O'Brien"],
+  ])('%j still gives the first word %j', (name, expected) => {
+    expect(firstName(name)).toBe(expected);
+  });
+});

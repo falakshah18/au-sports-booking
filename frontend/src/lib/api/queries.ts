@@ -25,6 +25,7 @@ import {
   getStaffHome,
   getTerms,
 } from './endpoints';
+import { hasSessionHint } from './sessionHint';
 import { isApiError } from './client';
 import { queryKeys } from './queryKeys';
 import type {
@@ -48,7 +49,11 @@ export function couldntRefresh(query: { isRefetchError: boolean }): boolean {
 export const meQueryOptions = () =>
   queryOptions({
     queryKey: queryKeys.me,
-    queryFn: ({ signal }) => getMe({ signal }),
+    // Production: a visitor with no sign of a session is signed out without asking (no 401, no
+    // Cloud Run request per anonymous visit; cross-browser report, 23 Dec 2026). The dev server
+    // always asks: mock personas switch without signing in.
+    queryFn: ({ signal }) =>
+      import.meta.env.DEV || hasSessionHint() ? getMe({ signal }) : Promise.resolve(null),
     staleTime: 60_000,
   });
 

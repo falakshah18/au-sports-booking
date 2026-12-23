@@ -1,4 +1,5 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { onlineManager } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { istDateTime } from '@/lib/time';
@@ -9,6 +10,7 @@ import { PERSONAS, setPersonaId, type PersonaId } from '@/mocks/personas';
 import { findUser, toMe } from '@/mocks/rules';
 import { ensureMockCsrfCookie } from '@/mocks/utils';
 import { createTestQueryClient, makeSession, renderRoutes } from '@/test/utils';
+import { LATCH_MS } from '@/components/ui/Button';
 import TodayPage from './TodayPage';
 
 /*
@@ -181,6 +183,8 @@ describe('Today — desktop board (AD02)', () => {
     fireEvent.change(within(sheet).getByLabelText(/Reason the student will see/), {
       target: { value: 'Court needs repair' },
     });
+    // Past Button's double-tap latch (LATCH_MS), as a person fixing the field would be.
+    await new Promise((resolve) => setTimeout(resolve, LATCH_MS + 50));
     await user.click(submit);
 
     expect(
@@ -271,5 +275,34 @@ describe('Today — states', () => {
     db.bookings.length = 0;
     renderToday('admin');
     expect(await screen.findByText('No games booked yet today.')).toBeInTheDocument();
+  });
+});
+
+/* Raters 22 Dec 2026 (iphone-small IPS-04, android A2, tablet T10). */
+describe('Today — offline and portrait tablets', () => {
+  afterEach(() => onlineManager.setOnline(true));
+
+  it('offline, it says the games are not updating instead of "updates every 15 seconds"', async () => {
+    setViewport(1440);
+    renderToday('admin');
+    expect(await screen.findByText(/updates every 15 seconds/)).toBeInTheDocument();
+
+    act(() => onlineManager.setOnline(false));
+
+    expect(await screen.findByText("You're offline")).toBeVisible();
+    expect(screen.getByText(/Showing the games as of/)).toBeVisible();
+    expect(screen.queryByText(/updates every 15 seconds/)).not.toBeInTheDocument();
+
+    act(() => onlineManager.setOnline(true));
+    await waitFor(() => expect(screen.queryByText("You're offline")).not.toBeInTheDocument());
+  });
+
+  it('a portrait tablet (768 px) shows the date line and the player search', async () => {
+    setViewport(768);
+    renderToday('admin');
+    const subtitle = await screen.findByText(/updates every 15 seconds/);
+    expect(subtitle.closest('header')).not.toHaveClass('sr-only');
+    expect(subtitle.closest('header')!.className).toMatch(/max-sm:sr-only/);
+    expect(screen.getByRole('searchbox', { name: 'Find a student by name' })).toBeInTheDocument();
   });
 });

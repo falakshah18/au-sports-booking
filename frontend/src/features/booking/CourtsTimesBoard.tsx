@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight, Info } from 'lucide-react';
-import { useRef } from 'react';
+import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import type { CourtSlots, Slot } from '@/lib/api/types';
 import { formatTime } from '@/lib/time';
 import { formatSlotRange, hourParts, slotKey } from './bookingUtils';
@@ -106,86 +106,215 @@ export function CourtsTimesBoard({
   const scrollerRef = useRef<HTMLDivElement>(null);
   const track = useScrollTrack(scrollerRef, [columns.length, courts.length]);
 
+  // One tab stop for the whole board; the arrow keys move inside it (roving tabindex). Raters,
+  // 22 Dec 2026: every cell was a tab stop, about 100 Tabs to get past a busy day.
+  const grid = courts.map((court) =>
+    columns.map((start) =>
+      byKey.has(slotKey(court.venue_id, start)) ? slotKey(court.venue_id, start) : null,
+    ),
+  );
+  const keys = grid.flat().filter((key): key is string => key !== null);
+  const [focusKey, setFocusKey] = useState<string | null>(null);
+  const hintId = useId();
+  const tabKey =
+    [focusKey, selectedKey, highlightKey].find((key) => key !== null && keys.includes(key)) ??
+    keys.find((key) => byKey.get(key)?.state === 'open') ??
+    keys[0] ??
+    null;
+
+  function moveFocus(event: KeyboardEvent<HTMLTableElement>) {
+    const from = (event.target as HTMLElement).closest<HTMLElement>('[data-slot-key]')?.dataset
+      .slotKey;
+    if (!from) return;
+    const row = grid.findIndex((cells) => cells.includes(from));
+    if (row === -1) return;
+    const col = grid[row].indexOf(from);
+    const firstIn = (cells: (string | null)[]) => cells.find((key) => key !== null) ?? null;
+    const lastIn = (cells: (string | null)[]) => firstIn([...cells].reverse());
+    let to: string | null = null;
+    switch (event.key) {
+      case 'ArrowRight':
+        to = firstIn(grid[row].slice(col + 1));
+        break;
+      case 'ArrowLeft':
+        to = lastIn(grid[row].slice(0, col));
+        break;
+      case 'ArrowDown':
+        to = firstIn(grid.slice(row + 1).map((cells) => cells[col]));
+        break;
+      case 'ArrowUp':
+        to = lastIn(grid.slice(0, row).map((cells) => cells[col]));
+        break;
+      case 'Home':
+        to = event.ctrlKey ? firstIn(grid.flat()) : firstIn(grid[row]);
+        break;
+      case 'End':
+        to = event.ctrlKey ? lastIn(grid.flat()) : lastIn(grid[row]);
+        break;
+      default:
+        return;
+    }
+    event.preventDefault(); // the arrows move between cells, not the page
+    if (!to || to === from) return;
+    setFocusKey(to);
+    const cell = [...event.currentTarget.querySelectorAll<HTMLElement>('[data-slot-key]')].find(
+      (element) => element.dataset.slotKey === to,
+    );
+    cell?.querySelector('button')?.focus();
+  }
+
+  /** Earlier / later buttons (mouse users without a trackpad): most of a screen at a time. */
+  function scrollTimes(direction: 1 | -1) {
+    const scroller = scrollerRef.current;
+    if (!scroller) return;
+    const reduce =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    scroller.scrollBy({
+      left: direction * Math.round(scroller.clientWidth * 0.8),
+      behavior: reduce ? 'auto' : 'smooth',
+    });
+  }
+  const atStart = track.progress <= 0.01;
+  const atEnd = track.progress >= 0.99;
+
   return (
     <div className="-mx-5 md:mx-0">
-      <div
-        ref={scrollerRef}
-        data-scrolled={track.progress > 0 || undefined}
-        className="group/board overflow-x-auto [scrollbar-width:none] pr-5 md:pr-0 lg:[scrollbar-width:thin]"
-      >
-        <table className="w-full border-collapse">
-          <caption className="sr-only">
-            {sportName}: courts and times. Each cell says if the court is free.
-          </caption>
-          <thead>
-            <tr>
-              <th
-                scope="col"
-                className="sticky left-0 z-10 w-[5.75rem] bg-paper py-1 pr-1 pl-5 text-left font-normal md:w-[4.5rem] md:pl-0 group-data-[scrolled]/board:shadow-[1px_0_0_var(--color-line),4px_0_6px_-4px_rgba(30,34,34,0.12)]"
-              >
-                <span className="sr-only">Court</span>
-                <EarlierToggle
-                  pastCount={pastCount}
-                  showEarlier={showEarlier}
-                  onToggle={onToggleEarlier}
-                />
-              </th>
-              {columns.map((start) => (
+      <div className="relative">
+        {/* More times to the right: the edge fades out (decorative; the buttons below say it). */}
+        {track.overflow && !atEnd && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 z-10 w-8 bg-linear-to-l from-paper to-transparent"
+          />
+        )}
+        <div
+          ref={scrollerRef}
+          data-scrolled={track.progress > 0 || undefined}
+          className="group/board overflow-x-auto [scrollbar-width:none] pr-5 md:pr-0 lg:[scrollbar-width:thin]"
+        >
+          {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the keys
+            are handled for the buttons inside (roving tabindex); the table itself takes no focus */}
+          <table
+            className="w-full border-collapse"
+            aria-describedby={keys.length > 1 ? hintId : undefined}
+            onKeyDown={moveFocus}
+          >
+            <caption className="sr-only">
+              {sportName}: courts and times. Each cell says if the court is free.
+            </caption>
+            <thead>
+              <tr>
                 <th
-                  key={start}
                   scope="col"
-                  aria-label={formatTime(start)}
-                  className="px-1 pt-1 pb-2 text-center text-[0.75rem] font-semibold whitespace-nowrap text-charcoal"
+                  className="sticky left-0 z-10 w-[5.75rem] bg-paper py-1 pr-1 pl-5 text-left font-normal md:w-[4.5rem] md:pl-0 group-data-[scrolled]/board:shadow-[1px_0_0_var(--color-line),4px_0_6px_-4px_rgba(30,34,34,0.12)]"
                 >
-                  {shortHour(start)}
+                  <span className="sr-only">Court</span>
+                  <EarlierToggle
+                    pastCount={pastCount}
+                    showEarlier={showEarlier}
+                    onToggle={onToggleEarlier}
+                  />
                 </th>
-              ))}
-              {columns.length === 0 && (
-                <th scope="col" className="px-3 py-2 text-left text-sm font-normal text-slate">
-                  Times
-                </th>
-              )}
-            </tr>
-          </thead>
-          <tbody>
-            {courts.map((court) => (
-              <tr key={court.venue_id} className="border-t border-line">
-                <th
-                  scope="row"
-                  className="sticky left-0 z-10 bg-paper py-1.5 pr-2 pl-5 text-left align-middle text-[0.875rem] font-semibold whitespace-nowrap text-ink md:pl-0 group-data-[scrolled]/board:shadow-[1px_0_0_var(--color-line),4px_0_6px_-4px_rgba(30,34,34,0.12)]"
-                >
-                  {court.name}
-                </th>
-                {columns.map((start) => {
-                  const key = slotKey(court.venue_id, start);
-                  const slot = byKey.get(key);
-                  return (
-                    <td key={start} className="min-w-[3.75rem] px-[3px] py-1.5 align-middle">
-                      {slot ? (
-                        <SlotCell
-                          court={court}
-                          slot={slot}
-                          selected={key === selectedKey}
-                          highlighted={key === highlightKey}
-                          onPick={onPick}
-                          hideTime
-                        />
-                      ) : (
-                        <span className="sr-only">No time</span>
-                      )}
-                    </td>
-                  );
-                })}
+                {columns.map((start) => (
+                  <th
+                    key={start}
+                    scope="col"
+                    aria-label={formatTime(start)}
+                    className="px-1 pt-1 pb-2 text-center text-[0.75rem] font-semibold whitespace-nowrap text-charcoal"
+                  >
+                    {shortHour(start)}
+                  </th>
+                ))}
                 {columns.length === 0 && (
-                  <td className="px-3 py-3 text-sm text-slate">No more times today.</td>
+                  <th scope="col" className="px-3 py-2 text-left text-sm font-normal text-slate">
+                    Times
+                  </th>
                 )}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {courts.map((court) => (
+                <tr key={court.venue_id} className="border-t border-line">
+                  <th
+                    scope="row"
+                    className="sticky left-0 z-10 bg-paper py-1.5 pr-2 pl-5 text-left align-middle text-[0.875rem] font-semibold whitespace-nowrap text-ink md:pl-0 group-data-[scrolled]/board:shadow-[1px_0_0_var(--color-line),4px_0_6px_-4px_rgba(30,34,34,0.12)]"
+                  >
+                    {court.name}
+                  </th>
+                  {columns.map((start) => {
+                    const key = slotKey(court.venue_id, start);
+                    const slot = byKey.get(key);
+                    return (
+                      <td key={start} className="min-w-[3.75rem] px-[3px] py-1.5 align-middle">
+                        {slot ? (
+                          <SlotCell
+                            court={court}
+                            slot={slot}
+                            selected={key === selectedKey}
+                            highlighted={key === highlightKey}
+                            onPick={onPick}
+                            hideTime
+                            tabIndex={key === tabKey ? 0 : -1}
+                            onFocus={() => setFocusKey(key)}
+                          />
+                        ) : (
+                          <span className="sr-only">No time</span>
+                        )}
+                      </td>
+                    );
+                  })}
+                  {columns.length === 0 && (
+                    <td className="px-3 py-3 text-sm text-slate">No more times today.</td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
-      <ScrollTrackBar track={track} className="mt-2" />
+      <p id={hintId} className="sr-only">
+        Use the arrow keys to move between times and courts.
+      </p>
+      <div className="mt-2 flex items-center justify-center gap-3">
+        {track.overflow && (
+          <ScrollButton direction={-1} disabled={atStart} onClick={() => scrollTimes(-1)} />
+        )}
+        <ScrollTrackBar track={track} className="mx-0" />
+        {track.overflow && (
+          <ScrollButton direction={1} disabled={atEnd} onClick={() => scrollTimes(1)} />
+        )}
+      </div>
     </div>
+  );
+}
+
+/**
+ * "Scroll to later times" under the board, from 768px (phones swipe). aria-disabled at the ends,
+ * so it keeps its place in the tab order and says why nothing happens.
+ */
+function ScrollButton({
+  direction,
+  disabled,
+  onClick,
+}: {
+  direction: 1 | -1;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  const Icon = direction === 1 ? ChevronRight : ChevronLeft;
+  return (
+    <button
+      type="button"
+      aria-label={direction === 1 ? 'Scroll to later times' : 'Scroll to earlier times'}
+      aria-disabled={disabled || undefined}
+      onClick={() => {
+        if (!disabled) onClick();
+      }}
+      className="hidden size-11 items-center justify-center rounded-full border border-line bg-white text-ink transition-colors hover:border-ink aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:border-line md:inline-flex forced-colors:border-[ButtonText]"
+    >
+      <Icon aria-hidden="true" size={18} strokeWidth={2} />
+    </button>
   );
 }
 
@@ -257,12 +386,10 @@ function closureSentences(courts: CourtSlots[], now: number | undefined): string
 export function BoardNote({
   courts,
   readOnly,
-  desktop,
   now,
 }: {
   courts: CourtSlots[];
   readOnly: boolean;
-  desktop: boolean;
   /** The server's clock: closures that have ended are left out. */
   now?: number;
 }) {
@@ -278,6 +405,12 @@ export function BoardNote({
       : minutes % 60 === 0
         ? `${minutes / 60} hours`
         : `${minutes} minutes`;
+  // As on main (#345): with nothing free, say why instead of "Choose a free time".
+  const free = courts.some((court) =>
+    court.slots.some((slot) => slot.state === 'open' || slot.state === 'last'),
+  );
+  const limited =
+    !free && courts.some((court) => court.slots.some((slot) => slot.state === 'limit'));
   return (
     <p className="mt-3 flex gap-2 text-[0.8125rem] leading-[1.45] text-slate">
       <Info aria-hidden="true" size={16} strokeWidth={1.75} className="mt-px shrink-0" />
@@ -287,7 +420,17 @@ export function BoardNote({
         ))}
         {closures.length > shown.length && <span>Other closed times say why in the cell. </span>}
         {minutes > 0 && <span>Each slot is {length}. </span>}
-        {!readOnly && <span>{desktop ? 'Click' : 'Tap'} a free time to book it.</span>}
+        {/* "Click" was chosen by screen width and showed on touch iPads (raters, 22 Dec 2026). */}
+        {!readOnly &&
+          (free ? (
+            <span>Choose a free time to book it.</span>
+          ) : (
+            <span>
+              {limited
+                ? "You've used your bookings for this day."
+                : 'No free times are left on this day.'}
+            </span>
+          ))}
       </span>
     </p>
   );

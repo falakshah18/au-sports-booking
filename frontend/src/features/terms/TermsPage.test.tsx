@@ -1,10 +1,11 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { LATCH_MS } from '@/components/ui/Button';
 import { resetDb } from '@/mocks/db';
 import { server } from '@/mocks/node';
 import { findUser } from '@/mocks/rules';
-import { MOCK_TERMS } from '@/mocks/terms';
+import { MOCK_TERMS, publishMockTerms } from '@/mocks/terms';
 import { api } from '@/mocks/utils';
 import { renderApp } from '@/test/app';
 
@@ -294,8 +295,28 @@ describe('the agree button (double tap)', () => {
     await user.click(screen.getByRole('button', { name: 'Agree and continue' }));
     expect(await screen.findByText(/Something went wrong/)).toBeInTheDocument();
 
+    // Past Button's double-tap latch (LATCH_MS), as a person reading the message would be.
+    await new Promise((resolve) => setTimeout(resolve, LATCH_MS + 50));
     await user.click(screen.getByRole('button', { name: 'Agree and continue' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/book'));
     expect(calls).toBe(2);
+  });
+});
+
+/*
+ * Super admin raters, 22 Dec 2026: a rule with one very long word (a pasted link) made the whole
+ * page scroll sideways, because the clause column was `1fr` (it cannot shrink below its longest
+ * word). The column is minmax(0, 1fr) and the words wrap anywhere.
+ */
+describe('a rule with a very long word', () => {
+  it('wraps inside its column instead of widening the page', async () => {
+    const long = `See https://sports.ahduni.edu.in/${'a'.repeat(180)} for the full handbook.`;
+    publishMockTerms([long, 'Be kind.'], 'Sonia Mehta', new Date('2026-12-22T05:00:00Z'));
+    renderApp('/terms', { persona: 'student_approved' });
+    const rules = await screen.findByRole('list', { name: 'The rules' });
+    const item = within(rules).getByText(long).closest('li')!;
+    expect(item).toHaveClass('grid-cols-[2rem_minmax(0,1fr)]');
+    expect(item).not.toHaveClass('grid-cols-[2rem_1fr]');
+    expect(within(rules).getByText(long)).toHaveClass('min-w-0', 'wrap-anywhere');
   });
 });

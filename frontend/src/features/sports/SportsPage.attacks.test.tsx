@@ -381,11 +381,11 @@ describe('the sheets, by keyboard and when the server says no', () => {
       await within(dialog).findByText(/cancels 25 bookings and emails that student/),
     ).toBeVisible();
     expect(within(dialog).getByText('…and 5 more (the first 20 are listed).')).toBeVisible();
-    expect(
-      within(
-        within(dialog).getByRole('list', { name: 'Bookings that will be cancelled' }),
-      ).getAllByRole('listitem'),
-    ).toHaveLength(21);
+    const list = within(dialog).getByRole('list', { name: 'Bookings that will be cancelled' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(21);
+    // It scrolls on its own, so a keyboard must reach it (raters, 22 Dec 2026; axe
+    // scrollable-region-focusable).
+    expect(list).toHaveAttribute('tabindex', '0');
   });
 
   it('raising by several says how many are added; Reopen sport sends one request on a double tap', async () => {
@@ -431,6 +431,9 @@ describe('names nobody should sneak in', () => {
     ['Latin mixed with Greek lookalikes', 'Squ\u03b1sh'],
     ['a lone surrogate', 'Squash\ud800'],
     ['51 characters', 'S'.repeat(51)],
+    // Raters, 22 Dec 2026: at least one letter (any script).
+    ['only emoji', '\u{1f3be}\u{1f3be}'],
+    ['only digits', '2026'],
   ])('%s is refused on the field and nothing is sent', async (_label, text) => {
     const { dialog, seen } = await tryName(text);
     expect(await within(dialog).findAllByRole('alert')).not.toHaveLength(0);

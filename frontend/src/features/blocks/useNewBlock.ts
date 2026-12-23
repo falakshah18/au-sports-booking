@@ -1,5 +1,5 @@
 import { CircleCheck } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type Dispatch, type SetStateAction } from 'react';
 import { useToast } from '@/components/ui';
 import {
   blockButtonLabel,
@@ -15,16 +15,31 @@ import {
 import { serverNowIso, useDebouncedValue, type ServerClock } from './hooks';
 import { useBlockPreview, useCreateBlock } from './queries';
 
+/**
+ * Where the page keeps the draft, so turning the screen (the desktop panel and the phone wizard
+ * swap at 1024 px) keeps what was typed (raters, 22 Dec 2026). `null` = start a new one.
+ */
+export interface NewBlockDraftStore {
+  draft: BlockDraft | null;
+  setDraft: Dispatch<SetStateAction<BlockDraft | null>>;
+}
+
 /** Draft, clash check and save for a new block — shared by the desktop panel and the wizard. */
-export function useNewBlock(rules: BlockRules & Partial<ServerClock>, onDone: () => void) {
+export function useNewBlock(
+  rules: BlockRules & Partial<ServerClock>,
+  onDone: () => void,
+  store?: NewBlockDraftStore,
+) {
   const toast = useToast();
   // The server's time now (its last answer plus the time since), else this device's clock.
-  const [draft, setDraft] = useState<BlockDraft>(() =>
+  const [fresh] = useState<BlockDraft>(() =>
     initialDraft(
       rules,
       serverNowIso(rules.serverTime, rules.serverTimeReceivedAt ?? 0) ?? new Date().toISOString(),
     ),
   );
+  const [own, setOwn] = useState<BlockDraft>(fresh);
+  const draft = store ? (store.draft ?? fresh) : own;
   const errors = validateDraft(draft, rules);
   const previewable = canPreview(errors);
   const liveInput = previewable ? toPreviewInput(draft) : null;
@@ -44,7 +59,8 @@ export function useNewBlock(rules: BlockRules & Partial<ServerClock>, onDone: ()
 
   function update(patch: Partial<BlockDraft>) {
     create.reset();
-    setDraft((current) => ({ ...current, ...patch }));
+    if (store) store.setDraft((current) => ({ ...(current ?? fresh), ...patch }));
+    else setOwn((current) => ({ ...current, ...patch }));
   }
 
   /** Returns false (and leaves the message to show) when the block can't be saved yet. */

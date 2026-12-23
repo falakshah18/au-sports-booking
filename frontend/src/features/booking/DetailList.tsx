@@ -72,7 +72,9 @@ export function DetailRows({ rows, labelWidth = 'wide', className }: DetailRowsP
           )}
         >
           <dt className="text-[0.875rem] text-slate">{label}</dt>
-          <dd className="flex min-w-0 items-baseline justify-between gap-2.5">
+          {/* "Change" drops under the value when both don't fit (320px at 130% text) instead of
+              breaking "Badminton" mid-word (visual check, 23 Dec 2026). */}
+          <dd className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2.5 gap-y-1">
             <span className="min-w-0 text-[0.9375rem] font-semibold break-words text-ink">
               {value}
             </span>
@@ -83,7 +85,7 @@ export function DetailRows({ rows, labelWidth = 'wide', className }: DetailRowsP
                 // Read as "Change sport": the visible word starts the name (WCAG 2.5.3).
                 aria-label={`Change ${label.toLowerCase()}`}
                 // The visible link is 14px; the ::after box makes the target 44px tall.
-                className="relative shrink-0 rounded-md text-[0.875rem] font-semibold text-au-red after:absolute after:-inset-x-2 after:-inset-y-3 after:content-[''] hover:underline"
+                className="relative ml-auto shrink-0 rounded-md text-[0.875rem] font-semibold text-au-red after:absolute after:-inset-x-2 after:-inset-y-3 after:content-[''] hover:underline"
               >
                 Change
               </button>

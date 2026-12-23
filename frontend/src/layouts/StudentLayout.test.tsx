@@ -89,3 +89,13 @@ describe('StudentLayout for staff booking a court for themselves (ADR-017)', () 
     expect(linkNames()).toContain('/profile');
   });
 });
+
+describe('StudentLayout: room at the bottom (raters, 22 Dec 2026)', () => {
+  it('keeps the page clear of the tab bar and the home indicator under it', () => {
+    renderLayout();
+    const main = screen.getByRole('main');
+    expect(main.className).toContain(
+      'pb-[calc(var(--spacing-tabbar)+env(safe-area-inset-bottom)+2rem)]',
+    );
+  });
+});

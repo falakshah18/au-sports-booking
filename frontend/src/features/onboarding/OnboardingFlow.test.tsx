@@ -195,7 +195,7 @@ describe('onboarding against the mock API', { timeout: 30_000 }, () => {
     expect(student.id_card_photos).toBeFalsy();
   });
 
-  it('marks both tiles when the API refuses a file without naming a side', async () => {
+  it('marks only the photo the API names (details.side), with its words', async () => {
     const user = userEvent.setup();
     acceptTheRules('u-student-new');
     renderApp('student_new', '/onboarding/photos');
@@ -204,11 +204,20 @@ describe('onboarding against the mock API', { timeout: 30_000 }, () => {
     await addPhotosAndSend(user, 'image/gif');
 
     const tiles = await screen.findAllByText(
-      'Please upload a JPEG, PNG or WebP photo under 5 MB.',
+      "The back photo isn't a photo we can read. Please send a JPEG, PNG, WebP or HEIC photo.",
       undefined,
       WAIT,
     );
-    expect(tiles).toHaveLength(2);
+    // Only the photo the API names (the GIF back) is marked, not both (raters, 22 Dec 2026).
+    expect(tiles).toHaveLength(1);
+    expect(
+      screen.getByRole('button', { name: /Retake\s*the front photo/ }),
+    ).not.toHaveAccessibleDescription();
+    expect(
+      screen.getByRole('button', { name: /Retake\s*the back photo/ }),
+    ).toHaveAccessibleDescription(
+      "The back photo isn't a photo we can read. Please send a JPEG, PNG, WebP or HEIC photo.",
+    );
     // The photos stay for a retake of just the bad one; nothing was stored.
     expect(screen.getByRole('button', { name: /Retake\s*the front photo/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Retake\s*the back photo/ })).toBeInTheDocument();

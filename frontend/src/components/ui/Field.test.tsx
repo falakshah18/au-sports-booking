@@ -70,3 +70,13 @@ describe('Field controls (AU Native, 21 Dec)', () => {
     expect(input).toHaveValue('Ravi');
   });
 });
+
+describe('Field error — raters, 22 Dec 2026', () => {
+  it('a two-line error keeps its icon on the first line, not centred between the lines', () => {
+    render(<Input label="Reason" error="Keep the reason to 120 characters or fewer." />);
+    const error = screen.getByRole('alert');
+    expect(error).toHaveClass('items-start');
+    expect(error).not.toHaveClass('items-center');
+    expect(error.querySelector('svg')).toHaveClass('mt-0.5');
+  });
+});

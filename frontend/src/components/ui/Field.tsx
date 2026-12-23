@@ -63,9 +63,10 @@ export function Field({
         <p
           id={errorId}
           role="alert"
-          className="flex items-center gap-1.5 text-[0.9375rem] font-semibold text-danger"
+          // items-start: a two-line error keeps its icon beside the first line (raters, 22 Dec 2026).
+          className="flex items-start gap-1.5 text-[0.9375rem] font-semibold text-danger"
         >
-          <CircleAlert aria-hidden="true" size={16} strokeWidth={2} className="shrink-0" />
+          <CircleAlert aria-hidden="true" size={16} strokeWidth={2} className="mt-0.5 shrink-0" />
           {error}
         </p>
       )}

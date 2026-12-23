@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, resetDb } from '@/mocks/db';
@@ -231,7 +231,7 @@ describe('History & export', () => {
     await user.selectOptions(screen.getByRole('combobox', { name: 'Court' }), String(venue.id));
     await waitFor(() => expect(urls.at(-1)!.searchParams.get('venue_id')).toBe(String(venue.id)));
     await user.click(screen.getByRole('button', { name: 'Download Excel' }));
-    expect(await screen.findByText('Spreadsheet downloaded.')).toBeVisible();
+    expect(await screen.findByText('Excel file downloaded.')).toBeVisible();
     const xlsx = urls.find((u) => u.searchParams.get('format') === 'xlsx')!;
     expect(xlsx.searchParams.get('venue_id')).toBe(String(venue.id));
     expect(xlsx.searchParams.has('page_size')).toBe(false);
@@ -602,5 +602,61 @@ describe('History & export: decisions and attacks (#90 audit)', () => {
     expect((search as HTMLInputElement).value).toHaveLength(100);
     await waitFor(() => expect(urls.at(-1)!.searchParams.get('q')).toHaveLength(100));
     expect(screen.queryByText("We couldn't load the history")).not.toBeInTheDocument();
+  });
+});
+
+/* Raters 22 Dec 2026 (a11y A9, desktop D7/D8/D9/D10, tablet T06/T07, android A9/A10/A11). */
+describe('History & export — rater fixes', () => {
+  afterEach(() => server.events.removeAllListeners());
+
+  it('three quick clicks on a download send one request and save one file', async () => {
+    const urls = historyRequests();
+    URL.createObjectURL = vi.fn(() => 'blob:csv');
+    URL.revokeObjectURL = vi.fn();
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    await open();
+    const button = screen.getByRole('button', { name: 'Download spreadsheet' });
+
+    fireEvent.click(button);
+    fireEvent.click(button);
+    fireEvent.click(button);
+
+    expect(await screen.findByText('Spreadsheet downloaded.')).toBeVisible();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(urls.filter((u) => u.searchParams.get('format') === 'csv')).toHaveLength(1);
+    expect(click).toHaveBeenCalledTimes(1);
+  });
+
+  it('a reversed range is said once, under both dates, and marks both invalid', async () => {
+    const { user } = await open();
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Dates' }), 'custom');
+    const from = screen.getByLabelText('From');
+    const to = screen.getByLabelText('To');
+    fireEvent.change(from, { target: { value: '2026-12-11' } });
+    fireEvent.change(to, { target: { value: '2026-12-01' } });
+
+    const error = await screen.findByText('The first date is after the last date.');
+    expect(screen.getAllByText('The first date is after the last date.')).toHaveLength(1);
+    expect(from).toBeInvalid();
+    expect(to).toBeInvalid();
+    expect(from).toHaveAccessibleDescription(/first date is after/);
+    // Below the pair: after both inputs in the page, so neither is pushed out of line.
+    expect(to.compareDocumentPosition(error) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('upcoming dates can be picked: the last date has no "today" ceiling', async () => {
+    const { user } = await open();
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Dates' }), 'custom');
+    expect(screen.getByLabelText('To')).not.toHaveAttribute('max');
+  });
+
+  it('the table keeps sensible columns: times never split from AM / PM, headers stay on top', async () => {
+    const { table } = await open();
+    const header = within(table).getByRole('columnheader', { name: 'When' });
+    expect(header.className).toMatch(/sticky/);
+    expect(header).toHaveClass('whitespace-nowrap');
+    const firstWhen = within(bodyRows(table)[0]).getAllByRole('cell')[0];
+    expect(firstWhen.textContent).toMatch(/\d:\d\d\u00a0(AM|PM)/);
+    expect(table.querySelector('colgroup')).not.toBeNull();
   });
 });

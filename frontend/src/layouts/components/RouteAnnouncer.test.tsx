@@ -3,6 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryRouter, Link, Outlet, RouterProvider } from 'react-router';
 import { RouteAnnouncer } from './RouteAnnouncer';
 
+// CSS imports are empty under Vitest (`css: false`), so the stylesheet is read from disk.
+// @ts-expect-error -- `node:fs` has no types in the app tsconfig
+const { readFileSync } = (await import('node:fs')) as {
+  readFileSync: (path: string, encoding: 'utf8') => string;
+};
+const cwd = (globalThis as unknown as { process: { cwd(): string } }).process.cwd();
+const css = readFileSync(`${cwd}/src/styles/index.css`, 'utf8');
+
 function Shell() {
   return (
     <>
@@ -33,6 +41,25 @@ function setup(initial = '/a') {
           { path: '/b', Component: h('Page B') },
           { path: '/c', Component: h('<b>Page C</b>') },
           { path: '/notitle', Component: () => <p>no heading</p>, handle: { title: 'Fallback' } },
+          {
+            path: '/login',
+            Component: () => (
+              <h1>
+                Book a court
+                <br />
+                on campus.
+              </h1>
+            ),
+          },
+          {
+            path: '/spaced',
+            Component: () => (
+              <h1>
+                {'  Privacy   '}
+                <span>{'\n notice '}</span>
+              </h1>
+            ),
+          },
         ],
       },
     ],
@@ -148,6 +175,36 @@ describe('RouteAnnouncer', () => {
     await go(router, '/c');
     expect(live().querySelector('b')).toBeNull();
     expect(live()).toHaveTextContent('<b>Page C</b>');
+  });
+
+  // Raters (22 Dec 2026): screen readers heard "Book a courton campus." on every redirect.
+  it('reads a line break in the heading as a space', async () => {
+    const router = setup();
+    await go(router, '/login');
+    expect(live().textContent).toBe('Book a court on campus.');
+  });
+
+  it('collapses runs of white space in the heading to single spaces', async () => {
+    const router = setup();
+    await go(router, '/spaced');
+    expect(live().textContent).toBe('Privacy notice');
+  });
+
+  /*
+   * The heading is focused so the next Tab starts in the new page, not to be operated: no ring
+   * around it (every engine drew one after redirects, WebKit after every navigation). Real
+   * controls keep theirs.
+   */
+  it('draws no focus ring on the heading or main it focuses, and only on those', () => {
+    const rule = css.match(/([^{}]*)\{\s*outline:\s*none;?\s*\}/);
+    expect(rule).not.toBeNull();
+    const selectors = rule![1]
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .split(',')
+      .map((selector) => selector.trim());
+    expect(selectors.sort()).toEqual(["h1[tabindex='-1']:focus", "main[tabindex='-1']:focus"]);
+    // The everywhere-else ring is still there.
+    expect(css).toMatch(/:focus-visible\s*\{\s*outline:\s*3px solid var\(--color-blue\)/);
   });
 
   it('does nothing if unmounted before the timer fires', async () => {

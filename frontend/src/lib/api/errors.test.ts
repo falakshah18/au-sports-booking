@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from './client';
-import { getErrorMessage, messageForCode, type ErrorContext } from './errors';
+import { getErrorMessage, messageForCode, OFFLINE_MESSAGE, type ErrorContext } from './errors';
 import type { KnownApiErrorCode } from './types';
 
 // Read with node:fs, not a `?raw` import: Vite 8.4 refuses `?raw` files outside the frontend on
@@ -117,5 +117,28 @@ describe('getErrorMessage', () => {
     expect(getErrorMessage(new ApiError(0, 'TIMEOUT', ''))).toBe(
       'This is taking too long. Check your connection and try again.',
     );
+  });
+});
+
+// Offline, "We couldn't reach the server" sounds like the server is down: say what it is.
+describe('offline copy', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('says "You\'re offline" for a network error while the device has no network', () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    expect(OFFLINE_MESSAGE).toMatch(/^You're offline\./);
+    expect(getErrorMessage(new ApiError(0, 'NETWORK_ERROR', 'x'))).toBe(OFFLINE_MESSAGE);
+  });
+
+  it('keeps the usual copy online, and for every other code offline', () => {
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+    expect(getErrorMessage(new ApiError(0, 'NETWORK_ERROR', 'x'))).toBe(
+      messageForCode('NETWORK_ERROR'),
+    );
+    online.mockReturnValue(false);
+    expect(getErrorMessage(new ApiError(429, 'RATE_LIMITED', 'x'))).toBe(
+      messageForCode('RATE_LIMITED'),
+    );
+    expect(getErrorMessage(new ApiError(0, 'TIMEOUT', 'x'))).toBe(messageForCode('TIMEOUT'));
   });
 });

@@ -118,6 +118,7 @@ function InviteSheet({ booking, onClose }: { booking: InviteBooking; onClose: ()
     <Sheet
       open
       onClose={onClose}
+      closeOnBack
       variant="native"
       eyebrow="Share your booking"
       title="Invite friends"
@@ -238,7 +239,8 @@ export function InviteCardPreview({ model }: { model: InviteCardModel }) {
                   {label}
                 </dt>
                 <dd
-                  className="truncate leading-none font-semibold text-ink"
+                  // Two lines rather than "Badminton Co…": the court number is the key detail.
+                  className="line-clamp-2 leading-[1.1] font-semibold break-words text-ink"
                   style={{ fontSize: u(40), marginTop: u(16) }}
                 >
                   {value}

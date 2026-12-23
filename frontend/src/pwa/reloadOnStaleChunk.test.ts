@@ -110,4 +110,34 @@ describe('reloadOnStaleChunk', () => {
     settle();
     expect(reload).toHaveBeenCalledTimes(1);
   });
+
+  // Offline (the installed app with no network), a reload cannot fetch anything new: the error
+  // goes straight to the "You're offline" screen instead (raters, 22 Dec 2026).
+  it('does not reload while the device is offline, and lets the error through', () => {
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    try {
+      const { fire, reload, settle } = setup();
+      const event = fire();
+      settle();
+      expect(reload).not.toHaveBeenCalled();
+      expect(event.defaultPrevented).toBe(false);
+    } finally {
+      online.mockRestore();
+    }
+  });
+
+  it('back online, a stale file reloads as before (break it: offline, then online)', () => {
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    try {
+      const { fire, reload, settle } = setup();
+      fire();
+      settle();
+      online.mockReturnValue(true);
+      fire();
+      settle();
+      expect(reload).toHaveBeenCalledTimes(1);
+    } finally {
+      online.mockRestore();
+    }
+  });
 });

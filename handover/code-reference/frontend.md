@@ -49,7 +49,8 @@ nginx (`deploy/nginx/Dockerfile` builds `dist/` and copies it in).
 ```
 frontend/
   index.html            shell; preloads two font files; has the CSP nonce meta tag and the app name
-  public/               mockServiceWorker.js (dev only; the build deletes it from dist/)
+  public/               mockServiceWorker.js (dev only; the build deletes it from dist/), robots.txt,
+                        favicon.ico (written by `pnpm brand:build`), 404.html (Firebase's page for missing files)
   scripts/              check-dist.mjs, check-budget.mjs, build-brand-assets.mjs
   e2e/                  Playwright specs, helpers, fixtures, stack.ts (start/stop the Docker stack)
   src/
@@ -126,7 +127,9 @@ their own home.
 | `/admin/more`          | any staff role    | `features/more/MorePage`                   | Mobile menu of the pages that do not fit in the bottom tabs.      |
 
 Each route has a `handle` object (`layouts/routeHandle.ts`) with the page `title` (used for the
-browser tab title and the staff mobile app bar) and the wireframe screen ids it implements.
+browser tab title and the staff mobile app bar) and the wireframe screen ids it implements. The tab
+title is written with `useDocumentTitle` (`lib/useDocumentTitle.ts`), which renames index.html's own
+`<title>`: a rendered `<title>` made React 19 add a second one (23 Dec 2026).
 
 ## 4. Sessions, student stages and roles
 
@@ -301,7 +304,11 @@ by Vite). App and PWA icons stay PNG/SVG because Apple and the manifest need PNG
 that is not one of the icons `index.html` or the manifest names.
 
 Query client defaults (`lib/queryClient.ts`): stale after 15 s; one retry for network and 5xx errors;
-no retry for 4xx; mutations are never retried.
+no retry for 4xx; mutations are never retried. `networkMode: 'always'` for queries and mutations
+(23 Dec 2026): offline, a request fails at once with the network error, and `getErrorMessage` then
+says `OFFLINE_MESSAGE` ("You're offline. Connect to the internet and try again.", `lib/api/errors.ts`).
+TanStack's default paused them and ran them when the device came back online, so a booking a student
+had given up on, or an Admin's approval, could go through minutes later unattended.
 
 Time: slot logic uses the server's clock (`server_time` in responses, the `useServerNow` hooks), not
 the device clock. Display helpers are in `lib/time.ts` and use the `Asia/Kolkata` zone.
@@ -315,9 +322,8 @@ Query hooks; `*Model.ts` and similar files hold plain functions with no React.
 
 | File                     | What it does                                                                             |
 | ------------------------ | ---------------------------------------------------------------------------------------- |
-| `LoginPage.tsx`          | The sign-in page: the University Centre photo, the official Ahmedabad University logo, the Google button (or the mock sign-in when `auth` is mocked) and a help footer (Help Desk, the University's sports page, the privacy notice, "Install the app"). |
-| `installPrompt.ts`       | Keeps the browser's `beforeinstallprompt` event so the sign-in page can offer "Install the app" only where it works (imported early by `main.tsx`). |
-| `GoogleSignInButton.tsx` | Loads Google's script and draws the button; says so if the script cannot load in time.   |
+| `LoginPage.tsx`          | The sign-in page: the University Centre photo, the official Ahmedabad University logo, the Google button (or the mock sign-in when `auth` is mocked) and a help footer (Help Desk, the University's sports page, the privacy notice, "Install the app"). "Install the app" opens the browser's install dialog (Chrome, Edge, Samsung Internet) or the install popup's Add to Home Screen steps (iPhone, iPad); it is not shown where nothing can install the app (desktop Safari and Firefox), in the installed app, or once the browser knows the app is installed. See 6.12. |
+| `GoogleSignInButton.tsx` | Loads Google's script and draws the button in a fixed 52px box at the column's width (at most 400px; redrawn after a resize or rotation settles, 200 ms). If the button has not drawn 8 s after the script was requested, or the script fails, `onLoadTimeout` and a **Try again** button (re-requests the script); `onRecovered` when it draws late or on retry. Keyboard focus ring on the wrapper (`has-[:focus-visible]`). `googleLocale.ts` holds the locale so `LoginPage` can preload the script without importing this lazy file. |
 | `useGoogleSignIn.ts`     | Sends Google's token to `POST /auth/google`; maps errors (for example wrong domain) to sentences. |
 | `DevSignIn.tsx`          | Developer form (`VITE_DEV_LOGIN=true`, dev server only). Sends a `test:` token that the API accepts only with `AUTH_TEST_MODE`. Never in production builds. |
 
@@ -326,43 +332,43 @@ Query hooks; `*Model.ts` and similar files hold plain functions with no React.
 | File                                                      | What it does                                                          |
 | --------------------------------------------------------- | --------------------------------------------------------------------- |
 | `PhotosPage.tsx`                                          | Front and back ID photo tiles, consent tick, retention line, submit. No under-18 wording (every user is an adult, 21 Dec 2026). |
-| `IdPhotoTile.tsx`                                         | One photo picker with preview and error text. Shaped like the portrait University ID card (54 x 85.6 mm), so front and back sit side by side; while empty it shows a faint outline of that side. |
+| `IdPhotoTile.tsx`                                         | One photo picker with preview and error text. Shaped like the portrait University ID card (54 x 85.6 mm), so front and back sit side by side; while empty it shows a faint outline of that side. One `role="status"` stays mounted ("Front photo added."); after a pick focus goes to the tile's new button; the camera button and the 44px caption rows line up on both sides; no "Added" badge on a photo with an error (23 Dec 2026). |
 | `PhotoTips.tsx`                                           | `PhotoTipsRow`: the "all four corners, readable, no glare" tips as a compact row above the tiles. |
 | `PendingPage.tsx`, `RejectedPage.tsx`, `ReverifyPage.tsx` | The three status pages, each set as one formal notice from the Sports Office (`Notice.tsx`). |
 | `Notice.tsx`                                              | The shared notice: `NoticeSheet` (white sheet, AU Red top rule, "Ahmedabad University · Sports Office" above a Playfair title), `NoticeRows` and `NoticeRow` (label and value rows), `NoticeQuote` (a quoted staff message). |
 | `noticeCopy.ts`                                           | The Sports Office email and place the notices name, and the link style. |
-| `ActionBar.tsx`                                           | The pinned bottom action bar of the photos page.                      |
-| `imagePipeline.ts`                                        | Prepares a photo: refuse over 25 MB; convert HEIC to JPEG (dev builds only); compress to about 1 MB and 2000 px; final limit 5 MB. In production HEIC goes up as it is and the server converts it, because the converter's worker needs `new Function`, which the Content-Security-Policy blocks. |
+| `ActionBar.tsx`                                           | The pinned bottom action bar of the photos page. Measures itself (ResizeObserver): the spacer and `html` `scroll-padding-bottom` follow its height, so an error scrolled into view lands above it; under 500px tall it is static, without the note (23 Dec 2026). |
+| `imagePipeline.ts`                                        | Prepares a photo: refuse over 25 MB; refuse a JPEG cut off before its end marker (`jpegIsComplete`); convert HEIC to JPEG (dev builds only); compress to about 1 MB and 2000 px; final limit 5 MB; refuse under 400 px on the short side (`MIN_SHORT_SIDE_PX`, the API's `MIN_SHORT_SIDE_PIXELS`). In production HEIC goes up as it is and the server converts it, because the converter's worker needs `new Function`, which the Content-Security-Policy blocks. |
 | `imageSize.ts`                                            | Reads image pixel size (split out so tests can stub it).              |
-| `draft.ts`                                                | Keeps the picked photos in memory only; cleared on submit, sign-out and session end. |
-| `submitErrors.ts`                                         | Maps a failed `POST /me/onboarding` to what the page shows.           |
+| `draft.ts`                                                | Keeps the picked photos in memory and, since 23 Dec 2026, in IndexedDB on this device (`au-sports-booking` / `onboarding-draft`), so a tab discarded while the camera is open keeps them: `restorePhotoDraft(userId)` returns them only for the same user and not older than `MAX_AGE_MS` (a day); another user's or an old copy is deleted. Cleared on submit, sign-out and session end. `setDraftStoreForTests` swaps the store. |
+| `submitErrors.ts`                                         | Maps a failed `POST /me/onboarding` to what the page shows: the photo named by `details.side` (else the message, else both) with the server's own sentence. |
 | `sentAt.ts`                                               | "Today, 10:42 AM" style text for when photos were sent.               |
 | `queries.ts`                                              | `useSubmitOnboarding`, `useMeRecheck` (30 s re-check; toast when approved). |
-| `terms/TermsPage.tsx`                                     | Shows the current rules as numbered clauses with "Last updated" (the date in the version), records agreement, then goes on to the next page (`?next=`). One tick agrees to the terms and the privacy notice ("I have read and agree to the terms and conditions and the privacy notice."); `POST /me/terms` sends `terms_version` and `privacy_version` (from `me.terms.privacy_current_version`). For a waiting or approved student, or staff, the heading says what changed (rules, privacy notice or both) with a "Read the privacy notice" link when the notice is owed. A `400 INVALID_ONBOARDING` shows the server's sentence as text and reloads `GET /terms` and `GET /me`. `BackLink` above the title (fallback: the home page); none while a student cannot leave until they agree (`owesTerms`). 22 Dec 2026. |
+| `terms/TermsPage.tsx`                                     | Shows the current rules as numbered clauses with "Last updated" (the date in the version), records agreement, then goes on to the next page (`?next=`). One tick agrees to the terms and the privacy notice ("I have read and agree to the terms and conditions and the privacy notice."); `POST /me/terms` sends `terms_version` and `privacy_version` (from `me.terms.privacy_current_version`). For a waiting or approved student, or staff, the heading says what changed (rules, privacy notice or both) with a "Read the privacy notice" link when the notice is owed; when only the notice changed the agree section is rendered above the rules (`first`), and when the rules changed too a line at the top links to `#accept-terms-title` (23 Dec 2026). A `400 INVALID_ONBOARDING` shows the server's sentence as text and reloads `GET /terms` and `GET /me`. `BackLink` above the title (fallback: the home page); none while a student cannot leave until they agree (`owesTerms`). 22 Dec 2026. |
 
 ### 6.3 `booking`: Book a court (`/book`)
 
 | File                         | What it does                                                                      |
 | ---------------------------- | --------------------------------------------------------------------------------- |
-| `BookPage.tsx`               | The page: quota line, day strip, sport tiles, the courts x times board, confirm, success, `409 SLOT_FULL` handling, invite links. |
-| `DayStrip.tsx`               | Seven day columns ("Today" or the weekday over the date); days outside the booking window are dimmed and say "not open yet". |
+| `BookPage.tsx`               | The page: quota line, day strip, sport tiles, the courts x times board, confirm, success, `409 SLOT_FULL` handling, invite links. `readOnlyCopy(stage)` says why a student can't book yet. The Undo toast lasts `UNDO_TOAST_MS` (10 s); after Done focus goes to the booked cell (`pendingFocus` "done"), else the h1. Tablets (`useIsTabletUp`) get the rail under the board. |
+| `DayStrip.tsx`               | Seven day columns ("Today" or the weekday over the date); days outside the booking window are dimmed and say "not open yet". Each day is one `aria-label`; columns at least 2.75rem, the strip scrolls when narrower; the selected day uses `Highlight` in forced colours. |
 | `SportTiles.tsx`             | Sport picker: a row of photo tiles (the University's facility photo, or the sport's mark), each with how many court-hours are free that day. Scrolls sideways on phones, wraps on desktop. Replaces `SportChips`. |
 | `ScrollTrackBar.tsx`, `useScrollMore.ts` | `useScrollTrack` measures a sideways-scrolling row; `ScrollTrackBar` draws the slim AU Red track under it that shows there is more to swipe to (sport tiles and the board). |
-| `CourtsTimesBoard.tsx`       | Courts as rows, hours as columns, one cell per slot with its state in words (Free, Booked, Yours, Closed, Over), on every screen size. Phones scroll it sideways with the court names pinned; hours that are over fold behind "Earlier". `BoardNote` explains closures under it. Replaces the phone hour list (`HourList`). |
-| `SlotCell.tsx`               | One time slot (wraps `SlotButton`) with the deep-link highlight.                  |
-| `ConfirmBookingSheet.tsx`    | "Book this court?" sheet or dialog.                                               |
-| `BookingSuccess.tsx`         | "You're in!" screen: the venue photo, the details, Invite friends, Add to calendar, Done. |
+| `CourtsTimesBoard.tsx`       | Courts as rows, hours as columns, one cell per slot with its state in words (Free, Booked, Yours, Closed, Over), on every screen size. Phones scroll it sideways with the court names pinned; hours that are over fold behind "Earlier". `BoardNote` explains closures under it. Replaces the phone hour list (`HourList`). One tab stop (roving tabindex): arrows, Home/End, Ctrl+Home/End, described by a hidden hint; from 768px "Scroll to earlier/later times" buttons beside the track and a right-edge fade while more hours are hidden (23 Dec 2026). |
+| `SlotCell.tsx`               | One time slot (wraps `SlotButton`) with the deep-link highlight; takes the board's `tabIndex` and `onFocus`. |
+| `ConfirmBookingSheet.tsx`    | "Book this court?" sheet or dialog (`closeOnBack`). An always-mounted `role="status"` says "Booking…"; an error scrolls into view; the photo is hidden under 640px tall. |
+| `BookingSuccess.tsx`         | "You're in!" screen: the venue photo (hidden under 640px tall), the details, Invite friends, Add to calendar, Done, and "Undo booking until {time}" while `undoUntil` lasts. Back calls `onDone` (`useCloseOnBack`, taking over the confirm sheet's history entry). |
 | `bookingCopy.ts`             | Wording for the confirm sheet and "You're in!": written-out days and the quota sentences. |
 | `calendarFile.ts`            | "Add to calendar": an iCalendar file for one booking, built in the browser.       |
 | `InviteFriendsButton.tsx`    | Opens the share card.                                                             |
 | `invite.ts`, `inviteCard.ts` | Share through the browser share sheet, copy text, and draw the 1080 x 1350 PNG card on a canvas (with the University's logo). |
-| `BookingRail.tsx`            | Desktop side rail: your bookings today and the colour key.                        |
-| `QuotaCard.tsx`              | `QuotaLine`: "You can book N more today" at the top of the page.                  |
+| `BookingRail.tsx`            | Desktop side rail (and tablets, under the board): "Your bookings {when}" for the day on screen and the colour key. |
+| `QuotaCard.tsx`              | `QuotaLine` at the top of the page: per sport ("1 Badminton booking left today", "Badminton: limit reached for today") for the day on screen; hidden for a read-only student. |
 | `NoticeBanner.tsx`           | Banner above the grid for errors and invite-link explanations.                    |
-| `DetailList.tsx`             | Court, sport and time summary list.                                               |
+| `DetailList.tsx`             | Court, sport and time summary list. In `DetailRows` the "Change" link wraps under the value when both don't fit (`flex-wrap`). |
 | `slotsReadOnly.ts`           | Context that makes the grid read-only for students who are not approved.          |
 | `bookingUtils.ts`            | Wording, pre-computed times, quota lines, old invite links, self-cancel rules, free court-hours. |
-| `hooks.ts`                   | `useServerNow` (server time plus elapsed), `useIsDesktop`.                        |
+| `hooks.ts`                   | `useServerNow` (server time plus elapsed), `useIsDesktop` (1024px), `useIsTabletUp` (640px). |
 
 ### 6.4 `my-bookings` and `profile`
 
@@ -370,9 +376,9 @@ Query hooks; `*Model.ts` and similar files hold plain functions with no React.
 | ------------------------- | -------------------------------------------------------------------------------------- |
 | `MyBookingsPage.tsx`      | Upcoming and Past lists. Cancel is hidden when the cutoff has passed, with the reason. |
 | `BookingCards.tsx`        | `UpcomingBookingCard`, `OfficeCancelledCard`, `PastBookingCard`.                       |
-| `CancelPanel.tsx`         | Cancel confirmation inside the booking's row ("Keep it" has focus first); closes with a toast when the API says it can no longer be cancelled. |
+| `CancelPanel.tsx`         | Cancel confirmation inside the booking's row ("Keep it" has focus first); closes with a toast when the API says it can no longer be cancelled or is already cancelled (`BOOKING_ALREADY_CANCELLED`). The buttons stack under a 17rem container width; `BookingCards` places it across the whole card (`Row`'s `after` slot, `col-span-2`). |
 | `bookingDays.ts`          | Day headings ("Today, Saturday 19 December"), grouping by day, and the "Sports office, 18 Dec" sign-off from `cancelled_at`. |
-| `CancelSpotSheet.tsx`     | Cancel confirmation as a sheet; used by the Book page's desktop rail (`BookingRail`). |
+| `CancelSpotSheet.tsx`     | Cancel confirmation as a sheet (`closeOnBack`); used by the Book page's desktop rail (`BookingRail`). |
 | `profile/ProfilePage.tsx` | Account details, "How booking works" and where to get help (the University Centre Help Desk number and the Sports Office email). |
 | `profile/bookingRules.ts` | Builds the rule sentences from live settings, quota and sports; no hard-coded numbers. |
 
@@ -404,17 +410,17 @@ Query hooks; `*Model.ts` and similar files hold plain functions with no React.
 
 | File                        | What it does                                                                     |
 | --------------------------- | -------------------------------------------------------------------------------- |
-| `VerificationsPage.tsx`     | Desktop: list beside review panel (keys A approve, R reject, arrows to move). Phone: one waiting student at a time. |
+| `VerificationsPage.tsx`     | Desktop: list beside review panel (keys A approve, R reject, arrows to move, only while focus is in the panel). Phone: one waiting student at a time. Loading skeletons, a "Skip to the student under review" link, focus to the next student after a decision, list scroll kept on the phone. |
 | `QueueList.tsx`             | Search, status chips with counts, student rows.                                  |
-| `ReviewPanel.tsx`           | One waiting student: name, both photos side by side (also on phones), access end date, Approve and Reject. |
-| `RejectSheet.tsx`           | Reason (quick reasons fill the box) and whether new photos are allowed.          |
+| `ReviewPanel.tsx`           | One waiting student: name, both photos side by side (also on phones), access end date, Approve and Reject. The keys listen on the panel's own `<section>`; **A** commits after `shortcutUndo.ms` (5 s) behind an Undo toast, and flushes on unmount. Its decision bars carry `data-action-bar` (toasts rise above them). |
+| `RejectSheet.tsx`           | Reason (quick reasons fill the box with `reasonMessage(reason, allowReupload)`) and whether new photos are allowed; a 300-character counter. |
 | `BulkDecisionPanel.tsx`     | "Select several": approve many at once. There is no bulk reject.                 |
 | `ManagePanel.tsx`           | For students who are not waiting: change end date, revoke access, delete ID photos (Super admin). |
 | `ExpiryLine.tsx`            | "Access lasts until ..." with a change option.                                   |
 | `PreviousRejectionNote.tsx` | The earlier rejection reason for a student who re-applied.                       |
-| `IdPhoto.tsx`               | One photo with loading, retry and zoom (`IdZoomSheet`, `IdThumb`). Frames are portrait, the shape of the University ID card (54 x 85.6 mm). Also used by the Today booking panel. |
+| `IdPhoto.tsx`               | One photo with loading, retry and zoom (`IdZoomSheet`, `IdThumb`). Frames are portrait, the shape of the University ID card (54 x 85.6 mm), and turn landscape once a landscape photo loads. Also used by the Today booking panel. |
 | `photos.ts`                 | Photo URL helper and `usePreloadPhotos`.                                         |
-| `verificationModel.ts`      | Filters, paging, search term, reason texts, request params.                      |
+| `verificationModel.ts`      | Filters, paging, search term (counted in code points like the API, at most `SEARCH_MAX_LENGTH` 100), reason texts (`reasonMessage`: the office sentence when new photos are not allowed), `shortcutUndo`, request params. |
 | `useDebouncedValue.ts`      | 300 ms debounce for the search box.                                              |
 | `queries.ts`                | `useUserList`, `useFilterCounts`, `useUpdateUserStatus`, `useUpdateVerification`, `useBulkApprove`, `useDeleteIdPhotos`. |
 
@@ -430,7 +436,7 @@ Query hooks; `*Model.ts` and similar files hold plain functions with no React.
 | `WhenFields.tsx`, `whenErrors.ts`           | Time, first day, weekly repeat; error ids for the error summary.      |
 | `ClashSummary.tsx`                          | Shows the clash preview (whose bookings would be cancelled).          |
 | `EditBlockForm.tsx`, `RemoveBlockSheet.tsx` | Change or remove one day or the whole series.                         |
-| `BlockCard.tsx`, `BlockPanel.tsx`           | Card and side-panel shell.                                            |
+| `BlockCard.tsx`, `BlockPanel.tsx`           | Card and side-panel shell (the panel scrolls with the page; `PANEL_ACTIONS`: the Cancel / save row sticks to the bottom of the window, SAD-07). `useNewBlock` takes an optional `store` so `BlocksPage` keeps one new-block draft across the panel and the phone wizard. |
 | `blockModel.ts`                             | Draft, validation, API body, grouping and wording.                    |
 | `hooks.ts`, `useIsDesktop.ts`               | Debounce, server time, block rules, court list, breakpoint.           |
 | `queries.ts`                                | `useBlocks`, `useBlockPreview`, `useBlockUpdatePreview`, `useCreateBlock`, `useUpdateBlocks`, `useDeleteBlocks`. |
@@ -440,7 +446,7 @@ Query hooks; `*Model.ts` and similar files hold plain functions with no React.
 | Folder     | Main files                                                                                                                        |
 | ---------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | `staff`    | `StaffPage` (list), `AddStaffSheet`, `ChangeRoleSheet`, `RoleCards` (role picker), `RoleMatrix` ("what each role can do"), `SuperAdminConfirm`, `StaffRoleTag`, `roleCopy.ts`, `queries.ts` (`useStaff`, `useAddStaff`, `useUpdateStaffRole`, `useRemoveStaff`). |
-| `settings` | `SettingsPage` (rules as sentences with inline selects), `RuleParts.tsx` (`PillSelect`, `PillTime`, `PillNumber`, `RuleSentence`), `StickySaveBar.tsx`, `settingsPatch.ts` (sends only changed keys), `validityMonths.ts` (`parseValidityMonths`: the renewal box accepts only a whole number 1–60). |
+| `settings` | `SettingsPage` (rules as sentences with inline selects; sends `based_on_updated_at`, shows the `409 SETTINGS_CHANGED` warning with **Reload the rules**, keeps the draft with `useSessionDraft`, leave guard), `RuleParts.tsx` (`PillSelect`, `PillTime`, `PillNumber`, `RuleSentence`; errors and help linked by `aria-describedby`), `StickySaveBar.tsx` (message on its own row on phones; part of the page when the screen is under 500 px tall, e.g. 400% zoom), `settingsPatch.ts` (sends only changed keys), `validityMonths.ts` (`parseValidityMonths`: the renewal box accepts only a whole number 1–60). |
 | `sports`   | `SportsPage` (one card per sport: court stepper, rename, close or reopen), `NameSheet` (add or rename), `ConfirmSheet` (warning with numbers before cancelling bookings), `sportsModel.ts` (name checks, wording), `queries.ts` (`useAdminSports`, `useChangePreview`, `useCreateSport`, `useUpdateSport`). |
 | `rules`    | `RulesPage` (one rule per line, preview; publishing makes a new version), `rulesModel.ts` (text to list and back, validation), `queries.ts` (`useAdminTerms`, `usePublishTerms`). |
 | `privacy`  | `PrivacyEditorPage` (`/admin/privacy`, Super admin only): see 6.11.                                                              |
@@ -451,7 +457,7 @@ Query hooks; `*Model.ts` and similar files hold plain functions with no React.
 | ------------------------------------------ | ------------------------------------------------------------------------------ |
 | `history/HistoryPage.tsx`                  | Filters (Status dropdown: Booked, Played, Cancelled), "Show more" paging, export download. |
 | `history/HistoryCharts.tsx`                | Three charts (bookings per month, use by court, busiest hours). Bars are drawn in HTML; each chart has a text summary and a real table. No chart library is installed. |
-| `history/chartData.ts`                     | Turns analytics numbers into chart series.                                     |
+| `history/chartData.ts`                     | Turns analytics numbers into chart series ("under 1%" for a court with bookings that rounds to 0; `peakHours` keeps ties).        |
 | `history/dates.ts`                         | Plain date labels (display only).                                              |
 | `history/queries.ts`                       | `useHistory`, `useAnalytics`, `downloadHistory`.                               |
 | `audit/AuditPage.tsx`                      | Activity log with search and paging; "Download spreadsheet" (CSV) and "Download Excel" for the current filters, as on History. |
@@ -468,8 +474,32 @@ Query hooks; `*Model.ts` and similar files hold plain functions with no React.
 | `privacy/NoticeBody.tsx`        | Renders a notice written as plain text, never as HTML: a line starting `## ` is a heading, lines starting `- ` a bullet list, other lines paragraphs. Email addresses, `https://` links and the Help Desk number become links. |
 | `privacy/defaultNotice.ts`      | The built-in notice (`DEFAULT_NOTICE`) and its date (`DEFAULT_NOTICE_UPDATED`): shown until a Super admin publishes, and the editor's starting text. Every user is an adult, so it has no section for under-18s. Keep it in step with `docs/07-operations/privacy-and-data.md`. |
 | `privacy/queries.ts`            | `usePrivacyNotice` (`GET /privacy`), `useAdminPrivacy`, `usePublishPrivacy` (refreshes the public notice and the Activity log). |
-| `errors/NotFoundPage.tsx`       | 404 page.                                                                        |
-| `errors/RouteErrorBoundary.tsx` | Shows router errors, failed lazy imports and render errors.                      |
+| `errors/NotFoundPage.tsx`       | 404 page ("We can't find that page", tab title "Page not found").                 |
+| `errors/RouteErrorBoundary.tsx` | Shows router errors, failed lazy imports and render errors: "You're offline" when the device is offline (a page never opened is not kept by the worker), "This page couldn't load" for a failed lazy file, else "Something went wrong". Each has an h1 and a tab title. |
+| `errors/ErrorPageLayout.tsx`    | The shared layout of those pages (Playfair title, "Ahmedabad University · Sports" eyebrow, safe-area top). |
+
+### 6.12 `install`: the "Install the app" popup
+
+A small rounded card, 4 seconds after the page opens (22 Dec 2026, modelled on naknav.in): at the
+top of the sign-in page on phones and tablets (the sign-in button stays free), above the bottom tabs
+on the student and staff homes, in the bottom corner on desktop. Owner's rules: never for people
+using the installed app; in the browser, on `/login` every visit and once per browser session on
+the first home page after sign-in (`/book`, or `/admin` for staff). Mounted once by `RootLayout`;
+it decides itself where it may show.
+
+| File                    | What it does                                                                                |
+| ----------------------- | ------------------------------------------------------------------------------------------- |
+| `installPrompt.ts`      | Keeps the browser's `beforeinstallprompt` event (imported early by `main.tsx`, before any page loads) and `appinstalled`. `promptInstall()` opens the browser's install dialog from the tap (the event works once; a second tap gets `unavailable`; a rejected `prompt()` never throws). `useInstallPrompt`, `useInstallGuide`, `requestInstallSheet` (the sign-in footer on an iPhone). `useAppInstalled`: running installed, an install reported or remembered, or `checkInstalledRelatedApps()` (`navigator.getInstalledRelatedApps()` on Chrome and Edge; the manifest lists the app itself under `related_applications`). A new `beforeinstallprompt` forgets a remembered install. |
+| `platform.ts`           | `detectPlatform` (iOS incl. iPadOS with a Mac user agent and touch, Android, desktop; Safari, Chrome, Edge, Firefox, Samsung Internet, Opera, in-app browsers such as Instagram, Facebook, WhatsApp and Android WebViews) from words in the user agent, never version numbers. `installGuideFor` picks the written steps; `isRunningInstalled` (display-mode standalone, fullscreen, minimal-ui or window-controls-overlay, `navigator.standalone`, an `android-app://` referrer). |
+| `installMemory.ts`      | `localStorage` `install-app-installed` ("1": the app is installed, so the browser stops asking) and `sessionStorage` `install-prompt-shown-this-session` ("1": shown once after sign-in). Memory for the visit when storage is blocked or full; only "1" counts. iOS limitation: a home-screen app's storage is separate from Safari's, so Safari cannot know. |
+| `InstallSheet.tsx`      | When to show it: on `/login` every visit ("Later" hides it until the page is opened again) and once per browser session on `/book` or `/admin`; never on other pages, never in the installed app or once installed is known, after the 4 s delay, not while a modal sheet is open (`[aria-modal="true"]`, for example booking a court) and not while a toast is on screen (`useToastsShowing`, for example "A new version of the app is ready"). It steps aside and comes back when those close. Its state is keyed to the page, so each visit to a page starts afresh. |
+| `InstallSheetPanel.tsx` | The card, lazy-loaded only when it shows: 24px corners, pill buttons (it sets `--radius-au` for the Buttons inside), no app icon; "Install Ahmedabad University Sports Booking", "Get the best experience by adding the app to your home screen." Install and Later (browsers with the install API), or numbered steps and Got it: Safari on iPhone and iPad (Share, or ··· then Share; Add to Home Screen; Add), Chrome and Edge on iOS (Share in the address bar), Firefox, Opera and in-app browsers on iOS (open the page in Safari), in-app browsers on Android (open it in Chrome), Firefox on Android (menu, Install). A non-modal dialog (`aria-modal="false"`): takes no focus, Escape closes it, focus returns to the page heading if it was inside; safe-area aware, logical sides (mirrors right to left), scrolls inside itself on a landscape phone or at 200% text. |
+
+Tests: `src/features/install/*.test.ts(x)` (user-agent table, standalone, the memory with blocked
+and full storage, the manifest, the store, the popup on each platform and page, an attacks file)
+and `installSheet.integration.test.tsx` (the whole app); `e2e/install-popup.spec.ts` in a real
+Chromium and WebKit. Other Playwright specs start as a visitor who already has the app
+(`e2e/helpers/test.ts`), so the popup never covers what they click.
 
 ## 7. Shared code
 
@@ -494,23 +524,30 @@ Import from `@/components/ui`. Components: `Avatar`, `Banner`, `Button` and `But
 `Textarea`, `IconButton`, `PageHeader`, `ProgressBar`, `Radio` and `RadioCard`, `Segmented`, `Sheet`
 (bottom sheet on phones, dialog on larger screens), `Skeleton`, `SlotButton`, `Spinner` and
 `FullPageSpinner`, `Stepper`, `Tag`, `Toggle`, `VisuallyHidden`, and toasts (`ToastProvider`,
-`useToast`). Helpers: `buttonClasses`, `slotStatus` (what a slot looks like), `useFocusTrap`, and
+`useToast`; they sit above the bottom tabs only where tabs are shown: `BottomTabs` carries
+`data-bottom-tabs` and `index.css` sets `--toast-offset` from it; a staff decision bar carries
+`data-action-bar`, which lifts them above it too, `--toast-offset-lg` on desktop; while a `Sheet` is open the toasts render inside it, in a slot just above its footer, through `toast/toastHost.ts`, keeping the time they had left). `Sheet` (native variant) scrolls the photo, title and details in one focusable region with the footer always on screen, and keeps clear of the notch and home indicator (`env(safe-area-inset-*)`); `closeOnBack` (student sheets) adds a history entry so Back closes it (`useCloseOnBack.ts`). Helpers: `buttonClasses`, `slotStatus` (what a slot looks like), `useFocusTrap`, and
 `SurfaceContext` / `useSurface` (`'native'` gives `Banner`, `EmptyState` and `Skeleton` the AU Native
 look; the student and staff shells both provide it).
 The kit's rules: every icon-only button has a label, tap targets are at least 44 px, colour is never
-the only cue.
+the only cue. `Button` with `loading` stays focusable (`aria-disabled` and `aria-busy`, never the
+`disabled` attribute, so focus is not thrown to `<body>`) and ignores clicks and form submits; a
+button that passes `loading` at all also ignores a second tap until `loading` has come on and gone
+off, or for `LATCH_MS` (300 ms) if it never comes on, or until a field is edited, or until it
+renders again with `loading` off a task after the tap (a reply so fast that `loading` never
+showed; "try again" works at once) (raters, 22 Dec 2026: a double tap sent writes twice). `RadioCard` draws its check only on the chosen card.
 
 ### `src/layouts`
 
 | File                                       | What it does                                                                        |
 | ------------------------------------------ | ----------------------------------------------------------------------------------- |
-| `RootLayout.tsx`                           | Wraps every route: `SessionProvider`, page title, skip link, route announcer, scroll restoration, dev persona switcher. |
+| `RootLayout.tsx`                           | Wraps every route: `SessionProvider`, page title, skip link, route announcer, scroll restoration, the install popup (6.12), dev persona switcher. |
 | `StudentLayout.tsx`                        | Student shell: app bar and bottom tabs on phones, top bar with links on desktop. Staff who book use it too. |
 | `OnboardingLayout.tsx`                     | Shell for onboarding, status pages and `/terms`: title bar, step progress, back button. |
-| `StaffLayout.tsx`                          | Staff shell in the AU Native look: AU Red top bar with the logo and role tag, and a permission-filtered sidebar in three groups (desktop); AU Red app bar with the University's mark and bottom tabs (phone). |
+| `StaffLayout.tsx`                          | Staff shell in the AU Native look: AU Red top bar with the logo and role tag, and a permission-filtered sidebar in three groups (desktop); AU Red app bar with the University's mark and bottom tabs (phone). The sidebar scrolls with CSS scroll shadows (`SCROLL_SHADOWS`) and keeps the current page in view; side padding uses `max(…, env(safe-area-inset-*))`; the app bar and tabs are static below 500 px of height. |
 | `staffNav.ts`, `studentNav.ts`             | Navigation items, groups and mobile tabs.                                           |
 | `routeHandle.ts`                           | The `RouteHandle` type and `useRouteHandle()`.                                      |
-| `components/BottomTabs`, `SkipLink`, `RouteAnnouncer`, `UserMenu` | Bottom tab bar; skip-to-content link; screen-reader route announcements; desktop account menu. |
+| `components/BottomTabs`, `SkipLink`, `RouteAnnouncer`, `UserMenu` | Bottom tab bar (a tab's optional `match` paths make it the current section there: staff "More" on History, Activity log…); skip-to-content link; screen-reader route announcements; desktop account menu. |
 
 ### `src/lib`
 
@@ -521,6 +558,8 @@ the only cue.
 | `time.ts`                                  | IST date and time helpers and formatters.                                             |
 | `text.ts`, `names.ts`                      | Clean and check typed text the way the API does (invisible and direction characters, lengths). |
 | `queryClient.ts`                           | Query client defaults.                                                                |
+| `api/sessionHint.ts`                       | `hasSessionHint()`: the production app asks `GET /me` on load only with the `csrf_token` cookie or the `au-sports:signed-in` flag (`rememberSignedIn`, kept by `SessionProvider`); see auth.md. |
+| `useDocumentTitle.ts`                      | Names the browser tab (`fullTitle`, `APP_NAME`).                                      |
 | `renewal.ts`                               | "Renews every N months" wording from the `verification_validity_months` setting.      |
 | `cancellationReason.ts`                    | Words for why a booking was cancelled, for students and for staff.                    |
 | `deletedUser.ts`                           | Shows "Deleted user" for anonymised accounts.                                         |
@@ -528,6 +567,9 @@ the only cue.
 | `saveFile.ts`                              | Saves a downloaded file (History and Activity log spreadsheets) with the server's filename. |
 | `cspNonce.ts`                              | Reads the CSP nonce that nginx writes into `index.html`.                              |
 | `useMediaQuery.ts`, `cn.ts`, `initials.ts` | Breakpoint hook (desktop is 1024 px and up), class joiner, avatar initials.           |
+| `useSingleFlight.ts`                       | `run(start)` guard for a write: a ref set before `mutate`, released by `done` or when `isPending` goes false, so a double tap sends one request (raters, 22 Dec 2026). |
+| `useSessionDraft.ts`                       | An unsaved draft kept in `sessionStorage` (`au-draft:<key>`) per user, so a session that ends mid-edit (or a reload) does not lose it; `restored` says it came back. |
+| `components/UnsavedChangesGuard.tsx`       | Leave guard for editors: `useBlocker` on a route change by a link or Back (not a `replace` redirect such as `/login` or going home after a `403 FORBIDDEN_ROLE`) and `beforeunload`, with "Leave without saving?" / **Keep editing**. Booking rules, Rules & regulations and the privacy editor use it. |
 
 ### Styles
 
@@ -657,6 +699,7 @@ From `frontend/package.json`. Run with `pnpm <name>`.
 | `test`         | `vitest run`                          | Unit and page tests once.                                                       |
 | `test:watch`   | `vitest`                              | The same, watching files.                                                       |
 | `e2e`          | `playwright test`                     | Browser tests against the Docker stack.                                         |
+| `e2e:mocks`    | `playwright test -c playwright.mocks.config.ts` | `e2e/install-popup.spec.ts` against `pnpm dev:mocks` (no Docker): an Android phone (Chromium) and an iPhone 16 (WebKit). Starts the dev server unless one runs on 5173. |
 | `e2e:up`       | `node e2e/stack.ts up`                | `docker compose up -d --build --wait` for the e2e stack, clock moved back to at most noon IST. |
 | `e2e:down`     | `node e2e/stack.ts down`              | `docker compose down -v` for the e2e stack.                                     |
 | `format`       | `prettier --write .`                  | Format all files.                                                               |
@@ -704,7 +747,8 @@ TypeScript is strict (`tsconfig.app.json`) and also sets `noUnusedLocals`, `noUn
 Specs in `e2e/`: `a11y` (axe on every route, role and state), `sign-in-google-script`,
 `student-books-court`, `staff-books-own-court`, `staff-cancels-booking`, `staff-checks-ids`,
 `super-admin-blocks-court`, `super-admin-repeating-block`, `super-admin-retries-email`,
-`super-admin-sets-up-sports`, `pwa-service-worker`. Helpers are in `e2e/helpers/` (API, auth,
+`super-admin-sets-up-sports`, `pwa-service-worker`, `install-popup` (also runs without the stack:
+`pnpm e2e:mocks`). Helpers are in `e2e/helpers/` (API, auth,
 fixtures, mail catcher, outbox, axe). `e2e/fixtures/` holds two sample ID photos.
 
 ### What runs where
@@ -726,9 +770,10 @@ The app is installable and, offline, opens to its own error screens. Design reco
 | `src/pwa/sw.js`                    | The worker source, with two placeholders.                                             |
 | `src/pwa/buildServiceWorker.ts`    | Fills the placeholders: the files to keep on install and a build id made from every built file's name. |
 | `vite.config.ts`                   | Plugin `app-service-worker` writes `dist/sw.js` after the build. Plugin `web-manifest` serves and emits `/manifest.webmanifest`, with content-hashed icon URLs, from `src/assets/brand/manifest.json`. |
-| `src/pwa/registerServiceWorker.ts` | Registers `/sw.js` (production only, from `main.tsx`), notices a waiting version, swaps only when the user asks, then reloads once. |
-| `src/pwa/UpdateNotifier.tsx`       | Toast "A new version of the app is ready" with a Reload button. Never reloads by itself. |
-| `src/pwa/reloadOnStaleChunk.ts`    | If a lazy file is gone after a release (`vite:preloadError`), reload once; never in a loop (one reload per minute). |
+| `src/pwa/registerServiceWorker.ts` | Registers `/sw.js` (production only, from `main.tsx`), notices a waiting version, swaps only when the user asks, then reloads once. Reads `controller` before `register()`: on a page that loaded without a worker, the first worker is the install, never an update (WebKit reports it `installed` after it already controls the page; ADR-015 addendum 23 Dec 2026). |
+| `src/pwa/UpdateNotifier.tsx`       | Toast "A new version of the app is ready" with a Reload button. Never reloads by itself. The install popup waits while it (or any toast) is on screen. |
+| `src/features/install/`            | The "Install the app" popup and the kept `beforeinstallprompt` event (6.12).          |
+| `src/pwa/reloadOnStaleChunk.ts`    | If a lazy file is gone after a release (`vite:preloadError`), reload once; never in a loop (one reload per minute). Not while offline: the error page says "You're offline" instead. |
 
 The installed app is named "Ahmedabad University Sports Booking", with the short name "Sports
 Booking" under the home-screen icon (`manifest.json` `name` and `short_name`; in `index.html`,

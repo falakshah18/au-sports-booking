@@ -20,10 +20,10 @@ export const KB = 1000; // the issue's "KB"; bundlers and size-limit report deci
 export const BUDGET = {
   routes: { '/login': 200 * KB, '/book': 200 * KB, '/admin': 250 * KB },
   css: 35 * KB,
-  // Source Sans 3 400/600/700 (UI), Playfair Display 400/700 (titles; 600 maps to 700), and
-  // Roboto 400 for the terms and privacy reading pages, as on ahduni.edu.in (owner, 21 Dec 2026).
+  // Source Sans 3 400/600/700 (UI) and Playfair Display 400/700 (titles; 600 maps to 700). The
+  // reading pages used Roboto 400 from 21 to 23 Dec 2026 (6 files); they now use the body font.
   // Each woff2 is fetched only by pages whose text uses it.
-  woff2Files: 6,
+  woff2Files: 5,
 };
 // Route -> lazy page chunk prefix, and chunks the page loads right after its first render.
 export const ROUTES = {

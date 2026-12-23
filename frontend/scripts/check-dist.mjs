@@ -37,7 +37,9 @@ walk(dist);
 
 // The service worker (ADR-015): written by the build and filled in. It keeps the shell, the
 // manifest and every file index.html loads (so the installed app opens offline), and nothing
-// else on install (a lazy page is kept when first used, ADR-016's cost note).
+// else on install (a lazy page is kept when first used, ADR-016's cost note). Image preloads are
+// the exception: each is the sign-in photo for one kind of screen, and the page keeps the one it
+// used (precacheList in src/pwa/buildServiceWorker.ts).
 if (!existsSync(join(dist, 'sw.js'))) problems.push('dist/sw.js is missing');
 else {
   const sw = readFileSync(join(dist, 'sw.js'), 'utf8');
@@ -45,7 +47,14 @@ else {
     problems.push('dist/sw.js still has a placeholder');
   const listed = JSON.parse(/JSON\.parse\('(\[.*?\])'\)/.exec(sw)?.[1] ?? '[]');
   const index = readFileSync(join(dist, 'index.html'), 'utf8');
-  const loaded = [...index.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]);
+  const imagePreload = (tag) => /\brel="preload"/.test(tag) && /\bas="image"/.test(tag);
+  const shell = index.replace(/<link\b[^>]*>/g, (tag) => (imagePreload(tag) ? '' : tag));
+  const loaded = [...shell.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]);
+  for (const url of listed)
+    if (/\.webp$/.test(url) && /university-centre-aerial/.test(url))
+      problems.push(
+        `dist/sw.js keeps the sign-in photo ${url} on install (the page keeps its own)`,
+      );
   for (const must of ['/index.html', '/manifest.webmanifest', ...loaded])
     if (!listed.includes(must)) problems.push(`dist/sw.js does not keep ${must}`);
   for (const url of listed)

@@ -294,10 +294,14 @@ export interface DraftErrors {
   reason?: string;
 }
 
-/** The last day a series may reach; '' while the first day is empty (clearing it must not crash). */
+/**
+ * The last day a series may reach; '' while the first day is empty (clearing it must not crash).
+ * Same rule as the API (api-design.md `to_date - from_date <= max_block_series_days`): up to
+ * `maxSeriesDays` days after the first day. It used to stop one day earlier (raters, 22 Dec 2026).
+ */
 export function lastAllowedDay(draft: Pick<BlockDraft, 'firstDay'>, rules: BlockRules): string {
   if (!draft.firstDay) return '';
-  return addDays(draft.firstDay, rules.maxSeriesDays - 1);
+  return addDays(draft.firstDay, rules.maxSeriesDays);
 }
 
 /** Problems that stop a preview (everything but the reason) plus the reason for saving. */
